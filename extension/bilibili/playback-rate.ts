@@ -287,7 +287,7 @@ function createPopoverDom(): {
   decreaseBtn.className = "biliscript-rate-step";
   decreaseBtn.dataset.rateStep = String(-PLAYBACK_RATE_STEP);
   decreaseBtn.setAttribute("aria-label", `降低倍速 ${PLAYBACK_RATE_STEP}x`);
-  decreaseBtn.innerHTML = renderUiIcon("minimize", { size: 16, strokeWidth: 2.2 });
+  decreaseBtn.innerHTML = renderUiIcon("minimize", { size: 12, strokeWidth: 2 });
 
   const sliderEl = document.createElement("input");
   sliderEl.type = "range";
@@ -304,7 +304,7 @@ function createPopoverDom(): {
   increaseBtn.className = "biliscript-rate-step";
   increaseBtn.dataset.rateStep = String(PLAYBACK_RATE_STEP);
   increaseBtn.setAttribute("aria-label", `提高倍速 ${PLAYBACK_RATE_STEP}x`);
-  increaseBtn.innerHTML = renderUiIcon("plus", { size: 16, strokeWidth: 2.2 });
+  increaseBtn.innerHTML = renderUiIcon("plus", { size: 12, strokeWidth: 2 });
 
   sliderRow.append(decreaseBtn, sliderEl, increaseBtn);
   popover.appendChild(sliderRow);
