@@ -260,6 +260,10 @@ function createTranscriptTurnStateMachine<TUserHandle, TAssistantHandle>(
       case "response.ended":
         handleResponseEnded(event.status, event.runId, event.turnId);
         break;
+      default: {
+        const _exhaustive: never = event;
+        void _exhaustive;
+      }
     }
   }
 

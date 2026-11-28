@@ -2,7 +2,7 @@ import { state } from "../core/state.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
 import { activeById, getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
-import { safeRemoveListener } from "../shared/cross-doc.js";
+import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "../shared/site.js";
@@ -82,52 +82,78 @@ export {
 
 ensureReaderChatStyles();
 
-const els = {
-  root: activeById(ids.readingChatRoot) as HTMLElement,
-  modelChip: activeById<HTMLButtonElement>(ids.readingChatModelChip) as HTMLButtonElement,
-  modelPanel: activeById(ids.readingChatModelPanel) as HTMLElement,
-  modelPanelList: activeById(ids.readingChatModelList) as HTMLElement,
-  thinkingToggle: activeById(ids.readingChatThinkingToggle) as HTMLElement,
-  thinkingRow: activeById(ids.readingChatThinkingRow) as HTMLElement,
-  thinkingRowValue: activeById(ids.readingChatThinkingRowValue) as HTMLElement,
-  webSearchPill: activeById(ids.readingChatWebSearchPill),
-  toolsBtn: activeById<HTMLButtonElement>(ids.readingChatToolsBtn),
-  toolsMenu: activeById(ids.readingChatToolsMenu),
-  newChatBtn: activeById<HTMLButtonElement>(ids.readingChatNewBtn) as HTMLButtonElement,
-  historyBtn: activeById<HTMLButtonElement>(ids.readingChatHistoryBtn) as HTMLButtonElement,
-  moreBtn: activeById<HTMLButtonElement>(ids.readingChatMoreBtn),
-  moreMenu: activeById(ids.readingChatMoreMenu),
-  displaySettingsBtn: activeById<HTMLButtonElement>(ids.readingChatDisplaySettingsBtn),
-  lineHeightSlider: activeById<HTMLInputElement>(ids.readingChatLineHeight),
-  lineHeightValue: activeById(ids.readingChatLineHeightValue),
-  lineHeightResetBtn: activeById<HTMLButtonElement>(ids.readingChatLineHeightResetBtn),
-  paraSpacingSlider: activeById<HTMLInputElement>(ids.readingChatParagraphSpacing),
-  paraSpacingValue: activeById(ids.readingChatParagraphSpacingValue),
-  paraSpacingResetBtn: activeById<HTMLButtonElement>(ids.readingChatParagraphSpacingResetBtn),
-  historyPopover: activeById(ids.readingChatHistoryPopover) as HTMLElement,
-  historyList: activeById(ids.readingChatHistoryList) as HTMLElement,
-  historyClearBtn: activeById<HTMLButtonElement>(ids.readingChatHistoryClearBtn),
-  historyBackBtn: activeById<HTMLButtonElement>(ids.readingChatHistoryBackBtn),
-  messages: activeById(ids.readingChatMessages) as HTMLElement,
-  scrollBottomBtn: activeById<HTMLButtonElement>(ids.readingChatScrollBottomBtn) as HTMLButtonElement,
-  noteBar: activeById(ids.readingChatNoteBar),
-  input: activeById<HTMLTextAreaElement>(ids.readingChatInput) as HTMLTextAreaElement,
-  imageStrip: activeById(ids.readingChatImageStrip),
-  sendBtn: activeById<HTMLButtonElement>(ids.readingChatSendBtn) as HTMLButtonElement,
-  asrNotice: activeById(ids.readingChatAsrNotice),
-  liveStatus: activeById(ids.readingChatLiveStatus),
-  intentCard: activeById(ids.readingChatIntent),
-  speechVolume: activeById(ids.readingChatSpeechVolume),
-  speechVolumeInput: activeById<HTMLInputElement>(ids.readingChatSpeechVolumeInput),
-  speechVolumeValue: activeById(ids.readingChatSpeechVolumeValue),
-  speechVolumeResetBtn: activeById<HTMLButtonElement>(ids.readingChatSpeechVolumeResetBtn)
-};
-
-function requireShell(): void {
-  if (!els.root || !els.messages || !els.input) {
-    throw new Error("AI 对话 tab 壳未就绪（readingChat* DOM 缺失）");
+function requireChatElement(id: string): HTMLElement;
+function requireChatElement<K extends keyof HTMLElementTagNameMap>(
+  id: string,
+  tag: K
+): HTMLElementTagNameMap[K];
+function requireChatElement(id: string, tag?: keyof HTMLElementTagNameMap): HTMLElement {
+  const el = activeById(id);
+  if (!el) {
+    throw new Error(`AI 对话 tab 壳未就绪（缺少必填节点 #${id}）`);
   }
+  if (tag && !isTagElement(el, tag)) {
+    throw new Error(`AI 对话 tab 壳节点类型不匹配（#${id} 需要 <${tag}>）`);
+  }
+  return el;
 }
+
+function requireChatChild(parent: HTMLElement, selector: string): HTMLElement {
+  const el = parent.querySelector<HTMLElement>(selector);
+  if (!el) {
+    throw new Error(`AI 对话 tab 壳未就绪（缺少必填子节点 ${selector}）`);
+  }
+  return el;
+}
+
+function collectChatTabElements() {
+  const modelChip = requireChatElement(ids.readingChatModelChip, "button");
+  return {
+    root: requireChatElement(ids.readingChatRoot),
+    modelChip,
+    modelChipModel: requireChatChild(modelChip, ".chat-model-chip-model"),
+    modelChipLevel: requireChatChild(modelChip, ".chat-model-chip-level"),
+    modelPanel: requireChatElement(ids.readingChatModelPanel),
+    modelPanelList: requireChatElement(ids.readingChatModelList),
+    thinkingToggle: requireChatElement(ids.readingChatThinkingToggle),
+    thinkingRow: requireChatElement(ids.readingChatThinkingRow),
+    thinkingRowValue: requireChatElement(ids.readingChatThinkingRowValue),
+    thinkingHint: activeById(ids.readingChatThinkingHint),
+    webSearchPill: activeById(ids.readingChatWebSearchPill),
+    toolsBtn: activeById<HTMLButtonElement>(ids.readingChatToolsBtn),
+    toolsMenu: activeById(ids.readingChatToolsMenu),
+    newChatBtn: activeById<HTMLButtonElement>(ids.readingChatNewBtn),
+    historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
+    moreBtn: activeById<HTMLButtonElement>(ids.readingChatMoreBtn),
+    moreMenu: activeById(ids.readingChatMoreMenu),
+    displaySettingsBtn: activeById<HTMLButtonElement>(ids.readingChatDisplaySettingsBtn),
+    lineHeightSlider: activeById<HTMLInputElement>(ids.readingChatLineHeight),
+    lineHeightValue: activeById(ids.readingChatLineHeightValue),
+    lineHeightResetBtn: activeById<HTMLButtonElement>(ids.readingChatLineHeightResetBtn),
+    paraSpacingSlider: activeById<HTMLInputElement>(ids.readingChatParagraphSpacing),
+    paraSpacingValue: activeById(ids.readingChatParagraphSpacingValue),
+    paraSpacingResetBtn: activeById<HTMLButtonElement>(ids.readingChatParagraphSpacingResetBtn),
+    historyPopover: requireChatElement(ids.readingChatHistoryPopover),
+    historyList: requireChatElement(ids.readingChatHistoryList),
+    historyClearBtn: activeById<HTMLButtonElement>(ids.readingChatHistoryClearBtn),
+    historyBackBtn: activeById<HTMLButtonElement>(ids.readingChatHistoryBackBtn),
+    messages: requireChatElement(ids.readingChatMessages),
+    scrollBottomBtn: requireChatElement(ids.readingChatScrollBottomBtn, "button"),
+    noteBar: activeById(ids.readingChatNoteBar),
+    input: requireChatElement(ids.readingChatInput, "textarea"),
+    imageStrip: activeById(ids.readingChatImageStrip),
+    sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
+    asrNotice: activeById(ids.readingChatAsrNotice),
+    liveStatus: activeById(ids.readingChatLiveStatus),
+    intentCard: activeById(ids.readingChatIntent),
+    speechVolume: activeById(ids.readingChatSpeechVolume),
+    speechVolumeInput: activeById<HTMLInputElement>(ids.readingChatSpeechVolumeInput),
+    speechVolumeValue: activeById(ids.readingChatSpeechVolumeValue),
+    speechVolumeResetBtn: activeById<HTMLButtonElement>(ids.readingChatSpeechVolumeResetBtn)
+  };
+}
+
+const els = collectChatTabElements();
 
 let initialized = false;
 let eventsBound = false;
@@ -472,14 +498,14 @@ const popovers = createReaderChatPopovers({
 
 const modelPanel = createReaderChatModelPanel({
   chip: els.modelChip,
-  chipModel: els.modelChip.querySelector<HTMLElement>(".chat-model-chip-model") as HTMLElement,
-  chipLevel: els.modelChip.querySelector<HTMLElement>(".chat-model-chip-level") as HTMLElement,
+  chipModel: els.modelChipModel,
+  chipLevel: els.modelChipLevel,
   panelList: els.modelPanelList,
   panel: els.modelPanel,
   thinkingToggle: els.thinkingToggle,
   thinkingRow: els.thinkingRow,
   thinkingRowValue: els.thinkingRowValue,
-  thinkingHint: activeById(ids.readingChatThinkingHint),
+  thinkingHint: els.thinkingHint,
   webSearchPill: els.webSearchPill,
   storage: chrome.storage.local,
   hidePanel: () => popovers.hideModelPanel(),
@@ -679,7 +705,6 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   const generation = ++sessionGeneration;
   sessionClosed = false;
   const isStale = () => sessionClosed || generation !== sessionGeneration;
-  requireShell();
   bindEvents();
   activateSessionTriggers();
   await Promise.all([
@@ -930,7 +955,7 @@ function bindEvents(): void {
     popovers.toggleModelPanel(event);
   });
   els.root.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement | null;
+    const target = isElementNode(event.target) ? event.target : null;
     const removeBtn = target?.closest<HTMLElement>("[data-chat-image-remove]");
     if (removeBtn) {
       inputImages.removeAt(Number(removeBtn.dataset.chatImageRemove));

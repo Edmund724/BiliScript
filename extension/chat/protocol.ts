@@ -1,4 +1,5 @@
 import type {
+  CapturedVideoFrame,
   ChatMessage,
   ConversationSummaryAnchor,
   StreamDoneEvent,
@@ -9,6 +10,7 @@ import type {
   StreamStoppedEvent,
   StreamTokenEvent
 } from "../ai/types.js";
+import type { ChatSearchSource } from "./search-sources.js";
 
 export const OFFSCREEN_CHAT_PORT_NAME = "offscreen-chat" as const;
 
@@ -37,28 +39,62 @@ export interface ChatTokenBatchEvent {
   data: string[];
 }
 
-import type { ChatSearchSource } from "./search-sources.js";
-import type { CapturedVideoFrame } from "../ai/types.js";
 export type ChatToolStatusSource = ChatSearchSource;
 
-export interface ChatToolStatusEvent {
+export type ChatToolStatus = "searching" | "done" | "failed" | "cancelled";
+
+interface ChatToolStatusBase {
   type: "tool-status";
-  status: "searching" | "done" | "failed" | "cancelled";
   query: string;
-  tool?: "read_subtitles" | "web_search" | "capture_video_frame_at_time";
   callId?: string;
   generation?: number;
+}
+
+type ChatToolStatusNonDone = { status: "searching" } | { status: "failed" } | { status: "cancelled" };
+
+export type ChatReadSubtitlesToolStatusEvent =
+  | (ChatToolStatusBase & { tool: "read_subtitles" } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "read_subtitles";
+      status: "done";
+      resultCount?: number;
+    });
+
+interface ChatVideoFrameToolTargetFields {
   targetTime?: number;
   targetTimes?: number[];
   spanSeconds?: number;
-  resultCount?: number;
-  expectedCount?: number;
-  frames?: CapturedVideoFrame[];
-  platform?: string;
-  sources?: ChatToolStatusSource[];
-  paid?: boolean;
-  paidFallbackNotice?: string;
 }
+
+export type ChatVideoFrameToolStatusEvent =
+  | (ChatToolStatusBase &
+      ChatVideoFrameToolTargetFields & { tool: "capture_video_frame_at_time" } &
+      ChatToolStatusNonDone)
+  | (ChatToolStatusBase &
+      ChatVideoFrameToolTargetFields & {
+        tool: "capture_video_frame_at_time";
+        status: "done";
+        resultCount?: number;
+        expectedCount?: number;
+        frames?: CapturedVideoFrame[];
+      });
+
+export type ChatWebSearchToolStatusEvent =
+  | (ChatToolStatusBase & { tool?: "web_search" } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool?: "web_search";
+      status: "done";
+      resultCount?: number;
+      platform?: string;
+      sources?: ChatToolStatusSource[];
+      paid?: boolean;
+      paidFallbackNotice?: string;
+    });
+
+export type ChatToolStatusEvent =
+  | ChatReadSubtitlesToolStatusEvent
+  | ChatVideoFrameToolStatusEvent
+  | ChatWebSearchToolStatusEvent;
 
 export type ToolStatusMessage = ChatToolStatusEvent;
 
@@ -81,13 +117,20 @@ export interface ChatToolTurnEvent {
   generation?: number;
 }
 
-export interface ChatCompactHistoryResultEvent {
-  type: "compact-history-result";
-  conversationId: string;
-  ok: boolean;
-  updated?: boolean;
-  summaryAnchor?: ConversationSummaryAnchor;
-}
+export type ChatCompactHistoryResultEvent =
+  | {
+      type: "compact-history-result";
+      conversationId: string;
+      ok: true;
+      updated: boolean;
+      summaryAnchor?: ConversationSummaryAnchor;
+    }
+  | {
+      type: "compact-history-result";
+      conversationId: string;
+      ok: false;
+      error?: string;
+    };
 
 export type ChatPortMessage =
   | (StreamTokenEvent & ChatReceipt)

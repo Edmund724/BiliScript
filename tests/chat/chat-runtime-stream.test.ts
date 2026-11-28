@@ -1632,7 +1632,7 @@ describe("tool-turn 持久化与 tool-status 最小消费", () => {
   it("tool-status：驱动统一思维链状态条（notice 行消费已由思维链取代）", async () => {
     const raf = holdRaf();
     const { deps, runtime } = await makeRuntime("问");
-    feed(runtime, { type: "tool-status", status: "searching", query: "x", platform: "Tavily" });
+    feed(runtime, { type: "tool-status", status: "searching", query: "x" });
     expect(deps.ui.messagesNotice.show).not.toHaveBeenCalledWith(expect.stringContaining("Tavily · 搜索中"), 4000);
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     expect(chain).toBeTruthy();

@@ -131,6 +131,7 @@ describe("LiveTextToolRecordStore", () => {
 
     const record = store.getSnapshot()[0];
     expect(record.status).toBe("failed");
+    if (record.status !== "failed") throw new Error("expected failed record");
     expect(record.error).toContain("请求失败");
     expect(record.error).not.toContain("sk-live-secret");
     expect(record.error).not.toContain("CREDENTIAL");

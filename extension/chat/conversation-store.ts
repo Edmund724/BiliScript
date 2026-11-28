@@ -821,24 +821,42 @@ function isStorageAreaLike(value: unknown): value is StorageArea {
   );
 }
 
+const CONVERSATION_SYNC_OPS: Record<ConversationSyncSignal["op"], true> = {
+  clear: true,
+  delete: true,
+  upsert: true
+};
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isConversationSyncOp(value: unknown): value is ConversationSyncSignal["op"] {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(CONVERSATION_SYNC_OPS, value);
+}
+
 export async function applyConversationSyncSignal(
   rawSignal: unknown,
   storageOrOptions?: StorageArea | ApplyConversationSyncSignalOptions
 ): Promise<boolean> {
-  if (!rawSignal || typeof rawSignal !== "object") {
+  if (!isPlainRecord(rawSignal)) {
     return false;
   }
   const opts: ApplyConversationSyncSignalOptions = isStorageAreaLike(storageOrOptions)
     ? { storage: storageOrOptions }
     : (storageOrOptions ?? {});
   const localClientId = opts.clientId || getTabClientId();
-  const signal = rawSignal as Partial<ConversationSyncSignal> & { ids?: string[] };
 
-  if (typeof signal.originClientId === "string" && signal.originClientId === localClientId) {
+  if (typeof rawSignal.originClientId === "string" && rawSignal.originClientId === localClientId) {
     return false;
   }
 
-  switch (signal.op) {
+  const op = rawSignal.op;
+  if (!isConversationSyncOp(op)) {
+    return false;
+  }
+
+  switch (op) {
     case "clear": {
       if (chatSessionState.savedConversations.length === 0 && !chatSessionState.currentConversationId) {
         return false;
@@ -852,10 +870,10 @@ export async function applyConversationSyncSignal(
       return true;
     }
     case "delete": {
-      const rawIds = Array.isArray(signal.deletedIds)
-        ? signal.deletedIds
-        : Array.isArray(signal.ids)
-          ? signal.ids
+      const rawIds = Array.isArray(rawSignal.deletedIds)
+        ? rawSignal.deletedIds
+        : Array.isArray(rawSignal.ids)
+          ? rawSignal.ids
           : [];
       const ids = rawIds.map((id) => String(id || "").trim()).filter(Boolean);
       if (ids.length === 0) {
@@ -877,12 +895,12 @@ export async function applyConversationSyncSignal(
       return listChanged || currentChanged;
     }
     case "upsert": {
-      const summary = toConversationSummaryItem(signal.summary);
+      const summary = toConversationSummaryItem(rawSignal.summary);
       if (!summary) {
         return false;
       }
-      const prunedIds = Array.isArray(signal.prunedIds)
-        ? signal.prunedIds.map((id) => String(id || "").trim()).filter(Boolean)
+      const prunedIds = Array.isArray(rawSignal.prunedIds)
+        ? rawSignal.prunedIds.map((id) => String(id || "").trim()).filter(Boolean)
         : [];
       const prunedSet = new Set(prunedIds);
       const prev = chatSessionState.savedConversations;
@@ -932,7 +950,10 @@ export async function applyConversationSyncSignal(
       }
       return listChanged || currentChanged;
     }
-    default:
+    default: {
+      const _exhaustive: never = op;
+      void _exhaustive;
       return false;
+    }
   }
 }

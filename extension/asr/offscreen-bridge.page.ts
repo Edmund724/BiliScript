@@ -59,15 +59,30 @@ export interface AsrChunkRecord {
   result: AsrChunkResult | null;
 }
 
-export interface OffscreenChunkHostArgs {
-  audioUrl?: string | undefined;
-  backupUrls?: string[];
-  streamSource?: AudioStreamSource;
+interface OffscreenChunkHostBaseArgs {
   trigger?: AsrTriggerMode;
   onProgress?: (message: string) => void;
   onChunkResult?: (record: AsrChunkRecord) => void;
   signal?: AbortSignal | null;
 }
+
+export type OffscreenChunkHostUrlArgs = OffscreenChunkHostBaseArgs & {
+  sourceMode: "url";
+  audioUrl: string;
+  backupUrls?: string[];
+  streamSource?: never;
+};
+
+export type OffscreenChunkHostStreamArgs = OffscreenChunkHostBaseArgs & {
+  sourceMode: "stream";
+  streamSource: AudioStreamSource;
+  audioUrl?: never;
+  backupUrls?: never;
+};
+
+export type OffscreenChunkHostArgs =
+  | OffscreenChunkHostUrlArgs
+  | OffscreenChunkHostStreamArgs;
 
 export interface OffscreenChunkHostResult extends AsrFailureFields {
   results: AsrChunkRecord[];
@@ -106,24 +121,18 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
       return { ok: true, ruleId: 0 };
     });
   const cleanupTask = deps.cleanup || ((ruleId) => sendOffloadMessage({ type: "offload-task", taskType: ASR_TASK_CLEANUP, ruleId }));
-  return async function offscreenChunkHost({
-    audioUrl,
-    backupUrls,
-    streamSource,
-    trigger,
-    onProgress,
-    onChunkResult,
-    signal
-  }: OffscreenChunkHostArgs): Promise<OffscreenChunkHostResult> {
+  return async function offscreenChunkHost(
+    args: OffscreenChunkHostArgs
+  ): Promise<OffscreenChunkHostResult> {
+    const { trigger, onProgress, onChunkResult, signal } = args;
     if (signal?.aborted) {
       throw new Error("ASR 任务已中止");
     }
-    const isStreamMode = typeof streamSource === "function";
-    const prepared = isStreamMode ? await prepareStream() : await prepare();
+    const prepared = args.sourceMode === "stream" ? await prepareStream() : await prepare();
     if (!prepared?.ok) {
       throw new Error(prepared?.error || "音频解码服务启动失败");
     }
-    const sessionRuleId = isStreamMode ? 0 : Number(prepared.ruleId) || 0;
+    const sessionRuleId = args.sourceMode === "stream" ? 0 : Number(prepared.ruleId) || 0;
 
     return new Promise((resolve, reject) => {
       const results: AsrChunkRecord[] = [];
@@ -131,7 +140,18 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
       let totalChunks = 0;
       let skippedSegments = 0;
       let failedChunks = 0;
-      const streamAbortController = isStreamMode ? new AbortController() : null;
+      const activeSource =
+        args.sourceMode === "stream"
+          ? {
+              sourceMode: "stream" as const,
+              streamSource: args.streamSource,
+              abortController: new AbortController()
+            }
+          : {
+              sourceMode: "url" as const,
+              audioUrl: args.audioUrl,
+              backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : []
+            };
       let sentSeq = 0;
       let ackedSeq = 0;
       let ackWaiter: (() => void) | null = null;
@@ -151,7 +171,9 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
       const finish = <V>(callback: (value: V) => void, value: V): void => {
         if (done) return;
         done = true;
-        streamAbortController?.abort();
+        if (activeSource.sourceMode === "stream") {
+          activeSource.abortController.abort();
+        }
         wakeAck();
         try {
           port.disconnect();
@@ -168,13 +190,14 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
       }
 
       const startStreamProducer = (): void => {
-        if (!isStreamMode || streamStarted || done) return;
+        if (activeSource.sourceMode !== "stream" || streamStarted || done) return;
         streamStarted = true;
+        const { streamSource, abortController } = activeSource;
         void (async () => {
           try {
-            const iterable = streamSource!({ signal: streamAbortController!.signal });
+            const iterable = streamSource({ signal: abortController.signal });
             for await (const seg of iterable) {
-              if (done || streamAbortController!.signal.aborted) {
+              if (done || abortController.signal.aborted) {
                 return;
               }
               if (seg.kind === "init") {
@@ -189,7 +212,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
                   ackWaiter = r;
                 });
               }
-              if (done || streamAbortController!.signal.aborted) {
+              if (done || abortController.signal.aborted) {
                 return;
               }
               sentSeq += 1;
@@ -199,11 +222,11 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
                 dataBase64: bytesToBase64(seg.bytes)
               });
             }
-            if (!done && !streamAbortController!.signal.aborted) {
+            if (!done && !abortController.signal.aborted) {
               port.postMessage({ action: ASR_STREAM_END_ACTION });
             }
           } catch (error) {
-            if (done || streamAbortController!.signal.aborted) {
+            if (done || abortController.signal.aborted) {
               return;
             }
             const errKind = typeof (error as { kind?: unknown })?.kind === "string"
@@ -297,23 +320,30 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
         }
       });
 
-      if (isStreamMode) {
-        port.postMessage({
-          action: ASR_DECODE_ACTION,
-          task: {
-            sourceMode: "stream",
-            ...(trigger ? { trigger } : {})
-          }
-        });
-      } else {
-        port.postMessage({
-          action: ASR_DECODE_ACTION,
-          task: {
-            audioUrl: String(audioUrl || "").trim(),
-            backupUrls: Array.isArray(backupUrls) ? backupUrls : [],
-            ...(trigger ? { trigger } : {})
-          }
-        });
+      switch (activeSource.sourceMode) {
+        case "stream":
+          port.postMessage({
+            action: ASR_DECODE_ACTION,
+            task: {
+              sourceMode: "stream",
+              ...(trigger ? { trigger } : {})
+            }
+          });
+          break;
+        case "url":
+          port.postMessage({
+            action: ASR_DECODE_ACTION,
+            task: {
+              audioUrl: String(activeSource.audioUrl || "").trim(),
+              backupUrls: activeSource.backupUrls,
+              ...(trigger ? { trigger } : {})
+            }
+          });
+          break;
+        default: {
+          const _exhaustive: never = activeSource;
+          void _exhaustive;
+        }
       }
     });
   };

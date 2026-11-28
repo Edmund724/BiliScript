@@ -58,8 +58,8 @@ function okStreamResponse(chunks: Uint8Array[]) {
   return { ok: true, body: { getReader: () => reader }, _reader: reader };
 }
 
-async function collect(gen: AsyncGenerator<{ segment?: Uint8Array }, void, unknown>) {
-  const items: Array<{ segment?: Uint8Array }> = [];
+async function collect(gen: AsyncGenerator<{ segment: Uint8Array }, void, unknown>) {
+  const items: Array<{ segment: Uint8Array }> = [];
   for await (const item of gen) items.push(item);
   return items;
 }

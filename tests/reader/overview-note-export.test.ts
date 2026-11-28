@@ -38,9 +38,6 @@ const READY_SNAPSHOT = {
     summaryFailed: false
   },
   aiChapters: false,
-  progressText: "",
-  errorText: "",
-  stripText: "",
   generatedFor: "BV1test000000|1"
 };
 
@@ -110,7 +107,13 @@ afterEach(() => {
 describe("概览 Tab 导出笔记图标与文末重新生成入口", () => {
   it("ready 与 partial 状态显示 Tab 导出图标，文末重新生成触发 retry，非就绪态隐藏导出图标", () => {
     const retry = vi.fn();
-    renderReadingOverview({ ...READY_SNAPSHOT, phase: "generating", analysis: null });
+    renderReadingOverview({
+      ...READY_SNAPSHOT,
+      phase: "generating",
+      analysis: null,
+      progressText: "",
+      stripText: ""
+    });
     const exportBtn = document.getElementById(ids.readingOverviewExportBtn) as HTMLButtonElement;
     expect(exportBtn.hidden).toBe(true);
 

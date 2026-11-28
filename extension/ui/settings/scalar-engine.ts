@@ -86,6 +86,10 @@ function hydrateScalarField(
       binding.getElement(elements).value = String(rawValue || "");
       break;
     }
+    default: {
+      const _exhaustive: never = binding;
+      return _exhaustive;
+    }
   }
   syncScalarSideEffects(binding.key, elements);
 }
@@ -207,20 +211,19 @@ function bindScalarFieldEvents(
     case "select": {
       const el = binding.getElement(elements);
       el.addEventListener("change", () => {
-        const val = normalizeScalarBindingValue(binding, el.value);
-        const patch = { [binding.key]: val, ...(binding.commitExtras?.() ?? {}) };
+        const change = binding.prepareChange(el.value);
         if (binding.patchState !== false) {
-          state.patchSettings(patch);
+          state.patchSettings(change.patch);
         }
-        binding.onApply?.(val as never);
+        change.apply();
         try {
-          binding.onChange?.(val as never, deps.hooks ?? {}, elements);
+          change.notifyChange(deps.hooks ?? {}, elements);
         } catch {
         }
         syncScalarSideEffects(binding.key, elements);
         deps.syncSummaries();
-        void saveSettingField(elements, patch).then((ok) => {
-          if (ok) binding.onSaved?.(val as never, deps.hooks ?? {}, elements);
+        void saveSettingField(elements, change.patch).then((ok) => {
+          if (ok) change.notifySaved(deps.hooks ?? {}, elements);
         });
       });
       break;
@@ -247,6 +250,7 @@ function bindScalarFieldEvents(
       break;
     }
     case "slider": {
+      const resetExtras = binding.resetExtras;
       bindResettableRangeSlider({
         input: binding.getElement(elements),
         badge: binding.getBadge(elements),
@@ -269,9 +273,9 @@ function bindScalarFieldEvents(
             binding.persist
           );
         },
-        onReset: binding.resetExtras
+        onReset: resetExtras
           ? (val) => {
-              const patch = { [binding.key]: val, ...binding.resetExtras!() };
+              const patch = { [binding.key]: val, ...resetExtras() };
               if (binding.patchState !== false) {
                 state.patchSettings(patch);
               }
@@ -310,6 +314,10 @@ function bindScalarFieldEvents(
       });
       el.addEventListener("blur", () => debouncedSave.flush());
       break;
+    }
+    default: {
+      const _exhaustive: never = binding;
+      return _exhaustive;
     }
   }
 }

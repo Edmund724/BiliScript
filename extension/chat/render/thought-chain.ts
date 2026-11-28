@@ -4,7 +4,7 @@ import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
-import type { ChatToolStatusEvent } from "../protocol.js";
+import type { ChatToolStatusEvent, ChatVideoFrameToolStatusEvent } from "../protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThinkingBufferController } from "./thinking-buffer.js";
@@ -88,13 +88,20 @@ export interface ThoughtChainController {
 }
 
 function resolveToolKind(msg: ChatToolStatusEvent): Exclude<ThoughtStepKind, "thinking"> {
-  if (msg.tool === "read_subtitles") {
-    return "read_subtitles";
+  switch (msg.tool) {
+    case "read_subtitles":
+      return "read_subtitles";
+    case "capture_video_frame_at_time":
+      return "capture_video_frame_at_time";
+    case "web_search":
+    case undefined:
+      return "web_search";
+    default: {
+      const _exhaustive: never = msg;
+      void _exhaustive;
+      return "web_search";
+    }
   }
-  if (msg.tool === "capture_video_frame_at_time") {
-    return "capture_video_frame_at_time";
-  }
-  return "web_search";
 }
 
 function formatVideoFrameTime(seconds: unknown): string {
@@ -108,7 +115,7 @@ function formatSpanSeconds(spanSeconds: number): string {
   return Number.isInteger(spanSeconds) ? String(spanSeconds) : Number(spanSeconds.toFixed(1)).toString();
 }
 
-function formatVideoFrameDetail(msg: ChatToolStatusEvent): string {
+function formatVideoFrameDetail(msg: ChatVideoFrameToolStatusEvent): string {
   const validTimes = Array.isArray(msg.targetTimes)
     ? msg.targetTimes.filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t >= 0)
     : [];
@@ -653,7 +660,10 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
   }
 
-  function appendVideoFrameList(step: ThoughtStepState, msg: ChatToolStatusEvent): void {
+  function appendVideoFrameList(
+    step: ThoughtStepState,
+    msg: Extract<ChatVideoFrameToolStatusEvent, { status: "done" }>
+  ): void {
     const frames = Array.isArray(msg.frames) ? msg.frames.slice(0, 6) : [];
     step.frameCount = typeof msg.resultCount === "number" ? msg.resultCount : frames.length;
     step.expectedFrameCount = msg.expectedCount ?? (frames.length || 1);
@@ -688,7 +698,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     ensureImplicitSubtitleStep(node, chain, kind);
 
     const detailText =
-      kind === "capture_video_frame_at_time"
+      msg.tool === "capture_video_frame_at_time"
         ? formatVideoFrameDetail(msg)
         : String(msg.query || "");
 
@@ -763,23 +773,37 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
             ? "字幕读取失败"
             : "搜索失败";
       applyStepStatus(step, msg.status, msg.status === "failed" ? failureText : "已取消");
-    } else if (kind === "capture_video_frame_at_time") {
-      appendVideoFrameList(step, msg);
-      const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
-      applyStepStatus(step, "done", `${step.frameCount} 张${missing ? `，缺失 ${missing} 张` : ""}`);
-    } else if (kind === "read_subtitles") {
-      step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
-      applyStepStatus(step, "done", typeof msg.resultCount === "number" ? `${msg.resultCount} 处` : "已完成");
     } else {
-      const platform = String(msg.platform || "").trim();
-      step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
-      applyStepStatus(
-        step,
-        "done",
-        typeof msg.resultCount === "number" ? `${msg.resultCount} 条${platform ? ` · ${platform}` : ""}` : ""
-      );
-      if (Array.isArray(msg.sources) && (msg.sources.length || msg.paidFallbackNotice)) {
-        appendSourceList(chain, msg.sources, { paid: msg.paid, notice: msg.paidFallbackNotice });
+      switch (msg.tool) {
+        case "capture_video_frame_at_time": {
+          appendVideoFrameList(step, msg);
+          const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
+          applyStepStatus(step, "done", `${step.frameCount} 张${missing ? `，缺失 ${missing} 张` : ""}`);
+          break;
+        }
+        case "read_subtitles": {
+          step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
+          applyStepStatus(step, "done", typeof msg.resultCount === "number" ? `${msg.resultCount} 处` : "已完成");
+          break;
+        }
+        case "web_search":
+        case undefined: {
+          const platform = String(msg.platform || "").trim();
+          step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
+          applyStepStatus(
+            step,
+            "done",
+            typeof msg.resultCount === "number" ? `${msg.resultCount} 条${platform ? ` · ${platform}` : ""}` : ""
+          );
+          if (Array.isArray(msg.sources) && (msg.sources.length || msg.paidFallbackNotice)) {
+            appendSourceList(chain, msg.sources, { paid: msg.paid, notice: msg.paidFallbackNotice });
+          }
+          break;
+        }
+        default: {
+          const _exhaustive: never = msg;
+          void _exhaustive;
+        }
       }
     }
 

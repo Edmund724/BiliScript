@@ -72,6 +72,64 @@ describe("联网搜索 port 事件（spec §2.2/§2.5）", () => {
     } satisfies ChatPortMessage;
     void searching;
     void done;
+
+    const badFrameSearching: ChatPortMessage = {
+      type: "tool-status",
+      status: "searching",
+      tool: "capture_video_frame_at_time",
+      query: "0:12",
+      // @ts-expect-error capture_video_frame_at_time searching 不可携带 done 专有 frames 字段
+      frames: []
+    };
+    const badCrossTool: ChatPortMessage = {
+      type: "tool-status",
+      status: "done",
+      tool: "read_subtitles",
+      query: "检索字幕",
+      // @ts-expect-error read_subtitles 不可携带 web_search 专有 sources 字段
+      sources: []
+    };
+    void badFrameSearching;
+    void badCrossTool;
+  });
+
+  it("compact-history-result 按 ok 判别联合：成功带 updated，失败不带 updated/summaryAnchor", () => {
+    const okResult = {
+      type: "compact-history-result",
+      conversationId: "conv-1",
+      ok: true,
+      updated: true
+    } satisfies ChatPortMessage;
+    const errResult = {
+      type: "compact-history-result",
+      conversationId: "conv-1",
+      ok: false
+    } satisfies ChatPortMessage;
+    const errWithMsg = {
+      type: "compact-history-result",
+      conversationId: "conv-1",
+      ok: false,
+      error: "network"
+    } satisfies ChatPortMessage;
+    void okResult;
+    void errResult;
+    void errWithMsg;
+
+    // @ts-expect-error ok: true 必须提供 updated: boolean
+    const missingUpdated: ChatPortMessage = {
+      type: "compact-history-result",
+      conversationId: "conv-1",
+      ok: true
+    };
+    const badErrWithUpdated: ChatPortMessage = {
+      type: "compact-history-result",
+      conversationId: "conv-1",
+      ok: false,
+      // @ts-expect-error ok: false 不可携带 updated 字段
+      updated: true
+    };
+    void missingUpdated;
+    void badErrWithUpdated;
   });
 
   it("tool-turn 成员可赋值：messages 为 ChatMessage[]（assistant/tool 轮持久化副本）", () => {

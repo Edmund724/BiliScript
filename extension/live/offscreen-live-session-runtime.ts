@@ -590,6 +590,11 @@ export class OffscreenLiveSessionRuntime {
         this.close();
         this.emit({ type: "closed" });
         break;
+
+      default: {
+        const _exhaustive: never = msg;
+        void _exhaustive;
+      }
     }
   }
 
@@ -739,23 +744,36 @@ export class OffscreenLiveSessionRuntime {
       },
       emitTranscript: (event) => {
         if (!isCurrent() || this.suppressAdapterTranscripts) return;
-        if (event.kind === "output.updated" || event.kind === "output.done") {
-          const key = this.getTurnKey(event.runId, event.turnId);
-          if (this.discardedTurnKeys.has(key) || this.interruptedTurnKeys.has(key)) return;
-        }
-        if (event.kind === "output.updated" || event.kind === "output.done") {
-          this.activateTurn(event.runId, event.turnId);
-        } else if (event.kind === "response.ended") {
-          const key = this.getTurnKey(event.runId, event.turnId);
-          if (this.discardedTurnKeys.has(key)) return;
-          this.audioPlayer.markResponseEnded(event.runId, event.turnId);
-          this.finishActiveTurn(event.runId, event.turnId);
-          if (this.interruptedTurnKeys.has(key)) return;
-        } else if (event.kind === "response.interrupted") {
-          const isFirst = this.markTurnInterrupted(event.runId, event.turnId);
-          this.cancelInterruptedToolCalls(event.runId, event.turnId);
-          this.finishActiveTurn(event.runId, event.turnId);
-          if (!isFirst) return;
+        switch (event.kind) {
+          case "input.updated":
+          case "input.done":
+            break;
+          case "output.updated":
+          case "output.done": {
+            const key = this.getTurnKey(event.runId, event.turnId);
+            if (this.discardedTurnKeys.has(key) || this.interruptedTurnKeys.has(key)) return;
+            this.activateTurn(event.runId, event.turnId);
+            break;
+          }
+          case "response.ended": {
+            const key = this.getTurnKey(event.runId, event.turnId);
+            if (this.discardedTurnKeys.has(key)) return;
+            this.audioPlayer.markResponseEnded(event.runId, event.turnId);
+            this.finishActiveTurn(event.runId, event.turnId);
+            if (this.interruptedTurnKeys.has(key)) return;
+            break;
+          }
+          case "response.interrupted": {
+            const isFirst = this.markTurnInterrupted(event.runId, event.turnId);
+            this.cancelInterruptedToolCalls(event.runId, event.turnId);
+            this.finishActiveTurn(event.runId, event.turnId);
+            if (!isFirst) return;
+            break;
+          }
+          default: {
+            const _exhaustive: never = event;
+            void _exhaustive;
+          }
         }
         this.emit({ type: "transcript", event });
       },

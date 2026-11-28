@@ -285,6 +285,11 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
         }
         break;
       }
+
+      default: {
+        const _exhaustive: never = parsed;
+        void _exhaustive;
+      }
     }
   }
 

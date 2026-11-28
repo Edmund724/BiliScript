@@ -80,6 +80,22 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
+type AgentBridgeCommand = "tabs" | "frame" | "fetch" | "subtitles" | "comments";
+type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "tabs" | "frame">;
+
+function parseBridgeCommand(command: unknown): AgentBridgeCommand {
+  switch (command) {
+    case "tabs":
+    case "frame":
+    case "fetch":
+    case "subtitles":
+    case "comments":
+      return command;
+    default:
+      throw new Error("不支持的桥接命令");
+  }
+}
+
 interface ResolvedTarget extends AgentBridgeRequestOptions {
   site: SiteId;
   bvid: string;
@@ -457,84 +473,115 @@ export function createAgentBridgeCommandRouter(
   };
 
   const executeYoutube = async (
-    command: "fetch" | "subtitles" | "comments",
+    command: AgentBridgeVideoCommand,
     target: ResolvedTarget
   ): Promise<AgentBridgeFetchResult | AgentBridgeSubtitlesResult | AgentBridgeCommentsResult> => {
-    if (!target.tabId) {
+    const tabId = target.tabId;
+    if (!tabId) {
       throw new Error("目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试");
     }
-    if (command === "comments") {
-      const result = await requestTabResult(target.tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败");
-      if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-      return { video: result.video, comments: result.comments };
+    switch (command) {
+      case "comments": {
+        const result = await requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败");
+        if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        return { video: result.video, comments: result.comments };
+      }
+      case "subtitles": {
+        validateSubtitleRange(target.from, target.to);
+        const content = await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
+        if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        return {
+          video: resolveYoutubeVideo(target, content),
+          pages: [],
+          chapters: content.chapters,
+          subtitle: {
+            ...content.subtitle,
+            items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
+          }
+        };
+      }
+      case "fetch": {
+        validateSubtitleRange(target.from, target.to);
+        const [content, commentsOutcome] = await Promise.all([
+          requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败"),
+          requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败").then(
+            (res) => ({
+              comments: res?.comments ?? ([] as AgentBridgeComment[]),
+              commentsError: res ? undefined : "目标标签页尚未加载扩展，无法获取热门评论"
+            }),
+            (error) => ({
+              comments: [] as AgentBridgeComment[],
+              commentsError: getErrorMessage(error)
+            })
+          )
+        ]);
+        if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        return {
+          video: resolveYoutubeVideo(target, content),
+          pages: [],
+          chapters: content.chapters,
+          subtitle: {
+            ...content.subtitle,
+            items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
+          },
+          comments: commentsOutcome.comments,
+          ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {})
+        };
+      }
+      default: {
+        const _exhaustive: never = command;
+        void _exhaustive;
+        throw new Error("不支持的桥接命令");
+      }
     }
-
-    validateSubtitleRange(target.from, target.to);
-    if (command === "subtitles") {
-      const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
-      if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-      return {
-        video: resolveYoutubeVideo(target, content),
-        pages: [],
-        chapters: content.chapters,
-        subtitle: {
-          ...content.subtitle,
-          items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
-        }
-      };
-    }
-
-    const [content, commentsOutcome] = await Promise.all([
-      requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败"),
-      requestTabResult(target.tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败").then(
-        (res) => ({
-          comments: res?.comments ?? ([] as AgentBridgeComment[]),
-          commentsError: res ? undefined : "目标标签页尚未加载扩展，无法获取热门评论"
-        }),
-        (error) => ({
-          comments: [] as AgentBridgeComment[],
-          commentsError: getErrorMessage(error)
-        })
-      )
-    ]);
-    if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-    return {
-      video: resolveYoutubeVideo(target, content),
-      pages: [],
-      chapters: content.chapters,
-      subtitle: {
-        ...content.subtitle,
-        items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
-      },
-      comments: commentsOutcome.comments,
-      ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {})
-    };
   };
 
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
-    if (command === "tabs") return listTabs();
-    if (command === "frame") return captureFrames(options);
-    if (command !== "fetch" && command !== "subtitles" && command !== "comments") {
-      throw new Error("不支持的桥接命令");
+    const parsedCommand = parseBridgeCommand(command);
+    switch (parsedCommand) {
+      case "tabs":
+        return listTabs();
+      case "frame":
+        return captureFrames(options);
+      case "fetch":
+      case "subtitles":
+      case "comments": {
+        const target = await resolveTarget(options);
+        if (target.site === "youtube") {
+          return executeYoutube(parsedCommand, target);
+        }
+        switch (parsedCommand) {
+          case "comments":
+            return videoService.getComments(target);
+          case "fetch": {
+            const tabId = target.tabId;
+            return videoService.getVideoBundle(
+              target,
+              tabId
+                ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败")
+                : undefined
+            );
+          }
+          case "subtitles": {
+            if (target.tabId) {
+              const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
+              if (content) return videoService.completeContentSubtitles(target, content);
+            }
+            return videoService.getSubtitles(target);
+          }
+          default: {
+            const _exhaustive: never = parsedCommand;
+            void _exhaustive;
+            throw new Error("不支持的桥接命令");
+          }
+        }
+      }
+      default: {
+        const _exhaustive: never = parsedCommand;
+        void _exhaustive;
+        throw new Error("不支持的桥接命令");
+      }
     }
-    const target = await resolveTarget(options);
-    if (target.site === "youtube") {
-      return executeYoutube(command, target);
-    }
-    if (command === "comments") return videoService.getComments(target);
-    if (command === "fetch") {
-      return videoService.getVideoBundle(
-        target,
-        target.tabId
-          ? () => requestTabResult(target.tabId!, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败")
-          : undefined
-      );
-    }
-    if (target.tabId) {
-      const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
-      if (content) return videoService.completeContentSubtitles(target, content);
-    }
-    return videoService.getSubtitles(target);
   };
 
   return {

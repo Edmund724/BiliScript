@@ -296,14 +296,24 @@ function postSessionError(sessionId: string, type: "error" | "video-window-error
         host,
         (evt) => {
           if (controller.signal.aborted) return;
-          if (evt.type === "init") {
-            const buffer = toOwnedArrayBuffer(evt.data);
-            postToIsolated({ sessionId, type: "init", buffer }, [buffer]);
-          } else if (evt.type === "segment") {
-            const buffer = toOwnedArrayBuffer(evt.data);
-            postToIsolated({ sessionId, type: "segment", seq: evt.seq, buffer }, [buffer]);
-          } else {
-            postToIsolated({ sessionId, type: "end" });
+          switch (evt.type) {
+            case "init": {
+              const buffer = toOwnedArrayBuffer(evt.data);
+              postToIsolated({ sessionId, type: "init", buffer }, [buffer]);
+              break;
+            }
+            case "segment": {
+              const buffer = toOwnedArrayBuffer(evt.data);
+              postToIsolated({ sessionId, type: "segment", seq: evt.seq, buffer }, [buffer]);
+              break;
+            }
+            case "end":
+              postToIsolated({ sessionId, type: "end" });
+              break;
+            default: {
+              const _exhaustive: never = evt;
+              void _exhaustive;
+            }
           }
         }
       )

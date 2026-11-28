@@ -54,6 +54,24 @@ function isWhitespaceChar(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
 }
 
+type StreamingSubtitleSource =
+  | { kind: "events"; events: readonly AtomicSubtitleEvent[] }
+  | { kind: "items"; items: readonly SubtitleBodyItem[] }
+  | { kind: "raw" };
+
+function resolveStreamingSubtitleSource(
+  events: readonly AtomicSubtitleEvent[] | undefined,
+  items: readonly SubtitleBodyItem[] | undefined
+): StreamingSubtitleSource {
+  if (Array.isArray(events) && events.length > 0) {
+    return { kind: "events", events };
+  }
+  if (Array.isArray(items) && items.length > 0) {
+    return { kind: "items", items };
+  }
+  return { kind: "raw" };
+}
+
 export function createStreamingSubtitleParser(
   options: CreateStreamingSubtitleParserOptions = {}
 ): StreamingSubtitleParser {
@@ -67,9 +85,13 @@ export function createStreamingSubtitleParser(
     onCueReady
   } = options;
 
-  const hasEvents = Array.isArray(events) && events.length > 0;
-  const hasItems = !hasEvents && Array.isArray(items) && items.length > 0;
-  const maxItemCount = hasEvents ? events!.length : hasItems ? items!.length : undefined;
+  const source = resolveStreamingSubtitleSource(events, items);
+  const maxItemCount =
+    source.kind === "events"
+      ? source.events.length
+      : source.kind === "items"
+        ? source.items.length
+        : undefined;
   const emittedKeys = options.emittedKeys ?? new Set<string>();
 
   let decoder = new TextDecoder("utf-8");
@@ -181,19 +203,30 @@ export function createStreamingSubtitleParser(
     let text: string;
     const rawText = String(obj.text ?? "").trim();
 
-    if (hasEvents) {
-      const slice = events!.slice(startIndex, endIndex + 1);
-      from = events![startIndex].startMs / 1000;
-      to = events![endIndex].endMs / 1000;
-      text = joinEventsSliceText(slice, sourceLang) || rawText;
-    } else if (hasItems) {
-      from = Number(items![startIndex]?.from) || 0;
-      to = Number(items![endIndex]?.to) || 0;
-      text = String(items![startIndex]?.content ?? rawText).trim();
-    } else {
-      from = Number(obj.from) || 0;
-      to = Number(obj.to) || 0;
-      text = rawText;
+    switch (source.kind) {
+      case "events": {
+        const slice = source.events.slice(startIndex, endIndex + 1);
+        from = source.events[startIndex].startMs / 1000;
+        to = source.events[endIndex].endMs / 1000;
+        text = joinEventsSliceText(slice, sourceLang) || rawText;
+        break;
+      }
+      case "items": {
+        from = Number(source.items[startIndex]?.from) || 0;
+        to = Number(source.items[endIndex]?.to) || 0;
+        text = String(source.items[startIndex]?.content ?? rawText).trim();
+        break;
+      }
+      case "raw": {
+        from = Number(obj.from) || 0;
+        to = Number(obj.to) || 0;
+        text = rawText;
+        break;
+      }
+      default: {
+        const _exhaustive: never = source;
+        return _exhaustive;
+      }
     }
 
     const explicitTranslation = String(obj.translation ?? "").trim();

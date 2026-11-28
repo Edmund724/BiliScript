@@ -142,15 +142,33 @@ export interface TranslatedSubtitleTrackRecord {
   updatedAt: number;
 }
 
-export interface SubtitleTrackRow {
+interface SubtitleTrackRowBase {
   trackId: string;
   pageId: string;
-  tier: SubtitleTrackTier;
   key: string;
-  data: RawSubtitleTrackRecord | SegmentedSubtitleTrackRecord | TranslatedSubtitleTrackRecord;
   estimatedBytes: number;
   updatedAt: number;
 }
+
+export type RawSubtitleTrackRow = SubtitleTrackRowBase & {
+  tier: "raw";
+  data: RawSubtitleTrackRecord;
+};
+
+export type SegmentedSubtitleTrackRow = SubtitleTrackRowBase & {
+  tier: "segmented";
+  data: SegmentedSubtitleTrackRecord;
+};
+
+export type TranslatedSubtitleTrackRow = SubtitleTrackRowBase & {
+  tier: "translated";
+  data: TranslatedSubtitleTrackRecord;
+};
+
+export type SubtitleTrackRow =
+  | RawSubtitleTrackRow
+  | SegmentedSubtitleTrackRow
+  | TranslatedSubtitleTrackRow;
 
 export interface SubtitlePageHeaderRecord {
   id: string;
@@ -805,14 +823,138 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
   return header;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isSubtitleTrackStorageKind(value: unknown): value is SubtitleTrackStorageKind {
+  return value === "manual-cc" || value === "bili-ai" || value === "youtube-auto" || value === "asr";
+}
+
+function isRawSubtitleTrackRecord(value: unknown): value is RawSubtitleTrackRecord {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.trackKey !== "string" || !Array.isArray(value.items) || !isFiniteNumber(value.updatedAt)) {
+    return false;
+  }
+  if (value.lang !== undefined && typeof value.lang !== "string") return false;
+  if (value.kind !== undefined && !isSubtitleTrackStorageKind(value.kind)) return false;
+  return true;
+}
+
+function isSegmentedSubtitleTrackRecord(value: unknown): value is SegmentedSubtitleTrackRecord {
+  if (!isPlainObject(value)) return false;
+  return (
+    typeof value.key === "string" &&
+    typeof value.trackKey === "string" &&
+    typeof value.segmentationSig === "string" &&
+    Array.isArray(value.items) &&
+    isFiniteNumber(value.updatedAt)
+  );
+}
+
+function isTranslatedSubtitleTrackRecord(value: unknown): value is TranslatedSubtitleTrackRecord {
+  if (!isPlainObject(value)) return false;
+  if (
+    typeof value.key !== "string" ||
+    typeof value.sourceTrackKey !== "string" ||
+    typeof value.targetLang !== "string" ||
+    typeof value.translationSig !== "string" ||
+    !Array.isArray(value.items) ||
+    !isFiniteNumber(value.updatedAt)
+  ) {
+    return false;
+  }
+  if (value.mode !== undefined && value.mode !== "boundary-v3" && value.mode !== "cc-json") {
+    return false;
+  }
+  return true;
+}
+
+function isSubtitleTrackRow(value: unknown): value is SubtitleTrackRow {
+  if (!isPlainObject(value)) return false;
+  if (
+    typeof value.trackId !== "string" ||
+    typeof value.pageId !== "string" ||
+    typeof value.key !== "string" ||
+    !isFiniteNumber(value.estimatedBytes) ||
+    !isFiniteNumber(value.updatedAt)
+  ) {
+    return false;
+  }
+  switch (value.tier) {
+    case "raw":
+      return isRawSubtitleTrackRecord(value.data);
+    case "segmented":
+      return isSegmentedSubtitleTrackRecord(value.data);
+    case "translated":
+      return isTranslatedSubtitleTrackRecord(value.data);
+    default:
+      return false;
+  }
+}
+
+function isSubtitleTrackRowOfTier<T extends SubtitleTrackTier>(
+  value: unknown,
+  tier: T
+): value is Extract<SubtitleTrackRow, { tier: T }> {
+  return isSubtitleTrackRow(value) && value.tier === tier;
+}
+
+function buildMigratedTrackRow(
+  pageId: string,
+  tier: SubtitleTrackTier,
+  key: string,
+  trackVal: unknown,
+  fallbackUpdatedAt: number
+): SubtitleTrackRow | null {
+  if (!isPlainObject(trackVal)) return null;
+  const updatedAt = Number(trackVal.updatedAt) || fallbackUpdatedAt;
+  const candidate = isFiniteNumber(trackVal.updatedAt) ? trackVal : { ...trackVal, updatedAt };
+  const trackId = buildSubtitleTrackId(pageId, tier, key);
+  switch (tier) {
+    case "raw":
+      return isRawSubtitleTrackRecord(candidate)
+        ? { trackId, pageId, tier: "raw", key, data: candidate, estimatedBytes: 0, updatedAt }
+        : null;
+    case "segmented":
+      return isSegmentedSubtitleTrackRecord(candidate)
+        ? { trackId, pageId, tier: "segmented", key, data: candidate, estimatedBytes: 0, updatedAt }
+        : null;
+    case "translated":
+      return isTranslatedSubtitleTrackRecord(candidate)
+        ? { trackId, pageId, tier: "translated", key, data: candidate, estimatedBytes: 0, updatedAt }
+        : null;
+    default: {
+      const _exhaustive: never = tier;
+      return _exhaustive;
+    }
+  }
+}
+
 function assemblePageRecord(header: SubtitlePageHeaderRecord, tracks: readonly SubtitleTrackRow[]): SubtitlePageRecord {
   const rawTracks: Record<string, RawSubtitleTrackRecord> = {};
   const segmentedTracks: Record<string, SegmentedSubtitleTrackRecord> = {};
   const translatedTracks: Record<string, TranslatedSubtitleTrackRecord> = {};
   for (const row of tracks) {
-    if (row.tier === "raw") rawTracks[row.key] = row.data as RawSubtitleTrackRecord;
-    else if (row.tier === "segmented") segmentedTracks[row.key] = row.data as SegmentedSubtitleTrackRecord;
-    else if (row.tier === "translated") translatedTracks[row.key] = row.data as TranslatedSubtitleTrackRecord;
+    switch (row.tier) {
+      case "raw":
+        rawTracks[row.key] = row.data;
+        break;
+      case "segmented":
+        segmentedTracks[row.key] = row.data;
+        break;
+      case "translated":
+        translatedTracks[row.key] = row.data;
+        break;
+      default: {
+        const _exhaustive: never = row;
+        void _exhaustive;
+      }
+    }
   }
   return {
     id: header.id,
@@ -1441,6 +1583,7 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
     const pageId = String(raw?.id || buildSubtitlePageId(bvid, cid)).trim();
     if (pageId && bvid && cid) {
       const trackIndex: Record<string, number> = {};
+      const fallbackUpdatedAt = Number(raw.updatedAt) || nowTs;
       for (const [tier, mapVal] of [
         ["raw", raw.rawTracks],
         ["segmented", raw.segmentedTracks],
@@ -1448,20 +1591,12 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
       ] as const) {
         if (!mapVal || typeof mapVal !== "object" || Array.isArray(mapVal)) continue;
         for (const [k, trackVal] of Object.entries(mapVal as Record<string, unknown>)) {
-          if (!k || !trackVal || typeof trackVal !== "object") continue;
-          const trackId = buildSubtitleTrackId(pageId, tier, k);
-          const row: SubtitleTrackRow = {
-            trackId,
-            pageId,
-            tier,
-            key: k,
-            data: trackVal as SubtitleTrackRow["data"],
-            estimatedBytes: 0,
-            updatedAt: Number((trackVal as { updatedAt?: unknown }).updatedAt) || Number(raw.updatedAt) || nowTs
-          };
+          if (!k) continue;
+          const row = buildMigratedTrackRow(pageId, tier, k, trackVal, fallbackUpdatedAt);
+          if (!row) continue;
           row.estimatedBytes = estimateRecordBytes(row);
           tracksStore.put(row);
-          trackIndex[trackId] = row.estimatedBytes;
+          trackIndex[row.trackId] = row.estimatedBytes;
         }
       }
       const header: SubtitlePageHeaderRecord = {
@@ -1782,11 +1917,14 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     );
   }
 
-  async function writeSingleTrack(
+  async function writeSingleTrack<T extends SubtitleTrackTier>(
     ctx: SubtitleStoreWriteContext,
-    tier: SubtitleTrackTier,
+    tier: T,
     trackKey: string,
-    buildNext: (existing: SubtitleTrackRow | null, ts: number) => SubtitleTrackRow | null
+    buildNext: (
+      existing: Extract<SubtitleTrackRow, { tier: T }> | null,
+      ts: number
+    ) => Extract<SubtitleTrackRow, { tier: T }> | null
   ): Promise<SubtitleStoreWriteResult> {
     return enqueue(async () => {
       const pageId = buildSubtitlePageId(ctx.bvid, ctx.cid);
@@ -1810,7 +1948,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             const prevHeader = normalizePageHeader(rawHeader);
             const existed = Boolean(prevHeader);
             const prevPageBytes = prevHeader?.estimatedBytes ?? 0;
-            const existingTrack = rawTrack ? (rawTrack as SubtitleTrackRow) : null;
+            const existingTrack = isSubtitleTrackRowOfTier(rawTrack, tier) ? rawTrack : null;
             const nextTrack = buildNext(existingTrack, ts);
             const header: SubtitlePageHeaderRecord = prevHeader
               ? { ...prevHeader, trackIndex: { ...prevHeader.trackIndex } }
@@ -1890,10 +2028,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const removedKeys: string[] = [];
         const toDelete: string[] = [];
         await walkCursor(tracksStore.index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId, (c) => {
-          const row = c.value as SubtitleTrackRow;
-          if (predicate(row)) {
-            toDelete.push(row.trackId);
-            removedKeys.push(row.key);
+          if (isSubtitleTrackRow(c.value) && predicate(c.value)) {
+            toDelete.push(c.value.trackId);
+            removedKeys.push(c.value.key);
           }
         });
         if (removedKeys.length === 0) return [];
@@ -1981,7 +2118,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const tracks = await collectCursor(
             tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID),
             pageId,
-            (v) => (v as SubtitleTrackRow) || null
+            (v) => (isSubtitleTrackRow(v) ? v : null)
           );
           return assemblePageRecord(header, tracks);
         });
@@ -1994,7 +2131,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const idx = tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID);
           const pages: SubtitlePageRecord[] = [];
           for (const h of headers) {
-            const tracks = await collectCursor(idx, h.id, (v) => (v as SubtitleTrackRow) || null);
+            const tracks = await collectCursor(idx, h.id, (v) => (isSubtitleTrackRow(v) ? v : null));
             pages.push(assemblePageRecord(h, tracks));
           }
           return pages;
@@ -2010,7 +2147,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const row = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
           idbReq(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).get(buildSubtitleTrackId(pageId, "raw", key)))
         );
-        const items = ((row as SubtitleTrackRow | undefined)?.data as RawSubtitleTrackRecord | undefined)?.items;
+        const items = isSubtitleTrackRowOfTier(row, "raw") ? row.data.items : undefined;
         if (!Array.isArray(items) || items.length === 0) return null;
         await touchPageLastUsed(pageId);
         return items.map((item) => ({ ...item }));
@@ -2049,7 +2186,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const row = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
           idbReq(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).get(buildSubtitleTrackId(pageId, "segmented", mapKey)))
         );
-        const items = ((row as SubtitleTrackRow | undefined)?.data as SegmentedSubtitleTrackRecord | undefined)?.items;
+        const items = isSubtitleTrackRowOfTier(row, "segmented") ? row.data.items : undefined;
         if (!Array.isArray(items) || items.length === 0) return null;
         await touchPageLastUsed(pageId);
         return items.map((item) => ({ ...item }));
@@ -2090,17 +2227,16 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         let hit: TranslatedSubtitleTrackRecord | undefined;
         if (translationSig) {
           const exactKey = buildTranslatedTrackMapKey(cleanSource, cleanLang, translationSig);
-          const exactRow = (await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
+          const exactRow = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
             idbReq(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).get(buildSubtitleTrackId(pageId, "translated", exactKey)))
-          )) as SubtitleTrackRow | undefined;
-          if (exactRow?.tier === "translated") {
-            hit = exactRow.data as TranslatedSubtitleTrackRecord;
+          );
+          if (isSubtitleTrackRowOfTier(exactRow, "translated")) {
+            hit = exactRow.data;
           } else {
             const entries = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
-              collectCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId, (v) => {
-                const r = v as SubtitleTrackRow;
-                return r?.tier === "translated" ? (r.data as TranslatedSubtitleTrackRecord) : null;
-              })
+              collectCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId, (v) =>
+                isSubtitleTrackRowOfTier(v, "translated") ? v.data : null
+              )
             );
             const hasExplicit = entries.some(
               (e) => e.sourceTrackKey === cleanSource && e.targetLang === cleanLang && e.translationSig !== "legacy"
@@ -2113,10 +2249,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         } else {
           const candidates = await withTx(SUBTITLE_TRACKS_IDB_STORE, "readonly", (tx) =>
             collectCursor(tx.objectStore(SUBTITLE_TRACKS_IDB_STORE).index(SUBTITLE_TRACKS_INDEX_PAGE_ID), pageId, (v) => {
-              const r = v as SubtitleTrackRow;
-              if (r?.tier !== "translated") return null;
-              const d = r.data as TranslatedSubtitleTrackRecord;
-              return d.sourceTrackKey === cleanSource && d.targetLang === cleanLang ? d : null;
+              if (!isSubtitleTrackRowOfTier(v, "translated")) return null;
+              return v.data.sourceTrackKey === cleanSource && v.data.targetLang === cleanLang ? v.data : null;
             })
           );
           candidates.sort(
@@ -2147,7 +2281,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         mapKey,
         (existing, ts) => {
           const merged = mergeTranslatedItems(
-            (existing?.data as TranslatedSubtitleTrackRecord | undefined)?.items ?? [],
+            existing?.data.items ?? [],
             sanitizedIncoming,
             replaceRange
           );
@@ -2182,7 +2316,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const removed = await deleteTracksForPage(pageId, (row) => {
           if (tier === "rawTracks") return row.tier === "raw" && row.key === cleanKey;
           if (tier === "translatedTracks") return row.tier === "translated" && row.key === cleanKey;
-          return row.tier === "segmented" && (row.key === cleanKey || (row.data as SegmentedSubtitleTrackRecord).trackKey === cleanKey);
+          return row.tier === "segmented" && (row.key === cleanKey || row.data.trackKey === cleanKey);
         });
         return removed.length > 0;
       }),
@@ -2199,7 +2333,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             return true;
           }
           if (row.tier === "segmented") {
-            const segTrackKey = (row.data as SegmentedSubtitleTrackRecord).trackKey;
+            const segTrackKey = row.data.trackKey;
             if (isAsrVariantSourceKey(segTrackKey) && segTrackKey !== keepTrackKey) return true;
           }
           return false;
@@ -2214,7 +2348,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         if (!pageId) return [];
         return deleteTracksForPage(
           pageId,
-          (row) => row.tier === "translated" && (!sourceTrackKey || (row.data as TranslatedSubtitleTrackRecord).sourceTrackKey === sourceTrackKey)
+          (row) => row.tier === "translated" && (!sourceTrackKey || row.data.sourceTrackKey === sourceTrackKey)
         );
       }),
 

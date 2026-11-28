@@ -30,17 +30,46 @@ export type ReaderOverviewPhase =
   | "empty"
   | "cancelled";
 
-export interface ReaderOverviewSnapshot {
-  readonly phase: ReaderOverviewPhase;
-  readonly analysis: OverviewAnalysis | null;
+interface ReaderOverviewSnapshotBase {
   readonly aiChapters: boolean;
-  readonly progressText: string;
-  readonly errorText: string;
-  readonly stripText: string;
   readonly generatedFor: string;
   readonly autoGenerate?: boolean;
   readonly sections?: OverviewAiSections;
 }
+
+export type ReaderOverviewSnapshot =
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "idle";
+      readonly analysis: null;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "empty";
+      readonly analysis: null;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "generating";
+      readonly analysis: OverviewAnalysis | null;
+      readonly progressText: string;
+      readonly stripText: string;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "ready";
+      readonly analysis: OverviewAnalysis;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "partial";
+      readonly analysis: OverviewAnalysis;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "error";
+      readonly analysis: OverviewAnalysis | null;
+      readonly errorText: string;
+    })
+  | (ReaderOverviewSnapshotBase & {
+      readonly phase: "cancelled";
+      readonly analysis: OverviewAnalysis | null;
+      readonly errorText: string;
+    });
 
 export interface ReaderOverviewCoordinator {
   trigger(options?: { forceRefresh?: boolean; manual?: boolean }): Promise<void>;
@@ -94,15 +123,53 @@ export interface CreateOverviewCoordinatorDeps {
   clearInterval: typeof clearInterval;
 }
 
-interface ReaderOverviewInternalState {
-  phase: ReaderOverviewPhase;
-  analysis: OverviewAnalysis | null;
-  aiChapters: boolean;
-  progressText: string;
-  errorText: string;
-  generatedFor: string;
-  inflight: Promise<void> | null;
-}
+type ReaderOverviewInternalState =
+  | {
+      phase: "idle";
+      analysis: null;
+      aiChapters: boolean;
+      generatedFor: "";
+    }
+  | {
+      phase: "empty";
+      analysis: null;
+      aiChapters: boolean;
+      generatedFor: "";
+    }
+  | {
+      phase: "generating";
+      analysis: OverviewAnalysis | null;
+      aiChapters: boolean;
+      progressText: string;
+      generatedFor: string;
+      inflight: Promise<void> | null;
+    }
+  | {
+      phase: "ready";
+      analysis: OverviewAnalysis;
+      aiChapters: boolean;
+      generatedFor: string;
+    }
+  | {
+      phase: "partial";
+      analysis: OverviewAnalysis;
+      aiChapters: boolean;
+      generatedFor: string;
+    }
+  | {
+      phase: "error";
+      analysis: OverviewAnalysis | null;
+      aiChapters: boolean;
+      errorText: string;
+      generatedFor: string;
+    }
+  | {
+      phase: "cancelled";
+      analysis: OverviewAnalysis | null;
+      aiChapters: boolean;
+      errorText: string;
+      generatedFor: string;
+    };
 
 interface ReaderOverviewInflightAbort {
   key: string;
@@ -116,14 +183,11 @@ const WAIT_NOTE_THRESHOLD_MS = 10_000;
 export function createOverviewCoordinator(
   deps: CreateOverviewCoordinatorDeps
 ): ReaderOverviewCoordinator {
-  const overview: ReaderOverviewInternalState = {
+  let overview: ReaderOverviewInternalState = {
     phase: "idle",
     analysis: null,
     aiChapters: false,
-    progressText: "",
-    errorText: "",
-    generatedFor: "",
-    inflight: null
+    generatedFor: ""
   };
 
   let inflightAbort: ReaderOverviewInflightAbort | null = null;
@@ -138,7 +202,7 @@ export function createOverviewCoordinator(
     return JSON.stringify({
       phase: overview.phase,
       analysis: overview.analysis,
-      errorText: overview.errorText
+      errorText: overview.phase === "error" || overview.phase === "cancelled" ? overview.errorText : ""
     });
   }
 
@@ -242,17 +306,23 @@ export function createOverviewCoordinator(
 
   function clearOverviewProduct(phase: "empty" | "idle"): void {
     stopWaitTicker();
-    overview.phase = phase;
-    overview.analysis = null;
-    overview.generatedFor = "";
-    overview.progressText = "";
-    overview.errorText = "";
+    overview = {
+      phase,
+      analysis: null,
+      aiChapters: overview.aiChapters,
+      generatedFor: ""
+    };
   }
 
-  function clearOverviewToCancelled(): void {
-    overview.phase = "cancelled";
-    overview.progressText = "";
-    overview.errorText = "";
+  function clearOverviewToCancelled(errorText = ""): void {
+    stopWaitTicker();
+    overview = {
+      phase: "cancelled",
+      analysis: overview.analysis,
+      aiChapters: overview.aiChapters,
+      errorText,
+      generatedFor: overview.generatedFor
+    };
   }
 
   function markEmptyPhase(): void {
@@ -291,8 +361,8 @@ export function createOverviewCoordinator(
     return `正在等待平台响应…（已等待 ${Math.floor(waitedMs / 1000)} 秒）`;
   }
 
-  function stripText(): string {
-    return overview.progressText || waitingNoteText();
+  function generatingStripText(progressText: string): string {
+    return progressText || waitingNoteText();
   }
 
   function stopWaitTicker(): void {
@@ -306,7 +376,7 @@ export function createOverviewCoordinator(
     if (!deps.isReadingViewOpen() || overview.phase !== "generating") {
       return;
     }
-    const text = stripText();
+    const text = generatingStripText(overview.progressText);
     if (!updateGeneratingStripText(text)) {
       renderReadingOverviewNow();
     }
@@ -331,9 +401,7 @@ export function createOverviewCoordinator(
       return;
     }
     cancelRequested = true;
-    stopWaitTicker();
     inflightAbort?.controller.abort();
-    overview.inflight = null;
     clearOverviewToCancelled();
     renderIfOpen();
     notifyOverviewChanged();
@@ -352,15 +420,16 @@ export function createOverviewCoordinator(
       if (!cached || currentOverviewKey() !== clipKey || overview.phase === "generating") {
         return;
       }
-      overview.generatedFor = clipKey;
-      overview.aiChapters = sections.chapters && currentChapterSource().kind === "auto";
-      overview.analysis = cached;
-      overview.phase =
+      const phase =
         (Array.isArray(cached.failedRanges) && cached.failedRanges.length > 0) || cached.summaryFailed
           ? "partial"
           : "ready";
-      overview.progressText = "";
-      overview.errorText = "";
+      overview = {
+        phase,
+        analysis: cached,
+        aiChapters: sections.chapters && currentChapterSource().kind === "auto",
+        generatedFor: clipKey
+      };
       renderIfOpen();
       notifyOverviewChanged();
     } catch {
@@ -371,7 +440,11 @@ export function createOverviewCoordinator(
     { forceRefresh = false, manual = false }: { forceRefresh?: boolean; manual?: boolean } = {}
   ): Promise<void> {
     const config = currentOverviewConfig();
-    if (overview.inflight && overview.generatedFor === currentOverviewKey()) {
+    if (
+      overview.phase === "generating" &&
+      overview.inflight &&
+      overview.generatedFor === currentOverviewKey()
+    ) {
       return overview.inflight;
     }
     if (getClipBody().length === 0) {
@@ -417,19 +490,24 @@ export function createOverviewCoordinator(
     }
     cancelRequested = false;
     taskEpoch += 1;
-    overview.generatedFor = clipKey;
-    overview.aiChapters = config.sections.chapters && currentChapterSource().kind === "auto";
-    overview.phase = "generating";
-    overview.progressText = "";
-    overview.errorText = "";
+    overview = {
+      phase: "generating",
+      analysis: overview.analysis,
+      aiChapters: config.sections.chapters && currentChapterSource().kind === "auto",
+      progressText: "",
+      generatedFor: clipKey,
+      inflight: null
+    };
     startWaitTicker();
     renderIfOpen();
     notifyOverviewChanged();
 
     const run = startOverviewRun(clipKey, forceRefresh, slot, config.sections);
-    overview.inflight = run;
+    if (overview.phase === "generating") {
+      overview.inflight = run;
+    }
     const cleanup = () => {
-      if (overview.inflight === run) {
+      if (overview.phase === "generating" && overview.inflight === run) {
         overview.inflight = null;
       }
       stopWaitTicker();
@@ -479,13 +557,17 @@ export function createOverviewCoordinator(
       if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
         return;
       }
-      overview.analysis = analysis;
-      overview.phase =
+      stopWaitTicker();
+      const phase =
         (Array.isArray(analysis.failedRanges) && analysis.failedRanges.length > 0) || analysis.summaryFailed
           ? "partial"
           : "ready";
-      overview.progressText = "";
-      overview.errorText = "";
+      overview = {
+        phase,
+        analysis,
+        aiChapters: overview.aiChapters,
+        generatedFor: clipKey
+      };
       renderIfOpen();
       notifyOverviewChanged();
     } catch (error) {
@@ -494,10 +576,9 @@ export function createOverviewCoordinator(
       }
       if (isCancelledError(error) || isAbortedMarkerError(error)) {
         if (cancelRequested || isCancelledError(error)) {
-          clearOverviewToCancelled();
-          if (isCancelledError(error) && !cancelRequested) {
-            overview.errorText = "费用确认已取消，未生成全片概览";
-          }
+          clearOverviewToCancelled(
+            isCancelledError(error) && !cancelRequested ? "费用确认已取消，未生成全片概览" : ""
+          );
           renderIfOpen();
           notifyOverviewChanged();
           return;
@@ -507,9 +588,14 @@ export function createOverviewCoordinator(
         notifyOverviewChanged();
         return;
       }
-      overview.phase = "error";
-      overview.errorText = getErrorMessage(error, "概览生成失败");
-      overview.progressText = "";
+      stopWaitTicker();
+      overview = {
+        phase: "error",
+        analysis: overview.analysis,
+        aiChapters: overview.aiChapters,
+        errorText: getErrorMessage(error, "概览生成失败"),
+        generatedFor: overview.generatedFor
+      };
       renderIfOpen();
       notifyOverviewChanged();
     }
@@ -519,13 +605,12 @@ export function createOverviewCoordinator(
     stopWaitTicker();
     cancelRequested = false;
     pendingManualOverview = false;
-    overview.phase = "idle";
-    overview.analysis = null;
-    overview.aiChapters = false;
-    overview.progressText = "";
-    overview.errorText = "";
-    overview.generatedFor = "";
-    overview.inflight = null;
+    overview = {
+      phase: "idle",
+      analysis: null,
+      aiChapters: false,
+      generatedFor: ""
+    };
     notifyOverviewChanged();
   }
 
@@ -537,17 +622,48 @@ export function createOverviewCoordinator(
   function getReaderOverviewSnapshot(): ReaderOverviewSnapshot {
     syncOverviewPhaseToClip();
     const config = currentOverviewConfig();
-    return {
-      phase: overview.phase,
-      analysis: overview.analysis,
+    const base = {
       aiChapters: overview.aiChapters,
-      progressText: overview.progressText,
-      errorText: overview.errorText,
-      stripText: stripText(),
       generatedFor: overview.generatedFor,
       autoGenerate: config.autoGenerate,
       sections: config.sections
     };
+    switch (overview.phase) {
+      case "idle":
+        return { ...base, phase: "idle", analysis: null };
+      case "empty":
+        return { ...base, phase: "empty", analysis: null };
+      case "generating":
+        return {
+          ...base,
+          phase: "generating",
+          analysis: overview.analysis,
+          progressText: overview.progressText,
+          stripText: generatingStripText(overview.progressText)
+        };
+      case "ready":
+        return { ...base, phase: "ready", analysis: overview.analysis };
+      case "partial":
+        return { ...base, phase: "partial", analysis: overview.analysis };
+      case "error":
+        return {
+          ...base,
+          phase: "error",
+          analysis: overview.analysis,
+          errorText: overview.errorText
+        };
+      case "cancelled":
+        return {
+          ...base,
+          phase: "cancelled",
+          analysis: overview.analysis,
+          errorText: overview.errorText
+        };
+      default: {
+        const _exhaustive: never = overview;
+        return _exhaustive;
+      }
+    }
   }
 
   function ensureReaderOverviewTab(): void {

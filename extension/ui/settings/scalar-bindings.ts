@@ -1,7 +1,7 @@
-import { DEFAULT_SETTINGS, type DetachedWindowMode, type KnownSettingKey, type Settings } from "../../core/defaults.js";
+import { DEFAULT_SETTINGS, type DetachedWindowMode, type KnownSettingKey, type KnownSettings, type Settings } from "../../core/defaults.js";
 import { normalizeSettingField } from "../../core/settings-store.js";
 import { state } from "../../core/state.js";
-import type { ReaderThemeMode } from "../../core/validators.js";
+import { normalizeReaderTheme } from "../../core/validators.js";
 import {
   applyLiveAudioSettings,
   persistLiveAudioSettings,
@@ -44,18 +44,93 @@ export const persistLiveAudioField: ScalarFieldPersist = (patch) =>
 export const persistChatDisplayField: ScalarFieldPersist = (patch) =>
   persistChatDisplaySettings(patch as ChatDisplaySettingsPatch);
 
-export interface SelectFieldBinding<K extends KnownSettingKey = KnownSettingKey> {
-  readonly kind: "select";
+export type StringSettingKey = {
+  [K in KnownSettingKey]: KnownSettings[K] extends string ? K : never;
+}[KnownSettingKey];
+
+export interface SelectFieldChange {
+  readonly value: string;
+  readonly patch: Record<string, unknown>;
+  readonly apply: () => void;
+  readonly notifyChange: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+  readonly notifySaved: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+}
+
+export interface SelectFieldSpec<
+  K extends StringSettingKey = StringSettingKey,
+  V extends KnownSettings[K] = KnownSettings[K]
+> {
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
-  readonly normalize?: (value: unknown) => Settings[K] & string;
+  readonly normalize?: (value: unknown) => V;
   readonly readFromSettings?: (settings: Partial<Settings>) => unknown;
   readonly commitExtras?: () => Record<string, unknown>;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
-  readonly onApply?: (val: Settings[K] & string) => void;
-  readonly onChange?: (val: Settings[K] & string, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
-  readonly onSaved?: (val: Settings[K] & string, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+  readonly onApply?: (val: V) => void;
+  readonly onChange?: (val: V, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+  readonly onSaved?: (val: V, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
+}
+
+export interface SelectFieldBinding {
+  readonly kind: "select";
+  readonly key: StringSettingKey;
+  readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
+  readonly normalize: (value: unknown) => string;
+  readonly readFromSettings?: (settings: Partial<Settings>) => unknown;
+  readonly commitExtras?: () => Record<string, unknown>;
+  readonly patchState?: boolean;
+  readonly watchSync?: boolean;
+  readonly prepareChange: (rawValue: unknown) => SelectFieldChange;
+}
+
+function buildSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
+  spec: Omit<SelectFieldSpec<K, V>, "normalize">,
+  normalize: (value: unknown) => V
+): SelectFieldBinding {
+  return {
+    kind: "select",
+    key: spec.key,
+    getElement: spec.getElement,
+    normalize,
+    readFromSettings: spec.readFromSettings,
+    commitExtras: spec.commitExtras,
+    patchState: spec.patchState,
+    watchSync: spec.watchSync,
+    prepareChange: (rawValue) => {
+      const val = normalize(rawValue);
+      return {
+        value: val,
+        patch: { [spec.key]: val, ...(spec.commitExtras?.() ?? {}) },
+        apply: () => {
+          spec.onApply?.(val);
+        },
+        notifyChange: (hooks, elements) => {
+          spec.onChange?.(val, hooks, elements);
+        },
+        notifySaved: (hooks, elements) => {
+          spec.onSaved?.(val, hooks, elements);
+        }
+      };
+    }
+  };
+}
+
+export function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
+  spec: SelectFieldSpec<K, V> & { readonly normalize: (value: unknown) => V }
+): SelectFieldBinding;
+export function defineSelectBinding<K extends StringSettingKey>(
+  spec: SelectFieldSpec<K, KnownSettings[K]> & { readonly normalize?: undefined }
+): SelectFieldBinding;
+export function defineSelectBinding<K extends StringSettingKey, V extends KnownSettings[K]>(
+  spec:
+    | (SelectFieldSpec<K, V> & { readonly normalize: (value: unknown) => V })
+    | (SelectFieldSpec<K, KnownSettings[K]> & { readonly normalize?: undefined })
+): SelectFieldBinding {
+  if (spec.normalize) {
+    return buildSelectBinding(spec, spec.normalize);
+  }
+  return buildSelectBinding(spec, (value) => normalizeSettingField(spec.key, value));
 }
 
 export interface ToggleFieldBinding<K extends KnownSettingKey = KnownSettingKey> {
@@ -114,13 +189,11 @@ export function normalizeScalarBindingValue(binding: ScalarFieldBinding, value: 
 }
 
 export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "downloadFormat",
     getElement: (el) => el.downloadFormat
-  },
-  {
-    kind: "select",
+  }),
+  defineSelectBinding({
     key: "noteExportTarget",
     getElement: (el) => el.noteExportTarget,
     watchSync: true,
@@ -132,7 +205,7 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
         void hooks.onDownloadsPermissionNeeded?.(elements);
       }
     }
-  },
+  }),
   {
     kind: "debounced-text",
     key: "noteDownloadSubdir",
@@ -144,12 +217,11 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       }
     }
   },
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "notePromptPreset",
     getElement: (el) => el.notePromptPreset,
     watchSync: true
-  },
+  }),
   {
     kind: "debounced-text",
     key: "noteCustomPrompt",
@@ -180,32 +252,29 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.obsidianFolder,
     watchSync: true
   },
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "subtitleSegmentationStrategy",
     getElement: (el) => el.subtitleSegmentationStrategy
-  },
-  {
-    kind: "select",
+  }),
+  defineSelectBinding({
     key: "bilingualDisplayOrder",
     getElement: (el) => el.bilingualDisplayOrder,
     watchSync: true
-  },
+  }),
   {
     kind: "debounced-text",
     key: "subtitleTranslateGlossary",
     getElement: (el) => el.subtitleTranslateGlossary,
     watchSync: true
   },
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "readerTheme",
     getElement: (el) => el.readerTheme,
+    normalize: normalizeReaderTheme,
     readFromSettings: (settings) => resolveReaderThemeMode(settings),
     commitExtras: () => ({ readerThemeUserSet: true }),
     watchSync: true,
-    onApply: (val) => {
-      const mode = val as ReaderThemeMode;
+    onApply: (mode) => {
       const resolved = resolveEffectiveTheme(mode);
       state.reader?.setThemeMode?.(mode);
       state.reader?.setTheme?.(resolved);
@@ -216,21 +285,20 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
       });
       applyReadingViewPresentation();
     }
-  },
-  {
-    kind: "select",
+  }),
+  defineSelectBinding({
     key: "readerPalette",
     getElement: (el) => el.readerPalette,
     onApply: (val) => {
       state.reader?.setPalette?.(val);
       writeThemeSnapshot({
-        mode: (state.reader?.readingThemeMode || "bilibili") as ReaderThemeMode,
+        mode: normalizeReaderTheme(state.reader?.readingThemeMode),
         palette: val,
         resolved: state.reader?.readingTheme === "dark" ? "dark" : "light"
       });
       applyReadingViewPresentation();
     }
-  },
+  }),
   {
     kind: "slider",
     key: "readerFontSizeScale",
@@ -279,15 +347,14 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     persist: persistChatDisplayField,
     onPreview: (val) => applyChatDisplaySettings({ speechVoiceVolume: val })
   },
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "detachedWindowMode",
     getElement: (el) => el.detachedWindowMode,
     watchSync: true,
     onChange: (val, hooks, elements) => {
-      hooks.onDetachedWindowModeChanged?.(val as DetachedWindowMode, elements);
+      hooks.onDetachedWindowModeChanged?.(val, elements);
     }
-  },
+  }),
   {
     kind: "toggle",
     key: "includeDateInFilename",
@@ -342,12 +409,11 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "enablePlayerAiQuickAction",
     getElement: (el) => el.enablePlayerAiQuickAction
   },
-  {
-    kind: "select",
+  defineSelectBinding({
     key: "playerAiActionMode",
     getElement: (el) => el.playerAiActionMode,
     watchSync: true
-  },
+  }),
   {
     kind: "debounced-text",
     key: "playerAiQuickPrompt",

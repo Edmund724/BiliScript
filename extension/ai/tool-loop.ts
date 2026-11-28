@@ -217,22 +217,40 @@ export interface ToolLoopHotComment {
 }
 export type FetchHotCommentsFn = () => Promise<ToolLoopHotComment[]>;
 
-export interface ToolStatusPayload {
-  status: "searching" | "done" | "failed" | "cancelled";
+interface ToolStatusPayloadBase {
   query: string;
-  tool?: "web_search" | "capture_video_frame_at_time";
   callId?: string;
-  targetTime?: number;
-  targetTimes?: number[];
-  spanSeconds?: number;
-  resultCount?: number;
-  expectedCount?: number;
-  frames?: CapturedVideoFrame[];
-  platform?: string;
-  sources?: NormalizedSearchResult[];
-  paid?: boolean;
-  paidFallbackNotice?: string;
 }
+
+type ToolStatusNonDone = { status: "searching" } | { status: "failed" } | { status: "cancelled" };
+
+export type ToolStatusPayload =
+  | (ToolStatusPayloadBase & {
+      tool: "capture_video_frame_at_time";
+      targetTime?: number;
+      targetTimes?: number[];
+      spanSeconds?: number;
+    } & ToolStatusNonDone)
+  | (ToolStatusPayloadBase & {
+      tool: "capture_video_frame_at_time";
+      status: "done";
+      targetTime?: number;
+      targetTimes?: number[];
+      spanSeconds?: number;
+      resultCount?: number;
+      expectedCount?: number;
+      frames?: CapturedVideoFrame[];
+    })
+  | (ToolStatusPayloadBase & { tool?: "web_search" } & ToolStatusNonDone)
+  | (ToolStatusPayloadBase & {
+      tool?: "web_search";
+      status: "done";
+      resultCount?: number;
+      platform?: string;
+      sources?: NormalizedSearchResult[];
+      paid?: boolean;
+      paidFallbackNotice?: string;
+    });
 
 export interface ToolLoopRequestProfile
   extends Pick<

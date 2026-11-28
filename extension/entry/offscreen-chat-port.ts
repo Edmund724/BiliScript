@@ -16,7 +16,7 @@ import {
 import type { ChatMsg } from "../ai/ladder.js";
 import type { CapturedVideoFrame, ConversationSummaryAnchor } from "../ai/types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
-import type { ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
@@ -252,7 +252,7 @@ export function attachOffscreenChatPort(
         type: "compact-history-result",
         conversationId,
         ok: false
-      });
+      } satisfies ChatCompactHistoryResultEvent);
       return;
     }
 
@@ -272,7 +272,7 @@ export function attachOffscreenChatPort(
             type: "compact-history-result",
             conversationId,
             ok: false
-          });
+          } satisfies ChatCompactHistoryResultEvent);
           return;
         }
         const apiKey = String(resp.apiKey || "").trim();
@@ -282,7 +282,7 @@ export function attachOffscreenChatPort(
             type: "compact-history-result",
             conversationId,
             ok: false
-          });
+          } satisfies ChatCompactHistoryResultEvent);
           return;
         }
         const runConversationCompaction = await loadCompaction();
@@ -309,7 +309,7 @@ export function attachOffscreenChatPort(
             type: "compact-history-result",
             conversationId,
             ok: false
-          });
+          } satisfies ChatCompactHistoryResultEvent);
           return;
         }
         const patchResult = await patchAnchor({
@@ -331,13 +331,13 @@ export function attachOffscreenChatPort(
           ok: true,
           updated: patchResult.updated,
           ...(resolvedAnchor ? { summaryAnchor: resolvedAnchor } : {})
-        });
+        } satisfies ChatCompactHistoryResultEvent);
       } catch {
         safePostMessage(port, {
           type: "compact-history-result",
           conversationId,
           ok: false
-        });
+        } satisfies ChatCompactHistoryResultEvent);
       }
     });
   }
@@ -345,44 +345,53 @@ export function attachOffscreenChatPort(
   port.onMessage.addListener(async (rawMsg) => {
     const msg = rawMsg as OffscreenChatPortMessage;
     if (!msg) return;
-    if (msg.action === "compact-history") {
-      void handleCompactHistory(msg);
-      return;
-    }
-    if (msg.action === "stop") {
-      abortActiveRequest();
-      return;
-    }
-    if (msg.action === "cost-guard-confirm") {
-      if (pendingCostGuard) {
-        const { resolve, generation } = pendingCostGuard;
-        pendingCostGuard = null;
-        resolve(generation === activeGeneration ? msg.ok !== false : false);
-      }
-      return;
-    }
-    if (msg.action === "video-frame-result") {
-      if (pendingVideoFrame?.requestId === msg.requestId) {
-        const pending = pendingVideoFrame;
-        pendingVideoFrame = null;
-        if (pending.generation !== activeGeneration) {
-          pending.reject(new Error("截图请求已过期"));
-        } else if (msg.error) {
-          pending.reject(new Error(msg.error));
-        } else if (
-          Array.isArray(msg.frames) &&
-          msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
-        ) {
-          pending.resolve(msg.frames);
-        } else if (msg.image?.mime && msg.image.data && Number.isFinite(msg.currentTime)) {
-          pending.resolve({ image: msg.image, currentTime: msg.currentTime! });
-        } else {
-          pending.reject(new Error("截图回执缺少图片或播放时间"));
+    switch (msg.action) {
+      case "compact-history":
+        void handleCompactHistory(msg);
+        return;
+      case "stop":
+        abortActiveRequest();
+        return;
+      case "cost-guard-confirm":
+        if (pendingCostGuard) {
+          const { resolve, generation } = pendingCostGuard;
+          pendingCostGuard = null;
+          resolve(generation === activeGeneration ? msg.ok !== false : false);
         }
+        return;
+      case "video-frame-result":
+        if (pendingVideoFrame?.requestId === msg.requestId) {
+          const pending = pendingVideoFrame;
+          pendingVideoFrame = null;
+          if (pending.generation !== activeGeneration) {
+            pending.reject(new Error("截图请求已过期"));
+          } else if (msg.error) {
+            pending.reject(new Error(msg.error));
+          } else if (
+            Array.isArray(msg.frames) &&
+            msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
+          ) {
+            pending.resolve(msg.frames);
+          } else if (
+            msg.image?.mime &&
+            msg.image.data &&
+            typeof msg.currentTime === "number" &&
+            Number.isFinite(msg.currentTime)
+          ) {
+            pending.resolve({ image: msg.image, currentTime: msg.currentTime });
+          } else {
+            pending.reject(new Error("截图回执缺少图片或播放时间"));
+          }
+        }
+        return;
+      case "chat":
+        break;
+      default: {
+        const _exhaustive: never = msg;
+        void _exhaustive;
+        return;
       }
-      return;
     }
-    if (msg.action !== "chat") return;
 
     const settled = deps.subtitleSlot.settle(msg);
     if (!settled.ok) {
@@ -392,7 +401,7 @@ export function attachOffscreenChatPort(
     let resolvedTranscriptMode: ChatTranscriptMode | undefined;
     const ackedPort = withCachedContextKey<ChatPortMessage>(
       port,
-      settled.contextKey!,
+      settled.contextKey,
       () => resolvedTranscriptMode
     );
 

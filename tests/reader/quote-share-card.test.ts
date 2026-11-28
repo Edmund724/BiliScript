@@ -20,14 +20,11 @@ import { ids } from "../../extension/reader/state.js";
 import type { ReaderOverviewSnapshot } from "../../extension/reader/overview-coordinator.js";
 import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
 
-function makeSnapshot(analysis: OverviewAnalysis | null): ReaderOverviewSnapshot {
+function makeSnapshot(analysis: OverviewAnalysis): ReaderOverviewSnapshot {
   return {
     phase: "ready",
     analysis,
     aiChapters: false,
-    progressText: "",
-    errorText: "",
-    stripText: "",
     generatedFor: ""
   };
 }

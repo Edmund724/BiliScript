@@ -1,7 +1,7 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
-import type { AiContext, CaptureCurrentVideoFrame, ConversationSummaryAnchor, ImagePart } from "../ai/types.js";
+import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 import {
   isCompleteUserTurnBoundary,
@@ -369,160 +369,183 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
       }
     }
-    if (msg.type === "video-frame-cancel") {
-      const controller = pendingVideoFrames.get(msg.requestId);
-      pendingVideoFrames.delete(msg.requestId);
-      controller?.abort();
-      return;
-    }
-    if (msg.type === "video-frame-request") {
-      if (!port) return;
-      const controller = new AbortController();
-      pendingVideoFrames.get(msg.requestId)?.abort();
-      pendingVideoFrames.set(msg.requestId, controller);
-      void (async () => {
-        try {
-          if (!deps.captureCurrentVideoFrame) {
-            throw new Error("当前页面不支持视频截图");
-          }
-          const captureRequest = Array.isArray(msg.times)
-            ? {
-                times: msg.times,
-                ...(msg.spanSeconds !== undefined ? { spanSeconds: msg.spanSeconds } : {}),
-                ...(msg.maxFrames !== undefined ? { maxFrames: msg.maxFrames } : {})
-              }
-            : msg.targetTime;
-          const captureResult = await deps.captureCurrentVideoFrame(captureRequest, controller.signal);
-          if (controller.signal.aborted || pendingVideoFrames.get(msg.requestId) !== controller) return;
-          const capturedCandidates = capturedVideoFramesToCandidates(captureResult);
-          if (capturedCandidates.length > 0) {
-            activeTurnCapturedFrames.push(...capturedCandidates);
-          }
-          port.postMessage({
-            action: "video-frame-result",
-            requestId: msg.requestId,
-            ...(Array.isArray(captureResult)
-              ? { frames: captureResult }
-              : { image: captureResult.image, currentTime: captureResult.currentTime })
-          });
-        } catch (error) {
-          if (controller.signal.aborted) return;
+    switch (msg.type) {
+      case "video-frame-cancel": {
+        const controller = pendingVideoFrames.get(msg.requestId);
+        pendingVideoFrames.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "video-frame-request": {
+        if (!port) return;
+        const controller = new AbortController();
+        pendingVideoFrames.get(msg.requestId)?.abort();
+        pendingVideoFrames.set(msg.requestId, controller);
+        void (async () => {
           try {
+            if (!deps.captureCurrentVideoFrame) {
+              throw new Error("当前页面不支持视频截图");
+            }
+            const captureRequest = Array.isArray(msg.times)
+              ? {
+                  times: msg.times,
+                  ...(msg.spanSeconds !== undefined ? { spanSeconds: msg.spanSeconds } : {}),
+                  ...(msg.maxFrames !== undefined ? { maxFrames: msg.maxFrames } : {})
+                }
+              : msg.targetTime;
+            const captureResult = await deps.captureCurrentVideoFrame(captureRequest, controller.signal);
+            if (controller.signal.aborted || pendingVideoFrames.get(msg.requestId) !== controller) return;
+            const capturedCandidates = capturedVideoFramesToCandidates(captureResult);
+            if (capturedCandidates.length > 0) {
+              activeTurnCapturedFrames.push(...capturedCandidates);
+            }
             port.postMessage({
               action: "video-frame-result",
               requestId: msg.requestId,
-              error: String((error as Error)?.message || error)
+              ...(Array.isArray(captureResult)
+                ? { frames: captureResult }
+                : { image: captureResult.image, currentTime: captureResult.currentTime })
             });
-          } catch {}
-        } finally {
-          if (pendingVideoFrames.get(msg.requestId) === controller) {
-            pendingVideoFrames.delete(msg.requestId);
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            try {
+              port.postMessage({
+                action: "video-frame-result",
+                requestId: msg.requestId,
+                error: String((error as Error)?.message || error)
+              });
+            } catch {}
+          } finally {
+            if (pendingVideoFrames.get(msg.requestId) === controller) {
+              pendingVideoFrames.delete(msg.requestId);
+            }
+          }
+        })();
+        return;
+      }
+      case "reasoning":
+        handleFirstStreamToken();
+        noteBranchOutput(msg.data);
+        activeTurn?.appendThinking(msg.data);
+        return;
+      case "token":
+        handleFirstStreamToken();
+        noteBranchOutput(msg.data);
+        activeTurn?.appendToken(msg.data);
+        return;
+      case "token-batch":
+        handleFirstStreamToken();
+        for (const token of Array.isArray(msg.data) ? msg.data : []) {
+          if (typeof token === "string") {
+            noteBranchOutput(token);
+            activeTurn?.appendToken(token);
           }
         }
-      })();
-      return;
-    }
-    if (msg.type === "reasoning") {
-      handleFirstStreamToken();
-      noteBranchOutput(msg.data);
-      activeTurn?.appendThinking(msg.data);
-    } else if (msg.type === "token") {
-      handleFirstStreamToken();
-      noteBranchOutput(msg.data);
-      activeTurn?.appendToken(msg.data);
-    } else if (msg.type === "token-batch") {
-      handleFirstStreamToken();
-      for (const token of Array.isArray(msg.data) ? msg.data : []) {
-        if (typeof token === "string") {
-          noteBranchOutput(token);
-          activeTurn?.appendToken(token);
+        return;
+      case "stream-reset": {
+        const nextGeneration = typeof msg.generation === "number" ? msg.generation : activeToolGeneration + 1;
+        if (nextGeneration <= activeToolGeneration) {
+          return;
         }
-      }
-    } else if (msg.type === "stream-reset") {
-      const nextGeneration = typeof msg.generation === "number" ? msg.generation : activeToolGeneration + 1;
-      if (nextGeneration <= activeToolGeneration) {
-        return;
-      }
-      activeToolGeneration = nextGeneration;
-      pendingToolMessages = [];
-      turnTruncatedNotice = "";
-      if (activeBranch) {
-        activeBranch.hasNewOutput = false;
-      }
-      activeToolCalls.clear();
-      activeTurn?.reset();
-    } else if (msg.type === "done") {
-      finalizeAssistant(activeTurn);
-    } else if (msg.type === "stopped") {
-      handleAssistantStopped(activeTurn, msg.reason || "已停止生成");
-    } else if (msg.type === "error") {
-      if (msg.code === "subtitle-body-missing") {
-        lastAckedContextKey = null;
-      }
-      const setupErrorClass = classifyOverviewSetupError(msg.error);
-      const setupProviderId = activeTurnProviderId;
-      showAssistantError(activeTurn, msg.error || "未知错误");
-      if (setupErrorClass) {
-        deps.ui.onSetupRequired?.(setupErrorClass, setupProviderId);
-      }
-    } else if (msg.type === "notice") {
-      if (msg.code === "truncated") {
-        turnTruncatedNotice = String(msg.data || "");
-      } else {
-        deps.ui.messagesNotice.show(msg.data, 4000);
-      }
-    } else if (msg.type === "tool-status") {
-      if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
-        return;
-      }
-      const activityId = msg.callId || `${msg.tool || "web_search"}:${msg.query}`;
-      if (msg.status === "searching") {
-        activeToolCalls.add(activityId);
-        clearStreamSlowNoticeTimer();
-        deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
-      } else {
-        activeToolCalls.delete(activityId);
-        if (!activeToolCalls.size && activePort && !streamFirstTokenReceived) {
-          armStreamSlowNoticeTimer();
+        activeToolGeneration = nextGeneration;
+        pendingToolMessages = [];
+        turnTruncatedNotice = "";
+        if (activeBranch) {
+          activeBranch.hasNewOutput = false;
         }
-      }
-      activeTurn?.applySearchStatus(msg);
-    } else if (msg.type === "tool-turn") {
-      if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+        activeToolCalls.clear();
+        activeTurn?.reset();
         return;
       }
-      if (Array.isArray(msg.messages)) {
-        pendingToolMessages.push(
-          ...msg.messages.filter((m) => Boolean(m && typeof m === "object" && typeof (m as { role?: unknown }).role === "string"))
-        );
-      }
-    } else if (msg.type === "cost-guard") {
-      if (deps.isCostGuardEnabled && !deps.isCostGuardEnabled()) {
-        try {
-          port?.postMessage({ action: "cost-guard-confirm", ok: true });
-        } catch {
+      case "done":
+        finalizeAssistant(activeTurn);
+        return;
+      case "stopped":
+        handleAssistantStopped(activeTurn, msg.reason || "已停止生成");
+        return;
+      case "error": {
+        if (msg.code === "subtitle-body-missing") {
+          lastAckedContextKey = null;
+        }
+        const setupErrorClass = classifyOverviewSetupError(msg.error);
+        const setupProviderId = activeTurnProviderId;
+        showAssistantError(activeTurn, msg.error || "未知错误");
+        if (setupErrorClass) {
+          deps.ui.onSetupRequired?.(setupErrorClass, setupProviderId);
         }
         return;
       }
-      const confirmCostGuard =
-        deps.confirmCostGuard ||
-        ((message: string) =>
-          confirmDialog({
-            title: "确认 AI 对话长视频分析",
-            message,
-            confirmText: "继续"
-          }));
-      const replyPort = port;
-      const guardMessage =
-        typeof msg.data?.message === "string" && msg.data.message
-          ? msg.data.message
-          : "当前视频较长，进行「AI 对话」全片分析预计需要多次调用，是否继续？";
-      void Promise.resolve(confirmCostGuard(guardMessage)).then((ok) => {
-        try {
-          replyPort?.postMessage({ action: "cost-guard-confirm", ok: Boolean(ok) });
-        } catch {
+      case "notice":
+        if (msg.code === "truncated") {
+          turnTruncatedNotice = String(msg.data || "");
+        } else {
+          deps.ui.messagesNotice.show(msg.data, 4000);
         }
-      });
+        return;
+      case "tool-status": {
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        const activityId = msg.callId || `${msg.tool || "web_search"}:${msg.query}`;
+        if (msg.status === "searching") {
+          activeToolCalls.add(activityId);
+          clearStreamSlowNoticeTimer();
+          deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+        } else {
+          activeToolCalls.delete(activityId);
+          if (!activeToolCalls.size && activePort && !streamFirstTokenReceived) {
+            armStreamSlowNoticeTimer();
+          }
+        }
+        activeTurn?.applySearchStatus(msg);
+        return;
+      }
+      case "tool-turn":
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        if (Array.isArray(msg.messages)) {
+          pendingToolMessages.push(
+            ...msg.messages.filter((m) => Boolean(m && typeof m === "object" && typeof (m as { role?: unknown }).role === "string"))
+          );
+        }
+        return;
+      case "cost-guard": {
+        if (deps.isCostGuardEnabled && !deps.isCostGuardEnabled()) {
+          try {
+            port?.postMessage({ action: "cost-guard-confirm", ok: true });
+          } catch {
+          }
+          return;
+        }
+        const confirmCostGuard =
+          deps.confirmCostGuard ||
+          ((message: string) =>
+            confirmDialog({
+              title: "确认 AI 对话长视频分析",
+              message,
+              confirmText: "继续"
+            }));
+        const replyPort = port;
+        const guardMessage =
+          typeof msg.data?.message === "string" && msg.data.message
+            ? msg.data.message
+            : "当前视频较长，进行「AI 对话」全片分析预计需要多次调用，是否继续？";
+        void Promise.resolve(confirmCostGuard(guardMessage)).then((ok) => {
+          try {
+            replyPort?.postMessage({ action: "cost-guard-confirm", ok: Boolean(ok) });
+          } catch {
+          }
+        });
+        return;
+      }
+      case "compact-history-result":
+        return;
+      default: {
+        const _exhaustive: never = msg;
+        void _exhaustive;
+        return;
+      }
     }
   }
 
@@ -981,7 +1004,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             return;
           }
           if (msg.ok && msg.summaryAnchor) {
-            const nextAnchor = msg.summaryAnchor as ConversationSummaryAnchor;
+            const nextAnchor = msg.summaryAnchor;
             const currentMeta = chatSessionState.currentConversationMeta;
             const currentHistory = chatSessionState.chatHistory;
             const prevCovered = Number(currentMeta?.summaryAnchor?.coveredMessageCount) || 0;

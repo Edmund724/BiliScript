@@ -6,8 +6,18 @@ import { ids } from "../../extension/reader/state.js";
 import {
   createOverviewCoordinator,
   type CreateOverviewCoordinatorDeps,
-  type ReaderOverviewCoordinator
+  type ReaderOverviewCoordinator,
+  type ReaderOverviewPhase,
+  type ReaderOverviewSnapshot
 } from "../../extension/reader/overview-coordinator.js";
+
+function expectSnapshotPhase<P extends ReaderOverviewPhase>(
+  snapshot: ReaderOverviewSnapshot,
+  phase: P
+): Extract<ReaderOverviewSnapshot, { phase: P }> {
+  expect(snapshot.phase).toBe(phase);
+  return snapshot as Extract<ReaderOverviewSnapshot, { phase: P }>;
+}
 
 const BODY: SubtitleBodyItem[] = [
   { from: 0, to: 10, content: "大家好" },
@@ -163,10 +173,10 @@ describe("相位迁移", () => {
 
     await run;
     expect(h.coordinator.getPhase()).toBe("ready");
-    const snapshot = h.coordinator.getSnapshot();
-    expect(snapshot.analysis?.chapters.length).toBe(2);
-    expect(snapshot.progressText).toBe("");
-    expect(snapshot.errorText).toBe("");
+    const snapshot = expectSnapshotPhase(h.coordinator.getSnapshot(), "ready");
+    expect(snapshot.analysis.chapters.length).toBe(2);
+    expect("progressText" in snapshot).toBe(false);
+    expect("errorText" in snapshot).toBe(false);
 
     const args = h.runOverviewAnalysis.mock.calls[0][0] as RunArgs;
     expect(args.provider).toBe(PROVIDER);
@@ -223,7 +233,7 @@ describe("相位迁移", () => {
     await h.coordinator.trigger();
 
     expect(h.coordinator.getPhase()).toBe("error");
-    const snapshot = h.coordinator.getSnapshot();
+    const snapshot = expectSnapshotPhase(h.coordinator.getSnapshot(), "error");
     expect(snapshot.errorText).toBe("模型请求失败");
   });
 
@@ -386,11 +396,13 @@ describe("wait ticker（假 now + 捕获 interval 回调）", () => {
 
     h.advance(9_000);
     h.fireTick();
-    expect(h.coordinator.getSnapshot().stripText).toBe("");
+    expect(expectSnapshotPhase(h.coordinator.getSnapshot(), "generating").stripText).toBe("");
 
     h.advance(2_000);
     h.fireTick();
-    expect(h.coordinator.getSnapshot().stripText).toBe("正在等待平台响应…（已等待 11 秒）");
+    expect(expectSnapshotPhase(h.coordinator.getSnapshot(), "generating").stripText).toBe(
+      "正在等待平台响应…（已等待 11 秒）"
+    );
   });
 
   it("已有进度时不叠加等待计时（管线文案优先）", async () => {
@@ -407,7 +419,7 @@ describe("wait ticker（假 now + 捕获 interval 回调）", () => {
 
     h.advance(11_000);
     h.fireTick();
-    const stripText = h.coordinator.getSnapshot().stripText;
+    const stripText = expectSnapshotPhase(h.coordinator.getSnapshot(), "generating").stripText;
     expect(stripText).toContain("已接收 1195 字");
     expect(stripText).not.toContain("正在等待平台响应");
   });
@@ -426,7 +438,8 @@ describe("wait ticker（假 now + 捕获 interval 回调）", () => {
 
     h.fireTick();
     expect(h.intervals.size).toBe(0);
-    expect(h.coordinator.getSnapshot().stripText).toBe("");
+    const settledSnapshot = expectSnapshotPhase(h.coordinator.getSnapshot(), "ready");
+    expect("stripText" in settledSnapshot).toBe(false);
   });
 
   it("等待计时只改状态条文案节点，不重建整块 DOM", async () => {

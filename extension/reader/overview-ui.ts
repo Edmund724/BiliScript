@@ -29,7 +29,7 @@ import { jumpReadingTarget, syncReadingOverviewActiveChapter } from "./sync.js";
 import { withReader } from "../ui/reader-gate.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
-import type { AnalysisChapter, AnalysisQuote } from "../ai/analysis.js";
+import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
 import type { ReaderOverviewSnapshot } from "./overview-coordinator.js";
 
 export interface OverviewUiActions {
@@ -151,7 +151,12 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     case "empty":
       return buildEmptyStateHtml(snapshot);
     case "generating":
-      return buildGeneratingStrip(snapshot) + buildResultSectionsHtml(snapshot);
+      return (
+        buildGeneratingStrip(snapshot) +
+        (snapshot.analysis
+          ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
+          : buildGeneratingPlaceholderHtml())
+      );
     case "partial":
       return hotNoticeStrip + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
     case "error":
@@ -161,8 +166,11 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     case "ready":
       return hotNoticeStrip + buildResultSectionsHtml(snapshot);
     case "idle":
-    default:
       return hotNoticeStrip + buildIdleStateHtml(snapshot);
+    default: {
+      const _exhaustive: never = snapshot;
+      return _exhaustive;
+    }
   }
 }
 
@@ -177,7 +185,7 @@ function getLocalOutlineChapters(): AnalysisChapter[] {
   return buildLocalOutlineChapters(chapterSource, state.clip.videoDuration, getClipBody());
 }
 
-function buildIdleStateHtml(snapshot: ReaderOverviewSnapshot): string {
+function buildIdleStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>): string {
   const sections = normalizeOverviewAiSections(snapshot.sections);
   const hasAnyAi = hasAnyOverviewAiSection(sections);
   const localChapters = getLocalOutlineChapters();
@@ -228,7 +236,7 @@ function buildIdleStateHtml(snapshot: ReaderOverviewSnapshot): string {
   `;
 }
 
-function buildEmptyStateHtml(snapshot: ReaderOverviewSnapshot): string {
+function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "empty" }>): string {
   const autoGenerate = snapshot.autoGenerate !== false;
   if (isReaderTranscribing()) {
     return `
@@ -278,7 +286,7 @@ function buildEmptyStateHtml(snapshot: ReaderOverviewSnapshot): string {
   `;
 }
 
-function buildGeneratingStrip(snapshot: ReaderOverviewSnapshot): string {
+function buildGeneratingStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "generating" }>): string {
   const text = snapshot.stripText || "正在生成概览…";
   return `
     <div class="biliscript-reading-ov-strip is-generating" role="status" aria-live="polite">
@@ -286,6 +294,14 @@ function buildGeneratingStrip(snapshot: ReaderOverviewSnapshot): string {
       <button type="button" class="biliscript-reading-mini-btn" data-overview-action="cancel">取消</button>
     </div>
     <div class="biliscript-reading-ov-track" aria-hidden="true"><div class="biliscript-reading-ov-fill"></div></div>
+  `;
+}
+
+function buildGeneratingPlaceholderHtml(): string {
+  return `
+    <div class="biliscript-reading-placeholder is-generating">
+      <p class="biliscript-reading-placeholder-copy">简介、章节与金句会出现在这里；期间可先在「字幕」页阅读。</p>
+    </div>
   `;
 }
 
@@ -298,9 +314,9 @@ function buildCancelledStrip(): string {
   `;
 }
 
-function buildPartialStrip(snapshot: ReaderOverviewSnapshot): string {
-  const failedCount = snapshot.analysis?.failedRanges?.length || 0;
-  const summaryFailed = snapshot.analysis?.summaryFailed === true;
+function buildPartialStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "partial" }>): string {
+  const failedCount = snapshot.analysis.failedRanges?.length || 0;
+  const summaryFailed = snapshot.analysis.summaryFailed === true;
   const messages: string[] = [];
   if (failedCount) {
     messages.push(`有 ${failedCount} 个分段生成失败，对应区间的章节与金句未生成。`);
@@ -316,7 +332,7 @@ function buildPartialStrip(snapshot: ReaderOverviewSnapshot): string {
   `;
 }
 
-function buildErrorStrip(snapshot: ReaderOverviewSnapshot): string {
+function buildErrorStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "error" }>): string {
   const errorClass = classifyOverviewSetupError(snapshot.errorText);
   const actionButton = errorClass
     ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="setup" data-setup-class="${errorClass}">去设置</button>`
@@ -329,18 +345,12 @@ function buildErrorStrip(snapshot: ReaderOverviewSnapshot): string {
   `;
 }
 
-function buildResultSectionsHtml(snapshot: ReaderOverviewSnapshot): string {
+type OverviewResultSnapshot =
+  | Extract<ReaderOverviewSnapshot, { phase: "ready" | "partial" }>
+  | (Extract<ReaderOverviewSnapshot, { phase: "generating" }> & { readonly analysis: OverviewAnalysis });
+
+function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
   const analysis = snapshot.analysis;
-  if (!analysis) {
-    if (snapshot.phase === "generating") {
-      return `
-        <div class="biliscript-reading-placeholder is-generating">
-          <p class="biliscript-reading-placeholder-copy">简介、章节与金句会出现在这里；期间可先在「字幕」页阅读。</p>
-        </div>
-      `;
-    }
-    return "";
-  }
 
   const sections = normalizeOverviewAiSections(snapshot.sections);
   const withHours = shouldShowHoursInNote(state.clip, getClipBody());

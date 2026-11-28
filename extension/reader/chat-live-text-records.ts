@@ -24,12 +24,22 @@ function sourceLabel(record: LiveTextToolRecord): string {
 }
 
 function statusLabel(record: LiveTextToolRecord): string {
-  if (record.status === "running") return "正在生成…";
-  return record.status === "completed" ? "已完成" : "失败";
+  switch (record.status) {
+    case "running":
+      return "正在生成…";
+    case "completed":
+      return "已完成";
+    case "failed":
+      return "失败";
+    default: {
+      const _exhaustive: never = record;
+      return _exhaustive;
+    }
+  }
 }
 
 function durationLabel(record: LiveTextToolRecord): string {
-  if (record.durationMs === undefined) return "";
+  if (record.status === "running" || record.durationMs === undefined) return "";
   const seconds = record.durationMs / 1000;
   return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} 秒`;
 }

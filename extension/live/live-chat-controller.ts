@@ -999,95 +999,128 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       if (!isMossLiveServerEvent(rawMsg)) return;
       const msg = rawMsg;
 
-      if (msg.type === "session_attached") {
-        if (msg.sessionId) {
-          savedMossSessionId = msg.sessionId;
+      switch (msg.type) {
+        case "session_attached":
+          if (msg.sessionId) {
+            savedMossSessionId = msg.sessionId;
+          }
+          break;
+        case "voice_fallback":
+          handleVoiceFallback(msg.voiceId);
+          break;
+        case "connecting":
+          backendTasks.cancelAllTasks();
+          textToolCoordinator.failRunning("伴看连接中断，本次分析已取消，可重试。");
+          updateUi("connecting");
+          break;
+        case "connected":
+          if (msg.sessionId) {
+            savedMossSessionId = msg.sessionId;
+          }
+          updateUi("connected");
+          syncVideoContext();
+          startActiveVideoCapture(generation);
+          break;
+        case "output_configured": {
+          const volumePercent = Number.isFinite(msg.volume)
+            ? Math.round(Math.max(0, Math.min(2, msg.volume)) * 100)
+            : Math.round(volume * 100);
+          volume = volumePercent / 100;
+          speed = Number.isFinite(msg.speed) ? normalizeLiveVoiceSpeed(msg.speed) : speed;
+          onServerOutputConfigured?.({
+            liveVoiceVolume: volumePercent,
+            liveVoiceSpeed: speed
+          });
+          break;
         }
-      } else if (msg.type === "voice_fallback") {
-        handleVoiceFallback(msg.voiceId);
-      } else if (msg.type === "connecting") {
-        backendTasks.cancelAllTasks();
-        textToolCoordinator.failRunning("伴看连接中断，本次分析已取消，可重试。");
-        updateUi("connecting");
-      } else if (msg.type === "connected") {
-        if (msg.sessionId) {
-          savedMossSessionId = msg.sessionId;
+        case "video_configured":
+          videoCaptureConfig = msg.video;
+          activeVideoCapture?.configure(msg.video);
+          if (msg.error && !videoConfigErrorNotified) {
+            videoConfigErrorNotified = true;
+            showNotice(`伴看画面参数未生效，已回退默认画质：${msg.error}`, 6000);
+          }
+          break;
+        case "speaking_state":
+          if (state === "connected" || state === "connecting") {
+            const nextSpeaking = Boolean(msg.speaking);
+            if (nextSpeaking && !speaking) beginLongSummaryControl();
+            setAiSpeakingState(nextSpeaking);
+            if (!nextSpeaking) endLongSummaryControl();
+            syncVideoDucking();
+          }
+          break;
+        case "transcript":
+          if (state === "connected" || state === "connecting") {
+            onTranscript?.(msg.event);
+          }
+          break;
+        case "delegation_created":
+          void runBackendDelegation(msg.delegation, generation);
+          break;
+        case "delegation_cancelled":
+          pendingLongSummaryDelegations.delete(msg.delegationId);
+          backendTasks.cancelTask(msg.delegationId);
+          textToolCoordinator.failRecord(msg.delegationId, "本次分析已取消，可重试。");
+          break;
+        case "tool_call":
+          void runPageTool(msg.call, generation);
+          break;
+        case "tool_error":
+          if (msg.callId) textToolCoordinator.failRecord(msg.callId, msg.error);
+          showNotice(msg.error, 4000);
+          break;
+        case "tool_status": {
+          const event = msg.event;
+          const querySuffix = event.query ? `：${event.query}` : "";
+          switch (event.status) {
+            case "searching":
+              showNotice(`正在联网查证${querySuffix}`, 35000);
+              break;
+            case "done":
+              showNotice(`联网查证完成${querySuffix}（${event.resultCount || 0} 条结果）`);
+              break;
+            case "no_results":
+              showNotice(`联网查证无结果${querySuffix}`, 6000);
+              break;
+            case "failed":
+              showNotice(`联网查证失败${querySuffix}${event.error ? `：${event.error}` : ""}`, 6000);
+              break;
+            default: {
+              const _exhaustive: never = event.status;
+              void _exhaustive;
+            }
+          }
+          break;
         }
-        updateUi("connected");
-        syncVideoContext();
-        startActiveVideoCapture(generation);
-      } else if (msg.type === "output_configured") {
-        const volumePercent = Number.isFinite(msg.volume)
-          ? Math.round(Math.max(0, Math.min(2, msg.volume)) * 100)
-          : Math.round(volume * 100);
-        volume = volumePercent / 100;
-        speed = Number.isFinite(msg.speed) ? normalizeLiveVoiceSpeed(msg.speed) : speed;
-        onServerOutputConfigured?.({
-          liveVoiceVolume: volumePercent,
-          liveVoiceSpeed: speed
-        });
-      } else if (msg.type === "video_configured") {
-        videoCaptureConfig = msg.video;
-        activeVideoCapture?.configure(msg.video);
-        if (msg.error && !videoConfigErrorNotified) {
-          videoConfigErrorNotified = true;
-          showNotice(`伴看画面参数未生效，已回退默认画质：${msg.error}`, 6000);
+        case "reconnecting": {
+          backendTasks.cancelAllTasks();
+          textToolCoordinator.failRunning("伴看连接中断，本次分析已取消，可重试。");
+          reconnecting = true;
+          const notice = formatLiveCloseDiagnostics({
+            isReconnect: true,
+            attempt: msg.attempt,
+            maxAttempts: msg.maxAttempts,
+            code: msg.code
+          });
+          updateUi("connecting", notice);
+          showNotice(notice, 6000);
+          onReconnecting?.({
+            attempt: msg.attempt,
+            maxAttempts: msg.maxAttempts,
+            code: msg.code,
+            notice
+          });
+          break;
         }
-      } else if (msg.type === "speaking_state") {
-        if (state === "connected" || state === "connecting") {
-          const nextSpeaking = Boolean(msg.speaking);
-          if (nextSpeaking && !speaking) beginLongSummaryControl();
-          setAiSpeakingState(nextSpeaking);
-          if (!nextSpeaking) endLongSummaryControl();
-          syncVideoDucking();
+        case "error":
+        case "closed":
+          handleConnectionFailure(msg);
+          break;
+        default: {
+          const _exhaustive: never = msg;
+          void _exhaustive;
         }
-      } else if (msg.type === "transcript") {
-        if (state === "connected" || state === "connecting") {
-          onTranscript?.(msg.event);
-        }
-      } else if (msg.type === "delegation_created") {
-        void runBackendDelegation(msg.delegation, generation);
-      } else if (msg.type === "delegation_cancelled") {
-        pendingLongSummaryDelegations.delete(msg.delegationId);
-        backendTasks.cancelTask(msg.delegationId);
-        textToolCoordinator.failRecord(msg.delegationId, "本次分析已取消，可重试。");
-      } else if (msg.type === "tool_call") {
-        void runPageTool(msg.call, generation);
-      } else if (msg.type === "tool_error") {
-        if (msg.callId) textToolCoordinator.failRecord(msg.callId, msg.error);
-        showNotice(msg.error, 4000);
-      } else if (msg.type === "tool_status") {
-        const event = msg.event;
-        const querySuffix = event.query ? `：${event.query}` : "";
-        if (event.status === "searching") {
-          showNotice(`正在联网查证${querySuffix}`, 35000);
-        } else if (event.status === "done") {
-          showNotice(`联网查证完成${querySuffix}（${event.resultCount || 0} 条结果）`);
-        } else if (event.status === "no_results") {
-          showNotice(`联网查证无结果${querySuffix}`, 6000);
-        } else {
-          showNotice(`联网查证失败${querySuffix}${event.error ? `：${event.error}` : ""}`, 6000);
-        }
-      } else if (msg.type === "reconnecting") {
-        backendTasks.cancelAllTasks();
-        textToolCoordinator.failRunning("伴看连接中断，本次分析已取消，可重试。");
-        reconnecting = true;
-        const notice = formatLiveCloseDiagnostics({
-          isReconnect: true,
-          attempt: msg.attempt,
-          maxAttempts: msg.maxAttempts,
-          code: msg.code
-        });
-        updateUi("connecting", notice);
-        showNotice(notice, 6000);
-        onReconnecting?.({
-          attempt: msg.attempt,
-          maxAttempts: msg.maxAttempts,
-          code: msg.code,
-          notice
-        });
-      } else if (msg.type === "error" || msg.type === "closed") {
-        handleConnectionFailure(msg);
       }
     });
 

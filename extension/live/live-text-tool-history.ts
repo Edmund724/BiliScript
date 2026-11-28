@@ -1,4 +1,8 @@
-import type { LiveTextToolRecord } from "./live-text-tool-records.js";
+import type {
+  LiveTextToolRecord,
+  LiveTextToolSource,
+  SettledLiveTextToolRecord
+} from "./live-text-tool-records.js";
 
 export const LIVE_TEXT_TOOL_HISTORY_KIND = "live-text-tool" as const;
 export const MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO = 20;
@@ -31,7 +35,7 @@ export interface LiveTextToolHistoryEntry {
   updatedAt: number;
   contextRef: LiveTextToolVideo;
   messages: [];
-  records: LiveTextToolRecord[];
+  records: SettledLiveTextToolRecord[];
   [key: string]: unknown;
 }
 
@@ -77,29 +81,37 @@ export function normalizeLiveTextToolVideo(value: unknown): LiveTextToolVideo | 
   };
 }
 
-export function normalizeLiveTextToolRecord(value: unknown): LiveTextToolRecord | null {
+export function normalizeLiveTextToolRecord(value: unknown): SettledLiveTextToolRecord | null {
   const raw = objectValue(value);
   const callId = stringValue(raw.callId).trim();
-  const source = raw.source === "gemini" || raw.source === "moss" ? raw.source : null;
+  const source: LiveTextToolSource | null =
+    raw.source === "gemini" || raw.source === "moss" ? raw.source : null;
   const status = raw.status === "completed" || raw.status === "failed" ? raw.status : null;
   if (!callId || !source || !status) return null;
   const startedAt = timestamp(raw.startedAt, 0);
   const endedAt = Math.max(startedAt, timestamp(raw.endedAt, startedAt));
   const video = normalizeLiveTextToolVideo(raw.video);
-  return {
+  const base = {
     callId: truncateLiveTextToolText(callId, 200),
     source,
-    status,
     objective: truncateLiveTextToolText(raw.objective, LIVE_TEXT_TOOL_TEXT_LIMITS.objective) || "伴看文本分析",
     summary: truncateLiveTextToolText(raw.summary, LIVE_TEXT_TOOL_TEXT_LIMITS.summary),
     markdown: truncateLiveTextToolText(raw.markdown, LIVE_TEXT_TOOL_TEXT_LIMITS.markdown),
     startedAt,
     endedAt,
     durationMs: endedAt - startedAt,
-    ...(status === "failed"
-      ? { error: truncateLiveTextToolText(raw.error, LIVE_TEXT_TOOL_TEXT_LIMITS.error) || "伴看文本模型调用失败" }
-      : {}),
     ...(video ? { video } : {})
+  };
+  if (status === "failed") {
+    return {
+      ...base,
+      status: "failed",
+      error: truncateLiveTextToolText(raw.error, LIVE_TEXT_TOOL_TEXT_LIMITS.error) || "伴看文本模型调用失败"
+    };
+  }
+  return {
+    ...base,
+    status: "completed"
   };
 }
 
@@ -119,23 +131,29 @@ function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
   );
 }
 
-function isLiveTextToolRecord(value: unknown): value is LiveTextToolRecord {
+function isSettledLiveTextToolRecord(value: unknown): value is SettledLiveTextToolRecord {
   if (!isPlainRecord(value)) return false;
-  return (
+  const hasBase =
     typeof value.callId === "string" &&
     value.callId.trim().length > 0 &&
     (value.source === "gemini" || value.source === "moss") &&
-    (value.status === "running" || value.status === "completed" || value.status === "failed") &&
     typeof value.objective === "string" &&
     typeof value.summary === "string" &&
     typeof value.markdown === "string" &&
     typeof value.startedAt === "number" &&
     Number.isFinite(value.startedAt) &&
-    (value.endedAt === undefined || (typeof value.endedAt === "number" && Number.isFinite(value.endedAt))) &&
+    typeof value.endedAt === "number" &&
+    Number.isFinite(value.endedAt) &&
     (value.durationMs === undefined || (typeof value.durationMs === "number" && Number.isFinite(value.durationMs))) &&
-    (value.error === undefined || typeof value.error === "string") &&
-    (value.video === undefined || isLiveTextToolVideo(value.video))
-  );
+    (value.video === undefined || isLiveTextToolVideo(value.video));
+  if (!hasBase) return false;
+  if (value.status === "completed") {
+    return value.error === undefined;
+  }
+  if (value.status === "failed") {
+    return typeof value.error === "string";
+  }
+  return false;
 }
 
 export function hasLiveTextToolHistoryKind(value: unknown): boolean {
@@ -161,7 +179,7 @@ export function isLiveTextToolHistoryEntry(value: unknown): value is LiveTextToo
     Array.isArray(value.messages) &&
     value.messages.length === 0 &&
     Array.isArray(value.records) &&
-    value.records.every(isLiveTextToolRecord)
+    value.records.every(isSettledLiveTextToolRecord)
   );
 }
 
@@ -176,10 +194,10 @@ export function normalizeLiveTextToolHistoryEntry(value: unknown): LiveTextToolH
   });
   if (!video || !Array.isArray(raw.records)) return null;
 
-  const byCallId = new Map<string, LiveTextToolRecord>();
+  const byCallId = new Map<string, SettledLiveTextToolRecord>();
   const normalized = raw.records
     .map(normalizeLiveTextToolRecord)
-    .filter((record): record is LiveTextToolRecord => Boolean(record))
+    .filter((record): record is SettledLiveTextToolRecord => Boolean(record))
     .sort((a, b) => (a.endedAt || a.startedAt) - (b.endedAt || b.startedAt));
   for (const record of normalized) byCallId.set(record.callId, record);
   const records = [...byCallId.values()]

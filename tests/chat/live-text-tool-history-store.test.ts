@@ -14,7 +14,7 @@ import {
 import { isLiveTextToolSummary, toConversationSummaryItem } from "../../extension/chat/conversation-types.js";
 import {
   persistLiveTextToolRecord,
-  type LiveTextToolRecord
+  type CompletedLiveTextToolRecord
 } from "../../extension/live/live-text-tool-records.js";
 
 const KEY = "biliscript_ai_conversations_v1";
@@ -43,7 +43,7 @@ function makeStorage(firstGet?: Promise<void>) {
   };
 }
 
-function makeRecord(overrides: Partial<LiveTextToolRecord> = {}): LiveTextToolRecord {
+function makeRecord(overrides: Partial<CompletedLiveTextToolRecord> = {}): CompletedLiveTextToolRecord {
   return {
     callId: "call-1",
     source: "moss",

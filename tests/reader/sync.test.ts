@@ -136,9 +136,6 @@ describe("播放同步与高亮", () => {
         quotes: []
       },
       aiChapters: true,
-      progressText: "",
-      errorText: "",
-      stripText: "",
       generatedFor: ""
     });
     switchReaderScriptTab("overview");

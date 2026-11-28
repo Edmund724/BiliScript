@@ -999,6 +999,7 @@ export async function runAsrPipeline({
     }
     onProgress?.("无字幕轨，正在采集音频流…");
     hostResult = await host({
+      sourceMode: "stream",
       streamSource,
       trigger,
       onProgress,
@@ -1011,7 +1012,8 @@ export async function runAsrPipeline({
 
     onProgress?.("音频下载与解码中…");
     hostResult = await host({
-      audioUrl: source.url,
+      sourceMode: "url",
+      audioUrl: source.url ?? "",
       backupUrls: source.backupUrls || [],
       trigger,
       onProgress,

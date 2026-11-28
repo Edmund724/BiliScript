@@ -5,19 +5,40 @@ import type { LiveTextToolVideo } from "./live-text-tool-history.js";
 export type LiveTextToolSource = "gemini" | "moss";
 export type LiveTextToolStatus = "running" | "completed" | "failed";
 
-export interface LiveTextToolRecord {
+export interface LiveTextToolRecordBase {
   callId: string;
   source: LiveTextToolSource;
-  status: LiveTextToolStatus;
   objective: string;
   summary: string;
   markdown: string;
   startedAt: number;
-  endedAt?: number;
-  durationMs?: number;
-  error?: string;
   video?: LiveTextToolVideo;
 }
+
+export interface RunningLiveTextToolRecord extends LiveTextToolRecordBase {
+  status: "running";
+}
+
+export interface CompletedLiveTextToolRecord extends LiveTextToolRecordBase {
+  status: "completed";
+  endedAt: number;
+  durationMs?: number;
+}
+
+export interface FailedLiveTextToolRecord extends LiveTextToolRecordBase {
+  status: "failed";
+  endedAt: number;
+  durationMs?: number;
+  error: string;
+}
+
+export type SettledLiveTextToolRecord =
+  | CompletedLiveTextToolRecord
+  | FailedLiveTextToolRecord;
+
+export type LiveTextToolRecord =
+  | RunningLiveTextToolRecord
+  | SettledLiveTextToolRecord;
 
 export type LiveTextToolRecordEvent =
   | {
@@ -206,61 +227,71 @@ export function createLiveTextToolRecordStore(): LiveTextToolRecordStore {
     if (!callId) return;
     const current = records.get(callId);
 
-    if (event.type === "dismissed") {
-      if (records.delete(callId)) notify();
-      return;
-    }
+    switch (event.type) {
+      case "dismissed":
+        if (records.delete(callId)) notify();
+        return;
 
-    if (event.type === "started") {
-      if (current && !event.retry) return;
-      records.set(callId, {
-        callId,
-        source: event.source,
-        status: "running",
-        objective: event.objective.trim(),
-        summary: "",
-        markdown: "",
-        startedAt: event.startedAt,
-        ...(event.video ? { video: { ...event.video } } : {})
-      });
-      notify();
-      return;
-    }
+      case "started":
+        if (current && !event.retry) return;
+        records.set(callId, {
+          callId,
+          source: event.source,
+          status: "running",
+          objective: event.objective.trim(),
+          summary: "",
+          markdown: "",
+          startedAt: event.startedAt,
+          ...(event.video ? { video: { ...event.video } } : {})
+        });
+        notify();
+        return;
 
-    if (!current || current.status !== "running") return;
+      case "progress":
+        if (!current || current.status !== "running") return;
+        if (current.summary === event.summary && current.markdown === event.markdown) return;
+        records.set(callId, {
+          ...current,
+          summary: event.summary,
+          markdown: event.markdown
+        });
+        notify();
+        return;
 
-    if (event.type === "progress") {
-      if (current.summary === event.summary && current.markdown === event.markdown) return;
-      records.set(callId, {
-        ...current,
-        summary: event.summary,
-        markdown: event.markdown
-      });
-      notify();
-      return;
-    }
+      case "completed": {
+        if (!current || current.status !== "running") return;
+        const endedAt = Math.max(current.startedAt, event.endedAt);
+        records.set(callId, {
+          ...current,
+          status: "completed",
+          summary: event.summary,
+          markdown: event.markdown,
+          endedAt,
+          durationMs: endedAt - current.startedAt
+        });
+        notify();
+        return;
+      }
 
-    const endedAt = Math.max(current.startedAt, event.endedAt);
-    if (event.type === "completed") {
-      records.set(callId, {
-        ...current,
-        status: "completed",
-        summary: event.summary,
-        markdown: event.markdown,
-        endedAt,
-        durationMs: endedAt - current.startedAt,
-        error: undefined
-      });
-    } else {
-      records.set(callId, {
-        ...current,
-        status: "failed",
-        endedAt,
-        durationMs: endedAt - current.startedAt,
-        error: sanitizeError(event.error)
-      });
+      case "failed": {
+        if (!current || current.status !== "running") return;
+        const endedAt = Math.max(current.startedAt, event.endedAt);
+        records.set(callId, {
+          ...current,
+          status: "failed",
+          endedAt,
+          durationMs: endedAt - current.startedAt,
+          error: sanitizeError(event.error)
+        });
+        notify();
+        return;
+      }
+
+      default: {
+        const _exhaustive: never = event;
+        void _exhaustive;
+      }
     }
-    notify();
   }
 
   return {
@@ -307,7 +338,7 @@ export function createLiveTextToolCoordinator(
     if (!deps.persistRecord) return;
     for (const record of store.getSnapshot()) {
       if (record.status !== "completed" && record.status !== "failed") continue;
-      const key = `${record.status}:${record.startedAt}:${record.endedAt ?? ""}`;
+      const key = `${record.status}:${record.startedAt}:${record.endedAt}`;
       if (persistence.get(record.callId) === key) continue;
       persistence.set(record.callId, key);
       try {

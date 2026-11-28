@@ -1717,7 +1717,8 @@ describe("LiveChatController video context and page tools", () => {
     await vi.waitFor(() => expect(controller.getTextToolRecords()[0]?.status).toBe("completed"));
     expect(runTask).toHaveBeenCalledTimes(1);
     expect(controller.getTextToolRecords()).toHaveLength(1);
-    expect(controller.getTextToolRecords()[0]).toMatchObject({
+    const completedRecord = controller.getTextToolRecords()[0];
+    expect(completedRecord).toMatchObject({
       callId: "gemini-call",
       source: "gemini",
       status: "completed",
@@ -1725,7 +1726,8 @@ describe("LiveChatController video context and page tools", () => {
       summary: "最终摘要",
       markdown: "# 完整分析\n\n**最终结论**"
     });
-    expect(controller.getTextToolRecords()[0].durationMs).toEqual(expect.any(Number));
+    if (completedRecord.status !== "completed") throw new Error("expected completed record");
+    expect(completedRecord.durationMs).toEqual(expect.any(Number));
     expect(JSON.stringify(controller.getTextToolRecords())).not.toContain("私密上下文");
     expect(persistTextToolRecord).toHaveBeenCalledTimes(1);
     expect(persistTextToolRecord).toHaveBeenCalledWith(expect.objectContaining({
@@ -1789,7 +1791,9 @@ describe("LiveChatController video context and page tools", () => {
     fakePort.simulateMessage({ type: "tool_call", call });
     fakePort.simulateMessage({ type: "tool_error", callId: "moss-summary", error: "迟到超时" });
     expect(executeTool).toHaveBeenCalledTimes(2);
-    expect(controller.getTextToolRecords()[0]).toMatchObject({ status: "completed", error: undefined });
+    const finalRecord = controller.getTextToolRecords()[0];
+    expect(finalRecord.status).toBe("completed");
+    expect("error" in finalRecord).toBe(false);
     expect(persistTextToolRecord).toHaveBeenCalledTimes(2);
     expect(persistTextToolRecord.mock.calls.map(([record]) => record.status)).toEqual(["failed", "completed"]);
     expect(persistTextToolRecord.mock.calls.map(([record]) => record.callId)).toEqual(["moss-summary", "moss-summary"]);

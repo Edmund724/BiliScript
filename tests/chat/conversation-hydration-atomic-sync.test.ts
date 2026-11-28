@@ -36,7 +36,7 @@ import {
 import { createChatRuntime } from "../../extension/chat/chat-runtime.js";
 import { OFFSCREEN_CHAT_PORT_NAME, type ChatPortMessage } from "../../extension/chat/protocol.js";
 import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
-import { persistLiveTextToolRecord, type LiveTextToolRecord } from "../../extension/live/live-text-tool-records.js";
+import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../extension/live/live-text-tool-records.js";
 import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
 import { YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
@@ -122,7 +122,7 @@ function makeChatConv(
   } as StoredConversation;
 }
 
-function makeLiveRecord(overrides: Partial<LiveTextToolRecord> = {}): LiveTextToolRecord {
+function makeLiveRecord(overrides: Partial<CompletedLiveTextToolRecord> = {}): CompletedLiveTextToolRecord {
   return {
     callId: "live-call-1",
     source: "gemini",

@@ -304,6 +304,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
       if (first.done) {
         return;
       }
+      const firstSegment = first.value.segment;
 
       let totalChunks: number | undefined;
       const AudioCtor = (globalThis as typeof globalThis & { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext || (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -315,18 +316,21 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         const stop = () => {
           if (aborted || abortState.fatal) throw ASR_ABORT_SENTINEL;
         };
-        async function* segmentSource() {
-          yield (first.value as StreamAudioYield).segment!;
+        async function* segmentSource(): AsyncGenerator<Uint8Array, void, unknown> {
+          yield firstSegment;
           for await (const item of source) {
             if (aborted) return;
-            yield item.segment!;
+            yield item.segment;
           }
         }
         const stream = await streamWavChunks(segmentSource(), {
           chunkSeconds,
           decodeSegment: (seg) => {
             stop();
-            return resampleTo16kMono(audioCtx, seg as Uint8Array);
+            if (!(seg instanceof Uint8Array)) {
+              throw new Error("无法识别的音频数据格式");
+            }
+            return resampleTo16kMono(audioCtx, seg);
           },
           onChunk: (chunk) => {
             stop();
@@ -392,7 +396,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
 }
 
 interface StreamAudioYield {
-  segment?: Uint8Array;
+  segment: Uint8Array;
 }
 
 type PushedStreamQueueItem =
@@ -481,75 +485,85 @@ export async function* streamPushedAudioSegments(
   try {
     while (true) {
       if (isAborted() || closed) return;
-      if (queue.length === 0) {
+      const item = queue.shift();
+      if (!item) {
         await new Promise<void>((resolve) => {
           notify = resolve;
         });
         continue;
       }
-      const item = queue.shift()!;
-      if (item.kind === "error") {
-        const err = new Error(item.error);
-        if (item.failureKind) {
-          (err as Error & { kind?: string }).kind = item.failureKind;
+      switch (item.kind) {
+        case "error": {
+          const err = new Error(item.error);
+          if (item.failureKind) {
+            (err as Error & { kind?: string }).kind = item.failureKind;
+          }
+          throw err;
         }
-        throw err;
-      }
-      if (item.kind === "end") {
-        if (!extractor) {
-          throw new Error("音频解码失败：未收到有效的 fMP4 音轨数据");
+        case "end": {
+          if (!extractor) {
+            throw new Error("音频解码失败：未收到有效的 fMP4 音轨数据");
+          }
+          for (const seg of extractor.flush()) {
+            if (isAborted()) return;
+            yield { segment: seg };
+          }
+          if (extractor.frameCount === 0) {
+            throw new Error("音频解码失败：无法从 fMP4 提取音帧");
+          }
+          return;
         }
-        for (const seg of extractor.flush()) {
-          if (isAborted()) return;
-          yield { segment: seg };
+        case "init": {
+          if (item.bytes.length === 0) {
+            continue;
+          }
+          totalBytes += item.bytes.length;
+          if (totalBytes > downloadCapBytes) {
+            throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
+          }
+          const asc = parseAudioSpecificConfig(item.bytes) || {};
+          const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
+          extractor = createAdtsExtractor({
+            ...asc,
+            defaultSampleSize,
+            moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
+          });
+          for (const seg of extractor.push(item.bytes)) {
+            if (isAborted()) return;
+            yield { segment: seg };
+          }
+          break;
         }
-        if (extractor.frameCount === 0) {
-          throw new Error("音频解码失败：无法从 fMP4 提取音帧");
-        }
-        return;
-      }
-
-      if (item.bytes.length === 0) {
-        if (item.kind === "chunk") {
+        case "chunk": {
+          if (item.bytes.length === 0) {
+            safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
+            continue;
+          }
+          totalBytes += item.bytes.length;
+          if (totalBytes > downloadCapBytes) {
+            throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
+          }
+          if (!extractor) {
+            const asc = parseAudioSpecificConfig(item.bytes) || {};
+            const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
+            extractor = createAdtsExtractor({
+              ...asc,
+              defaultSampleSize,
+              moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
+            });
+          }
+          for (const seg of extractor.push(item.bytes)) {
+            if (isAborted()) return;
+            yield { segment: seg };
+          }
           safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
+          break;
         }
-        continue;
-      }
-
-      totalBytes += item.bytes.length;
-      if (totalBytes > downloadCapBytes) {
-        throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
-      }
-
-      if (item.kind === "init") {
-        const asc = parseAudioSpecificConfig(item.bytes) || {};
-        const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
-        extractor = createAdtsExtractor({
-          ...asc,
-          defaultSampleSize,
-          moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
-        });
-        for (const seg of extractor.push(item.bytes)) {
-          if (isAborted()) return;
-          yield { segment: seg };
+        default: {
+          const _exhaustive: never = item;
+          return _exhaustive;
         }
-        continue;
       }
-
-      if (!extractor) {
-        const asc = parseAudioSpecificConfig(item.bytes) || {};
-        const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
-        extractor = createAdtsExtractor({
-          ...asc,
-          defaultSampleSize,
-          moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
-        });
-      }
-      for (const seg of extractor.push(item.bytes)) {
-        if (isAborted()) return;
-        yield { segment: seg };
-      }
-      safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
     }
   } finally {
     closed = true;
@@ -613,19 +627,19 @@ export async function* streamAudioSegments(
     }
     const reader = body.getReader();
     try {
-      let extractor: ReturnType<typeof createAdtsExtractor> | null = null;
-      let head: Uint8Array | null = null;
-      let decided = false;
-      let isFmp4 = false;
-      const decide = () => {
-        isFmp4 = isFragmentedMp4(head || new Uint8Array(0));
-        decided = true;
-        if (isFmp4) {
-          extractor = createAdtsExtractor(parseAudioSpecificConfig(head || new Uint8Array(0)) || {});
-        } else {
+      type AdtsExtractor = ReturnType<typeof createAdtsExtractor>;
+      type Fmp4StreamState =
+        | { kind: "probing"; head: Uint8Array | null }
+        | { kind: "streaming"; extractor: AdtsExtractor };
+
+      const initExtractor = (headBytes: Uint8Array): AdtsExtractor => {
+        if (!isFragmentedMp4(headBytes)) {
           throw new Error("音频解码失败：仅支持 fMP4 音轨");
         }
+        return createAdtsExtractor(parseAudioSpecificConfig(headBytes) || {});
       };
+
+      let state: Fmp4StreamState = { kind: "probing", head: null };
       while (true) {
         if (isAborted()) {
           return;
@@ -637,29 +651,29 @@ export async function* streamAudioSegments(
         if (overDownloadCap()) {
           throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
         }
-        if (!decided) {
-          head = head ? concatBytes(head, value) : value;
-          if (head.length >= HEAD_PROBE_LIMIT) decide();
+        if (state.kind === "probing") {
+          const nextHead: Uint8Array = state.head ? concatBytes(state.head, value) : value;
+          if (nextHead.length >= HEAD_PROBE_LIMIT) {
+            const extractor = initExtractor(nextHead);
+            state = { kind: "streaming", extractor };
+            for (const seg of extractor.push(nextHead)) yield { segment: seg };
+          } else {
+            state = { kind: "probing", head: nextHead };
+          }
+        } else {
+          for (const seg of state.extractor.push(value)) yield { segment: seg };
         }
-        if (decided && isFmp4 && head) {
-          const headBytes = head;
-          head = null;
-          for (const seg of extractor!.push(headBytes)) yield { segment: seg };
-        } else if (decided && isFmp4) {
-          for (const seg of extractor!.push(value)) yield { segment: seg };
-        }
       }
-      if (!decided) {
-        if (!head) continue;
-        decide();
+      let extractor: AdtsExtractor;
+      if (state.kind === "probing") {
+        if (!state.head) continue;
+        extractor = initExtractor(state.head);
+        for (const seg of extractor.push(state.head)) yield { segment: seg };
+      } else {
+        extractor = state.extractor;
       }
-      if (head) {
-        const headBytes = head;
-        head = null;
-        for (const seg of extractor!.push(headBytes)) yield { segment: seg };
-      }
-      for (const seg of extractor!.flush()) yield { segment: seg };
-      if (extractor!.frameCount === 0) {
+      for (const seg of extractor.flush()) yield { segment: seg };
+      if (extractor.frameCount === 0) {
         throw new Error("音频解码失败：无法从 fMP4 提取音帧");
       }
       return;
@@ -713,11 +727,7 @@ async function resampleTo16kMono(audioCtx: AudioContext, audioBytes: Uint8Array)
 }
 
 function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  if (bytes instanceof ArrayBuffer) {
-    return (bytes as unknown as ArrayBuffer).slice(0);
-  }
-  if (ArrayBuffer.isView(bytes)) {
-    return (bytes.buffer as ArrayBuffer).slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  }
-  throw new Error("无法识别的音频数据格式");
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
 }

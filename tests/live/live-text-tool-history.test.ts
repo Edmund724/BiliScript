@@ -10,7 +10,10 @@ import {
 } from "../../extension/live/live-text-tool-history.js";
 import {
   persistLiveTextToolRecord,
-  type LiveTextToolRecord
+  type CompletedLiveTextToolRecord,
+  type FailedLiveTextToolRecord,
+  type LiveTextToolRecord,
+  type RunningLiveTextToolRecord
 } from "../../extension/live/live-text-tool-records.js";
 
 const KEY = "biliscript_ai_conversations_v1";
@@ -36,7 +39,7 @@ function makeStorage(initial: unknown[] = []) {
   };
 }
 
-function makeRecord(overrides: Partial<LiveTextToolRecord> = {}): LiveTextToolRecord {
+function makeRecord(overrides: Partial<CompletedLiveTextToolRecord> = {}): CompletedLiveTextToolRecord {
   return {
     callId: "call-1",
     source: "gemini",
@@ -47,6 +50,37 @@ function makeRecord(overrides: Partial<LiveTextToolRecord> = {}): LiveTextToolRe
     startedAt: 100,
     endedAt: 200,
     durationMs: 100,
+    video: { ...VIDEO },
+    ...overrides
+  };
+}
+
+function makeFailedRecord(overrides: Partial<FailedLiveTextToolRecord> = {}): FailedLiveTextToolRecord {
+  return {
+    callId: "call-2",
+    source: "gemini",
+    status: "failed",
+    objective: "梳理视频论点",
+    summary: "结果摘要",
+    markdown: "# 完整结果\n\n正文",
+    startedAt: 100,
+    endedAt: 200,
+    durationMs: 100,
+    error: "伴看文本模型调用失败",
+    video: { ...VIDEO },
+    ...overrides
+  };
+}
+
+function makeRunningRecord(overrides: Partial<RunningLiveTextToolRecord> = {}): RunningLiveTextToolRecord {
+  return {
+    callId: "call-1",
+    source: "gemini",
+    status: "running",
+    objective: "梳理视频论点",
+    summary: "结果摘要",
+    markdown: "# 完整结果\n\n正文",
+    startedAt: 100,
     video: { ...VIDEO },
     ...overrides
   };
@@ -77,9 +111,8 @@ describe("伴看文本工具历史留档", () => {
       ...sensitive,
       video: { ...VIDEO, ...sensitive }
     } as LiveTextToolRecord, storage);
-    await persistLiveTextToolRecord(makeRecord({
+    await persistLiveTextToolRecord(makeFailedRecord({
       callId: "call-2",
-      status: "failed",
       summary: "失败前已有摘要",
       markdown: "失败前已有全文",
       error: "文本模型限流",
@@ -132,14 +165,20 @@ describe("伴看文本工具历史留档", () => {
 
   it("运行中记录与缺失视频身份的记录不落盘", async () => {
     const storage = makeStorage();
-    await persistLiveTextToolRecord(makeRecord({ status: "running", endedAt: undefined }), storage);
+    await persistLiveTextToolRecord(makeRunningRecord(), storage);
     await persistLiveTextToolRecord(makeRecord({ video: undefined }), storage);
     expect(storage.get).not.toHaveBeenCalled();
     expect(storage.set).not.toHaveBeenCalled();
   });
 
   it("每视频只留最新 20 次调用，文本按 Unicode 字符截断且不切断代理对", () => {
-    const raw = {
+    const raw: {
+      id: string;
+      kind: string;
+      contextTitle: string;
+      contextRef: typeof VIDEO;
+      records: LiveTextToolRecord[];
+    } = {
       id: "legacy-id-is-rebuilt",
       kind: "live-text-tool",
       contextTitle: "题".repeat(300),
@@ -150,9 +189,8 @@ describe("伴看文本工具历史留档", () => {
         endedAt: index * 10 + 1
       }))
     };
-    raw.records[21] = makeRecord({
+    raw.records[21] = makeFailedRecord({
       callId: "call-22",
-      status: "failed",
       objective: "😀".repeat(LIVE_TEXT_TOOL_TEXT_LIMITS.objective + 1),
       summary: "摘".repeat(LIVE_TEXT_TOOL_TEXT_LIMITS.summary + 1),
       markdown: "文".repeat(LIVE_TEXT_TOOL_TEXT_LIMITS.markdown + 1),
@@ -172,7 +210,9 @@ describe("伴看文本工具历史留档", () => {
     expect(Array.from(latest.objective).every((char) => char === "😀" || char === "…")).toBe(true);
     expect(Array.from(latest.summary)).toHaveLength(LIVE_TEXT_TOOL_TEXT_LIMITS.summary);
     expect(Array.from(latest.markdown)).toHaveLength(LIVE_TEXT_TOOL_TEXT_LIMITS.markdown);
-    expect(Array.from(latest.error || "")).toHaveLength(LIVE_TEXT_TOOL_TEXT_LIMITS.error);
+    expect(latest.status).toBe("failed");
+    if (latest.status !== "failed") throw new Error("expected failed record");
+    expect(Array.from(latest.error)).toHaveLength(LIVE_TEXT_TOOL_TEXT_LIMITS.error);
   });
 
   it("损坏类别安全丢弃，旧版普通会话不丢，混合历史仍最多 60 条", () => {

@@ -46,7 +46,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: ["https://y/a.m4s"] });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: ["https://y/a.m4s"] });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(connect).toHaveBeenCalledTimes(1);
@@ -67,7 +67,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const port = connections[0];
 
@@ -125,7 +125,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     connections[0]._emit({ type: "done", totalChunks: 0, skippedSegments: 0, failedChunks: 0 });
     await promise;
@@ -142,7 +142,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const host = bridge.createOffscreenChunkHost();
     const onProgress = vi.fn();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [], onProgress });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [], onProgress });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const port = connections[0];
     port._emit({ type: "progress", text: "语音识别中 2 片…" });
@@ -157,7 +157,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const port = connections[0];
     port._emit({ type: "error", code: "asr-skip", error: "没有激活的语音识别平台" });
@@ -174,7 +174,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+    const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const port = connections[0];
     port._emitDisconnect();
@@ -188,7 +188,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
       const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
       const host = bridge.createOffscreenChunkHost();
 
-      const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+      const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
       await new Promise((resolve) => setTimeout(resolve, 0));
       const port = connections[0];
       port._emit({
@@ -217,7 +217,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
       const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
       const host = bridge.createOffscreenChunkHost();
 
-      const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+      const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
       await new Promise((resolve) => setTimeout(resolve, 0));
       connections[0]._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
 
@@ -233,7 +233,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
       const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
       const host = bridge.createOffscreenChunkHost();
 
-      const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+      const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
       await new Promise((resolve) => setTimeout(resolve, 0));
       connections[0]._emit({
         type: "error",
@@ -252,7 +252,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
       const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
       const host = bridge.createOffscreenChunkHost();
 
-      const promise = host({ audioUrl: "https://x/a.m4s", backupUrls: [] });
+      const promise = host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] });
       await new Promise((resolve) => setTimeout(resolve, 0));
       connections[0]._emit({ type: "error", error: "音频下载失败" });
 
@@ -276,7 +276,7 @@ describe("createOffscreenChunkHost 文本结果收包", () => {
     const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
     const host = bridge.createOffscreenChunkHost();
 
-    await expect(host({ audioUrl: "https://x/a.m4s", backupUrls: [] })).rejects.toThrow(
+    await expect(host({ sourceMode: "url", audioUrl: "https://x/a.m4s", backupUrls: [] })).rejects.toThrow(
       "创建 offscreen 文档失败"
     );
     expect(connect).not.toHaveBeenCalled();
@@ -290,6 +290,7 @@ describe("任务取消只剩真断连（isStale 跨 context 复核已移除）",
     const host = bridge.createOffscreenChunkHost();
 
     const staleArgs = {
+      sourceMode: "url" as const,
       audioUrl: "https://x/a.m4s",
       backupUrls: [],
       isStale: () => true
@@ -302,5 +303,53 @@ describe("任务取消只剩真断连（isStale 跨 context 复核已移除）",
     port._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
 
     await expect(promise).resolves.toMatchObject({ totalChunks: 1 });
+  });
+});
+
+describe("createOffscreenChunkHost 流式推送模式（sourceMode: stream）", () => {
+  it("收到 stream-ready 后推送 init/chunk/end 并由 done 结算，abort 时取消流采集器", async () => {
+    const { connections } = installConnectMock();
+    const bridge = await import("../../extension/asr/offscreen-bridge.page.js");
+    const host = bridge.createOffscreenChunkHost();
+    const capturedSignals: AbortSignal[] = [];
+
+    const promise = host({
+      sourceMode: "stream",
+      streamSource: ({ signal }) => {
+        capturedSignals.push(signal);
+        return {
+          async *[Symbol.asyncIterator]() {
+            yield { kind: "init", bytes: new Uint8Array([1, 2, 3]) };
+            yield { kind: "chunk", bytes: new Uint8Array([4, 5]) };
+          }
+        };
+      }
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const port = connections[0];
+    expect(port.posted[0]).toEqual({
+      action: "asr-decode",
+      task: { sourceMode: "stream" }
+    });
+
+    port._emit({ type: "stream-ready" });
+    await vi.waitFor(() => {
+      expect(port.posted.some((m: unknown) => (m as { action?: string }).action === "asr-stream-end")).toBe(true);
+    });
+    expect(port.posted.slice(1)).toEqual([
+      { action: "asr-stream-init", dataBase64: "AQID" },
+      { action: "asr-stream-chunk", seq: 1, dataBase64: "BAU=" },
+      { action: "asr-stream-end" }
+    ]);
+
+    port._emit({ type: "done", totalChunks: 1, skippedSegments: 0, failedChunks: 0 });
+    await expect(promise).resolves.toEqual({
+      results: [],
+      totalChunks: 1,
+      skippedSegments: 0,
+      failedChunks: 0
+    });
+    expect(capturedSignals[0]?.aborted).toBe(true);
   });
 });

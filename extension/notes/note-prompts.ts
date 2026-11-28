@@ -1,33 +1,41 @@
 import type { NotePromptPreset } from "../core/defaults.js";
 import { normalizeNotePromptPreset } from "../core/validators.js";
-import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { normalizeSiteId } from "../shared/site.js";
 
 export interface NotePromptPresetOption {
   readonly value: NotePromptPreset;
   readonly label: string;
 }
 
-export const NOTE_PROMPT_PRESET_OPTIONS: readonly NotePromptPresetOption[] = [
-  { value: "general", label: "通用结构化" },
-  { value: "tutorial", label: "教程实操" },
-  { value: "course", label: "课程学习" },
-  { value: "opinion", label: "观点提炼" },
-  { value: "custom", label: "自定义" }
+const PRESET_LABEL_MAP = {
+  general: "通用结构化",
+  tutorial: "教程实操",
+  course: "课程学习",
+  opinion: "观点提炼",
+  custom: "自定义"
+} as const satisfies Record<NotePromptPreset, string>;
+
+const PRESET_ORDER: readonly NotePromptPreset[] = [
+  "general",
+  "tutorial",
+  "course",
+  "opinion",
+  "custom"
 ];
 
-const PRESET_LABEL_MAP: Readonly<Record<NotePromptPreset, string>> = Object.fromEntries(
-  NOTE_PROMPT_PRESET_OPTIONS.map((option) => [option.value, option.label])
-) as Record<NotePromptPreset, string>;
+export const NOTE_PROMPT_PRESET_OPTIONS: readonly NotePromptPresetOption[] = PRESET_ORDER.map(
+  (value) => ({ value, label: PRESET_LABEL_MAP[value] })
+);
 
 export interface BuildVideoNotePromptInput {
-  preset: NotePromptPreset | unknown;
+  preset: unknown;
   customPrompt?: unknown;
-  site: SiteId | unknown;
+  site: unknown;
   supportsHotComments: boolean;
   includeKeyframes: boolean;
 }
 
-export function getNotePromptPresetLabel(preset: NotePromptPreset | unknown): string {
+export function getNotePromptPresetLabel(preset: unknown): string {
   return PRESET_LABEL_MAP[normalizeNotePromptPreset(preset)];
 }
 
@@ -60,7 +68,6 @@ function buildPresetBody(
         "3. **隐含前提与适用边界**：指出论证依赖的前提条件、局限性及可能不成立的场景。"
       ];
     case "general":
-    default:
       return [
         "请按以下结构整理为清晰易读的视频笔记：",
         "1. **一句话主旨**：用一句话概括视频的核心价值与结论。",
@@ -68,6 +75,10 @@ function buildPresetBody(
         "3. **分节详述**：围绕各主题展开关键细节，在重要节点以 `[MM:SS]` 标注时间戳锚点。",
         "4. **关键数据、结论与可执行启发**：汇总可复用的数字、结论及行动建议。"
       ];
+    default: {
+      const _exhaustive: never = preset;
+      return _exhaustive;
+    }
   }
 }
 
