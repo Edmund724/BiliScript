@@ -7,6 +7,11 @@ import {
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   type LiveInterpretTargetLang
 } from "../live/interpret-subtitle-preferences.js";
+import {
+  buildYoutubeAutoTranslateTrackId,
+  buildYoutubeAutoTranslateTrackUrl,
+  resolveYoutubeTranslationLangCode
+} from "./youtube-tlang.js";
 
 const LANG_FAMILY_ALIASES: Record<string, string> = {
   zh: "zh",
@@ -231,10 +236,72 @@ export function canUseNativeBilingualPair(
   if (nativeTracks.length < 2) {
     return false;
   }
-  if (!site && nativeTracks.every((track) => resolveSubtitleTrackOrigin(track) === "youtube")) {
-    return false;
-  }
   return !isMonolingualNativeTracks(nativeTracks);
+}
+
+export interface YoutubeOfficialSecondaryResolution {
+  kind: "native" | "tlang";
+  target: SubtitleTrackTarget;
+  sourceTrack: SubtitleTrack;
+  targetLang: LiveInterpretTargetLang;
+  tlang?: string;
+}
+
+export function resolveYoutubeOfficialSecondaryTarget(options: {
+  tracks: readonly SubtitleTrack[] | null | undefined;
+  mainTrack?: SubtitleTrack | null;
+  targetLang?: unknown;
+  translationLanguages?: readonly string[] | null;
+}): YoutubeOfficialSecondaryResolution | null {
+  const tracks = (options.tracks || []).filter(isLoadableNativeTrack);
+  const mainTrack = options.mainTrack ?? tracks[0] ?? null;
+  if (!mainTrack || !isLoadableNativeTrack(mainTrack)) {
+    return null;
+  }
+  if (resolveSubtitleTrackOrigin(mainTrack) !== "youtube") {
+    return null;
+  }
+
+  const resolvedLang = resolveTargetLang(mainTrack.lan, options.targetLang);
+  if (isSameLangFamily(mainTrack.lan, resolvedLang)) {
+    return null;
+  }
+
+  const preferredBcp47 = toCanonicalTargetLangBcp47(resolvedLang);
+  const nativePartner = findSecondaryTrackByPreferredLang(tracks, preferredBcp47, mainTrack.id);
+  if (nativePartner) {
+    return {
+      kind: "native",
+      target: resolveTrackTarget(nativePartner, tracks),
+      sourceTrack: mainTrack,
+      targetLang: resolvedLang
+    };
+  }
+
+  if (mainTrack.isTranslatable !== true || !String(mainTrack.subtitleUrl || "").trim()) {
+    return null;
+  }
+  const tlang = resolveYoutubeTranslationLangCode(resolvedLang, options.translationLanguages);
+  if (!tlang || isSameLangFamily(tlang, mainTrack.lan)) {
+    return null;
+  }
+  const tlangUrl = buildYoutubeAutoTranslateTrackUrl(mainTrack.subtitleUrl, tlang);
+  if (!tlangUrl) {
+    return null;
+  }
+  const tlangId = buildYoutubeAutoTranslateTrackId(mainTrack.id || mainTrack.lan || "track", tlang);
+  return {
+    kind: "tlang",
+    target: {
+      id: tlangId,
+      url: tlangUrl,
+      lang: resolvedLang,
+      origin: "youtube"
+    },
+    sourceTrack: mainTrack,
+    targetLang: resolvedLang,
+    tlang
+  };
 }
 
 export function hasCrossLangManualTracks(

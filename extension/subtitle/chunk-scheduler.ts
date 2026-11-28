@@ -6,6 +6,7 @@ export const DEFAULT_BACKGROUND_JITTER_RANGE_MS: readonly [number, number] = [30
 export const DEFAULT_MAX_RATE_LIMIT_RETRIES = 2;
 export const DEFAULT_RATE_LIMIT_BASE_DELAY_MS = 1000;
 export const DEFAULT_RATE_LIMIT_MAX_DELAY_MS = 30_000;
+export const DEFAULT_MAX_FAILURE_COOLDOWN_MS = 30_000;
 
 export type SubtitleChunkStatus = "pending" | "running" | "done" | "failed";
 
@@ -33,6 +34,7 @@ export interface SubtitleChunkSchedulerOptions<T = unknown> {
   rateLimitBaseDelayMs?: number;
   rateLimitMaxDelayMs?: number;
   failureCooldownMs?: number;
+  maxFailureCooldownMs?: number;
   pauseTimeoutMs?: number;
   signal?: AbortSignal | null;
   random?: () => number;
@@ -150,6 +152,7 @@ export function createSubtitleChunkScheduler<T = unknown>(
     rateLimitBaseDelayMs = DEFAULT_RATE_LIMIT_BASE_DELAY_MS,
     rateLimitMaxDelayMs = DEFAULT_RATE_LIMIT_MAX_DELAY_MS,
     failureCooldownMs = 0,
+    maxFailureCooldownMs = DEFAULT_MAX_FAILURE_COOLDOWN_MS,
     pauseTimeoutMs = PAUSE_TIMEOUT_MS,
     signal: externalSignal = null,
     random = Math.random,
@@ -193,6 +196,7 @@ export function createSubtitleChunkScheduler<T = unknown>(
   let globalCooldownTimer: ReturnType<typeof setTimeout> | null = null;
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
   const rateLimitTimers = new Set<ReturnType<typeof setTimeout>>();
+  const failureCooldownTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   const internalAbortController = new AbortController();
   const idleWaiters: Array<(result: SubtitleChunkSchedulerIdleResult) => void> = [];
@@ -239,6 +243,39 @@ export function createSubtitleChunkScheduler<T = unknown>(
       clearTimeout(timer);
     }
     rateLimitTimers.clear();
+    for (const timer of failureCooldownTimers.values()) {
+      clearTimeout(timer);
+    }
+    failureCooldownTimers.clear();
+  }
+
+  function clearFailureCooldownTimer(chunkIndex: number): void {
+    const existing = failureCooldownTimers.get(chunkIndex);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      failureCooldownTimers.delete(chunkIndex);
+    }
+  }
+
+  function scheduleFailureCooldownPump(record: InternalChunkRecord<T>): void {
+    if (stopped || !started || failureCooldownMs <= 0) {
+      return;
+    }
+    const chunkIndex = record.chunk.index;
+    clearFailureCooldownTimer(chunkIndex);
+    const remaining = Math.max(0, record.cooldownUntil - now());
+    const timer = setTimeout(() => {
+      failureCooldownTimers.delete(chunkIndex);
+      if (stopped || !started || record.status !== "failed") {
+        return;
+      }
+      if (now() < record.cooldownUntil) {
+        scheduleFailureCooldownPump(record);
+        return;
+      }
+      pump();
+    }, remaining);
+    failureCooldownTimers.set(chunkIndex, timer);
   }
 
   function bindVideoListeners(): void {
@@ -453,6 +490,7 @@ export function createSubtitleChunkScheduler<T = unknown>(
           record.cooldownUntil = 0;
           record.rateLimitAttempts = 0;
           record.rateLimitUntil = 0;
+          clearFailureCooldownTimer(record.chunk.index);
           onChunkDone?.({ ...record.chunk });
           pump();
         },
@@ -499,10 +537,18 @@ export function createSubtitleChunkScheduler<T = unknown>(
           record.status = "failed";
           record.chunk.status = "failed";
           record.failCount += 1;
-          record.cooldownUntil =
-            failureCooldownMs > 0
-              ? now() + failureCooldownMs * Math.pow(2, record.failCount - 1)
-              : Infinity;
+          if (failureCooldownMs > 0) {
+            const effectiveMaxCooldownMs =
+              maxFailureCooldownMs > 0 ? maxFailureCooldownMs : DEFAULT_MAX_FAILURE_COOLDOWN_MS;
+            const cooldownDelay = Math.min(
+              effectiveMaxCooldownMs,
+              failureCooldownMs * Math.pow(2, record.failCount - 1)
+            );
+            record.cooldownUntil = now() + cooldownDelay;
+            scheduleFailureCooldownPump(record);
+          } else {
+            record.cooldownUntil = Infinity;
+          }
           onChunkError?.({ ...record.chunk }, error);
           pump();
         }
@@ -681,6 +727,7 @@ export function createSubtitleChunkScheduler<T = unknown>(
         existing.rateLimitUntil = 0;
         existing.failCount = 0;
         existing.cooldownUntil = 0;
+        clearFailureCooldownTimer(chunk.index);
         if (existing.status !== "running") {
           const nextStatus: SubtitleChunkStatus = chunk.status ?? "pending";
           existing.status = nextStatus;

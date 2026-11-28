@@ -17,9 +17,17 @@ import type {
 
 export const PROVIDER_HTTP_OFFSCREEN_PORT_NAME = "provider-http-offscreen" as const;
 
+export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+export interface AttachProviderHttpPortOptions {
+  streamIdleTimeoutMs?: number;
+}
+
 const PORT_DISCONNECTED_MESSAGE = "代发通道已断开（offscreen 文档未就绪或被回收），请重试";
 
 const DISPATCH_UNCLAIMED_MESSAGE = "代发通道无人接管（offscreen 文档未就绪或被回收），请重试";
+
+const STREAM_IDLE_TIMEOUT_MESSAGE = "流式响应读取超时 (stream idle timeout)";
 
 const DISPATCH_ACK_TIMEOUT_MS = 2000;
 
@@ -345,7 +353,11 @@ function openProviderStream(
   });
 }
 
-export function attachProviderHttpPort(port: chrome.runtime.Port): void {
+export function attachProviderHttpPort(
+  port: chrome.runtime.Port,
+  options: AttachProviderHttpPortOptions = {}
+): void {
+  const streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
   const inflight = new Set<AbortController>();
   port.onDisconnect.addListener(() => {
     consumeRuntimeLastError();
@@ -366,17 +378,84 @@ export function attachProviderHttpPort(port: chrome.runtime.Port): void {
     const controller = new AbortController();
     inflight.add(controller);
     try {
-      await forwardProviderRequest(port, message, controller.signal);
+      await forwardProviderRequest(port, message, controller, streamIdleTimeoutMs);
     } finally {
       inflight.delete(controller);
     }
   });
 }
 
+function readChunkWithIdleTimeout(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  controller: AbortController,
+  idleTimeoutMs: number
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (idleTimeoutMs <= 0) {
+    return reader.read();
+  }
+  return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+      try {
+        const cancelResult = typeof reader.cancel === "function" ? reader.cancel() : undefined;
+        if (cancelResult && typeof cancelResult.catch === "function") {
+          cancelResult.catch(() => {});
+        }
+      } catch {
+      }
+      reject(new Error(STREAM_IDLE_TIMEOUT_MESSAGE));
+    }, idleTimeoutMs);
+
+    const onSignalAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      reject(makeAbortError());
+    };
+
+    if (controller.signal.aborted) {
+      onSignalAbort();
+      return;
+    }
+    controller.signal.addEventListener("abort", onSignalAbort, { once: true });
+
+    reader.read().then(
+      (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", onSignalAbort);
+        resolve(result);
+      },
+      (err) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", onSignalAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function forwardProviderRequest(
   port: chrome.runtime.Port,
   message: OffscreenProviderHttpPortMessage,
-  signal: AbortSignal
+  controller: AbortController,
+  streamIdleTimeoutMs: number
 ): Promise<void> {
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
@@ -387,7 +466,7 @@ async function forwardProviderRequest(
   try {
     resp = await fetch(
       target,
-      buildProviderFetchInit({ method: message.method, headers: message.headers, body: message.body }, signal)
+      buildProviderFetchInit({ method: message.method, headers: message.headers, body: message.body }, controller.signal)
     );
   } catch (error) {
     safePostMessage(port, { ok: false, error: errorText(error) });
@@ -403,7 +482,7 @@ async function forwardProviderRequest(
   const decoder = new TextDecoder();
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await readChunkWithIdleTimeout(reader, controller, streamIdleTimeoutMs);
       if (done) {
         break;
       }

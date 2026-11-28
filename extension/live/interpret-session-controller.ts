@@ -1,9 +1,11 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
+import { logWarn } from "../shared/logging.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { createDisposableContext } from "../shared/typed-event-bus.js";
+import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
@@ -30,7 +32,9 @@ import {
   isSameLangFamily,
   resolveTargetLang,
   resolveTrackTarget,
-  upsertAsrPseudoTrack
+  resolveYoutubeOfficialSecondaryTarget,
+  upsertAsrPseudoTrack,
+  type YoutubeOfficialSecondaryResolution
 } from "../subtitle/selection.js";
 import {
   TRANSLATION_CHUNK_SEC,
@@ -88,6 +92,8 @@ export interface InterpretSessionSnapshot {
   targetLang: LiveInterpretTargetLang;
   displayMode: InterpretSubtitleDisplayMode;
   nativePairAvailable: boolean;
+  youtubeOfficialAvailable?: boolean;
+  youtubeOfficialKind?: "none" | "native" | "tlang";
   foreignRefineAvailable: boolean;
   hasNativeTracks: boolean;
   versions: { acquisitionVersion: number; processingVersion: number };
@@ -293,8 +299,39 @@ export function createInterpretSessionController(
     return (sourceLan ? resolveTargetLang(sourceLan, configured) : configured) as LiveInterpretTargetLang;
   }
 
+  function resolveCurrentYoutubeOfficialTarget(
+    targetLangOverride?: LiveInterpretTargetLang
+  ): YoutubeOfficialSecondaryResolution | null {
+    if (state.clip.site !== "youtube") {
+      return null;
+    }
+    const nativeTracks = currentNativeTracks();
+    if (nativeTracks.length === 0) {
+      return null;
+    }
+    const tracks = state.clip.subtitles || [];
+    const current =
+      findTrackByRef(tracks, {
+        id: state.clip.selectedSubtitleId,
+        url: state.clip.selectedSubtitleUrl
+      }) ??
+      nativeTracks[0] ??
+      null;
+    if (!current || isAsrSubtitleTrack(current)) {
+      return null;
+    }
+    return resolveYoutubeOfficialSecondaryTarget({
+      tracks: nativeTracks,
+      mainTrack: current,
+      targetLang: targetLangOverride ?? resolveCurrentTargetLang(),
+      translationLanguages: getYoutubeTranslationLanguages(state.clip.bvid)
+    });
+  }
+
   function getSnapshot(): InterpretSessionSnapshot {
     const nativeTracks = currentNativeTracks();
+    const isYoutube = state.clip.site === "youtube";
+    const youtubeOfficial = isYoutube ? resolveCurrentYoutubeOfficialTarget() : null;
     return {
       state: stateVal,
       availability,
@@ -303,7 +340,9 @@ export function createInterpretSessionController(
       sourceLan: resolveCurrentSourceLan(),
       targetLang: resolveCurrentTargetLang(),
       displayMode: (state.settings?.liveInterpretDisplayMode || "auto") as InterpretSubtitleDisplayMode,
-      nativePairAvailable: canUseNativeBilingualPair(nativeTracks, state.clip.site),
+      nativePairAvailable: !isYoutube && canUseNativeBilingualPair(nativeTracks, state.clip.site),
+      youtubeOfficialAvailable: Boolean(youtubeOfficial),
+      youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
       foreignRefineAvailable: Boolean(findManualForeignTrackForAiRefine(nativeTracks)),
       hasNativeTracks: nativeTracks.length > 0,
       versions: {
@@ -362,8 +401,14 @@ export function createInterpretSessionController(
   }
 
   function isZeroTokenNativePairScenario(): boolean {
+    if (getAiRefineMode() !== "off") {
+      return false;
+    }
+    if (state.clip.site === "youtube") {
+      return resolveCurrentYoutubeOfficialTarget() !== null;
+    }
     const nativeTracks = currentNativeTracks();
-    return canUseNativeBilingualPair(nativeTracks, state.clip.site) && getAiRefineMode() === "off";
+    return canUseNativeBilingualPair(nativeTracks, state.clip.site);
   }
 
   function hasPrimaryReadyInMemoryOrCache(): boolean {
@@ -717,12 +762,15 @@ export function createInterpretSessionController(
   ): SubtitleChunkScheduler<void> {
     return createSubtitleChunkScheduler<void>({
       chunks: initialChunks,
-      preloadWindowSec: 90,
+      preloadWindowSec: 180,
       maxConcurrency: 2,
-      firstScreenSolo: true,
+      firstScreenSolo: false,
       fillBackground: false,
-      failureCooldownMs: 15_000,
-      maxRateLimitRetries: 0,
+      failureCooldownMs: 4_000,
+      maxFailureCooldownMs: 15_000,
+      maxRateLimitRetries: 2,
+      rateLimitBaseDelayMs: 1_000,
+      rateLimitMaxDelayMs: 8_000,
       pauseTimeoutMs: PAUSE_TIMEOUT_MS,
       initialTimeSec,
       getCurrentTimeSec: () => (boundVideo || getVideoElement())?.currentTime ?? initialTimeSec,
@@ -839,7 +887,11 @@ export function createInterpretSessionController(
       const nativeTracks = currentNativeTracks();
       const refineMode = getAiRefineMode();
 
-      if (canUseNativeBilingualPair(nativeTracks, state.clip.site) && refineMode === "off") {
+      if (
+        state.clip.site !== "youtube" &&
+        canUseNativeBilingualPair(nativeTracks, state.clip.site) &&
+        refineMode === "off"
+      ) {
         activeSessionKind = "native-pair";
         const mainRef =
           findTrackByRef(nativeTracks, {
@@ -934,6 +986,51 @@ export function createInterpretSessionController(
           ? "zh"
           : resolveTargetLang(sourceTrackLan, resolveCurrentTargetLang());
         primaryCacheKey = "";
+
+        if (state.clip.site === "youtube" && refineMode === "off") {
+          const official = resolveYoutubeOfficialSecondaryTarget({
+            tracks: nativeTracks,
+            mainTrack: sourceTrack,
+            targetLang,
+            translationLanguages: getYoutubeTranslationLanguages(bvid)
+          });
+          if (official) {
+            let officialReady =
+              state.clip.secondarySubtitle.state === "ready" &&
+              String(state.clip.secondarySubtitle.id || "") === official.target.id &&
+              state.clip.secondarySubtitle.body.length > 0;
+            if (!officialReady) {
+              try {
+                await loadNativeSecondaryTrack(official.target);
+                if (isSessionStale(currentGeneration)) return false;
+                officialReady =
+                  state.clip.secondarySubtitle.state === "ready" &&
+                  state.clip.secondarySubtitle.body.length > 0;
+              } catch (officialErr) {
+                if (isSessionStale(currentGeneration)) return false;
+                logWarn(
+                  "[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation",
+                  officialErr
+                );
+                officialReady = false;
+              }
+            }
+            if (officialReady) {
+              activeSessionKind = "native-pair";
+              updateState("connected");
+              bindVideoLifecycle();
+              const video = boundVideo || getVideoElement();
+              if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+              return true;
+            }
+            showNotice(
+              official.kind === "tlang"
+                ? "YouTube 自动翻译暂不可用，已切换扩展 AI 翻译"
+                : "YouTube 官方副字幕加载失败，已切换扩展 AI 翻译",
+              3500
+            );
+          }
+        }
 
         activeProviderRes = await resolveTranslateProvider();
         if (isSessionStale(currentGeneration)) return false;
@@ -1160,9 +1257,11 @@ export function createInterpretSessionController(
 
     if (intent === "native-bilingual") {
       setAiRefineMode("off");
-      const patch = { liveInterpretDisplayMode: "bilingual" as const };
-      state.patchSettings(patch);
-      void Promise.resolve(saveSettings(patch)).catch(() => null);
+      if (state.clip.site !== "youtube") {
+        const patch = { liveInterpretDisplayMode: "bilingual" as const };
+        state.patchSettings(patch);
+        void Promise.resolve(saveSettings(patch)).catch(() => null);
+      }
       if (stateVal !== "idle") {
         await stopInternal();
       }

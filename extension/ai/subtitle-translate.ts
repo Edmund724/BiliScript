@@ -551,7 +551,8 @@ async function invokeTranslationLlm(
     };
   } else {
     channel = {
-      executeAttempt: (attempt) => attempt()
+      executeAttempt: (attempt) => attempt(),
+      nonStreamRetries: 1
     };
   }
 

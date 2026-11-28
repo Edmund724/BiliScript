@@ -1369,7 +1369,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(fallbackFetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("YouTube 多语种原生轨禁用原生配对并统一走扩展翻译；自动轨走 boundary-v3 与 90s 游标调度", async () => {
+  it("YouTube 优先复用原生目标轨与 tlang 自动翻译，保留 AI 精翻入口；自动轨 AI 精翻走 boundary-v3", async () => {
     setLocationUrl("https://www.youtube.com/watch?v=ytDemo01234");
     const snapshot = buildSnapshotFromFixtures();
     const mapped = mapYoutubeCaptionTracks(snapshot.captionTracks);
@@ -1390,7 +1390,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(resolveBilingualPickerView()).toMatchObject({
       mode: "translation",
       selectedValue: "zh",
-      aiRefineAction: null
+      aiRefineAction: { kind: "manual-refine", label: "改用 AI 重新精翻" }
     });
 
     const zhHant = { ...manualZh, id: "yt-cc-.zh-Hant", lan: "zh-Hant", lanDoc: "中文（繁體）" };
@@ -1400,7 +1400,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(resolveBilingualPickerView()).toMatchObject({
       mode: "translation",
       selectedValue: "en",
-      aiRefineAction: null
+      aiRefineAction: { kind: "manual-refine", label: "改用 AI 重新精翻" }
     });
 
     transitionReaderShell("open");
@@ -1552,5 +1552,68 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     });
     expect(hitLoaded).toEqual(customBody);
     expect(fetchBodySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("tlang 自动翻译：复用 observed pot 时保留目标 tlang、原轨请求剥离观察 tlang，且 tlang 失败绝不回落 get_panel", async () => {
+    const {
+      resolveYoutubeTranslationLangCode,
+      buildYoutubeAutoTranslateTrackUrl
+    } = await import("../../extension/subtitle/youtube-tlang.js");
+
+    expect(resolveYoutubeTranslationLangCode("zh", ["en", "zh-Hans", "ja"])).toBe("zh-Hans");
+    expect(resolveYoutubeTranslationLangCode("zh-TW", ["en", "zh-Hant", "zh-Hans"])).toBe("zh-Hant");
+    expect(resolveYoutubeTranslationLangCode("ko", ["en", "zh-Hans", "ja"])).toBe("");
+
+    const baseEnUrl = "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en";
+    const tlangZhUrl = buildYoutubeAutoTranslateTrackUrl(baseEnUrl, "zh-Hans");
+    const observedWithTlang = [
+      "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&tlang=ja&pot=pot_demo_99&potc=1&c=WEB&cver=2.2026"
+    ];
+
+    const resolvedTlang = new URL(
+      resolveYoutubeTimedtextRequestUrl({
+        baseUrl: tlangZhUrl,
+        videoId: "dQw4w9WgXcQ",
+        languageCode: "en",
+        observedTimedtextUrls: observedWithTlang
+      })
+    );
+    expect(resolvedTlang.searchParams.get("pot")).toBe("pot_demo_99");
+    expect(resolvedTlang.searchParams.get("tlang")).toBe("zh-Hans");
+    expect(resolvedTlang.searchParams.get("fmt")).toBe("json3");
+
+    const resolvedPrimary = new URL(
+      resolveYoutubeTimedtextRequestUrl({
+        baseUrl: baseEnUrl,
+        videoId: "dQw4w9WgXcQ",
+        languageCode: "en",
+        observedTimedtextUrls: observedWithTlang
+      })
+    );
+    expect(resolvedPrimary.searchParams.get("pot")).toBe("pot_demo_99");
+    expect(resolvedPrimary.searchParams.get("tlang")).toBeNull();
+
+    const snapshot = buildSnapshotFromFixtures({ observedTimedtextUrls: [] });
+    const fetchCalls: string[] = [];
+    const emptyFetch: YoutubeSameOriginFetch = vi.fn(async (input) => {
+      fetchCalls.push(String(input));
+      return makeJsonFetchResponse("", 200);
+    });
+    const capturePot = vi.fn(async () => []);
+
+    await expect(
+      fetchYoutubeSubtitleTrackBody({
+        trackUrl: tlangZhUrl,
+        videoId: "dQw4w9WgXcQ",
+        languageCode: "en",
+        snapshot,
+        capturePot,
+        fetchFn: emptyFetch
+      })
+    ).rejects.toThrow("tlang=zh-Hans");
+
+    expect(capturePot).toHaveBeenCalledTimes(1);
+    expect(fetchCalls.every((u) => u.includes("/api/timedtext"))).toBe(true);
+    expect(fetchCalls.some((u) => u.includes("get_panel") || u.includes("get_transcript"))).toBe(false);
   });
 });

@@ -584,7 +584,7 @@ function emitSseDeltas(
 
 function createStreamErrorThenNonStreamSuccessMock(nonStreamPayload: string) {
   let calls = 0;
-  return vi.fn(async (request: { stream?: boolean }) => {
+  return vi.fn(async (request: { stream?: boolean; retries?: number }) => {
     calls += 1;
     if (calls === 1 && request.stream === true) {
       throw new Error("HTTP 400: streaming unsupported by relay");
@@ -662,12 +662,33 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
     expect(mockChatCompletion.mock.calls[0]?.[0]?.stream).toBe(true);
+    expect(mockChatCompletion.mock.calls[0]?.[0]?.retries).toBe(0);
     expect(mockChatCompletion.mock.calls[1]?.[0]?.stream).toBe(false);
+    expect(mockChatCompletion.mock.calls[1]?.[0]?.retries).toBe(1);
     expect(result.translations).toEqual([
       { from: 0, to: 2, content: "第一句。" },
       { from: 2, to: 5, content: "第二句。" }
     ]);
     expect(onCueReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("非 Index-Translate 渠道直接非流式调用时透传 retries: 1", async () => {
+    const mockChatCompletion = vi.fn(async (_request: { stream?: boolean; retries?: number }) =>
+      JSON.stringify([{ id: "0", translation: "你好。" }])
+    );
+
+    const result = await translateSubtitleTrack({
+      items: [{ from: 0, to: 2, content: "Hello." }],
+      targetLang: "zh",
+      stream: false,
+      providerResolution,
+      chatCompletionFn: mockChatCompletion as any
+    });
+
+    expect(mockChatCompletion).toHaveBeenCalledTimes(1);
+    expect(mockChatCompletion.mock.calls[0]?.[0]?.stream).toBe(false);
+    expect(mockChatCompletion.mock.calls[0]?.[0]?.retries).toBe(1);
+    expect(result.translations).toEqual([{ from: 0, to: 2, content: "你好。" }]);
   });
 
   it("流式请求触发 AbortError 时直接中止抛出，不触发非流式降级重试", async () => {
@@ -757,7 +778,9 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
     expect(mockChatCompletion.mock.calls[0]?.[0]?.stream).toBe(true);
+    expect(mockChatCompletion.mock.calls[0]?.[0]?.retries).toBe(0);
     expect(mockChatCompletion.mock.calls[1]?.[0]?.stream).toBe(false);
+    expect(mockChatCompletion.mock.calls[1]?.[0]?.retries).toBe(0);
     expect(result.translations).toEqual([{ from: 0, to: 2, content: "你好。" }]);
   });
 

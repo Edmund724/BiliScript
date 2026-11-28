@@ -5,6 +5,23 @@ import {
   type YoutubePageSnapshot,
   type YoutubeSameOriginFetch
 } from "./main-world-bridge.js";
+import {
+  YOUTUBE_AUTO_TRANSLATE_TRACK_ID_PREFIX,
+  buildYoutubeAutoTranslateTrackId,
+  buildYoutubeAutoTranslateTrackUrl,
+  extractYoutubeTlangFromUrl,
+  isYoutubeAutoTranslateTrackId,
+  resolveYoutubeTranslationLangCode
+} from "../subtitle/youtube-tlang.js";
+
+export {
+  YOUTUBE_AUTO_TRANSLATE_TRACK_ID_PREFIX,
+  buildYoutubeAutoTranslateTrackId,
+  buildYoutubeAutoTranslateTrackUrl,
+  extractYoutubeTlangFromUrl,
+  isYoutubeAutoTranslateTrackId,
+  resolveYoutubeTranslationLangCode
+};
 
 export const YOUTUBE_NO_SUBTITLES_ERROR_CODE = "YOUTUBE_NO_SUBTITLES";
 export const YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE = "YOUTUBE_CAPTIONS_UNAVAILABLE";
@@ -110,6 +127,7 @@ export function mapYoutubeCaptionTracks(
       source: isAuto ? "youtube-auto" : "youtube-cc",
       origin: "youtube",
       ...(isAuto ? { kind: "asr" } : raw.kind ? { kind: raw.kind } : {}),
+      ...(typeof raw.isTranslatable === "boolean" ? { isTranslatable: raw.isTranslatable } : {}),
       site: "youtube"
     });
   }
@@ -239,6 +257,7 @@ export function resolveYoutubeTimedtextRequestUrl({
     throw new YoutubeSubtitleError("YouTube 字幕轨 URL 无效。", YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE);
   }
   const parsed = new URL(normalized);
+  const requestedTlang = (parsed.searchParams.get("tlang") || "").trim();
   const existingPot = (parsed.searchParams.get("pot") || "").trim();
   if (existingPot) {
     parsed.searchParams.set("fmt", "json3");
@@ -257,6 +276,11 @@ export function resolveYoutubeTimedtextRequestUrl({
   if (exact) {
     const reused = new URL(exact.parsed.toString());
     reused.searchParams.set("fmt", "json3");
+    if (requestedTlang) {
+      reused.searchParams.set("tlang", requestedTlang);
+    } else {
+      reused.searchParams.delete("tlang");
+    }
     return reused.toString();
   }
 
@@ -1044,6 +1068,8 @@ export async function fetchYoutubeSubtitleTrackBody({
 }): Promise<FetchYoutubeSubtitleTrackResult> {
   const effectiveVideoId = String(videoId || snapshot?.videoId || "").trim();
   const trackKind = extractTrackKindFromUrl(trackUrl);
+  const requestedTlang = extractYoutubeTlangFromUrl(trackUrl);
+  const effectivePreferTimedtextPot = preferTimedtextPot || Boolean(requestedTlang);
   let effectiveObservedUrls = mergeUniqueUrls(snapshot?.observedTimedtextUrls, null);
   let capturedTimedtextUrls: string[] = [];
   let potCaptureAttempted = false;
@@ -1077,7 +1103,7 @@ export async function fetchYoutubeSubtitleTrackBody({
     trackUrlAlreadyHasPot(trackUrl) ||
     hasMatchingYoutubeObservedPot(effectiveObservedUrls, effectiveVideoId, languageCode, trackKind);
 
-  if (preferTimedtextPot && String(trackUrl || "").trim() && !hasPotReady()) {
+  if (effectivePreferTimedtextPot && String(trackUrl || "").trim() && !hasPotReady()) {
     await tryCapturePotOnce();
   }
 
@@ -1107,6 +1133,37 @@ export async function fetchYoutubeSubtitleTrackBody({
         tier1Reason = error instanceof Error ? error.message : String(error);
       }
     }
+  }
+
+  if (requestedTlang) {
+    if (String(trackUrl || "").trim() && !hasPotReady() && (await tryCapturePotOnce())) {
+      try {
+        const retryTier1 = await fetchTimedtextJson3({
+          baseUrl: trackUrl,
+          videoId: effectiveVideoId,
+          languageCode,
+          observedTimedtextUrls: effectiveObservedUrls,
+          fetchFn
+        });
+        if (retryTier1.items.length > 0) {
+          return {
+            items: retryTier1.items,
+            tier: "timedtext",
+            requestUrl: retryTier1.requestUrl,
+            ...(capturedTimedtextUrls.length > 0 ? { capturedTimedtextUrls } : {})
+          };
+        }
+        tier1Reason = retryTier1.reason || tier1Reason;
+        tier1Status = retryTier1.status ?? tier1Status;
+      } catch (error) {
+        tier1Reason = error instanceof Error ? error.message : String(error);
+      }
+    }
+    throw new YoutubeSubtitleError(
+      `未能获取 YouTube 自动翻译字幕（tlang=${requestedTlang}：${tier1Reason}）。`,
+      YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE,
+      tier1Status
+    );
   }
 
   let getPanelReason = "缺少页面 WEB 上下文或视频标识";

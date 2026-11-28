@@ -686,6 +686,7 @@ export type YoutubePageSnapshot = {
   isLiveContent: boolean;
   isLiveNow: boolean;
   captionTracks: YoutubeCaptionTrackSnapshot[];
+  translationLanguages?: string[];
   chapters: YoutubeChapterSnapshot[];
   innertubeContext: Record<string, unknown> | null;
   innertubeApiKey: string;

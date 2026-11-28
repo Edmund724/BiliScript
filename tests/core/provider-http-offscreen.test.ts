@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { HOST_PERMISSION_HINT } from "../../extension/core/host-permissions.js";
+import { isRetryableNetworkError } from "../../extension/shared/error-helpers.js";
 
 type Reply = { ok: boolean; status?: number; chunk?: string; done?: boolean; error?: string; accepted?: boolean };
 
@@ -793,5 +794,100 @@ describe("attachProviderHttpPort（offscreen 侧）", () => {
     port.fireDisconnect();
 
     expect(seenSignal!.aborted).toBe(true);
+  });
+
+  it("流式读取空闲超时 → abort 在飞请求、cancel reader 并回发可重试超时错误", async () => {
+    vi.useFakeTimers();
+    try {
+      let seenSignal: AbortSignal | undefined;
+      const cancelMock = vi.fn().mockResolvedValue(undefined);
+      fetchMock.mockImplementation(async (_url: unknown, init: RequestInit) => {
+        seenSignal = init.signal!;
+        return {
+          status: 200,
+          body: {
+            getReader: () => ({
+              read: () => new Promise<ReadableStreamReadResult<Uint8Array>>(() => {}),
+              cancel: cancelMock
+            })
+          }
+        };
+      });
+      const { attachProviderHttpPort, DEFAULT_STREAM_IDLE_TIMEOUT_MS } = await loadModule();
+      const port = makeFakePort("provider-http-offscreen");
+
+      attachProviderHttpPort(port as unknown as chrome.runtime.Port);
+      port.send({ action: "provider-http", url: "https://api.example.com/v1/chat/completions", method: "POST" });
+      await flushAsync();
+
+      expect(seenSignal?.aborted).toBe(false);
+      expect(port.posted).toEqual([
+        { ok: true, accepted: true },
+        { ok: true, status: 200 }
+      ]);
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_STREAM_IDLE_TIMEOUT_MS - 1);
+      expect(seenSignal?.aborted).toBe(false);
+      expect(port.posted).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flushAsync();
+
+      expect(seenSignal?.aborted).toBe(true);
+      expect(cancelMock).toHaveBeenCalledTimes(1);
+      const failureReply = port.posted[2] as Reply;
+      expect(failureReply.ok).toBe(false);
+      expect(failureReply.error).toContain("timeout");
+      expect(isRetryableNetworkError(new Error(failureReply.error))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("流式持续收到分片时重置空闲计时，总耗时超过单次空闲阈值不误超时", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveFirst!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+      let resolveSecond!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+      let resolveEnd!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+      const readMock = vi
+        .fn<() => Promise<ReadableStreamReadResult<Uint8Array>>>()
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveEnd = resolve; }));
+
+      fetchMock.mockResolvedValue({
+        status: 200,
+        body: { getReader: () => ({ read: readMock, cancel: vi.fn() }) }
+      });
+      const { attachProviderHttpPort } = await loadModule();
+      const port = makeFakePort("provider-http-offscreen");
+
+      attachProviderHttpPort(port as unknown as chrome.runtime.Port, { streamIdleTimeoutMs: 1000 });
+      port.send({ action: "provider-http", url: "https://api.example.com/v1/chat/completions", method: "POST" });
+      await flushAsync();
+
+      await vi.advanceTimersByTimeAsync(800);
+      resolveFirst({ value: new TextEncoder().encode("A"), done: false });
+      await flushAsync();
+
+      await vi.advanceTimersByTimeAsync(800);
+      resolveSecond({ value: new TextEncoder().encode("B"), done: false });
+      await flushAsync();
+
+      await vi.advanceTimersByTimeAsync(800);
+      resolveEnd({ value: undefined, done: true });
+      await flushAsync();
+
+      expect(port.posted).toEqual([
+        { ok: true, accepted: true },
+        { ok: true, status: 200 },
+        { ok: true, status: 200, chunk: "A" },
+        { ok: true, status: 200, chunk: "B" },
+        { ok: true, status: 200, done: true }
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

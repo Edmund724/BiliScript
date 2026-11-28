@@ -654,13 +654,16 @@ function projectSecondaryLoad(outcome: SecondaryEnsureOutcome): void {
   const nodes = ensureBilingualCard();
   const select = nodes?.secondarySelect ?? null;
   if (select) {
-    setCustomSelectValue(select, outcome.target.url);
+    const hasUrlOption = Array.from(select.options).some((opt) => opt.value === outcome.target.url);
+    if (hasUrlOption) {
+      setCustomSelectValue(select, outcome.target.url);
+    }
     setCustomSelectState(select, { disabled: true, busy: true });
   }
   const rerender = nodes?.context?.rerender ?? renderReadingSubtitleTrackPicker;
   rerender();
-  void outcome.settled.then(({ error }) => {
-    if (error) {
+  void outcome.settled.then(({ error, fallbackStarted }) => {
+    if (error && !fallbackStarted) {
       nodes?.context?.onNotice?.(`副字幕加载失败：${getErrorMessage(error)}`);
     }
     rerender();

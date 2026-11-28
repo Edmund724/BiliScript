@@ -30,6 +30,7 @@ export interface SubtitleTrack {
   origin?: SubtitleTrackOrigin;
   kind?: string;
   site?: SiteId;
+  isTranslatable?: boolean;
 }
 
 export type SubtitleOption = SubtitleTrack;

@@ -15,17 +15,24 @@ import {
   YOUTUBE_NO_SUBTITLES_ERROR_CODE,
   YoutubeSubtitleError,
   fetchYoutubeSubtitleTrackBody,
+  extractYoutubeTlangFromUrl,
   hasMatchingYoutubeObservedPot,
   mapYoutubeCaptionTracks,
   normalizeYoutubeTimedtextUrl,
   type YoutubeSubtitleSnapshotInput
 } from "./subtitle-fetcher.js";
+import {
+  clearYoutubeTranslationLanguagesForTests,
+  getYoutubeTranslationLanguages,
+  setYoutubeTranslationLanguages
+} from "../subtitle/youtube-tlang.js";
 
 export {
   YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE,
   YOUTUBE_LIVE_UNSUPPORTED_ERROR_CODE,
   YOUTUBE_NO_SUBTITLES_ERROR_CODE,
-  YoutubeSubtitleError
+  YoutubeSubtitleError,
+  getYoutubeTranslationLanguages
 };
 
 export interface YoutubeVideoBundle {
@@ -45,7 +52,8 @@ function buildCoarseTrackKey(videoId: string, trackUrl: string): string {
     const parsed = new URL(normalized);
     const lang = (parsed.searchParams.get("lang") || "").trim().toLowerCase();
     const kind = (parsed.searchParams.get("kind") || "").trim().toLowerCase();
-    return `${vid}|${lang}|${kind}`;
+    const tlang = (parsed.searchParams.get("tlang") || "").trim().toLowerCase();
+    return `${vid}|${lang}|${kind}|${tlang}`;
   } catch {
     return `${vid}|${normalized}`;
   }
@@ -59,6 +67,7 @@ export function isYoutubeCoarseTranscriptLoaded(videoId: string, trackUrl: strin
 export function clearYoutubeGatewayCacheForTests(): void {
   snapshotCacheByVideoId.clear();
   coarseTranscriptTrackKeys.clear();
+  clearYoutubeTranslationLanguagesForTests();
 }
 
 export function getCachedYoutubeSnapshot(videoId: string): YoutubeVideoMetaSnapshot | null {
@@ -76,6 +85,7 @@ export async function fetchYoutubeVideoBundle(
   });
   if (snapshot.videoId) {
     snapshotCacheByVideoId.set(snapshot.videoId, snapshot);
+    setYoutubeTranslationLanguages(snapshot.videoId, snapshot.translationLanguages);
   }
   const tracks = mapYoutubeCaptionTracks(snapshot.captionTracks);
   return {
@@ -162,6 +172,7 @@ export async function fetchYoutubeSubtitleBody({
         const fresh = await readYoutubePageSnapshot({ expectedVideoId: cleanVideoId });
         if (fresh.videoId) {
           snapshotCacheByVideoId.set(fresh.videoId, fresh);
+          setYoutubeTranslationLanguages(fresh.videoId, fresh.translationLanguages);
         }
         resolvedSnapshot = fresh;
       } catch {
@@ -189,7 +200,7 @@ export async function fetchYoutubeSubtitleBody({
       videoId: effectiveVideoId,
       languageCode,
       snapshot: resolvedSnapshot,
-      preferTimedtextPot,
+      preferTimedtextPot: preferTimedtextPot || Boolean(extractYoutubeTlangFromUrl(trackUrl)),
       capturePot
     });
     if (result.capturedTimedtextUrls && result.capturedTimedtextUrls.length > 0 && effectiveVideoId) {
@@ -238,6 +249,7 @@ export async function fetchYoutubeHotComments(
         const fresh = await readYoutubePageSnapshot({ expectedVideoId: cleanVideoId });
         if (fresh.videoId) {
           snapshotCacheByVideoId.set(fresh.videoId, fresh);
+          setYoutubeTranslationLanguages(fresh.videoId, fresh.translationLanguages);
         }
         resolvedSnapshot = fresh;
       } catch {

@@ -210,9 +210,10 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
   const isLiveContent = Boolean(videoDetails?.isLiveContent);
   const isLiveNow = Boolean(videoDetails?.isLive || liveBroadcastDetails?.isLiveNow);
 
-  const rawCaptionTracks = asObj(
+  const captionsRenderer = asObj(
     asObj(playerResponse?.captions)?.playerCaptionsTracklistRenderer
-  )?.captionTracks;
+  );
+  const rawCaptionTracks = captionsRenderer?.captionTracks;
   const captionTracks: Array<{
     baseUrl: string;
     languageCode: string;
@@ -250,6 +251,20 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
         item.isTranslatable = track.isTranslatable;
       }
       captionTracks.push(item);
+    }
+  }
+
+  const rawTranslationLanguages = captionsRenderer?.translationLanguages;
+  const translationLanguages: string[] = [];
+  const seenTranslationLangs = new Set<string>();
+  if (Array.isArray(rawTranslationLanguages)) {
+    for (const rawLang of rawTranslationLanguages) {
+      const langObj = asObj(rawLang);
+      const code = typeof langObj?.languageCode === "string" ? langObj.languageCode.trim() : "";
+      if (code && !seenTranslationLangs.has(code)) {
+        seenTranslationLangs.add(code);
+        translationLanguages.push(code);
+      }
     }
   }
 
@@ -504,6 +519,7 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
     isLiveContent,
     isLiveNow,
     captionTracks,
+    ...(translationLanguages.length > 0 ? { translationLanguages } : {}),
     chapters,
     innertubeContext,
     innertubeApiKey,

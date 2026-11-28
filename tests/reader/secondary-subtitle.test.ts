@@ -585,4 +585,81 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     lazy.translationGates.splice(0).forEach((release) => release());
     await enabledTrans.settled;
   });
+
+  it("YouTube 侧边栏双语：优先原生目标轨与 tlang 自动翻译，失败自动降级扩展 AI，支持 AI 精翻往返切换", async () => {
+    const YT_EN = {
+      id: "yt-cc-.en",
+      lan: "en",
+      lanDoc: "English",
+      subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytSide00001&lang=en",
+      origin: "youtube" as const,
+      source: "youtube-cc",
+      isTranslatable: true,
+      site: "youtube" as const
+    };
+    const YT_ZH = {
+      id: "yt-cc-.zh-Hans",
+      lan: "zh-Hans",
+      lanDoc: "中文（简体）",
+      subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytSide00001&lang=zh-Hans",
+      origin: "youtube" as const,
+      source: "youtube-cc",
+      isTranslatable: true,
+      site: "youtube" as const
+    };
+
+    clipState.setSite("youtube");
+    clipState.setBvid("ytSide00001");
+    clipState.setCid("yt");
+    clipState.setFetchRunId(9);
+    clipState.setSubtitles([YT_EN, YT_ZH]);
+    clipState.setSelectedSubtitleId(YT_EN.id);
+    clipState.setSelectedSubtitleUrl(YT_EN.subtitleUrl);
+    clipState.setSelectedSubtitleLang(YT_EN.lanDoc || "English");
+    clipState.setSubtitleBody(BODY as never);
+    clipState.setSubtitleFetchState("ready");
+    clipState.clearSecondarySubtitle();
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: true, liveInterpretTargetLang: "zh" });
+
+    const nativeOutcome = expectStarted(module.ensureSecondarySubtitleForCurrentClip());
+    await expect(nativeOutcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
+    expect(lazy.nativeCalls[0]).toEqual([YT_ZH.subtitleUrl, YT_ZH.lanDoc, 9, YT_ZH.id, false]);
+
+    lazy.nativeCalls = [];
+    clipState.setSubtitles([YT_EN]);
+    clipState.clearSecondarySubtitle();
+    const tlangOutcome = expectStarted(module.toggleBilingualSubtitles(true));
+    await expect(tlangOutcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
+    expect(lazy.nativeCalls[0]).toEqual([
+      "https://www.youtube.com/api/timedtext?v=ytSide00001&lang=en&tlang=zh-Hans",
+      "zh",
+      9,
+      "yt-tlang-yt-cc-.en-zh-Hans",
+      false
+    ]);
+
+    const refineOutcome = expectTranslation(module.triggerAiRefineAction("manual-refine"));
+    await expect(refineOutcome.settled).resolves.toEqual({ kind: "done" });
+    expect(module.resolveBilingualPickerView().aiRefineAction).toEqual({
+      kind: "exit-refine",
+      label: "返回 YouTube 自动翻译"
+    });
+
+    lazy.nativeCalls = [];
+    const exitOutcome = expectStarted(module.triggerAiRefineAction("exit-refine"));
+    await expect(exitOutcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
+    expect(lazy.nativeCalls[0]?.[3]).toBe("yt-tlang-yt-cc-.en-zh-Hans");
+
+    lazy.nativeCalls = [];
+    lazy.translationCalls = [];
+    lazy.nativeMode = "reject";
+    clipState.clearSecondarySubtitle();
+    const fallbackOutcome = expectStarted(module.selectSecondaryOption({ value: "ja", lang: "ja" }));
+    await expect(fallbackOutcome.settled).resolves.toEqual({
+      error: expect.any(Error),
+      fallbackStarted: true
+    });
+    await vi.waitFor(() => expect(lazy.translationCalls).toHaveLength(1));
+    expect(lazy.translationCalls[0]).toMatchObject({ mode: "translate", targetLang: "ja" });
+  });
 });

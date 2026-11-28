@@ -898,6 +898,8 @@ export interface InterpretSubtitleMenuPreferences {
   displayMode: string;
   sourceLan?: string;
   nativePairAvailable?: boolean;
+  youtubeOfficialAvailable?: boolean;
+  youtubeOfficialKind?: "none" | "native" | "tlang";
   foreignRefineAvailable?: boolean;
   aiRefineMode?: InterpretAiRefineMode;
   fontScale?: number;
@@ -951,7 +953,11 @@ function buildAiBadge(): HTMLElement {
   return badge;
 }
 
-function buildLangItem(targetLang: LiveInterpretTargetLang, selected: boolean): HTMLButtonElement {
+function buildLangItem(
+  targetLang: LiveInterpretTargetLang,
+  selected: boolean,
+  showAiBadge = true
+): HTMLButtonElement {
   const item = document.createElement("button");
   item.type = "button";
   item.className = "biliscript-interpret-menu-item";
@@ -961,7 +967,11 @@ function buildLangItem(targetLang: LiveInterpretTargetLang, selected: boolean): 
   const label = document.createElement("span");
   label.className = "biliscript-interpret-menu-item-label";
   label.textContent = langLabel(targetLang);
-  item.append(label, buildAiBadge());
+  if (showAiBadge) {
+    item.append(label, buildAiBadge());
+  } else {
+    item.append(label);
+  }
   if (selected) item.classList.add("is-selected");
   return item;
 }
@@ -989,6 +999,8 @@ async function renderMenu(): Promise<void> {
     displayMode,
     sourceLan = "",
     nativePairAvailable = false,
+    youtubeOfficialAvailable = false,
+    youtubeOfficialKind = "none",
     foreignRefineAvailable = false,
     aiRefineMode = "off",
     fontScale = INTERPRET_SUBTITLE_SCALE_DEFAULT,
@@ -1002,6 +1014,8 @@ async function renderMenu(): Promise<void> {
     ? resolveTargetLang(sourceLan, targetLang)
     : normalizeTargetLang(targetLang);
   const inNativePairMode = nativePairAvailable && aiRefineMode === "off";
+  const inYoutubeOfficialMode = youtubeOfficialAvailable && aiRefineMode === "off";
+  const showAiBadges = !inYoutubeOfficialMode;
 
   menuEl.replaceChildren();
 
@@ -1024,7 +1038,7 @@ async function renderMenu(): Promise<void> {
   offItem.addEventListener("click", () => void choose({ kind: "off" }));
   menuEl.appendChild(offItem);
 
-  if (nativePairAvailable) {
+  if (nativePairAvailable || youtubeOfficialAvailable) {
     const refineItem = document.createElement("button");
     refineItem.type = "button";
     refineItem.className = "biliscript-interpret-menu-item";
@@ -1032,7 +1046,11 @@ async function renderMenu(): Promise<void> {
       refineItem.dataset.action = "native-bilingual";
       const label = document.createElement("span");
       label.className = "biliscript-interpret-menu-item-label";
-      label.textContent = "返回原生双轨配对";
+      label.textContent = youtubeOfficialAvailable
+        ? youtubeOfficialKind === "tlang"
+          ? "返回 YouTube 自动翻译"
+          : "返回原生副字幕"
+        : "返回原生双轨配对";
       refineItem.appendChild(label);
       refineItem.addEventListener("click", () => void choose({ kind: "native-bilingual" }));
     } else {
@@ -1054,7 +1072,7 @@ async function renderMenu(): Promise<void> {
     list.className = "biliscript-interpret-menu-langs";
     for (const option of availableOptions) {
       const selected = running && option.value === currentLang;
-      const item = buildLangItem(option.value, selected);
+      const item = buildLangItem(option.value, selected, showAiBadges);
       item.addEventListener("click", () => void choose({ kind: "translation", targetLang: option.value }));
       list.appendChild(item);
     }
@@ -1103,7 +1121,7 @@ async function renderMenu(): Promise<void> {
     primaryTitle.textContent = "主字幕";
     primaryCol.appendChild(primaryTitle);
     for (const option of availableOptions) {
-      const item = buildLangItem(option.value, option.value === currentLang);
+      const item = buildLangItem(option.value, option.value === currentLang, showAiBadges);
       item.addEventListener("click", () =>
         void choose({ kind: "bilingual", targetLang: option.value })
       );
@@ -1122,7 +1140,11 @@ async function renderMenu(): Promise<void> {
     const originalLabel = document.createElement("span");
     originalLabel.className = "biliscript-interpret-menu-item-label";
     originalLabel.textContent = "原文";
-    originalItem.append(originalLabel, buildAiBadge());
+    if (showAiBadges) {
+      originalItem.append(originalLabel, buildAiBadge());
+    } else {
+      originalItem.append(originalLabel);
+    }
     secondaryCol.appendChild(originalItem);
 
     grid.append(primaryCol, secondaryCol);
@@ -1593,6 +1615,8 @@ export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<vo
         displayMode: String(settings.liveInterpretDisplayMode || "auto"),
         sourceLan: snapshot.sourceLan,
         nativePairAvailable: snapshot.nativePairAvailable,
+        youtubeOfficialAvailable: snapshot.youtubeOfficialAvailable,
+        youtubeOfficialKind: snapshot.youtubeOfficialKind,
         foreignRefineAvailable: snapshot.foreignRefineAvailable,
         aiRefineMode: snapshot.aiRefineMode,
         fontScale: normalizeInterpretFontScale(

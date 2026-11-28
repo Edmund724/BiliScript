@@ -241,4 +241,88 @@ describe("createSubtitleChunkScheduler：90s 播放游标优先与并发懒调�
     expect(idle.aborted).toBe(true);
     expect(scheduler.getSnapshot().stopped).toBe(true);
   });
+
+  it("failureCooldownMs > 0 时冷却到期自动触发 pump 恢复且退避受 maxFailureCooldownMs 封顶", async () => {
+    const chunks = createTenChunks().slice(0, 1);
+    const runChunk = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("transient 1"))
+      .mockRejectedValueOnce(new Error("transient 2"))
+      .mockRejectedValueOnce(new Error("transient 3"))
+      .mockResolvedValueOnce(undefined);
+
+    const scheduler = createSubtitleChunkScheduler({
+      chunks,
+      initialTimeSec: 0,
+      preloadWindowSec: 90,
+      failureCooldownMs: 10_000,
+      maxFailureCooldownMs: 25_000,
+      runChunk
+    });
+
+    scheduler.start();
+    await flushMicrotasks();
+    expect(runChunk).toHaveBeenCalledTimes(1);
+    expect(scheduler.getChunkStatus(0)).toBe("failed");
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(runChunk).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(runChunk).toHaveBeenCalledTimes(2);
+    expect(scheduler.getChunkStatus(0)).toBe("failed");
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(runChunk).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(runChunk).toHaveBeenCalledTimes(3);
+    expect(scheduler.getChunkStatus(0)).toBe("failed");
+
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(runChunk).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushMicrotasks();
+    expect(runChunk).toHaveBeenCalledTimes(4);
+    expect(scheduler.getChunkStatus(0)).toBe("done");
+
+    const idle = await scheduler.waitForIdle();
+    expect(idle).toEqual({ total: 1, done: 1, failed: 0, aborted: false });
+  });
+
+  it("stop() 清理失败冷却定时器，且 failureCooldownMs === 0 时不创建冷却重试定时器", async () => {
+    const runWithCooldown = vi.fn<() => Promise<void>>().mockRejectedValue(new Error("boom"));
+    const cooldownScheduler = createSubtitleChunkScheduler({
+      chunks: createTenChunks().slice(0, 1),
+      initialTimeSec: 0,
+      failureCooldownMs: 5_000,
+      runChunk: runWithCooldown
+    });
+
+    cooldownScheduler.start();
+    await flushMicrotasks();
+    expect(runWithCooldown).toHaveBeenCalledTimes(1);
+
+    cooldownScheduler.stop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await flushMicrotasks();
+    expect(runWithCooldown).toHaveBeenCalledTimes(1);
+
+    const runWithoutCooldown = vi.fn<() => Promise<void>>().mockRejectedValue(new Error("boom"));
+    const zeroCooldownScheduler = createSubtitleChunkScheduler({
+      chunks: createTenChunks().slice(0, 1),
+      initialTimeSec: 0,
+      failureCooldownMs: 0,
+      runChunk: runWithoutCooldown
+    });
+
+    zeroCooldownScheduler.start();
+    await flushMicrotasks();
+    const idle = await zeroCooldownScheduler.waitForIdle();
+    expect(idle).toEqual({ total: 1, done: 0, failed: 1, aborted: false });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flushMicrotasks();
+    expect(runWithoutCooldown).toHaveBeenCalledTimes(1);
+  });
 });

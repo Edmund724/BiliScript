@@ -27,6 +27,7 @@ export interface YoutubeVideoMetaSnapshot {
   isLiveReplay: boolean;
   chapters: Chapter[];
   captionTracks: YoutubeCaptionTrackSnapshot[];
+  translationLanguages: string[];
   innertubeContext: Record<string, unknown> | null;
   innertubeApiKey: string;
   transcriptParams: string;
@@ -179,6 +180,15 @@ export function normalizeYoutubePageSnapshot(
   const captionTracks = (Array.isArray(raw.captionTracks) ? raw.captionTracks : [])
     .map(normalizeCaptionTrack)
     .filter((item): item is YoutubeCaptionTrackSnapshot => item !== null);
+  const translationLanguages = Array.isArray(raw.translationLanguages)
+    ? Array.from(
+        new Set(
+          raw.translationLanguages
+            .map((code) => (typeof code === "string" ? code.trim() : ""))
+            .filter(Boolean)
+        )
+      )
+    : [];
   const rawChapters = Array.isArray(raw.chapters) ? raw.chapters : [];
   const chapters = normalizeChapters(
     rawChapters.map((ch) => ({
@@ -206,6 +216,7 @@ export function normalizeYoutubePageSnapshot(
     isLiveReplay: isLiveContent && !isLiveNow,
     chapters,
     captionTracks,
+    translationLanguages,
     innertubeContext: normalizePlainObject(raw.innertubeContext),
     innertubeApiKey: String(raw.innertubeApiKey || "").trim(),
     transcriptParams: String(raw.transcriptParams || "").trim(),

@@ -675,7 +675,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(controller.getSnapshot().state).toBe("idle");
     });
 
-    it("单片翻译失败后进入 15s 冷却期并提示，期间 timeupdate 不重复风暴重试；超时后可重试", async () => {
+    it("单片非 429 翻译失败后进入 4s 冷却期并提示，期间不重复重试，冷却到期后自动重试恢复", async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date("2026-11-15T00:00:00Z"));
       clipState.setSubtitleBody([{ from: 0, to: 5, content: "Hello" }]);
@@ -685,7 +685,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       const { startTranslate, video, showNotice, translateItems } = setupTest({
         translateTrack: async ({ items }) => {
           calls += 1;
-          if (calls === 1) throw new Error("rate limit");
+          if (calls === 1) throw new Error("500 upstream error");
           const list = items || [];
           return asTrackResult(
             list.map((it: any) => ({ ...it, content: `译: ${it.content}` })),
@@ -700,18 +700,43 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       );
       expect(translateItems).toHaveBeenCalledTimes(1);
 
-      vi.advanceTimersByTime(5_000);
+      vi.advanceTimersByTime(2_000);
       video.currentTime = 1;
-      video.dispatchEvent(new Event("timeupdate"));
-      video.currentTime = 2;
       video.dispatchEvent(new Event("timeupdate"));
       await Promise.resolve();
       expect(translateItems).toHaveBeenCalledTimes(1);
 
-      vi.advanceTimersByTime(11_000);
-      video.currentTime = 3;
-      video.dispatchEvent(new Event("timeupdate"));
+      vi.advanceTimersByTime(2_500);
       await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(2));
+    });
+
+    it("单片遇到 429 限流时走轻量退避快速重试，不直接落入失败冷却提示", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-15T00:00:00Z"));
+      clipState.setSubtitleBody([{ from: 0, to: 5, content: "Hello" }]);
+      clipState.setSubtitleFetchState("ready");
+
+      let calls = 0;
+      const { startTranslate, showNotice, translateItems } = setupTest({
+        translateTrack: async ({ items }) => {
+          calls += 1;
+          if (calls === 1) throw new Error("429 rate limit");
+          const list = items || [];
+          return asTrackResult(
+            list.map((it: any) => ({ ...it, content: `译: ${it.content}` })),
+            list
+          );
+        }
+      });
+
+      await startTranslate("zh", "bilingual");
+      await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(showNotice).not.toHaveBeenCalledWith("当前片段字幕翻译失败，将保留原文", 3000);
+
+      await vi.advanceTimersByTimeAsync(1_100);
+      await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(2));
+      expect(showNotice).not.toHaveBeenCalledWith("当前片段字幕翻译失败，将保留原文", 3000);
     });
 
     it("空间隙期间无主轨时节流每 2s 至多提示一次", async () => {
@@ -750,7 +775,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       const chunkResolvers = new Map<number, (result: TranslateSubtitleTrackResult) => void>();
       const cueEmitters = new Map<number, (cue: any) => void>();
 
-      const { startTranslate, setSubtitle } = setupTest({
+      const { controller, startTranslate, setSubtitle } = setupTest({
         currentTime: 5,
         translateTrack: ({ items, onCueReady }: any) => {
           const chunkIdx = Math.floor((items[0]?.from || 0) / 60);
@@ -762,7 +787,10 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
 
       await startTranslate("zh", "bilingual");
-      await vi.waitFor(() => expect(cueEmitters.has(0)).toBe(true));
+      await vi.waitFor(() => {
+        expect(cueEmitters.has(0)).toBe(true);
+        expect(cueEmitters.has(1)).toBe(true);
+      });
       expect(setSubtitle).toHaveBeenLastCalledWith("P0-first", "", expect.any(Number));
       setSubtitle.mockClear();
 
@@ -794,7 +822,6 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           { from: 12, to: 20, content: "流式译文0-后句" }
         ])
       );
-      await vi.waitFor(() => expect(cueEmitters.has(1)).toBe(true));
       setSubtitle.mockClear();
 
       cueEmitters.get(1)!({
@@ -808,9 +835,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(setSubtitle).not.toHaveBeenCalled();
 
       chunkResolvers.get(1)!(asTrackResult([{ from: 65, to: 75, content: "流式译文1-预载" }]));
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(setSubtitle).not.toHaveBeenCalled();
+      await controller.flush();
+      await controller.applyMode("off");
+      expect(setSubtitle).not.toHaveBeenCalledWith("P0-first", "流式译文1-预载", expect.any(Number));
     });
 
     it("会话 applyMode('off') 推进代次后，迟到的流式 onCueReady 回调被拦截，不污染浮层或副轨槽", async () => {
@@ -851,7 +878,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(state.clip.secondarySubtitle.state).toBe("idle");
     });
 
-    it("YouTube 多语种原生轨跳过 native-pair，直接走扩展翻译链路", async () => {
+    it("YouTube 无目标原生轨且不可自动翻译时，直接走扩展 AI 翻译链路", async () => {
       clipState.setSite("youtube");
       clipState.setBvid("ytDemo01234");
       clipState.setCid("yt");
@@ -896,6 +923,182 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
       await vi.waitFor(() =>
         expect(setSubtitle).toHaveBeenCalledWith("Hello YouTube", "译: Hello YouTube", expect.any(Number))
+      );
+    });
+
+    it("YouTube 优先复用目标语言原生轨，支持仅译文与双语叠层切换，零 AI 调用", async () => {
+      clipState.setSite("youtube");
+      clipState.setBvid("ytNative001");
+      clipState.setCid("yt");
+      clipState.setSubtitles([
+        {
+          id: "yt-cc-.en",
+          lan: "en",
+          lanDoc: "English",
+          subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytNative001&lang=en",
+          origin: "youtube",
+          source: "youtube-cc",
+          isTranslatable: true,
+          site: "youtube"
+        },
+        {
+          id: "yt-cc-.zh-Hans",
+          lan: "zh-Hans",
+          lanDoc: "中文（简体）",
+          subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytNative001&lang=zh-Hans",
+          origin: "youtube",
+          source: "youtube-cc",
+          isTranslatable: true,
+          site: "youtube"
+        }
+      ]);
+      clipState.setSelectedSubtitleId("yt-cc-.en");
+      clipState.setSelectedSubtitleUrl("https://www.youtube.com/api/timedtext?v=ytNative001&lang=en");
+      clipState.setSelectedSubtitleLang("English");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "Hello world" }]);
+      clipState.setSubtitleFetchState("ready");
+
+      const loadNativeSecondaryTrack = vi.fn(async (target: { id: string; url: string; lang: string }) => {
+        await acceptSecondarySubtitle({
+          body: [{ from: 0, to: 10, content: "你好世界（官方原生中文）" }],
+          subtitleId: target.id,
+          subtitleUrl: target.url
+        });
+      });
+
+      const { controller, startTranslate, translateItems, setSubtitle, syncAppearance } = setupTest({
+        currentTime: 2,
+        loadNativeSecondaryTrack
+      });
+
+      expect(controller.getSnapshot()).toMatchObject({
+        nativePairAvailable: false,
+        youtubeOfficialAvailable: true,
+        youtubeOfficialKind: "native"
+      });
+
+      expect(await startTranslate("zh", "bilingual")).toBe(true);
+      expect(loadNativeSecondaryTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "yt-cc-.zh-Hans",
+          url: "https://www.youtube.com/api/timedtext?v=ytNative001&lang=zh-Hans"
+        })
+      );
+      expect(translateItems).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith(
+        "Hello world",
+        "你好世界（官方原生中文）",
+        expect.any(Number)
+      );
+
+      await controller.applyMode({ kind: "translate", displayMode: "translation", targetLang: "zh" });
+      expect(syncAppearance).toHaveBeenCalled();
+      expect(loadNativeSecondaryTrack).toHaveBeenCalledTimes(1);
+    });
+
+    it("YouTube 无目标原生轨但 isTranslatable=true 时，优先走 tlang 自动翻译，支持切 AI 精翻与返回", async () => {
+      clipState.setSite("youtube");
+      clipState.setBvid("ytTlang0001");
+      clipState.setCid("yt");
+      clipState.setSubtitles([
+        {
+          id: "yt-auto-a.en",
+          lan: "en",
+          lanDoc: "English",
+          subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytTlang0001&lang=en&kind=asr",
+          origin: "youtube",
+          kind: "asr",
+          source: "youtube-auto",
+          isTranslatable: true,
+          site: "youtube"
+        }
+      ]);
+      clipState.setSelectedSubtitleId("yt-auto-a.en");
+      clipState.setSelectedSubtitleUrl(
+        "https://www.youtube.com/api/timedtext?v=ytTlang0001&lang=en&kind=asr"
+      );
+      clipState.setSelectedSubtitleLang("English");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "Welcome back" }]);
+      clipState.setSubtitleFetchState("ready");
+
+      const loadNativeSecondaryTrack = vi.fn(async (target: { id: string; url: string; lang: string }) => {
+        await acceptSecondarySubtitle({
+          body: [{ from: 0, to: 10, content: "欢迎回来（YouTube 自动翻译）" }],
+          subtitleId: target.id,
+          subtitleUrl: target.url
+        });
+      });
+
+      const { controller, startTranslate, translateItems, setSubtitle } = setupTest({
+        currentTime: 2,
+        loadNativeSecondaryTrack
+      });
+
+      expect(controller.getSnapshot()).toMatchObject({
+        youtubeOfficialAvailable: true,
+        youtubeOfficialKind: "tlang"
+      });
+
+      expect(await startTranslate("zh", "translation")).toBe(true);
+      expect(loadNativeSecondaryTrack).toHaveBeenCalledWith({
+        id: "yt-tlang-yt-auto-a.en-zh-Hans",
+        url: "https://www.youtube.com/api/timedtext?v=ytTlang0001&lang=en&kind=asr&tlang=zh-Hans",
+        lang: "zh",
+        origin: "youtube"
+      });
+      expect(translateItems).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith(
+        "Welcome back",
+        "欢迎回来（YouTube 自动翻译）",
+        expect.any(Number)
+      );
+
+      await controller.applyMode({ kind: "ai-refine", refineMode: "manual-refine" });
+      await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+      expect(controller.getSnapshot().aiRefineMode).toBe("manual-refine");
+
+      await controller.applyMode("native-bilingual");
+      expect(controller.getSnapshot().aiRefineMode).toBe("off");
+      expect(loadNativeSecondaryTrack).toHaveBeenCalledTimes(2);
+    });
+
+    it("YouTube tlang 自动翻译失败时，自动无缝降级到扩展 AI 翻译并提示", async () => {
+      clipState.setSite("youtube");
+      clipState.setBvid("ytTlangFail");
+      clipState.setCid("yt");
+      clipState.setSubtitles([
+        {
+          id: "yt-cc-.en",
+          lan: "en",
+          lanDoc: "English",
+          subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytTlangFail&lang=en",
+          origin: "youtube",
+          source: "youtube-cc",
+          isTranslatable: true,
+          site: "youtube"
+        }
+      ]);
+      clipState.setSelectedSubtitleId("yt-cc-.en");
+      clipState.setSelectedSubtitleUrl("https://www.youtube.com/api/timedtext?v=ytTlangFail&lang=en");
+      clipState.setSelectedSubtitleLang("English");
+      clipState.setSubtitleBody([{ from: 0, to: 10, content: "Fallback test" }]);
+      clipState.setSubtitleFetchState("ready");
+
+      const loadNativeSecondaryTrack = vi.fn(async () => {
+        throw new Error("HTTP 429");
+      });
+
+      const { startTranslate, translateItems, setSubtitle, showNotice } = setupTest({
+        currentTime: 2,
+        loadNativeSecondaryTrack
+      });
+
+      expect(await startTranslate("zh", "bilingual")).toBe(true);
+      expect(loadNativeSecondaryTrack).toHaveBeenCalledTimes(1);
+      expect(showNotice).toHaveBeenCalledWith("YouTube 自动翻译暂不可用，已切换扩展 AI 翻译", 3500);
+      await vi.waitFor(() => expect(translateItems).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() =>
+        expect(setSubtitle).toHaveBeenCalledWith("Fallback test", "译: Fallback test", expect.any(Number))
       );
     });
   });
