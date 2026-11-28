@@ -25,7 +25,8 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
         selectedSubtitleId: subtitleId,
         selectedSubtitleUrl: url,
         selectedSubtitleLang: lang,
-        runId
+        runId,
+        skipHotComments: true
       });
     },
     loadSecondarySubtitle: async (
@@ -637,6 +638,106 @@ describe("真机反向发现的修复锁", () => {
 
     expect(state.clip.secondarySubtitle.state).toBe("idle");
     expect(kinds).toContain("rerender");
+  });
+});
+
+describe("YouTube 单语 tlang 自动翻译选择", () => {
+  const YT_EN: SubtitleTrack = {
+    id: "yt-cc-.en",
+    lan: "en",
+    lanDoc: "英语",
+    subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytSingle001&lang=en",
+    origin: "youtube",
+    source: "youtube-cc",
+    isTranslatable: true,
+    site: "youtube"
+  };
+
+  function setupYoutubeSingleTrack(track: SubtitleTrack = YT_EN): void {
+    state.clip.setSite("youtube");
+    state.clip.setBvid("ytSingle001");
+    state.clip.setCid("yt");
+    state.clip.setSubtitles([track] as never);
+    state.clip.setSelectedSubtitleId(track.id);
+    state.clip.setSelectedSubtitleUrl(track.subtitleUrl);
+    state.clip.setSelectedSubtitleLang(track.lanDoc || "");
+    state.clip.setSubtitleBody(EN_BODY as never);
+    state.clip.setSubtitleFetchState("ready");
+    state.clip.setNoSubtitleReason(null);
+    setBilingual(false);
+  }
+
+  it("双语关：可翻译 YouTube 轨在主列提供「自动翻译」分组与 tlang 语言，搜索联动分组头，点选直接加载 tlang 轨", async () => {
+    const { setYoutubeTranslationLanguages } = await import("../../extension/subtitle/youtube-tlang.js");
+    setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko", "de", "fr", "es", "ru", "it", "pt"]);
+    lazy.bodies["中文"] = ZH_BODY;
+    setupYoutubeSingleTrack();
+    shell.renderReadingView();
+
+    expect(col("sub")).toBeNull();
+    expect(colTexts("main")[0]).toBe("英语");
+    expect(colTexts("main")).toContain("中文");
+    expect(colTexts("main")).toContain("日语");
+    expect(colTexts("main")).not.toContain("English");
+
+    const groupHead = col("main")?.querySelector<HTMLElement>(".custom-select-group-label");
+    expect(groupHead?.textContent).toBe("自动翻译");
+    expect(groupHead?.hidden).toBe(false);
+
+    const searchInput = col("main")?.querySelector<HTMLInputElement>(".custom-select-search-input");
+    expect(searchInput).not.toBeNull();
+    searchInput!.value = "英语";
+    searchInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(groupHead?.hidden).toBe(true);
+    searchInput!.value = "";
+    searchInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(groupHead?.hidden).toBe(false);
+
+    clickMainOption("中文");
+    await vi.waitFor(() => expect(state.clip.selectedSubtitleId).toBe("yt-tlang-yt-cc-.en-zh-Hans"));
+    expect(state.clip.selectedSubtitleUrl).toBe(
+      "https://www.youtube.com/api/timedtext?v=ytSingle001&lang=en&tlang=zh-Hans"
+    );
+    expect(state.clip.subtitleBody).toEqual(ZH_BODY);
+    expect(triggerValueText()).toBe("中文");
+  });
+
+  it("单语已选 tlang 时打开双语：主列切回原生轨且不再含 tlang，副列保持该译文语言", async () => {
+    const { setYoutubeTranslationLanguages } = await import("../../extension/subtitle/youtube-tlang.js");
+    setYoutubeTranslationLanguages("ytSingle001", ["zh-Hans", "ja", "ko"]);
+    lazy.bodies["英语"] = EN_BODY;
+    lazy.bodies["中文"] = ZH_BODY;
+    setupYoutubeSingleTrack();
+    shell.renderReadingView();
+
+    clickMainOption("中文");
+    await vi.waitFor(() => expect(state.clip.selectedSubtitleId).toBe("yt-tlang-yt-cc-.en-zh-Hans"));
+
+    switchButton().click();
+
+    await vi.waitFor(() => expect(state.clip.selectedSubtitleId).toBe("yt-cc-.en"));
+    await vi.waitFor(() => expect(lazy.secondaryCalls).toHaveLength(1));
+    expect(state.settings.bilingualSubtitles).toBe(true);
+    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+    expect(colTexts("main")).toEqual(["英语"]);
+    expect(col("main")?.querySelector(".custom-select-group-label")).toBeNull();
+    expect(triggerValueText()).toBe("英语");
+    expect(badge()?.textContent).toBe("双语");
+    expect(lazy.secondaryCalls.at(-1)).toEqual([
+      "https://www.youtube.com/api/timedtext?v=ytSingle001&lang=en&tlang=zh-Hans",
+      "zh",
+      state.clip.fetchRunId,
+      "yt-tlang-yt-cc-.en-zh-Hans",
+      false
+    ]);
+  });
+
+  it("不可翻译的 YouTube 轨不在单语主列生成自动翻译选项", () => {
+    setupYoutubeSingleTrack({ ...YT_EN, isTranslatable: false });
+    shell.renderReadingView();
+
+    expect(colTexts("main")).toEqual(["英语"]);
+    expect(col("main")?.querySelector(".custom-select-group-label")).toBeNull();
   });
 });
 

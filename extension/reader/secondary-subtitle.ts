@@ -32,16 +32,22 @@ import {
   isLoadableNativeTrack,
   isMainSubtitleTrack,
   isSameLangFamily,
+  parseInterpretTargetLang,
   resolveTargetLang,
   resolveTrackTarget,
   resolveYoutubeOfficialSecondaryTarget,
+  resolveYoutubeTlangSourceTrack,
   type SubtitleTrackOriginLike,
   type SubtitleTrackRef,
   type SubtitleTrackTarget,
   type YoutubeOfficialSecondaryResolution
 } from "../subtitle/selection.js";
 import { clearSecondary } from "../subtitle/slot.js";
-import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
+import {
+  extractYoutubeTlangFromUrl,
+  getYoutubeTranslationLanguages,
+  isYoutubeAutoTranslateTrackId
+} from "../subtitle/youtube-tlang.js";
 import { notifyReaderPresenter, persistReaderSettingsThroughSeam } from "./reader-bus.js";
 
 export type BilingualSecondaryMode = "native" | "translation";
@@ -147,13 +153,22 @@ function isCurrentMainTrackAsr(
     : isAsrSubtitleTrack({ id: selectedId, subtitleUrl: selectedUrl });
 }
 
+function isCurrentMainTrackYoutubeTlang(): boolean {
+  return (
+    state.clip.site === "youtube" &&
+    (isYoutubeAutoTranslateTrackId(state.clip.selectedSubtitleId) ||
+      Boolean(extractYoutubeTlangFromUrl(state.clip.selectedSubtitleUrl)))
+  );
+}
+
 function resolveCurrentMainTrackLan(
-  tracks: ReadonlyArray<{ id?: string; lan?: string; subtitleUrl?: string }> = state.clip.subtitles
+  tracks: ReadonlyArray<SubtitleTrack> = currentTracks()
 ): string {
   const selectedId = String(state.clip.selectedSubtitleId || "").trim();
   const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
   const current =
     findTrackByRef(tracks, { id: selectedId, url: selectedUrl }) ??
+    resolveYoutubeTlangSourceTrack(tracks, selectedId, selectedUrl) ??
     tracks[0] ??
     null;
   if (!current) {
@@ -355,7 +370,10 @@ function resolveYoutubeOfficialCandidate(
   const selectedId = String(state.clip.selectedSubtitleId || "").trim();
   const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
   const mainTrack =
-    findTrackByRef(tracks, { id: selectedId, url: selectedUrl }) ?? loadable[0] ?? null;
+    findTrackByRef(tracks, { id: selectedId, url: selectedUrl }) ??
+    resolveYoutubeTlangSourceTrack(tracks, selectedId, selectedUrl) ??
+    loadable[0] ??
+    null;
   if (!mainTrack || isAsrSubtitleTrack(mainTrack)) {
     return null;
   }
@@ -391,14 +409,34 @@ function startYoutubeOfficialSecondaryLoad(
 ): SecondaryEnsureOutcome {
   const token = ++loadToken;
   const expectedRunId = state.clip.fetchRunId;
-  const startContext = currentContextKey();
-  const fallbackKey = buildYoutubeFallbackKey(official.targetLang);
+  const needsRestoreMain =
+    isCurrentMainTrackYoutubeTlang() &&
+    Boolean(official.sourceTrack.subtitleUrl) &&
+    String(state.clip.selectedSubtitleId || "") !== String(official.sourceTrack.id || "");
+  let activeContext = currentContextKey();
+  let fallbackKey = buildYoutubeFallbackKey(official.targetLang);
   inFlightLoads.add(token);
   const settled = (async (): Promise<SecondaryLoadSettlement> => {
     let error: unknown = null;
     let fallbackStarted = false;
+    let mainRestored = !needsRestoreMain;
     try {
       const chain = await ensureSummarizeChain();
+      if (needsRestoreMain) {
+        const sourceTarget = resolveTrackTarget(official.sourceTrack, currentTracks());
+        await chain.loadSubtitle(
+          sourceTarget.url,
+          sourceTarget.lang,
+          expectedRunId,
+          sourceTarget.id,
+          false,
+          { preferTimedtextPot: true }
+        );
+        mainRestored = true;
+        contextKey = currentContextKey();
+        activeContext = contextKey;
+        fallbackKey = buildYoutubeFallbackKey(official.targetLang);
+      }
       await chain.loadSecondarySubtitle(
         official.target.url,
         official.target.lang,
@@ -408,24 +446,32 @@ function startYoutubeOfficialSecondaryLoad(
       );
     } catch (failure) {
       error = failure;
-      logWarn("[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation", failure);
-      const stillActive =
-        currentContextKey() === startContext &&
-        state.clip.fetchRunId === expectedRunId &&
-        state.settings.bilingualSubtitles === true &&
-        !isAiRefineOverrideActive();
-      if (stillActive) {
-        youtubeOfficialFallbackKeys.add(fallbackKey);
-        clipState.clearSecondarySubtitle();
-        notifyReaderPresenter({
-          kind: "notice",
-          text:
-            official.kind === "tlang"
-              ? "YouTube 自动翻译暂不可用，已切换扩展 AI 翻译"
-              : "YouTube 官方副字幕加载失败，已切换扩展 AI 翻译"
-        });
-        fallbackStarted = true;
-        void ensureTranslation("translate");
+      if (!mainRestored) {
+        logWarn("[BILISCRIPT] failed to restore native YouTube main subtitle for bilingual mode", failure);
+        if (state.clip.fetchRunId === expectedRunId && state.settings.bilingualSubtitles === true) {
+          state.setSettings({ ...state.settings, bilingualSubtitles: false });
+          persistReaderSettingsThroughSeam();
+        }
+      } else {
+        logWarn("[BILISCRIPT] YouTube official secondary subtitle failed, falling back to AI translation", failure);
+        const stillActive =
+          currentContextKey() === activeContext &&
+          state.clip.fetchRunId === expectedRunId &&
+          state.settings.bilingualSubtitles === true &&
+          !isAiRefineOverrideActive();
+        if (stillActive) {
+          youtubeOfficialFallbackKeys.add(fallbackKey);
+          clipState.clearSecondarySubtitle();
+          notifyReaderPresenter({
+            kind: "notice",
+            text:
+              official.kind === "tlang"
+                ? "YouTube 自动翻译暂不可用，已切换扩展 AI 翻译"
+                : "YouTube 官方副字幕加载失败，已切换扩展 AI 翻译"
+          });
+          fallbackStarted = true;
+          void ensureTranslation("translate");
+        }
       }
     } finally {
       inFlightLoads.delete(token);
@@ -457,6 +503,7 @@ function ensureYoutubeOfficialSecondary(options?: {
   const slot = state.clip.secondarySubtitle;
   if (
     !forceRefresh &&
+    !isCurrentMainTrackYoutubeTlang() &&
     slot &&
     slot.state === "ready" &&
     String(slot.id || "") === official.target.id &&
@@ -792,9 +839,25 @@ export function handleMainSubtitleSwitched(switched: boolean): SecondaryEnsureOu
 export function toggleBilingualSubtitles(
   enabled: boolean = state.settings.bilingualSubtitles !== true
 ): SecondaryEnsureOutcome {
-  state.setSettings({ ...state.settings, bilingualSubtitles: enabled });
+  const tracks = currentTracks();
+  let nextSettings: Settings = { ...state.settings, bilingualSubtitles: enabled };
+  if (enabled && isCurrentMainTrackYoutubeTlang()) {
+    setAiRefineOverride(false);
+    youtubeOfficialFallbackKeys.clear();
+    const activeTlang = extractYoutubeTlangFromUrl(state.clip.selectedSubtitleUrl);
+    const parsedLang = parseInterpretTargetLang(activeTlang);
+    const sourceTrack = resolveYoutubeTlangSourceTrack(
+      tracks,
+      state.clip.selectedSubtitleId,
+      state.clip.selectedSubtitleUrl
+    );
+    if (sourceTrack && parsedLang && !isSameLangFamily(parsedLang, sourceTrack.lan)) {
+      nextSettings = { ...nextSettings, liveInterpretTargetLang: parsedLang };
+    }
+  }
+  state.setSettings(nextSettings);
   persistReaderSettingsThroughSeam();
-  if (isTranslationSecondaryScenario(currentTracks())) {
+  if (isTranslationSecondaryScenario(tracks)) {
     if (enabled) {
       const ytOfficial = ensureYoutubeOfficialSecondary();
       if (ytOfficial) {
@@ -926,6 +989,10 @@ export function syncBilingualSettingsFromStorage(
   }
   if (displayOrder && typeof displayOrder.newValue === "string") {
     updates.bilingualDisplayOrder = normalizeBilingualDisplayOrder(displayOrder.newValue);
+  }
+  if (updates.bilingualSubtitles === true && isCurrentMainTrackYoutubeTlang()) {
+    setAiRefineOverride(false);
+    youtubeOfficialFallbackKeys.clear();
   }
   state.setSettings({ ...state.settings, ...updates });
   const loadOutcome: SecondaryEnsureOutcome =

@@ -10,6 +10,8 @@ import {
 import {
   buildYoutubeAutoTranslateTrackId,
   buildYoutubeAutoTranslateTrackUrl,
+  extractYoutubeTlangFromUrl,
+  isYoutubeAutoTranslateTrackId,
   resolveYoutubeTranslationLangCode
 } from "./youtube-tlang.js";
 
@@ -130,7 +132,7 @@ export function resolveSubtitleTrackOrigin(
   if (id === ASR_SUBTITLE_TRACK_ID || lan === "asr" || lan.startsWith("asr-")) {
     return "asr";
   }
-  if (id.startsWith("yt-auto-") || id.startsWith("yt-cc-")) {
+  if (id.startsWith("yt-auto-") || id.startsWith("yt-cc-") || isYoutubeAutoTranslateTrackId(id)) {
     return "youtube";
   }
   const url = String(track?.subtitleUrl ?? "").trim().toLowerCase();
@@ -237,6 +239,107 @@ export function canUseNativeBilingualPair(
     return false;
   }
   return !isMonolingualNativeTracks(nativeTracks);
+}
+
+export function resolveYoutubeTlangSourceTrack<T extends SubtitleTrack>(
+  tracks: readonly T[] | null | undefined,
+  selectedId?: string,
+  selectedUrl?: string
+): T | null {
+  const translatable = (tracks || []).filter(
+    (track) =>
+      isLoadableNativeTrack(track) &&
+      resolveSubtitleTrackOrigin(track) === "youtube" &&
+      track.isTranslatable === true
+  );
+  if (translatable.length === 0) {
+    return null;
+  }
+  const cleanId = String(selectedId || "").trim();
+  const cleanUrl = String(selectedUrl || "").trim();
+  const directMatch = findTrackByRef(translatable, { id: cleanId, url: cleanUrl });
+  if (directMatch) {
+    return directMatch;
+  }
+  if (isYoutubeAutoTranslateTrackId(cleanId) || extractYoutubeTlangFromUrl(cleanUrl)) {
+    const tlang = extractYoutubeTlangFromUrl(cleanUrl);
+    if (tlang && cleanId) {
+      const exactSource = translatable.find(
+        (track) => buildYoutubeAutoTranslateTrackId(track.id || track.lan || "track", tlang) === cleanId
+      );
+      if (exactSource) {
+        return exactSource;
+      }
+    }
+    if (cleanId) {
+      const prefixSource = translatable.find((track) => {
+        const prefix = buildYoutubeAutoTranslateTrackId(track.id || track.lan || "track", "");
+        return cleanId.startsWith(prefix);
+      });
+      if (prefixSource) {
+        return prefixSource;
+      }
+    }
+  }
+  return (
+    translatable.find((track) => classifySubtitleTrack(track) === "manual-cc") ??
+    translatable[0] ??
+    null
+  );
+}
+
+export function buildYoutubeSingleLangTlangTracks(options: {
+  tracks: readonly SubtitleTrack[] | null | undefined;
+  selectedId?: string;
+  selectedUrl?: string;
+  translationLanguages?: readonly string[] | null;
+}): SubtitleTrack[] {
+  const allTracks = options.tracks || [];
+  const sourceTrack = resolveYoutubeTlangSourceTrack(
+    allTracks,
+    options.selectedId,
+    options.selectedUrl
+  );
+  if (!sourceTrack) {
+    return [];
+  }
+  const nativeFamilies = new Set(
+    allTracks
+      .filter(isLoadableNativeTrack)
+      .map((track) => getLangFamily(track.lan))
+      .filter(Boolean)
+  );
+  const result: SubtitleTrack[] = [];
+  const seenTlang = new Set<string>();
+  for (const option of LIVE_INTERPRET_TARGET_LANG_OPTIONS) {
+    const family = getLangFamily(option.value);
+    if (family && nativeFamilies.has(family)) {
+      continue;
+    }
+    const tlang = resolveYoutubeTranslationLangCode(option.value, options.translationLanguages);
+    if (!tlang || isSameLangFamily(tlang, sourceTrack.lan)) {
+      continue;
+    }
+    const tlangKey = tlang.toLowerCase();
+    if (seenTlang.has(tlangKey)) {
+      continue;
+    }
+    const subtitleUrl = buildYoutubeAutoTranslateTrackUrl(sourceTrack.subtitleUrl, tlang);
+    if (!subtitleUrl) {
+      continue;
+    }
+    seenTlang.add(tlangKey);
+    result.push({
+      id: buildYoutubeAutoTranslateTrackId(sourceTrack.id || sourceTrack.lan || "track", tlang),
+      lan: tlang,
+      lanDoc: option.label,
+      subtitleUrl,
+      source: "youtube-tlang",
+      origin: "youtube",
+      site: "youtube"
+    });
+  }
+  return result;
 }
 
 export interface YoutubeOfficialSecondaryResolution {

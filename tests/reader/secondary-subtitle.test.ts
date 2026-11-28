@@ -662,4 +662,53 @@ describe("统一用户意图：开关 / 副列选择 / 重试 / AI 精翻 / 主�
     await vi.waitFor(() => expect(lazy.translationCalls).toHaveLength(1));
     expect(lazy.translationCalls[0]).toMatchObject({ mode: "translate", targetLang: "ja" });
   });
+
+  it("YouTube 单语 tlang 切双语：按源轨回切原生主轨并保留当前 tlang 为副轨语言", async () => {
+    const YT_EN = {
+      id: "yt-cc-.en",
+      lan: "en",
+      lanDoc: "English",
+      subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytSide00002&lang=en",
+      origin: "youtube" as const,
+      source: "youtube-cc",
+      isTranslatable: true,
+      site: "youtube" as const
+    };
+    const YT_ES = {
+      id: "yt-cc-.es",
+      lan: "es",
+      lanDoc: "Español",
+      subtitleUrl: "https://www.youtube.com/api/timedtext?v=ytSide00002&lang=es",
+      origin: "youtube" as const,
+      source: "youtube-cc",
+      isTranslatable: true,
+      site: "youtube" as const
+    };
+
+    clipState.setSite("youtube");
+    clipState.setBvid("ytSide00002");
+    clipState.setCid(YOUTUBE_UNIT_CID);
+    clipState.setFetchRunId(11);
+    clipState.setSubtitles([YT_EN, YT_ES]);
+    clipState.setSelectedSubtitleId("yt-tlang-yt-cc-.es-ja");
+    clipState.setSelectedSubtitleUrl("https://www.youtube.com/api/timedtext?v=ytSide00002&lang=es&tlang=ja");
+    clipState.setSelectedSubtitleLang("日语");
+    clipState.setSubtitleBody(BODY as never);
+    clipState.setSubtitleFetchState("ready");
+    clipState.clearSecondarySubtitle();
+    state.setSettings({ ...DEFAULT_SETTINGS, bilingualSubtitles: false, liveInterpretTargetLang: "zh" });
+
+    const outcome = expectStarted(module.toggleBilingualSubtitles(true));
+    await expect(outcome.settled).resolves.toEqual({ error: null, fallbackStarted: false });
+
+    expect(state.settings.liveInterpretTargetLang).toBe("ja");
+    expect(lazy.primaryCalls[0]).toEqual([YT_ES.subtitleUrl, "Español", 11, YT_ES.id]);
+    expect(lazy.nativeCalls[0]).toEqual([
+      "https://www.youtube.com/api/timedtext?v=ytSide00002&lang=es&tlang=ja",
+      "ja",
+      11,
+      "yt-tlang-yt-cc-.es-ja",
+      false
+    ]);
+  });
 });

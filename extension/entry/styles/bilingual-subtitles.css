@@ -48,6 +48,10 @@
   overflow-x: hidden;
 }
 
+#biliscript-reading-view .biliscript-reading-track-picker[data-bilingual="false"] .biliscript-bilingual-col[data-col="main"] {
+  flex: 1 1 auto;
+}
+
 #biliscript-reading-view .biliscript-bilingual-col::-webkit-scrollbar {
   width: 8px;
 }

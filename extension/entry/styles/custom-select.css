@@ -89,6 +89,24 @@
   user-select: none;
 }
 
+#biliscript-reading-view .custom-select-group-label {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 12px;
+  font-size: var(--biliscript-font-size-sm);
+  line-height: 18px;
+  color: var(--biliscript-reader-faint);
+  list-style: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+#biliscript-reading-view .custom-select-option:not([hidden]) ~ .custom-select-group-label {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--biliscript-reader-border);
+}
+
 #biliscript-reading-view .custom-select-option {
   box-sizing: border-box;
   width: 100%;

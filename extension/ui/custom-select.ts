@@ -711,6 +711,9 @@ function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
   if (option.dataset.triggerLabel) {
     li.dataset.triggerLabel = option.dataset.triggerLabel;
   }
+  if (option.dataset.group) {
+    li.dataset.group = option.dataset.group;
+  }
   if (option.dir) {
     li.dir = option.dir;
   }
@@ -806,6 +809,15 @@ export function initCustomSelect(
   trigger.setAttribute("aria-controls", dropdown.id);
 
   let optionNodes: HTMLLIElement[] = [];
+  let groupHeaders: Array<{ group: string; el: HTMLLIElement }> = [];
+
+  const syncGroupHeaderVisibility = (): void => {
+    for (const { group, el } of groupHeaders) {
+      const hasVisible = optionNodes.some((node) => node.dataset.group === group && !node.hidden);
+      el.hidden = !hasVisible;
+      el.style.display = hasVisible ? "" : "none";
+    }
+  };
 
   select.parentElement!.insertBefore(wrapper, select);
   wrapper.appendChild(select);
@@ -860,12 +872,14 @@ export function initCustomSelect(
   const closeList = (refocusTrigger: boolean): void => {
     if (inline) {
       searchableList.reset();
+      syncGroupHeaderVisibility();
       return;
     }
     dropdown.hidden = true;
     customSelectDismissal.sync();
     setExpanded(false);
     searchableList.reset();
+    syncGroupHeaderVisibility();
     if (!refocusTrigger) return;
     trigger.focus({ preventScroll: true });
     const activeEl = resolveNodeDocument(dropdown).activeElement;
@@ -894,6 +908,7 @@ export function initCustomSelect(
     onSelect: chooseOption,
     onClose: closeList,
     onTab: () => closeList(true),
+    onFilter: () => syncGroupHeaderVisibility(),
     isDisabled: () => trigger.disabled,
     preferSelectedOnSearchEnter: true,
     fallbackToSelectedOnRove: true,
@@ -919,11 +934,32 @@ export function initCustomSelect(
     }
     const host = slots.optionsHost ?? dropdown;
     searchableList.syncHost(host);
+    for (const { group, el } of groupHeaders) {
+      const firstInGroup = optionNodes.find((node) => node.dataset.group === group);
+      if (firstInGroup && firstInGroup.parentElement === host) {
+        host.insertBefore(el, firstInGroup);
+      }
+    }
+    syncGroupHeaderVisibility();
   };
 
   const refreshOptionNodes = (): HTMLLIElement[] => {
+    groupHeaders.forEach(({ el }) => el.remove());
+    groupHeaders = [];
     optionNodes.forEach((node) => node.remove());
     optionNodes = Array.from(select.options).map((option) => buildOptionNode(option));
+    const seenGroups = new Set<string>();
+    for (const node of optionNodes) {
+      const group = node.dataset.group || "";
+      if (group && !seenGroups.has(group)) {
+        seenGroups.add(group);
+        const header = doc.createElement("li");
+        header.className = "custom-select-group-label";
+        header.setAttribute("role", "presentation");
+        header.textContent = group;
+        groupHeaders.push({ group, el: header });
+      }
+    }
     applySlots();
     syncDisplayFromValue();
     return optionNodes;
@@ -960,6 +996,7 @@ export function initCustomSelect(
     customSelectDismissal.sync();
     setExpanded(true);
     searchableList.reset();
+    syncGroupHeaderVisibility();
     if (shouldEnableSearch()) {
       searchableList.searchInput.focus();
     } else {

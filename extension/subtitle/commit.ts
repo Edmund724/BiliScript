@@ -2,7 +2,8 @@ import { state, clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 import { STATUS_LINE_BASE, getAsrFailureNotice } from "../core/asr-failure-notice.js";
 import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
-import { findTrackByRef, sortSubtitleBodyByFrom } from "./selection.js";
+import { findTrackByRef, resolveSubtitleTrackOrigin, sortSubtitleBodyByFrom } from "./selection.js";
+import { extractYoutubeTlangFromUrl } from "./youtube-tlang.js";
 import { segmentSubtitles, shouldSegmentTrack } from "./segmentation.js";
 import { buildSegmentationSignature, saveSegmentedSubtitleTrack } from "./cache.js";
 import { subtitleSourceKey, trackIdentity } from "./source-key.js";
@@ -48,8 +49,13 @@ export async function acceptSubtitle({
     id: selectedSubtitleId,
     url: selectedSubtitleUrl
   });
-  const trackLan = typeof matchedTrack?.lan === "string" ? matchedTrack.lan : undefined;
-  const trackOrigin = matchedTrack?.origin;
+  const trackLan =
+    typeof matchedTrack?.lan === "string"
+      ? matchedTrack.lan
+      : (extractYoutubeTlangFromUrl(selectedSubtitleUrl) || undefined);
+  const trackOrigin =
+    matchedTrack?.origin ??
+    resolveSubtitleTrackOrigin({ id: selectedSubtitleId, subtitleUrl: selectedSubtitleUrl });
   const trackKind = matchedTrack?.kind;
   const trackSource = matchedTrack?.source;
   const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);

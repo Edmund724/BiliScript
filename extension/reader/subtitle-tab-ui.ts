@@ -26,11 +26,17 @@ import {
   shouldMarkAiSubtitleTracks
 } from "../subtitle/labels.js";
 import {
+  buildYoutubeSingleLangTlangTracks,
   isLoadableNativeTrack,
   resolveSubtitleTrackOrigin,
   resolveTrackTarget,
+  resolveYoutubeTlangSourceTrack,
   type SubtitleTrackOrigin
 } from "../subtitle/selection.js";
+import {
+  getYoutubeTranslationLanguages,
+  isYoutubeAutoTranslateTrackId
+} from "../subtitle/youtube-tlang.js";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
 import { isReaderViewOpen, isReadingSubtitleBodyVisible, ids } from "./state.js";
 import {
@@ -136,6 +142,7 @@ const SUBTITLE_TRACK_TRANSCRIBING_TEXT = "转写中…";
 const SUBTITLE_TRACK_LOADING_TEXT = "抓取中…";
 
 const SUBTITLE_TRACK_FIELD_LABEL = "字幕轨";
+const YOUTUBE_AUTO_TRANSLATE_GROUP_LABEL = "自动翻译";
 
 function findTrackValueById(trackId: string): string {
   const select = activeById<HTMLSelectElement>(ids.readingSubtitleSelect);
@@ -146,14 +153,20 @@ function findTrackValueById(trackId: string): string {
   return option?.value || "";
 }
 
-function buildSubtitleTrackOptionHtml(track: SubtitleTrack, marked: boolean, selected: boolean): string {
+function buildSubtitleTrackOptionHtml(
+  track: SubtitleTrack,
+  marked: boolean,
+  selected: boolean,
+  groupLabel = ""
+): string {
   const bareLabel = resolveSubtitleTrackLabel(track);
   const text = formatSubtitleTrackOptionLabel(track, marked);
   const origin = resolveSubtitleTrackOrigin(track);
   const triggerAttr = text !== bareLabel ? ` data-trigger-label="${escapeHtml(bareLabel)}"` : "";
+  const groupAttr = groupLabel ? ` data-group="${escapeHtml(groupLabel)}"` : "";
   return `<option value="${escapeHtml(track.subtitleUrl || "")}" data-lang="${escapeHtml(
     track.lan || ""
-  )}" data-id="${escapeHtml(track.id || "")}" data-origin="${escapeHtml(origin)}"${triggerAttr} dir="auto"${selected ? " selected" : ""}>${escapeHtml(text)}</option>`;
+  )}" data-label="${escapeHtml(bareLabel)}" data-id="${escapeHtml(track.id || "")}" data-origin="${escapeHtml(origin)}"${triggerAttr}${groupAttr} dir="auto"${selected ? " selected" : ""}>${escapeHtml(text)}</option>`;
 }
 
 export interface SubtitleToolbarFacts {
@@ -162,18 +175,31 @@ export interface SubtitleToolbarFacts {
   loading: boolean;
   marked: boolean;
   selectedTrackId: string;
+  selectedTrackUrl?: string;
+  singleLangTlangTracks?: SubtitleTrack[];
   switchInFlight: string | null;
   bilingualPicker: BilingualPickerView;
 }
 
 export function selectSubtitleToolbarFacts(switchInFlight: string | null = null): SubtitleToolbarFacts {
   const tracks = state.clip.subtitles || [];
+  const singleLangTlangTracks =
+    state.clip.site === "youtube"
+      ? buildYoutubeSingleLangTlangTracks({
+          tracks,
+          selectedId: state.clip.selectedSubtitleId,
+          selectedUrl: state.clip.selectedSubtitleUrl,
+          translationLanguages: getYoutubeTranslationLanguages(state.clip.bvid)
+        })
+      : [];
   return {
     tracks,
     transcribing: isReaderTranscribing(),
     loading: state.clip.subtitleFetchState === "loading",
     marked: shouldMarkAiSubtitleTracks(tracks),
     selectedTrackId: state.clip.selectedSubtitleId,
+    selectedTrackUrl: state.clip.selectedSubtitleUrl,
+    singleLangTlangTracks,
     switchInFlight,
     bilingualPicker: resolveBilingualPickerView()
   };
@@ -202,6 +228,8 @@ export function renderReadingSubtitleTrackPicker(
   const loading = facts.loading;
   const disabled = !segmented || transcribing;
   const marked = facts.marked;
+  const dual = facts.bilingualPicker.bilingual && !facts.bilingualPicker.switchDisabled;
+  const singleLangTlangTracks = !dual ? (facts.singleLangTlangTracks || []) : [];
 
   if (!segmented) {
     const sentinel = transcribing
@@ -211,9 +239,11 @@ export function renderReadingSubtitleTrackPicker(
         : SUBTITLE_TRACK_EMPTY_TEXT;
     select.innerHTML = `<option value="${SUBTITLE_TRACK_SENTINEL_VALUE}">${escapeHtml(sentinel)}</option>`;
   } else {
-    select.innerHTML = tracks
-      .map((track, index) => buildSubtitleTrackOptionHtml(track, marked, index === 0))
-      .join("");
+    const nativeOptionsHtml = tracks.map((track, index) => buildSubtitleTrackOptionHtml(track, marked, index === 0));
+    const tlangOptionsHtml = singleLangTlangTracks.map((track) =>
+      buildSubtitleTrackOptionHtml(track, false, false, YOUTUBE_AUTO_TRANSLATE_GROUP_LABEL)
+    );
+    select.innerHTML = [...nativeOptionsHtml, ...tlangOptionsHtml].join("");
   }
 
   if (context?.onTrackChange) {
@@ -231,7 +261,12 @@ export function renderReadingSubtitleTrackPicker(
 
   projectBilingualPicker(facts, context);
 
-  setCustomSelectValue(select, facts.switchInFlight ?? findTrackValueById(facts.selectedTrackId));
+  const effectiveSelectedTrackId =
+    dual && isYoutubeAutoTranslateTrackId(facts.selectedTrackId)
+      ? (resolveYoutubeTlangSourceTrack(tracks, facts.selectedTrackId, facts.selectedTrackUrl)?.id ??
+          facts.selectedTrackId)
+      : facts.selectedTrackId;
+  setCustomSelectValue(select, facts.switchInFlight ?? findTrackValueById(effectiveSelectedTrackId));
 
   setCustomSelectState(select, {
     disabled: disabled || facts.switchInFlight !== null,
@@ -281,7 +316,9 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       {
         id: option?.dataset.id,
         url: select.value,
-        lang: option?.dataset.lang,
+        lan: option?.dataset.lang,
+        lanDoc: option?.dataset.label,
+        lang: option?.dataset.label || option?.dataset.lang,
         origin: optionOrigin
       },
       state.clip.subtitles
