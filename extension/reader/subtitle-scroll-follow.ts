@@ -85,6 +85,10 @@ export function createSubtitleScrollFollowMachine(
   let programmaticUntil = 0;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
+  let layoutGuardActive = false;
+  let layoutGuardUntil = 0;
+  let layoutGuardIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  let layoutGuardMaxTimer: ReturnType<typeof setTimeout> | null = null;
   let pointerDownOnContainer = false;
 
   function clearProgrammaticTimers(): void {
@@ -96,6 +100,41 @@ export function createSubtitleScrollFollowMachine(
       cancelTimeout(maxTimer);
       maxTimer = null;
     }
+  }
+
+  function clearLayoutGuardTimers(): void {
+    if (layoutGuardIdleTimer !== null) {
+      cancelTimeout(layoutGuardIdleTimer);
+      layoutGuardIdleTimer = null;
+    }
+    if (layoutGuardMaxTimer !== null) {
+      cancelTimeout(layoutGuardMaxTimer);
+      layoutGuardMaxTimer = null;
+    }
+  }
+
+  function clearLayoutGuard(): void {
+    clearLayoutGuardTimers();
+    layoutGuardActive = false;
+    layoutGuardUntil = 0;
+  }
+
+  function armLayoutGuardIdleTimer(idleMs: number): void {
+    if (layoutGuardIdleTimer !== null) {
+      cancelTimeout(layoutGuardIdleTimer);
+      layoutGuardIdleTimer = null;
+    }
+    layoutGuardIdleTimer = scheduleTimeout(() => {
+      clearLayoutGuard();
+    }, idleMs);
+  }
+
+  function isLayoutGuardActive(): boolean {
+    if (layoutGuardActive && layoutGuardUntil > 0 && now() > layoutGuardUntil) {
+      clearLayoutGuard();
+      return false;
+    }
+    return layoutGuardActive;
   }
 
   function clearProgrammaticState(invalidateToken: boolean): void {
@@ -131,7 +170,7 @@ export function createSubtitleScrollFollowMachine(
     return getMode() === "manual";
   }
 
-  function isProgrammaticScrolling(): boolean {
+  function isProgrammaticScrollActive(): boolean {
     if (programmaticActive && programmaticUntil > 0 && now() > programmaticUntil) {
       clearProgrammaticState(true);
       return false;
@@ -139,12 +178,19 @@ export function createSubtitleScrollFollowMachine(
     return programmaticActive;
   }
 
+  function isProgrammaticScrolling(): boolean {
+    return isProgrammaticScrollActive() || isLayoutGuardActive();
+  }
+
   function pauseManual(durationMs?: number): void {
     const nextUntil =
       durationMs !== undefined ? now() + Math.max(0, durationMs) : Number.POSITIVE_INFINITY;
-    const hadProgrammatic = programmaticActive;
-    if (hadProgrammatic) {
+    const hadProgrammatic = programmaticActive || layoutGuardActive;
+    if (programmaticActive) {
       clearProgrammaticState(true);
+    }
+    if (layoutGuardActive) {
+      clearLayoutGuard();
     }
     if (manualPauseUntil === nextUntil && !hadProgrammatic) {
       return;
@@ -164,6 +210,7 @@ export function createSubtitleScrollFollowMachine(
     pointerDownOnContainer = false;
     manualPauseUntil = 0;
     clearProgrammaticState(true);
+    clearLayoutGuard();
   }
 
   function beginProgrammaticScroll(options: ProgrammaticScrollOptions): number {
@@ -220,11 +267,16 @@ export function createSubtitleScrollFollowMachine(
     if (getMode() !== "auto") {
       return;
     }
-    beginProgrammaticScroll({
-      behavior: "auto",
-      idleMs: DEFAULT_AUTO_IDLE_MS,
-      maxMs: DEFAULT_AUTO_MAX_MS
-    });
+    if (programmaticActive) {
+      clearProgrammaticState(true);
+    }
+    clearLayoutGuardTimers();
+    layoutGuardActive = true;
+    layoutGuardUntil = now() + DEFAULT_AUTO_MAX_MS;
+    armLayoutGuardIdleTimer(DEFAULT_AUTO_IDLE_MS);
+    layoutGuardMaxTimer = scheduleTimeout(() => {
+      clearLayoutGuard();
+    }, DEFAULT_AUTO_MAX_MS);
   }
 
   function handleWheel(input: { deltaY: number; deltaX?: number; canScroll: boolean }): boolean {
@@ -295,7 +347,24 @@ export function createSubtitleScrollFollowMachine(
       pauseManual();
       return true;
     }
-    if (isProgrammaticScrolling()) {
+    if (isLayoutGuardActive()) {
+      const remaining = Math.max(0, layoutGuardUntil - now());
+      if (remaining > 0) {
+        armLayoutGuardIdleTimer(Math.min(DEFAULT_AUTO_IDLE_MS, remaining));
+      }
+      if (isProgrammaticScrollActive()) {
+        const scrollTop = input?.scrollTop;
+        if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
+          programmaticLastScrollTop = scrollTop;
+        }
+        const progRemaining = Math.max(0, programmaticUntil - now());
+        if (progRemaining > 0) {
+          armIdleTimer(programmaticToken, Math.min(programmaticIdleMs, progRemaining));
+        }
+      }
+      return false;
+    }
+    if (isProgrammaticScrollActive()) {
       const scrollTop = input?.scrollTop;
       if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
         if (isDivergedFromProgrammaticScroll(scrollTop)) {
@@ -321,6 +390,7 @@ export function createSubtitleScrollFollowMachine(
   function dispose(): void {
     pointerDownOnContainer = false;
     clearProgrammaticTimers();
+    clearLayoutGuardTimers();
   }
 
   return {

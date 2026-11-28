@@ -282,6 +282,7 @@ export function onReaderSubtitleReady(options: ReaderSubtitleReadyOptions = {}) 
 
     if (syncPlayback) {
       startReadingViewSync();
+      state.reader.setNextScrollBehavior("auto");
       syncReadingViewPlayback(true);
     }
 
@@ -355,11 +356,19 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
           }
         }
         renderReadingView();
+        if (state.clip.subtitleBody.length > 0) {
+          state.reader.setNextScrollBehavior("auto");
+          syncReadingViewPlayback(true);
+        }
       }
       return;
     case "secondary-subtitle-ready":
       if (state.reader.readingViewOpen) {
         renderReadingView();
+        if (state.clip.subtitleBody.length > 0) {
+          state.reader.setNextScrollBehavior("auto");
+          syncReadingViewPlayback(true);
+        }
       }
       return;
     case "notice":

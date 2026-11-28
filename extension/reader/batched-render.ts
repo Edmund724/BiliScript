@@ -225,7 +225,35 @@ export function startReadingSubtitleAppendTask(task: SubtitleAppendTask) {
 
 const ITEM_ESTIMATE_VAR = "--biliscript-reader-item-estimate";
 
-function scheduleCalibration(listEl: HTMLElement): void {
+export interface CalibrateReadingSubtitleEstimateOptions {
+  onBeforeScrollAdjust?: () => void;
+}
+
+export function findFirstVisibleChildIndex(children: HTMLCollection, listTop: number): number {
+  const len = children.length;
+  if (len <= 40) {
+    return 0;
+  }
+  let lo = 0;
+  let hi = len - 1;
+  let first = len;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const rect = children[mid].getBoundingClientRect();
+    if (rect.bottom > listTop) {
+      first = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return Math.max(0, first - 2);
+}
+
+function scheduleCalibration(
+  listEl: HTMLElement,
+  options?: CalibrateReadingSubtitleEstimateOptions
+): void {
   if (calibrationRaf) {
     calibrationRaf.cancel();
     calibrationRaf = null;
@@ -242,12 +270,24 @@ function scheduleCalibration(listEl: HTMLElement): void {
       if (!(listRect.height > 0)) {
         return;
       }
+      const children = listEl.children;
+      const startIndex = findFirstVisibleChildIndex(children, listRect.top);
       let total = 0;
       let count = 0;
-      for (const child of listEl.children) {
+      let anchor: HTMLElement | null = null;
+      let anchorOffsetTop = 0;
+      for (let i = startIndex; i < children.length; i += 1) {
+        const child = children[i] as HTMLElement;
         const rect = child.getBoundingClientRect();
-        if (rect.bottom <= listRect.top || rect.top >= listRect.bottom) {
+        if (rect.bottom <= listRect.top) {
           continue;
+        }
+        if (rect.top >= listRect.bottom) {
+          break;
+        }
+        if (!anchor || child.classList.contains("is-active")) {
+          anchor = child;
+          anchorOffsetTop = rect.top - listRect.top;
         }
         total += rect.height;
         count += 1;
@@ -255,7 +295,29 @@ function scheduleCalibration(listEl: HTMLElement): void {
       if (count < 3) {
         return;
       }
-      listEl.style.setProperty(ITEM_ESTIMATE_VAR, `${Math.round(total / count)}px`);
+      const nextEstimate = `${Math.round(total / count)}px`;
+      if (listEl.style.getPropertyValue(ITEM_ESTIMATE_VAR) === nextEstimate) {
+        return;
+      }
+      listEl.style.setProperty(ITEM_ESTIMATE_VAR, nextEstimate);
+      if (anchor && listEl.scrollHeight > listEl.clientHeight + 1) {
+        const afterListRect = listEl.getBoundingClientRect();
+        const afterAnchorRect = anchor.getBoundingClientRect();
+        if (afterListRect.height > 0 && afterAnchorRect.height > 0) {
+          const delta = afterAnchorRect.top - afterListRect.top - anchorOffsetTop;
+          if (Math.abs(delta) >= 1) {
+            const maxScrollTop = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+            const targetScrollTop = Math.min(
+              maxScrollTop,
+              Math.max(0, Math.round(listEl.scrollTop + delta))
+            );
+            if (Math.abs(targetScrollTop - listEl.scrollTop) >= 1) {
+              options?.onBeforeScrollAdjust?.();
+              listEl.scrollTop = targetScrollTop;
+            }
+          }
+        }
+      }
     },
     { targetNode: listEl }
   );
@@ -264,8 +326,11 @@ function scheduleCalibration(listEl: HTMLElement): void {
   }
 }
 
-export function calibrateReadingSubtitleItemEstimate(listEl: HTMLElement) {
-  scheduleCalibration(listEl);
+export function calibrateReadingSubtitleItemEstimate(
+  listEl: HTMLElement,
+  options?: CalibrateReadingSubtitleEstimateOptions
+) {
+  scheduleCalibration(listEl, options);
 }
 
 export { SUBTITLE_FIRST_BATCH };

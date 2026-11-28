@@ -216,6 +216,30 @@ describe("字幕跟随状态机（纯状态机单测）", () => {
     expect(machine.getMode()).toBe("manual");
   });
 
+  it("布局重建守卫与程序滚动解耦：smooth 途中重建、scrollend 提前到达不撤销保护，但用户滚轮仍立即暂停", () => {
+    const { machine, advance } = createFakeClockMachine();
+
+    machine.beginProgrammaticScroll({ behavior: "smooth", startTop: 100, targetTop: 900 });
+    expect(machine.handleScroll({ scrollTop: 300 })).toBe(false);
+
+    machine.guardLayoutReset();
+    expect(machine.handleScroll({ scrollTop: 0 })).toBe(false);
+    expect(machine.getMode()).toBe("auto");
+
+    machine.beginProgrammaticScroll({ behavior: "auto", startTop: 0, targetTop: 880 });
+    machine.handleScrollEnd();
+    expect(machine.handleScroll({ scrollTop: 820 })).toBe(false);
+    expect(machine.getMode()).toBe("auto");
+
+    expect(machine.handleWheel({ deltaY: -60, canScroll: true })).toBe(true);
+    expect(machine.getMode()).toBe("manual");
+
+    machine.resumeAuto();
+    machine.guardLayoutReset();
+    advance(130);
+    expect(machine.isProgrammaticScrolling()).toBe(false);
+  });
+
   it("formatFollowButtonClock：规范格式化秒数并过滤非法值", () => {
     expect(formatFollowButtonClock(0)).toBe("0:00");
     expect(formatFollowButtonClock(512)).toBe("8:32");
@@ -356,6 +380,7 @@ let transitionReaderShell: typeof import("../../extension/core/state.js").transi
   });
 
   afterEach(() => {
+    shell?.stopReadingViewSync();
     document.body.innerHTML = "";
     vi.restoreAllMocks();
   });
@@ -484,5 +509,241 @@ let transitionReaderShell: typeof import("../../extension/core/state.js").transi
     shell.syncReadingViewPlayback(true);
     expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
     expect(scrollToSpy).toHaveBeenCalled();
+  });
+
+  it("长列表切主语言（auto 态）：首批直达当前播放锚点、瞬时对齐且不被 scrollend 误锁为 manual", () => {
+    const makeLongBody = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        from: i * 2,
+        to: i * 2 + 1.9,
+        content: `${prefix}-${i}`
+      }));
+
+    state.clip.subtitleBody = makeLongBody("中文", 600);
+    video.currentTime = 1000;
+    shell.renderReadingView();
+    shell.syncReadingViewPlayback(true);
+
+    const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    const scrollToSpy = vi.fn((arg?: ScrollToOptions | number) => {
+      if (typeof arg === "object" && arg && typeof arg.top === "number") {
+        subtitleList.scrollTop = arg.top;
+      }
+      subtitleList.dispatchEvent(new Event("scroll"));
+      subtitleList.dispatchEvent(new Event("scrollend"));
+    });
+    subtitleList.scrollTo = scrollToSpy as unknown as HTMLElement["scrollTo"];
+    Object.defineProperty(subtitleList, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(subtitleList, "scrollHeight", { value: 26_000, configurable: true });
+
+    scrollToSpy.mockClear();
+    state.clip.subtitleBody = makeLongBody("English", 600);
+    readerBus.notifyReaderPresenter({ kind: "subtitle-ready" });
+
+    expect(subtitleList.querySelectorAll(".biliscript-reading-item").length).toBe(520);
+    const active = subtitleList.querySelector<HTMLElement>(".biliscript-reading-item.is-active");
+    expect(active?.dataset.index).toBe("500");
+    expect(active?.textContent).toContain("English-500");
+
+    subtitleList.dispatchEvent(new Event("scroll"));
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
+    expect(state.reader.readingActiveSubtitleIndex).toBe(500);
+    expect(state.reader.readingNextScrollBehavior).toBe("smooth");
+  });
+
+  it("双语副字幕连环重绘（rerender → secondary-subtitle-ready）：立即瞬时对齐高亮与滚动并维持 auto 跟随", () => {
+    const { subtitleList, scrollToSpy } = setupScrollableListGeometry();
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+
+    video.currentTime = 512;
+    shell.syncReadingViewPlayback(true);
+    expect(state.reader.readingActiveSubtitleIndex).toBe(1);
+
+    scrollToSpy.mockClear();
+    readerBus.notifyReaderPresenter({ kind: "rerender" });
+    expect(state.reader.readingActiveSubtitleIndex).toBe(1);
+    expect(subtitleList.querySelector<HTMLElement>(".biliscript-reading-item.is-active")?.dataset.index).toBe("1");
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
+
+    readerBus.notifyReaderPresenter({ kind: "secondary-subtitle-ready" });
+    expect(state.reader.readingActiveSubtitleIndex).toBe(1);
+    expect(subtitleList.querySelector<HTMLElement>(".biliscript-reading-item.is-active")?.dataset.index).toBe("1");
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
+  });
+
+  it("手动浏览态（manual）切换语言：保持 manual 不拉回播放点，并恢复原视口时间锚点", () => {
+    const listHeight = 400;
+    const itemHeight = 50;
+    const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+
+    let currentScrollTop = 0;
+    const attachDynamicGeometry = (rowHeight: number) => {
+      const items = subtitleList.querySelectorAll<HTMLElement>(".biliscript-reading-item");
+      Object.defineProperty(subtitleList, "clientHeight", { value: listHeight, configurable: true });
+      Object.defineProperty(subtitleList, "scrollHeight", {
+        value: Math.max(listHeight, items.length * rowHeight),
+        configurable: true
+      });
+      Object.defineProperty(subtitleList, "scrollTop", {
+        configurable: true,
+        get: () => currentScrollTop,
+        set: (val: number) => {
+          currentScrollTop = val;
+        }
+      });
+      subtitleList.getBoundingClientRect = () =>
+        ({
+          top: 100,
+          bottom: 100 + listHeight,
+          left: 0,
+          right: 360,
+          width: 360,
+          height: listHeight,
+          x: 0,
+          y: 100,
+          toJSON() {
+            return this;
+          }
+        }) as DOMRect;
+      items.forEach((item, idx) => {
+        item.getBoundingClientRect = () => {
+          const top = 100 + idx * rowHeight - currentScrollTop;
+          return {
+            top,
+            bottom: top + rowHeight,
+            left: 0,
+            right: 340,
+            width: 340,
+            height: rowHeight,
+            x: 0,
+            y: top,
+            toJSON() {
+              return this;
+            }
+          } as DOMRect;
+        };
+      });
+    };
+
+    const makeBody = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        from: i * 2,
+        to: i * 2 + 1.9,
+        content: `${prefix}-${i}`
+      }));
+
+    state.clip.subtitleBody = makeBody("中文", 400);
+    video.currentTime = 500;
+    shell.renderReadingView();
+    attachDynamicGeometry(itemHeight);
+    currentScrollTop = 250 * itemHeight - 10;
+    subtitleList.dispatchEvent(new WheelEvent("wheel", { deltaY: 120 }));
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("manual");
+
+    video.currentTime = 10;
+    const origInnerHTMLDesc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML")!;
+    const spyInnerHTML = vi.spyOn(subtitleList, "innerHTML", "set").mockImplementation((html: string) => {
+      origInnerHTMLDesc.set!.call(subtitleList, html);
+      attachDynamicGeometry(80);
+    });
+
+    try {
+      state.clip.subtitleBody = makeBody("English", 400);
+      readerBus.notifyReaderPresenter({ kind: "subtitle-ready" });
+    } finally {
+      spyInnerHTML.mockRestore();
+    }
+
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("manual");
+    expect(subtitleList.querySelectorAll(".biliscript-reading-item").length).toBe(270);
+    expect(currentScrollTop).toBe(250 * 80 - 10);
+  });
+
+  it("估算行高校准改变高度时：同步补偿 scrollTop 防漂移，且不误锁为 manual", async () => {
+    const { calibrateReadingSubtitleItemEstimate } = await import("../../extension/reader/batched-render.js");
+    const { subtitleScrollFollow } = await import("../../extension/reader/subtitle-scroll-follow.js");
+    const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    shell.syncReadingViewPlayback(true);
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
+
+    let currentScrollTop = 5000;
+    let simulatedEstimateOffset = 0;
+    const listHeight = 400;
+    Object.defineProperty(subtitleList, "clientHeight", { value: listHeight, configurable: true });
+    Object.defineProperty(subtitleList, "scrollHeight", { value: 20_000, configurable: true });
+    Object.defineProperty(subtitleList, "scrollTop", {
+      configurable: true,
+      get: () => currentScrollTop,
+      set: (val: number) => {
+        currentScrollTop = val;
+        subtitleList.dispatchEvent(new Event("scroll"));
+      }
+    });
+    subtitleList.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 100 + listHeight,
+        left: 0,
+        right: 360,
+        width: 360,
+        height: listHeight,
+        x: 0,
+        y: 100,
+        toJSON() {
+          return this;
+        }
+      }) as DOMRect;
+
+    const items = subtitleList.querySelectorAll<HTMLElement>(".biliscript-reading-item");
+    items[1].classList.add("is-active");
+    items.forEach((item, idx) => {
+      item.getBoundingClientRect = () => {
+        const top = 120 + idx * 72 + simulatedEstimateOffset;
+        return {
+          top,
+          bottom: top + 72,
+          left: 0,
+          right: 340,
+          width: 340,
+          height: 72,
+          x: 0,
+          y: top,
+          toJSON() {
+            return this;
+          }
+        } as DOMRect;
+      };
+    });
+
+    const origSetProperty = subtitleList.style.setProperty.bind(subtitleList.style);
+    vi.spyOn(subtitleList.style, "setProperty").mockImplementation((prop, val, prio) => {
+      origSetProperty(prop, val, prio);
+      if (prop === "--biliscript-reader-item-estimate") {
+        simulatedEstimateOffset = 3200;
+      }
+    });
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    };
+    try {
+      calibrateReadingSubtitleItemEstimate(subtitleList, {
+        onBeforeScrollAdjust: () => subtitleScrollFollow.guardLayoutReset()
+      });
+      expect(rafCallbacks.length).toBe(1);
+      rafCallbacks[0](0);
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
+
+    expect(subtitleList.style.getPropertyValue("--biliscript-reader-item-estimate")).toBe("72px");
+    expect(currentScrollTop).toBe(8200);
+    expect(readingView.getAttribute("data-biliscript-reader-follow")).toBe("auto");
   });
 });

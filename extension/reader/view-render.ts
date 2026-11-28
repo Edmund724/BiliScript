@@ -3,7 +3,8 @@ import { getSiteCapabilities } from "../shared/site.js";
 import { requireActiveById } from "../shared/cross-doc.js";
 import {
   getReadingSubtitleItems,
-  getReadingSubtitlePlaceholderText
+  getReadingSubtitlePlaceholderText,
+  type ReadingSubtitleItem
 } from "../subtitle/core.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
@@ -14,10 +15,13 @@ import {
   buildReadingSubtitleItemHtml,
   calibrateReadingSubtitleItemEstimate,
   cancelReadingSubtitleAppend,
+  findFirstVisibleChildIndex,
   startReadingSubtitleAppendTask
 } from "./batched-render.js";
 import {
+  SUBTITLE_ITEM_CLASS,
   clearSubtitleItemIndex,
+  findSubtitleItem,
   indexSubtitleItems
 } from "./subtitle-item-dom.js";
 import { applyReadingViewPresentation } from "./presentation.js";
@@ -95,6 +99,124 @@ function canOfferManualAsrTrigger(reason: NoSubtitleReason): boolean {
   );
 }
 
+const SUBTITLE_ANCHOR_LOOKAHEAD = 20;
+
+interface SubtitleScrollAnchor {
+  mode: "auto" | "manual";
+  seconds: number;
+  offsetTop: number;
+  center: boolean;
+}
+
+function captureVisibleItemAnchor(
+  listEl: HTMLElement,
+  mode: "auto" | "manual"
+): SubtitleScrollAnchor | null {
+  const listRect = listEl.getBoundingClientRect();
+  if (!(listRect.height > 0)) {
+    return null;
+  }
+  const children = listEl.children;
+  const start = findFirstVisibleChildIndex(children, listRect.top);
+  let fallback: { node: HTMLElement; rect: DOMRect } | null = null;
+  let picked: { node: HTMLElement; rect: DOMRect } | null = null;
+  for (let i = start; i < children.length; i += 1) {
+    const child = children[i] as HTMLElement;
+    if (!child.classList.contains(SUBTITLE_ITEM_CLASS)) {
+      continue;
+    }
+    const rect = child.getBoundingClientRect();
+    if (rect.bottom <= listRect.top) {
+      continue;
+    }
+    if (rect.top >= listRect.bottom) {
+      break;
+    }
+    if (rect.top >= listRect.top) {
+      picked = { node: child, rect };
+      break;
+    }
+    fallback ??= { node: child, rect };
+  }
+  const visible = picked ?? fallback;
+  const seconds = visible ? Number(visible.node.dataset.seconds) : Number.NaN;
+  if (!visible || !Number.isFinite(seconds)) {
+    return null;
+  }
+  return {
+    mode,
+    seconds,
+    offsetTop: visible.rect.top - listRect.top,
+    center: false
+  };
+}
+
+function captureSubtitleScrollAnchor(listEl: HTMLElement): SubtitleScrollAnchor | null {
+  const hasRenderedItems =
+    listEl.children.length > 0 &&
+    Boolean(listEl.firstElementChild?.classList.contains(SUBTITLE_ITEM_CLASS));
+  const isManual = subtitleScrollFollow.isManualPaused();
+
+  if (!isManual) {
+    const video = state.reader.readingVideoEl;
+    const currentTime = video ? Number(video.currentTime) : Number.NaN;
+    if (Number.isFinite(currentTime) && currentTime > 0) {
+      return { mode: "auto", seconds: currentTime, offsetTop: 0, center: true };
+    }
+    return hasRenderedItems && listEl.scrollTop > 0 ? captureVisibleItemAnchor(listEl, "auto") : null;
+  }
+
+  return hasRenderedItems ? captureVisibleItemAnchor(listEl, "manual") : null;
+}
+
+function findClosestSubtitleArrayPos(items: ReadingSubtitleItem[], seconds: number): number {
+  const len = items.length;
+  if (len === 0) {
+    return -1;
+  }
+  let lo = 0;
+  let hi = len - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (items[mid].from <= seconds) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+function restoreSubtitleScrollAnchor(
+  listEl: HTMLElement,
+  anchor: SubtitleScrollAnchor,
+  anchorItem: ReadingSubtitleItem
+): void {
+  const anchorNode = findSubtitleItem(listEl, anchorItem.index);
+  if (!anchorNode) {
+    return;
+  }
+  const listRect = listEl.getBoundingClientRect();
+  const itemRect = anchorNode.getBoundingClientRect();
+  if (!(listRect.height > 0) || !(itemRect.height > 0)) {
+    return;
+  }
+  if (listEl.scrollHeight <= listEl.clientHeight + 8) {
+    return;
+  }
+  const desiredOffset = anchor.center
+    ? Math.max(0, (listRect.height - itemRect.height) / 2)
+    : anchor.offsetTop;
+  const maxScrollTop = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+  const targetTop = Math.min(
+    maxScrollTop,
+    Math.max(0, Math.round(listEl.scrollTop + (itemRect.top - listRect.top) - desiredOffset))
+  );
+  listEl.scrollTop = targetTop;
+}
+
 function projectReadingSubtitleList(): void {
   cancelReadingSubtitleAppend();
   const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
@@ -102,6 +224,7 @@ function projectReadingSubtitleList(): void {
   const withHours = shouldShowHoursInNote(state.clip, body);
 
   const subtitleList = requireActiveById(ids.readingSubtitleList);
+  const scrollAnchor = subtitleItems.length > 0 ? captureSubtitleScrollAnchor(subtitleList) : null;
   subtitleScrollFollow.guardLayoutReset();
   clearSubtitleItemIndex(subtitleList);
   if (subtitleItems.length === 0) {
@@ -131,7 +254,14 @@ function projectReadingSubtitleList(): void {
       getReadingSubtitlePlaceholderText()
     )}${detailHtml}${actionsWrap}</div>`;
   } else {
-    const firstEnd = Math.min(subtitleItems.length, SUBTITLE_FIRST_BATCH);
+    const anchorPos = scrollAnchor
+      ? findClosestSubtitleArrayPos(subtitleItems, scrollAnchor.seconds)
+      : -1;
+    const minFirstBatch =
+      anchorPos >= SUBTITLE_FIRST_BATCH
+        ? anchorPos + SUBTITLE_ANCHOR_LOOKAHEAD
+        : SUBTITLE_FIRST_BATCH;
+    const firstEnd = Math.min(subtitleItems.length, minFirstBatch);
     let firstHtml = "";
     for (let i = 0; i < firstEnd; i += 1) {
       firstHtml += buildReadingSubtitleItemHtml(subtitleItems[i], withHours);
@@ -140,7 +270,13 @@ function projectReadingSubtitleList(): void {
     indexSubtitleItems(subtitleList, subtitleList.children);
     applySubtitleHighlightsToList(subtitleList);
     void refreshSubtitleHighlightsFromStore();
-    calibrateReadingSubtitleItemEstimate(subtitleList);
+    if (scrollAnchor && anchorPos >= 0 && anchorPos < firstEnd) {
+      restoreSubtitleScrollAnchor(subtitleList, scrollAnchor, subtitleItems[anchorPos]);
+    }
+    subtitleScrollFollow.guardLayoutReset();
+    calibrateReadingSubtitleItemEstimate(subtitleList, {
+      onBeforeScrollAdjust: () => subtitleScrollFollow.guardLayoutReset()
+    });
     if (firstEnd < subtitleItems.length) {
       startReadingSubtitleAppendTask({
         listEl: subtitleList,
