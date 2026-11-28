@@ -14,20 +14,18 @@
 .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
   position: absolute;
   bottom: calc(100% + 12px);
-  left: calc(50% - 146px + var(--biliscript-rate-shift-x, 0px));
+  left: calc(50% - 140px + var(--biliscript-rate-shift-x, 0px));
   box-sizing: border-box;
-  width: 292px;
-  padding: 12px;
+  width: 280px;
+  padding: 12px 12px 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 20, 22, 26), 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
-  border-radius: var(--biliscript-radius-panel, 12px);
+  gap: 8px;
+  background: rgba(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21), 0.82);
+  border: 0;
+  border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow: 0 12px 28px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
+  box-shadow: 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.25);
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
   line-height: 1.2;
   text-align: center;
@@ -58,7 +56,7 @@
 }
 
 .biliscript-rate-value {
-  font-size: var(--biliscript-font-size-xl, 20px);
+  font-size: var(--biliscript-font-size-lg, 18px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -84,14 +82,16 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--biliscript-radius-circle, 50%);
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.08);
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.9);
   cursor: pointer;
 }
 
 .biliscript-rate-step:hover:not(:disabled) {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.22);
+  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.16);
+  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
 .biliscript-rate-step:active:not(:disabled) {
@@ -99,7 +99,7 @@
 }
 
 .biliscript-rate-step:disabled {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: not-allowed;
 }
 
@@ -109,8 +109,8 @@
 }
 
 .biliscript-rate-slider {
-  --slider-track-size: 4px;
-  --slider-thumb-size: 14px;
+  --slider-track-size: 3px;
+  --slider-thumb-size: 12px;
   --slider-track-color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.28);
   --slider-fill-color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
   --slider-thumb-color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
@@ -165,11 +165,11 @@
   border: 0;
   border-radius: var(--biliscript-radius-circle, 50%);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
+  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.4);
 }
 
 .biliscript-rate-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+  transform: scale(1.15);
 }
 
 .biliscript-rate-slider::-webkit-slider-thumb:active {
@@ -196,11 +196,11 @@
   border: 0;
   border-radius: var(--biliscript-radius-circle, 50%);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.45);
+  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.4);
 }
 
 .biliscript-rate-slider::-moz-range-thumb:hover {
-  transform: scale(1.12);
+  transform: scale(1.15);
 }
 
 .biliscript-rate-slider::-moz-range-thumb:active {
@@ -221,8 +221,9 @@
   height: 28px;
   padding: 0 4px;
   border: 0;
-  border-radius: var(--biliscript-radius-pill, 999px);
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.1);
+  border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  background: transparent;
   color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.88);
   font-size: var(--biliscript-font-size-sm, 12px);
   font-weight: 500;
@@ -232,13 +233,13 @@
 }
 
 .biliscript-rate-preset:hover {
-  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.2);
+  background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
 }
 
 .biliscript-rate-preset[data-active="true"] {
-  background: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  background: rgba(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236), 0.16);
+  color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
   font-weight: 600;
 }
 
@@ -248,7 +249,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .biliscript-rate-popover {
+  .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
     transition:
       opacity 0.16s ease-out,
       transform 0.16s ease-out,
@@ -273,9 +274,7 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .biliscript-rate-popover {
-    background: rgb(var(--biliscript-primitive-color-dark-gray-950-rgb, 20, 22, 26));
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+  .bpx-player-ctrl-playbackrate[data-biliscript-rate-enhanced="true"] > .biliscript-rate-popover {
+    background: rgb(var(--biliscript-primitive-color-dark-gray-950-rgb, 21, 21, 21));
   }
 }
