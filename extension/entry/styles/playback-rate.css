@@ -238,7 +238,6 @@
 }
 
 .biliscript-rate-preset[data-active="true"] {
-  background: rgba(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236), 0.16);
   color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
   font-weight: 600;
 }
