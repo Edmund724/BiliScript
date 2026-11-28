@@ -1038,45 +1038,70 @@ async function renderMenu(): Promise<void> {
   offItem.addEventListener("click", () => void choose({ kind: "off" }));
   menuEl.appendChild(offItem);
 
-  if (nativePairAvailable || youtubeOfficialAvailable) {
-    const refineItem = document.createElement("button");
-    refineItem.type = "button";
-    refineItem.className = "biliscript-interpret-menu-item";
-    if (aiRefineMode !== "off") {
-      refineItem.dataset.action = "native-bilingual";
-      const label = document.createElement("span");
-      label.className = "biliscript-interpret-menu-item-label";
-      label.textContent = youtubeOfficialAvailable
-        ? youtubeOfficialKind === "tlang"
-          ? "返回 YouTube 自动翻译"
-          : "返回原生副字幕"
-        : "返回原生双轨配对";
-      refineItem.appendChild(label);
-      refineItem.addEventListener("click", () => void choose({ kind: "native-bilingual" }));
-    } else {
-      const mode = foreignRefineAvailable ? "foreign-refine" : "manual-refine";
-      refineItem.dataset.action = mode;
-      const label = document.createElement("span");
-      label.className = "biliscript-interpret-menu-item-label";
-      label.textContent = foreignRefineAvailable ? "基于原版外语轨 AI 精翻" : "改用 AI 重新精翻";
-      refineItem.append(label, buildAiBadge());
-      refineItem.addEventListener("click", () =>
-        void choose({ kind: "ai-refine", refineMode: mode })
-      );
-    }
-    menuEl.appendChild(refineItem);
-  }
-
   if (!bilingualOn && !inNativePairMode) {
     const list = document.createElement("div");
     list.className = "biliscript-interpret-menu-langs";
+    let selectedItem: HTMLButtonElement | null = null;
     for (const option of availableOptions) {
       const selected = running && option.value === currentLang;
       const item = buildLangItem(option.value, selected, showAiBadges);
       item.addEventListener("click", () => void choose({ kind: "translation", targetLang: option.value }));
       list.appendChild(item);
+      if (selected) selectedItem = item;
     }
     menuEl.appendChild(list);
+    if (selectedItem && typeof selectedItem.scrollIntoView === "function") {
+      selectedItem.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  if (bilingualOn && !inNativePairMode) {
+    const grid = document.createElement("div");
+    grid.className = "biliscript-interpret-menu-grid";
+
+    const primaryCol = document.createElement("div");
+    primaryCol.className = "biliscript-interpret-menu-grid-col";
+    const primaryTitle = document.createElement("div");
+    primaryTitle.className = "biliscript-interpret-menu-grid-title";
+    primaryTitle.textContent = "主字幕";
+    const primaryList = document.createElement("div");
+    primaryList.className = "biliscript-interpret-menu-grid-list";
+    let selectedPrimaryItem: HTMLButtonElement | null = null;
+    for (const option of availableOptions) {
+      const selected = option.value === currentLang;
+      const item = buildLangItem(option.value, selected, showAiBadges);
+      item.addEventListener("click", () =>
+        void choose({ kind: "bilingual", targetLang: option.value })
+      );
+      primaryList.appendChild(item);
+      if (selected) selectedPrimaryItem = item;
+    }
+    primaryCol.append(primaryTitle, primaryList);
+
+    const secondaryCol = document.createElement("div");
+    secondaryCol.className = "biliscript-interpret-menu-grid-col";
+    const secondaryTitle = document.createElement("div");
+    secondaryTitle.className = "biliscript-interpret-menu-grid-title";
+    secondaryTitle.textContent = "副字幕";
+    secondaryCol.appendChild(secondaryTitle);
+    const originalItem = document.createElement("div");
+    originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
+    originalItem.setAttribute("aria-current", "true");
+    const originalLabel = document.createElement("span");
+    originalLabel.className = "biliscript-interpret-menu-item-label";
+    originalLabel.textContent = "原文";
+    if (showAiBadges) {
+      originalItem.append(originalLabel, buildAiBadge());
+    } else {
+      originalItem.append(originalLabel);
+    }
+    secondaryCol.appendChild(originalItem);
+
+    grid.append(primaryCol, secondaryCol);
+    menuEl.appendChild(grid);
+    if (selectedPrimaryItem && typeof selectedPrimaryItem.scrollIntoView === "function") {
+      selectedPrimaryItem.scrollIntoView({ block: "nearest" });
+    }
   }
 
   const divider = document.createElement("div");
@@ -1110,45 +1135,33 @@ async function renderMenu(): Promise<void> {
   bilingualRow.append(bilingualLabel, toggle);
   menuEl.appendChild(bilingualRow);
 
-  if (bilingualOn && !inNativePairMode) {
-    const grid = document.createElement("div");
-    grid.className = "biliscript-interpret-menu-grid";
-
-    const primaryCol = document.createElement("div");
-    primaryCol.className = "biliscript-interpret-menu-grid-col";
-    const primaryTitle = document.createElement("div");
-    primaryTitle.className = "biliscript-interpret-menu-grid-title";
-    primaryTitle.textContent = "主字幕";
-    primaryCol.appendChild(primaryTitle);
-    for (const option of availableOptions) {
-      const item = buildLangItem(option.value, option.value === currentLang, showAiBadges);
-      item.addEventListener("click", () =>
-        void choose({ kind: "bilingual", targetLang: option.value })
-      );
-      primaryCol.appendChild(item);
-    }
-
-    const secondaryCol = document.createElement("div");
-    secondaryCol.className = "biliscript-interpret-menu-grid-col";
-    const secondaryTitle = document.createElement("div");
-    secondaryTitle.className = "biliscript-interpret-menu-grid-title";
-    secondaryTitle.textContent = "副字幕";
-    secondaryCol.appendChild(secondaryTitle);
-    const originalItem = document.createElement("div");
-    originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
-    originalItem.setAttribute("aria-current", "true");
-    const originalLabel = document.createElement("span");
-    originalLabel.className = "biliscript-interpret-menu-item-label";
-    originalLabel.textContent = "原文";
-    if (showAiBadges) {
-      originalItem.append(originalLabel, buildAiBadge());
+  if (nativePairAvailable || youtubeOfficialAvailable) {
+    const refineItem = document.createElement("button");
+    refineItem.type = "button";
+    refineItem.className = "biliscript-interpret-menu-item biliscript-interpret-menu-refine-item";
+    if (aiRefineMode !== "off") {
+      refineItem.dataset.action = "native-bilingual";
+      const label = document.createElement("span");
+      label.className = "biliscript-interpret-menu-item-label";
+      label.textContent = youtubeOfficialAvailable
+        ? youtubeOfficialKind === "tlang"
+          ? "返回 YouTube 自动翻译"
+          : "返回原生副字幕"
+        : "返回原生双轨配对";
+      refineItem.appendChild(label);
+      refineItem.addEventListener("click", () => void choose({ kind: "native-bilingual" }));
     } else {
-      originalItem.append(originalLabel);
+      const mode = foreignRefineAvailable ? "foreign-refine" : "manual-refine";
+      refineItem.dataset.action = mode;
+      const label = document.createElement("span");
+      label.className = "biliscript-interpret-menu-item-label";
+      label.textContent = foreignRefineAvailable ? "基于原版外语轨 AI 精翻" : "改用 AI 重新精翻";
+      refineItem.append(label, buildAiBadge());
+      refineItem.addEventListener("click", () =>
+        void choose({ kind: "ai-refine", refineMode: mode })
+      );
     }
-    secondaryCol.appendChild(originalItem);
-
-    grid.append(primaryCol, secondaryCol);
-    menuEl.appendChild(grid);
+    menuEl.appendChild(refineItem);
   }
 
   const appearanceDivider = document.createElement("div");

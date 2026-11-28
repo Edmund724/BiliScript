@@ -200,11 +200,17 @@ function createMenuDeps(overrides: {
   sessionState?: "idle" | "connecting" | "connected";
   targetLang?: string;
   displayMode?: string;
+  youtubeOfficialAvailable?: boolean;
+  youtubeOfficialKind?: "none" | "native" | "tlang";
+  aiRefineMode?: "off" | "manual-refine" | "foreign-refine";
 } = {}) {
   const choices: InterpretSubtitleMenuChoice[] = [];
   const prefs = {
     targetLang: overrides.targetLang ?? "zh",
-    displayMode: overrides.displayMode ?? "translation"
+    displayMode: overrides.displayMode ?? "translation",
+    youtubeOfficialAvailable: overrides.youtubeOfficialAvailable ?? false,
+    youtubeOfficialKind: overrides.youtubeOfficialKind ?? "none",
+    aiRefineMode: overrides.aiRefineMode ?? "off"
   };
   const deps: InterpretSubtitleMenuDeps = {
     getSessionState: () => overrides.sessionState ?? "idle",
@@ -216,6 +222,9 @@ function createMenuDeps(overrides: {
         prefs.displayMode = choice.kind;
       } else if (choice.kind === "native-bilingual") {
         prefs.displayMode = "bilingual";
+        prefs.aiRefineMode = "off";
+      } else if (choice.kind === "ai-refine") {
+        prefs.aiRefineMode = choice.refineMode;
       }
     }
   };
@@ -268,6 +277,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
       (el) => el.textContent
     );
     expect(titles).toEqual(["主字幕", "副字幕"]);
+    expect(menu.querySelector(".biliscript-interpret-menu-grid-col:first-child .biliscript-interpret-menu-grid-list [data-lang]")).not.toBeNull();
     expect(menu.querySelector(".biliscript-interpret-menu-grid-col:last-child [data-lang]")).toBeNull();
     const original = menu.querySelector(".biliscript-interpret-menu-grid-col:last-child .biliscript-interpret-menu-item");
     expect(original?.textContent).toContain("原文");
@@ -276,6 +286,36 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     (menu.querySelector('.biliscript-interpret-menu-grid-col [data-lang="fr"]') as HTMLButtonElement).click();
     await Promise.resolve();
     expect(choices).toEqual([{ kind: "bilingual", targetLang: "fr" }]);
+  });
+
+  it("YouTube 官方翻译可用时将「改用 AI 重新精翻」置于「双语字幕」开关正下方", async () => {
+    const { deps, choices } = createMenuDeps({
+      sessionState: "idle",
+      targetLang: "zh",
+      displayMode: "bilingual",
+      youtubeOfficialAvailable: true,
+      youtubeOfficialKind: "tlang",
+      aiRefineMode: "off"
+    });
+    const menu = await openMenu(deps);
+
+    const children = Array.from(menu.children);
+    const langsIdx = children.findIndex((el) => el.classList.contains("biliscript-interpret-menu-langs"));
+    const bilingualIdx = children.findIndex(
+      (el) =>
+        el.classList.contains("biliscript-interpret-menu-bilingual-row") &&
+        !el.classList.contains("biliscript-interpret-menu-blur-row")
+    );
+    const refineIdx = children.findIndex((el) => el.classList.contains("biliscript-interpret-menu-refine-item"));
+
+    expect(langsIdx).toBeGreaterThan(-1);
+    expect(bilingualIdx).toBeGreaterThan(langsIdx);
+    expect(refineIdx).toBe(bilingualIdx + 1);
+    expect(children[refineIdx].textContent).toContain("改用 AI 重新精翻");
+
+    (children[refineIdx] as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(choices).toEqual([{ kind: "ai-refine", refineMode: "manual-refine" }]);
   });
 
   it("自动模式按双语呈现；从双语关开关回落仅译文并保持当前语言", async () => {
