@@ -20,7 +20,8 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
 import { SELF_HEAL_INTERVAL_MS } from "../shared/self-heal.js";
 import { logInfoAlways } from "../shared/logging.js";
-import { cleanYoutubeWatchUrl, detectActiveSite, isYoutubeWatchPage } from "../shared/site.js";
+import { cleanYoutubeWatchUrl, detectActiveSite, getSiteCapabilities, isYoutubeWatchPage } from "../shared/site.js";
+import { initEnhancedSubtitleControl } from "../bilibili/enhanced-subtitle-control.js";
 import {
   detectBilibiliHostTheme,
   detectSystemTheme,
@@ -584,3 +585,6 @@ function bindPageEntryShortcuts(): void {
 bindPageEntryShortcuts();
 syncScriptButton();
 setTickInterval(REINJECT_INTERVAL_MS);
+if (getSiteCapabilities(detectActiveSite()).supportsEnhancedPlayerSubtitles) {
+  initEnhancedSubtitleControl();
+}

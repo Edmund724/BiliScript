@@ -2,6 +2,9 @@ import type { ThinkingLevelValue } from "../ai/thinking-levels.js";
 import type {
   BilingualDisplayOrder,
   InterpretSubtitleDisplayMode,
+  InterpretSubtitlePositionPreset,
+  InterpretSubtitleStrokeStyle,
+  InterpretSubtitleTextColor,
   LiveInterpretTargetLang
 } from "../live/interpret-subtitle-preferences.js";
 import type { SubtitleSegmentationStrategy } from "../subtitle/segmentation.js";
@@ -56,6 +59,12 @@ export interface KnownSettings {
   liveInterpretDisplayMode: InterpretSubtitleDisplayMode;
   liveInterpretFontScale: number;
   liveInterpretBlurSecondary: boolean;
+  liveInterpretTextColor: InterpretSubtitleTextColor;
+  liveInterpretStrokeStyle: InterpretSubtitleStrokeStyle;
+  liveInterpretBgOpacity: number;
+  liveInterpretPositionPreset: InterpretSubtitlePositionPreset;
+  liveInterpretProportionalScale: boolean;
+  liveInterpretFadeTransition: boolean;
   asrAutoFallback: boolean;
   asrLanguage: string;
   activeSearchProviderId: string;
@@ -78,6 +87,7 @@ export interface KnownSettings {
   chatHistoryMaxCount: ChatHistoryMaxCount;
   videoCacheMaxMb: VideoCacheMaxMb;
   enableExtraPlaybackRates: boolean;
+  enableEnhancedPlayerSubtitles: boolean;
   noteExportTemplate: string;
   obsidianVaultName: string;
   obsidianFolder: string;
@@ -138,6 +148,12 @@ export const DEFAULT_SETTINGS: Settings = {
   liveInterpretDisplayMode: "auto",
   liveInterpretFontScale: 100,
   liveInterpretBlurSecondary: false,
+  liveInterpretTextColor: "#ffffff",
+  liveInterpretStrokeStyle: "shadow",
+  liveInterpretBgOpacity: 68,
+  liveInterpretPositionPreset: "bottom-center",
+  liveInterpretProportionalScale: true,
+  liveInterpretFadeTransition: false,
   asrAutoFallback: true,
   asrLanguage: "auto",
   activeSearchProviderId: "",
@@ -160,6 +176,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatHistoryMaxCount: 0,
   videoCacheMaxMb: 150,
   enableExtraPlaybackRates: false,
+  enableEnhancedPlayerSubtitles: true,
   noteExportTemplate: "",
   obsidianVaultName: "",
   obsidianFolder: "",

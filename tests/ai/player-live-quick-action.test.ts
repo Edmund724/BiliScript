@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { resetModuleState } from "../setup.js";
+import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
 
 describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   let playerContainer: HTMLElement;
@@ -76,6 +76,9 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   afterEach(() => {
+    (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
+      url: NORMAL_PAGE_URL
+    });
     document.body.innerHTML = "";
     document.body.removeAttribute("data-biliscript-live-active");
     vi.useRealTimers();
@@ -85,7 +88,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     vi.doUnmock("../../extension/core/runtime.js");
   });
 
-  it("无 CC 字幕时同传按钮显示为字幕并位于音量左侧，伴看独立挂载于清晰度左侧", async () => {
+  it("B 站侧 player-ai 不再重复挂载独立双语按钮，伴看独立挂载于清晰度左侧", async () => {
     const controlWrap = document.createElement("div");
     controlWrap.className = "bpx-player-control-wrap";
     const controlBottomRight = document.createElement("div");
@@ -117,40 +120,47 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     expect(aiButton).not.toBeNull();
     expect(liveButton).not.toBeNull();
     expect(liveWrap).not.toBeNull();
-    expect(interpretButton).not.toBeNull();
-    expect(interpretWrap).not.toBeNull();
+    expect(interpretButton).toBeNull();
+    expect(interpretWrap).toBeNull();
     expect(aiWrap).not.toBeNull();
 
     expect(aiWrap?.children[0]).toBe(aiButton);
     expect(aiWrap?.contains(liveButton)).toBe(false);
-    expect(aiWrap?.contains(interpretButton)).toBe(false);
-
-    expect(interpretWrap?.contains(interpretButton)).toBe(true);
-    expect(rateBtn.nextElementSibling).toBe(interpretWrap);
-    expect(interpretWrap?.nextElementSibling).toBe(volumeBtn);
     expect(liveWrap?.contains(liveButton)).toBe(true);
     expect(liveWrap?.nextElementSibling).toBe(qualityBtn);
     expect(liveButton?.getAttribute("aria-label")).toBe("实时伴看");
-    expect(interpretButton?.textContent).toBe("字幕");
-    expect(interpretButton?.title).toBe("字幕");
-    expect(interpretButton?.getAttribute("aria-label")).toBe("字幕");
     expect(mockSyncInterpretQuickAction).not.toHaveBeenCalled();
 
     stopPlayerAiQuickAction();
     expect(mockSyncInterpretQuickAction).not.toHaveBeenCalled();
-    expect(document.getElementById("biliscript-player-interpret-quick-action")).toBeNull();
-    expect(document.getElementById("biliscript-player-interpret-quick-action-wrap")).toBeNull();
     expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
     expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
     expect(document.querySelector(".biliscript-player-ai-wrap")).toBeNull();
   });
 
-  it("点击字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
+  it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    });
+    const { state } = await import("../../extension/core/state.js");
+    state.clip.setSite("youtube");
+    const moviePlayer = document.createElement("div");
+    moviePlayer.id = "movie_player";
+    moviePlayer.className = "html5-video-player";
+    const rightControls = document.createElement("div");
+    rightControls.className = "ytp-right-controls";
+    const ccBtn = document.createElement("button");
+    ccBtn.className = "ytp-subtitles-button";
+    rightControls.appendChild(ccBtn);
+    moviePlayer.appendChild(rightControls);
+    document.body.replaceChildren(moviePlayer);
+
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
     schedulePlayerAiQuickActionSync(0);
     await vi.advanceTimersByTimeAsync(20);
 
     const interpretButton = document.getElementById("biliscript-player-interpret-quick-action") as HTMLButtonElement;
+    expect(interpretButton).not.toBeNull();
     interpretButton.click();
     await vi.advanceTimersByTimeAsync(20);
 
@@ -386,6 +396,9 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
   });
 
   afterEach(() => {
+    (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
+      url: NORMAL_PAGE_URL
+    });
     document.body.innerHTML = "";
     vi.doUnmock("../../extension/live/live-chat-controller.js");
     vi.restoreAllMocks();
@@ -476,7 +489,7 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
     notifyReaderPresenter({ kind: "subtitle-ready" });
     expect(button.hidden).toBe(false);
     expect(wrap.hidden).toBe(false);
-    expect(button.textContent).toBe("双语");
+    expect(button.textContent).toBe("字幕");
 
     state.clip.setSubtitles([{ id: "asr-1", lan: "asr-zh", subtitleUrl: "" }]);
     notifyReaderPresenter({ kind: "subtitle-ready" });

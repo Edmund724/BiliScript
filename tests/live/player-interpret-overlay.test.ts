@@ -236,7 +236,8 @@ describe("播放器双语字幕叠层升级验收", () => {
     const interpret = await import("../../extension/live/player-interpret.js");
 
     const sendMessageSpy = vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
-      (message: any, callback?: (res: unknown) => void) => {
+      (rawMessage: unknown, callback?: (res: unknown) => void) => {
+        const message = rawMessage as { type?: string } | null;
         if (message?.type === "resolve-subtitle-translate-provider") {
           callback?.({
             ok: true,
@@ -322,28 +323,54 @@ describe("播放器双语字幕叠层升级验收", () => {
 
     await interpret.togglePlayerInterpretMenu(actionWrap);
     const menu = document.getElementById("biliscript-interpret-menu")!;
-    const blurSwitch = menu.querySelector<HTMLButtonElement>('[data-action="toggle-blur-secondary"]')!;
-    expect(blurSwitch).not.toBeNull();
+    const openSettingsBtn = menu.querySelector<HTMLButtonElement>('[data-action="open-settings"]')!;
+    expect(openSettingsBtn).not.toBeNull();
+    openSettingsBtn.click();
+    const blurCheckbox = () =>
+      menu.querySelector<HTMLInputElement>('[data-action="toggle-blur-secondary"]')!;
+    await vi.waitFor(() => expect(blurCheckbox()).not.toBeNull());
 
     vi.useFakeTimers();
     sendMessageSpy.mockClear();
-    blurSwitch.click();
+    blurCheckbox().click();
     await vi.advanceTimersByTimeAsync(1);
     expect(overlayRoot.getAttribute("data-blur-secondary")).toBe("true");
     expect(translationEl.getAttribute("data-subtitle-role")).toBe("secondary");
 
-    const incBtn = () => menu.querySelector<HTMLButtonElement>('[data-action="scale-up"]')!;
-    const decBtn = () => menu.querySelector<HTMLButtonElement>('[data-action="scale-down"]')!;
-    const resetBtn = () => menu.querySelector<HTMLButtonElement>('[data-action="scale-reset"]')!;
-    expect(resetBtn().textContent).toBe("100%");
-
-    incBtn().click();
+    const scaleTrigger = () =>
+      menu.querySelector<HTMLButtonElement>(
+        '[data-setting-dropdown="font-scale"] .biliscript-interpret-dropdown-trigger'
+      )!;
+    expect(scaleTrigger().textContent).toContain("适中");
+    scaleTrigger().click();
     await vi.advanceTimersByTimeAsync(1);
-    expect(resetBtn().textContent).toBe("110%");
-    incBtn().click();
+    const scale120Option = menu.querySelector<HTMLButtonElement>(
+      '[data-setting-dropdown="font-scale"] [data-option-value="120"]'
+    )!;
+    scale120Option.click();
     await vi.advanceTimersByTimeAsync(1);
-    expect(resetBtn().textContent).toBe("120%");
+    expect(scaleTrigger().textContent).toContain("较大");
     expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-font-scale")).toBe("1.2");
+
+    const colorTrigger = () =>
+      menu.querySelector<HTMLButtonElement>(
+        '[data-setting-dropdown="text-color"] .biliscript-interpret-dropdown-trigger'
+      )!;
+    colorTrigger().click();
+    await vi.advanceTimersByTimeAsync(1);
+    menu
+      .querySelector<HTMLButtonElement>(
+        '[data-setting-dropdown="text-color"] [data-option-value="#ffe135"]'
+      )!
+      .click();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-text-color")).toBe("#ffe135");
+
+    const opacitySlider = menu.querySelector<HTMLInputElement>('[data-action="set-bg-opacity"]')!;
+    opacitySlider.value = "40";
+    opacitySlider.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-bg-alpha")).toBe("0.40");
 
     const saveCallsBeforeTimer = sendMessageSpy.mock.calls
       .map(([msg]) => msg as Record<string, unknown>)
@@ -357,23 +384,17 @@ describe("播放器双语字幕叠层升级验收", () => {
     expect(saveCallsAfterTimer).toHaveLength(1);
     expect(saveCallsAfterTimer[0].settings).toEqual({
       liveInterpretBlurSecondary: true,
-      liveInterpretFontScale: 120
+      liveInterpretFontScale: 120,
+      liveInterpretTextColor: "#ffe135",
+      liveInterpretBgOpacity: 40
     });
 
-    await interpret.applyInterpretMenuChoice({ kind: "set-font-scale", fontScale: 150 });
-    await interpret.syncInterpretSubtitleMenu();
-    expect(incBtn().disabled).toBe(true);
-    expect(decBtn().disabled).toBe(false);
-
-    await interpret.applyInterpretMenuChoice({ kind: "set-font-scale", fontScale: 75 });
-    await interpret.syncInterpretSubtitleMenu();
-    expect(decBtn().disabled).toBe(true);
-    expect(incBtn().disabled).toBe(false);
-
-    resetBtn().click();
+    menu.querySelector<HTMLButtonElement>('[data-action="reset-style"]')!.click();
     await vi.advanceTimersByTimeAsync(1);
-    expect(resetBtn().textContent).toBe("100%");
     expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-font-scale")).toBe("1");
+    expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-text-color")).toBe("#ffffff");
+    expect(overlayContainer.style.getPropertyValue("--biliscript-interpret-bg-alpha")).toBe("0.68");
+    expect(overlayRoot.getAttribute("data-blur-secondary")).toBe("false");
     vi.useRealTimers();
 
     await interpret.applyInterpretMenuChoice({ kind: "off" });

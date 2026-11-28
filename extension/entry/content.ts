@@ -44,11 +44,7 @@ import { ensureReaderStyles, removeReaderStyles } from "../shared/style-injector
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
-let playerAiSettingsWatcherBound = false;
-let playbackRateSettingsWatcherBound = false;
 let quickActionStartupDecided = false;
-
-init();
 
 function isFirefoxExtensionRuntime(): boolean {
   try {
@@ -135,10 +131,10 @@ function init(): void {
     startSubtitlePrefetch();
   }
   if (siteCaps.supportsPlayerQuickAiButton) {
-    bindPlayerAiSettingsWatcher();
+    playerAiFeature.bindWatcher();
   }
   if (siteCaps.supportsExtraPlaybackRates) {
-    bindPlaybackRateSettingsWatcher();
+    playbackRateFeature.bindWatcher();
   }
   loadScriptButton().catch((error) => {
     logWarn("[BILISCRIPT] script-button module load failed", error);
@@ -152,7 +148,7 @@ function init(): void {
         const enabled = raw === undefined ? DEFAULT_SETTINGS.enablePlayerAiQuickAction : Boolean(raw);
         state.patchSettings({ enablePlayerAiQuickAction: enabled });
         if (enabled && getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton) {
-          startPlayerAiQuickActionLazy();
+          playerAiFeature.start();
         }
       } catch {
       }
@@ -166,13 +162,13 @@ function init(): void {
       state.setSettings(settings);
       const currentCaps = getSiteCapabilities(state.clip.site);
       if (currentCaps.supportsExtraPlaybackRates && settings.enableExtraPlaybackRates) {
-        startPlaybackRateLazy();
+        playbackRateFeature.start();
       }
       if (currentCaps.supportsPlayerQuickAiButton && !quickActionStartupDecided) {
         if (settings.enablePlayerAiQuickAction) {
-          startPlayerAiQuickActionLazy();
+          playerAiFeature.start();
         } else {
-          stopPlayerAiQuickActionLazy();
+          playerAiFeature.stop();
         }
       }
       const isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
@@ -200,90 +196,74 @@ function init(): void {
   })();
 }
 
-async function startPlaybackRateLazy(): Promise<void> {
-  if (!getSiteCapabilities(state.clip.site).supportsExtraPlaybackRates) {
-    return;
-  }
-  try {
-    const domain = await loadPlaybackRate();
-    domain.startPlaybackRateButtons();
-  } catch (error) {
-    logWarn("[BILISCRIPT] playback-rate module load failed", error);
-  }
-}
-
-async function stopPlaybackRateLazy(): Promise<void> {
-  if (!isPlaybackRateLoaded()) {
-    return;
-  }
-  try {
-    const domain = await loadPlaybackRate();
-    domain.stopPlaybackRateButtons();
-  } catch (error) {
-    logWarn("[BILISCRIPT] playback-rate stop failed", error);
-  }
-}
-
-function bindPlaybackRateSettingsWatcher(): void {
-  if (playbackRateSettingsWatcherBound) {
-    return;
-  }
-  playbackRateSettingsWatcherBound = true;
-  watchStorageKeys((changes) => {
-    const change = changes["enableExtraPlaybackRates"];
-    if (!change) {
-      return;
+function createLazyToggleFeature<T>(
+  settingKey: "enableExtraPlaybackRates" | "enablePlayerAiQuickAction",
+  capability: "supportsExtraPlaybackRates" | "supportsPlayerQuickAiButton",
+  label: string,
+  load: () => Promise<T>,
+  isLoaded: () => boolean,
+  onStart: (mod: T) => void,
+  onStop: (mod: T) => void
+) {
+  let watcherBound = false;
+  const start = async (): Promise<void> => {
+    if (!getSiteCapabilities(state.clip.site)[capability]) return;
+    try {
+      onStart(await load());
+    } catch (error) {
+      logWarn(`[BILISCRIPT] ${label} load failed`, error);
     }
-    const enabled = Boolean(change.newValue);
-    state.patchSettings({ enableExtraPlaybackRates: enabled });
-    if (enabled && getSiteCapabilities(state.clip.site).supportsExtraPlaybackRates) {
-      startPlaybackRateLazy();
-    } else {
-      stopPlaybackRateLazy();
+  };
+  const stop = async (): Promise<void> => {
+    if (!isLoaded()) return;
+    try {
+      onStop(await load());
+    } catch (error) {
+      logWarn(`[BILISCRIPT] ${label} stop failed`, error);
     }
-  }, { sync: ["enableExtraPlaybackRates"] });
+  };
+  const bindWatcher = (): void => {
+    if (watcherBound) return;
+    watcherBound = true;
+    watchStorageKeys(
+      (changes) => {
+        const change = changes[settingKey];
+        if (!change) return;
+        const enabled =
+          change.newValue === undefined
+            ? Boolean(DEFAULT_SETTINGS[settingKey])
+            : Boolean(change.newValue);
+        state.patchSettings({ [settingKey]: enabled });
+        if (enabled && getSiteCapabilities(state.clip.site)[capability]) {
+          void start();
+        } else {
+          void stop();
+        }
+      },
+      { sync: [settingKey] }
+    );
+  };
+  return { start, stop, bindWatcher };
 }
 
-function bindPlayerAiSettingsWatcher(): void {
-  if (playerAiSettingsWatcherBound) {
-    return;
-  }
-  playerAiSettingsWatcherBound = true;
-  watchStorageKeys((changes) => {
-    const change = changes["enablePlayerAiQuickAction"];
-    if (!change) {
-      return;
-    }
-    const enabled = Boolean(change.newValue);
-    state.patchSettings({ enablePlayerAiQuickAction: enabled });
-    if (enabled && getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton) {
-      startPlayerAiQuickActionLazy();
-    } else {
-      stopPlayerAiQuickActionLazy();
-    }
-  }, { sync: ["enablePlayerAiQuickAction"] });
-}
+const playbackRateFeature = createLazyToggleFeature(
+  "enableExtraPlaybackRates",
+  "supportsExtraPlaybackRates",
+  "playback-rate",
+  loadPlaybackRate,
+  isPlaybackRateLoaded,
+  (mod) => mod.startPlaybackRateButtons(),
+  (mod) => mod.stopPlaybackRateButtons()
+);
 
-async function startPlayerAiQuickActionLazy(): Promise<void> {
-  if (!getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton) {
-    return;
-  }
-  try {
-    const playerAi = await loadPlayerAi();
-    playerAi.startPlayerAiQuickAction();
-  } catch (error) {
-    logWarn("[BILISCRIPT] player-ai module load failed (quick action not started)", error);
-  }
-}
+const playerAiFeature = createLazyToggleFeature(
+  "enablePlayerAiQuickAction",
+  "supportsPlayerQuickAiButton",
+  "player-ai",
+  loadPlayerAi,
+  isPlayerAiLoaded,
+  (mod) => mod.startPlayerAiQuickAction(),
+  (mod) => mod.stopPlayerAiQuickAction()
+);
 
-async function stopPlayerAiQuickActionLazy(): Promise<void> {
-  if (!isPlayerAiLoaded()) {
-    return;
-  }
-  try {
-    const playerAi = await loadPlayerAi();
-    playerAi.stopPlayerAiQuickAction();
-  } catch (error) {
-    logWarn("[BILISCRIPT] player-ai stop after lazy load failed", error);
-  }
-}
+init();

@@ -131,6 +131,7 @@ export function collectElements(host: HTMLElement) {
     detachedWindowMode: byIdIn<HTMLSelectElement>(dom.detachedWindowMode),
     autoOpenReader: byIdIn<HTMLInputElement>(dom.autoOpenReader),
     enableExtraPlaybackRates: byIdIn<HTMLInputElement>(dom.enableExtraPlaybackRates),
+    enableEnhancedPlayerSubtitles: byIdIn<HTMLInputElement>(dom.enableEnhancedPlayerSubtitles),
     includeDateInFilename: byIdIn<HTMLInputElement>(dom.includeDateInFilename),
     autoGenerateOverview: byIdIn<HTMLInputElement>(dom.autoGenerateOverview),
     overviewAiSummary: byIdIn<HTMLInputElement>(dom.overviewAiSummary),

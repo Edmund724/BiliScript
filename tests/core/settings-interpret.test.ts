@@ -28,6 +28,28 @@ describe("同声传译字幕设置归一化", () => {
 
     expect(normalizeSettings({ liveInterpretTargetLang: "en-US" }).liveInterpretTargetLang).toBe("zh");
     expect(normalizeSettings({ liveInterpretDisplayMode: "original" }).liveInterpretDisplayMode).toBe("auto");
+
+    expect(DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles).toBe(true);
+    expect(normalizeSettings({}).enableEnhancedPlayerSubtitles).toBe(true);
+    expect(normalizeSettings({ enableEnhancedPlayerSubtitles: false }).enableEnhancedPlayerSubtitles).toBe(false);
+
+    expect(DEFAULT_SETTINGS.liveInterpretTextColor).toBe("#ffffff");
+    expect(DEFAULT_SETTINGS.liveInterpretStrokeStyle).toBe("shadow");
+    expect(DEFAULT_SETTINGS.liveInterpretBgOpacity).toBe(68);
+    expect(DEFAULT_SETTINGS.liveInterpretPositionPreset).toBe("bottom-center");
+    expect(DEFAULT_SETTINGS.liveInterpretProportionalScale).toBe(true);
+    expect(DEFAULT_SETTINGS.liveInterpretFadeTransition).toBe(false);
+
+    expect(normalizeSettings({ liveInterpretTextColor: "#FFE135" }).liveInterpretTextColor).toBe("#ffe135");
+    expect(normalizeSettings({ liveInterpretTextColor: "red" }).liveInterpretTextColor).toBe("#ffffff");
+    expect(normalizeSettings({ liveInterpretStrokeStyle: "heavy" }).liveInterpretStrokeStyle).toBe("heavy");
+    expect(normalizeSettings({ liveInterpretStrokeStyle: "glow" }).liveInterpretStrokeStyle).toBe("shadow");
+    expect(normalizeSettings({ liveInterpretBgOpacity: -10 }).liveInterpretBgOpacity).toBe(0);
+    expect(normalizeSettings({ liveInterpretBgOpacity: 150 }).liveInterpretBgOpacity).toBe(100);
+    expect(normalizeSettings({ liveInterpretPositionPreset: "bottom-right" }).liveInterpretPositionPreset).toBe("bottom-right");
+    expect(normalizeSettings({ liveInterpretPositionPreset: "center" }).liveInterpretPositionPreset).toBe("bottom-center");
+    expect(normalizeSettings({ liveInterpretProportionalScale: false }).liveInterpretProportionalScale).toBe(false);
+    expect(normalizeSettings({ liveInterpretFadeTransition: true }).liveInterpretFadeTransition).toBe(true);
   });
 
   it("字幕翻译平台与模型默认内置免 Key Index-Translate，自定义与非法值按规归一化", () => {

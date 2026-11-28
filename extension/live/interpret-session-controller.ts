@@ -29,6 +29,7 @@ import {
   getLangFamily,
   isAsrSubtitleTrack,
   isLoadableNativeTrack,
+  isPlatformAutoTrack,
   isSameLangFamily,
   resolveTargetLang,
   resolveTrackTarget,
@@ -50,7 +51,7 @@ import type {
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
-import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
+import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "../subtitle/labels.js";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
@@ -70,21 +71,33 @@ const asrPipelineLoader = createLazyLoader(() => import("../asr/pipeline.js"));
 const subtitleTranslateLoader = createLazyLoader(() => import("../ai/subtitle-translate.js"));
 
 export type InterpretSessionState = "idle" | "connecting" | "connected";
+export type InterpretSessionKind = "idle" | "asr" | "native-pair" | "native-single" | "cc-translate";
 export type InterpretAvailability = { ok: true } | { ok: false; error: string };
 export type InterpretAiRefineMode = "off" | "manual-refine" | "foreign-refine";
+
+export interface InterpretNativeTrackOption {
+  id: string;
+  lan: string;
+  label: string;
+  isAuto: boolean;
+}
 
 export type InterpretModeIntent =
   | "off"
   | "native-bilingual"
+  | { kind: "native-single"; trackId?: string }
+  | { kind: "native-bilingual"; primaryTrackId?: string; secondaryTrackId?: string }
   | { kind: "ai-refine"; refineMode: "manual-refine" | "foreign-refine" }
   | {
       kind: "translate";
       displayMode: InterpretSubtitleDisplayMode;
       targetLang: LiveInterpretTargetLang;
+      sourceTrackId?: string;
     };
 
 export interface InterpretSessionSnapshot {
   state: InterpretSessionState;
+  sessionKind: InterpretSessionKind;
   availability: InterpretAvailability;
   aiRefineMode: InterpretAiRefineMode;
   generation: number;
@@ -96,6 +109,9 @@ export interface InterpretSessionSnapshot {
   youtubeOfficialKind?: "none" | "native" | "tlang";
   foreignRefineAvailable: boolean;
   hasNativeTracks: boolean;
+  activeNativePrimaryId: string;
+  activeNativeSecondaryId: string;
+  nativeTracks: ReadonlyArray<InterpretNativeTrackOption>;
   versions: { acquisitionVersion: number; processingVersion: number };
 }
 
@@ -240,7 +256,10 @@ export function createInterpretSessionController(
   const isAsrDoneChunk = new Set<number>();
   let activeTrackSession: TranslatedTrackSession | null = null;
   let primaryCacheKey = "";
-  let activeSessionKind: "asr" | "native-pair" | "cc-translate" = "asr";
+  let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
+  let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
+  let preferredNativePrimaryId = "";
+  let preferredNativeSecondaryId = "";
   let activeAsrLabel = buildAsrSubtitleLabel(undefined);
   let activeProviderRes: SubtitleTranslateProviderResolution | undefined;
   let activeL1Index: L1VideoIndexCacheRecord | null = null;
@@ -272,6 +291,32 @@ export function createInterpretSessionController(
 
   function currentNativeTracks() {
     return (state.clip.subtitles || []).filter((track) => isLoadableNativeTrack(track));
+  }
+
+  function findNativeTrackById(
+    nativeTracks: ReturnType<typeof currentNativeTracks>,
+    trackId: string
+  ) {
+    if (!trackId) return null;
+    return (
+      nativeTracks.find((track) => resolveTrackTarget(track, nativeTracks).id === trackId) ??
+      nativeTracks.find((track) => String(track.id || "") === trackId) ??
+      null
+    );
+  }
+
+  function buildNativeTrackOptions(
+    nativeTracks: ReturnType<typeof currentNativeTracks>
+  ): InterpretNativeTrackOption[] {
+    return nativeTracks.map((track) => {
+      const target = resolveTrackTarget(track, nativeTracks);
+      return {
+        id: target.id,
+        lan: String(track.lan || ""),
+        label: resolveSubtitleTrackLabel(track) || target.lang || target.id,
+        isAuto: isPlatformAutoTrack(track)
+      };
+    });
   }
 
   function resolveCurrentSourceLan(): string {
@@ -334,6 +379,7 @@ export function createInterpretSessionController(
     const youtubeOfficial = isYoutube ? resolveCurrentYoutubeOfficialTarget() : null;
     return {
       state: stateVal,
+      sessionKind: stateVal === "idle" ? "idle" : activeSessionKind,
       availability,
       aiRefineMode: getAiRefineMode(),
       generation,
@@ -345,6 +391,9 @@ export function createInterpretSessionController(
       youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
       foreignRefineAvailable: Boolean(findManualForeignTrackForAiRefine(nativeTracks)),
       hasNativeTracks: nativeTracks.length > 0,
+      activeNativePrimaryId: stateVal === "idle" ? "" : preferredNativePrimaryId,
+      activeNativeSecondaryId: stateVal === "idle" ? "" : preferredNativeSecondaryId,
+      nativeTracks: buildNativeTrackOptions(nativeTracks),
       versions: {
         acquisitionVersion: sessionAcquisitionVersion,
         processingVersion: sessionProcessingVersion
@@ -401,13 +450,19 @@ export function createInterpretSessionController(
   }
 
   function isZeroTokenNativePairScenario(): boolean {
+    const nativeTracks = currentNativeTracks();
+    if (requestedMode === "native-single" && nativeTracks.length > 0) {
+      return true;
+    }
     if (getAiRefineMode() !== "off") {
       return false;
     }
     if (state.clip.site === "youtube") {
       return resolveCurrentYoutubeOfficialTarget() !== null;
     }
-    const nativeTracks = currentNativeTracks();
+    if (requestedMode === "translate") {
+      return false;
+    }
     return canUseNativeBilingualPair(nativeTracks, state.clip.site);
   }
 
@@ -579,7 +634,9 @@ export function createInterpretSessionController(
     const originalText = activePrimary ? String(activePrimary.content || "").trim() : "";
 
     let translationText = "";
-    if (activeSessionKind === "native-pair") {
+    if (activeSessionKind === "native-single") {
+      translationText = "";
+    } else if (activeSessionKind === "native-pair") {
       const secondaryBody = Array.isArray(state.clip.secondarySubtitle?.body)
         ? state.clip.secondarySubtitle.body
         : [];
@@ -887,18 +944,56 @@ export function createInterpretSessionController(
       const nativeTracks = currentNativeTracks();
       const refineMode = getAiRefineMode();
 
-      if (
-        state.clip.site !== "youtube" &&
-        canUseNativeBilingualPair(nativeTracks, state.clip.site) &&
-        refineMode === "off"
-      ) {
-        activeSessionKind = "native-pair";
-        const mainRef =
+      if (requestedMode === "native-single") {
+        const selectedNative =
+          findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
           findTrackByRef(nativeTracks, {
             id: state.clip.selectedSubtitleId,
             url: state.clip.selectedSubtitleUrl
-          }) ?? nativeTracks[0];
+          }) ??
+          nativeTracks[0] ??
+          null;
+        if (!selectedNative) {
+          showNotice("当前视频暂无原生字幕", 3500);
+          await stopInternal();
+          return false;
+        }
+        activeSessionKind = "native-single";
+        const target = resolveTrackTarget(selectedNative, nativeTracks);
+        preferredNativePrimaryId = target.id;
+        preferredNativeSecondaryId = "";
+        if (
+          !Array.isArray(state.clip.subtitleBody) ||
+          state.clip.subtitleBody.length === 0 ||
+          String(state.clip.selectedSubtitleId || "") !== target.id
+        ) {
+          await loadNativePrimaryTrack(target);
+          if (isSessionStale(currentGeneration)) return false;
+        }
+        updateState("connected");
+        bindVideoLifecycle();
+        const video = boundVideo || getVideoElement();
+        if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        return true;
+      }
+
+      if (
+        state.clip.site !== "youtube" &&
+        refineMode === "off" &&
+        (requestedMode === "native-pair" ||
+          (requestedMode === "auto" && canUseNativeBilingualPair(nativeTracks, state.clip.site))) &&
+        nativeTracks.length > 0
+      ) {
+        activeSessionKind = "native-pair";
+        const mainRef =
+          findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
+          findTrackByRef(nativeTracks, {
+            id: state.clip.selectedSubtitleId,
+            url: state.clip.selectedSubtitleUrl
+          }) ??
+          nativeTracks[0];
         const mainTarget = resolveTrackTarget(mainRef, nativeTracks);
+        preferredNativePrimaryId = mainTarget.id;
         if (
           !Array.isArray(state.clip.subtitleBody) ||
           state.clip.subtitleBody.length === 0 ||
@@ -910,7 +1005,16 @@ export function createInterpretSessionController(
         const pick = String(
           state.settings?.secondarySubtitleLang || DEFAULT_SETTINGS.secondarySubtitleLang
         ).trim();
-        let partnerTrack = findSecondaryTrackByPreferredLang(nativeTracks, pick, mainTarget.id);
+        let partnerTrack =
+          (preferredNativeSecondaryId
+            ? findNativeTrackById(nativeTracks, preferredNativeSecondaryId)
+            : null) ?? null;
+        if (partnerTrack && resolveTrackTarget(partnerTrack, nativeTracks).id === mainTarget.id) {
+          partnerTrack = null;
+        }
+        if (!partnerTrack) {
+          partnerTrack = findSecondaryTrackByPreferredLang(nativeTracks, pick, mainTarget.id);
+        }
         if (
           !partnerTrack &&
           isSameLangFamily(pick, mainRef.lan) &&
@@ -924,10 +1028,13 @@ export function createInterpretSessionController(
               (item) =>
                 String(item.id || "") !== mainTarget.id &&
                 !isSameLangFamily(item.lan, mainRef.lan)
-            ) ?? null;
+            ) ??
+            nativeTracks.find((item) => resolveTrackTarget(item, nativeTracks).id !== mainTarget.id) ??
+            null;
         }
         if (partnerTrack) {
           const secondaryTarget = resolveTrackTarget(partnerTrack, nativeTracks);
+          preferredNativeSecondaryId = secondaryTarget.id;
           if (
             state.clip.secondarySubtitle.state !== "ready" ||
             String(state.clip.secondarySubtitle.id || "") !== secondaryTarget.id ||
@@ -936,6 +1043,8 @@ export function createInterpretSessionController(
             await loadNativeSecondaryTrack(secondaryTarget);
             if (isSessionStale(currentGeneration)) return false;
           }
+        } else {
+          preferredNativeSecondaryId = "";
         }
         updateState("connected");
         bindVideoLifecycle();
@@ -950,12 +1059,15 @@ export function createInterpretSessionController(
           refineMode === "foreign-refine" ? findManualForeignTrackForAiRefine(nativeTracks) : null;
         const sourceTrack =
           foreignSource ??
+          findNativeTrackById(nativeTracks, preferredNativePrimaryId) ??
           findTrackByRef(nativeTracks, {
             id: state.clip.selectedSubtitleId,
             url: state.clip.selectedSubtitleUrl
           }) ??
           nativeTracks[0];
         const sourceTarget = resolveTrackTarget(sourceTrack, nativeTracks);
+        preferredNativePrimaryId = sourceTarget.id;
+        preferredNativeSecondaryId = "";
         let shouldUpgradeYoutubeCoarse = false;
         if (state.clip.site === "youtube" && !ports.media?.loadNativePrimaryTrack && !legacy.loadNativePrimaryTrack) {
           const chain = await ensureSummarizeChain();
@@ -1250,13 +1362,42 @@ export function createInterpretSessionController(
 
   async function applyMode(intent: InterpretModeIntent): Promise<boolean> {
     if (intent === "off") {
+      requestedMode = "auto";
       setAiRefineMode("off");
       await stopInternal();
       return true;
     }
 
-    if (intent === "native-bilingual") {
+    if (typeof intent === "object" && intent.kind === "native-single") {
       setAiRefineMode("off");
+      requestedMode = "native-single";
+      const nextTrackId = intent.trackId ?? "";
+      const trackChanged = nextTrackId !== "" && nextTrackId !== preferredNativePrimaryId;
+      if (nextTrackId) {
+        preferredNativePrimaryId = nextTrackId;
+      }
+      preferredNativeSecondaryId = "";
+      if (stateVal !== "idle") {
+        if (activeSessionKind === "native-single" && !trackChanged) {
+          syncAppearance();
+          return true;
+        }
+        await stopInternal();
+      }
+      return startInternal();
+    }
+
+    if (intent === "native-bilingual" || (typeof intent === "object" && intent.kind === "native-bilingual")) {
+      setAiRefineMode("off");
+      requestedMode = "native-pair";
+      if (typeof intent === "object") {
+        if (intent.primaryTrackId !== undefined) {
+          preferredNativePrimaryId = intent.primaryTrackId;
+        }
+        if (intent.secondaryTrackId !== undefined) {
+          preferredNativeSecondaryId = intent.secondaryTrackId;
+        }
+      }
       if (state.clip.site !== "youtube") {
         const patch = { liveInterpretDisplayMode: "bilingual" as const };
         state.patchSettings(patch);
@@ -1269,6 +1410,7 @@ export function createInterpretSessionController(
     }
 
     if (intent.kind === "ai-refine") {
+      requestedMode = "translate";
       setAiRefineMode(intent.refineMode);
       const sourceLan =
         intent.refineMode === "foreign-refine"
@@ -1290,12 +1432,22 @@ export function createInterpretSessionController(
       return startInternal();
     }
 
+    requestedMode = "translate";
+    const sourceTrackChanged =
+      Boolean(intent.sourceTrackId) && intent.sourceTrackId !== preferredNativePrimaryId;
+    if (intent.sourceTrackId) {
+      preferredNativePrimaryId = intent.sourceTrackId;
+    }
     const resolvedLang = resolveTargetLang(
       resolveCurrentSourceLan(),
       intent.targetLang
     ) as LiveInterpretTargetLang;
     const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
     const langChanged = resolvedLang !== prevLang;
+    const modeKindChanged =
+      stateVal !== "idle" &&
+      (activeSessionKind === "native-single" ||
+        (activeSessionKind === "native-pair" && state.clip.site !== "youtube"));
     const patch = {
       liveInterpretTargetLang: resolvedLang,
       liveInterpretDisplayMode: intent.displayMode
@@ -1306,7 +1458,7 @@ export function createInterpretSessionController(
     if (stateVal === "idle") {
       return startInternal();
     }
-    if (langChanged) {
+    if (langChanged || sourceTrackChanged || modeKindChanged) {
       await stopInternal();
       return startInternal();
     }
@@ -1321,6 +1473,9 @@ export function createInterpretSessionController(
       state.clip.cid !== activeCid;
     if (clipChanged) {
       setAiRefineMode("off");
+      requestedMode = "auto";
+      preferredNativePrimaryId = "";
+      preferredNativeSecondaryId = "";
     }
     if ((stateVal === "connecting" || stateVal === "connected") && clipChanged) {
       void stopInternal();

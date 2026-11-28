@@ -110,6 +110,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   detachedWindowMode: "detachedWindowMode",
   autoOpenReader: "autoOpenReader",
   enableExtraPlaybackRates: "enableExtraPlaybackRates",
+  enableEnhancedPlayerSubtitles: "enableEnhancedPlayerSubtitles",
   downloadFormat: "downloadFormat",
   includeDateInFilename: "includeDateInFilename",
   includeTimestampInBody: "includeTimestampInBody",

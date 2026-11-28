@@ -11,12 +11,20 @@ import {
 } from "../../extension/subtitle/cache.js";
 import {
   createInterpretSessionController,
-  PAUSE_TIMEOUT_MS
+  PAUSE_TIMEOUT_MS,
+  type InterpretMediaPort,
+  type InterpretStoragePort
 } from "../../extension/live/interpret-session-controller.js";
 import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { TranslateSubtitleTrackResult } from "../../extension/ai/subtitle-translate.js";
+import type { RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
+import type {
+  TranslateSubtitleTrackResult,
+  translateSubtitleTrack
+} from "../../extension/ai/subtitle-translate.js";
 import type { LiveInterpretTargetLang } from "../../extension/live/interpret-subtitle-preferences.js";
 import { contentEventBus } from "../../extension/shared/content-event-bus.js";
+
+type OnCueReady = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["onCueReady"]>;
 
 function asTrackResult(
   translations: SubtitleBodyItem[],
@@ -45,12 +53,12 @@ afterEach(() => {
 
 describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
   function setupTest(overrides: {
-    runAsr?: (args: any) => Promise<any>;
-    translateTrack?: (args: any) => Promise<TranslateSubtitleTrackResult>;
+    runAsr?: InterpretMediaPort["runAsr"];
+    translateTrack?: InterpretMediaPort["translateTrack"];
     loadCache?: (key: string) => Promise<SubtitleBodyItem[] | null>;
-    saveCache?: (key: string, body: unknown[]) => Promise<any>;
+    saveCache?: InterpretStoragePort["saveCache"];
     clearTranslatedCache?: (args: { bvid: string; cid: string }) => Promise<string[]>;
-    resolveTranslateProvider?: () => Promise<any>;
+    resolveTranslateProvider?: InterpretMediaPort["resolveTranslateProvider"];
     loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
     loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
     currentTime?: number;
@@ -90,7 +98,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         (async ({ items, targetLang }) => {
           const list = items || [];
           return asTrackResult(
-            list.map((it: any) => ({
+            list.map((it) => ({
               from: it.from,
               to: it.to,
               content: targetLang && targetLang !== "zh" ? `[${targetLang}] ${it.content}` : `译: ${it.content}`
@@ -107,7 +115,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       overrides.saveCache ||
       vi.fn(async (key: string, body: unknown[]) => {
         cacheStorage.set(key, body);
-        return { ok: true };
+        return { ok: true as const };
       });
     const clearTranslatedCache = overrides.clearTranslatedCache || vi.fn(async () => []);
     const resolveTranslateProvider =
@@ -118,7 +126,8 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           name: "Test AI",
           baseUrl: "https://api.test",
           models: ["m1"],
-          enabled: true
+          enabled: true,
+          hasSavedKey: true
         },
         apiKey: "sk-test",
         baseUrl: "https://api.test",
@@ -167,6 +176,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       controller,
       startTranslate,
       video,
+      setPaused: (v: boolean) => {
+        pausedVal = v;
+      },
       showNotice,
       setSubtitle,
       clear,
@@ -252,8 +264,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       const storageLocalGetSpy = vi.spyOn(chrome.storage.local, "get");
       const storageSyncGetSpy = vi.spyOn(chrome.storage.sync, "get");
       vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
-        (message: any, callback?: (res: unknown) => void) => {
-          if (message?.type === "resolve-subtitle-translate-provider") {
+        (message: unknown, callback?: (res: unknown) => void) => {
+          const msg = message as { type?: string } | null;
+          if (msg?.type === "resolve-subtitle-translate-provider") {
             callback?.({
               ok: true,
               provider: { id: "mock-ai", name: "Mock AI", baseUrl: "https://api.mock", models: ["m1"], enabled: true },
@@ -263,7 +276,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
             });
             return undefined;
           }
-          if (message?.type === "asr-providers-list") {
+          if (msg?.type === "asr-providers-list") {
             callback?.({
               ok: true,
               providers: [
@@ -273,7 +286,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
             });
             return undefined;
           }
-          if (message?.type === "get-settings") {
+          if (msg?.type === "get-settings") {
             callback?.({
               ok: true,
               settings: { activeAsrProviderId: "asr-2", asrLanguage: "en" }
@@ -581,11 +594,11 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
   describe("增量主/副轨合并与热评防重", () => {
     it("分片逐片到达时增量合入主/副轨并落盘缓存；新 ASR 主轨持久化时仅失效旧译文一次", async () => {
-      let chunkCb: any = null;
+      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
       const callOrder: string[] = [];
       const saveCache = vi.fn(async () => {
         callOrder.push("saveCache");
-        return { ok: true };
+        return { ok: true as const };
       });
       const clearTranslatedCache = vi.fn(async () => {
         callOrder.push("clearTranslatedCache");
@@ -594,7 +607,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       const { startTranslate, runAsr } = setupTest({
         saveCache,
         clearTranslatedCache,
-        runAsr: vi.fn(async (args: any) => {
+        runAsr: vi.fn(async (args) => {
           chunkCb = args.onChunkResult;
         })
       });
@@ -603,7 +616,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(runAsr).toHaveBeenCalled();
       expect(chunkCb).toBeDefined();
 
-      await chunkCb(
+      await chunkCb!(
         { index: 0, startSec: 0, durationSec: 60, result: { text: "Chunk 0 ASR" } },
         [{ from: 0, to: 10, content: "Chunk 0 ASR" }]
       );
@@ -617,7 +630,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(clearTranslatedCache).toHaveBeenCalledWith({ bvid: "BV1test000000", cid: "123456" });
       expect(callOrder).toEqual(["saveCache", "clearTranslatedCache", "saveCache"]);
 
-      await chunkCb(
+      await chunkCb!(
         { index: 1, startSec: 60, durationSec: 60, result: { text: "Chunk 1 ASR" } },
         [{ from: 60, to: 70, content: "Chunk 1 ASR" }]
       );
@@ -650,10 +663,10 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
     it("暂停超过 5 分钟自动关闭并提示", async () => {
       vi.useFakeTimers();
-      const { controller, startTranslate, video, showNotice } = setupTest();
+      const { controller, startTranslate, video, setPaused, showNotice } = setupTest();
       await startTranslate("zh", "bilingual");
 
-      (video as any).paused = true;
+      setPaused(true);
       video.dispatchEvent(new Event("pause"));
 
       vi.advanceTimersByTime(PAUSE_TIMEOUT_MS - 1000);
@@ -688,7 +701,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           if (calls === 1) throw new Error("500 upstream error");
           const list = items || [];
           return asTrackResult(
-            list.map((it: any) => ({ ...it, content: `译: ${it.content}` })),
+            list.map((it) => ({ ...it, content: `译: ${it.content}` })),
             list
           );
         }
@@ -723,7 +736,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           if (calls === 1) throw new Error("429 rate limit");
           const list = items || [];
           return asTrackResult(
-            list.map((it: any) => ({ ...it, content: `译: ${it.content}` })),
+            list.map((it) => ({ ...it, content: `译: ${it.content}` })),
             list
           );
         }
@@ -773,13 +786,13 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleFetchState("ready");
 
       const chunkResolvers = new Map<number, (result: TranslateSubtitleTrackResult) => void>();
-      const cueEmitters = new Map<number, (cue: any) => void>();
+      const cueEmitters = new Map<number, OnCueReady>();
 
       const { controller, startTranslate, setSubtitle } = setupTest({
         currentTime: 5,
-        translateTrack: ({ items, onCueReady }: any) => {
+        translateTrack: ({ items, onCueReady }) => {
           const chunkIdx = Math.floor((items[0]?.from || 0) / 60);
-          cueEmitters.set(chunkIdx, onCueReady);
+          if (onCueReady) cueEmitters.set(chunkIdx, onCueReady);
           return new Promise<TranslateSubtitleTrackResult>((resolve) => {
             chunkResolvers.set(chunkIdx, resolve);
           });
@@ -844,12 +857,12 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       clipState.setSubtitleBody([{ from: 0, to: 10, content: "P0" }]);
       clipState.setSubtitleFetchState("ready");
 
-      let staleOnCueReady: ((cue: any) => void) | undefined;
+      let staleOnCueReady: OnCueReady | undefined;
       let releaseChunk!: (result: TranslateSubtitleTrackResult) => void;
 
       const { controller, startTranslate, setSubtitle } = setupTest({
         currentTime: 5,
-        translateTrack: ({ onCueReady }: any) => {
+        translateTrack: ({ onCueReady }) => {
           staleOnCueReady = onCueReady;
           return new Promise<TranslateSubtitleTrackResult>((resolve) => {
             releaseChunk = resolve;
@@ -1100,6 +1113,55 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       await vi.waitFor(() =>
         expect(setSubtitle).toHaveBeenCalledWith("Fallback test", "译: Fallback test", expect.any(Number))
       );
+    });
+
+    it("原生单轨模式零 AI/ASR 依赖，直接加载并单行渲染所选原生字幕轨", async () => {
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1nativeSingle");
+      clipState.setCid("3001");
+      clipState.setSubtitles([
+        {
+          id: "cc-en",
+          lan: "en-US",
+          lanDoc: "English",
+          subtitleUrl: "https://sub.test/en.json",
+          source: "player"
+        },
+        {
+          id: "cc-zh",
+          lan: "zh-CN",
+          lanDoc: "中文（简体）",
+          subtitleUrl: "https://sub.test/zh.json",
+          source: "player"
+        }
+      ]);
+      clipState.setSubtitleFetchState("ready");
+
+      const loadNativePrimaryTrack = vi.fn(async (target: { id: string; url: string; lang: string }) => {
+        clipState.setSelectedSubtitleId(target.id);
+        clipState.setSelectedSubtitleUrl(target.url);
+        clipState.setSelectedSubtitleLang(target.lang);
+        clipState.setSubtitleBody([
+          { from: 0, to: 10, content: target.id === "cc-zh" ? "原版中文字幕" : "Original English" }
+        ]);
+      });
+
+      const { controller, translateItems, setSubtitle } = setupTest({
+        currentTime: 2,
+        resolveTranslateProvider: async () => {
+          throw new Error("未配置 AI 翻译");
+        },
+        loadNativePrimaryTrack
+      });
+
+      expect(await controller.applyMode({ kind: "native-single", trackId: "cc-zh" })).toBe(true);
+      expect(controller.getSnapshot().sessionKind).toBe("native-single");
+      expect(controller.getSnapshot().activeNativePrimaryId).toBe("cc-zh");
+      expect(loadNativePrimaryTrack).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "cc-zh" })
+      );
+      expect(translateItems).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith("原版中文字幕", "", expect.any(Number));
     });
   });
 });

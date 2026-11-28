@@ -8,6 +8,11 @@ import {
   type InterpretSubtitleMenuChoice,
   type InterpretSubtitleMenuDeps
 } from "../../extension/live/player-interpret.js";
+import type {
+  InterpretAvailability,
+  InterpretSessionController,
+  InterpretSessionState
+} from "../../extension/live/interpret-session-controller.js";
 import type { LiveInterpretTargetLang } from "../../extension/live/interpret-subtitle-preferences.js";
 
 let playerHost: HTMLElement;
@@ -392,11 +397,34 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     button.id = "biliscript-player-interpret-quick-action";
     wrap.appendChild(button);
     document.body.appendChild(wrap);
-    let interpretState = "idle";
-    let availability = { ok: false, error: "未配置 MOSS-LIVE 密钥" };
-    const controller = {
-      getSnapshot: () => ({ state: interpretState, availability })
-    } as any;
+    let interpretState: InterpretSessionState = "idle";
+    let availability: InterpretAvailability = { ok: false, error: "未配置 MOSS-LIVE 密钥" };
+    const controller: InterpretSessionController = {
+      getState: () => interpretState,
+      getSnapshot: () => ({
+        state: interpretState,
+        sessionKind: interpretState === "idle" ? "idle" : "cc-translate",
+        availability,
+        aiRefineMode: "off",
+        generation: 0,
+        sourceLan: "",
+        targetLang: "zh",
+        displayMode: "bilingual",
+        nativePairAvailable: false,
+        foreignRefineAvailable: false,
+        hasNativeTracks: false,
+        activeNativePrimaryId: "",
+        activeNativeSecondaryId: "",
+        nativeTracks: [],
+        versions: { acquisitionVersion: 0, processingVersion: 0 }
+      }),
+      applyMode: async () => true,
+      refreshAvailability: async () => availability,
+      flush: async () => {},
+      dispose: () => {},
+      start: async () => true,
+      stop: async () => {}
+    };
 
     syncPlayerInterpretQuickActionState(controller, false);
     expect(wrap.hidden).toBe(true);
@@ -404,11 +432,11 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
 
     syncPlayerInterpretQuickActionState(controller, true);
     expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(button.getAttribute("aria-description")).toBe(availability.error);
-    expect(button.title).toBe(availability.error);
+    expect(button.getAttribute("aria-description")).toBe("未配置 MOSS-LIVE 密钥");
+    expect(button.title).toBe("未配置 MOSS-LIVE 密钥");
     expect(button.getAttribute("aria-label")).toBe("字幕");
 
-    availability = { ok: true } as any;
+    availability = { ok: true };
     interpretState = "idle";
     syncPlayerInterpretQuickActionState(controller, true);
     expect(button.title).toBe("字幕");
@@ -423,7 +451,7 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     interpretState = "connected";
     syncPlayerInterpretQuickActionState(controller, true);
     expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(button.getAttribute("aria-label")).toBe("关闭实时翻译");
+    expect(button.getAttribute("aria-label")).toBe("关闭字幕");
     expect(button.classList.contains("is-active")).toBe(true);
   });
 
@@ -455,8 +483,8 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     notifyReaderPresenter({ kind: "subtitle-ready" });
     expect(button.hidden).toBe(false);
     expect(wrap.hidden).toBe(false);
-    expect(button.textContent).toBe("双语");
-    expect(button.getAttribute("aria-label")).toBe("双语字幕");
+    expect(button.textContent).toBe("字幕");
+    expect(button.getAttribute("aria-label")).toBe("字幕");
     expect(playerHost.hasAttribute("data-biliscript-subtitle-takeover")).toBe(false);
     interpret.closeInterpretSubtitleMenu();
 
@@ -466,5 +494,73 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     expect(button.textContent).toBe("字幕");
 
     window.dispatchEvent(new Event("pagehide"));
+  });
+
+  it("主面板支持原生单轨点选、双语开关始终固定在底部、字幕设置原地切换返回", async () => {
+    const choices: InterpretSubtitleMenuChoice[] = [];
+    let stateVal: "idle" | "connected" = "idle";
+    let sessionKind: "idle" | "native-single" | "native-pair" | "cc-translate" = "idle";
+    let displayMode = "translation";
+    let activeNativePrimaryId = "";
+    const deps: InterpretSubtitleMenuDeps = {
+      getSessionState: () => stateVal,
+      getPreferences: async () => ({
+        targetLang: "zh",
+        displayMode,
+        sessionKind,
+        activeNativePrimaryId,
+        nativeTracks: [
+          { id: "cc-zh", lan: "zh-CN", label: "中文（简体）", isAuto: false },
+          { id: "cc-en", lan: "en-US", label: "English", isAuto: false }
+        ]
+      }),
+      applyChoice: async (choice) => {
+        choices.push(choice);
+        if (choice.kind === "native-single") {
+          stateVal = "connected";
+          sessionKind = "native-single";
+          activeNativePrimaryId = choice.trackId;
+        } else if (choice.kind === "bilingual") {
+          stateVal = "connected";
+          sessionKind = "cc-translate";
+          displayMode = "bilingual";
+        }
+      }
+    };
+
+    const menu = await openMenu(deps);
+    const nativeBtn = menu.querySelector<HTMLButtonElement>('[data-native-track-id="cc-zh"]')!;
+    expect(nativeBtn).not.toBeNull();
+    expect(nativeBtn.querySelector(".biliscript-interpret-menu-ai")).toBeNull();
+    nativeBtn.click();
+    await vi.waitFor(() => expect(choices).toEqual([{ kind: "native-single", trackId: "cc-zh" }]));
+
+    (menu.querySelector(".biliscript-interpret-menu-switch") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(menu.querySelector(".biliscript-interpret-menu-grid")).not.toBeNull());
+
+    const children = Array.from(menu.children);
+    const gridIdx = children.findIndex((el) => el.classList.contains("biliscript-interpret-menu-grid"));
+    const switchIdx = children.findIndex((el) =>
+      el.classList.contains("biliscript-interpret-menu-bilingual-row")
+    );
+    const settingsEntryIdx = children.findIndex((el) =>
+      el.classList.contains("biliscript-interpret-menu-settings-entry")
+    );
+    expect(gridIdx).toBeGreaterThan(-1);
+    expect(switchIdx).toBeGreaterThan(gridIdx);
+    expect(settingsEntryIdx).toBeGreaterThan(switchIdx);
+
+    (menu.querySelector('[data-action="open-settings"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(menu.classList.contains("is-settings-view")).toBe(true));
+    expect(menu.querySelector('[data-setting-dropdown="font-scale"]')).not.toBeNull();
+    expect(menu.querySelector('[data-setting-dropdown="text-color"]')).not.toBeNull();
+    expect(menu.querySelector('[data-setting-dropdown="stroke-style"]')).not.toBeNull();
+    expect(menu.querySelector('[data-setting-dropdown="position-preset"]')).not.toBeNull();
+    expect(menu.querySelector('[data-action="set-bg-opacity"]')).not.toBeNull();
+    expect(menu.querySelector('[data-action="reset-style"]')).not.toBeNull();
+
+    (menu.querySelector('[data-action="back-main"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(menu.classList.contains("is-settings-view")).toBe(false));
+    expect(menu.querySelector('[data-action="off"]')).not.toBeNull();
   });
 });

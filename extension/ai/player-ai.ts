@@ -228,7 +228,8 @@ function resolvePlayerInterpretQuickActionPlacement(playerHost: HTMLElement) {
 }
 
 function isPlayerInterpretQuickActionMountedStable(playerHost: HTMLElement): boolean {
-  if (!getActiveSiteCapabilities().supportsPlayerInterpretOverlay) {
+  const siteCaps = getActiveSiteCapabilities();
+  if (!siteCaps.supportsPlayerInterpretOverlay || siteCaps.supportsEnhancedPlayerSubtitles) {
     return true;
   }
   const interpretWrap = document.getElementById("biliscript-player-interpret-quick-action-wrap");
@@ -462,8 +463,11 @@ function mountPlayerLiveQuickAction(playerHost: HTMLElement): void {
 }
 
 function mountPlayerInterpretQuickAction(playerHost: HTMLElement): void {
-  if (!getActiveSiteCapabilities().supportsPlayerInterpretOverlay) {
-    closePlayerInterpretMenuLazy();
+  const siteCaps = getActiveSiteCapabilities();
+  if (!siteCaps.supportsPlayerInterpretOverlay || siteCaps.supportsEnhancedPlayerSubtitles) {
+    if (!siteCaps.supportsEnhancedPlayerSubtitles) {
+      closePlayerInterpretMenuLazy();
+    }
     document.getElementById("biliscript-player-interpret-quick-action-wrap")?.remove();
     document.getElementById("biliscript-player-interpret-quick-action")?.remove();
     return;

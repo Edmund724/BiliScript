@@ -56,6 +56,12 @@ import {
   normalizeLiveInterpretDisplayMode,
   normalizeLiveInterpretFontScale,
   normalizeLiveInterpretBlurSecondary,
+  normalizeLiveInterpretTextColor,
+  normalizeLiveInterpretStrokeStyle,
+  normalizeLiveInterpretBgOpacity,
+  normalizeLiveInterpretPositionPreset,
+  normalizeLiveInterpretProportionalScale,
+  normalizeLiveInterpretFadeTransition,
   normalizeWebSearchEnabled,
   normalizeWebSearchMaxToolCalls,
   normalizeSearchPresetsAutoActivated,
@@ -152,6 +158,12 @@ const SETTINGS_SCHEMA_SPECS: { readonly [K in KnownSettingKey]: SettingSchemaTup
   liveInterpretDisplayMode: [normalizeLiveInterpretDisplayMode],
   liveInterpretFontScale: [normalizeLiveInterpretFontScale],
   liveInterpretBlurSecondary: [normalizeLiveInterpretBlurSecondary],
+  liveInterpretTextColor: [normalizeLiveInterpretTextColor],
+  liveInterpretStrokeStyle: [normalizeLiveInterpretStrokeStyle],
+  liveInterpretBgOpacity: [normalizeLiveInterpretBgOpacity],
+  liveInterpretPositionPreset: [normalizeLiveInterpretPositionPreset],
+  liveInterpretProportionalScale: [normalizeLiveInterpretProportionalScale],
+  liveInterpretFadeTransition: [normalizeLiveInterpretFadeTransition],
   asrAutoFallback: [booleanField(true)],
   asrLanguage: [normalizeAsrLanguage],
   activeSearchProviderId: [trimId],
@@ -174,6 +186,7 @@ const SETTINGS_SCHEMA_SPECS: { readonly [K in KnownSettingKey]: SettingSchemaTup
   chatHistoryMaxCount: [normalizeChatHistoryMaxCount, true],
   videoCacheMaxMb: [normalizeVideoCacheMaxMb, true],
   enableExtraPlaybackRates: [boolFalse, true],
+  enableEnhancedPlayerSubtitles: [booleanField(true), true],
   noteExportTemplate: [normalizeNoteExportTemplate, DEFAULT_NOTE_TEMPLATE],
   obsidianVaultName: [normalizeObsidianVaultName, true],
   obsidianFolder: [normalizeObsidianFolder, true],
@@ -250,6 +263,7 @@ export type DefaultPreferenceKey =
   | "autoOpenReader"
   | "enableCostGuard"
   | "enableExtraPlaybackRates"
+  | "enableEnhancedPlayerSubtitles"
   | "chatInputGlow"
   | "reduceTransparency"
   | "noteExportTemplate"

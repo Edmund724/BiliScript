@@ -8,7 +8,13 @@
   z-index: 60;
   overflow: hidden;
   --biliscript-interpret-font-scale: 1;
+  --biliscript-interpret-text-color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  --biliscript-interpret-bg-alpha: 0.68;
   --biliscript-font-size-interpret: calc(clamp(15px, 2.1cqw, 38px) * var(--biliscript-interpret-font-scale, 1));
+}
+
+.biliscript-interpret-subtitle-container[data-proportional-scale="false"] {
+  --biliscript-font-size-interpret: calc(var(--biliscript-font-size-lg, 18px) * var(--biliscript-interpret-font-scale, 1));
 }
 
 .biliscript-interpret-subtitle-container[hidden] {
@@ -34,6 +40,40 @@
   transition: bottom 0.2s ease, opacity 300ms ease-out;
 }
 
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-left"] {
+  left: 24px;
+  right: auto;
+  align-items: flex-start;
+  transform: none;
+}
+
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-right"] {
+  left: auto;
+  right: 24px;
+  align-items: flex-end;
+  transform: none;
+}
+
+.biliscript-interpret-subtitle-overlay[data-position-preset="top-center"] {
+  left: 50%;
+  right: auto;
+  align-items: center;
+  transform: translateX(-50%);
+}
+
+@keyframes biliscript-interpret-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.biliscript-interpret-subtitle-overlay[data-fade-transition="true"].is-fading-in {
+  animation: biliscript-interpret-fade-in 180ms ease-out;
+}
+
 .biliscript-interpret-subtitle-overlay.is-dragging {
   cursor: grabbing;
   user-select: none;
@@ -56,8 +96,8 @@
   padding: 4px 12px;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.68);
-  color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
+  background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), var(--biliscript-interpret-bg-alpha, 0.68));
+  color: var(--biliscript-interpret-text-color, rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255)));
   font-family: inherit;
   font-size: var(--biliscript-font-size-interpret);
   line-height: 1.45;
@@ -65,6 +105,41 @@
   text-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.9);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-left"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-left"] .biliscript-interpret-subtitle-translation {
+  text-align: left;
+}
+
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-right"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-position-preset="bottom-right"] .biliscript-interpret-subtitle-translation {
+  text-align: right;
+}
+
+.biliscript-interpret-subtitle-overlay[data-stroke-style="none"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-stroke-style="none"] .biliscript-interpret-subtitle-translation {
+  text-shadow: none;
+}
+
+.biliscript-interpret-subtitle-overlay[data-stroke-style="heavy"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-stroke-style="heavy"] .biliscript-interpret-subtitle-translation {
+  text-shadow:
+    0 0 2px rgb(var(--biliscript-primitive-color-black-rgb, 0, 0, 0)),
+    1px 0 1px rgb(var(--biliscript-primitive-color-black-rgb, 0, 0, 0)),
+    -1px 0 1px rgb(var(--biliscript-primitive-color-black-rgb, 0, 0, 0)),
+    0 1px 1px rgb(var(--biliscript-primitive-color-black-rgb, 0, 0, 0)),
+    0 -1px 1px rgb(var(--biliscript-primitive-color-black-rgb, 0, 0, 0));
+}
+
+.biliscript-interpret-subtitle-overlay[data-stroke-style="shadow"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-stroke-style="shadow"] .biliscript-interpret-subtitle-translation {
+  text-shadow: 0 2px 4px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.95);
+}
+
+.biliscript-interpret-subtitle-overlay[data-stroke-style="angle"] .biliscript-interpret-subtitle-original,
+.biliscript-interpret-subtitle-overlay[data-stroke-style="angle"] .biliscript-interpret-subtitle-translation {
+  text-shadow: 2px 2px 2px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.92);
 }
 
 .biliscript-interpret-subtitle-original[data-subtitle-role="secondary"],

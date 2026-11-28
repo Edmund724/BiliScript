@@ -180,6 +180,10 @@ function applySiteSettingsGating(
 
   const extraRatesRow = elements.enableExtraPlaybackRates.closest<HTMLElement>(".biliscript-toggle-row");
   setElementGated(extraRatesRow, !siteCaps.supportsExtraPlaybackRates);
+
+  const enhancedSubtitlesRow =
+    elements.enableEnhancedPlayerSubtitles.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(enhancedSubtitlesRow, !siteCaps.supportsEnhancedPlayerSubtitles);
 }
 
 async function syncLiveVoiceFallbackHint(

@@ -12,6 +12,7 @@ export interface SiteCapabilities {
   readonly supportsPlayerInterpretOverlay: boolean;
   readonly supportsPlayerQuickAiButton: boolean;
   readonly supportsExtraPlaybackRates: boolean;
+  readonly supportsEnhancedPlayerSubtitles: boolean;
   readonly supportsCurrentFrameCapture: boolean;
   readonly supportsHistoricalFrameCapture: boolean;
   readonly supportsHotComments: boolean;
@@ -27,6 +28,7 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
     supportsPlayerInterpretOverlay: true,
     supportsPlayerQuickAiButton: true,
     supportsExtraPlaybackRates: true,
+    supportsEnhancedPlayerSubtitles: true,
     supportsCurrentFrameCapture: true,
     supportsHistoricalFrameCapture: true,
     supportsHotComments: true,
@@ -40,6 +42,7 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
     supportsPlayerInterpretOverlay: true,
     supportsPlayerQuickAiButton: true,
     supportsExtraPlaybackRates: false,
+    supportsEnhancedPlayerSubtitles: false,
     supportsCurrentFrameCapture: true,
     supportsHistoricalFrameCapture: true,
     supportsHotComments: true,

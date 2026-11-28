@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetModuleState } from "../setup.js";
+import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
+
+function createBiliControlBarDom(options: { withNativeSubtitle?: boolean; nativeHidden?: boolean } = {}) {
+  const container = document.createElement("div");
+  container.className = "bpx-player-container";
+  const videoWrap = document.createElement("div");
+  videoWrap.className = "bpx-player-video-wrap";
+  const video = document.createElement("video");
+  videoWrap.appendChild(video);
+
+  const controlWrap = document.createElement("div");
+  controlWrap.className = "bpx-player-control-wrap";
+  const rightBar = document.createElement("div");
+  rightBar.className = "bpx-player-control-bottom-right";
+
+  const rate = document.createElement("div");
+  rate.className = "bpx-player-ctrl-btn bpx-player-ctrl-playbackrate";
+  rate.textContent = "倍速";
+  rightBar.appendChild(rate);
+
+  let nativeSubtitle: HTMLDivElement | null = null;
+  if (options.withNativeSubtitle !== false) {
+    nativeSubtitle = document.createElement("div");
+    nativeSubtitle.className = "bpx-player-ctrl-btn bpx-player-ctrl-subtitle";
+    if (options.nativeHidden) {
+      nativeSubtitle.style.display = "none";
+    }
+    const result = document.createElement("div");
+    result.className = "bpx-player-ctrl-subtitle-result";
+    result.textContent = "字幕";
+    const nativeMenu = document.createElement("div");
+    nativeMenu.className = "bpx-player-ctrl-subtitle-menu";
+    nativeSubtitle.append(result, nativeMenu);
+    rightBar.appendChild(nativeSubtitle);
+  }
+
+  const volume = document.createElement("div");
+  volume.className = "bpx-player-ctrl-btn bpx-player-ctrl-volume";
+  rightBar.appendChild(volume);
+
+  controlWrap.appendChild(rightBar);
+  container.append(videoWrap, controlWrap);
+  document.body.appendChild(container);
+  return { container, rightBar, rate, nativeSubtitle, volume, video };
+}
+
+describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 补位与还原", () => {
+  beforeEach(() => {
+    resetModuleState();
+    vi.useFakeTimers();
+    document.body.innerHTML = "";
+  });
+
+  afterEach(async () => {
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    mod.stopEnhancedSubtitleControl();
+    const interpret = await import("../../extension/live/player-interpret.js");
+    interpret.disposePlayerInterpret();
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  it("存在原生字幕按钮时原地接管，悬停展开与延时关闭，关闭开关后完整还原", async () => {
+    vi.useRealTimers();
+    const { state, clipState } = await import("../../extension/core/state.js");
+    state.setSettings({ ...DEFAULT_SETTINGS, enableEnhancedPlayerSubtitles: true });
+    clipState.setBvid("BV1enhancedSub");
+    clipState.setCid("2001");
+    clipState.setSubtitles([
+      {
+        id: "cc-zh",
+        lan: "zh-CN",
+        lanDoc: "中文（简体）",
+        subtitleUrl: "https://sub.test/zh.json",
+        source: "player"
+      }
+    ] as never);
+    clipState.setSubtitleFetchState("ready");
+
+    const { nativeSubtitle, rightBar } = createBiliControlBarDom({ withNativeSubtitle: true });
+    const nativeClickSpy = vi.fn();
+    nativeSubtitle!.addEventListener("click", nativeClickSpy);
+
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    mod.startEnhancedSubtitleControl();
+
+    expect(nativeSubtitle!.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+    expect(rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')).toBeNull();
+
+    nativeSubtitle!.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    await vi.waitFor(() => {
+      const menu = document.getElementById("biliscript-interpret-menu");
+      expect(menu).not.toBeNull();
+      expect(nativeSubtitle!.contains(menu)).toBe(true);
+      expect(menu?.querySelector('[data-native-track-id="cc-zh"]')?.textContent).toBe("中文（简体）");
+    });
+
+    vi.useFakeTimers();
+    nativeSubtitle!.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(document.getElementById("biliscript-interpret-menu")).toBeNull();
+
+    nativeSubtitle!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(nativeClickSpy).not.toHaveBeenCalled();
+
+    mod.stopEnhancedSubtitleControl();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(nativeSubtitle!.hasAttribute("data-biliscript-subtitle-enhanced")).toBe(false);
+    expect(nativeSubtitle!.querySelector(".bpx-player-ctrl-subtitle-result")?.textContent).toBe("字幕");
+  });
+
+  it("无原生字幕按钮（或被隐藏）时在倍速后补渲染字幕按钮，原生出现后自动去重切换", async () => {
+    const { rate, rightBar } = createBiliControlBarDom({ withNativeSubtitle: false });
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    mod.startEnhancedSubtitleControl();
+
+    const fallback = rightBar.querySelector<HTMLElement>(
+      '[data-biliscript-extension-node="enhanced-subtitle-host"]'
+    );
+    expect(fallback).not.toBeNull();
+    expect(rate.nextElementSibling).toBe(fallback);
+    expect(fallback?.textContent).toBe("字幕");
+
+    const lateNative = document.createElement("div");
+    lateNative.className = "bpx-player-ctrl-btn bpx-player-ctrl-subtitle";
+    const result = document.createElement("div");
+    result.className = "bpx-player-ctrl-subtitle-result";
+    result.textContent = "字幕";
+    lateNative.appendChild(result);
+    rightBar.appendChild(lateNative);
+
+    await vi.advanceTimersByTimeAsync(32);
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+    expect(lateNative.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+  });
+});

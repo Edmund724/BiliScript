@@ -468,6 +468,11 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "enableEnhancedPlayerSubtitles",
+    getElement: (el) => el.enableEnhancedPlayerSubtitles
+  },
+  {
+    kind: "toggle",
     key: "chatInputGlow",
     getElement: (el) => el.chatInputGlow,
     onApply: () => {

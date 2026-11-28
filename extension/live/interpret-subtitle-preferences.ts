@@ -59,6 +59,86 @@ export const INTERPRET_SUBTITLE_SCALE_MIN = 75;
 export const INTERPRET_SUBTITLE_SCALE_MAX = 150;
 export const INTERPRET_SUBTITLE_SCALE_DEFAULT = 100;
 
+export const INTERPRET_SUBTITLE_SCALE_PRESETS = [
+  { value: 75, label: "超小" },
+  { value: 85, label: "较小" },
+  { value: 100, label: "适中" },
+  { value: 120, label: "较大" },
+  { value: 140, label: "超大" },
+  { value: 150, label: "特大" }
+] as const;
+
+export const INTERPRET_SUBTITLE_COLOR_OPTIONS = [
+  { value: "#ffffff", label: "白色" },
+  { value: "#ffe135", label: "黄色" },
+  { value: "#fb7299", label: "粉色" },
+  { value: "#00aeec", label: "天蓝" },
+  { value: "#4ade80", label: "绿色" },
+  { value: "#e5e7eb", label: "浅灰" }
+] as const;
+export type InterpretSubtitleTextColor = (typeof INTERPRET_SUBTITLE_COLOR_OPTIONS)[number]["value"];
+export const INTERPRET_SUBTITLE_COLOR_DEFAULT: InterpretSubtitleTextColor = "#ffffff";
+
+export const INTERPRET_SUBTITLE_STROKE_OPTIONS = [
+  { value: "none", label: "无描边" },
+  { value: "heavy", label: "重墨" },
+  { value: "shadow", label: "投影" },
+  { value: "angle", label: "45°投影" }
+] as const;
+export type InterpretSubtitleStrokeStyle = (typeof INTERPRET_SUBTITLE_STROKE_OPTIONS)[number]["value"];
+export const INTERPRET_SUBTITLE_STROKE_DEFAULT: InterpretSubtitleStrokeStyle = "shadow";
+
+export const INTERPRET_SUBTITLE_POSITION_OPTIONS = [
+  { value: "bottom-center", label: "底部居中" },
+  { value: "bottom-left", label: "左下角" },
+  { value: "bottom-right", label: "右下角" },
+  { value: "top-center", label: "顶部居中" }
+] as const;
+export type InterpretSubtitlePositionPreset = (typeof INTERPRET_SUBTITLE_POSITION_OPTIONS)[number]["value"];
+export const INTERPRET_SUBTITLE_POSITION_DEFAULT: InterpretSubtitlePositionPreset = "bottom-center";
+
+export const INTERPRET_SUBTITLE_BG_OPACITY_MIN = 0;
+export const INTERPRET_SUBTITLE_BG_OPACITY_MAX = 100;
+export const INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT = 68;
+
+export function normalizeInterpretTextColor(value: unknown): InterpretSubtitleTextColor {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (
+    INTERPRET_SUBTITLE_COLOR_OPTIONS.find((opt) => opt.value === normalized)?.value ??
+    INTERPRET_SUBTITLE_COLOR_DEFAULT
+  );
+}
+
+export function normalizeInterpretStrokeStyle(value: unknown): InterpretSubtitleStrokeStyle {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (
+    INTERPRET_SUBTITLE_STROKE_OPTIONS.find((opt) => opt.value === normalized)?.value ??
+    INTERPRET_SUBTITLE_STROKE_DEFAULT
+  );
+}
+
+export function normalizeInterpretPositionPreset(value: unknown): InterpretSubtitlePositionPreset {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (
+    INTERPRET_SUBTITLE_POSITION_OPTIONS.find((opt) => opt.value === normalized)?.value ??
+    INTERPRET_SUBTITLE_POSITION_DEFAULT
+  );
+}
+
+export function normalizeInterpretBgOpacity(value: unknown): number {
+  if (value === null || value === undefined || value === "") {
+    return INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT;
+  }
+  return Math.min(
+    INTERPRET_SUBTITLE_BG_OPACITY_MAX,
+    Math.max(INTERPRET_SUBTITLE_BG_OPACITY_MIN, Math.round(parsed))
+  );
+}
+
 export function normalizeInterpretFontScale(value: unknown): number {
   if (value === null || value === undefined || value === "") {
     return INTERPRET_SUBTITLE_SCALE_DEFAULT;

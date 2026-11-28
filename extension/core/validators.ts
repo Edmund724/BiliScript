@@ -32,10 +32,15 @@ import {
 } from "../notes/template-defaults.js";
 import {
   BILINGUAL_DISPLAY_ORDER_OPTIONS,
+  INTERPRET_SUBTITLE_BG_OPACITY_MAX,
+  INTERPRET_SUBTITLE_BG_OPACITY_MIN,
   INTERPRET_SUBTITLE_SCALE_MAX,
   INTERPRET_SUBTITLE_SCALE_MIN,
   LIVE_INTERPRET_DISPLAY_MODE_OPTIONS,
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
+  normalizeInterpretPositionPreset,
+  normalizeInterpretStrokeStyle,
+  normalizeInterpretTextColor,
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
@@ -346,6 +351,22 @@ export const normalizeLiveInterpretFontScale = clampedIntField(
 );
 
 export const normalizeLiveInterpretBlurSecondary = booleanField(false);
+
+export const normalizeLiveInterpretTextColor = normalizeInterpretTextColor;
+
+export const normalizeLiveInterpretStrokeStyle = normalizeInterpretStrokeStyle;
+
+export const normalizeLiveInterpretBgOpacity = clampedIntField(
+  INTERPRET_SUBTITLE_BG_OPACITY_MIN,
+  INTERPRET_SUBTITLE_BG_OPACITY_MAX,
+  DEFAULT_SETTINGS.liveInterpretBgOpacity
+);
+
+export const normalizeLiveInterpretPositionPreset = normalizeInterpretPositionPreset;
+
+export const normalizeLiveInterpretProportionalScale = booleanField(true);
+
+export const normalizeLiveInterpretFadeTransition = booleanField(false);
 
 export const normalizeWebSearchEnabled = booleanField(false);
 

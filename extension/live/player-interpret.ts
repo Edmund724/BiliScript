@@ -20,15 +20,29 @@ import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { subscribeReaderPresenter } from "../reader/reader-bus.js";
 import {
+  INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT,
+  INTERPRET_SUBTITLE_BG_OPACITY_MAX,
+  INTERPRET_SUBTITLE_BG_OPACITY_MIN,
+  INTERPRET_SUBTITLE_COLOR_DEFAULT,
+  INTERPRET_SUBTITLE_COLOR_OPTIONS,
+  INTERPRET_SUBTITLE_POSITION_DEFAULT,
+  INTERPRET_SUBTITLE_POSITION_OPTIONS,
   INTERPRET_SUBTITLE_SCALE_DEFAULT,
-  INTERPRET_SUBTITLE_SCALE_MAX,
-  INTERPRET_SUBTITLE_SCALE_MIN,
+  INTERPRET_SUBTITLE_SCALE_PRESETS,
+  INTERPRET_SUBTITLE_STROKE_DEFAULT,
+  INTERPRET_SUBTITLE_STROKE_OPTIONS,
   LIVE_INTERPRET_LATIN_TARGET_LANGS,
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
+  normalizeInterpretBgOpacity,
   normalizeInterpretFontScale,
-  stepInterpretFontScale,
+  normalizeInterpretPositionPreset,
+  normalizeInterpretStrokeStyle,
+  normalizeInterpretTextColor,
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
+  type InterpretSubtitlePositionPreset,
+  type InterpretSubtitleStrokeStyle,
+  type InterpretSubtitleTextColor,
   type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
 import {
@@ -39,7 +53,9 @@ import {
 import {
   createInterpretSessionController,
   type InterpretAiRefineMode,
-  type InterpretSessionController
+  type InterpretNativeTrackOption,
+  type InterpretSessionController,
+  type InterpretSessionKind
 } from "./interpret-session-controller.js";
 import {
   createPlayerNoticeHost,
@@ -125,6 +141,17 @@ function saveInterpretPositionRatio(ratio: number): void {
   }
 }
 
+function clearInterpretPositionRatio(): void {
+  const area = storageLocal();
+  if (!area) {
+    return;
+  }
+  try {
+    void Promise.resolve(area.remove(INTERPRET_SUBTITLE_POSITION_RATIO_KEY)).catch(() => null);
+  } catch {
+  }
+}
+
 export interface InterpretSubtitleLines {
   showOriginal: boolean;
   showTranslation: boolean;
@@ -188,11 +215,19 @@ export interface InterpretSubtitleOverlayDeps {
   getPlayerHost: () => HTMLElement | null;
   getTargetLang: () => LiveInterpretTargetLang;
   getDisplayMode: () => InterpretSubtitleDisplayMode;
+  getSessionKind?: () => InterpretSessionKind;
   getDisplayOrder?: () => BilingualDisplayOrder;
   getFontScale?: () => number;
   getBlurSecondary?: () => boolean;
+  getTextColor?: () => InterpretSubtitleTextColor;
+  getStrokeStyle?: () => InterpretSubtitleStrokeStyle;
+  getBgOpacity?: () => number;
+  getPositionPreset?: () => InterpretSubtitlePositionPreset;
+  getProportionalScale?: () => boolean;
+  getFadeTransition?: () => boolean;
   loadPositionRatio?: () => Promise<number | null>;
   savePositionRatio?: (ratio: number) => void;
+  clearPositionRatio?: () => void;
   noticeHost?: PlayerNoticeHost;
 }
 
@@ -365,6 +400,7 @@ export interface InterpretSubtitleOverlay {
   setSessionGeneration(generation: number): void;
   syncAppearance(): void;
   syncPosition(): void;
+  resetPosition(): void;
   isHovered(): boolean;
   getPositionRatio(): number | null;
   getContainerElement(): HTMLElement | null;
@@ -377,6 +413,7 @@ export function createInterpretSubtitleOverlay(
 ): InterpretSubtitleOverlay {
   const loadRatio = deps.loadPositionRatio ?? loadInterpretPositionRatio;
   const saveRatio = deps.savePositionRatio ?? saveInterpretPositionRatio;
+  const clearRatio = deps.clearPositionRatio ?? clearInterpretPositionRatio;
 
   let containerEl: HTMLElement | null = null;
   let rootEl: HTMLElement | null = null;
@@ -510,6 +547,24 @@ export function createInterpretSubtitleOverlay(
 
   function syncPosition(): void {
     if (!rootEl) return;
+    const positionPreset = normalizeInterpretPositionPreset(
+      deps.getPositionPreset?.() ?? INTERPRET_SUBTITLE_POSITION_DEFAULT
+    );
+    if (rootEl.getAttribute("data-position-preset") !== positionPreset) {
+      rootEl.setAttribute("data-position-preset", positionPreset);
+    }
+    if (positionPreset === "top-center" && savedPositionRatio === null) {
+      rootEl.setAttribute("data-vertical-anchor", "top");
+      rootEl.style.bottom = "";
+      if (rootEl.style.top !== "24px") {
+        rootEl.style.top = "24px";
+      }
+      return;
+    }
+    rootEl.setAttribute("data-vertical-anchor", "bottom");
+    if (rootEl.style.top) {
+      rootEl.style.top = "";
+    }
     const playerContainer = resolvePlayerContainer();
     const controlState = detectPlayerControlBarState(playerContainer);
     const nextBottomPx = computeInterpretSubtitleBottomPx({
@@ -754,11 +809,10 @@ export function createInterpretSubtitleOverlay(
       rootEl.insertBefore(expectedFirst, expectedSecond);
     }
 
-    const lines = resolveInterpretSubtitleLines(
-      original,
-      deps.getTargetLang(),
-      deps.getDisplayMode()
-    );
+    const isNativeSingle = deps.getSessionKind?.() === "native-single";
+    const lines = isNativeSingle
+      ? { showOriginal: true, showTranslation: false }
+      : resolveInterpretSubtitleLines(original, deps.getTargetLang(), deps.getDisplayMode());
     const showOriginal = lines.showOriginal && Boolean(original.trim());
     const showTranslation = lines.showTranslation && Boolean(translation.trim());
     const nextRootHidden = !showOriginal && !showTranslation;
@@ -781,12 +835,51 @@ export function createInterpretSubtitleOverlay(
       containerEl.style.setProperty("--biliscript-interpret-font-scale", scaleValue);
     }
 
+    const textColor = normalizeInterpretTextColor(
+      deps.getTextColor?.() ?? INTERPRET_SUBTITLE_COLOR_DEFAULT
+    );
+    if (containerEl.style.getPropertyValue("--biliscript-interpret-text-color") !== textColor) {
+      containerEl.style.setProperty("--biliscript-interpret-text-color", textColor);
+    }
+
+    const bgOpacity = normalizeInterpretBgOpacity(
+      deps.getBgOpacity?.() ?? INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT
+    );
+    const bgAlpha = (bgOpacity / 100).toFixed(2);
+    if (containerEl.style.getPropertyValue("--biliscript-interpret-bg-alpha") !== bgAlpha) {
+      containerEl.style.setProperty("--biliscript-interpret-bg-alpha", bgAlpha);
+    }
+
+    const strokeStyle = normalizeInterpretStrokeStyle(
+      deps.getStrokeStyle?.() ?? INTERPRET_SUBTITLE_STROKE_DEFAULT
+    );
+    if (rootEl.getAttribute("data-stroke-style") !== strokeStyle) {
+      rootEl.setAttribute("data-stroke-style", strokeStyle);
+    }
+
+    const proportionalAttr = deps.getProportionalScale?.() === false ? "false" : "true";
+    if (containerEl.getAttribute("data-proportional-scale") !== proportionalAttr) {
+      containerEl.setAttribute("data-proportional-scale", proportionalAttr);
+    }
+
+    const fadeAttr = deps.getFadeTransition?.() === true ? "true" : "false";
+    if (rootEl.getAttribute("data-fade-transition") !== fadeAttr) {
+      rootEl.setAttribute("data-fade-transition", fadeAttr);
+    }
+
+    const prevTextChanged =
+      originalEl.textContent !== original || translationEl.textContent !== translation;
     if (originalEl.textContent !== original) originalEl.textContent = original;
     if (translationEl.textContent !== translation) translationEl.textContent = translation;
     if (originalEl.hidden !== !showOriginal) originalEl.hidden = !showOriginal;
     if (translationEl.hidden !== !showTranslation) translationEl.hidden = !showTranslation;
     if (rootEl.hidden !== nextRootHidden) rootEl.hidden = nextRootHidden;
     if (containerEl.hidden !== nextRootHidden) containerEl.hidden = nextRootHidden;
+    if (fadeAttr === "true" && prevTextChanged && !nextRootHidden) {
+      rootEl.classList.remove("is-fading-in");
+      void rootEl.offsetWidth;
+      rootEl.classList.add("is-fading-in");
+    }
   }
 
   function clearCurrent(): void {
@@ -860,6 +953,14 @@ export function createInterpretSubtitleOverlay(
     syncPosition();
   }
 
+  function resetPosition(): void {
+    savedPositionRatio = null;
+    hasUserDragged = false;
+    positionRatioLoaded = true;
+    clearRatio();
+    syncPosition();
+  }
+
   function dispose(): void {
     noticeHost.dispose();
     unmount();
@@ -874,6 +975,7 @@ export function createInterpretSubtitleOverlay(
     setSessionGeneration,
     syncAppearance,
     syncPosition,
+    resetPosition,
     isHovered: () => hovered,
     getPositionRatio: () => savedPositionRatio,
     getContainerElement: () => containerEl,
@@ -886,17 +988,29 @@ export type InterpretSubtitleMenuSessionState = "idle" | "connecting" | "connect
 
 export type InterpretSubtitleMenuChoice =
   | { kind: "off" }
-  | { kind: "native-bilingual" }
+  | { kind: "native-single"; trackId: string }
+  | { kind: "native-bilingual"; primaryTrackId?: string; secondaryTrackId?: string }
   | { kind: "ai-refine"; refineMode: "manual-refine" | "foreign-refine" }
   | { kind: "translation"; targetLang: LiveInterpretTargetLang }
-  | { kind: "bilingual"; targetLang: LiveInterpretTargetLang }
+  | { kind: "bilingual"; targetLang: LiveInterpretTargetLang; sourceTrackId?: string }
   | { kind: "set-font-scale"; fontScale: number }
-  | { kind: "toggle-blur-secondary"; blurSecondary: boolean };
+  | { kind: "set-text-color"; textColor: InterpretSubtitleTextColor }
+  | { kind: "set-stroke-style"; strokeStyle: InterpretSubtitleStrokeStyle }
+  | { kind: "set-bg-opacity"; bgOpacity: number }
+  | { kind: "set-position-preset"; positionPreset: InterpretSubtitlePositionPreset }
+  | { kind: "toggle-proportional-scale"; proportionalScale: boolean }
+  | { kind: "toggle-fade-transition"; fadeTransition: boolean }
+  | { kind: "toggle-blur-secondary"; blurSecondary: boolean }
+  | { kind: "reset-style" };
 
 export interface InterpretSubtitleMenuPreferences {
   targetLang: string;
   displayMode: string;
+  sessionKind?: InterpretSessionKind;
   sourceLan?: string;
+  nativeTracks?: ReadonlyArray<InterpretNativeTrackOption>;
+  activeNativePrimaryId?: string;
+  activeNativeSecondaryId?: string;
   nativePairAvailable?: boolean;
   youtubeOfficialAvailable?: boolean;
   youtubeOfficialKind?: "none" | "native" | "tlang";
@@ -904,6 +1018,12 @@ export interface InterpretSubtitleMenuPreferences {
   aiRefineMode?: InterpretAiRefineMode;
   fontScale?: number;
   blurSecondary?: boolean;
+  textColor?: InterpretSubtitleTextColor;
+  strokeStyle?: InterpretSubtitleStrokeStyle;
+  bgOpacity?: number;
+  positionPreset?: InterpretSubtitlePositionPreset;
+  proportionalScale?: boolean;
+  fadeTransition?: boolean;
 }
 
 export interface InterpretSubtitleMenuDeps {
@@ -936,6 +1056,343 @@ let anchorEl: HTMLElement | null = null;
 let triggerEl: HTMLElement | null = null;
 let activeDeps: InterpretSubtitleMenuDeps | null = null;
 let openGeneration = 0;
+let menuView: "main" | "settings" = "main";
+let openDropdownKey: string | null = null;
+let isDraggingRange = false;
+
+function buildNativeTrackItem(
+  track: InterpretNativeTrackOption,
+  selected: boolean
+): HTMLButtonElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "biliscript-interpret-menu-item";
+  item.dataset.nativeTrackId = track.id;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", selected ? "true" : "false");
+  const label = document.createElement("span");
+  label.className = "biliscript-interpret-menu-item-label";
+  label.textContent = track.label;
+  item.appendChild(label);
+  if (selected) item.classList.add("is-selected");
+  return item;
+}
+
+function formatScalePresetLabel(scale: number): string {
+  const matched = INTERPRET_SUBTITLE_SCALE_PRESETS.find((preset) => preset.value === scale);
+  return matched ? matched.label : `${scale}%`;
+}
+
+function buildSettingsDropdown<T extends string | number>(params: {
+  key: string;
+  title: string;
+  currentValue: T;
+  currentLabel: string;
+  swatchColor?: string;
+  options: ReadonlyArray<{ value: T; label: string; swatchColor?: string }>;
+  onSelect: (value: T) => void;
+}): HTMLElement {
+  const field = document.createElement("div");
+  field.className = "biliscript-interpret-settings-field";
+
+  const label = document.createElement("div");
+  label.className = "biliscript-interpret-settings-label";
+  label.textContent = params.title;
+
+  const dropdown = document.createElement("div");
+  dropdown.className = "biliscript-interpret-dropdown";
+  dropdown.dataset.settingDropdown = params.key;
+  const isOpen = openDropdownKey === params.key;
+  if (isOpen) {
+    dropdown.classList.add("is-open");
+  }
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "biliscript-interpret-dropdown-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  trigger.setAttribute("aria-label", params.title);
+
+  const valueWrap = document.createElement("span");
+  valueWrap.className = "biliscript-interpret-dropdown-value";
+  if (params.swatchColor) {
+    const swatch = document.createElement("span");
+    swatch.className = "biliscript-interpret-color-swatch";
+    swatch.style.backgroundColor = params.swatchColor;
+    valueWrap.appendChild(swatch);
+  }
+  const valueText = document.createElement("span");
+  valueText.textContent = params.currentLabel;
+  valueWrap.appendChild(valueText);
+
+  const caret = document.createElement("span");
+  caret.className = "biliscript-interpret-dropdown-caret";
+  caret.setAttribute("aria-hidden", "true");
+  caret.textContent = "▾";
+
+  trigger.append(valueWrap, caret);
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openDropdownKey = openDropdownKey === params.key ? null : params.key;
+    void renderMenu();
+  });
+
+  dropdown.appendChild(trigger);
+
+  if (isOpen) {
+    const list = document.createElement("div");
+    list.className = "biliscript-interpret-dropdown-list";
+    list.setAttribute("role", "listbox");
+    for (const option of params.options) {
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.className = "biliscript-interpret-dropdown-option";
+      optBtn.dataset.optionValue = String(option.value);
+      optBtn.setAttribute("role", "option");
+      const selected = option.value === params.currentValue;
+      optBtn.setAttribute("aria-selected", selected ? "true" : "false");
+      if (selected) {
+        optBtn.classList.add("is-selected");
+      }
+      if (option.swatchColor) {
+        const swatch = document.createElement("span");
+        swatch.className = "biliscript-interpret-color-swatch";
+        swatch.style.backgroundColor = option.swatchColor;
+        optBtn.appendChild(swatch);
+      }
+      const text = document.createElement("span");
+      text.textContent = option.label;
+      optBtn.appendChild(text);
+      optBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openDropdownKey = null;
+        params.onSelect(option.value);
+      });
+      list.appendChild(optBtn);
+    }
+    dropdown.appendChild(list);
+  }
+
+  field.append(label, dropdown);
+  return field;
+}
+
+function renderSettingsView(prefs: InterpretSubtitleMenuPreferences): void {
+  if (!menuEl) return;
+  const currentScale = normalizeInterpretFontScale(prefs.fontScale ?? INTERPRET_SUBTITLE_SCALE_DEFAULT);
+  const currentColor = normalizeInterpretTextColor(prefs.textColor ?? INTERPRET_SUBTITLE_COLOR_DEFAULT);
+  const currentStroke = normalizeInterpretStrokeStyle(prefs.strokeStyle ?? INTERPRET_SUBTITLE_STROKE_DEFAULT);
+  const currentPos = normalizeInterpretPositionPreset(
+    prefs.positionPreset ?? INTERPRET_SUBTITLE_POSITION_DEFAULT
+  );
+  const currentBgOpacity = normalizeInterpretBgOpacity(
+    prefs.bgOpacity ?? INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT
+  );
+  const proportionalScale = prefs.proportionalScale !== false;
+  const fadeTransition = prefs.fadeTransition === true;
+  const blurSecondary = prefs.blurSecondary === true;
+
+  menuEl.classList.add("is-settings-view");
+  menuEl.replaceChildren();
+
+  const header = document.createElement("div");
+  header.className = "biliscript-interpret-settings-header";
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "biliscript-interpret-menu-settings-back";
+  backBtn.dataset.action = "back-main";
+  backBtn.setAttribute("aria-label", "返回字幕菜单");
+  const backArrow = document.createElement("span");
+  backArrow.className = "biliscript-interpret-menu-chevron";
+  backArrow.setAttribute("aria-hidden", "true");
+  backArrow.textContent = "‹";
+  const backLabel = document.createElement("span");
+  backLabel.textContent = "字幕设置";
+  backBtn.append(backArrow, backLabel);
+  backBtn.addEventListener("click", () => {
+    openDropdownKey = null;
+    menuView = "main";
+    void renderMenu();
+  });
+  header.appendChild(backBtn);
+  menuEl.appendChild(header);
+
+  const body = document.createElement("div");
+  body.className = "biliscript-interpret-settings-body";
+  body.addEventListener("click", () => {
+    if (openDropdownKey !== null) {
+      openDropdownKey = null;
+      void renderMenu();
+    }
+  });
+
+  const grid = document.createElement("div");
+  grid.className = "biliscript-interpret-settings-grid";
+
+  grid.appendChild(
+    buildSettingsDropdown({
+      key: "font-scale",
+      title: "字幕大小",
+      currentValue: currentScale,
+      currentLabel: formatScalePresetLabel(currentScale),
+      options: INTERPRET_SUBTITLE_SCALE_PRESETS.map((preset) => ({
+        value: preset.value,
+        label: `${preset.label} (${preset.value}%)`
+      })),
+      onSelect: (fontScale) => void choose({ kind: "set-font-scale", fontScale })
+    })
+  );
+
+  const colorObj =
+    INTERPRET_SUBTITLE_COLOR_OPTIONS.find((opt) => opt.value === currentColor) ??
+    INTERPRET_SUBTITLE_COLOR_OPTIONS[0];
+  grid.appendChild(
+    buildSettingsDropdown({
+      key: "text-color",
+      title: "字幕颜色",
+      currentValue: currentColor,
+      currentLabel: colorObj.label,
+      swatchColor: colorObj.value,
+      options: INTERPRET_SUBTITLE_COLOR_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label,
+        swatchColor: opt.value
+      })),
+      onSelect: (textColor) => void choose({ kind: "set-text-color", textColor })
+    })
+  );
+
+  const strokeObj =
+    INTERPRET_SUBTITLE_STROKE_OPTIONS.find((opt) => opt.value === currentStroke) ??
+    INTERPRET_SUBTITLE_STROKE_OPTIONS[2];
+  grid.appendChild(
+    buildSettingsDropdown({
+      key: "stroke-style",
+      title: "描边方式",
+      currentValue: currentStroke,
+      currentLabel: strokeObj.label,
+      options: INTERPRET_SUBTITLE_STROKE_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label
+      })),
+      onSelect: (strokeStyle) => void choose({ kind: "set-stroke-style", strokeStyle })
+    })
+  );
+
+  const posObj =
+    INTERPRET_SUBTITLE_POSITION_OPTIONS.find((opt) => opt.value === currentPos) ??
+    INTERPRET_SUBTITLE_POSITION_OPTIONS[0];
+  grid.appendChild(
+    buildSettingsDropdown({
+      key: "position-preset",
+      title: "默认位置",
+      currentValue: currentPos,
+      currentLabel: posObj.label,
+      options: INTERPRET_SUBTITLE_POSITION_OPTIONS.map((opt) => ({
+        value: opt.value,
+        label: opt.label
+      })),
+      onSelect: (positionPreset) => void choose({ kind: "set-position-preset", positionPreset })
+    })
+  );
+
+  body.appendChild(grid);
+
+  const opacitySection = document.createElement("div");
+  opacitySection.className = "biliscript-interpret-settings-slider-section";
+  const opacityHeader = document.createElement("div");
+  opacityHeader.className = "biliscript-interpret-settings-slider-head";
+  const opacityLabel = document.createElement("span");
+  opacityLabel.className = "biliscript-interpret-settings-label";
+  opacityLabel.textContent = "背景不透明度";
+  const opacityValue = document.createElement("span");
+  opacityValue.className = "biliscript-interpret-settings-slider-value";
+  opacityValue.textContent = `${currentBgOpacity}%`;
+  opacityHeader.append(opacityLabel, opacityValue);
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.className = "biliscript-interpret-settings-range";
+  slider.dataset.action = "set-bg-opacity";
+  slider.min = String(INTERPRET_SUBTITLE_BG_OPACITY_MIN);
+  slider.max = String(INTERPRET_SUBTITLE_BG_OPACITY_MAX);
+  slider.step = "5";
+  slider.value = String(currentBgOpacity);
+  slider.setAttribute("aria-label", "背景不透明度");
+  slider.style.setProperty("--slider-progress", `${currentBgOpacity}%`);
+  slider.addEventListener("pointerdown", () => {
+    isDraggingRange = true;
+  });
+  const endDrag = () => {
+    isDraggingRange = false;
+  };
+  slider.addEventListener("pointerup", endDrag);
+  slider.addEventListener("pointercancel", endDrag);
+  slider.addEventListener("blur", endDrag);
+  slider.addEventListener("input", () => {
+    const nextOpacity = normalizeInterpretBgOpacity(slider.value);
+    opacityValue.textContent = `${nextOpacity}%`;
+    slider.style.setProperty("--slider-progress", `${nextOpacity}%`);
+    void activeDeps?.applyChoice({ kind: "set-bg-opacity", bgOpacity: nextOpacity });
+  });
+  opacitySection.append(opacityHeader, slider);
+  body.appendChild(opacitySection);
+
+  const otherSection = document.createElement("div");
+  otherSection.className = "biliscript-interpret-settings-other";
+  const otherTitle = document.createElement("div");
+  otherTitle.className = "biliscript-interpret-settings-label";
+  otherTitle.textContent = "其它设置";
+  const otherChecks = document.createElement("div");
+  otherChecks.className = "biliscript-interpret-settings-checks";
+
+  const addCheckbox = (
+    action: string,
+    labelText: string,
+    checked: boolean,
+    onChange: (next: boolean) => void
+  ) => {
+    const labelEl = document.createElement("label");
+    labelEl.className = "biliscript-interpret-settings-check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className = "biliscript-interpret-settings-checkbox";
+    input.dataset.action = action;
+    input.checked = checked;
+    input.addEventListener("change", () => onChange(input.checked));
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    labelEl.append(input, span);
+    otherChecks.appendChild(labelEl);
+  };
+
+  addCheckbox("toggle-proportional-scale", "等比缩放", proportionalScale, (next) => {
+    void choose({ kind: "toggle-proportional-scale", proportionalScale: next });
+  });
+  addCheckbox("toggle-fade-transition", "淡入淡出", fadeTransition, (next) => {
+    void choose({ kind: "toggle-fade-transition", fadeTransition: next });
+  });
+  addCheckbox("toggle-blur-secondary", "模糊副字幕", blurSecondary, (next) => {
+    void choose({ kind: "toggle-blur-secondary", blurSecondary: next });
+  });
+
+  otherSection.append(otherTitle, otherChecks);
+  body.appendChild(otherSection);
+
+  const resetBtn = document.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.className = "biliscript-interpret-settings-reset";
+  resetBtn.dataset.action = "reset-style";
+  resetBtn.textContent = "恢复默认设置";
+  resetBtn.addEventListener("click", () => {
+    openDropdownKey = null;
+    void choose({ kind: "reset-style" });
+  });
+  body.appendChild(resetBtn);
+
+  menuEl.appendChild(body);
+}
 
 function langLabel(value: string): string {
   return MENU_LANG_LABELS[value] || value;
@@ -994,21 +1451,31 @@ async function renderMenu(): Promise<void> {
   if (generation !== openGeneration || !menuEl || activeDeps !== deps) return;
   const sessionState = deps.getSessionState();
 
+  if (menuView === "settings") {
+    renderSettingsView(prefs);
+    return;
+  }
+
+  menuEl.classList.remove("is-settings-view");
+
   const {
     targetLang,
     displayMode,
+    sessionKind = "idle",
     sourceLan = "",
+    nativeTracks = [],
+    activeNativePrimaryId = "",
+    activeNativeSecondaryId = "",
     nativePairAvailable = false,
     youtubeOfficialAvailable = false,
     youtubeOfficialKind = "none",
     foreignRefineAvailable = false,
-    aiRefineMode = "off",
-    fontScale = INTERPRET_SUBTITLE_SCALE_DEFAULT,
-    blurSecondary = false
+    aiRefineMode = "off"
   } = prefs;
-  const currentScale = normalizeInterpretFontScale(fontScale);
   const running = sessionState === "connected" || sessionState === "connecting";
-  const bilingualOn = running && displayMode !== "translation";
+  const isNativeSingle = running && sessionKind === "native-single";
+  const isNativePair = running && sessionKind === "native-pair";
+  const bilingualOn = running && !isNativeSingle && (isNativePair || displayMode !== "translation");
   const availableOptions = getAvailableTargetLangOptions(sourceLan);
   const currentLang = sourceLan
     ? resolveTargetLang(sourceLan, targetLang)
@@ -1038,14 +1505,25 @@ async function renderMenu(): Promise<void> {
   offItem.addEventListener("click", () => void choose({ kind: "off" }));
   menuEl.appendChild(offItem);
 
-  if (!bilingualOn && !inNativePairMode) {
+  if (!bilingualOn) {
     const list = document.createElement("div");
     list.className = "biliscript-interpret-menu-langs";
     let selectedItem: HTMLButtonElement | null = null;
+    for (const track of nativeTracks) {
+      const selected = isNativeSingle && activeNativePrimaryId === track.id;
+      const item = buildNativeTrackItem(track, selected);
+      item.addEventListener("click", () =>
+        void choose({ kind: "native-single", trackId: track.id })
+      );
+      list.appendChild(item);
+      if (selected) selectedItem = item;
+    }
     for (const option of availableOptions) {
-      const selected = running && option.value === currentLang;
+      const selected = running && !isNativeSingle && !isNativePair && option.value === currentLang;
       const item = buildLangItem(option.value, selected, showAiBadges);
-      item.addEventListener("click", () => void choose({ kind: "translation", targetLang: option.value }));
+      item.addEventListener("click", () =>
+        void choose({ kind: "translation", targetLang: option.value })
+      );
       list.appendChild(item);
       if (selected) selectedItem = item;
     }
@@ -1053,9 +1531,11 @@ async function renderMenu(): Promise<void> {
     if (selectedItem && typeof selectedItem.scrollIntoView === "function") {
       selectedItem.scrollIntoView({ block: "nearest" });
     }
-  }
+  } else {
+    const gridDivider = document.createElement("div");
+    gridDivider.className = "biliscript-interpret-menu-divider";
+    menuEl.appendChild(gridDivider);
 
-  if (bilingualOn && !inNativePairMode) {
     const grid = document.createElement("div");
     grid.className = "biliscript-interpret-menu-grid";
 
@@ -1067,11 +1547,35 @@ async function renderMenu(): Promise<void> {
     const primaryList = document.createElement("div");
     primaryList.className = "biliscript-interpret-menu-grid-list";
     let selectedPrimaryItem: HTMLButtonElement | null = null;
+
+    if (nativeTracks.length >= 2) {
+      for (const track of nativeTracks) {
+        const selected = isNativePair && activeNativePrimaryId === track.id;
+        const item = buildNativeTrackItem(track, selected);
+        item.addEventListener("click", () => {
+          const nextSecondary =
+            activeNativeSecondaryId && activeNativeSecondaryId !== track.id
+              ? activeNativeSecondaryId
+              : nativeTracks.find((other) => other.id !== track.id)?.id;
+          void choose({
+            kind: "native-bilingual",
+            primaryTrackId: track.id,
+            secondaryTrackId: nextSecondary
+          });
+        });
+        primaryList.appendChild(item);
+        if (selected) selectedPrimaryItem = item;
+      }
+    }
     for (const option of availableOptions) {
-      const selected = option.value === currentLang;
+      const selected = !isNativePair && option.value === currentLang;
       const item = buildLangItem(option.value, selected, showAiBadges);
       item.addEventListener("click", () =>
-        void choose({ kind: "bilingual", targetLang: option.value })
+        void choose({
+          kind: "bilingual",
+          targetLang: option.value,
+          sourceTrackId: activeNativePrimaryId || undefined
+        })
       );
       primaryList.appendChild(item);
       if (selected) selectedPrimaryItem = item;
@@ -1084,18 +1588,50 @@ async function renderMenu(): Promise<void> {
     secondaryTitle.className = "biliscript-interpret-menu-grid-title";
     secondaryTitle.textContent = "副字幕";
     secondaryCol.appendChild(secondaryTitle);
-    const originalItem = document.createElement("div");
-    originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
-    originalItem.setAttribute("aria-current", "true");
-    const originalLabel = document.createElement("span");
-    originalLabel.className = "biliscript-interpret-menu-item-label";
-    originalLabel.textContent = "原文";
-    if (showAiBadges) {
-      originalItem.append(originalLabel, buildAiBadge());
+
+    if (nativeTracks.length > 0) {
+      const secondaryList = document.createElement("div");
+      secondaryList.className = "biliscript-interpret-menu-grid-list";
+      const activeSecondaryId = isNativePair ? activeNativeSecondaryId : activeNativePrimaryId;
+      for (const track of nativeTracks) {
+        const selected = activeSecondaryId === track.id;
+        const item = buildNativeTrackItem(track, selected);
+        item.addEventListener("click", () => {
+          if (isNativePair && nativeTracks.length >= 2) {
+            const nextPrimary =
+              activeNativePrimaryId && activeNativePrimaryId !== track.id
+                ? activeNativePrimaryId
+                : nativeTracks.find((other) => other.id !== track.id)?.id;
+            void choose({
+              kind: "native-bilingual",
+              primaryTrackId: nextPrimary,
+              secondaryTrackId: track.id
+            });
+            return;
+          }
+          void choose({
+            kind: "bilingual",
+            targetLang: currentLang,
+            sourceTrackId: track.id
+          });
+        });
+        secondaryList.appendChild(item);
+      }
+      secondaryCol.appendChild(secondaryList);
     } else {
-      originalItem.append(originalLabel);
+      const originalItem = document.createElement("div");
+      originalItem.className = "biliscript-interpret-menu-item is-selected is-static";
+      originalItem.setAttribute("aria-current", "true");
+      const originalLabel = document.createElement("span");
+      originalLabel.className = "biliscript-interpret-menu-item-label";
+      originalLabel.textContent = "原文";
+      if (showAiBadges) {
+        originalItem.append(originalLabel, buildAiBadge());
+      } else {
+        originalItem.append(originalLabel);
+      }
+      secondaryCol.appendChild(originalItem);
     }
-    secondaryCol.appendChild(originalItem);
 
     grid.append(primaryCol, secondaryCol);
     menuEl.appendChild(grid);
@@ -1122,15 +1658,30 @@ async function renderMenu(): Promise<void> {
   toggle.appendChild(document.createElement("span"));
   if (bilingualOn) toggle.classList.add("is-on");
   toggle.addEventListener("click", () => {
-    if (inNativePairMode) {
-      void choose(bilingualOn ? { kind: "off" } : { kind: "native-bilingual" });
+    if (bilingualOn) {
+      if (isNativePair && activeNativePrimaryId) {
+        void choose({ kind: "native-single", trackId: activeNativePrimaryId });
+        return;
+      }
+      if (inNativePairMode) {
+        void choose({ kind: "off" });
+        return;
+      }
+      void choose({ kind: "translation", targetLang: currentLang });
       return;
     }
-    void choose(
-      bilingualOn
-        ? { kind: "translation", targetLang: currentLang }
-        : { kind: "bilingual", targetLang: currentLang }
-    );
+    if (inNativePairMode) {
+      void choose({
+        kind: "native-bilingual",
+        primaryTrackId: activeNativePrimaryId || undefined
+      });
+      return;
+    }
+    void choose({
+      kind: "bilingual",
+      targetLang: currentLang,
+      sourceTrackId: activeNativePrimaryId || undefined
+    });
   });
   bilingualRow.append(bilingualLabel, toggle);
   menuEl.appendChild(bilingualRow);
@@ -1164,74 +1715,24 @@ async function renderMenu(): Promise<void> {
     menuEl.appendChild(refineItem);
   }
 
-  const appearanceDivider = document.createElement("div");
-  appearanceDivider.className = "biliscript-interpret-menu-divider";
-  menuEl.appendChild(appearanceDivider);
-
-  const blurRow = document.createElement("div");
-  blurRow.className = "biliscript-interpret-menu-bilingual-row biliscript-interpret-menu-blur-row";
-  const blurLabel = document.createElement("span");
-  blurLabel.className = "biliscript-interpret-menu-bilingual-label";
-  blurLabel.textContent = "模糊副字幕（悬停显字）";
-  const blurToggle = document.createElement("button");
-  blurToggle.type = "button";
-  blurToggle.className = "biliscript-interpret-menu-switch biliscript-interpret-menu-blur-switch";
-  blurToggle.dataset.action = "toggle-blur-secondary";
-  blurToggle.setAttribute("role", "switch");
-  blurToggle.setAttribute("aria-checked", blurSecondary ? "true" : "false");
-  blurToggle.setAttribute("aria-label", "模糊副字幕（悬停显字）");
-  blurToggle.appendChild(document.createElement("span"));
-  if (blurSecondary) blurToggle.classList.add("is-on");
-  blurToggle.addEventListener("click", () =>
-    void choose({ kind: "toggle-blur-secondary", blurSecondary: !blurSecondary })
-  );
-  blurRow.append(blurLabel, blurToggle);
-  menuEl.appendChild(blurRow);
-
-  const scaleRow = document.createElement("div");
-  scaleRow.className = "biliscript-interpret-menu-scale-row";
-  const scaleLabel = document.createElement("span");
-  scaleLabel.className = "biliscript-interpret-menu-bilingual-label";
-  scaleLabel.textContent = "字幕大小";
-  const stepper = document.createElement("div");
-  stepper.className = "biliscript-interpret-menu-scale-stepper";
-
-  const decBtn = document.createElement("button");
-  decBtn.type = "button";
-  decBtn.className = "biliscript-interpret-menu-scale-btn";
-  decBtn.dataset.action = "scale-down";
-  decBtn.textContent = "−";
-  decBtn.setAttribute("aria-label", "减小字幕");
-  decBtn.disabled = currentScale <= INTERPRET_SUBTITLE_SCALE_MIN;
-  decBtn.addEventListener("click", () =>
-    void choose({ kind: "set-font-scale", fontScale: stepInterpretFontScale(currentScale, -1) })
-  );
-
-  const resetBtn = document.createElement("button");
-  resetBtn.type = "button";
-  resetBtn.className = "biliscript-interpret-menu-scale-value";
-  resetBtn.dataset.action = "scale-reset";
-  resetBtn.textContent = `${currentScale}%`;
-  resetBtn.title = "点击恢复 100%";
-  resetBtn.setAttribute("aria-label", `当前字幕缩放 ${currentScale}%，点击重置为 100%`);
-  resetBtn.addEventListener("click", () =>
-    void choose({ kind: "set-font-scale", fontScale: INTERPRET_SUBTITLE_SCALE_DEFAULT })
-  );
-
-  const incBtn = document.createElement("button");
-  incBtn.type = "button";
-  incBtn.className = "biliscript-interpret-menu-scale-btn";
-  incBtn.dataset.action = "scale-up";
-  incBtn.textContent = "+";
-  incBtn.setAttribute("aria-label", "放大字幕");
-  incBtn.disabled = currentScale >= INTERPRET_SUBTITLE_SCALE_MAX;
-  incBtn.addEventListener("click", () =>
-    void choose({ kind: "set-font-scale", fontScale: stepInterpretFontScale(currentScale, 1) })
-  );
-
-  stepper.append(decBtn, resetBtn, incBtn);
-  scaleRow.append(scaleLabel, stepper);
-  menuEl.appendChild(scaleRow);
+  const settingsEntry = document.createElement("button");
+  settingsEntry.type = "button";
+  settingsEntry.className = "biliscript-interpret-menu-item biliscript-interpret-menu-settings-entry";
+  settingsEntry.dataset.action = "open-settings";
+  const settingsLabel = document.createElement("span");
+  settingsLabel.className = "biliscript-interpret-menu-item-label";
+  settingsLabel.textContent = "字幕设置";
+  const settingsChevron = document.createElement("span");
+  settingsChevron.className = "biliscript-interpret-menu-chevron";
+  settingsChevron.setAttribute("aria-hidden", "true");
+  settingsChevron.textContent = "›";
+  settingsEntry.append(settingsLabel, settingsChevron);
+  settingsEntry.addEventListener("click", () => {
+    openDropdownKey = null;
+    menuView = "settings";
+    void renderMenu();
+  });
+  menuEl.appendChild(settingsEntry);
 }
 
 async function choose(choice: InterpretSubtitleMenuChoice): Promise<void> {
@@ -1260,11 +1761,18 @@ export function isInterpretSubtitleMenuOpen(): boolean {
   return Boolean(menuEl?.isConnected);
 }
 
+export function isInterpretSubtitleMenuInteracting(): boolean {
+  return openDropdownKey !== null || isDraggingRange;
+}
+
 export function closeInterpretSubtitleMenu(restoreFocus = false): void {
   const closingMenu = menuEl;
   const savedTrigger = triggerEl ?? anchorEl;
   const triggerToFocus = restoreFocus ? triggerEl : null;
   openGeneration += 1;
+  menuView = "main";
+  openDropdownKey = null;
+  isDraggingRange = false;
   menuEl = null;
   anchorEl = null;
   triggerEl?.setAttribute("aria-expanded", "false");
@@ -1297,8 +1805,12 @@ export async function openInterpretSubtitleMenu(
 ): Promise<void> {
   closeInterpretSubtitleMenu();
   cancelTriggerExit(document.getElementById(MENU_ID));
+  menuView = "main";
+  openDropdownKey = null;
+  isDraggingRange = false;
   anchorEl = anchor;
-  triggerEl = anchor.querySelector<HTMLElement>("#biliscript-player-interpret-quick-action, button");
+  triggerEl =
+    anchor.querySelector<HTMLElement>("#biliscript-player-interpret-quick-action, button") ?? anchor;
   triggerEl?.setAttribute("aria-expanded", "true");
   activeDeps = deps;
   const currentMenu = buildMenuShell();
@@ -1337,10 +1849,35 @@ export async function syncInterpretSubtitleMenu(): Promise<void> {
   await renderMenu();
 }
 
+function syncEnhancedSubtitleHosts(controller: InterpretSessionController | null): void {
+  const hosts = document.querySelectorAll<HTMLElement>('[data-biliscript-subtitle-enhanced="true"]');
+  if (hosts.length === 0) return;
+  const snapshot = controller?.getSnapshot();
+  const interpretState = snapshot?.state ?? "idle";
+  const isActive = interpretState === "connected";
+  const isConnecting = interpretState === "connecting";
+  const label = isConnecting ? "正在准备字幕..." : isActive ? "关闭字幕" : "字幕";
+  hosts.forEach((host) => {
+    host.setAttribute("data-biliscript-subtitle-active", isActive ? "true" : "false");
+    host.setAttribute("data-biliscript-subtitle-connecting", isConnecting ? "true" : "false");
+    host.setAttribute("aria-pressed", String(isActive));
+    host.setAttribute("aria-busy", String(isConnecting));
+    host.setAttribute("aria-label", label);
+    const resultEl = host.querySelector<HTMLElement>(".bpx-player-ctrl-subtitle-result");
+    if (resultEl) {
+      if (resultEl.textContent !== "字幕") {
+        resultEl.textContent = "字幕";
+      }
+      resultEl.setAttribute("data-biliscript-subtitle-active", isActive ? "true" : "false");
+    }
+  });
+}
+
 export function syncPlayerInterpretQuickActionState(
   controller: InterpretSessionController | null,
   shouldShow: boolean
 ): void {
+  syncEnhancedSubtitleHosts(controller);
   const button = document.getElementById("biliscript-player-interpret-quick-action");
   const wrap = document.getElementById("biliscript-player-interpret-quick-action-wrap");
   if (!(button instanceof HTMLButtonElement) || !wrap) return;
@@ -1348,10 +1885,8 @@ export function syncPlayerInterpretQuickActionState(
   button.hidden = !shouldShow;
   if (!shouldShow || !controller) return;
 
-  const hasCc = state.clip.subtitles.some((track) => isLoadableNativeTrack(track));
-  const buttonText = hasCc ? "双语" : "字幕";
-  if (button.textContent !== buttonText) {
-    button.textContent = buttonText;
+  if (button.textContent !== "字幕") {
+    button.textContent = "字幕";
   }
 
   const { state: interpretState, availability } = controller.getSnapshot();
@@ -1367,16 +1902,11 @@ export function syncPlayerInterpretQuickActionState(
   } else {
     button.removeAttribute("aria-description");
   }
-  const label = hasCc
-    ? interpretState === "connecting"
-      ? "正在准备双语字幕..."
+  const label =
+    interpretState === "connecting"
+      ? "正在准备字幕..."
       : interpretState === "connected"
-        ? "关闭双语字幕"
-        : "双语字幕"
-    : interpretState === "connecting"
-      ? "正在连接实时翻译..."
-      : interpretState === "connected"
-        ? "关闭实时翻译"
+        ? "关闭字幕"
         : "字幕";
   button.title = unavailable && !availability.ok ? availability.error : label;
   button.setAttribute("aria-label", label);
@@ -1430,10 +1960,23 @@ const interpretSubtitleOverlay = createInterpretSubtitleOverlay({
   noticeHost: sharedPlayerNotice,
   getTargetLang: () => state.settings?.liveInterpretTargetLang || "zh",
   getDisplayMode: () => state.settings?.liveInterpretDisplayMode || "auto",
+  getSessionKind: () => interpretController?.getSnapshot().sessionKind ?? "idle",
   getDisplayOrder: () => state.settings?.bilingualDisplayOrder || "original-first",
   getFontScale: () =>
     normalizeInterpretFontScale(state.settings?.liveInterpretFontScale ?? INTERPRET_SUBTITLE_SCALE_DEFAULT),
-  getBlurSecondary: () => state.settings?.liveInterpretBlurSecondary === true
+  getBlurSecondary: () => state.settings?.liveInterpretBlurSecondary === true,
+  getTextColor: () =>
+    normalizeInterpretTextColor(state.settings?.liveInterpretTextColor ?? INTERPRET_SUBTITLE_COLOR_DEFAULT),
+  getStrokeStyle: () =>
+    normalizeInterpretStrokeStyle(state.settings?.liveInterpretStrokeStyle ?? INTERPRET_SUBTITLE_STROKE_DEFAULT),
+  getBgOpacity: () =>
+    normalizeInterpretBgOpacity(state.settings?.liveInterpretBgOpacity ?? INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT),
+  getPositionPreset: () =>
+    normalizeInterpretPositionPreset(
+      state.settings?.liveInterpretPositionPreset ?? INTERPRET_SUBTITLE_POSITION_DEFAULT
+    ),
+  getProportionalScale: () => state.settings?.liveInterpretProportionalScale !== false,
+  getFadeTransition: () => state.settings?.liveInterpretFadeTransition === true
 });
 
 export function showPlayerInterpretNotice(message: string, autoHideMs?: number): void {
@@ -1486,6 +2029,44 @@ function bindInterpretLifecycleListeners(): void {
           });
           appearanceChanged = true;
         }
+        if (changes.liveInterpretTextColor) {
+          state.patchSettings({
+            liveInterpretTextColor: normalizeInterpretTextColor(changes.liveInterpretTextColor.newValue)
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretStrokeStyle) {
+          state.patchSettings({
+            liveInterpretStrokeStyle: normalizeInterpretStrokeStyle(changes.liveInterpretStrokeStyle.newValue)
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretBgOpacity) {
+          state.patchSettings({
+            liveInterpretBgOpacity: normalizeInterpretBgOpacity(changes.liveInterpretBgOpacity.newValue)
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretPositionPreset) {
+          state.patchSettings({
+            liveInterpretPositionPreset: normalizeInterpretPositionPreset(
+              changes.liveInterpretPositionPreset.newValue
+            )
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretProportionalScale) {
+          state.patchSettings({
+            liveInterpretProportionalScale: changes.liveInterpretProportionalScale.newValue !== false
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretFadeTransition) {
+          state.patchSettings({
+            liveInterpretFadeTransition: changes.liveInterpretFadeTransition.newValue === true
+          });
+          appearanceChanged = true;
+        }
         if (appearanceChanged) {
           interpretSubtitleOverlay.syncAppearance();
           void syncInterpretSubtitleMenu();
@@ -1502,7 +2083,13 @@ function bindInterpretLifecycleListeners(): void {
           "subtitleTranslateModel",
           "bilingualDisplayOrder",
           "liveInterpretFontScale",
-          "liveInterpretBlurSecondary"
+          "liveInterpretBlurSecondary",
+          "liveInterpretTextColor",
+          "liveInterpretStrokeStyle",
+          "liveInterpretBgOpacity",
+          "liveInterpretPositionPreset",
+          "liveInterpretProportionalScale",
+          "liveInterpretFadeTransition"
         ],
         local: ["asrProviderKeys", "aiProviderKeys"]
       }
@@ -1564,6 +2151,8 @@ export function getInterpretSessionState(): InterpretSubtitleMenuSessionState {
   return interpretController?.getSnapshot().state ?? "idle";
 }
 
+let lastQuickSubtitleChoice: InterpretSubtitleMenuChoice | null = null;
+
 export async function applyInterpretMenuChoice(
   choice: InterpretSubtitleMenuChoice
 ): Promise<void> {
@@ -1575,11 +2164,78 @@ export async function applyInterpretMenuChoice(
     return;
   }
 
+  if (choice.kind === "set-text-color") {
+    const textColor = normalizeInterpretTextColor(choice.textColor);
+    state.patchSettings({ liveInterpretTextColor: textColor });
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretTextColor: textColor });
+    return;
+  }
+
+  if (choice.kind === "set-stroke-style") {
+    const strokeStyle = normalizeInterpretStrokeStyle(choice.strokeStyle);
+    state.patchSettings({ liveInterpretStrokeStyle: strokeStyle });
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretStrokeStyle: strokeStyle });
+    return;
+  }
+
+  if (choice.kind === "set-bg-opacity") {
+    const bgOpacity = normalizeInterpretBgOpacity(choice.bgOpacity);
+    state.patchSettings({ liveInterpretBgOpacity: bgOpacity });
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretBgOpacity: bgOpacity });
+    return;
+  }
+
+  if (choice.kind === "set-position-preset") {
+    const positionPreset = normalizeInterpretPositionPreset(choice.positionPreset);
+    state.patchSettings({ liveInterpretPositionPreset: positionPreset });
+    interpretSubtitleOverlay.resetPosition();
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretPositionPreset: positionPreset });
+    return;
+  }
+
+  if (choice.kind === "toggle-proportional-scale") {
+    const proportionalScale = Boolean(choice.proportionalScale);
+    state.patchSettings({ liveInterpretProportionalScale: proportionalScale });
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretProportionalScale: proportionalScale });
+    return;
+  }
+
+  if (choice.kind === "toggle-fade-transition") {
+    const fadeTransition = Boolean(choice.fadeTransition);
+    state.patchSettings({ liveInterpretFadeTransition: fadeTransition });
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave({ liveInterpretFadeTransition: fadeTransition });
+    return;
+  }
+
   if (choice.kind === "toggle-blur-secondary") {
     const blurSecondary = Boolean(choice.blurSecondary);
     state.patchSettings({ liveInterpretBlurSecondary: blurSecondary });
     interpretSubtitleOverlay.syncAppearance();
     scheduleDebouncedSyncSettingsSave({ liveInterpretBlurSecondary: blurSecondary });
+    return;
+  }
+
+  if (choice.kind === "reset-style") {
+    const resetPatch = {
+      liveInterpretFontScale: INTERPRET_SUBTITLE_SCALE_DEFAULT,
+      liveInterpretTextColor: INTERPRET_SUBTITLE_COLOR_DEFAULT,
+      liveInterpretStrokeStyle: INTERPRET_SUBTITLE_STROKE_DEFAULT,
+      liveInterpretBgOpacity: INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT,
+      liveInterpretPositionPreset: INTERPRET_SUBTITLE_POSITION_DEFAULT,
+      liveInterpretProportionalScale: true,
+      liveInterpretFadeTransition: false,
+      liveInterpretBlurSecondary: false
+    };
+    state.patchSettings(resetPatch);
+    interpretSubtitleOverlay.resetPosition();
+    interpretSubtitleOverlay.syncAppearance();
+    scheduleDebouncedSyncSettingsSave(resetPatch);
     return;
   }
 
@@ -1591,8 +2247,19 @@ export async function applyInterpretMenuChoice(
     return;
   }
 
+  lastQuickSubtitleChoice = choice;
+
+  if (choice.kind === "native-single") {
+    await controller.applyMode({ kind: "native-single", trackId: choice.trackId });
+    return;
+  }
+
   if (choice.kind === "native-bilingual") {
-    await controller.applyMode("native-bilingual");
+    await controller.applyMode({
+      kind: "native-bilingual",
+      primaryTrackId: choice.primaryTrackId,
+      secondaryTrackId: choice.secondaryTrackId
+    });
     return;
   }
 
@@ -1604,21 +2271,13 @@ export async function applyInterpretMenuChoice(
   await controller.applyMode({
     kind: "translate",
     displayMode: choice.kind === "bilingual" ? "bilingual" : "translation",
-    targetLang: choice.targetLang
+    targetLang: choice.targetLang,
+    sourceTrackId: choice.kind === "bilingual" ? choice.sourceTrackId : undefined
   });
 }
 
-export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<void> {
-  if (
-    isYoutubeActiveSite() &&
-    state.clip.subtitleFetchState === "idle" &&
-    (state.clip.subtitles || []).length === 0
-  ) {
-    await ensureSummarizeChain()
-      .then((chain) => chain.refreshClip())
-      .catch(() => null);
-  }
-  await toggleInterpretSubtitleMenu(anchor, {
+function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
+  return {
     getSessionState: getInterpretSessionState,
     getPreferences: async () => {
       const settings = await getSettings();
@@ -1626,7 +2285,11 @@ export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<vo
       return {
         targetLang: String(settings.liveInterpretTargetLang || "zh"),
         displayMode: String(settings.liveInterpretDisplayMode || "auto"),
+        sessionKind: snapshot.sessionKind,
         sourceLan: snapshot.sourceLan,
+        nativeTracks: snapshot.nativeTracks,
+        activeNativePrimaryId: snapshot.activeNativePrimaryId,
+        activeNativeSecondaryId: snapshot.activeNativeSecondaryId,
         nativePairAvailable: snapshot.nativePairAvailable,
         youtubeOfficialAvailable: snapshot.youtubeOfficialAvailable,
         youtubeOfficialKind: snapshot.youtubeOfficialKind,
@@ -1637,11 +2300,105 @@ export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<vo
         ),
         blurSecondary: Boolean(
           state.settings?.liveInterpretBlurSecondary ?? settings.liveInterpretBlurSecondary
+        ),
+        textColor: normalizeInterpretTextColor(
+          state.settings?.liveInterpretTextColor ?? settings.liveInterpretTextColor
+        ),
+        strokeStyle: normalizeInterpretStrokeStyle(
+          state.settings?.liveInterpretStrokeStyle ?? settings.liveInterpretStrokeStyle
+        ),
+        bgOpacity: normalizeInterpretBgOpacity(
+          state.settings?.liveInterpretBgOpacity ?? settings.liveInterpretBgOpacity
+        ),
+        positionPreset: normalizeInterpretPositionPreset(
+          state.settings?.liveInterpretPositionPreset ?? settings.liveInterpretPositionPreset
+        ),
+        proportionalScale:
+          (state.settings?.liveInterpretProportionalScale ?? settings.liveInterpretProportionalScale) !==
+          false,
+        fadeTransition: Boolean(
+          state.settings?.liveInterpretFadeTransition ?? settings.liveInterpretFadeTransition
         )
       };
     },
     applyChoice: applyInterpretMenuChoice
-  });
+  };
+}
+
+async function ensureClipReadyForMenu(): Promise<void> {
+  if (
+    isYoutubeActiveSite() &&
+    state.clip.subtitleFetchState === "idle" &&
+    (state.clip.subtitles || []).length === 0
+  ) {
+    await ensureSummarizeChain()
+      .then((chain) => chain.refreshClip())
+      .catch(() => null);
+  }
+}
+
+export async function openPlayerInterpretMenu(anchor: HTMLElement): Promise<void> {
+  await ensureClipReadyForMenu();
+  if (isInterpretSubtitleMenuOpen() && anchorEl === anchor) {
+    return;
+  }
+  await openInterpretSubtitleMenu(anchor, buildPlayerInterpretMenuDeps());
+}
+
+export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<void> {
+  await ensureClipReadyForMenu();
+  await toggleInterpretSubtitleMenu(anchor, buildPlayerInterpretMenuDeps());
+}
+
+export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<void> {
+  const controller = ensureInterpretController();
+  const snapshot = controller.getSnapshot();
+  if (snapshot.state === "connecting" || snapshot.state === "connected") {
+    await applyInterpretMenuChoice({ kind: "off" });
+    void syncInterpretSubtitleMenu();
+    return;
+  }
+  const lastChoice = lastQuickSubtitleChoice;
+  if (lastChoice) {
+    if (lastChoice.kind === "native-single") {
+      const stillPresent = snapshot.nativeTracks.some(
+        (track) => track.id === lastChoice.trackId
+      );
+      if (stillPresent) {
+        await applyInterpretMenuChoice(lastChoice);
+        void syncInterpretSubtitleMenu();
+        return;
+      }
+    } else if (lastChoice.kind === "native-bilingual") {
+      if (snapshot.nativePairAvailable) {
+        await applyInterpretMenuChoice(lastChoice);
+        void syncInterpretSubtitleMenu();
+        return;
+      }
+    } else {
+      await applyInterpretMenuChoice(lastChoice);
+      void syncInterpretSubtitleMenu();
+      return;
+    }
+  }
+  if (snapshot.nativeTracks.length > 0) {
+    await applyInterpretMenuChoice({
+      kind: "native-single",
+      trackId: snapshot.nativeTracks[0].id
+    });
+    void syncInterpretSubtitleMenu();
+    return;
+  }
+  await openPlayerInterpretMenu(anchor);
+}
+
+export async function stopPlayerInterpretSession(): Promise<void> {
+  closeInterpretSubtitleMenu();
+  if (interpretController) {
+    await interpretController.applyMode("off");
+  }
+  syncNativePlayerSubtitleTakeover(false);
+  interpretSubtitleOverlay.unmount();
 }
 
 export function disposePlayerInterpret(): void {
