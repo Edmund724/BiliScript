@@ -90,7 +90,8 @@ describe("Firefox CSS 渐进适配守卫", () => {
     const sliderFiles = [
       "reader-settings-rows.css",
       "reader-chat.css",
-      "player-ai.css"
+      "player-ai.css",
+      "playback-rate.css"
     ];
 
     const missing = sliderFiles.filter((file) => {

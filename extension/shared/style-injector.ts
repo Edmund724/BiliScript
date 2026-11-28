@@ -473,6 +473,15 @@ export function removePlayerAiStyles(): void {
   unmountStyles(["entry/styles/player-ai.css"]);
 }
 
+export function ensurePlaybackRateStyles(): void {
+  ensureMirrorRuntime();
+  void mountStyles(["entry/styles/playback-rate.css"]);
+}
+
+export function removePlaybackRateStyles(): void {
+  unmountStyles(["entry/styles/playback-rate.css"]);
+}
+
 const READER_SETTINGS_STYLE_PATHS = [
   "entry/styles/reader-settings-shell.css",
   "entry/styles/reader-settings-rows.css",

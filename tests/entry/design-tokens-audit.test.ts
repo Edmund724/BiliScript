@@ -65,6 +65,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "toggle-switch.css",
       "github-markdown-theme.css",
       "player-ai.css",
+      "playback-rate.css",
       "interpret-subtitles.css"
     ];
 

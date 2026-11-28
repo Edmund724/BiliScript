@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
+  PLAYBACK_RATE_MAX,
+  PLAYBACK_RATE_MIN,
+  PLAYBACK_RATE_PRESETS,
+  PLAYBACK_RATE_STEP,
   startPlaybackRateButtons,
   stopPlaybackRateButtons
 } from "../../extension/bilibili/playback-rate.js";
 
-describe("bilibili/playback-rate 播放器 3x/4x 倍速按钮模块", () => {
+describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
   let container: HTMLElement;
   let nativeRateBtn: HTMLElement;
+  let nativeResult: HTMLElement;
+  let nativeMenu: HTMLElement;
   let video: HTMLVideoElement;
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.sessionStorage.clear();
     document.body.innerHTML = "";
 
     container = document.createElement("div");
@@ -20,10 +27,14 @@ describe("bilibili/playback-rate 播放器 3x/4x 倍速按钮模块", () => {
     nativeRateBtn = document.createElement("div");
     nativeRateBtn.className = "bpx-player-ctrl-btn bpx-player-ctrl-playbackrate";
 
-    const nativeResult = document.createElement("div");
+    nativeResult = document.createElement("div");
     nativeResult.className = "bpx-player-ctrl-playbackrate-result";
     nativeResult.textContent = "倍速";
     nativeRateBtn.appendChild(nativeResult);
+
+    nativeMenu = document.createElement("ul");
+    nativeMenu.className = "bpx-player-ctrl-playbackrate-menu";
+    nativeRateBtn.appendChild(nativeMenu);
 
     container.appendChild(nativeRateBtn);
     document.body.appendChild(container);
@@ -35,104 +46,158 @@ describe("bilibili/playback-rate 播放器 3x/4x 倍速按钮模块", () => {
 
   afterEach(() => {
     stopPlaybackRateButtons();
+    window.sessionStorage.clear();
     document.body.innerHTML = "";
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("启动时在原生按钮左侧插入 4x 和 3x 按钮，顺序为 [4x] [3x] [原生]", () => {
+  it("启动时增强原生倍速入口而不新增底栏兄弟按钮，挂载滑块与 6 颗快捷胶囊", () => {
     startPlaybackRateButtons();
 
-    const children = Array.from(container.children);
-    expect(children.length).toBe(3);
+    expect(container.children.length).toBe(1);
+    expect(container.children[0]).toBe(nativeRateBtn);
+    expect(nativeRateBtn.getAttribute("data-biliscript-rate-enhanced")).toBe("true");
 
-    const btn4 = children[0] as HTMLElement;
-    const btn3 = children[1] as HTMLElement;
-    const btnNative = children[2] as HTMLElement;
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover");
+    expect(popover).not.toBeNull();
+    expect(popover?.getAttribute("data-open")).toBe("false");
 
-    expect(btn4.getAttribute("data-bilibili-3x")).toBe("4");
-    expect(btn4.querySelector(".bpx-player-ctrl-playbackrate-result")?.textContent).toBe("4x");
+    const slider = popover?.querySelector<HTMLInputElement>(".biliscript-rate-slider");
+    expect(slider?.min).toBe(String(PLAYBACK_RATE_MIN));
+    expect(slider?.max).toBe(String(PLAYBACK_RATE_MAX));
+    expect(slider?.step).toBe(String(PLAYBACK_RATE_STEP));
+    expect(slider?.value).toBe("1");
 
-    expect(btn3.getAttribute("data-bilibili-3x")).toBe("3");
-    expect(btn3.querySelector(".bpx-player-ctrl-playbackrate-result")?.textContent).toBe("3x");
-
-    expect(btnNative).toBe(nativeRateBtn);
+    const presets = Array.from(popover?.querySelectorAll<HTMLButtonElement>(".biliscript-rate-preset") ?? []);
+    expect(presets.map((btn) => Number(btn.dataset.ratePreset))).toEqual([...PLAYBACK_RATE_PRESETS]);
+    expect(presets.map((btn) => btn.textContent)).toEqual(["1.0", "1.25", "1.5", "2.0", "3.0", "4.0"]);
   });
 
-  it("点击按钮可切换倍速：1x -> 3x -> 1x，1x -> 4x -> 1x", () => {
+  it("支持快捷胶囊、滑块输入与 -/+ 0.05x 步进调速，并同步展示与底栏文案", () => {
     startPlaybackRateButtons();
 
-    const btn3 = container.querySelector('[data-bilibili-3x="3"]') as HTMLElement;
-    const btn4 = container.querySelector('[data-bilibili-3x="4"]') as HTMLElement;
+    const valueEl = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-value")!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+    const decreaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="-0.05"]')!;
+    const increaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="0.05"]')!;
+    const preset3 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="3"]')!;
 
-    expect(video.playbackRate).toBe(1);
+    preset3.click();
+    expect(video.playbackRate).toBe(3);
+    expect(valueEl.textContent).toBe("3.00x");
+    expect(nativeResult.textContent).toBe("3.0x");
+    expect(nativeResult.getAttribute("data-biliscript-rate-active")).toBe("true");
+    expect(preset3.getAttribute("aria-pressed")).toBe("true");
 
-    btn3.click();
+    increaseBtn.click();
+    expect(video.playbackRate).toBe(3.05);
+    expect(valueEl.textContent).toBe("3.05x");
+    expect(nativeResult.textContent).toBe("3.05x");
+    expect(preset3.getAttribute("aria-pressed")).toBe("false");
+
+    decreaseBtn.click();
     expect(video.playbackRate).toBe(3);
 
-    btn3.click();
-    expect(video.playbackRate).toBe(1);
-
-    btn4.click();
-    expect(video.playbackRate).toBe(4);
-
-    btn4.click();
-    expect(video.playbackRate).toBe(1);
+    slider.value = "2.25";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(video.playbackRate).toBe(2.25);
+    expect(valueEl.textContent).toBe("2.25x");
+    expect(slider.getAttribute("aria-valuetext")).toBe("2.25x");
+    expect(slider.style.getPropertyValue("--control-value")).toBe("2.25");
+    expect(nativeResult.textContent).toBe("2.25x");
   });
 
-  it("视频源发生变化时自动恢复 1x 倍速", () => {
+  it("单击底栏倍速入口可在 1.0x 与上次非 1x 倍速间一键切换，且边界处禁用 -/+ 按钮", () => {
     startPlaybackRateButtons();
 
-    const btn4 = container.querySelector('[data-bilibili-3x="4"]') as HTMLElement;
-    btn4.click();
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(2);
+    expect(nativeResult.textContent).toBe("2.0x");
+
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1);
+    expect(nativeResult.textContent).toBe("倍速");
+
+    const preset4 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="4"]')!;
+    const increaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="0.05"]')!;
+    const decreaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="-0.05"]')!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+
+    preset4.click();
     expect(video.playbackRate).toBe(4);
+    expect(increaseBtn.disabled).toBe(true);
+    expect(decreaseBtn.disabled).toBe(false);
+
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1);
+
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(4);
+
+    slider.value = "0.25";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(decreaseBtn.disabled).toBe(true);
+    expect(increaseBtn.disabled).toBe(false);
+  });
+
+  it("视频源变化时自动恢复 1.0x，但保留上次倍速供单击一键恢复", async () => {
+    startPlaybackRateButtons();
+
+    const preset3 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="3"]')!;
+    preset3.click();
+    expect(video.playbackRate).toBe(3);
 
     video.src = "https://example.com/video2.mp4";
     video.dispatchEvent(new Event("loadedmetadata"));
-
     expect(video.playbackRate).toBe(1);
-  });
+    expect(nativeResult.textContent).toBe("倍速");
 
-  it("调用 stopPlaybackRateButtons 时干净卸载所有创建的按钮", () => {
-    startPlaybackRateButtons();
-    expect(container.querySelectorAll("[data-bilibili-3x]").length).toBe(2);
-
-    stopPlaybackRateButtons();
-    expect(container.querySelectorAll("[data-bilibili-3x]").length).toBe(0);
-    expect(container.contains(nativeRateBtn)).toBe(true);
-  });
-
-  it("不启动 setInterval 轮询；仅在挂载与全屏切换时读取 getComputedStyle，容器无关 DOM 变化不重算样式", async () => {
-    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
-    const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
-
-    startPlaybackRateButtons();
-    expect(setIntervalSpy).not.toHaveBeenCalled();
-    expect(getComputedStyleSpy).toHaveBeenCalledTimes(1);
-
-    getComputedStyleSpy.mockClear();
-    const dummy = document.createElement("span");
-    container.appendChild(dummy);
-    await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(20);
-    expect(getComputedStyleSpy).not.toHaveBeenCalled();
-
-    document.dispatchEvent(new Event("fullscreenchange"));
-    await vi.advanceTimersByTimeAsync(300);
-    expect(getComputedStyleSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("仅修改 video.src 属性（未派发 loadedmetadata）时同样通过属性观察自动恢复 1x 倍速", async () => {
-    startPlaybackRateButtons();
-
-    const btn3 = container.querySelector('[data-bilibili-3x="3"]') as HTMLElement;
-    btn3.click();
+    nativeRateBtn.click();
     expect(video.playbackRate).toBe(3);
 
     video.setAttribute("src", "https://example.com/video3.mp4");
     await Promise.resolve();
-
     expect(video.playbackRate).toBe(1);
+  });
+
+  it("悬停展开面板并带关闭延时；拖拽滑块期间指针离开不关闭面板", () => {
+    startPlaybackRateButtons();
+
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    nativeRateBtn.dispatchEvent(new Event("pointerleave"));
+    vi.advanceTimersByTime(500);
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    window.dispatchEvent(new Event("pointerup"));
+    vi.advanceTimersByTime(179);
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    vi.advanceTimersByTime(1);
+    expect(popover.getAttribute("data-open")).toBe("false");
+  });
+
+  it("调用 stopPlaybackRateButtons 时移除面板并恢复原生入口属性", () => {
+    startPlaybackRateButtons();
+    expect(nativeRateBtn.querySelector(".biliscript-rate-popover")).not.toBeNull();
+
+    stopPlaybackRateButtons();
+    expect(nativeRateBtn.querySelector(".biliscript-rate-popover")).toBeNull();
+    expect(nativeRateBtn.hasAttribute("data-biliscript-rate-enhanced")).toBe(false);
+    expect(container.contains(nativeRateBtn)).toBe(true);
+    expect(nativeRateBtn.contains(nativeMenu)).toBe(true);
+  });
+
+  it("不启动 setInterval 轮询", () => {
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+    startPlaybackRateButtons();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
   });
 });

@@ -104,9 +104,9 @@ export function buildSystemPagesHtml(): string {
           </div>
 
           <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="extra-playback-rates">
-            <span class="biliscript-toggle-text">在视频控制栏显示 3x / 4x 倍速按钮</span>
+            <span class="biliscript-toggle-text">增强播放器倍速面板</span>
             <label class="biliscript-toggle-switch">
-              <input id="${ids.enableExtraPlaybackRates}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频控制栏显示 3x / 4x 倍速按钮" />
+              <input id="${ids.enableExtraPlaybackRates}" type="checkbox" class="biliscript-toggle-input" aria-label="增强播放器倍速面板" />
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>

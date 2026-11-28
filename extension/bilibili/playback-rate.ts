@@ -1,21 +1,104 @@
 import { getRuntimeVideoElement } from "./video-probe.js";
-import {
-  applyControlBarPlacement,
-  observePlayerContainer
-} from "./player-control-mount.js";
+import { observePlayerContainer } from "./player-control-mount.js";
 import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
+import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 
-const BTN_FLAG = "data-bilibili-3x";
+const ENHANCED_ATTR = "data-biliscript-rate-enhanced";
+const ACTIVE_RATE_ATTR = "data-biliscript-rate-active";
+const POPOVER_CLASS = "biliscript-rate-popover";
 const RATE_RESULT_CLASS = "bpx-player-ctrl-playbackrate-result";
+const LAST_RATE_STORAGE_KEY = "biliscript:last-playback-rate";
+
+export const PLAYBACK_RATE_MIN = 0.25;
+export const PLAYBACK_RATE_MAX = 4;
+export const PLAYBACK_RATE_STEP = 0.05;
+export const PLAYBACK_RATE_PRESETS = [1, 1.25, 1.5, 2, 3, 4] as const;
+
+const DEFAULT_QUICK_TOGGLE_RATE = 2;
+const CLOSE_DELAY_MS = 180;
+const RATE_EPSILON = 0.005;
+const VIEWPORT_EDGE_GAP_PX = 8;
+
+interface HostBinding {
+  host: HTMLElement;
+  popover: HTMLElement;
+  valueEl: HTMLElement;
+  sliderEl: HTMLInputElement;
+  decreaseBtn: HTMLButtonElement;
+  increaseBtn: HTMLButtonElement;
+  presetBtns: HTMLButtonElement[];
+  scope: DisposableContext;
+  closeTimer: number;
+  isOpen: boolean;
+  isPointerInside: boolean;
+  isDraggingSlider: boolean;
+  originalTitle: string | null;
+  originalResultText: string;
+}
 
 let isRunning = false;
 let lastVideoSrc = "";
+let lastNonOneRate = DEFAULT_QUICK_TOGGLE_RATE;
 let currentBoundVideo: HTMLVideoElement | null = null;
 let videoScope: DisposableContext | null = null;
 let runtimeScope: DisposableContext | null = null;
 let fullscreenTimer = 0;
 let rAFScheduled = false;
+
+const hostBindings = new Map<HTMLElement, HostBinding>();
+
+function clampAndSnapRate(raw: number): number {
+  if (!Number.isFinite(raw)) return 1;
+  const clamped = Math.min(PLAYBACK_RATE_MAX, Math.max(PLAYBACK_RATE_MIN, raw));
+  return Number((Math.round(clamped / PLAYBACK_RATE_STEP) * PLAYBACK_RATE_STEP).toFixed(2));
+}
+
+function isNormalRate(rate: number): boolean {
+  return Math.abs(rate - 1) < RATE_EPSILON;
+}
+
+function formatPanelRate(rate: number): string {
+  return `${rate.toFixed(2)}x`;
+}
+
+function formatButtonRate(rate: number): string {
+  if (isNormalRate(rate)) return "倍速";
+  const rounded = Math.round(rate * 100) / 100;
+  if (Number.isInteger(rounded)) {
+    return `${rounded}.0x`;
+  }
+  return `${Number(rounded.toFixed(2))}x`;
+}
+
+function formatPresetRate(rate: number): string {
+  if (Number.isInteger(rate)) {
+    return `${rate}.0`;
+  }
+  return String(rate);
+}
+
+function loadRememberedRate(): number {
+  try {
+    const raw = window.sessionStorage.getItem(LAST_RATE_STORAGE_KEY);
+    if (!raw) return DEFAULT_QUICK_TOGGLE_RATE;
+    const parsed = clampAndSnapRate(Number(raw));
+    return isNormalRate(parsed) ? DEFAULT_QUICK_TOGGLE_RATE : parsed;
+  } catch {
+    return DEFAULT_QUICK_TOGGLE_RATE;
+  }
+}
+
+function saveRememberedRate(rate: number): void {
+  const normalized = clampAndSnapRate(rate);
+  if (isNormalRate(normalized)) return;
+  lastNonOneRate = normalized;
+  try {
+    window.sessionStorage.setItem(LAST_RATE_STORAGE_KEY, String(normalized));
+  } catch {
+  }
+}
 
 function getVideo(): HTMLVideoElement | null {
   const v = getRuntimeVideoElement();
@@ -25,131 +108,437 @@ function getVideo(): HTMLVideoElement | null {
   return document.querySelector<HTMLVideoElement>("video");
 }
 
-function getVisibleNativeTextEl(): HTMLElement | null {
-  const candidates = document.querySelectorAll<HTMLElement>(
-    `.bpx-player-ctrl-playbackrate:not([${BTN_FLAG}]) .${RATE_RESULT_CLASS}`
-  );
-  for (const el of candidates) {
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      return el;
-    }
-  }
-  return candidates[0] || null;
-}
-
-function createBtn(rate: number): HTMLElement {
-  const btn = document.createElement("div");
-  btn.className = "bpx-player-ctrl-btn bpx-player-ctrl-playbackrate";
-  btn.setAttribute(BTN_FLAG, String(rate));
-  btn.title = `${rate}倍速（点击切换）`;
-
-  const resultDiv = document.createElement("div");
-  resultDiv.className = RATE_RESULT_CLASS;
-  resultDiv.textContent = `${rate}x`;
-
-  btn.appendChild(resultDiv);
-
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const v = getVideo();
-    if (!v) return;
-    v.playbackRate = v.playbackRate === rate ? 1 : rate;
-  });
-
-  return btn;
-}
-
-function syncBtnStyle(): void {
-  const nativeText = getVisibleNativeTextEl();
-  if (!nativeText) return;
-
-  const cs = window.getComputedStyle(nativeText);
-  const nativeColor = cs.color;
-
-  document.querySelectorAll<HTMLElement>(`[${BTN_FLAG}] .${RATE_RESULT_CLASS}`).forEach((el) => {
-    if (!el.dataset.nativeColor) {
-      el.dataset.nativeColor = nativeColor;
-    }
-
-    const rate = Number(el.parentElement?.getAttribute(BTN_FLAG));
-    const v = getVideo();
-    if (!(v && v.playbackRate === rate)) {
-      el.style.color = nativeColor;
-    }
-  });
-}
-
-function updateBtnState(): void {
+function getCurrentRate(): number {
   const v = getVideo();
-  const currentRate = v ? v.playbackRate : 1;
-  document.querySelectorAll<HTMLElement>(`[${BTN_FLAG}] .${RATE_RESULT_CLASS}`).forEach((el) => {
-    const btnRate = Number(el.parentElement?.getAttribute(BTN_FLAG));
-    const nextColor = currentRate === btnRate ? "var(--bpx-primary-color, #00aeec)" : el.dataset.nativeColor || "";
-    if (el.style.color !== nextColor) {
-      el.style.color = nextColor;
-    }
+  if (!v || !Number.isFinite(v.playbackRate) || v.playbackRate <= 0) {
+    return 1;
+  }
+  return Math.round(v.playbackRate * 100) / 100;
+}
+
+function applyPlaybackRate(nextRaw: number): void {
+  const v = getVideo();
+  if (!v) return;
+  const next = clampAndSnapRate(nextRaw);
+  if (!isNormalRate(next)) {
+    saveRememberedRate(next);
+  }
+  if (Math.abs(v.playbackRate - next) >= 0.001) {
+    v.playbackRate = next;
+  }
+  updateAllBindings();
+}
+
+function toggleQuickRate(): void {
+  const current = getCurrentRate();
+  if (isNormalRate(current)) {
+    applyPlaybackRate(lastNonOneRate);
+  } else {
+    saveRememberedRate(current);
+    applyPlaybackRate(1);
+  }
+}
+
+function adjustPopoverHorizontalOffset(binding: HostBinding): void {
+  const popWidth = binding.popover.offsetWidth;
+  if (popWidth <= 0) return;
+
+  const hostRect = binding.host.getBoundingClientRect();
+  if (hostRect.width <= 0) return;
+
+  const naturalCenter = hostRect.left + hostRect.width / 2;
+  const naturalLeft = naturalCenter - popWidth / 2;
+  const naturalRight = naturalCenter + popWidth / 2;
+
+  const boundaryEl = binding.host.closest<HTMLElement>(
+    ".bpx-player-container, .bpx-player-primary-area, #bilibili-player"
+  );
+  const boundaryRect = boundaryEl?.getBoundingClientRect();
+  const minLeft =
+    boundaryRect && boundaryRect.width > 0
+      ? boundaryRect.left + VIEWPORT_EDGE_GAP_PX
+      : VIEWPORT_EDGE_GAP_PX;
+  const maxRight =
+    boundaryRect && boundaryRect.width > 0
+      ? boundaryRect.right - VIEWPORT_EDGE_GAP_PX
+      : window.innerWidth - VIEWPORT_EDGE_GAP_PX;
+
+  let shiftX = 0;
+  if (naturalRight > maxRight) {
+    shiftX = maxRight - naturalRight;
+  } else if (naturalLeft < minLeft) {
+    shiftX = minLeft - naturalLeft;
+  }
+
+  binding.popover.style.setProperty("--biliscript-rate-shift-x", `${Math.round(shiftX)}px`);
+}
+
+function clearCloseTimer(binding: HostBinding): void {
+  if (binding.closeTimer) {
+    binding.scope.clearTimeout(binding.closeTimer);
+    binding.closeTimer = 0;
+  }
+}
+
+function setPopoverOpen(binding: HostBinding, open: boolean): void {
+  clearCloseTimer(binding);
+  if (open) {
+    adjustPopoverHorizontalOffset(binding);
+  }
+  if (binding.isOpen === open) {
+    return;
+  }
+  binding.isOpen = open;
+  binding.popover.setAttribute("data-open", open ? "true" : "false");
+  binding.host.setAttribute("data-biliscript-rate-open", open ? "true" : "false");
+}
+
+function schedulePopoverClose(binding: HostBinding): void {
+  clearCloseTimer(binding);
+  if (binding.isDraggingSlider || binding.isPointerInside) return;
+  binding.closeTimer = binding.scope.setTimeout(() => {
+    binding.closeTimer = 0;
+    if (binding.isDraggingSlider || binding.isPointerInside) return;
+    if (binding.popover.contains(document.activeElement)) return;
+    setPopoverOpen(binding, false);
+  }, CLOSE_DELAY_MS);
+}
+
+function syncResultText(binding: HostBinding, rate: number): void {
+  const resultEl = binding.host.querySelector<HTMLElement>(`.${RATE_RESULT_CLASS}`);
+  if (!resultEl) return;
+
+  const expectedText = formatButtonRate(rate);
+  if (resultEl.textContent !== expectedText) {
+    resultEl.textContent = expectedText;
+  }
+  if (isNormalRate(rate)) {
+    resultEl.removeAttribute(ACTIVE_RATE_ATTR);
+  } else {
+    resultEl.setAttribute(ACTIVE_RATE_ATTR, "true");
+  }
+}
+
+function updateBinding(binding: HostBinding, rate: number): void {
+  const clamped = clampAndSnapRate(rate);
+  const formattedPanel = formatPanelRate(clamped);
+
+  binding.valueEl.textContent = formattedPanel;
+  binding.valueEl.setAttribute("data-active", isNormalRate(clamped) ? "false" : "true");
+
+  const sliderStr = String(clamped);
+  if (binding.sliderEl.value !== sliderStr) {
+    binding.sliderEl.value = sliderStr;
+  }
+  binding.sliderEl.setAttribute("aria-valuetext", formattedPanel);
+  binding.sliderEl.style.setProperty("--attr-min", String(PLAYBACK_RATE_MIN));
+  binding.sliderEl.style.setProperty("--attr-max", String(PLAYBACK_RATE_MAX));
+  binding.sliderEl.style.setProperty("--control-value", sliderStr);
+
+  binding.decreaseBtn.disabled = clamped <= PLAYBACK_RATE_MIN + 0.001;
+  binding.increaseBtn.disabled = clamped >= PLAYBACK_RATE_MAX - 0.001;
+
+  for (const presetBtn of binding.presetBtns) {
+    const presetRate = Number(presetBtn.dataset.ratePreset);
+    const active = Math.abs(clamped - presetRate) < RATE_EPSILON;
+    presetBtn.setAttribute("data-active", active ? "true" : "false");
+    presetBtn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  const nextToggleRate = isNormalRate(clamped) ? lastNonOneRate : 1;
+  binding.host.title = isNormalRate(clamped)
+    ? `点击切换 ${formatButtonRate(nextToggleRate)}`
+    : "点击恢复 1.0x";
+
+  syncResultText(binding, clamped);
+}
+
+function updateAllBindings(): void {
+  const rate = getCurrentRate();
+  if (!isNormalRate(rate)) {
+    saveRememberedRate(rate);
+  }
+  hostBindings.forEach((binding) => {
+    updateBinding(binding, rate);
   });
 }
 
-function ensureButtons(): boolean {
-  let mountedNew = false;
-  const rateBtns = document.querySelectorAll<HTMLElement>(`.bpx-player-ctrl-playbackrate:not([${BTN_FLAG}])`);
-  rateBtns.forEach((rateBtn) => {
-    const parent = rateBtn.parentElement;
-    if (!(parent instanceof HTMLElement)) return;
+function createPopoverDom(): {
+  popover: HTMLElement;
+  valueEl: HTMLElement;
+  sliderEl: HTMLInputElement;
+  decreaseBtn: HTMLButtonElement;
+  increaseBtn: HTMLButtonElement;
+  presetBtns: HTMLButtonElement[];
+} {
+  const popover = document.createElement("div");
+  popover.className = POPOVER_CLASS;
+  popover.setAttribute("role", "group");
+  popover.setAttribute("aria-label", "播放速度控制");
+  popover.setAttribute("data-open", "false");
 
-    const existing3x = parent.querySelector<HTMLElement>(`[${BTN_FLAG}="3"]`);
-    const existing4x = parent.querySelector<HTMLElement>(`[${BTN_FLAG}="4"]`);
+  const valueEl = document.createElement("div");
+  valueEl.className = "biliscript-rate-value";
+  valueEl.textContent = formatPanelRate(1);
+  popover.appendChild(valueEl);
 
-    const btn3 = existing3x ?? createBtn(3);
-    const btn4 = existing4x ?? createBtn(4);
-    if (!existing3x || !existing4x) {
-      mountedNew = true;
-    }
+  const sliderRow = document.createElement("div");
+  sliderRow.className = "biliscript-rate-slider-row";
 
-    if (applyControlBarPlacement(btn3, { kind: "before", parent, reference: rateBtn })) {
-      mountedNew = true;
-    }
-    if (applyControlBarPlacement(btn4, { kind: "before", parent, reference: btn3 })) {
-      mountedNew = true;
-    }
-  });
-  return mountedNew;
+  const decreaseBtn = document.createElement("button");
+  decreaseBtn.type = "button";
+  decreaseBtn.className = "biliscript-rate-step";
+  decreaseBtn.dataset.rateStep = String(-PLAYBACK_RATE_STEP);
+  decreaseBtn.setAttribute("aria-label", `降低倍速 ${PLAYBACK_RATE_STEP}x`);
+  decreaseBtn.innerHTML = renderUiIcon("minimize", { size: 16, strokeWidth: 2.2 });
+
+  const sliderEl = document.createElement("input");
+  sliderEl.type = "range";
+  sliderEl.className = "biliscript-rate-slider";
+  sliderEl.min = String(PLAYBACK_RATE_MIN);
+  sliderEl.max = String(PLAYBACK_RATE_MAX);
+  sliderEl.step = String(PLAYBACK_RATE_STEP);
+  sliderEl.value = "1";
+  sliderEl.setAttribute("aria-label", "播放速度");
+  sliderEl.setAttribute("aria-valuetext", formatPanelRate(1));
+
+  const increaseBtn = document.createElement("button");
+  increaseBtn.type = "button";
+  increaseBtn.className = "biliscript-rate-step";
+  increaseBtn.dataset.rateStep = String(PLAYBACK_RATE_STEP);
+  increaseBtn.setAttribute("aria-label", `提高倍速 ${PLAYBACK_RATE_STEP}x`);
+  increaseBtn.innerHTML = renderUiIcon("plus", { size: 16, strokeWidth: 2.2 });
+
+  sliderRow.append(decreaseBtn, sliderEl, increaseBtn);
+  popover.appendChild(sliderRow);
+
+  const presetsRow = document.createElement("div");
+  presetsRow.className = "biliscript-rate-presets";
+
+  const presetBtns: HTMLButtonElement[] = [];
+  for (const preset of PLAYBACK_RATE_PRESETS) {
+    const presetBtn = document.createElement("button");
+    presetBtn.type = "button";
+    presetBtn.className = "biliscript-rate-preset";
+    presetBtn.dataset.ratePreset = String(preset);
+    presetBtn.textContent = formatPresetRate(preset);
+    presetBtn.setAttribute("aria-label", `${preset}x 倍速`);
+    presetBtn.setAttribute("aria-pressed", "false");
+    presetsRow.appendChild(presetBtn);
+    presetBtns.push(presetBtn);
+  }
+  popover.appendChild(presetsRow);
+
+  return { popover, valueEl, sliderEl, decreaseBtn, increaseBtn, presetBtns };
 }
 
-function cleanStaleButtons(): void {
-  const parentMap = new Map<HTMLElement, HTMLElement[]>();
+function bindHost(host: HTMLElement): HostBinding | null {
+  if (!runtimeScope || runtimeScope.isDisposed()) return null;
 
-  document.querySelectorAll<HTMLElement>(`[${BTN_FLAG}]`).forEach((btn) => {
-    const parent = btn.parentElement;
-    if (!parent) {
-      btn.remove();
-      return;
+  const existing = hostBindings.get(host);
+  if (existing) {
+    if (!host.contains(existing.popover)) {
+      host.appendChild(existing.popover);
     }
+    return existing;
+  }
 
-    const hasNative = Boolean(parent.querySelector(`.bpx-player-ctrl-playbackrate:not([${BTN_FLAG}])`));
-    if (!hasNative) {
-      btn.remove();
-      return;
-    }
+  host.querySelectorAll(`.${POPOVER_CLASS}`).forEach((stale) => stale.remove());
 
-    if (!parentMap.has(parent)) {
-      parentMap.set(parent, []);
-    }
-    parentMap.get(parent)?.push(btn);
+  const scope = runtimeScope.createChild();
+  const resultEl = host.querySelector<HTMLElement>(`.${RATE_RESULT_CLASS}`);
+  const originalTitle = host.getAttribute("title");
+  const originalResultText = resultEl?.textContent || "倍速";
+
+  const { popover, valueEl, sliderEl, decreaseBtn, increaseBtn, presetBtns } = createPopoverDom();
+
+  const binding: HostBinding = {
+    host,
+    popover,
+    valueEl,
+    sliderEl,
+    decreaseBtn,
+    increaseBtn,
+    presetBtns,
+    scope,
+    closeTimer: 0,
+    isOpen: false,
+    isPointerInside: false,
+    isDraggingSlider: false,
+    originalTitle,
+    originalResultText
+  };
+
+  host.setAttribute(ENHANCED_ATTR, "true");
+  host.setAttribute("data-biliscript-rate-open", "false");
+  host.appendChild(popover);
+
+  const stopBubble = (e: Event): void => {
+    e.stopPropagation();
+  };
+
+  scope.addListener(popover, "click", stopBubble);
+  scope.addListener(popover, "dblclick", stopBubble);
+  scope.addListener(popover, "mousedown", stopBubble);
+  scope.addListener(popover, "pointerdown", (e: Event) => {
+    e.stopPropagation();
+    binding.isPointerInside = true;
+    clearCloseTimer(binding);
+  });
+  scope.addListener(popover, "pointerenter", () => {
+    binding.isPointerInside = true;
+    clearCloseTimer(binding);
   });
 
-  parentMap.forEach((btns) => {
-    const seenRates = new Set<string>();
-    btns.forEach((btn) => {
-      const rate = btn.getAttribute(BTN_FLAG);
-      if (rate && seenRates.has(rate)) {
-        btn.remove();
-      } else if (rate) {
-        seenRates.add(rate);
+  scope.addListener(popover, "keydown", (e: Event) => {
+    const keyEvent = e as KeyboardEvent;
+    if (keyEvent.key === "Escape") {
+      keyEvent.stopPropagation();
+      setPopoverOpen(binding, false);
+      if (document.activeElement instanceof HTMLElement && popover.contains(document.activeElement)) {
+        document.activeElement.blur();
       }
+      return;
+    }
+    if (
+      keyEvent.key === "ArrowLeft" ||
+      keyEvent.key === "ArrowRight" ||
+      keyEvent.key === "ArrowUp" ||
+      keyEvent.key === "ArrowDown" ||
+      keyEvent.key === "Home" ||
+      keyEvent.key === "End" ||
+      keyEvent.key === " "
+    ) {
+      keyEvent.stopPropagation();
+    }
+  });
+
+  scope.addListener(host, "pointerenter", () => {
+    binding.isPointerInside = true;
+    setPopoverOpen(binding, true);
+  });
+
+  scope.addListener(host, "pointerleave", () => {
+    binding.isPointerInside = false;
+    schedulePopoverClose(binding);
+  });
+
+  scope.addListener(host, "focusin", () => {
+    setPopoverOpen(binding, true);
+  });
+
+  scope.addListener(host, "focusout", (e: Event) => {
+    const focusEvent = e as FocusEvent;
+    const nextTarget = focusEvent.relatedTarget;
+    if (nextTarget instanceof Node && host.contains(nextTarget)) return;
+    if (binding.isDraggingSlider || binding.isPointerInside) return;
+    setPopoverOpen(binding, false);
+  });
+
+  scope.addListener(host, "click", (e: Event) => {
+    const target = e.target;
+    if (target instanceof Node && popover.contains(target)) return;
+    e.stopPropagation();
+    toggleQuickRate();
+  });
+
+  const endSliderDrag = (): void => {
+    if (!binding.isDraggingSlider) return;
+    binding.isDraggingSlider = false;
+    binding.popover.removeAttribute("data-dragging");
+    if (!binding.isPointerInside) {
+      schedulePopoverClose(binding);
+    }
+  };
+
+  scope.addListener(sliderEl, "pointerdown", (e: Event) => {
+    binding.isDraggingSlider = true;
+    binding.popover.setAttribute("data-dragging", "true");
+    clearCloseTimer(binding);
+    const pointerEvent = e as PointerEvent;
+    if (typeof sliderEl.setPointerCapture === "function" && typeof pointerEvent.pointerId === "number") {
+      try {
+        sliderEl.setPointerCapture(pointerEvent.pointerId);
+      } catch {
+      }
+    }
+  });
+
+  scope.addListener(sliderEl, "pointerup", endSliderDrag);
+  scope.addListener(sliderEl, "pointercancel", endSliderDrag);
+  scope.addListener(window, "pointerup", endSliderDrag);
+
+  scope.addListener(sliderEl, "input", () => {
+    applyPlaybackRate(Number(sliderEl.value));
+  });
+
+  scope.addListener(decreaseBtn, "click", (e: Event) => {
+    e.stopPropagation();
+    applyPlaybackRate(getCurrentRate() - PLAYBACK_RATE_STEP);
+  });
+
+  scope.addListener(increaseBtn, "click", (e: Event) => {
+    e.stopPropagation();
+    applyPlaybackRate(getCurrentRate() + PLAYBACK_RATE_STEP);
+  });
+
+  for (const presetBtn of presetBtns) {
+    scope.addListener(presetBtn, "click", (e: Event) => {
+      e.stopPropagation();
+      const targetRate = Number(presetBtn.dataset.ratePreset);
+      applyPlaybackRate(targetRate);
     });
+  }
+
+  if (resultEl) {
+    const textObserver = new MutationObserver(() => {
+      syncResultText(binding, getCurrentRate());
+    });
+    textObserver.observe(resultEl, { characterData: true, childList: true, subtree: true });
+    scope.track(textObserver);
+  }
+
+  hostBindings.set(host, binding);
+  updateBinding(binding, getCurrentRate());
+  return binding;
+}
+
+function unbindHost(binding: HostBinding): void {
+  clearCloseTimer(binding);
+  binding.scope.dispose();
+  binding.popover.remove();
+  binding.host.removeAttribute(ENHANCED_ATTR);
+  binding.host.removeAttribute("data-biliscript-rate-open");
+
+  if (binding.originalTitle === null) {
+    binding.host.removeAttribute("title");
+  } else {
+    binding.host.setAttribute("title", binding.originalTitle);
+  }
+
+  const resultEl = binding.host.querySelector<HTMLElement>(`.${RATE_RESULT_CLASS}`);
+  if (resultEl) {
+    resultEl.removeAttribute(ACTIVE_RATE_ATTR);
+    const rate = getCurrentRate();
+    resultEl.textContent = isNormalRate(rate) ? binding.originalResultText : formatButtonRate(rate);
+  }
+
+  hostBindings.delete(binding.host);
+}
+
+function syncHosts(): void {
+  const activeHosts = new Set(
+    document.querySelectorAll<HTMLElement>(".bpx-player-ctrl-playbackrate")
+  );
+
+  hostBindings.forEach((binding, host) => {
+    if (!host.isConnected || !activeHosts.has(host)) {
+      unbindHost(binding);
+    }
+  });
+
+  activeHosts.forEach((host) => {
+    bindHost(host);
   });
 }
 
@@ -159,15 +548,16 @@ function checkVideoChange(): void {
   const src = v.src || v.currentSrc;
   if (src && src !== lastVideoSrc) {
     lastVideoSrc = src;
-    if (v.playbackRate !== 1) {
+    if (!isNormalRate(v.playbackRate)) {
+      saveRememberedRate(v.playbackRate);
       v.playbackRate = 1;
     }
   }
-  updateBtnState();
+  updateAllBindings();
 }
 
 function handleRateChange(): void {
-  updateBtnState();
+  updateAllBindings();
 }
 
 function handleLoadedMetadata(): void {
@@ -205,15 +595,11 @@ function bindVideoEvents(): void {
   scope.track(srcObserver);
 }
 
-function syncPlaybackRateControls(forceStyleSync = false): void {
+function syncPlaybackRateControls(): void {
   if (!isRunning) return;
-  const mountedNew = ensureButtons();
-  cleanStaleButtons();
+  syncHosts();
   bindVideoEvents();
   checkVideoChange();
-  if (forceStyleSync || mountedNew) {
-    syncBtnStyle();
-  }
 }
 
 function scheduleSync(): void {
@@ -221,7 +607,7 @@ function scheduleSync(): void {
   rAFScheduled = true;
   runtimeScope.requestAnimationFrame(() => {
     rAFScheduled = false;
-    syncPlaybackRateControls(false);
+    syncPlaybackRateControls();
   });
 }
 
@@ -234,7 +620,10 @@ function handleFullscreenChange(): void {
   fullscreenTimer = runtimeScope.setTimeout(() => {
     fullscreenTimer = 0;
     if (isRunning) {
-      syncPlaybackRateControls(true);
+      syncPlaybackRateControls();
+      hostBindings.forEach((binding) => {
+        if (binding.isOpen) adjustPopoverHorizontalOffset(binding);
+      });
     }
   }, 300);
 }
@@ -242,10 +631,13 @@ function handleFullscreenChange(): void {
 export function startPlaybackRateButtons(): void {
   if (isRunning) return;
   isRunning = true;
+  lastNonOneRate = loadRememberedRate();
+
   const scope = createDisposableContext();
   runtimeScope = scope;
 
-  syncPlaybackRateControls(true);
+  ensurePlaybackRateStyles();
+  syncPlaybackRateControls();
 
   scope.addListener(document, "fullscreenchange", handleFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", handleFullscreenChange);
@@ -265,13 +657,15 @@ export function stopPlaybackRateButtons(): void {
   rAFScheduled = false;
   fullscreenTimer = 0;
 
+  Array.from(hostBindings.values()).forEach((binding) => {
+    unbindHost(binding);
+  });
+
   runtimeScope?.dispose();
   runtimeScope = null;
   videoScope = null;
   currentBoundVideo = null;
   lastVideoSrc = "";
 
-  document.querySelectorAll(`[${BTN_FLAG}]`).forEach((el) => {
-    el.remove();
-  });
+  removePlaybackRateStyles();
 }

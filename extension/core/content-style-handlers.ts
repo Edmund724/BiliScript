@@ -12,6 +12,7 @@ export const ALLOWED_CONTENT_STYLE_PATHS = [
   "entry/styles/reader.css",
   "entry/styles/reader-gate.css",
   "entry/styles/player-ai.css",
+  "entry/styles/playback-rate.css",
   "entry/styles/interpret-subtitles.css",
   "entry/styles/reader-settings-shell.css",
   "entry/styles/reader-settings-rows.css",
