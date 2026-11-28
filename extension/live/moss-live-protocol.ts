@@ -75,11 +75,21 @@ export function packTaggedBinary(
   return out;
 }
 
+export function isMossBinaryTag(value: number): value is MossBinaryTag {
+  return (
+    value === MossBinaryTag.AudioPcm ||
+    value === MossBinaryTag.CameraJpeg ||
+    value === MossBinaryTag.ScreenJpeg
+  );
+}
+
 export function unpackTaggedBinary(data: ArrayBufferLike): { tag: MossBinaryTag; payload: Uint8Array } | null {
   if (data.byteLength < 1) return null;
   const view = new Uint8Array(data);
+  const tag = view[0];
+  if (!isMossBinaryTag(tag)) return null;
   return {
-    tag: view[0] as MossBinaryTag,
+    tag,
     payload: view.subarray(1)
   };
 }
@@ -682,6 +692,262 @@ export type MossLiveServerEvent =
   | { type: "tool_call"; call: MossLiveToolCall }
   | { type: "tool_error"; error: string; callId?: string }
   | { type: "tool_status"; event: MossLiveToolStatusEvent };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
+
+function isOptionalNumber(value: unknown): boolean {
+  return value === undefined || typeof value === "number";
+}
+
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === "boolean";
+}
+
+function isMossVideoCaptureConfig(value: unknown): value is MossVideoCaptureConfig {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.maxLongSide === "number" &&
+    typeof value.jpegQuality === "number" &&
+    typeof value.intervalMs === "number"
+  );
+}
+
+function isMossLiveTranscriptEvent(value: unknown): value is MossLiveTranscriptEvent {
+  if (!isPlainRecord(value) || typeof value.kind !== "string") return false;
+  switch (value.kind) {
+    case "input.updated":
+    case "input.done":
+      return typeof value.text === "string";
+    case "output.updated":
+    case "output.done":
+      return (
+        typeof value.text === "string" &&
+        typeof value.runId === "string" &&
+        typeof value.turnId === "string"
+      );
+    case "response.interrupted":
+      return typeof value.runId === "string" && typeof value.turnId === "string";
+    case "response.ended":
+      return (
+        typeof value.status === "string" &&
+        typeof value.runId === "string" &&
+        typeof value.turnId === "string"
+      );
+    default:
+      return false;
+  }
+}
+
+function isMossLiveDelegationRequest(value: unknown): value is MossLiveDelegationRequest {
+  if (!isPlainRecord(value)) return false;
+  if (
+    typeof value.delegationId !== "string" ||
+    typeof value.objective !== "string" ||
+    !Array.isArray(value.context) ||
+    !value.context.every((item) => typeof item === "string")
+  ) {
+    return false;
+  }
+  if (value.purpose !== undefined && value.purpose !== "task" && value.purpose !== "reasoning") {
+    return false;
+  }
+  if (!isOptionalNumber(value.timeoutMs)) return false;
+  if (
+    value.scope !== undefined &&
+    value.scope !== "full" &&
+    value.scope !== "time_range" &&
+    value.scope !== "query"
+  ) {
+    return false;
+  }
+  if (value.timeRange !== undefined) {
+    if (!isPlainRecord(value.timeRange)) return false;
+    if (!isOptionalNumber(value.timeRange.startSec) || !isOptionalNumber(value.timeRange.endSec)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isMossLiveVideoIdentity(value: unknown): value is MossLiveVideoIdentity {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.bvid === "string" &&
+    typeof value.cid === "string" &&
+    typeof value.pageIndex === "number"
+  );
+}
+
+function isMossLiveToolCall(value: unknown): value is MossLiveToolCall {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value.callId !== "string" || typeof value.name !== "string") return false;
+  if (!isOptionalString(value.turnId)) return false;
+  if (value.video !== undefined && value.video !== null && !isMossLiveVideoIdentity(value.video)) {
+    return false;
+  }
+  return true;
+}
+
+function isMossLiveToolStatusEvent(value: unknown): value is MossLiveToolStatusEvent {
+  if (!isPlainRecord(value)) return false;
+  if (value.tool !== "web_search") return false;
+  if (
+    value.status !== "searching" &&
+    value.status !== "done" &&
+    value.status !== "no_results" &&
+    value.status !== "failed"
+  ) {
+    return false;
+  }
+  return (
+    typeof value.query === "string" &&
+    isOptionalNumber(value.resultCount) &&
+    isOptionalString(value.platform) &&
+    isOptionalString(value.error)
+  );
+}
+
+function isMossLiveSessionContext(value: unknown): value is MossLiveSessionContext {
+  if (!isPlainRecord(value)) return false;
+  if (value.kind === "live-room") {
+    return (
+      typeof value.url === "string" &&
+      typeof value.roomId === "string" &&
+      typeof value.title === "string" &&
+      typeof value.anchorName === "string"
+    );
+  }
+  return (
+    typeof value.url === "string" &&
+    typeof value.bvid === "string" &&
+    typeof value.cid === "string" &&
+    typeof value.title === "string" &&
+    typeof value.pageIndex === "number" &&
+    typeof value.pageCount === "number" &&
+    typeof value.pageTitle === "string" &&
+    Array.isArray(value.chapters)
+  );
+}
+
+export function isMossLiveClientAction(value: unknown): value is MossLiveClientAction {
+  if (!isPlainRecord(value) || typeof value.action !== "string") return false;
+  switch (value.action) {
+    case "start":
+      return (
+        isOptionalString(value.wsUrl) &&
+        (value.providerType === undefined ||
+          value.providerType === "moss-live" ||
+          value.providerType === "gemini-live") &&
+        isOptionalString(value.model) &&
+        isOptionalBoolean(value.liveGeminiNativeSearch) &&
+        isOptionalBoolean(value.lowBandwidth) &&
+        isOptionalString(value.voiceId) &&
+        isOptionalNumber(value.volume) &&
+        isOptionalBoolean(value.outputMuted) &&
+        isOptionalNumber(value.speed) &&
+        (value.videoContext === undefined ||
+          value.videoContext === null ||
+          isMossLiveSessionContext(value.videoContext)) &&
+        (value.sessionId === undefined || value.sessionId === null || typeof value.sessionId === "string")
+      );
+    case "change_voice":
+      return typeof value.voiceId === "string";
+    case "set_volume":
+      return typeof value.volume === "number";
+    case "set_output_muted":
+      return typeof value.muted === "boolean";
+    case "set_speed":
+      return typeof value.speed === "number";
+    case "context_update":
+      return value.videoContext === null || isMossLiveSessionContext(value.videoContext);
+    case "tool_result":
+      return typeof value.callId === "string";
+    case "delegation_silent":
+      return typeof value.delegationId === "string" && typeof value.content === "string";
+    case "delegation_result":
+      return (
+        typeof value.delegationId === "string" &&
+        (value.status === "in_progress" || value.status === "completed" || value.status === "failed") &&
+        typeof value.content === "string"
+      );
+    case "barge_in":
+    case "interrupt":
+    case "stop":
+      return true;
+    case "audio":
+      return typeof value.pcmBase64 === "string";
+    case "video":
+      return typeof value.jpegBase64 === "string";
+    case "realtime_text":
+      return typeof value.text === "string";
+    case "user_text":
+      return typeof value.text === "string" && isOptionalString(value.jpegBase64);
+    case "mic_state":
+      return typeof value.enabled === "boolean";
+    default:
+      return false;
+  }
+}
+
+export function isMossLiveServerEvent(value: unknown): value is MossLiveServerEvent {
+  if (!isPlainRecord(value) || typeof value.type !== "string") return false;
+  switch (value.type) {
+    case "connecting":
+      return true;
+    case "connected":
+      return isOptionalString(value.sessionId);
+    case "session_attached":
+      return typeof value.sessionId === "string";
+    case "voice_fallback":
+      return typeof value.voiceId === "string";
+    case "reconnecting":
+      return (
+        typeof value.attempt === "number" &&
+        typeof value.maxAttempts === "number" &&
+        isOptionalNumber(value.code) &&
+        isOptionalString(value.reason) &&
+        isOptionalString(value.error)
+      );
+    case "speaking_state":
+      return typeof value.speaking === "boolean";
+    case "output_configured":
+      return typeof value.volume === "number" && typeof value.speed === "number";
+    case "video_configured":
+      return isMossVideoCaptureConfig(value.video) && isOptionalString(value.error);
+    case "error":
+      return (
+        typeof value.error === "string" &&
+        (value.code === undefined || typeof value.code === "number" || typeof value.code === "string") &&
+        isOptionalString(value.reason)
+      );
+    case "closed":
+      return (
+        isOptionalNumber(value.code) &&
+        isOptionalString(value.reason) &&
+        isOptionalString(value.error)
+      );
+    case "transcript":
+      return isMossLiveTranscriptEvent(value.event);
+    case "delegation_created":
+      return isMossLiveDelegationRequest(value.delegation);
+    case "delegation_cancelled":
+      return typeof value.delegationId === "string";
+    case "tool_call":
+      return isMossLiveToolCall(value.call);
+    case "tool_error":
+      return typeof value.error === "string" && isOptionalString(value.callId);
+    case "tool_status":
+      return isMossLiveToolStatusEvent(value.event);
+    default:
+      return false;
+  }
+}
 
 export interface LiveCloseDiagnosticsOptions {
   isReconnect?: boolean;

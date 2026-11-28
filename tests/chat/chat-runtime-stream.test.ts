@@ -1482,25 +1482,31 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(node2.classList.contains("chat-msg-streaming")).toBe(true);
   });
 
-  it("flush 同步段抛错：catch 收口记 console.error，不产生 unhandled rejection", async () => {
-    const { deps, runtime } = await makeRuntime();
-    const node = assistantNode(deps);
-    const raf = holdRaf();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    Object.defineProperty(deps.messages, "scrollTop", {
-      get: () => 0,
-      set: () => {
-        throw new Error("scroll boom");
-      },
-      configurable: true
-    });
+  it("flush 同步段抛错：catch 收口记 logError，不产生 unhandled rejection", async () => {
+    const { registerDebugGate } = await import("../../extension/shared/logging.js");
+    registerDebugGate(() => true);
+    try {
+      const { deps, runtime } = await makeRuntime();
+      const node = assistantNode(deps);
+      const raf = holdRaf();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      Object.defineProperty(deps.messages, "scrollTop", {
+        get: () => 0,
+        set: () => {
+          throw new Error("scroll boom");
+        },
+        configurable: true
+      });
 
-    feed(runtime, { type: "token", data: "正文" });
-    raf.mock.calls[0][0]();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(errorSpy).toHaveBeenCalledWith("[chat-runtime] 流式渲染 flush 失败：", expect.any(Error));
-    expect(node.querySelector(".chat-stream-tail")?.textContent).toContain("正文");
+      feed(runtime, { type: "token", data: "正文" });
+      raf.mock.calls[0][0]();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(errorSpy).toHaveBeenCalledWith("[chat-runtime] 流式渲染 flush 失败：", expect.any(Error));
+      expect(node.querySelector(".chat-stream-tail")?.textContent).toContain("正文");
+    } finally {
+      registerDebugGate(() => false);
+    }
   });
 });
 

@@ -74,16 +74,114 @@ interface RelaySegmentCacheEntry extends OverviewAnalysis {
   l1Quotes: L1QuoteRef[];
 }
 
-function isRelaySegmentCacheEntry(value: unknown): value is RelaySegmentCacheEntry {
-  if (!isOverviewShape(value)) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isFiniteNumber);
+}
+
+function isAnalysisChapter(value: unknown): value is AnalysisChapter {
+  if (!isPlainObject(value)) {
     return false;
   }
-  const entry = value as Partial<RelaySegmentCacheEntry>;
   return (
-    entry.relayVersion === 1 &&
-    Boolean(entry.nextStateCard && typeof entry.nextStateCard === "object") &&
-    Array.isArray(entry.l1Chapters) &&
-    Array.isArray(entry.l1Quotes)
+    isFiniteNumber(value.from) &&
+    isFiniteNumber(value.to) &&
+    typeof value.title === "string" &&
+    typeof value.summary === "string" &&
+    (value.missingSummary === undefined || typeof value.missingSummary === "boolean")
+  );
+}
+
+function isAnalysisQuote(value: unknown): value is { from: number; content: string } {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return isFiniteNumber(value.from) && typeof value.content === "string";
+}
+
+function isStateRelayCard(value: unknown): value is StateRelayCard {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  if (value.activeTopic !== undefined) {
+    if (
+      !isPlainObject(value.activeTopic) ||
+      typeof value.activeTopic.title !== "string" ||
+      !isFiniteNumber(value.activeTopic.from) ||
+      (value.activeTopic.thesisDraft !== undefined && typeof value.activeTopic.thesisDraft !== "string")
+    ) {
+      return false;
+    }
+  }
+  return (
+    isFiniteNumber(value.windowIndex) &&
+    isFiniteNumber(value.coveredUntilSeconds) &&
+    isFiniteNumber(value.coveredUntilLineNumber) &&
+    typeof value.rollingSummary === "string" &&
+    isStringArray(value.confirmedEntities) &&
+    isStringArray(value.openThreads) &&
+    isStringArray(value.recentChapterTitles) &&
+    isFiniteNumber(value.collectedQuoteCount)
+  );
+}
+
+function isL1ChapterNode(value: unknown): value is L1ChapterNode {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    isFiniteNumber(value.chapterIndex) &&
+    typeof value.title === "string" &&
+    isFiniteNumber(value.from) &&
+    isFiniteNumber(value.to) &&
+    typeof value.coreThesis === "string" &&
+    isStringArray(value.keyEntities) &&
+    isNumberArray(value.quoteLineNumbers) &&
+    (value.startLineNumber === undefined || isFiniteNumber(value.startLineNumber)) &&
+    (value.endLineNumber === undefined || isFiniteNumber(value.endLineNumber)) &&
+    (value.missingSummary === undefined || typeof value.missingSummary === "boolean")
+  );
+}
+
+function isL1QuoteRef(value: unknown): value is L1QuoteRef {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    isFiniteNumber(value.from) &&
+    typeof value.content === "string" &&
+    isFiniteNumber(value.lineNumber) &&
+    (value.chapterIndex === undefined || isFiniteNumber(value.chapterIndex))
+  );
+}
+
+function isRelaySegmentCacheEntry(value: unknown): value is RelaySegmentCacheEntry {
+  if (!isOverviewShape(value) || !isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value.summary === "string" &&
+    Array.isArray(value.chapters) &&
+    value.chapters.every(isAnalysisChapter) &&
+    Array.isArray(value.quotes) &&
+    value.quotes.every(isAnalysisQuote) &&
+    value.relayVersion === 1 &&
+    isStateRelayCard(value.nextStateCard) &&
+    Array.isArray(value.l1Chapters) &&
+    value.l1Chapters.every(isL1ChapterNode) &&
+    Array.isArray(value.l1Quotes) &&
+    value.l1Quotes.every(isL1QuoteRef)
   );
 }
 

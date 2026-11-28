@@ -71,19 +71,15 @@ export function parseBvidFromCacheKey(key: unknown, familyPrefix = ""): string {
   return cut === -1 ? rest : rest.slice(0, cut);
 }
 
-type StorageAreaWithGetKeys = chrome.storage.StorageArea & {
-  getKeys?: () => Promise<string[]>;
-};
-
-function requireStorageLocal(): StorageAreaWithGetKeys {
+function requireStorageLocal(): chrome.storage.StorageArea {
   if (!globalThis.chrome?.storage?.local) {
     throw new Error("chrome.storage.local 不可用");
   }
-  return globalThis.chrome.storage.local as StorageAreaWithGetKeys;
+  return globalThis.chrome.storage.local;
 }
 
 async function listAllStorageKeys(
-  storage: StorageAreaWithGetKeys
+  storage: chrome.storage.StorageArea
 ): Promise<{ keys: string[]; snapshot: Record<string, unknown> | null }> {
   if (typeof storage.getKeys === "function") {
     const rawKeys = await storage.getKeys();

@@ -457,10 +457,18 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
     const store = createSubtitleIdbStore({ indexedDB: null });
     configureSubtitleCacheStoreForTests(store);
 
+    const isTextPayload = (value: unknown): value is { text: string } =>
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      "text" in value &&
+      typeof value.text === "string";
+
     const family = createAiArtifactFamily<{ text: string }>({
       family: "biliscript_lvs_analysis_final_",
       payloadField: "analysis",
-      toSourceKey: (id) => `id_${String(id || "")}`
+      toSourceKey: (id) => `id_${String(id || "")}`,
+      validate: isTextPayload
     });
 
     const structuredKey = `biliscript_lvs_analysis_final_custom_key_with_underscores`;
@@ -479,6 +487,22 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
       cid: "yt",
       payload: { text: "结构化写入" }
     });
+
+    const badKey = `biliscript_lvs_analysis_final_${YT_ENCODED_A}_yt_id_bad_1`;
+    await store.putAiArtifact({
+      key: badKey,
+      family: "biliscript_lvs_analysis_final_",
+      bvid: YT_ENCODED_A,
+      cid: "yt",
+      payload: { wrongField: 123 }
+    });
+    expect(await family.load(badKey)).toBeNull();
+    expect(await family.loadMany([structuredKey, badKey])).toEqual([{ text: "结构化写入" }, null]);
+    expect(
+      (await family.loadByPrefix(YT_ID_LEADING_UNDERSCORE, "biliscript_lvs_analysis_final_", "youtube")).map(
+        (entry) => entry.key
+      )
+    ).toEqual([structuredKey]);
   });
 
   it("segment-cache*、l1-chapter-index 与 proxy/handler 跨站读写与查询全链隔离且不二次编码", async () => {

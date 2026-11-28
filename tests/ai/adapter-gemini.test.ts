@@ -389,6 +389,34 @@ describe("geminiAdapter: parseResponse 非流式解析", () => {
       })
     ).toThrow("NOT_FOUND: Model not found");
   });
+
+  it("candidates[0] 或 parts 含 null / 非对象元素时不抛 TypeError", async () => {
+    expect(geminiAdapter.parseResponse({ candidates: [null] })).toEqual({
+      content: "",
+      toolCalls: [],
+      finishReason: null
+    });
+    expect(
+      geminiAdapter.parseResponse({
+        candidates: [{ content: { parts: [null, "bad", { text: "safe" }] }, finishReason: "STOP" }]
+      })
+    ).toEqual({
+      content: "safe",
+      toolCalls: [],
+      finishReason: "stop"
+    });
+
+    const streamResp = sseResponse([
+      "data: null\n\n",
+      geminiSseData({ candidates: [null] }),
+      geminiSseData({ candidates: [{ content: { parts: [null, { text: "stream-ok" }] }, finishReason: "STOP" }] })
+    ]);
+    await expect(geminiAdapter.drainStream(streamResp, {})).resolves.toEqual({
+      content: "stream-ok",
+      toolCalls: [],
+      finishReason: "stop"
+    });
+  });
 });
 
 describe("geminiAdapter: thinking 档位 × 模型家族表驱动用例", () => {

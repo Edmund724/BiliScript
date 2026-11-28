@@ -22,6 +22,7 @@ import {
   type ChatSessionMessage
 } from "./chat-state.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
+import { logError } from "../shared/logging.js";
 import type { ChatPortMessage, ChatTranscriptMode, ChatTurnKind } from "./protocol.js";
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
@@ -882,7 +883,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (epoch !== acceptanceEpoch) {
         return "blocked";
       }
-      console.error("[chat-runtime] runAcceptance 失败：", err);
+      logError("[chat-runtime] runAcceptance 失败：", err);
       const streamTurn = activeTurn;
       if (streamTurn) {
         showAssistantError(streamTurn, (err as Error)?.message || String(err));

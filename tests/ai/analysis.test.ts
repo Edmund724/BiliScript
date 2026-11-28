@@ -987,6 +987,54 @@ describe("缓存键与签名", () => {
     await mod.runOverviewAnalysis({ provider: makeProvider(), context: refetched }, { chatCompletion });
     expect(chatCompletion).toHaveBeenCalledTimes(6);
   });
+
+  it("畸形接力段缓存（nextStateCard 残缺或 l1Chapters 含非对象）按未命中重算，不抛出 TypeError", async () => {
+    const { chatCompletion } = buildCompletionFake();
+    const context = makeContext({ subtitleBody: makeSubtitleBody(210000) });
+    await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
+    expect(chatCompletion).toHaveBeenCalledTimes(6);
+
+    const { defaultSubtitleIdbStore } = await import("../../extension/subtitle/idb-store.js");
+    const allArtifacts = await defaultSubtitleIdbStore.listAllAiArtifacts();
+    const finalRec = allArtifacts.find((a) => a.family === "biliscript_lvs_analysis_final_")!;
+    const segRecs = allArtifacts
+      .filter((a) => a.family === "biliscript_lvs_analysis_")
+      .sort((a, b) => a.key.localeCompare(b.key));
+    expect(segRecs.length).toBeGreaterThanOrEqual(2);
+
+    await defaultSubtitleIdbStore.putAiArtifact({
+      key: finalRec.key,
+      family: finalRec.family,
+      bvid: finalRec.bvid,
+      cid: finalRec.cid,
+      payload: {}
+    });
+    await defaultSubtitleIdbStore.putAiArtifact({
+      key: segRecs[0].key,
+      family: segRecs[0].family,
+      bvid: segRecs[0].bvid,
+      cid: segRecs[0].cid,
+      payload: {
+        ...(segRecs[0].payload as Record<string, unknown>),
+        nextStateCard: {}
+      }
+    });
+    await defaultSubtitleIdbStore.putAiArtifact({
+      key: segRecs[1].key,
+      family: segRecs[1].family,
+      bvid: segRecs[1].bvid,
+      cid: segRecs[1].cid,
+      payload: {
+        ...(segRecs[1].payload as Record<string, unknown>),
+        l1Chapters: [null]
+      }
+    });
+
+    chatCompletion.mockClear();
+    const regenerated = await mod.runOverviewAnalysis({ provider: makeProvider(), context }, { chatCompletion });
+    expect(regenerated.chapters.length).toBeGreaterThan(0);
+    expect(chatCompletion).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("promise 复用去重", () => {

@@ -834,6 +834,18 @@ describe("drainStream（SSE 事件映射，research §3）", () => {
       anthropicAdapter.drainStream(sseResponse([anthropicSseData({ type: "message_start" })]), { signal: controller.signal })
     ).rejects.toMatchObject({ aborted: true });
   });
+
+  it("畸形 SSE JSON（null / 原始值 / 数组）静默跳过不抛 TypeError", async () => {
+    const chunks = [
+      "data: null\n\n",
+      "data: 123\n\n",
+      "data: []\n\n",
+      anthropicSseData({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "正常文本" } }),
+      anthropicSseData({ type: "message_delta", delta: { stop_reason: "end_turn" } })
+    ];
+    const result = await anthropicAdapter.drainStream(sseResponse(chunks), {});
+    expect(result).toEqual({ content: "正常文本", toolCalls: [], finishReason: "stop" });
+  });
 });
 
 describe("parseResponse（非流式，research §5）", () => {
@@ -865,6 +877,22 @@ describe("parseResponse（非流式，research §5）", () => {
 
   it("缺 content / stop_reason → 空串与 null", () => {
     expect(anthropicAdapter.parseResponse({})).toEqual({ content: "", toolCalls: [], finishReason: null });
+  });
+
+  it("畸形 payload（null / 原始值 / 非数组 content / content 含 null 元素）安全降级不抛 TypeError", () => {
+    expect(anthropicAdapter.parseResponse(null)).toEqual({ content: "", toolCalls: [], finishReason: null });
+    expect(anthropicAdapter.parseResponse("bad")).toEqual({ content: "", toolCalls: [], finishReason: null });
+    expect(anthropicAdapter.parseResponse({ content: "not-array", stop_reason: "end_turn" })).toEqual({
+      content: "",
+      toolCalls: [],
+      finishReason: "stop"
+    });
+    expect(
+      anthropicAdapter.parseResponse({
+        content: [null, 42, { type: "text", text: "ok" }],
+        stop_reason: "end_turn"
+      })
+    ).toEqual({ content: "ok", toolCalls: [], finishReason: "stop" });
   });
 });
 

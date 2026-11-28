@@ -376,6 +376,24 @@ describe("attachMossLivePort", () => {
       }
     ]);
   });
+
+  it("ignores malformed or non-object port messages without loading client or throwing", async () => {
+    const port = new FakePort();
+    const loadClient = vi.fn(
+      async () => (opts: { onEvent: (ev: MossLiveServerEvent) => void }) => new FakeMossSession(opts)
+    );
+    attachMossLivePort(port as any, { loadClient });
+
+    port.simulateMessage(null);
+    port.simulateMessage("bad");
+    port.simulateMessage({ action: "unknown" });
+    port.simulateMessage({ action: "start", providerType: "invalid-provider" });
+    port.simulateMessage({ action: "audio" });
+    await Promise.resolve();
+
+    expect(loadClient).not.toHaveBeenCalled();
+    expect(port.postedMessages).toEqual([]);
+  });
 });
 
 describe("attachMossLivePort subtitle tool bridge", () => {

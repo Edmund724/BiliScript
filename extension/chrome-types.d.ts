@@ -58,8 +58,29 @@ declare namespace chrome {
       ): void;
     }
 
+    type OnInstalledReasonValue =
+      | "install"
+      | "update"
+      | "chrome_update"
+      | "shared_module_update";
+
+    const OnInstalledReason:
+      | {
+          readonly INSTALL: "install";
+          readonly UPDATE: "update";
+          readonly CHROME_UPDATE: "chrome_update";
+          readonly SHARED_MODULE_UPDATE: "shared_module_update";
+        }
+      | undefined;
+
+    interface OnInstalledDetails {
+      reason: OnInstalledReasonValue;
+      previousVersion?: string;
+      id?: string;
+    }
+
     interface OnInstalled {
-      addListener(listener: (details: { reason: string }) => void): void;
+      addListener(listener: (details: OnInstalledDetails) => void): void;
     }
 
     interface OnStartup {
@@ -168,8 +189,11 @@ declare namespace chrome {
   }
 
   namespace storage {
+    type AreaName = "local" | "sync" | "session" | "managed";
+
     interface StorageArea {
       get(keys?: string | string[] | Record<string, unknown> | null): Promise<Record<string, unknown>>;
+      getKeys?(): Promise<string[]>;
       set(items: Record<string, unknown>): Promise<void>;
       remove(keys: string | string[]): Promise<void>;
     }
@@ -181,16 +205,47 @@ declare namespace chrome {
 
     interface OnChangedEvent {
       addListener(
-        listener: (changes: Record<string, StorageChange>, areaName: string) => void
+        listener: (changes: Record<string, StorageChange>, areaName: AreaName) => void
       ): void;
       removeListener(
-        listener: (changes: Record<string, StorageChange>, areaName: string) => void
+        listener: (changes: Record<string, StorageChange>, areaName: AreaName) => void
       ): void;
     }
 
     const sync: StorageArea;
     const local: StorageArea;
     const onChanged: OnChangedEvent;
+  }
+
+  namespace windows {
+    type CreateType = "normal" | "popup" | "panel";
+
+    interface Window {
+      id?: number;
+      focused?: boolean;
+      top?: number;
+      left?: number;
+      width?: number;
+      height?: number;
+      type?: string;
+    }
+
+    interface CreateData {
+      url?: string | string[];
+      type?: CreateType;
+      width?: number;
+      height?: number;
+      focused?: boolean;
+    }
+
+    interface OnRemovedEvent {
+      addListener(listener: (windowId: number) => void): void;
+      removeListener(listener: (windowId: number) => void): void;
+    }
+
+    function create(createData?: CreateData): Promise<Window>;
+    function remove(windowId: number): Promise<void>;
+    const onRemoved: OnRemovedEvent;
   }
 
   namespace permissions {

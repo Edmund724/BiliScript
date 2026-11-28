@@ -18,7 +18,8 @@
     "extension/**/*.js",
     "extension/**/*.ts",
     "extension/**/*.d.ts",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "eval/**/*.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

@@ -175,6 +175,34 @@ describe("renderHistoryList（历史会话）", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(deps.deleteById).toHaveBeenCalledWith("live:BV1test000000:1");
   });
+
+  it("水合返回缺损伴看条目（缺少 records 数组）时安全降级为空列表不崩溃", async () => {
+    const liveSummarySeed = {
+      id: "live:BV1broken:1",
+      kind: "live-text-tool" as const,
+      title: "损坏伴看记录",
+      contextKey: "video:BV1broken|1",
+      contextTitle: "损坏伴看记录",
+      contextUrl: "https://www.bilibili.com/video/BV1broken",
+      isVideoContext: true as const,
+      createdAt: 100,
+      updatedAt: 200,
+      contextRef: { bvid: "BV1broken", cid: "1", pageIndex: 1, title: "损坏伴看记录", url: "https://www.bilibili.com/video/BV1broken" },
+      messages: [] as [],
+      records: []
+    };
+    const loadLiveHistoryById = vi.fn(async () => ({ kind: "live-text-tool" }) as never);
+    setSavedConversations([liveSummarySeed]);
+
+    const { lists, historyList } = makeDeps({ loadLiveHistoryById });
+    lists.renderHistoryList();
+    clickOnce(historyList.querySelector(".chat-history-open")!);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(historyList.querySelector(".chat-live-history-detail")).not.toBeNull();
+    expect(historyList.textContent).toContain("0 条记录");
+  });
 });
 
 describe("历史定位、切换与删除撤销（工单 05）", () => {

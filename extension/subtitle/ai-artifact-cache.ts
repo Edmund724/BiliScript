@@ -27,7 +27,7 @@ export interface AiArtifactFamilyOptions<TValue> {
   family: AiArtifactFamily;
   payloadField: string;
   toSourceKey: (subtitleId: unknown, subtitleUrl: unknown, lang: unknown) => string;
-  validate?: (value: unknown) => boolean;
+  validate: (value: unknown) => value is TValue;
   logFailure?: (info: { key: string; error: unknown }) => void;
   directStore?: boolean;
 }
@@ -69,7 +69,7 @@ export interface AiArtifactBatchSpec<TValue = unknown> {
   bvid?: string;
   cid?: string;
   site?: SiteId | unknown;
-  validate?: (value: unknown) => boolean;
+  validate: (value: unknown) => value is TValue;
 }
 
 const MAX_REMEMBERED_KEY_META = 256;
@@ -120,21 +120,23 @@ function resolveArtifactWriteTarget(
 function readLegacyEnvelope<TValue>(
   envelope: unknown,
   payloadField: string,
-  validate?: (value: unknown) => boolean
+  validate: (value: unknown) => value is TValue
 ): { value: TValue; timestamp?: number } | null {
-  if (!envelope || typeof envelope !== "object") {
+  if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
     return null;
   }
-  const value = (envelope as Record<string, unknown>)[payloadField];
-  if (value === undefined || value === null) {
+  const value: unknown = Object.hasOwn(envelope, payloadField)
+    ? Reflect.get(envelope, payloadField)
+    : undefined;
+  if (value === undefined || value === null || !validate(value)) {
     return null;
   }
-  if (validate && !validate(value)) {
-    return null;
-  }
-  const rawTs = Number((envelope as { timestamp?: unknown }).timestamp);
+  const rawTsValue: unknown = Object.hasOwn(envelope, "timestamp")
+    ? Reflect.get(envelope, "timestamp")
+    : undefined;
+  const rawTs = Number(rawTsValue);
   const timestamp = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
-  return { value: value as TValue, timestamp };
+  return { value, timestamp };
 }
 
 function legacyCleanupKeys(family: AiArtifactFamily, key: string, bvid: string): string[] {
@@ -199,7 +201,7 @@ export async function loadAiArtifactsBatch(
         hit &&
         hit.payload !== undefined &&
         hit.payload !== null &&
-        (!spec.validate || spec.validate(hit.payload))
+        spec.validate(hit.payload)
       ) {
         results[i] = hit.payload;
       } else {
@@ -260,10 +262,7 @@ export function createAiArtifactFamily<TValue>(
   }
 
   function isValidPayload(value: unknown): value is TValue {
-    if (value === undefined || value === null) {
-      return false;
-    }
-    return validate ? validate(value) : true;
+    return value !== undefined && value !== null && validate(value);
   }
 
   return {
@@ -332,7 +331,7 @@ export function createAiArtifactFamily<TValue>(
         })),
         { directStore }
       );
-      return batch as Array<TValue | null>;
+      return batch.map((item) => (isValidPayload(item) ? item : null));
     },
 
     async loadByPrefix(bvid, keyPrefix, site) {
@@ -445,7 +444,7 @@ export function createAiArtifactFamily<TValue>(
         logFailure?.({ key: cleanKey, error: err.message });
         return { ok: false, error: err };
       } catch (error) {
-        const err = new CacheWriteError((error as Error)?.message || String(error), error);
+        const err = new CacheWriteError(error instanceof Error ? error.message : String(error), error);
         logFailure?.({ key: cleanKey, error: err.message });
         return { ok: false, error: err };
       }

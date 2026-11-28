@@ -35,10 +35,12 @@ export interface LiveTextToolHistoryEntry {
   [key: string]: unknown;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function objectValue(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
+  return isPlainRecord(value) ? value : {};
 }
 
 function stringValue(value: unknown): string {
@@ -101,13 +103,71 @@ export function normalizeLiveTextToolRecord(value: unknown): LiveTextToolRecord 
   };
 }
 
+function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.bvid === "string" &&
+    value.bvid.trim().length > 0 &&
+    typeof value.cid === "string" &&
+    value.cid.trim().length > 0 &&
+    typeof value.pageIndex === "number" &&
+    Number.isFinite(value.pageIndex) &&
+    value.pageIndex > 0 &&
+    (value.pageTitle === undefined || typeof value.pageTitle === "string") &&
+    typeof value.title === "string" &&
+    typeof value.url === "string"
+  );
+}
+
+function isLiveTextToolRecord(value: unknown): value is LiveTextToolRecord {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.callId === "string" &&
+    value.callId.trim().length > 0 &&
+    (value.source === "gemini" || value.source === "moss") &&
+    (value.status === "running" || value.status === "completed" || value.status === "failed") &&
+    typeof value.objective === "string" &&
+    typeof value.summary === "string" &&
+    typeof value.markdown === "string" &&
+    typeof value.startedAt === "number" &&
+    Number.isFinite(value.startedAt) &&
+    (value.endedAt === undefined || (typeof value.endedAt === "number" && Number.isFinite(value.endedAt))) &&
+    (value.durationMs === undefined || (typeof value.durationMs === "number" && Number.isFinite(value.durationMs))) &&
+    (value.error === undefined || typeof value.error === "string") &&
+    (value.video === undefined || isLiveTextToolVideo(value.video))
+  );
+}
+
+export function hasLiveTextToolHistoryKind(value: unknown): boolean {
+  return isPlainRecord(value) && value.kind === LIVE_TEXT_TOOL_HISTORY_KIND;
+}
+
 export function isLiveTextToolHistoryEntry(value: unknown): value is LiveTextToolHistoryEntry {
-  return objectValue(value).kind === LIVE_TEXT_TOOL_HISTORY_KIND;
+  if (!isPlainRecord(value)) return false;
+  return (
+    value.kind === LIVE_TEXT_TOOL_HISTORY_KIND &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.title === "string" &&
+    typeof value.contextKey === "string" &&
+    typeof value.contextTitle === "string" &&
+    typeof value.contextUrl === "string" &&
+    value.isVideoContext === true &&
+    typeof value.createdAt === "number" &&
+    Number.isFinite(value.createdAt) &&
+    typeof value.updatedAt === "number" &&
+    Number.isFinite(value.updatedAt) &&
+    isLiveTextToolVideo(value.contextRef) &&
+    Array.isArray(value.messages) &&
+    value.messages.length === 0 &&
+    Array.isArray(value.records) &&
+    value.records.every(isLiveTextToolRecord)
+  );
 }
 
 export function normalizeLiveTextToolHistoryEntry(value: unknown): LiveTextToolHistoryEntry | null {
+  if (!hasLiveTextToolHistoryKind(value)) return null;
   const raw = objectValue(value);
-  if (!isLiveTextToolHistoryEntry(raw)) return null;
   const ref = objectValue(raw.contextRef);
   const video = normalizeLiveTextToolVideo({
     ...ref,
@@ -157,7 +217,9 @@ export function upsertLiveTextToolHistoryEntry(
   const record = normalizeLiveTextToolRecord(value);
   if (!record?.video) return entries;
   const id = `live:${record.video.bvid}:${record.video.cid}`;
-  const existing = entries.find((item) => isLiveTextToolHistoryEntry(item) && item.id === id);
+  const existing = entries.find(
+    (item) => isPlainRecord(item) && item.kind === LIVE_TEXT_TOOL_HISTORY_KIND && item.id === id
+  );
   const current = existing ? normalizeLiveTextToolHistoryEntry(existing) : null;
   const next = normalizeLiveTextToolHistoryEntry({
     ...(current || {}),

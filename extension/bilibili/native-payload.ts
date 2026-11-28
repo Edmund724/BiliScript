@@ -59,36 +59,69 @@ export function normalizeSubtitleUrlForCache(url: unknown): string {
   }
 }
 
-function mapRawSubtitleTrackId(item: RawSubtitleTrack): string {
-  const idStr = item.id_str;
-  if (idStr !== undefined && idStr !== null && String(idStr) !== "") {
-    return String(idStr);
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readTrackString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function readTrackIdPart(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
   }
-  return item.id === undefined || item.id === null ? "" : String(item.id);
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return "";
+}
+
+function mapRawSubtitleTrackId(item: Record<string, unknown>): string {
+  const idStr = readTrackIdPart(item.id_str);
+  if (idStr !== "") {
+    return idStr;
+  }
+  return readTrackIdPart(item.id);
 }
 
 export function mapSubtitleTracks(subtitles: unknown[], source = "unknown"): SubtitleTrack[] {
-  return (subtitles || []).map((item) => ({
-    id: mapRawSubtitleTrackId(item as RawSubtitleTrack),
-    lan: (item as RawSubtitleTrack).lan || "",
-    lanDoc: (item as RawSubtitleTrack).lan_doc || "",
-    subtitleUrl: normalizeSubtitleUrl((item as RawSubtitleTrack).subtitle_url || ""),
-    source,
-    origin: "bilibili"
-  }));
+  if (!Array.isArray(subtitles)) {
+    return [];
+  }
+  const tracks: SubtitleTrack[] = [];
+  for (const item of subtitles) {
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    tracks.push({
+      id: mapRawSubtitleTrackId(item),
+      lan: readTrackString(item.lan),
+      lanDoc: readTrackString(item.lan_doc),
+      subtitleUrl: normalizeSubtitleUrl(readTrackString(item.subtitle_url)),
+      source,
+      origin: "bilibili"
+    });
+  }
+  return tracks;
 }
 
 export function mapChaptersFromPlayerData(data: RawPlayerData | unknown): Chapter[] {
-  const viewPoints = (data as RawPlayerData)?.view_points;
+  const viewPoints = isPlainObject(data) ? data.view_points : undefined;
   const raw = Array.isArray(viewPoints) ? viewPoints : [];
-  return normalizeChapters(
-    raw.map((item) => ({
-      title: String(item?.content || item?.title || item?.label || "").trim(),
-      from: normalizeChapterTime(item?.from ?? item?.start ?? item?.start_time),
-      to: normalizeChapterTime(item?.to ?? item?.end ?? item?.end_time),
+  const points = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    points.push({
+      title: String(item.content || item.title || item.label || "").trim(),
+      from: normalizeChapterTime(item.from ?? item.start ?? item.start_time),
+      to: normalizeChapterTime(item.to ?? item.end ?? item.end_time),
       source: "player-view-points"
-    }))
-  );
+    });
+  }
+  return normalizeChapters(points);
 }
 
 function normalizeChapterTime(value: unknown): number {

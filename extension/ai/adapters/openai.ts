@@ -66,10 +66,14 @@ export function buildChatRequestBody({ model, messages, stream = false, thinking
   return body;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function parseToolArgs(rawArguments: string): { query: string } {
   try {
-    const parsed = JSON.parse(rawArguments) as { query?: unknown };
-    if (parsed && typeof parsed === "object" && typeof parsed.query === "string") {
+    const parsed: unknown = JSON.parse(rawArguments);
+    if (isPlainObject(parsed) && typeof parsed.query === "string") {
       return { query: parsed.query };
     }
   } catch {}
@@ -153,11 +157,16 @@ export async function listOpenAiCompatibleModels({ baseUrl, apiKey, fetchImpl }:
     const text = await resp.text();
     return { ok: false, error: formatModelListHttpError(resp.status, text) };
   }
-  const data = (await resp.json()) as { data?: Array<{ id?: string }> };
+  const payload: unknown = await resp.json();
   const models: string[] = [];
-  if (Array.isArray(data?.data)) {
-    for (const item of data.data) {
-      if (item?.id) models.push(String(item.id));
+  if (isPlainObject(payload) && Array.isArray(payload.data)) {
+    for (const item of payload.data) {
+      if (!isPlainObject(item)) continue;
+      if (typeof item.id === "string" && item.id) {
+        models.push(item.id);
+      } else if (typeof item.id === "number" && Number.isFinite(item.id)) {
+        models.push(String(item.id));
+      }
     }
   }
   return { ok: true, models };
@@ -203,8 +212,10 @@ export const openaiAdapter: ProtocolAdapter = {
 
   extractErrorDetail(bodyText: string): string {
     try {
-      const parsed = JSON.parse(bodyText) as { error?: { message?: unknown } };
-      if (typeof parsed.error?.message === "string") return parsed.error.message;
+      const parsed: unknown = JSON.parse(bodyText);
+      if (isPlainObject(parsed) && isPlainObject(parsed.error) && typeof parsed.error.message === "string") {
+        return parsed.error.message;
+      }
     } catch {}
     return bodyText;
   },
@@ -214,26 +225,31 @@ export const openaiAdapter: ProtocolAdapter = {
   },
 
   parseResponse(json: unknown): DrainResult {
-    const data = json as { choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }>; usage?: unknown };
-    const choice = data?.choices?.[0];
-    const content = choice?.message?.content;
-    const rawToolCalls = Array.isArray(choice?.message?.tool_calls) ? choice!.message!.tool_calls : [];
-    const toolCalls = (rawToolCalls as Array<Record<string, unknown>>).map((call, index) => {
-      const fn = (call.function || {}) as { name?: unknown; arguments?: unknown };
-      return {
+    if (!isPlainObject(json)) {
+      return { content: "", toolCalls: [], finishReason: null };
+    }
+    const firstChoice = Array.isArray(json.choices) && isPlainObject(json.choices[0]) ? json.choices[0] : null;
+    const message = firstChoice && isPlainObject(firstChoice.message) ? firstChoice.message : null;
+    const content = message?.content;
+    const rawToolCalls = message && Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    const toolCalls: ChatToolCall[] = [];
+    for (const [index, call] of rawToolCalls.entries()) {
+      if (!isPlainObject(call)) continue;
+      const fn = isPlainObject(call.function) ? call.function : null;
+      toolCalls.push({
         id: typeof call.id === "string" && call.id ? call.id : `tool_call_${index}`,
-        type: "function" as const,
+        type: "function",
         function: {
-          name: typeof fn.name === "string" ? fn.name : "",
-          arguments: typeof fn.arguments === "string" ? fn.arguments : "{}"
+          name: typeof fn?.name === "string" ? fn.name : "",
+          arguments: typeof fn?.arguments === "string" ? fn.arguments : "{}"
         }
-      };
-    });
-    const usage = parseOpenAiUsage(data?.usage);
+      });
+    }
+    const usage = parseOpenAiUsage(json.usage);
     return {
       content: typeof content === "string" ? content : "",
       toolCalls,
-      finishReason: typeof choice?.finish_reason === "string" ? choice.finish_reason : null,
+      finishReason: typeof firstChoice?.finish_reason === "string" ? firstChoice.finish_reason : null,
       ...(usage ? { usage } : {})
     };
   },

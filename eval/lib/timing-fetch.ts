@@ -13,7 +13,7 @@ export function installTimingFetch(
   const original = globalThis.fetch;
   let requestIndex = 0;
 
-  const timedFetch: typeof fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const timedFetch: typeof fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const index = requestIndex++;
     const url =
       typeof input === "string"
@@ -62,7 +62,7 @@ export function installTimingFetch(
         throw error;
       }
     );
-  }) as typeof fetch;
+  };
 
   globalThis.fetch = timedFetch;
 

@@ -16,6 +16,8 @@ import {
   formatLiveCloseDiagnostics,
   encodeBase64Bytes,
   encodeFloat32ToPcmS16LE,
+  isMossLiveClientAction,
+  isMossLiveServerEvent,
   packTaggedBinary,
   parseMossServerJsonEvent,
   resampleMonoFloat32,
@@ -53,9 +55,28 @@ describe("moss-live-protocol binary framing & base64 transport", () => {
     expect(t3?.tag).toBe(MossBinaryTag.ScreenJpeg);
   });
 
-  it("returns null for frames smaller than 1 byte", () => {
+  it("returns null for frames smaller than 1 byte or with unknown tag byte", () => {
     const emptyBuffer = new Uint8Array([]).buffer;
     expect(unpackTaggedBinary(emptyBuffer)).toBeNull();
+    expect(unpackTaggedBinary(new Uint8Array([0x03, 1, 2]).buffer)).toBeNull();
+    expect(unpackTaggedBinary(new Uint8Array([0xff, 1, 2]).buffer)).toBeNull();
+  });
+
+  it("validates port client actions and server events at the boundary", () => {
+    expect(isMossLiveClientAction(null)).toBe(false);
+    expect(isMossLiveClientAction([])).toBe(false);
+    expect(isMossLiveClientAction({ action: "unknown" })).toBe(false);
+    expect(isMossLiveClientAction({ action: "audio" })).toBe(false);
+    expect(isMossLiveClientAction({ action: "delegation_result", delegationId: "d1", status: "bad", content: "" })).toBe(false);
+    expect(isMossLiveClientAction({ action: "start", providerType: "moss-live" })).toBe(true);
+    expect(isMossLiveClientAction({ action: "audio", pcmBase64: "AAAA" })).toBe(true);
+
+    expect(isMossLiveServerEvent(null)).toBe(false);
+    expect(isMossLiveServerEvent({ type: "unknown" })).toBe(false);
+    expect(isMossLiveServerEvent({ type: "video_configured", video: null })).toBe(false);
+    expect(isMossLiveServerEvent({ type: "tool_call", call: { name: "seek" } })).toBe(false);
+    expect(isMossLiveServerEvent({ type: "connected", sessionId: "s1" })).toBe(true);
+    expect(isMossLiveServerEvent({ type: "tool_error", error: "timeout", callId: "c1" })).toBe(true);
   });
 
   it("encodes and decodes base64 bytes losslessly across full 0..255 range", () => {

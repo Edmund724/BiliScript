@@ -4,18 +4,75 @@ import { buildSubtitleSourceKey } from "./source-key.js";
 import type { SubtitleTrack } from "../bilibili/video-api.js";
 import type { SubtitleTrackCandidate } from "./selection.js";
 import type { SubtitleBodyItem } from "../ai/types.js";
+import type { SubtitleWord } from "../shared/video-dto.js";
 
-export function normalizeSubtitleItems(items: unknown): SubtitleBodyItem[] {
-  return (Array.isArray(items) ? items : []).filter(
-    (item): item is SubtitleBodyItem =>
-      Boolean(item) && String((item as { content?: unknown })?.content ?? "").trim().length > 0
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseOptionalFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function isSubtitleWord(value: unknown): value is SubtitleWord {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const { word, text, start, end, startMs, endMs } = value;
+  return (
+    (word === undefined || typeof word === "string") &&
+    (text === undefined || typeof text === "string") &&
+    (start === undefined || (typeof start === "number" && Number.isFinite(start))) &&
+    (end === undefined || (typeof end === "number" && Number.isFinite(end))) &&
+    (startMs === undefined || (typeof startMs === "number" && Number.isFinite(startMs))) &&
+    (endMs === undefined || (typeof endMs === "number" && Number.isFinite(endMs)))
   );
 }
 
+export function normalizeSubtitleItems(items: unknown): SubtitleBodyItem[] {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+  const normalized: SubtitleBodyItem[] = [];
+  for (const item of items) {
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    if (typeof item.content !== "string" || item.content.trim().length === 0) {
+      continue;
+    }
+    const from = parseOptionalFiniteNumber(item.from) ?? 0;
+    const to = parseOptionalFiniteNumber(item.to) ?? from;
+    const words = Array.isArray(item.words) ? item.words.filter(isSubtitleWord) : undefined;
+    normalized.push({
+      from,
+      to,
+      content: item.content,
+      ...(words && words.length > 0 ? { words } : {})
+    });
+  }
+  return normalized;
+}
+
 function chapterOutlineText(chapterOutline: unknown): string {
-  return Array.isArray(chapterOutline)
-    ? chapterOutline.map((item) => `${Number(item?.seconds) || 0}|${String(item?.title ?? "")}`).join("\n")
-    : "";
+  if (!Array.isArray(chapterOutline)) {
+    return "";
+  }
+  return chapterOutline
+    .map((item) => {
+      if (!isPlainObject(item)) {
+        return "0|";
+      }
+      return `${Number(item.seconds) || 0}|${String(item.title ?? "")}`;
+    })
+    .join("\n");
 }
 
 export interface SubtitleSignatureInput {
@@ -47,12 +104,12 @@ function measureSubtitleBody(body: unknown): BodySignatureMetrics {
   let firstFrom = 0;
   let lastTo = 0;
   for (const item of normalizeSubtitleItems(items)) {
-    const content = String(item?.content ?? "").trim();
+    const content = item.content.trim();
     if (!content) continue;
     if (count === 0) {
-      firstFrom = Math.max(0, Math.floor(Number(item?.from) || 0));
+      firstFrom = Math.max(0, Math.floor(item.from));
     }
-    lastTo = Math.max(0, Math.floor(Number(item?.to) || Number(item?.from) || 0));
+    lastTo = Math.max(0, Math.floor(item.to || item.from));
     totalChars += content.length;
     count += 1;
   }

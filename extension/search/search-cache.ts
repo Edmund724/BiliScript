@@ -43,21 +43,34 @@ export function searchCacheKey(query: unknown): string {
   return HASH_LANES.map(({ seed, prime }) => hash32(normalized, seed, prime)).join("");
 }
 
-function isCacheEntry(value: unknown): value is SearchCacheEntry {
-  const entry = value as SearchCacheEntry | null | undefined;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNormalizedSearchResult(value: unknown): value is NormalizedSearchResult {
   return (
-    !!entry &&
-    typeof entry === "object" &&
-    Array.isArray(entry.results) &&
-    typeof entry.platform === "string" &&
-    Number.isFinite(entry.ts)
+    isPlainObject(value) &&
+    typeof value.title === "string" &&
+    typeof value.url === "string" &&
+    typeof value.snippet === "string"
+  );
+}
+
+function isCacheEntry(value: unknown): value is SearchCacheEntry {
+  return (
+    isPlainObject(value) &&
+    Array.isArray(value.results) &&
+    value.results.every(isNormalizedSearchResult) &&
+    typeof value.platform === "string" &&
+    typeof value.ts === "number" &&
+    Number.isFinite(value.ts)
   );
 }
 
 function readCacheMap(raw: unknown): SearchCacheMap {
   const map: SearchCacheMap = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return map;
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  if (!isPlainObject(raw)) return map;
+  for (const [key, value] of Object.entries(raw)) {
     if (isCacheEntry(value)) map[key] = value;
   }
   return map;
@@ -72,13 +85,13 @@ function normalizeCacheMap(map: SearchCacheMap, now: number): SearchCacheMap {
 
 export async function getSearchCacheEntry(query: unknown): Promise<SearchCacheEntry | null> {
   const key = searchCacheKey(query);
-  let raw: Record<string, unknown> | null = null;
+  let raw: unknown = null;
   try {
-    raw = (await chrome.storage.local.get(SEARCH_CACHE_KEY)) as Record<string, unknown>;
+    raw = await chrome.storage.local.get(SEARCH_CACHE_KEY);
   } catch {
     return null;
   }
-  const entry = readCacheMap(raw?.[SEARCH_CACHE_KEY])[key];
+  const entry = readCacheMap(isPlainObject(raw) ? raw[SEARCH_CACHE_KEY] : undefined)[key];
   if (!entry) return null;
   return Date.now() - entry.ts < SEARCH_CACHE_TTL_MS ? entry : null;
 }
@@ -90,8 +103,8 @@ export async function putSearchCacheEntry(
   const key = searchCacheKey(query);
   const now = Date.now();
   try {
-    const raw = (await chrome.storage.local.get(SEARCH_CACHE_KEY)) as Record<string, unknown>;
-    const map = readCacheMap(raw?.[SEARCH_CACHE_KEY]);
+    const raw: unknown = await chrome.storage.local.get(SEARCH_CACHE_KEY);
+    const map = readCacheMap(isPlainObject(raw) ? raw[SEARCH_CACHE_KEY] : undefined);
     map[key] = {
       results: Array.isArray(value?.results) ? value.results : [],
       platform: String(value?.platform ?? ""),

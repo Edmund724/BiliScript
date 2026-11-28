@@ -66,14 +66,8 @@ import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js";
 import { isSwKeepalivePort } from "../ai/sw-keepalive.js";
 import { bgFetchJson, isBiliUrl } from "../bilibili/gateway-core.js";
-import {
-  createHostPermissionHandlers,
-  type PermissionGrantWindowsAdapter
-} from "../core/host-permission-handlers.js";
-import {
-  createDownloadNoteArtifactHandler,
-  type DownloadsApiLike
-} from "../core/download-handler.js";
+import { createHostPermissionHandlers } from "../core/host-permission-handlers.js";
+import { createDownloadNoteArtifactHandler } from "../core/download-handler.js";
 import { createContentStyleHandlers } from "../core/content-style-handlers.js";
 import { createContentChunkHandlers } from "../core/content-chunk-handlers.js";
 import { createYoutubeScriptingHandlers } from "../core/youtube-scripting-handlers.js";
@@ -203,11 +197,11 @@ const hostPermissionHandlers = createHostPermissionHandlers({
     return chrome.permissions;
   },
   get windows() {
-    return (chrome as unknown as { windows?: PermissionGrantWindowsAdapter }).windows;
+    return chrome.windows;
   },
   getRuntimeUrl: (path) => chrome.runtime.getURL(path),
   get runtimeId() {
-    return (chrome.runtime as unknown as { id?: string } | undefined)?.id;
+    return chrome.runtime?.id;
   }
 });
 
@@ -216,7 +210,7 @@ const handleDownloadNoteArtifact = createDownloadNoteArtifactHandler({
     return chrome.permissions;
   },
   get downloads() {
-    return (chrome as unknown as { downloads?: DownloadsApiLike }).downloads;
+    return chrome.downloads;
   }
 });
 
@@ -596,8 +590,7 @@ const messageHandlerTable = {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   await runOnInstalled(details, {
-    installReason:
-      (chrome.runtime as unknown as { OnInstalledReason?: { INSTALL?: string } }).OnInstalledReason?.INSTALL ?? "install",
+    installReason: chrome.runtime.OnInstalledReason?.INSTALL ?? "install",
     getURL: (path) => chrome.runtime.getURL(path),
     createTab: (createProperties) => chrome.tabs.create(createProperties),
     logWarn,

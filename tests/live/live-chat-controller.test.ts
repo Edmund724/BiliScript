@@ -2017,4 +2017,20 @@ describe("LiveChatController 音色选择", () => {
       expect((getProviders()[0] as { voiceId?: string })?.voiceId).toBeUndefined();
     });
   });
+
+  it("忽略畸形后端端口事件（null/缺失嵌套字段），不中断已连接会话", async () => {
+    const { controller, fakePort, showNotice } = setupVoiceController("voice-1");
+    await controller.refreshTarget();
+    await controller.start();
+    fakePort.simulateMessage({ type: "connected" });
+
+    fakePort.simulateMessage(null);
+    fakePort.simulateMessage("bad");
+    fakePort.simulateMessage({ type: "video_configured", video: null });
+    fakePort.simulateMessage({ type: "tool_status", event: null });
+    fakePort.simulateMessage({ type: "tool_call", call: null });
+
+    expect(controller.getState()).toBe("connected");
+    expect(showNotice).not.toHaveBeenCalled();
+  });
 });

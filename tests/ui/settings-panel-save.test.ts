@@ -212,7 +212,7 @@ describe("设置项即时保存与生效", () => {
   });
 
   it("storage.onChanged 单键部分变更时只同步在场键，不因 asrAutoFallback 缺席而抛错", async () => {
-    const addListenerCalls: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const addListenerCalls: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       addListenerCalls.push(fn);
     });
@@ -355,7 +355,7 @@ describe("对话与伴看偏好同源读写", () => {
   });
 
   it("跨标签页外部变更即时刷新七项控件", async () => {
-    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((listener) => {
       listeners.push(listener);
     });
@@ -585,7 +585,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
   });
 
   it("单次 sync 存储事件跨标量、Agent Bridge 与 AI 模型三路分发并刷新总览摘要", async () => {
-    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       listeners.push(fn);
     });
@@ -641,7 +641,7 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
   });
 
   it("disposeReaderSettingsPanel 清空缓存并卸载外部同步，后续变更不再写旧宿主也不发 IPC", async () => {
-    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       listeners.push(fn);
     });

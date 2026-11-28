@@ -5,6 +5,7 @@ import type { StorageArea } from "../../extension/chat/conversation-store.js";
 import {
   LIVE_TEXT_TOOL_TEXT_LIMITS,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
+  hasLiveTextToolHistoryKind,
   isLiveTextToolHistoryEntry
 } from "../../extension/live/live-text-tool-history.js";
 import {
@@ -218,5 +219,34 @@ describe("伴看文本工具历史留档", () => {
     expect(capped).toHaveLength(60);
     expect(capped[0].updatedAt).toBe(65);
     expect(capped.at(-1)?.updatedAt).toBe(6);
+  });
+
+  it("isLiveTextToolHistoryEntry 严格校验完整字段并拒绝缺损或摘要条目", () => {
+    const valid = normalizeConversations([
+      { kind: "live-text-tool", contextRef: VIDEO, records: [makeRecord()] }
+    ])[0];
+    expect(isLiveTextToolHistoryEntry(valid)).toBe(true);
+
+    expect(isLiveTextToolHistoryEntry(null)).toBe(false);
+    expect(isLiveTextToolHistoryEntry({ kind: "live-text-tool" })).toBe(false);
+    expect(hasLiveTextToolHistoryKind({ kind: "live-text-tool" })).toBe(true);
+    expect(
+      isLiveTextToolHistoryEntry({
+        ...valid,
+        records: "not-an-array"
+      })
+    ).toBe(false);
+    expect(
+      isLiveTextToolHistoryEntry({
+        ...valid,
+        records: [{ callId: "call-1", source: "bad", status: "completed" }]
+      })
+    ).toBe(false);
+    expect(
+      isLiveTextToolHistoryEntry({
+        ...valid,
+        contextRef: { bvid: "", cid: "123", pageIndex: 1, title: "t", url: "" }
+      })
+    ).toBe(false);
   });
 });

@@ -25,7 +25,7 @@ import {
 } from "./cache.js";
 import { acceptSecondarySubtitle } from "./commit.js";
 import { classifySubtitleTrack, findTrackByRef, toCanonicalTargetLangBcp47 } from "./selection.js";
-import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
+import type { SubtitleTrackOrigin, SubtitleWord } from "../shared/video-dto.js";
 import {
   buildSubtitleSourceKey,
   trackTranslatedSlotId,
@@ -258,17 +258,74 @@ export interface TranslatedTrackSession {
   flush(): Promise<void>;
 }
 
+function isSubtitleWord(value: unknown): value is SubtitleWord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  if ("word" in value && value.word !== undefined && typeof value.word !== "string") {
+    return false;
+  }
+  if ("text" in value && value.text !== undefined && typeof value.text !== "string") {
+    return false;
+  }
+  if (
+    "start" in value &&
+    value.start !== undefined &&
+    (typeof value.start !== "number" || !Number.isFinite(value.start))
+  ) {
+    return false;
+  }
+  if (
+    "end" in value &&
+    value.end !== undefined &&
+    (typeof value.end !== "number" || !Number.isFinite(value.end))
+  ) {
+    return false;
+  }
+  if (
+    "startMs" in value &&
+    value.startMs !== undefined &&
+    (typeof value.startMs !== "number" || !Number.isFinite(value.startMs))
+  ) {
+    return false;
+  }
+  if (
+    "endMs" in value &&
+    value.endMs !== undefined &&
+    (typeof value.endMs !== "number" || !Number.isFinite(value.endMs))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function isUsableSubtitleItem(item: unknown): item is SubtitleBodyItem {
-  const candidate = item as SubtitleBodyItem | null;
-  if (!candidate) {
+  if (typeof item !== "object" || item === null || Array.isArray(item)) {
     return false;
   }
-  const from = Number(candidate.from);
-  const to = Number(candidate.to);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+  if (!("from" in item) || !("to" in item) || !("content" in item)) {
     return false;
   }
-  return String(candidate.content ?? "").trim().length > 0;
+  if (
+    typeof item.from !== "number" ||
+    typeof item.to !== "number" ||
+    !Number.isFinite(item.from) ||
+    !Number.isFinite(item.to) ||
+    item.to <= item.from
+  ) {
+    return false;
+  }
+  if (typeof item.content !== "string" || item.content.trim().length === 0) {
+    return false;
+  }
+  if (
+    "words" in item &&
+    item.words !== undefined &&
+    (!Array.isArray(item.words) || !item.words.every(isSubtitleWord))
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function sortSubtitleItemsByFrom(items: readonly SubtitleBodyItem[]): SubtitleBodyItem[] {

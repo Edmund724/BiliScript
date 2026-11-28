@@ -3,6 +3,7 @@ import { resolveAdapter } from "./protocol-adapter.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeConnectionError } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
+import { logWarn } from "../shared/logging.js";
 
 function formatProbeSeamError(error: unknown): string {
   const err = error as { status?: unknown; overflow?: boolean; cause?: unknown; message?: string };
@@ -88,7 +89,7 @@ export async function testAiProviderConnection({ providerId, baseUrl, apiKey, mo
         resolvedProtocol = String(record?.protocol || "");
       }
     } catch (error) {
-      console.warn("读取已存平台 presetId/protocol 失败，按无 presetId 继续", error);
+      logWarn("[BILISCRIPT] 读取已存平台 presetId/protocol 失败，按无 presetId 继续", error);
     }
   }
   const resolvedApiKey = await aiProviderStore.resolveDraftApiKey(apiKey, providerId);

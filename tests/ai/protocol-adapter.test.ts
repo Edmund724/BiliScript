@@ -135,4 +135,39 @@ describe("listModels（模型列表拉取归 adapter）", () => {
   it("分发表键与词表叶完全一致（单源）", () => {
     expect(Object.keys(PROTOCOL_ADAPTERS).sort()).toEqual([...AI_PROTOCOLS].sort());
   });
+
+  it("openai：listModels 与 parseResponse 遇 null/非对象元素安全跳过不抛 TypeError", async () => {
+    const nullBodyFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => modelsJsonResponse(200, null));
+    await expect(
+      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", fetchImpl: nullBodyFetch })
+    ).resolves.toEqual({ ok: true, models: [] });
+
+    const mixedFetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      modelsJsonResponse(200, { data: [null, "bad", { id: "gpt-4o" }, { id: {} }] })
+    );
+    await expect(
+      PROTOCOL_ADAPTERS.openai.listModels({ baseUrl: "https://api.example.com", fetchImpl: mixedFetch })
+    ).resolves.toEqual({ ok: true, models: ["gpt-4o"] });
+
+    expect(PROTOCOL_ADAPTERS.openai.parseResponse(null)).toEqual({ content: "", toolCalls: [], finishReason: null });
+    expect(
+      PROTOCOL_ADAPTERS.openai.parseResponse({
+        choices: [
+          {
+            message: {
+              content: "ok",
+              tool_calls: [null, "bad", { id: "tc_1", function: { name: "web_search", arguments: '{"query":"q"}' } }]
+            },
+            finish_reason: "tool_calls"
+          }
+        ]
+      })
+    ).toEqual({
+      content: "ok",
+      toolCalls: [
+        { id: "tc_1", type: "function", function: { name: "web_search", arguments: '{"query":"q"}' } }
+      ],
+      finishReason: "tool_calls"
+    });
+  });
 });

@@ -126,7 +126,7 @@ describe("live/live-audio-settings 同源持久化与同步", () => {
   });
 
   it("跨标签页变更按整数百分比与离散档位比对防浮点乒乓，退订后不再接收同页或外部变更", async () => {
-    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((listener) => {
       listeners.push(listener);
     });

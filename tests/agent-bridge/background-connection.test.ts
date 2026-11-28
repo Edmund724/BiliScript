@@ -261,6 +261,9 @@ describe("Agent Bridge 连接", () => {
     ws.open();
 
     ws.receive("{not-json");
+    ws.receive("null");
+    ws.receive("123");
+    ws.receive("[]");
     ws.receive(JSON.stringify({ type: "ping" }));
     ws.receive(JSON.stringify({ type: "request", id: "req-1", command: "tabs", options: { tabId: 3 } }));
     ws.receive(JSON.stringify({ type: "request", id: "req-2", command: "bad" }));

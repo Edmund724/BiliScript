@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, type Settings } from "./defaults.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { withTimeout } from "../shared/error-helpers.js";
+import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
+import { logWarn } from "../shared/logging.js";
 
 export async function getSettings(timeoutMs = 5000): Promise<Settings> {
   try {
@@ -14,7 +15,7 @@ export async function getSettings(timeoutMs = 5000): Promise<Settings> {
     }
     return { ...DEFAULT_SETTINGS, ...(response.settings || {}) };
   } catch (error) {
-    console.warn("[BILISCRIPT] getSettings fallback to defaults", (error as Error | undefined)?.message);
+    logWarn("[BILISCRIPT] getSettings fallback to defaults", getErrorMessage(error));
     return { ...DEFAULT_SETTINGS };
   }
 }

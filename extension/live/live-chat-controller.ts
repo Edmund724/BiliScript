@@ -3,6 +3,7 @@ import {
   formatLiveCloseDiagnostics,
   encodeBase64Bytes,
   isLiveRoomContext,
+  isMossLiveServerEvent,
   resolveGeminiLiveWsUrl,
   resolveMossLivePermissionOrigins,
   resolveMossLiveWsUrl,
@@ -20,6 +21,7 @@ import {
   type LiveProvider
 } from "./live-provider-store.js";
 import type { LiveFailureKind } from "./live-session-tracker.js";
+import type { LiveSessionPrepareResponse } from "../shared/messaging-protocol.js";
 import {
   isOfficialAiCredentialEndpoint,
   queryAiCredentialKey,
@@ -859,7 +861,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       return false;
     }
 
-    let prepResp: any;
+    let prepResp: LiveSessionPrepareResponse;
     try {
       prepResp = await sendRuntimeMessage({ type: "live-session-prepare", sessionId });
     } catch (error) {
@@ -994,9 +996,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
     port.onMessage.addListener((rawMsg: unknown) => {
       if (generation !== currentGeneration) return;
-
-      const msg = rawMsg as MossLiveServerEvent;
-      if (!msg) return;
+      if (!isMossLiveServerEvent(rawMsg)) return;
+      const msg = rawMsg;
 
       if (msg.type === "session_attached") {
         if (msg.sessionId) {

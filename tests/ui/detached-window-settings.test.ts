@@ -37,7 +37,7 @@ afterEach(() => {
 describe("detachedWindowMode 设置控件与偏好重置", () => {
   it("在「阅读器与播放器」渲染并回填当前值，切换选项保存至 sync 且受外部变更同步", async () => {
     const addListenerCalls: Array<
-      (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
+      (changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void
     > = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       addListenerCalls.push(fn);

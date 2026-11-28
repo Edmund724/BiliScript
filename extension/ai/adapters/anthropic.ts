@@ -12,11 +12,15 @@ function extractSystem(messages: ChatMessage[]): { system: string | undefined; r
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function parseToolInput(rawArguments: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(rawArguments);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+    if (isPlainObject(parsed)) {
+      return parsed;
     }
   } catch {}
   return { query: rawArguments };
@@ -138,18 +142,9 @@ function mapStopReason(reason: string): string {
   }
 }
 
-interface AnthropicStreamEvent {
-  type?: string;
-  index?: number;
-  message?: { usage?: unknown };
-  usage?: unknown;
-  delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string };
-  error?: { type?: string; message?: string };
-  content_block?: { type?: string; id?: string; name?: string; thinking?: string; signature?: string; data?: string };
-}
-
 function usageTokenCount(container: unknown, field: "input_tokens" | "output_tokens"): number | undefined {
-  const value = (container as Record<string, unknown> | null | undefined)?.[field];
+  if (!isPlainObject(container)) return undefined;
+  const value = container[field];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
@@ -228,12 +223,14 @@ export const anthropicAdapter: ProtocolAdapter = {
 
   extractErrorDetail(bodyText: string): string {
     try {
-      const parsed = JSON.parse(bodyText) as { error?: { type?: unknown; message?: unknown } };
-      const type = typeof parsed.error?.type === "string" ? parsed.error.type : "";
-      const message = typeof parsed.error?.message === "string" ? parsed.error.message : "";
-      if (type && message) return `${type}: ${message}`;
-      if (message) return message;
-      if (type) return type;
+      const parsed: unknown = JSON.parse(bodyText);
+      if (isPlainObject(parsed) && isPlainObject(parsed.error)) {
+        const type = typeof parsed.error.type === "string" ? parsed.error.type : "";
+        const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
+        if (type && message) return `${type}: ${message}`;
+        if (message) return message;
+        if (type) return type;
+      }
     } catch {}
     return bodyText;
   },
@@ -266,40 +263,45 @@ export const anthropicAdapter: ProtocolAdapter = {
         const data = line.slice(5).trim();
         if (!data) continue;
 
-        let event: AnthropicStreamEvent;
+        let parsed: unknown;
         try {
-          event = JSON.parse(data) as AnthropicStreamEvent;
+          parsed = JSON.parse(data);
         } catch {
           continue;
         }
-        switch (event.type) {
+        if (!isPlainObject(parsed)) continue;
+        const eventType = typeof parsed.type === "string" ? parsed.type : "";
+        const index = typeof parsed.index === "number" && Number.isFinite(parsed.index) ? parsed.index : 0;
+
+        switch (eventType) {
           case "content_block_start": {
-            const index = event.index ?? 0;
-            if (event.content_block?.type === "tool_use") {
+            const contentBlock = isPlainObject(parsed.content_block) ? parsed.content_block : null;
+            if (contentBlock?.type === "tool_use") {
               fragments.set(index, {
-                id: event.content_block.id ?? "",
-                name: event.content_block.name ?? "",
+                id: typeof contentBlock.id === "string" ? contentBlock.id : "",
+                name: typeof contentBlock.name === "string" ? contentBlock.name : "",
                 args: ""
               });
-            } else if (event.content_block?.type === "thinking") {
-              const initialThinking = typeof event.content_block.thinking === "string" ? event.content_block.thinking : "";
-              const initialSignature = typeof event.content_block.signature === "string" ? event.content_block.signature : "";
+            } else if (contentBlock?.type === "thinking") {
+              const initialThinking = typeof contentBlock.thinking === "string" ? contentBlock.thinking : "";
+              const initialSignature = typeof contentBlock.signature === "string" ? contentBlock.signature : "";
               thinkingFragments.set(index, { type: "thinking", thinking: initialThinking, signature: initialSignature });
               if (initialThinking) {
                 ctx.onEvent?.({ type: "reasoning", data: initialThinking });
               }
-            } else if (event.content_block?.type === "redacted_thinking" && typeof event.content_block.data === "string" && event.content_block.data) {
-              thinkingFragments.set(index, { type: "redacted_thinking", data: event.content_block.data });
+            } else if (contentBlock?.type === "redacted_thinking" && typeof contentBlock.data === "string" && contentBlock.data) {
+              thinkingFragments.set(index, { type: "redacted_thinking", data: contentBlock.data });
             }
             break;
           }
           case "content_block_delta": {
-            const index = event.index ?? 0;
-            if (event.delta?.type === "text_delta") {
-              content += event.delta.text ?? "";
-              ctx.onEvent?.({ type: "token", data: event.delta.text ?? "" });
-            } else if (event.delta?.type === "thinking_delta") {
-              const chunk = event.delta.thinking ?? "";
+            const delta = isPlainObject(parsed.delta) ? parsed.delta : null;
+            if (delta?.type === "text_delta") {
+              const chunk = typeof delta.text === "string" ? delta.text : "";
+              content += chunk;
+              ctx.onEvent?.({ type: "token", data: chunk });
+            } else if (delta?.type === "thinking_delta") {
+              const chunk = typeof delta.thinking === "string" ? delta.thinking : "";
               ctx.onEvent?.({ type: "reasoning", data: chunk });
               const existing = thinkingFragments.get(index);
               if (existing?.type === "thinking") {
@@ -307,36 +309,42 @@ export const anthropicAdapter: ProtocolAdapter = {
               } else if (!existing) {
                 thinkingFragments.set(index, { type: "thinking", thinking: chunk, signature: "" });
               }
-            } else if (event.delta?.type === "signature_delta") {
-              const sigChunk = event.delta.signature ?? "";
+            } else if (delta?.type === "signature_delta") {
+              const sigChunk = typeof delta.signature === "string" ? delta.signature : "";
               const existing = thinkingFragments.get(index);
               if (existing?.type === "thinking") {
                 existing.signature += sigChunk;
               } else if (!existing) {
                 thinkingFragments.set(index, { type: "thinking", thinking: "", signature: sigChunk });
               }
-            } else if (event.delta?.type === "input_json_delta") {
+            } else if (delta?.type === "input_json_delta") {
               const existing = fragments.get(index) || { id: "", name: "", args: "" };
-              existing.args += event.delta.partial_json ?? "";
+              existing.args += typeof delta.partial_json === "string" ? delta.partial_json : "";
               fragments.set(index, existing);
             }
             break;
           }
           case "message_delta": {
-            if (typeof event.delta?.stop_reason === "string" && event.delta.stop_reason) {
-              finishReason = mapStopReason(event.delta.stop_reason);
+            const delta = isPlainObject(parsed.delta) ? parsed.delta : null;
+            if (typeof delta?.stop_reason === "string" && delta.stop_reason) {
+              finishReason = mapStopReason(delta.stop_reason);
             }
-            const outputTokens = usageTokenCount(event.usage, "output_tokens");
+            const outputTokens = usageTokenCount(parsed.usage, "output_tokens");
             if (outputTokens != null) usage = { ...usage, outputTokens };
             break;
           }
           case "message_start": {
-            const inputTokens = usageTokenCount(event.message?.usage, "input_tokens");
+            const message = isPlainObject(parsed.message) ? parsed.message : null;
+            const inputTokens = usageTokenCount(message?.usage, "input_tokens");
             if (inputTokens != null) usage = { ...usage, inputTokens };
             break;
           }
-          case "error":
-            throw new Error(`[anthropic] ${event.error?.type ?? "error"}: ${event.error?.message ?? ""}`);
+          case "error": {
+            const err = isPlainObject(parsed.error) ? parsed.error : null;
+            const errType = typeof err?.type === "string" ? err.type : "error";
+            const errMessage = typeof err?.message === "string" ? err.message : "";
+            throw new Error(`[anthropic] ${errType}: ${errMessage}`);
+          }
         }
       }
     }
@@ -365,24 +373,15 @@ export const anthropicAdapter: ProtocolAdapter = {
   },
 
   parseResponse(json: unknown): DrainResult {
-    const data = json as {
-      content?: Array<{
-        type?: string;
-        text?: string;
-        thinking?: string;
-        signature?: string;
-        data?: string;
-        id?: string;
-        name?: string;
-        input?: unknown;
-      }>;
-      stop_reason?: unknown;
-      usage?: unknown;
-    };
+    if (!isPlainObject(json)) {
+      return { content: "", toolCalls: [], finishReason: null };
+    }
     let content = "";
     const toolCalls: ChatToolCall[] = [];
     const thinkingBlocks: ThinkingBlock[] = [];
-    for (const block of data.content ?? []) {
+    const rawContent = Array.isArray(json.content) ? json.content : [];
+    for (const block of rawContent) {
+      if (!isPlainObject(block)) continue;
       if (block.type === "text" && typeof block.text === "string") {
         content += block.text;
       } else if (block.type === "thinking" && typeof block.thinking === "string" && typeof block.signature === "string" && block.signature) {
@@ -393,15 +392,15 @@ export const anthropicAdapter: ProtocolAdapter = {
         toolCalls.push({
           id: typeof block.id === "string" && block.id ? block.id : `tool_call_${toolCalls.length}`,
           type: "function" as const,
-          function: { name: block.name ?? "", arguments: JSON.stringify(block.input ?? {}) }
+          function: { name: typeof block.name === "string" ? block.name : "", arguments: JSON.stringify(block.input ?? {}) }
         });
       }
     }
-    const usage = usageFromContainer(data.usage);
+    const usage = usageFromContainer(json.usage);
     return {
       content,
       toolCalls,
-      finishReason: typeof data.stop_reason === "string" && data.stop_reason ? mapStopReason(data.stop_reason) : null,
+      finishReason: typeof json.stop_reason === "string" && json.stop_reason ? mapStopReason(json.stop_reason) : null,
       ...(usage ? { usage } : {}),
       ...(thinkingBlocks.length ? { thinkingBlocks } : {})
     };

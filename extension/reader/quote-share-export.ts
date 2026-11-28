@@ -5,6 +5,7 @@ import {
   getOpenerWindow,
 } from "../shared/active-host.js";
 import { isBlobLike } from "../shared/cross-doc.js";
+import { logWarn } from "../shared/logging.js";
 
 export type QuotePatternId = "none" | "rays" | "contours" | "soundwaves" | "dots" | "lens";
 
@@ -986,7 +987,7 @@ export async function copyQuoteCardBlobToClipboard(
     }
   }
   if (lastError !== undefined) {
-    console.warn("[quote-share-export] clipboard.write failed:", lastError);
+    logWarn("[quote-share-export] clipboard.write failed:", lastError);
   }
   return false;
 }

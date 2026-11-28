@@ -13,7 +13,7 @@ import type { ChapterItem, HotComment, ImagePart, ThinkingBlock } from "./types.
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import type { ChatSessionMessage, OrdinaryConversation } from "../chat/conversation-types.js";
 import {
-  isLiveTextToolHistoryEntry,
+  hasLiveTextToolHistoryKind,
   normalizeLiveTextToolHistoryEntry,
   type LiveTextToolHistoryEntry
 } from "../live/live-text-tool-history.js";
@@ -129,7 +129,7 @@ export function normalizeConversations(
   }
   const sorted = value
     .map((item) => {
-      if (isLiveTextToolHistoryEntry(item)) {
+      if (hasLiveTextToolHistoryKind(item)) {
         return normalizeLiveTextToolHistoryEntry(item);
       }
       const messages = Array.isArray(item?.messages)
@@ -349,7 +349,7 @@ export function doesConversationMatchCurrentContext(
   currentRef: AiContext | null | undefined,
   targetContextKey = ""
 ): boolean {
-  if (!conversation || isLiveTextToolHistoryEntry(conversation)) {
+  if (!conversation || hasLiveTextToolHistoryKind(conversation)) {
     return false;
   }
   const normalizedConversationKey = resolveConversationStorageKey(

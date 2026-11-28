@@ -1,5 +1,6 @@
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { argv, env, exit } from "node:process";
 
 import { transcribe as adapterTranscribe } from "../extension/asr/adapters/openai-transcriptions.js";
 import { createTranscriptionEngine } from "../extension/asr/engine.js";
@@ -25,7 +26,7 @@ const DEFAULT_INLINE_TIMESTAMP_PATTERNS: string[] = [
 
 const RUN_GAP_MS = 300;
 
-interface EvalConfig {
+type EvalConfig = {
   models: string[];
   runsPerModel: number;
   chunkSeconds: number;
@@ -35,6 +36,14 @@ interface EvalConfig {
   inlineTimestampPatterns: string[];
   requestGapMs: number;
   audioSeconds?: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function loadConfig(configPath: string): EvalConfig {
@@ -42,12 +51,12 @@ function loadConfig(configPath: string): EvalConfig {
   try {
     raw = JSON.parse(readFileSync(configPath, "utf8"));
   } catch (error) {
-    throw new Error(`无法读取配置文件 ${configPath}：${(error as Error).message}`);
+    throw new Error(`无法读取配置文件 ${configPath}：${errorMessage(error)}`);
   }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new Error("配置文件内容必须是 JSON 对象");
   }
-  const cfg = raw as Record<string, unknown>;
+  const cfg = raw;
 
   if (!Array.isArray(cfg.models) || cfg.models.length === 0) {
     throw new Error("配置缺少 models（非空字符串数组）：要评测的模型名单");
@@ -87,7 +96,7 @@ function loadConfig(configPath: string): EvalConfig {
     try {
       new RegExp(pattern);
     } catch (error) {
-      throw new Error(`配置 inlineTimestampPatterns 中的正则不合法 "${pattern}"：${(error as Error).message}`);
+      throw new Error(`配置 inlineTimestampPatterns 中的正则不合法 "${pattern}"：${errorMessage(error)}`);
     }
   }
 
@@ -153,35 +162,43 @@ async function evalModel(
 
   for (let runIndex = 0; runIndex < config.runsPerModel; runIndex += 1) {
     const sliceStart = records.length;
-    let firstSuccessChunk: ModelSample | null = null;
+    const firstSuccess: { sample: ModelSample | null } = { sample: null };
+    const provider: AsrProvider = {
+      id: `eval:${model}`,
+      presetId: "custom",
+      name: model,
+      type: "openai-transcriptions",
+      baseUrl: config.baseUrl,
+      model,
+      supportsTimestamps: true,
+      enabled: true,
+      apiKey,
+      language: "auto"
+    };
 
-    const transcribe = async (chunk: TranscribeChunk & Partial<PcmChunk>, ctx: { onProgress: () => void }) =>
+    const transcribe = async (chunk: TranscribeChunk, ctx: { onProgress: () => void }) =>
       adapterTranscribe({
-        wavBlob: (chunk as PcmChunk).blob,
-        startSec: (chunk as PcmChunk).startSec,
+        wavBlob: chunk.wavBlob,
+        startSec: chunk.startSec,
         durationSec: chunk.durationSec,
-        provider: {
-          baseUrl: config.baseUrl,
-          model,
-          apiKey,
-          language: "auto"
-        } as AsrProvider,
+        provider,
         onProgress: ctx.onProgress
       });
 
     const engine = createTranscriptionEngine({
       transcribe,
       concurrency: ASR_CONCURRENCY,
-      onChunkResult: (chunk, result) => {
-        if (!firstSuccessChunk && typeof result?.text === "string") {
-          firstSuccessChunk = { text: result.text, segments: result.segments };
+      onChunkResult: (_chunk, result) => {
+        if (!firstSuccess.sample && typeof result?.text === "string") {
+          firstSuccess.sample = { text: result.text, segments: result.segments };
         }
       }
     });
 
     const t0 = performance.now();
-    for (const chunk of chunks) {
-      engine.push({ index: chunk.startSec, durationSec: chunk.durationSec, blob: chunk.blob, startSec: chunk.startSec } as TranscribeChunk);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      engine.push({ index: i, startSec: chunk.startSec, durationSec: chunk.durationSec, wavBlob: chunk.blob });
     }
     const summary: TranscriptionEngineSummary = await engine.close();
     const wallMs = performance.now() - t0;
@@ -202,8 +219,8 @@ async function evalModel(
       success
     });
 
-    if (firstSuccessChunk) {
-      sample = firstSuccessChunk as ModelSample;
+    if (firstSuccess.sample) {
+      sample = firstSuccess.sample;
     }
 
     console.log(
@@ -275,7 +292,7 @@ async function fetchAvailableModels(baseUrl: string, apiKey: string, wanted: str
       headers: { Authorization: `Bearer ${apiKey}` }
     });
   } catch (error) {
-    throw new Error(`拉取模型列表失败（${baseUrl}/models）：${(error as Error).message}`);
+    throw new Error(`拉取模型列表失败（${baseUrl}/models）：${errorMessage(error)}`);
   }
   if (!response.ok) {
     throw new Error(`拉取模型列表失败：${baseUrl}/models 返回 HTTP ${response.status}`);
@@ -284,7 +301,7 @@ async function fetchAvailableModels(baseUrl: string, apiKey: string, wanted: str
   try {
     body = await response.json();
   } catch (error) {
-    throw new Error(`模型列表响应不是合法 JSON：${(error as Error).message}`);
+    throw new Error(`模型列表响应不是合法 JSON：${errorMessage(error)}`);
   }
   return filterAvailableModels(body, wanted);
 }
@@ -302,30 +319,31 @@ function printSummaryTable(models: PerModelReport[]): void {
 }
 
 export async function main(): Promise<void> {
-  const configPath = process.argv[2] ? resolve(process.argv[2]) : resolve("eval/config.json");
+  const configPath = argv[2] ? resolve(argv[2]) : resolve("eval/config.json");
   const config = loadConfig(configPath);
 
-  const apiKey = String(process.env.SILICONFLOW_API_KEY || "").trim();
+  const apiKey = String(env.SILICONFLOW_API_KEY || "").trim();
   if (!apiKey) {
     console.error("错误：未设置环境变量 SILICONFLOW_API_KEY。请先执行 export SILICONFLOW_API_KEY=sk-...（key 不要写进代码或 git）。");
-    process.exit(1);
+    exit(1);
   }
 
   let audioBuffer: Uint8Array;
   try {
     audioBuffer = new Uint8Array(readFileSync(config.audioPath));
   } catch (error) {
-    console.error(`错误：无法读取音频文件 ${config.audioPath}：${(error as Error).message}`);
-    process.exit(1);
+    console.error(`错误：无法读取音频文件 ${config.audioPath}：${errorMessage(error)}`);
+    exit(1);
   }
   const allChunks = sliceWavToChunks(audioBuffer, config.chunkSeconds);
-  const chunks = config.audioSeconds === undefined ? allChunks : allChunks.filter((c) => c.startSec < config.audioSeconds!);
+  const audioSecondsLimit = config.audioSeconds;
+  const chunks = audioSecondsLimit === undefined ? allChunks : allChunks.filter((c) => c.startSec < audioSecondsLimit);
   if (chunks.length === 0) {
     console.error(`错误：音频切片结果为空，请确认 ${config.audioPath} 是标准 PCM WAV 文件。`);
-    process.exit(1);
+    exit(1);
   }
   const audioDurationSec = chunks.reduce((sum, c) => sum + c.durationSec, 0);
-  const scopeText = config.audioSeconds === undefined ? "全量" : `前 ${audioDurationSec.toFixed(0)} 秒（audioSeconds=${config.audioSeconds}）`;
+  const scopeText = audioSecondsLimit === undefined ? "全量" : `前 ${audioDurationSec.toFixed(0)} 秒（audioSeconds=${audioSecondsLimit}）`;
   console.log(`音频：${config.audioPath}（${scopeText}，约 ${audioDurationSec.toFixed(1)} 秒），切成 ${chunks.length} 片，每片 ${config.chunkSeconds} 秒。`);
 
   const realFetch = globalThis.fetch;
@@ -340,7 +358,7 @@ export async function main(): Promise<void> {
     }
     if (availableModels.length === 0) {
       console.error("错误：配置的模型没有一个在平台在线名单中，无法评测。");
-      process.exit(1);
+      exit(1);
     }
     console.log(`开始评测 ${availableModels.length} 个模型：${availableModels.join("、")}`);
 
@@ -357,7 +375,7 @@ export async function main(): Promise<void> {
         generatedAt: new Date().toISOString(),
         audioName: config.audioPath,
         audioDurationSec,
-        config: config as unknown as Record<string, unknown>
+        config
       }
     });
 
@@ -372,10 +390,10 @@ export async function main(): Promise<void> {
   }
 }
 
-const isCliEntry = process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href;
+const isCliEntry = argv[1] && import.meta.url === new URL(`file://${resolve(argv[1])}`).href;
 if (isCliEntry) {
   main().catch((error) => {
-    console.error(`评测失败：${(error as Error)?.message || error}`);
-    process.exit(1);
+    console.error(`评测失败：${errorMessage(error)}`);
+    exit(1);
   });
 }

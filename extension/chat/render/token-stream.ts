@@ -1,4 +1,5 @@
 import { getActiveReaderDocument } from "../../shared/active-host.js";
+import { logError } from "../../shared/logging.js";
 import {
   resolveNodeDocument,
   scheduleMigratingFrame,
@@ -180,7 +181,7 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
         fired = true;
         tokenFlushFrame = null;
         flush(node).catch((err: unknown) => {
-          console.error("[chat-runtime] 流式渲染 flush 失败：", err);
+          logError("[chat-runtime] 流式渲染 flush 失败：", err);
         });
       },
       { targetNode: node }

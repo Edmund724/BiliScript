@@ -11,7 +11,7 @@ import {
   type CreateConversationStoreDeps,
   type StorageArea
 } from "../../extension/chat/conversation-store.js";
-import { isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
+import { isLiveTextToolSummary, toConversationSummaryItem } from "../../extension/chat/conversation-types.js";
 import {
   persistLiveTextToolRecord,
   type LiveTextToolRecord
@@ -121,7 +121,7 @@ describe("伴看记录与普通会话共享历史事务", () => {
     expect(chatSessionState.currentConversationId).toBe(currentId);
     expect(chatSessionState.chatHistory).toEqual(currentHistory);
 
-    const liveEntry = chatSessionState.savedConversations.find(isLiveTextToolHistoryEntry);
+    const liveEntry = chatSessionState.savedConversations.find(isLiveTextToolSummary);
     expect(liveEntry).toBeDefined();
     reopened.store.applyById(liveEntry!.id);
     expect(chatSessionState.currentConversationId).toBe(currentId);
@@ -161,5 +161,36 @@ describe("伴看记录与普通会话共享历史事务", () => {
     expect(entries.some((entry) => entry.kind === "live-text-tool")).toBe(true);
     expect(entries.some((entry) => entry.kind !== "live-text-tool")).toBe(true);
     expect(chatSessionState.savedConversations).toHaveLength(2);
+  });
+
+  it("isLiveTextToolSummary 拒绝仅带 kind 标记的残缺对象，接受规范化后的摘要对象", () => {
+    expect(isLiveTextToolSummary(null)).toBe(false);
+    expect(isLiveTextToolSummary({ kind: "live-text-tool" })).toBe(false);
+    expect(
+      isLiveTextToolSummary({
+        id: "live:BV1test:1",
+        kind: "live-text-tool",
+        title: "t",
+        contextKey: "k",
+        contextTitle: "t",
+        contextUrl: "",
+        isVideoContext: true,
+        createdAt: 1,
+        updatedAt: 2,
+        messageCount: 0,
+        recordCount: 1,
+        hasImages: false,
+        contextRef: null
+      })
+    ).toBe(false);
+
+    const normalized = toConversationSummaryItem({
+      id: "live:BV1test:1",
+      kind: "live-text-tool",
+      title: "伴看会话",
+      messages: [],
+      records: []
+    });
+    expect(isLiveTextToolSummary(normalized)).toBe(true);
   });
 });

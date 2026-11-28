@@ -1,9 +1,11 @@
+import { getErrorMessage } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
-import type {
-  LiveProviderType,
-  MossLiveClientAction,
-  MossLiveServerEvent,
-  MossLiveSessionContext
+import {
+  isMossLiveClientAction,
+  type LiveProviderType,
+  type MossLiveClientAction,
+  type MossLiveServerEvent,
+  type MossLiveSessionContext
 } from "./moss-live-protocol.js";
 
 export interface MossLiveClientInstance<TAction = MossLiveClientAction> {
@@ -41,11 +43,10 @@ export function resetActiveLiveSessionForTests(): void {
 }
 
 export function attachMossLivePort<
-  TAction = MossLiveClientAction,
   TEvent = MossLiveServerEvent
 >(
   port: chrome.runtime.Port,
-  options: AttachMossLivePortOptions<TAction, TEvent>
+  options: AttachMossLivePortOptions<MossLiveClientAction, TEvent>
 ): { dispose: () => void } {
   const {
     loadClient,
@@ -59,7 +60,7 @@ export function attachMossLivePort<
 
   let disposed = false;
   let currentGeneration = 0;
-  let liveClient: MossLiveClientInstance<TAction> | null = null;
+  let liveClient: MossLiveClientInstance<MossLiveClientAction> | null = null;
   let latestVideoContext: MossLiveSessionContext | null = null;
 
   function cleanup(): void {
@@ -78,9 +79,8 @@ export function attachMossLivePort<
   }
 
   port.onMessage.addListener(async (rawMsg: unknown) => {
-    if (disposed) return;
-    const msg = rawMsg as MossLiveClientAction;
-    if (!msg) return;
+    if (disposed || !isMossLiveClientAction(rawMsg)) return;
+    const msg = rawMsg;
 
     if (msg.action === "start") {
       if (activeLiveSession && activeLiveSession.port !== port) {
@@ -128,12 +128,12 @@ export function attachMossLivePort<
         client.handleAction({
           ...msg,
           videoContext: latestVideoContext
-        } as unknown as TAction);
+        });
       } catch (error) {
         if (!disposed && generation === currentGeneration) {
           postMessage(port, {
             type: "error",
-            error: (error as Error)?.message || String(error)
+            error: getErrorMessage(error)
           });
         }
       }
@@ -151,7 +151,7 @@ export function attachMossLivePort<
       if (liveClient) {
         const active = liveClient;
         liveClient = null;
-        active.handleAction(msg as unknown as TAction);
+        active.handleAction(msg);
         currentGeneration += 1;
       } else {
         currentGeneration += 1;
@@ -160,7 +160,7 @@ export function attachMossLivePort<
       return;
     }
 
-    liveClient?.handleAction(msg as unknown as TAction);
+    liveClient?.handleAction(msg);
   });
 
   port.onDisconnect.addListener(() => {

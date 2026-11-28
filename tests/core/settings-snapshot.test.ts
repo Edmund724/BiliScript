@@ -225,7 +225,7 @@ describe("写后读失效：invalidate(存储键) 后重读拿新值", () => {
 });
 
 describe("onChanged 兜底：跨上下文/跨设备变更按键域失效", () => {
-  function fireOnChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string) {
+  function fireOnChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) {
     const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
     listener(changes, areaName);
   }

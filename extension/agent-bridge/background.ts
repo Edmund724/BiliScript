@@ -12,10 +12,22 @@ export interface AgentBridgeDeps {
 }
 
 interface WireRequest {
-  type?: unknown;
-  id?: unknown;
+  type: "request";
+  id: string;
   command?: unknown;
   options?: unknown;
+}
+
+function isWireRequest(value: unknown): value is WireRequest {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "type" in value &&
+    value.type === "request" &&
+    "id" in value &&
+    typeof value.id === "string"
+  );
 }
 
 function waitForSocket(active: WebSocket, closeWhenDone = false): Promise<boolean> {
@@ -123,18 +135,18 @@ export function createAgentBridge({ getConfig, router = createAgentBridgeCommand
     active.onmessage = (event) => {
       if (socket !== active) return;
       void (async () => {
-        let message: WireRequest;
+        let parsed: unknown;
         try {
-          message = JSON.parse(String(event.data)) as WireRequest;
+          parsed = JSON.parse(String(event.data));
         } catch {
           return;
         }
-        if (message.type !== "request" || typeof message.id !== "string") return;
+        if (!isWireRequest(parsed)) return;
         try {
-          const result = await router.execute(message.command, message.options);
-          if (socket === active) send({ type: "response", id: message.id, ok: true, result });
+          const result = await router.execute(parsed.command, parsed.options);
+          if (socket === active) send({ type: "response", id: parsed.id, ok: true, result });
         } catch (error) {
-          if (socket === active) send({ type: "response", id: message.id, ok: false, error: getErrorMessage(error) });
+          if (socket === active) send({ type: "response", id: parsed.id, ok: false, error: getErrorMessage(error) });
         }
       })();
     };

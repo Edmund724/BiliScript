@@ -32,6 +32,7 @@ import type {
   AgentBridgeFramesResult,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
+import type { LiveFailureKind } from "../live/live-session-tracker.js";
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -566,6 +567,7 @@ export type LiveSessionPrepareResponse = {
   liveLowBandwidth?: boolean;
   sessionId?: string;
   error?: string;
+  failureKind?: LiveFailureKind;
 };
 export type LiveSessionCleanupMessage = {
   type: "live-session-cleanup";

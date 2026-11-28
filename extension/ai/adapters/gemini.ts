@@ -36,16 +36,19 @@ export function mapGeminiFinishReason(reason: string): string {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export type GeminiErrorCategory = "quota" | "rate_limit" | "other";
 
 export function classifyGeminiError(bodyText: string): GeminiErrorCategory {
   try {
-    const parsed = JSON.parse(bodyText) as {
-      error?: { code?: unknown; message?: unknown; status?: unknown };
-    };
-    const code = Number(parsed.error?.code);
-    const status = String(parsed.error?.status || "");
-    const message = String(parsed.error?.message || "");
+    const parsed: unknown = JSON.parse(bodyText);
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.error)) return "other";
+    const code = Number(parsed.error.code);
+    const status = typeof parsed.error.status === "string" ? parsed.error.status : "";
+    const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
 
     const is429 = code === 429 || status === "RESOURCE_EXHAUSTED";
     if (is429) {
@@ -60,25 +63,24 @@ export function classifyGeminiError(bodyText: string): GeminiErrorCategory {
 
 export function extractGeminiErrorDetail(bodyText: string): string {
   try {
-    const parsed = JSON.parse(bodyText) as {
-      error?: { code?: unknown; message?: unknown; status?: unknown };
-    };
-    const status = typeof parsed.error?.status === "string" ? parsed.error.status : "";
-    const message = typeof parsed.error?.message === "string" ? parsed.error.message : "";
-    if (status && message) return `${status}: ${message}`;
-    if (message) return message;
-    if (status) return status;
+    const parsed: unknown = JSON.parse(bodyText);
+    if (isPlainObject(parsed) && isPlainObject(parsed.error)) {
+      const status = typeof parsed.error.status === "string" ? parsed.error.status : "";
+      const message = typeof parsed.error.message === "string" ? parsed.error.message : "";
+      if (status && message) return `${status}: ${message}`;
+      if (message) return message;
+      if (status) return status;
+    }
   } catch {}
   return bodyText;
 }
 
 export function parseGeminiUsage(metadata: unknown): ChatUsage | undefined {
-  if (!metadata || typeof metadata !== "object") return undefined;
-  const m = metadata as Record<string, unknown>;
-  const promptTokenCount = typeof m.promptTokenCount === "number" && Number.isFinite(m.promptTokenCount) ? m.promptTokenCount : 0;
-  const cachedContentTokenCount = typeof m.cachedContentTokenCount === "number" && Number.isFinite(m.cachedContentTokenCount) ? m.cachedContentTokenCount : 0;
-  const candidatesTokenCount = typeof m.candidatesTokenCount === "number" && Number.isFinite(m.candidatesTokenCount) ? m.candidatesTokenCount : 0;
-  const thoughtsTokenCount = typeof m.thoughtsTokenCount === "number" && Number.isFinite(m.thoughtsTokenCount) ? m.thoughtsTokenCount : undefined;
+  if (!isPlainObject(metadata)) return undefined;
+  const promptTokenCount = typeof metadata.promptTokenCount === "number" && Number.isFinite(metadata.promptTokenCount) ? metadata.promptTokenCount : 0;
+  const cachedContentTokenCount = typeof metadata.cachedContentTokenCount === "number" && Number.isFinite(metadata.cachedContentTokenCount) ? metadata.cachedContentTokenCount : 0;
+  const candidatesTokenCount = typeof metadata.candidatesTokenCount === "number" && Number.isFinite(metadata.candidatesTokenCount) ? metadata.candidatesTokenCount : 0;
+  const thoughtsTokenCount = typeof metadata.thoughtsTokenCount === "number" && Number.isFinite(metadata.thoughtsTokenCount) ? metadata.thoughtsTokenCount : undefined;
 
   const inputTokens = Math.max(0, promptTokenCount - cachedContentTokenCount);
   const outputTokens = candidatesTokenCount + (thoughtsTokenCount ?? 0);
@@ -430,30 +432,6 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
   return body;
 }
 
-interface GeminiStreamPart {
-  text?: unknown;
-  thought?: unknown;
-  thoughtSignature?: unknown;
-  functionCall?: {
-    id?: unknown;
-    name?: unknown;
-    args?: unknown;
-  };
-}
-
-interface GeminiStreamCandidate {
-  finishReason?: string;
-  content?: {
-    parts?: GeminiStreamPart[];
-  };
-}
-
-interface GeminiStreamChunk {
-  error?: unknown;
-  usageMetadata?: unknown;
-  candidates?: GeminiStreamCandidate[];
-}
-
 export async function drainGeminiSseStream(response: Response, ctx: DrainContext): Promise<DrainResult> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -473,14 +451,13 @@ export async function drainGeminiSseStream(response: Response, ctx: DrainContext
     const data = line.slice(5).trim();
     if (!data) return;
 
-    let parsed: GeminiStreamChunk;
+    let parsed: unknown;
     try {
-      const raw: unknown = JSON.parse(data);
-      if (!raw || typeof raw !== "object") return;
-      parsed = raw as GeminiStreamChunk;
+      parsed = JSON.parse(data);
     } catch {
       return;
     }
+    if (!isPlainObject(parsed)) return;
 
     if (parsed.error) {
       throw new Error(extractGeminiErrorDetail(JSON.stringify(parsed)));
@@ -493,12 +470,15 @@ export async function drainGeminiSseStream(response: Response, ctx: DrainContext
 
     if (Array.isArray(parsed.candidates)) {
       for (const candidate of parsed.candidates) {
-        if (candidate.finishReason) {
+        if (!isPlainObject(candidate)) continue;
+        if (typeof candidate.finishReason === "string" && candidate.finishReason) {
           finishReason = mapGeminiFinishReason(candidate.finishReason);
         }
-        const parts = candidate.content?.parts;
-        if (Array.isArray(parts)) {
+        const candidateContent = isPlainObject(candidate.content) ? candidate.content : null;
+        const parts = candidateContent && Array.isArray(candidateContent.parts) ? candidateContent.parts : null;
+        if (parts) {
           for (const part of parts) {
+            if (!isPlainObject(part)) continue;
             if (typeof part.thoughtSignature === "string") {
               thoughtSignature = part.thoughtSignature;
             }
@@ -506,10 +486,10 @@ export async function drainGeminiSseStream(response: Response, ctx: DrainContext
               if (typeof part.text === "string" && part.text) {
                 ctx.onEvent?.({ type: "reasoning", data: part.text });
               }
-            } else if (part.functionCall && typeof part.functionCall === "object") {
+            } else if (isPlainObject(part.functionCall)) {
               const fc = part.functionCall;
-              const name = String(fc.name || "");
-              const argsObj = typeof fc.args === "object" && fc.args !== null ? fc.args : {};
+              const name = typeof fc.name === "string" ? fc.name : "";
+              const argsObj = isPlainObject(fc.args) ? fc.args : {};
               const argsStr = JSON.stringify(argsObj);
               const callId = typeof fc.id === "string" && fc.id ? fc.id : `call_${toolCalls.length}`;
               toolCalls.push({
@@ -573,12 +553,11 @@ export async function drainGeminiSseStream(response: Response, ctx: DrainContext
 }
 
 export function parseGeminiResponse(json: unknown): DrainResult {
-  if (!json || typeof json !== "object") {
+  if (!isPlainObject(json)) {
     throw new Error("Gemini 响应非合法 JSON 对象");
   }
-  const data = json as Record<string, unknown>;
-  if (data.error) {
-    throw new Error(extractGeminiErrorDetail(JSON.stringify(data)));
+  if (json.error) {
+    throw new Error(extractGeminiErrorDetail(JSON.stringify(json)));
   }
 
   let content = "";
@@ -586,26 +565,27 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   let thoughtSignature: string | undefined;
   const toolCalls: ChatToolCall[] = [];
 
-  const candidates = Array.isArray(data.candidates) ? data.candidates : [];
-  if (candidates.length > 0) {
-    const candidate = candidates[0] as Record<string, unknown>;
+  const candidates = Array.isArray(json.candidates) ? json.candidates : [];
+  const candidate = candidates.length > 0 && isPlainObject(candidates[0]) ? candidates[0] : null;
+  if (candidate) {
     if (typeof candidate.finishReason === "string") {
       finishReason = mapGeminiFinishReason(candidate.finishReason);
     }
-    const parts = (candidate.content as { parts?: unknown[] })?.parts;
-    if (Array.isArray(parts)) {
+    const candidateContent = isPlainObject(candidate.content) ? candidate.content : null;
+    const parts = candidateContent && Array.isArray(candidateContent.parts) ? candidateContent.parts : null;
+    if (parts) {
       for (const part of parts) {
-        const p = part as Record<string, unknown>;
-        if (typeof p.thoughtSignature === "string") {
-          thoughtSignature = p.thoughtSignature;
+        if (!isPlainObject(part)) continue;
+        if (typeof part.thoughtSignature === "string") {
+          thoughtSignature = part.thoughtSignature;
         }
-        if (p.thought === true) {
+        if (part.thought === true) {
           continue;
         }
-        if (p.functionCall && typeof p.functionCall === "object") {
-          const fc = p.functionCall as Record<string, unknown>;
-          const name = String(fc.name || "");
-          const argsObj = typeof fc.args === "object" && fc.args !== null ? fc.args : {};
+        if (isPlainObject(part.functionCall)) {
+          const fc = part.functionCall;
+          const name = typeof fc.name === "string" ? fc.name : "";
+          const argsObj = isPlainObject(fc.args) ? fc.args : {};
           const argsStr = JSON.stringify(argsObj);
           const callId = typeof fc.id === "string" && fc.id ? fc.id : `call_${toolCalls.length}`;
           toolCalls.push({
@@ -616,8 +596,8 @@ export function parseGeminiResponse(json: unknown): DrainResult {
               arguments: argsStr
             }
           });
-        } else if (typeof p.text === "string") {
-          content += p.text;
+        } else if (typeof part.text === "string") {
+          content += part.text;
         }
       }
     }
@@ -627,7 +607,7 @@ export function parseGeminiResponse(json: unknown): DrainResult {
     finishReason = "tool_calls";
   }
 
-  const usage = parseGeminiUsage(data.usageMetadata);
+  const usage = parseGeminiUsage(json.usageMetadata);
   return {
     content,
     toolCalls,
@@ -654,16 +634,14 @@ export async function listGeminiModels({ baseUrl, apiKey, fetchImpl }: ListModel
       const text = await resp.text();
       return { ok: false, error: formatModelListHttpError(resp.status, text) };
     }
-    const data = (await resp.json()) as {
-      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-      nextPageToken?: string;
-    };
-    for (const item of data?.models ?? []) {
-      if (!item?.name) continue;
+    const payload: unknown = await resp.json();
+    const rawModels = isPlainObject(payload) && Array.isArray(payload.models) ? payload.models : [];
+    for (const item of rawModels) {
+      if (!isPlainObject(item) || typeof item.name !== "string" || !item.name) continue;
       if (Array.isArray(item.supportedGenerationMethods) && !item.supportedGenerationMethods.includes("generateContent")) continue;
-      models.push(String(item.name).replace(/^models\//, ""));
+      models.push(item.name.replace(/^models\//, ""));
     }
-    pageToken = String(data?.nextPageToken || "");
+    pageToken = isPlainObject(payload) && typeof payload.nextPageToken === "string" ? payload.nextPageToken : "";
     if (!pageToken) break;
   }
   return { ok: true, models };

@@ -99,7 +99,7 @@ describe("reader/chat-display-settings 接口行为", () => {
   });
 
   it("跨标签页 sync storage 变更触发归一、排版预览与回调，退订后不再响应", () => {
-    const storageListeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void> = [];
+    const storageListeners: Array<(changes: Record<string, chrome.storage.StorageChange>, areaName: chrome.storage.AreaName) => void> = [];
     vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((listener) => {
       storageListeners.push(listener);
     });

@@ -23,6 +23,7 @@ let buildTranslationSignature: (typeof import("../../extension/subtitle/cache.js
 let configureSubtitleCacheStoreForTests: (typeof import("../../extension/subtitle/cache.js"))["configureSubtitleCacheStoreForTests"];
 let loadTranslatedSubtitleTrack: (typeof import("../../extension/subtitle/cache.js"))["loadTranslatedSubtitleTrack"];
 let createTranslatedTrackSession: (typeof import("../../extension/subtitle/translated-track-session.js"))["createTranslatedTrackSession"];
+let isUsableSubtitleItem: (typeof import("../../extension/subtitle/translated-track-session.js"))["isUsableSubtitleItem"];
 let resolveTranslatedTrackSource: (typeof import("../../extension/subtitle/translated-track-session.js"))["resolveTranslatedTrackSource"];
 
 beforeEach(async () => {
@@ -37,6 +38,7 @@ beforeEach(async () => {
   configureSubtitleCacheStoreForTests = cacheMod.configureSubtitleCacheStoreForTests;
   loadTranslatedSubtitleTrack = cacheMod.loadTranslatedSubtitleTrack;
   createTranslatedTrackSession = sessionMod.createTranslatedTrackSession;
+  isUsableSubtitleItem = sessionMod.isUsableSubtitleItem;
   resolveTranslatedTrackSource = sessionMod.resolveTranslatedTrackSource;
 
   idbStore = cacheMod.createSubtitleIdbStore({ indexedDB: null });
@@ -731,5 +733,34 @@ describe("TranslatedTrackSession deepened interface", () => {
       warnSpy.mockRestore();
       logging.registerDebugGate(() => false);
     }
+  });
+
+  it("isUsableSubtitleItem 严格校验 SubtitleBodyItem 字段类型并拒绝畸形缓存条目", () => {
+    expect(isUsableSubtitleItem({ from: 0, to: 3, content: "你好" })).toBe(true);
+    expect(
+      isUsableSubtitleItem({
+        from: 1,
+        to: 4,
+        content: "带词项",
+        words: [{ word: "hi", start: 1, end: 2 }]
+      })
+    ).toBe(true);
+
+    expect(isUsableSubtitleItem(null)).toBe(false);
+    expect(isUsableSubtitleItem("primitive")).toBe(false);
+    expect(isUsableSubtitleItem([{ from: 0, to: 3, content: "array" }])).toBe(false);
+    expect(isUsableSubtitleItem({ from: "0", to: "3", content: "字符串时间" })).toBe(false);
+    expect(isUsableSubtitleItem({ from: 0, to: 3, content: 123 })).toBe(false);
+    expect(isUsableSubtitleItem({ from: 0, to: 3, content: "   " })).toBe(false);
+    expect(isUsableSubtitleItem({ from: 3, to: 3, content: "零时长" })).toBe(false);
+    expect(isUsableSubtitleItem({ from: Number.NaN, to: 3, content: "NaN" })).toBe(false);
+    expect(
+      isUsableSubtitleItem({
+        from: 0,
+        to: 3,
+        content: "坏 words",
+        words: [null]
+      })
+    ).toBe(false);
   });
 });

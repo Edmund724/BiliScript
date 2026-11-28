@@ -73,11 +73,52 @@ export type ChatSessionSavedConversation = ConversationSummaryItem;
 
 export type ConversationSummaryInput = ConversationSummaryItem | FullSavedConversation;
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value.bvid === "string" &&
+    typeof value.cid === "string" &&
+    typeof value.pageIndex === "number" &&
+    Number.isFinite(value.pageIndex) &&
+    (value.pageTitle === undefined || typeof value.pageTitle === "string") &&
+    typeof value.title === "string" &&
+    typeof value.url === "string"
+  );
+}
+
 export function isLiveTextToolSummary(value: unknown): value is LiveTextToolSummaryItem {
-  return Boolean(
-    value &&
-      typeof value === "object" &&
-      (value as { kind?: unknown }).kind === "live-text-tool"
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    value.kind === "live-text-tool" &&
+    typeof value.id === "string" &&
+    typeof value.title === "string" &&
+    typeof value.contextKey === "string" &&
+    typeof value.contextTitle === "string" &&
+    typeof value.contextUrl === "string" &&
+    typeof value.isVideoContext === "boolean" &&
+    typeof value.createdAt === "number" &&
+    Number.isFinite(value.createdAt) &&
+    typeof value.updatedAt === "number" &&
+    Number.isFinite(value.updatedAt) &&
+    typeof value.messageCount === "number" &&
+    Number.isFinite(value.messageCount) &&
+    typeof value.recordCount === "number" &&
+    Number.isFinite(value.recordCount) &&
+    typeof value.hasImages === "boolean" &&
+    isLiveTextToolVideo(value.contextRef) &&
+    (value.site === undefined || value.site === "bilibili" || value.site === "youtube") &&
+    (value.bvid === undefined || typeof value.bvid === "string") &&
+    (value.cid === undefined || typeof value.cid === "string") &&
+    (value.aid === undefined || typeof value.aid === "string") &&
+    (value.transcriptMode === undefined || value.transcriptMode === "full" || value.transcriptMode === "hybrid")
   );
 }
 

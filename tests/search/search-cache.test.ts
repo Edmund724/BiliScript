@@ -156,12 +156,16 @@ describe("search-cache 叶容错与 clear（§5：缓存绝不影响回答）", 
     await expect(putSearchCacheEntry("q", { results: [RESULT], platform: "Firecrawl" })).resolves.toBeUndefined();
   });
 
-  it("存储值畸形（非对象 / 条目形状不对）→ 按未命中", async () => {
+  it("存储值畸形（非对象 / 条目形状不对 / results 元素畸形）→ 按未命中", async () => {
     stubLocalStorage();
 
     localFixture[SEARCH_CACHE_KEY] = "junk";
     await expect(getSearchCacheEntry("q")).resolves.toBeNull();
     localFixture[SEARCH_CACHE_KEY] = { [searchCacheKey("q")]: { results: "no", platform: 1, ts: "x" } };
+    await expect(getSearchCacheEntry("q")).resolves.toBeNull();
+    localFixture[SEARCH_CACHE_KEY] = {
+      [searchCacheKey("q")]: { results: [null, { title: 1, url: "https://a.com" }], platform: "Tavily", ts: Date.now() }
+    };
     await expect(getSearchCacheEntry("q")).resolves.toBeNull();
   });
 

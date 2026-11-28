@@ -1,11 +1,8 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
-export interface StorageKeyWatch {
-  sync?: readonly string[];
-  local?: readonly string[];
-}
+export type StorageKeyWatch = Partial<Record<chrome.storage.AreaName, readonly string[]>>;
 
 type StorageChangeMap = { [key: string]: chrome.storage.StorageChange };
-type StorageOnChangeHandler = (changes: StorageChangeMap, areaName: string) => void;
+type StorageOnChangeHandler = (changes: StorageChangeMap, areaName: chrome.storage.AreaName) => void;
 
 interface StorageKeySubscription {
   watch: StorageKeyWatch | undefined;
@@ -20,11 +17,15 @@ interface WatchStorageKeysSlot {
 
 const WATCH_STORAGE_KEYS_SLOT_KEY = "__BILISCRIPT_WATCH_STORAGE_KEYS__";
 
-function subscriptionMatches(subscription: StorageKeySubscription, changes: StorageChangeMap, areaName: string): boolean {
+function subscriptionMatches(
+  subscription: StorageKeySubscription,
+  changes: StorageChangeMap,
+  areaName: chrome.storage.AreaName
+): boolean {
   if (!subscription.watch) {
     return true;
   }
-  const keys = subscription.watch[areaName as keyof StorageKeyWatch];
+  const keys = subscription.watch[areaName];
   if (!keys) {
     return false;
   }

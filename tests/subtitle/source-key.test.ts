@@ -9,6 +9,7 @@ import {
   trackIdentity,
   translatedTrackId
 } from "../../extension/subtitle/source-key.js";
+import { normalizeSubtitleItems } from "../../extension/subtitle/signature.js";
 
 const QUERY_URL = "https://i0.hdslb.com/bfs/ai_subtitle/p/zh.json?auth_key=123";
 
@@ -127,5 +128,38 @@ describe("译文副轨变体判据与编码同根", () => {
     expect(isTranslatedVariantSourceKey(subtitleSourceKey({ kind: "track", trackId: "88" }))).toBe(false);
     expect(isTranslatedVariantSourceKey(subtitleSourceKey({ kind: "asr", providerId: "p", model: "m", lang: "auto" }))).toBe(false);
     expect(isTranslatedVariantSourceKey("")).toBe(false);
+  });
+});
+
+describe("normalizeSubtitleItems 边界归一化", () => {
+  it("跳过非对象与非字符串/空白正文，并把时间戳与 words 归一化为合规 SubtitleBodyItem", () => {
+    const items = normalizeSubtitleItems([
+      null,
+      undefined,
+      "raw-string",
+      42,
+      ["array-item"],
+      { from: 0, to: 3, content: "   " },
+      { from: 0, to: 3, content: 123 },
+      { from: "1.5", to: "4", content: "字符串时间戳" },
+      { from: 10, content: "缺省结束时间" },
+      {
+        from: 20,
+        to: 25,
+        content: "带词时间戳",
+        words: [{ word: "hello", start: 20, end: 21 }, null, { word: 999 }]
+      }
+    ]);
+
+    expect(items).toEqual([
+      { from: 1.5, to: 4, content: "字符串时间戳" },
+      { from: 10, to: 10, content: "缺省结束时间" },
+      {
+        from: 20,
+        to: 25,
+        content: "带词时间戳",
+        words: [{ word: "hello", start: 20, end: 21 }]
+      }
+    ]);
   });
 });
