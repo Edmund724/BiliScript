@@ -1,4 +1,4 @@
-import { state, transitionReaderShell } from "../core/state.js";
+import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
 import { getCurrentClipScope } from "../shared/content-event-bus.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 import {
@@ -34,7 +34,7 @@ import {
 import { READER_CLOSE_ATTRS, READER_READY_ATTR } from "./presentation-fields.js";
 import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle-notice.js";
 
-import { getReaderActiveScriptTab, ids } from "./state.js";
+import { getReaderActiveScriptTab, ids, persistReaderReloadRestoreState } from "./state.js";
 import { openScriptHost, closeScriptHost, relayoutScriptHost, waitForScriptAnchor } from "./script-host.js";
 
 import { loadReaderScriptTab } from "./script-tab-persistence.js";
@@ -461,10 +461,25 @@ export function restoreReadingViewFocus(): void {
   }
 }
 
+let reloadRestoreBound = false;
+
+function bindReloadRestoreOnPageHide(): void {
+  if (reloadRestoreBound) {
+    return;
+  }
+  reloadRestoreBound = true;
+  window.addEventListener("pagehide", () => {
+    const s = getReaderShellState();
+    persistReaderReloadRestoreState(s === "open" || s === "entering");
+  });
+}
+
 export async function enterReaderMode(
   mode: "open" | "restore" = "open",
   options: { triggerRect?: DOMRect | null } = {}
 ) {
+  persistReaderReloadRestoreState(false);
+  bindReloadRestoreOnPageHide();
   const readingView = requireReadingView();
   const launchTriggerRect =
     captureTriggerRect(options.triggerRect) ??

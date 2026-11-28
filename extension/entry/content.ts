@@ -1,4 +1,4 @@
-import { state, clipState } from "../core/state.js";
+import { state, clipState, getReaderShellState, transitionReaderShell } from "../core/state.js";
 import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "../core/defaults.js";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
 
@@ -25,7 +25,11 @@ import {
   installReaderDebugHelpers,
   bindSettingsWatcher
 } from "../reader/init-essentials.js";
-import { clearReaderModePageState, bindNormalPageStateGuard } from "../reader/state.js";
+import {
+  clearReaderModePageState,
+  bindNormalPageStateGuard,
+  consumeReaderReloadRestoreState
+} from "../reader/state.js";
 import {
   hydrateReaderStateFromSettings,
   applyReadingViewPresentation,
@@ -93,11 +97,23 @@ function init(): void {
 
   installReaderDebugHelpers();
 
-  const shouldEnterReaderMode = isReaderMode();
+  const markReaderModeAttrs = (): void => {
+    document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
+    document.body.setAttribute("data-biliscript-reader-mode", "1");
+  };
+  const rollbackEntering = (): void => {
+    if (getReaderShellState() === "entering") {
+      transitionReaderShell("closed");
+      clearReaderModePageState();
+    }
+  };
+  const shouldEnterReaderMode = isReaderMode() || consumeReaderReloadRestoreState(location.href);
   if (shouldEnterReaderMode) {
+    transitionReaderShell("entering");
     void Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme()]).then(() => {
-      document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
-      document.body.setAttribute("data-biliscript-reader-mode", "1");
+      if (getReaderShellState() !== "closed") {
+        markReaderModeAttrs();
+      }
     });
   } else {
     removeReaderStyles();
@@ -161,9 +177,11 @@ function init(): void {
       }
       const isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
       if (shouldEnterReaderMode || isAutoOpen) {
+        if (getReaderShellState() === "closed") {
+          transitionReaderShell("entering");
+        }
         await Promise.all([ensureReaderStyles(), applyPrePaintReaderTheme(settings)]);
-        document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
-        document.body.setAttribute("data-biliscript-reader-mode", "1");
+        markReaderModeAttrs();
         try {
           await ensureUiReady({ forceRecreate: true });
           await hydrateReaderStateFromSettings(settings);
@@ -171,10 +189,12 @@ function init(): void {
           const reader = await ensureReaderDomain();
           await reader.enterReaderMode();
         } catch (error) {
+          rollbackEntering();
           logWarn("[BILISCRIPT] reader mode direct entry failed", error);
         }
       }
     } catch (error) {
+      rollbackEntering();
       logWarn("[BILISCRIPT] settings hydration failed", error);
     }
   })();

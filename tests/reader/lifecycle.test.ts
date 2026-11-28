@@ -467,4 +467,46 @@ describe("reader 生命周期", () => {
       expect(gateCss.slice(floatOpenIdx, floatStartingIdx)).not.toContain("display 320ms allow-discrete");
     });
   });
+
+  describe("无 URL 参数同步页面的 pagehide 刷新恢复持久化", () => {
+    it("稍后再看页打开面板后触发 pagehide 写入恢复记录，关闭面板后再触发 pagehide 清除记录", async () => {
+      const watchlaterUrl = "https://www.bilibili.com/list/watchlater?bvid=BV1wl000001&oid=101";
+      setLocationUrl(watchlaterUrl);
+      state.clip.bvid = "BV1wl000001";
+      sessionStorage.clear();
+
+      const nativeAdd = window.addEventListener.bind(window);
+      const nativeRemove = window.removeEventListener.bind(window);
+      const pagehideListeners: EventListenerOrEventListenerObject[] = [];
+      vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+        if (type === "pagehide" && listener) {
+          pagehideListeners.push(listener);
+        }
+        return nativeAdd(type, listener as EventListenerOrEventListenerObject, options);
+      });
+
+      try {
+        await shell.enterReaderMode();
+        window.dispatchEvent(new Event("pagehide"));
+        const saved = sessionStorage.getItem("biliscript:reload-open");
+        expect(saved).not.toBeNull();
+        expect((saved as string).split("\n").slice(0, 2)).toEqual(["/list/watchlater", "BV1wl000001|1"]);
+
+        await shell.enterReaderMode();
+        expect(sessionStorage.getItem("biliscript:reload-open")).toBeNull();
+
+        window.dispatchEvent(new Event("pagehide"));
+        expect(sessionStorage.getItem("biliscript:reload-open")).not.toBeNull();
+
+        shell.closeReadingView();
+        window.dispatchEvent(new Event("pagehide"));
+        expect(sessionStorage.getItem("biliscript:reload-open")).toBeNull();
+      } finally {
+        for (const listener of pagehideListeners) {
+          nativeRemove("pagehide", listener);
+        }
+        sessionStorage.clear();
+      }
+    });
+  });
 });

@@ -38,8 +38,60 @@ export function isReadingOverviewBodyVisible(): boolean {
 }
 
 import { getReaderShellState, uiState } from "../core/state.js";
-import { isReaderMode, isSupportedVideoPage } from "../bilibili/video-id-shared.js";
+import {
+  computeCurrentClipSignature,
+  isReaderMode,
+  isSupportedVideoPage,
+  supportsReaderModeUrlSync
+} from "../bilibili/video-id-shared.js";
 import { READER_GUARD_CLEAR_ATTRS, READER_GUARD_FILTER } from "./presentation-fields.js";
+
+const RELOAD_RESTORE_KEY = "biliscript:reload-open";
+const RELOAD_NAVIGATE_WINDOW_MS = 15_000;
+
+export function persistReaderReloadRestoreState(
+  shouldRestore: boolean,
+  url: string = location.href
+): void {
+  try {
+    if (!shouldRestore || !isSupportedVideoPage(url) || supportsReaderModeUrlSync(url)) {
+      sessionStorage.removeItem(RELOAD_RESTORE_KEY);
+      return;
+    }
+    const p = new URL(url).pathname.replace(/\/+$/, "") || "/";
+    sessionStorage.setItem(
+      RELOAD_RESTORE_KEY,
+      `${p}\n${computeCurrentClipSignature(url)}\n${Date.now()}`
+    );
+  } catch {
+  }
+}
+
+export function consumeReaderReloadRestoreState(url: string = location.href): boolean {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_RESTORE_KEY);
+    if (!raw) return false;
+    const [p, sig, t] = raw.split("\n");
+    const nav = (
+      performance.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined
+    )?.type;
+    const dt = Date.now() - +t;
+    const hit =
+      isSupportedVideoPage(url) &&
+      !supportsReaderModeUrlSync(url) &&
+      p === (new URL(url).pathname.replace(/\/+$/, "") || "/") &&
+      (nav === "reload" ||
+        (nav === "navigate" &&
+          !document.referrer &&
+          sig === computeCurrentClipSignature(url) &&
+          dt >= 0 &&
+          dt <= RELOAD_NAVIGATE_WINDOW_MS));
+    if (!hit) sessionStorage.removeItem(RELOAD_RESTORE_KEY);
+    return hit;
+  } catch {
+    return false;
+  }
+}
 
 export function clearReaderModePageState() {
   for (const attr of READER_GUARD_CLEAR_ATTRS.html) {

@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setLocationUrl, NORMAL_PAGE_URL, READER_MODE_URL } from "../setup.js";
 
 const mocks = vi.hoisted(() => ({
-  loadScriptButton: vi.fn(() => Promise.resolve({}))
+  loadScriptButton: vi.fn(() => Promise.resolve({})),
+  enterReaderMode: vi.fn(async () => {
+    const { transitionReaderShell } = await import("../../extension/core/state.js");
+    transitionReaderShell("open");
+  })
 }));
 
 vi.mock("../../extension/ui/lazy-script-button.js", () => ({
@@ -20,10 +24,7 @@ vi.mock("../../extension/reader/lazy-reader-presentation.js", () => ({
 }));
 vi.mock("../../extension/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn(() => Promise.resolve({
-    enterReaderMode: vi.fn(async () => {
-      const { transitionReaderShell } = await import("../../extension/core/state.js");
-      transitionReaderShell("open");
-    })
+    enterReaderMode: mocks.enterReaderMode
   }))
 }));
 
@@ -77,15 +78,50 @@ async function flushMicrotasks(times = 20) {
   }
 }
 
+const trackedObservers = new Set<MutationObserver>();
+const NativeMutationObserver = globalThis.MutationObserver;
+class TrackedMutationObserver extends NativeMutationObserver {
+  constructor(callback: MutationCallback) {
+    super(callback);
+    trackedObservers.add(this);
+  }
+}
+
+function disconnectTrackedObservers() {
+  for (const observer of trackedObservers) {
+    observer.disconnect();
+  }
+  trackedObservers.clear();
+}
+
+function setPageUrl(url: string) {
+  if (new URL(url).origin !== location.origin) {
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url
+    });
+  } else {
+    setLocationUrl(url);
+  }
+}
+
 beforeEach(() => {
+  vi.stubGlobal("MutationObserver", TrackedMutationObserver);
+  disconnectTrackedObservers();
+  setPageUrl(NORMAL_PAGE_URL);
   resetModuleState();
+  sessionStorage.clear();
   mocks.loadScriptButton.mockClear();
+  mocks.enterReaderMode.mockClear();
 });
 
 afterEach(() => {
+  disconnectTrackedObservers();
+  sessionStorage.clear();
+  setPageUrl(NORMAL_PAGE_URL);
   document.body.innerHTML = "";
   document.head.querySelectorAll('link[data-biliscript-style="1"]').forEach((link) => link.remove());
   document.documentElement.removeAttribute("data-biliscript-reader-mode");
+  document.body.removeAttribute("data-biliscript-reader-mode");
   vi.restoreAllMocks();
 });
 
@@ -136,5 +172,210 @@ describe("阅读模式首屏样式门控", () => {
 
   it("autoOpenReader：insertCSS 完成前不设置门控属性", async () => {
     await expectGateAfterStyleLoad(NORMAL_PAGE_URL, { autoOpenReader: true });
+  });
+});
+
+describe("无 URL 参数同步页面的刷新恢复", () => {
+  const WATCHLATER_URL = "https://www.bilibili.com/list/watchlater?bvid=BV1wl000001&oid=101";
+
+  function trackPageHideListeners() {
+    const nativeAdd = window.addEventListener.bind(window);
+    const nativeRemove = window.removeEventListener.bind(window);
+    const listeners: Array<{
+      listener: EventListenerOrEventListenerObject;
+      options?: boolean | AddEventListenerOptions;
+    }> = [];
+    vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+      if (type === "pagehide" && listener) {
+        listeners.push({ listener, options });
+      }
+      return nativeAdd(type, listener as EventListenerOrEventListenerObject, options);
+    });
+    return {
+      detachAll() {
+        for (const item of listeners.splice(0)) {
+          nativeRemove("pagehide", item.listener, item.options);
+        }
+      }
+    };
+  }
+
+  function stubNavigationType(type: NavigationTimingType) {
+    vi.spyOn(performance, "getEntriesByType").mockImplementation((entryType: string) => {
+      if (entryType === "navigation") {
+        return [{ type } as PerformanceNavigationTiming];
+      }
+      return [];
+    });
+  }
+
+  function stubReferrer(value: string) {
+    vi.spyOn(document, "referrer", "get").mockReturnValue(value);
+  }
+
+  async function bootContent(
+    url: string,
+    options: { settings?: { autoOpenReader?: boolean }; holdStyleInsert?: boolean } = {}
+  ) {
+    setPageUrl(url);
+    const chromeStub = stubChrome(options.settings ?? { autoOpenReader: false }, options.holdStyleInsert);
+    await import("../../extension/entry/content.js");
+    await flushMicrotasks();
+    return chromeStub;
+  }
+
+  async function simulateReloadBoundary(
+    tracker: ReturnType<typeof trackPageHideListeners>,
+    nextUrl: string,
+    options: { invokePersist?: boolean } = {}
+  ) {
+    if (options.invokePersist) {
+      const { getReaderShellState } = await import("../../extension/core/state.js");
+      const { persistReaderReloadRestoreState } = await import("../../extension/reader/state.js");
+      const shellState = getReaderShellState();
+      persistReaderReloadRestoreState(shellState === "open" || shellState === "entering");
+    }
+    const saved = sessionStorage.getItem("biliscript:reload-open");
+    window.dispatchEvent(new Event("pagehide"));
+    const afterHide = sessionStorage.getItem("biliscript:reload-open");
+    tracker.detachAll();
+    disconnectTrackedObservers();
+    document.documentElement.removeAttribute("data-biliscript-reader-mode");
+    document.body.removeAttribute("data-biliscript-reader-mode");
+    setPageUrl(NORMAL_PAGE_URL);
+    resetModuleState();
+    setPageUrl(nextUrl);
+    if (afterHide !== null) {
+      sessionStorage.setItem("biliscript:reload-open", afterHide);
+    } else if (saved !== null) {
+      sessionStorage.removeItem("biliscript:reload-open");
+    }
+    mocks.enterReaderMode.mockClear();
+  }
+
+  it.each([
+    ["稍后再看页", WATCHLATER_URL, WATCHLATER_URL],
+    [
+      "稍后再看页（刷新后队列切到下一条）",
+      WATCHLATER_URL,
+      "https://www.bilibili.com/list/watchlater?bvid=BV1wl000002&oid=102"
+    ],
+    [
+      "收藏夹播单页",
+      "https://www.bilibili.com/list/ml4110522184?oid=117323927129038&bvid=BV1RWaw6jEay",
+      "https://www.bilibili.com/list/ml4110522184?oid=117323927129038&bvid=BV1RWaw6jEay"
+    ],
+    [
+      "活动专题页",
+      "https://www.bilibili.com/festival/27kaoyanshangan?bvid=BV1pNyWzAE2f",
+      "https://www.bilibili.com/festival/27kaoyanshangan?bvid=BV1pNyWzAE2f"
+    ],
+    [
+      "YouTube 观看页",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    ]
+  ])("%s：开着面板刷新（reload）后自动重新打开且门控属性不被守卫清除", async (_label, beforeUrl, afterUrl) => {
+    const tracker = trackPageHideListeners();
+    try {
+      await bootContent(beforeUrl);
+      const { transitionReaderShell } = await import("../../extension/core/state.js");
+      transitionReaderShell("open");
+
+      await simulateReloadBoundary(tracker, afterUrl, { invokePersist: true });
+      stubNavigationType("reload");
+
+      const { pendingStyleInserts } = await bootContent(afterUrl, { holdStyleInsert: true });
+      expect(pendingStyleInserts).toHaveLength(1);
+      pendingStyleInserts[0].resolve();
+      await flushMicrotasks();
+
+      expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
+      expect(document.body.getAttribute("data-biliscript-reader-mode")).toBe("1");
+      expect(mocks.enterReaderMode).toHaveBeenCalledTimes(1);
+    } finally {
+      tracker.detachAll();
+    }
+  });
+
+  it("稍后再看页：关闭面板后刷新不会自动重新打开", async () => {
+    const tracker = trackPageHideListeners();
+    try {
+      await bootContent(WATCHLATER_URL);
+      const { transitionReaderShell } = await import("../../extension/core/state.js");
+      transitionReaderShell("open");
+      transitionReaderShell("closed");
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
+      stubNavigationType("reload");
+
+      await bootContent(WATCHLATER_URL);
+      expect(mocks.enterReaderMode).not.toHaveBeenCalled();
+      expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBeNull();
+    } finally {
+      tracker.detachAll();
+    }
+  });
+
+  it("稍后再看页：从首页链接导航回来（navigate + 非空 referrer）不误开面板，且消费掉旧记录", async () => {
+    const tracker = trackPageHideListeners();
+    try {
+      await bootContent(WATCHLATER_URL);
+      const { transitionReaderShell } = await import("../../extension/core/state.js");
+      transitionReaderShell("open");
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
+      stubNavigationType("navigate");
+      stubReferrer("https://www.bilibili.com/");
+
+      await bootContent(WATCHLATER_URL);
+      expect(mocks.enterReaderMode).not.toHaveBeenCalled();
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL);
+      stubNavigationType("reload");
+      await bootContent(WATCHLATER_URL);
+      expect(mocks.enterReaderMode).not.toHaveBeenCalled();
+    } finally {
+      tracker.detachAll();
+    }
+  });
+
+  it("稍后再看页：地址栏直接回车同页重载（navigate + 空 referrer）自动恢复打开", async () => {
+    const tracker = trackPageHideListeners();
+    try {
+      await bootContent(WATCHLATER_URL);
+      const { transitionReaderShell } = await import("../../extension/core/state.js");
+      transitionReaderShell("open");
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
+      stubNavigationType("navigate");
+      stubReferrer("");
+
+      await bootContent(WATCHLATER_URL);
+      expect(mocks.enterReaderMode).toHaveBeenCalledTimes(1);
+    } finally {
+      tracker.detachAll();
+    }
+  });
+
+  it("稍后再看页：刷新恢复中途（entering 状态）连按第二次刷新仍能恢复打开", async () => {
+    const tracker = trackPageHideListeners();
+    try {
+      await bootContent(WATCHLATER_URL);
+      const { transitionReaderShell } = await import("../../extension/core/state.js");
+      transitionReaderShell("open");
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL, { invokePersist: true });
+      stubNavigationType("reload");
+      await bootContent(WATCHLATER_URL, { holdStyleInsert: true });
+      expect(mocks.enterReaderMode).not.toHaveBeenCalled();
+
+      await simulateReloadBoundary(tracker, WATCHLATER_URL);
+      stubNavigationType("reload");
+      await bootContent(WATCHLATER_URL);
+      expect(mocks.enterReaderMode).toHaveBeenCalledTimes(1);
+    } finally {
+      tracker.detachAll();
+    }
   });
 });
