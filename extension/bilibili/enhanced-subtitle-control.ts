@@ -58,7 +58,11 @@ function isNativeHostVisible(el: HTMLElement): boolean {
   }
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
     const computed = window.getComputedStyle(el);
-    if (computed.display === "none" || computed.visibility === "hidden") {
+    if (
+      computed.display === "none" ||
+      computed.visibility === "hidden" ||
+      computed.opacity === "0"
+    ) {
       return false;
     }
   }
