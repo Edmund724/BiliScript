@@ -63,6 +63,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover");
     expect(popover).not.toBeNull();
     expect(popover?.getAttribute("data-open")).toBe("false");
+    expect(popover?.querySelector(".biliscript-rate-title")?.textContent).toBe("播放速度");
 
     const slider = popover?.querySelector<HTMLInputElement>(".biliscript-rate-slider");
     expect(slider?.min).toBe(String(PLAYBACK_RATE_MIN));
@@ -89,13 +90,13 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(valueEl.textContent).toBe("3.00x");
     expect(nativeResult.textContent).toBe("3.0x");
     expect(nativeResult.getAttribute("data-biliscript-rate-active")).toBe("true");
-    expect(preset3.getAttribute("aria-pressed")).toBe("true");
+    expect(preset3.hasAttribute("data-active")).toBe(false);
+    expect(preset3.hasAttribute("aria-pressed")).toBe(false);
 
     increaseBtn.click();
     expect(video.playbackRate).toBe(3.05);
     expect(valueEl.textContent).toBe("3.05x");
     expect(nativeResult.textContent).toBe("3.05x");
-    expect(preset3.getAttribute("aria-pressed")).toBe("false");
 
     decreaseBtn.click();
     expect(video.playbackRate).toBe(3);

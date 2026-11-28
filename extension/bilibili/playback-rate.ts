@@ -28,7 +28,6 @@ interface HostBinding {
   sliderEl: HTMLInputElement;
   decreaseBtn: HTMLButtonElement;
   increaseBtn: HTMLButtonElement;
-  presetBtns: HTMLButtonElement[];
   scope: DisposableContext;
   closeTimer: number;
   isOpen: boolean;
@@ -238,13 +237,6 @@ function updateBinding(binding: HostBinding, rate: number): void {
   binding.decreaseBtn.disabled = clamped <= PLAYBACK_RATE_MIN + 0.001;
   binding.increaseBtn.disabled = clamped >= PLAYBACK_RATE_MAX - 0.001;
 
-  for (const presetBtn of binding.presetBtns) {
-    const presetRate = Number(presetBtn.dataset.ratePreset);
-    const active = Math.abs(clamped - presetRate) < RATE_EPSILON;
-    presetBtn.setAttribute("data-active", active ? "true" : "false");
-    presetBtn.setAttribute("aria-pressed", active ? "true" : "false");
-  }
-
   const nextToggleRate = isNormalRate(clamped) ? lastNonOneRate : 1;
   binding.host.title = isNormalRate(clamped)
     ? `点击切换 ${formatButtonRate(nextToggleRate)}`
@@ -276,6 +268,11 @@ function createPopoverDom(): {
   popover.setAttribute("role", "group");
   popover.setAttribute("aria-label", "播放速度控制");
   popover.setAttribute("data-open", "false");
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "biliscript-rate-title";
+  titleEl.textContent = "播放速度";
+  popover.appendChild(titleEl);
 
   const valueEl = document.createElement("div");
   valueEl.className = "biliscript-rate-value";
@@ -323,7 +320,6 @@ function createPopoverDom(): {
     presetBtn.dataset.ratePreset = String(preset);
     presetBtn.textContent = formatPresetRate(preset);
     presetBtn.setAttribute("aria-label", `${preset}x 倍速`);
-    presetBtn.setAttribute("aria-pressed", "false");
     presetsRow.appendChild(presetBtn);
     presetBtns.push(presetBtn);
   }
@@ -359,7 +355,6 @@ function bindHost(host: HTMLElement): HostBinding | null {
     sliderEl,
     decreaseBtn,
     increaseBtn,
-    presetBtns,
     scope,
     closeTimer: 0,
     isOpen: false,

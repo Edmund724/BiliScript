@@ -17,7 +17,7 @@
   left: calc(50% - 140px + var(--biliscript-rate-shift-x, 0px));
   box-sizing: border-box;
   width: 280px;
-  padding: 12px 12px 10px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -53,6 +53,14 @@
   visibility: visible;
   pointer-events: auto;
   transform: translateY(0);
+}
+
+.biliscript-rate-title {
+  font-size: var(--biliscript-font-size-sm, 12px);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: left;
+  color: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.55);
 }
 
 .biliscript-rate-value {
@@ -235,11 +243,6 @@
 .biliscript-rate-preset:hover {
   background: rgba(var(--biliscript-primitive-color-white-rgb, 255, 255, 255), 0.12);
   color: rgb(var(--biliscript-primitive-color-white-rgb, 255, 255, 255));
-}
-
-.biliscript-rate-preset[data-active="true"] {
-  color: var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 0, 174, 236)));
-  font-weight: 600;
 }
 
 .biliscript-rate-preset:focus-visible {
