@@ -2,23 +2,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { LiveSessionTracker } from "../../extension/live/live-session-tracker.js";
-import { createLiveChatController } from "../../extension/live/live-chat-controller.js";
+import { createLiveChatController, type LiveChatControllerDeps } from "../../extension/live/live-chat-controller.js";
 import { attachMossLivePort, resetActiveLiveSessionForTests } from "../../extension/live/offscreen-moss-port.js";
 import { OffscreenMossLiveClient } from "../../extension/live/offscreen-moss-client.js";
+import type { MossLiveVideoContext } from "../../extension/live/moss-live-protocol.js";
 import { createContextLoad } from "../../extension/chat/context-load.js";
 import { chatSessionState, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
 import { createConversationStore } from "../../extension/chat/conversation-store.js";
+import type { AiContext } from "../../extension/ai/types.js";
 import type { ContextFetchOutcome } from "../../extension/core/context-assembly.js";
+import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
 
-class FakePort {
-  messageListeners: ((msg: any) => void)[] = [];
+type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
+type RuntimeMessageInput = Parameters<SendRuntimeMessageFn>[0];
+
+function makeRuntimeSender(
+  handler: (msg: RuntimeMessageInput) => unknown | Promise<unknown>
+): SendRuntimeMessageFn {
+  return (async (msg: RuntimeMessageInput) => handler(msg)) as SendRuntimeMessageFn;
+}
+
+class FakePort implements chrome.runtime.Port {
+  name = "moss-live";
+  messageListeners: ((msg: unknown) => void)[] = [];
   disconnectListeners: (() => void)[] = [];
-  postedMessages: any[] = [];
+  postedMessages: unknown[] = [];
 
   get onMessage() {
     return {
-      addListener: (fn: (msg: any) => void) => {
+      addListener: (fn: (msg: unknown) => void) => {
         this.messageListeners.push(fn);
+      },
+      removeListener: (fn: (msg: unknown) => void) => {
+        const index = this.messageListeners.indexOf(fn);
+        if (index !== -1) this.messageListeners.splice(index, 1);
       }
     };
   }
@@ -27,15 +44,19 @@ class FakePort {
     return {
       addListener: (fn: () => void) => {
         this.disconnectListeners.push(fn);
+      },
+      removeListener: (fn: () => void) => {
+        const index = this.disconnectListeners.indexOf(fn);
+        if (index !== -1) this.disconnectListeners.splice(index, 1);
       }
     };
   }
 
-  postMessage(msg: any) {
+  postMessage(msg: unknown) {
     this.postedMessages.push(msg);
   }
 
-  simulateMessage(msg: any) {
+  simulateMessage(msg: unknown) {
     for (const fn of this.messageListeners) {
       fn(msg);
     }
@@ -55,9 +76,9 @@ class FakeWebSocket {
 
   url: string;
   readyState = 0;
-  sentData: any[] = [];
+  sentData: Array<string | Uint8Array | ArrayBufferLike> = [];
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: any }) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
 
   constructor(url: string) {
@@ -65,7 +86,7 @@ class FakeWebSocket {
     FakeWebSocket.instances.push(this);
   }
 
-  send(data: any) {
+  send(data: string | Uint8Array | ArrayBufferLike) {
     this.sentData.push(data);
   }
 
@@ -79,7 +100,7 @@ class FakeWebSocket {
     this.onopen?.();
   }
 
-  simulateMessage(data: any) {
+  simulateMessage(data: unknown) {
     this.onmessage?.({ data });
   }
 }
@@ -159,12 +180,12 @@ describe("04: 跨标签页伴看自动接管", () => {
     const fakePort = new FakePort();
 
     const controller = createLiveChatController({
-      connectPort: () => fakePort as any,
+      connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async () => ({
+      sendRuntimeMessage: makeRuntimeSender(() => ({
         ok: true,
         provider: { baseUrl: "https://api.mosi.cn", model: "moss-1" }
-      })) as any,
+      })),
       startAudioCapture: async () => ({
         setMuted: () => {},
         isMuted: () => false,
@@ -200,7 +221,7 @@ describe("04: 跨标签页伴看自动接管", () => {
   it("Offscreen 中跨端口接管：新端口发送 start 时，旧端口客户端收到 closed(takeover) 并被断开", async () => {
     const port1 = new FakePort();
     let client1: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port1 as any, {
+    attachMossLivePort(port1, {
       loadClient: async () => (opts) => {
         client1 = new OffscreenMossLiveClient(opts);
         return client1;
@@ -217,7 +238,7 @@ describe("04: 跨标签页伴看自动接管", () => {
 
     const port2 = new FakePort();
     let client2: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port2 as any, {
+    attachMossLivePort(port2, {
       loadClient: async () => (opts) => {
         client2 = new OffscreenMossLiveClient(opts);
         return client2;
@@ -241,15 +262,25 @@ describe("04: 跨标签页伴看自动接管", () => {
 describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", () => {
   it("换片/分P时保留 MOSS Live 连接并通过 context_update 刷新新视频上下文", async () => {
     const fakePort = new FakePort();
-    let latestContext: any = { bvid: "BV1", cid: "101", title: "第一片" };
+    let latestContext: MossLiveVideoContext = {
+      url: "https://www.bilibili.com/video/BV1",
+      bvid: "BV1",
+      cid: "101",
+      title: "第一片",
+      pageIndex: 1,
+      pageCount: 1,
+      pageTitle: "",
+      chapters: []
+    };
+    const contextNotifier: { trigger: (() => void) | null } = { trigger: null };
 
     const controller = createLiveChatController({
-      connectPort: () => fakePort as any,
+      connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async () => ({
+      sendRuntimeMessage: makeRuntimeSender(() => ({
         ok: true,
         provider: { baseUrl: "https://api.mosi.cn", model: "moss-1" }
-      })) as any,
+      })),
       startAudioCapture: async () => ({
         setMuted: () => {},
         isMuted: () => false,
@@ -263,7 +294,7 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
       startVideoCapture: () => ({ stop: () => {}, configure: () => {} }),
       getVideoContext: () => latestContext,
       subscribeVideoContextChanges: (listener) => {
-        (window as any).__notifyContextChange = listener;
+        contextNotifier.trigger = listener;
         return () => {};
       }
     });
@@ -272,8 +303,17 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
     fakePort.simulateMessage({ type: "connected" });
     expect(controller.getState()).toBe("connected");
 
-    latestContext = { bvid: "BV2", cid: "202", title: "第二片" };
-    (window as any).__notifyContextChange?.();
+    latestContext = {
+      url: "https://www.bilibili.com/video/BV2",
+      bvid: "BV2",
+      cid: "202",
+      title: "第二片",
+      pageIndex: 1,
+      pageCount: 1,
+      pageTitle: "",
+      chapters: []
+    };
+    contextNotifier.trigger?.();
 
     expect(controller.getState()).toBe("connected");
 
@@ -285,19 +325,10 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
   });
 
   it("换片时切换对话视图到新视频对应的本地对话历史，切换回原片时恢复原片历史", async () => {
-    const storageData: Record<string, any> = {};
-    const fakeStorage = {
-      get: vi.fn(async (keys?: any) => {
-        if (!keys) return { ...storageData };
-        if (typeof keys === "string") return { [keys]: storageData[keys] };
-        return { ...storageData };
-      }),
-      set: vi.fn(async (items: Record<string, any>) => {
-        Object.assign(storageData, items);
-      })
-    };
+    const storageMap = new Map<string, unknown>();
+    const fakeStorage = createMemoryStorageArea(storageMap);
 
-    let fetchPayload: any = {
+    let fetchPayload: AiContext & { signature: string } = {
       signature: "sig-v1",
       bvid: "BV1",
       cid: "101",
@@ -317,13 +348,13 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
       onConversationChanged: () => {},
       onStreamInterrupted: () => {},
       onContextNotice: () => {},
-      storage: fakeStorage as any
+      storage: fakeStorage
     });
 
     const contextLoad = createContextLoad({
       fetchContext: async (): Promise<ContextFetchOutcome> => ({
         kind: "payload",
-        tabUrl: fetchPayload.url,
+        tabUrl: fetchPayload.url ?? "",
         payload: fetchPayload
       }),
       renderHistoryList,
@@ -351,7 +382,8 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
         { role: "assistant", content: "第一片讲了计算机基础。" }
       ]
     };
-    storageData.biliscript_ai_conversations_v1 = [conv1];
+    const conversations = [conv1];
+    storageMap.set("biliscript_ai_conversations_v1", conversations);
     await store.loadAll();
     await store.restoreLatest();
     expect(chatSessionState.currentConversationId).toBe("conv-video-1");
@@ -381,7 +413,7 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
         { role: "assistant", content: "第二片讲了操作系统。" }
       ]
     };
-    storageData.biliscript_ai_conversations_v1.unshift(conv2);
+    conversations.unshift(conv2);
     await store.loadAll();
 
     fetchPayload = {

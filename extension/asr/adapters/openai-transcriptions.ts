@@ -1,27 +1,11 @@
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
-import type { AsrFailureProviderLike } from "../failure-kind.js";
+import type { AsrFailureKind, AsrFailureProviderLike } from "../failure-kind.js";
+import type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";
 import { logWarn } from "../../shared/logging.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 
-export interface TranscriptSegment {
-  start: number;
-  end: number;
-  text: string;
-}
-
-export interface TranscriptWord {
-  word: string;
-  start: number;
-  end: number;
-}
-
-export interface TranscriptionResult {
-  text: string;
-  segments?: TranscriptSegment[];
-  words?: TranscriptWord[];
-  [key: string]: unknown;
-}
+export type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";
 
 export interface TranscribeArgs {
   wavBlob: Blob;
@@ -41,11 +25,11 @@ interface PostTranscriptionResult {
   words?: TranscriptWord[];
 }
 
-type AsrTranscriptionError = Error & { status?: number; detail?: string; kind?: string };
+type AsrTranscriptionError = Error & { status?: number; detail?: string; kind?: AsrFailureKind };
 
 function makeTranscriptionError(
   message: string,
-  { status, detail, kind }: { status?: number; detail: string; kind: string }
+  { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
 ): AsrTranscriptionError {
   const error = new Error(message) as AsrTranscriptionError;
   if (status !== undefined) {
@@ -60,7 +44,7 @@ function classifyPlatformFailure(
   provider: AsrProvider,
   status: number | null | undefined,
   body: string
-): string {
+): AsrFailureKind {
   return classifyAsrFailure({
     source: "platform",
     status,

@@ -1,29 +1,19 @@
 import { getErrorMessage, isRetryableNetworkError, retryAsync } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
-import { ASR_MAX_PENDING_CHUNKS } from "./protocol.js";
+import {
+  ASR_MAX_PENDING_CHUNKS,
+  type TranscriptSegment,
+  type TranscriptWord,
+  type TranscriptionResult
+} from "./protocol.js";
 
 export const DEFAULT_RETRIES = 2;
 export const DEFAULT_RETRY_DELAY_MS = 500;
 
-export interface AsrTranscribeSegment {
-  start: number;
-  end: number;
-  text: string;
-}
-
-export interface AsrTranscribeWord {
-  word: string;
-  start: number;
-  end: number;
-}
-
-export interface AsrTranscribeResult {
-  text: string;
-  segments?: AsrTranscribeSegment[];
-  words?: AsrTranscribeWord[];
-  _asrDiag?: unknown;
-}
+export type AsrTranscribeSegment = TranscriptSegment;
+export type AsrTranscribeWord = TranscriptWord;
+export type AsrTranscribeResult = TranscriptionResult;
 
 export interface TranscribeChunk {
   index: number;

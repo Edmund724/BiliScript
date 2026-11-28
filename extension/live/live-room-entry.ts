@@ -17,6 +17,7 @@ import {
   syncPlayerLiveToggleButton
 } from "./player-live-toggle.js";
 import type { MossLiveRoomContext, MossLiveToolCall } from "./moss-live-protocol.js";
+import type { LiveToolResult } from "./live-tools-bridge.js";
 import { buildPlayerLiveQuickActionIconSvg } from "../ui/icons.js";
 
 export interface LiveRoomBridgeDeps {
@@ -27,7 +28,7 @@ export interface LiveRoomBridgeDeps {
 
 export interface LiveRoomBridge {
   getVideoContext(): MossLiveRoomContext | null;
-  executeTool(call: MossLiveToolCall): Promise<Record<string, unknown>>;
+  executeTool(call: MossLiveToolCall): Promise<LiveToolResult>;
 }
 
 const TOGGLE_BUTTON_CLASS = "biliscript-live-room-toggle";
@@ -71,7 +72,7 @@ export function createLiveRoomBridge(deps: LiveRoomBridgeDeps = {}): LiveRoomBri
     };
   }
 
-  async function executeTool(call: MossLiveToolCall): Promise<Record<string, unknown>> {
+  async function executeTool(call: MossLiveToolCall): Promise<LiveToolResult> {
     throw new Error(`直播间不支持页面工具：${String(call?.name || "未知").trim()}`);
   }
 

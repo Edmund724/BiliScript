@@ -20,21 +20,23 @@ import {
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
+  static instances: FakeWebSocket[] = [];
 
   url: string;
   readyState = 0;
   binaryType = "blob";
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: any }) => void) | null = null;
-  onerror: ((error: any) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((error: unknown) => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
-  sentData: any[] = [];
+  sentData: Array<string | Uint8Array | ArrayBufferLike> = [];
 
   constructor(url: string) {
     this.url = url;
+    FakeWebSocket.instances.push(this);
   }
 
-  send(data: any) {
+  send(data: string | Uint8Array | ArrayBufferLike) {
     this.sentData.push(data);
   }
 
@@ -48,13 +50,35 @@ class FakeWebSocket {
     this.onopen?.();
   }
 
-  simulateMessage(data: any) {
+  simulateMessage(data: unknown) {
     this.onmessage?.({ data });
   }
 
-  simulateError(err: any = new Error("Socket error")) {
+  simulateError(err: unknown = new Error("Socket error")) {
     this.onerror?.(err);
   }
+
+  jsonAt(index: number): Record<string, unknown> {
+    const frame = this.sentData[index];
+    if (typeof frame !== "string") {
+      throw new Error(`Expected string JSON frame at index ${index}`);
+    }
+    return JSON.parse(frame) as Record<string, unknown>;
+  }
+
+  jsonFrames(): Array<Record<string, unknown>> {
+    return this.sentData
+      .filter((data): data is string => typeof data === "string")
+      .map((data) => JSON.parse(data) as Record<string, unknown>);
+  }
+}
+
+function latestSocket(): FakeWebSocket {
+  const ws = FakeWebSocket.instances.at(-1);
+  if (!ws) {
+    throw new Error("Expected FakeWebSocket instance");
+  }
+  return ws;
 }
 
 class FakeAudioBuffer implements AudioBufferLike {
@@ -142,6 +166,7 @@ class FakeAudioContext implements AudioContextLike {
 beforeEach(() => {
   resetModuleState();
   vi.unstubAllGlobals();
+  FakeWebSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);
 });
 
@@ -172,14 +197,14 @@ describe("OffscreenMossLiveClient", () => {
     client.connect();
     expect(client.getState()).toBe("connecting");
 
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     expect(ws).toBeDefined();
     expect(ws.binaryType).toBe("arraybuffer");
 
     ws.simulateOpen();
 
     expect(ws.sentData).toHaveLength(1);
-    expect(JSON.parse(ws.sentData[0])).toEqual({
+    expect(ws.jsonAt(0)).toEqual({
       type: "attach_session",
       memory_scope: "session",
       delegation: { type: "client" }
@@ -198,7 +223,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
 
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
@@ -207,21 +232,21 @@ describe("OffscreenMossLiveClient", () => {
     expect(collector.ofType("connected")).toHaveLength(1);
 
     expect(ws.sentData).toHaveLength(6);
-    expect(JSON.parse(ws.sentData[1])).toEqual({
+    expect(ws.jsonAt(1)).toEqual({
       action: "media.mode",
       binary_protocol: "tagged-v1"
     });
-    expect(JSON.parse(ws.sentData[2])).toEqual({
+    expect(ws.jsonAt(2)).toEqual({
       action: "media.configure",
       playback: "server",
       video: { max_long_side: 512, jpeg_quality: 0.75, interval_ms: 1000 }
     });
-    expect(JSON.parse(ws.sentData[3])).toEqual(buildMinimalSessionUpdatePayload());
-    expect(JSON.parse(ws.sentData[4])).toEqual({
+    expect(ws.jsonAt(3)).toEqual(buildMinimalSessionUpdatePayload());
+    expect(ws.jsonAt(4)).toEqual({
       action: "client_context.update",
       context: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }
     });
-    expect(JSON.parse(ws.sentData[5])).toEqual({
+    expect(ws.jsonAt(5)).toEqual({
       action: "media.output.configure",
       volume_db: 0,
       speed: 1
@@ -229,16 +254,16 @@ describe("OffscreenMossLiveClient", () => {
 
     ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
     expect(ws.sentData).toHaveLength(9);
-    expect(JSON.parse(ws.sentData[6])).toEqual({
+    expect(ws.jsonAt(6)).toEqual({
       action: "video.state",
       source: "screen",
       enabled: true
     });
-    expect(JSON.parse(ws.sentData[7])).toEqual({
+    expect(ws.jsonAt(7)).toEqual({
       action: "video.stream_focus",
       source: "screen"
     });
-    expect(JSON.parse(ws.sentData[8])).toEqual({
+    expect(ws.jsonAt(8)).toEqual({
       action: "mic_state",
       enabled: true
     });
@@ -250,12 +275,11 @@ describe("OffscreenMossLiveClient", () => {
     it("sends exactly one client_context.update carrying only the device time zone after session_attached", () => {
       const client = new OffscreenMossLiveClient();
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
-      const updates = ws.sentData
-        .map((data) => JSON.parse(data))
+      const updates = ws.jsonFrames()
         .filter((frame) => frame.action === "client_context.update");
       expect(updates).toEqual([
         { action: "client_context.update", context: { time_zone: deviceTimeZone } }
@@ -265,7 +289,7 @@ describe("OffscreenMossLiveClient", () => {
     it("resends the time zone once the reconnected socket attaches the session", () => {
       const client = new OffscreenMossLiveClient({ reconnectDelayMs: 0 });
       client.connect();
-      let ws = (client as any).ws as FakeWebSocket;
+      let ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({
         action: "session_attached",
@@ -273,15 +297,14 @@ describe("OffscreenMossLiveClient", () => {
       }));
       ws.close(1006, "network lost");
 
-      ws = (client as any).ws as FakeWebSocket;
+      ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({
         action: "session_attached",
         data: { session_id: "tz-reconnect" }
       }));
 
-      const updates = ws.sentData
-        .map((data) => JSON.parse(data))
+      const updates = ws.jsonFrames()
         .filter((frame) => frame.action === "client_context.update");
       expect(updates).toEqual([
         { action: "client_context.update", context: { time_zone: deviceTimeZone } }
@@ -296,7 +319,7 @@ describe("OffscreenMossLiveClient", () => {
         onEvent: collector.onEvent
       });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -322,7 +345,7 @@ describe("OffscreenMossLiveClient", () => {
   it("sends low-bandwidth video parameters with start and resends them after reconnect", () => {
     const client = new OffscreenMossLiveClient({ reconnectDelayMs: 0 });
     client.handleAction({ action: "start", lowBandwidth: true });
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -330,9 +353,7 @@ describe("OffscreenMossLiveClient", () => {
     }));
 
     const readConfigure = (socket: FakeWebSocket) =>
-      socket.sentData
-        .filter((data) => typeof data === "string")
-        .map((data) => JSON.parse(data))
+      socket.jsonFrames()
         .find((data) => data.action === "media.configure");
 
     expect(readConfigure(ws)).toEqual({
@@ -342,7 +363,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     ws.close(1006, "network lost");
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -359,7 +380,7 @@ describe("OffscreenMossLiveClient", () => {
     const onEvent = vi.fn();
     const client = new OffscreenMossLiveClient({ onEvent });
     client.handleAction({ action: "start", lowBandwidth: true });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "media.configured",
@@ -391,7 +412,7 @@ describe("OffscreenMossLiveClient", () => {
     const onEvent = vi.fn();
     const client = new OffscreenMossLiveClient({ onEvent });
     client.handleAction({ action: "start", lowBandwidth: true });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -409,7 +430,7 @@ describe("OffscreenMossLiveClient", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ onEvent: collector.onEvent });
     client.handleAction({ action: "start", voiceId: "voice-1" });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -418,7 +439,7 @@ describe("OffscreenMossLiveClient", () => {
 
     expect(client.getState()).toBe("connecting");
     expect(collector.ofType("connected")).toHaveLength(0);
-    const handshake = ws.sentData.map((data) => JSON.parse(data));
+    const handshake = ws.jsonFrames();
     expect(handshake.slice(1).map((message) => message.action)).toEqual([
       "media.mode",
       "media.configure",
@@ -431,7 +452,7 @@ describe("OffscreenMossLiveClient", () => {
 
     expect(client.getState()).toBe("connected");
     expect(collector.ofType("connected")).toHaveLength(1);
-    const afterAttach = ws.sentData.map((data) => JSON.parse(data));
+    const afterAttach = ws.jsonFrames();
     expect(afterAttach.slice(4).map((message) => message.action)).toEqual([
       "session.update",
       "client_context.update",
@@ -443,7 +464,7 @@ describe("OffscreenMossLiveClient", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ onEvent: collector.onEvent });
     client.handleAction({ action: "start", voiceId: "deleted-voice" });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -457,7 +478,7 @@ describe("OffscreenMossLiveClient", () => {
     ]);
     expect(collector.ofType("error")).toHaveLength(0);
     expect(client.getState()).toBe("connected");
-    const actions = ws.sentData.map((data) => JSON.parse(data).action);
+    const actions = ws.jsonFrames().map((frame) => frame.action);
     expect(actions).toContain("session.update");
     expect(actions.filter((action) => action === "change_voice")).toHaveLength(1);
   });
@@ -466,7 +487,7 @@ describe("OffscreenMossLiveClient", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ onEvent: collector.onEvent });
     client.handleAction({ action: "start", voiceId: "deleted-voice" });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -486,7 +507,7 @@ describe("OffscreenMossLiveClient", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ onEvent: collector.onEvent, reconnectDelayMs: 0 });
     client.handleAction({ action: "start", voiceId: "voice-1" });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -502,14 +523,14 @@ describe("OffscreenMossLiveClient", () => {
   it("sends change_voice mid-session so the next reply uses the new voice", () => {
     const client = new OffscreenMossLiveClient();
     client.handleAction({ action: "start" });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
 
     client.handleAction({ action: "change_voice", voiceId: "voice-2" });
 
-    expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+    expect(ws.jsonFrames()).toEqual([
       { action: "change_voice", voice_name: "voice-2" }
     ]);
     client.close();
@@ -519,11 +540,11 @@ describe("OffscreenMossLiveClient", () => {
     const fakeAudioCtx = new FakeAudioContext();
     const client = new OffscreenMossLiveClient({ createAudioContext: () => fakeAudioCtx });
     client.handleAction({ action: "start", volume: 1.5, speed: 1.25 });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
-    expect(ws.sentData.map((data) => JSON.parse(data))).toContainEqual({
+    expect(ws.jsonFrames()).toContainEqual({
       action: "media.output.configure",
       volume_db: 8,
       speed: 1.25
@@ -540,7 +561,7 @@ describe("OffscreenMossLiveClient", () => {
   it("reconfigures changed output settings and reapplies them after reconnect", () => {
     const client = new OffscreenMossLiveClient({ reconnectDelayMs: 0 });
     client.handleAction({ action: "start", volume: 1.5, speed: 1.25 });
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -550,19 +571,19 @@ describe("OffscreenMossLiveClient", () => {
 
     client.handleAction({ action: "set_volume", volume: 1.75 });
     client.handleAction({ action: "set_speed", speed: 0.75 });
-    expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+    expect(ws.jsonFrames()).toEqual([
       { action: "media.output.configure", volume_db: 12, speed: 1.25 },
       { action: "media.output.configure", volume_db: 12, speed: 0.75 }
     ]);
 
     ws.close(1006, "network lost");
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
       data: { session_id: "output-reconnect" }
     }));
-    expect(ws.sentData.map((data) => JSON.parse(data))).toContainEqual({
+    expect(ws.jsonFrames()).toContainEqual({
       action: "media.output.configure",
       volume_db: 12,
       speed: 0.75
@@ -577,7 +598,7 @@ describe("OffscreenMossLiveClient", () => {
       onEvent
     });
     client.handleAction({ action: "start", volume: 0.5, speed: 0.75 });
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.simulateMessage(JSON.stringify({
@@ -607,7 +628,7 @@ describe("OffscreenMossLiveClient", () => {
       reconnectDelayMs: 0
     });
     client.handleAction({ action: "start", speed: 1.5 });
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -623,7 +644,7 @@ describe("OffscreenMossLiveClient", () => {
     ws.sentData.length = 0;
     client.handleAction({ action: "set_speed", speed: 0.75 });
     client.handleAction({ action: "set_volume", volume: 1.25 });
-    expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+    expect(ws.jsonFrames()).toEqual([
       { action: "media.output.configure", volume_db: 4 }
     ]);
     ws.simulateMessage(JSON.stringify({
@@ -634,10 +655,10 @@ describe("OffscreenMossLiveClient", () => {
     expect(fakeAudioCtx.sources[0].playbackRate.value).toBe(0.75);
 
     ws.close(1006, "network lost");
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
-    expect(ws.sentData.map((data) => JSON.parse(data))).toContainEqual({
+    expect(ws.jsonFrames()).toContainEqual({
       action: "media.output.configure",
       volume_db: 4
     });
@@ -646,7 +667,7 @@ describe("OffscreenMossLiveClient", () => {
   it("retries server speed control in a new session after a local fallback", () => {
     const client = new OffscreenMossLiveClient();
     client.handleAction({ action: "start", speed: 1.5 });
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.simulateMessage(JSON.stringify({
@@ -656,10 +677,10 @@ describe("OffscreenMossLiveClient", () => {
 
     client.handleAction({ action: "stop" });
     client.handleAction({ action: "start", speed: 1.25 });
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
-    expect(ws.sentData.map((data) => JSON.parse(data))).toContainEqual({
+    expect(ws.jsonFrames()).toContainEqual({
       action: "media.output.configure",
       volume_db: 0,
       speed: 1.25
@@ -670,7 +691,7 @@ describe("OffscreenMossLiveClient", () => {
     const onEvent = vi.fn();
     const client = new OffscreenMossLiveClient({ onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -694,7 +715,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
 
     ws.simulateMessage(JSON.stringify({ action: "error", message: "鉴权失败：密钥无效" }));
@@ -713,7 +734,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
 
     ws.simulateMessage(JSON.stringify({
@@ -735,7 +756,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
 
     ws.simulateError();
 
@@ -753,7 +774,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
 
     ws.close(1006, "Connection refused");
 
@@ -771,7 +792,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     expect(client.getState()).toBe("connected");
@@ -792,7 +813,7 @@ describe("OffscreenMossLiveClient", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
 
     client.close();
@@ -818,7 +839,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
 
       expect(client.getState()).toBe("connecting");
@@ -841,7 +862,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
 
       vi.advanceTimersByTime(2000);
@@ -866,12 +887,12 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws1 = (client as any).ws as FakeWebSocket;
+      const ws1 = latestSocket();
       ws1.simulateOpen();
 
       vi.advanceTimersByTime(2000);
       client.connect();
-      const ws2 = (client as any).ws as FakeWebSocket;
+      const ws2 = latestSocket();
       ws2.simulateOpen();
 
       vi.advanceTimersByTime(1000);
@@ -894,7 +915,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws1 = (client as any).ws as FakeWebSocket;
+      const ws1 = latestSocket();
       ws1.simulateOpen();
 
       ws1.simulateError(new Error("Initial connection error"));
@@ -914,7 +935,7 @@ describe("OffscreenMossLiveClient", () => {
       client.connect();
       expect(client.getState()).toBe("connecting");
 
-      const ws2 = (client as any).ws as FakeWebSocket;
+      const ws2 = latestSocket();
       expect(ws2).not.toBe(ws1);
       ws2.simulateOpen();
       ws2.simulateMessage(JSON.stringify({ action: "session_attached" }));
@@ -928,7 +949,7 @@ describe("OffscreenMossLiveClient", () => {
     it("sends 0x00 tagged audio frames when mic is enabled and suppresses frames when muted", () => {
       const client = new OffscreenMossLiveClient();
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
@@ -945,7 +966,7 @@ describe("OffscreenMossLiveClient", () => {
 
       client.handleAction({ action: "mic_state", enabled: false });
       expect(ws.sentData).toHaveLength(2);
-      expect(JSON.parse(ws.sentData[1])).toEqual({
+      expect(ws.jsonAt(1)).toEqual({
         action: "mic_state",
         enabled: false
       });
@@ -955,7 +976,7 @@ describe("OffscreenMossLiveClient", () => {
 
       client.handleAction({ action: "mic_state", enabled: true });
       expect(ws.sentData).toHaveLength(3);
-      expect(JSON.parse(ws.sentData[2])).toEqual({
+      expect(ws.jsonAt(2)).toEqual({
         action: "mic_state",
         enabled: true
       });
@@ -966,7 +987,7 @@ describe("OffscreenMossLiveClient", () => {
     it("splits a 40ms (1280-byte) upstream PCM batch into two 20ms (641-byte tagged) MOSS frames", () => {
       const client = new OffscreenMossLiveClient();
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
@@ -994,7 +1015,7 @@ describe("OffscreenMossLiveClient", () => {
     it("sends video JPEG frames on tagged-v1 screen channel 0x02 while connected", () => {
       const client = new OffscreenMossLiveClient();
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1009,16 +1030,16 @@ describe("OffscreenMossLiveClient", () => {
 
       ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
       expect(ws.sentData).toHaveLength(5);
-      expect(JSON.parse(ws.sentData[1])).toEqual({
+      expect(ws.jsonAt(1)).toEqual({
         action: "video.state",
         source: "screen",
         enabled: true
       });
-      expect(JSON.parse(ws.sentData[2])).toEqual({
+      expect(ws.jsonAt(2)).toEqual({
         action: "video.stream_focus",
         source: "screen"
       });
-      expect(JSON.parse(ws.sentData[3])).toEqual({
+      expect(ws.jsonAt(3)).toEqual({
         action: "mic_state",
         enabled: true
       });
@@ -1039,7 +1060,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -1086,7 +1107,7 @@ describe("OffscreenMossLiveClient", () => {
       onEvent: collector.onEvent
     });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
@@ -1154,7 +1175,7 @@ describe("OffscreenMossLiveClient", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ onEvent: collector.onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.simulateMessage(JSON.stringify({
@@ -1175,7 +1196,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1215,7 +1236,7 @@ describe("OffscreenMossLiveClient", () => {
 
       fakeAudioCtx.sources[0].finishPlayback();
       expect(ws.sentData).toHaveLength(1);
-      expect(JSON.parse(ws.sentData[0])).toEqual({
+      expect(ws.jsonAt(0)).toEqual({
         action: "playback.chunk.completed",
         chunk_id: "c1",
         run_id: "r1",
@@ -1224,13 +1245,13 @@ describe("OffscreenMossLiveClient", () => {
 
       fakeAudioCtx.sources[1].finishPlayback();
       expect(ws.sentData).toHaveLength(3);
-      expect(JSON.parse(ws.sentData[1])).toEqual({
+      expect(ws.jsonAt(1)).toEqual({
         action: "playback.chunk.completed",
         chunk_id: "c2",
         run_id: "r1",
         turn_id: "t1"
       });
-      expect(JSON.parse(ws.sentData[2])).toEqual({
+      expect(ws.jsonAt(2)).toEqual({
         action: "playback.completed",
         run_id: "r1",
         turn_id: "t1"
@@ -1244,14 +1265,12 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
 
-      const playbackMode = ws.sentData
-        .filter((data) => typeof data === "string")
-        .map((data) => JSON.parse(data))
+      const playbackMode = ws.jsonFrames()
         .find((data) => data.action === "media.configure")?.playback || "client";
       const pcmChunk = encodeFloat32ToPcmS16LE(new Float32Array(4800).fill(0.25));
       const emitChunk = (chunkId: string) => {
@@ -1284,7 +1303,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1300,7 +1319,7 @@ describe("OffscreenMossLiveClient", () => {
 
       fakeAudioCtx.sources[0].finishPlayback();
       expect(ws.sentData).toHaveLength(1);
-      expect(JSON.parse(ws.sentData[0])).toEqual({
+      expect(ws.jsonAt(0)).toEqual({
         action: "playback.chunk.completed",
         chunk_id: "c1",
         run_id: "r2",
@@ -1314,7 +1333,7 @@ describe("OffscreenMossLiveClient", () => {
         })
       );
       expect(ws.sentData).toHaveLength(2);
-      expect(JSON.parse(ws.sentData[1])).toEqual({
+      expect(ws.jsonAt(1)).toEqual({
         action: "playback.completed",
         run_id: "r2",
         turn_id: "t2"
@@ -1330,7 +1349,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1367,7 +1386,7 @@ describe("OffscreenMossLiveClient", () => {
 
       expect(fakeAudioCtx.sources[1].stopped).toBe(true);
       expect(ws.sentData).toHaveLength(2);
-      expect(JSON.parse(ws.sentData[1])).toEqual({
+      expect(ws.jsonAt(1)).toEqual({
         action: "playback.stopped",
         run_id: "r1",
         turn_id: "t1",
@@ -1379,7 +1398,7 @@ describe("OffscreenMossLiveClient", () => {
       const fakeAudioCtx = new FakeAudioContext();
       const client = new OffscreenMossLiveClient({ createAudioContext: () => fakeAudioCtx });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1407,7 +1426,7 @@ describe("OffscreenMossLiveClient", () => {
       expect(ws.sentData).toHaveLength(0);
       fakeAudioCtx.sources[0].finishPlayback();
       fakeAudioCtx.sources[1].finishPlayback();
-      expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+      expect(ws.jsonFrames()).toEqual([
         { action: "playback.chunk.completed", chunk_id: "c1", run_id: "r1", turn_id: "t1" },
         { action: "playback.chunk.completed", chunk_id: "c2", run_id: "r1", turn_id: "t1" },
         { action: "playback.completed", run_id: "r1", turn_id: "t1" }
@@ -1418,7 +1437,7 @@ describe("OffscreenMossLiveClient", () => {
       const fakeAudioCtx = new FakeAudioContext();
       const client = new OffscreenMossLiveClient({ createAudioContext: () => fakeAudioCtx });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1443,7 +1462,7 @@ describe("OffscreenMossLiveClient", () => {
       expect(ws.sentData).toHaveLength(0);
       fakeAudioCtx.sources[0].finishPlayback();
       fakeAudioCtx.sources[0].finishPlayback();
-      expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+      expect(ws.jsonFrames()).toEqual([
         { action: "playback.chunk.completed", chunk_id: "c1", run_id: "r1", turn_id: "t1" },
         { action: "playback.completed", run_id: "r1", turn_id: "t1" }
       ]);
@@ -1457,7 +1476,7 @@ describe("OffscreenMossLiveClient", () => {
         onEvent: collector.onEvent
       });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1498,7 +1517,7 @@ describe("OffscreenMossLiveClient", () => {
       }));
 
       expect(fakeAudioCtx.sources).toHaveLength(1);
-      expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+      expect(ws.jsonFrames()).toEqual([
         { action: "playback.stopped", run_id: "r1", turn_id: "t1", played_audio_ms: 20 }
       ]);
     });
@@ -1507,7 +1526,7 @@ describe("OffscreenMossLiveClient", () => {
       const fakeAudioCtx = new FakeAudioContext();
       const client = new OffscreenMossLiveClient({ createAudioContext: () => fakeAudioCtx });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1565,7 +1584,7 @@ describe("OffscreenMossLiveClient", () => {
 
       expect(fakeAudioCtx.sources[0].stopped).toBe(true);
       expect(fakeAudioCtx.sources[1].stopped).toBe(true);
-      expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+      expect(ws.jsonFrames()).toEqual([
         { action: "playback.stopped", run_id: "r1", turn_id: "t1", played_audio_ms: 20 },
         { action: "playback.stopped", run_id: "r2", turn_id: "t2", played_audio_ms: 0 },
         { action: "playback.chunk.completed", chunk_id: "c3", run_id: "r3", turn_id: "t3" },
@@ -1581,7 +1600,7 @@ describe("OffscreenMossLiveClient", () => {
         onEvent: collector.onEvent
       });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1623,7 +1642,7 @@ describe("OffscreenMossLiveClient", () => {
       }));
       expect(fakeAudioCtx.sources[1].stopped).toBe(false);
       expect(collector.ofType("speaking_state").map((ev) => ev.speaking)).toEqual([true]);
-      expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+      expect(ws.jsonFrames()).toEqual([
         { action: "playback.stopped", run_id: "r1", turn_id: "t1", played_audio_ms: 0 }
       ]);
 
@@ -1639,7 +1658,7 @@ describe("OffscreenMossLiveClient", () => {
       });
 
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1680,20 +1699,20 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
   it("sends initial context, deduplicates unchanged refreshes, and relays tool calls/results", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ videoContext: context, onEvent: collector.onEvent });
-    expect((client as any).overviewToolTimeoutMs).toBe(DEFAULT_MOSS_OVERVIEW_TOOL_TIMEOUT_MS);
+    expect(Reflect.get(client, "overviewToolTimeoutMs")).toBe(DEFAULT_MOSS_OVERVIEW_TOOL_TIMEOUT_MS);
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
 
-    expect(JSON.parse(ws.sentData[3])).toEqual(buildMinimalSessionUpdatePayload(context));
+    expect(ws.jsonAt(3)).toEqual(buildMinimalSessionUpdatePayload(context));
     client.updateVideoContext(context);
     expect(ws.sentData).toHaveLength(6);
 
     const nextContext = { ...context, cid: "456", pageIndex: 2, pageTitle: "第二部分" };
     client.updateVideoContext(nextContext);
     expect(ws.sentData).toHaveLength(7);
-    expect(JSON.parse(ws.sentData[6])).toEqual(buildMinimalSessionUpdatePayload(nextContext));
+    expect(ws.jsonAt(6)).toEqual(buildMinimalSessionUpdatePayload(nextContext));
 
     ws.simulateMessage(JSON.stringify({
       action: "tool.call",
@@ -1713,7 +1732,7 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
   it("always answers tool.call with a structured error when no executor is attached", () => {
     const client = new OffscreenMossLiveClient();
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1729,7 +1748,7 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ videoContext: context, onEvent: collector.onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.simulateMessage(JSON.stringify({
@@ -1752,7 +1771,7 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
   it("pushes a completed overview into session instructions and deduplicates it", () => {
     const client = new OffscreenMossLiveClient({ videoContext: context });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1772,7 +1791,7 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
     client.updateVideoContext(withOverview);
 
     expect(ws.sentData).toHaveLength(1);
-    const instructions = JSON.parse(ws.sentData[0]).session.instructions;
+    const instructions = (ws.jsonAt(0).session as { instructions?: string }).instructions;
     expect(instructions).toContain("全片概览状态：ready（覆盖：complete）");
     expect(instructions).toContain("全片简介：全片介绍实时语音链路。");
     expect(instructions).toContain("0:00 开场：为什么需要实时");
@@ -1795,7 +1814,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ videoContext: context, onEvent: collector.onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1831,7 +1850,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ videoContext: context, onEvent: collector.onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1874,7 +1893,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
         }
       });
       client.connect();
-      const ws = (client as any).ws as FakeWebSocket;
+      const ws = latestSocket();
       ws.simulateOpen();
       ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
       ws.sentData.length = 0;
@@ -1909,7 +1928,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({ videoContext: context, onEvent: collector.onEvent });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1926,7 +1945,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
     expect(client.isSpeaking()).toBe(false);
 
     expect(client.sendToolResult("call-sum-cancel", { ok: true })).toBe(false);
-    expect(ws.sentData.some((d: any) => typeof d === "string" && d.includes("call-sum-cancel"))).toBe(false);
+    expect(ws.sentData.some((d) => typeof d === "string" && d.includes("call-sum-cancel"))).toBe(false);
   });
 });
 
@@ -1945,7 +1964,7 @@ describe("OffscreenMossLiveClient native client delegation", () => {
   function connectClient(options: NonNullable<ConstructorParameters<typeof OffscreenMossLiveClient>[0]> = {}) {
     const client = new OffscreenMossLiveClient({ videoContext: context, ...options });
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -1994,7 +2013,7 @@ describe("OffscreenMossLiveClient native client delegation", () => {
       content: "口语总结"
     });
 
-    expect(ws.sentData.map((data) => JSON.parse(data))).toEqual([
+    expect(ws.jsonFrames()).toEqual([
       {
         action: "session.thinking.append",
         event_id: expect.any(String),
@@ -2056,7 +2075,7 @@ describe("OffscreenMossLiveClient native client delegation", () => {
       status: "failed",
       content: "字幕不可用"
     });
-    expect(JSON.parse(ws.sentData[0])).toEqual({
+    expect(ws.jsonAt(0)).toEqual({
       action: "session.commentary.append",
       event_id: expect.any(String),
       delegation_id: "del_failed",
@@ -2072,7 +2091,7 @@ describe("OffscreenMossLiveClient native client delegation", () => {
       status: "completed",
       content: "旧视频结果"
     });
-    expect(ws.sentData.filter((data) => JSON.parse(data).action === "session.commentary.append")).toHaveLength(1);
+    expect(ws.jsonFrames().filter((data) => data.action === "session.commentary.append")).toHaveLength(1);
 
     createDelegation(ws, "del_close");
     client.close();
@@ -2082,7 +2101,7 @@ describe("OffscreenMossLiveClient native client delegation", () => {
       status: "completed",
       content: "断连后的结果"
     });
-    expect(ws.sentData.filter((data) => JSON.parse(data).delegation_id === "del_close")).toHaveLength(0);
+    expect(ws.jsonFrames().filter((data) => data.delegation_id === "del_close")).toHaveLength(0);
   });
 });
 
@@ -2092,7 +2111,7 @@ describe("OffscreenMossLiveClient web search tools", () => {
   ) {
     const client = new OffscreenMossLiveClient(options);
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     return { client, ws };
@@ -2112,7 +2131,7 @@ describe("OffscreenMossLiveClient web search tools", () => {
   }
 
   function sentJson(ws: FakeWebSocket) {
-    return ws.sentData.map((frame) => JSON.parse(frame));
+    return ws.jsonFrames();
   }
 
   it("returns search output to the same call and resumes the response", async () => {
@@ -2268,7 +2287,7 @@ describe("OffscreenMossLiveClient web search tools", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.simulateMessage(JSON.stringify({ action: "session.updated", data: { error: "" } }));
@@ -2302,12 +2321,12 @@ describe("OffscreenMossLiveClient web search tools", () => {
     expect(sourceNode.stopped).toBe(true);
     expect(searchSignal?.aborted).toBe(true);
 
-    const jsonFrames = ws.sentData.filter((d) => typeof d === "string").map((d) => JSON.parse(d));
+    const jsonFrames = ws.jsonFrames();
     expect(jsonFrames.some((f) => f.action === "response.cancel")).toBe(false);
     const stoppedFrame = jsonFrames.find((f) => f.action === "playback.stopped");
     expect(stoppedFrame).toBeDefined();
-    expect(stoppedFrame.run_id).toBe("r1");
-    expect(stoppedFrame.turn_id).toBe("t1");
+    expect(stoppedFrame?.run_id).toBe("r1");
+    expect(stoppedFrame?.turn_id).toBe("t1");
 
     expect(
       collector
@@ -2336,7 +2355,7 @@ describe("OffscreenMossLiveClient unified page tool lifecycle & interruption", (
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ action: "session_attached" }));
     ws.sentData.length = 0;
@@ -2565,7 +2584,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     });
 
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -2584,7 +2603,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
   it("clears session_id when stop action is received or client is closed", () => {
     const client = new OffscreenMossLiveClient();
     client.connect();
-    const ws = (client as any).ws as FakeWebSocket;
+    const ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -2605,7 +2624,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     });
 
     client.connect();
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -2624,9 +2643,9 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     }));
     expect(client.getReconnectAttempts()).toBe(1);
 
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
-    const firstAttach = JSON.parse(ws.sentData[0]);
+    const firstAttach = ws.jsonAt(0);
     expect(firstAttach).toEqual({
       type: "attach_session",
       memory_scope: "session",
@@ -2645,7 +2664,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     }));
     expect(client.getReconnectAttempts()).toBe(2);
 
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.close(1006, "Relay timeout");
     expect(collector.ofType("reconnecting")).toHaveLength(3);
@@ -2658,7 +2677,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     }));
     expect(client.getReconnectAttempts()).toBe(3);
 
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.close(1006, "Final failure");
     expect(client.getState()).toBe("closed");
@@ -2678,7 +2697,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     });
 
     client.connect();
-    let ws = (client as any).ws as FakeWebSocket;
+    let ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",
@@ -2688,7 +2707,7 @@ describe("MOSS session_id persistence and auto-reconnect", () => {
     ws.close(1006, "Drop 1");
     expect(client.getReconnectAttempts()).toBe(1);
 
-    ws = (client as any).ws as FakeWebSocket;
+    ws = latestSocket();
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({
       action: "session_attached",

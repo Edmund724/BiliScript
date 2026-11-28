@@ -828,7 +828,7 @@ async function tryMigrateLegacyStorageEntry(cacheKey: string): Promise<SubtitleB
     if (saved.ok) {
       const keysToRemove = [
         cacheKey,
-        buildLruIndexEntryKey(CACHE_KEY_PREFIX, parsed.bvid, cacheKey)
+        buildLruIndexEntryKey({ family: CACHE_KEY_PREFIX, bvid: parsed.bvid, cacheKey })
       ];
       await chrome.storage.local.remove(keysToRemove).catch(() => {});
     }
@@ -1269,11 +1269,11 @@ export async function clearVideoCache(
         ? new Set<string>()
         : new Set(CACHE_FAMILIES.map((family) => `${family}${cleanBvid}`));
       const indexPrefixes = CACHE_FAMILIES.map((family) =>
-        buildLruIndexEntryKey(
+        buildLruIndexEntryKey({
           family,
-          cleanBvid,
-          cleanCid ? `${family}${cleanBvid}_${cleanCid}_` : ""
-        )
+          bvid: cleanBvid,
+          cacheKey: cleanCid ? `${family}${cleanBvid}_${cleanCid}_` : ""
+        })
       );
 
       const matched = allKeys.filter(

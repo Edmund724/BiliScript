@@ -39,7 +39,11 @@ import { createReaderChatLists } from "../../extension/reader/chat-lists.js";
 import { persistLiveTextToolRecord, type CompletedLiveTextToolRecord } from "../../extension/live/live-text-tool-records.js";
 import { MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO, isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
 import { YOUTUBE_UNIT_CID } from "../../extension/shared/site.js";
-import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
+import type {
+  SubtitleCacheMessage,
+  SubtitleCacheOkResponse,
+  SubtitleCacheResponse
+} from "../../extension/shared/messaging-protocol.js";
 
 const IMG_A = { mime: "image/webp", data: "QUJDREVGR0hJSktMTU5PUA==" };
 const IMG_B = { mime: "image/png", data: "WFl6MDEyMzQ1Njc4OUFCQ0Q=" };
@@ -574,7 +578,8 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
 
     const migrateResults = rpcResponses
       .filter((entry) => entry.op === "migrate-legacy-conversations")
-      .map((entry) => entry.response);
+      .map((entry) => entry.response)
+      .filter((r): r is SubtitleCacheOkResponse<"migrate-legacy-conversations"> => r.ok && "migrated" in r);
     expect(migrateResults.filter((r) => r.migrated === true)).toHaveLength(1);
     expect(migrateResults.find((r) => r.migrated === true)?.importedCount).toBe(5);
     expect(await remoteStore.getStoreMeta(CONVERSATIONS_V1_MIGRATED_META_KEY)).toBeTruthy();

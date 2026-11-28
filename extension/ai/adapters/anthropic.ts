@@ -1,3 +1,4 @@
+import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import { DEFAULT_MAX_TOKENS } from "../output-budget.js";
 import { listOpenAiCompatibleModels, parseToolArgs } from "./openai.js";
@@ -235,7 +236,7 @@ export const anthropicAdapter: ProtocolAdapter = {
     return bodyText;
   },
 
-  async drainStream(response: Response, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
     const reader = response.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = "";

@@ -751,13 +751,19 @@ export interface LoadSubtitleOptions {
   preferTimedtextPot?: boolean;
 }
 
-function createTrackBodyLoader(
-  site: SiteId,
-  videoId: string,
-  url: string,
-  lang: string,
-  options?: LoadSubtitleOptions
-): (() => Promise<SubtitleBodyItem[]>) | undefined {
+function createTrackBodyLoader({
+  site,
+  videoId,
+  url,
+  lang,
+  options
+}: {
+  site: SiteId;
+  videoId: string;
+  url: string;
+  lang: string;
+  options?: LoadSubtitleOptions;
+}): (() => Promise<SubtitleBodyItem[]>) | undefined {
   if (site !== "youtube") {
     return undefined;
   }
@@ -821,7 +827,7 @@ export async function loadSubtitle(
       subtitleId,
       forceRefresh: effectiveForceRefresh,
       transport: contentFetchJson,
-      fetchBody: createTrackBodyLoader(activeSite, activeVideoId, url, lang, options),
+      fetchBody: createTrackBodyLoader({ site: activeSite, videoId: activeVideoId, url, lang, options }),
       checkActive: runId !== undefined ? () => ensureRunActive(runId, state.clip.fetchRunId) : undefined,
       onCacheSaveFailed: notifyCacheSaveFailed
     },
@@ -925,7 +931,7 @@ export async function loadSecondarySubtitle(
         subtitleId,
         forceRefresh,
         transport: contentFetchJson,
-        fetchBody: createTrackBodyLoader(activeSite, activeVideoId, url, lang, options),
+        fetchBody: createTrackBodyLoader({ site: activeSite, videoId: activeVideoId, url, lang, options }),
         checkActive: runId !== undefined ? () => ensureRunActive(runId, state.clip.fetchRunId) : undefined,
         onCacheSaveFailed: notifyCacheSaveFailed
       },

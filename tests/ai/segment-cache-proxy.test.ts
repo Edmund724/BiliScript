@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { SEGMENT_CACHE_KEY_FIELDS } from "../../extension/ai/segment-cache-key-fields.js";
+import {
+  SEGMENT_CACHE_KEY_FIELDS,
+  type SegmentCacheContextFields
+} from "../../extension/ai/segment-cache-key-fields.js";
 
 type ProxyModule = typeof import("../../extension/ai/segment-cache-proxy.js");
 
@@ -8,7 +11,7 @@ let mod: ProxyModule;
 let proxy: ProxyModule["segmentCacheProxy"];
 let sendMessageMock: ReturnType<typeof vi.fn>;
 
-const KEY_FIELDS = Object.fromEntries(
+const KEY_FIELDS: SegmentCacheContextFields = Object.fromEntries(
   SEGMENT_CACHE_KEY_FIELDS.map((field) => [field.context, `v-${field.key}`] as const)
 );
 const FULL_CONTEXT = {

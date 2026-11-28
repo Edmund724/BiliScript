@@ -1,4 +1,5 @@
 import type { SiteId } from "./site.js";
+export type { Milliseconds, Seconds } from "./brand.js";
 
 export type SubtitleFetchState = "idle" | "loading" | "ready" | "error" | "empty";
 

@@ -1,3 +1,11 @@
+import {
+  isMilliseconds,
+  isSeconds,
+  msToSeconds,
+  secondsToMs,
+  type Milliseconds,
+  type Seconds
+} from "../shared/brand.js";
 import { getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import { classifySubtitleTrack, type SubtitleTrackKind } from "./selection.js";
@@ -10,6 +18,11 @@ export interface AtomicSubtitleEvent {
   startMs: number;
   endMs: number;
   isNonSpeech?: boolean;
+}
+
+export interface BrandedAtomicSubtitleEvent extends AtomicSubtitleEvent {
+  startMs: Milliseconds;
+  endMs: Milliseconds;
 }
 
 export interface CoarseWordTimestamp {
@@ -32,6 +45,11 @@ export interface SubtitleOutputItem {
   from: number;
   to: number;
   content: string;
+}
+
+export interface BrandedSubtitleOutputItem extends SubtitleOutputItem {
+  from: Seconds;
+  to: Seconds;
 }
 
 export interface MergeRuleOptions {
@@ -175,19 +193,32 @@ const DEFAULT_STATS_MIN_DURATION_MS = 500;
 const CJK_MAX_ATOMIC_CHARS = 8;
 const CJK_TARGET_ATOMIC_CHARS = 6;
 
-function secToMs(sec: unknown): number {
-  const n = Number(sec ?? 0);
-  if (!Number.isFinite(n) || n <= 0) {
-    return 0;
+function toNonNegativeSeconds(raw: unknown): Seconds {
+  const n = Number(raw ?? 0);
+  const safe = Number.isFinite(n) && n > 0 ? n : 0;
+  if (!isSeconds(safe)) {
+    throw new RangeError("invalid seconds");
   }
-  return Math.round(n * 1000);
+  return safe;
 }
 
-function msToSec(ms: number): number {
-  if (!Number.isFinite(ms) || ms <= 0) {
-    return 0;
+function toNonNegativeMs(raw: unknown): Milliseconds {
+  const n = Number(raw ?? 0);
+  const safe = Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  if (!isMilliseconds(safe)) {
+    throw new RangeError("invalid ms");
   }
-  return Math.round(ms) / 1000;
+  return safe;
+}
+
+const clampMs = toNonNegativeMs;
+
+function secToMs(sec: unknown): Milliseconds {
+  return secondsToMs(toNonNegativeSeconds(sec));
+}
+
+function msToSec(ms: Milliseconds): Seconds {
+  return ms > 0 ? msToSeconds(ms) : toNonNegativeSeconds(0);
 }
 
 function countWesternWords(text: string): number {
@@ -230,53 +261,53 @@ function isPauseWord(text: string, isCjk: boolean): boolean {
 }
 
 function computeEffectiveEndMs(
-  startMs: number,
-  rawEndMs: number,
-  nextStartMs: number | null
-): number {
-  const safeEnd = Math.max(startMs, rawEndMs);
+  startMs: Milliseconds,
+  rawEndMs: Milliseconds,
+  nextStartMs: Milliseconds | null
+): Milliseconds {
+  const safeEnd = rawEndMs >= startMs ? rawEndMs : startMs;
   if (nextStartMs !== null && safeEnd > nextStartMs && nextStartMs > startMs) {
-    return Math.min(safeEnd, nextStartMs);
+    return safeEnd <= nextStartMs ? safeEnd : nextStartMs;
   }
   return safeEnd;
 }
 
 function distributeTimeWindow(
   pieces: readonly string[],
-  startMs: number,
-  endMs: number
-): AtomicSubtitleEvent[] {
+  startMs: Milliseconds,
+  endMs: Milliseconds
+): BrandedAtomicSubtitleEvent[] {
   const cleaned = pieces.map((piece) => piece.trim()).filter(Boolean);
   if (cleaned.length === 0) {
     return [];
   }
+  const safeEnd = endMs >= startMs ? endMs : startMs;
   if (cleaned.length === 1) {
     const text = cleaned[0];
     return [
       {
         text,
         startMs,
-        endMs: Math.max(startMs, endMs),
+        endMs: safeEnd,
         ...(isNonSpeechSegment(text) ? { isNonSpeech: true } : {})
       }
     ];
   }
 
-  const safeEnd = Math.max(startMs, endMs);
   const totalDuration = safeEnd - startMs;
   const weights = cleaned.map((piece) => Math.max(1, piece.length));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
-  const out: AtomicSubtitleEvent[] = [];
-  let cursorStart = startMs;
+  const out: BrandedAtomicSubtitleEvent[] = [];
+  let cursorStart: Milliseconds = startMs;
   let accumulatedWeight = 0;
 
   for (let i = 0; i < cleaned.length; i += 1) {
     accumulatedWeight += weights[i];
-    const cursorEnd =
+    const cursorEnd: Milliseconds =
       i === cleaned.length - 1
         ? safeEnd
-        : Math.max(cursorStart, startMs + Math.round((totalDuration * accumulatedWeight) / totalWeight));
+        : clampMs(Math.max(cursorStart, startMs + Math.round((totalDuration * accumulatedWeight) / totalWeight)));
     const piece = cleaned[i];
     out.push({
       text: piece,
@@ -400,28 +431,24 @@ function hasInternalPauseConjunction(text: string): boolean {
 
 function resolveWordTimestamps(
   words: CoarseWordTimestamp[],
-  parentStartMs: number,
-  parentEndMs: number
-): AtomicSubtitleEvent[] {
-  const out: AtomicSubtitleEvent[] = [];
+  parentStartMs: Milliseconds,
+  parentEndMs: Milliseconds
+): BrandedAtomicSubtitleEvent[] {
+  const out: BrandedAtomicSubtitleEvent[] = [];
   for (const item of words) {
     const wordText = String(item?.word ?? item?.text ?? "").trim();
     if (!wordText) {
       continue;
     }
-    const rawStartMs = Number.isFinite(Number(item?.startMs))
-      ? Math.round(Number(item.startMs))
+    const rawStartMs: Milliseconds = Number.isFinite(Number(item?.startMs))
+      ? clampMs(Number(item.startMs))
       : secToMs(item?.start);
-    const rawEndMs = Number.isFinite(Number(item?.endMs))
-      ? Math.round(Number(item.endMs))
+    const rawEndMs: Milliseconds = Number.isFinite(Number(item?.endMs))
+      ? clampMs(Number(item.endMs))
       : secToMs(item?.end);
 
-    if (!Number.isFinite(rawStartMs) || !Number.isFinite(rawEndMs)) {
-      continue;
-    }
-
-    const startMs = Math.max(parentStartMs, Math.min(parentEndMs, rawStartMs));
-    const endMs = Math.max(startMs, Math.min(parentEndMs, rawEndMs));
+    const startMs = clampMs(Math.max(parentStartMs, Math.min(parentEndMs, rawStartMs)));
+    const endMs = clampMs(Math.max(startMs, Math.min(parentEndMs, rawEndMs)));
     out.push({
       text: wordText,
       startMs,
@@ -432,11 +459,11 @@ function resolveWordTimestamps(
   return out;
 }
 
-export function toAtomicSubtitleEvents(items: readonly CoarseSubtitleInput[]): AtomicSubtitleEvent[] {
+export function toAtomicSubtitleEvents(items: readonly CoarseSubtitleInput[]): BrandedAtomicSubtitleEvent[] {
   if (!Array.isArray(items) || items.length === 0) {
     return [];
   }
-  const out: AtomicSubtitleEvent[] = [];
+  const out: BrandedAtomicSubtitleEvent[] = [];
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     const text = String(item?.content ?? "").trim();
@@ -457,18 +484,19 @@ export function toAtomicSubtitleEvents(items: readonly CoarseSubtitleInput[]): A
   return out;
 }
 
-export function fromAtomicSubtitleEvents(events: readonly AtomicSubtitleEvent[]): SubtitleOutputItem[] {
+export function fromAtomicSubtitleEvents(events: readonly AtomicSubtitleEvent[]): BrandedSubtitleOutputItem[] {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
-  const out: SubtitleOutputItem[] = [];
+  const out: BrandedSubtitleOutputItem[] = [];
   for (const ev of events) {
     const content = String(ev?.text ?? "").trim();
     if (!content) {
       continue;
     }
-    const startMs = Math.max(0, Math.round(Number(ev.startMs) || 0));
-    const endMs = Math.max(startMs, Math.round(Number(ev.endMs) || 0));
+    const startMs = toNonNegativeMs(ev.startMs);
+    const rawEndMs = toNonNegativeMs(ev.endMs);
+    const endMs = rawEndMs >= startMs ? rawEndMs : startMs;
     out.push({
       from: msToSec(startMs),
       to: msToSec(endMs),
@@ -481,12 +509,12 @@ export function fromAtomicSubtitleEvents(events: readonly AtomicSubtitleEvent[])
 export function expandCoarseEvents(
   items: readonly CoarseSubtitleInput[],
   lang?: string
-): AtomicSubtitleEvent[] {
+): BrandedAtomicSubtitleEvent[] {
   if (!Array.isArray(items) || items.length === 0) {
     return [];
   }
 
-  const out: AtomicSubtitleEvent[] = [];
+  const out: BrandedAtomicSubtitleEvent[] = [];
   const langIsNoSpace = isNoSpaceLanguage(lang);
 
   for (let i = 0; i < items.length; i += 1) {
@@ -577,7 +605,7 @@ function mergeSubtitlesByRuleInternal(
   events: readonly AtomicSubtitleEvent[],
   options: MergeRuleOptions,
   allowSecondaryResplit: boolean
-): AtomicSubtitleEvent[] {
+): BrandedAtomicSubtitleEvent[] {
   const pauseTimeoutMs = options.pauseTimeoutMs ?? DEFAULT_PAUSE_TIMEOUT_MS;
   const maxWords = options.maxWords ?? DEFAULT_MAX_WORDS;
   const maxCjkChars = options.maxCjkChars ?? DEFAULT_MAX_CJK_CHARS;
@@ -585,8 +613,8 @@ function mergeSubtitlesByRuleInternal(
   const usePause = options.usePause === true;
   const lang = options.lang;
 
-  const result: AtomicSubtitleEvent[] = [];
-  let buffer: AtomicSubtitleEvent[] = [];
+  const result: BrandedAtomicSubtitleEvent[] = [];
+  let buffer: BrandedAtomicSubtitleEvent[] = [];
 
   const flushBuffer = () => {
     if (buffer.length === 0) {
@@ -621,15 +649,14 @@ function mergeSubtitlesByRuleInternal(
     if (!text) {
       continue;
     }
-    const ev: AtomicSubtitleEvent = {
+    const startMs = toNonNegativeMs(rawEv.startMs);
+    const rawEndMs = toNonNegativeMs(rawEv.endMs);
+    const ev: BrandedAtomicSubtitleEvent = {
       text,
-      startMs: Math.max(0, Math.round(Number(rawEv.startMs) || 0)),
-      endMs: Math.max(0, Math.round(Number(rawEv.endMs) || 0)),
+      startMs,
+      endMs: rawEndMs >= startMs ? rawEndMs : startMs,
       ...(rawEv.isNonSpeech || isNonSpeechSegment(text) ? { isNonSpeech: true } : {})
     };
-    if (ev.endMs < ev.startMs) {
-      ev.endMs = ev.startMs;
-    }
 
     if (ev.isNonSpeech) {
       flushBuffer();
@@ -666,7 +693,7 @@ function mergeSubtitlesByRuleInternal(
 export function mergeSubtitlesByRule(
   events: readonly AtomicSubtitleEvent[],
   options: MergeRuleOptions = {}
-): AtomicSubtitleEvent[] {
+): BrandedAtomicSubtitleEvent[] {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
@@ -688,7 +715,7 @@ function computeMedian(values: readonly number[]): number {
 export function breakSubtitlesByStats(
   events: readonly AtomicSubtitleEvent[],
   options: StatsBreakOptions = {}
-): AtomicSubtitleEvent[] {
+): BrandedAtomicSubtitleEvent[] {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
@@ -700,14 +727,15 @@ export function breakSubtitlesByStats(
   const minDurationMs = options.minDurationMs ?? DEFAULT_STATS_MIN_DURATION_MS;
   const lang = options.lang;
 
-  const normalized: AtomicSubtitleEvent[] = [];
+  const normalized: BrandedAtomicSubtitleEvent[] = [];
   for (const rawEv of events) {
     const text = String(rawEv?.text ?? "").trim();
     if (!text) {
       continue;
     }
-    const startMs = Math.max(0, Math.round(Number(rawEv.startMs) || 0));
-    const endMs = Math.max(startMs, Math.round(Number(rawEv.endMs) || 0));
+    const startMs = toNonNegativeMs(rawEv.startMs);
+    const rawEndMs = toNonNegativeMs(rawEv.endMs);
+    const endMs = rawEndMs >= startMs ? rawEndMs : startMs;
     normalized.push({
       text,
       startMs,
@@ -737,8 +765,8 @@ export function breakSubtitlesByStats(
   const mad = computeMedian(positiveGaps.map((gap) => Math.abs(gap - median)));
   const scale = mad > 0 ? 1.4826 * mad : Math.max(100, median * 0.5);
 
-  const result: AtomicSubtitleEvent[] = [];
-  let buffer: AtomicSubtitleEvent[] = [];
+  const result: BrandedAtomicSubtitleEvent[] = [];
+  let buffer: BrandedAtomicSubtitleEvent[] = [];
 
   const flushBuffer = () => {
     if (buffer.length === 0) {
@@ -879,7 +907,7 @@ export function shouldSegmentTrack({
 export function segmentSubtitles(
   items: readonly CoarseSubtitleInput[],
   options: SegmentSubtitlesOptions = {}
-): SubtitleOutputItem[] {
+): BrandedSubtitleOutputItem[] {
   if (!Array.isArray(items) || items.length === 0) {
     return [];
   }
@@ -900,8 +928,8 @@ export function segmentSubtitles(
     })
   ) {
     return items.map((item) => ({
-      from: Number(item?.from ?? 0) || 0,
-      to: Number(item?.to ?? 0) || 0,
+      from: toNonNegativeSeconds(item?.from),
+      to: toNonNegativeSeconds(item?.to),
       content: String(item?.content ?? "")
     }));
   }

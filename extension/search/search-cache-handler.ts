@@ -1,13 +1,17 @@
 import { defineStorageMessageFamily } from "../core/storage-message-family.js";
 import { getSearchCacheEntry, putSearchCacheEntry } from "./search-cache.js";
-import type { SearchCacheMessage, SearchCacheResponse } from "../shared/messaging-protocol.js";
+import type {
+  SearchCacheMessage,
+  SearchCacheResponse,
+  SearchCacheResponseMap
+} from "../shared/messaging-protocol.js";
 
 export function createSearchCacheHandler(): (
   message: SearchCacheMessage,
   sender: unknown,
   sendResponse: (response: SearchCacheResponse) => void
 ) => void {
-  return defineStorageMessageFamily<SearchCacheMessage, SearchCacheResponse>({
+  return defineStorageMessageFamily<SearchCacheMessage, SearchCacheResponse, SearchCacheResponseMap>({
     type: "search-cache",
     unknownOpText: "不支持的搜索缓存操作：",
     ops: {

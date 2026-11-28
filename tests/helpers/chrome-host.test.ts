@@ -78,11 +78,16 @@ describe("installChromeHost：盘上布局单源", () => {
     const host = installChromeHost();
     host.seedIndexEntry("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_BV1a_1_a_1", 100);
 
-    expect(host.map.get(buildLruIndexEntryKey("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_BV1a_1_a_1"))).toEqual({
+    const expectedIndexKey = buildLruIndexEntryKey({
+      family: "biliscript_lvs_raw_",
+      bvid: "BV1a",
+      cacheKey: "biliscript_lvs_raw_BV1a_1_a_1"
+    });
+    expect(host.map.get(expectedIndexKey)).toEqual({
       ts: 100
     });
     expect(host.snapshot()).toEqual({
-      [buildLruIndexEntryKey("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_BV1a_1_a_1")]: { ts: 100 }
+      [expectedIndexKey]: { ts: 100 }
     });
   });
 
@@ -97,7 +102,15 @@ describe("installChromeHost：盘上布局单源", () => {
       biliscript_lvs_raw_: { BV1old: 10, BV1a: 100 },
       biliscript_subtitle_cache_: { BV1old: 1 }
     });
-    expect(host.map.get(buildLruIndexEntryKey("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_BV1a_1_a_1"))).toEqual({
+    expect(
+      host.map.get(
+        buildLruIndexEntryKey({
+          family: "biliscript_lvs_raw_",
+          bvid: "BV1a",
+          cacheKey: "biliscript_lvs_raw_BV1a_1_a_1"
+        })
+      )
+    ).toEqual({
       ts: 100
     });
   });

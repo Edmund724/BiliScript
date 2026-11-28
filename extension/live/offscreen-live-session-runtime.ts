@@ -110,7 +110,7 @@ export interface LiveWireRuntimeCallbacks extends LiveWireTransport {
   applyOutputConfiguration(config: { volumeDb?: number; speed?: number }): void;
   applyMediaConfiguration(config: { video: MossVideoCaptureConfig; error: string }): void;
   emitTranscript(event: MossLiveTranscriptEvent): void;
-  enqueueAudioContext(chunkId: string, runId: string, turnId: string): boolean;
+  enqueueAudioContext(params: { chunkId: string; runId: string; turnId: string }): boolean;
   enqueueAudioFrame(pcmBuffer: ArrayBufferLike): void;
   enqueueAudioChunk(
     chunkId: string,
@@ -119,12 +119,12 @@ export interface LiveWireRuntimeCallbacks extends LiveWireTransport {
     pcmBuffer: ArrayBufferLike
   ): boolean;
   markResponseEnded(runId: string, turnId: string): void;
-  handleAudioDone(runId: string, turnId: string): void;
+  handleAudioDone(params: { runId: string; turnId: string }): void;
   handleAudioStop(runId: string, turnId: string): void;
   finishActiveTurn(runId: string, turnId: string): void;
   startDelegation(delegation: { delegationId: string; objective: string; context: string[] }): void;
   cancelDelegation(delegationId: string): void;
-  startPageToolCall(rawCall: MossLiveToolCall, runId: string, turnId: string): void;
+  startPageToolCall(params: { call: MossLiveToolCall; runId: string; turnId: string }): void;
   startFunctionCall(params: {
     callId: string;
     name: string;
@@ -777,7 +777,7 @@ export class OffscreenLiveSessionRuntime {
         }
         this.emit({ type: "transcript", event });
       },
-      enqueueAudioContext: (chunkId, runId, turnId) => {
+      enqueueAudioContext: ({ chunkId, runId, turnId }) => {
         if (!isCurrent()) {
           return false;
         }
@@ -827,7 +827,7 @@ export class OffscreenLiveSessionRuntime {
         if (!isCurrent() || this.discardedTurnKeys.has(key) || this.interruptedTurnKeys.has(key)) return;
         this.audioPlayer.markResponseEnded(runId, turnId);
       },
-      handleAudioDone: (runId, turnId) => {
+      handleAudioDone: ({ runId, turnId }) => {
         const key = this.getTurnKey(runId, turnId);
         if (!isCurrent() || this.discardedTurnKeys.has(key) || this.interruptedTurnKeys.has(key)) return;
         this.audioPlayer.handleAudioDone(runId, turnId);
@@ -849,9 +849,9 @@ export class OffscreenLiveSessionRuntime {
         if (!isCurrent()) return;
         this.emit({ type: "delegation_cancelled", delegationId });
       },
-      startPageToolCall: (rawCall, runId, turnId) => {
+      startPageToolCall: ({ call, runId, turnId }) => {
         if (!isCurrent() || this.discardedTurnKeys.has(this.getTurnKey(runId, turnId))) return;
-        this.startPageToolCall(rawCall, runId, turnId, generation);
+        this.startPageToolCall({ call, runId, turnId }, generation);
       },
       startFunctionCall: (params) => {
         if (!isCurrent() || this.discardedTurnKeys.has(this.getTurnKey(params.runId, params.turnId))) return;
@@ -1018,11 +1018,10 @@ export class OffscreenLiveSessionRuntime {
   }
 
   protected startPageToolCall(
-    rawCall: MossLiveToolCall,
-    runId: string,
-    turnId: string,
+    params: { call: MossLiveToolCall; runId: string; turnId: string },
     generation: number
   ): void {
+    const { call: rawCall, runId, turnId } = params;
     const call = this.withVideoIdentity(rawCall);
     if (!this.hasPageToolHandler()) {
       this.adapter.sendToolResponse(
@@ -1087,7 +1086,7 @@ export class OffscreenLiveSessionRuntime {
     this.handledToolCallIds.add(callId);
 
     if (name !== "web_search") {
-      this.startPageToolCall({ callId, name, arguments: rawArgs }, runId, turnId, generation);
+      this.startPageToolCall({ call: { callId, name, arguments: rawArgs }, runId, turnId }, generation);
       return;
     }
 

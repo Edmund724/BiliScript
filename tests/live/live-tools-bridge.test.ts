@@ -1,9 +1,35 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { createLiveToolsBridge } from "../../extension/live/live-tools-bridge.js";
+import {
+  createLiveToolsBridge,
+  type LiveOverviewToolResult,
+  type LiveSubtitleSearchResult,
+  type LiveSubtitlesAroundTimeResult,
+  type LiveToolFailureResult,
+  type LiveToolResult
+} from "../../extension/live/live-tools-bridge.js";
+import type { LiveOverviewSource } from "../../extension/live/live-overview-context.js";
 import { runVideoBackendTask } from "../../extension/live/video-backend-task.js";
 import type { ClipState } from "../../extension/core/state.js";
+
+function expectSubtitleResult(result: LiveToolResult): LiveSubtitleSearchResult | LiveSubtitlesAroundTimeResult {
+  expect(result.ok).toBe(true);
+  if (!result.ok || !("items" in result)) throw new Error("expected subtitle result");
+  return result;
+}
+
+function expectOverviewResult(result: LiveToolResult): LiveOverviewToolResult {
+  expect(result.ok).toBe(true);
+  if (!result.ok || !("coverage" in result)) throw new Error("expected overview result");
+  return result;
+}
+
+function expectFailureResult(result: LiveToolResult): LiveToolFailureResult {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error("expected failure result");
+  return result;
+}
 
 const URL = "https://www.bilibili.com/video/BV1test000000/?p=2";
 
@@ -66,11 +92,11 @@ describe("createLiveToolsBridge", () => {
       getUrl: () => URL,
       getCurrentTime: () => 12
     });
-    const result = await bridge.executeTool({
+    const result = expectSubtitleResult(await bridge.executeTool({
       callId: "c1",
       name: "get_subtitles_around_time",
       arguments: { before_seconds: 5, after_seconds: 35 }
-    });
+    }));
     expect(result).toMatchObject({
       ok: true,
       currentTime: 12,
@@ -85,11 +111,11 @@ describe("createLiveToolsBridge", () => {
 
   it("searches the whole current part case-insensitively and caps result count", async () => {
     const bridge = createLiveToolsBridge({ getClip: () => makeClip(), getUrl: () => URL });
-    const result = await bridge.executeTool({
+    const result = expectSubtitleResult(await bridge.executeTool({
       callId: "c2",
       name: "search_video_subtitles",
       arguments: JSON.stringify({ query: "websocket", max_results: 1 })
-    });
+    }));
     expect(result).toMatchObject({ ok: true, query: "websocket", total: 1 });
     expect(result.items).toEqual([
       { from: 10, to: 14, time: "0:10", content: "WebSocket 建立连接" }
@@ -98,11 +124,11 @@ describe("createLiveToolsBridge", () => {
 
   it("uses hour-aware clock text for long videos", async () => {
     const bridge = createLiveToolsBridge({ getClip: () => makeClip(), getUrl: () => URL });
-    const result = await bridge.executeTool({
+    const result = expectSubtitleResult(await bridge.executeTool({
       callId: "c3",
       name: "get_subtitles_around_time",
       arguments: { current_time: 3725, before_seconds: 1, after_seconds: 1 }
-    });
+    }));
     expect(result.items).toEqual([
       { from: 3725, to: 3728, time: "1:02:05", content: "一小时后的总结" }
     ]);
@@ -114,9 +140,9 @@ describe("createLiveToolsBridge", () => {
     const switchedUrl = "https://www.bilibili.com/video/BV1other00000/?p=1";
     const stale = createLiveToolsBridge({ getClip: () => makeClip(), getUrl: () => switchedUrl, showNotice });
     expect(stale.getVideoContext()).toBeNull();
-    const result = await stale.executeTool({ callId: "c4", name: "search_video_subtitles", arguments: { query: "开场" } });
+    const result = expectFailureResult(await stale.executeTool({ callId: "c4", name: "search_video_subtitles", arguments: { query: "开场" } }));
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("视频已切换") });
-    expect(result.items).toBeUndefined();
+    expect("items" in result).toBe(false);
     expect(showNotice).toHaveBeenCalledWith(expect.stringContaining("视频已切换"), 4000);
   });
 
@@ -171,12 +197,11 @@ describe("createLiveToolsBridge", () => {
       getUrl: () => URL,
       showNotice
     });
-    const result = await bridge.executeTool({
+    const result = expectFailureResult(await bridge.executeTool({
       callId: "c5",
       name: "get_subtitles_around_time",
       arguments: {}
-    });
-    expect(result.ok).toBe(false);
+    }));
     expect(result.error).toBeTruthy();
     expect(showNotice).toHaveBeenLastCalledWith(result.error, 4000);
   });
@@ -316,12 +341,12 @@ describe("control_bilibili_player", () => {
 
   it("uses a subtitle search result timestamp for semantic navigation", async () => {
     const { bridge, video } = setupPlayer();
-    const found = await bridge.executeTool({
+    const found = expectSubtitleResult(await bridge.executeTool({
       callId: "search-summary",
       name: "search_video_subtitles",
       arguments: { query: "总结" }
-    });
-    const item = (found.items as Array<{ from: number }>)[0];
+    }));
+    const item = found.items[0];
     const result = await bridge.executeTool({
       callId: "seek-summary",
       name: "control_bilibili_player",
@@ -685,7 +710,7 @@ describe("control_bilibili_player", () => {
     it("summarizes multi-part video in watchlater playlist without explicit p param", async () => {
       const watchlaterUrl = "https://www.bilibili.com/list/watchlater?bvid=BV1test000000&oid=123";
       const wlIdentity = { bvid: "BV1test000000", cid: "123", pageIndex: 2 };
-      let overviewSource: any = { phase: "idle", analysis: null, errorText: "" };
+      let overviewSource: LiveOverviewSource = { phase: "idle", analysis: null, errorText: "" };
       const ensureOverview = vi.fn(async () => {
         overviewSource = { phase: "ready", analysis: READY_ANALYSIS, errorText: "" };
         return overviewSource;
@@ -698,15 +723,14 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectOverviewResult(await bridge.executeTool({
         callId: "call-wl-summary",
         name: "summarize_video",
         arguments: {},
         video: wlIdentity
-      });
+      }));
 
       expect(ensureOverview).toHaveBeenCalledTimes(1);
-      expect(res.ok).toBe(true);
       expect(res.video).toEqual(wlIdentity);
       expect(res.coverage).toBe("complete");
       expect(res.summary).toBe("全片简介");
@@ -747,7 +771,7 @@ describe("control_bilibili_player", () => {
     });
 
     it("triggers and awaits ensureOverview when overview is not yet generated", async () => {
-      let overviewSource: any = { phase: "idle", analysis: null, errorText: "" };
+      let overviewSource: LiveOverviewSource = { phase: "idle", analysis: null, errorText: "" };
       const ensureOverview = vi.fn(async () => {
         overviewSource = { phase: "ready", analysis: READY_ANALYSIS, errorText: "" };
         return overviewSource;
@@ -760,15 +784,14 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectOverviewResult(await bridge.executeTool({
         callId: "call-gen",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
+      }));
 
       expect(ensureOverview).toHaveBeenCalledTimes(1);
-      expect(res.ok).toBe(true);
       expect(res.coverage).toBe("complete");
       expect(res.summary).toBe("全片简介");
     });
@@ -782,22 +805,21 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectOverviewResult(await bridge.executeTool({
         callId: "call-cached-loading",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
+      }));
 
       expect(ensureOverview).not.toHaveBeenCalled();
-      expect(res.ok).toBe(true);
       expect(res.coverage).toBe("complete");
       expect(res.summary).toBe("全片简介");
     });
 
     it("reuses concurrent in-flight generation without starting second task", async () => {
-      let resolvePromise: any;
-      const pending = new Promise<any>((resolve) => {
+      let resolvePromise!: (value: LiveOverviewSource | null) => void;
+      const pending = new Promise<LiveOverviewSource | null>((resolve) => {
         resolvePromise = resolve;
       });
       const ensureOverview = vi.fn(() => pending);
@@ -823,10 +845,10 @@ describe("control_bilibili_player", () => {
       });
 
       resolvePromise({ phase: "ready", analysis: READY_ANALYSIS, errorText: "" });
-      const [res1, res2] = await Promise.all([p1, p2]);
+      const [raw1, raw2] = await Promise.all([p1, p2]);
+      const res1 = expectOverviewResult(raw1);
+      const res2 = expectOverviewResult(raw2);
 
-      expect(res1.ok).toBe(true);
-      expect(res2.ok).toBe(true);
       expect(res1.summary).toBe("全片简介");
       expect(res2.summary).toBe("全片简介");
       expect(ensureOverview).toHaveBeenCalledTimes(2);
@@ -846,15 +868,14 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectOverviewResult(await bridge.executeTool({
         callId: "call-retry",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
+      }));
 
       expect(ensureOverview).toHaveBeenCalledWith({ forceRefresh: true });
-      expect(res.ok).toBe(true);
       expect(res.coverage).toBe("complete");
     });
 
@@ -865,13 +886,12 @@ describe("control_bilibili_player", () => {
         getUrl: () => URL,
         ensureOverview
       });
-      const loadingRes = await loadingBridge.executeTool({
+      const loadingRes = expectFailureResult(await loadingBridge.executeTool({
         callId: "c1",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
-      expect(loadingRes.ok).toBe(false);
+      }));
       expect(loadingRes.error).toContain("字幕仍在加载");
 
       const emptyBridge = createLiveToolsBridge({
@@ -879,13 +899,12 @@ describe("control_bilibili_player", () => {
         getUrl: () => URL,
         ensureOverview
       });
-      const emptyRes = await emptyBridge.executeTool({
+      const emptyRes = expectFailureResult(await emptyBridge.executeTool({
         callId: "c2",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
-      expect(emptyRes.ok).toBe(false);
+      }));
       expect(emptyRes.error).toContain("没有可用字幕");
       expect(ensureOverview).not.toHaveBeenCalled();
     });
@@ -903,14 +922,13 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectFailureResult(await bridge.executeTool({
         callId: "c3",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
+      }));
 
-      expect(res.ok).toBe(false);
       expect(res.error).toContain("取消");
     });
 
@@ -929,14 +947,13 @@ describe("control_bilibili_player", () => {
         ensureOverview
       });
 
-      const res = await bridge.executeTool({
+      const res = expectFailureResult(await bridge.executeTool({
         callId: "c4",
         name: "summarize_video",
         arguments: {},
         video: videoIdentity
-      });
+      }));
 
-      expect(res.ok).toBe(false);
       expect(res.error).toContain("视频已切换");
     });
 

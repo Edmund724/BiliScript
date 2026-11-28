@@ -14,16 +14,21 @@ import {
   type MossLiveServerEvent
 } from "../../extension/live/moss-live-protocol.js";
 
-class FakePort {
+class FakePort implements chrome.runtime.Port {
+  name = "moss-live";
   disconnected = false;
-  messageListeners: ((msg: any) => void)[] = [];
+  messageListeners: ((msg: unknown) => void)[] = [];
   disconnectListeners: (() => void)[] = [];
-  postedMessages: any[] = [];
+  postedMessages: unknown[] = [];
 
   get onMessage() {
     return {
-      addListener: (fn: (msg: any) => void) => {
+      addListener: (fn: (msg: unknown) => void) => {
         this.messageListeners.push(fn);
+      },
+      removeListener: (fn: (msg: unknown) => void) => {
+        const index = this.messageListeners.indexOf(fn);
+        if (index !== -1) this.messageListeners.splice(index, 1);
       }
     };
   }
@@ -32,15 +37,19 @@ class FakePort {
     return {
       addListener: (fn: () => void) => {
         this.disconnectListeners.push(fn);
+      },
+      removeListener: (fn: () => void) => {
+        const index = this.disconnectListeners.indexOf(fn);
+        if (index !== -1) this.disconnectListeners.splice(index, 1);
       }
     };
   }
 
-  postMessage(msg: any) {
+  postMessage(msg: unknown) {
     this.postedMessages.push(msg);
   }
 
-  simulateMessage(msg: any) {
+  simulateMessage(msg: unknown) {
     for (const fn of this.messageListeners) {
       fn(msg);
     }
@@ -63,17 +72,17 @@ class FakeWebSocket {
   readyState = 0;
   binaryType = "blob";
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: any }) => void) | null = null;
-  onerror: ((error: any) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((error: unknown) => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
-  sentData: any[] = [];
+  sentData: Array<string | Uint8Array | ArrayBufferLike> = [];
 
   constructor(url: string) {
     this.url = url;
     FakeWebSocket.instances.push(this);
   }
 
-  send(data: any) {
+  send(data: string | Uint8Array | ArrayBufferLike) {
     this.sentData.push(data);
   }
 
@@ -87,7 +96,7 @@ class FakeWebSocket {
     this.onopen?.();
   }
 
-  simulateMessage(data: any) {
+  simulateMessage(data: unknown) {
     this.onmessage?.({ data });
   }
 }
@@ -127,7 +136,7 @@ describe("attachMossLivePort", () => {
     const port = new FakePort();
     let createdClient: OffscreenMossLiveClient | null = null;
 
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: async () => (opts) => {
         createdClient = new OffscreenMossLiveClient(opts);
         return createdClient;
@@ -183,7 +192,7 @@ describe("attachMossLivePort", () => {
     ]);
 
     port.simulateMessage({ action: "mic_state", enabled: false });
-    expect(JSON.parse(ws.sentData[2])).toEqual({ action: "mic_state", enabled: false });
+    expect(JSON.parse(String(ws.sentData[2]))).toEqual({ action: "mic_state", enabled: false });
 
     port.simulateMessage({ action: "stop" });
     expect(createdClient!.getState()).toBe("idle");
@@ -192,7 +201,7 @@ describe("attachMossLivePort", () => {
 
   it("relays speaking_state transitions from client and releases once on stop", async () => {
     const port = new FakePort();
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: async () => (options) => new OffscreenMossLiveClient(options)
     });
     port.simulateMessage({ action: "start" });
@@ -207,12 +216,12 @@ describe("attachMossLivePort", () => {
       action: "output.transcript.updated",
       data: { text: "你好", run_id: "r1", turn_id: "t1" }
     }));
-    expect(port.postedMessages.filter((message) => message.type === "speaking_state")).toEqual([
+    expect(port.postedMessages.filter((message) => (message as { type?: string }).type === "speaking_state")).toEqual([
       { type: "speaking_state", speaking: true }
     ]);
 
     port.simulateMessage({ action: "stop" });
-    expect(port.postedMessages.filter((message) => message.type === "speaking_state")).toEqual([
+    expect(port.postedMessages.filter((message) => (message as { type?: string }).type === "speaking_state")).toEqual([
       { type: "speaking_state", speaking: true },
       { type: "speaking_state", speaking: false }
     ]);
@@ -231,7 +240,7 @@ describe("attachMossLivePort", () => {
       return new FakeMossSession(opts);
     });
 
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: () => loadPromise
     });
 
@@ -260,7 +269,7 @@ describe("attachMossLivePort", () => {
       return new FakeMossSession(opts);
     });
 
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: () => loadPromise
     });
 
@@ -283,7 +292,7 @@ describe("attachMossLivePort", () => {
       return createdSession;
     });
 
-    attachMossLivePort(port as any, { loadClient });
+    attachMossLivePort(port, { loadClient });
 
     port.simulateMessage({
       action: "start",
@@ -319,7 +328,7 @@ describe("attachMossLivePort", () => {
       return mossSession;
     });
 
-    attachMossLivePort(port as any, { loadClient });
+    attachMossLivePort(port, { loadClient });
 
     port.simulateMessage({
       action: "start",
@@ -338,7 +347,7 @@ describe("attachMossLivePort", () => {
     const port = new FakePort();
     let createdSession: FakeMossSession | null = null;
 
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: async () => (opts) => {
         createdSession = new FakeMossSession(opts);
         return createdSession;
@@ -382,7 +391,7 @@ describe("attachMossLivePort", () => {
     const loadClient = vi.fn(
       async () => (opts: { onEvent: (ev: MossLiveServerEvent) => void }) => new FakeMossSession(opts)
     );
-    attachMossLivePort(port as any, { loadClient });
+    attachMossLivePort(port, { loadClient });
 
     port.simulateMessage(null);
     port.simulateMessage("bad");
@@ -400,7 +409,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
   async function setup() {
     const port = new FakePort();
     let client: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port as any, {
+    attachMossLivePort(port, {
       loadClient: async () => (options) => {
         client = new OffscreenMossLiveClient(options);
         return client;
@@ -537,7 +546,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
 
     const port2 = new FakePort();
     let client2: OffscreenMossLiveClient | null = null;
-    attachMossLivePort(port2 as any, {
+    attachMossLivePort(port2, {
       loadClient: async () => (options) => {
         client2 = new OffscreenMossLiveClient(options);
         return client2;

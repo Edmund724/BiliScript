@@ -735,7 +735,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
       totalChunks: 2,
       skippedSegments: 0,
       failedChunks: 2,
-      failedKind: "asr-quota",
+      failedKind: "asr-quota" as const,
       failedStatus: 402,
       failedDetail: '{"code":30014,"message":"余额不足"}'
     }));
@@ -743,7 +743,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
     await pipeline.runAsrPipeline({ bvid: "BV1test", cid: "101", chunkHost: host, onAttemptOutcome });
 
     expect(onAttemptOutcome.mock.calls[0][0]).toMatchObject({
-      failedKind: "asr-quota",
+      failedKind: "asr-quota" as const,
       failedStatus: 402,
       failedDetail: '{"code":30014,"message":"余额不足"}'
     });

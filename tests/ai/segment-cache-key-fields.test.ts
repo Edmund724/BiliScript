@@ -4,18 +4,19 @@ import {
   SEGMENT_CACHE_KEY_FIELDS,
   projectSegmentCacheContext,
   segmentCacheKeyFields,
-  segmentCacheKeyStringFields
+  segmentCacheKeyStringFields,
+  type SegmentCacheContextFields
 } from "../../extension/ai/segment-cache-key-fields.js";
 
 function probe(field: { key: string }): string {
   return `kf-${field.key}`;
 }
 
-function emptyContext(): Record<string, unknown> {
+function emptyContext(): SegmentCacheContextFields {
   return Object.fromEntries(SEGMENT_CACHE_KEY_FIELDS.map((field) => [field.context, ""] as const));
 }
 
-function probeContext(): Record<string, unknown> {
+function probeContext(): SegmentCacheContextFields {
   return Object.fromEntries(SEGMENT_CACHE_KEY_FIELDS.map((field) => [field.context, probe(field)] as const));
 }
 

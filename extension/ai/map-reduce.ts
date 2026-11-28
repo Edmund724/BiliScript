@@ -5,7 +5,14 @@ import { chatCompletion } from "./completion.js";
 import { runCachedMap } from "./pool.js";
 import { shouldReduce, reduceSummaries } from "./reduce.js";
 import { segmentCacheProxy, type SegmentCacheOps } from "./segment-cache-proxy.js";
-import type { BudgetPlan, BudgetPlanSegment, ChatMessage, ProviderRequest, SubtitleBodyItem } from "./types.js";
+import type {
+  AiContext,
+  BudgetPlan,
+  BudgetPlanSegment,
+  ChatMessage,
+  ProviderRequest,
+  SubtitleBodyItem
+} from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
 
@@ -65,9 +72,22 @@ function buildMaterial(summaries: unknown[]): string {
     .join("\n\n");
 }
 
+export type MapReduceContext = Pick<
+  AiContext,
+  | "site"
+  | "bvid"
+  | "cid"
+  | "title"
+  | "subtitleLang"
+  | "selectedSubtitleId"
+  | "selectedSubtitleUrl"
+  | "subtitleBody"
+  | "chapters"
+>;
+
 interface SummarizeSegmentInput {
   provider: ProviderRequest;
-  context: Record<string, unknown>;
+  context: MapReduceContext;
   segment: BudgetPlanSegment;
   total: number;
   signal?: AbortSignal | null;
@@ -121,7 +141,7 @@ async function summarizeSegment({
 
 interface OrchestrateMapReduceInput {
   provider: ProviderRequest;
-  context?: Record<string, unknown> | null;
+  context?: MapReduceContext | null;
   plan?: BudgetPlan | null;
   port?: ChatPort | null;
   signal?: AbortSignal | null;

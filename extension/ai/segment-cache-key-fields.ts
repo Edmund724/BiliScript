@@ -31,23 +31,27 @@ function encodeYoutubeSegmentBvid(rawBvid: string): string {
   return `${YOUTUBE_STORAGE_KEY_PREFIX}${rawBvid.replace(/~/g, "~t").replace(/_/g, "~u")}`;
 }
 
-export function segmentCacheKeyFields(context?: Record<string, unknown> | null): SegmentCacheKeyFields {
-  const fields = {} as Record<SegmentCacheKeyFieldName, unknown>;
-  for (const field of SEGMENT_CACHE_KEY_FIELDS) {
-    fields[field.key] = context ? context[field.context] : undefined;
-  }
-  return fields;
+export function segmentCacheKeyFields(context?: SegmentCacheContextFields | null): SegmentCacheKeyFields {
+  return {
+    bvid: context?.bvid,
+    cid: context?.cid,
+    subtitleId: context?.selectedSubtitleId,
+    subtitleUrl: context?.selectedSubtitleUrl,
+    lang: context?.subtitleLang
+  };
 }
 
 export function segmentCacheKeyStringFields(
-  context?: Record<string, unknown> | null,
+  context?: SegmentCacheContextFields | null,
   site?: unknown
 ): SegmentCacheKeyStringFields {
-  const fields = {} as Record<SegmentCacheKeyFieldName, string>;
-  for (const field of SEGMENT_CACHE_KEY_FIELDS) {
-    const raw = context ? context[field.context] : undefined;
-    fields[field.key] = String(raw ?? "");
-  }
+  const fields: SegmentCacheKeyStringFields = {
+    bvid: String(context?.bvid ?? ""),
+    cid: String(context?.cid ?? ""),
+    subtitleId: String(context?.selectedSubtitleId ?? ""),
+    subtitleUrl: String(context?.selectedSubtitleUrl ?? ""),
+    lang: String(context?.subtitleLang ?? "")
+  };
   const explicitSite = site !== undefined && site !== null && String(site).trim() !== "" ? site : context?.site;
   const isYoutube =
     explicitSite !== undefined && explicitSite !== null && String(explicitSite).trim() !== ""
@@ -61,11 +65,14 @@ export function segmentCacheKeyStringFields(
   return fields;
 }
 
-export function projectSegmentCacheContext(context?: Record<string, unknown> | null): SegmentCacheContextFields {
-  const fields = {} as SegmentCacheContextFields;
-  for (const field of SEGMENT_CACHE_KEY_FIELDS) {
-    fields[field.context] = context ? context[field.context] : undefined;
-  }
+export function projectSegmentCacheContext(context?: SegmentCacheContextFields | null): SegmentCacheContextFields {
+  const fields: SegmentCacheContextFields = {
+    bvid: context?.bvid,
+    cid: context?.cid,
+    selectedSubtitleId: context?.selectedSubtitleId,
+    selectedSubtitleUrl: context?.selectedSubtitleUrl,
+    subtitleLang: context?.subtitleLang
+  };
   if (context && context.site !== undefined) {
     fields.site = context.site;
   }

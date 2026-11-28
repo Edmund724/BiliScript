@@ -1,3 +1,4 @@
+import type { Settings } from "../core/defaults.js";
 import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
 import { getCurrentClipScope } from "../shared/content-event-bus.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
@@ -676,7 +677,7 @@ async function closeChatSessionQuietly(): Promise<void> {
   }
 }
 
-export function updateReaderPreferences(next: Partial<Record<string, unknown>>, { persist = true } = {}) {
+export function updateReaderPreferences(next: Partial<Settings>, { persist = true } = {}) {
   const mode = normalizeReaderTheme(next.readerTheme ?? state.reader.readingThemeMode);
   const resolved = resolveEffectiveTheme(mode);
   state.reader.setThemeMode(mode);

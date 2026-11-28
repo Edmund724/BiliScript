@@ -7,8 +7,10 @@ import {
   type SubtitleIdbStore
 } from "./idb-store.js";
 import type {
+  SubtitleCacheErrorResponse,
   SubtitleCacheMessage,
   SubtitleCacheResponse,
+  SubtitleCacheResponseMap,
   WireChatImageRecord
 } from "../shared/messaging-protocol.js";
 
@@ -18,13 +20,12 @@ export interface SubtitleCacheHandlerOptions {
 }
 
 const str = (v: unknown): string => String(v || "");
-const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
-const ok = (extra: Omit<SubtitleCacheResponse, "ok" | "handled"> = {}): SubtitleCacheResponse => ({
-  ok: true,
-  handled: true,
-  ...extra
-});
-const fail = (error: string): SubtitleCacheResponse => ({ ok: false, handled: true, error });
+function ok(): { ok: true; handled: true };
+function ok<T extends object>(extra: T): { ok: true; handled: true } & T;
+function ok(extra?: object): { ok: true; handled: true } & Record<string, unknown> {
+  return extra ? { ok: true, handled: true, ...extra } : { ok: true, handled: true };
+}
+const fail = (error: string): SubtitleCacheErrorResponse => ({ ok: false, handled: true, error });
 
 function toWireChatImage(rec: ChatImageRecord | null): WireChatImageRecord | null {
   if (!rec) return null;
@@ -53,11 +54,12 @@ export function createSubtitleCacheHandler(
   let syncMaxBytesPromise: Promise<void> | null = null;
 
   async function ensureVideoCacheMaxBytesSynced(): Promise<void> {
-    if (maxBytesSynced || typeof options.resolveVideoCacheMaxBytes !== "function") return;
+    const resolveMaxBytes = options.resolveVideoCacheMaxBytes;
+    if (maxBytesSynced || typeof resolveMaxBytes !== "function") return;
     if (!syncMaxBytesPromise) {
       syncMaxBytesPromise = (async () => {
         try {
-          const bytes = await options.resolveVideoCacheMaxBytes!();
+          const bytes = await resolveMaxBytes();
           if (Number.isFinite(bytes) && bytes > 0) store.syncVideoCacheMaxBytes(bytes);
           maxBytesSynced = true;
         } catch {
@@ -69,7 +71,7 @@ export function createSubtitleCacheHandler(
     await syncMaxBytesPromise;
   }
 
-  return defineStorageMessageFamily<SubtitleCacheMessage, SubtitleCacheResponse>({
+  return defineStorageMessageFamily<SubtitleCacheMessage, SubtitleCacheResponse, SubtitleCacheResponseMap>({
     type: "subtitle-cache",
     unknownOpText: "不支持的字幕缓存操作：",
     ops: {
@@ -83,7 +85,7 @@ export function createSubtitleCacheHandler(
           trackKey: str(m.trackKey),
           ...(m.lang ? { lang: m.lang } : {}),
           ...(m.kind ? { kind: m.kind } : {}),
-          items: arr(m.items)
+          items: Array.isArray(m.items) ? m.items : []
         });
         return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入原生字幕缓存失败");
       },
@@ -96,7 +98,7 @@ export function createSubtitleCacheHandler(
           cid: str(m.cid),
           trackKey: str(m.trackKey),
           segmentationSig: str(m.segmentationSig),
-          items: arr(m.items)
+          items: Array.isArray(m.items) ? m.items : []
         });
         return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入重断句缓存失败");
       },
@@ -111,7 +113,7 @@ export function createSubtitleCacheHandler(
           targetLang: str(m.targetLang),
           translationSig: str(m.translationSig),
           ...(m.mode ? { mode: m.mode } : {}),
-          items: arr(m.items),
+          items: Array.isArray(m.items) ? m.items : [],
           ...(m.replaceRange ? { replaceRange: m.replaceRange } : {})
         });
         return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入译文缓存失败");
@@ -124,7 +126,7 @@ export function createSubtitleCacheHandler(
       "clear-translated": async (m) =>
         ok({ removedKeys: await store.clearTranslatedTracksForPage({ bvid: str(m.bvid), cid: str(m.cid), sourceTrackKey: m.sourceTrackKey }) }),
       "get-ai-artifact": async (m) => ok({ artifact: await store.getAiArtifact(str(m.key)) }),
-      "get-ai-artifacts": async (m) => ok({ artifacts: await store.getAiArtifactsMany(arr(m.keys)) }),
+      "get-ai-artifacts": async (m) => ok({ artifacts: await store.getAiArtifactsMany(Array.isArray(m.keys) ? m.keys : []) }),
       "put-ai-artifact": async (m) => {
         await ensureVideoCacheMaxBytesSynced();
         const res = await store.putAiArtifact({
@@ -152,7 +154,7 @@ export function createSubtitleCacheHandler(
       },
       "get-chat-image": async (m) => ok({ chatImage: toWireChatImage(await store.getChatImage(str(m.id))) }),
       "get-chat-images": async (m) =>
-        ok({ chatImages: (await store.getChatImagesMany(arr(m.ids))).map(toWireChatImage) }),
+        ok({ chatImages: (await store.getChatImagesMany(Array.isArray(m.ids) ? m.ids : [])).map(toWireChatImage) }),
       "put-chat-image": async (m) => {
         const input = m.chatImage;
         if (!input || typeof input !== "object") return fail("缺少对话图片写入参数");
@@ -170,12 +172,13 @@ export function createSubtitleCacheHandler(
         });
         return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入对话图片缓存失败");
       },
-      "delete-chat-images": async (m) => ok({ removedIds: await store.deleteChatImages(arr(m.ids)) }),
-      "delete-chat-images-by-conversations": async (m) => ok({ removedIds: await store.deleteChatImagesByConversationIds(arr(m.conversationIds)) }),
+      "delete-chat-images": async (m) => ok({ removedIds: await store.deleteChatImages(Array.isArray(m.ids) ? m.ids : []) }),
+      "delete-chat-images-by-conversations": async (m) =>
+        ok({ removedIds: await store.deleteChatImagesByConversationIds(Array.isArray(m.conversationIds) ? m.conversationIds : []) }),
       "prune-chat-images": async (m) =>
         ok({
           removedIds: await store.pruneChatImages({
-            validConversationIds: arr(m.validConversationIds),
+            validConversationIds: Array.isArray(m.validConversationIds) ? m.validConversationIds : [],
             ...(Array.isArray(m.keepImageIds) ? { keepImageIds: m.keepImageIds } : {})
           })
         }),
@@ -201,10 +204,10 @@ export function createSubtitleCacheHandler(
         return ok();
       },
       "put-conversations": async (m) => {
-        await store.putConversationsMany(arr(m.conversations));
+        await store.putConversationsMany(Array.isArray(m.conversations) ? m.conversations : []);
         return ok();
       },
-      "delete-conversations": async (m) => ok({ removedIds: await store.deleteConversations(arr(m.ids)) }),
+      "delete-conversations": async (m) => ok({ removedIds: await store.deleteConversations(Array.isArray(m.ids) ? m.ids : []) }),
       "clear-conversations": async () => ok({ removedIds: await store.clearAllConversations() }),
       "prune-conversations": async (m) => {
         const res = await store.pruneConversationsToLimit(Number(m.maxCount ?? 0));
@@ -222,7 +225,7 @@ export function createSubtitleCacheHandler(
         }
         const res = await store.upsertConversationAtomic({
           conversation: m.conversation,
-          images: arr(m.chatImages),
+          images: Array.isArray(m.chatImages) ? m.chatImages : [],
           maxCount
         });
         return ok({ summary: res.summary, prunedIds: res.prunedIds });
@@ -257,7 +260,7 @@ export function createSubtitleCacheHandler(
         });
       },
       "delete-conversation-atomic": async (m) => {
-        const res = await store.deleteConversationAtomic(arr(m.ids));
+        const res = await store.deleteConversationAtomic(Array.isArray(m.ids) ? m.ids : []);
         return ok({ removedIds: res.removedIds, removedImageIds: res.removedImageIds });
       },
       "clear-conversations-atomic": async () => {
@@ -266,8 +269,8 @@ export function createSubtitleCacheHandler(
       },
       "migrate-legacy-conversations": async (m) => {
         const res = await store.migrateLegacyConversationsAtomic({
-          conversations: arr(m.conversations),
-          images: arr(m.chatImages)
+          conversations: Array.isArray(m.conversations) ? m.conversations : [],
+          images: Array.isArray(m.chatImages) ? m.chatImages : []
         });
         return ok({ migrated: res.migrated, importedCount: res.importedCount });
       },
@@ -278,7 +281,7 @@ export function createSubtitleCacheHandler(
         return ok();
       },
       "put-note-highlights-many": async (m) => {
-        await store.putNoteHighlightsMany(arr(m.noteHighlightsList), m.markMetaKey, m.markMetaValue);
+        await store.putNoteHighlightsMany(Array.isArray(m.noteHighlightsList) ? m.noteHighlightsList : [], m.markMetaKey, m.markMetaValue);
         return ok();
       },
       "delete-note-highlights": async (m) => ok({ deleted: await store.deleteNoteHighlights(str(m.videoKey)) }),

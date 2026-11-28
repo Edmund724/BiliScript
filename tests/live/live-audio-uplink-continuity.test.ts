@@ -173,6 +173,18 @@ class FakeCaptureAudioContext implements PageAudioContextLike {
   }
 }
 
+interface LiveWireJsonFrame {
+  action?: string;
+  type?: string;
+  realtimeInput?: {
+    audio?: { data: string; mimeType?: string };
+    video?: { data: string; mimeType?: string };
+    audioStreamEnd?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
@@ -210,10 +222,10 @@ class FakeWebSocket {
     this.onmessage?.({ data });
   }
 
-  jsonFrames(): any[] {
+  jsonFrames(): LiveWireJsonFrame[] {
     return this.sentData
       .filter((data): data is string => typeof data === "string")
-      .map((data) => JSON.parse(data));
+      .map((data) => JSON.parse(data) as LiveWireJsonFrame);
   }
 
   binaryFrames(): Uint8Array[] {
@@ -433,13 +445,13 @@ describe("实时伴看上行音频连续性与闭麦状态机全链路验证", (
         audio: { mimeType: "audio/pcm;rate=16000", data: expect.any(String) }
       }
     });
-    expect(decodeBase64Bytes(audioFrames[0].realtimeInput.audio.data).byteLength).toBe(
+    expect(decodeBase64Bytes(audioFrames[0].realtimeInput!.audio!.data).byteLength).toBe(
       PCM_WORKLET_BATCH_BYTES
     );
-    expect(decodeBase64Bytes(audioFrames[10].realtimeInput.audio.data)).toEqual(
+    expect(decodeBase64Bytes(audioFrames[10].realtimeInput!.audio!.data)).toEqual(
       new Uint8Array(PCM_WORKLET_BATCH_BYTES)
     );
-    expect(decodePcmS16LEToFloat32(decodeBase64Bytes(audioFrames[1].realtimeInput.audio.data).buffer)[0]).toBeCloseTo(
+    expect(decodePcmS16LEToFloat32(decodeBase64Bytes(audioFrames[1].realtimeInput!.audio!.data).buffer)[0]).toBeCloseTo(
       0.25,
       2
     );
@@ -456,7 +468,7 @@ describe("实时伴看上行音频连续性与闭麦状态机全链路验证", (
 
     audioCtx.emitSamples(new Float32Array(640).fill(0.3), new Float32Array(640).fill(0.4));
     expect(ws.jsonFrames()).toHaveLength(1);
-    expect(ws.jsonFrames()[0].realtimeInput.audio).toBeDefined();
+    expect(ws.jsonFrames()[0].realtimeInput?.audio).toBeDefined();
 
     controller.setMuted(true);
     controller.setMuted(true);
@@ -482,7 +494,7 @@ describe("实时伴看上行音频连续性与闭麦状态机全链路验证", (
         audio: { mimeType: "audio/pcm;rate=16000", data: expect.any(String) }
       }
     });
-    expect(decodeBase64Bytes(ws.jsonFrames()[2].realtimeInput.audio.data)).toEqual(
+    expect(decodeBase64Bytes(ws.jsonFrames()[2].realtimeInput!.audio!.data)).toEqual(
       new Uint8Array(PCM_WORKLET_BATCH_BYTES)
     );
 

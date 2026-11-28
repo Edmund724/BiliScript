@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import type { SegmentCacheMessage, SegmentCacheResponse, SendResponse } from "../../extension/shared/messaging-protocol.js";
+import type {
+  SegmentCacheMessage,
+  SegmentCacheResponseMap,
+  SendResponse
+} from "../../extension/shared/messaging-protocol.js";
 
 let mod: typeof import("../../extension/ai/segment-cache-handler.js");
 let storage: ChromeHost;
@@ -15,8 +19,12 @@ async function importModules() {
   handler = mod.createSegmentCacheHandler();
 }
 
-function request(message: SegmentCacheMessage): Promise<SegmentCacheResponse> {
-  return new Promise<SegmentCacheResponse>((resolve) => handler(message, {}, resolve as SendResponse));
+function request<M extends SegmentCacheMessage>(
+  message: M
+): Promise<SegmentCacheResponseMap[M["op"]]> {
+  return new Promise<SegmentCacheResponseMap[M["op"]]>((resolve) =>
+    handler(message, {}, resolve as SendResponse)
+  );
 }
 
 const CONTEXT = { bvid: "BV1h", cid: "9", selectedSubtitleId: "sub-1", selectedSubtitleUrl: "", subtitleLang: "" };
@@ -85,6 +93,7 @@ describe("load-l1-index 读取 L1 章节目录缓存", () => {
 
     const hit = await request({ type: "segment-cache", op: "load-l1-index", context: CONTEXT });
     expect(hit.ok).toBe(true);
+    if (!hit.ok) throw new Error("expected ok");
     expect(hit.l1Index?.globalSummary).toBe("SW 宿主读取测试");
     expect(hit.l1Index?.chapters[0].title).toBe("第一章");
   });

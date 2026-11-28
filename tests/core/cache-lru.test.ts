@@ -34,17 +34,27 @@ describe("readFamilyKeys：索引驱动取该族该 bvid 的缓存键（读端�
       storage.seedIndexEntry("biliscript_lvs_raw_", "BV1a", key, 100);
     }
 
-    const keys = await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_BV1a_1_");
+    const keys = await mod.readFamilyKeys({
+      family: "biliscript_lvs_raw_",
+      bvid: "BV1a",
+      keyPrefix: "biliscript_lvs_raw_BV1a_1_"
+    });
     expect(keys).toEqual(["biliscript_lvs_raw_BV1a_1_a_1", "biliscript_lvs_raw_BV1a_1_b_2"]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual(dataKeys);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual(dataKeys);
   });
 
   it("条目缺失 / 旧格式清单 → 回退 null（消费方 get(null) 前缀扫描）", async () => {
     storage.seedLegacyManifest("biliscript_lvs_raw_", "BV1old", 100);
 
-    await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1none", "biliscript_lvs_raw_")).resolves.toBeNull();
-    await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1old", "biliscript_lvs_raw_")).resolves.toBeNull();
-    await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a", "biliscript_lvs_raw_")).resolves.toBeNull();
+    await expect(
+      mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1none", keyPrefix: "biliscript_lvs_raw_" })
+    ).resolves.toBeNull();
+    await expect(
+      mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1old", keyPrefix: "biliscript_lvs_raw_" })
+    ).resolves.toBeNull();
+    await expect(
+      mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a", keyPrefix: "biliscript_lvs_raw_" })
+    ).resolves.toBeNull();
   });
 
   it("回退告警只发一次（跨消费方共享标志）：logWarn 恰一次，返回值不受影响", async () => {
@@ -52,9 +62,9 @@ describe("readFamilyKeys：索引驱动取该族该 bvid 的缓存键（读端�
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).resolves.toBeNull();
-      await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1b")).resolves.toBeNull();
-      await expect(mod.readFamilyKeys("biliscript_subtitle_cache_", "BV1c")).resolves.toBeNull();
+      await expect(mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).resolves.toBeNull();
+      await expect(mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1b" })).resolves.toBeNull();
+      await expect(mod.readFamilyKeys({ family: "biliscript_subtitle_cache_", bvid: "BV1c" })).resolves.toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(warnSpy).toHaveBeenCalledWith("[BILISCRIPT] cache-lru index missing for family=biliscript_lvs_raw_ bvid=BV1a, fallback to full storage scan");
     } finally {
@@ -89,15 +99,15 @@ describe("索引记录（分键索引 + 汇总清单）", () => {
       keys: ["biliscript_subtitle_cache_BV1a_1_id_x"],
       write: async () => storage.local.set({ biliscript_subtitle_cache_BV1a_1_id_x: { v: "s" } })
     });
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual([
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual([
       "biliscript_lvs_raw_BV1a_1_a_1",
       "biliscript_lvs_raw_BV1a_1_b_2"
     ]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1b")).toEqual(["biliscript_lvs_raw_BV1b_1_a_1"]);
-    expect(await mod.readFamilyKeys("biliscript_subtitle_cache_", "BV1a")).toEqual(["biliscript_subtitle_cache_BV1a_1_id_x"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1b" })).toEqual(["biliscript_lvs_raw_BV1b_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_subtitle_cache_", bvid: "BV1a" })).toEqual(["biliscript_subtitle_cache_BV1a_1_id_x"]);
 
     storage.local.getKeys.mockRejectedValueOnce(new Error("boom"));
-    await expect(mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).resolves.toBeNull();
+    await expect(mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).resolves.toBeNull();
     expect(storage.local.get.mock.calls.filter(([keys]) => keys === null)).toHaveLength(0);
   });
 
@@ -137,11 +147,11 @@ describe("pruneToRecentVideos：每族保留最近 3 个视频", () => {
     expect(storage.map.has("biliscript_lvs_raw_BV1a_1_a_1")).toBe(true);
     expect(storage.map.has("biliscript_lvs_raw_BV1c_1_b_2")).toBe(true);
 
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual([
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual([
       "biliscript_lvs_raw_BV1a_1_a_1",
       "biliscript_lvs_raw_BV1a_1_b_2"
     ]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1old")).toBeNull();
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1old" })).toBeNull();
   });
 
   it("多族一次淘汰：raw 族索引内 3 新 + 1 遗留键（无索引按最旧）→ 仅遗留被删；不足 keep 的族不动", async () => {
@@ -227,8 +237,8 @@ describe("索引驱动淘汰：优先 getKeys() 零全库反序列化，旧环�
     );
     expect(storage.map.has("biliscript_lvs_raw_BV1old_1_a_1")).toBe(false);
     expect(storage.map.has("biliscript_lvs_raw_BV1c_1_a_1")).toBe(true);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1old")).toBeNull();
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1old" })).toBeNull();
     expect(storage.local.get.mock.calls.filter(([keys]) => keys === null)).toHaveLength(0);
   });
 
@@ -256,8 +266,8 @@ describe("索引驱动淘汰：优先 getKeys() 零全库反序列化，旧环�
     expect(storage.map.has("biliscript_lvs_raw_BV1a_1_a_1")).toBe(false);
     expect(storage.map.has("biliscript_lvs_raw_BV1new_1_a_1")).toBe(true);
     expect(storage.map.has("biliscript_lvs_raw_BV1c_1_a_1")).toBe(true);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1old")).toBeNull();
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1new")).toEqual(["biliscript_lvs_raw_BV1new_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1old" })).toBeNull();
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1new" })).toEqual(["biliscript_lvs_raw_BV1new_1_a_1"]);
   });
 
   it("索引条目缺 keys（旧格式/混合状态）→ 经 getKeys() 扫描数据键名淘汰且不触发 get(null)", async () => {
@@ -296,7 +306,7 @@ describe("索引驱动淘汰：优先 getKeys() 零全库反序列化，旧环�
     expect(storage.map.has("biliscript_lvs_raw_BV1old_1_a_1")).toBe(false);
 
     storage.local.get.mockClear();
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
     expect(storage.local.get.mock.calls.filter(([keys]) => keys === null)).toHaveLength(1);
 
     storage.local.get.mockClear();
@@ -334,7 +344,7 @@ describe("索引驱动淘汰：优先 getKeys() 零全库反序列化，旧环�
     storage.map.delete("biliscript_lvs_raw_BV1ghost_1_a_1");
     await expect(mod.pruneToRecentVideos(["biliscript_lvs_raw_"])).resolves.toEqual({});
     expect(storage.map.has("biliscript_lvs_raw_BV1a_1_a_1")).toBe(true);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1ghost")).toEqual(["biliscript_lvs_raw_BV1ghost_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1ghost" })).toEqual(["biliscript_lvs_raw_BV1ghost_1_a_1"]);
 
     await seedNewFormatIndex("biliscript_lvs_raw_", [
       ["BV1a", 100, ["biliscript_lvs_raw_BV1a_1_a_1"]],
@@ -345,10 +355,10 @@ describe("索引驱动淘汰：优先 getKeys() 零全库反序列化，旧环�
     storage.map.delete("biliscript_lvs_raw_BV1ghost_1_a_1");
     const removed = await mod.pruneToRecentVideos(["biliscript_lvs_raw_"]);
     expect(removed.biliscript_lvs_raw_).toEqual(["biliscript_lvs_raw_BV1ghost_1_a_1"]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1ghost")).toBeNull();
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1b")).toEqual(["biliscript_lvs_raw_BV1b_1_a_1"]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1c")).toEqual(["biliscript_lvs_raw_BV1c_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1ghost" })).toBeNull();
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual(["biliscript_lvs_raw_BV1a_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1b" })).toEqual(["biliscript_lvs_raw_BV1b_1_a_1"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1c" })).toEqual(["biliscript_lvs_raw_BV1c_1_a_1"]);
     expect(storage.map.has("biliscript_lvs_raw_BV1a_1_a_1")).toBe(true);
   });
 });
@@ -365,7 +375,7 @@ describe("并发写入竞态（11 票回归）：索引分键后并发写互不�
         })
       )
     );
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1race")).toEqual([
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1race" })).toEqual([
       "biliscript_lvs_raw_BV1race_1_a_1",
       "biliscript_lvs_raw_BV1race_1_a_2",
       "biliscript_lvs_raw_BV1race_1_a_3"
@@ -409,9 +419,9 @@ describe("并发写入竞态（11 票回归）：索引分键后并发写互不�
         write: async () => storage.local.set({ biliscript_subtitle_cache_BV1x_1_id_x: { v: "s" } })
       })
     ]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1x")).toEqual(["biliscript_lvs_raw_BV1x_1_id_s_0"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1x" })).toEqual(["biliscript_lvs_raw_BV1x_1_id_s_0"]);
     expect(await seg.loadSegmentSummary(seg.getSegmentSummaryKey({ bvid: "BV1x", cid: "1", subtitleId: "s", segmentIndex: 0 }))).toBe("小");
-    expect(await mod.readFamilyKeys("biliscript_subtitle_cache_", "BV1x")).toEqual(["biliscript_subtitle_cache_BV1x_1_id_x"]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_subtitle_cache_", bvid: "BV1x" })).toEqual(["biliscript_subtitle_cache_BV1x_1_id_x"]);
   });
 
   it("并发写入后淘汰行为不变：第 4 个视频写入后最旧视频整族被淘汰", async () => {
@@ -444,8 +454,8 @@ describe("并发写入竞态（11 票回归）：索引分键后并发写互不�
       for (const i of [0, 1, 2]) {
         expect(storage.map.has(`biliscript_lvs_raw_BV1c1_1_a_${i}`)).toBe(false);
       }
-      expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1c1")).toBeNull();
-      expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1c4")).toEqual(["biliscript_lvs_raw_BV1c4_1_a_0"]);
+      expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1c1" })).toBeNull();
+      expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1c4" })).toEqual(["biliscript_lvs_raw_BV1c4_1_a_0"]);
     } finally {
       vi.useRealTimers();
     }
@@ -630,14 +640,14 @@ describe("writeBundleWithEviction：跨族合并写（段缓存写聚合 ticket�
     expect(write).toHaveBeenCalledTimes(1);
     const indexSet = setCalls.find((keys) => keys.includes(LRU_MANIFEST_STORAGE_KEY));
     expect(indexSet).toBeDefined();
-    expect(indexSet).toContain(buildLruIndexEntryKey("biliscript_lvs_raw_", "BV1a", RAW_KEY));
-    expect(indexSet).toContain(buildLruIndexEntryKey("biliscript_lvs_summary_", "BV1a", SUMMARY_KEY));
+    expect(indexSet).toContain(buildLruIndexEntryKey({ family: "biliscript_lvs_raw_", bvid: "BV1a", cacheKey: RAW_KEY }));
+    expect(indexSet).toContain(buildLruIndexEntryKey({ family: "biliscript_lvs_summary_", bvid: "BV1a", cacheKey: SUMMARY_KEY }));
     const indexReads = storage.local.get.mock.calls.filter(([keys]) => keys === LRU_MANIFEST_STORAGE_KEY).length;
     expect(indexReads).toBe(1);
     expect(storage.map.has(RAW_KEY)).toBe(true);
     expect(storage.map.has(SUMMARY_KEY)).toBe(true);
-    expect(await mod.readFamilyKeys("biliscript_lvs_raw_", "BV1a")).toEqual([RAW_KEY]);
-    expect(await mod.readFamilyKeys("biliscript_lvs_summary_", "BV1a")).toEqual([SUMMARY_KEY]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_raw_", bvid: "BV1a" })).toEqual([RAW_KEY]);
+    expect(await mod.readFamilyKeys({ family: "biliscript_lvs_summary_", bvid: "BV1a" })).toEqual([SUMMARY_KEY]);
     const manifest = (await storage.local.get(LRU_MANIFEST_STORAGE_KEY))[LRU_MANIFEST_STORAGE_KEY] as Record<
       string,
       Record<string, number>

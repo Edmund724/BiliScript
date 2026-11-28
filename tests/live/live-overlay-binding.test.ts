@@ -8,9 +8,17 @@ import {
   syncPlayerLiveQuickActionState,
   syncPlayerLiveToggleButton
 } from "../../extension/live/player-live-toggle.js";
-import type { LiveChatControllerDeps, LiveChatState } from "../../extension/live/live-chat-controller.js";
+import type {
+  LiveChatController,
+  LiveChatControllerDeps,
+  LiveChatState
+} from "../../extension/live/live-chat-controller.js";
+import type { LiveFailureKind } from "../../extension/live/live-session-tracker.js";
 import { createChatLiveStatus } from "../../extension/reader/chat-live-status.js";
+import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
 import { state } from "../../extension/core/state.js";
+
+type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
 
 function createFakeControllerHarness(initialState: LiveChatState = "idle") {
   let currentState: LiveChatState = initialState;
@@ -69,15 +77,23 @@ function createFakeControllerHarness(initialState: LiveChatState = "idle") {
 
   const controller = {
     getState: () => currentState,
+    getLastError: () => undefined,
+    getLastFailureKind: () => undefined,
     isMuted: () => muted,
     isOutputMuted: () => outputMuted,
+    getVideoAudioStatus: () => (shareVideoAudio ? "已获取音轨" : "未开启") as "已获取音轨" | "未开启",
     isSharingVideoAudio: () => shareVideoAudio,
     isVoicePriority: () => voicePriority,
     isVoiceRecentlyActive: () => true,
+    getVideoBaseVolume: () => null,
+    setVideoBaseVolume: () => null,
     getSpeed: () => speed,
     getVolume: () => volume,
     setMuted: vi.fn((next: boolean) => {
       muted = next;
+    }),
+    toggleMute: vi.fn(() => {
+      muted = !muted;
     }),
     setOutputMuted: vi.fn((next: boolean) => {
       outputMuted = next;
@@ -94,10 +110,14 @@ function createFakeControllerHarness(initialState: LiveChatState = "idle") {
     applyAudioSettings,
     refreshTarget,
     handleStorageChanges,
+    getTextToolRecords: () => [],
+    subscribeTextToolRecords: () => () => {},
+    retryTextToolRecord: () => false,
+    dismissTextToolRecord: () => {},
     start,
     stop,
     dispose
-  } as any;
+  } satisfies LiveChatController;
 
   const createController = vi.fn((deps: LiveChatControllerDeps) => {
     capturedDeps = deps;
@@ -111,7 +131,7 @@ function createFakeControllerHarness(initialState: LiveChatState = "idle") {
     setState: (next: LiveChatState) => {
       currentState = next;
     },
-    emitState: (next: LiveChatState, error?: string, failureKind?: any) => {
+    emitState: (next: LiveChatState, error?: string, failureKind?: LiveFailureKind) => {
       currentState = next;
       capturedDeps?.onStateChange?.(next, error, failureKind);
     },
@@ -130,11 +150,12 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
     host.className = "bpx-player-container";
     document.body.appendChild(host);
     state.setSettings({
+      ...DEFAULT_SETTINGS,
       liveVoiceVolume: 80,
       liveVoiceSpeed: 1.25,
       liveVoicePriority: false,
       liveShareVideoAudio: true
-    } as any);
+    });
 
     const harness = createFakeControllerHarness();
     const binding = createLiveOverlayBinding({
@@ -213,19 +234,22 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
   });
 
   it("浮窗四项音频操作与服务端调音调速均走单一同步入口，存储变更委托给控制器处理", async () => {
-    const storageListeners: Array<(changes: Record<string, any>, area: string) => void> = [];
-    const addListener = vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn: any) => {
+    const storageListeners: Array<
+      (changes: Record<string, chrome.storage.StorageChange>, area: chrome.storage.AreaName) => void
+    > = [];
+    const addListener = vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       storageListeners.push(fn);
     });
     const host = document.createElement("div");
     host.className = "bpx-player-container";
     document.body.appendChild(host);
     state.setSettings({
+      ...DEFAULT_SETTINGS,
       liveVoiceVolume: 100,
       liveVoiceSpeed: 1,
       liveVoicePriority: true,
       liveShareVideoAudio: false
-    } as any);
+    });
 
     const sendMessage = vi.spyOn(chrome.runtime, "sendMessage");
     const harness = createFakeControllerHarness();
@@ -543,8 +567,11 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
   });
 
   it("处于 key-missing 时保存 Key 后浮窗与状态条显示重试，点击即发起重连", async () => {
-    let storageListener: (changes: Record<string, unknown>, area: string) => void = () => {};
-    const addListener = vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn: any) => {
+    let storageListener: (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: chrome.storage.AreaName
+    ) => void = () => {};
+    const addListener = vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
       storageListener = fn;
     });
 
@@ -629,7 +656,7 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
     const binding = createLiveOverlayBinding({
       getPlayerHost: () => host,
       createControllerDeps: () => ({
-        sendRuntimeMessage: sendRuntimeMessage as any,
+        sendRuntimeMessage: sendRuntimeMessage as unknown as SendRuntimeMessageFn,
         requestOrigins: vi.fn(async () => ({ ok: true })),
         startAudioCapture: vi.fn(async () => ({
           isMuted: () => false,

@@ -592,9 +592,12 @@ describe("createPageAudioCapture", () => {
     expect(duckedSamples[0]).toBeCloseTo(0.26, 2);
 
     fakeVideo.muted = true;
-    const volChangeHandler = (fakeVideo.addEventListener as any).mock.calls.find(
-      (call: any[]) => call[0] === "volumechange"
-    )?.[1];
+    const volChangeCall = vi.mocked(fakeVideo.addEventListener).mock.calls.find(
+      (call) => call[0] === "volumechange"
+    );
+    const volChangeHandler = typeof volChangeCall?.[1] === "function"
+      ? (volChangeCall[1] as () => void)
+      : undefined;
     volChangeHandler?.();
     expect(capture.getVideoAudioStatus()).toBe("视频已静音");
 

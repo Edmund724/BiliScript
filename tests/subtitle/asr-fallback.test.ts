@@ -8,6 +8,7 @@ import type {
   CreateAsrFallbackDeps,
   SubtitleItem
 } from "../../extension/asr/fallback.js";
+import type { AsrAttemptOutcome } from "../../extension/asr/protocol.js";
 import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
 import {
@@ -404,15 +405,16 @@ describe("maybeRunAsrFallback 空结果与失败", () => {
   });
 
   it("空串 failedKind 不当作类别读：归 asr-unknown 只因「没有失败信号」，状态码/报文不随之出现", async () => {
+    const rawOutcome: unknown = {
+      totalChunks: 3,
+      failedChunks: 3,
+      elapsedMs: 61000,
+      failedKind: "",
+      failedStatus: 401,
+      failedDetail: "{\"message\":\"Invalid token\"}"
+    };
     deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
-      onAttemptOutcome?.({
-        totalChunks: 3,
-        failedChunks: 3,
-        elapsedMs: 61000,
-        failedKind: "",
-        failedStatus: 401,
-        failedDetail: "{\"message\":\"Invalid token\"}"
-      });
+      onAttemptOutcome?.(rawOutcome as AsrAttemptOutcome);
       return [];
     });
 
@@ -423,15 +425,16 @@ describe("maybeRunAsrFallback 空结果与失败", () => {
   });
 
   it("非空未知 failedKind 仍归 asr-unknown，但状态码照读（详情行出现）——空串用例的反面对照", async () => {
+    const rawOutcome: unknown = {
+      totalChunks: 3,
+      failedChunks: 3,
+      elapsedMs: 61000,
+      failedKind: "asr-not-a-known-kind",
+      failedStatus: 401,
+      failedDetail: "{\"message\":\"Invalid token\"}"
+    };
     deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
-      onAttemptOutcome?.({
-        totalChunks: 3,
-        failedChunks: 3,
-        elapsedMs: 61000,
-        failedKind: "asr-not-a-known-kind",
-        failedStatus: 401,
-        failedDetail: "{\"message\":\"Invalid token\"}"
-      });
+      onAttemptOutcome?.(rawOutcome as AsrAttemptOutcome);
       return [];
     });
 

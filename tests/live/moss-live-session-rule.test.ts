@@ -17,8 +17,8 @@ import {
 interface FakeRule {
   id: number;
   priority?: number;
-  action?: unknown;
-  condition?: unknown;
+  action?: chrome.declarativeNetRequest.RuleAction;
+  condition?: chrome.declarativeNetRequest.RuleCondition;
 }
 
 function installDnrStub() {
@@ -73,9 +73,9 @@ describe("MOSS-LIVE DNR session rules", () => {
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
     expect(added).toBeDefined();
     expect(added?.id).toBe(9002);
-    expect((added?.condition as any)?.requestDomains).toEqual(["api.mosi.cn"]);
-    expect((added?.condition as any)?.resourceTypes).toEqual(["websocket"]);
-    expect((added?.action as any)?.requestHeaders).toEqual([
+    expect(added?.condition?.requestDomains).toEqual(["api.mosi.cn"]);
+    expect(added?.condition?.resourceTypes).toEqual(["websocket"]);
+    expect(added?.action?.requestHeaders).toEqual([
       { header: "Authorization", operation: "set", value: "Bearer test-api-key-123" },
       { header: "Origin", operation: "set", value: "https://api.mosi.cn" }
     ]);
@@ -87,8 +87,8 @@ describe("MOSS-LIVE DNR session rules", () => {
     await setMossLiveWsAuthRule("test-api-key-123", "https://custom.live.mosi.cn:8080/v1");
 
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
-    expect((added?.condition as any)?.requestDomains).toEqual(["custom.live.mosi.cn"]);
-    expect((added?.action as any)?.requestHeaders).toEqual([
+    expect(added?.condition?.requestDomains).toEqual(["custom.live.mosi.cn"]);
+    expect(added?.action?.requestHeaders).toEqual([
       { header: "Authorization", operation: "set", value: "Bearer test-api-key-123" },
       { header: "Origin", operation: "set", value: "https://custom.live.mosi.cn:8080" }
     ]);
@@ -104,9 +104,9 @@ describe("MOSS-LIVE DNR session rules", () => {
     );
 
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
-    expect((added?.condition as any)?.requestDomains).toEqual(["generativelanguage.googleapis.com"]);
-    expect((added?.condition as any)?.resourceTypes).toEqual(["websocket"]);
-    expect((added?.action as any)?.requestHeaders).toEqual([
+    expect(added?.condition?.requestDomains).toEqual(["generativelanguage.googleapis.com"]);
+    expect(added?.condition?.resourceTypes).toEqual(["websocket"]);
+    expect(added?.action?.requestHeaders).toEqual([
       { header: "x-goog-api-key", operation: "set", value: "AIza-gemini-key" },
       { header: "Origin", operation: "set", value: "https://generativelanguage.googleapis.com" }
     ]);
@@ -333,20 +333,22 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
 
   it("reaps dead ownerTabId via chrome.tabs.get and allows a new tab to take over", async () => {
     const { rules } = installDnrStub();
-    (globalThis.chrome as any).tabs = {
-      get: vi.fn(async (id: number) => {
-        if (id === 101) {
-          throw new Error("No tab with id: 101.");
-        }
-        return { id };
-      })
-    };
+    const tabsGet = vi.fn(async (id: number) => {
+      if (id === 101) {
+        throw new Error("No tab with id: 101.");
+      }
+      return { id };
+    });
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      tabs: { get: tabsGet }
+    });
 
     const tracker = new LiveSessionTracker();
     const clearSpy = vi.fn(async () => {
       await clearMossLiveWsAuthRule();
     });
-    const setSpy = vi.fn(async (key: string, url?: string, providerType?: any) => {
+    const setSpy: LiveSessionPrepareDeps["setAuthRule"] = vi.fn(async (key, url, providerType) => {
       await setMossLiveWsAuthRule(key, url, providerType);
     });
 

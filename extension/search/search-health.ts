@@ -23,9 +23,8 @@ const finiteNumber = (value: unknown, fallback: number): number => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-function normalizeLatency(value: unknown): number {
-  const latency = finiteNumber(value, 0);
-  return latency >= 0 ? latency : 0;
+function clampNonNegativeFinite(value: number): number {
+  return Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function normalizeCount(value: unknown): number {
@@ -46,7 +45,7 @@ interface RawSearchAttempt {
 function normalizeAttempt(value: unknown): SearchAttempt | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const attempt = value as RawSearchAttempt;
-  return { ok: attempt.ok === true, latencyMs: normalizeLatency(attempt.latencyMs) };
+  return { ok: attempt.ok === true, latencyMs: clampNonNegativeFinite(finiteNumber(attempt.latencyMs, 0)) };
 }
 
 export function normalizeSearchHealth(entry: unknown): SearchProviderHealth | null {
@@ -84,23 +83,23 @@ export function normalizeSearchHealthMap(raw: unknown): SearchHealthMap {
 
 export function applySearchAttempt(
   current: SearchProviderHealth | null | undefined,
-  ok: unknown,
-  latencyMs: unknown,
+  ok: boolean,
+  latencyMs: number,
   now: number
 ): SearchProviderHealth {
   const attempts = [
     ...(current?.attempts ?? []),
-    { ok: ok === true, latencyMs: normalizeLatency(latencyMs) }
+    { ok, latencyMs: clampNonNegativeFinite(latencyMs) }
   ].slice(-SEARCH_HEALTH_WINDOW);
 
-  if (ok === true) {
+  if (ok) {
     return { attempts, consecutiveFailures: 0, cooldownLevel: 0, cooldownUntil: 0 };
   }
 
   const consecutiveFailures = normalizeCount(current?.consecutiveFailures) + 1;
   const cooldownLevel = normalizeCount(current?.cooldownLevel);
   const cooldownUntil = normalizeUntil(current?.cooldownUntil);
-  const at = finiteNumber(now, 0);
+  const at = Number.isFinite(now) ? now : 0;
   if (consecutiveFailures >= SEARCH_COOLDOWN_FAILURE_THRESHOLD && at >= cooldownUntil) {
     const level = cooldownLevel + 1;
     const duration = Math.min(SEARCH_COOLDOWN_BASE_MS * 2 ** (level - 1), SEARCH_COOLDOWN_MAX_MS);
@@ -113,7 +112,7 @@ export function cooldownUntilByPresetId(
   health: SearchHealthMap | null | undefined,
   now: number
 ): Record<string, number> {
-  const at = finiteNumber(now, 0);
+  const at = Number.isFinite(now) ? now : 0;
   const map: Record<string, number> = {};
   for (const [presetId, entry] of Object.entries(health ?? {})) {
     const until = normalizeUntil(entry?.cooldownUntil);
@@ -132,14 +131,14 @@ export async function readSearchHealth(): Promise<SearchHealthMap> {
 }
 
 export async function recordSearchAttempt(
-  presetId: unknown,
-  ok: unknown,
-  latencyMs: unknown,
+  presetId: string,
+  ok: boolean,
+  latencyMs: number,
   now?: number
 ): Promise<void> {
-  const id = String(presetId ?? "").trim();
-  if (!id || typeof ok !== "boolean") return;
-  const at = finiteNumber(now, Date.now());
+  const id = presetId.trim();
+  if (!id) return;
+  const at = now !== undefined && Number.isFinite(now) ? now : Date.now();
   try {
     const raw = (await chrome.storage.local.get(SEARCH_HEALTH_KEY)) as Record<string, unknown> | null | undefined;
     const map = normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);

@@ -11,6 +11,7 @@ import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
+import type { SearchCacheEntryView } from "../search/search-cache.js";
 import type { SegmentCacheContextFields } from "../ai/segment-cache-key-fields.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import type {
@@ -304,165 +305,267 @@ export type SubtitleTranslateSiliconFlowKeyStatusResponse = SubtitleTranslateSil
 export type SubtitleTranslateSiliconFlowKeySaveResponse = SubtitleTranslateSiliconFlowKeyResponse;
 
 export type SegmentCacheContext = SegmentCacheContextFields;
-export type SegmentCacheMessage = {
+
+export type SegmentCacheLoadSummaryMessage = {
   type: "segment-cache";
-  op: "load-summary" | "load-summaries" | "save-summary" | "load-stored-summaries" | "load-l1-index";
+  op: "load-summary";
   context?: SegmentCacheContext;
   segmentIndex?: number | string;
+  budgetScale?: unknown;
+};
+
+export type SegmentCacheLoadSummariesMessage = {
+  type: "segment-cache";
+  op: "load-summaries";
+  context?: SegmentCacheContext;
   segmentIndexes?: Array<number | string>;
   budgetScale?: unknown;
-  summary?: string;
 };
-export type SegmentCacheResponse = {
-  ok: boolean;
-  summary?: string | null;
-  summaries?: (string | null)[];
-  l1Index?: L1VideoIndexCacheRecord | null;
-  error?: string;
+
+export type SegmentCacheSaveSummaryMessage = {
+  type: "segment-cache";
+  op: "save-summary";
+  context?: SegmentCacheContext;
+  segmentIndex?: number | string;
+  budgetScale?: unknown;
+  summary: string;
 };
+
+export type SegmentCacheLoadStoredSummariesMessage = {
+  type: "segment-cache";
+  op: "load-stored-summaries";
+  context?: SegmentCacheContext;
+  budgetScale?: unknown;
+};
+
+export type SegmentCacheLoadL1IndexMessage = {
+  type: "segment-cache";
+  op: "load-l1-index";
+  context?: SegmentCacheContext;
+};
+
+export type SegmentCacheMessage =
+  | SegmentCacheLoadSummaryMessage
+  | SegmentCacheLoadSummariesMessage
+  | SegmentCacheSaveSummaryMessage
+  | SegmentCacheLoadStoredSummariesMessage
+  | SegmentCacheLoadL1IndexMessage;
+
+export type SegmentCacheErrorResponse = { ok: false; error?: string };
+
+export type SegmentCacheResponseMap = {
+  "load-summary": { ok: true; summary: string | null } | SegmentCacheErrorResponse;
+  "load-summaries": { ok: true; summaries: (string | null)[] } | SegmentCacheErrorResponse;
+  "save-summary": { ok: true } | SegmentCacheErrorResponse;
+  "load-stored-summaries": { ok: true; summaries: string[] } | SegmentCacheErrorResponse;
+  "load-l1-index": { ok: true; l1Index: L1VideoIndexCacheRecord | null } | SegmentCacheErrorResponse;
+};
+
+export type SegmentCacheResponse = SegmentCacheResponseMap[SegmentCacheMessage["op"]];
 
 export type SubtitleTimeRange = { from: number; to: number };
 export type SubtitleCacheTier = "rawTracks" | "segmentedTracks" | "translatedTracks";
-export type SubtitleCacheOp =
-  | "get-page"
-  | "get-raw"
-  | "put-raw"
-  | "get-segmented"
-  | "put-segmented"
-  | "get-translated"
-  | "upsert-translated"
-  | "delete-entry"
-  | "prune-asr"
-  | "clear-translated"
-  | "get-ai-artifact"
-  | "get-ai-artifacts"
-  | "put-ai-artifact"
-  | "delete-ai-artifact"
-  | "list-ai-artifacts"
-  | "clear-video"
-  | "get-chat-image"
-  | "get-chat-images"
-  | "put-chat-image"
-  | "delete-chat-images"
-  | "delete-chat-images-by-conversations"
-  | "prune-chat-images"
-  | "clear-chat-images"
-  | "get-video-cache-usage"
-  | "set-video-cache-limit"
-  | "get-conversation"
-  | "list-conversation-metas"
-  | "list-conversations"
-  | "count-conversations"
-  | "put-conversation"
-  | "put-conversations"
-  | "delete-conversations"
-  | "clear-conversations"
-  | "prune-conversations"
-  | "upsert-conversation-atomic"
-  | "upsert-live-text-tool-item-atomic"
-  | "patch-conversation-summary-anchor"
-  | "delete-conversation-atomic"
-  | "clear-conversations-atomic"
-  | "migrate-legacy-conversations"
-  | "get-note-highlights"
-  | "put-note-highlights"
-  | "put-note-highlights-many"
-  | "delete-note-highlights"
-  | "list-note-highlights"
-  | "get-store-meta"
-  | "put-store-meta"
-  | "delete-store-meta";
 
 export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
   dataUrl?: string;
   data?: string;
 };
 
-export type SubtitleCacheMessage = {
-  type: "subtitle-cache";
-  op: SubtitleCacheOp;
-  bvid?: string;
-  cid?: string;
-  trackKey?: string;
-  sourceTrackKey?: string;
-  keepTrackKey?: string;
-  targetLang?: string;
-  lang?: string;
-  kind?: SubtitleTrackStorageKind;
-  segmentationSig?: string;
-  translationSig?: string;
-  mode?: "boundary-v3" | "cc-json";
-  tier?: SubtitleCacheTier;
-  key?: string;
-  keys?: string[];
-  id?: string;
-  ids?: string[];
-  conversationIds?: string[];
-  validConversationIds?: string[];
-  keepImageIds?: string[];
-  chatImage?: PutChatImageInput;
-  chatImages?: PutChatImageInput[];
-  family?: AiArtifactFamily;
-  keyPrefix?: string;
-  payload?: unknown;
-  createdAt?: number;
-  updatedAt?: number;
-  lastUsedAt?: number;
-  items?: readonly SubtitleBodyItem[];
-  replaceRange?: SubtitleTimeRange;
-  maxBytes?: number;
-  maxCount?: number;
-  conversation?: PersistedConversationRecord;
-  conversations?: PersistedConversationRecord[];
-  liveTextToolRecord?: Record<string, unknown>;
-  maxRecordsPerVideo?: number;
-  summaryAnchor?: ConversationSummaryAnchor;
-  expectedCoveredMessageIds?: string[];
-  expectedBoundaryContent?: string;
-  videoKey?: string;
-  noteHighlights?: NoteHighlightBucketRecord;
-  noteHighlightsList?: NoteHighlightBucketRecord[];
-  markMetaKey?: string;
-  markMetaValue?: unknown;
-  metaValue?: unknown;
+export type SubtitleCacheRequestPayloadMap = {
+  "get-page": { bvid: string; cid: string };
+  "get-raw": { bvid: string; cid: string; trackKey: string };
+  "put-raw": {
+    bvid: string;
+    cid: string;
+    trackKey: string;
+    lang?: string;
+    kind?: SubtitleTrackStorageKind;
+    items: readonly SubtitleBodyItem[];
+  };
+  "get-segmented": { bvid: string; cid: string; trackKey: string; segmentationSig: string };
+  "put-segmented": {
+    bvid: string;
+    cid: string;
+    trackKey: string;
+    segmentationSig: string;
+    items: readonly SubtitleBodyItem[];
+  };
+  "get-translated": {
+    bvid: string;
+    cid: string;
+    sourceTrackKey: string;
+    targetLang: string;
+    translationSig?: string;
+  };
+  "upsert-translated": {
+    bvid: string;
+    cid: string;
+    sourceTrackKey: string;
+    targetLang: string;
+    translationSig: string;
+    mode?: "boundary-v3" | "cc-json";
+    items: readonly SubtitleBodyItem[];
+    replaceRange?: SubtitleTimeRange;
+  };
+  "delete-entry": { bvid: string; cid: string; tier?: SubtitleCacheTier; key: string };
+  "prune-asr": { bvid: string; cid: string; keepTrackKey?: string };
+  "clear-translated": { bvid: string; cid: string; sourceTrackKey?: string };
+  "get-ai-artifact": { key: string };
+  "get-ai-artifacts": { keys: string[] };
+  "put-ai-artifact": {
+    key: string;
+    family?: AiArtifactFamily;
+    bvid?: string;
+    cid?: string;
+    payload: unknown;
+    createdAt?: number;
+    updatedAt?: number;
+    lastUsedAt?: number;
+  };
+  "delete-ai-artifact": { key: string };
+  "list-ai-artifacts": { family: AiArtifactFamily; bvid: string; keyPrefix?: string };
+  "clear-video": { bvid: string; cid?: string };
+  "get-chat-image": { id: string };
+  "get-chat-images": { ids: string[] };
+  "put-chat-image": { chatImage: PutChatImageInput };
+  "delete-chat-images": { ids: string[] };
+  "delete-chat-images-by-conversations": { conversationIds: string[] };
+  "prune-chat-images": { validConversationIds: string[]; keepImageIds?: string[] };
+  "clear-chat-images": Record<never, never>;
+  "get-video-cache-usage": Record<never, never>;
+  "set-video-cache-limit": { maxBytes: number };
+  "get-conversation": { id: string };
+  "list-conversation-metas": Record<never, never>;
+  "list-conversations": Record<never, never>;
+  "count-conversations": Record<never, never>;
+  "put-conversation": { conversation: PersistedConversationRecord };
+  "put-conversations": { conversations: PersistedConversationRecord[] };
+  "delete-conversations": { ids: string[] };
+  "clear-conversations": Record<never, never>;
+  "prune-conversations": { maxCount: number };
+  "upsert-conversation-atomic": {
+    conversation: PersistedConversationRecord;
+    chatImages?: PutChatImageInput[];
+    maxCount?: number;
+  };
+  "upsert-live-text-tool-item-atomic": {
+    liveTextToolRecord: Record<string, unknown>;
+    maxRecordsPerVideo?: number;
+  };
+  "patch-conversation-summary-anchor": {
+    id: string;
+    summaryAnchor: ConversationSummaryAnchor;
+    expectedCoveredMessageIds?: string[];
+    expectedBoundaryContent?: string;
+  };
+  "delete-conversation-atomic": { ids: string[] };
+  "clear-conversations-atomic": Record<never, never>;
+  "migrate-legacy-conversations": {
+    conversations: PersistedConversationRecord[];
+    chatImages?: PutChatImageInput[];
+  };
+  "get-note-highlights": { videoKey: string };
+  "put-note-highlights": { noteHighlights: NoteHighlightBucketRecord };
+  "put-note-highlights-many": {
+    noteHighlightsList: NoteHighlightBucketRecord[];
+    markMetaKey?: string;
+    markMetaValue?: unknown;
+  };
+  "delete-note-highlights": { videoKey: string };
+  "list-note-highlights": Record<never, never>;
+  "get-store-meta": { key: string };
+  "put-store-meta": { key: string; metaValue?: unknown };
+  "delete-store-meta": { key: string };
 };
 
-export type SubtitleCacheResponse = {
-  ok: boolean;
+export type SubtitleCacheOp = keyof SubtitleCacheRequestPayloadMap;
+
+export type SubtitleCacheMessageOf<K extends SubtitleCacheOp> = {
+  type: "subtitle-cache";
+  op: K;
+} & SubtitleCacheRequestPayloadMap[K];
+
+export type SubtitleCacheMessage = {
+  [K in SubtitleCacheOp]: SubtitleCacheMessageOf<K>;
+}[SubtitleCacheOp];
+
+export type SubtitleCacheResponsePayloadMap = {
+  "get-page": { page: SubtitlePageRecord | null };
+  "get-raw": { items: SubtitleBodyItem[] | null };
+  "put-raw": { evictedIds: string[]; estimatedBytes?: number };
+  "get-segmented": { items: SubtitleBodyItem[] | null };
+  "put-segmented": { evictedIds: string[]; estimatedBytes?: number };
+  "get-translated": { items: SubtitleBodyItem[] | null };
+  "upsert-translated": { evictedIds: string[]; estimatedBytes?: number };
+  "delete-entry": Record<never, never>;
+  "prune-asr": { removedKeys: string[] };
+  "clear-translated": { removedKeys: string[] };
+  "get-ai-artifact": { artifact: AiArtifactRecord | null };
+  "get-ai-artifacts": { artifacts: Array<AiArtifactRecord | null> };
+  "put-ai-artifact": { evictedKeys: string[]; estimatedBytes?: number };
+  "delete-ai-artifact": { deleted: boolean };
+  "list-ai-artifacts": { artifacts: AiArtifactRecord[] };
+  "clear-video": { removedPageIds: string[]; removedArtifactKeys: string[] };
+  "get-chat-image": { chatImage: WireChatImageRecord | null };
+  "get-chat-images": { chatImages: Array<WireChatImageRecord | null> };
+  "put-chat-image": { evictedIds: string[]; estimatedBytes?: number };
+  "delete-chat-images": { removedIds: string[] };
+  "delete-chat-images-by-conversations": { removedIds: string[] };
+  "prune-chat-images": { removedIds: string[] };
+  "clear-chat-images": { removedIds: string[] };
+  "get-video-cache-usage": { usage: VideoCacheUsage };
+  "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
+  "get-conversation": { conversation: PersistedConversationRecord | null };
+  "list-conversation-metas": { conversationMetas: ConversationMetaRecord[] };
+  "list-conversations": { conversations: PersistedConversationRecord[] };
+  "count-conversations": { count: number };
+  "put-conversation": Record<never, never>;
+  "put-conversations": Record<never, never>;
+  "delete-conversations": { removedIds: string[] };
+  "clear-conversations": { removedIds: string[] };
+  "prune-conversations": { removedIds: string[]; keptCount: number };
+  "upsert-conversation-atomic": { summary: ConversationMetaRecord; prunedIds: string[] };
+  "upsert-live-text-tool-item-atomic": { summary: ConversationMetaRecord | null };
+  "patch-conversation-summary-anchor": { updated: boolean; summaryAnchor?: ConversationSummaryAnchor };
+  "delete-conversation-atomic": { removedIds: string[]; removedImageIds: string[] };
+  "clear-conversations-atomic": { removedIds: string[]; removedImageIds: string[] };
+  "migrate-legacy-conversations": { migrated: boolean; importedCount: number };
+  "get-note-highlights": { noteHighlights: NoteHighlightBucketRecord | null };
+  "put-note-highlights": Record<never, never>;
+  "put-note-highlights-many": Record<never, never>;
+  "delete-note-highlights": { deleted: boolean };
+  "list-note-highlights": { noteHighlightsList: NoteHighlightBucketRecord[] };
+  "get-store-meta": { metaValue: unknown };
+  "put-store-meta": Record<never, never>;
+  "delete-store-meta": Record<never, never>;
+};
+
+export type SubtitleCacheOkResponse<K extends SubtitleCacheOp> = {
+  ok: true;
+  handled: true;
+} & SubtitleCacheResponsePayloadMap[K];
+
+export type SubtitleCacheErrorResponse = {
+  ok: false;
   handled?: boolean;
-  page?: SubtitlePageRecord | null;
-  items?: SubtitleBodyItem[] | null;
-  artifact?: AiArtifactRecord | null;
-  artifacts?: Array<AiArtifactRecord | null>;
-  chatImage?: WireChatImageRecord | null;
-  chatImages?: Array<WireChatImageRecord | null>;
-  conversation?: PersistedConversationRecord | null;
-  conversationMetas?: ConversationMetaRecord[];
-  conversations?: PersistedConversationRecord[];
-  summary?: ConversationMetaRecord | null;
-  prunedIds?: string[];
-  removedImageIds?: string[];
-  updated?: boolean;
-  summaryAnchor?: ConversationSummaryAnchor;
-  migrated?: boolean;
-  importedCount?: number;
-  noteHighlights?: NoteHighlightBucketRecord | null;
-  noteHighlightsList?: NoteHighlightBucketRecord[];
-  metaValue?: unknown;
-  count?: number;
-  keptCount?: number;
-  usage?: VideoCacheUsage;
-  evictedPageIds?: string[];
-  deleted?: boolean;
-  removedKeys?: string[];
-  removedIds?: string[];
-  evictedIds?: string[];
-  evictedKeys?: string[];
-  removedPageIds?: string[];
-  removedArtifactKeys?: string[];
-  estimatedBytes?: number;
   error?: string;
 };
+
+export type SubtitleCacheUnhandledResponse = {
+  ok: true;
+  handled?: false;
+};
+
+export type SubtitleCacheOpResponse<K extends SubtitleCacheOp> =
+  | SubtitleCacheOkResponse<K>
+  | SubtitleCacheErrorResponse
+  | SubtitleCacheUnhandledResponse;
+
+export type SubtitleCacheResponseMap = {
+  [K in SubtitleCacheOp]: SubtitleCacheOpResponse<K>;
+};
+
+export type SubtitleCacheResponse = SubtitleCacheResponseMap[SubtitleCacheOp];
 
 export type AsrPresetsListMessage = { type: "asr-presets-list" };
 export type AsrPresetsListResponse = {
@@ -600,19 +703,37 @@ export type ResolveSearchProviderResponse = {
   error?: string;
 };
 
-export type SearchCacheMessage = {
+export type SearchCacheGetMessage = {
   type: "search-cache";
-  op: "get" | "put";
-  query?: string;
-  results?: NormalizedSearchResult[];
-  platform?: string;
+  op: "get";
+  query: string;
 };
-export type SearchCacheResponse = {
-  ok: boolean;
-  hit?: boolean;
-  entry?: { results: NormalizedSearchResult[]; platform: string };
-  error?: string;
+
+export type SearchCachePutMessage = {
+  type: "search-cache";
+  op: "put";
+  query: string;
+  results: NormalizedSearchResult[];
+  platform: string;
 };
+
+export type SearchCacheMessage = SearchCacheGetMessage | SearchCachePutMessage;
+
+export type SearchCacheErrorResponse = { ok: false; error?: string };
+
+export type SearchCacheGetResponse =
+  | { ok: true; hit: true; entry: SearchCacheEntryView }
+  | { ok: true; hit: false }
+  | SearchCacheErrorResponse;
+
+export type SearchCachePutResponse = { ok: true } | SearchCacheErrorResponse;
+
+export type SearchCacheResponseMap = {
+  get: SearchCacheGetResponse;
+  put: SearchCachePutResponse;
+};
+
+export type SearchCacheResponse = SearchCacheResponseMap[SearchCacheMessage["op"]];
 
 export type SearchHealthMessage = {
   type: "search-health";
@@ -932,14 +1053,12 @@ export type OffscreenProviderHttpPortMessage = {
   body?: string;
 };
 
-export type OffscreenProviderHttpPortReply = {
-  ok: boolean;
-  status?: number;
-  chunk?: string;
-  done?: boolean;
-  error?: string;
-  accepted?: boolean;
-};
+export type OffscreenProviderHttpPortReply =
+  | { ok: true; accepted: true }
+  | { ok: true; status: number; accepted?: false; chunk?: undefined; done?: false }
+  | { ok: true; status: number; chunk: string; accepted?: false; done?: false }
+  | { ok: true; status: number; done: true; accepted?: false; chunk?: undefined }
+  | { ok: false; error?: string; accepted?: false };
 
 export type OffscreenPortMessage =
   | OffscreenChatPortMessage
@@ -1349,6 +1468,9 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse
   : M extends AgentBridgeCommentsMessage ? AgentBridgeCommentsResponse
   : M extends AgentBridgeFrameMessage ? AgentBridgeFrameResponse
+  : M extends SubtitleCacheMessage ? SubtitleCacheOpResponse<M["op"]>
+  : M extends SegmentCacheMessage ? SegmentCacheResponseMap[M["op"]]
+  : M extends SearchCacheMessage ? SearchCacheResponseMap[M["op"]]
   : M extends BackgroundMessage ? BackgroundResponseOf<M["type"]>
   : never;
 

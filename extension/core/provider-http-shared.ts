@@ -1,7 +1,32 @@
-export interface ProviderTransport {
-  (input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+export interface ProviderHttpStreamReader {
+  read(): Promise<ReadableStreamReadResult<Uint8Array>>;
+  cancel(reason?: unknown): Promise<void>;
+  releaseLock(): void;
+}
+
+export interface ProviderHttpStreamBody {
+  readonly locked: boolean;
+  getReader(): ProviderHttpStreamReader;
+  cancel(reason?: unknown): Promise<void>;
+}
+
+export interface ProviderHttpResponseLike {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly body: ProviderHttpStreamBody | null;
+  readonly bodyUsed: boolean;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+}
+
+export interface ProviderTransport<
+  TResponse extends ProviderHttpResponseLike = Response
+> {
+  (input: RequestInfo | URL, init?: RequestInit): Promise<TResponse>;
   readonly supportsStreaming?: boolean;
 }
+
+export type ProviderStreamTransport = ProviderTransport<ProviderHttpResponseLike>;
 
 export interface ProviderRequestPayload {
   url: string;

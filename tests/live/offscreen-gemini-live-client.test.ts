@@ -32,6 +32,57 @@ import type {
   AudioContextLike
 } from "../../extension/live/moss-audio-player.js";
 
+interface GeminiFunctionDeclarationFrame {
+  name: string;
+  behavior?: string;
+  parameters?: {
+    properties: Record<string, { enum?: string[]; type?: string }>;
+  };
+  [key: string]: unknown;
+}
+
+interface GeminiWireFrame {
+  setup?: {
+    model?: string;
+    generationConfig?: Record<string, unknown>;
+    realtimeInputConfig?: Record<string, unknown>;
+    sessionResumption?: Record<string, unknown>;
+    systemInstruction?: { parts: Array<{ text?: string }> };
+    tools?: Array<{
+      functionDeclarations?: GeminiFunctionDeclarationFrame[];
+      googleSearch?: Record<string, unknown>;
+    }>;
+    [key: string]: unknown;
+  };
+  realtimeInput?: {
+    audio?: { data: string; mimeType?: string };
+    video?: { data: string; mimeType?: string };
+    mediaChunks?: unknown;
+    text?: string;
+    audioStreamEnd?: boolean;
+    [key: string]: unknown;
+  };
+  clientContent?: {
+    turns: Array<{
+      role?: string;
+      parts: Array<{ text?: string; inlineData?: { mimeType?: string; data?: string }; [key: string]: unknown }>;
+    }>;
+    turnComplete?: boolean;
+    [key: string]: unknown;
+  };
+  toolResponse?: {
+    functionResponses: Array<{
+      id?: string;
+      name?: string;
+      response?: Record<string, unknown>;
+      scheduling?: string;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
@@ -73,8 +124,8 @@ class FakeWebSocket {
     this.onerror?.(error);
   }
 
-  jsonFrames(): any[] {
-    return this.sentData.map((data) => JSON.parse(String(data)));
+  jsonFrames(): GeminiWireFrame[] {
+    return this.sentData.map((data) => JSON.parse(String(data)) as GeminiWireFrame);
   }
 }
 
@@ -259,8 +310,8 @@ describe("OffscreenGeminiLiveClient handshake and media", () => {
       inputAudioTranscription: {},
       outputAudioTranscription: {}
     });
-    expect(setup.systemInstruction.parts[0].text).toContain("实时语音原理");
-    expect(setup.systemInstruction.parts[0].text).toContain("P1 基础");
+    expect(setup?.systemInstruction?.parts[0].text).toContain("实时语音原理");
+    expect(setup?.systemInstruction?.parts[0].text).toContain("P1 基础");
     expect(client.getState()).toBe("connecting");
     expect(events.filter((ev) => ev.type === "connected")).toHaveLength(0);
 
@@ -323,7 +374,7 @@ describe("OffscreenGeminiLiveClient handshake and media", () => {
     const ws = FakeWebSocket.instances.at(-1)!;
     ws.simulateOpen();
 
-    expect(ws.jsonFrames()[0].setup.realtimeInputConfig).toEqual({
+    expect(ws.jsonFrames()[0].setup?.realtimeInputConfig).toEqual({
       turnCoverage: "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO"
     });
   });
@@ -355,7 +406,7 @@ describe("OffscreenGeminiLiveClient handshake and media", () => {
     ]);
     expect(ws.jsonFrames()[0].realtimeInput).not.toHaveProperty("mediaChunks");
     expect(ws.jsonFrames()[1].realtimeInput).not.toHaveProperty("mediaChunks");
-    expect(typeof ws.jsonFrames()[2].realtimeInput.text).toBe("string");
+    expect(typeof ws.jsonFrames()[2].realtimeInput?.text).toBe("string");
 
     client.handleAction({ action: "mic_state", enabled: false });
     client.handleAction({ action: "mic_state", enabled: false });
@@ -605,10 +656,10 @@ describe("OffscreenGeminiLiveClient context update and discrete user prompts", (
     const ws2 = FakeWebSocket.instances[1];
     ws2.simulateOpen();
     const setup2 = ws2.jsonFrames()[0].setup;
-    expect(setup2.sessionResumption).toEqual({ handle: "resume-handle-same-video" });
-    expect(setup2.systemInstruction.parts[0].text).toContain("全片概览状态：ready（覆盖：complete）");
-    expect(setup2.systemInstruction.parts[0].text).toContain("全片简介：全片介绍实时语音链路。");
-    expect(setup2.systemInstruction.parts[0].text).toContain("0:00 开场：为什么需要实时");
+    expect(setup2?.sessionResumption).toEqual({ handle: "resume-handle-same-video" });
+    expect(setup2?.systemInstruction?.parts[0].text).toContain("全片概览状态：ready（覆盖：complete）");
+    expect(setup2?.systemInstruction?.parts[0].text).toContain("全片简介：全片介绍实时语音链路。");
+    expect(setup2?.systemInstruction?.parts[0].text).toContain("0:00 开场：为什么需要实时");
   });
 
   it("uses the latest pre-handshake context in setup and stop closes the session cleanly", () => {
@@ -622,7 +673,7 @@ describe("OffscreenGeminiLiveClient context update and discrete user prompts", (
     ws.simulateOpen();
 
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(ws.jsonFrames()[0].setup.systemInstruction.parts[0].text).toContain("CID：300");
+    expect(ws.jsonFrames()[0].setup?.systemInstruction?.parts[0].text).toContain("CID：300");
     ws.simulateMessage(JSON.stringify({ setupComplete: {} }));
     client.handleAction({ action: "stop" });
     expect(client.getState()).toBe("idle");
@@ -657,8 +708,8 @@ describe("OffscreenGeminiLiveClient context update and discrete user prompts", (
 
     const wsLatest = FakeWebSocket.instances.at(-1)!;
     wsLatest.simulateOpen();
-    expect(wsLatest.jsonFrames()[0].setup.sessionResumption).toEqual({});
-    expect(wsLatest.jsonFrames()[0].setup.systemInstruction.parts[0].text).toContain("CID：300");
+    expect(wsLatest.jsonFrames()[0].setup?.sessionResumption).toEqual({});
+    expect(wsLatest.jsonFrames()[0].setup?.systemInstruction?.parts[0].text).toContain("CID：300");
     wsLatest.simulateMessage(JSON.stringify({ setupComplete: {} }));
     expect(client.getState()).toBe("connected");
     expect(transcripts.some((event) =>
@@ -706,7 +757,7 @@ describe("OffscreenGeminiLiveClient context update and discrete user prompts", (
         }
       }
     ]);
-    expect(ws.jsonFrames()[1].clientContent.turns[0].parts[0]).not.toHaveProperty("inlineData");
+    expect(ws.jsonFrames()[1].clientContent?.turns[0].parts[0]).not.toHaveProperty("inlineData");
 
     ws.simulateMessage(serverContent({ outputTranscription: { text: "右上角是状态栏。" } }));
     ws.simulateMessage(serverContent({ turnComplete: true }));
@@ -773,12 +824,12 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
     ]) {
       const { client } = createClient({ model });
       const ws = connect(client);
-      const setup = ws.jsonFrames()[0].setup;
+      const setup = ws.jsonFrames()[0].setup!;
 
       expect(setup.tools).toHaveLength(1);
-      expect(setup.tools[0]).not.toHaveProperty("googleSearch");
-      const declarations = setup.tools[0].functionDeclarations;
-      expect(declarations.map((fn: { name: string }) => fn.name)).toEqual([
+      expect(setup.tools![0]).not.toHaveProperty("googleSearch");
+      const declarations = setup.tools![0].functionDeclarations!;
+      expect(declarations.map((fn) => fn.name)).toEqual([
         "control_bilibili_player",
         "get_subtitles_around_time",
         "summarize_video",
@@ -788,7 +839,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
       for (const declaration of declarations) {
         expect(declaration.behavior).toBe("NON_BLOCKING");
       }
-      expect(declarations[0].parameters.properties.command.enum).toEqual([
+      expect(declarations[0].parameters?.properties.command.enum).toEqual([
         "seek",
         "seekBy",
         "pause",
@@ -796,20 +847,20 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
         "rate",
         "volume"
       ]);
-      expect(Object.keys(declarations[0].parameters.properties)).toEqual(
+      expect(Object.keys(declarations[0].parameters!.properties)).toEqual(
         expect.arrayContaining(["time", "offset", "rate", "volume", "delta", "muted"])
       );
       for (const declaration of declarations.slice(2, 4)) {
-        expect(declaration.parameters.properties.scope.enum).toEqual(["full", "time_range", "query"]);
-        expect(declaration.parameters.properties.query.type).toBe("STRING");
-        expect(declaration.parameters.properties.start_sec.type).toBe("NUMBER");
-        expect(declaration.parameters.properties.end_sec.type).toBe("NUMBER");
+        expect(declaration.parameters?.properties.scope.enum).toEqual(["full", "time_range", "query"]);
+        expect(declaration.parameters?.properties.query.type).toBe("STRING");
+        expect(declaration.parameters?.properties.start_sec.type).toBe("NUMBER");
+        expect(declaration.parameters?.properties.end_sec.type).toBe("NUMBER");
       }
     }
 
     const { client: syncClient } = createClient({ model: "gemini-3.1-flash-live-preview" });
     const syncWs = connect(syncClient);
-    const syncDeclarations = syncWs.jsonFrames()[0].setup.tools[0].functionDeclarations;
+    const syncDeclarations = syncWs.jsonFrames()[0].setup!.tools![0].functionDeclarations!;
     expect(syncDeclarations).toHaveLength(5);
     for (const declaration of syncDeclarations) {
       expect(declaration).not.toHaveProperty("behavior");
@@ -834,12 +885,12 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
     });
     const ws = FakeWebSocket.instances[0];
     ws.simulateOpen();
-    const setup = ws.jsonFrames()[0].setup;
+    const setup = ws.jsonFrames()[0].setup!;
 
     expect(setup.tools).toHaveLength(2);
-    expect(setup.tools[0]).toEqual({ googleSearch: {} });
-    const declarations = setup.tools[1].functionDeclarations;
-    expect(declarations.map((fn: { name: string }) => fn.name)).toEqual([
+    expect(setup.tools![0]).toEqual({ googleSearch: {} });
+    const declarations = setup.tools![1].functionDeclarations!;
+    expect(declarations.map((fn) => fn.name)).toEqual([
       "control_bilibili_player",
       "get_subtitles_around_time",
       "summarize_video",
@@ -848,7 +899,7 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
     for (const declaration of declarations) {
       expect(declaration.behavior).toBe("NON_BLOCKING");
     }
-    expect(declarations.some((fn: { name: string }) => fn.name === "web_search")).toBe(false);
+    expect(declarations.some((fn) => fn.name === "web_search")).toBe(false);
   });
 
   it("handles concurrent page tool and web_search calls in a single toolCall frame and wraps toolResponse.functionResponses", async () => {
@@ -1229,10 +1280,10 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
     const fallbackResp = ws
       .jsonFrames()
       .find((f) => f.toolResponse?.functionResponses?.[0]?.id === "call-fallback");
-    expect(fallbackResp?.toolResponse.functionResponses[0].response.result).toContain(
+    expect(fallbackResp?.toolResponse?.functionResponses[0].response?.result).toContain(
       "首选 Exa 未成功"
     );
-    expect(fallbackResp?.toolResponse.functionResponses[0].response.result).toContain(
+    expect(fallbackResp?.toolResponse?.functionResponses[0].response?.result).toContain(
       "B 站伴看文档"
     );
   });

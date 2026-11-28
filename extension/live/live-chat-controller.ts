@@ -27,7 +27,7 @@ import {
   queryAiCredentialKey,
   type AiCredentialMessageSender
 } from "../core/ai-credential-reference.js";
-import { createLiveToolsBridge } from "./live-tools-bridge.js";
+import { createLiveToolsBridge, type LiveToolResult } from "./live-tools-bridge.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
 import { normalizeLiveVoiceSpeed } from "./live-voice-speed.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
@@ -125,7 +125,7 @@ export interface LiveChatControllerDeps {
   onTranscript?: (event: MossLiveTranscriptEvent) => void;
   onVideoContextSwitch?: (context: MossLiveSessionContext | null) => void;
   getVideoContext?: () => MossLiveSessionContext | null;
-  executeTool?: (call: MossLiveToolCall) => Promise<unknown> | unknown;
+  executeTool?: (call: MossLiveToolCall) => Promise<LiveToolResult> | LiveToolResult;
   subscribeVideoContextChanges?: (listener: () => void) => () => void;
   videoBackendTaskManager?: LiveVideoBackendTaskManager;
   persistTextToolRecord?: (record: LiveTextToolRecord) => Promise<void> | void;
@@ -695,7 +695,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   function postPageToolResult(
     callId: string,
-    result: unknown,
+    result: LiveToolResult,
     generation: number,
     videoGeneration: number
   ): void {
@@ -751,8 +751,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       if (completed) {
         textToolCoordinator.apply(attempt, { type: "completed", callId, ...completed, endedAt: Date.now() });
       } else {
-        const error = result && typeof result === "object" && typeof (result as Record<string, unknown>).error === "string"
-          ? String((result as Record<string, unknown>).error)
+        const error = !result.ok
+          ? result.error
           : "全片概览生成失败，请重试。";
         textToolCoordinator.apply(attempt, { type: "failed", callId, error, endedAt: Date.now() });
       }

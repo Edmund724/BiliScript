@@ -1,25 +1,27 @@
-import type { SegmentCacheMessage, SegmentCacheResponse } from "../shared/messaging-protocol.js";
+import type {
+  SegmentCacheMessage,
+  SegmentCacheResponseMap
+} from "../shared/messaging-protocol.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
-import { projectSegmentCacheContext } from "./segment-cache-key-fields.js";
+import { projectSegmentCacheContext, type SegmentCacheContextFields } from "./segment-cache-key-fields.js";
 
 export interface SegmentCacheOps {
-  loadSummary(input: { context?: Record<string, unknown>; segmentIndex?: number | string; budgetScale?: unknown }): Promise<string | null>;
-  loadSummaries(input: { context?: Record<string, unknown>; segmentIndexes?: Array<number | string>; budgetScale?: unknown }): Promise<(string | null)[]>;
-  loadStoredSummaries(input: { context?: Record<string, unknown>; budgetScale?: unknown }): Promise<string[]>;
-  saveSummary(input: { context?: Record<string, unknown>; segmentIndex?: number | string; budgetScale?: unknown; summary: string }): Promise<{ ok: boolean; error?: unknown }>;
+  loadSummary(input: { context?: SegmentCacheContextFields | null; segmentIndex?: number | string; budgetScale?: unknown }): Promise<string | null>;
+  loadSummaries(input: { context?: SegmentCacheContextFields | null; segmentIndexes?: Array<number | string>; budgetScale?: unknown }): Promise<(string | null)[]>;
+  loadStoredSummaries(input: { context?: SegmentCacheContextFields | null; budgetScale?: unknown }): Promise<string[]>;
+  saveSummary(input: { context?: SegmentCacheContextFields | null; segmentIndex?: number | string; budgetScale?: unknown; summary: string }): Promise<{ ok: boolean; error?: unknown }>;
 }
 
 export type SegmentCacheReadOps = Pick<SegmentCacheOps, "loadSummary" | "loadSummaries" | "loadStoredSummaries">;
 
-async function segmentCacheRequest(
-  op: SegmentCacheMessage["op"],
-  payload: Omit<SegmentCacheMessage, "type" | "op">
-): Promise<SegmentCacheResponse> {
+async function segmentCacheRequest<M extends SegmentCacheMessage>(
+  message: M
+): Promise<SegmentCacheResponseMap[M["op"]]> {
   try {
-    const response = (await chrome.runtime.sendMessage({ type: "segment-cache", op, ...payload })) as
-      | SegmentCacheResponse
+    const response = (await chrome.runtime.sendMessage(message)) as
+      | SegmentCacheResponseMap[M["op"]]
       | undefined;
-    return response || { ok: false, error: "段缓存消息无回执" };
+    return response ?? { ok: false, error: "段缓存消息无回执" };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -27,7 +29,9 @@ async function segmentCacheRequest(
 
 export const segmentCacheProxy: SegmentCacheOps = {
   async loadSummary({ context, segmentIndex, budgetScale }) {
-    const response = await segmentCacheRequest("load-summary", {
+    const response = await segmentCacheRequest({
+      type: "segment-cache",
+      op: "load-summary",
       context: projectSegmentCacheContext(context),
       segmentIndex,
       budgetScale
@@ -38,7 +42,9 @@ export const segmentCacheProxy: SegmentCacheOps = {
     return typeof response.summary === "string" ? response.summary : null;
   },
   async loadSummaries({ context, segmentIndexes, budgetScale }) {
-    const response = await segmentCacheRequest("load-summaries", {
+    const response = await segmentCacheRequest({
+      type: "segment-cache",
+      op: "load-summaries",
       context: projectSegmentCacheContext(context),
       segmentIndexes,
       budgetScale
@@ -49,7 +55,9 @@ export const segmentCacheProxy: SegmentCacheOps = {
     return response.summaries;
   },
   async loadStoredSummaries({ context, budgetScale }) {
-    const response = await segmentCacheRequest("load-stored-summaries", {
+    const response = await segmentCacheRequest({
+      type: "segment-cache",
+      op: "load-stored-summaries",
       context: projectSegmentCacheContext(context),
       budgetScale
     });
@@ -59,7 +67,9 @@ export const segmentCacheProxy: SegmentCacheOps = {
     return response.summaries.filter((item): item is string => typeof item === "string");
   },
   async saveSummary({ context, segmentIndex, budgetScale, summary }) {
-    const response = await segmentCacheRequest("save-summary", {
+    const response = await segmentCacheRequest({
+      type: "segment-cache",
+      op: "save-summary",
       context: projectSegmentCacheContext(context),
       segmentIndex,
       budgetScale,
@@ -69,8 +79,10 @@ export const segmentCacheProxy: SegmentCacheOps = {
   }
 };
 
-export async function loadL1IndexViaProxy(input: { context?: Record<string, unknown> }): Promise<L1VideoIndexCacheRecord | null> {
-  const response = await segmentCacheRequest("load-l1-index", {
+export async function loadL1IndexViaProxy(input: { context?: SegmentCacheContextFields | null }): Promise<L1VideoIndexCacheRecord | null> {
+  const response = await segmentCacheRequest({
+    type: "segment-cache",
+    op: "load-l1-index",
     context: projectSegmentCacheContext(input.context)
   });
   if (!response.ok || !response.l1Index) {

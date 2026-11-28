@@ -17,7 +17,9 @@ import {
 } from "./idb-store.js";
 import type {
   SubtitleCacheMessage,
-  SubtitleCacheResponse,
+  SubtitleCacheOkResponse,
+  SubtitleCacheOp,
+  SubtitleCacheOpResponse,
   WireChatImageRecord
 } from "../shared/messaging-protocol.js";
 
@@ -70,24 +72,38 @@ export function shouldRouteViaBackground(): boolean {
   return protocol === "http:" || protocol === "https:";
 }
 
-type SubtitleRpcOutcome =
-  | { status: "handled"; response: SubtitleCacheResponse }
+type SubtitleCacheHandledResponse<K extends SubtitleCacheOp> =
+  | SubtitleCacheOkResponse<K>
+  | { ok: false; handled: true; error?: string };
+
+type SubtitleRpcOutcome<K extends SubtitleCacheOp> =
+  | { status: "handled"; response: SubtitleCacheHandledResponse<K> }
   | { status: "unhandled" }
   | { status: "error"; error: Error };
 
-async function sendSubtitleStoreRpcDetailed(message: SubtitleCacheMessage): Promise<SubtitleRpcOutcome> {
+function isHandledSubtitleResponse<K extends SubtitleCacheOp>(
+  response: SubtitleCacheOpResponse<K> | null | undefined
+): response is SubtitleCacheHandledResponse<K> {
+  return Boolean(response && response.handled === true);
+}
+
+async function sendSubtitleStoreRpcDetailed<M extends SubtitleCacheMessage>(
+  message: M
+): Promise<SubtitleRpcOutcome<M["op"]>> {
   try {
     const response = await sendRuntimeMessage(message);
-    if (response && response.handled === true) return { status: "handled", response };
+    if (isHandledSubtitleResponse<M["op"]>(response)) {
+      return { status: "handled", response };
+    }
     return { status: "unhandled" };
   } catch (err) {
     return { status: "error", error: err instanceof Error ? err : new Error(String(err)) };
   }
 }
 
-async function callSubtitleStoreRpcOrFallback<T>(
-  message: SubtitleCacheMessage,
-  onHandled: (response: SubtitleCacheResponse) => T,
+async function callSubtitleStoreRpcOrFallback<M extends SubtitleCacheMessage, T>(
+  message: M,
+  onHandled: (response: SubtitleCacheOkResponse<M["op"]>) => T,
   onUnhandled: () => Promise<T>,
   fallbackErrorMessage: string
 ): Promise<T> {
@@ -100,8 +116,12 @@ async function callSubtitleStoreRpcOrFallback<T>(
   return onUnhandled();
 }
 
-async function callSubtitleStoreWriteOrFallback(
-  message: SubtitleCacheMessage,
+type TrackWriteOp = "put-raw" | "put-segmented" | "upsert-translated";
+
+async function callSubtitleStoreWriteOrFallback<
+  M extends Extract<SubtitleCacheMessage, { op: TrackWriteOp }>
+>(
+  message: M,
   onUnhandled: () => Promise<SubtitleStoreWriteResult>,
   fallbackErrorMessage: string
 ): Promise<SubtitleStoreWriteResult> {
@@ -112,7 +132,7 @@ async function callSubtitleStoreWriteOrFallback(
 }
 
 function toRpcChatImageWriteResult(
-  response: SubtitleCacheResponse,
+  response: SubtitleCacheHandledResponse<"put-chat-image">,
   fallbackErrorMessage: string
 ): ChatImageWriteResult {
   if (response.ok) {
@@ -122,7 +142,7 @@ function toRpcChatImageWriteResult(
 }
 
 function toRpcWriteResult(
-  response: SubtitleCacheResponse,
+  response: SubtitleCacheHandledResponse<TrackWriteOp>,
   fallbackErrorMessage: string
 ): SubtitleStoreWriteResult {
   if (response.ok) {
@@ -132,7 +152,7 @@ function toRpcWriteResult(
 }
 
 function toRpcAiWriteResult(
-  response: SubtitleCacheResponse,
+  response: SubtitleCacheHandledResponse<"put-ai-artifact">,
   fallbackErrorMessage: string
 ): AiArtifactWriteResult {
   if (response.ok) {
@@ -405,7 +425,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
     },
     async deleteChatImages(ids) {
       const outcome = await sendSubtitleStoreRpcDetailed({ type: "subtitle-cache", op: "delete-chat-images", ids });
-      if (outcome.status === "handled") return outcome.response.removedIds ?? [];
+      if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
       return fallbackStore.deleteChatImages(ids);
     },
@@ -415,7 +435,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
         op: "delete-chat-images-by-conversations",
         conversationIds
       });
-      if (outcome.status === "handled") return outcome.response.removedIds ?? [];
+      if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
       return fallbackStore.deleteChatImagesByConversationIds(conversationIds);
     },
@@ -426,13 +446,13 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
         validConversationIds: [...input.validConversationIds],
         ...(input.keepImageIds ? { keepImageIds: [...input.keepImageIds] } : {})
       });
-      if (outcome.status === "handled") return outcome.response.removedIds ?? [];
+      if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
       return fallbackStore.pruneChatImages(input);
     },
     async clearAllChatImages() {
       const outcome = await sendSubtitleStoreRpcDetailed({ type: "subtitle-cache", op: "clear-chat-images" });
-      if (outcome.status === "handled") return outcome.response.removedIds ?? [];
+      if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
       return fallbackStore.clearAllChatImages();
     },

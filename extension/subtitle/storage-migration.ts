@@ -98,7 +98,7 @@ function collectKeyWithIndex(
     target.push(dataKey);
   }
   if (family && bvid) {
-    const idxKey = buildLruIndexEntryKey(family, bvid, dataKey);
+    const idxKey = buildLruIndexEntryKey({ family, bvid, cacheKey: dataKey });
     if (allKeysSet.has(idxKey) && !removedSet.has(idxKey)) {
       removedSet.add(idxKey);
       target.push(idxKey);

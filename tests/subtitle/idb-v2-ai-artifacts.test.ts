@@ -289,11 +289,11 @@ describe("先写后删懒迁移与启动/更新分批幂等迁移", () => {
       subtitleBody: [{ from: 0, to: 10, content: "懒迁移内容" }]
     };
     const finalKey = buildAnalysisFinalCacheKey(clipInput, "sig_lazy");
-    const finalIdxKey = buildLruIndexEntryKey(ANALYSIS_FINAL_PREFIX, "BV1lazy01", finalKey);
+    const finalIdxKey = buildLruIndexEntryKey({ family: ANALYSIS_FINAL_PREFIX, bvid: "BV1lazy01", cacheKey: finalKey });
     const analysis = { summary: "旧存储概览", chapters: [], quotes: [] };
 
     const summaryKey = getSegmentSummaryKey({ bvid: "BV1lazy01", cid: "7", subtitleId: "sub-1", segmentIndex: 1 });
-    const summaryIdxKey = buildLruIndexEntryKey("biliscript_lvs_summary_", "BV1lazy01", summaryKey);
+    const summaryIdxKey = buildLruIndexEntryKey({ family: "biliscript_lvs_summary_", bvid: "BV1lazy01", cacheKey: summaryKey });
 
     await chromeHost.local.set({
       [finalKey]: { analysis, timestamp: 12345 },
@@ -360,15 +360,15 @@ describe("先写后删懒迁移与启动/更新分批幂等迁移", () => {
 
     await chromeHost.local.set({
       [l1Key]: { index: l1Record, timestamp: 1000 },
-      [buildLruIndexEntryKey(L1_INDEX_CACHE_PREFIX, "BV1mig1", l1Key)]: { ts: 1000 },
+      [buildLruIndexEntryKey({ family: L1_INDEX_CACHE_PREFIX, bvid: "BV1mig1", cacheKey: l1Key })]: { ts: 1000 },
       [finalKey]: { analysis: { summary: "整份迁移", chapters: [], quotes: [] }, timestamp: 2000 },
-      [buildLruIndexEntryKey(ANALYSIS_FINAL_PREFIX, "BV1mig1", finalKey)]: { ts: 2000 },
+      [buildLruIndexEntryKey({ family: ANALYSIS_FINAL_PREFIX, bvid: "BV1mig1", cacheKey: finalKey })]: { ts: 2000 },
       [summaryKey]: { summary: "小结迁移", timestamp: 3000 },
-      [buildLruIndexEntryKey("biliscript_lvs_summary_", "BV1mig1", summaryKey)]: { ts: 3000 },
+      [buildLruIndexEntryKey({ family: "biliscript_lvs_summary_", bvid: "BV1mig1", cacheKey: summaryKey })]: { ts: 3000 },
       [subKey]: { body: [{ from: 0, to: 3, content: "遗留字幕迁移" }], timestamp: 4000 },
-      [buildLruIndexEntryKey("biliscript_subtitle_cache_", "BV1mig1", subKey)]: { ts: 4000 },
+      [buildLruIndexEntryKey({ family: "biliscript_subtitle_cache_", bvid: "BV1mig1", cacheKey: subKey })]: { ts: 4000 },
       [rawObsoleteKey]: { segments: [], timestamp: 5000 },
-      [buildLruIndexEntryKey("biliscript_lvs_raw_", "BV1mig1", rawObsoleteKey)]: { ts: 5000 },
+      [buildLruIndexEntryKey({ family: "biliscript_lvs_raw_", bvid: "BV1mig1", cacheKey: rawObsoleteKey })]: { ts: 5000 },
       [LRU_MANIFEST_STORAGE_KEY]: {
         biliscript_lvs_l1_index_: { BV1mig1: 1000 },
         biliscript_lvs_summary_: { BV1mig1: 3000 }
@@ -503,7 +503,7 @@ describe("视频级联动清理（多 P 防误删与 clearVideoCache 全清）",
     await saveL1Index(l1KeyOther, l1Other);
 
     const legacyP1 = "biliscript_lvs_summary_BV1clr_p1_id_1_1";
-    const legacyP1Idx = buildLruIndexEntryKey("biliscript_lvs_summary_", "BV1clr", legacyP1);
+    const legacyP1Idx = buildLruIndexEntryKey({ family: "biliscript_lvs_summary_", bvid: "BV1clr", cacheKey: legacyP1 });
     const legacyP2 = "biliscript_lvs_summary_BV1clr_p2_id_1_1";
     const legacyOther = "biliscript_lvs_summary_BV1other_o1_id_1_1";
     await chromeHost.local.set({

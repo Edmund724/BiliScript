@@ -344,6 +344,19 @@ class FakePlaybackAudioContext implements AudioContextLike {
   }
 }
 
+interface LiveWireJsonFrame {
+  action?: string;
+  type?: string;
+  setup?: Record<string, unknown>;
+  realtimeInput?: {
+    audio?: { data: string; mimeType?: string };
+    video?: { data: string; mimeType?: string };
+    audioStreamEnd?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
@@ -381,10 +394,10 @@ class FakeWebSocket {
     this.onmessage?.({ data });
   }
 
-  jsonFrames(): any[] {
+  jsonFrames(): LiveWireJsonFrame[] {
     return this.sentData
       .filter((data): data is string => typeof data === "string")
-      .map((data) => JSON.parse(data));
+      .map((data) => JSON.parse(data) as LiveWireJsonFrame);
   }
 }
 
@@ -571,8 +584,8 @@ async function setupEndToEndLiveSession(options: {
 function lastAudioChannelSample(ws: FakeWebSocket, providerType: LiveProviderType): number {
   if (providerType === "gemini-live") {
     const audioFrames = ws.jsonFrames().filter((frame) => frame.realtimeInput?.audio?.data);
-    const last = audioFrames.at(-1);
-    const pcm = decodeBase64Bytes(last.realtimeInput.audio.data);
+    const last = audioFrames.at(-1)!;
+    const pcm = decodeBase64Bytes(last.realtimeInput!.audio!.data);
     return decodePcmS16LEToFloat32(pcm.buffer)[0];
   }
   const binaryAudio = ws.sentData

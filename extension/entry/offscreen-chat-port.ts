@@ -21,7 +21,7 @@ import type {
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
   ResolveAiProviderResponse,
-  SubtitleCacheResponse
+  SubtitleCacheResponseMap
 } from "../shared/messaging-protocol.js";
 import type {
   PatchConversationSummaryAnchorInput,
@@ -60,8 +60,8 @@ async function defaultPatchSummaryAnchorViaBackground(
     ...(input.expectedBoundaryContent !== undefined
       ? { expectedBoundaryContent: input.expectedBoundaryContent }
       : {})
-  })) as SubtitleCacheResponse | null;
-  if (!resp?.ok) {
+  })) as SubtitleCacheResponseMap["patch-conversation-summary-anchor"] | null;
+  if (!resp?.ok || !("updated" in resp)) {
     return { updated: false };
   }
   return {

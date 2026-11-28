@@ -81,8 +81,9 @@ describe("live/live-audio-settings 同源持久化与同步", () => {
 
   it("浮窗预览只推控制器不落盘，提交落盘不重复下发，服务端回包落盘且不回弹控制器", async () => {
     const audio = await import("../../extension/live/live-audio-settings.js");
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
     const { state } = await import("../../extension/core/state.js");
-    state.setSettings({ liveVoiceVolume: 100, liveVoiceSpeed: 1 } as any);
+    state.setSettings({ ...DEFAULT_SETTINGS, liveVoiceVolume: 100, liveVoiceSpeed: 1 });
     const controller = createController();
     const onSync = vi.fn();
     const unwatch = audio.watchLiveAudioSettings(() => controller, onSync);

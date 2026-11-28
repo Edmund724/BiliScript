@@ -14,6 +14,7 @@ import {
   ASR_STREAM_CHUNK_ACTION,
   ASR_STREAM_END_ACTION,
   ASR_STREAM_ERROR_ACTION,
+  isAsrFailureKind,
   projectAsrFailureSummary
 } from "../asr/protocol.js";
 import type {
@@ -52,7 +53,7 @@ const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 
 function summarizeFailure(error: unknown, provider: AsrProvider | null): AsrFailureSummary {
   const err = error as { kind?: unknown; status?: unknown; detail?: unknown } | null;
-  const kind = typeof err?.kind === "string" && err.kind
+  const kind = isAsrFailureKind(err?.kind)
     ? err.kind
     : classifyAsrFailure({ source: "platform", body: getErrorMessage(error), provider });
   const summary: AsrFailureSummary = { kind };
@@ -203,7 +204,7 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
       reply({
         ok: false,
         error: getErrorMessage(error),
-        ...(typeof err?.kind === "string" && err.kind ? { kind: err.kind } : {}),
+        ...(isAsrFailureKind(err?.kind) ? { kind: err.kind } : {}),
         ...(Number.isFinite(status) ? { status } : {})
       });
     }
@@ -386,8 +387,10 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         payload.reason = (e as { reason: string }).reason;
       }
       if ((e as { code?: string }).code !== "asr-skip") {
-        payload.kind = (e as { kind?: string }).kind
-          || classifyAsrFailure({ source: "media", body: getErrorMessage(e), provider: providerRef });
+        const rawKind = (e as { kind?: unknown } | null)?.kind;
+        payload.kind = isAsrFailureKind(rawKind)
+          ? rawKind
+          : classifyAsrFailure({ source: "media", body: getErrorMessage(e), provider: providerRef });
       }
       safePostMessage(port, payload);
       onTaskTerminal(port);

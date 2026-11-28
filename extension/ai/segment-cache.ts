@@ -6,7 +6,11 @@ import { resolveVideoStorageIdentity } from "../subtitle/idb-store.js";
 import type { EvictionFailure, EvictionResult } from "../core/cache-lru.js";
 import { L1_INDEX_CACHE_PREFIX, isL1VideoIndexCacheRecord } from "./l1-directory.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
-import { segmentCacheKeyFields, segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
+import {
+  segmentCacheKeyFields,
+  segmentCacheKeyStringFields,
+  type SegmentCacheContextFields
+} from "./segment-cache-key-fields.js";
 
 const SEGMENT_SUMMARY_PREFIX = "biliscript_lvs_summary_";
 
@@ -62,7 +66,7 @@ export function getSegmentSummaryKey({
 export { segmentCacheKeyFields, segmentCacheKeyStringFields };
 
 export function buildSegmentSummaryCacheKey(
-  context: Record<string, unknown> | undefined,
+  context: SegmentCacheContextFields | null | undefined,
   segmentIndex: number | string | unknown,
   budgetScale: number | string | unknown = 1
 ): string {

@@ -1,13 +1,109 @@
 import type { AsrFailureKind } from "./failure-kind.js";
 
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface TranscriptWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface TranscriptionResult {
+  text: string;
+  segments?: TranscriptSegment[];
+  words?: TranscriptWord[];
+  _asrDiag?: unknown;
+}
+
+export interface AsrChunkResult extends Omit<TranscriptionResult, "text"> {
+  text?: string;
+  durationSec?: number;
+}
+
+const ASR_FAILURE_KIND_SET: ReadonlySet<string> = new Set<AsrFailureKind>([
+  "no-asr-config",
+  "asr-auth",
+  "asr-quota",
+  "asr-ratelimit",
+  "asr-network",
+  "asr-media",
+  "asr-server",
+  "asr-unknown"
+]);
+
+export function isAsrFailureKind(value: unknown): value is AsrFailureKind {
+  return typeof value === "string" && ASR_FAILURE_KIND_SET.has(value);
+}
+
+export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const source = raw as {
+    text?: unknown;
+    segments?: unknown;
+    words?: unknown;
+    _asrDiag?: unknown;
+    durationSec?: unknown;
+  };
+  const out: AsrChunkResult = {};
+  if (typeof source.text === "string") {
+    out.text = source.text;
+  } else if (source.text !== undefined && source.text !== null) {
+    out.text = String(source.text);
+  }
+  if (Array.isArray(source.segments)) {
+    const segments: TranscriptSegment[] = [];
+    for (const item of source.segments) {
+      if (!item || typeof item !== "object") continue;
+      const seg = item as { start?: unknown; end?: unknown; text?: unknown };
+      const start = Number(seg.start);
+      const end = Number(seg.end);
+      const text = typeof seg.text === "string" ? seg.text : String(seg.text ?? "");
+      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+      segments.push({ start, end, text });
+    }
+    if (segments.length > 0) {
+      out.segments = segments;
+    }
+  }
+  if (Array.isArray(source.words)) {
+    const words: TranscriptWord[] = [];
+    for (const item of source.words) {
+      if (!item || typeof item !== "object") continue;
+      const w = item as { word?: unknown; start?: unknown; end?: unknown };
+      const start = Number(w.start);
+      const end = Number(w.end);
+      const word = typeof w.word === "string" ? w.word.trim() : String(w.word ?? "").trim();
+      if (!word || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+      words.push({ word, start, end });
+    }
+    if (words.length > 0) {
+      out.words = words;
+    }
+  }
+  if (source._asrDiag !== undefined) {
+    out._asrDiag = source._asrDiag;
+  }
+  const durationSec = Number(source.durationSec);
+  if (source.durationSec !== undefined && Number.isFinite(durationSec)) {
+    out.durationSec = durationSec;
+  }
+  return out;
+}
+
 export interface AsrFailureSummary {
-  kind: AsrFailureKind | (string & {});
+  kind: AsrFailureKind;
   status?: number | string | null;
   detail?: string | number | null;
 }
 
 export interface AsrFailureFields {
-  failedKind?: AsrFailureKind | (string & {});
+  failedKind?: AsrFailureKind;
   failedStatus?: number | string | null;
   failedDetail?: string | number | null;
 }
@@ -24,10 +120,11 @@ export function readAsrFailureSummary(raw: unknown): AsrFailureSummary | null {
     status?: unknown;
     detail?: unknown;
   };
-  const kind = source.failedKind !== undefined ? source.failedKind : source.kind;
-  if (typeof kind !== "string" || kind === "") {
+  const rawKind = source.failedKind !== undefined ? source.failedKind : source.kind;
+  if (typeof rawKind !== "string" || rawKind === "") {
     return null;
   }
+  const kind: AsrFailureKind = isAsrFailureKind(rawKind) ? rawKind : "asr-unknown";
   const summary: AsrFailureSummary = { kind };
   const status = source.failedStatus !== undefined ? source.failedStatus : source.status;
   if (status !== undefined) {
@@ -97,7 +194,7 @@ export type AsrChunkResultMessage = {
   startSec: number;
   durationSec: number;
   overlapLeadSec?: number;
-  result: unknown;
+  result: AsrChunkResult | null;
 };
 export interface AsrDoneMessage extends AsrFailureFields {
   type: typeof ASR_MSG_DONE;
@@ -110,7 +207,7 @@ export type AsrErrorMessage = {
   error: string;
   code?: string;
   reason?: string;
-  kind?: string;
+  kind?: AsrFailureKind;
 };
 
 export type AsrPortMessage =
@@ -137,7 +234,7 @@ export type AsrProbeResultMessage = {
   type: typeof ASR_MSG_PROBE_RESULT;
   ok: boolean;
   error?: string;
-  kind?: string;
+  kind?: AsrFailureKind;
   status?: number;
 };
 

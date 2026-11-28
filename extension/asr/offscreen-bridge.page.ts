@@ -19,11 +19,15 @@ import {
   ASR_PROBE_ACTION,
   ASR_MSG_PROBE_RESULT,
   ASR_PROBE_TIMEOUT_MS,
+  isAsrFailureKind,
+  parseAsrChunkResult,
   readAsrFailureSummary,
   projectAsrFailureSummary
 } from "./protocol.js";
+import type { AsrFailureKind } from "./failure-kind.js";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
 import type {
+  AsrChunkResult,
   AsrTriggerMode,
   AsrProgressMessage,
   AsrStreamReadyMessage,
@@ -35,6 +39,8 @@ import type {
   AsrFailureFields
 } from "./protocol.js";
 
+export type { AsrChunkResult } from "./protocol.js";
+
 export type PushedAudioSegment =
   | { kind: "init"; bytes: Uint8Array }
   | { kind: "chunk"; bytes: Uint8Array };
@@ -42,14 +48,6 @@ export type PushedAudioSegment =
 export type AudioStreamSource = (ctx: {
   signal: AbortSignal;
 }) => AsyncIterable<PushedAudioSegment>;
-
-export interface AsrChunkResult {
-  text?: unknown;
-  segments?: Array<{ start?: unknown; end?: unknown; text?: unknown }>;
-  words?: Array<{ word?: unknown; start?: unknown; end?: unknown }>;
-  _asrDiag?: unknown;
-  durationSec?: unknown;
-}
 
 export interface AsrChunkRecord {
   index: number;
@@ -229,9 +227,8 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
             if (done || abortController.signal.aborted) {
               return;
             }
-            const errKind = typeof (error as { kind?: unknown })?.kind === "string"
-              ? (error as { kind: string }).kind
-              : undefined;
+            const rawKind = (error as { kind?: unknown } | null)?.kind;
+            const errKind: AsrFailureKind | undefined = isAsrFailureKind(rawKind) ? rawKind : undefined;
             try {
               port.postMessage({
                 action: ASR_STREAM_ERROR_ACTION,
@@ -276,7 +273,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
             startSec: Number(msg.startSec) || 0,
             durationSec: Number(msg.durationSec) || 0,
             ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(msg.overlapLeadSec)) } : {}),
-            result: msg.result as AsrChunkResult | null
+            result: parseAsrChunkResult(msg.result)
           };
           results.push(record);
           try {
@@ -300,14 +297,14 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
           return;
         }
         if (msg.type === ASR_MSG_ERROR) {
-          const error: Error & { code?: string; reason?: string; kind?: string } = new Error(msg.error || "音频转写失败");
+          const error: Error & { code?: string; reason?: string; kind?: AsrFailureKind } = new Error(msg.error || "音频转写失败");
           if (msg.code) {
             error.code = msg.code;
           }
           if (msg.reason) {
             error.reason = msg.reason;
           }
-          if (msg.kind) {
+          if (isAsrFailureKind(msg.kind)) {
             error.kind = msg.kind;
           }
           finish(reject, error);

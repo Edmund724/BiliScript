@@ -4,12 +4,80 @@ import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { formatClock } from "../shared/clock-text.js";
 import { getReadingSubtitleItems, type ReadingSubtitleItem } from "../subtitle/core.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
-import type { MossLiveToolCall, MossLiveVideoContext, MossLiveVideoIdentity } from "./moss-live-protocol.js";
+import type {
+  MossLiveOverviewChapter,
+  MossLiveOverviewContext,
+  MossLiveOverviewQuote,
+  MossLiveToolCall,
+  MossLiveVideoContext,
+  MossLiveVideoIdentity
+} from "./moss-live-protocol.js";
 import { projectLiveOverview, type LiveOverviewSource } from "./live-overview-context.js";
 import {
   ensureReaderOverviewSource,
   getReaderOverviewSource
 } from "../reader/live-overview-source.js";
+
+export type LivePlayerCommand = "seek" | "seekBy" | "pause" | "play" | "rate" | "volume";
+
+export interface LiveSubtitleToolItem {
+  from: number;
+  to: number;
+  time: string;
+  content: string;
+}
+
+export interface LiveToolFailureResult {
+  ok: false;
+  error: string;
+}
+
+export interface LivePlayerControlResult {
+  ok: true;
+  command: LivePlayerCommand;
+  message: string;
+  video: MossLiveVideoIdentity;
+  currentTime: number;
+  paused: boolean;
+  playbackRate: number;
+  volume: number;
+  muted: boolean;
+}
+
+export interface LiveOverviewToolResult {
+  ok: true;
+  video: MossLiveVideoIdentity;
+  coverage: "complete" | "partial";
+  summary: string;
+  chapters: MossLiveOverviewChapter[];
+  quotes: MossLiveOverviewQuote[];
+  failedRanges?: Array<{ from: number; to: number }>;
+  summaryFailed?: boolean;
+}
+
+export interface LiveSubtitleSearchResult {
+  ok: true;
+  video: MossLiveVideoIdentity;
+  query: string;
+  total: number;
+  items: LiveSubtitleToolItem[];
+}
+
+export interface LiveSubtitlesAroundTimeResult {
+  ok: true;
+  video: MossLiveVideoIdentity;
+  currentTime: number;
+  window: { from: number; to: number };
+  total: number;
+  items: LiveSubtitleToolItem[];
+}
+
+export type LiveToolResult =
+  | LiveToolFailureResult
+  | LivePlayerControlResult
+  | LiveOverviewToolResult
+  | LiveSubtitleSearchResult
+  | LiveSubtitlesAroundTimeResult;
 
 export interface LiveToolsBridgeDeps {
   getClip?: () => Partial<ClipState>;
@@ -27,7 +95,7 @@ export interface LiveToolsBridgeDeps {
 
 export interface LiveToolsBridge {
   getVideoContext(): MossLiveVideoContext | null;
-  executeTool(call: MossLiveToolCall): Promise<Record<string, unknown>>;
+  executeTool(call: MossLiveToolCall): Promise<LiveToolResult>;
 }
 
 function finiteNumber(value: unknown, fallback: number): number {
@@ -107,12 +175,13 @@ function projectVideoIdentity(context: MossLiveVideoContext): MossLiveVideoIdent
 
 function projectOverviewResponse(
   context: MossLiveVideoContext,
-  overview: NonNullable<ReturnType<typeof projectLiveOverview>>
-): Record<string, unknown> {
+  overview: MossLiveOverviewContext,
+  coverage: "complete" | "partial"
+): LiveOverviewToolResult {
   return {
     ok: true,
     video: projectVideoIdentity(context),
-    coverage: overview.coverage,
+    coverage,
     summary: overview.summary,
     chapters: overview.chapters,
     quotes: overview.quotes,
@@ -121,7 +190,7 @@ function projectOverviewResponse(
   };
 }
 
-function projectSubtitle(item: ReadingSubtitleItem): Record<string, unknown> {
+function projectSubtitle(item: ReadingSubtitleItem): LiveSubtitleToolItem {
   return {
     from: item.from,
     to: item.to,
@@ -134,7 +203,6 @@ export const MIN_PLAYER_PLAYBACK_RATE = 0.5;
 export const MAX_PLAYER_PLAYBACK_RATE = 4;
 export const PLAYER_CONTROL_DEDUP_WINDOW_MS = 500;
 
-type PlayerCommand = "seek" | "seekBy" | "pause" | "play" | "rate" | "volume";
 type PlayerControlAxis = "time" | "playstate" | "rate" | "volume";
 
 interface RecentPlayerControlEntry {
@@ -142,10 +210,10 @@ interface RecentPlayerControlEntry {
   signature: string;
   turnId: string;
   at: number;
-  promise: Promise<Record<string, unknown>>;
+  promise: Promise<LivePlayerControlResult | LiveToolFailureResult>;
 }
 
-function normalizePlayerCommand(raw: unknown): PlayerCommand {
+function normalizePlayerCommand(raw: unknown): LivePlayerCommand {
   const command = String(raw || "").trim();
   if (!command) throw new Error("control_bilibili_player 缺少 command");
   switch (command) {
@@ -174,7 +242,7 @@ function clampVideoTime(targetSeconds: number, video: HTMLVideoElement): number 
   return clamp(targetSeconds, 0, maxTime);
 }
 
-function playerCommandAxis(command: PlayerCommand): PlayerControlAxis {
+function playerCommandAxis(command: LivePlayerCommand): PlayerControlAxis {
   if (command === "seek" || command === "seekBy") return "time";
   if (command === "pause" || command === "play") return "playstate";
   return command;
@@ -221,7 +289,12 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
     return clamped;
   }
 
-  function playerSnapshot(command: string, video: HTMLVideoElement, context: MossLiveVideoContext, message: string) {
+  function playerSnapshot(
+    command: LivePlayerCommand,
+    video: HTMLVideoElement,
+    context: MossLiveVideoContext,
+    message: string
+  ): LivePlayerControlResult {
     return {
       ok: true,
       command,
@@ -239,12 +312,15 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
     args: Record<string, unknown>,
     call: MossLiveToolCall,
     context: MossLiveVideoContext
-  ): Promise<Record<string, unknown>> {
+  ): Promise<LivePlayerControlResult | LiveToolFailureResult> {
     const command = normalizePlayerCommand(args.command);
 
     let targetTime = 0;
     let offsetSeconds = 0;
     let targetRate = 0;
+    let targetVolume: number | undefined;
+    let volumeDelta: number | undefined;
+    let targetMuted: boolean | undefined;
     const hasVolume = args.volume !== undefined;
     const hasDelta = args.delta !== undefined;
     const hasMuted = args.muted !== undefined;
@@ -276,14 +352,23 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
       if (hasVolume && hasDelta) {
         throw new Error("volume 与 delta 不能同时指定");
       }
-      if (hasVolume && (typeof args.volume !== "number" || !Number.isFinite(args.volume) || args.volume < 0 || args.volume > 100)) {
-        throw new Error("volume 需要 0 到 100 之间的有限数值");
+      if (hasVolume) {
+        if (typeof args.volume !== "number" || !Number.isFinite(args.volume) || args.volume < 0 || args.volume > 100) {
+          throw new Error("volume 需要 0 到 100 之间的有限数值");
+        }
+        targetVolume = args.volume;
       }
-      if (hasDelta && (typeof args.delta !== "number" || !Number.isFinite(args.delta) || args.delta < -100 || args.delta > 100)) {
-        throw new Error("delta 需要 -100 到 100 之间的有限数值");
+      if (hasDelta) {
+        if (typeof args.delta !== "number" || !Number.isFinite(args.delta) || args.delta < -100 || args.delta > 100) {
+          throw new Error("delta 需要 -100 到 100 之间的有限数值");
+        }
+        volumeDelta = args.delta;
       }
-      if (hasMuted && typeof args.muted !== "boolean") {
-        throw new Error("muted 需要布尔值");
+      if (hasMuted) {
+        if (typeof args.muted !== "boolean") {
+          throw new Error("muted 需要布尔值");
+        }
+        targetMuted = args.muted;
       }
     }
 
@@ -302,7 +387,7 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         : command === "rate"
           ? `rate:${targetRate}`
           : command === "volume"
-            ? `volume:${hasVolume ? args.volume : ""}:${hasDelta ? args.delta : ""}:${hasMuted ? args.muted : ""}`
+            ? `volume:${targetVolume !== undefined ? targetVolume : ""}:${volumeDelta !== undefined ? volumeDelta : ""}:${targetMuted !== undefined ? targetMuted : ""}`
             : command;
     const videoKey = `${context.bvid}:${context.cid}:${context.pageIndex}`;
     const turnId = String(call.turnId || "").trim();
@@ -316,13 +401,13 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         (timestamp - prev.at >= 0 && timestamp - prev.at < PLAYER_CONTROL_DEDUP_WINDOW_MS))
     ) {
       const cached = await prev.promise;
-      if (cached.ok === true) {
+      if (cached.ok) {
         return { ...cached };
       }
     }
 
     let entry!: RecentPlayerControlEntry;
-    const executePromise = (async (): Promise<Record<string, unknown>> => {
+    const executePromise = (async (): Promise<LivePlayerControlResult | LiveToolFailureResult> => {
       try {
         let message = "";
         let notice = "";
@@ -345,23 +430,23 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
           video.playbackRate = targetRate;
           message = `已切换到 ${targetRate} 倍速`;
         } else if (command === "volume") {
-          if (hasVolume || hasDelta) {
+          if (targetVolume !== undefined || volumeDelta !== undefined) {
             const currentPercent = Math.round(readBaseVolume(video) * 100);
-            const targetPercent = hasVolume
-              ? Math.round(clamp(args.volume as number, 0, 100))
-              : Math.round(clamp(currentPercent + (args.delta as number), 0, 100));
+            const targetPercent = targetVolume !== undefined
+              ? Math.round(clamp(targetVolume, 0, 100))
+              : Math.round(clamp(currentPercent + (volumeDelta ?? 0), 0, 100));
             writeBaseVolume(video, targetPercent / 100);
-            if (!hasMuted && video.muted && (hasVolume ? targetPercent > 0 : (args.delta as number) > 0)) {
+            if (targetMuted === undefined && video.muted && (targetVolume !== undefined ? targetPercent > 0 : (volumeDelta ?? 0) > 0)) {
               video.muted = false;
             }
           }
-          if (hasMuted) {
-            video.muted = args.muted as boolean;
+          if (targetMuted !== undefined) {
+            video.muted = targetMuted;
           }
           const nextPercent = Math.round(readBaseVolume(video) * 100);
           if (video.muted) {
             notice = "已静音视频";
-          } else if (hasMuted && !hasVolume && !hasDelta) {
+          } else if (targetMuted !== undefined && targetVolume === undefined && volumeDelta === undefined) {
             notice = `已取消视频静音（当前音量 ${nextPercent}%）`;
           } else {
             notice = `已将视频音量调至 ${nextPercent}%`;
@@ -400,7 +485,7 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
     return executePromise;
   }
 
-  async function executeTool(call: MossLiveToolCall): Promise<Record<string, unknown>> {
+  async function executeTool(call: MossLiveToolCall): Promise<LiveToolResult> {
     const toolName = String(call?.name || "").trim();
     const isPlayerControl = toolName === "control_bilibili_player";
     const isSummarizeVideo = toolName === "summarize_video";
@@ -413,7 +498,10 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
     try {
       const url = getUrl();
       if (parseLiveRoomId(url)) {
-        const result = { ok: false, error: "直播间伴看模式不支持点播播放器控制与字幕工具。" };
+        const result: LiveToolFailureResult = {
+          ok: false,
+          error: "直播间伴看模式不支持点播播放器控制与字幕工具。"
+        };
         showNotice(result.error, 4000);
         return result;
       }
@@ -429,7 +517,10 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
       const clip = getClip();
       const context = projectVideoContext(clip, url, getOverview());
       if (!context || !contextMatchesCall(call, context)) {
-        const result = { ok: false, error: "视频已切换或视频上下文尚未就绪，请稍后再试；不要沿用上一个视频的内容。" };
+        const result: LiveToolFailureResult = {
+          ok: false,
+          error: "视频已切换或视频上下文尚未就绪，请稍后再试；不要沿用上一个视频的内容。"
+        };
         showNotice(result.error, 4000);
         return result;
       }
@@ -444,7 +535,7 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         if (cachedOverview && (cachedOverview.coverage === "complete" || cachedOverview.coverage === "partial")) {
           const message = cachedOverview.coverage === "partial" ? "全片概览覆盖不完整" : "全片概览已就绪";
           showNotice(message, 1800);
-          return projectOverviewResponse(context, cachedOverview);
+          return projectOverviewResponse(context, cachedOverview, cachedOverview.coverage);
         }
 
         if (clip.subtitleFetchState === "loading") {
@@ -485,7 +576,7 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         if (overview && (overview.coverage === "complete" || overview.coverage === "partial")) {
           const message = overview.coverage === "partial" ? "全片概览覆盖不完整" : "全片概览生成完成";
           showNotice(message, 1800);
-          return projectOverviewResponse(currentContext, overview);
+          return projectOverviewResponse(currentContext, overview, overview.coverage);
         }
 
         let error = overview?.statusText || source?.errorText || "全片概览生成失败";

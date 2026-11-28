@@ -12,6 +12,8 @@ import {
   recordSearchAttempt,
   type SearchProviderHealth
 } from "../../extension/search/search-health.js";
+import { createSearchHealthHandler } from "../../extension/search/search-health-handler.js";
+import type { SearchHealthMessage, SearchHealthResponse } from "../../extension/shared/messaging-protocol.js";
 
 const MINUTE = 60_000;
 const T0 = 1_700_000_000_000;
@@ -110,9 +112,9 @@ describe("applySearchAttempt 滑窗与连败边界（§10 第 71、69 行）", (
     expect(health.cooldownUntil).toBe(T0 + 5 * MINUTE);
   });
 
-  it("延迟脏值（非有限 / 负数）归 0；ok 非布尔按失败记账", () => {
-    const health = applySearchAttempt(undefined, "yes", Number.NaN, T0) as SearchProviderHealth;
-    const negative = applySearchAttempt(health, "no", -5, T0 + 1);
+  it("延迟脏值（非有限 / 负数）归 0", () => {
+    const health = applySearchAttempt(undefined, false, Number.NaN, T0);
+    const negative = applySearchAttempt(health, false, -5, T0 + 1);
 
     expect(health.attempts).toEqual([{ ok: false, latencyMs: 0 }]);
     expect(negative.attempts[1]).toEqual({ ok: false, latencyMs: 0 });
@@ -315,13 +317,20 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
     await expect(recordSearchAttempt("tavily", false, 1, T0)).resolves.toBeUndefined();
   });
 
-  it("脏载荷（presetId 空 / 空白 / ok 非布尔）→ 不写盘", async () => {
+  it("空 / 空白 presetId 与消息边界脏载荷（ok 非布尔 / 缺省字段）→ 不写盘", async () => {
     stubLocalStorage();
 
     await recordSearchAttempt("", true, 1, T0);
     await recordSearchAttempt("   ", true, 1, T0);
-    await recordSearchAttempt("tavily", "yes", 1, T0);
-    await recordSearchAttempt(undefined, undefined, 1, T0);
+
+    const handler = createSearchHealthHandler();
+    const invoke = (payload: unknown): Promise<SearchHealthResponse> =>
+      new Promise((resolve) => {
+        handler(payload as SearchHealthMessage, {}, resolve);
+      });
+
+    await expect(invoke({ type: "search-health", op: "record", presetId: "tavily", ok: "yes", latencyMs: 1 })).resolves.toEqual({ ok: true });
+    await expect(invoke({ type: "search-health", op: "record", presetId: undefined, ok: undefined, latencyMs: 1 })).resolves.toEqual({ ok: true });
 
     expect(localFixture[SEARCH_HEALTH_KEY]).toBeUndefined();
     expect(chrome.storage.local.set).not.toHaveBeenCalled();

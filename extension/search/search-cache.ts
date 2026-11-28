@@ -10,10 +10,7 @@ export interface SearchCacheEntry {
   ts: number;
 }
 
-export interface SearchCacheEntryView {
-  results: NormalizedSearchResult[];
-  platform: string;
-}
+export type SearchCacheEntryView = Omit<SearchCacheEntry, "ts">;
 
 type SearchCacheMap = Record<string, SearchCacheEntry>;
 

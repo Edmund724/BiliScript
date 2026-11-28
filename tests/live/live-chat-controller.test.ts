@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
   createLiveChatController,
+  type LiveChatControllerDeps,
   type LiveVideoBackendTaskManager
 } from "../../extension/live/live-chat-controller.js";
+import type { LiveToolResult } from "../../extension/live/live-tools-bridge.js";
 import type { PageAudioCaptureOptions, PageAudioCaptureSession } from "../../extension/live/page-media-capture.js";
 import type {
   PageVideoFrameCaptureOptions,
@@ -19,11 +21,20 @@ import type {
   MossLiveVideoContext
 } from "../../extension/live/moss-live-protocol.js";
 
-class FakePort {
+type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
+type RuntimeMessageInput = Parameters<SendRuntimeMessageFn>[0];
+
+function makeRuntimeSender(
+  handler: (msg: RuntimeMessageInput) => unknown | Promise<unknown>
+): SendRuntimeMessageFn {
+  return (async (msg: RuntimeMessageInput) => handler(msg)) as SendRuntimeMessageFn;
+}
+
+class FakePort implements chrome.runtime.Port {
   name: string;
   disconnected = false;
-  postedMessages: any[] = [];
-  messageListeners: ((msg: any) => void)[] = [];
+  postedMessages: unknown[] = [];
+  messageListeners: ((msg: unknown) => void)[] = [];
   disconnectListeners: (() => void)[] = [];
 
   constructor(name = "test-port") {
@@ -32,8 +43,12 @@ class FakePort {
 
   get onMessage() {
     return {
-      addListener: (fn: (msg: any) => void) => {
+      addListener: (fn: (msg: unknown) => void) => {
         this.messageListeners.push(fn);
+      },
+      removeListener: (fn: (msg: unknown) => void) => {
+        const index = this.messageListeners.indexOf(fn);
+        if (index !== -1) this.messageListeners.splice(index, 1);
       }
     };
   }
@@ -42,11 +57,15 @@ class FakePort {
     return {
       addListener: (fn: () => void) => {
         this.disconnectListeners.push(fn);
+      },
+      removeListener: (fn: () => void) => {
+        const index = this.disconnectListeners.indexOf(fn);
+        if (index !== -1) this.disconnectListeners.splice(index, 1);
       }
     };
   }
 
-  postMessage(msg: any) {
+  postMessage(msg: unknown) {
     this.postedMessages.push(msg);
   }
 
@@ -57,7 +76,7 @@ class FakePort {
     }
   }
 
-  simulateMessage(msg: any) {
+  simulateMessage(msg: unknown) {
     for (const fn of this.messageListeners) {
       fn(msg);
     }
@@ -146,18 +165,18 @@ describe("LiveChatController", () => {
   function setupTest(overrides: {
     getVideoElement?: () => HTMLVideoElement | null;
     requestOrigins?: (origins: string[]) => Promise<{ ok: boolean; error?: string }>;
-    sendRuntimeMessage?: (msg: any) => Promise<any>;
+    sendRuntimeMessage?: (msg: RuntimeMessageInput) => Promise<unknown>;
     startAudioCapture?: (opts: PageAudioCaptureOptions) => Promise<PageAudioCaptureSession>;
     startVideoCapture?: (opts: PageVideoFrameCaptureOptions) => PageVideoFrameCaptureSession;
     port?: FakePort;
-    onStateChange?: (state: any, error?: string, failureKind?: string) => void;
+    onStateChange?: LiveChatControllerDeps["onStateChange"];
     getVideoContext?: () => MossLiveVideoContext | null;
-    executeTool?: (call: MossLiveToolCall) => Promise<unknown> | unknown;
+    executeTool?: LiveChatControllerDeps["executeTool"];
     subscribeVideoContextChanges?: (listener: () => void) => () => void;
   } = {}) {
     const showNotice = vi.fn();
     const fakePort = overrides.port || new FakePort();
-    const connectPort = vi.fn(() => fakePort as any);
+    const connectPort = vi.fn(() => fakePort);
 
     let lastAudioCapture: FakeAudioCapture | null = null;
     const startAudioCapture =
@@ -178,7 +197,7 @@ describe("LiveChatController", () => {
     const receivedTranscripts: MossLiveTranscriptEvent[] = [];
 
     const requestOrigins = overrides.requestOrigins || vi.fn(async () => ({ ok: true }));
-    const sendRuntimeMessage = overrides.sendRuntimeMessage || vi.fn(async (msg: any) => {
+    const sendRuntimeMessage = overrides.sendRuntimeMessage || vi.fn(async (msg: RuntimeMessageInput) => {
       if (msg.type === "live-session-prepare") {
         return {
           ok: true,
@@ -199,7 +218,7 @@ describe("LiveChatController", () => {
       onStateChange: overrides.onStateChange,
       showNotice,
       connectPort,
-      sendRuntimeMessage,
+      sendRuntimeMessage: makeRuntimeSender(sendRuntimeMessage),
       requestOrigins,
       startAudioCapture,
       startVideoCapture,
@@ -242,7 +261,7 @@ describe("LiveChatController", () => {
       { id: "moss-2", name: "平台二", type: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", voiceId: "voice-b", hasSavedKey: true }
     ];
     const { controller, fakePort, connectPort, showNotice } = setupTest({
-      sendRuntimeMessage: vi.fn(async (msg: any) => {
+      sendRuntimeMessage: vi.fn(async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-providers-list") return { ok: true, providers };
         if (msg.type === "get-settings") return { ok: true, settings: { activeLiveProviderId } };
         if (msg.type === "live-session-prepare") {
@@ -279,13 +298,16 @@ describe("LiveChatController", () => {
     let failureResponse = { ok: false, failureKind: "key-missing", error: "未配置密钥" };
 
     const { controller } = setupTest({
-      sendRuntimeMessage: vi.fn(async (msg: any) => {
+      sendRuntimeMessage: vi.fn(async (msg: RuntimeMessageInput) => {
         const table: Record<string, () => unknown> = {
           "live-providers-list": () => ({ ok: true, providers }),
           "get-settings": () => ({ ok: true, settings: { activeLiveProviderId: String(providers[0]?.id || "") } }),
           "live-session-prepare": () => failureResponse,
           "ai-providers-list": () => ({ ok: true, providers: aiProviders }),
-          "get-ai-provider-key": () => ({ ok: true, apiKey: aiKeys[String(msg.providerId || "")] || "" })
+          "get-ai-provider-key": () => ({
+            ok: true,
+            apiKey: aiKeys[msg.type === "get-ai-provider-key" ? String(msg.providerId || "") : ""] || ""
+          })
         };
         return (table[msg.type] ?? (() => ({ ok: true })))();
       })
@@ -327,13 +349,16 @@ describe("LiveChatController", () => {
     ];
     let aiProviders: Array<Record<string, unknown>> = [];
     let aiKeys: Record<string, string> = {};
-    const sendRuntimeMessage = vi.fn(async (msg: any) => {
+    const sendRuntimeMessage = vi.fn(async (msg: RuntimeMessageInput) => {
       const table: Record<string, () => unknown> = {
         "live-providers-list": () => ({ ok: true, providers }),
         "get-settings": () => ({ ok: true, settings: { activeLiveProviderId: "gemini-1" } }),
         "live-session-prepare": () => ({ ok: false, failureKind: "gemini-credential", error: "缺少 Gemini Key" }),
         "ai-providers-list": () => ({ ok: true, providers: aiProviders }),
-        "get-ai-provider-key": () => ({ ok: true, apiKey: aiKeys[String(msg.providerId || "")] || "" })
+        "get-ai-provider-key": () => ({
+          ok: true,
+          apiKey: aiKeys[msg.type === "get-ai-provider-key" ? String(msg.providerId || "") : ""] || ""
+        })
       };
       return (table[msg.type] ?? (() => ({ ok: true })))();
     });
@@ -388,7 +413,7 @@ describe("LiveChatController", () => {
     const requestOrigins = vi.fn(async () => ({ ok: true }));
     const { controller } = setupTest({
       requestOrigins,
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-providers-list") {
           return {
             ok: true,
@@ -445,7 +470,7 @@ describe("LiveChatController", () => {
     };
     const { controller, fakePort } = setupTest({
       requestOrigins,
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-providers-list") {
           return { ok: true, providers: [geminiProvider] };
         }
@@ -480,7 +505,7 @@ describe("LiveChatController", () => {
 
   it("surfaces actionable re-save-in-settings error when background check detects revoked permission", async () => {
     const { controller, showNotice } = setupTest({
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-session-prepare") {
           return {
             ok: false,
@@ -579,7 +604,7 @@ describe("LiveChatController", () => {
 
   it("handles preparation failure (e.g. missing API key) without opening microphone", async () => {
     const { controller, showNotice, startAudioCapture } = setupTest({
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-session-prepare") {
           return { ok: false, error: "未配置 MOSS-LIVE 密钥，请先在设置中填写 API Key" };
         }
@@ -600,7 +625,7 @@ describe("LiveChatController", () => {
     const onStateChange = vi.fn();
     const { controller } = setupTest({
       onStateChange,
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-session-prepare") {
           return { ok: false, failureKind: "gemini-credential", error: "请配置 Gemini Key" };
         }
@@ -699,7 +724,7 @@ describe("LiveChatController", () => {
         pageTitle: "",
         chapters: []
       }),
-      sendRuntimeMessage: async (msg: any) => {
+      sendRuntimeMessage: async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-providers-list") {
           return { ok: true, providers: [geminiProvider] };
         }
@@ -747,7 +772,7 @@ describe("LiveChatController", () => {
   });
 
   it("applies low-bandwidth capture from start and reconfigures capture from media.configured, falling back once on error", async () => {
-    const sendRuntimeMessage = vi.fn(async (msg: any) => {
+    const sendRuntimeMessage = vi.fn(async (msg: RuntimeMessageInput) => {
       if (msg.type === "live-session-prepare") {
         return {
           ok: true,
@@ -901,32 +926,34 @@ describe("LiveChatController", () => {
   });
 
   it("surfaces runtime microphone failure, stops capture, and restores ducking only once", async () => {
-    let capturedOptions: any = null;
-    let fakeCapture: any = null;
+    const captureBox: {
+      options: PageAudioCaptureOptions | null;
+      capture: FakeAudioCapture | null;
+    } = { options: null, capture: null };
     const fakeVideo = { volume: 1, paused: false, pause: vi.fn(), play: vi.fn(async () => {}) } as unknown as HTMLVideoElement;
     const onStateChange = vi.fn();
     const { controller, fakePort, showNotice, sendRuntimeMessage } = setupTest({
       onStateChange,
       getVideoElement: () => fakeVideo,
       startAudioCapture: async (options) => {
-        capturedOptions = options;
-        fakeCapture = new FakeAudioCapture(options);
-        return fakeCapture;
+        captureBox.options = options;
+        captureBox.capture = new FakeAudioCapture(options);
+        return captureBox.capture;
       }
     });
 
     await controller.start();
     fakePort.simulateMessage({ type: "connected" });
-    capturedOptions?.onVadStateChange?.(true);
+    captureBox.options?.onVadStateChange?.(true);
     expect(fakeVideo.volume).toBeCloseTo(0.2, 5);
 
     const error = new Error("麦克风连接已中断，请检查设备或浏览器权限后重试");
-    (capturedOptions as any)?.onMicrophoneError?.(error);
-    (capturedOptions as any)?.onMicrophoneError?.(error);
+    captureBox.options?.onMicrophoneError?.(error);
+    captureBox.options?.onMicrophoneError?.(error);
 
     expect(controller.getState()).toBe("failure");
     expect(fakeVideo.volume).toBeCloseTo(1, 5);
-    expect(fakeCapture?.stopped).toBe(true);
+    expect(captureBox.capture?.stopped).toBe(true);
     expect(fakePort.disconnected).toBe(true);
     expect(controller.getLastError()).toBe(error.message);
     expect(controller.getLastFailureKind()).toBe("microphone");
@@ -1036,13 +1063,13 @@ describe("LiveChatController", () => {
   });
 
   it("regression: when stop() races in-flight live-session-prepare, stale return cleans up session rule", async () => {
-    let resolvePrepare!: (val: any) => void;
+    let resolvePrepare!: (val: unknown) => void;
     const preparePromise = new Promise((resolve) => {
       resolvePrepare = resolve;
     });
 
     const { controller, sendRuntimeMessage } = setupTest({
-      sendRuntimeMessage: vi.fn(async (msg: any) => {
+      sendRuntimeMessage: vi.fn(async (msg: RuntimeMessageInput) => {
         if (msg.type === "live-session-prepare") {
           return preparePromise;
         }
@@ -1072,7 +1099,7 @@ describe("LiveChatController video context and page tools", () => {
   function setupContextTest(overrides: {
     getVideoContext?: () => MossLiveVideoContext | null;
     providerType?: LiveProviderType;
-    executeTool?: (call: MossLiveToolCall) => Promise<unknown> | unknown;
+    executeTool?: LiveChatControllerDeps["executeTool"];
     subscribeVideoContextChanges?: (listener: () => void) => () => void;
     onVideoContextSwitch?: (context: import("../../extension/live/moss-live-protocol.js").MossLiveSessionContext | null) => void;
     videoBackendTaskManager?: LiveVideoBackendTaskManager;
@@ -1083,9 +1110,9 @@ describe("LiveChatController video context and page tools", () => {
     let videoCapture: FakeVideoCapture | null = null;
     const providerType = overrides.providerType ?? "moss-live";
     const controller = createLiveChatController({
-      connectPort: () => fakePort as any,
+      connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async (msg: any) => msg.type === "live-session-prepare"
+      sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
         ? {
             ok: true,
             provider: {
@@ -1096,7 +1123,7 @@ describe("LiveChatController video context and page tools", () => {
               model: providerType === "gemini-live" ? "gemini-3.8-live" : "moss-live-1.0"
             }
           }
-        : { ok: true }) as any,
+        : { ok: true }),
       startAudioCapture: async (options) => {
         audioCapture = new FakeAudioCapture(options);
         return audioCapture;
@@ -1198,7 +1225,7 @@ describe("LiveChatController video context and page tools", () => {
     });
 
     await controller.start();
-    expect((fakePort.postedMessages[0] as any).videoContext.overview).toEqual(generatingOverview);
+    expect((fakePort.postedMessages[0] as { videoContext?: MossLiveVideoContext }).videoContext?.overview).toEqual(generatingOverview);
     fakePort.simulateMessage({ type: "connected" });
     fakePort.postedMessages.length = 0;
 
@@ -1397,7 +1424,7 @@ describe("LiveChatController video context and page tools", () => {
     let context: MossLiveVideoContext | null = initialContext;
     let contextListener: (() => void) | null = null;
     let finishDelegation: (() => void) | undefined;
-    let resolvePageTool: ((result: unknown) => void) | undefined;
+    let resolvePageTool: ((result: LiveToolResult) => void) | undefined;
     const cancelAllTasks = vi.fn();
     const onVideoContextSwitch = vi.fn();
     const manager: LiveVideoBackendTaskManager = {
@@ -1410,7 +1437,7 @@ describe("LiveChatController video context and page tools", () => {
       cancelTask: vi.fn(() => true),
       cancelAllTasks
     };
-    const executeTool = vi.fn(() => new Promise<unknown>((resolve) => {
+    const executeTool = vi.fn(() => new Promise<LiveToolResult>((resolve) => {
       resolvePageTool = resolve;
     }));
     const harness = setupContextTest({
@@ -1458,7 +1485,17 @@ describe("LiveChatController video context and page tools", () => {
     ]);
 
     finishDelegation!();
-    resolvePageTool!({ ok: true, items: ["旧视频工具结果"] });
+    resolvePageTool!({
+      ok: true,
+      video: {
+        bvid: initialContext.bvid,
+        cid: initialContext.cid,
+        pageIndex: initialContext.pageIndex
+      },
+      query: "旧问题",
+      total: 1,
+      items: [{ from: 0, to: 1, time: "0:00", content: "旧视频工具结果" }]
+    });
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -1469,7 +1506,7 @@ describe("LiveChatController video context and page tools", () => {
   });
 
   it("returns tool failures to offscreen without tearing down the connected session", async () => {
-    const executeTool = vi.fn(async () => {
+    const executeTool = vi.fn(async (): Promise<LiveToolResult> => {
       throw new Error("subtitle unavailable");
     });
     const { controller, fakePort } = setupContextTest({ executeTool });
@@ -1495,7 +1532,7 @@ describe("LiveChatController video context and page tools", () => {
   });
 
   it("does not execute late player controls after hangup", async () => {
-    const executeTool = vi.fn();
+    const executeTool = vi.fn<NonNullable<LiveChatControllerDeps["executeTool"]>>();
     const { controller, fakePort } = setupContextTest({ executeTool });
     await controller.start();
     fakePort.simulateMessage({ type: "connected" });
@@ -1516,22 +1553,24 @@ describe("LiveChatController video context and page tools", () => {
   });
 
   it("forwards mic VAD and video audio status callbacks and provides getters", async () => {
-    let capturedOptions: any = null;
-    let fakeCapture: any = null;
+    const captureBox: {
+      options: PageAudioCaptureOptions | null;
+      capture: FakeAudioCapture | null;
+    } = { options: null, capture: null };
     const vadStates: boolean[] = [];
     const videoStatuses: string[] = [];
     const fakePort = new FakePort();
 
     const controller = createLiveChatController({
-      connectPort: () => fakePort as any,
+      connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async (msg: any) => msg.type === "live-session-prepare"
+      sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
         ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-        : { ok: true }) as any,
+        : { ok: true }),
       startAudioCapture: async (opts) => {
-        capturedOptions = opts;
-        fakeCapture = new FakeAudioCapture(opts);
-        return fakeCapture;
+        captureBox.options = opts;
+        captureBox.capture = new FakeAudioCapture(opts);
+        return captureBox.capture;
       },
       startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
       onVadStateChange: (active) => vadStates.push(active),
@@ -1548,14 +1587,14 @@ describe("LiveChatController video context and page tools", () => {
     controller.setShareVideoAudio(true);
     expect(controller.getVideoAudioStatus()).toBe("已获取音轨");
 
-    capturedOptions?.onVadStateChange?.(true);
+    captureBox.options?.onVadStateChange?.(true);
     expect(vadStates).toEqual([true]);
 
-    capturedOptions?.onVideoAudioStatusChange?.("视频已静音");
+    captureBox.options?.onVideoAudioStatusChange?.("视频已静音");
     expect(videoStatuses).toEqual(["视频已静音"]);
 
     controller.setShareVideoAudio(false);
-    expect(fakeCapture.videoAudioShared).toBe(false);
+    expect(captureBox.capture?.videoAudioShared).toBe(false);
 
     await controller.stop();
   });
@@ -1568,12 +1607,12 @@ describe("LiveChatController video context and page tools", () => {
         connectPort: () => {
           const port = new FakePort();
           ports.push(port);
-          return port as any;
+          return port;
         },
         requestOrigins: async () => ({ ok: true }),
-        sendRuntimeMessage: (async (msg: any) => msg.type === "live-session-prepare"
+        sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
           ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-          : { ok: true }) as any,
+          : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
         showNotice
@@ -1602,11 +1641,11 @@ describe("LiveChatController video context and page tools", () => {
       const showNotice = vi.fn();
       const onReconnecting = vi.fn();
       const controller = createLiveChatController({
-        connectPort: () => fakePort as any,
+        connectPort: () => fakePort,
         requestOrigins: async () => ({ ok: true }),
-        sendRuntimeMessage: (async (msg: any) => msg.type === "live-session-prepare"
+        sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
           ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-          : { ok: true }) as any,
+          : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
         showNotice,
@@ -1650,12 +1689,12 @@ describe("LiveChatController video context and page tools", () => {
       const showNotice = vi.fn();
       const onStateChange = vi.fn();
       const controller = createLiveChatController({
-        connectPort: () => fakePort as any,
+        connectPort: () => fakePort,
         onStateChange,
         requestOrigins: async () => ({ ok: true }),
-        sendRuntimeMessage: (async (msg: any) => msg.type === "live-session-prepare"
+        sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
           ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-          : { ok: true }) as any,
+          : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
         showNotice
@@ -1747,15 +1786,20 @@ describe("LiveChatController video context and page tools", () => {
 
   it("MOSS 全片总结失败可沿原 callId 重试，重复调用和迟到错误不改终态", async () => {
     let attempt = 0;
-    const executeTool = vi.fn(async () => {
+    const executeTool = vi.fn(async (): Promise<LiveToolResult> => {
       attempt += 1;
       if (attempt === 1) return { ok: false, error: "文本模型限流" };
       return {
         ok: true,
+        video: {
+          bvid: initialContext.bvid,
+          cid: initialContext.cid,
+          pageIndex: initialContext.pageIndex
+        },
         coverage: "complete",
         summary: "全片摘要",
-        chapters: [{ time: "0:00", title: "开场", summary: "介绍背景" }],
-        quotes: [{ time: "1:00", content: "关键原话" }]
+        chapters: [{ from: 0, to: 10, time: "0:00", title: "开场", summary: "介绍背景" }],
+        quotes: [{ from: 60, time: "1:00", content: "关键原话" }]
       };
     });
     const persistTextToolRecord = vi.fn();
@@ -1942,7 +1986,7 @@ describe("LiveChatController 音色选择", () => {
     ];
     const fakePort = new FakePort();
     const showNotice = vi.fn();
-    const sendRuntimeMessage = vi.fn(async (msg: any) => {
+    const sendRuntimeMessage = vi.fn(async (msg: RuntimeMessageInput) => {
       if (msg.type === "live-providers-list") {
         return { ok: true, providers: liveProviders };
       }
@@ -1950,7 +1994,7 @@ describe("LiveChatController 音色选择", () => {
         return { ok: true, settings: { activeLiveProviderId: "live_moss" } };
       }
       if (msg.type === "live-providers-save") {
-        liveProviders = Array.isArray(msg.providers) ? msg.providers : [];
+        liveProviders = Array.isArray(msg.providers) ? (msg.providers as Array<Record<string, unknown>>) : [];
         return { ok: true, providers: liveProviders };
       }
       if (msg.type === "live-session-prepare") {
@@ -1960,9 +2004,9 @@ describe("LiveChatController 音色选择", () => {
     });
     const controller = createLiveChatController({
       showNotice,
-      connectPort: () => fakePort as any,
+      connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: sendRuntimeMessage as any,
+      sendRuntimeMessage: makeRuntimeSender(sendRuntimeMessage),
       startAudioCapture: async (options) => new FakeAudioCapture(options)
     });
     return {

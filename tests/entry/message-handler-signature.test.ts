@@ -1,59 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../../extension/core/url-watcher.js", () => ({
-  startUrlWatcher: vi.fn()
-}));
-vi.mock("../../extension/bilibili/reader-url.js", () => ({
-  replaceReaderModeUrl: vi.fn()
-}));
-vi.mock("../../extension/bilibili/video-probe.js", () => ({
-  getRuntimeVideoElement: vi.fn(() => null),
-  waitForVideoMetadata: vi.fn(async () => {})
-}));
-vi.mock("../../extension/subtitle/ui.js", () => ({}));
-vi.mock("../../extension/subtitle/fetcher.js", () => ({
-  refreshClip: vi.fn(async () => {}),
-  loadSubtitle: vi.fn(async () => {}),
-  resetClipState: vi.fn()
-}));
-vi.mock("../../extension/core/ui-status.js", () => ({
-  setStatus: vi.fn()
-}));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
-  ensureUiReady: vi.fn(async () => {})
-}));
-vi.mock("../../extension/reader/lazy-reader-presentation.js", () => ({
-  renderReadingStatus: vi.fn(async () => {}),
-  announceReadingStatus: vi.fn()
-}));
-vi.mock("../../extension/ai/player-ai.js", () => ({
-  removePlayerAiQuickActionButton: vi.fn(),
-  schedulePlayerAiQuickActionSync: vi.fn()
-}));
-vi.mock("../../extension/reader/index.js", () => ({
-  updateReaderFollowState: vi.fn(),
-  syncReadingViewPlayback: vi.fn(),
-  enterReaderMode: vi.fn(async () => {}),
-  closeReadingView: vi.fn(),
-  waitForVideoMetadata: vi.fn(async () => {})
-}));
-vi.mock("../../extension/reader/state.js", () => ({
-  isReaderViewOpen: vi.fn(() => false),
-  enforceNormalPageStateIfNeeded: vi.fn()
-}));
-vi.mock("../../extension/reader/presentation.js", () => ({
-  renderReadingStatus: vi.fn()
-}));
-vi.mock("../../extension/bilibili/gateway.js", () => ({
-  getCurrentAid: vi.fn(() => ""),
-  fetchHotComments: vi.fn(async () => [])
-}));
-
-import {
-  bindRuntimeEvents
-} from "../../extension/entry/message-handler.js";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   READER_CONTEXT_PAYLOAD_FIELDS,
   SIGNATURE_PARTICIPATING_FIELDS,
@@ -63,26 +8,12 @@ import {
   computeContextStateSignature,
   type ReaderContextPayload
 } from "../../extension/core/context-payload.js";
+import { DEFAULT_SETTINGS, type Settings } from "../../extension/core/defaults.js";
 import { state, type ClipState } from "../../extension/core/state.js";
 
-type OnMessageListener = (
-  message: unknown,
-  sender: unknown,
-  sendResponse: (response?: unknown) => void
-) => unknown;
-
-const onMessageListeners: OnMessageListener[] = [];
-vi.stubGlobal("chrome", {
-  runtime: {
-    onMessage: {
-      addListener: (listener: OnMessageListener) => onMessageListeners.push(listener)
-    }
-  }
-});
-
-bindRuntimeEvents();
-
 function seedReadyClip() {
+  state.setSettings({ ...DEFAULT_SETTINGS, includeTimestampInBody: true });
+  state.clip.setSite("bilibili");
   state.clip.setBvid("BV1sig");
   state.clip.setAid("9");
   state.clip.setCid("101");
@@ -139,9 +70,9 @@ describe("computeContextStateSignature 纯函数", () => {
     expect(computeContextStateSignature(buildPayload())).not.toBe(base);
     seedReadyClip();
 
-    state.setSettings({ ...state.settings!, includeTimestampInBody: false });
+    state.setSettings({ ...state.settings, includeTimestampInBody: false });
     expect(computeContextStateSignature(buildPayload())).not.toBe(base);
-    state.setSettings({ ...state.settings!, includeTimestampInBody: true });
+    state.setSettings({ ...state.settings, includeTimestampInBody: true });
 
     state.clip.setBvid("BV1other");
     expect(computeContextStateSignature(buildPayload())).not.toBe(base);
@@ -209,7 +140,7 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "hotComments"
 ];
 
-const FULL_CLIP = {
+const FULL_CLIP: Partial<ClipState> = {
   site: "bilibili",
   title: "映射测试视频",
   author: "某位UP主",
@@ -226,17 +157,20 @@ const FULL_CLIP = {
   ],
   videoDuration: 754.5,
   subtitleFetchState: "ready",
-  noSubtitleReason: "",
+  noSubtitleReason: null,
   selectedSubtitleLang: "zh-CN",
   selectedSubtitleId: "s9",
   selectedSubtitleUrl: "https://subtitle/9",
-  subtitles: [{ id: "s9" }, { id: "s8" }],
+  subtitles: [
+    { id: "s9", lan: "zh", subtitleUrl: "https://subtitle/9" },
+    { id: "s8", lan: "en", subtitleUrl: "https://subtitle/8" }
+  ],
   chapters: [{ title: "开场", from: 0, to: 60 }]
 };
-const FULL_SETTINGS = { includeTimestampInBody: true };
+const FULL_SETTINGS: Partial<Settings> = { includeTimestampInBody: true };
 const FULL_URL = "https://www.bilibili.com/video/BV1map/?p=3";
 
-const EXPECTED_FULL_PAYLOAD: Record<string, unknown> = {
+const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   site: "bilibili",
   url: FULL_URL,
   title: "映射测试视频",
@@ -248,7 +182,7 @@ const EXPECTED_FULL_PAYLOAD: Record<string, unknown> = {
   pageIndex: 3,
   pageCount: 12,
   pageTitle: "第三话",
-  subtitleBody: FULL_CLIP.subtitleBody,
+  subtitleBody: FULL_CLIP.subtitleBody!,
   videoDuration: 754.5,
   includeTimestampInBody: true,
   subtitleFetchState: "ready",
@@ -256,8 +190,8 @@ const EXPECTED_FULL_PAYLOAD: Record<string, unknown> = {
   subtitleLang: "zh-CN",
   selectedSubtitleId: "s9",
   selectedSubtitleUrl: "https://subtitle/9",
-  subtitleOptions: FULL_CLIP.subtitles,
-  chapters: FULL_CLIP.chapters,
+  subtitleOptions: FULL_CLIP.subtitles!,
+  chapters: FULL_CLIP.chapters!,
   hotComments: []
 };
 
@@ -271,7 +205,7 @@ function buildPayload() {
 
 function makeFullPayload() {
   return createReaderContextPayload({
-    clip: FULL_CLIP as Partial<ClipState>,
+    clip: FULL_CLIP,
     settings: FULL_SETTINGS,
     url: FULL_URL
   });
@@ -394,7 +328,7 @@ describe("createReaderContextPayload 组装映射", () => {
 
   it("无参/空 clip：全字段落到缺省口径", () => {
     const payload = createReaderContextPayload();
-    const expected: Record<string, unknown> = {
+    const expected: ReaderContextPayload = {
       site: "bilibili",
       url: undefined,
       title: "",
@@ -424,7 +358,8 @@ describe("createReaderContextPayload 组装映射", () => {
   });
 
   it("归一化分支：pageIndex/pageCount/videoDuration 的 Number 归一与缺省回退", () => {
-    const build = (clip: any) => createReaderContextPayload({ clip, settings: {}, url: "u" });
+    const build = (clip: Record<string, unknown>) =>
+      createReaderContextPayload({ clip: clip as Partial<ClipState>, settings: {}, url: "u" });
     expect(build({ pageIndex: "3" }).pageIndex).toBe(3);
     expect(build({ pageIndex: 0 }).pageIndex).toBe(1);
     expect(build({ pageIndex: -2 }).pageIndex).toBe(1);
@@ -436,7 +371,8 @@ describe("createReaderContextPayload 组装映射", () => {
   });
 
   it("归一化分支：noSubtitleReason/chapters/subtitleFetchState 的缺省口径", () => {
-    const build = (clip: any) => createReaderContextPayload({ clip, settings: {}, url: "u" });
+    const build = (clip: Record<string, unknown>) =>
+      createReaderContextPayload({ clip: clip as Partial<ClipState>, settings: {}, url: "u" });
     expect(build({}).noSubtitleReason).toBe(null);
     expect(build({ noSubtitleReason: "" }).noSubtitleReason).toBe(null);
     expect(build({ noSubtitleReason: "asr-empty" }).noSubtitleReason).toBe("asr-empty");
@@ -447,7 +383,8 @@ describe("createReaderContextPayload 组装映射", () => {
   });
 
   it("includeTimestampInBody 口径：仅显式 false 关闭，缺失按默认 true", () => {
-    const build = (settings: any) => createReaderContextPayload({ clip: {}, settings, url: "u" });
+    const build = (settings: Record<string, unknown> | undefined) =>
+      createReaderContextPayload({ clip: {}, settings: settings as Partial<Settings> | undefined, url: "u" });
     expect(build(undefined).includeTimestampInBody).toBe(true);
     expect(build({}).includeTimestampInBody).toBe(true);
     expect(build({ includeTimestampInBody: false }).includeTimestampInBody).toBe(false);
@@ -455,47 +392,3 @@ describe("createReaderContextPayload 组装映射", () => {
     expect(build({ includeTimestampInBody: 0 }).includeTimestampInBody).toBe(true);
   });
 });
-
-const ALLOWED_SNAPSHOT_FIELDS = new Set([
-  ...READER_CONTEXT_PAYLOAD_FIELDS,
-  "signature",
-  "hotComments",
-  "isVideoContext",
-  "page",
-  "unchanged"
-]);
-
-function readSource(relativePath: string) {
-  const jsUrl = new URL(relativePath, import.meta.url);
-  const url = existsSync(fileURLToPath(jsUrl))
-    ? jsUrl
-    : new URL(relativePath.replace(/\.js$/, ".ts"), import.meta.url);
-  const raw = readFileSync(fileURLToPath(url), "utf8");
-  return raw
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^[ \t]*\/\/.*$/gm, "");
-}
-
-function scanFields(source: string, receiver: string) {
-  const pattern = new RegExp(`(?<![A-Za-z0-9_$-])${receiver}[?!]*\\.([A-Za-z_$][\\w$]*)`, "g");
-  return new Set([...source.matchAll(pattern)].map((match) => match[1]));
-}
-
-function sliceBlock(source: string, startMarker: string, endMarker: string | undefined) {
-  const start = source.indexOf(startMarker);
-  expect(start, `源码中应存在锚点 ${startMarker}`).toBeGreaterThan(-1);
-  const from = start + startMarker.length;
-  const end = endMarker ? source.indexOf(endMarker, from) : source.length;
-  return source.slice(start, end > start ? end : source.length);
-}
-
-function assertReconciliation(point: Set<string>, expectedFields: string[], label: string) {
-  const expected = new Set(expectedFields);
-  expect([...point].sort(), `${label} 扫描到的字段`).toEqual([...expected].sort());
-  for (const field of point) {
-    expect(
-      ALLOWED_SNAPSHOT_FIELDS.has(field),
-      `${label} 读取的快照字段 ${field} 不在 payload ∪ 附加层字段内（新增读取必须过对账测试）`
-    ).toBe(true);
-  }
-}

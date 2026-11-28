@@ -5,15 +5,20 @@ import {
 } from "./sabr-channel.js";
 import { SABR_BODY_LIMIT, isGooglevideoUrlFresh } from "./sabr-protocol.js";
 import {
+  parseSabrPlayerResponse,
   probeYoutubeSabrAudioTrack,
   runYoutubeSabrAudioSession,
   runYoutubeSabrVideoWindow,
-  type SabrSessionHost
+  type SabrClientToWorkerMessage,
+  type SabrPlayerResponse,
+  type SabrSessionHost,
+  type SabrWorkerToClientMessage,
+  type SabrWorkerToClientPayload
 } from "./sabr-session.js";
 import type { SabrSnifferSlot, SniffedSabrTemplate } from "./sabr-sniffer.main.js";
 
 interface PlayerLike extends HTMLElement {
-  getPlayerResponse?: () => Record<string, unknown> | null;
+  getPlayerResponse?: () => unknown;
   getVideoData?: () => { video_id?: unknown; isLive?: unknown } | null;
   getAudioTrack?: () => { id?: unknown; languageCode?: unknown; displayName?: unknown } | null;
 }
@@ -46,13 +51,55 @@ function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function postToIsolated(payload: Record<string, unknown>, transfer?: Transferable[]): void {
+function postToIsolated(payload: SabrWorkerToClientPayload, transfer?: Transferable[]): void {
   const origin = window.location.origin;
+  const message: SabrWorkerToClientMessage = { channel: YOUTUBE_SABR_CHANNEL, ...payload };
   if (transfer && transfer.length > 0) {
-    window.postMessage({ channel: YOUTUBE_SABR_CHANNEL, ...payload }, origin, transfer);
+    window.postMessage(message, origin, transfer);
   } else {
-    window.postMessage({ channel: YOUTUBE_SABR_CHANNEL, ...payload }, origin);
+    window.postMessage(message, origin);
   }
+}
+
+function parseSabrClientMessage(event: MessageEvent): SabrClientToWorkerMessage | null {
+  if (event.source !== window) return null;
+  const msg = asObj(event.data);
+  if (!msg || msg.channel !== YOUTUBE_SABR_CHANNEL) return null;
+  const sessionId = typeof msg.sessionId === "string" ? msg.sessionId : "";
+  if (!sessionId) return null;
+  const type = msg.type;
+  if (type === "probe-audio-track") {
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      expectedVideoId: String(msg.expectedVideoId || "").trim()
+    };
+  }
+  if (type === "abort-stream" || type === "abort-video-window") {
+    return { channel: YOUTUBE_SABR_CHANNEL, type, sessionId };
+  }
+  if (type === "start-stream") {
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      expectedVideoId: String(msg.expectedVideoId || "").trim()
+    };
+  }
+  if (type === "capture-video-window") {
+    const startMs = Math.max(0, Number(msg.startMs) || 0);
+    const endMs = Math.max(startMs, Number(msg.endMs) || startMs);
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      expectedVideoId: String(msg.expectedVideoId || "").trim(),
+      startMs,
+      endMs
+    };
+  }
+  return null;
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -81,26 +128,28 @@ function createMainWorldSabrHost(): SabrSessionHost {
       );
     },
 
-    readPlayerResponse(): Record<string, unknown> | null {
+    readPlayerResponse(): SabrPlayerResponse | null {
       const player = getMoviePlayer();
       try {
-        const live = asObj(player?.getPlayerResponse?.());
+        const live = parseSabrPlayerResponse(player?.getPlayerResponse?.());
         if (live) return live;
       } catch {
       }
-      return asObj((window as unknown as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse);
+      return parseSabrPlayerResponse(
+        (window as unknown as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse
+      );
     },
 
-    readVideoId(playerResponse: Record<string, unknown> | null): string {
+    readVideoId(playerResponse: SabrPlayerResponse | null): string {
       const player = getMoviePlayer();
       try {
         const fromData = String(player?.getVideoData?.()?.video_id || "").trim();
         if (fromData) return fromData;
       } catch {
       }
-      const details = asObj(playerResponse?.videoDetails);
-      const fromResp = String(details?.videoId || "").trim();
-      if (fromResp) return fromResp;
+      if (playerResponse?.videoId) {
+        return playerResponse.videoId;
+      }
       try {
         return new URL(location.href).searchParams.get("v") || "";
       } catch {
@@ -189,10 +238,11 @@ function postSessionError(sessionId: string, type: "error" | "video-window-error
   const code = typeof (err as { code?: unknown })?.code === "string"
     ? (err as { code: string }).code
     : undefined;
+  const error = err instanceof Error ? err.message : String(err);
   postToIsolated({
     sessionId,
     type,
-    error: (err as Error)?.message || String(err),
+    error,
     ...(code ? { code } : {})
   });
 }
@@ -209,121 +259,126 @@ function postSessionError(sessionId: string, type: "error" | "video-window-error
   const activeSessions = new Map<string, AbortController>();
 
   window.addEventListener("message", (event: MessageEvent) => {
-    if (event.source !== window) return;
-    const msg = event.data as Record<string, unknown> | null;
-    if (!msg || msg.channel !== YOUTUBE_SABR_CHANNEL) return;
+    const msg = parseSabrClientMessage(event);
+    if (!msg) return;
+    const { sessionId } = msg;
 
-    const reqType = String(msg.type || "");
-    const sessionId = String(msg.sessionId || "");
-    if (!sessionId) return;
-
-    if (reqType === "probe-audio-track") {
-      try {
-        const expectedVideoId = String(msg.expectedVideoId || "").trim();
-        const result = probeYoutubeSabrAudioTrack(expectedVideoId, host);
-        postToIsolated({
-          sessionId,
-          type: "probe-result",
-          ok: true,
-          ...result
-        });
-      } catch (err) {
-        postToIsolated({
-          sessionId,
-          type: "probe-result",
-          ok: false,
-          error: (err as Error)?.message || String(err)
-        });
+    switch (msg.type) {
+      case "probe-audio-track": {
+        try {
+          const result = probeYoutubeSabrAudioTrack(msg.expectedVideoId, host);
+          postToIsolated({
+            sessionId,
+            type: "probe-result",
+            ok: true,
+            ...result
+          });
+        } catch (err) {
+          postToIsolated({
+            sessionId,
+            type: "probe-result",
+            ok: false,
+            error: err instanceof Error ? err.message : String(err)
+          });
+        }
+        return;
       }
-      return;
-    }
 
-    if (reqType === "abort-stream" || reqType === "abort-video-window") {
-      const controller = activeSessions.get(sessionId);
-      if (controller) {
-        controller.abort();
-        activeSessions.delete(sessionId);
-      }
-      return;
-    }
-
-    if (reqType === "capture-video-window") {
-      if (activeSessions.has(sessionId)) return;
-      const controller = new AbortController();
-      activeSessions.set(sessionId, controller);
-      const expectedVideoId = String(msg.expectedVideoId || "").trim();
-      const startMs = Math.max(0, Number(msg.startMs) || 0);
-      const endMs = Math.max(startMs, Number(msg.endMs) || startMs);
-
-      void runYoutubeSabrVideoWindow(
-        { expectedVideoId, startMs, endMs, signal: controller.signal },
-        host
-      )
-        .then((result) => {
-          if (controller.signal.aborted) return;
-          const initBuf = toOwnedArrayBuffer(result.initSegment);
-          const mediaBufs = result.mediaSegments.map(toOwnedArrayBuffer);
-          postToIsolated(
-            {
-              sessionId,
-              type: "video-window-result",
-              mimeType: result.mimeType,
-              durationMs: result.durationMs,
-              initSegment: initBuf,
-              mediaSegments: mediaBufs
-            },
-            [initBuf, ...mediaBufs]
-          );
-        })
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          postSessionError(sessionId, "video-window-error", err);
-        })
-        .finally(() => {
+      case "abort-stream":
+      case "abort-video-window": {
+        const controller = activeSessions.get(sessionId);
+        if (controller) {
+          controller.abort();
           activeSessions.delete(sessionId);
-        });
-      return;
-    }
+        }
+        return;
+      }
 
-    if (reqType === "start-stream") {
-      if (activeSessions.has(sessionId)) return;
-      const controller = new AbortController();
-      activeSessions.set(sessionId, controller);
-      const expectedVideoId = String(msg.expectedVideoId || "").trim();
+      case "capture-video-window": {
+        if (activeSessions.has(sessionId)) return;
+        const controller = new AbortController();
+        activeSessions.set(sessionId, controller);
 
-      void runYoutubeSabrAudioSession(
-        { expectedVideoId, signal: controller.signal },
-        host,
-        (evt) => {
-          if (controller.signal.aborted) return;
-          switch (evt.type) {
-            case "init": {
-              const buffer = toOwnedArrayBuffer(evt.data);
-              postToIsolated({ sessionId, type: "init", buffer }, [buffer]);
-              break;
-            }
-            case "segment": {
-              const buffer = toOwnedArrayBuffer(evt.data);
-              postToIsolated({ sessionId, type: "segment", seq: evt.seq, buffer }, [buffer]);
-              break;
-            }
-            case "end":
-              postToIsolated({ sessionId, type: "end" });
-              break;
-            default: {
-              const _exhaustive: never = evt;
-              void _exhaustive;
+        void runYoutubeSabrVideoWindow(
+          {
+            expectedVideoId: msg.expectedVideoId,
+            startMs: msg.startMs,
+            endMs: msg.endMs,
+            signal: controller.signal
+          },
+          host
+        )
+          .then((result) => {
+            if (controller.signal.aborted) return;
+            const initBuf = toOwnedArrayBuffer(result.initSegment);
+            const mediaBufs = result.mediaSegments.map(toOwnedArrayBuffer);
+            postToIsolated(
+              {
+                sessionId,
+                type: "video-window-result",
+                mimeType: result.mimeType,
+                durationMs: result.durationMs,
+                initSegment: initBuf,
+                mediaSegments: mediaBufs
+              },
+              [initBuf, ...mediaBufs]
+            );
+          })
+          .catch((err) => {
+            if (controller.signal.aborted) return;
+            postSessionError(sessionId, "video-window-error", err);
+          })
+          .finally(() => {
+            activeSessions.delete(sessionId);
+          });
+        return;
+      }
+
+      case "start-stream": {
+        if (activeSessions.has(sessionId)) return;
+        const controller = new AbortController();
+        activeSessions.set(sessionId, controller);
+
+        void runYoutubeSabrAudioSession(
+          { expectedVideoId: msg.expectedVideoId, signal: controller.signal },
+          host,
+          (evt) => {
+            if (controller.signal.aborted) return;
+            switch (evt.type) {
+              case "init": {
+                const buffer = toOwnedArrayBuffer(evt.data);
+                postToIsolated({ sessionId, type: "init", buffer }, [buffer]);
+                break;
+              }
+              case "segment": {
+                const buffer = toOwnedArrayBuffer(evt.data);
+                postToIsolated({ sessionId, type: "segment", seq: evt.seq, buffer }, [buffer]);
+                break;
+              }
+              case "end":
+                postToIsolated({ sessionId, type: "end" });
+                break;
+              default: {
+                const _exhaustive: never = evt;
+                void _exhaustive;
+              }
             }
           }
-        }
-      )
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          postSessionError(sessionId, "error", err);
-        })
-        .finally(() => {
-          activeSessions.delete(sessionId);
-        });
+        )
+          .catch((err) => {
+            if (controller.signal.aborted) return;
+            postSessionError(sessionId, "error", err);
+          })
+          .finally(() => {
+            activeSessions.delete(sessionId);
+          });
+        return;
+      }
+
+      default: {
+        const _exhaustive: never = msg;
+        void _exhaustive;
+      }
     }
   });
 })();

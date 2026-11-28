@@ -1,3 +1,4 @@
+import type { ProviderHttpResponseLike } from "../core/provider-http-shared.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
 
@@ -71,7 +72,7 @@ export interface ProtocolAdapter {
 
   extractErrorDetail(bodyText: string): string;
 
-  drainStream(response: Response, ctx: DrainContext): Promise<DrainResult>;
+  drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult>;
 
   parseResponse(json: unknown): DrainResult;
 

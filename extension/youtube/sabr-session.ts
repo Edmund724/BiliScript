@@ -1,3 +1,4 @@
+import type { YOUTUBE_SABR_CHANNEL } from "./sabr-channel.js";
 import {
   STREAM_PROTECTION_REJECTED,
   buildSabrRequestUrl,
@@ -32,10 +33,19 @@ const MAX_VIDEO_EMPTY_ROUNDS = 2;
 const SNIFFED_TEMPLATE_WAIT_ROUNDS = 10;
 const SNIFFED_TEMPLATE_WAIT_MS = 150;
 
+export interface SabrPlayerResponse {
+  videoId: string;
+  isLive: boolean;
+  adaptiveFormats: YoutubeAdaptiveFormatLike[];
+  serverAbrStreamingUrl: string;
+  videoPlaybackUstreamerConfig: string;
+  poToken: string;
+}
+
 export interface SabrSessionHost {
   isAdPlaying(): boolean;
-  readPlayerResponse(): Record<string, unknown> | null;
-  readVideoId(playerResponse: Record<string, unknown> | null): string;
+  readPlayerResponse(): SabrPlayerResponse | null;
+  readVideoId(playerResponse: SabrPlayerResponse | null): string;
   readActiveAudioTrackId(): string;
   readYtcfg(key: string): unknown;
   getSniffedTemplate(expectedVideoId: string): SniffedSabrTemplate | null;
@@ -53,6 +63,44 @@ export interface YoutubeAudioTrackProbePayload {
   isLive: boolean;
   isAdPlaying: boolean;
 }
+
+export type SabrClientToWorkerPayload =
+  | { type: "probe-audio-track"; sessionId: string; expectedVideoId: string }
+  | { type: "abort-stream"; sessionId: string }
+  | { type: "abort-video-window"; sessionId: string }
+  | { type: "start-stream"; sessionId: string; expectedVideoId: string }
+  | {
+      type: "capture-video-window";
+      sessionId: string;
+      expectedVideoId: string;
+      startMs: number;
+      endMs: number;
+    };
+
+export type SabrClientToWorkerMessage = SabrClientToWorkerPayload & {
+  channel: typeof YOUTUBE_SABR_CHANNEL;
+};
+
+export type SabrWorkerToClientPayload =
+  | ({ type: "probe-result"; sessionId: string; ok: true } & YoutubeAudioTrackProbePayload)
+  | { type: "probe-result"; sessionId: string; ok: false; error: string }
+  | { type: "init"; sessionId: string; buffer: ArrayBuffer }
+  | { type: "segment"; sessionId: string; seq: number; buffer: ArrayBuffer }
+  | { type: "end"; sessionId: string }
+  | { type: "error"; sessionId: string; error: string; code?: string }
+  | {
+      type: "video-window-result";
+      sessionId: string;
+      mimeType: string;
+      durationMs: number;
+      initSegment: ArrayBuffer;
+      mediaSegments: ArrayBuffer[];
+    }
+  | { type: "video-window-error"; sessionId: string; error: string; code?: string };
+
+export type SabrWorkerToClientMessage = SabrWorkerToClientPayload & {
+  channel: typeof YOUTUBE_SABR_CHANNEL;
+};
 
 export type SabrAudioSessionEvent =
   | { type: "init"; data: Uint8Array }
@@ -80,42 +128,50 @@ export interface SabrVideoWindowResult {
 
 type SabrSessionMode = "audio" | "video-window";
 
-function asObj(value: unknown): Record<string, unknown> | null {
+function asPlainObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function isLiveStreamingNow(playerResponse: Record<string, unknown> | null): boolean {
-  const details = asObj(playerResponse?.videoDetails);
-  const microformat = asObj(asObj(playerResponse?.microformat)?.playerMicroformatRenderer);
-  const liveBroadcast = asObj(microformat?.liveBroadcastDetails);
-  return details?.isLive === true || liveBroadcast?.isLiveNow === true;
-}
+export function parseSabrPlayerResponse(raw: unknown): SabrPlayerResponse | null {
+  const obj = asPlainObject(raw);
+  if (!obj) {
+    return null;
+  }
+  const videoDetails = asPlainObject(obj.videoDetails);
+  const microformat = asPlainObject(asPlainObject(obj.microformat)?.playerMicroformatRenderer);
+  const liveBroadcast = asPlainObject(microformat?.liveBroadcastDetails);
+  const streamingData = asPlainObject(obj.streamingData);
+  const playerConfig = asPlainObject(obj.playerConfig);
+  const mediaCommonConfig = asPlainObject(playerConfig?.mediaCommonConfig);
+  const sabrConfig = asPlainObject(mediaCommonConfig?.mediaUstreamerRequestConfig);
+  const serviceIntegrity = asPlainObject(obj.serviceIntegrityDimensions);
 
-function readAdaptiveFormats(playerResponse: Record<string, unknown> | null): YoutubeAdaptiveFormatLike[] {
-  const streamingData = asObj(playerResponse?.streamingData);
-  return Array.isArray(streamingData?.adaptiveFormats)
-    ? (streamingData.adaptiveFormats as YoutubeAdaptiveFormatLike[])
-    : [];
+  return {
+    videoId: String(videoDetails?.videoId || "").trim(),
+    isLive: videoDetails?.isLive === true || liveBroadcast?.isLiveNow === true,
+    adaptiveFormats: Array.isArray(streamingData?.adaptiveFormats)
+      ? (streamingData.adaptiveFormats as YoutubeAdaptiveFormatLike[])
+      : [],
+    serverAbrStreamingUrl: String(streamingData?.serverAbrStreamingUrl || "").trim(),
+    videoPlaybackUstreamerConfig: String(sabrConfig?.videoPlaybackUstreamerConfig || "").trim(),
+    poToken: String(serviceIntegrity?.poToken || "").trim()
+  };
 }
 
 function extractParameterCandidate(
-  playerResponse: Record<string, unknown>,
+  playerResponse: SabrPlayerResponse,
   targetFormat: Pick<SelectedYoutubeAudioFormat, "itag" | "lastModified" | "xtags">,
   host: SabrSessionHost,
   mediaType: 1 | 2
 ): { url: string; body: Uint8Array } | null {
-  const streamingData = asObj(playerResponse.streamingData);
-  const serverAbrStreamingUrl = String(streamingData?.serverAbrStreamingUrl || "").trim();
+  const serverAbrStreamingUrl = playerResponse.serverAbrStreamingUrl;
   if (!serverAbrStreamingUrl || !isGooglevideoUrlFresh(serverAbrStreamingUrl)) {
     return null;
   }
 
-  const playerConfig = asObj(playerResponse.playerConfig);
-  const mediaCommonConfig = asObj(playerConfig?.mediaCommonConfig);
-  const sabrConfig = asObj(mediaCommonConfig?.mediaUstreamerRequestConfig);
-  const ustreamerConfigB64 = String(sabrConfig?.videoPlaybackUstreamerConfig || "").trim();
+  const ustreamerConfigB64 = playerResponse.videoPlaybackUstreamerConfig;
   if (!ustreamerConfigB64) {
     return null;
   }
@@ -134,8 +190,7 @@ function extractParameterCandidate(
   const clientName = Number.isFinite(rawClientName) && rawClientName > 0 ? rawClientName : 1;
   const clientVersion = String(host.readYtcfg("INNERTUBE_CONTEXT_CLIENT_VERSION") || "").trim();
 
-  const serviceIntegrity = asObj(playerResponse.serviceIntegrityDimensions);
-  const poTokenRaw = String(serviceIntegrity?.poToken || "").trim();
+  const poTokenRaw = playerResponse.poToken;
   let poToken: Uint8Array | null = null;
   if (poTokenRaw) {
     try {
@@ -228,7 +283,7 @@ class SabrContextLedger {
 
 interface PreflightContext {
   videoId: string;
-  playerResponse: Record<string, unknown>;
+  playerResponse: SabrPlayerResponse;
   adaptiveFormats: YoutubeAdaptiveFormatLike[];
 }
 
@@ -249,7 +304,7 @@ function preflightSabrSession(
   if (!playerResponse) {
     throw new Error("未读取到 YouTube 播放器数据，请刷新视频页后重试。");
   }
-  if (isLiveStreamingNow(playerResponse)) {
+  if (playerResponse.isLive) {
     throw Object.assign(
       new Error(
         mode === "audio"
@@ -271,13 +326,13 @@ function preflightSabrSession(
   return {
     videoId,
     playerResponse,
-    adaptiveFormats: readAdaptiveFormats(playerResponse)
+    adaptiveFormats: playerResponse.adaptiveFormats
   };
 }
 
 function resolveTemplate(
   mode: SabrSessionMode,
-  playerResponse: Record<string, unknown>,
+  playerResponse: SabrPlayerResponse,
   targetFormat: SabrFormatId,
   sniffed: SniffedSabrTemplate | null,
   host: SabrSessionHost
@@ -463,7 +518,7 @@ export function probeYoutubeSabrAudioTrack(
 ): YoutubeAudioTrackProbePayload {
   const playerResponse = host.readPlayerResponse();
   const videoId = host.readVideoId(playerResponse);
-  const adaptiveFormats = readAdaptiveFormats(playerResponse);
+  const adaptiveFormats = playerResponse?.adaptiveFormats ?? [];
   const activeAudioTrackId = host.readActiveAudioTrackId();
   const sniffed = host.getSniffedTemplate(expectedVideoId || videoId);
   const selected = selectTargetYoutubeAudioFormat(adaptiveFormats, {
@@ -476,7 +531,7 @@ export function probeYoutubeSabrAudioTrack(
     audioTrackId: selected?.audioTrackId || activeAudioTrackId || "",
     itag: selected?.itag || 0,
     hasSniffedTemplate: Boolean(sniffed),
-    isLive: isLiveStreamingNow(playerResponse),
+    isLive: playerResponse?.isLive === true,
     isAdPlaying: host.isAdPlaying()
   };
 }

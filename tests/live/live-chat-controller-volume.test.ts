@@ -3,23 +3,43 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
   createLiveChatController,
+  type LiveChatControllerDeps,
   type LiveVideoBackendTaskManager
 } from "../../extension/live/live-chat-controller.js";
+import type { VideoAudioTrackStatus } from "../../extension/live/page-media-capture.js";
 
-class FakePort {
-  readonly postedMessages: any[] = [];
-  private readonly messageListeners: ((message: any) => void)[] = [];
+type SendRuntimeMessageFn = NonNullable<LiveChatControllerDeps["sendRuntimeMessage"]>;
+type RuntimeMessageInput = Parameters<SendRuntimeMessageFn>[0];
+
+function makeRuntimeSender(
+  handler: (message: RuntimeMessageInput) => unknown | Promise<unknown>
+): SendRuntimeMessageFn {
+  return (async (message: RuntimeMessageInput) => handler(message)) as SendRuntimeMessageFn;
+}
+
+class FakePort implements chrome.runtime.Port {
+  name = "moss-live";
+  readonly postedMessages: unknown[] = [];
+  private readonly messageListeners: ((message: unknown) => void)[] = [];
   private readonly disconnectListeners: (() => void)[] = [];
 
   get onMessage() {
     return {
-      addListener: (listener: (message: any) => void) => this.messageListeners.push(listener)
+      addListener: (listener: (message: unknown) => void) => this.messageListeners.push(listener),
+      removeListener: (listener: (message: unknown) => void) => {
+        const index = this.messageListeners.indexOf(listener);
+        if (index !== -1) this.messageListeners.splice(index, 1);
+      }
     };
   }
 
   get onDisconnect() {
     return {
-      addListener: (listener: () => void) => this.disconnectListeners.push(listener)
+      addListener: (listener: () => void) => this.disconnectListeners.push(listener),
+      removeListener: (listener: () => void) => {
+        const index = this.disconnectListeners.indexOf(listener);
+        if (index !== -1) this.disconnectListeners.splice(index, 1);
+      }
     };
   }
 
@@ -53,11 +73,13 @@ describe("LiveChatController AI volume", () => {
       initialSpeed: options.initialSpeed,
       onServerOutputConfigured: options.onServerOutputConfigured,
       onAiSpeakingChange: options.onAiSpeakingChange,
-      connectPort: () => port as any,
+      connectPort: () => port,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async (message: any) => message.type === "live-session-prepare"
-        ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-        : { ok: true }) as any,
+      sendRuntimeMessage: makeRuntimeSender((message) =>
+        message.type === "live-session-prepare"
+          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          : { ok: true }
+      ),
       startAudioCapture: async () => ({
         setMuted: () => {},
         isMuted: () => false,
@@ -178,20 +200,22 @@ describe("LiveChatController voice priority and ducking", () => {
     const port = new FakePort();
     const video = createMockVideo(options.videoVolume ?? 0.8, options.videoPaused ?? false);
     let vadCallback: ((active: boolean) => void) | null = null;
-    let statusCallback: ((status: any) => void) | null = null;
+    let statusCallback: ((status: VideoAudioTrackStatus) => void) | null = null;
     let shareVideoAudioState = options.initialShareVideoAudio ?? true;
-    let videoAudioStatus = "已获取音轨";
+    let videoAudioStatus: VideoAudioTrackStatus = "已获取音轨";
 
     const controller = createLiveChatController({
       initialVolume: options.initialVolume ?? 1,
       initialVoicePriority: options.initialVoicePriority ?? true,
       initialShareVideoAudio: options.initialShareVideoAudio ?? true,
       getVideoElement: () => video,
-      connectPort: () => port as any,
+      connectPort: () => port,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async (message: any) => message.type === "live-session-prepare"
-        ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
-        : { ok: true }) as any,
+      sendRuntimeMessage: makeRuntimeSender((message) =>
+        message.type === "live-session-prepare"
+          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          : { ok: true }
+      ),
       startAudioCapture: async (captureOpts) => {
         vadCallback = captureOpts.onVadStateChange || null;
         statusCallback = captureOpts.onVideoAudioStatusChange || null;
@@ -204,7 +228,7 @@ describe("LiveChatController voice priority and ducking", () => {
             if (!enabled) statusCallback?.("未开启");
           },
           isSharingVideoAudio: () => shareVideoAudioState,
-          getVideoAudioStatus: () => videoAudioStatus as any,
+          getVideoAudioStatus: () => videoAudioStatus,
           isMicVadActive: () => false,
           isVoiceRecentlyActive: () => true
         };
@@ -221,7 +245,7 @@ describe("LiveChatController voice priority and ducking", () => {
       port,
       video,
       emitVad: (active: boolean) => vadCallback?.(active),
-      emitStatus: (status: any) => {
+      emitStatus: (status: VideoAudioTrackStatus) => {
         videoAudioStatus = status;
         statusCallback?.(status);
       }
@@ -403,9 +427,9 @@ describe("LiveChatController voice priority and ducking", () => {
     const controller = createLiveChatController({
       initialShareVideoAudio: true,
       onVideoAudioStatusChange: onStatusChange,
-      connectPort: () => port as any,
+      connectPort: () => port,
       requestOrigins: async () => ({ ok: true }),
-      sendRuntimeMessage: (async () => ({ ok: true })) as any,
+      sendRuntimeMessage: makeRuntimeSender(() => ({ ok: true })),
       startAudioCapture: async (opts) => {
         let shared = true;
         return {

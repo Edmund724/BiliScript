@@ -36,7 +36,37 @@ const read = (file: string) => {
 const PROTOCOL = "shared/messaging-protocol.ts";
 const BACKGROUND = "entry/background.ts";
 
-const MESSAGE_LITERAL_RE = /export type (\w+) = \{[^}]*?type:\s*"([^"]+)"/g;
+const MESSAGE_LITERAL_RE = /export type (\w+)(?:<[^>]+>)? = \{[^}]*?type:\s*"([^"]+)"/g;
+const MAPPED_MESSAGE_RE = /^export type (\w+)\s*=\s*\{[^}]*?:\s*(\w+)<[^>]+>;?\s*\}\[[^\]]+\];/gm;
+const TYPE_ALIAS_RE = /^export type (\w+)\s*=\s*([\s\S]*?);[ \t]*$/gm;
+
+function collectMessageLiterals(protocolText: string): Map<string, string> {
+  const literals = new Map<string, string>();
+  for (const match of protocolText.matchAll(MESSAGE_LITERAL_RE)) {
+    literals.set(match[1], match[2]);
+  }
+  for (const match of protocolText.matchAll(MAPPED_MESSAGE_RE)) {
+    const [, alias, helper] = match;
+    if (!literals.has(alias) && literals.has(helper)) {
+      literals.set(alias, literals.get(helper)!);
+    }
+  }
+  for (const match of protocolText.matchAll(TYPE_ALIAS_RE)) {
+    const [, alias, rhs] = match;
+    if (literals.has(alias)) continue;
+    const members = rhs
+      .split("|")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (members.length > 0 && members.every((member) => /^\w+$/.test(member) && literals.has(member))) {
+      const resolved = new Set(members.map((member) => literals.get(member)!));
+      if (resolved.size === 1) {
+        literals.set(alias, [...resolved][0]);
+      }
+    }
+  }
+  return literals;
+}
 
 function parseUnionMembers(protocolText: string, unionName: string): string[] {
   const block = protocolText.match(new RegExp(`export type ${unionName} =([\\s\\S]*?);`));
@@ -55,10 +85,7 @@ function parseUnionMembers(protocolText: string, unionName: string): string[] {
 
 const protocolText = read(PROTOCOL);
 
-const messageLiterals = new Map();
-for (const match of protocolText.matchAll(MESSAGE_LITERAL_RE)) {
-  messageLiterals.set(match[1], match[2]);
-}
+const messageLiterals = collectMessageLiterals(protocolText);
 
 const contentMembers = parseUnionMembers(protocolText, "ContentScriptMessage");
 const backgroundMembers = parseUnionMembers(protocolText, "BackgroundMessage");

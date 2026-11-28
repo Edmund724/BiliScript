@@ -1,3 +1,4 @@
+import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
@@ -432,7 +433,7 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
   return body;
 }
 
-export async function drainGeminiSseStream(response: Response, ctx: DrainContext): Promise<DrainResult> {
+export async function drainGeminiSseStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
   const reader = response.body?.getReader();
   if (!reader) {
     throw new Error("响应没有可读流");
@@ -667,7 +668,7 @@ export const geminiAdapter: ProtocolAdapter = {
   extractErrorDetail(bodyText: string): string {
     return extractGeminiErrorDetail(bodyText);
   },
-  async drainStream(response: Response, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
     return drainGeminiSseStream(response, ctx);
   },
   parseResponse(json: unknown): DrainResult {

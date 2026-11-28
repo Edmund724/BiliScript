@@ -8,7 +8,7 @@ import type {
   AsrChunkResult
 } from "./offscreen-bridge.page.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
-import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
+import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
 import type { SiteId } from "../shared/site.js";
 import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classification.js";
@@ -78,11 +78,7 @@ export function splitTextIntoSentences(text: string, minChars = 4): string[] {
   return mergeShortSentences(rawSentences, minChars);
 }
 
-export type SynthesizedWord = {
-  word: string;
-  start: number;
-  end: number;
-};
+export type SynthesizedWord = TranscriptWord;
 
 export interface RichSubtitleItem extends SubtitleItem {
   words?: SynthesizedWord[];
@@ -153,49 +149,44 @@ export function synthesizeChunk({ startSec, durationSec, result }: {
   durationSec: number;
   result: AsrChunkResult | null;
 }): RichSubtitleItem[] {
+  if (!result) {
+    return [];
+  }
   const out: RichSubtitleItem[] = [];
-  const chunkDur = Number(result?.durationSec || 0) || Number(durationSec) || 0;
-  const normalizedWords = Array.isArray(result?.words) && result.words.length > 0
-    ? result.words
-        .map((w) => {
-          const word = String(w?.word ?? "").trim();
-          const wStart = Math.max(0, Number(w?.start));
-          const wEnd = Number(w?.end);
-          if (!word || !Number.isFinite(Number(w?.start)) || !Number.isFinite(wEnd)) {
-            return null;
-          }
-          const from = Number(startSec) + wStart;
-          const to = Math.max(from, clampChunkTime(startSec, wEnd, chunkDur));
-          return { word, start: from, end: to };
-        })
-        .filter((item): item is { word: string; start: number; end: number } => item !== null)
+  const chunkDur = (result.durationSec && result.durationSec > 0 ? result.durationSec : 0) || durationSec || 0;
+  const shiftedWords: SynthesizedWord[] = result.words?.length
+    ? result.words.map((w) => {
+        const from = startSec + Math.max(0, w.start);
+        const to = Math.max(from, clampChunkTime(startSec, w.end, chunkDur));
+        return { word: w.word, start: from, end: to };
+      })
     : [];
 
-  if (result?.segments && result.segments.length > 0) {
+  if (result.segments && result.segments.length > 0) {
     for (const seg of result.segments) {
-      const content = String(seg.text || "").trim();
+      const content = seg.text.trim();
       if (!content) {
         continue;
       }
-      const from = Number(startSec) + Math.max(0, Number(seg.start) || 0);
-      const to = Math.max(from, clampChunkTime(startSec, Number(seg.end) || 0, chunkDur));
-      const segWords = normalizedWords.length > 0
-        ? normalizedWords.filter((w) => w.end > from && w.start < to)
+      const from = startSec + Math.max(0, seg.start);
+      const to = Math.max(from, clampChunkTime(startSec, seg.end, chunkDur));
+      const segWords = shiftedWords.length > 0
+        ? shiftedWords.filter((w) => w.end > from && w.start < to)
         : [];
       out.push(segWords.length > 0 ? { from, to, content, words: segWords } : { from, to, content });
     }
-  } else if (normalizedWords.length > 0) {
-    for (const w of normalizedWords) {
+  } else if (shiftedWords.length > 0) {
+    for (const w of shiftedWords) {
       out.push({ from: w.start, to: w.end, content: w.word });
     }
   } else {
-    const text = String(result?.text || "").trim();
+    const text = (result.text ?? "").trim();
     if (text) {
       const sentences = splitTextIntoSentences(text);
       return interpolateSentenceTimestamps({
         sentences,
-        startSec: Number(startSec) || 0,
-        durationSec: chunkDur > 0 ? chunkDur : Number(durationSec) || 0
+        startSec: startSec || 0,
+        durationSec: chunkDur > 0 ? chunkDur : durationSec || 0
       });
     }
   }

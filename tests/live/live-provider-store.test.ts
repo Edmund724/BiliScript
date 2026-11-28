@@ -121,7 +121,7 @@ describe("liveProviderStore CRUD and storage isolation", () => {
     ]);
 
     expect(sync[LIVE_PROVIDERS_STORAGE]).toBeDefined();
-    const savedSyncList = sync[LIVE_PROVIDERS_STORAGE] as any[];
+    const savedSyncList = sync[LIVE_PROVIDERS_STORAGE] as Array<{ id?: string; apiKey?: string }>;
     expect(savedSyncList).toHaveLength(1);
     expect(savedSyncList[0].id).toBe("moss-live-1");
     expect(savedSyncList[0].apiKey).toBeUndefined();
@@ -162,7 +162,7 @@ describe("liveProviderStore CRUD and storage isolation", () => {
 
     await liveProviderStore.deleteProvider("moss-1");
 
-    const syncList = sync[LIVE_PROVIDERS_STORAGE] as any[];
+    const syncList = sync[LIVE_PROVIDERS_STORAGE] as Array<{ id?: string }>;
     expect(syncList.map((p) => p.id)).toEqual(["moss-2"]);
 
     const keys = local[LIVE_PROVIDER_KEYS_STORAGE] as Record<string, string>;
@@ -183,11 +183,12 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
   it("pages through the voice library and falls back to id for empty names", async () => {
     installStorageStub();
     const requests: Array<{ url: string; headers: Record<string, string> }> = [];
-    (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg: any, cb: (r: any) => void) => {
-      if (msg?.type !== "provider-http") return;
-      requests.push({ url: msg.url, headers: msg.headers });
+    const sendMessage = vi.fn((rawMsg: unknown, cb?: (r: unknown) => void) => {
+      const msg = rawMsg as { type?: string; url?: string; headers?: Record<string, string> } | null;
+      if (msg?.type !== "provider-http" || !msg.url) return;
+      requests.push({ url: msg.url, headers: msg.headers ?? {} });
       if (!msg.url.includes("after=")) {
-        cb({
+        cb?.({
           ok: true,
           status: 200,
           body: JSON.stringify({
@@ -201,7 +202,7 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
         });
         return;
       }
-      cb({
+      cb?.({
         ok: true,
         status: 200,
         body: JSON.stringify({
@@ -212,6 +213,10 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
           has_more: false
         })
       });
+    });
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: { ...globalThis.chrome.runtime, sendMessage }
     });
 
     const result = await listLiveVoices({ baseUrl: "https://api.mosi.cn", apiKey: "sk-moss" });
@@ -233,7 +238,10 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
   it("reports a missing key without issuing a request", async () => {
     installStorageStub();
     const sendMessage = vi.fn();
-    (globalThis as any).chrome.runtime.sendMessage = sendMessage;
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: { ...globalThis.chrome.runtime, sendMessage }
+    });
     const result = await listLiveVoices({ baseUrl: "https://api.mosi.cn" });
     expect(result).toEqual({ ok: false, error: "请先填写 API Key" });
     expect(sendMessage).not.toHaveBeenCalled();
@@ -249,14 +257,19 @@ describe("resolveLiveModelsUrl, listLiveModels & testLiveConnection", () => {
 
   it("fetches /v1/models via background proxy and guarantees moss-live-1.0 in list", async () => {
     installStorageStub();
-    (globalThis as any).chrome.runtime.sendMessage = vi.fn((msg: any, cb: (r: any) => void) => {
+    const sendMessage = vi.fn((rawMsg: unknown, cb?: (r: unknown) => void) => {
+      const msg = rawMsg as { type?: string } | null;
       if (msg?.type === "provider-http") {
-        cb({
+        cb?.({
           ok: true,
           status: 200,
           body: JSON.stringify({ data: [{ id: "moss-tts-2.0" }] })
         });
       }
+    });
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: { ...globalThis.chrome.runtime, sendMessage }
     });
 
     const listRes = await listLiveModels({

@@ -11,9 +11,29 @@ export type ReaderPresenterEvent =
 
 export type ReaderPresenterHandler = (event: ReaderPresenterEvent) => void;
 
+export type UiSettingsTarget =
+  | "live"
+  | "gemini-key"
+  | "appearance"
+  | "note-export"
+  | "shortcuts"
+  | "asr"
+  | "agent"
+  | "agent-address";
+
+export type UiCommandArgs =
+  | [name: "project-tab", payload: { tab: ReaderScriptTab }]
+  | [name: "open-settings", payload?: { target?: UiSettingsTarget }];
+
+export type UiCommandDispatchArgs =
+  | [name: "project-tab", payload: { tab: ReaderScriptTab }]
+  | [name: "open-settings", payload: { target?: UiSettingsTarget } | undefined];
+
+export type UiCommandName = UiCommandArgs[0];
+export type UiCommandHandler = (...args: UiCommandDispatchArgs) => void;
+
 type SubtitleRefreshHandler = (options?: { forceRefresh?: boolean }) => unknown;
 type SettingsPersistHandler = () => void;
-type UiCommandHandler = (name: string, payload?: unknown) => void;
 type TabIntentHandler = (tab: ReaderScriptTab) => void;
 type ChatTabOutsideClickHandler = (event: MouseEvent) => void;
 type SessionStopHandler = (reason?: "takeover") => void;
@@ -253,15 +273,19 @@ export function subscribeUiCommand(handler: UiCommandHandler) {
   setSeamHandler("uiCommand", typeof handler === "function" ? handler : null);
 }
 
-export function requestUiCommand(name: string, payload?: unknown) {
+export function requestUiCommand(...args: UiCommandArgs) {
   const handler = resolveSeamHandler("uiCommand");
   if (!handler) {
     return;
   }
   try {
-    handler(name, payload);
+    if (args[0] === "project-tab") {
+      handler("project-tab", args[1]);
+    } else if (args[0] === "open-settings") {
+      handler("open-settings", args[1]);
+    }
   } catch (error) {
-    logWarn("[BILISCRIPT] ui command handler failed", { name, error });
+    logWarn("[BILISCRIPT] ui command handler failed", { name: args[0], error });
   }
 }
 

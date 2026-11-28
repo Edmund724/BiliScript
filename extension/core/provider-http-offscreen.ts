@@ -8,12 +8,16 @@ import {
   makeAbortError,
   normalizeResponseStatus,
   resolveRequestTarget,
-  type ProviderTransport
+  type ProviderHttpResponseLike,
+  type ProviderHttpStreamBody,
+  type ProviderStreamTransport
 } from "./provider-http-shared.js";
 import type {
   OffscreenProviderHttpPortMessage,
   OffscreenProviderHttpPortReply
 } from "../shared/messaging-protocol.js";
+
+export type { ProviderHttpResponseLike };
 
 export const PROVIDER_HTTP_OFFSCREEN_PORT_NAME = "provider-http-offscreen" as const;
 
@@ -45,15 +49,42 @@ function makeDisconnectedPortError(): Error & { portDisconnected: true } {
   return error;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
 function isRetryableDispatchFailure(error: unknown): boolean {
-  const marked = error as { dispatchUnclaimed?: unknown; portDisconnected?: unknown } | null;
-  return Boolean(marked?.dispatchUnclaimed || marked?.portDisconnected);
+  return isRecord(error) && Boolean(error.dispatchUnclaimed || error.portDisconnected);
+}
+
+function parsePortReply(raw: unknown): OffscreenProviderHttpPortReply {
+  if (!isRecord(raw) || raw.ok !== true) {
+    return {
+      ok: false,
+      ...(isRecord(raw) && typeof raw.error === "string" ? { error: raw.error } : {})
+    };
+  }
+  if (raw.accepted === true) {
+    return { ok: true, accepted: true };
+  }
+  const status = normalizeResponseStatus(raw.status);
+  if (raw.chunk) {
+    return { ok: true, status, chunk: String(raw.chunk) };
+  }
+  if (raw.done === true) {
+    return { ok: true, status, done: true };
+  }
+  return { ok: true, status };
+}
+
+function isProviderHttpPortMessage(raw: unknown): raw is OffscreenProviderHttpPortMessage {
+  return isRecord(raw) && raw.action === "provider-http";
 }
 
 async function providerFetchViaOffscreenImpl(
   input: RequestInfo | URL,
   init?: RequestInit
-): Promise<Response> {
+): Promise<ProviderHttpResponseLike> {
   const payload = buildProviderRequestPayload(input, init);
   if (isRequestAborted(init?.signal)) {
     throw makeAbortError();
@@ -81,7 +112,7 @@ async function providerFetchViaOffscreenImpl(
   }
 }
 
-export const providerFetchViaOffscreen: ProviderTransport = Object.assign(
+export const providerFetchViaOffscreen: ProviderStreamTransport = Object.assign(
   providerFetchViaOffscreenImpl,
   { supportsStreaming: true as const }
 );
@@ -95,7 +126,7 @@ interface PortStreamResponseHandle {
   enqueue: (chunk: Uint8Array) => void;
   close: () => void;
   error: (err: Error) => void;
-  toResponse: (status: unknown) => Response;
+  toResponse: (status: unknown) => ProviderHttpResponseLike;
 }
 
 function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandle {
@@ -108,8 +139,8 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
   let bodyUsed = false;
 
   const flushWaitersDone = (): void => {
-    while (waiters.length > 0) {
-      waiters.shift()!.resolve({ value: undefined, done: true });
+    for (let waiter = waiters.shift(); waiter; waiter = waiters.shift()) {
+      waiter.resolve({ value: undefined, done: true });
     }
   };
 
@@ -139,8 +170,8 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
     }
     failedError = err;
     chunks.length = 0;
-    while (waiters.length > 0) {
-      waiters.shift()!.reject(err);
+    for (let waiter = waiters.shift(); waiter; waiter = waiters.shift()) {
+      waiter.reject(err);
     }
   };
 
@@ -154,7 +185,7 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
     onCancel();
   };
 
-  const body = {
+  const body: ProviderHttpStreamBody = {
     get locked(): boolean {
       return locked;
     },
@@ -168,8 +199,9 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
           if (failedError) {
             return Promise.reject(failedError);
           }
-          if (chunks.length > 0) {
-            return Promise.resolve({ value: chunks.shift()!, done: false });
+          const nextChunk = chunks.shift();
+          if (nextChunk !== undefined) {
+            return Promise.resolve({ value: nextChunk, done: false });
           }
           if (closed || cancelled) {
             return Promise.resolve({ value: undefined, done: true });
@@ -196,7 +228,7 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
     }
   };
 
-  const toResponse = (rawStatus: unknown): Response => {
+  const toResponse = (rawStatus: unknown): ProviderHttpResponseLike => {
     const status = normalizeResponseStatus(rawStatus);
     const ok = status >= 200 && status < 300;
     const text = async (): Promise<string> => {
@@ -231,7 +263,7 @@ function createPortStreamResponse(onCancel: () => void): PortStreamResponseHandl
       },
       text,
       json
-    } as unknown as Response;
+    };
   };
 
   return { enqueue, close, error, toResponse };
@@ -241,10 +273,10 @@ function openProviderStream(
   port: chrome.runtime.Port,
   payload: OffscreenProviderHttpPortMessage,
   signal?: AbortSignal | null
-): Promise<Response> {
+): Promise<ProviderHttpResponseLike> {
   const encoder = new TextEncoder();
 
-  return new Promise<Response>((resolve, reject) => {
+  return new Promise<ProviderHttpResponseLike>((resolve, reject) => {
     let settled = false;
     let streamDone = false;
     let ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -296,13 +328,10 @@ function openProviderStream(
     };
 
     port.onMessage.addListener((raw) => {
-      const reply = raw as OffscreenProviderHttpPortReply;
+      const reply = parsePortReply(raw);
       clearAckTimer();
-      if (reply?.accepted) {
-        return;
-      }
-      if (!reply?.ok) {
-        const message = reply?.error || "请求失败";
+      if (!reply.ok) {
+        const message = reply.error || "请求失败";
         if (settled) {
           failStream(message);
           return;
@@ -310,6 +339,9 @@ function openProviderStream(
         settled = true;
         releasePort();
         reject(new Error(message));
+        return;
+      }
+      if ("accepted" in reply && reply.accepted) {
         return;
       }
       if (!settled) {
@@ -320,11 +352,11 @@ function openProviderStream(
       if (streamDone) {
         return;
       }
-      if (reply.chunk) {
-        portStream.enqueue(encoder.encode(String(reply.chunk)));
+      if ("chunk" in reply && reply.chunk) {
+        portStream.enqueue(encoder.encode(reply.chunk));
         return;
       }
-      if (reply.done) {
+      if ("done" in reply && reply.done) {
         closeStream();
       }
     });
@@ -370,15 +402,14 @@ export function attachProviderHttpPort(
   });
 
   port.onMessage.addListener(async (rawMsg) => {
-    const message = rawMsg as OffscreenProviderHttpPortMessage;
-    if (!message || message.action !== "provider-http") {
+    if (!isProviderHttpPortMessage(rawMsg)) {
       return;
     }
-    safePostMessage(port, { ok: true, accepted: true });
+    safePostMessage(port, { ok: true, accepted: true } satisfies OffscreenProviderHttpPortReply);
     const controller = new AbortController();
     inflight.add(controller);
     try {
-      await forwardProviderRequest(port, message, controller, streamIdleTimeoutMs);
+      await forwardProviderRequest(port, rawMsg, controller, streamIdleTimeoutMs);
     } finally {
       inflight.delete(controller);
     }
@@ -459,7 +490,7 @@ async function forwardProviderRequest(
 ): Promise<void> {
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
-    safePostMessage(port, { ok: false, error: "请求地址不合法" });
+    safePostMessage(port, { ok: false, error: "请求地址不合法" } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   let resp: Response;
@@ -469,13 +500,13 @@ async function forwardProviderRequest(
       buildProviderFetchInit({ method: message.method, headers: message.headers, body: message.body }, controller.signal)
     );
   } catch (error) {
-    safePostMessage(port, { ok: false, error: errorText(error) });
+    safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
   }
-  safePostMessage(port, { ok: true, status: resp.status });
+  safePostMessage(port, { ok: true, status: resp.status } satisfies OffscreenProviderHttpPortReply);
   const body = resp.body;
   if (!body) {
-    safePostMessage(port, { ok: true, status: resp.status, done: true });
+    safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   const reader = body.getReader();
@@ -488,16 +519,16 @@ async function forwardProviderRequest(
       }
       const chunk = decoder.decode(value, { stream: true });
       if (chunk) {
-        safePostMessage(port, { ok: true, status: resp.status, chunk });
+        safePostMessage(port, { ok: true, status: resp.status, chunk } satisfies OffscreenProviderHttpPortReply);
       }
     }
     const tail = decoder.decode();
     if (tail) {
-      safePostMessage(port, { ok: true, status: resp.status, chunk: tail });
+      safePostMessage(port, { ok: true, status: resp.status, chunk: tail } satisfies OffscreenProviderHttpPortReply);
     }
   } catch (error) {
-    safePostMessage(port, { ok: false, error: errorText(error) });
+    safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
   }
-  safePostMessage(port, { ok: true, status: resp.status, done: true });
+  safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
 }

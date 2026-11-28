@@ -1,6 +1,12 @@
 import type { AudioStreamSource, PushedAudioSegment } from "../asr/offscreen-bridge.page.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { YOUTUBE_SABR_CHANNEL } from "./sabr-channel.js";
+import type {
+  SabrClientToWorkerMessage,
+  SabrClientToWorkerPayload,
+  SabrWorkerToClientMessage,
+  YoutubeAudioTrackProbePayload
+} from "./sabr-session.js";
 
 const PROBE_TIMEOUT_MS = 5000;
 const FIRST_SEGMENT_TIMEOUT_MS = 45_000;
@@ -16,29 +22,100 @@ function abortFrameError(): DOMException {
   return new DOMException("历史帧截取已中止", "AbortError");
 }
 
-function postSabrMessage(payload: Record<string, unknown>): void {
-  window.postMessage({ channel: YOUTUBE_SABR_CHANNEL, ...payload }, window.location.origin);
+function postSabrMessage(payload: SabrClientToWorkerPayload): void {
+  const message: SabrClientToWorkerMessage = { channel: YOUTUBE_SABR_CHANNEL, ...payload };
+  window.postMessage(message, window.location.origin);
 }
 
 function readSabrSessionMessage(
   event: MessageEvent,
   sessionId: string
-): Record<string, unknown> | null {
+): SabrWorkerToClientMessage | null {
   if (event.source !== window) return null;
-  const msg = event.data as Record<string, unknown> | null;
-  if (!msg || msg.channel !== YOUTUBE_SABR_CHANNEL || msg.sessionId !== sessionId) {
+  const raw: unknown = event.data;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const msg = raw as Record<string, unknown>;
+  if (msg.channel !== YOUTUBE_SABR_CHANNEL || msg.sessionId !== sessionId) {
     return null;
   }
-  return msg;
+  const type = msg.type;
+  if (type === "probe-result") {
+    if (msg.ok === true) {
+      return {
+        channel: YOUTUBE_SABR_CHANNEL,
+        type,
+        sessionId,
+        ok: true,
+        videoId: String(msg.videoId ?? ""),
+        audioTrackId: String(msg.audioTrackId ?? ""),
+        itag: Number(msg.itag) || 0,
+        hasSniffedTemplate: Boolean(msg.hasSniffedTemplate),
+        isLive: Boolean(msg.isLive),
+        isAdPlaying: Boolean(msg.isAdPlaying)
+      };
+    }
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      ok: false,
+      error: String(msg.error ?? "")
+    };
+  }
+  if (type === "init") {
+    if (!(msg.buffer instanceof ArrayBuffer)) return null;
+    return { channel: YOUTUBE_SABR_CHANNEL, type, sessionId, buffer: msg.buffer };
+  }
+  if (type === "segment") {
+    if (!(msg.buffer instanceof ArrayBuffer)) return null;
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      seq: Number(msg.seq) || 0,
+      buffer: msg.buffer
+    };
+  }
+  if (type === "end") {
+    return { channel: YOUTUBE_SABR_CHANNEL, type, sessionId };
+  }
+  if (type === "error" || type === "video-window-error") {
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      error: String(msg.error ?? ""),
+      ...(typeof msg.code === "string" ? { code: msg.code } : {})
+    };
+  }
+  if (type === "video-window-result") {
+    const mimeType = String(msg.mimeType || "").trim();
+    const durationMs = Math.max(0, Number(msg.durationMs) || 0);
+    const initSegment = msg.initSegment instanceof ArrayBuffer ? msg.initSegment : null;
+    const rawSegments = Array.isArray(msg.mediaSegments) ? msg.mediaSegments : [];
+    const mediaSegments = rawSegments.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer);
+    if (!initSegment) {
+      return {
+        channel: YOUTUBE_SABR_CHANNEL,
+        type: "video-window-error",
+        sessionId,
+        error: "YouTube 视频分片数据不完整"
+      };
+    }
+    return {
+      channel: YOUTUBE_SABR_CHANNEL,
+      type,
+      sessionId,
+      mimeType,
+      durationMs,
+      initSegment,
+      mediaSegments
+    };
+  }
+  return null;
 }
 
-export interface YoutubeAudioTrackProbeResult {
-  audioTrackId: string;
-  itag: number;
-  hasSniffedTemplate: boolean;
-  isLive: boolean;
-  isAdPlaying: boolean;
-}
+export type YoutubeAudioTrackProbeResult = Omit<YoutubeAudioTrackProbePayload, "videoId">;
 
 export interface YoutubeVideoWindowPayload {
   mimeType: string;
@@ -103,10 +180,10 @@ export async function probeYoutubeAudioTrack(
       }
       resolve({
         audioTrackId: sanitizeAudioTrackId(msg.audioTrackId),
-        itag: Number(msg.itag) || 0,
-        hasSniffedTemplate: Boolean(msg.hasSniffedTemplate),
-        isLive: Boolean(msg.isLive),
-        isAdPlaying: Boolean(msg.isAdPlaying)
+        itag: msg.itag,
+        hasSniffedTemplate: msg.hasSniffedTemplate,
+        isLive: msg.isLive,
+        isAdPlaying: msg.isAdPlaying
       });
     };
 
@@ -178,35 +255,41 @@ export function createYoutubeAudioStreamSource(options: {
     const onMessage = (event: MessageEvent) => {
       const msg = readSabrSessionMessage(event, sessionId);
       if (!msg) return;
-      const type = String(msg.type || "");
-      if (type === "init" && msg.buffer instanceof ArrayBuffer) {
-        receivedAny = true;
-        clearTimeout(firstSegmentTimer);
-        pushEvent({ kind: "segment", seg: { kind: "init", bytes: new Uint8Array(msg.buffer) } });
-        return;
-      }
-      if (type === "segment" && msg.buffer instanceof ArrayBuffer) {
-        receivedAny = true;
-        clearTimeout(firstSegmentTimer);
-        segmentCount += 1;
-        if (segmentCount === 1) {
-          onProgress?.("音频流采集与解码中…");
+      switch (msg.type) {
+        case "init":
+          receivedAny = true;
+          clearTimeout(firstSegmentTimer);
+          pushEvent({ kind: "segment", seg: { kind: "init", bytes: new Uint8Array(msg.buffer) } });
+          return;
+        case "segment":
+          receivedAny = true;
+          clearTimeout(firstSegmentTimer);
+          segmentCount += 1;
+          if (segmentCount === 1) {
+            onProgress?.("音频流采集与解码中…");
+          }
+          pushEvent({ kind: "segment", seg: { kind: "chunk", bytes: new Uint8Array(msg.buffer) } });
+          return;
+        case "end":
+          clearTimeout(firstSegmentTimer);
+          pushEvent({ kind: "end" });
+          return;
+        case "error":
+          clearTimeout(firstSegmentTimer);
+          pushEvent({
+            kind: "error",
+            error: msg.error || "YouTube 音频流采集失败",
+            ...(msg.code ? { code: msg.code } : {})
+          });
+          return;
+        case "probe-result":
+        case "video-window-result":
+        case "video-window-error":
+          return;
+        default: {
+          const _exhaustive: never = msg;
+          void _exhaustive;
         }
-        pushEvent({ kind: "segment", seg: { kind: "chunk", bytes: new Uint8Array(msg.buffer) } });
-        return;
-      }
-      if (type === "end") {
-        clearTimeout(firstSegmentTimer);
-        pushEvent({ kind: "end" });
-        return;
-      }
-      if (type === "error") {
-        clearTimeout(firstSegmentTimer);
-        pushEvent({
-          kind: "error",
-          error: String(msg.error || "YouTube 音频流采集失败"),
-          ...(typeof msg.code === "string" ? { code: msg.code } : {})
-        });
       }
     };
 
@@ -318,23 +401,34 @@ export async function fetchYoutubeVideoWindow(
     const onMessage = (event: MessageEvent) => {
       const msg = readSabrSessionMessage(event, sessionId);
       if (!msg) return;
-      if (msg.type === "video-window-error") {
-        fail(new Error(String(msg.error || "获取 YouTube 视频分片失败")), false);
-        return;
-      }
-      if (msg.type === "video-window-result") {
-        const mimeType = String(msg.mimeType || "").trim();
-        const durationMs = Math.max(0, Number(msg.durationMs) || 0);
-        const initSegment = msg.initSegment instanceof ArrayBuffer ? msg.initSegment : null;
-        const rawSegments = Array.isArray(msg.mediaSegments) ? msg.mediaSegments : [];
-        const mediaSegments = rawSegments.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer);
-        if (!mimeType || !initSegment || mediaSegments.length === 0) {
-          fail(new Error("YouTube 视频分片数据不完整"), false);
+      switch (msg.type) {
+        case "video-window-error":
+          fail(new Error(msg.error || "获取 YouTube 视频分片失败"), false);
           return;
+        case "video-window-result":
+          if (!msg.mimeType || msg.mediaSegments.length === 0) {
+            fail(new Error("YouTube 视频分片数据不完整"), false);
+            return;
+          }
+          settled = true;
+          cleanup();
+          resolve({
+            mimeType: msg.mimeType,
+            durationMs: msg.durationMs,
+            initSegment: msg.initSegment,
+            mediaSegments: msg.mediaSegments
+          });
+          return;
+        case "probe-result":
+        case "init":
+        case "segment":
+        case "end":
+        case "error":
+          return;
+        default: {
+          const _exhaustive: never = msg;
+          void _exhaustive;
         }
-        settled = true;
-        cleanup();
-        resolve({ mimeType, durationMs, initSegment, mediaSegments });
       }
     };
 

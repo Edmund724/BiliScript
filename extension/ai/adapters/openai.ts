@@ -1,4 +1,5 @@
 import { parseOpenAiUsage, parseSsePayload } from "../sse-parser.js";
+import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
@@ -80,7 +81,7 @@ export function parseToolArgs(rawArguments: string): { query: string } {
   return { query: rawArguments };
 }
 
-async function drainSseStream({ response, signal, onEvent }: { response: Response } & DrainContext): Promise<DrainResult> {
+async function drainSseStream({ response, signal, onEvent }: { response: ProviderHttpResponseLike } & DrainContext): Promise<DrainResult> {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -220,7 +221,7 @@ export const openaiAdapter: ProtocolAdapter = {
     return bodyText;
   },
 
-  async drainStream(response: Response, ctx: DrainContext): Promise<DrainResult> {
+  async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
     return drainSseStream({ response, signal: ctx.signal, onEvent: ctx.onEvent });
   },
 

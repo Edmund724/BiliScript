@@ -37,7 +37,7 @@ import { closeDetachedWindowHost } from "../reader/detached-window.js";
 import { detachReaderShell, exitReaderShell, redockReaderShell } from "../reader/shell.js";
 import { clearMirroredStyles, ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/style-injector.js";
 import { withReader } from "./reader-gate.js";
-import { reportTabIntent, subscribeUiCommand } from "../reader/reader-bus.js";
+import { reportTabIntent, subscribeUiCommand, type UiSettingsTarget } from "../reader/reader-bus.js";
 import { buildChatTabBodyHtml } from "../reader/chat-template.js";
 import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle-tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
@@ -245,7 +245,7 @@ export function openReaderSettingsPanel(): void {
 }
 
 function resolveSettingsTargetAction(
-  target: unknown
+  target: UiSettingsTarget | undefined
 ): ((mod: typeof import("./settings-panel.js")) => Promise<void>) | null {
   switch (target) {
     case "live":
@@ -257,12 +257,20 @@ function resolveSettingsTargetAction(
       return (mod) => mod.openNoteExportSettings();
     case "shortcuts":
       return (mod) => mod.openShortcutsSettings();
-    default:
+    case "asr":
+    case "agent":
+    case "agent-address":
+    case undefined:
       return null;
+    default: {
+      const _exhaustive: never = target;
+      void _exhaustive;
+      return null;
+    }
   }
 }
 
-function dispatchSettingsPanelTarget(target: unknown): void {
+function dispatchSettingsPanelTarget(target: UiSettingsTarget | undefined): void {
   const openTarget = resolveSettingsTargetAction(target);
   if (!openTarget) return;
   void import("./settings-panel.js")
@@ -270,40 +278,47 @@ function dispatchSettingsPanelTarget(target: unknown): void {
     .catch((error) => logWarn("[BILISCRIPT] open settings target failed", { target, error }));
 }
 
-subscribeUiCommand((name, payload) => {
-  if (name === "project-tab") {
-    const tab = (payload as { tab?: unknown } | null)?.tab;
-    if (!isReaderScriptTab(tab)) {
-      return;
-    }
-    setReaderScriptTab(tab);
-    return;
-  }
-  if (name === "open-settings") {
-    const target = (payload as { target?: unknown } | null)?.target;
-    const site =
-      state.clip.site === "youtube" || detectActiveSite() === "youtube"
-        ? "youtube"
-        : state.clip.site;
-    const siteCaps = getSiteCapabilities(site);
-    if (
-      (target === "live" || target === "gemini-key") &&
-      (!supportsLiveCompanion() || !siteCaps.supportsLiveCompanion)
-    ) {
-      return;
-    }
-    if (target === "asr") {
-      if (!siteCaps.supportsAsr) {
+subscribeUiCommand((...args) => {
+  switch (args[0]) {
+    case "project-tab": {
+      const tab = args[1]?.tab;
+      if (!isReaderScriptTab(tab)) {
         return;
       }
-      void beginReaderAsrSetupFlow();
+      setReaderScriptTab(tab);
       return;
     }
-    if ((target === "agent" || target === "agent-address") && !siteCaps.supportsAgentBridge) {
+    case "open-settings": {
+      const target = args[1]?.target;
+      const site =
+        state.clip.site === "youtube" || detectActiveSite() === "youtube"
+          ? "youtube"
+          : state.clip.site;
+      const siteCaps = getSiteCapabilities(site);
+      if (
+        (target === "live" || target === "gemini-key") &&
+        (!supportsLiveCompanion() || !siteCaps.supportsLiveCompanion)
+      ) {
+        return;
+      }
+      if (target === "asr") {
+        if (!siteCaps.supportsAsr) {
+          return;
+        }
+        void beginReaderAsrSetupFlow();
+        return;
+      }
+      if ((target === "agent" || target === "agent-address") && !siteCaps.supportsAgentBridge) {
+        return;
+      }
+      openReaderSettingsPanel();
+      dispatchSettingsPanelTarget(target);
       return;
     }
-    openReaderSettingsPanel();
-    dispatchSettingsPanelTarget(target);
+    default: {
+      const _exhaustive: never = args;
+      void _exhaustive;
+    }
   }
 });
 

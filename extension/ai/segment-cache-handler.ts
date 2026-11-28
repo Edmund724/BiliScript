@@ -9,7 +9,11 @@ import {
   loadStoredL1Index,
   segmentCacheKeyStringFields
 } from "./segment-cache.js";
-import type { SegmentCacheMessage, SegmentCacheResponse } from "../shared/messaging-protocol.js";
+import type {
+  SegmentCacheMessage,
+  SegmentCacheResponse,
+  SegmentCacheResponseMap
+} from "../shared/messaging-protocol.js";
 
 export interface SegmentCacheHandlerOptions {
   store?: SubtitleIdbStore;
@@ -28,11 +32,12 @@ export function createSegmentCacheHandler(
   let syncMaxBytesPromise: Promise<void> | null = null;
 
   async function ensureVideoCacheMaxBytesSynced(): Promise<void> {
-    if (maxBytesSynced || typeof options.resolveVideoCacheMaxBytes !== "function") return;
+    const resolveMaxBytes = options.resolveVideoCacheMaxBytes;
+    if (maxBytesSynced || typeof resolveMaxBytes !== "function") return;
     if (!syncMaxBytesPromise) {
       syncMaxBytesPromise = (async () => {
         try {
-          const bytes = await options.resolveVideoCacheMaxBytes!();
+          const bytes = await resolveMaxBytes();
           if (Number.isFinite(bytes) && bytes > 0) store.syncVideoCacheMaxBytes(bytes);
           maxBytesSynced = true;
         } catch {
@@ -44,7 +49,7 @@ export function createSegmentCacheHandler(
     await syncMaxBytesPromise;
   }
 
-  return defineStorageMessageFamily<SegmentCacheMessage, SegmentCacheResponse>({
+  return defineStorageMessageFamily<SegmentCacheMessage, SegmentCacheResponse, SegmentCacheResponseMap>({
     type: "segment-cache",
     unknownOpText: "不支持的段缓存操作：",
     ops: {

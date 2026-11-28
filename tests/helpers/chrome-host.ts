@@ -79,7 +79,7 @@ export function installChromeHost(options: ChromeHostOptions = {}): ChromeHost {
       map.set(key, { body, timestamp });
     },
     seedIndexEntry(family, bvid, cacheKey, ts = Date.now()) {
-      map.set(buildLruIndexEntryKey(family, bvid, cacheKey), { ts });
+      map.set(buildLruIndexEntryKey({ family, bvid, cacheKey }), { ts });
     },
     seedLegacyManifest(family, bvid, ts) {
       const manifest = (map.get(LRU_MANIFEST_STORAGE_KEY) ?? {}) as Record<string, Record<string, number>>;

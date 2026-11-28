@@ -51,13 +51,7 @@ export type ThinkingBlock =
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
 
-export interface ConversationSummaryAnchor {
-  text: string;
-  coveredMessageCount: number;
-  updatedAt: number;
-  coveredMessageIds?: string[];
-  boundaryHash?: string;
-}
+export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 
 export interface ChatMessage {
   role: ChatMessageRole;
@@ -91,14 +85,10 @@ export interface AiProvider {
   [key: string]: unknown;
 }
 
-export interface ProviderRequest {
-  baseUrl?: string;
-  apiKey?: string;
-  model?: string;
-  presetId?: string;
-  protocol?: AiProtocol;
-  sessionId?: string;
-}
+export type ProviderRequest = Pick<
+  AiProvider,
+  "baseUrl" | "apiKey" | "model" | "presetId" | "protocol" | "sessionId"
+>;
 
 export interface AiContext {
   site?: SiteId;

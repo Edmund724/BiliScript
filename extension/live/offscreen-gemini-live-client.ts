@@ -584,7 +584,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     }
 
     callbacks.markResponseEnded(turn.runId, turn.turnId);
-    callbacks.handleAudioDone(turn.runId, turn.turnId);
+    callbacks.handleAudioDone({ runId: turn.runId, turnId: turn.turnId });
     callbacks.finishActiveTurn(turn.runId, turn.turnId);
     callbacks.emitTranscript({
       kind: "response.ended",

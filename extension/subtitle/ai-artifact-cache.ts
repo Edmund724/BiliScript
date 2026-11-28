@@ -140,7 +140,7 @@ function readLegacyEnvelope<TValue>(
 }
 
 function legacyCleanupKeys(family: AiArtifactFamily, key: string, bvid: string): string[] {
-  return bvid ? [key, buildLruIndexEntryKey(family, bvid, key)] : [key];
+  return bvid ? [key, buildLruIndexEntryKey({ family, bvid, cacheKey: key })] : [key];
 }
 
 async function tryWriteArtifactToIdb(

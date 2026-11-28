@@ -392,6 +392,7 @@ export interface ConversationSummaryAnchor {
   coveredMessageCount: number;
   text?: string;
   summaryText?: string;
+  upToIndex?: number;
   updatedAt?: number;
   coveredMessageIds?: string[];
   boundaryHash?: string;
@@ -587,33 +588,39 @@ export function buildTranslatedTrackMapKey(
   return `${String(sourceTrackKey || "").trim()}->${String(targetLang || "").trim()}:${String(translationSig || "").trim()}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 export function sanitizeMonolingualItems(items: readonly unknown[]): SubtitleBodyItem[] {
   if (!Array.isArray(items)) return [];
   const result: SubtitleBodyItem[] = [];
   for (const raw of items) {
-    if (!raw || typeof raw !== "object") continue;
-    const c = raw as { from?: unknown; to?: unknown; content?: unknown; words?: unknown };
-    const content = String(c.content ?? "").trim();
+    if (!isPlainObject(raw)) continue;
+    const content = String(raw.content ?? "").trim();
     if (!content) continue;
-    const from = Number(c.from) || 0;
-    const to = Number(c.to) || from;
+    const from = Number(raw.from) || 0;
+    const to = Number(raw.to) || from;
     const item: SubtitleBodyItem = {
       from: Number.isFinite(from) ? from : 0,
       to: Number.isFinite(to) ? to : 0,
       content
     };
-    if (Array.isArray(c.words) && c.words.length > 0) {
+    if (Array.isArray(raw.words) && raw.words.length > 0) {
       const words: SubtitleWord[] = [];
-      for (const rw of c.words) {
-        if (!rw || typeof rw !== "object") continue;
-        const w = rw as Record<string, unknown>;
+      for (const rw of raw.words) {
+        if (!isPlainObject(rw)) continue;
         const out: SubtitleWord = {};
-        if (typeof w.word === "string") out.word = w.word;
-        if (typeof w.text === "string") out.text = w.text;
-        if (typeof w.start === "number" && Number.isFinite(w.start)) out.start = w.start;
-        if (typeof w.end === "number" && Number.isFinite(w.end)) out.end = w.end;
-        if (typeof w.startMs === "number" && Number.isFinite(w.startMs)) out.startMs = w.startMs;
-        if (typeof w.endMs === "number" && Number.isFinite(w.endMs)) out.endMs = w.endMs;
+        if (typeof rw.word === "string") out.word = rw.word;
+        if (typeof rw.text === "string") out.text = rw.text;
+        if (isFiniteNumber(rw.start)) out.start = rw.start;
+        if (isFiniteNumber(rw.end)) out.end = rw.end;
+        if (isFiniteNumber(rw.startMs)) out.startMs = rw.startMs;
+        if (isFiniteNumber(rw.endMs)) out.endMs = rw.endMs;
         words.push(out);
       }
       if (words.length > 0) item.words = words;
@@ -627,11 +634,10 @@ export function sanitizeTranslatedItems(items: readonly unknown[]): SubtitleBody
   if (!Array.isArray(items)) return [];
   const result: SubtitleBodyItem[] = [];
   for (const raw of items) {
-    if (!raw || typeof raw !== "object") continue;
-    const c = raw as { from?: unknown; to?: unknown; content?: unknown };
-    const from = Number(c.from);
-    const to = Number(c.to);
-    const content = String(c.content ?? "").trim();
+    if (!isPlainObject(raw)) continue;
+    const from = Number(raw.from);
+    const to = Number(raw.to);
+    const content = String(raw.content ?? "").trim();
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || !content) continue;
     result.push({ from, to, content });
   }
@@ -740,7 +746,13 @@ export async function chatImageBlobToBase64(blob: Blob): Promise<string> {
   if (typeof FileReader !== "undefined") {
     const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onload = () => {
+        if (reader.result instanceof ArrayBuffer) {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Failed to read Blob"));
+        }
+      };
       reader.onerror = () => reject(reader.error ?? new Error("Failed to read Blob"));
       reader.readAsArrayBuffer(blob);
     });
@@ -762,18 +774,17 @@ function createEmptyLedger(ts: number): VideoCacheLedgerRecord {
 }
 
 function normalizeLedger(raw: unknown, ts: number): VideoCacheLedgerRecord {
-  if (!raw || typeof raw !== "object") return createEmptyLedger(ts);
-  const o = raw as Partial<VideoCacheLedgerRecord>;
-  const subtitleBytes = Math.max(0, Number(o.subtitleBytes) || 0);
-  const artifactBytes = Math.max(0, Number(o.artifactBytes) || 0);
+  if (!isPlainObject(raw)) return createEmptyLedger(ts);
+  const subtitleBytes = Math.max(0, Number(raw.subtitleBytes) || 0);
+  const artifactBytes = Math.max(0, Number(raw.artifactBytes) || 0);
   return {
     key: VIDEO_CACHE_LEDGER_META_KEY,
-    totalBytes: Math.max(0, Number(o.totalBytes) || subtitleBytes + artifactBytes),
+    totalBytes: Math.max(0, Number(raw.totalBytes) || subtitleBytes + artifactBytes),
     subtitleBytes,
     artifactBytes,
-    pageCount: Math.max(0, Number(o.pageCount) || 0),
-    artifactCount: Math.max(0, Number(o.artifactCount) || 0),
-    updatedAt: Number(o.updatedAt) || ts
+    pageCount: Math.max(0, Number(raw.pageCount) || 0),
+    artifactCount: Math.max(0, Number(raw.artifactCount) || 0),
+    updatedAt: Number(raw.updatedAt) || ts
   };
 }
 
@@ -796,15 +807,14 @@ function applyLedgerDelta(
 }
 
 function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const c = raw as Partial<SubtitlePageHeaderRecord>;
-  const bvid = String(c.bvid || "").trim();
-  const cid = String(c.cid || "").trim();
-  const id = String(c.id || buildSubtitlePageId(bvid, cid)).trim();
+  if (!isPlainObject(raw)) return null;
+  const bvid = String(raw.bvid || "").trim();
+  const cid = String(raw.cid || "").trim();
+  const id = String(raw.id || buildSubtitlePageId(bvid, cid)).trim();
   if (!id || !bvid || !cid) return null;
   const trackIndex: Record<string, number> = {};
-  if (c.trackIndex && typeof c.trackIndex === "object" && !Array.isArray(c.trackIndex)) {
-    for (const [k, v] of Object.entries(c.trackIndex)) {
+  if (isPlainObject(raw.trackIndex)) {
+    for (const [k, v] of Object.entries(raw.trackIndex)) {
       const n = Number(v);
       if (k && Number.isFinite(n) && n >= 0) trackIndex[k] = n;
     }
@@ -814,21 +824,13 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
     bvid,
     cid,
     trackIndex,
-    estimatedBytes: Math.max(0, Number(c.estimatedBytes) || 0),
-    createdAt: Number(c.createdAt) || 0,
-    updatedAt: Number(c.updatedAt) || 0,
-    lastUsed: Number(c.lastUsed) || 0
+    estimatedBytes: Math.max(0, Number(raw.estimatedBytes) || 0),
+    createdAt: Number(raw.createdAt) || 0,
+    updatedAt: Number(raw.updatedAt) || 0,
+    lastUsed: Number(raw.lastUsed) || 0
   };
   if (header.estimatedBytes <= 0) header.estimatedBytes = estimatePageHeaderBytes(header);
   return header;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
 }
 
 function isSubtitleTrackStorageKind(value: unknown): value is SubtitleTrackStorageKind {
@@ -971,25 +973,24 @@ function assemblePageRecord(header: SubtitlePageHeaderRecord, tracks: readonly S
 }
 
 function normalizeAiArtifactRecord(raw: unknown): AiArtifactRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const c = raw as Partial<AiArtifactRecord>;
-  const key = String(c.key || "").trim();
-  if (!key || c.payload === undefined || c.payload === null) return null;
+  if (!isPlainObject(raw)) return null;
+  const key = String(raw.key || "").trim();
+  if (!key || raw.payload === undefined || raw.payload === null) return null;
   const parsed = parseAiArtifactKey(key);
-  const family = isAiArtifactFamily(c.family) ? c.family : parsed?.family;
-  const bvid = String(c.bvid ?? parsed?.bvid ?? "").trim();
-  const cid = String(c.cid ?? parsed?.cid ?? "").trim();
+  const family = isAiArtifactFamily(raw.family) ? raw.family : parsed?.family;
+  const bvid = String(raw.bvid ?? parsed?.bvid ?? "").trim();
+  const cid = String(raw.cid ?? parsed?.cid ?? "").trim();
   if (!family || !bvid) return null;
-  const createdAt = Number.isFinite(Number(c.createdAt)) ? Number(c.createdAt) : 0;
-  const updatedAt = Number.isFinite(Number(c.updatedAt)) ? Number(c.updatedAt) : createdAt;
-  const lastUsedAt = Number.isFinite(Number(c.lastUsedAt)) ? Number(c.lastUsedAt) : updatedAt;
+  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
+  const lastUsedAt = Number.isFinite(Number(raw.lastUsedAt)) ? Number(raw.lastUsedAt) : updatedAt;
   const record: AiArtifactRecord = {
     key,
     family,
     bvid,
     cid,
-    payload: c.payload,
-    estimatedBytes: Number(c.estimatedBytes) || 0,
+    payload: raw.payload,
+    estimatedBytes: Number(raw.estimatedBytes) || 0,
     createdAt,
     updatedAt,
     lastUsedAt
@@ -999,29 +1000,127 @@ function normalizeAiArtifactRecord(raw: unknown): AiArtifactRecord | null {
 }
 
 function normalizeStoredChatImage(raw: unknown): StoredChatImageRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const c = raw as Partial<StoredChatImageRecord> & { data?: unknown; dataUrl?: unknown };
-  const id = typeof c.id === "string" ? c.id.trim() : "";
-  const conversationId = typeof c.conversationId === "string" ? c.conversationId.trim() : "";
-  const mime = typeof c.mime === "string" ? c.mime.trim() : "";
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  const conversationId = typeof raw.conversationId === "string" ? raw.conversationId.trim() : "";
+  const mime = typeof raw.mime === "string" ? raw.mime.trim() : "";
   if (!id || !conversationId || !mime) return null;
   let blob: Blob | null = null;
-  if (isBlobLike(c.blob) && c.blob.size > 0) blob = c.blob;
-  else if (typeof c.data === "string" && c.data) blob = base64ToChatImageBlob(c.data, mime);
-  else if (typeof c.dataUrl === "string" && c.dataUrl) blob = base64ToChatImageBlob(c.dataUrl, mime);
+  if (isBlobLike(raw.blob) && raw.blob.size > 0) blob = raw.blob;
+  else if (typeof raw.data === "string" && raw.data) blob = base64ToChatImageBlob(raw.data, mime);
+  else if (typeof raw.dataUrl === "string" && raw.dataUrl) blob = base64ToChatImageBlob(raw.dataUrl, mime);
   if (!blob || blob.size === 0) return null;
-  const createdAt = Number.isFinite(Number(c.createdAt)) ? Number(c.createdAt) : 0;
-  const updatedAt = Number.isFinite(Number(c.updatedAt)) ? Number(c.updatedAt) : createdAt;
+  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
   return {
     id,
     conversationId,
-    bvid: typeof c.bvid === "string" ? c.bvid.trim() : "",
+    bvid: typeof raw.bvid === "string" ? raw.bvid.trim() : "",
     mime,
     blob,
     byteLength: blob.size,
     createdAt,
     updatedAt
   };
+}
+
+function normalizeConversationSummaryAnchor(raw: unknown): ConversationSummaryAnchor | null {
+  if (!isPlainObject(raw)) return null;
+  const coveredMessageCount = isFiniteNumber(raw.coveredMessageCount)
+    ? raw.coveredMessageCount
+    : isFiniteNumber(raw.upToIndex)
+      ? raw.upToIndex
+      : null;
+  if (coveredMessageCount === null) return null;
+  return {
+    coveredMessageCount,
+    ...(typeof raw.text === "string" ? { text: raw.text } : {}),
+    ...(typeof raw.summaryText === "string" ? { summaryText: raw.summaryText } : {}),
+    ...(isFiniteNumber(raw.upToIndex) ? { upToIndex: raw.upToIndex } : {}),
+    ...(isFiniteNumber(raw.updatedAt) ? { updatedAt: raw.updatedAt } : {}),
+    ...(Array.isArray(raw.coveredMessageIds) && raw.coveredMessageIds.every((id) => typeof id === "string")
+      ? { coveredMessageIds: [...raw.coveredMessageIds] }
+      : {}),
+    ...(typeof raw.boundaryHash === "string" ? { boundaryHash: raw.boundaryHash } : {})
+  };
+}
+
+const KNOWN_CONVERSATION_META_KEYS = new Set([
+  "id",
+  "kind",
+  "contextKey",
+  "site",
+  "bvid",
+  "cid",
+  "aid",
+  "title",
+  "contextTitle",
+  "contextUrl",
+  "isVideoContext",
+  "contextRef",
+  "createdAt",
+  "updatedAt",
+  "messageCount",
+  "recordCount",
+  "hasImages",
+  "transcriptMode"
+]);
+
+function normalizeConversationMetaRecord(raw: unknown): ConversationMetaRecord | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id || (raw.kind !== "chat" && raw.kind !== "live-text-tool")) return null;
+  const rest: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!KNOWN_CONVERSATION_META_KEYS.has(k)) rest[k] = v;
+  }
+  const createdAt = isFiniteNumber(raw.createdAt) ? raw.createdAt : 0;
+  const updatedAt = isFiniteNumber(raw.updatedAt) ? raw.updatedAt : createdAt;
+  return {
+    ...rest,
+    id,
+    kind: raw.kind,
+    contextKey: typeof raw.contextKey === "string" ? raw.contextKey : "",
+    ...(raw.site !== undefined ? { site: normalizeSiteId(raw.site) } : {}),
+    ...(typeof raw.bvid === "string" ? { bvid: raw.bvid } : {}),
+    ...(typeof raw.cid === "string" ? { cid: raw.cid } : {}),
+    ...(typeof raw.aid === "string" ? { aid: raw.aid } : {}),
+    title: typeof raw.title === "string" ? raw.title : "",
+    contextTitle: typeof raw.contextTitle === "string" ? raw.contextTitle : "",
+    contextUrl: typeof raw.contextUrl === "string" ? raw.contextUrl : "",
+    isVideoContext: raw.isVideoContext !== false,
+    contextRef: raw.contextRef ?? null,
+    createdAt,
+    updatedAt,
+    messageCount: isFiniteNumber(raw.messageCount) ? raw.messageCount : 0,
+    recordCount: isFiniteNumber(raw.recordCount) ? raw.recordCount : 0,
+    hasImages: raw.hasImages === true,
+    ...(raw.transcriptMode === "full" || raw.transcriptMode === "hybrid"
+      ? { transcriptMode: raw.transcriptMode }
+      : {})
+  };
+}
+
+function normalizeConversationMessagesRecord(raw: unknown): ConversationMessagesRecord | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id || !isFiniteNumber(raw.updatedAt)) return null;
+  if (raw.kind === "live-text-tool") {
+    if (!Array.isArray(raw.records)) return null;
+    return { id, kind: "live-text-tool", records: raw.records, updatedAt: raw.updatedAt };
+  }
+  if (raw.kind === "chat") {
+    if (!Array.isArray(raw.messages)) return null;
+    const summaryAnchor = normalizeConversationSummaryAnchor(raw.summaryAnchor);
+    return {
+      id,
+      kind: "chat",
+      messages: raw.messages,
+      ...(summaryAnchor ? { summaryAnchor } : {}),
+      updatedAt: raw.updatedAt
+    };
+  }
+  return null;
 }
 
 async function hydrateChatImageRecord(stored: StoredChatImageRecord | null): Promise<ChatImageRecord | null> {
@@ -1045,24 +1144,20 @@ async function hydrateChatImageRecord(stored: StoredChatImageRecord | null): Pro
 function splitConversationRecord(
   raw: unknown
 ): { meta: ConversationMetaRecord; body: ConversationMessagesRecord } | null {
-  if (!raw || typeof raw !== "object") return null;
-  const src = cloneValue(raw) as Record<string, unknown>;
+  if (!isPlainObject(raw)) return null;
+  const src = cloneValue(raw);
   const id = typeof src.id === "string" ? src.id.trim() : "";
   if (!id) return null;
   const createdAt = Number.isFinite(Number(src.createdAt)) ? Number(src.createdAt) : 0;
   const updatedAt = Number.isFinite(Number(src.updatedAt)) ? Number(src.updatedAt) : createdAt;
   const isLive = src.kind === "live-text-tool";
-  const ref = src.contextRef && typeof src.contextRef === "object" ? (src.contextRef as Record<string, unknown>) : null;
+  const ref = isPlainObject(src.contextRef) ? src.contextRef : null;
   const rawMessages = Array.isArray(src.messages) ? src.messages : [];
   const rawRecords = Array.isArray(src.records) ? src.records : [];
   const hasImages =
     !isLive &&
     rawMessages.some(
-      (msg) =>
-        Boolean(msg) &&
-        typeof msg === "object" &&
-        Array.isArray((msg as { images?: unknown }).images) &&
-        (msg as { images: unknown[] }).images.length > 0
+      (msg) => isPlainObject(msg) && Array.isArray(msg.images) && msg.images.length > 0
     );
 
   const rest: Record<string, unknown> = {};
@@ -1098,15 +1193,14 @@ function splitConversationRecord(
     ...(src.transcriptMode === "full" || src.transcriptMode === "hybrid" ? { transcriptMode: src.transcriptMode } : {})
   };
 
+  const summaryAnchor = isLive ? null : normalizeConversationSummaryAnchor(src.summaryAnchor);
   const body: ConversationMessagesRecord = isLive
     ? { id, kind: "live-text-tool", records: rawRecords, updatedAt }
     : {
         id,
         kind: "chat",
         messages: rawMessages,
-        ...(src.summaryAnchor && typeof src.summaryAnchor === "object"
-          ? { summaryAnchor: src.summaryAnchor as ConversationSummaryAnchor }
-          : {}),
+        ...(summaryAnchor ? { summaryAnchor } : {}),
         updatedAt
       };
   return { meta, body };
@@ -1150,17 +1244,28 @@ function compareEvictOrder(
   return a.lastUsed - b.lastUsed || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
 }
 
+function isNoteHighlightRecordItem(value: unknown): value is NoteHighlightRecordItem {
+  return (
+    isPlainObject(value) &&
+    typeof value.id === "string" &&
+    typeof value.text === "string" &&
+    (value.from === null || isFiniteNumber(value.from)) &&
+    (value.source === "subtitle" || value.source === "overview") &&
+    (value.subtitleIndex === undefined || isFiniteNumber(value.subtitleIndex)) &&
+    isFiniteNumber(value.createdAt)
+  );
+}
+
 function normalizeNoteHighlightBucket(raw: unknown): NoteHighlightBucketRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const c = raw as Partial<NoteHighlightBucketRecord>;
-  const videoKey = typeof c.videoKey === "string" ? c.videoKey.trim() : "";
+  if (!isPlainObject(raw)) return null;
+  const videoKey = typeof raw.videoKey === "string" ? raw.videoKey.trim() : "";
   if (!videoKey) return null;
   return {
     videoKey,
-    site: normalizeSiteId(c.site ?? (isEncodedYoutubeStorageBvid(videoKey) ? "youtube" : "bilibili")),
-    bvid: typeof c.bvid === "string" ? c.bvid.trim() : "",
-    updatedAt: Number.isFinite(Number(c.updatedAt)) ? Number(c.updatedAt) : 0,
-    items: Array.isArray(c.items) ? cloneValue(c.items) : []
+    site: normalizeSiteId(raw.site ?? (isEncodedYoutubeStorageBvid(videoKey) ? "youtube" : "bilibili")),
+    bvid: typeof raw.bvid === "string" ? raw.bvid.trim() : "",
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0,
+    items: Array.isArray(raw.items) ? raw.items.filter(isNoteHighlightRecordItem).map(cloneValue) : []
   };
 }
 
@@ -1535,16 +1640,22 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
     stores.set(name, store);
   }
 
-  const aiStore = stores.get(AI_ARTIFACTS_IDB_STORE)!;
+  const requireStore = (name: string): IDBObjectStore => {
+    const store = stores.get(name);
+    if (!store) throw new Error(`Missing object store ${name}`);
+    return store;
+  };
+
+  const aiStore = requireStore(AI_ARTIFACTS_IDB_STORE);
   if (aiStore.indexNames.contains(LEGACY_AI_ARTIFACTS_INDEX_FAMILY_LAST_USED) && typeof aiStore.deleteIndex === "function") {
     aiStore.deleteIndex(LEGACY_AI_ARTIFACTS_INDEX_FAMILY_LAST_USED);
   }
-  const chatImgStore = stores.get(CHAT_IMAGES_IDB_STORE)!;
+  const chatImgStore = requireStore(CHAT_IMAGES_IDB_STORE);
   if (chatImgStore.indexNames.contains(LEGACY_CHAT_IMAGES_INDEX_LAST_USED) && typeof chatImgStore.deleteIndex === "function") {
     chatImgStore.deleteIndex(LEGACY_CHAT_IMAGES_INDEX_LAST_USED);
   }
 
-  const metaStore = stores.get(STORE_META_IDB_STORE)!;
+  const metaStore = requireStore(STORE_META_IDB_STORE);
   const nowTs = Date.now();
   if (oldVersion === 0) {
     metaStore.put(createEmptyLedger(nowTs));
@@ -1571,17 +1682,17 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
     }
   };
 
-  const pagesStore = stores.get(SUBTITLE_IDB_STORE)!;
-  const tracksStore = stores.get(SUBTITLE_TRACKS_IDB_STORE)!;
+  const pagesStore = requireStore(SUBTITLE_IDB_STORE);
+  const tracksStore = requireStore(SUBTITLE_TRACKS_IDB_STORE);
   const pageReq = pagesStore.openCursor();
   pageReq.onsuccess = () => {
     const cursor = pageReq.result;
     if (!cursor) { finishLedgerScan(); return; }
-    const raw = cursor.value as Record<string, unknown>;
+    const raw = isPlainObject(cursor.value) ? cursor.value : null;
     const bvid = String(raw?.bvid || "").trim();
     const cid = String(raw?.cid || "").trim();
     const pageId = String(raw?.id || buildSubtitlePageId(bvid, cid)).trim();
-    if (pageId && bvid && cid) {
+    if (raw && pageId && bvid && cid) {
       const trackIndex: Record<string, number> = {};
       const fallbackUpdatedAt = Number(raw.updatedAt) || nowTs;
       for (const [tier, mapVal] of [
@@ -1589,8 +1700,8 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
         ["segmented", raw.segmentedTracks],
         ["translated", raw.translatedTracks]
       ] as const) {
-        if (!mapVal || typeof mapVal !== "object" || Array.isArray(mapVal)) continue;
-        for (const [k, trackVal] of Object.entries(mapVal as Record<string, unknown>)) {
+        if (!isPlainObject(mapVal)) continue;
+        for (const [k, trackVal] of Object.entries(mapVal)) {
           if (!k) continue;
           const row = buildMigratedTrackRow(pageId, tier, k, trackVal, fallbackUpdatedAt);
           if (!row) continue;
@@ -1644,8 +1755,8 @@ function migrateToV4OnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion: n
   };
 
   if (db.objectStoreNames.contains(LEGACY_CONVERSATIONS_IDB_STORE)) {
-    const convMetaStore = stores.get(CONVERSATION_META_IDB_STORE)!;
-    const convMsgStore = stores.get(CONVERSATION_MESSAGES_IDB_STORE)!;
+    const convMetaStore = requireStore(CONVERSATION_META_IDB_STORE);
+    const convMsgStore = requireStore(CONVERSATION_MESSAGES_IDB_STORE);
     const convReq = tx.objectStore(LEGACY_CONVERSATIONS_IDB_STORE).openCursor();
     convReq.onsuccess = () => {
       const cursor = convReq.result;
@@ -1711,7 +1822,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       const req = idbFactory.open(dbName, SUBTITLE_IDB_VERSION);
       req.onupgradeneeded = (ev) => {
         const oldVersion = Number(ev?.oldVersion) || 0;
-        if (oldVersion < SUBTITLE_IDB_VERSION) migrateToV4OnUpgrade(req.result, req.transaction!, oldVersion);
+        const upgradeTx = req.transaction;
+        if (oldVersion < SUBTITLE_IDB_VERSION && upgradeTx) {
+          migrateToV4OnUpgrade(req.result, upgradeTx, oldVersion);
+        }
       };
       req.onsuccess = () => {
         const db = req.result;
@@ -2651,9 +2765,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return withTx(CHAT_IMAGES_IDB_STORE, "readwrite", async (tx) => {
           const removed: string[] = [];
           await walkCursor(tx.objectStore(CHAT_IMAGES_IDB_STORE), undefined, (c) => {
-            const raw = c.value as { id?: unknown; conversationId?: unknown };
-            const id = typeof raw?.id === "string" ? raw.id.trim() : "";
-            const convId = typeof raw?.conversationId === "string" ? raw.conversationId.trim() : "";
+            if (!isPlainObject(c.value)) return;
+            const id = typeof c.value.id === "string" ? c.value.id.trim() : "";
+            const convId = typeof c.value.conversationId === "string" ? c.value.conversationId.trim() : "";
             if (id && (!convId || !validConvIds.has(convId) || (keepIds !== null && !keepIds.has(id)))) {
               c.delete();
               removed.push(id);
@@ -2716,8 +2830,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             idbReq(tx.objectStore(CONVERSATION_META_IDB_STORE).get(cleanId)),
             idbReq(tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).get(cleanId))
           ]);
-          return metaRaw && typeof metaRaw === "object"
-            ? assembleConversationRecord(metaRaw as ConversationMetaRecord, (bodyRaw as ConversationMessagesRecord | undefined) ?? null)
+          const meta = normalizeConversationMetaRecord(metaRaw);
+          return meta
+            ? assembleConversationRecord(meta, normalizeConversationMessagesRecord(bodyRaw))
             : null;
         });
       }),
@@ -2726,9 +2841,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(() =>
         withTx(CONVERSATION_META_IDB_STORE, "readonly", async (tx) =>
           sortByUpdatedDesc(
-            await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, (v) =>
-              v && typeof v === "object" ? (v as ConversationMetaRecord) : null
-            )
+            await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, normalizeConversationMetaRecord)
           )
         )
       ),
@@ -2737,13 +2850,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(() =>
         withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE], "readonly", async (tx) => {
           const metas = sortByUpdatedDesc(
-            await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, (v) =>
-              v && typeof v === "object" ? (v as ConversationMetaRecord) : null
-            )
+            await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, normalizeConversationMetaRecord)
           );
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           const bodies = await Promise.all(metas.map((m) => idbReq(msgStore.get(m.id))));
-          return metas.map((m, i) => assembleConversationRecord(m, (bodies[i] as ConversationMessagesRecord | undefined) ?? null));
+          return metas.map((m, i) => assembleConversationRecord(m, normalizeConversationMessagesRecord(bodies[i])));
         })
       ),
 
@@ -2812,7 +2923,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE], "readwrite", async (tx) => {
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
           const metas = sortByUpdatedDesc(
-            await collectCursor(metaStore, undefined, (v) => (v && typeof v === "object" ? (v as ConversationMetaRecord) : null))
+            await collectCursor(metaStore, undefined, normalizeConversationMetaRecord)
           );
           const chatMetas = metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND);
           if (!Number.isFinite(limit) || limit <= 0 || chatMetas.length <= limit) return { removedIds: [], keptCount: metas.length };
@@ -2869,11 +2980,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const activeImageIds = new Set<string>();
         if (split.body.kind === "chat") {
           for (const msg of split.body.messages) {
-            const imgs = (msg as { images?: unknown } | null)?.images;
-            if (!Array.isArray(imgs)) continue;
-            for (const entry of imgs) {
-              const ref = (entry as { idbRef?: unknown } | null)?.idbRef;
-              if (typeof ref === "string" && ref.trim()) activeImageIds.add(ref.trim());
+            if (!isPlainObject(msg) || !Array.isArray(msg.images)) continue;
+            for (const entry of msg.images) {
+              if (isPlainObject(entry) && typeof entry.idbRef === "string" && entry.idbRef.trim()) {
+                activeImageIds.add(entry.idbRef.trim());
+              }
             }
           }
         }
@@ -2889,7 +3000,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
             const explicitlyClearedAnchor = input?.conversation?.summaryAnchor === null;
             if (split.body.kind === "chat" && !explicitlyClearedAnchor) {
-              const prevBody = (await idbReq(msgStore.get(split.meta.id))) as ConversationMessagesRecord | undefined;
+              const prevBodyRaw: unknown = await idbReq(msgStore.get(split.meta.id));
+              const prevBody = normalizeConversationMessagesRecord(prevBodyRaw);
               if (prevBody?.kind === "chat" && prevBody.summaryAnchor) {
                 const covered = Number(prevBody.summaryAnchor.coveredMessageCount) || 0;
                 const incomingCovered = Number(split.body.summaryAnchor?.coveredMessageCount) || 0;
@@ -2902,8 +3014,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
                 ) {
                   let prefixMatches = true;
                   for (let i = 0; i < covered; i += 1) {
-                    const a = prevBody.messages[i] as { id?: unknown; role?: unknown; content?: unknown } | null;
-                    const b = split.body.messages[i] as { id?: unknown; role?: unknown; content?: unknown } | null;
+                    const rawA = prevBody.messages[i];
+                    const rawB = split.body.messages[i];
+                    const a = isPlainObject(rawA) ? rawA : null;
+                    const b = isPlainObject(rawB) ? rawB : null;
                     if (
                       a?.role !== b?.role ||
                       a?.content !== b?.content ||
@@ -2944,9 +3058,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             let prunedIds: string[] = [];
             if (split.meta.kind !== LIVE_TEXT_TOOL_HISTORY_KIND && Number.isFinite(limit) && limit > 0) {
               const metas = sortByUpdatedDesc(
-                await collectCursor(metaStore, undefined, (v) =>
-                  v && typeof v === "object" ? (v as ConversationMetaRecord) : null
-                )
+                await collectCursor(metaStore, undefined, normalizeConversationMetaRecord)
               );
               const chatMetas = metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND);
               if (chatMetas.length > limit) {
@@ -2967,8 +3079,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     upsertLiveTextToolItemAtomic: (input) =>
       enqueue(async () => {
         const record = normalizeLiveTextToolRecord(input?.record);
-        if (!record?.video) return { summary: null };
-        const id = `live:${record.video.bvid}:${record.video.cid}`;
+        const video = record?.video;
+        if (!record || !video) return { summary: null };
+        const id = `live:${video.bvid}:${video.cid}`;
         const cap = Math.max(1, Math.floor(Number(input?.maxRecordsPerVideo) || MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO));
         return withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE], "readwrite", async (tx) => {
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
@@ -2977,23 +3090,20 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             idbReq(metaStore.get(id)),
             idbReq(msgStore.get(id))
           ]);
-          const current =
-            existingMetaRaw && typeof existingMetaRaw === "object"
-              ? normalizeLiveTextToolHistoryEntry(
-                  assembleConversationRecord(
-                    existingMetaRaw as ConversationMetaRecord,
-                    (existingBodyRaw as ConversationMessagesRecord | undefined) ?? null
-                  )
-                )
-              : null;
+          const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
+          const current = existingMeta
+            ? normalizeLiveTextToolHistoryEntry(
+                assembleConversationRecord(existingMeta, normalizeConversationMessagesRecord(existingBodyRaw))
+              )
+            : null;
           const nextEntry = normalizeLiveTextToolHistoryEntry({
             ...(current || {}),
             id,
             kind: LIVE_TEXT_TOOL_HISTORY_KIND,
-            title: record.video!.title,
-            contextTitle: record.video!.title,
-            contextUrl: record.video!.url,
-            contextRef: record.video,
+            title: video.title,
+            contextTitle: video.title,
+            contextUrl: video.url,
+            contextRef: video,
             createdAt: current?.createdAt || record.startedAt,
             updatedAt: Math.max(Number(current?.updatedAt) || 0, record.endedAt || record.startedAt),
             messages: [],
@@ -3021,7 +3131,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         }
         return withTx(CONVERSATION_MESSAGES_IDB_STORE, "readwrite", async (tx) => {
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
-          const bodyRaw = (await idbReq(msgStore.get(cleanId))) as ConversationMessagesRecord | undefined;
+          const rawBody: unknown = await idbReq(msgStore.get(cleanId));
+          const bodyRaw = normalizeConversationMessagesRecord(rawBody);
           if (!bodyRaw || bodyRaw.kind !== "chat" || !Array.isArray(bodyRaw.messages)) {
             return { updated: false };
           }
@@ -3033,8 +3144,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           if (covered <= prevCount || bodyRaw.messages.length < covered) {
             return { updated: false, ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {}) };
           }
-          const nextAfterBoundary = covered < bodyRaw.messages.length ? (bodyRaw.messages[covered] as { role?: unknown } | null) : null;
-          const lastCoveredMsg = bodyRaw.messages[covered - 1] as { role?: unknown; tool_calls?: unknown } | null;
+          const rawNext = covered < bodyRaw.messages.length ? bodyRaw.messages[covered] : null;
+          const nextAfterBoundary = isPlainObject(rawNext) ? rawNext : null;
+          const rawLast = bodyRaw.messages[covered - 1];
+          const lastCoveredMsg = isPlainObject(rawLast) ? rawLast : null;
           if (
             (nextAfterBoundary && nextAfterBoundary.role !== "user") ||
             !lastCoveredMsg ||
@@ -3048,16 +3161,17 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               return { updated: false, ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {}) };
             }
             for (let i = 0; i < covered; i += 1) {
-              const msg = bodyRaw.messages[i] as { id?: unknown } | null;
-              const actualId = typeof msg?.id === "string" ? msg.id : "";
+              const msg = bodyRaw.messages[i];
+              const actualId = isPlainObject(msg) && typeof msg.id === "string" ? msg.id : "";
               if (actualId !== input.expectedCoveredMessageIds[i]) {
                 return { updated: false, ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {}) };
               }
             }
           }
           if (typeof input.expectedBoundaryContent === "string") {
-            const boundary = bodyRaw.messages[covered - 1] as { content?: unknown } | null;
-            if (String(boundary?.content ?? "") !== input.expectedBoundaryContent) {
+            const boundary = bodyRaw.messages[covered - 1];
+            const boundaryContent = isPlainObject(boundary) ? boundary.content : undefined;
+            if (String(boundaryContent ?? "") !== input.expectedBoundaryContent) {
               return { updated: false, ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {}) };
             }
           }
@@ -3181,17 +3295,17 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               if (!split) continue;
               if (failedInlineById.size > 0 && split.body.kind === "chat") {
                 for (const msg of split.body.messages) {
-                  const imgs = (msg as { images?: unknown } | null)?.images;
-                  if (!Array.isArray(imgs)) continue;
-                  for (let i = 0; i < imgs.length; i += 1) {
-                    const entry = imgs[i] as { idbRef?: unknown } | null;
-                    const ref = typeof entry?.idbRef === "string" ? entry.idbRef.trim() : "";
+                  if (!isPlainObject(msg) || !Array.isArray(msg.images)) continue;
+                  for (let i = 0; i < msg.images.length; i += 1) {
+                    const entry = msg.images[i];
+                    const ref = isPlainObject(entry) && typeof entry.idbRef === "string" ? entry.idbRef.trim() : "";
                     const fallback = ref ? failedInlineById.get(ref) : undefined;
-                    if (fallback) imgs[i] = { mime: fallback.mime, data: fallback.data };
+                    if (fallback) msg.images[i] = { mime: fallback.mime, data: fallback.data };
                   }
                 }
               }
-              const existingMeta = (await idbReq(metaStore.get(split.meta.id))) as ConversationMetaRecord | undefined;
+              const existingMetaRaw: unknown = await idbReq(metaStore.get(split.meta.id));
+              const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
               if (!existingMeta || split.meta.updatedAt > (Number(existingMeta.updatedAt) || 0)) {
                 metaStore.put(split.meta);
                 msgStore.put(split.body);
@@ -3263,10 +3377,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async (): Promise<T | null> => {
         const cleanKey = String(key || "").trim();
         if (!cleanKey) return null;
-        const raw = await withTx(STORE_META_IDB_STORE, "readonly", (tx) => idbReq(tx.objectStore(STORE_META_IDB_STORE).get(cleanKey)));
-        if (!raw || typeof raw !== "object") return null;
-        const obj = raw as StoreMetaRecord;
-        return ("value" in obj ? cloneValue(obj.value) : cloneValue(obj)) as T;
+        const raw: unknown = await withTx(STORE_META_IDB_STORE, "readonly", (tx) => idbReq(tx.objectStore(STORE_META_IDB_STORE).get(cleanKey)));
+        if (!isPlainObject(raw)) return null;
+        return ("value" in raw ? cloneValue(raw.value) : cloneValue(raw)) as T;
       }),
 
     putStoreMeta: (key, value) =>

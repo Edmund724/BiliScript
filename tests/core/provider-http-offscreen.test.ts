@@ -68,7 +68,7 @@ async function flushAsync(times = 3): Promise<void> {
   }
 }
 
-function rejectionOf(pending: Promise<Response>): Promise<Error> {
+function rejectionOf(pending: Promise<unknown>): Promise<Error> {
   return pending.then(
     () => new Error("预期失败但成功了"),
     (error: unknown) => error as Error

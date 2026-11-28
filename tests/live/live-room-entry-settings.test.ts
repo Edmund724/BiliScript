@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { LiveRoomSettingsDeps } from "../../extension/live/live-room-settings.js";
-import type { FullscreenLiveOverlayDeps } from "../../extension/live/fullscreen-live-overlay.js";
+import type { LiveOverlayBindingOptions } from "../../extension/live/live-overlay-binding.js";
 
-let overlayDeps: FullscreenLiveOverlayDeps;
+let overlayDeps: LiveOverlayBindingOptions;
 let settingsDeps: LiveRoomSettingsDeps;
 let controller: {
   refreshTarget: ReturnType<typeof vi.fn>;
@@ -60,7 +60,7 @@ beforeEach(() => {
     );
     return {
       ...actual,
-      createLiveOverlayBinding: vi.fn((deps: any) => {
+      createLiveOverlayBinding: vi.fn((deps: LiveOverlayBindingOptions = {}) => {
         overlayDeps = deps;
         return actual.createLiveOverlayBinding(deps);
       })

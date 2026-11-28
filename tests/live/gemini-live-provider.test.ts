@@ -19,7 +19,12 @@ const GEMINI_AI = {
   hasSavedKey: true
 };
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = {
+  type: string;
+  url?: string;
+  headers?: Record<string, string>;
+  [key: string]: unknown;
+};
 
 function installRuntime({
   aiProviders = [GEMINI_AI],
@@ -112,7 +117,7 @@ describe("Gemini Live 模型探针", () => {
       method: "GET"
     });
     expect(request?.headers).toMatchObject({ "x-goog-api-key": "shared-gemini-key" });
-    expect(request?.headers.Authorization).toBeUndefined();
+    expect(request?.headers?.Authorization).toBeUndefined();
   });
 
   it("凭据未就绪时返回对应提示且不发模型请求", async () => {

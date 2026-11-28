@@ -14,7 +14,7 @@ import { noteUsageSample } from "./usage-stats.js";
 import type { ChatToolDefinition, DrainResult } from "./protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
-import type { ProviderTransport } from "../core/provider-http-shared.js";
+import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
 
 interface OverflowError extends Error {
   overflow: true;
@@ -106,7 +106,7 @@ export interface ChatCompletionInput {
   onRetry?: (payload: RetryPayload) => void;
   onStreamReset?: () => void;
   retryDelayMs?: number;
-  fetchImpl?: ProviderTransport;
+  fetchImpl?: ProviderStreamTransport;
 }
 
 export function validateProviderBasics(
@@ -211,7 +211,7 @@ export async function chatCompletion({
     return extracted ? `[${adapter.protocol}] ${extracted}`.slice(0, 200) : "";
   };
 
-  const sendOnce = async (): Promise<{ response: Response; bodyText: string }> => {
+  const sendOnce = async (): Promise<{ response: ProviderHttpResponseLike; bodyText: string }> => {
     let sentBudget = effectiveMaxTokens;
     let retreatedTo: number | null = null;
     for (;;) {
@@ -253,7 +253,7 @@ export async function chatCompletion({
       lastFailure = null;
     }
 
-    let response: Response;
+    let response: ProviderHttpResponseLike;
     let bodyText = "";
     try {
       ({ response, bodyText } = await sendOnce());

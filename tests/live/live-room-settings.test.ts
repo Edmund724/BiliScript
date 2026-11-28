@@ -43,13 +43,18 @@ beforeEach(() => {
   aiProviders = [];
   aiProviderKeys = {};
   installDialogMethods();
-  vi.mocked(chrome.runtime.sendMessage).mockImplementation((message: any, callback?: (response: unknown) => void) => {
+  vi.mocked(chrome.runtime.sendMessage).mockImplementation((rawMessage: unknown, callback?: (response: unknown) => void) => {
+    const message = rawMessage as {
+      type?: string;
+      providerId?: string;
+      providers?: Array<Record<string, unknown>>;
+    } | null;
     const type = message?.type;
     if (type === "live-providers-list") callback?.({ ok: true, providers: liveProviders });
     else if (type === "ai-providers-list") callback?.({ ok: true, providers: aiProviders });
-    else if (type === "get-ai-provider-key") callback?.({ ok: true, apiKey: aiProviderKeys[message.providerId] || "" });
+    else if (type === "get-ai-provider-key") callback?.({ ok: true, apiKey: aiProviderKeys[String(message?.providerId || "")] || "" });
     else if (type === "ai-providers-save") {
-      const saved = message.providers.map((provider: Record<string, unknown>) => {
+      const saved = (message?.providers ?? []).map((provider) => {
         const id = String(provider.id || "");
         const apiKey = String(provider.apiKey || "");
         if (apiKey) aiProviderKeys[id] = apiKey;
@@ -263,7 +268,8 @@ describe("直播间伴看设置", () => {
     if (!keyInput) throw new Error("缺少 API Key 输入框");
     keyInput.value = "AIza-draft-secret";
     keyInput.dispatchEvent(new Event("input", { bubbles: true }));
-    vi.mocked(chrome.runtime.sendMessage).mockImplementation((message: any, callback?: (response: unknown) => void) => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation((rawMessage: unknown, callback?: (response: unknown) => void) => {
+      const message = rawMessage as { type?: string } | null;
       if (message?.type === "ai-providers-save") {
         callback?.({ ok: false, error: "存储不可用" });
         return undefined;
@@ -321,7 +327,8 @@ describe("直播间伴看设置", () => {
     const providersResponse = new Promise<unknown>((resolve) => {
       resolveProviders = resolve;
     });
-    vi.mocked(chrome.runtime.sendMessage).mockImplementation((message: any, callback?: (response: unknown) => void) => {
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation((rawMessage: unknown, callback?: (response: unknown) => void) => {
+      const message = rawMessage as { type?: string } | null;
       if (message?.type === "live-providers-list") {
         void providersResponse.then(callback);
         return undefined;

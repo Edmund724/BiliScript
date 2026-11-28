@@ -21,10 +21,12 @@ import {
   writeUmpVarint
 } from "../../extension/youtube/sabr-protocol.js";
 import {
+  parseSabrPlayerResponse,
   probeYoutubeSabrAudioTrack,
   runYoutubeSabrAudioSession,
   runYoutubeSabrVideoWindow,
   type SabrAudioSessionEvent,
+  type SabrPlayerResponse,
   type SabrSessionHost
 } from "../../extension/youtube/sabr-session.js";
 import type { SniffedSabrTemplate } from "../../extension/youtube/sabr-sniffer.main.js";
@@ -120,8 +122,8 @@ function defaultTemplateBody(): Uint8Array {
   });
 }
 
-function defaultPlayerResponse(videoId = "dQw4w9WgXcQ", overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
+function defaultPlayerResponse(videoId = "dQw4w9WgXcQ", overrides: Record<string, unknown> = {}): SabrPlayerResponse {
+  return parseSabrPlayerResponse({
     videoDetails: { videoId, isLive: false },
     streamingData: {
       serverAbrStreamingUrl: "https://rr1---sn-abc.googlevideo.com/videoplayback?expire=9999999999",
@@ -154,7 +156,7 @@ function defaultPlayerResponse(videoId = "dQw4w9WgXcQ", overrides: Record<string
       }
     },
     ...overrides
-  };
+  })!;
 }
 
 function makeSniffedTemplate(videoId = "dQw4w9WgXcQ"): SniffedSabrTemplate {

@@ -16,6 +16,20 @@ import type {
   MossLiveTranscriptEvent
 } from "../../extension/live/moss-live-protocol.js";
 
+interface WireJsonFrame {
+  type?: string;
+  action?: string;
+  session?: {
+    instructions?: string;
+    [key: string]: unknown;
+  };
+  setup?: {
+    sessionResumption?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 class FakeWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
@@ -53,10 +67,10 @@ class FakeWebSocket {
     this.onmessage?.({ data });
   }
 
-  jsonFrames(): any[] {
+  jsonFrames(): WireJsonFrame[] {
     return this.sentData
       .filter((data): data is string => typeof data === "string")
-      .map((data) => JSON.parse(data));
+      .map((data) => JSON.parse(data) as WireJsonFrame);
   }
 }
 
@@ -84,7 +98,10 @@ class FakeWireAdapter implements LiveWireProtocolAdapter {
 
   handleIncomingData(data: unknown, callbacks: LiveWireRuntimeCallbacks): void {
     this.callbacks = callbacks;
-    const msg = typeof data === "string" ? JSON.parse(data) : (data as Record<string, any>);
+    const msg = (typeof data === "string" ? JSON.parse(data) : data) as {
+      type?: string;
+      sessionId?: string;
+    };
     if (msg.type === "ready") {
       callbacks.completeHandshake({
         sessionId: msg.sessionId,
@@ -259,7 +276,7 @@ describe("OffscreenLiveSessionRuntime + FakeWireAdapter seam contract", () => {
   });
 
   it("silences local playback gain on set_output_muted without touching WebSocket or saved volume and restores on unmute", () => {
-    const gainNode = { gain: { value: 1 }, connect: vi.fn() };
+    const gainNode = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
     const fakeAudioCtx = {
       state: "running",
       currentTime: 0,
@@ -267,6 +284,8 @@ describe("OffscreenLiveSessionRuntime + FakeWireAdapter seam contract", () => {
       createGain: () => gainNode,
       createBuffer: (_channels: number, length: number, sampleRate: number) => ({
         duration: length / sampleRate,
+        length,
+        sampleRate,
         getChannelData: () => new Float32Array(length)
       }),
       createBufferSource: () => ({
@@ -274,16 +293,18 @@ describe("OffscreenLiveSessionRuntime + FakeWireAdapter seam contract", () => {
         playbackRate: { value: 1 },
         onended: null,
         connect: vi.fn(),
+        disconnect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn()
       }),
-      resume: vi.fn(async () => {})
+      resume: vi.fn(async () => {}),
+      close: vi.fn(async () => {})
     };
     const adapter = new FakeWireAdapter();
     const events: MossLiveServerEvent[] = [];
     const runtime = new OffscreenLiveSessionRuntime(adapter, {
       videoContext: sampleContext,
-      createAudioContext: () => fakeAudioCtx as any,
+      createAudioContext: () => fakeAudioCtx,
       onEvent: (ev) => events.push(ev)
     });
 
@@ -291,7 +312,7 @@ describe("OffscreenLiveSessionRuntime + FakeWireAdapter seam contract", () => {
     const ws = FakeWebSocket.instances[0];
     ws.simulateOpen();
     ws.simulateMessage(JSON.stringify({ type: "ready", sessionId: "mute-sess" }));
-    adapter.callbacks!.enqueueAudioContext("c1", "r1", "t1");
+    adapter.callbacks!.enqueueAudioContext({ chunkId: "c1", runId: "r1", turnId: "t1" });
     adapter.callbacks!.enqueueAudioFrame(new Uint8Array(64).buffer);
     expect(gainNode.gain.value).toBe(0.75);
 
@@ -371,7 +392,7 @@ describe("Unified runtime behavior across Gemini and MOSS", () => {
     client.connect();
     const ws1 = FakeWebSocket.instances[0];
     ws1.simulateOpen();
-    expect(ws1.jsonFrames()[0].setup.sessionResumption).toEqual({});
+    expect(ws1.jsonFrames()[0].setup?.sessionResumption).toEqual({});
 
     ws1.simulateMessage(JSON.stringify({ setupComplete: {} }));
     ws1.simulateMessage(
@@ -401,7 +422,7 @@ describe("Unified runtime behavior across Gemini and MOSS", () => {
     const ws2 = FakeWebSocket.instances[1];
     expect(ws2).toBeDefined();
     ws2.simulateOpen();
-    expect(ws2.jsonFrames()[0].setup.sessionResumption).toEqual({
+    expect(ws2.jsonFrames()[0].setup?.sessionResumption).toEqual({
       handle: "gemini-resume-token-42"
     });
 
@@ -446,7 +467,7 @@ describe("Unified runtime behavior across Gemini and MOSS", () => {
     expect(client.isSpeaking()).toBe(false);
     const contextFrames = ws.jsonFrames().filter((frame) => frame.action === "session.update");
     expect(contextFrames).toHaveLength(1);
-    expect(contextFrames[0].session.instructions).toContain("CID：99");
+    expect(contextFrames[0].session?.instructions).toContain("CID：99");
 
     ws.simulateMessage(JSON.stringify({
       action: "output.transcript.updated",

@@ -186,7 +186,8 @@ describe("直播间伴看开关按钮", () => {
       document.body.appendChild(host);
 
       const originalSendMessage = chrome.runtime.sendMessage;
-      vi.mocked(chrome.runtime.sendMessage).mockImplementation((message: any, callback?: (resp: unknown) => void) => {
+      vi.mocked(chrome.runtime.sendMessage).mockImplementation((rawMessage: unknown, callback?: (resp: unknown) => void) => {
+        const message = rawMessage as { type?: string } | null;
         if (message?.type === "live-session-prepare") {
           return undefined;
         }

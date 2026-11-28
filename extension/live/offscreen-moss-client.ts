@@ -223,11 +223,15 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
         break;
 
       case "audio.context":
-        callbacks.enqueueAudioContext(parsed.chunkId, parsed.runId, parsed.turnId);
+        callbacks.enqueueAudioContext({
+          chunkId: parsed.chunkId,
+          runId: parsed.runId,
+          turnId: parsed.turnId
+        });
         break;
 
       case "audio.done":
-        callbacks.handleAudioDone(parsed.runId, parsed.turnId);
+        callbacks.handleAudioDone({ runId: parsed.runId, turnId: parsed.turnId });
         break;
 
       case "audio.stop":
@@ -247,7 +251,7 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
         break;
 
       case "tool.call":
-        callbacks.startPageToolCall(parsed.call, "", "");
+        callbacks.startPageToolCall({ call: parsed.call, runId: "", turnId: "" });
         break;
 
       case "function_call.done":

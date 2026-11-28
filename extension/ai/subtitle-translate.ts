@@ -1,5 +1,5 @@
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
-import type { ProviderTransport } from "../core/provider-http-shared.js";
+import type { ProviderStreamTransport } from "../core/provider-http-shared.js";
 import {
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   type LiveInterpretTargetLang
@@ -124,7 +124,7 @@ export interface SubtitleTranslateRequestInput {
   retries?: number;
   signal?: AbortSignal | null;
   maxTokens?: number | null;
-  fetchImpl?: ProviderTransport;
+  fetchImpl?: ProviderStreamTransport;
   onEvent?: ChatCompletionInput["onEvent"];
   onStreamReset?: ChatCompletionInput["onStreamReset"];
   thinkingLevel?: unknown;
@@ -325,7 +325,7 @@ export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptCont
   signal?: AbortSignal | null;
   fallbackToOriginal?: boolean;
   chatCompletionFn?: typeof chatCompletion;
-  fetchImpl?: ProviderTransport;
+  fetchImpl?: ProviderStreamTransport;
   indexTranslateOptions?: Omit<IndexTranslateRetryOptions, "signal" | "onRetry"> & {
     limiter?: IndexTranslateRateLimiter;
   };
@@ -382,7 +382,7 @@ async function invokeSingleTranslationAttempt(args: {
   stream: boolean;
   retries?: number;
   signal?: AbortSignal | null;
-  fetchImpl: ProviderTransport;
+  fetchImpl: ProviderStreamTransport;
   chatCompletionFn: typeof chatCompletion;
   onDelta?: (delta: string) => void;
   onStreamReset?: () => void;
@@ -459,7 +459,7 @@ interface TranslationExecutionContext {
   resolved: SubtitleTranslateProviderResolution;
   stream?: boolean;
   signal?: AbortSignal | null;
-  fetchImpl: ProviderTransport;
+  fetchImpl: ProviderStreamTransport;
   chatCompletionFn: typeof chatCompletion;
   indexTranslateOptions?: TranslateSubtitleItemsInput["indexTranslateOptions"];
 }
@@ -476,7 +476,7 @@ async function runStreamWithFallback(
     messages: ChatMessage[];
     stream: boolean;
     signal?: AbortSignal | null;
-    fetchImpl: ProviderTransport;
+    fetchImpl: ProviderStreamTransport;
     chatCompletionFn: typeof chatCompletion;
     onDelta?: (delta: string) => void;
     onStreamReset?: () => void;

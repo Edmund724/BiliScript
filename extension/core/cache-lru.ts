@@ -2,7 +2,13 @@ import { logWarn } from "../shared/logging.js";
 
 export const LRU_MANIFEST_STORAGE_KEY = "biliscript_cache_lru_index";
 const LRU_INDEX_ENTRY_PREFIX = "biliscript_cache_lru_index:";
-export function buildLruIndexEntryKey(family: string, bvid: string, cacheKey: string): string {
+export interface LruIndexEntryKeyArgs {
+  family: string;
+  bvid: string;
+  cacheKey: string;
+}
+
+export function buildLruIndexEntryKey({ family, bvid, cacheKey }: LruIndexEntryKeyArgs): string {
   return `${LRU_INDEX_ENTRY_PREFIX}${family}:${bvid}:${cacheKey}`;
 }
 export const CACHE_FAMILIES = [
@@ -175,10 +181,20 @@ function mergeManifestWrites(manifest: LruManifest, writes: Array<{ family: stri
 
 let indexFallbackWarned = false;
 
-export async function readFamilyKeys(family: string, bvid: string, keyPrefix = ""): Promise<string[] | null> {
+export interface ReadFamilyKeysArgs {
+  family: string;
+  bvid: string;
+  keyPrefix?: string;
+}
+
+export async function readFamilyKeys({
+  family,
+  bvid,
+  keyPrefix = ""
+}: ReadFamilyKeysArgs): Promise<string[] | null> {
   let keys: string[];
   try {
-    const entryPrefix = buildLruIndexEntryKey(family, bvid, "");
+    const entryPrefix = buildLruIndexEntryKey({ family, bvid, cacheKey: "" });
     const matchedIndexKeys = await listStorageKeysByPrefix(entryPrefix);
     keys = matchedIndexKeys
       .map((storageKey) => storageKey.slice(entryPrefix.length))
@@ -209,7 +225,7 @@ async function recordCacheWrites(
     const entries: Record<string, { ts: number }> = {};
     for (const key of new Set(Array.isArray(write.cacheKeys) ? write.cacheKeys : [])) {
       if (key) {
-        entries[buildLruIndexEntryKey(write.family, write.bvid, key)] = { ts: timestamp };
+        entries[buildLruIndexEntryKey({ family: write.family, bvid: write.bvid, cacheKey: key })] = { ts: timestamp };
       }
     }
     Object.assign(items, entries);
@@ -358,7 +374,7 @@ export async function pruneToRecentVideos(
         if (keepSet.has(bvid)) {
           continue;
         }
-        const entryPrefix = buildLruIndexEntryKey(family, bvid, "");
+        const entryPrefix = buildLruIndexEntryKey({ family, bvid, cacheKey: "" });
         for (const storageKey of allKeys) {
           if (storageKey.startsWith(entryPrefix)) {
             keysToRemove.push(storageKey);

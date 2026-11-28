@@ -123,9 +123,10 @@ describe("壳命令 project-tab（纯 DOM 投影）", () => {
     m.requestUiCommand("project-tab", { tab: "overview" });
     expectTabActive("Overview", true);
 
-    m.requestUiCommand("project-tab", { tab: "ghost" });
-    m.requestUiCommand("project-tab", {});
-    m.requestUiCommand("project-tab", null);
+    const sendRawUiCommand = m.requestUiCommand as (...args: unknown[]) => void;
+    sendRawUiCommand("project-tab", { tab: "ghost" });
+    sendRawUiCommand("project-tab", {});
+    sendRawUiCommand("project-tab", null);
 
     expectTabActive("Overview", true);
     expect(m.ensureReaderChatTab).not.toHaveBeenCalled();
@@ -133,8 +134,9 @@ describe("壳命令 project-tab（纯 DOM 投影）", () => {
   });
 
   it("旧命令已退役：set-tab / set-tab:chat 不再动投影，也不激活二级链路", () => {
-    m.requestUiCommand("set-tab", { tab: "overview" });
-    m.requestUiCommand("set-tab:chat", { consumeIntent: false });
+    const sendRawUiCommand = m.requestUiCommand as (...args: unknown[]) => void;
+    sendRawUiCommand("set-tab", { tab: "overview" });
+    sendRawUiCommand("set-tab:chat", { consumeIntent: false });
 
     expectTabActive("Subtitle", true);
     expectTabActive("Overview", false);
