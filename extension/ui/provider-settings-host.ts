@@ -281,7 +281,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   }
 
   const familyRows = createProviderFamilyRows({
-    getConfirmMountHost: options.getEditorMountHost,
+    ...(options.getEditorMountHost !== undefined ? { getConfirmMountHost: options.getEditorMountHost } : {}),
     onRowEdit: (kind, providerId) => void openEditor({ kind, providerId }),
     onRowDelete: (kind, target) => deleteProviderWithStatus(kind, target)
   });
@@ -750,7 +750,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       editor.openProviderEditor({
         kind: request.kind,
         item,
-        presetId: request.presetId,
+        ...(request.presetId !== undefined ? { presetId: request.presetId } : {}),
         presets: presetsForKind(request.kind),
         ...(mountHost ? { mountHost } : {}),
         onSave: modalOnSave,

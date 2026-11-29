@@ -170,8 +170,7 @@ function alignEquationAtEquals(container: Element): void {
   const children = Array.from(mrow.children);
   let eqIndex = -1;
   let depth = 0;
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i];
+  for (const [i, child] of children.entries()) {
     if (depth === 0 && child.tagName.toLowerCase() === "mo" && child.textContent?.trim() === "=") {
       eqIndex = i;
       break;
@@ -189,8 +188,7 @@ function alignEquationAtEquals(container: Element): void {
   const rhsTerms: Element[][] = [];
   let currentTerm: Element[] = [];
   depth = 0;
-  for (let i = eqIndex + 1; i < children.length; i++) {
-    const child = children[i];
+  for (const child of children.slice(eqIndex + 1)) {
     if (depth === 0 && currentTerm.length > 0 && isTopLevelBinaryOp(child)) {
       rhsTerms.push(currentTerm);
       currentTerm = [child];

@@ -179,7 +179,11 @@ function findClosestSubtitleArrayPos(items: ReadingSubtitleItem[], seconds: numb
   let best = 0;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
-    if (items[mid].from <= seconds) {
+    const midItem = items[mid];
+    if (!midItem) {
+      break;
+    }
+    if (midItem.from <= seconds) {
       best = mid;
       lo = mid + 1;
     } else {
@@ -264,14 +268,18 @@ function projectReadingSubtitleList(): void {
     const firstEnd = Math.min(subtitleItems.length, minFirstBatch);
     let firstHtml = "";
     for (let i = 0; i < firstEnd; i += 1) {
-      firstHtml += buildReadingSubtitleItemHtml(subtitleItems[i], withHours);
+      const item = subtitleItems[i];
+      if (item) {
+        firstHtml += buildReadingSubtitleItemHtml(item, withHours);
+      }
     }
     subtitleList.innerHTML = firstHtml;
     indexSubtitleItems(subtitleList, subtitleList.children);
     applySubtitleHighlightsToList(subtitleList);
     void refreshSubtitleHighlightsFromStore();
-    if (scrollAnchor && anchorPos >= 0 && anchorPos < firstEnd) {
-      restoreSubtitleScrollAnchor(subtitleList, scrollAnchor, subtitleItems[anchorPos]);
+    const anchorItem = anchorPos >= 0 && anchorPos < firstEnd ? subtitleItems[anchorPos] : undefined;
+    if (scrollAnchor && anchorItem) {
+      restoreSubtitleScrollAnchor(subtitleList, scrollAnchor, anchorItem);
     }
     subtitleScrollFollow.guardLayoutReset();
     calibrateReadingSubtitleItemEstimate(subtitleList, {

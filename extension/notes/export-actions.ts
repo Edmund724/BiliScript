@@ -91,7 +91,10 @@ function resolveEffectiveNoteInput(
         : fallbackToLatestFrames
           ? getLatestCapturedFrames()
           : undefined;
-  return { aiNoteMarkdown, capturedFrames };
+  return {
+    ...(aiNoteMarkdown !== undefined ? { aiNoteMarkdown } : {}),
+    ...(capturedFrames !== undefined ? { capturedFrames } : {})
+  };
 }
 
 async function renderCurrentVideoNoteWithSettings(
@@ -110,6 +113,7 @@ async function renderCurrentVideoNoteWithSettings(
   const resolvedInput = resolveEffectiveNoteInput(options, fallbackToLatestFrames);
   const cleanedAiNote =
     resolvedInput.aiNoteMarkdown !== undefined ? stripThinkBlocks(resolvedInput.aiNoteMarkdown) : "";
+  const secondaryFor = createSecondaryLineResolver();
 
   const variables = buildNoteTemplateVariables({
     meta: {
@@ -125,7 +129,7 @@ async function renderCurrentVideoNoteWithSettings(
     },
     body: clip.subtitleBody,
     settings,
-    secondaryFor: createSecondaryLineResolver(),
+    ...(secondaryFor !== undefined ? { secondaryFor } : {}),
     overview: analysis
       ? {
           summary: analysis.summary,
@@ -146,7 +150,9 @@ async function renderCurrentVideoNoteWithSettings(
       cid: clip.cid,
       pageUrl,
       includeKeyframes: Boolean(settings.noteIncludeKeyframes),
-      capturedFrames: resolvedInput.capturedFrames
+      ...(resolvedInput.capturedFrames !== undefined
+        ? { capturedFrames: resolvedInput.capturedFrames }
+        : {})
     });
   }
   if (markdown && options?.linkifyTimestamps) {
@@ -326,10 +332,12 @@ export async function dispatchNoteExport(
     const rendered = await renderCurrentVideoNoteWithSettings(
       settings,
       {
-        aiNoteMarkdown: options?.aiNoteMarkdown,
-        useActiveSessionNote: options?.useActiveSessionNote,
+        ...(options?.aiNoteMarkdown !== undefined ? { aiNoteMarkdown: options.aiNoteMarkdown } : {}),
+        ...(options?.useActiveSessionNote !== undefined
+          ? { useActiveSessionNote: options.useActiveSessionNote }
+          : {}),
         resolveKeyframes: options?.resolveKeyframes ?? resolveNoteKeyframes,
-        capturedFrames: options?.capturedFrames,
+        ...(options?.capturedFrames !== undefined ? { capturedFrames: options.capturedFrames } : {}),
         linkifyTimestamps: true
       },
       true

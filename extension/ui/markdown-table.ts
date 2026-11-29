@@ -95,7 +95,7 @@ function closeTableDialog(
   }
   animateTriggerExit({
     target: dialog,
-    trigger,
+    ...(trigger !== undefined ? { trigger } : {}),
     fallbackOrigin: "top right",
     toScale: 0.94,
     durationMs: 140,
@@ -179,7 +179,7 @@ function openTableDialog(table: HTMLTableElement, trigger?: HTMLElement): void {
   dialog.showModal();
   animateTriggerEnter({
     target: dialog,
-    trigger,
+    ...(trigger !== undefined ? { trigger } : {}),
     fallbackOrigin: "top right",
     fromScale: 0.93,
     durationMs: 190

@@ -93,10 +93,10 @@ function buildSelectBinding<K extends StringSettingKey, V extends KnownSettings[
     key: spec.key,
     getElement: spec.getElement,
     normalize,
-    readFromSettings: spec.readFromSettings,
-    commitExtras: spec.commitExtras,
-    patchState: spec.patchState,
-    watchSync: spec.watchSync,
+    ...(spec.readFromSettings !== undefined ? { readFromSettings: spec.readFromSettings } : {}),
+    ...(spec.commitExtras !== undefined ? { commitExtras: spec.commitExtras } : {}),
+    ...(spec.patchState !== undefined ? { patchState: spec.patchState } : {}),
+    ...(spec.watchSync !== undefined ? { watchSync: spec.watchSync } : {}),
     prepareChange: (rawValue) => {
       const val = normalize(rawValue);
       return {

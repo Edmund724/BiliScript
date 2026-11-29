@@ -210,16 +210,16 @@ export function findSubtitlePreviewAtTime(
   }
 
   let hitIndex = -1;
-  for (let i = 0; i < normalized.length; i += 1) {
-    if (normalized[i].from <= seconds && seconds <= normalized[i].to) {
+  for (const [i, item] of normalized.entries()) {
+    if (item.from <= seconds && seconds <= item.to) {
       hitIndex = i;
       break;
     }
   }
   if (hitIndex < 0) {
     let bestDiff = Infinity;
-    for (let i = 0; i < normalized.length; i += 1) {
-      const diff = Math.min(Math.abs(normalized[i].from - seconds), Math.abs(normalized[i].to - seconds));
+    for (const [i, item] of normalized.entries()) {
+      const diff = Math.min(Math.abs(item.from - seconds), Math.abs(item.to - seconds));
       if (diff < bestDiff) {
         bestDiff = diff;
         hitIndex = i;
@@ -231,10 +231,13 @@ export function findSubtitlePreviewAtTime(
   }
 
   const hit = normalized[hitIndex];
+  if (!hit) {
+    return null;
+  }
   let excerpt = hit.content;
-  if (excerpt.length < 24 && hitIndex + 1 < normalized.length) {
+  if (excerpt.length < 24) {
     const next = normalized[hitIndex + 1];
-    if (next.from - hit.to <= 4) {
+    if (next && next.from - hit.to <= 4) {
       excerpt = `${excerpt} ${next.content}`;
     }
   }
@@ -282,6 +285,9 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
     while ((match = TIMESTAMP_CITATION_PATTERN.exec(text))) {
       const openBracket = match[1] || "";
       const timestamp = match[2];
+      if (!timestamp) {
+        continue;
+      }
       const closeBracket = match[3] || "";
       const pairedBrackets =
         (openBracket === "[" && closeBracket === "]") ||
@@ -289,8 +295,8 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
 
       const tsStart = match.index + openBracket.length;
       const tsEnd = tsStart + timestamp.length;
-      const beforeTs = tsStart > 0 ? text[tsStart - 1] : "";
-      const afterTs = tsEnd < text.length ? text[tsEnd] : "";
+      const beforeTs = tsStart > 0 ? text[tsStart - 1] ?? "" : "";
+      const afterTs = tsEnd < text.length ? text[tsEnd] ?? "" : "";
       if (WORD_CHAR_RE.test(beforeTs) || WORD_CHAR_RE.test(afterTs)) {
         continue;
       }

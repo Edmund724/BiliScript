@@ -92,7 +92,11 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
         PROVIDER_FAMILY_ROWS[kind].editor.resolvePermissionOrigins(rawUrl, model)
       );
       if (!permission.ok) {
-        return { ok: false, error: permission.error, permissionDenied: true };
+        return {
+          ok: false,
+          ...(permission.error !== undefined ? { error: permission.error } : {}),
+          permissionDenied: true
+        };
       }
     }
     try {

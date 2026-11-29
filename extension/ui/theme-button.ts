@@ -3,15 +3,15 @@ import { ids } from "../reader/state.js";
 import { activeById } from "../shared/active-host.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 
-const THEME_TITLES: Record<string, string> = {
+const THEME_TITLES = {
   light: "浅色",
   dark: "深色"
-};
+} as const;
 
 export function themeButtonView(theme: string, mode?: string): { icon: string; title: string } {
   const dark = theme === "dark";
   const resolvedLabel = THEME_TITLES[dark ? "dark" : "light"];
-  let title = resolvedLabel;
+  let title: string = resolvedLabel;
   if (mode === "bilibili") {
     title = `跟随当前站点（${resolvedLabel}）`;
   } else if (mode === "system") {

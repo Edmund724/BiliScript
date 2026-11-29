@@ -60,15 +60,17 @@ export const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbe
   },
   search: {
     preflightOrigin: false,
-    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) =>
-      testSearchConnection({
+    probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
+      const parsedType = parseSearchProviderType(type);
+      return testSearchConnection({
         id,
         presetId,
-        type: parseSearchProviderType(type),
+        ...(parsedType !== undefined ? { type: parsedType } : {}),
         baseUrl,
-        apiKey,
+        ...(apiKey !== undefined ? { apiKey } : {}),
         requiresKey
-      }),
+      });
+    },
     formatFailure: (error) => error || "连接失败：未知错误"
   }
 };
@@ -124,7 +126,7 @@ export async function deleteSessionProvider(session: ProviderEditorSession): Pro
     message: "确定要删除这个平台吗？删除后需要重新配置。",
     confirmText: "删除",
     danger: true,
-    mountHost: session.host.parentElement || undefined
+    ...(session.host.parentElement ? { mountHost: session.host.parentElement } : {})
   });
   if (!confirmed || !session.isOpen() || session.isActionBusy()) {
     return;

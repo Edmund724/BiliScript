@@ -322,7 +322,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           baseUrl,
           apiKey,
           providerId: reconfirm.changed ? "" : providerId || session.editingId,
-          type: preset?.type
+          ...(preset?.type !== undefined ? { type: preset.type } : {})
         });
       },
       isKeyRequired: () => {

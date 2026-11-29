@@ -107,9 +107,11 @@ function renderProviderModelSelect(
 
   const preferredProviderId = String(currentProviderId || "").trim();
   const preferredModel = String(currentModel || "").trim();
-  const matchedGroup = preferredProviderId
-    ? groups.find((g) => g.providerId === preferredProviderId) || groups[0]
-    : groups[0];
+  const matchedGroup =
+    (preferredProviderId ? groups.find((g) => g.providerId === preferredProviderId) : undefined) ?? groups[0];
+  if (!matchedGroup) {
+    return;
+  }
   const resolvedModel = resolveCatalogModel(
     matchedGroup.provider,
     matchedGroup.providerId === preferredProviderId ? preferredModel : ""
@@ -463,12 +465,12 @@ function bindSubtitleTranslateSourceSelect(
 
     void deps.loadAiProviders().then((providers) => {
       const groups = buildEnabledModelSelectGroups(providers);
-      if (!groups.length) {
+      const chosenGroup = groups[0];
+      if (!chosenGroup) {
         renderProviderModelSelect(elements.subtitleTranslateModel, providers);
         deps.syncSummaries(elements);
         return;
       }
-      const chosenGroup = groups[0];
       const chosenModel = resolveCatalogModel(chosenGroup.provider);
       renderProviderModelSelect(elements.subtitleTranslateModel, providers, chosenGroup.providerId, chosenModel);
       commitModelSelection({

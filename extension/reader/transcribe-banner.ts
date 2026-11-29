@@ -11,17 +11,20 @@ export interface TranscribeBannerCopy {
   copy: string;
 }
 
-export const TRANSCRIBE_BANNER_COPY: Record<string, TranscribeBannerCopy> = {
-  "asr-transcribing": {
-    title: "当前视频无字幕，正在进行语音转写…",
-    copy: "转写完成后将自动展示字幕与概览，期间可继续观看视频"
-  }
+const DEFAULT_TRANSCRIBE_BANNER_COPY: TranscribeBannerCopy = {
+  title: "当前视频无字幕，正在进行语音转写…",
+  copy: "转写完成后将自动展示字幕与概览，期间可继续观看视频"
 };
 
-const FALLBACK_BANNER_COPY = TRANSCRIBE_BANNER_COPY["asr-transcribing"];
+export const TRANSCRIBE_BANNER_COPY: {
+  readonly "asr-transcribing": TranscribeBannerCopy;
+  readonly [phase: string]: TranscribeBannerCopy | undefined;
+} = {
+  "asr-transcribing": DEFAULT_TRANSCRIBE_BANNER_COPY
+};
 
 function bannerCopyForPhase(phase: string): TranscribeBannerCopy {
-  return TRANSCRIBE_BANNER_COPY[phase] || FALLBACK_BANNER_COPY;
+  return TRANSCRIBE_BANNER_COPY[phase] ?? DEFAULT_TRANSCRIBE_BANNER_COPY;
 }
 
 export function updateReadingTranscribeBanner(): void {

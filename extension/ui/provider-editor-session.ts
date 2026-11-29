@@ -487,9 +487,10 @@ export class ProviderEditorSession {
     this.validationAttempted = true;
     const issues = this.validateFields();
     this.renderFieldIssues(issues);
-    if (issues.length > 0) {
-      this.showValidationStatus(issues[0].message);
-      this.focusField(issues[0].field);
+    const firstIssue = issues[0];
+    if (firstIssue) {
+      this.showValidationStatus(firstIssue.message);
+      this.focusField(firstIssue.field);
     }
     return issues;
   }
@@ -497,14 +498,15 @@ export class ProviderEditorSession {
   validateBeforeFetchModels(): boolean {
     this.validationAttempted = true;
     const issues = this.revalidateFields(["baseUrl", "apiKey"]);
-    if (issues.length > 0) {
+    const firstIssue = issues[0];
+    if (firstIssue) {
       const missingBoth =
         !this.draft.baseUrl.trim() &&
         !this.draft.apiKey.trim() &&
         issues.some((issue) => issue.field === "baseUrl") &&
         issues.some((issue) => issue.field === "apiKey");
-      showCatalogError(this, missingBoth ? "请先填写 API 地址和 Key" : issues[0].message);
-      this.focusField(issues[0].field);
+      showCatalogError(this, missingBoth ? "请先填写 API 地址和 Key" : firstIssue.message);
+      this.focusField(firstIssue.field);
       return false;
     }
     showCatalogError(this, "");
@@ -630,7 +632,7 @@ export class ProviderEditorSession {
       message: "未保存的更改将丢失，确定关闭？",
       confirmText: "放弃更改",
       danger: true,
-      mountHost: this.host.parentElement || undefined
+      ...(this.host.parentElement ? { mountHost: this.host.parentElement } : {})
     });
     if (ok && !this.closed) {
       this.dispose();
@@ -689,8 +691,9 @@ export class ProviderEditorSession {
   private syncValidationStatus(): void {
     if (!this.validationStatusActive) return;
     const issues = this.validateFields();
-    if (issues.length > 0) {
-      this.showValidationStatus(issues[0].message);
+    const firstIssue = issues[0];
+    if (firstIssue) {
+      this.showValidationStatus(firstIssue.message);
       return;
     }
     this.clearStatus();
@@ -700,8 +703,9 @@ export class ProviderEditorSession {
     if (!this.validationAttempted) return;
     const issues = this.validateFields();
     this.renderFieldIssues(issues);
-    if (issues.length > 0) {
-      this.showValidationStatus(issues[0].message);
+    const firstIssue = issues[0];
+    if (firstIssue) {
+      this.showValidationStatus(firstIssue.message);
       return;
     }
     this.clearStatus();

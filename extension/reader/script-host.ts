@@ -513,7 +513,10 @@ function applyPinnedRect(
   readingView.removeAttribute(FLOAT_ATTR);
   readingView.style.removeProperty(FLOAT_WIDTH_VAR);
   SCRIPT_VARS.forEach((name, index) => {
-    readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, values[index]);
+    const value = values[index];
+    if (value !== undefined) {
+      readingView.style.setProperty(SCRIPT_VAR_PREFIX + name, value);
+    }
   });
 }
 

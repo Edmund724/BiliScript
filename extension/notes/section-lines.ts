@@ -54,7 +54,11 @@ export function buildSubtitleSectionLines(body: readonly SubtitleBodyItemLike[] 
     }
 
     while (subtitleCursor < subtitleItems.length) {
-      const from = Number(subtitleItems[subtitleCursor].from || 0) || 0;
+      const current = subtitleItems[subtitleCursor];
+      if (!current) {
+        break;
+      }
+      const from = Number(current.from || 0) || 0;
       if (from + 0.001 >= start) {
         break;
       }
@@ -63,13 +67,17 @@ export function buildSubtitleSectionLines(body: readonly SubtitleBodyItemLike[] 
 
     const sectionItems: Array<SubtitleBodyItemLike & { _index: number; text: string }> = [];
     while (subtitleCursor < subtitleItems.length) {
-      const from = Number(subtitleItems[subtitleCursor].from || 0) || 0;
+      const current = subtitleItems[subtitleCursor];
+      if (!current) {
+        break;
+      }
+      const from = Number(current.from || 0) || 0;
       const inEnd = end === Infinity ? true : from < end;
       if (!inEnd) {
         break;
       }
-      sectionItems.push(subtitleItems[subtitleCursor]);
-      usedIndexes.add(subtitleItems[subtitleCursor]._index);
+      sectionItems.push(current);
+      usedIndexes.add(current._index);
       subtitleCursor++;
     }
 

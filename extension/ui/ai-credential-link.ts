@@ -122,9 +122,9 @@ export async function enterAiCredentialEditor(
     item: editingRecord,
     ...(editingRecord ? {} : { presetId: profile.aiPresetId }),
     presets: deps.aiPresets,
-    mountHost: deps.mountHost ?? undefined,
+    ...(deps.mountHost ? { mountHost: deps.mountHost } : {}),
     onSave: deps.onSave,
-    onDelete: deps.onDelete,
+    ...(deps.onDelete !== undefined ? { onDelete: deps.onDelete } : {}),
     initialFocusField: "apiKey",
     ...(stash
       ? {

@@ -118,7 +118,11 @@ export function parseNoteKeyframeMarkerLine(
   if (!match) {
     return null;
   }
-  const clock = match[1].trim();
+  const rawClock = match[1];
+  if (!rawClock) {
+    return null;
+  }
+  const clock = rawClock.trim();
   const seconds = parseClock(clock);
   if (seconds === null) {
     return null;
@@ -156,9 +160,10 @@ export function fitKeyframeDimensions(
 async function decodeKeyframeDataUrlDefault(dataUrl: string): Promise<DecodedKeyframeImage> {
   const trimmed = String(dataUrl ?? "").trim();
   const match = trimmed.match(BASE64_DATA_URL_RE);
-  if (match && typeof globalThis.createImageBitmap === "function") {
+  const base64Payload = match?.[2];
+  if (match && base64Payload && typeof globalThis.createImageBitmap === "function") {
     const mime = match[1] || "image/jpeg";
-    const bytes = new Uint8Array(base64ToBytes(match[2]));
+    const bytes = new Uint8Array(base64ToBytes(base64Payload));
     const activeWin = getActiveReaderWindow() as Window & { Blob?: typeof Blob };
     const BlobCtor = activeWin?.Blob ?? Blob;
     const blob = new BlobCtor([bytes], { type: mime });
@@ -344,7 +349,11 @@ export async function resolveNoteKeyframes(
     getSiteCapabilities(site).supportsHistoricalFrameCapture;
   const createSession =
     options.createHistoricalSession ??
-    ((input) => createHistoricalVideoFrameSession(input, { timeoutMs: options.timeoutMs }));
+    ((input) =>
+      createHistoricalVideoFrameSession(
+        input,
+        options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}
+      ));
   const reencode = options.reencodeDataUrl ?? ((input) => reencodeKeyframeDataUrl(input));
 
   const candidatePool: NoteKeyframeCandidate[] = [];
@@ -369,8 +378,7 @@ export async function resolveNoteKeyframes(
   let historicalSession: NoteKeyframeHistoricalSession | null = null;
 
   try {
-    for (let index = 0; index < markers.length; index += 1) {
-      const marker = markers[index];
+    for (const [index, marker] of markers.entries()) {
       if (index >= maxKeyframes || options.signal?.aborted) {
         lines[marker.lineIndex] = formatCaptionLine(marker, context);
         continue;
@@ -392,8 +400,8 @@ export async function resolveNoteKeyframes(
             });
           }
           const snapshots = await historicalSession.capture(marker.seconds, {
-            timeoutMs: options.timeoutMs,
-            signal: options.signal
+            ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+            ...(options.signal !== undefined ? { signal: options.signal } : {})
           });
           const captured: NoteKeyframeCandidate[] = [];
           for (const snapshot of snapshots ?? []) {

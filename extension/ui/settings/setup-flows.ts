@@ -75,12 +75,13 @@ async function resolveEditableAiProviderId(
     const enabled = providers.filter(
       (item) => Boolean(item) && item.enabled !== false && String(item.id || "").trim() !== ""
     );
-    if (!enabled.length) {
+    const fallback = enabled[0];
+    if (!fallback) {
       return "";
     }
     const preferredId = String(settings?.defaultModel || "").trim();
     const matched = preferredId ? enabled.find((item) => String(item.id) === preferredId) : null;
-    return String((matched || enabled[0]).id || "").trim();
+    return String((matched || fallback).id || "").trim();
   } catch (error) {
     logWarn("[BILISCRIPT] resolveEditableAiProviderId failed", error);
     return "";

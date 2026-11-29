@@ -61,9 +61,12 @@ const THINKING_CHOICES: ReadonlyArray<{
   { level: "max", label: "最高强度思考", keywords: "max xhigh ultra thinking 思考 强度 最高" }
 ];
 
-function shortcutKbd(bindings: ShortcutBindings, actionId: ShortcutActionId): string[] | undefined {
+function shortcutKbdProp(
+  bindings: ShortcutBindings,
+  actionId: ShortcutActionId
+): Pick<CommandPaletteItem, "kbd"> {
   const tokens = formatShortcutTokens(bindings[actionId]);
-  return tokens.length > 0 ? tokens : undefined;
+  return tokens.length > 0 ? { kbd: tokens } : {};
 }
 
 export function parseTimestampQuery(raw: string): number | null {
@@ -122,6 +125,9 @@ export function scoreFuzzyMatch(query: string, ...fields: Array<string | undefin
     let bonus = 0;
     for (let ti = 0; ti < token.length; ti += 1) {
       const ch = token[ti];
+      if (ch === undefined) {
+        continue;
+      }
       const found = haystack.indexOf(ch, hi);
       if (found === -1) {
         return 0;
@@ -177,7 +183,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "生成章节摘要",
       subtitle: "切换到概览并生成视频章节与金句摘要",
       keywords: "overview summary chapter 概览 章节 摘要 总结",
-      kbd: shortcutKbd(shortcuts, "generateOverview"),
+      ...shortcutKbdProp(shortcuts, "generateOverview"),
       run: async () => {
         await activateScriptTab("overview", { consumeIntent: false });
         const reader = await ensureReaderDomain();
@@ -202,7 +208,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "生成视频笔记",
       subtitle: "切换至 AI 对话并按当前预设生成结构化视频笔记",
       keywords: "video note markdown ai summary 生成 视频笔记 笔记 预设",
-      kbd: shortcutKbd(shortcuts, "generateVideoNote"),
+      ...shortcutKbdProp(shortcuts, "generateVideoNote"),
       run: async () => {
         await activateScriptTab("chat", { consumeIntent: false });
         const chat = await ensureReaderChatTab();
@@ -215,7 +221,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "搜索并跳转字幕",
       subtitle: "聚焦字幕搜索框，或直接在此输入关键词 / 时间戳",
       keywords: "subtitle search jump seek 字幕 搜索 跳转",
-      kbd: shortcutKbd(shortcuts, "subtitleSearch"),
+      ...shortcutKbdProp(shortcuts, "subtitleSearch"),
       run: async () => {
         await activateScriptTab("subtitle", { consumeIntent: false });
         const input = activeById<HTMLInputElement>(ids.readingSearchInput);
@@ -229,7 +235,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "复制模板笔记（Markdown）",
       subtitle: "按自定义模板渲染并复制当前视频笔记",
       keywords: "export note markdown copy 导出 笔记 复制 模板",
-      kbd: shortcutKbd(shortcuts, "copyNote"),
+      ...shortcutKbdProp(shortcuts, "copyNote"),
       run: async () => {
         const ok = await copyCurrentVideoNote();
         return ok ? "已复制模板笔记" : "复制失败：请检查剪贴板权限";
@@ -241,7 +247,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "下载 Markdown 笔记（.md）",
       subtitle: "按自定义模板导出当前视频为 .md 文件",
       keywords: "export note markdown download file 下载 导出 笔记",
-      kbd: shortcutKbd(shortcuts, "downloadNote"),
+      ...shortcutKbdProp(shortcuts, "downloadNote"),
       run: async () => {
         const res = await dispatchNoteExport({ target: "download" });
         return res.ok ? "已导出 Markdown 文件" : res.error || "导出失败：当前暂无内容";
@@ -253,7 +259,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "写入 Obsidian 笔记",
       subtitle: "通过 obsidian:// URI 创建笔记（超长自动走剪贴板回退）",
       keywords: "obsidian uri clipper vault 导出 写入 笔记",
-      kbd: shortcutKbd(shortcuts, "exportObsidian"),
+      ...shortcutKbdProp(shortcuts, "exportObsidian"),
       run: async () => {
         const res = await dispatchNoteExport({ target: "obsidian" });
         if (!res.ok) {
@@ -279,7 +285,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       group: "思考强度",
       title: `切换思考强度：${choice.label}`,
       keywords: choice.keywords,
-      badge: currentThinking === choice.level ? "当前" : undefined,
+      ...(currentThinking === choice.level ? { badge: "当前" } : {}),
       kbd: [choice.level],
       run: () => applyThinkingLevel(choice.level)
     })),
@@ -289,7 +295,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "打开设置",
       subtitle: "配置模型平台、字幕翻译、导出模板与外观",
       keywords: "settings preferences options config 设置 偏好 配置",
-      kbd: shortcutKbd(shortcuts, "openSettings"),
+      ...shortcutKbdProp(shortcuts, "openSettings"),
       run: () => {
         requestUiCommand("open-settings");
       }
@@ -309,7 +315,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       group: "界面与设置",
       title: currentTheme === "dark" ? "切换为浅色主题" : "切换为深色主题",
       keywords: "theme dark light 主题 深色 浅色 外观",
-      kbd: shortcutKbd(shortcuts, "toggleTheme"),
+      ...shortcutKbdProp(shortcuts, "toggleTheme"),
       run: async () => {
         const next = currentTheme === "dark" ? "light" : "dark";
         const reader = await ensureReaderDomain();
@@ -321,7 +327,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       group: "界面与设置",
       title: "收起文摘侧边栏",
       keywords: "close exit hide reader sidebar 关闭 收起 退出 侧边栏",
-      kbd: shortcutKbd(shortcuts, "toggleReader"),
+      ...shortcutKbdProp(shortcuts, "toggleReader"),
       run: async () => {
         const shell = await ensureReaderShell();
         await shell.exitReaderShell();
@@ -367,8 +373,7 @@ function buildDynamicJumpCommands(query: string): CommandPaletteItem[] {
     return results;
   }
 
-  for (let i = 0; i < chapters.length; i += 1) {
-    const ch = chapters[i];
+  for (const [i, ch] of chapters.entries()) {
     const score = scoreFuzzyMatch(trimmed, ch.title);
     if (score > 0) {
       const stamp = formatClock(ch.from, { hours });

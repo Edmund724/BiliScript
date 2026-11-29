@@ -45,7 +45,8 @@ interface FenceDelimiter {
 
 function parseFenceOpeningLine(line: string): FenceDelimiter | null {
   const match = line.match(/^ {0,3}(`{3,})([^\n`]*)\r?$/);
-  return match ? { markerLength: match[1].length, info: match[2] } : null;
+  const marker = match?.[1];
+  return marker !== undefined ? { markerLength: marker.length, info: match?.[2] ?? "" } : null;
 }
 
 function isMatchingFenceClosingLine(line: string, markerLength: number): boolean {
@@ -80,23 +81,28 @@ function extractCodeFences(
   const codeBlocks: CodeFence[] = [];
 
   for (let index = 0; index < lines.length; ) {
-    const opening = parseFenceOpeningLine(lines[index]);
+    const currentLine = lines[index];
+    if (currentLine === undefined) {
+      break;
+    }
+    const opening = parseFenceOpeningLine(currentLine);
     if (!opening) {
-      output.push(lines[index]);
+      output.push(currentLine);
       index += 1;
       continue;
     }
 
     let closing = -1;
     for (let candidate = index + 1; candidate < lines.length; candidate += 1) {
-      if (isMatchingFenceClosingLine(lines[candidate], opening.markerLength)) {
+      const candidateLine = lines[candidate];
+      if (candidateLine !== undefined && isMatchingFenceClosingLine(candidateLine, opening.markerLength)) {
         closing = candidate;
         break;
       }
     }
     if (closing < 0) {
       if (!allowUnclosed) {
-        output.push(lines[index]);
+        output.push(currentLine);
         index += 1;
         continue;
       }
@@ -140,7 +146,11 @@ export function isTimestampOnlyInlineCode(value: unknown): boolean {
 
 function nearestNonBlankLine(lines: string[], from: number, step: -1 | 1): string | null {
   for (let index = from; index >= 0 && index < lines.length; index += step) {
-    const trimmed = lines[index].trim();
+    const line = lines[index];
+    if (line === undefined) {
+      continue;
+    }
+    const trimmed = line.trim();
     if (trimmed) {
       return trimmed;
     }
@@ -239,7 +249,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
   };
   const getNextListType = (startIndex: number) => {
     for (let index = startIndex; index < lines.length; index += 1) {
-      const nextLine = lines[index].trim();
+      const nextLine = (lines[index] ?? "").trim();
       if (!nextLine) {
         continue;
       }
@@ -265,6 +275,9 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
 
   for (let index = 0; index < lines.length; index += 1) {
     const rawLine = lines[index];
+    if (rawLine === undefined) {
+      continue;
+    }
     const line = rawLine.trim();
 
     const codeMatch = line.match(/^\u0001BILISCRIPT_CODE_(\d+)\u0001$/);
@@ -272,6 +285,9 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       flushPara();
       closeList();
       const fence = codeBlocks[Number(codeMatch[1])];
+      if (!fence) {
+        continue;
+      }
       if (fence.lang === MERMAID_FENCE_LANG) {
         const mermaidState = fence.unclosed ? "streaming" : "pending";
         const streamingAttr = fence.unclosed ? ' data-streaming-open="true"' : "";
@@ -318,7 +334,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       }
       let closing = -1;
       for (let c = index + 1; c < lines.length; c += 1) {
-        if (lines[c].trim().endsWith("$$")) {
+        if ((lines[c] ?? "").trim().endsWith("$$")) {
           closing = c;
           break;
         }
@@ -326,11 +342,8 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       if (closing > index) {
         flushPara();
         closeList();
-        const collected = [line.slice(2)];
-        for (let c = index + 1; c < closing; c += 1) {
-          collected.push(lines[c]);
-        }
-        const last = lines[closing].trim();
+        const collected = [line.slice(2), ...lines.slice(index + 1, closing)];
+        const last = (lines[closing] ?? "").trim();
         collected.push(last.slice(0, -2));
         index = closing;
         const inner = collected.join("\n").trim();
@@ -344,10 +357,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       if (streaming) {
         flushPara();
         closeList();
-        const collected = [line.slice(2)];
-        for (let c = index + 1; c < lines.length; c += 1) {
-          collected.push(lines[c]);
-        }
+        const collected = [line.slice(2), ...lines.slice(index + 1)];
         index = lines.length - 1;
         const inner = collected.join("\n").trim();
         const rawTex = decodeHtmlEntities(inner);
@@ -360,7 +370,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     }
 
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
+    if (heading && heading[1] !== undefined && heading[2] !== undefined) {
       flushPara();
       closeList();
       const level = Math.min(heading[1].length + 1, 6);
@@ -379,25 +389,27 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     }
 
     const bq = line.match(/^&gt;\s?(.*)$/);
-    if (bq) {
+    if (bq && bq[1] !== undefined) {
       flushPara();
       closeList();
       const inner: string[] = [bq[1]];
       while (index + 1 < lines.length) {
-        const nextBq = lines[index + 1].trim().match(/^&gt;\s?(.*)$/);
-        if (!nextBq) {
+        const nextBq = (lines[index + 1] ?? "").trim().match(/^&gt;\s?(.*)$/);
+        if (!nextBq || nextBq[1] === undefined) {
           break;
         }
         index += 1;
         inner.push(nextBq[1]);
       }
-      const quoteParas: string[][] = [[]];
+      let currentPara: string[] = [];
+      const quoteParas: string[][] = [currentPara];
       for (const text of inner) {
         if (!text.trim()) {
-          quoteParas.push([]);
+          currentPara = [];
+          quoteParas.push(currentPara);
           continue;
         }
-        quoteParas[quoteParas.length - 1].push(text);
+        currentPara.push(text);
       }
       out.push(
         `<blockquote>${quoteParas
@@ -424,7 +436,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     if (
       isTableRowLine(line) &&
       index + 1 < lines.length &&
-      isTableSeparatorLine(lines[index + 1].trim())
+      isTableSeparatorLine((lines[index + 1] ?? "").trim())
     ) {
       flushPara();
       closeList();
@@ -432,7 +444,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       const bodyRows: string[][] = [];
       index += 2;
       while (index < lines.length) {
-        const tableLine = lines[index].trim();
+        const tableLine = (lines[index] ?? "").trim();
         if (!isTableRowLine(tableLine)) {
           index -= 1;
           break;
@@ -449,7 +461,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     }
 
     const ul = line.match(/^[-*+]\s+(.+)$/);
-    if (ul) {
+    if (ul && ul[1] !== undefined) {
       flushPara();
       openList("ul");
       out.push(`<li>${inline(ul[1])}</li>`);
@@ -457,7 +469,7 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
     }
 
     const ol = line.match(/^(\d+)\.\s+(.+)$/);
-    if (ol) {
+    if (ol && ol[2] !== undefined) {
       flushPara();
       const orderNumber = Number(ol[1]) || 1;
       if (listType !== "ol") {
@@ -489,7 +501,7 @@ export function splitMarkdownTail(text: unknown): { stableText: string; tailText
   const lines = source.split("\n");
   let lastNonBlank = -1;
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    if (lines[index].trim() !== "") {
+    if ((lines[index] ?? "").trim() !== "") {
       lastNonBlank = index;
       break;
     }
@@ -502,12 +514,15 @@ export function splitMarkdownTail(text: unknown): { stableText: string; tailText
   let cut = -1;
   for (let index = 0; index < lastNonBlank; index += 1) {
     const line = lines[index];
+    if (line === undefined) {
+      continue;
+    }
     const blank = line.trim() === "";
     if (
       blank &&
       fenceMarkerLength === 0 &&
       !inBlockMath &&
-      (index === 0 || lines[index - 1].trim() !== "")
+      (index === 0 || (lines[index - 1] ?? "").trim() !== "")
     ) {
       cut = index;
     }
@@ -562,11 +577,11 @@ export function createThinkStripCursor(): ThinkStripCursor {
           continue;
         }
         let tailBuf = "";
-        while (lines.length > 1 && lines[lines.length - 1].trim() === "") {
-          tailBuf = "\n" + lines.pop()! + tailBuf;
+        while (lines.length > 1 && (lines[lines.length - 1] ?? "").trim() === "") {
+          tailBuf = "\n" + (lines.pop() ?? "") + tailBuf;
         }
-        let last = lines[lines.length - 1];
-        const ws = last.match(TRAILING_WS_RUN)![0];
+        let last = lines[lines.length - 1] ?? "";
+        const ws = last.match(TRAILING_WS_RUN)?.[0] ?? "";
         if (ws) {
           last = last.slice(0, last.length - ws.length);
         }
@@ -609,13 +624,14 @@ export function createThinkStripCursor(): ThinkStripCursor {
         }
 
         const pieces = resolved.split("\n");
-        lines[lines.length - 1] += pieces[0];
-        for (let i = 1; i < pieces.length; i += 1) {
-          lines.push(pieces[i]);
+        const firstPiece = pieces[0] ?? "";
+        lines[lines.length - 1] = (lines[lines.length - 1] ?? "") + firstPiece;
+        for (const piece of pieces.slice(1)) {
+          lines.push(piece);
         }
 
         let head = 0;
-        while (head < lines.length && lines[head].trim() === "") {
+        while (head < lines.length && (lines[head] ?? "").trim() === "") {
           head += 1;
         }
         if (head === lines.length) {
@@ -625,7 +641,7 @@ export function createThinkStripCursor(): ThinkStripCursor {
           if (head > 0) {
             lines.splice(0, head);
           }
-          lines[0] = lines[0].replace(/^\s+/, "");
+          lines[0] = (lines[0] ?? "").replace(/^\s+/, "");
         }
       }
     },
@@ -650,7 +666,7 @@ export function createMarkdownTailCursor(): MarkdownTailCursor {
   return {
     update(lines: readonly string[]): void {
       let nb = lines.length - 1;
-      while (nb >= 0 && lines[nb].trim() === "") {
+      while (nb >= 0 && (lines[nb] ?? "").trim() === "") {
         nb -= 1;
       }
       if (nb < lastNonBlank) {
@@ -661,18 +677,22 @@ export function createMarkdownTailCursor(): MarkdownTailCursor {
       }
       if (nb > scanned) {
         for (let i = scanned; i < nb; i += 1) {
-          const blank = lines[i].trim() === "";
+          const line = lines[i];
+          if (line === undefined) {
+            continue;
+          }
+          const blank = line.trim() === "";
           if (
             blank &&
             fenceMarkerLength === 0 &&
             !inBlockMath &&
-            (i === 0 || lines[i - 1].trim() !== "")
+            (i === 0 || (lines[i - 1] ?? "").trim() !== "")
           ) {
             cut = i;
           }
-          const nextFence = updateFenceState(lines[i], fenceMarkerLength);
+          const nextFence = updateFenceState(line, fenceMarkerLength);
           if (fenceMarkerLength === 0 && nextFence === 0) {
-            inBlockMath = updateBlockMathState(lines[i], inBlockMath);
+            inBlockMath = updateBlockMathState(line, inBlockMath);
           }
           fenceMarkerLength = nextFence;
         }
@@ -777,7 +797,7 @@ function renderInline(text: string, streaming = false): string {
 
   working = working.replaceAll("\u0003ESCDOLLAR\u0003", "$");
   working = wrapFlowArrows(working);
-  working = working.replace(/\u0002ILC_(\d+)\u0002/g, (_, idx: string) => inlineCodes[Number(idx)]);
+  working = working.replace(/\u0002ILC_(\d+)\u0002/g, (full, idx: string) => inlineCodes[Number(idx)] ?? full);
   return working;
 }
 

@@ -129,8 +129,9 @@ function resolveOptionValue(
   if (!saved) return "";
   if (optionValues.has(saved)) return saved;
   const group = groups.find((g) => g.providerId === saved);
-  if (group && group.models.length) {
-    return buildModelOptionValue(group.providerId, group.models[0]);
+  const firstModel = group?.models[0];
+  if (group && firstModel !== undefined) {
+    return buildModelOptionValue(group.providerId, firstModel);
   }
   return "";
 }
@@ -284,7 +285,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     }
     lastCatalogKey = catalogKey;
 
-    if (!groups.length) {
+    const firstGroup = groups[0];
+    const firstModel = firstGroup?.models[0];
+    if (!firstGroup || firstModel === undefined) {
       syncSelectedValueState("");
       explicitlyCleared = false;
       return groups;
@@ -293,7 +296,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     const optionValues = new Set(
       groups.flatMap((group) => group.models.map((model) => buildModelOptionValue(group.providerId, model)))
     );
-    const firstValue = buildModelOptionValue(groups[0].providerId, groups[0].models[0]);
+    const firstValue = buildModelOptionValue(firstGroup.providerId, firstModel);
 
     if (explicitlyCleared && !preferredProviderId) {
       syncSelectedValueState("");
@@ -366,7 +369,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         widthRafHandle = null;
         updateChipWidth();
       },
-      { targetNode: chip, preferredWin }
+      { targetNode: chip, ...(preferredWin !== undefined ? { preferredWin } : {}) }
     );
     if (!fired) {
       widthRafHandle = handle;
@@ -546,14 +549,18 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       nextIndex = options.length - 1;
     } else if ((event.key === "Enter" || event.key === " ") && activeIndex >= 0) {
       event.preventDefault();
-      options[activeIndex].click();
+      options[activeIndex]?.click();
       return;
     }
     if (nextIndex === null) {
       return;
     }
+    const nextOption = options[nextIndex];
+    if (!nextOption) {
+      return;
+    }
     event.preventDefault();
-    focusModelOption(options[nextIndex]);
+    focusModelOption(nextOption);
   });
 
   function commitButton(btn: HTMLElement | null | undefined): void {
@@ -639,12 +646,12 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         .filter((p) => p.enabled)
         .map((p) => ({
           id: String(p.id || ""),
-          name: typeof p.name === "string" ? p.name : undefined,
-          model: p.model,
+          ...(typeof p.name === "string" ? { name: p.name } : {}),
+          ...(p.model !== undefined ? { model: p.model } : {}),
           models: normalizeProviderModels(p),
-          baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : undefined,
-          presetId: typeof p.presetId === "string" ? p.presetId : undefined,
-          enabled: p.enabled
+          ...(typeof p.baseUrl === "string" ? { baseUrl: p.baseUrl } : {}),
+          ...(typeof p.presetId === "string" ? { presetId: p.presetId } : {}),
+          ...(p.enabled !== undefined ? { enabled: p.enabled } : {})
         })),
       aiPrefs: {
         aiSystemPrompt: String(settings?.aiSystemPrompt || "").trim(),
@@ -701,15 +708,17 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
 
         if (tierEntries.length === 1) {
           const entry = tierEntries[0];
-          parts.push(
-            `<div class="chat-thinking-single">` +
-              `<span class="chat-thinking-single-label">支持档位</span>` +
-              `<button type="button" class="chat-thinking-btn chat-thinking-single-pill"` +
-              ` data-level="${escapeHtml(entry.level)}">` +
-              `<span class="chat-thinking-btn-label">${escapeHtml(entry.label)}</span>` +
-              `</button>` +
-              `</div>`
-          );
+          if (entry) {
+            parts.push(
+              `<div class="chat-thinking-single">` +
+                `<span class="chat-thinking-single-label">支持档位</span>` +
+                `<button type="button" class="chat-thinking-btn chat-thinking-single-pill"` +
+                ` data-level="${escapeHtml(entry.level)}">` +
+                `<span class="chat-thinking-btn-label">${escapeHtml(entry.label)}</span>` +
+                `</button>` +
+                `</div>`
+            );
+          }
         } else if (tierEntries.length >= 2) {
           const n = tierEntries.length;
           const ticksHtml = tierEntries
@@ -843,11 +852,11 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       const tf = (computed && computed !== "none") ? computed : thumb.style.transform;
       if (tf && tf !== "none") {
         const matrixMatch = /matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*([^,\)]+)/.exec(tf);
-        if (matrixMatch) {
+        if (matrixMatch?.[1] !== undefined) {
           currentTx = parseFloat(matrixMatch[1]) || 0;
         } else {
           const txMatch = /translateX\(\s*([-\d.]+)px\)/.exec(tf);
-          if (txMatch) {
+          if (txMatch?.[1] !== undefined) {
             currentTx = parseFloat(txMatch[1]) || 0;
           }
         }

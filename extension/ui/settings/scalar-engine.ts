@@ -257,7 +257,7 @@ function bindScalarFieldEvents(
         resetBtn: binding.getResetBtn(elements),
         defaultValue: binding.defaultValue,
         normalize: (value) => normalizeScalarBindingValue(binding, value),
-        format: binding.format,
+        ...(binding.format !== undefined ? { format: binding.format } : {}),
         onPreview: (val) => {
           if (binding.patchState !== false) {
             state.patchSettings({ [binding.key]: val, ...(binding.commitExtras?.() ?? {}) });
@@ -273,16 +273,18 @@ function bindScalarFieldEvents(
             binding.persist
           );
         },
-        onReset: resetExtras
-          ? (val) => {
-              const patch = { [binding.key]: val, ...resetExtras() };
-              if (binding.patchState !== false) {
-                state.patchSettings(patch);
+        ...(resetExtras
+          ? {
+              onReset: (val: number) => {
+                const patch = { [binding.key]: val, ...resetExtras() };
+                if (binding.patchState !== false) {
+                  state.patchSettings(patch);
+                }
+                deps.syncSummaries();
+                void saveSettingField(elements, patch, binding.persist);
               }
-              deps.syncSummaries();
-              void saveSettingField(elements, patch, binding.persist);
             }
-          : undefined
+          : {})
       });
       break;
     }

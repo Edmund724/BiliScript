@@ -53,7 +53,7 @@ export function createChatLiveStatus(deps: ChatLiveStatusDeps): ChatLiveStatus {
     getRecords: deps.getTextToolRecords ?? (() => []),
     subscribe: deps.subscribeTextToolRecords ?? (() => () => {}),
     canRetry: () => currentState === "connected" && !deps.isReconnecting(),
-    getTimestampNavDeps: deps.getTimestampNavDeps,
+    ...(deps.getTimestampNavDeps !== undefined ? { getTimestampNavDeps: deps.getTimestampNavDeps } : {}),
     onRetry: (callId) => deps.onRetryTextToolRecord?.(callId),
     onContinue: (callId) => deps.onContinueTextToolRecord?.(callId)
   });

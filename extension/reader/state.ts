@@ -75,7 +75,7 @@ export function consumeReaderReloadRestoreState(url: string = location.href): bo
     const nav = (
       performance.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined
     )?.type;
-    const dt = Date.now() - +t;
+    const dt = t !== undefined ? Date.now() - +t : Number.NaN;
     const hit =
       isSupportedVideoPage(url) &&
       !supportsReaderModeUrlSync(url) &&

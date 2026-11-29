@@ -437,7 +437,7 @@ const chatDomain = createChatTabDomain({
         ...(spec.spanSeconds !== undefined ? { spanSeconds: spec.spanSeconds } : {}),
         ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {})
       },
-      { signal }
+      signal !== undefined ? { signal } : {}
     );
     return frames.map((frame) => ({
       image: { mime: "image/jpeg", data: encodeBase64Bytes(frame.jpegBytes) },
@@ -582,7 +582,7 @@ function activateSessionTriggers(): void {
       const signal = changes[CONVERSATIONS_SYNC_SIGNAL_KEY]?.newValue;
       const local = typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
       void applyConversationSyncSignal(signal, {
-        storage: local,
+        ...(local !== undefined ? { storage: local } : {}),
         onCurrentUpdated: () => {
           chatDomain.renderInitialState();
         }
@@ -1002,7 +1002,7 @@ function isConversationViewActive(): boolean {
 
 async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
   const previousProviderId = String(modelPanel.getSelectedValue() || "").trim();
-  await modelPanel.reload({ preferredProviderId: previousProviderId || undefined });
+  await modelPanel.reload(previousProviderId ? { preferredProviderId: previousProviderId } : {});
   lists.renderHistoryList();
   noteBar.refresh();
   if (isConversationViewActive() || setupFlow.isViewHeld()) {

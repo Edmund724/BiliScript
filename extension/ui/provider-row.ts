@@ -304,12 +304,13 @@ export function createProviderRow({
         const removeBtn = row.querySelector<HTMLButtonElement>(`.${removeClass}`);
         const editBtn = row.querySelector<HTMLButtonElement>(`.${editClass}`);
         try {
+          const confirmMountHost = getConfirmMountHost?.();
           if (!(await confirmDialog({
             title: "删除平台",
             message: "确定要删除这个平台吗？",
             confirmText: "删除",
             danger: true,
-            mountHost: getConfirmMountHost?.() || undefined
+            ...(confirmMountHost ? { mountHost: confirmMountHost } : {})
           }))) {
             return;
           }

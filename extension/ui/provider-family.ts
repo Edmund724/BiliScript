@@ -70,7 +70,7 @@ const AI_FAMILY: FamilyRowDeclaration = {
   editClass: "provider-row-edit",
   removeClass: "provider-row-remove",
   idPrefix: "p_",
-  resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || presets[presets.length - 1],
+  resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) ?? presets[presets.length - 1] ?? null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: () => "",
   editor: {
@@ -285,6 +285,7 @@ export function createProviderFamilyRows(deps: CreateFamilyRowsDeps): ProviderFa
   const entries = (Object.entries(PROVIDER_FAMILY_ROWS) as [ProviderEditorKind, FamilyRowDeclaration][]).map(
     ([kind, decl]) => {
       const activeRadio = decl.activeRadio ? buildActiveRadioTail(decl.activeRadio) : null;
+      const buildTailFields = decl.buildTailFields ?? activeRadio?.buildTailFields;
       const rawController = createProviderRow({
         rowClass: decl.rowClass,
         editClass: decl.editClass,
@@ -294,13 +295,13 @@ export function createProviderFamilyRows(deps: CreateFamilyRowsDeps): ProviderFa
         displayName: decl.displayName,
         displayModel: decl.displayModel,
         resolveBadge: decl.editor.accessBadge,
-        dragHandleClass: decl.dragHandleClass,
-        virtualRow: decl.virtualRow,
-        buildTailFields: decl.buildTailFields ?? activeRadio?.buildTailFields,
-        wireTailExtras: activeRadio?.wireTailExtras,
+        ...(decl.dragHandleClass !== undefined ? { dragHandleClass: decl.dragHandleClass } : {}),
+        ...(decl.virtualRow !== undefined ? { virtualRow: decl.virtualRow } : {}),
+        ...(buildTailFields !== undefined ? { buildTailFields } : {}),
+        ...(activeRadio?.wireTailExtras !== undefined ? { wireTailExtras: activeRadio.wireTailExtras } : {}),
         onRowEdit: (row) => deps.onRowEdit(kind, row.dataset.providerId || ""),
         onRowDelete: (target) => deps.onRowDelete(kind, target),
-        getConfirmMountHost: deps.getConfirmMountHost
+        ...(deps.getConfirmMountHost !== undefined ? { getConfirmMountHost: deps.getConfirmMountHost } : {})
       });
       const controller: ProviderRowController = {
         ...rawController,

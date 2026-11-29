@@ -267,8 +267,8 @@ export function resolvePageContext(
   let resolvedPageIndex = defaultPageIndex;
   if (safePages.length > 1 && !hasPageParam) {
     const pageIndexFromOid = pickPageIndexFromOid(safePages, oid, {
-      aid: meta.aid,
-      defaultCid: meta.defaultCid,
+      ...(meta.aid !== undefined ? { aid: meta.aid } : {}),
+      ...(meta.defaultCid !== undefined ? { defaultCid: meta.defaultCid } : {}),
       ...options
     });
     if (pageIndexFromOid > 0) {

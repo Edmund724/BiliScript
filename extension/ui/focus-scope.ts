@@ -110,13 +110,13 @@ export function createFocusScope(container: HTMLElement, options: FocusScopeOpti
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!isActive() || event.key !== "Tab") return;
     const items = focusableWithin(container);
-    if (items.length === 0) {
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) {
       event.preventDefault();
       container.focus({ preventScroll: true });
       return;
     }
-    const first = items[0];
-    const last = items[items.length - 1];
     const active = resolveNodeDocument(container).activeElement;
     if (event.shiftKey) {
       if (active === first || !container.contains(active)) {
@@ -275,7 +275,7 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
   const focusScope = dialog
     ? createFocusScope(dialog, {
         initialFocus,
-        returnFocus: options.returnFocus,
+        ...(options.returnFocus !== undefined ? { returnFocus: options.returnFocus } : {}),
         isActive: isTopLayer
       })
     : null;

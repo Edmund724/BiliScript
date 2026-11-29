@@ -108,7 +108,10 @@ function insertReadingSubtitleRange(
   const prevCount = listEl.children.length;
   let html = "";
   for (let i = from; i < to; i += 1) {
-    html += buildReadingSubtitleItemHtml(items[i], withHours);
+    const item = items[i];
+    if (item) {
+      html += buildReadingSubtitleItemHtml(item, withHours);
+    }
   }
   listEl.insertAdjacentHTML("beforeend", html);
   const newCount = listEl.children.length;
@@ -161,7 +164,7 @@ function scheduleReadingSubtitleAppend() {
       fired = true;
       appendReadingSubtitleBatch();
     },
-    { targetNode: subtitleAppendTask?.listEl }
+    subtitleAppendTask?.listEl ? { targetNode: subtitleAppendTask.listEl } : {}
   );
   if (!fired) {
     subtitleAppendRaf = handle;
@@ -239,7 +242,11 @@ export function findFirstVisibleChildIndex(children: HTMLCollection, listTop: nu
   let first = len;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
-    const rect = children[mid].getBoundingClientRect();
+    const child = children[mid];
+    if (!child) {
+      break;
+    }
+    const rect = child.getBoundingClientRect();
     if (rect.bottom > listTop) {
       first = mid;
       hi = mid - 1;

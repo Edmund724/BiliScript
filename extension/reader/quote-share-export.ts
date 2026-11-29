@@ -76,14 +76,16 @@ function definePreset(
       angleDeg,
       stops: baseStops
     },
-    blobs: BLOB_GEOMETRIES.map((geom, index) => ({
-      ...geom,
-      color: blobColors[index]
-    }))
+    blobs: [
+      { ...BLOB_GEOMETRIES[0], color: blobColors[0] },
+      { ...BLOB_GEOMETRIES[1], color: blobColors[1] },
+      { ...BLOB_GEOMETRIES[2], color: blobColors[2] },
+      { ...BLOB_GEOMETRIES[3], color: blobColors[3] }
+    ]
   };
 }
 
-export const QUOTE_CARD_PRESETS: readonly QuoteCardPreset[] = [
+export const QUOTE_CARD_PRESETS: readonly [QuoteCardPreset, ...QuoteCardPreset[]] = [
   definePreset(
     "purple-gold",
     "紫粉·橙金",
@@ -319,13 +321,17 @@ function generateContoursSvg(): string {
     }
 
     const n = pts.length;
-    const startX = Number(((pts[n - 1].x + pts[0].x) / 2).toFixed(1));
-    const startY = Number(((pts[n - 1].y + pts[0].y) / 2).toFixed(1));
+    const firstPt = pts[0];
+    const lastPt = pts[n - 1];
+    if (!firstPt || !lastPt) continue;
+    const startX = Number(((lastPt.x + firstPt.x) / 2).toFixed(1));
+    const startY = Number(((lastPt.y + firstPt.y) / 2).toFixed(1));
     let d = `M ${startX} ${startY}`;
 
     for (let i = 0; i < n; i++) {
       const curr = pts[i];
       const next = pts[(i + 1) % n];
+      if (!curr || !next) continue;
       const midX = Number(((curr.x + next.x) / 2).toFixed(1));
       const midY = Number(((curr.y + next.y) / 2).toFixed(1));
       d += ` Q ${curr.x} ${curr.y} ${midX} ${midY}`;
@@ -355,10 +361,13 @@ function generateSoundwavesSvg(): string {
       pts.push({ x, y });
     }
 
-    let d = `M ${pts[0].x} ${pts[0].y}`;
+    const firstPt = pts[0];
+    if (!firstPt) continue;
+    let d = `M ${firstPt.x} ${firstPt.y}`;
     for (let j = 1; j < pts.length; j++) {
       const prev = pts[j - 1];
       const curr = pts[j];
+      if (!prev || !curr) continue;
       const midX = Number(((prev.x + curr.x) / 2).toFixed(1));
       const midY = Number(((prev.y + curr.y) / 2).toFixed(1));
       d += ` Q ${prev.x} ${prev.y} ${midX} ${midY}`;
@@ -623,10 +632,11 @@ export function buildContinuousCornerSvgPath(
 ): string {
   if (width <= 0 || height <= 0) return "";
   const pts = sampleContinuousCornerPoints(0, 0, width, height, radius, stepsPerCorner);
-  if (!pts.length) return "";
+  const [first, ...restPts] = pts;
+  if (!first) return "";
   const fmt = (n: number) => Number(n.toFixed(2));
-  const head = `M ${fmt(pts[0].x)} ${fmt(pts[0].y)}`;
-  const rest = pts.slice(1).map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(" ");
+  const head = `M ${fmt(first.x)} ${fmt(first.y)}`;
+  const rest = restPts.map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(" ");
   return `${head} ${rest} Z`;
 }
 
@@ -640,10 +650,11 @@ function traceContinuousCornerRectPath(
   stepsPerCorner = 24
 ): void {
   const pts = sampleContinuousCornerPoints(x, y, width, height, radius, stepsPerCorner);
-  if (!pts.length) return;
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) {
-    ctx.lineTo(pts[i].x, pts[i].y);
+  const [first, ...restPts] = pts;
+  if (!first) return;
+  ctx.moveTo(first.x, first.y);
+  for (const pt of restPts) {
+    ctx.lineTo(pt.x, pt.y);
   }
   ctx.closePath();
 }
@@ -909,7 +920,7 @@ function dataUrlToBlob(dataUrl: string): Blob {
   const comma = dataUrl.indexOf(",");
   const header = comma >= 0 ? dataUrl.substring(0, comma) : "";
   const match = header.match(/^data:([^;]+);base64/);
-  const mime = match ? match[1] : "image/png";
+  const mime = match?.[1] ?? "image/png";
   const b64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
   return new Blob([decodeBase64Bytes(b64)], { type: mime });
 }

@@ -276,7 +276,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
   tablist?.addEventListener("keydown", (event) => {
     if (state.generation !== generation) return;
     const currentIndex = TAB_ORDER.indexOf(activeTab);
-    let nextTab: AgentBridgeInstallTab | null = null;
+    let nextTab: AgentBridgeInstallTab | undefined;
     if (event.key === "ArrowRight") {
       nextTab = TAB_ORDER[(currentIndex + 1) % TAB_ORDER.length];
     } else if (event.key === "ArrowLeft") {

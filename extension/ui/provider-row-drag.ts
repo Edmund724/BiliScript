@@ -192,11 +192,15 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
       return;
     }
 
+    const targetRow = rows[nextIndex];
+    if (!targetRow) {
+      return;
+    }
     event.preventDefault();
     if (delta < 0) {
-      listNode.insertBefore(row, rows[nextIndex]);
+      listNode.insertBefore(row, targetRow);
     } else {
-      const afterTarget = rows[nextIndex].nextElementSibling;
+      const afterTarget = targetRow.nextElementSibling;
       listNode.insertBefore(row, afterTarget);
     }
     handle.focus({ preventScroll: true });

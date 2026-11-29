@@ -608,8 +608,9 @@ export function createSearchableOptionList(config: SearchableOptionListConfig): 
         const colIdx = isHtmlElement(currentCol) ? columns.indexOf(currentCol) : -1;
         if (colIdx !== -1) {
           const targetIdx = e.key === "ArrowRight" ? colIdx + 1 : colIdx - 1;
-          if (targetIdx >= 0 && targetIdx < columns.length) {
-            const targetOption = getPreferredColumnOption(columns[targetIdx]);
+          const targetColumn = columns[targetIdx];
+          if (targetColumn) {
+            const targetOption = getPreferredColumnOption(targetColumn);
             if (targetOption) {
               e.preventDefault();
               e.stopPropagation();

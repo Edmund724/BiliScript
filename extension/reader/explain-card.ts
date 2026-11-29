@@ -248,13 +248,13 @@ function onCardKeyDown(event: KeyboardEvent): void {
     return;
   }
   const focusables = getDialogFocusables(dialog);
-  if (focusables.length === 0) {
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (!first || !last) {
     event.preventDefault();
     dialog.focus?.({ preventScroll: true });
     return;
   }
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
   const active = resolveNodeDocument(dialog).activeElement;
   if (event.shiftKey) {
     if (active === first || active === dialog || !dialog.contains(active)) {
@@ -333,8 +333,8 @@ function startExplainRequest(): void {
         from: card.from,
         index: card.index,
         body: getClipBody(),
-        signal: controller?.signal,
-        webSearch,
+        ...(controller?.signal !== undefined ? { signal: controller.signal } : {}),
+        ...(webSearch !== undefined ? { webSearch } : {}),
         onSearchStatus: (payload) => {
           if (runId !== card.runId) {
             return;

@@ -542,7 +542,11 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
           const reader = await ensureReaderDomain();
           reader.focusReadingView();
         } else if (intent === "chat") {
-          await dispatchChatEntryIntent({ chatMode, prompt, chatTurnKind });
+          await dispatchChatEntryIntent({
+            ...(chatMode !== undefined ? { chatMode } : {}),
+            prompt,
+            ...(chatTurnKind !== undefined ? { chatTurnKind } : {})
+          });
         } else if (intent === "overview") {
           await dispatchOverviewEntryIntent();
         }
@@ -555,11 +559,15 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
     await runReaderEntrySequence({
       readerUrl,
       intent,
-      beforeEntry: intent === "restore" ? restoreSelfHealBeforeEntry : undefined,
+      ...(intent === "restore" ? { beforeEntry: restoreSelfHealBeforeEntry } : {}),
       triggerRect: launchTriggerRect
     });
     if (intent === "chat") {
-      await dispatchChatEntryIntent({ chatMode, prompt, chatTurnKind });
+      await dispatchChatEntryIntent({
+        ...(chatMode !== undefined ? { chatMode } : {}),
+        prompt,
+        ...(chatTurnKind !== undefined ? { chatTurnKind } : {})
+      });
     } else if (intent === "overview") {
       await dispatchOverviewEntryIntent();
     }

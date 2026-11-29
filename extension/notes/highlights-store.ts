@@ -132,8 +132,9 @@ function normalizeLegacyBuckets(raw: unknown): NoteHighlightBucketRecord[] {
       .map(normalizeHighlightItem)
       .filter((entry): entry is NoteHighlightItem => entry !== null)
       .slice(-MAX_HIGHLIGHTS_PER_VIDEO);
-    if (items.length === 0) continue;
-    const updatedAt = Number(rec.updatedAt) || items[items.length - 1].createdAt;
+    const lastItem = items[items.length - 1];
+    if (!lastItem) continue;
+    const updatedAt = Number(rec.updatedAt) || lastItem.createdAt;
     const meta = inferBucketMeta(key);
     records.push({
       videoKey: key,
@@ -250,14 +251,15 @@ export async function addVideoHighlight(
   const store = resolveActiveSubtitleStore();
   await ensureLegacyHighlightsMigrated(store);
   const current = normalizeBucketItems(await store.getNoteHighlights(key));
+  const normalizedSubtitleIndex =
+    input.subtitleIndex !== undefined && Number.isInteger(input.subtitleIndex) && input.subtitleIndex >= 0
+      ? input.subtitleIndex
+      : undefined;
   const normalizedInput: AddNoteHighlightInput = {
     text,
     from: input.from !== null && Number.isFinite(input.from) && input.from >= 0 ? input.from : null,
     source: input.source === "overview" ? "overview" : "subtitle",
-    subtitleIndex:
-      input.subtitleIndex !== undefined && Number.isInteger(input.subtitleIndex) && input.subtitleIndex >= 0
-        ? input.subtitleIndex
-        : undefined
+    ...(normalizedSubtitleIndex !== undefined ? { subtitleIndex: normalizedSubtitleIndex } : {})
   };
 
   const duplicate = current.find((entry) => isSameHighlight(entry, normalizedInput));

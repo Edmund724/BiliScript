@@ -314,7 +314,7 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
     },
     providerSnapshot: context.providerSnapshot,
     agentBridgeState: context.agentBridgeState,
-    shortcutsBindings: context.shortcutsBindings
+    ...(context.shortcutsBindings !== undefined ? { shortcutsBindings: context.shortcutsBindings } : {})
   });
 
   if (derived.aiProviders !== null) elements.aiProvidersSummary.textContent = derived.aiProviders;

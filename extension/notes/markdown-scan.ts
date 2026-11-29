@@ -1,11 +1,15 @@
 const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})/;
 
 export function findFrontmatterEndLine(lines: readonly string[]): number {
-  if (lines.length < 3 || lines[0].trim() !== "---") {
+  if (lines.length < 3 || lines[0]?.trim() !== "---") {
     return -1;
   }
   for (let i = 1; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
+    const line = lines[i];
+    if (line === undefined) {
+      continue;
+    }
+    const trimmed = line.trim();
     if (trimmed === "---" || trimmed === "...") {
       return i;
     }
@@ -21,8 +25,7 @@ export function scanMarkdownBodyLines(
   let activeFenceChar = "";
   let activeFenceLength = 0;
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
+  for (const [index, line] of lines.entries()) {
     if (frontmatterEnd !== -1 && index <= frontmatterEnd) {
       visitor(line, index, false);
       continue;
@@ -30,10 +33,12 @@ export function scanMarkdownBodyLines(
 
     if (activeFenceChar) {
       const closeMatch = line.match(FENCE_OPEN_RE);
+      const closeFence = closeMatch?.[1];
       if (
         closeMatch &&
-        closeMatch[1][0] === activeFenceChar &&
-        closeMatch[1].length >= activeFenceLength &&
+        closeFence &&
+        closeFence[0] === activeFenceChar &&
+        closeFence.length >= activeFenceLength &&
         line.slice(closeMatch[0].length).trim() === ""
       ) {
         activeFenceChar = "";
@@ -44,9 +49,11 @@ export function scanMarkdownBodyLines(
     }
 
     const openMatch = line.match(FENCE_OPEN_RE);
-    if (openMatch) {
-      activeFenceChar = openMatch[1][0];
-      activeFenceLength = openMatch[1].length;
+    const openFence = openMatch?.[1];
+    const openFenceChar = openFence?.[0];
+    if (openFence && openFenceChar) {
+      activeFenceChar = openFenceChar;
+      activeFenceLength = openFence.length;
       visitor(line, index, false);
       continue;
     }

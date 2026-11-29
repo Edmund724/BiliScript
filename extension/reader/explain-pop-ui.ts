@@ -640,7 +640,7 @@ export function bindReadingExplainEvents(): void {
           text: snapshot.selection,
           from: snapshot.from,
           source: snapshot.source,
-          subtitleIndex
+          ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
         });
         if (videoKey) {
           syncSubtitleHighlightsCache(videoKey, res.items);

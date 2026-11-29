@@ -378,11 +378,12 @@ function resolveYoutubeOfficialCandidate(
     return null;
   }
   const lang = targetLangOverride ?? resolveTranslationLang(mainTrack.lan);
+  const translationLanguages = getYoutubeTranslationLanguages(state.clip.bvid);
   return resolveYoutubeOfficialSecondaryTarget({
     tracks: loadable,
     mainTrack,
     targetLang: lang,
-    translationLanguages: getYoutubeTranslationLanguages(state.clip.bvid)
+    ...(translationLanguages !== undefined ? { translationLanguages } : {})
   });
 }
 
@@ -911,7 +912,11 @@ export function selectSecondaryOption(selection: SecondaryOptionSelection): Seco
   const lang = String(selection.lang || "");
   state.setSettings({ ...state.settings, secondarySubtitleLang: lang });
   persistReaderSettingsThroughSeam();
-  const resolution = resolveSecondaryTarget({ id: selection.id, url, lang });
+  const resolution = resolveSecondaryTarget({
+    ...(selection.id !== undefined ? { id: selection.id } : {}),
+    url,
+    lang
+  });
   if (resolution.kind === "none") {
     if (resolution.reason === "main-track") {
       clearSecondary();

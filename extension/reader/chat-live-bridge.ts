@@ -44,7 +44,11 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
         deps.stopSpeech();
         deps.hideHistoryPopover();
         deps.hideMoreMenu();
-        requestUiCommand("open-settings", target ? { target } : undefined);
+        if (target) {
+          requestUiCommand("open-settings", { target });
+        } else {
+          requestUiCommand("open-settings");
+        }
       },
       getComposerLiveProps: () => ({}),
       isActive: () => false,
@@ -88,7 +92,11 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
       deps.stopSpeech();
       deps.hideHistoryPopover();
       deps.hideMoreMenu();
-      requestUiCommand("open-settings", target ? { target } : undefined);
+      if (target) {
+        requestUiCommand("open-settings", { target });
+      } else {
+        requestUiCommand("open-settings");
+      }
     }
 
     function bindLiveConsumerHooks(): void {

@@ -331,15 +331,20 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     let hi = matches.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (matches[mid].itemIndex < fromIndex) {
+      const midMatch = matches[mid];
+      if (midMatch && midMatch.itemIndex < fromIndex) {
         lo = mid + 1;
       } else {
         hi = mid;
       }
     }
     let lastItemIndex = -1;
-    for (let i = lo; i < matches.length && matches[i].itemIndex < toIndex; i += 1) {
-      const itemIndex = matches[i].itemIndex;
+    for (let i = lo; i < matches.length; i += 1) {
+      const match = matches[i];
+      if (!match || match.itemIndex >= toIndex) {
+        break;
+      }
+      const itemIndex = match.itemIndex;
       if (itemIndex === lastItemIndex) {
         continue;
       }

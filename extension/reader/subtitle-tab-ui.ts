@@ -183,13 +183,14 @@ export interface SubtitleToolbarFacts {
 
 export function selectSubtitleToolbarFacts(switchInFlight: string | null = null): SubtitleToolbarFacts {
   const tracks = state.clip.subtitles || [];
+  const translationLanguages = getYoutubeTranslationLanguages(state.clip.bvid);
   const singleLangTlangTracks =
     state.clip.site === "youtube"
       ? buildYoutubeSingleLangTlangTracks({
           tracks,
           selectedId: state.clip.selectedSubtitleId,
           selectedUrl: state.clip.selectedSubtitleUrl,
-          translationLanguages: getYoutubeTranslationLanguages(state.clip.bvid)
+          ...(translationLanguages !== undefined ? { translationLanguages } : {})
         })
       : [];
   return {
@@ -297,7 +298,7 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
     const factsGetter = selectFacts ?? (() => selectSubtitleToolbarFacts(switchInFlight));
     renderReadingSubtitleTrackPicker(factsGetter, {
       onTrackChange: handleTrackPickerChange,
-      onNotice,
+      ...(onNotice !== undefined ? { onNotice } : {}),
       rerender: () => render()
     });
   }
@@ -312,14 +313,15 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
       rawOrigin === "asr" || rawOrigin === "bilibili" || rawOrigin === "youtube"
         ? rawOrigin
         : undefined;
+    const optionLang = option?.dataset.label || option?.dataset.lang;
     const target = resolveTrackTarget(
       {
-        id: option?.dataset.id,
+        ...(option?.dataset.id !== undefined ? { id: option.dataset.id } : {}),
         url: select.value,
-        lan: option?.dataset.lang,
-        lanDoc: option?.dataset.label,
-        lang: option?.dataset.label || option?.dataset.lang,
-        origin: optionOrigin
+        ...(option?.dataset.lang !== undefined ? { lan: option.dataset.lang } : {}),
+        ...(option?.dataset.label !== undefined ? { lanDoc: option.dataset.label } : {}),
+        ...(optionLang !== undefined ? { lang: optionLang } : {}),
+        ...(optionOrigin !== undefined ? { origin: optionOrigin } : {})
       },
       state.clip.subtitles
     );
@@ -667,6 +669,7 @@ function writeTranslationOptions(
     options.every((option, index) => {
       const existing = select.options[index];
       return (
+        existing !== undefined &&
         existing.value === option.value &&
         existing.dataset.id === `translate-${option.value}` &&
         existing.textContent === option.label
@@ -727,9 +730,9 @@ function handleSecondaryTrackPickerChange(select: HTMLSelectElement): void {
   const rerender = nodes?.context?.rerender ?? renderReadingSubtitleTrackPicker;
   const option = select.options[select.selectedIndex];
   const outcome = selectSecondaryOption({
-    id: option?.dataset.id,
+    ...(option?.dataset.id !== undefined ? { id: option.dataset.id } : {}),
     url: select.value,
-    lang: option?.dataset.lang,
+    ...(option?.dataset.lang !== undefined ? { lang: option.dataset.lang } : {}),
     value: select.value
   });
   if (outcome.kind === "translation") {
