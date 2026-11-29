@@ -1,8 +1,12 @@
 declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   import type * as http from "node:http";
 
+  export type BridgeWebSocketMessageHandler = {
+    handle(message: Record<string, unknown>): void;
+  }["handle"];
+
   export interface BridgeWebSocketPeer {
-    onMessage: ((message: never) => void) | null | undefined;
+    onMessage: BridgeWebSocketMessageHandler | null | undefined;
     onClose: (() => void) | null | undefined;
     sendJSON(payload: unknown): void;
     close(): void;
@@ -41,9 +45,15 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     }
   ): Promise<Record<string, unknown>>;
 
+  export function agentTokenPath(): string;
+  export function computeAgentClientProof(agentToken: string, nonce: string): string;
+  export function computeAgentServerAck(agentToken: string, nonce: string): string;
+  export function ensureAgentToken(options?: { quiet?: boolean }): string;
+
   export function startDaemon(options?: {
     port?: number;
     token?: string;
+    agentToken?: string;
     frameTimeoutMs?: number;
     extensionGraceMs?: number;
   }): Promise<http.Server>;
