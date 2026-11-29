@@ -132,6 +132,25 @@ function init(): void {
   }
   if (siteCaps.supportsPlayerQuickAiButton) {
     playerAiFeature.bindWatcher();
+    watchStorageKeys(
+      (changes) => {
+        const change = changes.enablePlayerLiveQuickAction;
+        if (!change) return;
+        const enabled =
+          change.newValue === undefined
+            ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction
+            : Boolean(change.newValue);
+        state.patchSettings({ enablePlayerLiveQuickAction: enabled });
+        if (isPlayerAiLoaded()) {
+          void loadPlayerAi()
+            .then((mod) => mod.schedulePlayerAiQuickActionSync(0))
+            .catch((error) => {
+              logWarn("[BILISCRIPT] player-ai live quick action sync failed", error);
+            });
+        }
+      },
+      { sync: ["enablePlayerLiveQuickAction"] }
+    );
   }
   if (siteCaps.supportsExtraPlaybackRates) {
     playbackRateFeature.bindWatcher();
@@ -142,11 +161,20 @@ function init(): void {
   if (siteCaps.supportsPlayerQuickAiButton) {
     (async () => {
       try {
-        const data = await chrome.storage.sync.get("enablePlayerAiQuickAction");
+        const data = await chrome.storage.sync.get([
+          "enablePlayerAiQuickAction",
+          "enablePlayerLiveQuickAction"
+        ]);
         quickActionStartupDecided = true;
         const raw = (data as { enablePlayerAiQuickAction?: unknown })?.enablePlayerAiQuickAction;
         const enabled = raw === undefined ? DEFAULT_SETTINGS.enablePlayerAiQuickAction : Boolean(raw);
-        state.patchSettings({ enablePlayerAiQuickAction: enabled });
+        const rawLive = (data as { enablePlayerLiveQuickAction?: unknown })?.enablePlayerLiveQuickAction;
+        const liveEnabled =
+          rawLive === undefined ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction : Boolean(rawLive);
+        state.patchSettings({
+          enablePlayerAiQuickAction: enabled,
+          enablePlayerLiveQuickAction: liveEnabled
+        });
         if (enabled && getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton) {
           playerAiFeature.start();
         }

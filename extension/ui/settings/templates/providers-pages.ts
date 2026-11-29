@@ -91,6 +91,19 @@ export function buildProvidersPagesHtml(): string {
         <p id="${ids.liveVoiceFallbackHint}" class="biliscript-set-hint" hidden></p>
       </section>
 
+      <section class="biliscript-set-group" data-settings-section="live-button">
+        <div class="biliscript-set-h">播放器快捷按钮</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">在视频播放器显示伴看按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.enablePlayerLiveQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示伴看按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
       <section class="biliscript-set-group" data-settings-section="live-room">
         <div class="biliscript-set-h">B 站直播间</div>
         <div class="biliscript-set-card">

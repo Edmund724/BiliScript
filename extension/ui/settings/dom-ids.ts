@@ -49,6 +49,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   liveVoiceFallbackHint: "liveVoiceFallbackHint",
   addLiveProviderBtn: "addLiveProviderBtn",
   liveLowBandwidth: "liveLowBandwidth",
+  enablePlayerLiveQuickAction: "enablePlayerLiveQuickAction",
   liveVoiceVolume: "liveVoiceVolume",
   liveVoiceVolumeValue: "liveVoiceVolumeValue",
   liveVoiceVolumeResetBtn: "liveVoiceVolumeResetBtn",

@@ -570,6 +570,12 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "enablePlayerLiveQuickAction",
+    getElement: (el) => el.enablePlayerLiveQuickAction,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "allowPaidSearchProviders",
     getElement: (el) => el.allowPaidSearchProviders,
     patchState: false,

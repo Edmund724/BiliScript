@@ -52,6 +52,7 @@ export interface KnownSettings {
   liveShareVideoAudio: boolean;
   liveGeminiNativeSearch: boolean;
   liveLowBandwidth: boolean;
+  enablePlayerLiveQuickAction: boolean;
   subtitleTranslateProviderId: string;
   subtitleTranslateModel: string;
   subtitleTranslateGlossary: string;
@@ -141,6 +142,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveShareVideoAudio: false,
   liveGeminiNativeSearch: false,
   liveLowBandwidth: false,
+  enablePlayerLiveQuickAction: true,
   subtitleTranslateProviderId: "bilibili-index-translate",
   subtitleTranslateModel: "Index-Translate-35B-A3B",
   subtitleTranslateGlossary: "",

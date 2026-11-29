@@ -150,6 +150,46 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     expect(document.querySelector(".biliscript-player-ai-wrap")).toBeNull();
   });
 
+  it("关闭 enablePlayerLiveQuickAction 时隐藏控制栏伴看按钮并保留 AI 按钮，重新开启后恢复挂载", async () => {
+    const controlWrap = document.createElement("div");
+    controlWrap.className = "bpx-player-control-wrap";
+    const controlBottomRight = document.createElement("div");
+    controlBottomRight.className = "bpx-player-control-bottom-right";
+    const qualityBtn = document.createElement("div");
+    qualityBtn.className = "bpx-player-ctrl-btn bpx-player-ctrl-quality";
+    controlBottomRight.append(qualityBtn);
+    controlWrap.appendChild(controlBottomRight);
+    playerContainer.appendChild(controlWrap);
+
+    const { state } = await import("../../extension/core/state.js");
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+
+    state.patchSettings({ enablePlayerLiveQuickAction: false });
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
+
+    state.patchSettings({ enablePlayerLiveQuickAction: true });
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(document.getElementById("biliscript-player-live-quick-action")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action-wrap")).not.toBeNull();
+
+    state.patchSettings({ enablePlayerLiveQuickAction: false });
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
+
+    stopPlayerAiQuickAction();
+  });
+
   it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     const { state } = await import("../../extension/core/state.js");

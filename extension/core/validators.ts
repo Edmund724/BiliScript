@@ -321,6 +321,7 @@ export const normalizeLiveVoicePriority = booleanField(true);
 export const normalizeLiveShareVideoAudio = booleanField(false);
 export const normalizeLiveGeminiNativeSearch = booleanField(false);
 export const normalizeLiveLowBandwidth = booleanField(false);
+export const normalizeEnablePlayerLiveQuickAction = booleanField(true);
 
 export function normalizeSubtitleTranslateProviderId(value: unknown): string {
   return toString(value).trim() || DEFAULT_SETTINGS.subtitleTranslateProviderId;

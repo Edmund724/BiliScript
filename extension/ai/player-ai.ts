@@ -179,12 +179,23 @@ function getActiveSiteCapabilities(): SiteCapabilities {
   return getSiteCapabilities(isYoutubeSite() ? "youtube" : "bilibili");
 }
 
+function isPlayerLiveQuickActionEnabled(): boolean {
+  return state.settings?.enablePlayerLiveQuickAction !== false;
+}
+
 function isPlayerLiveQuickActionMountedStable(playerHost: HTMLElement): boolean {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return true;
   } else {
-    if (!supportsLiveCompanion() || !getActiveSiteCapabilities().supportsLiveCompanion) {
-      return true;
+    if (
+      !isPlayerLiveQuickActionEnabled() ||
+      !supportsLiveCompanion() ||
+      !getActiveSiteCapabilities().supportsLiveCompanion
+    ) {
+      return (
+        !document.getElementById("biliscript-player-live-quick-action-wrap") &&
+        !document.getElementById("biliscript-player-live-quick-action")
+      );
     }
     const liveWrap = document.getElementById("biliscript-player-live-quick-action-wrap");
     const liveButton = document.getElementById("biliscript-player-live-quick-action");
@@ -414,7 +425,11 @@ function mountPlayerLiveQuickAction(playerHost: HTMLElement): void {
     document.getElementById("biliscript-player-live-quick-action")?.remove();
     return;
   } else {
-    if (!supportsLiveCompanion() || !getActiveSiteCapabilities().supportsLiveCompanion) {
+    if (
+      !isPlayerLiveQuickActionEnabled() ||
+      !supportsLiveCompanion() ||
+      !getActiveSiteCapabilities().supportsLiveCompanion
+    ) {
       document.getElementById("biliscript-player-live-quick-action-wrap")?.remove();
       document.getElementById("biliscript-player-live-quick-action")?.remove();
       return;
@@ -850,7 +865,11 @@ async function handlePlayerLiveQuickActionClick(event: MouseEvent): Promise<void
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return;
   } else {
-    if (!supportsLiveCompanion() || !getActiveSiteCapabilities().supportsLiveCompanion) {
+    if (
+      !isPlayerLiveQuickActionEnabled() ||
+      !supportsLiveCompanion() ||
+      !getActiveSiteCapabilities().supportsLiveCompanion
+    ) {
       return;
     }
     liveQuickActionTargetButton =
