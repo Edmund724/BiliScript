@@ -6,7 +6,8 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
 } from "./default-prompts.js";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
 import { normalizeAsrLanguage } from "./presets.js";
@@ -95,7 +96,8 @@ const LEGACY_AI_SYSTEM_PROMPTS = new Set<string>([
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
 ]);
 
 function normalizeStoredAiSystemPrompt(value: unknown): string {

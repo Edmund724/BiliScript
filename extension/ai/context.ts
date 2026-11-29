@@ -6,6 +6,7 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
   getDefaultAiSystemPrompt
 } from "../core/default-prompts.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
@@ -37,7 +38,8 @@ const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
 ]);
 
 function resolveContextSite(ctx: AiContext): SiteId {

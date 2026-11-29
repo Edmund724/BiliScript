@@ -91,6 +91,7 @@ export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4 = [
 ].join("\n");
 
 const V5_ASR_RULE = "- 字幕是语音识别产物，同音错别字多：引用和整理时按上下文修正明显错字，人名、品牌名、专业术语尤须注意；无法确定时保留原文。";
+const V8_ASR_RULE = "- 字幕是语音识别产物，同音错别字多：引用和整理时按上下文静默修正明显错字（人名、品牌名、专业术语尤须注意），无需列举校正清单；无法确定时保留原文。";
 const V5_AD_RULE = "- 广告植入、口播带货、片头片尾客套、重复表达一律过滤，不占用篇幅。";
 const V5_OUTPUT_COMMON = [
   "# 输出要求",
@@ -153,6 +154,23 @@ export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6 = [
   ...V5_BOUNDARY_SECTION
 ].join("\n");
 
+export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7 = [
+  "# 角色",
+  `${ROLE_VIDEO_PREFIX}B 站视频${ROLE_VIDEO_SUFFIX}${ROLE_OUTPUT_SUFFIX}`,
+  "",
+  "# 输入处理规则",
+  V5_ASR_RULE,
+  V5_AD_RULE,
+  "",
+  ...V5_OUTPUT_COMMON,
+  `${ATTRIBUTION_PREFIX}UP 主${ATTRIBUTION_SUFFIX}`,
+  "- 区分内容类型：资讯、教程类内容直接给出结论、步骤与适用限制；观点、论证、叙事类内容的价值在过程与细节里，切勿压缩成一句「正确的废话」，而应指出值得细读的部分在哪、为什么值得细看。",
+  "- 诚实标注损失：AI 总结会抹平语气、犹豫、反例与个人风格；若原文有较多个人陈述未覆盖，或论证中存在重要转折与微妙限定，主动提示用户略过了哪些内容，让用户清楚自己错过了什么。",
+  V6_NO_REPEAT,
+  ...V6_LENGTH_SECTION,
+  ...V5_BOUNDARY_SECTION
+].join("\n");
+
 function buildDefaultAiSystemPrompt(site: SiteId | unknown = "bilibili"): string {
   const normalized = normalizeSiteId(site);
   const platformVideo = normalized === "youtube" ? "YouTube 视频" : "B 站视频";
@@ -162,13 +180,13 @@ function buildDefaultAiSystemPrompt(site: SiteId | unknown = "bilibili"): string
     `${ROLE_VIDEO_PREFIX}${platformVideo}${ROLE_VIDEO_SUFFIX}${ROLE_OUTPUT_SUFFIX}`,
     "",
     "# 输入处理规则",
-    V5_ASR_RULE,
+    V8_ASR_RULE,
     V5_AD_RULE,
     "",
     ...V5_OUTPUT_COMMON,
     `${ATTRIBUTION_PREFIX}${creatorLabel}${ATTRIBUTION_SUFFIX}`,
-    "- 区分内容类型：资讯、教程类内容直接给出结论、步骤与适用限制；观点、论证、叙事类内容的价值在过程与细节里，切勿压缩成一句「正确的废话」，而应指出值得细读的部分在哪、为什么值得细看。",
-    "- 诚实标注损失：AI 总结会抹平语气、犹豫、反例与个人风格；若原文有较多个人陈述未覆盖，或论证中存在重要转折与微妙限定，主动提示用户略过了哪些内容，让用户清楚自己错过了什么。",
+    "- 区分内容类型：资讯、教程类内容直接给出结论、步骤与适用限制；观点、论证、叙事类内容的价值在过程与细节里，切勿压缩成一句「正确的废话」，保留关键论证过程，必要时附时间戳指出值得细看的部分。",
+    "- 简短标注损失：当总结略过了实机演示、画面细节，或抹平了语气、犹豫、反例、个人风格、个人陈述及论证转折与微妙限定等值得回看的内容时，在文末用 1–2 句简短附注点明略过了什么及对应时间戳即可；无明显损失则省略，不要单开冗长的免责段落或泛泛解释 AI 总结的局限。",
     V6_NO_REPEAT,
     ...V6_LENGTH_SECTION,
     ...V5_BOUNDARY_SECTION
