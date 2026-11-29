@@ -29,17 +29,14 @@ import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
 import type {
   AsrChunkResult,
   AsrTriggerMode,
-  AsrProgressMessage,
-  AsrStreamReadyMessage,
-  AsrStreamAckMessage,
-  AsrChunkResultMessage,
-  AsrDoneMessage,
-  AsrErrorMessage,
+  AsrPortMessage,
   AsrProbeResultMessage,
   AsrFailureFields
 } from "./protocol.js";
 
 export type { AsrChunkResult } from "./protocol.js";
+
+export type AsrProbeResult = { ok: true } | { ok: false; error: string };
 
 export type PushedAudioSegment =
   | { kind: "init"; bytes: Uint8Array }
@@ -97,15 +94,70 @@ export interface OffscreenChunkHostDeps {
   cleanup?: (ruleId: number) => Promise<OffloadTaskResponse>;
 }
 
-type AsrPortMessageLike =
-  | AsrProgressMessage
-  | AsrStreamReadyMessage
-  | AsrStreamAckMessage
-  | AsrChunkResultMessage
-  | AsrDoneMessage
-  | AsrErrorMessage;
-
 const MAX_STREAM_INFLIGHT_CHUNKS = 4;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
+  if (!isRecord(raw) || typeof raw.type !== "string") return null;
+  switch (raw.type) {
+    case ASR_MSG_STREAM_READY:
+      return { type: ASR_MSG_STREAM_READY };
+    case ASR_MSG_STREAM_ACK:
+      return { type: ASR_MSG_STREAM_ACK, seq: Number(raw.seq) || 0 };
+    case ASR_MSG_PROGRESS:
+      return { type: ASR_MSG_PROGRESS, text: String(raw.text || "") };
+    case ASR_MSG_CHUNK_RESULT: {
+      const hasOverlap =
+        raw.overlapLeadSec !== undefined && Number.isFinite(Number(raw.overlapLeadSec));
+      return {
+        type: ASR_MSG_CHUNK_RESULT,
+        index: Number(raw.index) || 0,
+        startSec: Number(raw.startSec) || 0,
+        durationSec: Number(raw.durationSec) || 0,
+        ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(raw.overlapLeadSec)) } : {}),
+        result: parseAsrChunkResult(raw.result)
+      };
+    }
+    case ASR_MSG_DONE:
+      return {
+        type: ASR_MSG_DONE,
+        totalChunks: Number(raw.totalChunks) || 0,
+        skippedSegments: Number(raw.skippedSegments) || 0,
+        failedChunks: Number(raw.failedChunks) || 0,
+        ...projectAsrFailureSummary(readAsrFailureSummary(raw))
+      };
+    case ASR_MSG_ERROR:
+      return {
+        type: ASR_MSG_ERROR,
+        error: typeof raw.error === "string" && raw.error ? raw.error : "音频转写失败",
+        ...(typeof raw.code === "string" && raw.code ? { code: raw.code } : {}),
+        ...(typeof raw.reason === "string" && raw.reason ? { reason: raw.reason } : {}),
+        ...(isAsrFailureKind(raw.kind) ? { kind: raw.kind } : {})
+      };
+    default:
+      return null;
+  }
+}
+
+function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null {
+  if (!isRecord(raw) || raw.type !== ASR_MSG_PROBE_RESULT || typeof raw.ok !== "boolean") {
+    return null;
+  }
+  if (raw.ok) {
+    return { type: ASR_MSG_PROBE_RESULT, ok: true };
+  }
+  const status = Number(raw.status);
+  return {
+    type: ASR_MSG_PROBE_RESULT,
+    ok: false,
+    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
+    ...(isAsrFailureKind(raw.kind) ? { kind: raw.kind } : {}),
+    ...(raw.status !== undefined && Number.isFinite(status) ? { status } : {})
+  };
+}
 
 export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): OffscreenChunkHost {
   const prepare = deps.prepare || (() => sendOffloadMessage({ type: "offload-task", taskType: ASR_TASK_PREPARE }));
@@ -227,7 +279,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
             if (done || abortController.signal.aborted) {
               return;
             }
-            const rawKind = (error as { kind?: unknown } | null)?.kind;
+            const rawKind = isRecord(error) ? error.kind : undefined;
             const errKind: AsrFailureKind | undefined = isAsrFailureKind(rawKind) ? rawKind : undefined;
             try {
               port.postMessage({
@@ -244,70 +296,71 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
 
       const port = chrome.runtime.connect({ name: ASR_DECODE_PORT_NAME });
       port.onMessage.addListener((rawMsg: unknown) => {
-        const msg = rawMsg as AsrPortMessageLike | null;
-        if (!msg || typeof msg !== "object" || done) return;
-        if (msg.type === ASR_MSG_STREAM_READY) {
-          startStreamProducer();
-          return;
-        }
-        if (msg.type === ASR_MSG_STREAM_ACK) {
-          const seq = Number(msg.seq) || 0;
-          if (seq > ackedSeq) {
-            ackedSeq = seq;
+        if (done) return;
+        const msg = parseAsrPortMessage(rawMsg);
+        if (!msg) return;
+        switch (msg.type) {
+          case ASR_MSG_STREAM_READY:
+            startStreamProducer();
+            break;
+          case ASR_MSG_STREAM_ACK:
+            if (msg.seq > ackedSeq) {
+              ackedSeq = msg.seq;
+            }
+            wakeAck();
+            break;
+          case ASR_MSG_PROGRESS:
+            try {
+              onProgress?.(msg.text);
+            } catch {
+            }
+            break;
+          case ASR_MSG_CHUNK_RESULT: {
+            const record: AsrChunkRecord = {
+              index: msg.index,
+              startSec: msg.startSec,
+              durationSec: msg.durationSec,
+              ...(msg.overlapLeadSec !== undefined ? { overlapLeadSec: msg.overlapLeadSec } : {}),
+              result: msg.result
+            };
+            results.push(record);
+            try {
+              onChunkResult?.(record);
+            } catch {
+            }
+            break;
           }
-          wakeAck();
-          return;
-        }
-        if (msg.type === ASR_MSG_PROGRESS) {
-          try {
-            onProgress?.(String(msg.text || ""));
-          } catch {
+          case ASR_MSG_DONE:
+            totalChunks = msg.totalChunks || results.length;
+            skippedSegments = msg.skippedSegments;
+            failedChunks = msg.failedChunks;
+            results.sort((a, b) => a.index - b.index);
+            finish(resolve, {
+              results,
+              totalChunks,
+              skippedSegments,
+              failedChunks,
+              ...projectAsrFailureSummary(readAsrFailureSummary(msg))
+            });
+            break;
+          case ASR_MSG_ERROR: {
+            const error: Error & { code?: string; reason?: string; kind?: AsrFailureKind } = new Error(msg.error);
+            if (msg.code) {
+              error.code = msg.code;
+            }
+            if (msg.reason) {
+              error.reason = msg.reason;
+            }
+            if (msg.kind) {
+              error.kind = msg.kind;
+            }
+            finish(reject, error);
+            break;
           }
-          return;
-        }
-        if (msg.type === ASR_MSG_CHUNK_RESULT) {
-          const hasOverlap =
-            msg.overlapLeadSec !== undefined && Number.isFinite(Number(msg.overlapLeadSec));
-          const record: AsrChunkRecord = {
-            index: Number(msg.index) || 0,
-            startSec: Number(msg.startSec) || 0,
-            durationSec: Number(msg.durationSec) || 0,
-            ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(msg.overlapLeadSec)) } : {}),
-            result: parseAsrChunkResult(msg.result)
-          };
-          results.push(record);
-          try {
-            onChunkResult?.(record);
-          } catch {
+          default: {
+            const _exhaustive: never = msg;
+            void _exhaustive;
           }
-          return;
-        }
-        if (msg.type === ASR_MSG_DONE) {
-          totalChunks = Number(msg.totalChunks) || results.length;
-          skippedSegments = Number(msg.skippedSegments) || 0;
-          failedChunks = Number(msg.failedChunks) || 0;
-          results.sort((a, b) => a.index - b.index);
-          finish(resolve, {
-            results,
-            totalChunks,
-            skippedSegments,
-            failedChunks,
-            ...projectAsrFailureSummary(readAsrFailureSummary(msg))
-          });
-          return;
-        }
-        if (msg.type === ASR_MSG_ERROR) {
-          const error: Error & { code?: string; reason?: string; kind?: AsrFailureKind } = new Error(msg.error || "音频转写失败");
-          if (msg.code) {
-            error.code = msg.code;
-          }
-          if (msg.reason) {
-            error.reason = msg.reason;
-          }
-          if (isAsrFailureKind(msg.kind)) {
-            error.kind = msg.kind;
-          }
-          finish(reject, error);
         }
       });
       port.onDisconnect.addListener(() => {
@@ -359,7 +412,7 @@ const PROBE_TIMEOUT_MESSAGE = `探针超时（${ASR_PROBE_TIMEOUT_MS / 1000} 秒
 
 export async function probeAsrProviderViaOffscreen(
   input: AsrProbeInput
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<AsrProbeResult> {
   try {
     const ensured = await sendRuntimeMessage({ type: "ensure-offscreen-chat" });
     if (ensured?.ok === false) {
@@ -387,13 +440,13 @@ export async function probeAsrProviderViaOffscreen(
 function waitProbeResult(
   port: chrome.runtime.Port,
   input: AsrProbeInput
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<AsrProbeResult> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    port.onMessage.addListener((rawMsg) => {
+    port.onMessage.addListener((rawMsg: unknown) => {
       if (settled) return;
-      const msg = rawMsg as AsrProbeResultMessage | null;
-      if (!msg || msg.type !== ASR_MSG_PROBE_RESULT) return;
+      const msg = parseAsrProbeResultMessage(rawMsg);
+      if (!msg) return;
       settled = true;
       resolve(msg.ok ? { ok: true } : { ok: false, error: msg.error || "转写请求失败" });
     });

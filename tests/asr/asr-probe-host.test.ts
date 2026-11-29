@@ -128,7 +128,7 @@ describe("探针客户端：未等到回执一律不报通过", () => {
 
     const out = await promise;
     expect(out.ok).toBe(false);
-    expect(out.error).toContain("断开");
+    expect(out.ok ? "" : out.error).toContain("断开");
   });
 
   it("超时（ASR_PROBE_TIMEOUT_MS 无回执）→ 回可读错误并断开端口", async () => {
@@ -142,7 +142,7 @@ describe("探针客户端：未等到回执一律不报通过", () => {
 
     const out = await promise;
     expect(out.ok).toBe(false);
-    expect(out.error).toContain("超时");
+    expect(out.ok ? "" : out.error).toContain("超时");
     expect(connections[0].disconnect).toHaveBeenCalledTimes(1);
   });
 });

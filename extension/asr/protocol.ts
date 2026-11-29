@@ -35,35 +35,31 @@ const ASR_FAILURE_KIND_SET: ReadonlySet<string> = new Set<AsrFailureKind>([
   "asr-unknown"
 ]);
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function isAsrFailureKind(value: unknown): value is AsrFailureKind {
   return typeof value === "string" && ASR_FAILURE_KIND_SET.has(value);
 }
 
 export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isPlainObject(raw)) {
     return null;
   }
-  const source = raw as {
-    text?: unknown;
-    segments?: unknown;
-    words?: unknown;
-    _asrDiag?: unknown;
-    durationSec?: unknown;
-  };
   const out: AsrChunkResult = {};
-  if (typeof source.text === "string") {
-    out.text = source.text;
-  } else if (source.text !== undefined && source.text !== null) {
-    out.text = String(source.text);
+  if (typeof raw.text === "string") {
+    out.text = raw.text;
+  } else if (raw.text !== undefined && raw.text !== null) {
+    out.text = String(raw.text);
   }
-  if (Array.isArray(source.segments)) {
+  if (Array.isArray(raw.segments)) {
     const segments: TranscriptSegment[] = [];
-    for (const item of source.segments) {
-      if (!item || typeof item !== "object") continue;
-      const seg = item as { start?: unknown; end?: unknown; text?: unknown };
-      const start = Number(seg.start);
-      const end = Number(seg.end);
-      const text = typeof seg.text === "string" ? seg.text : String(seg.text ?? "");
+    for (const item of raw.segments) {
+      if (!isPlainObject(item)) continue;
+      const start = Number(item.start);
+      const end = Number(item.end);
+      const text = typeof item.text === "string" ? item.text : String(item.text ?? "");
       if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
       segments.push({ start, end, text });
     }
@@ -71,14 +67,13 @@ export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
       out.segments = segments;
     }
   }
-  if (Array.isArray(source.words)) {
+  if (Array.isArray(raw.words)) {
     const words: TranscriptWord[] = [];
-    for (const item of source.words) {
-      if (!item || typeof item !== "object") continue;
-      const w = item as { word?: unknown; start?: unknown; end?: unknown };
-      const start = Number(w.start);
-      const end = Number(w.end);
-      const word = typeof w.word === "string" ? w.word.trim() : String(w.word ?? "").trim();
+    for (const item of raw.words) {
+      if (!isPlainObject(item)) continue;
+      const start = Number(item.start);
+      const end = Number(item.end);
+      const word = typeof item.word === "string" ? item.word.trim() : String(item.word ?? "").trim();
       if (!word || !Number.isFinite(start) || !Number.isFinite(end)) continue;
       words.push({ word, start, end });
     }
@@ -86,11 +81,11 @@ export function parseAsrChunkResult(raw: unknown): AsrChunkResult | null {
       out.words = words;
     }
   }
-  if (source._asrDiag !== undefined) {
-    out._asrDiag = source._asrDiag;
+  if (raw._asrDiag !== undefined) {
+    out._asrDiag = raw._asrDiag;
   }
-  const durationSec = Number(source.durationSec);
-  if (source.durationSec !== undefined && Number.isFinite(durationSec)) {
+  const durationSec = Number(raw.durationSec);
+  if (raw.durationSec !== undefined && Number.isFinite(durationSec)) {
     out.durationSec = durationSec;
   }
   return out;
@@ -109,30 +104,22 @@ export interface AsrFailureFields {
 }
 
 export function readAsrFailureSummary(raw: unknown): AsrFailureSummary | null {
-  if (!raw || typeof raw !== "object") {
+  if (!isPlainObject(raw)) {
     return null;
   }
-  const source = raw as {
-    failedKind?: unknown;
-    failedStatus?: unknown;
-    failedDetail?: unknown;
-    kind?: unknown;
-    status?: unknown;
-    detail?: unknown;
-  };
-  const rawKind = source.failedKind !== undefined ? source.failedKind : source.kind;
+  const rawKind = raw.failedKind !== undefined ? raw.failedKind : raw.kind;
   if (typeof rawKind !== "string" || rawKind === "") {
     return null;
   }
   const kind: AsrFailureKind = isAsrFailureKind(rawKind) ? rawKind : "asr-unknown";
   const summary: AsrFailureSummary = { kind };
-  const status = source.failedStatus !== undefined ? source.failedStatus : source.status;
-  if (status !== undefined) {
-    summary.status = status as number | string | null;
+  const status = raw.failedStatus !== undefined ? raw.failedStatus : raw.status;
+  if (typeof status === "number" || typeof status === "string" || status === null) {
+    summary.status = status;
   }
-  const detail = source.failedDetail !== undefined ? source.failedDetail : source.detail;
-  if (detail !== undefined) {
-    summary.detail = detail as string | number | null;
+  const detail = raw.failedDetail !== undefined ? raw.failedDetail : raw.detail;
+  if (typeof detail === "string" || typeof detail === "number" || detail === null) {
+    summary.detail = detail;
   }
   return summary;
 }
@@ -230,12 +217,17 @@ export type AsrProbeTask = {
   language?: string;
 };
 
-export type AsrProbeResultMessage = {
+export type AsrProbeOutcome =
+  | { ok: true }
+  | {
+      ok: false;
+      error?: string;
+      kind?: AsrFailureKind;
+      status?: number;
+    };
+
+export type AsrProbeResultMessage = AsrProbeOutcome & {
   type: typeof ASR_MSG_PROBE_RESULT;
-  ok: boolean;
-  error?: string;
-  kind?: AsrFailureKind;
-  status?: number;
 };
 
 export const MAX_AUDIO_BYTES = 200 * 1024 * 1024;

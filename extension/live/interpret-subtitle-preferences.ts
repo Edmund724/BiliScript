@@ -101,6 +101,26 @@ export const INTERPRET_SUBTITLE_BG_OPACITY_MIN = 0;
 export const INTERPRET_SUBTITLE_BG_OPACITY_MAX = 100;
 export const INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT = 68;
 
+export function normalizeLiveInterpretTargetLang(
+  value: unknown,
+  fallback: LiveInterpretTargetLang = "zh"
+): LiveInterpretTargetLang {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (
+    LIVE_INTERPRET_TARGET_LANG_OPTIONS.find((opt) => opt.value === normalized)?.value ?? fallback
+  );
+}
+
+export function normalizeInterpretDisplayMode(
+  value: unknown,
+  fallback: InterpretSubtitleDisplayMode = "auto"
+): InterpretSubtitleDisplayMode {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (
+    LIVE_INTERPRET_DISPLAY_MODE_OPTIONS.find((opt) => opt.value === normalized)?.value ?? fallback
+  );
+}
+
 export function normalizeInterpretTextColor(value: unknown): InterpretSubtitleTextColor {
   const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
   return (

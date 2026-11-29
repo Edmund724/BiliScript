@@ -1,12 +1,9 @@
 import { normalizeAsrProviderFields } from "./asr-provider-normalize.js";
 import { getMergedSettings } from "../core/settings-store.js";
 import { asrProviderStore } from "./asr-provider-store.js";
-import { probeAsrProviderViaOffscreen } from "./offscreen-bridge.page.js";
+import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 
-export interface AsrProbeResult {
-  ok: boolean;
-  error?: string;
-}
+export type { AsrProbeResult };
 
 export async function testAsrConnection(provider: unknown): Promise<AsrProbeResult> {
   const normalized = normalizeAsrProviderFields(provider);
@@ -20,16 +17,17 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
     return { ok: false, error: "请填写模型名" };
   }
 
-  const raw = provider as { id?: string; apiKey?: string };
-  const apiKey = await asrProviderStore.resolveDraftApiKey(
-    raw?.apiKey,
-    String(raw?.id || "").trim()
-  );
+  const rawObj = typeof provider === "object" && provider !== null ? provider : null;
+  const rawApiKey =
+    rawObj && "apiKey" in rawObj && typeof rawObj.apiKey === "string" ? rawObj.apiKey : undefined;
+  const rawId =
+    rawObj && "id" in rawObj && typeof rawObj.id === "string" ? rawObj.id.trim() : "";
+  const apiKey = await asrProviderStore.resolveDraftApiKey(rawApiKey, rawId);
 
   let language = "";
   try {
     const settings = await getMergedSettings();
-    language = (settings?.asrLanguage as string) || "";
+    language = typeof settings?.asrLanguage === "string" ? settings.asrLanguage : "";
   } catch {
   }
 

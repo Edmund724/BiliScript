@@ -207,13 +207,10 @@ function cloneRichItem(item: RichSubtitleItem): RichSubtitleItem {
 
 function countNormChars(text: string): number {
   let count = 0;
-  for (let i = 0; i < text.length; ) {
-    const cp = text.codePointAt(i)!;
-    const ch = String.fromCodePoint(cp);
+  for (const ch of text) {
     if (!STRIP_NORM_RE.test(ch)) {
       count += ch.toLowerCase().length;
     }
-    i += ch.length;
   }
   return count;
 }
@@ -222,17 +219,14 @@ function takeRawPrefixByNormCount(text: string, keepNorm: number): string {
   if (keepNorm <= 0) return "";
   let count = 0;
   let endIdx = 0;
-  for (let i = 0; i < text.length; ) {
-    const cp = text.codePointAt(i)!;
-    const ch = String.fromCodePoint(cp);
-    const next = i + ch.length;
+  for (const ch of text) {
+    const next = endIdx + ch.length;
     if (!STRIP_NORM_RE.test(ch)) {
       const len = ch.toLowerCase().length;
       if (count + len > keepNorm) break;
       count += len;
     }
     endIdx = next;
-    i = next;
     if (count >= keepNorm) break;
   }
   const closingMatch = text.slice(endIdx).match(/^[。！？.!?…]["'”’」』）\)\]]*/);
@@ -246,14 +240,12 @@ function dropRawPrefixByNormCount(text: string, dropNorm: number): string {
   if (dropNorm <= 0) return text;
   let count = 0;
   let i = 0;
-  while (i < text.length && count < dropNorm) {
-    const cp = text.codePointAt(i)!;
-    const ch = String.fromCodePoint(cp);
-    const next = i + ch.length;
+  for (const ch of text) {
+    if (count >= dropNorm) break;
     if (!STRIP_NORM_RE.test(ch)) {
       count += ch.toLowerCase().length;
     }
-    i = next;
+    i += ch.length;
   }
   return text.slice(i).replace(LEADING_TRIM_PUNCT_RE, "").trim();
 }
@@ -331,9 +323,8 @@ function buildNormalizedStream(items: RichSubtitleItem[]): NormalizedStream {
   const refs: NormCharRef[] = [];
   for (let itemIdx = 0; itemIdx < items.length; itemIdx += 1) {
     const content = items[itemIdx].content;
-    for (let rawIdx = 0; rawIdx < content.length; ) {
-      const cp = content.codePointAt(rawIdx)!;
-      const rawCh = String.fromCodePoint(cp);
+    let rawIdx = 0;
+    for (const rawCh of content) {
       const nextRawIdx = rawIdx + rawCh.length;
       if (!STRIP_NORM_RE.test(rawCh)) {
         const lower = rawCh.toLowerCase();
@@ -785,11 +776,10 @@ export interface AsrProgressiveMergeSnapshot {
 }
 
 function wordsEqual(a: SynthesizedWord[] | undefined, b: SynthesizedWord[] | undefined): boolean {
-  const lenA = a?.length ?? 0;
-  const lenB = b?.length ?? 0;
-  if (lenA !== lenB) return false;
-  for (let i = 0; i < lenA; i += 1) {
-    if (a![i].word !== b![i].word || a![i].start !== b![i].start || a![i].end !== b![i].end) {
+  if (!a || a.length === 0) return !b || b.length === 0;
+  if (!b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].word !== b[i].word || a[i].start !== b[i].start || a[i].end !== b[i].end) {
       return false;
     }
   }

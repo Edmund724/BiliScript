@@ -127,9 +127,12 @@ export interface PageAudioCaptureSession {
 }
 
 export function formatMediaCaptureError(error: unknown): string {
-  const errObj = error as { name?: unknown; message?: unknown } | null;
-  const name = typeof errObj?.name === "string" ? errObj.name : "";
-  const message = typeof errObj?.message === "string" ? errObj.message : String(error || "");
+  const errObj = typeof error === "object" && error !== null ? error : null;
+  const name = errObj && "name" in errObj && typeof errObj.name === "string" ? errObj.name : "";
+  const message =
+    errObj && "message" in errObj && typeof errObj.message === "string"
+      ? errObj.message
+      : String(error || "");
   const combined = `${name} ${message}`.toLowerCase();
 
   if (
@@ -190,16 +193,130 @@ export function formatMicCaptureError(error: unknown): string {
   return formatMediaCaptureError(error);
 }
 
+function parseWorkletToMainMessage(data: unknown): PcmCaptureWorkletToMainMessage | null {
+  if (typeof data !== "object" || data === null || !("type" in data)) {
+    return null;
+  }
+  switch (data.type) {
+    case "vad":
+      return {
+        type: "vad",
+        active: "active" in data && Boolean(data.active)
+      };
+    case "barge_in":
+      return {
+        type: "barge_in",
+        active: "active" in data && Boolean(data.active)
+      };
+    case "speech":
+      return { type: "speech" };
+    case "pcm":
+      if ("pcmBuffer" in data && data.pcmBuffer instanceof ArrayBuffer) {
+        return {
+          type: "pcm",
+          pcmBuffer: data.pcmBuffer,
+          hadSpeech: "hadSpeech" in data && Boolean(data.hadSpeech)
+        };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+function wrapAudioWorkletPort(port: MessagePort): PageAudioWorkletPortLike {
+  let handler: ((event: MessageEvent<PcmCaptureWorkletToMainMessage>) => void) | null = null;
+  return {
+    get onmessage() {
+      return handler;
+    },
+    set onmessage(next) {
+      handler = next;
+      port.onmessage = next
+        ? (event: MessageEvent<unknown>) => {
+            const parsed = parseWorkletToMainMessage(event.data);
+            if (!parsed) return;
+            next(new MessageEvent("message", { data: parsed }));
+          }
+        : null;
+    },
+    postMessage(message: PcmCaptureMainToWorkletMessage): void {
+      port.postMessage(message);
+    }
+  };
+}
+
+function wrapBrowserAudioContext(ctx: AudioContext): PageAudioContextLike {
+  const nodeMap = new WeakMap<object, AudioNode>();
+  const unwrapDestination = (destination: unknown): AudioNode => {
+    if (typeof destination === "object" && destination !== null) {
+      const mapped = nodeMap.get(destination);
+      if (mapped) return mapped;
+    }
+    if (destination instanceof AudioNode) {
+      return destination;
+    }
+    throw new TypeError("Invalid WebAudio destination node");
+  };
+  const wrapConnectable = (node: AudioNode) => ({
+    connect(destination: unknown, outputIndex?: number, inputIndex?: number): void {
+      node.connect(unwrapDestination(destination), outputIndex, inputIndex);
+    },
+    disconnect(): void {
+      node.disconnect();
+    }
+  });
+  return {
+    get sampleRate() {
+      return ctx.sampleRate;
+    },
+    get currentTime() {
+      return ctx.currentTime;
+    },
+    get state() {
+      return ctx.state;
+    },
+    destination: ctx.destination,
+    audioWorklet: ctx.audioWorklet,
+    resume: () => ctx.resume(),
+    close: () => ctx.close(),
+    createMediaStreamSource(stream: MediaStream): PageAudioSourceNodeLike {
+      const node = ctx.createMediaStreamSource(stream);
+      const wrapper: PageAudioSourceNodeLike = wrapConnectable(node);
+      nodeMap.set(wrapper, node);
+      return wrapper;
+    },
+    createWorkletNode(name: string, options?: AudioWorkletNodeOptions): PageAudioWorkletNodeLike {
+      if (typeof AudioWorkletNode === "undefined") {
+        throw new Error("当前浏览器环境不支持 AudioWorkletNode");
+      }
+      const node = new AudioWorkletNode(ctx, name, options);
+      const wrapper: PageAudioWorkletNodeLike = {
+        port: wrapAudioWorkletPort(node.port),
+        ...wrapConnectable(node)
+      };
+      nodeMap.set(wrapper, node);
+      return wrapper;
+    },
+    createGain(): PageAudioGainNodeLike {
+      const node = ctx.createGain();
+      const wrapper: PageAudioGainNodeLike = {
+        gain: node.gain,
+        ...wrapConnectable(node)
+      };
+      nodeMap.set(wrapper, node);
+      return wrapper;
+    }
+  };
+}
+
 function createDefaultPageAudioContext(): PageAudioContextLike | null {
-  const Ctor = (
-    globalThis as unknown as { AudioContext?: new (opts?: AudioContextOptions) => PageAudioContextLike }
-  ).AudioContext;
-  if (!Ctor) return null;
+  if (typeof AudioContext !== "function") return null;
   try {
-    return new Ctor({ sampleRate: MOSS_UPSTREAM_SAMPLE_RATE });
+    return wrapBrowserAudioContext(new AudioContext({ sampleRate: MOSS_UPSTREAM_SAMPLE_RATE }));
   } catch {
     try {
-      return new Ctor();
+      return wrapBrowserAudioContext(new AudioContext());
     } catch {
       return null;
     }
@@ -214,10 +331,22 @@ function resolveWorkletModuleUrl(explicitUrl?: string): string {
   throw new Error("当前扩展环境无法解析 AudioWorklet 模块路径");
 }
 
+function isMediaStreamLike(value: unknown): value is MediaStream {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "getAudioTracks" in value &&
+    typeof value.getAudioTracks === "function"
+  );
+}
+
 function defaultCaptureVideoStream(video: HTMLVideoElement): MediaStream | null {
   try {
-    const fn = (video as unknown as { captureStream?: () => MediaStream }).captureStream;
-    return typeof fn === "function" ? fn.call(video) : null;
+    if (!("captureStream" in video) || typeof video.captureStream !== "function") {
+      return null;
+    }
+    const stream: unknown = Reflect.apply(video.captureStream, video, []);
+    return isMediaStreamLike(stream) ? stream : null;
   } catch {
     return null;
   }
@@ -391,7 +520,10 @@ export async function createPageAudioCapture(
     stopStreamTracks(micStream);
     throw new Error("当前浏览器环境不支持 WebAudio 音频处理");
   }
-  const audioCtx: PageAudioContextLike = rawAudioCtx;
+  const audioCtx: PageAudioContextLike =
+    typeof AudioContext === "function" && rawAudioCtx instanceof AudioContext
+      ? wrapBrowserAudioContext(rawAudioCtx)
+      : rawAudioCtx;
 
   let muted = Boolean(options.initialMuted);
   let aiSpeaking = Boolean(options.initialAiSpeaking);
@@ -436,12 +568,6 @@ export async function createPageAudioCapture(
 
     if (audioCtx.createWorkletNode) {
       workletNode = audioCtx.createWorkletNode(PCM_CAPTURE_PROCESSOR_NAME, nodeOptions);
-    } else if (typeof AudioWorkletNode !== "undefined") {
-      workletNode = new AudioWorkletNode(
-        audioCtx as unknown as AudioContext,
-        PCM_CAPTURE_PROCESSOR_NAME,
-        nodeOptions
-      ) as unknown as PageAudioWorkletNodeLike;
     } else {
       throw new Error("当前浏览器环境不支持 AudioWorkletNode");
     }
@@ -536,11 +662,11 @@ export async function createPageAudioCapture(
     videoSendGain.gain.value = transition.targetGain;
   }
 
-  let videoPipeline!: VideoAudioPipeline;
+  let videoPipeline: VideoAudioPipeline | null = null;
 
   function syncWorkletConfig(): void {
     if (stopped) return;
-    const mixVideo = Boolean(shareVideoAudio && videoPipeline.getStatus() === "已获取音轨");
+    const mixVideo = Boolean(shareVideoAudio && videoPipeline?.getStatus() === "已获取音轨");
     try {
       workletNode.port.postMessage({
         type: "config",
@@ -644,7 +770,7 @@ export async function createPageAudioCapture(
   function setShareVideoAudio(enabled: boolean): void {
     if (stopped) return;
     shareVideoAudio = Boolean(enabled);
-    videoPipeline.sync();
+    videoPipeline?.sync();
     syncWorkletConfig();
     syncVideoSendGain();
   }
@@ -675,7 +801,7 @@ export async function createPageAudioCapture(
     } catch {}
     workletNode.port.onmessage = null;
 
-    videoPipeline.stop();
+    videoPipeline?.stop();
 
     try {
       micSource.disconnect();
@@ -703,7 +829,7 @@ export async function createPageAudioCapture(
     isSharingVideoAudio: () => shareVideoAudio,
     setAiSpeaking,
     isAiSpeaking: () => aiSpeaking,
-    getVideoAudioStatus: () => videoPipeline.getStatus(),
+    getVideoAudioStatus: () => videoPipeline?.getStatus() ?? "未开启",
     isMicVadActive: () => !muted && !stopped && vadSpeaking,
     isBargeInSpeechActive: () => !muted && !stopped && bargeInSpeaking,
     isVoiceRecentlyActive: () => {

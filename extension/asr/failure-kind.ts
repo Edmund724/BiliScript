@@ -85,31 +85,37 @@ function hostOf(baseUrl: unknown): string {
 }
 
 function classifyWithoutStatus(haystack: string, source: AsrFailureSource): AsrFailureKind {
-  if (!haystack) {
-    return source === "media" ? "asr-media" : "asr-unknown";
-  }
-  if (source === "media") {
-    if (includesAny(haystack, CONFIG_KEYWORDS)) {
-      return "no-asr-config";
+  switch (source) {
+    case "media":
+      if (haystack && includesAny(haystack, CONFIG_KEYWORDS)) {
+        return "no-asr-config";
+      }
+      return "asr-media";
+    case "platform":
+      if (!haystack) {
+        return "asr-unknown";
+      }
+      if (includesAny(haystack, NETWORK_KEYWORDS)) {
+        return "asr-network";
+      }
+      if (includesAny(haystack, CONFIG_KEYWORDS)) {
+        return "no-asr-config";
+      }
+      if (includesAny(haystack, QUOTA_KEYWORDS)) {
+        return "asr-quota";
+      }
+      if (includesAny(haystack, RATELIMIT_KEYWORDS)) {
+        return "asr-ratelimit";
+      }
+      if (includesAny(haystack, MEDIA_KEYWORDS)) {
+        return "asr-media";
+      }
+      return "asr-unknown";
+    default: {
+      const _exhaustive: never = source;
+      return _exhaustive;
     }
-    return "asr-media";
   }
-  if (includesAny(haystack, NETWORK_KEYWORDS)) {
-    return "asr-network";
-  }
-  if (includesAny(haystack, CONFIG_KEYWORDS)) {
-    return "no-asr-config";
-  }
-  if (includesAny(haystack, QUOTA_KEYWORDS)) {
-    return "asr-quota";
-  }
-  if (includesAny(haystack, RATELIMIT_KEYWORDS)) {
-    return "asr-ratelimit";
-  }
-  if (includesAny(haystack, MEDIA_KEYWORDS)) {
-    return "asr-media";
-  }
-  return "asr-unknown";
 }
 
 function classify429(haystack: string, provider?: AsrFailureProviderLike | null): AsrFailureKind {

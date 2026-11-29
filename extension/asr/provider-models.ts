@@ -9,11 +9,9 @@ export interface ListAsrModelsInput {
   providerId?: string;
 }
 
-export interface ListAsrModelsResult {
-  ok: boolean;
-  models?: string[];
-  error?: string;
-}
+export type ListAsrModelsResult =
+  | { ok: true; models: string[] }
+  | { ok: false; error: string };
 
 export async function listAsrModels({ baseUrl, apiKey, providerId }: ListAsrModelsInput): Promise<ListAsrModelsResult> {
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
@@ -35,11 +33,13 @@ export async function listAsrModels({ baseUrl, apiKey, providerId }: ListAsrMode
     if (!resp.ok) {
       return { ok: false, error: await formatProbeHttpError(resp) };
     }
-    const data = (await resp.json()) as { data?: Array<{ id?: string }> };
+    const data: unknown = await resp.json();
     const models: string[] = [];
-    if (Array.isArray(data?.data)) {
+    if (typeof data === "object" && data !== null && "data" in data && Array.isArray(data.data)) {
       for (const item of data.data) {
-        if (item?.id) models.push(String(item.id));
+        if (typeof item === "object" && item !== null && "id" in item && item.id) {
+          models.push(String(item.id));
+        }
       }
     }
     return { ok: true, models };
@@ -47,6 +47,7 @@ export async function listAsrModels({ baseUrl, apiKey, providerId }: ListAsrMode
     if (error instanceof SyntaxError) {
       return { ok: false, error: "无法解析模型列表" };
     }
-    return { ok: false, error: (error as Error | undefined)?.message || String(error) };
+    const message = error instanceof Error && error.message ? error.message : String(error);
+    return { ok: false, error: message };
   }
 }

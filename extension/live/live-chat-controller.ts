@@ -67,7 +67,29 @@ import { formatClock } from "../shared/clock-text.js";
 import { sendRuntimeMessage as defaultSendRuntimeMessage } from "../shared/messaging.js";
 
 export type LiveChatState = "idle" | "connecting" | "connected" | "failure";
+
+export type LiveChatStateSnapshot =
+  | { kind: "idle" }
+  | { kind: "connecting"; reconnectingNotice?: string }
+  | { kind: "connected" }
+  | { kind: "failure"; error: string; failureKind?: LiveFailureKind };
+
 export const DEFAULT_LIVE_DUCK_RATIO = 0.2;
+
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return "";
+}
 
 const CONFIG_FAILURE_KINDS = new Set<LiveFailureKind>([
   "provider-unconfigured",
@@ -133,6 +155,7 @@ export interface LiveChatControllerDeps {
 
 export interface LiveChatController {
   getState(): LiveChatState;
+  getStateSnapshot?(): LiveChatStateSnapshot;
   getLastError(): string | undefined;
   getLastFailureKind(): LiveFailureKind | undefined;
   isMuted(): boolean;
@@ -194,26 +217,29 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     subscribeVideoContextChanges
   } = deps;
 
-  const defaultToolsBridge = (!getVideoContext || !executeTool)
-    ? createLiveToolsBridge({
-        showNotice,
-        getPlayer: () => resolveVideoElement(),
-        getVideoBaseVolume: () => getVideoBaseVolume(),
-        setVideoBaseVolume: (nextVolume) => setVideoBaseVolume(nextVolume),
-        isSharingVideoAudio: () => shareVideoAudio
-      })
-    : null;
-  const resolveVideoContext = getVideoContext ?? defaultToolsBridge!.getVideoContext;
-  const resolveExecuteTool = executeTool ?? defaultToolsBridge!.executeTool;
+  let resolveVideoContext: () => MossLiveSessionContext | null;
+  let resolveExecuteTool: (call: MossLiveToolCall) => Promise<LiveToolResult> | LiveToolResult;
+  if (getVideoContext && executeTool) {
+    resolveVideoContext = getVideoContext;
+    resolveExecuteTool = executeTool;
+  } else {
+    const defaultToolsBridge = createLiveToolsBridge({
+      showNotice,
+      getPlayer: () => resolveVideoElement(),
+      getVideoBaseVolume: () => getVideoBaseVolume(),
+      setVideoBaseVolume: (nextVolume) => setVideoBaseVolume(nextVolume),
+      isSharingVideoAudio: () => shareVideoAudio
+    });
+    resolveVideoContext = getVideoContext ?? defaultToolsBridge.getVideoContext;
+    resolveExecuteTool = executeTool ?? defaultToolsBridge.executeTool;
+  }
   const backendTasks = deps.videoBackendTaskManager ?? new VideoBackendTaskManager();
   const textToolCoordinator = createLiveTextToolCoordinator({
     persistRecord: deps.persistTextToolRecord,
-    canRetry: () => state === "connected" && Boolean(activePort)
+    canRetry: () => stateSnapshot.kind === "connected" && Boolean(activePort)
   });
 
-  let state: LiveChatState = "idle";
-  let lastError: string | undefined;
-  let lastFailureKind: LiveFailureKind | undefined;
+  let stateSnapshot: LiveChatStateSnapshot = { kind: "idle" };
   let muted = false;
   let outputMuted = false;
   let speaking = false;
@@ -231,7 +257,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   let currentGeneration = 0;
   function shouldDuck(): boolean {
     if (!voicePriority) return false;
-    if (state !== "connected") return false;
+    if (stateSnapshot.kind !== "connected") return false;
     const userTalking = !muted && micVadActive;
     return Boolean(userTalking || speaking);
   }
@@ -343,10 +369,13 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   async function loadLiveProvidersList(): Promise<Array<LiveProvider & { hasSavedKey?: boolean }>> {
     const resp = await sendRuntimeMessage({ type: "live-providers-list" });
-    return resp?.ok && Array.isArray(resp.providers)
-      ? (resp.providers as Array<LiveProvider & { hasSavedKey?: boolean }>)
-      : [];
+    return resp?.ok && Array.isArray(resp.providers) ? resp.providers : [];
   }
+
+  const credentialMessageSender: AiCredentialMessageSender = (message) =>
+    message.type === "ai-providers-list"
+      ? sendRuntimeMessage({ type: "ai-providers-list" })
+      : sendRuntimeMessage({ type: "get-ai-provider-key", providerId: message.providerId });
 
   async function isActiveTargetCredentialReady(
     active: (LiveProvider & { hasSavedKey?: boolean }) | undefined,
@@ -357,10 +386,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       if (!isOfficialAiCredentialEndpoint("gemini-live", active.baseUrl)) {
         return false;
       }
-      const cred = await queryAiCredentialKey(
-        "gemini-live",
-        sendRuntimeMessage as unknown as AiCredentialMessageSender
-      );
+      const cred = await queryAiCredentialKey("gemini-live", credentialMessageSender);
       return cred.status === "ok" && Boolean(cred.key);
     }
     return active.hasSavedKey === true;
@@ -368,19 +394,22 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   async function refreshTarget(): Promise<void> {
     const generationAtStart = currentGeneration;
-    const failureKindAtStart = lastFailureKind;
+    const failureKindAtStart =
+      stateSnapshot.kind === "failure" ? stateSnapshot.failureKind : undefined;
     const shouldRecheckFailure =
-      state === "failure" &&
-      failureKindAtStart !== undefined &&
-      CONFIG_FAILURE_KINDS.has(failureKindAtStart);
+      failureKindAtStart !== undefined && CONFIG_FAILURE_KINDS.has(failureKindAtStart);
     try {
       const [providers, settingsResp] = await Promise.all([
         loadLiveProvidersList(),
         sendRuntimeMessage({ type: "get-settings" })
       ]);
-      const rawActiveId = settingsResp?.ok
-        ? (settingsResp.settings as { activeLiveProviderId?: unknown } | undefined)?.activeLiveProviderId
-        : undefined;
+      const rawSettings = settingsResp?.ok ? settingsResp.settings : undefined;
+      const rawActiveId =
+        typeof rawSettings === "object" &&
+        rawSettings !== null &&
+        "activeLiveProviderId" in rawSettings
+          ? rawSettings.activeLiveProviderId
+          : undefined;
       const activeId = resolveActiveLiveProviderId(
         providers,
         typeof rawActiveId === "string" ? rawActiveId : undefined
@@ -400,7 +429,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       const providerChanged = Boolean(
         activeTargetProviderId &&
         nextProviderId !== activeTargetProviderId &&
-        (state === "connecting" || state === "connected")
+        (stateSnapshot.kind === "connecting" || stateSnapshot.kind === "connected")
       );
       activeTargetProviderId = nextProviderId;
       if (providerChanged) {
@@ -413,7 +442,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         voiceChanged &&
         !providerChanged &&
         nextVoiceId &&
-        state === "connected" &&
+        stateSnapshot.kind === "connected" &&
         activeTargetProviderType === "moss-live" &&
         activePort
       ) {
@@ -426,10 +455,10 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         if (
           ready &&
           generationAtStart === currentGeneration &&
-          state === "failure" &&
-          lastFailureKind === failureKindAtStart
+          stateSnapshot.kind === "failure" &&
+          stateSnapshot.failureKind === failureKindAtStart
         ) {
-          updateUi("failure", "", "unknown");
+          updateUi({ kind: "failure", error: "", failureKind: "unknown" });
         }
       }
     } catch {
@@ -445,7 +474,9 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     const isLiveChange = areaName === "sync"
       ? keySet.has("liveProviders") || keySet.has("activeLiveProviderId")
       : areaName === "local" && keySet.has("liveProviderKeys");
-    if (!isLiveChange && (!isAiCredentialChange || lastFailureKind !== "gemini-credential")) {
+    const currentFailureKind =
+      stateSnapshot.kind === "failure" ? stateSnapshot.failureKind : undefined;
+    if (!isLiveChange && (!isAiCredentialChange || currentFailureKind !== "gemini-credential")) {
       return;
     }
     void refreshTarget();
@@ -463,29 +494,41 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     }
   }
 
-  function updateUi(nextState: LiveChatState, errorMessage?: string, failureKind?: LiveFailureKind): void {
-    state = nextState;
-    if (nextState === "failure") {
-      lastError = errorMessage;
-      lastFailureKind = failureKind;
-    } else {
-      lastError = undefined;
-      lastFailureKind = undefined;
-    }
-    if (nextState !== "connecting") {
+  function updateUi(next: LiveChatStateSnapshot): void {
+    stateSnapshot = next;
+    if (next.kind !== "connecting") {
       reconnecting = false;
     }
-    if (nextState !== "connected") {
-      muted = nextState === "connecting" && activeAudioCapture ? activeAudioCapture.isMuted() : false;
+    if (next.kind !== "connected") {
+      muted = next.kind === "connecting" && activeAudioCapture ? activeAudioCapture.isMuted() : false;
       setAiSpeakingState(false);
       micVadActive = false;
       clearLongSummaryControls();
     }
     syncVideoDucking();
-    onStateChange?.(nextState, errorMessage, failureKind);
+    switch (next.kind) {
+      case "idle":
+      case "connected":
+        onStateChange?.(next.kind);
+        break;
+      case "connecting":
+        if (next.reconnectingNotice !== undefined) {
+          onStateChange?.(next.kind, next.reconnectingNotice);
+        } else {
+          onStateChange?.(next.kind);
+        }
+        break;
+      case "failure":
+        onStateChange?.(next.kind, next.error, next.failureKind);
+        break;
+      default: {
+        const _exhaustive: never = next;
+        void _exhaustive;
+      }
+    }
   }
 
-  updateUi("idle");
+  updateUi({ kind: "idle" });
 
   function stopActiveMedia(): void {
     micVadActive = false;
@@ -506,14 +549,14 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   function startActiveVideoCapture(generation: number): void {
-    if (activeVideoCapture || generation !== currentGeneration || state !== "connected") return;
+    if (activeVideoCapture || generation !== currentGeneration || stateSnapshot.kind !== "connected") return;
     try {
       activeVideoCapture = startVideoCapture({
         getVideo: resolveVideoElement,
         config: videoCaptureConfig,
         pauseWhenStatic: activeTargetProviderType === "gemini-live",
         onJpegFrame: (jpegBytes) => {
-          if (generation !== currentGeneration || state !== "connected" || !activePort) return;
+          if (generation !== currentGeneration || stateSnapshot.kind !== "connected" || !activePort) return;
           try {
             activePort.postMessage({
               action: "video",
@@ -685,7 +728,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       }
     } catch (error) {
       if (controller.signal.aborted || !textToolCoordinator.isCurrentAttempt(callId, attempt)) return;
-      const content = (error as Error)?.message || String(error);
+      const content = readErrorMessage(error) || String(error);
       postDelegationResult(callId, "failed", content, generation);
       textToolCoordinator.apply(attempt, { type: "failed", callId, error: content, endedAt: Date.now() });
     } finally {
@@ -724,7 +767,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       } catch (error) {
         postPageToolResult(callId, {
           ok: false,
-          error: `页面工具执行失败：${(error as Error)?.message || String(error)}`
+          error: `页面工具执行失败：${readErrorMessage(error) || String(error)}`
         }, generation, videoGeneration);
       }
       return;
@@ -758,7 +801,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       }
     } catch (error) {
       if (!textToolCoordinator.isCurrentAttempt(callId, attempt)) return;
-      const message = `页面工具执行失败：${(error as Error)?.message || String(error)}`;
+      const message = `页面工具执行失败：${readErrorMessage(error) || String(error)}`;
       postPageToolResult(callId, { ok: false, error: message }, generation, videoGeneration);
       textToolCoordinator.apply(attempt, { type: "failed", callId, error: message, endedAt: Date.now() });
     }
@@ -809,7 +852,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   async function start(): Promise<boolean> {
-    if (state === "connecting" || state === "connected") {
+    if (stateSnapshot.kind === "connecting" || stateSnapshot.kind === "connected") {
       return true;
     }
 
@@ -822,7 +865,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     backendTasks.cancelAllTasks();
     textToolCoordinator.clear();
     stopActiveMedia();
-    updateUi("connecting");
+    updateUi({ kind: "connecting" });
 
     const targetProviderType: LiveProviderType =
       activeTargetProviderType === "gemini-live" ? "gemini-live" : "moss-live";
@@ -837,7 +880,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       resolveMossLivePermissionOrigins(targetOrigin, targetModel, targetProviderType)
     );
 
-    let permResult: { ok: boolean; error?: string };
+    let permResult: Awaited<ReturnType<typeof requestOrigins>>;
     try {
       permResult = await permPromise;
     } catch (error) {
@@ -845,8 +888,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         void cleanupSessionRule(sessionId);
         return false;
       }
-      const errorMsg = `权限申请异常：${(error as Error)?.message || error}`;
-      updateUi("failure", errorMsg, "permission-denied");
+      const errorMsg = `权限申请异常：${readErrorMessage(error) || error}`;
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "permission-denied" });
       return false;
     }
 
@@ -857,7 +900,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
     if (!permResult.ok) {
       const errorMsg = permResult.error || "未授予平台域名权限，无法建立伴看连接";
-      updateUi("failure", errorMsg, "permission-denied");
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "permission-denied" });
       return false;
     }
 
@@ -869,8 +912,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         void cleanupSessionRule(sessionId);
         return false;
       }
-      const errorMsg = `启动服务通信失败：${(error as Error)?.message || error}`;
-      updateUi("failure", errorMsg, "network");
+      const errorMsg = `启动服务通信失败：${readErrorMessage(error) || error}`;
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "network" });
       return false;
     }
 
@@ -881,7 +924,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
     if (!prepResp?.ok) {
       const errorMsg = prepResp?.error || "伴看会话准备失败";
-      updateUi("failure", errorMsg, prepResp?.failureKind);
+      updateUi({ kind: "failure", error: errorMsg, failureKind: prepResp?.failureKind });
       return false;
     }
 
@@ -919,7 +962,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           syncVideoDucking();
         },
         onBargeInSpeechChange: (active) => {
-          if (generation !== currentGeneration || !active || muted || state !== "connected") return;
+          if (generation !== currentGeneration || !active || muted || stateSnapshot.kind !== "connected") return;
           try {
             activePort?.postMessage({ action: "barge_in" });
           } catch {}
@@ -938,7 +981,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           if (
             microphoneFailed ||
             generation !== currentGeneration ||
-            (state !== "connecting" && state !== "connected")
+            (stateSnapshot.kind !== "connecting" && stateSnapshot.kind !== "connected")
           ) {
             return;
           }
@@ -946,12 +989,12 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           const errorMsg = error.message || "麦克风连接已中断，请检查设备或浏览器权限后重试";
           stopActiveMedia();
           textToolCoordinator.failRunning("伴看连接已断开，本次分析已中断。");
-          updateUi("failure", errorMsg, "microphone");
+          updateUi({ kind: "failure", error: errorMsg, failureKind: "microphone" });
           disconnectPort();
           void cleanupSessionRule(sessionId);
         },
         onPcmFrame: (pcmBytes) => {
-          if (muted || generation !== currentGeneration || state !== "connected" || !activePort) {
+          if (muted || generation !== currentGeneration || stateSnapshot.kind !== "connected" || !activePort) {
             return;
           }
           try {
@@ -968,8 +1011,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       if (generation !== currentGeneration) {
         return false;
       }
-      const errorMsg = (error as Error)?.message || String(error || "麦克风授权或启动失败");
-      updateUi("failure", errorMsg, "microphone");
+      const errorMsg = readErrorMessage(error) || String(error || "麦克风授权或启动失败");
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "microphone" });
       return false;
     }
 
@@ -988,8 +1031,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       activePort = port;
     } catch (error) {
       stopActiveMedia();
-      const errorMsg = `连接后台通信端口失败：${(error as Error)?.message || error}`;
-      updateUi("failure", errorMsg, "network");
+      const errorMsg = `连接后台通信端口失败：${readErrorMessage(error) || error}`;
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "network" });
       void cleanupSessionRule(sessionId);
       return false;
     }
@@ -1011,13 +1054,13 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         case "connecting":
           backendTasks.cancelAllTasks();
           textToolCoordinator.failRunning("伴看连接中断，本次分析已取消，可重试。");
-          updateUi("connecting");
+          updateUi({ kind: "connecting" });
           break;
         case "connected":
           if (msg.sessionId) {
             savedMossSessionId = msg.sessionId;
           }
-          updateUi("connected");
+          updateUi({ kind: "connected" });
           syncVideoContext();
           startActiveVideoCapture(generation);
           break;
@@ -1042,7 +1085,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           }
           break;
         case "speaking_state":
-          if (state === "connected" || state === "connecting") {
+          if (stateSnapshot.kind === "connected" || stateSnapshot.kind === "connecting") {
             const nextSpeaking = Boolean(msg.speaking);
             if (nextSpeaking && !speaking) beginLongSummaryControl();
             setAiSpeakingState(nextSpeaking);
@@ -1051,7 +1094,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
           }
           break;
         case "transcript":
-          if (state === "connected" || state === "connecting") {
+          if (stateSnapshot.kind === "connected" || stateSnapshot.kind === "connecting") {
             onTranscript?.(msg.event);
           }
           break;
@@ -1103,7 +1146,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
             maxAttempts: msg.maxAttempts,
             code: msg.code
           });
-          updateUi("connecting", notice);
+          updateUi({ kind: "connecting", reconnectingNotice: notice });
           showNotice(notice, 6000);
           onReconnecting?.({
             attempt: msg.attempt,
@@ -1125,7 +1168,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     });
 
     function handleConnectionFailure(msg: Extract<MossLiveServerEvent, { type: "error" | "closed" }>): void {
-      if (msg.type === "closed" && state !== "connecting" && state !== "connected") return;
+      if (msg.type === "closed" && stateSnapshot.kind !== "connecting" && stateSnapshot.kind !== "connected") return;
       const failureKind = classifyConnectionFailure(resolvedProviderType, msg);
       const errorMsg = failureKind === "key-rejected" || failureKind === "gemini-credential"
         ? resolvedProviderType === "gemini-live"
@@ -1134,7 +1177,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         : formatLiveCloseDiagnostics({ code: msg.code });
       stopActiveMedia();
       textToolCoordinator.failRunning("伴看连接已断开，本次分析已中断。");
-      updateUi("failure", errorMsg, failureKind);
+      updateUi({ kind: "failure", error: errorMsg, failureKind });
       disconnectPort();
       void cleanupSessionRule(sessionId);
     }
@@ -1142,11 +1185,11 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     port.onDisconnect.addListener(() => {
       consumeRuntimeLastError();
       if (generation !== currentGeneration) return;
-      if (state === "connecting" || state === "connected") {
+      if (stateSnapshot.kind === "connecting" || stateSnapshot.kind === "connected") {
         const errorMsg = "后台伴看通道已断开。";
         stopActiveMedia();
         textToolCoordinator.failRunning("伴看连接已断开，本次分析已中断。");
-        updateUi("failure", errorMsg, "network");
+        updateUi({ kind: "failure", error: errorMsg, failureKind: "network" });
         disconnectPort();
         void cleanupSessionRule(sessionId);
       }
@@ -1182,8 +1225,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       });
     } catch (error) {
       stopActiveMedia();
-      const errorMsg = `下发启动指令失败：${(error as Error)?.message || error}`;
-      updateUi("failure", errorMsg, "network");
+      const errorMsg = `下发启动指令失败：${readErrorMessage(error) || error}`;
+      updateUi({ kind: "failure", error: errorMsg, failureKind: "network" });
       disconnectPort();
       void cleanupSessionRule(sessionId);
       return false;
@@ -1206,7 +1249,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   function setMuted(nextMuted: boolean): void {
-    if (state !== "connected") return;
+    if (stateSnapshot.kind !== "connected") return;
     const next = Boolean(nextMuted);
     if (muted === next) return;
     muted = next;
@@ -1220,7 +1263,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   function setOutputMuted(nextMuted: boolean): void {
-    if (state !== "connecting" && state !== "connected") return;
+    if (stateSnapshot.kind !== "connecting" && stateSnapshot.kind !== "connected") return;
     const next = Boolean(nextMuted);
     if (outputMuted === next) return;
     outputMuted = next;
@@ -1277,7 +1320,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   function interrupt(): void {
-    if (state !== "connected" || !activePort) return;
+    if (stateSnapshot.kind !== "connected" || !activePort) return;
     try {
       activePort.postMessage({ action: "interrupt" });
     } catch {}
@@ -1291,7 +1334,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     options?: { includeVideoFrame?: boolean }
   ): Promise<boolean> {
     const trimmed = typeof prompt === "string" ? prompt.trim() : "";
-    if (!trimmed || state !== "connected" || !activePort) return false;
+    if (!trimmed || stateSnapshot.kind !== "connected" || !activePort) return false;
     const generation = currentGeneration;
     const video = resolveVideoElement();
     const context = readVideoContext();
@@ -1327,7 +1370,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       }
     }
 
-    if (generation !== currentGeneration || state !== "connected" || !activePort) {
+    if (generation !== currentGeneration || stateSnapshot.kind !== "connected" || !activePort) {
       return false;
     }
     try {
@@ -1356,7 +1399,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       } catch {}
       disconnectPort();
     }
-    updateUi("idle");
+    updateUi({ kind: "idle" });
     await cleanupSessionRule(stoppingSessionId || undefined);
   }
 
@@ -1366,9 +1409,10 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   return {
-    getState: () => state,
-    getLastError: () => lastError,
-    getLastFailureKind: () => lastFailureKind,
+    getState: () => stateSnapshot.kind,
+    getStateSnapshot: () => ({ ...stateSnapshot }),
+    getLastError: () => (stateSnapshot.kind === "failure" ? stateSnapshot.error : undefined),
+    getLastFailureKind: () => (stateSnapshot.kind === "failure" ? stateSnapshot.failureKind : undefined),
     isMuted: () => muted,
     isOutputMuted: () => outputMuted,
     isReconnecting: () => reconnecting,

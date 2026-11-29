@@ -149,7 +149,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   it("S3 探针在飞时关旧开新：ASR 探针回执不写新会话状态行", async () => {
     const editor = await import("../../extension/ui/provider-editor.js");
     const { testAsrConnection } = await import("../../extension/asr/provider-test.js");
-    let resolveProbe: ((result: { ok: boolean; error?: string }) => void) | undefined;
+    let resolveProbe: ((result: Awaited<ReturnType<typeof testAsrConnection>>) => void) | undefined;
     vi.mocked(testAsrConnection).mockImplementationOnce(
       () => new Promise((resolve) => { resolveProbe = resolve; })
     );

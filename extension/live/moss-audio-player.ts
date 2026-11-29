@@ -93,27 +93,110 @@ function clampPlaybackRate(value: number): number {
   return Number.isFinite(value) && value > 0 ? Math.max(0.25, Math.min(4, value)) : 1;
 }
 
+function isAudioContextCtor(
+  value: unknown
+): value is new (opts?: AudioContextOptions) => AudioContext {
+  return typeof value === "function";
+}
+
+function wrapBrowserAudioContext(ctx: AudioContext): AudioContextLike {
+  const nodeMap = new WeakMap<object, AudioNode>();
+  const unwrapDestination = (destination: unknown): AudioNode => {
+    if (typeof destination === "object" && destination !== null) {
+      const mapped = nodeMap.get(destination);
+      if (mapped) return mapped;
+    }
+    if (destination instanceof AudioNode) {
+      return destination;
+    }
+    throw new TypeError("Invalid WebAudio destination node");
+  };
+  return {
+    get currentTime() {
+      return ctx.currentTime;
+    },
+    get state() {
+      return ctx.state;
+    },
+    destination: ctx.destination,
+    resume: () => ctx.resume(),
+    close: () => ctx.close(),
+    createBuffer: (channels, length, sampleRate) => ctx.createBuffer(channels, length, sampleRate),
+    createBufferSource(): AudioBufferSourceNodeLike {
+      const source = ctx.createBufferSource();
+      let onendedHandler: (() => void) | null = null;
+      const wrapper: AudioBufferSourceNodeLike = {
+        get buffer() {
+          return source.buffer;
+        },
+        set buffer(next) {
+          source.buffer = next instanceof AudioBuffer ? next : null;
+        },
+        playbackRate: source.playbackRate,
+        get onended() {
+          return onendedHandler;
+        },
+        set onended(handler) {
+          onendedHandler = handler;
+          source.onended = handler ? () => handler() : null;
+        },
+        connect(destination: unknown): void {
+          source.connect(unwrapDestination(destination));
+        },
+        disconnect(): void {
+          source.disconnect();
+        },
+        start(when?: number): void {
+          source.start(when);
+        },
+        stop(): void {
+          source.stop();
+        }
+      };
+      nodeMap.set(wrapper, source);
+      return wrapper;
+    },
+    createGain(): AudioGainNodeLike {
+      const gainNode = ctx.createGain();
+      const wrapper: AudioGainNodeLike = {
+        gain: gainNode.gain,
+        connect(destination: unknown): void {
+          gainNode.connect(unwrapDestination(destination));
+        },
+        disconnect(): void {
+          gainNode.disconnect();
+        }
+      };
+      nodeMap.set(wrapper, gainNode);
+      return wrapper;
+    }
+  };
+}
+
 function createBrowserAudioContext(sampleRate: number = MOSS_DOWNSTREAM_SAMPLE_RATE): AudioContextLike | null {
-  const Ctor =
-    (globalThis as unknown as { AudioContext?: new (opts?: AudioContextOptions) => AudioContextLike })
-      .AudioContext ||
-    (globalThis as unknown as { webkitAudioContext?: new (opts?: AudioContextOptions) => AudioContextLike })
-      .webkitAudioContext;
-  if (!Ctor) return null;
+  const rawCtor: unknown =
+    typeof AudioContext === "function"
+      ? AudioContext
+      : Reflect.get(globalThis, "webkitAudioContext");
+  if (!isAudioContextCtor(rawCtor)) return null;
   try {
-    return new Ctor({ sampleRate });
+    return wrapBrowserAudioContext(new rawCtor({ sampleRate }));
   } catch {
     try {
-      return new Ctor();
+      return wrapBrowserAudioContext(new rawCtor());
     } catch {
       return null;
     }
   }
 }
 
+interface ActiveAudioGraph {
+  ctx: AudioContextLike;
+  outputGain: AudioGainNodeLike;
+}
+
 export class MossAudioPlayer {
-  private audioCtx: AudioContextLike | null = null;
-  private outputGain: AudioGainNodeLike | null = null;
+  private audioGraph: ActiveAudioGraph | null = null;
   private volume: number;
   private nextPlayTime = 0;
   private resumeInFlight: Promise<void> | null = null;
@@ -146,7 +229,7 @@ export class MossAudioPlayer {
 
   setVolume(volume: number): void {
     this.volume = clampVolume(volume);
-    if (this.outputGain) this.outputGain.gain.value = this.volume;
+    if (this.audioGraph) this.audioGraph.outputGain.gain.value = this.volume;
   }
 
   setPlaybackRate(speed: number): void {
@@ -157,21 +240,22 @@ export class MossAudioPlayer {
     return this.playbackRate;
   }
 
-  private ensureAudioContext(): AudioContextLike | null {
-    if (!this.audioCtx) {
-      this.audioCtx = this.options.createAudioContext
+  private ensureAudioGraph(): ActiveAudioGraph | null {
+    if (!this.audioGraph) {
+      const ctx = this.options.createAudioContext
         ? this.options.createAudioContext()
         : createBrowserAudioContext(this.sampleRate);
-      if (this.audioCtx) {
-        this.outputGain = this.audioCtx.createGain();
-        this.outputGain.gain.value = this.volume;
-        this.outputGain.connect(this.audioCtx.destination);
+      if (ctx) {
+        const outputGain = ctx.createGain();
+        outputGain.gain.value = this.volume;
+        outputGain.connect(ctx.destination);
+        this.audioGraph = { ctx, outputGain };
       }
     }
-    if (this.audioCtx && typeof this.audioCtx.state === "string" && this.audioCtx.state !== "running") {
-      this.ensureAudioContextResumed(this.audioCtx);
+    if (this.audioGraph && typeof this.audioGraph.ctx.state === "string" && this.audioGraph.ctx.state !== "running") {
+      this.ensureAudioContextResumed(this.audioGraph.ctx);
     }
-    return this.audioCtx;
+    return this.audioGraph;
   }
 
   private ensureAudioContextResumed(audioCtx: AudioContextLike): void {
@@ -190,7 +274,7 @@ export class MossAudioPlayer {
         if (this.resumeInFlight === trackedPromise) {
           this.resumeInFlight = null;
         }
-        if (this.audioCtx !== audioCtx) {
+        if (this.audioGraph?.ctx !== audioCtx) {
           return;
         }
         if (typeof audioCtx.state === "string" && audioCtx.state !== "running") {
@@ -203,7 +287,7 @@ export class MossAudioPlayer {
         if (this.resumeInFlight === trackedPromise) {
           this.resumeInFlight = null;
         }
-        if (this.audioCtx !== audioCtx) {
+        if (this.audioGraph?.ctx !== audioCtx) {
           return;
         }
         this.discardPendingChunksOnResumeFailure();
@@ -215,7 +299,8 @@ export class MossAudioPlayer {
   private discardPendingChunksOnResumeFailure(): void {
     if (this.pendingChunks.length === 0) return;
     while (this.pendingChunks.length > 0) {
-      const item = this.pendingChunks.shift()!;
+      const item = this.pendingChunks.shift();
+      if (!item) break;
       const tracker = this.turnPlaybacks.get(this.getTurnKey(item.context.runId, item.context.turnId));
       if (!tracker || tracker.stopped || item.context.discard) continue;
       tracker.inFlightChunks = Math.max(0, tracker.inFlightChunks - 1);
@@ -225,17 +310,18 @@ export class MossAudioPlayer {
   }
 
   private flushPendingChunks(): void {
-    const audioCtx = this.audioCtx;
-    if (!audioCtx || (typeof audioCtx.state === "string" && audioCtx.state !== "running")) {
+    const graph = this.audioGraph;
+    if (!graph || (typeof graph.ctx.state === "string" && graph.ctx.state !== "running")) {
       return;
     }
     while (this.pendingChunks.length > 0) {
-      if (this.audioCtx !== audioCtx) return;
-      if (typeof audioCtx.state === "string" && audioCtx.state !== "running") {
-        this.ensureAudioContextResumed(audioCtx);
+      if (this.audioGraph !== graph) return;
+      if (typeof graph.ctx.state === "string" && graph.ctx.state !== "running") {
+        this.ensureAudioContextResumed(graph.ctx);
         return;
       }
-      const item = this.pendingChunks.shift()!;
+      const item = this.pendingChunks.shift();
+      if (!item) break;
       const tracker = this.getOrCreateTurnTracker(item.context.runId, item.context.turnId);
       if (item.context.discard || tracker.stopped) {
         continue;
@@ -246,7 +332,7 @@ export class MossAudioPlayer {
         this.options.onStateChange();
         continue;
       }
-      this.scheduleDecodedChunk(item.context, item.samples, audioCtx, item.isCurrent);
+      this.scheduleDecodedChunk(item.context, item.samples, graph, item.isCurrent);
     }
   }
 
@@ -400,7 +486,7 @@ export class MossAudioPlayer {
       }
     }
 
-    const now = this.audioCtx ? this.audioCtx.currentTime : 0;
+    const now = this.audioGraph ? this.audioGraph.ctx.currentTime : 0;
     for (const entry of tracker.activeSources) {
       entry.source.onended = null;
       if (now > entry.startAt) {
@@ -482,11 +568,10 @@ export class MossAudioPlayer {
     this.turnPlaybacks.clear();
     this.nextPlayTime = 0;
     this.resumeInFlight = null;
-    if (this.audioCtx) {
-      const ctx = this.audioCtx;
-      this.audioCtx = null;
-      this.outputGain?.disconnect();
-      this.outputGain = null;
+    if (this.audioGraph) {
+      const { ctx, outputGain } = this.audioGraph;
+      this.audioGraph = null;
+      outputGain.disconnect();
       void ctx.close?.().catch(() => {});
     }
   }
@@ -525,8 +610,9 @@ export class MossAudioPlayer {
 
   private drainPendingAudio(isCurrent: () => boolean): void {
     while (this.pendingAudioContexts.length > 0 && this.pendingAudioFrames.length > 0) {
-      const context = this.pendingAudioContexts.shift()!;
-      const pcmBuffer = this.pendingAudioFrames.shift()!;
+      const context = this.pendingAudioContexts.shift();
+      const pcmBuffer = this.pendingAudioFrames.shift();
+      if (!context || !pcmBuffer) break;
       this.playAudioChunk(context, pcmBuffer, isCurrent);
     }
   }
@@ -540,16 +626,16 @@ export class MossAudioPlayer {
     if (context.discard || tracker.stopped) return;
 
     const samples = decodePcmS16LEToFloat32(pcmBuffer);
-    const audioCtx = samples.length > 0 ? this.ensureAudioContext() : null;
-    if (samples.length === 0 || !audioCtx) {
+    const graph = samples.length > 0 ? this.ensureAudioGraph() : null;
+    if (samples.length === 0 || !graph) {
       tracker.inFlightChunks = Math.max(0, tracker.inFlightChunks - 1);
       this.sendChunkCompleted(context, tracker);
       this.options.onStateChange();
       return;
     }
 
-    if (typeof audioCtx.state === "string" && audioCtx.state !== "running") {
-      if (audioCtx.state === "closed" || typeof audioCtx.resume !== "function") {
+    if (typeof graph.ctx.state === "string" && graph.ctx.state !== "running") {
+      if (graph.ctx.state === "closed" || typeof graph.ctx.resume !== "function") {
         tracker.inFlightChunks = Math.max(0, tracker.inFlightChunks - 1);
         this.sendTurnCompletedIfReady(tracker);
         this.options.onStateChange();
@@ -557,7 +643,7 @@ export class MossAudioPlayer {
       }
       this.pendingChunks.push({ context, samples, isCurrent });
       this.options.onStateChange();
-      this.ensureAudioContextResumed(audioCtx);
+      this.ensureAudioContextResumed(graph.ctx);
       return;
     }
 
@@ -565,18 +651,19 @@ export class MossAudioPlayer {
       this.flushPendingChunks();
     }
 
-    this.scheduleDecodedChunk(context, samples, audioCtx, isCurrent);
+    this.scheduleDecodedChunk(context, samples, graph, isCurrent);
   }
 
   private scheduleDecodedChunk(
     context: PendingAudioContextItem,
     samples: Float32Array,
-    audioCtx: AudioContextLike,
+    graph: ActiveAudioGraph,
     isCurrent: () => boolean
   ): void {
     const tracker = this.getOrCreateTurnTracker(context.runId, context.turnId);
     if (context.discard || tracker.stopped) return;
 
+    const { ctx: audioCtx, outputGain } = graph;
     const audioBuffer = audioCtx.createBuffer(1, samples.length, this.sampleRate);
     audioBuffer.getChannelData(0).set(samples);
 
@@ -586,7 +673,7 @@ export class MossAudioPlayer {
     if (source.playbackRate) {
       source.playbackRate.value = rate;
     }
-    source.connect(this.outputGain!);
+    source.connect(outputGain);
 
     const startAt =
       this.nextPlayTime <= audioCtx.currentTime

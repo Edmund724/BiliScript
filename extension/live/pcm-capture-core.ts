@@ -449,12 +449,12 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
 
     advanceBargeInDetection(micSamples, fallbackFrames, sampleRate);
 
-    const len = micSamples?.length ?? 0;
-    if (len === 0) return;
+    if (!micSamples || micSamples.length === 0) return;
+    const len = micSamples.length;
 
     let sum = 0;
     for (let i = 0; i < len; i++) {
-      const s = micSamples![i];
+      const s = micSamples[i];
       sum += s * s;
     }
     const rms = Math.sqrt(sum / len);
@@ -535,10 +535,12 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
         : 0;
     updateMicVad(micChannel, effectiveRate, fallbackFrames);
 
-    const hasVideo = Boolean(config.mixVideo && videoChannels && videoChannels.length > 0);
+    const activeVideoChannels =
+      config.mixVideo && videoChannels && videoChannels.length > 0 ? videoChannels : undefined;
     const micLen = micChannel?.length ?? 0;
-    const videoCh0 = hasVideo ? videoChannels![0] : undefined;
-    const videoCh1 = hasVideo && videoChannels!.length > 1 ? videoChannels![1] : undefined;
+    const videoCh0 = activeVideoChannels?.[0];
+    const videoCh1 =
+      activeVideoChannels && activeVideoChannels.length > 1 ? activeVideoChannels[1] : undefined;
     const videoLen = Math.max(videoCh0?.length ?? 0, videoCh1?.length ?? 0);
     const len = Math.max(micLen, videoLen, fallbackFrames);
     if (len === 0) return;
@@ -548,19 +550,16 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
     }
 
     const videoGain = vadSpeaking ? config.upstreamVideoDuckGain : 1;
-    const hasStereoVideo = Boolean(videoCh0 && videoCh1);
 
     for (let i = 0; i < len; i++) {
       const micSample = micChannel && i < micLen ? micChannel[i] : 0;
       let rawVideo = 0;
-      if (hasVideo) {
-        if (hasStereoVideo) {
-          const s0 = i < videoCh0!.length ? videoCh0![i] : 0;
-          const s1 = i < videoCh1!.length ? videoCh1![i] : 0;
-          rawVideo = 0.5 * (s0 + s1);
-        } else if (videoCh0 && i < videoCh0.length) {
-          rawVideo = videoCh0[i];
-        }
+      if (videoCh0 && videoCh1) {
+        const s0 = i < videoCh0.length ? videoCh0[i] : 0;
+        const s1 = i < videoCh1.length ? videoCh1[i] : 0;
+        rawVideo = 0.5 * (s0 + s1);
+      } else if (videoCh0 && i < videoCh0.length) {
+        rawVideo = videoCh0[i];
       }
       const sum = micSample + rawVideo * videoGain;
       mixScratch[i] = sum > 1 ? 1 : sum < -1 ? -1 : sum;

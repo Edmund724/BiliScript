@@ -6,7 +6,7 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { createDisposableContext } from "../shared/typed-event-bus.js";
 import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
-import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import { DEFAULT_SETTINGS, type KnownSettings } from "../core/defaults.js";
 import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
 import { findActiveSubtitleIndex, findActiveSubtitleIndexInItems } from "../subtitle/core.js";
@@ -44,9 +44,11 @@ import {
   type TranslatedTrackSession,
   type TranslatedTrackSourceSpec
 } from "../subtitle/translated-track-session.js";
-import type {
-  InterpretSubtitleDisplayMode,
-  LiveInterpretTargetLang
+import {
+  normalizeInterpretDisplayMode,
+  normalizeLiveInterpretTargetLang,
+  type InterpretSubtitleDisplayMode,
+  type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
@@ -130,11 +132,15 @@ export interface InterpretOverlayPort {
   onAvailabilityChange?: (availability: InterpretAvailability) => void;
 }
 
+export type InterpretSettingsPatch = Partial<
+  Pick<KnownSettings, "liveInterpretTargetLang" | "liveInterpretDisplayMode">
+>;
+
 export interface InterpretStoragePort {
   loadCache?: typeof loadSubtitleFromCache;
   saveCache?: typeof saveSubtitleToCache;
   clearTranslatedCache?: typeof clearTranslatedSubtitleCache;
-  saveSettings?: (patch: Record<string, unknown>) => Promise<unknown> | void;
+  saveSettings?: (patch: InterpretSettingsPatch) => Promise<unknown> | void;
 }
 
 export interface InterpretMediaPort {
@@ -180,41 +186,70 @@ export interface InterpretSessionController {
 export const CHUNK_DURATION_SEC = TRANSLATION_CHUNK_SEC;
 export { PAUSE_TIMEOUT_MS };
 
+function isInterpretPortsInput(
+  input: InterpretSessionControllerPorts | LegacyInterpretSessionControllerDeps
+): input is InterpretSessionControllerPorts {
+  return "video" in input || "overlay" in input || "storage" in input || "media" in input;
+}
+
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return "";
+}
+
 export function createInterpretSessionController(
   input: InterpretSessionControllerPorts | LegacyInterpretSessionControllerDeps = {}
 ): InterpretSessionController {
-  const legacy = input as LegacyInterpretSessionControllerDeps;
-  const ports = input as InterpretSessionControllerPorts;
-  const getVideoElement = ports.video?.getElement ?? legacy.getVideoElement ?? getRuntimeVideoElement;
-  const overlay = ports.overlay;
+  const ports: InterpretSessionControllerPorts | undefined = isInterpretPortsInput(input)
+    ? input
+    : undefined;
+  const legacy: LegacyInterpretSessionControllerDeps | undefined = isInterpretPortsInput(input)
+    ? undefined
+    : input;
+  const getVideoElement = ports?.video?.getElement ?? legacy?.getVideoElement ?? getRuntimeVideoElement;
+  const overlay = ports?.overlay;
+  const legacySetSubtitle = legacy?.setSubtitle;
   const setSubtitle: (original: string, translation: string, expectedGeneration?: number) => void =
     overlay?.setSubtitle ??
-    (legacy.setSubtitle ? (orig, trans) => legacy.setSubtitle!(orig, trans) : () => {});
-  const clearSubtitles = overlay?.clear ?? legacy.clearSubtitles ?? (() => {});
+    (legacySetSubtitle ? (orig, trans) => legacySetSubtitle(orig, trans) : () => {});
+  const clearSubtitles = overlay?.clear ?? legacy?.clearSubtitles ?? (() => {});
   const clearSubtitlesOnSeek = overlay?.clearForSeek ?? clearSubtitles;
   const showNotice = overlay?.showNotice ?? (() => {});
   const syncAppearance = overlay?.syncAppearance ?? (() => {});
 
-  const loadCache = ports.storage?.loadCache ?? loadSubtitleFromCache;
-  const saveCache = ports.storage?.saveCache ?? saveSubtitleToCache;
-  const clearTranslatedCache = ports.storage?.clearTranslatedCache ?? clearTranslatedSubtitleCache;
+  const loadCache = ports?.storage?.loadCache ?? loadSubtitleFromCache;
+  const saveCache = ports?.storage?.saveCache ?? saveSubtitleToCache;
+  const clearTranslatedCache = ports?.storage?.clearTranslatedCache ?? clearTranslatedSubtitleCache;
   const saveSettings =
-    ports.storage?.saveSettings ??
-    ((patch: Record<string, unknown>) =>
+    ports?.storage?.saveSettings ??
+    ((patch: InterpretSettingsPatch) =>
       sendRuntimeMessage({ type: "save-settings", settings: patch }).catch(() => null));
-  const hasCustomLoadCache = Boolean(ports.storage?.loadCache);
-  const hasCustomSaveCache = Boolean(ports.storage?.saveCache);
+  const hasCustomLoadCache = Boolean(ports?.storage?.loadCache);
+  const hasCustomSaveCache = Boolean(ports?.storage?.saveCache);
 
-  const customRunAsr = ports.media?.runAsr ?? legacy.runAsr;
-  const customTranslateTrack = ports.media?.translateTrack ?? legacy.translateTrack;
+  const customRunAsr = ports?.media?.runAsr ?? legacy?.runAsr;
+  const customTranslateTrack = ports?.media?.translateTrack ?? legacy?.translateTrack;
   const resolveTranslateProvider =
-    ports.media?.resolveTranslateProvider ??
-    legacy.resolveTranslateProvider ??
+    ports?.media?.resolveTranslateProvider ??
+    legacy?.resolveTranslateProvider ??
     resolveSubtitleTranslateProvider;
-  const loadAsrProviders = ports.media?.loadAsrProviders ?? legacy.loadAsrProviders;
+  const loadAsrProviders = ports?.media?.loadAsrProviders ?? legacy?.loadAsrProviders;
+  const hasCustomLoadNativePrimary = Boolean(
+    ports?.media?.loadNativePrimaryTrack ?? legacy?.loadNativePrimaryTrack
+  );
   const loadNativePrimaryTrack =
-    ports.media?.loadNativePrimaryTrack ??
-    legacy.loadNativePrimaryTrack ??
+    ports?.media?.loadNativePrimaryTrack ??
+    legacy?.loadNativePrimaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
       const isYoutube = state.clip.site === "youtube";
@@ -228,13 +263,13 @@ export function createInterpretSessionController(
       );
     });
   const loadNativeSecondaryTrack =
-    ports.media?.loadNativeSecondaryTrack ??
-    legacy.loadNativeSecondaryTrack ??
+    ports?.media?.loadNativeSecondaryTrack ??
+    legacy?.loadNativeSecondaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
       await chain.loadSecondarySubtitle(target.url, target.lang, clipState.fetchRunId, target.id);
     });
-  const externalAiRefineMode = legacy.getAiRefineMode;
+  const externalAiRefineMode = legacy?.getAiRefineMode;
 
   let stateVal: InterpretSessionState = "idle";
   let generation = 0;
@@ -341,7 +376,9 @@ export function createInterpretSessionController(
   function resolveCurrentTargetLang(): LiveInterpretTargetLang {
     const configured = String(state.settings?.liveInterpretTargetLang || "zh");
     const sourceLan = resolveCurrentSourceLan();
-    return (sourceLan ? resolveTargetLang(sourceLan, configured) : configured) as LiveInterpretTargetLang;
+    return normalizeLiveInterpretTargetLang(
+      sourceLan ? resolveTargetLang(sourceLan, configured) : configured
+    );
   }
 
   function resolveCurrentYoutubeOfficialTarget(
@@ -385,7 +422,7 @@ export function createInterpretSessionController(
       generation,
       sourceLan: resolveCurrentSourceLan(),
       targetLang: resolveCurrentTargetLang(),
-      displayMode: (state.settings?.liveInterpretDisplayMode || "auto") as InterpretSubtitleDisplayMode,
+      displayMode: normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode),
       nativePairAvailable: !isYoutube && canUseNativeBilingualPair(nativeTracks, state.clip.site),
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
       youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
@@ -494,7 +531,7 @@ export function createInterpretSessionController(
         return updateAvailability({
           ok: false,
           error:
-            (aiError as Error)?.message || "未配置字幕翻译 AI 平台，请先在设置中配置并填写 API Key"
+            readErrorMessage(aiError) || "未配置字幕翻译 AI 平台，请先在设置中配置并填写 API Key"
         });
       }
 
@@ -529,7 +566,7 @@ export function createInterpretSessionController(
       if (currentGeneration !== availabilityGeneration) return availability;
       return updateAvailability({
         ok: false,
-        error: `平台配置检查失败：${(error as Error)?.message || String(error)}`
+        error: `平台配置检查失败：${readErrorMessage(error) || String(error)}`
       });
     }
   }
@@ -1069,7 +1106,7 @@ export function createInterpretSessionController(
         preferredNativePrimaryId = sourceTarget.id;
         preferredNativeSecondaryId = "";
         let shouldUpgradeYoutubeCoarse = false;
-        if (state.clip.site === "youtube" && !ports.media?.loadNativePrimaryTrack && !legacy.loadNativePrimaryTrack) {
+        if (state.clip.site === "youtube" && !hasCustomLoadNativePrimary) {
           const chain = await ensureSummarizeChain();
           shouldUpgradeYoutubeCoarse =
             (await chain.isYoutubeCoarseTranscriptLoaded?.(state.clip.bvid, sourceTarget.url)) ??
@@ -1220,7 +1257,7 @@ export function createInterpretSessionController(
         const cached = await loadCache(primaryCacheKey);
         if (isSessionStale(currentGeneration)) return false;
         if (Array.isArray(cached) && cached.length > 0) {
-          primaryItems = cached as SubtitleBodyItem[];
+          primaryItems = cached;
         }
       }
 
@@ -1294,7 +1331,7 @@ export function createInterpretSessionController(
           const chunkIdx = record.index;
 
           if (!snapshot) {
-            session.setPrimaryChunk(chunkIdx, items as SubtitleBodyItem[]);
+            session.setPrimaryChunk(chunkIdx, items);
             isAsrDoneChunk.add(chunkIdx);
 
             scheduler?.upsertChunk(
@@ -1317,7 +1354,7 @@ export function createInterpretSessionController(
           ).sort((a, b) => a - b);
           let hasUnwindowedUpdate = false;
           for (const idx of changedIndices) {
-            const nextItems = (snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : [])) as SubtitleBodyItem[];
+            const nextItems = snapshot.chunkItems.get(idx) ?? (idx === chunkIdx ? items : []);
             if (idx !== chunkIdx) {
               session.invalidateChunk(idx);
               hasUnwindowedUpdate = true;
@@ -1334,9 +1371,14 @@ export function createInterpretSessionController(
             );
           }
 
-          const runningPromises = changedIndices
-            .filter((idx) => scheduler?.getChunkStatus(idx) === "running" && activeChunkPromises.has(idx))
-            .map((idx) => activeChunkPromises.get(idx)!);
+          const runningPromises: Promise<void>[] = [];
+          for (const idx of changedIndices) {
+            if (scheduler?.getChunkStatus(idx) !== "running") continue;
+            const promise = activeChunkPromises.get(idx);
+            if (promise) {
+              runningPromises.push(promise);
+            }
+          }
           if (runningPromises.length > 0) {
             await Promise.all(runningPromises);
           } else if (hasUnwindowedUpdate) {
@@ -1345,7 +1387,7 @@ export function createInterpretSessionController(
         }
       }).catch((error) => {
         if (!isSessionStale(currentGeneration) && !acquisitionAbortController?.signal.aborted) {
-          showNotice(`字幕生成失败：${(error as Error)?.message || String(error)}`, 6000);
+          showNotice(`字幕生成失败：${readErrorMessage(error) || String(error)}`, 6000);
           void stopInternal();
         }
       });
@@ -1353,7 +1395,7 @@ export function createInterpretSessionController(
       return true;
     } catch (err) {
       if (!isSessionStale(currentGeneration)) {
-        showNotice((err as Error)?.message || String(err), 6000);
+        showNotice(readErrorMessage(err) || String(err), 6000);
         await stopInternal();
       }
       return false;
@@ -1416,14 +1458,16 @@ export function createInterpretSessionController(
         intent.refineMode === "foreign-refine"
           ? (findManualForeignTrackForAiRefine(state.clip.subtitles)?.lan ?? resolveCurrentSourceLan())
           : resolveCurrentSourceLan();
-      const resolvedLang =
+      const resolvedLang: LiveInterpretTargetLang =
         intent.refineMode === "foreign-refine"
           ? "zh"
-          : resolveTargetLang(sourceLan, state.settings?.liveInterpretTargetLang || "zh");
+          : normalizeLiveInterpretTargetLang(
+              resolveTargetLang(sourceLan, state.settings?.liveInterpretTargetLang || "zh")
+            );
       const patch = {
-        liveInterpretTargetLang: resolvedLang as LiveInterpretTargetLang,
+        liveInterpretTargetLang: resolvedLang,
         liveInterpretDisplayMode: "bilingual" as const
-      };
+      } satisfies InterpretSettingsPatch;
       state.patchSettings(patch);
       void Promise.resolve(saveSettings(patch)).catch(() => null);
       if (stateVal !== "idle") {
@@ -1438,10 +1482,10 @@ export function createInterpretSessionController(
     if (intent.sourceTrackId) {
       preferredNativePrimaryId = intent.sourceTrackId;
     }
-    const resolvedLang = resolveTargetLang(
-      resolveCurrentSourceLan(),
+    const resolvedLang = normalizeLiveInterpretTargetLang(
+      resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
       intent.targetLang
-    ) as LiveInterpretTargetLang;
+    );
     const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
     const langChanged = resolvedLang !== prevLang;
     const modeKindChanged =
@@ -1451,7 +1495,7 @@ export function createInterpretSessionController(
     const patch = {
       liveInterpretTargetLang: resolvedLang,
       liveInterpretDisplayMode: intent.displayMode
-    };
+    } satisfies InterpretSettingsPatch;
     state.patchSettings(patch);
     void Promise.resolve(saveSettings(patch)).catch(() => null);
 
