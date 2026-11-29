@@ -990,8 +990,9 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
     const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
     await waitFor(() => Boolean(messages.querySelector(".chat-thought-chain")));
     const card = messages.querySelector(".chat-thought-chain") as HTMLElement;
+    expect((card.querySelector(".chat-thought-step-title") as HTMLElement).textContent).toBe("搜索 1 个网页");
     expect((card.querySelector(".chat-thought-step-detail") as HTMLElement).textContent).toBe("MoE 新进展");
-    expect((card.querySelector(".chat-thought-step-meta") as HTMLElement).textContent).toBe("1 条");
+    expect((card.querySelector(".chat-thought-step-meta") as HTMLElement).textContent).toBe("");
     expect(card.querySelectorAll(".chat-search-source-row")).toHaveLength(1);
     expect(card.classList.contains("chat-thought-chain-collapsed")).toBe(true);
     expect(card.querySelector(".chat-thought-chain-head")!.getAttribute("aria-expanded")).toBe("false");

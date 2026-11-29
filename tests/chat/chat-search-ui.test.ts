@@ -126,7 +126,7 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     expect(step.querySelector(".chat-thought-step-meta")!.textContent).toBe("搜索中…");
   });
 
-  it("tool-status done：步骤行补结果数与平台、头部单行摘要、来源列表（序号 + 标题 + 完整 URL 属性）", async () => {
+  it("tool-status done：步骤行显示搜索网页数与平台、头部单行摘要、就地来源列表（序号 + 标题 + 域名 + 完整 URL 属性）", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1" });
     feed(runtime, {
@@ -141,18 +141,21 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     const step = chain.querySelector(".chat-thought-step")!;
     expect(step.classList.contains("is-running")).toBe(false);
-    expect(step.querySelector(".chat-thought-step-meta")!.textContent).toBe("2 条 · Tavily");
+    expect(step.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
+    expect(step.querySelector(".chat-thought-step-meta")!.textContent).toBe("Tavily");
     expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 2 条");
-    const rows = chain.querySelectorAll(".chat-search-source-row");
+    const rows = step.querySelectorAll(".chat-search-source-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].querySelector(".chat-search-source-idx")!.textContent).toBe("1");
     expect(rows[1].querySelector(".chat-search-source-idx")!.textContent).toBe("2");
     expect(rows[0].querySelector(".chat-search-source-title")!.textContent).toBe("DeepSeek-V3 技术报告");
+    expect(rows[0].querySelector(".chat-search-source-host")!.textContent).toBe("arxiv.org");
+    expect(rows[1].querySelector(".chat-search-source-host")!.textContent).toBe("juejin.cn");
     expect(rows[0].getAttribute("title")).toBe("https://arxiv.org/a");
     expect(rows[1].getAttribute("title")).toBe("https://juejin.cn/b");
   });
 
-  it("二次搜索：来源编号跨搜索累计（3 号起），步骤数与头部累计数同步更新", async () => {
+  it("同轮连续/并发搜索合并为一步：来源编号累计（3 号起），标题与头部累计数同步更新", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1" });
     feed(runtime, { type: "tool-status", status: "done", query: "q1", resultCount: 2, platform: "Tavily", sources: SOURCES });
@@ -160,11 +163,16 @@ describe("统一思维链状态条（联网检索与步骤时间线）", () => {
     feed(runtime, { type: "tool-status", status: "done", query: "q2", resultCount: 1, platform: "Tavily", sources: [{ title: "第三条", url: "https://c.example.com", snippet: "s3" }] });
 
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
-    expect(chain.querySelectorAll(".chat-thought-step")).toHaveLength(2);
-    const rows = chain.querySelectorAll(".chat-search-source-row");
+    const steps = chain.querySelectorAll(".chat-thought-step");
+    expect(steps).toHaveLength(1);
+    expect(steps[0].querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 3 个网页");
+    expect(steps[0].querySelector(".chat-thought-step-detail")!.textContent).toBe("q1 · q2");
+    expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("Tavily");
+    const rows = steps[0].querySelectorAll(".chat-search-source-row");
     expect(rows).toHaveLength(3);
     expect(rows[2].querySelector(".chat-search-source-idx")!.textContent).toBe("3");
     expect(rows[2].querySelector(".chat-search-source-title")!.textContent).toBe("第三条");
+    expect(rows[2].querySelector(".chat-search-source-host")!.textContent).toBe("c.example.com");
     expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 3 条");
   });
 
@@ -389,6 +397,121 @@ describe("统一思维链内工具与思考共存", () => {
     expect(chains[0].querySelector(".chat-thought-step[data-step-kind='web_search']")).toBeTruthy();
     expect(chains[0].querySelector(".chat-thought-step[data-step-kind='thinking']")).toBeTruthy();
   });
+
+  it("思考 → 搜索 → 继续思考：触发搜索即结算并自动收起上一段思考，搜后思考在搜索下方新开一段且仅计入思考耗时", async () => {
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      nowSpy.mockReturnValue(1_000_000);
+      const { deps, runtime } = await makeRuntime();
+
+      feed(runtime, { type: "reasoning", data: "第一段思考：先搜财报" });
+      const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
+      let steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
+      expect(steps).toHaveLength(1);
+      expect(steps[0].dataset.stepKind).toBe("thinking");
+      expect(steps[0].classList.contains("is-step-collapsed")).toBe(false);
+      expect(steps[0].querySelector(".chat-thought-step-title")!.textContent).toBe("思考中…");
+
+      nowSpy.mockReturnValue(1_002_500);
+      feed(runtime, { type: "tool-status", status: "searching", query: "SAP Q3", callId: "s1" });
+      steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
+      expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search"]);
+      expect(steps[0].classList.contains("is-done")).toBe(true);
+      expect(steps[0].classList.contains("is-step-collapsed")).toBe(true);
+      expect(steps[0].querySelector(".chat-thought-step-title")!.textContent).toBe("思考已完成");
+      expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("2.5s");
+      expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("第一段思考：先搜财报");
+
+      nowSpy.mockReturnValue(1_012_500);
+      feed(runtime, { type: "tool-status", status: "done", query: "SAP Q3", callId: "s1", resultCount: 2, platform: "Tavily", sources: SOURCES });
+      feed(runtime, { type: "reasoning", data: "第二段思考：整合结果" });
+
+      steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
+      expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "thinking"]);
+      expect(steps[2].classList.contains("is-running")).toBe(true);
+      expect(steps[2].classList.contains("is-step-collapsed")).toBe(false);
+      expect(steps[2].querySelector(".chat-thought-step-title")!.textContent).toBe("思考中…");
+
+      nowSpy.mockReturnValue(1_016_000);
+      feed(runtime, { type: "token", data: "结论见 [1]。" });
+      feed(runtime, { type: "done" });
+
+      expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
+      expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("已思考 6.0s · 联网检索 2 条");
+      expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("第一段思考：先搜财报");
+      expect(steps[2].querySelector(".chat-thinking-text")!.textContent).toBe("第二段思考：整合结果");
+      expect(steps[2].querySelector(".chat-thought-step-meta")!.textContent).toBe("3.5s");
+
+      chain.querySelector<HTMLButtonElement>(".chat-thought-chain-head")!.click();
+      expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(false);
+      expect(steps.every((s) => s.classList.contains("is-step-collapsed"))).toBe(true);
+
+      const searchHead = steps[1].querySelector<HTMLButtonElement>(".chat-thought-step-head")!;
+      expect(searchHead.getAttribute("aria-expanded")).toBe("false");
+      expect(steps[1].querySelector(".chat-thought-step-icon")).toBeTruthy();
+      searchHead.click();
+      expect(steps[1].classList.contains("is-step-collapsed")).toBe(false);
+      expect(searchHead.getAttribute("aria-expanded")).toBe("true");
+      expect(steps[1].querySelector(".chat-thought-step-chevron")).toBeTruthy();
+
+      const t2Head = steps[2].querySelector<HTMLButtonElement>(".chat-thought-step-head")!;
+      t2Head.click();
+      expect(steps[2].classList.contains("is-step-collapsed")).toBe(false);
+      expect(t2Head.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("跨轮搜索由思考隔开时分别成步，且全局来源编号连续递增；截帧工具同样触发思考分段", async () => {
+    const { deps, runtime } = await makeRuntime();
+    feed(runtime, { type: "reasoning", data: "思考1" });
+    feed(runtime, { type: "tool-status", status: "searching", query: "q1", callId: "c1" });
+    feed(runtime, { type: "tool-status", status: "done", query: "q1", callId: "c1", resultCount: 2, platform: "Tavily", sources: SOURCES });
+    feed(runtime, { type: "reasoning", data: "思考2" });
+    feed(runtime, { type: "tool-status", status: "searching", query: "q2", callId: "c2" });
+    feed(runtime, {
+      type: "tool-status",
+      status: "done",
+      query: "q2",
+      callId: "c2",
+      resultCount: 1,
+      platform: "Tavily",
+      sources: [{ title: "第三条", url: "https://third.example.com", snippet: "s3" }]
+    });
+    feed(runtime, { type: "reasoning", data: "思考3" });
+    feed(runtime, { type: "tool-status", status: "searching", tool: "capture_video_frame_at_time", query: "0:12", callId: "f1", targetTime: 12 });
+    feed(runtime, {
+      type: "tool-status",
+      status: "done",
+      tool: "capture_video_frame_at_time",
+      query: "0:12",
+      callId: "f1",
+      targetTime: 12,
+      resultCount: 1,
+      expectedCount: 1,
+      frames: [{ image: { mime: "image/jpeg", data: "Rk9S" }, currentTime: 12 }]
+    });
+    feed(runtime, { type: "reasoning", data: "思考4" });
+    feed(runtime, { type: "token", data: "完成 [1][3]。" });
+    feed(runtime, { type: "done" });
+
+    const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
+    const steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
+    expect(steps.map((s) => s.dataset.stepKind)).toEqual([
+      "thinking",
+      "web_search",
+      "thinking",
+      "web_search",
+      "thinking",
+      "capture_video_frame_at_time",
+      "thinking"
+    ]);
+    expect(steps[1].querySelectorAll(".chat-search-source-row")).toHaveLength(2);
+    expect(steps[3].querySelectorAll(".chat-search-source-row")).toHaveLength(1);
+    expect(steps[3].querySelector(".chat-search-source-idx")!.textContent).toBe("3");
+    expect(steps[3].querySelector(".chat-search-source-host")!.textContent).toBe("third.example.com");
+  });
 });
 
 describe("搜索终态、播报与键盘可用性", () => {
@@ -401,7 +524,8 @@ describe("搜索终态、播报与键盘可用性", () => {
     const announcer = chain.querySelector<HTMLElement>(".chat-search-announcer")!;
     expect(chain.dataset.status).toBe("done");
     expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 2 条");
-    expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("2 条");
+    expect(chain.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
+    expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("");
     expect(announcer.getAttribute("role")).toBe("status");
     expect(announcer.getAttribute("aria-live")).toBe("polite");
     expect(announcer.textContent).toBe("搜索完成，共 2 条来源");
@@ -430,7 +554,7 @@ describe("搜索终态、播报与键盘可用性", () => {
     expect(chain.querySelector(".chat-search-announcer")!.textContent).toBe("搜索已取消");
   });
 
-  it("callId 乱序终态不误收口其他步骤；全部结束后头部才离开搜索中", async () => {
+  it("callId 乱序终态不误收口其他子调用；全部结束后合并步骤与头部才离开搜索中", async () => {
     const { deps, runtime } = await makeRuntime();
     feed(runtime, { type: "tool-status", status: "searching", query: "q1", callId: "call-1" });
     feed(runtime, { type: "tool-status", status: "searching", query: "q2", callId: "call-2" });
@@ -438,14 +562,16 @@ describe("搜索终态、播报与键盘可用性", () => {
 
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     const steps = chain.querySelectorAll<HTMLElement>(".chat-thought-step");
-    expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("1 条");
-    expect(steps[1].classList.contains("is-running")).toBe(true);
+    expect(steps).toHaveLength(1);
+    expect(steps[0].classList.contains("is-running")).toBe(true);
+    expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("搜索中…");
     expect(chain.dataset.status).toBe("searching");
 
     feed(runtime, { type: "tool-status", status: "cancelled", query: "q2", callId: "call-2" });
-    expect(steps[1].classList.contains("is-cancelled")).toBe(true);
+    expect(steps[0].classList.contains("is-cancelled")).toBe(true);
+    expect(steps[0].querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 1 个网页");
     expect(chain.dataset.status).toBe("cancelled");
-    expect(chain.querySelectorAll(".chat-search-source-row")).toHaveLength(1);
+    expect(steps[0].querySelectorAll(".chat-search-source-row")).toHaveLength(1);
   });
 
   it("failed：错误使用 alert，保留诊断通知并继续主任务", async () => {
@@ -701,7 +827,8 @@ describe("历史视频帧工具可见闭环", () => {
     const chain = deps.messages.querySelector<HTMLElement>(".chat-thought-chain")!;
     const steps = chain.querySelectorAll<HTMLElement>(".chat-thought-step");
     expect(steps).toHaveLength(3);
-    expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("1 条");
+    expect(steps[0].querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 1 个网页");
+    expect(steps[0].querySelector(".chat-thought-step-meta")!.textContent).toBe("");
     expect(steps[0].querySelector(".chat-video-frame-results")).toBeNull();
     expect(steps[1].querySelector(".chat-thought-step-meta")!.textContent).toBe("1 张，缺失 2 张");
     expect([...steps[1].querySelectorAll(".chat-video-frame-time")].map((el) => el.textContent)).toEqual(["00:10"]);

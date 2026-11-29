@@ -1522,4 +1522,46 @@ describe("历史截帧 tool-status 可见闭环", () => {
     expect(capture.statuses.map((status) => status.status)).toEqual(["searching"]);
     expect(capture.calls).toHaveLength(1);
   });
+
+  it("流式 reasoning 随 onToolTurn 落到当轮 assistant 消息，且不污染发往上游 API 的消息体", async () => {
+    capture = makeCapture();
+    capture.fetchImpl.mockImplementation(async (_url, init) => {
+      capture.calls.push(JSON.parse(init!.body as string));
+      return capture.calls.length === 1
+        ? sseResponse([
+            sseData({ reasoning_content: "第一段推理：先查资料。" }),
+            sseData({
+              tool_calls: [{ index: 0, id: "ws_1", type: "function", function: { name: "web_search", arguments: '{"query":"SAP Q3"}' } }]
+            }),
+            sseData({}, "tool_calls")
+          ])
+        : sseResponse(FINAL_ROUND_CHUNKS);
+    });
+    const toolTurns: unknown[][] = [];
+    const seenEvents: unknown[] = [];
+
+    await runToolLoop(makeInput({
+      requestProfile: {
+        fetchImpl: capture.fetchImpl,
+        onEvent: (event) => {
+          seenEvents.push(event);
+        }
+      },
+      onToolTurn: (msgs) => {
+        toolTurns.push(msgs);
+      }
+    }));
+
+    expect(seenEvents).toEqual(expect.arrayContaining([
+      { type: "reasoning", data: "第一段推理：先查资料。" }
+    ]));
+    expect(toolTurns).toHaveLength(1);
+    expect(toolTurns[0][0]).toMatchObject({
+      role: "assistant",
+      thinking: "第一段推理：先查资料。"
+    });
+    const upstreamAssistant = capture.calls[1].messages.find((m) => m.role === "assistant");
+    expect(upstreamAssistant).toBeTruthy();
+    expect(upstreamAssistant).not.toHaveProperty("thinking");
+  });
 });

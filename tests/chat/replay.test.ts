@@ -182,7 +182,15 @@ describe("createConversationReplay（历史回放事务）", () => {
       assistantIndex: 3,
       queries: ["第一问"],
       resultCounts: [1],
-      sources
+      sources,
+      timeline: [
+        {
+          kind: "web_search",
+          queries: ["第一问"],
+          resultCounts: [1],
+          sources
+        }
+      ]
     });
     expect(turns[0].ops).toEqual(["finish", "card"]);
   });

@@ -1637,7 +1637,8 @@ describe("tool-turn 持久化与 tool-status 最小消费", () => {
     expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 · x…");
     feed(runtime, { type: "tool-status", status: "done", query: "x", resultCount: 3, platform: "Tavily" });
     expect(chain.querySelector(".chat-thought-chain-summary")!.textContent).toBe("联网检索 0 条");
-    expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("3 条 · Tavily");
+    expect(chain.querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 3 个网页");
+    expect(chain.querySelector(".chat-thought-step-meta")!.textContent).toBe("Tavily");
     runRafFrames(raf);
   });
 });

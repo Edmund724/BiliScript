@@ -505,13 +505,29 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           return;
         }
         if (Array.isArray(msg.messages)) {
-          pendingToolMessages.push(
-            ...msg.messages.filter(
+          const consumedThinking = activeTurn?.consumeSegmentThinking?.() ?? "";
+          let attachedThinking = false;
+          const validMessages = msg.messages
+            .filter(
               (m): m is ChatSessionMessage =>
                 Boolean(m && typeof m === "object") &&
                 (m.role === "user" || m.role === "assistant" || m.role === "tool")
             )
-          );
+            .map((m) => {
+              if (
+                !attachedThinking &&
+                m.role === "assistant" &&
+                Array.isArray(m.tool_calls) &&
+                m.tool_calls.length > 0 &&
+                !(typeof m.thinking === "string" && m.thinking.trim()) &&
+                consumedThinking.trim()
+              ) {
+                attachedThinking = true;
+                return { ...m, thinking: consumedThinking };
+              }
+              return m;
+            });
+          pendingToolMessages.push(...validMessages);
         }
         return;
       case "cost-guard": {
@@ -1062,7 +1078,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   ): boolean {
     const thinkingText = typeof opts.thinking === "string" && opts.thinking.trim() ? opts.thinking : undefined;
     const hasContent = Boolean(raw && raw.trim());
-    const hasThinking = Boolean(thinkingText);
+    const hasThinking = Boolean(
+      thinkingText ||
+      pendingToolMessages.some((m) => m.role === "assistant" && typeof m.thinking === "string" && m.thinking.trim())
+    );
     const isStopped = Boolean(opts.stopped);
 
     const assistantMsg: ChatSessionMessage = {
@@ -1181,7 +1200,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         userPrompt: activeBranch?.userPrompt || activeUserPrompt,
         historyIndex: getActiveAssistantHistoryIndex()
       });
-      const thinking = turn.getThinking?.();
+      const thinking =
+        pendingToolMessages.length > 0
+          ? turn.getSegmentThinking?.()
+          : turn.getThinking?.();
       appendTruncatedBadge(turn);
       const committed = commitAssistantTurn(raw, thinking !== undefined ? { thinking } : {});
       settleActiveBranchSession(committed);
@@ -1250,7 +1272,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         userPrompt: activeBranch?.userPrompt || activeUserPrompt,
         historyIndex: getActiveAssistantHistoryIndex()
       });
-      const thinking = turn.getThinking?.();
+      const thinking =
+        pendingToolMessages.length > 0
+          ? turn.getSegmentThinking?.()
+          : turn.getThinking?.();
       const committed = commitAssistantTurn(raw, {
         ...(thinking !== undefined ? { thinking } : {}),
         stopped: true

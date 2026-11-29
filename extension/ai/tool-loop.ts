@@ -447,12 +447,27 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         ];
     const withTools = tools.length > 0;
 
+    let roundThinking = "";
+    const baseOnEvent = requestProfile.onEvent;
+    const baseOnStreamReset = requestProfile.onStreamReset;
+    const roundOnEvent = (event: StreamChatEvent): void => {
+      if (event.type === "reasoning") {
+        roundThinking += String(event.data || "");
+      }
+      baseOnEvent?.(event);
+    };
+    const roundOnStreamReset = (): void => {
+      roundThinking = "";
+      baseOnStreamReset?.();
+    };
+
     let result: ChatCompletionResult;
     try {
       result = await chatCompletion({
         ...requestProfile,
         stream,
         messages,
+        ...(stream ? { onEvent: roundOnEvent, onStreamReset: roundOnStreamReset } : {}),
         ...(withTools ? { tools } : {}),
         ...(activeNativeWebSearch ? { nativeWebSearch: activeNativeWebSearch, onNativeSearch: emitNativeSearchStatus } : {})
       });
@@ -742,8 +757,24 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
     messages.push(assistantMessage, ...toolMessages, ...frameMessages);
 
+    const fallbackThinking =
+      !roundThinking.trim() && Array.isArray(thinkingBlocks)
+        ? thinkingBlocks
+            .filter((block): block is Extract<typeof block, { type: "thinking" }> => block.type === "thinking")
+            .map((block) => block.thinking)
+            .join("")
+        : "";
+    const persistedThinking = roundThinking.trim()
+      ? roundThinking
+      : fallbackThinking.trim()
+        ? fallbackThinking
+        : "";
+    const persistedAssistantMessage: ChatMessage = persistedThinking
+      ? { ...assistantMessage, thinking: persistedThinking }
+      : assistantMessage;
+
     onToolTurn?.([
-      assistantMessage,
+      persistedAssistantMessage,
       ...toolMessages.map((m) => ({ ...m, content: m.content.slice(0, TOOL_MESSAGE_MAX_CHARS) }))
     ]);
   }

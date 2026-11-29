@@ -5,11 +5,13 @@ import { renderUiIcon } from "../../ui/icon-registry.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type { ChatToolStatusEvent, ChatVideoFrameToolStatusEvent } from "../protocol.js";
-import type { ChatSearchSource, HistorySearchTurn } from "../search-sources.js";
+import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThinkingBufferController } from "./thinking-buffer.js";
 
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
+const STEP_CHEVRON_ICON_SVG = renderUiIcon("chevronDown");
+const STEP_SEARCH_ICON_SVG = renderUiIcon("search");
 
 function createChevronSpan(
   className: string,
@@ -21,11 +23,43 @@ function createChevronSpan(
   return chevron;
 }
 
+function extractSourceHost(url: string): string {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    return new URL(trimmed).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function syncSourcesScrollFade(wrap: HTMLElement | null): void {
+  if (!wrap) {
+    return;
+  }
+  const scrollable = wrap.scrollHeight > wrap.clientHeight + 2;
+  const atBottom = !scrollable || wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 2;
+  wrap.classList.toggle("is-scrollable", scrollable);
+  wrap.classList.toggle("is-at-bottom", atBottom);
+}
+
 export type ThoughtStatus = "searching" | "done" | "failed" | "cancelled";
 export type ThoughtStepKind = "read_subtitles" | "capture_video_frame_at_time" | "web_search" | "thinking";
 
+export interface SearchSubCallState {
+  id?: string;
+  query: string;
+  status: ThoughtStatus;
+  resultCount: number;
+  platform: string;
+}
+
 export interface ThoughtStepState {
   row: HTMLElement;
+  headBtn: HTMLButtonElement;
+  markerEl: HTMLElement;
   callId?: string;
   kind: ThoughtStepKind;
   status: ThoughtStatus;
@@ -33,12 +67,17 @@ export interface ThoughtStepState {
   detailEl: HTMLElement;
   noteEl: HTMLElement;
   bodyEl: HTMLElement;
+  collapsible: boolean;
+  collapsed: boolean;
+  userToggled: boolean;
   frameCount: number;
   expectedFrameCount: number;
   resultCount?: number;
   startTime?: number;
   elapsedMs?: number;
   implicit?: boolean;
+  searchCalls: SearchSubCallState[];
+  sourcesWrap: HTMLElement | null;
 }
 
 export interface ThoughtChainState {
@@ -49,7 +88,6 @@ export interface ThoughtChainState {
   innerEl: HTMLElement;
   announcerEl: HTMLElement;
   steps: ThoughtStepState[];
-  sourcesWrap: HTMLElement | null;
   sources: ChatSearchSource[];
   status: ThoughtStatus;
   collapsed: boolean;
@@ -149,11 +187,69 @@ function formatThinkingSeconds(elapsedMs: number): string {
   return (clampedMs / 1000).toFixed(1);
 }
 
-function stepTitleByKind(kind: ThoughtStepKind): string {
+function stepTitleByKind(kind: ThoughtStepKind, status: ThoughtStatus): string {
   if (kind === "read_subtitles") return "读取字幕";
   if (kind === "capture_video_frame_at_time") return "采样关键帧";
   if (kind === "web_search") return "联网检索";
-  return "深度思考";
+  if (status === "searching") return "思考中…";
+  if (status === "cancelled" || status === "failed") return "思考已停止";
+  return "思考已完成";
+}
+
+function syncStepMarker(step: ThoughtStepState): void {
+  const doc = resolveNodeDocument(step.markerEl);
+  step.markerEl.innerHTML = "";
+  if (step.collapsible && !step.collapsed) {
+    const chevron = doc.createElement("span");
+    chevron.className = "chat-thought-step-chevron";
+    chevron.innerHTML = STEP_CHEVRON_ICON_SVG;
+    step.markerEl.appendChild(chevron);
+    return;
+  }
+  if (step.kind === "web_search") {
+    const icon = doc.createElement("span");
+    icon.className = "chat-thought-step-icon";
+    icon.innerHTML = STEP_SEARCH_ICON_SVG;
+    step.markerEl.appendChild(icon);
+    return;
+  }
+  const dot = doc.createElement("span");
+  dot.className = "chat-thought-step-dot";
+  step.markerEl.appendChild(dot);
+}
+
+function setStepCollapsed(step: ThoughtStepState, collapsed: boolean): void {
+  if (!step.collapsible) {
+    step.collapsed = true;
+    step.row.classList.add("is-step-collapsed");
+    step.headBtn.removeAttribute("aria-expanded");
+    syncStepMarker(step);
+    return;
+  }
+  step.collapsed = collapsed;
+  step.row.classList.toggle("is-step-collapsed", collapsed);
+  step.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  syncStepMarker(step);
+  if (!collapsed && step.sourcesWrap) {
+    syncSourcesScrollFade(step.sourcesWrap);
+  }
+}
+
+function setStepCollapsible(step: ThoughtStepState, collapsible: boolean, defaultCollapsed = true): void {
+  const wasCollapsible = step.collapsible;
+  step.collapsible = collapsible;
+  step.row.classList.toggle("is-collapsible", collapsible);
+  step.headBtn.disabled = !collapsible;
+  if (!collapsible) {
+    setStepCollapsed(step, true);
+    return;
+  }
+  if (!wasCollapsible) {
+    setStepCollapsed(step, defaultCollapsed);
+  } else {
+    step.headBtn.setAttribute("aria-expanded", step.collapsed ? "false" : "true");
+    syncStepMarker(step);
+  }
 }
 
 function setThoughtChainCollapsed(chain: ThoughtChainState, collapsed: boolean): void {
@@ -161,6 +257,13 @@ function setThoughtChainCollapsed(chain: ThoughtChainState, collapsed: boolean):
   chain.root.classList.toggle("chat-thought-chain-collapsed", collapsed);
   chain.root.classList.toggle("chat-thinking-collapsed", collapsed);
   chain.headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  if (!collapsed) {
+    for (const step of chain.steps) {
+      if (!step.collapsed && step.sourcesWrap) {
+        syncSourcesScrollFade(step.sourcesWrap);
+      }
+    }
+  }
 }
 
 function buildThoughtChainShell(
@@ -218,7 +321,6 @@ function buildThoughtChainShell(
     innerEl,
     announcerEl,
     steps: [],
-    sourcesWrap: null,
     sources: [],
     status: "searching",
     collapsed,
@@ -242,9 +344,20 @@ function createThoughtStep(
   detail: string,
   noteText: string,
   status: ThoughtStatus,
-  opts: { callId?: string; implicit?: boolean; thinkingText?: string; doc?: Document } = {}
+  opts: {
+    callId?: string;
+    implicit?: boolean;
+    thinkingText?: string;
+    collapsible?: boolean;
+    collapsed?: boolean;
+    title?: string;
+    doc?: Document;
+  } = {}
 ): ThoughtStepState {
   const doc = opts.doc ?? getActiveReaderDocument();
+  const collapsible = opts.collapsible ?? kind === "thinking";
+  const collapsed = collapsible ? (opts.collapsed ?? false) : true;
+
   const row = doc.createElement("div");
   row.className = [
     "chat-thought-step",
@@ -254,22 +367,29 @@ function createThoughtStep(
         ? "is-failed"
         : status === "cancelled"
           ? "is-cancelled"
-          : "is-done"
+          : "is-done",
+    ...(collapsible ? ["is-collapsible"] : []),
+    ...(collapsed ? ["is-step-collapsed"] : [])
   ].join(" ");
   row.dataset.stepKind = kind;
 
-  const dot = doc.createElement("span");
-  dot.className = "chat-thought-step-dot";
+  const headBtn = doc.createElement("button");
+  headBtn.type = "button";
+  headBtn.className = "chat-thought-step-head";
+  headBtn.disabled = !collapsible;
+  if (collapsible) {
+    headBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
 
-  const main = doc.createElement("div");
-  main.className = "chat-thought-step-main";
+  const markerEl = doc.createElement("span");
+  markerEl.className = "chat-thought-step-marker";
 
-  const line = doc.createElement("div");
+  const line = doc.createElement("span");
   line.className = "chat-thought-step-row";
 
   const titleEl = doc.createElement("span");
   titleEl.className = "chat-thought-step-title";
-  titleEl.textContent = stepTitleByKind(kind);
+  titleEl.textContent = opts.title ?? stepTitleByKind(kind, status);
 
   const detailEl = doc.createElement("span");
   detailEl.className = "chat-thought-step-detail";
@@ -280,7 +400,12 @@ function createThoughtStep(
   noteEl.textContent = noteText;
 
   line.append(titleEl, detailEl, noteEl);
-  main.appendChild(line);
+  headBtn.append(markerEl, line);
+
+  const panel = doc.createElement("div");
+  panel.className = "chat-thought-step-panel";
+  const panelInner = doc.createElement("div");
+  panelInner.className = "chat-thought-step-panel-inner";
 
   const bodyEl = doc.createElement("div");
   if (kind === "thinking") {
@@ -288,16 +413,18 @@ function createThoughtStep(
     if (opts.thinkingText) {
       bodyEl.textContent = opts.thinkingText;
     }
-    main.appendChild(bodyEl);
   } else {
     bodyEl.className = "chat-thought-step-body";
-    main.appendChild(bodyEl);
   }
+  panelInner.appendChild(bodyEl);
+  panel.appendChild(panelInner);
 
-  row.append(dot, main);
+  row.append(headBtn, panel);
 
-  return {
+  const step: ThoughtStepState = {
     row,
+    headBtn,
+    markerEl,
     ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
     kind,
     status,
@@ -305,13 +432,35 @@ function createThoughtStep(
     detailEl,
     noteEl,
     bodyEl,
+    collapsible,
+    collapsed,
+    userToggled: false,
     frameCount: 0,
     expectedFrameCount: 1,
-    ...(opts.implicit !== undefined ? { implicit: opts.implicit } : {})
+    ...(opts.implicit !== undefined ? { implicit: opts.implicit } : {}),
+    searchCalls: [],
+    sourcesWrap: null
   };
+
+  syncStepMarker(step);
+
+  headBtn.addEventListener("click", () => {
+    if (!step.collapsible) {
+      return;
+    }
+    step.userToggled = true;
+    setStepCollapsed(step, !step.collapsed);
+  });
+
+  return step;
 }
 
-function applyStepStatus(step: ThoughtStepState, status: ThoughtStatus, noteText: string): void {
+function applyStepStatus(
+  step: ThoughtStepState,
+  status: ThoughtStatus,
+  noteText: string,
+  titleText?: string
+): void {
   step.status = status;
   step.row.classList.remove("is-running", "is-done", "is-failed", "is-cancelled");
   step.row.classList.add(
@@ -323,7 +472,67 @@ function applyStepStatus(step: ThoughtStepState, status: ThoughtStatus, noteText
           ? "is-cancelled"
           : "is-done"
   );
+  if (titleText !== undefined) {
+    step.titleEl.textContent = titleText;
+  } else if (step.kind === "thinking") {
+    step.titleEl.textContent = stepTitleByKind("thinking", status);
+  }
   step.noteEl.textContent = noteText;
+}
+
+function syncMergedSearchStep(step: ThoughtStepState): void {
+  const uniqueQueries: string[] = [];
+  const uniquePlatforms: string[] = [];
+  for (const call of step.searchCalls) {
+    const q = call.query.trim();
+    if (q && !uniqueQueries.includes(q)) {
+      uniqueQueries.push(q);
+    }
+    const p = call.platform.trim();
+    if (p && !uniquePlatforms.includes(p)) {
+      uniquePlatforms.push(p);
+    }
+  }
+  const platformText = uniquePlatforms.join(" / ");
+  const runningCalls = step.searchCalls.filter((call) => call.status === "searching");
+  const totalCount = step.searchCalls.reduce((sum, call) => sum + call.resultCount, 0);
+  step.resultCount = totalCount;
+
+  if (runningCalls.length > 0) {
+    const activeQuery = runningCalls[runningCalls.length - 1]?.query.trim() || uniqueQueries.join(" · ");
+    step.detailEl.textContent = activeQuery;
+    applyStepStatus(step, "searching", "搜索中…", "联网检索");
+    return;
+  }
+
+  step.detailEl.textContent = uniqueQueries.join(" · ");
+  const hasFailed = step.searchCalls.some((call) => call.status === "failed");
+  const hasCancelled = step.searchCalls.some((call) => call.status === "cancelled");
+
+  if (hasFailed) {
+    if (totalCount > 0) {
+      applyStepStatus(
+        step,
+        "failed",
+        platformText ? `${platformText} · 部分失败` : "部分失败",
+        `搜索 ${totalCount} 个网页`
+      );
+    } else {
+      applyStepStatus(step, "failed", "搜索失败", "联网检索");
+    }
+    return;
+  }
+
+  if (hasCancelled) {
+    if (totalCount > 0) {
+      applyStepStatus(step, "cancelled", "已取消", `搜索 ${totalCount} 个网页`);
+    } else {
+      applyStepStatus(step, "cancelled", "已取消", "联网检索");
+    }
+    return;
+  }
+
+  applyStepStatus(step, "done", platformText, `搜索 ${totalCount} 个网页`);
 }
 
 function syncThoughtChainStatus(chain: ThoughtChainState): void {
@@ -334,7 +543,10 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
     chain.status = "failed";
   } else if (chain.steps.length > 0 && chain.steps.every((step) => step.status === "cancelled")) {
     chain.status = "cancelled";
-  } else if (chain.steps.some((step) => step.status === "cancelled") && !chain.steps.some((step) => step.kind === "thinking" && step.status === "done")) {
+  } else if (
+    chain.steps.some((step) => step.status === "cancelled") &&
+    !chain.steps.some((step) => step.kind === "thinking" && step.status === "done")
+  ) {
     const lastStep = chain.steps[chain.steps.length - 1];
     chain.status = lastStep?.status ?? "done";
   } else {
@@ -470,6 +682,18 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
   }
 
+  function collapseStepsForOverview(
+    chain: ThoughtChainState,
+    opts: { exclude?: ThoughtStepState | null } = {}
+  ): void {
+    for (const step of chain.steps) {
+      if (step === opts.exclude || !step.collapsible || step.userToggled) {
+        continue;
+      }
+      setStepCollapsed(step, true);
+    }
+  }
+
   function beginInPlaceEdit(node: HTMLDivElement, mode: "replace" | "continue"): () => void {
     const originalChain = thoughtChainStates.get(node) ?? null;
     if (originalChain) {
@@ -527,7 +751,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
     const step = createThoughtStep("read_subtitles", `共 ${subtitleCount} 条字幕`, "已完成", "done", {
       implicit: true,
-      doc: resolveNodeDocument(node),
+      collapsible: false,
+      doc: resolveNodeDocument(node)
     });
     chain.steps.unshift(step);
     chain.stepsEl.prepend(step.row);
@@ -545,8 +770,12 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     return chain;
   }
 
-  function settleThoughtChainThinking(chain: ThoughtChainState, opts: { stopped?: boolean } = {}): void {
+  function settleThoughtChainThinking(
+    chain: ThoughtChainState,
+    opts: { stopped?: boolean; autoCollapse?: boolean } = {}
+  ): ThoughtStepState | null {
     let settledAny = false;
+    let lastSettled: ThoughtStepState | null = null;
     for (const step of chain.steps) {
       if (step.kind !== "thinking") {
         continue;
@@ -554,14 +783,18 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       deps.thinkingBuffer.flushNode(step.bodyEl);
       if (step.status === "searching") {
         settledAny = true;
+        lastSettled = step;
         if (opts.stopped) {
-          applyStepStatus(step, "cancelled", "已停止");
+          applyStepStatus(step, "cancelled", "", "思考已停止");
         } else {
           const elapsed =
             typeof step.startTime === "number" ? Math.max(0, Date.now() - step.startTime) : 0;
           step.elapsedMs = elapsed;
           chain.thinkingElapsedMs = (chain.thinkingElapsedMs ?? 0) + elapsed;
-          applyStepStatus(step, "done", `${formatThinkingSeconds(elapsed)}s`);
+          applyStepStatus(step, "done", `${formatThinkingSeconds(elapsed)}s`, "思考已完成");
+        }
+        if (opts.autoCollapse && !step.userToggled) {
+          setStepCollapsed(step, true);
         }
       }
     }
@@ -569,6 +802,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (settledAny) {
       updateThoughtChainHeader(chain);
     }
+    return lastSettled;
   }
 
   function collapseOnBodyStart(node: HTMLDivElement): void {
@@ -580,7 +814,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!hadRunningThinking) {
       return;
     }
-    settleThoughtChainThinking(chain);
+    settleThoughtChainThinking(chain, { autoCollapse: true });
+    collapseStepsForOverview(chain);
     if (!chain.steps.some((step) => step.status === "searching")) {
       setThoughtChainCollapsed(chain, true);
     }
@@ -592,10 +827,17 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
     const chain = ensureThoughtChain(node, { collapsed: false });
     ensureImplicitSubtitleStep(node, chain, "thinking");
+    if (forceNewStep && chain.activeThinkingStep) {
+      settleThoughtChainThinking(chain, { autoCollapse: true });
+    }
     let step = forceNewStep ? null : chain.activeThinkingStep;
     if (!step) {
-      step = createThoughtStep("thinking", "", "思考中…", "searching", {
-        doc: resolveNodeDocument(node),
+      collapseStepsForOverview(chain);
+      step = createThoughtStep("thinking", "", "", "searching", {
+        collapsible: true,
+        collapsed: false,
+        title: "思考中…",
+        doc: resolveNodeDocument(node)
       });
       step.startTime = Date.now();
       chain.steps.push(step);
@@ -610,26 +852,34 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     return step;
   }
 
-  function appendSourceList(
+  function appendStepSources(
     chain: ThoughtChainState,
+    step: ThoughtStepState,
     sources: ChatSearchSource[],
     opts: { paid?: boolean; notice?: string } = {}
   ): void {
     if (!sources.length && !opts.notice) {
       return;
     }
-    const doc = resolveNodeDocument(chain.innerEl);
-    if (!chain.sourcesWrap) {
-      chain.sourcesWrap = doc.createElement("div");
-      chain.sourcesWrap.className = "chat-search-sources";
-      chain.sourcesWrap.addEventListener("scroll", () => deps.sourcePreview.hide(), { passive: true });
-      chain.innerEl.appendChild(chain.sourcesWrap);
+    const doc = resolveNodeDocument(step.bodyEl);
+    if (!step.sourcesWrap) {
+      step.sourcesWrap = doc.createElement("div");
+      step.sourcesWrap.className = "chat-search-sources";
+      step.sourcesWrap.addEventListener(
+        "scroll",
+        () => {
+          deps.sourcePreview.hide();
+          syncSourcesScrollFade(step.sourcesWrap);
+        },
+        { passive: true }
+      );
+      step.bodyEl.appendChild(step.sourcesWrap);
     }
-    if (opts.notice && !chain.sourcesWrap.querySelector(".chat-search-sources-notice")) {
+    if (opts.notice && !step.sourcesWrap.querySelector(".chat-search-sources-notice")) {
       const notice = doc.createElement("div");
       notice.className = "chat-search-sources-notice";
       notice.textContent = opts.notice;
-      chain.sourcesWrap.appendChild(notice);
+      step.sourcesWrap.appendChild(notice);
     }
     for (const source of sources) {
       const index = chain.sources.length + 1;
@@ -639,12 +889,15 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       row.type = "button";
       row.className = "chat-search-source-row";
       row.setAttribute("title", source.url || source.title);
+
       const idx = doc.createElement("span");
       idx.className = "chat-search-source-idx";
       idx.textContent = String(index);
+
       const title = doc.createElement("span");
       title.className = "chat-search-source-title";
       title.textContent = source.title || source.url;
+
       row.append(idx, title);
       if (marked.paid) {
         const badge = doc.createElement("span");
@@ -652,12 +905,21 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         badge.textContent = "付费";
         row.appendChild(badge);
       }
+      const host = extractSourceHost(source.url);
+      if (host) {
+        const hostEl = doc.createElement("span");
+        hostEl.className = "chat-search-source-host";
+        hostEl.textContent = host;
+        row.appendChild(hostEl);
+      }
       row.addEventListener("click", () => {
         deps.sourcePreview.openUrl(source.url);
       });
       deps.sourcePreview.bindAnchor(row, source);
-      chain.sourcesWrap.appendChild(row);
+      step.sourcesWrap.appendChild(row);
     }
+    setStepCollapsible(step, true, true);
+    syncSourcesScrollFade(step.sourcesWrap);
   }
 
   function appendVideoFrameList(
@@ -687,6 +949,38 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       item.append(button, caption);
       list.appendChild(item);
     }
+    setStepCollapsible(step, true, false);
+  }
+
+  function findSearchSubCall(
+    chain: ThoughtChainState,
+    callId?: string
+  ): { step: ThoughtStepState; subCall: SearchSubCallState } | null {
+    if (callId) {
+      for (const step of chain.steps) {
+        if (step.kind !== "web_search") {
+          continue;
+        }
+        const subCall = step.searchCalls.find((candidate) => candidate.id === callId);
+        if (subCall) {
+          return { step, subCall };
+        }
+      }
+      return null;
+    }
+    for (let i = chain.steps.length - 1; i >= 0; i -= 1) {
+      const step = chain.steps[i];
+      if (!step || step.kind !== "web_search") {
+        continue;
+      }
+      for (let j = step.searchCalls.length - 1; j >= 0; j -= 1) {
+        const subCall = step.searchCalls[j];
+        if (subCall && subCall.status === "searching") {
+          return { step, subCall };
+        }
+      }
+    }
+    return null;
   }
 
   function applySearchStatus(node: HTMLDivElement | null, msg: ChatToolStatusEvent): void {
@@ -703,6 +997,41 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         : String(msg.query || "");
 
     if (msg.status === "searching") {
+      settleThoughtChainThinking(chain, { autoCollapse: true });
+
+      if (kind === "web_search") {
+        if (msg.callId && findSearchSubCall(chain, msg.callId)) {
+          return;
+        }
+        const lastStep = chain.steps[chain.steps.length - 1];
+        let step: ThoughtStepState;
+        if (lastStep && lastStep.kind === "web_search") {
+          step = lastStep;
+        } else {
+          step = createThoughtStep("web_search", detailText, "搜索中…", "searching", {
+            collapsible: false,
+            collapsed: true,
+            doc: resolveNodeDocument(node)
+          });
+          chain.steps.push(step);
+          chain.stepsEl.appendChild(step.row);
+        }
+        step.searchCalls.push({
+          ...(msg.callId !== undefined ? { id: msg.callId } : {}),
+          query: detailText,
+          status: "searching",
+          resultCount: 0,
+          platform: ""
+        });
+        syncMergedSearchStep(step);
+        chain.announcerEl.textContent = "";
+        if (!chain.userToggled) {
+          setThoughtChainCollapsed(chain, false);
+        }
+        updateThoughtChainHeader(chain);
+        return;
+      }
+
       const implicitSub =
         kind === "read_subtitles"
           ? chain.steps.find((candidate) => candidate.kind === "read_subtitles" && candidate.implicit)
@@ -727,12 +1056,12 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const runningMeta =
         kind === "capture_video_frame_at_time"
           ? "截取中…"
-          : kind === "read_subtitles"
-            ? "读取中…"
-            : "搜索中…";
+          : "读取中…";
       const step = createThoughtStep(kind, detailText, runningMeta, "searching", {
         ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
-        doc: resolveNodeDocument(node),
+        collapsible: false,
+        collapsed: true,
+        doc: resolveNodeDocument(node)
       });
       chain.steps.push(step);
       chain.stepsEl.appendChild(step.row);
@@ -741,6 +1070,40 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         setThoughtChainCollapsed(chain, false);
       }
       updateThoughtChainHeader(chain);
+      return;
+    }
+
+    if (kind === "web_search") {
+      const matched = findSearchSubCall(chain, msg.callId);
+      if (!matched || matched.subCall.status !== "searching") {
+        return;
+      }
+      const { step, subCall } = matched;
+      if (msg.status === "failed" || msg.status === "cancelled") {
+        subCall.status = msg.status;
+      } else {
+        const searchMsg = msg as Extract<ChatToolStatusEvent, { status: "done"; tool?: "web_search" }>;
+        subCall.status = "done";
+        subCall.platform = String(searchMsg.platform || "").trim();
+        subCall.resultCount =
+          typeof searchMsg.resultCount === "number"
+            ? searchMsg.resultCount
+            : Array.isArray(searchMsg.sources)
+              ? searchMsg.sources.length
+              : 0;
+        if (Array.isArray(searchMsg.sources) && (searchMsg.sources.length || searchMsg.paidFallbackNotice)) {
+          appendStepSources(chain, step, searchMsg.sources, {
+            ...(searchMsg.paid !== undefined ? { paid: searchMsg.paid } : {}),
+            ...(searchMsg.paidFallbackNotice !== undefined ? { notice: searchMsg.paidFallbackNotice } : {})
+          });
+        }
+      }
+      syncMergedSearchStep(step);
+      const runningTools = chain.steps.filter((candidate) => candidate.kind !== "thinking" && candidate.status === "searching");
+      updateThoughtChainHeader(chain);
+      if (!runningTools.length) {
+        announceToolTerminal(chain, step, msg.status);
+      }
       return;
     }
 
@@ -762,7 +1125,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       } else {
         step = createThoughtStep(kind, detailText, "", "searching", {
           ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
-          doc: resolveNodeDocument(node),
+          collapsible: false,
+          collapsed: true,
+          doc: resolveNodeDocument(node)
         });
         chain.steps.push(step);
         chain.stepsEl.appendChild(step.row);
@@ -777,53 +1142,19 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const failureText =
         kind === "capture_video_frame_at_time"
           ? "未取到画面，已按文字继续"
-          : kind === "read_subtitles"
-            ? "字幕读取失败"
-            : "搜索失败";
+          : "字幕读取失败";
       applyStepStatus(step, msg.status, msg.status === "failed" ? failureText : "已取消");
-    } else {
-      switch (msg.tool) {
-        case "capture_video_frame_at_time": {
-          appendVideoFrameList(step, msg);
-          const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
-          applyStepStatus(step, "done", `${step.frameCount} 张${missing ? `，缺失 ${missing} 张` : ""}`);
-          break;
-        }
-        case "read_subtitles": {
-          if (typeof msg.resultCount === "number") {
-            step.resultCount = msg.resultCount;
-          } else {
-            delete step.resultCount;
-          }
-          applyStepStatus(step, "done", typeof msg.resultCount === "number" ? `${msg.resultCount} 处` : "已完成");
-          break;
-        }
-        case "web_search":
-        case undefined: {
-          const platform = String(msg.platform || "").trim();
-          if (typeof msg.resultCount === "number") {
-            step.resultCount = msg.resultCount;
-          } else {
-            delete step.resultCount;
-          }
-          applyStepStatus(
-            step,
-            "done",
-            typeof msg.resultCount === "number" ? `${msg.resultCount} 条${platform ? ` · ${platform}` : ""}` : ""
-          );
-          if (Array.isArray(msg.sources) && (msg.sources.length || msg.paidFallbackNotice)) {
-            appendSourceList(chain, msg.sources, {
-              ...(msg.paid !== undefined ? { paid: msg.paid } : {}),
-              ...(msg.paidFallbackNotice !== undefined ? { notice: msg.paidFallbackNotice } : {})
-            });
-          }
-          break;
-        }
-        default: {
-          const _exhaustive: never = msg;
-          void _exhaustive;
-        }
+    } else if (msg.tool === "capture_video_frame_at_time") {
+      appendVideoFrameList(step, msg);
+      const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
+      applyStepStatus(step, "done", `${step.frameCount} 张${missing ? `，缺失 ${missing} 张` : ""}`);
+    } else if (msg.tool === "read_subtitles") {
+      if (typeof msg.resultCount === "number") {
+        step.resultCount = msg.resultCount;
+      } else {
+        delete step.resultCount;
       }
+      applyStepStatus(step, "done", typeof msg.resultCount === "number" ? `${msg.resultCount} 处` : "已完成");
     }
 
     const runningTools = chain.steps.filter((candidate) => candidate.kind !== "thinking" && candidate.status === "searching");
@@ -848,12 +1179,19 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       return;
     }
     for (const step of runningTools) {
+      if (step.kind === "web_search") {
+        for (const subCall of step.searchCalls) {
+          if (subCall.status === "searching") {
+            subCall.status = status;
+          }
+        }
+        syncMergedSearchStep(step);
+        continue;
+      }
       const failureText =
         step.kind === "capture_video_frame_at_time"
           ? "未取到画面，已按文字继续"
-          : step.kind === "read_subtitles"
-            ? "字幕读取失败"
-            : "搜索失败";
+          : "字幕读取失败";
       applyStepStatus(step, status, status === "failed" ? failureText : "已取消");
     }
     const latest = runningTools[runningTools.length - 1];
@@ -885,6 +1223,82 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     deps.sourcePreview.hide();
   }
 
+  function buildHistoryTimelineSteps(
+    chain: ThoughtChainState,
+    timeline: readonly HistoryTimelineStep[],
+    doc: Document
+  ): ThoughtStepState[] {
+    const built: ThoughtStepState[] = [];
+    for (const item of timeline) {
+      if (item.kind === "thinking") {
+        if (!item.text.trim()) {
+          continue;
+        }
+        built.push(
+          createThoughtStep("thinking", "", "", "done", {
+            thinkingText: item.text,
+            collapsible: true,
+            collapsed: true,
+            title: "思考已完成",
+            doc
+          })
+        );
+      } else if (item.kind === "web_search") {
+        const step = createThoughtStep("web_search", "", "", "done", {
+          collapsible: false,
+          collapsed: true,
+          doc
+        });
+        item.queries.forEach((query, i) => {
+          step.searchCalls.push({
+            query,
+            status: "done",
+            resultCount: item.resultCounts[i] ?? 0,
+            platform: ""
+          });
+        });
+        if (!step.searchCalls.length && item.sources.length) {
+          step.searchCalls.push({
+            query: "",
+            status: "done",
+            resultCount: item.sources.length,
+            platform: ""
+          });
+        }
+        if (item.sources.length) {
+          appendStepSources(chain, step, item.sources);
+        }
+        syncMergedSearchStep(step);
+        built.push(step);
+      } else if (item.kind === "capture_video_frame_at_time") {
+        const step = createThoughtStep("capture_video_frame_at_time", item.detail, "已完成", "done", {
+          collapsible: false,
+          collapsed: true,
+          doc
+        });
+        step.frameCount = item.count;
+        built.push(step);
+      } else if (item.kind === "read_subtitles") {
+        const step = createThoughtStep(
+          "read_subtitles",
+          item.detail,
+          typeof item.resultCount === "number" ? `${item.resultCount} 处` : "已完成",
+          "done",
+          {
+            collapsible: false,
+            collapsed: true,
+            doc
+          }
+        );
+        if (typeof item.resultCount === "number") {
+          step.resultCount = item.resultCount;
+        }
+        built.push(step);
+      }
+    }
+    return built;
+  }
+
   function attachHistorySearchToThoughtChain(node: HTMLDivElement, turn: HistorySearchTurn): void {
     const doc = resolveNodeDocument(node);
     const existing = thoughtChainStates.get(node);
@@ -900,24 +1314,39 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       node.prepend(chain.root);
     }
 
-    const searchRows: ThoughtStepState[] = turn.queries.map((query, i) =>
-      createThoughtStep("web_search", query, `${turn.resultCounts[i] ?? 0} 条`, "done", { doc })
-    );
+    const timeline: HistoryTimelineStep[] =
+      Array.isArray(turn.timeline) && turn.timeline.length > 0
+        ? turn.timeline
+        : turn.queries.length || turn.sources.length
+          ? [
+              {
+                kind: "web_search",
+                queries: turn.queries,
+                resultCounts: turn.resultCounts,
+                sources: turn.sources
+              }
+            ]
+          : [];
+
+    const historyRows = buildHistoryTimelineSteps(chain, timeline, doc);
     const firstThinking = chain.steps.find((step) => step.kind === "thinking");
     if (firstThinking) {
       const insertIdx = chain.steps.indexOf(firstThinking);
-      chain.steps.splice(insertIdx, 0, ...searchRows);
-      for (const row of searchRows) {
+      chain.steps.splice(insertIdx, 0, ...historyRows);
+      for (const row of historyRows) {
         chain.stepsEl.insertBefore(row.row, firstThinking.row);
       }
     } else {
-      chain.steps.push(...searchRows);
-      for (const row of searchRows) {
+      chain.steps.push(...historyRows);
+      for (const row of historyRows) {
         chain.stepsEl.appendChild(row.row);
       }
     }
-    appendSourceList(chain, turn.sources);
-    setThoughtChainCollapsed(chain, true);
+
+    if (!chain.stoppedWithoutBody) {
+      collapseStepsForOverview(chain);
+      setThoughtChainCollapsed(chain, true);
+    }
     updateThoughtChainHeader(chain);
   }
 
@@ -929,7 +1358,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       let chain = thoughtChainStates.get(node);
       if (chain) {
         chain.stoppedWithoutBody = false;
-        settleThoughtChainThinking(chain);
+        settleThoughtChainThinking(chain, { autoCollapse: true });
+        collapseStepsForOverview(chain);
         chain.citedSubtitleCount = opts.citedSubtitleCount;
         setThoughtChainCollapsed(chain, true);
         updateThoughtChainHeader(chain);
@@ -940,7 +1370,10 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         chain = buildThoughtChainShell({ collapsed: true }, doc);
         const step = createThoughtStep("thinking", "", "", "done", {
           thinkingText: opts.thinking,
-          doc,
+          collapsible: true,
+          collapsed: true,
+          title: "思考已完成",
+          doc
         });
         chain.steps.push(step);
         chain.stepsEl.appendChild(step.row);
@@ -958,9 +1391,12 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         if (!chain && typeof opts.thinking === "string" && opts.thinking.trim()) {
           const doc = resolveNodeDocument(node);
           chain = buildThoughtChainShell({ collapsed: false }, doc);
-          const step = createThoughtStep("thinking", "", "已停止", "cancelled", {
+          const step = createThoughtStep("thinking", "", "", "cancelled", {
             thinkingText: opts.thinking,
-            doc,
+            collapsible: true,
+            collapsed: false,
+            title: "思考已停止",
+            doc
           });
           chain.steps.push(step);
           chain.stepsEl.appendChild(step.row);
@@ -973,7 +1409,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         return null;
       }
       chain.stoppedWithoutBody = true;
-      settleThoughtChainThinking(chain, { stopped: true });
+      const lastStopped = settleThoughtChainThinking(chain, { stopped: true, autoCollapse: false });
+      collapseStepsForOverview(chain, { exclude: lastStopped ?? chain.steps[chain.steps.length - 1] ?? null });
       setThoughtChainCollapsed(chain, false);
       updateThoughtChainHeader(chain);
       return chain.root;
@@ -982,7 +1419,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     const chain = thoughtChainStates.get(node);
     const keepChain = Boolean(chain && chain.steps.some((step) => step.kind !== "thinking"));
     if (chain) {
-      settleThoughtChainThinking(chain, { stopped: true });
+      settleThoughtChainThinking(chain, { stopped: true, autoCollapse: true });
+      collapseStepsForOverview(chain);
       setThoughtChainCollapsed(chain, true);
       updateThoughtChainHeader(chain);
     }

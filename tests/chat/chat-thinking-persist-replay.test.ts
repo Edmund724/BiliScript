@@ -386,5 +386,76 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       expect(chatSessionState.chatHistory[1]).not.toHaveProperty("stopped");
       expect(deps.store.persistCurrent).toHaveBeenCalledTimes(1);
     });
+
+    it("多轮思考 + 并发搜索：按轮次分别落盘到对应 assistant 消息，历史回放还原交错时间轴与概览折叠态", async () => {
+      const deps = makeRuntimeDeps();
+      const runtime = createChatRuntime(deps);
+      const s1 = [{ title: "SAP 重组", url: "https://bloomberg.com/sap", snippet: "裁员 1 万人" }];
+      const s2 = [{ title: "SAP Q3", url: "https://nasdaq.com/sap-q3", snippet: "Q3 营收 +13%" }];
+
+      await runtime.sendTurn("SAP 财报和裁员怎么回事？");
+      deps.emitMessage({ type: "reasoning", data: "先联网核实裁员与 Q3 财报。" });
+      deps.emitMessage({ type: "tool-status", status: "searching", query: "SAP 裁员", callId: "c1" });
+      deps.emitMessage({ type: "tool-status", status: "done", query: "SAP 裁员", callId: "c1", resultCount: 1, platform: "Tavily", sources: s1 });
+      deps.emitMessage({ type: "tool-status", status: "searching", query: "SAP Q3", callId: "c2" });
+      deps.emitMessage({ type: "tool-status", status: "done", query: "SAP Q3", callId: "c2", resultCount: 1, platform: "Tavily", sources: s2 });
+      deps.emitMessage({
+        type: "tool-turn",
+        messages: [
+          {
+            role: "assistant",
+            content: "",
+            tool_calls: [
+              { id: "c1", type: "function", function: { name: "web_search", arguments: '{"query":"SAP 裁员"}' } },
+              { id: "c2", type: "function", function: { name: "web_search", arguments: '{"query":"SAP Q3"}' } }
+            ]
+          },
+          { role: "tool", tool_call_id: "c1", content: JSON.stringify(s1) },
+          { role: "tool", tool_call_id: "c2", content: JSON.stringify(s2) }
+        ]
+      });
+      deps.emitMessage({ type: "reasoning", data: "数据已交叉核对，开始写结论。" });
+      deps.emitMessage({ type: "token", data: "SAP 拟裁员 1 万人 [1]，但 Q3 营收增长 [2]。" });
+      deps.emitMessage({ type: "done" });
+
+      expect(chatSessionState.chatHistory).toHaveLength(5);
+      expect(chatSessionState.chatHistory[1]).toMatchObject({
+        role: "assistant",
+        thinking: "先联网核实裁员与 Q3 财报。"
+      });
+      expect(chatSessionState.chatHistory[4]).toEqual({
+        role: "assistant",
+        content: "SAP 拟裁员 1 万人 [1]，但 Q3 营收增长 [2]。",
+        thinking: "数据已交叉核对，开始写结论。"
+      });
+
+      const replayMessages = document.createElement("div");
+      const renderer = createChatStreamRenderer({
+        messages: replayMessages,
+        getTimestampNavDeps: () => ({})
+      });
+      const replay = createConversationReplay({
+        renderer: {
+          messageArea: renderer.messageArea,
+          setAutoScroll: renderer.setAutoScroll,
+          scrollToBottom: renderer.scrollToBottom
+        },
+        updateLayout: vi.fn(),
+        clearSuggestions: vi.fn()
+      });
+      replay.render();
+      await flushTurn();
+
+      const chain = replayMessages.querySelector<HTMLElement>(".chat-thought-chain")!;
+      expect(chain.classList.contains("chat-thought-chain-collapsed")).toBe(true);
+      const steps = [...chain.querySelectorAll<HTMLElement>(".chat-thought-step")];
+      expect(steps.map((s) => s.dataset.stepKind)).toEqual(["thinking", "web_search", "thinking"]);
+      expect(steps.every((s) => s.classList.contains("is-step-collapsed"))).toBe(true);
+      expect(steps[0].querySelector(".chat-thinking-text")!.textContent).toBe("先联网核实裁员与 Q3 财报。");
+      expect(steps[1].querySelector(".chat-thought-step-title")!.textContent).toBe("搜索 2 个网页");
+      expect(steps[1].querySelector(".chat-thought-step-detail")!.textContent).toBe("SAP 裁员 · SAP Q3");
+      expect(steps[1].querySelectorAll(".chat-search-source-row")).toHaveLength(2);
+      expect(steps[2].querySelector(".chat-thinking-text")!.textContent).toBe("数据已交叉核对，开始写结论。");
+    });
   });
 });

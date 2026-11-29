@@ -85,26 +85,119 @@ export function parseToolSourceArray(content: unknown): ChatSearchSource[] {
     .filter((item): item is ChatSearchSource => item !== null);
 }
 
-function parseQueryFromArguments(argumentsText: unknown): string {
+function parseJsonObject(argumentsText: unknown): Record<string, unknown> {
   try {
     const parsed = JSON.parse(String(argumentsText || "{}"));
-    const query = (parsed as { query?: unknown }).query;
-    return typeof query === "string" ? query : "";
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
   } catch {
-    return "";
   }
+  return {};
 }
+
+function parseQueryFromArguments(argumentsText: unknown): string {
+  const parsed = parseJsonObject(argumentsText);
+  return typeof parsed.query === "string" ? parsed.query : "";
+}
+
+function formatHistoryClock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(secs).padStart(2, "0");
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function parseFrameDetailFromArguments(argumentsText: unknown): string {
+  const parsed = parseJsonObject(argumentsText);
+  const times = Array.isArray(parsed.times)
+    ? parsed.times.filter((t): t is number => typeof t === "number" && Number.isFinite(t) && t >= 0)
+    : [];
+  const span =
+    typeof parsed.span_seconds === "number" && Number.isFinite(parsed.span_seconds) && parsed.span_seconds > 0
+      ? parsed.span_seconds
+      : typeof parsed.spanSeconds === "number" && Number.isFinite(parsed.spanSeconds) && parsed.spanSeconds > 0
+        ? parsed.spanSeconds
+        : 0;
+  if (times.length > 3) {
+    return `${times.slice(0, 2).map(formatHistoryClock).join("、")} 等 ${times.length} 处`;
+  }
+  if (times.length >= 2) {
+    return times.map(formatHistoryClock).join("、");
+  }
+  if (times.length === 1 && times[0] !== undefined) {
+    const single = formatHistoryClock(times[0]);
+    return span > 0 ? `${single} (±${Number.isInteger(span) ? span : Number(span.toFixed(1))}s)` : single;
+  }
+  const singleRaw =
+    typeof parsed.timestamp_seconds === "number"
+      ? parsed.timestamp_seconds
+      : typeof parsed.targetTime === "number"
+        ? parsed.targetTime
+        : typeof parsed.seconds === "number"
+          ? parsed.seconds
+          : undefined;
+  if (typeof singleRaw === "number" && Number.isFinite(singleRaw) && singleRaw >= 0) {
+    const single = formatHistoryClock(singleRaw);
+    return span > 0 ? `${single} (±${Number.isInteger(span) ? span : Number(span.toFixed(1))}s)` : `${single} 附近`;
+  }
+  return "";
+}
+
+export type HistoryTimelineStep =
+  | { kind: "thinking"; text: string }
+  | { kind: "web_search"; queries: string[]; resultCounts: number[]; sources: ChatSearchSource[] }
+  | { kind: "capture_video_frame_at_time"; detail: string; count: number }
+  | { kind: "read_subtitles"; detail: string; resultCount?: number };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
   queries: string[];
   resultCounts: number[];
   sources: ChatSearchSource[];
+  timeline?: HistoryTimelineStep[];
 }
 
-export function collectHistorySearchTurns(history: readonly ChatSessionMessage[] | readonly ChatMessage[]): HistorySearchTurn[] {
+interface PendingSearchCallRef {
+  step: Extract<HistoryTimelineStep, { kind: "web_search" }>;
+  queryIndex: number;
+  resolved: boolean;
+}
+
+interface PendingTurnState {
+  queries: string[];
+  resultCounts: number[];
+  sources: ChatSearchSource[];
+  timeline: HistoryTimelineStep[];
+  searchCallsById: Map<string, PendingSearchCallRef>;
+  pendingSearchCalls: PendingSearchCallRef[];
+}
+
+function getOrAppendSearchTimelineStep(
+  pending: PendingTurnState
+): Extract<HistoryTimelineStep, { kind: "web_search" }> {
+  const last = pending.timeline[pending.timeline.length - 1];
+  if (last && last.kind === "web_search") {
+    return last;
+  }
+  const created: Extract<HistoryTimelineStep, { kind: "web_search" }> = {
+    kind: "web_search",
+    queries: [],
+    resultCounts: [],
+    sources: []
+  };
+  pending.timeline.push(created);
+  return created;
+}
+
+export function collectHistorySearchTurns(
+  history: readonly ChatSessionMessage[] | readonly ChatMessage[]
+): HistorySearchTurn[] {
   const turns: HistorySearchTurn[] = [];
-  let pending: { queries: string[]; resultCounts: number[]; sources: ChatSearchSource[] } | null = null;
+  let pending: PendingTurnState | null = null;
 
   history.forEach((message, index) => {
     if (message.role === "user") {
@@ -115,9 +208,23 @@ export function collectHistorySearchTurns(history: readonly ChatSessionMessage[]
       if (!pending) {
         return;
       }
-      const sources = parseToolSourceArray(message.content);
-      pending.resultCounts.push(sources.length);
-      pending.sources.push(...sources);
+      const callId = typeof message.tool_call_id === "string" ? message.tool_call_id : "";
+      let ref: PendingSearchCallRef | undefined = callId ? pending.searchCallsById.get(callId) : undefined;
+      if (!ref && !callId) {
+        ref = pending.pendingSearchCalls.find((candidate) => !candidate.resolved);
+      }
+      if (ref && !ref.resolved) {
+        ref.resolved = true;
+        const sources = parseToolSourceArray(message.content);
+        pending.resultCounts.push(sources.length);
+        pending.sources.push(...sources);
+        ref.step.resultCounts[ref.queryIndex] = sources.length;
+        ref.step.sources.push(...sources);
+      } else if (!callId && pending.queries.length > pending.resultCounts.length) {
+        const sources = parseToolSourceArray(message.content);
+        pending.resultCounts.push(sources.length);
+        pending.sources.push(...sources);
+      }
       return;
     }
     if (message.role !== "assistant") {
@@ -126,17 +233,56 @@ export function collectHistorySearchTurns(history: readonly ChatSessionMessage[]
     const toolCalls = message.tool_calls;
     if (Array.isArray(toolCalls) && toolCalls.length) {
       if (!pending) {
-        pending = { queries: [], resultCounts: [], sources: [] };
+        pending = {
+          queries: [],
+          resultCounts: [],
+          sources: [],
+          timeline: [],
+          searchCallsById: new Map(),
+          pendingSearchCalls: []
+        };
+      }
+      if (typeof message.thinking === "string" && message.thinking.trim()) {
+        pending.timeline.push({ kind: "thinking", text: message.thinking });
       }
       for (const call of toolCalls) {
-        if (call.function.name === "web_search") {
-          pending.queries.push(parseQueryFromArguments(call.function.arguments));
+        const name = call.function.name;
+        if (name === "web_search") {
+          const query = parseQueryFromArguments(call.function.arguments);
+          pending.queries.push(query);
+          const step = getOrAppendSearchTimelineStep(pending);
+          const queryIndex = step.queries.length;
+          step.queries.push(query);
+          step.resultCounts.push(0);
+          const ref: PendingSearchCallRef = { step, queryIndex, resolved: false };
+          if (call.id) {
+            pending.searchCallsById.set(call.id, ref);
+          }
+          pending.pendingSearchCalls.push(ref);
+        } else if (name === "capture_video_frame_at_time" || name === "capture_current_video_frame") {
+          const detail = parseFrameDetailFromArguments(call.function.arguments);
+          pending.timeline.push({
+            kind: "capture_video_frame_at_time",
+            detail,
+            count: 0
+          });
+        } else if (name === "read_subtitles") {
+          pending.timeline.push({
+            kind: "read_subtitles",
+            detail: parseQueryFromArguments(call.function.arguments)
+          });
         }
       }
       return;
     }
-    if (pending && (pending.queries.length || pending.sources.length)) {
-      turns.push({ assistantIndex: index, ...pending });
+    if (pending && (pending.queries.length || pending.sources.length || pending.timeline.length)) {
+      turns.push({
+        assistantIndex: index,
+        queries: pending.queries,
+        resultCounts: pending.resultCounts,
+        sources: pending.sources,
+        timeline: pending.timeline
+      });
       pending = null;
     }
   });

@@ -59,6 +59,8 @@ export interface ChatAssistantTurn {
   appendToken: (token: unknown) => void;
   appendThinking: (text: unknown) => void;
   getThinking?: () => string;
+  getSegmentThinking?: () => string;
+  consumeSegmentThinking?: () => string;
   reset: () => void;
   discard: () => void;
   finish: (opts?: { raw?: unknown; thinking?: string; stopped?: boolean; userPrompt?: string; sources?: ChatSearchSource[]; historyIndex?: number }) => string;
@@ -131,6 +133,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   function createTurnHandle(node: HTMLDivElement, opts?: { initialThinking?: string }): ChatAssistantTurn {
     let thinkingEnded = false;
     let accumulatedThinking = opts?.initialThinking || "";
+    let segmentThinking = opts?.initialThinking || "";
     let terminalHistoryIndex: number | undefined;
 
     function setSubtitleContextCount(count: number): void {
@@ -143,7 +146,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
 
     function appendThinking(text: unknown): void {
-      accumulatedThinking += String(text ?? "");
+      const chunk = String(text ?? "");
+      accumulatedThinking += chunk;
+      segmentThinking += chunk;
       const forceNewStep = thinkingEnded;
       if (thinkingEnded) {
         thinkingEnded = false;
@@ -155,8 +160,19 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       return accumulatedThinking;
     }
 
+    function getSegmentThinking(): string {
+      return segmentThinking;
+    }
+
+    function consumeSegmentThinking(): string {
+      const current = segmentThinking;
+      segmentThinking = "";
+      return current;
+    }
+
     function reset(): void {
       accumulatedThinking = "";
+      segmentThinking = "";
       tokenStream.cancelFlush();
       thoughtChain.clearThoughtChain(node);
       tokenStream.resetStreamPreservingCursor(node);
@@ -307,6 +323,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       appendToken,
       appendThinking,
       getThinking,
+      getSegmentThinking,
+      consumeSegmentThinking,
       reset,
       discard,
       finish,
