@@ -58,6 +58,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   liveShareVideoAudio: "liveShareVideoAudio",
   liveVoicePriority: "liveVoicePriority",
   subtitleTranslateSource: "subtitleTranslateSource",
+  subtitleTranslateModelRow: "subtitleTranslateModelRow",
   subtitleTranslateModel: "subtitleTranslateModel",
   subtitleTranslateSiliconFlowKeyRow: "subtitleTranslateSiliconFlowKeyRow",
   subtitleTranslateSiliconFlowKey: "subtitleTranslateSiliconFlowKey",

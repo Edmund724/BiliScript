@@ -1,9 +1,16 @@
+import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  isChromeBuiltInTranslatorSupported
+} from "../../../ai/subtitle-translate-config.js";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "../../../notes/note-prompts.js";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../../notes/template-defaults.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
 
 export function buildContentPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
+  const chromeTranslatorOptionHtml = isChromeBuiltInTranslatorSupported()
+    ? `\n              <option value="${CHROME_TRANSLATOR_PROVIDER_ID}">Chrome 内置翻译（本地免 Key）</option>`
+    : "";
   return `    <div id="${ids.subpageAiPrompt}" class="biliscript-settings-view" hidden>
       <section class="biliscript-set-group" data-settings-section="overview">
         <div class="biliscript-set-h">视频概览</div>
@@ -112,12 +119,12 @@ export function buildContentPagesHtml(): string {
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateSource}">翻译来源</label>
             <select id="${ids.subtitleTranslateSource}" class="biliscript-set-select">
-              <option value="bilibili-index-translate">Index-Translate（免 Key）</option>
+              <option value="bilibili-index-translate">Index-Translate（免 Key）</option>${chromeTranslatorOptionHtml}
               <option value="siliconflow-translate">SiliconFlow 硅基流动</option>
               <option value="custom">自定义 AI 平台</option>
             </select>
           </div>
-          <div class="biliscript-set-row">
+          <div id="${ids.subtitleTranslateModelRow}" class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.subtitleTranslateModel}">翻译模型</label>
             <select id="${ids.subtitleTranslateModel}" class="biliscript-set-select">
               <option value="Index-Translate-35B-A3B">Index-Translate-35B-A3B</option>

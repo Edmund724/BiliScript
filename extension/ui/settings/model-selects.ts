@@ -1,4 +1,7 @@
 import {
+  CHROME_TRANSLATOR_DEFAULT_MODEL,
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  CHROME_TRANSLATOR_PROVIDER_NAME,
   INDEX_TRANSLATE_DEFAULT_MODEL,
   INDEX_TRANSLATE_MODEL_OPTIONS,
   INDEX_TRANSLATE_PROVIDER_ID,
@@ -6,6 +9,7 @@ import {
   SILICONFLOW_TRANSLATE_DEFAULT_MODEL,
   SILICONFLOW_TRANSLATE_MODEL_OPTIONS,
   SILICONFLOW_TRANSLATE_PROVIDER_ID,
+  isChromeBuiltInTranslatorSupported,
   normalizeIndexTranslateModel,
   normalizeSiliconFlowTranslateModel
 } from "../../ai/subtitle-translate-config.js";
@@ -150,6 +154,18 @@ function renderSiliconFlowTranslateModelSelect(selectEl: HTMLSelectElement | nul
   setCustomSelectState(selectEl, { disabled: false });
 }
 
+function renderChromeTranslatorModelSelect(selectEl: HTMLSelectElement | null): void {
+  if (!selectEl) return;
+  const selectedValue = buildModelOptionValue(CHROME_TRANSLATOR_PROVIDER_ID, CHROME_TRANSLATOR_DEFAULT_MODEL);
+  selectEl.innerHTML = `<option value="${escapeHtml(selectedValue)}">${escapeHtml(CHROME_TRANSLATOR_PROVIDER_NAME)}</option>`;
+  selectEl.value = selectedValue;
+  selectEl.disabled = true;
+  rebuildCustomSelectOptions(selectEl);
+  setCustomSelectValue(selectEl, selectedValue);
+  initCustomSelect(selectEl, "custom-select-wrapper");
+  setCustomSelectState(selectEl, { disabled: true });
+}
+
 function applySiliconFlowKeyPlaceholder(
   inputEl: HTMLInputElement | null,
   status: { hasOwnKey: boolean; hasAsrKey: boolean }
@@ -192,9 +208,51 @@ function setSiliconFlowKeyRowVisible(elements: SettingsElements, visible: boolea
   elements.subtitleTranslateSiliconFlowKeyRow.hidden = !visible;
 }
 
+function setSubtitleTranslateModelRowVisible(elements: SettingsElements, visible: boolean): void {
+  if (!elements.subtitleTranslateModelRow) return;
+  elements.subtitleTranslateModelRow.hidden = !visible;
+}
+
+function syncSubtitleTranslateSourceOptions(
+  selectEl: HTMLSelectElement | null,
+  chromeTranslatorSupported: boolean
+): void {
+  if (!selectEl) return;
+  const existing = selectEl.querySelector<HTMLOptionElement>(
+    `option[value="${CHROME_TRANSLATOR_PROVIDER_ID}"]`
+  );
+  if (chromeTranslatorSupported) {
+    if (!existing) {
+      const option = selectEl.ownerDocument.createElement("option");
+      option.value = CHROME_TRANSLATOR_PROVIDER_ID;
+      option.textContent = "Chrome 内置翻译（本地免 Key）";
+      const indexOption = selectEl.querySelector<HTMLOptionElement>(
+        `option[value="${INDEX_TRANSLATE_PROVIDER_ID}"]`
+      );
+      if (indexOption && indexOption.nextSibling) {
+        selectEl.insertBefore(option, indexOption.nextSibling);
+      } else {
+        selectEl.appendChild(option);
+      }
+      rebuildCustomSelectOptions(selectEl);
+    }
+    return;
+  }
+  if (existing) {
+    existing.remove();
+    rebuildCustomSelectOptions(selectEl);
+  }
+}
+
+type SubtitleTranslateSourceValue =
+  | typeof INDEX_TRANSLATE_PROVIDER_ID
+  | typeof CHROME_TRANSLATOR_PROVIDER_ID
+  | typeof SILICONFLOW_TRANSLATE_PROVIDER_ID
+  | "custom";
+
 function setSubtitleTranslateSourceValue(
   selectEl: HTMLSelectElement | null,
-  value: typeof INDEX_TRANSLATE_PROVIDER_ID | typeof SILICONFLOW_TRANSLATE_PROVIDER_ID | "custom"
+  value: SubtitleTranslateSourceValue
 ): void {
   if (!selectEl) return;
   selectEl.value = value;
@@ -207,9 +265,22 @@ function renderSubtitleTranslateSelects(
   aiProviders: ProviderRowItem[],
   s: Partial<Settings>
 ): void {
+  const chromeTranslatorSupported = isChromeBuiltInTranslatorSupported();
+  syncSubtitleTranslateSourceOptions(elements.subtitleTranslateSource, chromeTranslatorSupported);
+
   const groups = buildEnabledModelSelectGroups(aiProviders);
   const preferredProviderId = String(s.subtitleTranslateProviderId || "").trim();
   const preferredModel = String(s.subtitleTranslateModel || "").trim();
+
+  if (preferredProviderId === CHROME_TRANSLATOR_PROVIDER_ID && chromeTranslatorSupported) {
+    setSubtitleTranslateSourceValue(elements.subtitleTranslateSource, CHROME_TRANSLATOR_PROVIDER_ID);
+    setSiliconFlowKeyRowVisible(elements, false);
+    setSubtitleTranslateModelRowVisible(elements, false);
+    renderChromeTranslatorModelSelect(elements.subtitleTranslateModel);
+    return;
+  }
+
+  setSubtitleTranslateModelRowVisible(elements, true);
 
   if (preferredProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
     setSubtitleTranslateSourceValue(elements.subtitleTranslateSource, SILICONFLOW_TRANSLATE_PROVIDER_ID);
@@ -224,6 +295,7 @@ function renderSubtitleTranslateSelects(
   const isCustomProvider = Boolean(
     preferredProviderId &&
       preferredProviderId !== INDEX_TRANSLATE_PROVIDER_ID &&
+      preferredProviderId !== CHROME_TRANSLATOR_PROVIDER_ID &&
       groups.some((group) => group.providerId === preferredProviderId)
   );
 
@@ -311,6 +383,7 @@ function bindSubtitleTranslateSourceSelect(
 
     if (source === INDEX_TRANSLATE_PROVIDER_ID) {
       setSiliconFlowKeyRowVisible(elements, false);
+      setSubtitleTranslateModelRowVisible(elements, true);
       renderIndexTranslateModelSelect(elements.subtitleTranslateModel, INDEX_TRANSLATE_DEFAULT_MODEL);
       commitModelSelection({
         patch: {
@@ -330,7 +403,30 @@ function bindSubtitleTranslateSourceSelect(
       return;
     }
 
+    if (source === CHROME_TRANSLATOR_PROVIDER_ID) {
+      setSiliconFlowKeyRowVisible(elements, false);
+      setSubtitleTranslateModelRowVisible(elements, false);
+      renderChromeTranslatorModelSelect(elements.subtitleTranslateModel);
+      commitModelSelection({
+        patch: {
+          subtitleTranslateProviderId: CHROME_TRANSLATOR_PROVIDER_ID,
+          subtitleTranslateModel: CHROME_TRANSLATOR_DEFAULT_MODEL
+        },
+        prev,
+        elements,
+        deps,
+        rollback: () => {
+          void deps.loadAiProviders().then((providers) => {
+            renderSubtitleTranslateSelects(elements, providers, prev);
+            deps.syncSummaries(elements);
+          });
+        }
+      });
+      return;
+    }
+
     if (source === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
+      setSubtitleTranslateModelRowVisible(elements, true);
       renderSiliconFlowTranslateModelSelect(elements.subtitleTranslateModel, SILICONFLOW_TRANSLATE_DEFAULT_MODEL);
       setSiliconFlowKeyRowVisible(elements, true);
       commitModelSelection({
@@ -363,6 +459,7 @@ function bindSubtitleTranslateSourceSelect(
     }
 
     setSiliconFlowKeyRowVisible(elements, false);
+    setSubtitleTranslateModelRowVisible(elements, true);
 
     void deps.loadAiProviders().then((providers) => {
       const groups = buildEnabledModelSelectGroups(providers);

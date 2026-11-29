@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
   TARGET_LANG_NAME_MAP,
   buildSubtitleTranslateRequest,
+  createChromeTranslatorResolution,
   createIndexTranslateRateLimiter,
   createIndexTranslateResolution,
   resolveSubtitleTranslateProvider,
@@ -9,6 +11,7 @@ import {
   resolveTargetLangDisplayName,
   translateSubtitleTrack
 } from "../../extension/ai/subtitle-translate.js";
+import { clearChromeTranslatorCache } from "../../extension/ai/chrome-translator.js";
 import { providerFetchViaOffscreen } from "../../extension/core/provider-http-offscreen.js";
 import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "../../extension/live/interpret-subtitle-preferences.js";
 import {
@@ -934,5 +937,55 @@ describe("单源模型归一与 boundary-v3 分块 L1 章节上下文注入", ()
       "预填充阶段填充 KV Cache",
       "PagedAttention 驱动 vLLM"
     ]);
+  });
+
+  it("选择 Chrome Built-in Translator 时直接走本地逐条翻译，不调用 LLM 且支持 events 输入", async () => {
+    const prevTranslator = (globalThis as Record<string, unknown>).Translator;
+    const mockTranslate = vi.fn(async (text: string) => `本地:${text}`);
+    const mockDestroy = vi.fn();
+    (globalThis as Record<string, unknown>).Translator = {
+      availability: vi.fn(async () => "available"),
+      create: vi.fn(async () => ({
+        translate: mockTranslate,
+        destroy: mockDestroy
+      }))
+    };
+
+    try {
+      clearChromeTranslatorCache();
+      const mockChat = vi.fn();
+      const result = await translateSubtitleTrack({
+        items: [],
+        events: [
+          { text: "Hello", startMs: 1_000, endMs: 2_500 },
+          { text: "World", startMs: 2_500, endMs: 4_000 }
+        ],
+        sourceLang: "en",
+        targetLang: "zh",
+        providerResolution: createChromeTranslatorResolution(),
+        chatCompletionFn: mockChat as any
+      });
+
+      expect(mockChat).not.toHaveBeenCalled();
+      expect(mockTranslate).toHaveBeenCalledTimes(2);
+      expect(result.mode).toBe("cc-json");
+      expect(result.translations).toEqual([
+        { from: 1, to: 2.5, content: "本地:Hello" },
+        { from: 2.5, to: 4, content: "本地:World" }
+      ]);
+
+      const resolved = resolveSubtitleTranslateProviderConfig([], {}, {
+        subtitleTranslateProviderId: CHROME_TRANSLATOR_PROVIDER_ID
+      });
+      expect(resolved.provider.id).toBe(CHROME_TRANSLATOR_PROVIDER_ID);
+      expect(resolved.isFallback).toBe(false);
+    } finally {
+      clearChromeTranslatorCache();
+      if (prevTranslator === undefined) {
+        delete (globalThis as Record<string, unknown>).Translator;
+      } else {
+        (globalThis as Record<string, unknown>).Translator = prevTranslator;
+      }
+    }
   });
 });

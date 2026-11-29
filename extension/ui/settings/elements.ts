@@ -166,6 +166,7 @@ export function collectElements(host: HTMLElement) {
     addLiveProviderBtn: byIdIn<HTMLButtonElement>(dom.addLiveProviderBtn),
     liveLowBandwidth: byIdIn<HTMLInputElement>(dom.liveLowBandwidth),
     subtitleTranslateSource: byIdIn<HTMLSelectElement>(dom.subtitleTranslateSource),
+    subtitleTranslateModelRow: byIdIn<HTMLElement>(dom.subtitleTranslateModelRow),
     subtitleTranslateModel: byIdIn<HTMLSelectElement>(dom.subtitleTranslateModel),
     subtitleTranslateSiliconFlowKeyRow: byIdIn<HTMLElement>(dom.subtitleTranslateSiliconFlowKeyRow),
     subtitleTranslateSiliconFlowKey: byIdIn<HTMLInputElement>(dom.subtitleTranslateSiliconFlowKey),

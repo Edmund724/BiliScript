@@ -1,3 +1,7 @@
+import {
+  CHROME_TRANSLATOR_PROVIDER_ID,
+  CHROME_TRANSLATOR_PROVIDER_NAME
+} from "../../ai/subtitle-translate-config.js";
 import { MAX_INITIAL_QUICK_PROMPTS } from "../../core/default-prompts.js";
 import { DEFAULT_SETTINGS } from "../../core/defaults.js";
 import { getNotePromptPresetLabel } from "../../notes/note-prompts.js";
@@ -296,7 +300,10 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
       downloadFormat: elements.downloadFormat.value,
       noteExportTarget: elements.noteExportTarget.value,
       notePromptPreset: elements.notePromptPreset.value,
-      subtitleTranslateModelLabel: resolveSelectedModelLabel(elements.subtitleTranslateModel),
+      subtitleTranslateModelLabel:
+        elements.subtitleTranslateSource.value === CHROME_TRANSLATOR_PROVIDER_ID
+          ? CHROME_TRANSLATOR_PROVIDER_NAME
+          : resolveSelectedModelLabel(elements.subtitleTranslateModel),
       readerTheme: elements.readerTheme.value,
       readerPalette: elements.readerPalette.value,
       readerFontSizeScale: elements.readerFontSizeScale.value,

@@ -43,6 +43,61 @@ export const INDEX_TRANSLATE_HOST = "index-translate.bilibili.com";
 export const INDEX_TRANSLATE_MODEL: IndexTranslateModelId = INDEX_TRANSLATE_DEFAULT_MODEL;
 export const INDEX_TRANSLATE_USER_AGENT = "Index-Translate-Client/1.0";
 
+export const CHROME_TRANSLATOR_PROVIDER_ID = "chrome-builtin-translator";
+export const CHROME_TRANSLATOR_PROVIDER_NAME = "Chrome 内置翻译";
+export const CHROME_TRANSLATOR_DEFAULT_MODEL = "chrome-builtin-translator";
+
+export const CHROME_TRANSLATOR_BUILTIN_PROVIDER: ProviderListEntry = {
+  id: CHROME_TRANSLATOR_PROVIDER_ID,
+  presetId: CHROME_TRANSLATOR_PROVIDER_ID,
+  name: CHROME_TRANSLATOR_PROVIDER_NAME,
+  baseUrl: "",
+  models: [CHROME_TRANSLATOR_DEFAULT_MODEL],
+  model: CHROME_TRANSLATOR_DEFAULT_MODEL,
+  requiresKey: false,
+  hasSavedKey: false,
+  enabled: true
+};
+
+export function isChromeBuiltInTranslatorSupported(scope?: unknown): boolean {
+  try {
+    const target = scope !== undefined ? scope : typeof globalThis !== "undefined" ? globalThis : undefined;
+    if (!target || (typeof target !== "object" && typeof target !== "function")) {
+      return false;
+    }
+    const translator = (target as { Translator?: unknown }).Translator;
+    if (!translator || (typeof translator !== "object" && typeof translator !== "function")) {
+      return false;
+    }
+    const api = translator as { availability?: unknown; create?: unknown };
+    return typeof api.availability === "function" && typeof api.create === "function";
+  } catch {
+    return false;
+  }
+}
+
+export function isChromeTranslatorProvider(
+  provider?: { id?: unknown; presetId?: unknown } | null
+): boolean {
+  if (!provider) {
+    return false;
+  }
+  const id = String(provider.id || "").trim();
+  const presetId = String(provider.presetId || "").trim();
+  return id === CHROME_TRANSLATOR_PROVIDER_ID || presetId === CHROME_TRANSLATOR_PROVIDER_ID;
+}
+
+export function createChromeTranslatorResolution(): SubtitleTranslateProviderResolution {
+  return {
+    provider: CHROME_TRANSLATOR_BUILTIN_PROVIDER,
+    apiKey: "",
+    baseUrl: "",
+    model: CHROME_TRANSLATOR_DEFAULT_MODEL,
+    presetId: CHROME_TRANSLATOR_PROVIDER_ID,
+    isFallback: false
+  };
+}
+
 export const SILICONFLOW_TRANSLATE_PROVIDER_ID = "siliconflow-translate";
 export const SILICONFLOW_TRANSLATE_PROVIDER_NAME = "SiliconFlow 硅基流动";
 export const SILICONFLOW_TRANSLATE_BASE_URL = "https://api.siliconflow.cn/v1";
@@ -284,6 +339,7 @@ export interface ResolveSubtitleTranslateProviderConfigOptions {
   asrKeys?: Record<string, string>;
   siliconFlowApiKey?: string;
   activeAsrProviderId?: unknown;
+  chromeTranslatorSupported?: boolean;
 }
 
 export interface ResolveSubtitleTranslateProviderConfigInput extends ResolveSubtitleTranslateProviderConfigOptions {
@@ -323,6 +379,16 @@ export function resolveSubtitleTranslateProviderConfig(
 
   const preferredProviderId = String(settings?.subtitleTranslateProviderId || "").trim();
   const preferredModel = String(settings?.subtitleTranslateModel || "").trim();
+
+  if (preferredProviderId === CHROME_TRANSLATOR_PROVIDER_ID) {
+    if (options?.chromeTranslatorSupported === false) {
+      return {
+        ...createIndexTranslateResolution(),
+        isFallback: true
+      };
+    }
+    return createChromeTranslatorResolution();
+  }
 
   if (preferredProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
     const directKey = String(options?.siliconFlowApiKey || "").trim();
@@ -406,6 +472,7 @@ export interface ResolveSubtitleTranslateProviderDeps {
   getSettings?: () => Promise<Partial<Settings>>;
   loadProviders?: () => Promise<ProviderListEntry[]>;
   loadKeys?: () => Promise<Record<string, string>>;
+  isChromeTranslatorSupported?: () => boolean;
 }
 
 export async function resolveSubtitleTranslateProvider(
@@ -417,7 +484,14 @@ export async function resolveSubtitleTranslateProvider(
       deps.loadProviders(),
       deps.loadKeys()
     ]);
-    return resolveSubtitleTranslateProviderConfig({ providers, keys, settings });
+    return resolveSubtitleTranslateProviderConfig({
+      providers,
+      keys,
+      settings,
+      ...(deps.isChromeTranslatorSupported
+        ? { chromeTranslatorSupported: deps.isChromeTranslatorSupported() }
+        : {})
+    });
   }
 
   const resp = await sendRuntimeMessage({ type: "resolve-subtitle-translate-provider" });
@@ -425,6 +499,18 @@ export async function resolveSubtitleTranslateProvider(
     throw new Error(String(resp?.error || "解析字幕翻译平台配置失败"));
   }
   const provider = resp.provider;
+  if (isChromeTranslatorProvider(provider)) {
+    const supported = deps?.isChromeTranslatorSupported
+      ? deps.isChromeTranslatorSupported()
+      : isChromeBuiltInTranslatorSupported();
+    if (!supported) {
+      return {
+        ...createIndexTranslateResolution(),
+        isFallback: true
+      };
+    }
+    return createChromeTranslatorResolution();
+  }
   return {
     provider,
     apiKey: String(resp.apiKey || "").trim(),

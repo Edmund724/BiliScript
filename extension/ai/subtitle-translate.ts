@@ -5,6 +5,9 @@ import {
   type LiveInterpretTargetLang
 } from "../live/interpret-subtitle-preferences.js";
 import {
+  CHROME_TRANSLATOR_BUILTIN_PROVIDER,
+  CHROME_TRANSLATOR_DEFAULT_MODEL,
+  CHROME_TRANSLATOR_PROVIDER_ID,
   INDEX_TRANSLATE_BASE_URL,
   INDEX_TRANSLATE_BUILTIN_PROVIDER,
   INDEX_TRANSLATE_DEFAULT_MODEL,
@@ -12,7 +15,10 @@ import {
   INDEX_TRANSLATE_MODELS,
   INDEX_TRANSLATE_MODEL_OPTIONS,
   INDEX_TRANSLATE_PROVIDER_ID,
+  createChromeTranslatorResolution,
   createIndexTranslateResolution,
+  isChromeBuiltInTranslatorSupported,
+  isChromeTranslatorProvider,
   isIndexTranslateModelId,
   isIndexTranslateProvider,
   isSiliconFlowTranslateProvider,
@@ -24,6 +30,10 @@ import {
   type ResolveSubtitleTranslateProviderDeps,
   type SubtitleTranslateProviderResolution
 } from "./subtitle-translate-config.js";
+import {
+  translateSubtitleItemsWithChromeTranslator,
+  type ChromeTranslatorDownloadProgress
+} from "./chrome-translator.js";
 import {
   createIndexTranslateRateLimiter,
   createThinkBlockStreamFilter,
@@ -79,6 +89,7 @@ import {
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 
 export type {
+  ChromeTranslatorDownloadProgress,
   IndexTranslateModelId,
   IndexTranslateModelOption,
   ResolveSubtitleTranslateProviderDeps,
@@ -90,6 +101,9 @@ export type {
 };
 
 export {
+  CHROME_TRANSLATOR_BUILTIN_PROVIDER,
+  CHROME_TRANSLATOR_DEFAULT_MODEL,
+  CHROME_TRANSLATOR_PROVIDER_ID,
   INDEX_TRANSLATE_BASE_URL,
   INDEX_TRANSLATE_BUILTIN_PROVIDER,
   INDEX_TRANSLATE_DEFAULT_MODEL,
@@ -97,9 +111,12 @@ export {
   INDEX_TRANSLATE_MODELS,
   INDEX_TRANSLATE_MODEL_OPTIONS,
   INDEX_TRANSLATE_PROVIDER_ID,
+  createChromeTranslatorResolution,
   createIndexTranslateRateLimiter,
   createIndexTranslateResolution,
   createThinkBlockStreamFilter,
+  isChromeBuiltInTranslatorSupported,
+  isChromeTranslatorProvider,
   isIndexTranslateModelId,
   isIndexTranslateProvider,
   isSiliconFlowTranslateProvider,
@@ -322,6 +339,7 @@ export interface TranslateSubtitleItemsInput extends SubtitleTranslatePromptCont
   providerResolution?: SubtitleTranslateProviderResolution;
   stream?: boolean;
   onCueReady?: (cue: StreamingSubtitleCue) => void;
+  onDownloadProgress?: (progress: ChromeTranslatorDownloadProgress) => void;
   signal?: AbortSignal | null;
   fallbackToOriginal?: boolean;
   chatCompletionFn?: typeof chatCompletion;
@@ -1005,6 +1023,7 @@ export async function translateSubtitleTrack(
     providerResolution,
     stream,
     onCueReady,
+    onDownloadProgress,
     signal,
     fallbackToOriginal = false,
     chatCompletionFn = chatCompletion,
@@ -1031,6 +1050,33 @@ export async function translateSubtitleTrack(
     return { mode: resolvedMode, items: [], translations: [] };
   }
 
+  const resolvedProvider = providerResolution || (await resolveSubtitleTranslateProvider());
+  if (isChromeTranslatorProvider(resolvedProvider.provider)) {
+    const sourceItems: SubtitleBodyItem[] = hasItems
+      ? items
+      : explicitEvents!.map((ev) => ({
+          from: (Number(ev.startMs) || 0) / 1000,
+          to: (Number(ev.endMs) || 0) / 1000,
+          content: String(ev.text ?? "")
+        }));
+    const chromeResult = await translateSubtitleItemsWithChromeTranslator({
+      items: sourceItems,
+      targetLang,
+      sourceLang,
+      trackLan,
+      selectedSubtitleLang,
+      signal,
+      fallbackToOriginal,
+      onCueReady,
+      onDownloadProgress
+    });
+    return {
+      mode: chromeResult.mode,
+      items: chromeResult.items,
+      translations: chromeResult.translations
+    };
+  }
+
   const atomicEvents =
     resolvedMode === "boundary-v3"
       ? hasExplicitEvents
@@ -1044,7 +1090,7 @@ export async function translateSubtitleTrack(
 
   const contextSetup = await resolveTrackContextSetup(input);
   const exec: TranslationExecutionContext = {
-    resolved: providerResolution || (await resolveSubtitleTranslateProvider()),
+    resolved: resolvedProvider,
     stream,
     signal,
     fetchImpl,

@@ -261,4 +261,114 @@ describe("设置面板字幕翻译", () => {
     );
     await waitForFast(() => expect(keyInput.placeholder).toContain("已复用语音转写 Key"));
   });
+
+  it("浏览器不支持 Chrome 内置翻译时自动隐藏选项，同步设置安全回落至 Index-Translate", async () => {
+    const prevTranslator = (globalThis as Record<string, unknown>).Translator;
+    delete (globalThis as Record<string, unknown>).Translator;
+    try {
+      document.body.innerHTML = `
+        <div id="biliscript-reading-view">
+          <section id="biliscript-reading-settings-panel">
+            <div id="biliscript-reading-settings-host"></div>
+          </section>
+        </div>`;
+      installSettingsPanelBus<BusMessage & { settings?: Record<string, unknown> }>({
+        "get-settings": () => ({
+          ok: true,
+          settings: {
+            subtitleTranslateProviderId: "chrome-builtin-translator",
+            subtitleTranslateModel: "chrome-builtin-translator"
+          }
+        }),
+        "ai-providers-list": () => ({ ok: true, providers: [] })
+      });
+
+      await renderReaderSettingsPanel();
+      const host = document.getElementById("biliscript-reading-settings-host")!;
+      await waitForFast(() => expect(host.querySelector("#subtitleTranslateSource")).toBeTruthy());
+
+      const sourceSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateSource")!;
+      const modelRow = host.querySelector<HTMLElement>("#subtitleTranslateModelRow")!;
+      const modelSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
+
+      expect(sourceSelect.querySelector('option[value="chrome-builtin-translator"]')).toBeNull();
+      expect(sourceSelect.value).toBe("bilibili-index-translate");
+      expect(modelRow.hidden).toBe(false);
+      expect(modelSelect.disabled).toBe(false);
+    } finally {
+      if (prevTranslator !== undefined) {
+        (globalThis as Record<string, unknown>).Translator = prevTranslator;
+      }
+    }
+  });
+
+  it("浏览器支持 Chrome 内置翻译时显示选项，选中后隐藏并禁用模型行、不申请权限并更新摘要", async () => {
+    const prevTranslator = (globalThis as Record<string, unknown>).Translator;
+    (globalThis as Record<string, unknown>).Translator = {
+      availability: async () => "available",
+      create: async () => ({ translate: async (s: string) => s, destroy: () => {} })
+    };
+    try {
+      document.body.innerHTML = `
+        <div id="biliscript-reading-view">
+          <section id="biliscript-reading-settings-panel">
+            <div id="biliscript-reading-settings-host"></div>
+          </section>
+        </div>`;
+      let currentSettings: Record<string, unknown> = {};
+      const bus = installSettingsPanelBus<BusMessage & { settings?: Record<string, unknown> }>({
+        "get-settings": () => ({ ok: true, settings: currentSettings }),
+        "save-settings": (msg: BusMessage & { settings?: Record<string, unknown> }) => {
+          currentSettings = { ...currentSettings, ...(msg.settings || {}) };
+          return { ok: true };
+        },
+        "ai-providers-list": () => ({ ok: true, providers: [] })
+      });
+
+      await renderReaderSettingsPanel();
+      const host = document.getElementById("biliscript-reading-settings-host")!;
+      await waitForFast(() => expect(host.querySelector("#subtitleTranslateSource")).toBeTruthy());
+
+      const sourceSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateSource")!;
+      const modelRow = host.querySelector<HTMLElement>("#subtitleTranslateModelRow")!;
+      const modelSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
+      const keyRow = host.querySelector<HTMLElement>("#subtitleTranslateSiliconFlowKeyRow")!;
+
+      const chromeOption = sourceSelect.querySelector<HTMLOptionElement>(
+        'option[value="chrome-builtin-translator"]'
+      );
+      expect(chromeOption?.textContent).toBe("Chrome 内置翻译（本地免 Key）");
+
+      sourceSelect.value = "chrome-builtin-translator";
+      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+      await waitForFast(() =>
+        expect(
+          bus.sent.some(
+            (m) =>
+              m.type === "save-settings" &&
+              m.settings?.subtitleTranslateProviderId === "chrome-builtin-translator" &&
+              m.settings?.subtitleTranslateModel === "chrome-builtin-translator"
+          )
+        ).toBe(true)
+      );
+
+      expect(modelRow.hidden).toBe(true);
+      expect(modelSelect.disabled).toBe(true);
+      expect(keyRow.hidden).toBe(true);
+      expect(bus.sent.some((m) => m.type === "request-provider-origins")).toBe(false);
+      expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toContain("Chrome 内置翻译");
+
+      sourceSelect.value = "bilibili-index-translate";
+      sourceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await waitForFast(() => expect(modelRow.hidden).toBe(false));
+      expect(modelSelect.disabled).toBe(false);
+    } finally {
+      if (prevTranslator === undefined) {
+        delete (globalThis as Record<string, unknown>).Translator;
+      } else {
+        (globalThis as Record<string, unknown>).Translator = prevTranslator;
+      }
+    }
+  });
 });

@@ -11,6 +11,8 @@ import {
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
 import { normalizeAsrLanguage } from "./presets.js";
 import {
+  CHROME_TRANSLATOR_DEFAULT_MODEL,
+  CHROME_TRANSLATOR_PROVIDER_ID,
   INDEX_TRANSLATE_PROVIDER_ID,
   SILICONFLOW_TRANSLATE_PROVIDER_ID,
   normalizeIndexTranslateModel,
@@ -336,6 +338,8 @@ function applySubtitleTranslateModelNormalization(target: Record<string, unknown
     target.subtitleTranslateModel = normalizeIndexTranslateModel(target.subtitleTranslateModel);
   } else if (target.subtitleTranslateProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
     target.subtitleTranslateModel = normalizeSiliconFlowTranslateModel(target.subtitleTranslateModel);
+  } else if (target.subtitleTranslateProviderId === CHROME_TRANSLATOR_PROVIDER_ID) {
+    target.subtitleTranslateModel = CHROME_TRANSLATOR_DEFAULT_MODEL;
   }
 }
 
