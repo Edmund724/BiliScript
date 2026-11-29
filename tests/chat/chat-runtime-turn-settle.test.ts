@@ -3,29 +3,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { TURN_SETTLE_FALLBACK_MS, type CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
+import type { GateOutcome } from "../../extension/chat/send-gate.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 
-type MockFn = Mock<(...args: any[]) => any>;
-type RafSpy = MockInstance<(callback: () => void) => number>;
+type MockedMethods<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
+};
+type RafSpy = MockInstance<(callback: FrameRequestCallback) => number>;
 type TestPort = ReturnType<typeof makePort>;
 type ChatRuntime = ReturnType<typeof createChatRuntime>;
 
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
-  store: { persistCurrent: MockFn; isCurrent: MockFn };
-  ui: {
-    setStreamingUiState: MockFn;
-    messagesNotice: { show: MockFn; clear: MockFn };
-    inputNotice: { show: MockFn; clear: MockFn };
-    hideHistoryPopover: MockFn;
-    removeCenteredState: MockFn;
-    removeSuggestions: MockFn;
-    showSetupBlockedState: MockFn;
-    autosizeInput: MockFn;
+  store: MockedMethods<CreateChatRuntimeDeps["store"]>;
+  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
+    messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
+    inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
+    onTurnFailedRestoreDraft?: CreateChatRuntimeDeps["ui"]["onTurnFailedRestoreDraft"];
+    onSetupRequired?: CreateChatRuntimeDeps["ui"]["onSetupRequired"];
   };
-  ensureCurrentContextForSend: MockFn;
-  connectPort: MockFn;
+  ensureCurrentContextForSend: Mock<CreateChatRuntimeDeps["ensureCurrentContextForSend"]>;
+  connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }
 
 let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
@@ -98,7 +97,7 @@ function assistantNode(deps: TestDeps): HTMLElement {
 }
 
 function holdRaf(): RafSpy {
-  return vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1) as unknown as RafSpy;
+  return vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
 }
 
 function trackSettle(promise: Promise<void>): { readonly settled: boolean } {
@@ -144,9 +143,9 @@ describe("isTurnActive（在途回合判据）", () => {
   it("空闲 false；发送闸窗口（受理窗口）与流式中 true；终态后回到 false", async () => {
     const deps = makeDeps();
     deps.input.value = "问题";
-    let releaseEnsure!: (value: unknown) => void;
+    let releaseEnsure!: (value: GateOutcome) => void;
     deps.ensureCurrentContextForSend = vi.fn(
-      () => new Promise((resolve) => { releaseEnsure = resolve; })
+      () => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; })
     );
     const runtime = createChatRuntime(deps);
 
@@ -209,7 +208,7 @@ describe("settleTurn（在途回合结算）", () => {
     expect(settled.settled).toBe(false);
 
     emitMessage(session, { type: "token", data: "部分正文" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     emitMessage(session, { type: "stopped", reason: "已停止生成" });
     await flushMicrotasks();
 
@@ -240,9 +239,9 @@ describe("settleTurn（在途回合结算）", () => {
   it("发送闸窗口（端口未建）：先登记，端口建立后 chat 之后立刻补发 stop", async () => {
     const deps = makeDeps();
     deps.input.value = "闸中问题";
-    let releaseEnsure!: (value: unknown) => void;
+    let releaseEnsure!: (value: GateOutcome) => void;
     deps.ensureCurrentContextForSend = vi.fn(
-      () => new Promise((resolve) => { releaseEnsure = resolve; })
+      () => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; })
     );
     const runtime = createChatRuntime(deps);
     const sending = runtime.sendTurn("闸中问题");
@@ -267,9 +266,9 @@ describe("settleTurn（在途回合结算）", () => {
   it("闸未放行（blocked，未起流）：settle 兑现，不悬挂", async () => {
     const deps = makeDeps();
     deps.input.value = "被拦下的问题";
-    let releaseEnsure!: (value: unknown) => void;
+    let releaseEnsure!: (value: GateOutcome) => void;
     deps.ensureCurrentContextForSend = vi.fn(
-      () => new Promise((resolve) => { releaseEnsure = resolve; })
+      () => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; })
     );
     const runtime = createChatRuntime(deps);
     const sending = runtime.sendTurn("被拦下的问题");
@@ -355,9 +354,9 @@ describe("settleTurn（在途回合结算）", () => {
 
   it("空文本 / 在途双发均返回 ignored，不建端口且不污染消息区", async () => {
     const deps = makeDeps();
-    let releaseEnsure!: (value: unknown) => void;
+    let releaseEnsure!: (value: GateOutcome) => void;
     deps.ensureCurrentContextForSend = vi.fn(
-      () => new Promise((resolve) => { releaseEnsure = resolve; })
+      () => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; })
     );
     const runtime = createChatRuntime(deps);
 
@@ -399,9 +398,9 @@ describe("settleTurn（在途回合结算）", () => {
   it("拆除类入口（resetStreamState）清场时：撤下停流登记与看门狗，兑现已武装的 settle 且不影响后续发送", async () => {
     vi.useFakeTimers();
     const deps = makeDeps();
-    let releaseEnsure!: (value: unknown) => void;
+    let releaseEnsure!: (value: GateOutcome) => void;
     deps.ensureCurrentContextForSend = vi.fn(
-      () => new Promise((resolve) => { releaseEnsure = resolve; })
+      () => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; })
     );
     const runtime = createChatRuntime(deps);
 
@@ -547,7 +546,7 @@ describe("W3 现状 characterization（动机证据，非新行为）", () => {
     deps.messages.innerHTML = "";
 
     emitMessage(session, { type: "token", data: "脱离后的正文" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector(".chat-stream-tail")?.textContent).toContain("脱离后的正文");
     expect(deps.messages.querySelector(".chat-stream-tail")).toBeNull();
 

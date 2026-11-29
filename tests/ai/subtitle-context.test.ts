@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { chatCompletion } from "../../extension/ai/completion.js";
 import { resetModuleState } from "../setup.js";
 import { clipState, state } from "../../extension/core/state.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
@@ -162,7 +163,7 @@ describe("静态视频语境提取：多 P 标题组合与简介清洗截断", (
     expect(summary).toContain("本节系统讲解 GPU 线程束调度器如何掩盖显存访问延迟。");
     expect(summary).toContain("Warp 调度原理：双发射与记分牌机制");
 
-    const mockChat = vi.fn().mockResolvedValue(
+    const mockChat = vi.fn<typeof chatCompletion>().mockResolvedValue(
       JSON.stringify([
         { id: "0", translation: "欢迎来到 CUDA 编程。" },
         { id: "1", translation: "今天我们研究线程束调度器。" }
@@ -173,7 +174,7 @@ describe("静态视频语境提取：多 P 标题组合与简介清洗截断", (
       items: body,
       targetLang: "zh",
       providerResolution: PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     const sysPrompt = mockChat.mock.calls[0][0].messages[0].content as string;
@@ -242,7 +243,7 @@ describe("跨分块末尾 2 条只读双语前情注入", () => {
       { from: 6, to: 8, content: "Delta." }
     ];
     const mockChat = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify([
           { id: "0", translation: "阿尔法。" },
@@ -259,7 +260,7 @@ describe("跨分块末尾 2 条只读双语前情注入", () => {
       targetLang: "zh",
       maxChunkChars: 18,
       providerResolution: PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     expect(mockChat).toHaveBeenCalledTimes(2);
@@ -337,7 +338,7 @@ describe("术语表解析容错、保留原词模式与按分块原文过滤", (
     ];
 
     const mockChat = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify([{ id: "0", translation: "线程束调度器向 Tensor Core 发射指令。" }])
       )
@@ -350,7 +351,7 @@ describe("术语表解析容错、保留原词模式与按分块原文过滤", (
       targetLang: "zh",
       maxChunkChars: 55,
       providerResolution: PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     expect(mockChat).toHaveBeenCalledTimes(2);
@@ -605,7 +606,7 @@ describe("单源术语/模型叶与 L1 章节索引翻译上下文复用", () =>
     });
 
     const mockChat = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(JSON.stringify([{ id: "0", translation: "CUDA 使用流式多处理器。" }]))
       .mockResolvedValueOnce(JSON.stringify([{ id: "0", translation: "线程束调度器驱动 Tensor Core。" }]));
 
@@ -614,7 +615,7 @@ describe("单源术语/模型叶与 L1 章节索引翻译上下文复用", () =>
       targetLang: "zh",
       maxChunkChars: 40,
       providerResolution: PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     expect(mockChat).toHaveBeenCalledTimes(2);

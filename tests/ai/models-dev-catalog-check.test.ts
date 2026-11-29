@@ -121,8 +121,26 @@ afterAll(() => {
   }
 });
 
-function writeVariant(name: string, mutate: (api: any) => void): string {
-  const api = JSON.parse(readFileSync(FIXTURE_API, "utf8"));
+interface ModelsDevModelEntry {
+  id: string;
+  name: string;
+  reasoning?: boolean;
+  reasoning_options?: Array<{ type: string }>;
+  modalities?: { input?: string[] };
+  limit: { context: number; output: number };
+  last_updated?: string;
+}
+
+interface ModelsDevProviderEntry {
+  id?: string;
+  doc?: string;
+  models: Record<string, ModelsDevModelEntry>;
+}
+
+type ModelsDevApiSnapshot = Record<string, ModelsDevProviderEntry>;
+
+function writeVariant(name: string, mutate: (api: ModelsDevApiSnapshot) => void): string {
+  const api = JSON.parse(readFileSync(FIXTURE_API, "utf8")) as ModelsDevApiSnapshot;
   mutate(api);
   const file = join(tmpRoot, `${name}.json`);
   writeFileSync(file, JSON.stringify(api, null, 2));

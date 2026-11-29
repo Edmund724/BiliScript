@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { chatCompletion } from "../../extension/ai/completion.js";
 import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   TARGET_LANG_NAME_MAP,
@@ -302,7 +303,7 @@ describe("字幕翻译序号行协议", () => {
   ];
 
   it("translateSubtitleTrack 对人工精校 CC 轨发送严格 ID JSON 数组并返回对齐条目及双轨元数据", async () => {
-    const mockChatCompletion = vi.fn().mockResolvedValue(
+    const mockChatCompletion = vi.fn<typeof chatCompletion>().mockResolvedValue(
       JSON.stringify([
         { id: "0", translation: "你好" },
         { id: "1", translation: "你好吗" },
@@ -320,7 +321,7 @@ describe("字幕翻译序号行协议", () => {
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(1);
@@ -346,7 +347,7 @@ describe("字幕翻译序号行协议", () => {
 
   it("人工 CC 轨首轮截断或漏行时自动发起 1 次漏行单补", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         '```json\n[{"id":"0","translation":"你好"},{"id":"2","translation":"学新知识"}]'
       )
@@ -365,7 +366,7 @@ describe("字幕翻译序号行协议", () => {
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
@@ -381,7 +382,7 @@ describe("字幕翻译序号行协议", () => {
 
   it("translateSubtitleTrack 默认 fallbackToOriginal=false，单补后仍缺失的行返回空串而不污染共享译文缓存", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify([
           { id: "0", translation: "你好" },
@@ -401,7 +402,7 @@ describe("字幕翻译序号行协议", () => {
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(result.translations).toEqual([
@@ -413,7 +414,7 @@ describe("字幕翻译序号行协议", () => {
 
   it("translateSubtitleTrack 显式开启 fallbackToOriginal=true 时回退原文", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify([
           { id: "0", translation: "你好" },
@@ -434,7 +435,7 @@ describe("字幕翻译序号行协议", () => {
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(result.translations).toEqual([
@@ -509,7 +510,7 @@ describe("字幕翻译序号行协议", () => {
   });
 
   it("translateSubtitleTrack 透传 youtube-auto 的 origin/kind/source 至协议分流并命中 boundary-v3", async () => {
-    const mockChatCompletion = vi.fn().mockResolvedValue(
+    const mockChatCompletion = vi.fn<typeof chatCompletion>().mockResolvedValue(
       JSON.stringify({
         groups: [
           { ids: ["0"], translation: "你好。" },
@@ -542,7 +543,7 @@ describe("字幕翻译序号行协议", () => {
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(result.mode).toBe("boundary-v3");
@@ -564,11 +565,11 @@ describe("字幕翻译序号行协议", () => {
   });
 
   it("空列表直接返回空数组，不发起请求", async () => {
-    const mockChatCompletion = vi.fn();
+    const mockChatCompletion = vi.fn<typeof chatCompletion>();
     const result = await translateSubtitleTrack({
       items: [],
       targetLang: "zh",
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
     expect(result.translations).toEqual([]);
     expect(result.items).toEqual([]);
@@ -587,7 +588,7 @@ function emitSseDeltas(
 
 function createStreamErrorThenNonStreamSuccessMock(nonStreamPayload: string) {
   let calls = 0;
-  return vi.fn(async (request: { stream?: boolean; retries?: number }) => {
+  return vi.fn<typeof chatCompletion>(async (request) => {
     calls += 1;
     if (calls === 1 && request.stream === true) {
       throw new Error("HTTP 400: streaming unsupported by relay");
@@ -597,7 +598,7 @@ function createStreamErrorThenNonStreamSuccessMock(nonStreamPayload: string) {
 }
 
 function createAbortingStreamMock(abortError: Error) {
-  return vi.fn(async (_request: { stream?: boolean }) => {
+  return vi.fn<typeof chatCompletion>(async (_request) => {
     throw abortError;
   });
 }
@@ -660,7 +661,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
       targetLang: "zh",
       providerResolution,
       onCueReady,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
@@ -676,7 +677,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
   });
 
   it("非 Index-Translate 渠道直接非流式调用时透传 retries: 1", async () => {
-    const mockChatCompletion = vi.fn(async (_request: { stream?: boolean; retries?: number }) =>
+    const mockChatCompletion = vi.fn<typeof chatCompletion>(async () =>
       JSON.stringify([{ id: "0", translation: "你好。" }])
     );
 
@@ -685,7 +686,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
       targetLang: "zh",
       stream: false,
       providerResolution,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(1);
@@ -705,7 +706,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
         items: [{ from: 0, to: 2, content: "Hello world." }],
         targetLang: "zh",
         providerResolution,
-        chatCompletionFn: mockChatCompletion as any
+        chatCompletionFn: mockChatCompletion
       })
     ).rejects.toThrow("aborted");
 
@@ -724,14 +725,14 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
       releaseStream = resolve;
     });
 
-    const mockChatCompletion = vi.fn(async (req: any) => {
+    const mockChatCompletion = vi.fn<typeof chatCompletion>(async (req) => {
       emitSseDeltas(req.onEvent, [
         '{"groups":[{"ids":["0"],"text":"Hello","trans',
         'lation":"你好"},'
       ]);
       await streamGate;
       emitSseDeltas(req.onEvent, ['{"ids":["1"],"text":"World","translation":"世界"}]}']);
-      return { done: true };
+      return { done: true, finishReason: "stop" };
     });
 
     const runPromise = translateSubtitleTrack({
@@ -740,7 +741,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
       targetLang: "zh",
       providerResolution,
       onCueReady,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     await vi.waitFor(() => expect(onCueReady).toHaveBeenCalledTimes(1));
@@ -776,7 +777,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
         limiter: createIndexTranslateRateLimiter({ sleep: async () => {} }),
         baseDelayMs: 0
       },
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
@@ -790,7 +791,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
   it("boundary-v3 多分片滚动注入前情对照，并跨分片递增全局 onCueReady 索引", async () => {
     const onCueReady = vi.fn();
     const mockChat = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify({
           groups: [
@@ -817,7 +818,7 @@ describe("流式 SSE 逐句即出与异常无感降级", () => {
       maxChunkChars: 20,
       providerResolution,
       onCueReady,
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     expect(mockChat).toHaveBeenCalledTimes(2);
@@ -877,7 +878,7 @@ describe("单源模型归一与 boundary-v3 分块 L1 章节上下文注入", ()
     });
 
     const mockChat = vi
-      .fn()
+      .fn<typeof chatCompletion>()
       .mockResolvedValueOnce(
         JSON.stringify({
           groups: [{ ids: ["0"], text: "Prefill fills KV Cache", translation: "预填充阶段填充 KV Cache" }]
@@ -915,7 +916,7 @@ describe("单源模型归一与 boundary-v3 分块 L1 章节上下文注入", ()
         presetId: "custom",
         isFallback: false
       },
-      chatCompletionFn: mockChat as any
+      chatCompletionFn: mockChat
     });
 
     expect(mockChat).toHaveBeenCalledTimes(2);

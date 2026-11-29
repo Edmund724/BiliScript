@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Mock } from "vitest";
 import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
 import type { ChatSessionMessage } from "../../extension/chat/chat-state.js";
 import { createConversationReplay } from "../../extension/chat/replay.js";
 import type { CreateConversationReplayDeps } from "../../extension/chat/replay.js";
 import type { ChatAssistantTurn } from "../../extension/chat/chat-stream-render.js";
-
-type MockFn = Mock<(...args: any[]) => any>;
 
 function seedHistory(...messages: ChatSessionMessage[]): void {
   appendChatHistory(...messages);
@@ -19,40 +16,34 @@ function makeFakeTurn(log: string[], slug: string) {
     ops.push(op);
     log.push(`${slug}:${op}`);
   };
+  const finish = vi.fn<ChatAssistantTurn["finish"]>(() => {
+    record("finish");
+    return "";
+  });
+  const attachSearchTimelineCard = vi.fn<ChatAssistantTurn["attachSearchTimelineCard"]>(() => {
+    record("card");
+  });
   const turn: ChatAssistantTurn = {
     appendToken: vi.fn(),
     appendThinking: vi.fn(),
     reset: vi.fn(),
     discard: vi.fn(),
-    finish: vi.fn(() => {
-      record("finish");
-      return "";
-    }),
+    finish,
     fail: vi.fn(),
     stop: vi.fn(() => ({ raw: "", body: false })),
     markTruncated: vi.fn(),
     applySearchStatus: vi.fn(),
-    attachSearchTimelineCard: vi.fn(() => {
-      record("card");
-    })
+    attachSearchTimelineCard
   };
   return {
     turn,
     ops,
-    finish: turn.finish as unknown as MockFn,
-    attachSearchTimelineCard: turn.attachSearchTimelineCard as unknown as MockFn
+    finish,
+    attachSearchTimelineCard
   };
 }
 
-function makeDeps(): {
-  deps: CreateConversationReplayDeps;
-  messages: HTMLElement;
-  messageArea: { clear: MockFn; appendUserMessage: MockFn; appendAssistantMessage: MockFn };
-  turns: ReturnType<typeof makeFakeTurn>[];
-  log: string[];
-  setAutoScroll: MockFn;
-  scrollToBottom: MockFn;
-} {
+function makeDeps() {
   const messages = document.createElement("div");
   const log: string[] = [];
   const turns: ReturnType<typeof makeFakeTurn>[] = [];

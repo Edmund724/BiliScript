@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import type { chatCompletion } from "../../extension/ai/completion.js";
 import type { ToolStatusPayload } from "../../extension/ai/tool-loop.js";
 import { SEARCH_QUOTA_MESSAGE } from "../../extension/search/search-chain.js";
 
 const completionMock = vi.hoisted(() => ({
-  chatCompletion: vi.fn(async (_args?: any): Promise<any> => "  解释文本  ")
+  chatCompletion: vi.fn<typeof chatCompletion>(async () => "  解释文本  ")
 }));
 
 vi.mock("../../extension/ai/completion.js", () => ({
@@ -200,8 +201,8 @@ describe("explainSelection", () => {
     expect(first.maxTokens).toBe(320);
     expect(first.retries).toBe(1);
     expect(first.tools).toHaveLength(1);
-    expect(first.tools[0].function.name).toBe("web_search");
-    expect(first.tools[0].function.description).not.toContain("[n]");
+    expect(first.tools?.[0].function.name).toBe("web_search");
+    expect(first.tools?.[0].function.description).not.toContain("[n]");
     expect(first.messages[0].content).toContain("web_search");
     const second = completionMock.chatCompletion.mock.calls[1][0];
     expect(second.messages).toEqual(expect.arrayContaining([

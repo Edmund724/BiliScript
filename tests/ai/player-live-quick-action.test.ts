@@ -1,6 +1,19 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState } from "../setup.js";
+import type { InterpretSubtitleMenuChoice } from "../../extension/live/player-interpret.js";
+import type { LiveChatControllerDeps } from "../../extension/live/live-chat-controller.js";
+
+function reconfigureJsdomUrl(url: string): void {
+  const jsdom: unknown = Reflect.get(globalThis, "jsdom");
+  if (jsdom && typeof jsdom === "object" && "reconfigure" in jsdom && typeof jsdom.reconfigure === "function") {
+    jsdom.reconfigure({ url });
+  }
+}
+
+function hasMessageType(message: unknown, type: string): boolean {
+  return typeof message === "object" && message !== null && "type" in message && message.type === type;
+}
 
 describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   let playerContainer: HTMLElement;
@@ -12,13 +25,14 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     getFullscreenLiveOverlay: ReturnType<typeof vi.fn>;
     isLiveCompanionActive: ReturnType<typeof vi.fn>;
   };
-  let mockApplyInterpretChoice: ReturnType<typeof vi.fn<(choice: any) => Promise<void>>>;
+  let mockApplyInterpretChoice: ReturnType<typeof vi.fn<(choice: InterpretSubtitleMenuChoice) => Promise<void>>>;
   let mockSyncInterpretQuickAction: ReturnType<typeof vi.fn>;
   let mockOverlay: {
     show: ReturnType<typeof vi.fn>;
     hide: ReturnType<typeof vi.fn>;
     restore: ReturnType<typeof vi.fn>;
     isVisible: ReturnType<typeof vi.fn>;
+    syncState?: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -72,13 +86,11 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     }));
 
     const { state } = await import("../../extension/core/state.js");
-    state.setSettings({ enablePlayerAiQuickAction: true } as any);
+    state.patchSettings({ enablePlayerAiQuickAction: true });
   });
 
   afterEach(() => {
-    (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
-      url: NORMAL_PAGE_URL
-    });
+    reconfigureJsdomUrl(NORMAL_PAGE_URL);
     document.body.innerHTML = "";
     document.body.removeAttribute("data-biliscript-live-active");
     vi.useRealTimers();
@@ -139,9 +151,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
-    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
-      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-    });
+    reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     const { state } = await import("../../extension/core/state.js");
     state.clip.setSite("youtube");
     const moviePlayer = document.createElement("div");
@@ -205,7 +215,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 
   it("player-ai 最外层启动异常进入浮窗失败卡且不泄露凭据", async () => {
     const syncState = vi.fn();
-    (mockOverlay as any).syncState = syncState;
+    mockOverlay.syncState = syncState;
     mockLiveSession.startLiveCompanion.mockRejectedValue(new Error("启动失败：AIza-outer-secret"));
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
     schedulePlayerAiQuickActionSync(0);
@@ -291,8 +301,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   it("AI 按钮提交期间不阻塞伴看按钮；伴看按钮 250ms 节流且连接中保持可点以支持取消", async () => {
     const sendMessage = vi.mocked(chrome.runtime.sendMessage);
     let resolveAiAction!: (res: unknown) => void;
-    sendMessage.mockImplementation((message: any, callback?: (res: unknown) => void) => {
-      if (message?.type === "player-ai-quick-action") {
+    sendMessage.mockImplementation((message: unknown, callback?: (res: unknown) => void) => {
+      if (hasMessageType(message, "player-ai-quick-action")) {
         resolveAiAction = (res) => callback?.(res);
         return undefined;
       }
@@ -352,8 +362,8 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     playerContainer.appendChild(webBtn);
 
     const sendMessage = vi.mocked(chrome.runtime.sendMessage);
-    sendMessage.mockImplementation((message: any, callback?: (res: unknown) => void) => {
-      if (message?.type === "player-ai-quick-action") {
+    sendMessage.mockImplementation((message: unknown, callback?: (res: unknown) => void) => {
+      if (hasMessageType(message, "player-ai-quick-action")) {
         order.push("quick-action");
       }
       callback?.({ ok: true });
@@ -372,7 +382,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
 });
 
 describe("live/live-companion-session: 独立伴看会话所有权、对话按需消费与页面关闭清理", () => {
-  let capturedControllerDeps: any = null;
+  let capturedControllerDeps: LiveChatControllerDeps | null = null;
 
   beforeEach(() => {
     resetModuleState();
@@ -387,8 +397,8 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
       );
       return {
         ...actual,
-        createLiveChatController: vi.fn((deps) => {
-          capturedControllerDeps = deps;
+        createLiveChatController: vi.fn((deps?: LiveChatControllerDeps) => {
+          capturedControllerDeps = deps ?? null;
           return actual.createLiveChatController(deps);
         })
       };
@@ -396,9 +406,7 @@ describe("live/live-companion-session: 独立伴看会话所有权、对话按�
   });
 
   afterEach(() => {
-    (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
-      url: NORMAL_PAGE_URL
-    });
+    reconfigureJsdomUrl(NORMAL_PAGE_URL);
     document.body.innerHTML = "";
     vi.doUnmock("../../extension/live/live-chat-controller.js");
     vi.restoreAllMocks();

@@ -166,8 +166,9 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
       const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
       await store.persistCurrent();
 
-      const savedList = (await resolveActiveSubtitleStore().listConversations()) as Array<Record<string, any>>;
-      expect(savedList[0].messages[1]).toMatchObject({
+      const savedList = await resolveActiveSubtitleStore().listConversations();
+      const savedMessages = savedList[0]?.messages;
+      expect(Array.isArray(savedMessages) ? savedMessages[1] : undefined).toMatchObject({
         role: "assistant",
         content: "",
         thinking: "深度思考",

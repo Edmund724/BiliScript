@@ -52,23 +52,17 @@ afterEach(() => {
 
 function sseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder();
-  let i = 0;
-  return {
-    ok: true,
-    status: 200,
-    body: {
-      getReader() {
-        return {
-          async read() {
-            if (i < chunks.length) {
-              return { value: encoder.encode(chunks[i++]), done: false };
-            }
-            return { done: true };
-          }
-        };
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
       }
-    }
-  } as unknown as Response;
+    }),
+    { status: 200 }
+  );
 }
 
 function sseData(delta: unknown, finishReason?: string) {
@@ -216,7 +210,7 @@ describe("runToolLoop 工具调用循环", () => {
     capture.fetchImpl.mockImplementation(async (_url, init) => {
       capture.calls.push(JSON.parse(init!.body as string));
       return capture.calls.length <= 3
-        ? ({ ok: false, status: 400, text: vi.fn(async () => '{"error":"tools not supported"}'), json: vi.fn() } as unknown as Response)
+        ? new Response('{"error":"tools not supported"}', { status: 400 })
         : sseResponse(FINAL_ROUND_CHUNKS);
     });
     await runToolLoop(makeInput({ requestProfile: { fetchImpl: capture.fetchImpl }, executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
@@ -687,7 +681,9 @@ describe("当前视频截帧工具", () => {
     }));
     const frameMessages = followup.filter((m) => m.role === "user" && Array.isArray(m.content));
     expect(frameMessages).toHaveLength(1);
-    const parts = frameMessages[0].content as unknown as Array<Record<string, unknown>>;
+    const frameContent: unknown = frameMessages[0].content;
+    expect(Array.isArray(frameContent)).toBe(true);
+    const parts: unknown[] = Array.isArray(frameContent) ? frameContent : [];
     expect(parts).toHaveLength(4);
     expect(parts[0]).toEqual({
       type: "text",
@@ -1015,12 +1011,25 @@ describe("当前视频截帧工具", () => {
 });
 
 describe("tool-loop: Gemini 原生协议支持（Ticket 05）", () => {
+  interface GeminiLoopPart {
+    text?: string;
+    thoughtSignature?: string;
+    functionCall?: { name: string; args?: Record<string, unknown>; id?: string };
+    functionResponse?: { name: string; response?: Record<string, unknown>; id?: string };
+  }
+
+  interface GeminiLoopBody {
+    tools: Array<{ functionDeclarations: Array<{ name: string }> }>;
+    toolConfig: { functionCallingConfig: { mode: string } };
+    contents: Array<{ role: string; parts: GeminiLoopPart[] }>;
+  }
+
   it("Gemini 原生协议下完成完整的单轮工具调用循环与结果回注作答", async () => {
-    const rawBodies: any[] = [];
+    const rawBodies: GeminiLoopBody[] = [];
     let callIdx = 0;
 
-    const fakeFetch: any = vi.fn(async (_url: string, init: any) => {
-      const parsedBody = JSON.parse(init.body);
+    const fakeFetch = mockFetch(async (_url, init) => {
+      const parsedBody = JSON.parse(String(init?.body ?? "{}")) as GeminiLoopBody;
       rawBodies.push(parsedBody);
       callIdx++;
 
@@ -1097,11 +1106,11 @@ describe("tool-loop: Gemini 原生协议支持（Ticket 05）", () => {
     expect(r2Contents).toHaveLength(3);
     expect(r2Contents[0].role).toBe("user");
     expect(r2Contents[1].role).toBe("model");
-    const functionCallPart = r2Contents[1].parts.find((part: any) => part.functionCall);
-    expect(functionCallPart.functionCall.name).toBe("web_search");
-    expect(functionCallPart.thoughtSignature).toBe("sig_gemini_tool");
+    const functionCallPart = r2Contents[1].parts.find((part) => part.functionCall);
+    expect(functionCallPart?.functionCall?.name).toBe("web_search");
+    expect(functionCallPart?.thoughtSignature).toBe("sig_gemini_tool");
     expect(r2Contents[2].role).toBe("user");
-    expect(r2Contents[2].parts[0].functionResponse.name).toBe("web_search");
+    expect(r2Contents[2].parts[0].functionResponse?.name).toBe("web_search");
   });
 });
 
@@ -1198,7 +1207,10 @@ describe("tool-loop: Anthropic preserved thinking / signature 跨轮回放", () 
             content: [{ type: "text", text: "非流式最终回答" }],
             stop_reason: "end_turn"
           };
-      return { ok: true, status: 200, json: async () => payload } as unknown as Response;
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
     });
 
     const result = await runToolLoop({
@@ -1353,7 +1365,7 @@ describe("热门评论工具的平台降级", () => {
     capture.fetchImpl.mockImplementation(async (_url, init) => {
       capture.calls.push(JSON.parse(init!.body as string));
       return capture.calls.length <= 3
-        ? ({ ok: false, status: 400, text: vi.fn(async () => '{"error":"tools not supported"}'), json: vi.fn() } as unknown as Response)
+        ? new Response('{"error":"tools not supported"}', { status: 400 })
         : sseResponse(FINAL_ROUND_CHUNKS);
     });
 

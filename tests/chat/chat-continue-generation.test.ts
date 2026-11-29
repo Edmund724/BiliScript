@@ -6,28 +6,26 @@ import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/cha
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 
-type MockFn = Mock<(...args: any[]) => any>;
+type MockedMethods<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
+};
 type TestPort = ReturnType<typeof makePort>;
-type ChatRuntime = ReturnType<typeof createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
 
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
-  store: { persistCurrent: MockFn; isCurrent: MockFn };
-  ui: {
-    setStreamingUiState: MockFn;
-    messagesNotice: { show: MockFn; clear: MockFn };
-    inputNotice: { show: MockFn; clear: MockFn };
-    hideHistoryPopover: MockFn;
-    removeCenteredState: MockFn;
-    removeSuggestions: MockFn;
-    showSetupBlockedState: MockFn;
-    autosizeInput: MockFn;
+  store: MockedMethods<CreateChatRuntimeDeps["store"]>;
+  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
+    messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
+    inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
+    onTurnFailedRestoreDraft?: CreateChatRuntimeDeps["ui"]["onTurnFailedRestoreDraft"];
+    onSetupRequired?: CreateChatRuntimeDeps["ui"]["onSetupRequired"];
   };
-  ensureCurrentContextForSend: MockFn;
-  connectPort: MockFn;
+  ensureCurrentContextForSend: Mock<CreateChatRuntimeDeps["ensureCurrentContextForSend"]>;
+  connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
+let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
 let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
@@ -100,13 +98,13 @@ beforeEach(async () => {
   resetChatSessionStateForTests = stateMod.resetChatSessionStateForTests;
   resetChatSessionStateForTests();
   const runtimeMod = await import("../../extension/chat/chat-runtime.js");
-  createChatRuntime = ((deps) => {
+  createChatRuntime = (deps) => {
     const runtime = runtimeMod.createChatRuntime(deps);
-    if ("ports" in deps && Array.isArray((deps as { ports?: unknown }).ports)) {
-      runtimePorts.set(runtime, (deps as unknown as { ports: TestPort[] }).ports);
+    if (deps.ports) {
+      runtimePorts.set(runtime, deps.ports);
     }
     return runtime;
-  }) as typeof runtimeMod.createChatRuntime;
+  };
 });
 
 describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {

@@ -1,30 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import type { OrdinaryConversation } from "../../extension/chat/conversation-types.js";
 import type { CreateConversationStoreDeps, StorageArea } from "../../extension/chat/conversation-store.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
-
-type MockFn = Mock<(...args: any[]) => any>;
-
-interface TestRuntimeDeps extends CreateChatRuntimeDeps {
-  store: { persistCurrent: MockFn; isCurrent: MockFn };
-  ui: {
-    setStreamingUiState: MockFn;
-    messagesNotice: { show: MockFn; clear: MockFn };
-    inputNotice: { show: MockFn; clear: MockFn };
-    hideHistoryPopover: MockFn;
-    removeCenteredState: MockFn;
-    removeSuggestions: MockFn;
-    showSetupBlockedState: MockFn;
-    autosizeInput: MockFn;
-  };
-  ensureCurrentContextForSend: MockFn;
-  connectPort: MockFn;
-}
 
 let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
 let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
@@ -341,15 +322,15 @@ describe("chat-runtime 流结束的会话身份校验", () => {
   function makeSendHarness() {
     const messages = document.createElement("div");
     const input = document.createElement("textarea");
-    const listeners: ((msg: ChatPortMessage) => void)[] = [];
+    const listeners: ((msg: unknown) => void)[] = [];
     const port = {
       name: OFFSCREEN_CHAT_PORT_NAME,
-      onMessage: { addListener: (fn: (msg: ChatPortMessage) => void) => listeners.push(fn) },
+      onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.push(fn) },
       onDisconnect: { addListener: () => {} },
       postMessage: vi.fn(),
       disconnect: vi.fn()
     };
-    const deps: TestRuntimeDeps = {
+    const deps = {
       messages,
       input,
       store: {
@@ -371,7 +352,7 @@ describe("chat-runtime 流结束的会话身份校验", () => {
       getSelectedModel: () => "test-model",
       getTimestampNavDeps: () => ({}),
       connectPort: vi.fn(async () => port)
-    };
+    } satisfies CreateChatRuntimeDeps;
     input.value = "在途问题";
     const runtime = createChatRuntime(deps);
     return { deps, runtime, emit: (msg: ChatPortMessage) => listeners[0](msg) };

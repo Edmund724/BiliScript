@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { CreateConversationStoreDeps, StorageArea } from "../../extension/chat/conversation-store.js";
+import {
+  toConversationSummaryItem,
+  type ChatConversationSummaryItem,
+  type OrdinaryConversation
+} from "../../extension/chat/conversation-types.js";
 
 let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
 let CONVERSATIONS_STORAGE_KEY: typeof import("../../extension/chat/conversation-store.js").CONVERSATIONS_STORAGE_KEY;
@@ -44,10 +49,11 @@ function makeStore(
   return { store: createConversationStore(deps), deps };
 }
 
-function makeStoredConversation(id: string, bvid: string, cid: string, updatedAt: number) {
+function makeStoredConversation(id: string, bvid: string, cid: string, updatedAt: number): OrdinaryConversation {
   const url = `https://www.bilibili.com/video/${bvid}/`;
   return {
     id,
+    kind: "chat",
     title: `视频 ${bvid}`,
     contextKey: `video:${bvid}|${cid}`,
     contextTitle: `视频 ${bvid}`,
@@ -61,6 +67,14 @@ function makeStoredConversation(id: string, bvid: string, cid: string, updatedAt
       { role: "assistant", content: `答 ${id}` }
     ]
   };
+}
+
+function makeSummary(conv: OrdinaryConversation): ChatConversationSummaryItem {
+  const summary = toConversationSummaryItem(conv);
+  if (!summary || summary.kind !== "chat") {
+    throw new Error(`expected chat summary for ${conv.id}`);
+  }
+  return summary;
 }
 
 beforeEach(async () => {
@@ -97,10 +111,10 @@ describe("跨标签页并发会话持久化与外部同步", () => {
     expect(chatSessionState.savedConversations.map((c) => c.id)).toEqual(["conv-0"]);
 
     const convB = makeStoredConversation("conv-b", "BVB", "202", 2000);
-    await saveConversationEntry(convB as any, { storage });
+    await saveConversationEntry(convB, { storage });
 
     resetChatSessionStateForTests();
-    chatSessionStateForTests.savedConversations = [oldConv as any];
+    chatSessionStateForTests.savedConversations = [makeSummary(oldConv)];
     applyContextToMain(
       { bvid: "BVA", cid: "101", title: "视频 A", url: "https://www.bilibili.com/video/BVA/", isVideoContext: true },
       "video:BVA|101"
@@ -150,15 +164,15 @@ describe("跨标签页并发会话持久化与外部同步", () => {
     await storeA.loadAll();
 
     const convB = makeStoredConversation("conv-b", "BVB", "202", 2000);
-    await saveConversationEntry(convB as any, { storage });
-    chatSessionStateForTests.savedConversations = [convA as any];
+    await saveConversationEntry(convB, { storage });
+    chatSessionStateForTests.savedConversations = [makeSummary(convA)];
     chatSessionStateForTests.liveContextData = { bvid: "BVA", cid: "101", url: "https://www.bilibili.com/video/BVA/", isVideoContext: true };
     chatSessionStateForTests.liveContextKey = "video:BVA|101";
 
     await expect(storeA.restoreLatest()).resolves.toBe(true);
 
     const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
-    const stored = (await resolveActiveSubtitleStore().listConversations()) as unknown as Array<{ id: string; title: string }>;
+    const stored = await resolveActiveSubtitleStore().listConversations();
     expect(stored.map((c) => c.id)).toEqual(["conv-b", "conv-a"]);
     expect(stored.find((c) => c.id === "conv-a")?.title).toContain("-P2");
   });
@@ -187,7 +201,7 @@ describe("跨标签页并发会话持久化与外部同步", () => {
     });
 
     const conv = makeStoredConversation("conv-lock", "BVL", "1", 1000);
-    await saveConversationEntry(conv as any, { storage });
+    await saveConversationEntry(conv, { storage });
 
     const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
     expect(requestLock).not.toHaveBeenCalled();

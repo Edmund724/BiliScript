@@ -629,8 +629,8 @@ describe("Manifest 权限与 DNR 会话规则适配", () => {
 
 describe("Index-Translate boundary-v3 与 cc-json 协议适配（真机实测回归）", () => {
   it("boundary-v3 面向 Index-Translate 通道省略 text 输出字段，避免与 translation 互换", async () => {
-    const capturedMessages: Array<Array<{ role: string; content: string }>> = [];
-    const mockChatCompletion = vi.fn(async (input: { messages: Array<{ role: string; content: string }> }) => {
+    const capturedMessages: Array<Parameters<typeof chatCompletion>[0]["messages"]> = [];
+    const mockChatCompletion = vi.fn<typeof chatCompletion>(async (input) => {
       capturedMessages.push(input.messages);
       return JSON.stringify({
         groups: [{ ids: ["0", "1"], translation: "大家好，欢迎回来。" }]
@@ -645,7 +645,7 @@ describe("Index-Translate boundary-v3 与 cc-json 协议适配（真机实测回
       targetLang: "zh",
       mode: "boundary-v3",
       providerResolution: createIndexTranslateResolution(),
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(capturedMessages[0][0].content).toContain('{"groups":[{"ids":["0","2"],"translation":"..."}]}');

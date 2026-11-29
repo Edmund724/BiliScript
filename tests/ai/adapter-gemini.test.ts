@@ -12,13 +12,53 @@ import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
 import { isAbortedMarkerError } from "../../extension/shared/error-helpers.js";
 import type { StreamChatEvent } from "../../extension/ai/types.js";
 
+interface GeminiPartBody {
+  text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  functionCall?: { name: string; args?: Record<string, unknown>; id?: string };
+  functionResponse?: { name: string; response?: Record<string, unknown>; id?: string };
+  inlineData?: { mimeType: string; data: string };
+}
+
+interface GeminiContentBody {
+  role: string;
+  parts: GeminiPartBody[];
+}
+
+interface GeminiToolBody {
+  functionDeclarations?: Array<{
+    name: string;
+    description?: string;
+    parametersJsonSchema?: Record<string, unknown>;
+  }>;
+}
+
+interface GeminiToolConfigBody {
+  functionCallingConfig?: { mode?: string };
+}
+
+interface GeminiGenerationConfigBody {
+  maxOutputTokens?: number;
+  temperature?: number;
+  thinkingConfig?: Record<string, unknown>;
+}
+
+interface GeminiRequestBody extends Record<string, unknown> {
+  contents?: GeminiContentBody[];
+  tools?: GeminiToolBody[];
+  toolConfig?: GeminiToolConfigBody;
+  generationConfig?: GeminiGenerationConfigBody;
+  systemInstruction?: Record<string, unknown>;
+}
+
 type GeminiBodyFacts = Omit<ChatRequest, "thinkingWire"> & {
   baseUrl?: string;
   presetId?: string;
   thinkingLevel?: unknown;
   probe?: boolean;
 };
-function geminiBody({ baseUrl, presetId, thinkingLevel, probe, ...request }: GeminiBodyFacts) {
+function geminiBody({ baseUrl, presetId, thinkingLevel, probe, ...request }: GeminiBodyFacts): GeminiRequestBody {
   return geminiAdapter.buildBody({
     ...request,
     thinkingWire: planThinkingWire({
@@ -30,28 +70,22 @@ function geminiBody({ baseUrl, presetId, thinkingLevel, probe, ...request }: Gem
       stream: request.stream,
       probe: probe ?? false
     })
-  });
+  }) as GeminiRequestBody;
 }
 
 function sseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder();
-  let i = 0;
-  return {
-    ok: true,
-    status: 200,
-    body: {
-      getReader() {
-        return {
-          async read() {
-            if (i < chunks.length) {
-              return { value: encoder.encode(chunks[i++]), done: false };
-            }
-            return { done: true };
-          }
-        };
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
       }
-    }
-  } as unknown as Response;
+    }),
+    { status: 200 }
+  );
 }
 
 function geminiSseData(payload: Record<string, unknown>) {
@@ -205,7 +239,7 @@ describe("geminiAdapter: buildBody", () => {
     expect(body.generationConfig).toEqual({
       maxOutputTokens: 4096
     });
-    expect((body.generationConfig as any)?.thinkingConfig).toBeUndefined();
+    expect(body.generationConfig?.thinkingConfig).toBeUndefined();
   });
 });
 
@@ -461,7 +495,7 @@ describe("geminiAdapter: thinking 档位 × 模型家族表驱动用例", () => 
         baseUrl: "https://generativelanguage.googleapis.com",
         stream: true,
         probe: false,
-        thinkingLevel: row.level as any,
+        thinkingLevel: row.level,
         messages: [{ role: "user", content: "Hi" }]
       });
 
@@ -618,11 +652,11 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
     expect(body).not.toHaveProperty("system_instruction");
 
     expect(body).toHaveProperty("tools");
-    const tools = body.tools as any[];
+    const tools = body.tools!;
     expect(tools[0]).toHaveProperty("functionDeclarations");
     expect(tools[0]).not.toHaveProperty("function_declarations");
 
-    const decl = tools[0].functionDeclarations[0];
+    const decl = tools[0].functionDeclarations![0];
     expect(decl.name).toBe("web_search");
     expect(decl).toHaveProperty("parametersJsonSchema");
     expect(decl).not.toHaveProperty("parameters");
@@ -630,8 +664,8 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
 
     expect(body).toHaveProperty("toolConfig");
     expect(body).not.toHaveProperty("tool_config");
-    expect((body.toolConfig as any).functionCallingConfig).toEqual({ mode: "AUTO" });
-    expect(body.toolConfig as any).not.toHaveProperty("function_calling_config");
+    expect(body.toolConfig?.functionCallingConfig).toEqual({ mode: "AUTO" });
+    expect(body.toolConfig).not.toHaveProperty("function_calling_config");
 
     const forbiddenSnakeKeys = [
       "system_instruction",
@@ -717,7 +751,7 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
       ]
     });
 
-    const contents = body.contents as any[];
+    const contents = body.contents!;
     expect(contents).toHaveLength(3);
     expect(contents[0].role).toBe("user");
     expect(contents[1].role).toBe("model");
@@ -861,15 +895,15 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
       ]
     });
 
-    const contents = body.contents as any[];
+    const contents = body.contents!;
     expect(contents).toHaveLength(3);
     const userTurn = contents[2];
     expect(userTurn.role).toBe("user");
     expect(userTurn.parts).toHaveLength(2);
-    expect(userTurn.parts[0].functionResponse.name).toBe("search1");
-    expect(userTurn.parts[0].functionResponse.response).toEqual({ output: "result 1" });
-    expect(userTurn.parts[1].functionResponse.name).toBe("search2");
-    expect(userTurn.parts[1].functionResponse.response).toEqual({ output: "result 2" });
+    expect(userTurn.parts[0].functionResponse?.name).toBe("search1");
+    expect(userTurn.parts[0].functionResponse?.response).toEqual({ output: "result 1" });
+    expect(userTurn.parts[1].functionResponse?.name).toBe("search2");
+    expect(userTurn.parts[1].functionResponse?.response).toEqual({ output: "result 2" });
   });
 
   it("坑 5: 主版本 ≥ 3 回放 id 且清洗为 [A-Za-z0-9_-] ≤ 64；主版本 < 3 不带 id；跨轮 id 冲突不炸", () => {
@@ -901,13 +935,13 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
       ]
     });
 
-    const contentsG3 = bodyG3.contents as any[];
+    const contentsG3 = bodyG3.contents!;
     const g3ModelPart = contentsG3[1].parts[0];
     const g3UserPart = contentsG3[2].parts[0];
     expect(g3ModelPart.functionCall).toHaveProperty("id");
     expect(g3UserPart.functionResponse).toHaveProperty("id");
-    expect(g3ModelPart.functionCall.id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-    expect(g3UserPart.functionResponse.id).toBe(g3ModelPart.functionCall.id);
+    expect(g3ModelPart.functionCall?.id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(g3UserPart.functionResponse?.id).toBe(g3ModelPart.functionCall?.id);
 
     const bodyG2 = geminiBody({
       model: "gemini-2.5-flash",
@@ -934,11 +968,11 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
         }
       ]
     });
-    const contentsG2 = bodyG2.contents as any[];
+    const contentsG2 = bodyG2.contents!;
     const g2ModelPart = contentsG2[1].parts[0];
     const g2UserPart = contentsG2[2].parts[0];
-    expect(g2ModelPart.functionCall.id).toBeUndefined();
-    expect(g2UserPart.functionResponse.id).toBeUndefined();
+    expect(g2ModelPart.functionCall?.id).toBeUndefined();
+    expect(g2UserPart.functionResponse?.id).toBeUndefined();
 
     const bodyMultiRound = geminiBody({
       model: "gemini-3-flash",
@@ -999,7 +1033,7 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
       ]
     });
 
-    const contents = body.contents as any[];
+    const contents = body.contents!;
     expect(contents).toHaveLength(3);
     const modelParts = contents[1].parts;
     expect(modelParts).toHaveLength(3);
@@ -1102,13 +1136,11 @@ describe("geminiAdapter: Ticket 05 工具调用与 kimi-code 坑清单 (1)-(8)",
 
 
 describe("geminiAdapter.listModels（Gemini 原生 models.list）", () => {
-  function modelsJsonResponse(status: number, body: unknown) {
-    return {
-      ok: status >= 200 && status < 300,
+  function modelsJsonResponse(status: number, body: unknown): Response {
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), {
       status,
-      text: vi.fn(async () => (typeof body === "string" ? body : JSON.stringify(body))),
-      json: vi.fn(async () => body)
-    } as unknown as Response;
+      headers: { "content-type": "application/json" }
+    });
   }
 
   it("走 /v1beta/models + x-goog-api-key，剥 models/ 前缀并滤掉非 generateContent 条目", async () => {

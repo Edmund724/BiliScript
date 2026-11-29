@@ -4,33 +4,31 @@ import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { renderMarkdown } from "../../extension/ui/markdown.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
+import type { GateOutcome } from "../../extension/chat/send-gate.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 
-type MockFn = Mock<(...args: any[]) => any>;
-type RafSpy = MockInstance<(callback: () => void) => number>;
+type MockedMethods<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
+};
+type RafSpy = MockInstance<(callback: FrameRequestCallback) => number>;
 type TestPort = ReturnType<typeof makePort>;
-type ChatRuntime = ReturnType<typeof createChatRuntime>;
+type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.js").createChatRuntime>;
 
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
-  store: { persistCurrent: MockFn; isCurrent: MockFn };
-  ui: {
-    setStreamingUiState: MockFn;
-    messagesNotice: { show: MockFn; clear: MockFn };
-    inputNotice: { show: MockFn; clear: MockFn };
-    hideHistoryPopover: MockFn;
-    removeCenteredState: MockFn;
-    removeSuggestions: MockFn;
-    showSetupBlockedState: MockFn;
-    autosizeInput: MockFn;
+  store: MockedMethods<CreateChatRuntimeDeps["store"]>;
+  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
+    messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
+    inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
     onTurnFailedRestoreDraft?: CreateChatRuntimeDeps["ui"]["onTurnFailedRestoreDraft"];
+    onSetupRequired?: CreateChatRuntimeDeps["ui"]["onSetupRequired"];
   };
-  ensureCurrentContextForSend: MockFn;
-  connectPort: MockFn;
+  ensureCurrentContextForSend: Mock<CreateChatRuntimeDeps["ensureCurrentContextForSend"]>;
+  connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }
 
-let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
+let createChatRuntime: (deps: CreateChatRuntimeDeps & { ports?: TestPort[] }) => ChatRuntime;
 let chatSessionState: ChatSessionState;
 let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
 let resetChatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").resetChatSessionStateForTests;
@@ -108,11 +106,11 @@ function feed(runtime: ChatRuntime, msg: ChatPortMessage) {
 }
 
 function holdRaf(): RafSpy {
-  return vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1) as unknown as RafSpy;
+  return vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
 }
 
 function runRafFrames(raf: RafSpy) {
-  raf.mock.calls.splice(0).forEach((call) => call[0]());
+  raf.mock.calls.splice(0).forEach((call) => call[0](0));
 }
 
 function assistantNode(deps: TestDeps): HTMLElement {
@@ -123,13 +121,13 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   const rawCreateChatRuntime = (await import("../../extension/chat/chat-runtime.js")).createChatRuntime;
-  createChatRuntime = ((deps) => {
+  createChatRuntime = (deps) => {
     const runtime = rawCreateChatRuntime(deps);
-    if ("ports" in deps && Array.isArray((deps as { ports?: unknown }).ports)) {
-      runtimePorts.set(runtime, (deps as unknown as { ports: TestPort[] }).ports);
+    if (deps.ports) {
+      runtimePorts.set(runtime, deps.ports);
     }
     return runtime;
-  }) as typeof rawCreateChatRuntime;
+  };
   ({ chatSessionState, chatSessionStateForTests, resetChatSessionStateForTests } = await import("../../extension/chat/chat-state.js"));
   resetChatSessionStateForTests();
 });
@@ -305,11 +303,11 @@ describe("sendMessage 建流与协议入口", () => {
     const raf = holdRaf();
 
     session.listeners.message[0]({ type: "token", data: "**第一帧**" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(deps.messages.querySelector("strong")?.textContent).toBe("第一帧");
 
     session.listeners.message[0]({ type: "token", data: " 与第二帧" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     const tail = node.querySelector<HTMLElement>(".chat-stream-tail")!;
     expect(tail.textContent).toContain("第一帧");
     expect(tail.textContent).toContain("第二帧");
@@ -330,8 +328,8 @@ describe("sendMessage 建流与协议入口", () => {
   it("发送中（ensure 窗口内）重复 sendMessage 被拒：verdict=ignored、不发起第二条 port、不开第二条流", async () => {
     const deps = makeDeps();
     deps.input.value = "第一条";
-    let releaseEnsure!: (value: unknown) => void;
-    deps.ensureCurrentContextForSend = vi.fn(() => new Promise((resolve) => { releaseEnsure = resolve; }));
+    let releaseEnsure!: (value: GateOutcome) => void;
+    deps.ensureCurrentContextForSend = vi.fn(() => new Promise<GateOutcome>((resolve) => { releaseEnsure = resolve; }));
 
     const runtime = createChatRuntime(deps);
     const send1 = runtime.sendTurn(deps.input.value);
@@ -409,19 +407,19 @@ describe("token 流式渲染（协议驱动）", () => {
 
     feed(runtime, { type: "token", data: "# 标题\n- 第一项\n" });
     expect(raf).toHaveBeenCalledTimes(1);
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector("h2")).toBeTruthy();
     expect(node.querySelector("li")).toBeTruthy();
     expect(node.querySelector(".chat-msg-cursor")).toBeTruthy();
 
     feed(runtime, { type: "token", data: "- 第二项\n```js\nconst a = 1;\n```\n" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(node.querySelectorAll("li")).toHaveLength(2);
     expect(node.querySelector("pre code")).toBeTruthy();
     expect(node.querySelector(".chat-msg-cursor")).toBeTruthy();
 
     feed(runtime, { type: "token", data: "结尾段落\n" });
-    raf.mock.calls[2][0]();
+    raf.mock.calls[2][0](0);
     expect(node.querySelectorAll("li")).toHaveLength(2);
     expect(node.querySelector("p")).toBeTruthy();
 
@@ -436,7 +434,7 @@ describe("token 流式渲染（协议驱动）", () => {
     const raf = holdRaf();
 
     feed(runtime, { type: "token", data: "第一段\n\n第二段开头" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     const stableEl = node.querySelector<HTMLElement>(".chat-stream-stable")!;
     const tailEl = node.querySelector<HTMLElement>(".chat-stream-tail")!;
     expect(stableEl.innerHTML).toBe(renderMarkdown("第一段"));
@@ -446,14 +444,14 @@ describe("token 流式渲染（协议驱动）", () => {
     const p1 = stableEl.firstElementChild!;
 
     feed(runtime, { type: "token", data: "，仍在增长" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(stableEl.firstElementChild).toBe(p1);
     expect(stableEl.children).toHaveLength(1);
     expect(tailEl.querySelector("p")!.textContent).toBe("第二段开头，仍在增长");
     expect(tailEl.lastElementChild!.className).toBe("chat-msg-cursor");
 
     feed(runtime, { type: "token", data: "\n\n第三段" });
-    raf.mock.calls[2][0]();
+    raf.mock.calls[2][0](0);
     expect(stableEl.firstElementChild).toBe(p1);
     expect(stableEl.innerHTML).toBe(renderMarkdown("第一段\n\n第二段开头，仍在增长"));
     expect(tailEl.querySelector("p")!.textContent).toBe("第三段");
@@ -476,11 +474,11 @@ describe("token 流式渲染（协议驱动）", () => {
 
     feed(runtime, { type: "token", data: tokens[0] });
     feed(runtime, { type: "token", data: tokens[1] });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector("h2")).toBeTruthy();
 
     feed(runtime, { type: "token", data: tokens[2] });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(node.querySelectorAll("li")).toHaveLength(1);
 
     feed(runtime, { type: "token", data: tokens[3] });
@@ -683,7 +681,7 @@ describe("终态分派：stopped / error", () => {
     const raf = holdRaf();
 
     feed(runtime, { type: "token", data: "部分回答" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     feed(runtime, { type: "stopped", reason: "用户手动停止" });
 
     expect(node.querySelector(".chat-msg-assistant-body")?.innerHTML).toBe(renderMarkdown("部分回答"));
@@ -720,7 +718,7 @@ describe("终态分派：stopped / error", () => {
     const raf = holdRaf();
 
     feed(runtime, { type: "token", data: "半截输出" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     feed(runtime, { type: "error", error: "网络错误" });
 
     expect(node.querySelector(".chat-msg-error")?.textContent).toBe("错误：网络错误");
@@ -842,7 +840,7 @@ describe("stream-reset 代际重放（读流中断重试：整体重放）", () 
     const raf = holdRaf();
 
     feed(runtime, { type: "token", data: "# 第一代开头\n\n第一代正文" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector(".chat-stream-stable")).toBeTruthy();
     expect(node.querySelector("h2")?.textContent).toContain("第一代");
 
@@ -853,7 +851,7 @@ describe("stream-reset 代际重放（读流中断重试：整体重放）", () 
     expect(node.querySelector(".chat-msg-cursor")).toBeTruthy();
 
     feed(runtime, { type: "token", data: "## 第二代重写\n\n全新的正文" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(node.textContent).toContain("第二代重写");
 
     feed(runtime, { type: "done" });
@@ -950,12 +948,12 @@ describe("自动滚动开关对渲染的影响", () => {
     runtime.setAutoScroll(false);
     deps.messages.scrollTop = 42;
     feed(runtime, { type: "token", data: "第一帧" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(deps.messages.scrollTop).toBe(42);
 
     runtime.setAutoScroll(true);
     feed(runtime, { type: "token", data: "第二帧" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(deps.messages.scrollTop).toBe(deps.messages.scrollHeight);
   });
 
@@ -969,20 +967,20 @@ describe("自动滚动开关对渲染的影响", () => {
     runtime.messageArea.appendUserMessage("回放消息", { source: "replay" });
     expect(deps.messages.scrollTop).toBe(42);
     feed(runtime, { type: "token", data: "一帧" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(deps.messages.scrollTop).toBe(42);
 
     runtime.messageArea.appendUserMessage("新消息", { source: "live" });
     expect(deps.messages.scrollTop).toBe(deps.messages.scrollHeight);
     deps.messages.scrollTop = 9;
     feed(runtime, { type: "token", data: "又一帧" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(deps.messages.scrollTop).toBe(deps.messages.scrollHeight);
   });
 });
 
 describe("sendMessage 受理结论与闸拦截的提前返回", () => {
-  function makeSendDeps(outcome: { pass: true } | { pass: false; kind: string }) {
+  function makeSendDeps(outcome: GateOutcome) {
     const deps = makeDeps();
     deps.input.value = "总结一下这个视频";
     deps.connectPort = vi.fn(async () => {
@@ -1086,13 +1084,11 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
     return vi.spyOn(performance, "now").mockImplementation(() => (t += 100));
   }
 
-  type WritableSchedulerWindow = { scheduler?: { yield: () => Promise<void> } };
-
   function gateScheduler() {
     let release!: () => void;
     const promise = new Promise<void>((resolve) => { release = resolve; });
     const schedulerStub = { yield: vi.fn(() => promise) };
-    (window as unknown as WritableSchedulerWindow).scheduler = schedulerStub;
+    Reflect.set(window, "scheduler", schedulerStub);
     return {
       yieldSpy: schedulerStub.yield,
       release: () => release()
@@ -1100,7 +1096,7 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
   }
 
   afterEach(() => {
-    delete (window as unknown as WritableSchedulerWindow).scheduler;
+    Reflect.deleteProperty(window, "scheduler");
   });
 
   it("帧预算耗尽：优先 scheduler.yield 让出主线程，让出后完成渲染并保留光标", async () => {
@@ -1111,7 +1107,7 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
     holdClockOverBudget();
 
     feed(runtime, { type: "token", data: "第一段\n\n第二段" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
 
     expect(gate.yieldSpy).toHaveBeenCalledTimes(1);
     expect(node.querySelector(".chat-stream-stable")?.innerHTML).toBe("");
@@ -1139,7 +1135,7 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
     holdClockOverBudget();
 
     feed(runtime, { type: "token", data: "正文内容" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector(".chat-stream-tail")?.innerHTML).toBe("");
 
     await vi.waitFor(() => {
@@ -1157,7 +1153,7 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
     holdClockOverBudget();
 
     feed(runtime, { type: "token", data: "半截回答" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector(".chat-stream-tail")?.innerHTML).toBe("");
 
     feed(runtime, { type: "done" });
@@ -1181,9 +1177,9 @@ describe("流式 flush 长任务分片（帧预算耗尽让出主线程）", () 
     holdClockOverBudget();
 
     feed(runtime, { type: "token", data: "第一帧" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     feed(runtime, { type: "token", data: "第二帧" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
 
     gate.release();
     await vi.waitFor(() => {
@@ -1204,13 +1200,13 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     deps.messages.scrollTo = scrollToSpy;
 
     feed(runtime, { type: "token", data: "第一帧" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(scrollToSpy).toHaveBeenCalledWith({ top: expect.any(Number), behavior: "instant" });
 
     runtime.setAutoScroll(false);
     scrollToSpy.mockClear();
     feed(runtime, { type: "token", data: "第二帧" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(scrollToSpy).not.toHaveBeenCalled();
   });
 
@@ -1225,7 +1221,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(scrollToSpy).toHaveBeenCalledWith({ top: deps.messages.scrollHeight, behavior: "instant" });
 
     feed(runtime, { type: "token", data: "正文" });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(scrollToSpy).toHaveBeenCalledTimes(2);
     feed(runtime, { type: "done" });
     expect(scrollToSpy).toHaveBeenCalledTimes(2);
@@ -1247,7 +1243,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(node.querySelector(".chat-thinking-text")?.textContent).toBe("");
     expect(getScrollHeight).not.toHaveBeenCalled();
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(textNode.textContent).toBe("第一段第二段");
     expect(textNode.scrollTop).toBe(1234);
     expect(getScrollHeight).toHaveBeenCalledTimes(1);
@@ -1274,7 +1270,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(textNode.textContent).toBe("");
     expect(getScrollHeight).not.toHaveBeenCalled();
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(textAtLayoutRead).toBe("chunk1chunk2chunk3");
     expect(textNode.textContent).toBe("chunk1chunk2chunk3");
     expect(textNode.scrollTop).toBe(888);
@@ -1344,7 +1340,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     feed(runtime, { type: "stream-reset" });
     expect(node.querySelector(".chat-thinking")).toBeNull();
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(node.querySelector(".chat-thinking")).toBeNull();
 
     feed(runtime, { type: "reasoning", data: "第二代思考" });
@@ -1391,7 +1387,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
 
     feed(runtime, { type: "reasoning", data: "第一轮思考" });
     feed(runtime, { type: "token", data: "第一轮正文" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     feed(runtime, { type: "done" });
     expect(raf.mock.calls).toHaveLength(2);
 
@@ -1404,11 +1400,11 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     const textNode2 = node2.querySelector<HTMLElement>(".chat-thinking-text")!;
     const getScrollHeight2 = vi.fn(() => 4321);
     Object.defineProperty(textNode2, "scrollHeight", { get: getScrollHeight2, configurable: true });
-    raf.mock.calls[2][0]();
+    raf.mock.calls[2][0](0);
     expect(textNode2.scrollTop).toBe(4321);
 
     getScrollHeight2.mockClear();
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(getScrollHeight2).not.toHaveBeenCalled();
   });
 
@@ -1422,19 +1418,19 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     Object.defineProperty(textNode, "scrollHeight", { get: () => 1000, configurable: true });
     Object.defineProperty(textNode, "clientHeight", { get: () => 200, configurable: true });
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(textNode.scrollTop).toBe(1000);
 
     textNode.scrollTop = 100;
     textNode.dispatchEvent(new Event("scroll"));
     feed(runtime, { type: "reasoning", data: "第二段" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(textNode.scrollTop).toBe(100);
 
     textNode.scrollTop = 985;
     textNode.dispatchEvent(new Event("scroll"));
     feed(runtime, { type: "reasoning", data: "第三段" });
-    raf.mock.calls[2][0]();
+    raf.mock.calls[2][0](0);
     expect(textNode.scrollTop).toBe(1000);
   });
 
@@ -1447,19 +1443,19 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     const textNode = node.querySelector<HTMLElement>(".chat-thinking-text")!;
     Object.defineProperty(textNode, "scrollHeight", { get: () => 1000, configurable: true });
     Object.defineProperty(textNode, "clientHeight", { get: () => 200, configurable: true });
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(textNode.scrollTop).toBe(1000);
 
     Object.defineProperty(textNode, "scrollHeight", { get: () => 1300, configurable: true });
     textNode.dispatchEvent(new Event("scroll"));
     feed(runtime, { type: "reasoning", data: "第二段" });
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     expect(textNode.scrollTop).toBe(1300);
 
     textNode.scrollTop = 500;
     textNode.dispatchEvent(new Event("scroll"));
     feed(runtime, { type: "reasoning", data: "第三段" });
-    raf.mock.calls[2][0]();
+    raf.mock.calls[2][0](0);
     expect(textNode.scrollTop).toBe(500);
   });
 
@@ -1499,7 +1495,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
       });
 
       feed(runtime, { type: "token", data: "正文" });
-      raf.mock.calls[0][0]();
+      raf.mock.calls[0][0](0);
       await Promise.resolve();
       await Promise.resolve();
       expect(errorSpy).toHaveBeenCalledWith("[chat-runtime] 流式渲染 flush 失败：", expect.any(Error));
@@ -1527,11 +1523,11 @@ describe("resetStreamState 对挂起流式渲染帧的清理", () => {
     feed(runtime, { type: "token", data: "新流正文" });
     expect(raf).toHaveBeenCalledTimes(2);
 
-    raf.mock.calls[1][0]();
+    raf.mock.calls[1][0](0);
     const node2 = deps.messages.querySelector<HTMLElement>(".chat-msg-assistant")!;
     expect(node2.querySelector(".chat-stream-tail")!.textContent).toContain("新流正文");
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(deps.messages.querySelectorAll(".chat-msg-assistant")).toHaveLength(1);
     expect(node2.querySelector(".chat-stream-tail")!.textContent).toContain("新流正文");
   });
@@ -1546,7 +1542,7 @@ describe("resetStreamState 对挂起流式渲染帧的清理", () => {
     runtime.resetStreamState();
     deps.messages.innerHTML = "";
 
-    raf.mock.calls[0][0]();
+    raf.mock.calls[0][0](0);
     expect(deps.messages.querySelectorAll(".chat-msg-assistant")).toHaveLength(0);
     expect(deps.messages.querySelectorAll(".chat-stream-stable")).toHaveLength(0);
     expect(deps.messages.querySelectorAll(".chat-stream-tail")).toHaveLength(0);
@@ -2160,9 +2156,9 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
   });
 
   it("acceptanceEpoch 守卫：在途上下文闸与建连期间被 resetStreamState 作废时不追发请求并断开迟到端口", async () => {
-    let releaseContext!: (value: { pass: boolean }) => void;
+    let releaseContext!: (value: GateOutcome) => void;
     const deps = makeDeps();
-    deps.ensureCurrentContextForSend = vi.fn(() => new Promise<{ pass: boolean }>((resolve) => {
+    deps.ensureCurrentContextForSend = vi.fn(() => new Promise<GateOutcome>((resolve) => {
       releaseContext = resolve;
     }));
     const runtime = createChatRuntime(deps);
