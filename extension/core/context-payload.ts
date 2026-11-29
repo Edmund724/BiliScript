@@ -175,20 +175,24 @@ export function createFetchedContextPayload({
   });
 }
 
-type SignatureProjection = readonly [keyof ReaderContextPayload | "cid", (s: Partial<ReaderContextPayload>) => string | number];
+export type ReaderContextSignatureInput = {
+  [K in keyof ReaderContextPayload]?: ReaderContextPayload[K] | undefined;
+};
+
+type SignatureProjection = readonly [keyof ReaderContextPayload | "cid", (s: ReaderContextSignatureInput) => string | number];
 
 const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freeze([
-  ["site", (s: Partial<ReaderContextPayload>) => normalizeSiteId(s.site ?? detectSiteFromUrl(s.url))],
-  ["bvid", (s: Partial<ReaderContextPayload>) => String(s.bvid || "").trim()],
-  ["cid", (s: Partial<ReaderContextPayload>) => String(s.cid || "").trim() || String(s.aid || "").trim()],
-  ["pageIndex", (s: Partial<ReaderContextPayload>) => (Number(s.pageIndex) > 0 ? Number(s.pageIndex) : 1)],
-  ["subtitleFetchState", (s: Partial<ReaderContextPayload>) => String(s.subtitleFetchState || "idle")],
-  ["subtitleBody", (s: Partial<ReaderContextPayload>) => (Array.isArray(s.subtitleBody) ? s.subtitleBody : []).length],
-  ["selectedSubtitleId", (s: Partial<ReaderContextPayload>) => String(s.selectedSubtitleId || "").trim()],
-  ["subtitleOptions", (s: Partial<ReaderContextPayload>) => (Array.isArray(s.subtitleOptions) ? s.subtitleOptions : []).length],
-  ["chapters", (s: Partial<ReaderContextPayload>) => (Array.isArray(s.chapters) ? s.chapters : []).length],
-  ["includeTimestampInBody", (s: Partial<ReaderContextPayload>) => (s.includeTimestampInBody !== false ? "1" : "0")],
-  ["subtitleLang", (s: Partial<ReaderContextPayload>) => String(s.subtitleLang || "").trim()]
+  ["site", (s: ReaderContextSignatureInput) => normalizeSiteId(s.site ?? detectSiteFromUrl(s.url))],
+  ["bvid", (s: ReaderContextSignatureInput) => String(s.bvid || "").trim()],
+  ["cid", (s: ReaderContextSignatureInput) => String(s.cid || "").trim() || String(s.aid || "").trim()],
+  ["pageIndex", (s: ReaderContextSignatureInput) => (Number(s.pageIndex) > 0 ? Number(s.pageIndex) : 1)],
+  ["subtitleFetchState", (s: ReaderContextSignatureInput) => String(s.subtitleFetchState || "idle")],
+  ["subtitleBody", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleBody) ? s.subtitleBody : []).length],
+  ["selectedSubtitleId", (s: ReaderContextSignatureInput) => String(s.selectedSubtitleId || "").trim()],
+  ["subtitleOptions", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleOptions) ? s.subtitleOptions : []).length],
+  ["chapters", (s: ReaderContextSignatureInput) => (Array.isArray(s.chapters) ? s.chapters : []).length],
+  ["includeTimestampInBody", (s: ReaderContextSignatureInput) => (s.includeTimestampInBody !== false ? "1" : "0")],
+  ["subtitleLang", (s: ReaderContextSignatureInput) => String(s.subtitleLang || "").trim()]
 ]);
 
 export const SIGNATURE_PARTICIPATING_FIELDS: readonly string[] = Object.freeze(
@@ -210,6 +214,6 @@ export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "noSubtitleReason"
 ]);
 
-export function computeContextStateSignature(snapshot: Partial<ReaderContextPayload>): string {
+export function computeContextStateSignature(snapshot: ReaderContextSignatureInput): string {
   return SIGNATURE_FIELD_PROJECTIONS.map(([, project]) => String(project(snapshot))).join("|");
 }

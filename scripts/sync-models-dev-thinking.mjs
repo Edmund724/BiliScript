@@ -1021,9 +1021,9 @@ function resolveThinkingKey(providerKey: string, modelKey: string): ResolvedThin
       return { provider: providerKey, modelId: modelKey, valuesetId: exact };
     }
     const folded = modelKey.toLowerCase();
-    for (const candidate of Object.keys(table)) {
+    for (const [candidate, valuesetId] of Object.entries(table)) {
       if (candidate.toLowerCase() === folded) {
-        return { provider: providerKey, modelId: candidate, valuesetId: table[candidate] };
+        return { provider: providerKey, modelId: candidate, valuesetId };
       }
     }
   }
