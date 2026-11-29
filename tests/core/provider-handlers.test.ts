@@ -19,7 +19,9 @@ function makeChannel<T = unknown>() {
 function makeDeps(overrides = {}) {
   return {
     loadProviders: vi.fn(async () => [{ id: "p1", name: "P1", hasSavedKey: true }]),
-    saveProviders: vi.fn(async (items: any[]) => items.map((p) => ({ ...p, hasSavedKey: false }))),
+    saveProviders: vi.fn(async (items: unknown[]) =>
+      items.map((p) => ({ ...(p as Record<string, unknown>), hasSavedKey: false }))
+    ),
     deleteProvider: vi.fn(async () => [{ id: "p2", name: "P2", hasSavedKey: false }]),
     loadKeys: vi.fn(async () => ({ p1: "stored-key" })),
     ...overrides

@@ -45,10 +45,15 @@ const LIVE_PRESETS: ProviderRowPreset[] = [
   { id: "gemini-live", name: "Gemini Live", type: "gemini-live", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3.8-live", requiresKey: false }
 ];
 
-type MessageResponder = (message: { type: string } & Record<string, any>) => unknown;
+type SentMessage = {
+  type: string;
+  providers?: Array<Record<string, unknown>>;
+} & Record<string, unknown>;
+
+type MessageResponder = (message: SentMessage) => unknown;
 
 function installMessageBus(overrides: Record<string, MessageResponder> = {}) {
-  const host = installSettingsPanelBus<{ type: string } & Record<string, any>>({
+  const host = installSettingsPanelBus<SentMessage>({
     "ai-providers-save": () => ({ ok: true, providers: [] }),
     "asr-providers-save": () => ({ ok: true, providers: [] }),
     "request-provider-origins": () => ({ ok: true }),
@@ -358,7 +363,7 @@ describe("输入回写与联动（真实设置面板路径）", () => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
     const saveMessage = sent.find((message) => message.type === "ai-providers-save")!;
-    expect(saveMessage.providers[0]).toMatchObject({
+    expect(saveMessage.providers?.[0]).toMatchObject({
       presetId: "deepseek",
       baseUrl: "https://api.deepseek.com/anthropic",
       protocol: "anthropic"

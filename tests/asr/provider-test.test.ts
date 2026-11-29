@@ -10,7 +10,7 @@ const probeClient = vi.hoisted(() => ({
 vi.mock("../../extension/asr/offscreen-bridge.page.js", () => probeClient);
 
 let fetchMock: ReturnType<typeof vi.fn>;
-let localStorage: Record<string, any>;
+let localStorage: Record<string, unknown>;
 
 async function loadModule() {
   return import("../../extension/asr/provider-test.js");
@@ -40,8 +40,11 @@ beforeEach(() => {
         ...globalThis.chrome.storage.local,
         get: vi.fn(async (keys) => {
           const names = Array.isArray(keys) ? keys : [keys];
-          const out: Record<string, any> = {};
-          for (const k of names) out[k] = localStorage[k];
+          const out: Record<string, unknown> = {};
+          for (const k of names) {
+            const key = String(k);
+            out[key] = localStorage[key];
+          }
           return out;
         }),
         set: vi.fn(async (obj) => { Object.assign(localStorage, obj); })

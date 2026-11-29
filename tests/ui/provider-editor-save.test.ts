@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = {
+  type: string;
+  providers?: Array<Record<string, unknown>>;
+} & Record<string, unknown>;
 type MessageResponder = (message: SentMessage) => unknown;
 
 vi.mock("../../extension/ai/provider-test.js", () => ({
@@ -143,10 +146,11 @@ describe("Modal 保存：三族序列化走族声明（替源码切片断言）"
     await waitForFast(() => {
       expect(sent.some((message) => message.type === testCase.saveType)).toBe(true);
     });
-    const payload = sent.find((message) => message.type === testCase.saveType)!.providers[0];
+    const payload = sent.find((message) => message.type === testCase.saveType)?.providers?.[0];
+    expect(payload).toBeDefined();
     expect(payload).toMatchObject(testCase.expected);
     for (const key of testCase.absent) {
-      expect(payload[key], `${testCase.label} 报文不应出现他族字段 ${key}`).toBeUndefined();
+      expect(payload?.[key], `${testCase.label} 报文不应出现他族字段 ${key}`).toBeUndefined();
     }
   });
 });

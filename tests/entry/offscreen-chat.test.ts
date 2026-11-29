@@ -80,9 +80,22 @@ function sseResponse(chunks: string[]) {
   };
 }
 
+type FetchImpl = (...args: Parameters<typeof fetch>) => unknown;
+
+type PortPostedMessage = {
+  type?: string;
+  requestId?: string;
+  error?: unknown;
+  data?: unknown;
+};
+
+function hasPortMessageType(value: unknown, type: string): value is PortPostedMessage & { type: string } {
+  return typeof value === "object" && value !== null && (value as PortPostedMessage).type === type;
+}
+
 async function importRealOffscreen(
   replies: RuntimeReplies,
-  options: { offscreen?: boolean; fetchImpl?: (...args: any[]) => unknown } = {}
+  options: { offscreen?: boolean; fetchImpl?: FetchImpl } = {}
 ) {
   vi.resetModules();
   vi.doUnmock("../../extension/ai/ladder.js");
@@ -395,30 +408,32 @@ describe("offscreen 多端口并发 AI 对话隔离", () => {
     });
 
     await vi.waitFor(() => {
-      expect(portA.postedMessages.some((m: any) => m?.type === "cost-guard")).toBe(true);
-      expect(portB.postedMessages.some((m: any) => m?.type === "cost-guard")).toBe(true);
+      expect(portA.postedMessages.some((m) => hasPortMessageType(m, "cost-guard"))).toBe(true);
+      expect(portB.postedMessages.some((m) => hasPortMessageType(m, "cost-guard"))).toBe(true);
     });
 
     portB.send({ action: "cost-guard-confirm", ok: false });
     portA.send({ action: "cost-guard-confirm", ok: true });
 
     await vi.waitFor(() => {
-      expect(portA.postedMessages.some((m: any) => m?.type === "video-frame-request")).toBe(true);
-      expect(portB.postedMessages.some((m: any) => m?.type === "video-frame-request")).toBe(true);
+      expect(portA.postedMessages.some((m) => hasPortMessageType(m, "video-frame-request"))).toBe(true);
+      expect(portB.postedMessages.some((m) => hasPortMessageType(m, "video-frame-request"))).toBe(true);
     });
 
-    const reqA = portA.postedMessages.find((m: any) => m?.type === "video-frame-request") as { requestId: string };
-    const reqB = portB.postedMessages.find((m: any) => m?.type === "video-frame-request") as { requestId: string };
+    const reqA = portA.postedMessages.find((m) => hasPortMessageType(m, "video-frame-request"));
+    const reqB = portB.postedMessages.find((m) => hasPortMessageType(m, "video-frame-request"));
+    expect(reqA?.requestId).toBeDefined();
+    expect(reqB?.requestId).toBeDefined();
 
     portB.send({
       action: "video-frame-result",
-      requestId: reqB.requestId,
+      requestId: reqB!.requestId,
       image: { mime: "image/jpeg", data: "BBB" },
       currentTime: 22
     });
     portA.send({
       action: "video-frame-result",
-      requestId: reqA.requestId,
+      requestId: reqA!.requestId,
       image: { mime: "image/jpeg", data: "AAA" },
       currentTime: 11
     });
@@ -708,7 +723,7 @@ describe("Offscreen 请求代际与过期工作清理", () => {
     await vi.advanceTimersByTimeAsync(10);
 
     expect(runLadderChatMock).toHaveBeenCalledTimes(1);
-    expect(session.postedMessages.filter((m: any) => m?.type === "error")).toHaveLength(0);
+    expect(session.postedMessages.filter((m) => hasPortMessageType(m, "error"))).toHaveLength(0);
   });
 
   it("旧请求晚收尾：旧请求的 onActivity 与 finally 不能重武装或清理新请求的空闲超时和控制器", async () => {
@@ -756,7 +771,7 @@ describe("Offscreen 请求代际与过期工作清理", () => {
 
     expect(capturedSignal2!.aborted).toBe(true);
     const timeoutErrors = session.postedMessages.filter(
-      (m: any) => m?.type === "error" && String(m?.error || "").includes("90 秒未返回任何数据")
+      (m) => hasPortMessageType(m, "error") && String(m.error || "").includes("90 秒未返回任何数据")
     );
     expect(timeoutErrors).toHaveLength(1);
   });
@@ -775,14 +790,15 @@ describe("Offscreen 请求代际与过期工作清理", () => {
 
     session.send({ ...CHAT_MSG_1, videoFrameToolEnabled: true });
     await vi.advanceTimersByTimeAsync(10);
-    const request = session.postedMessages.find((message: any) => message?.type === "video-frame-request") as any;
+    const request = session.postedMessages.find((message) => hasPortMessageType(message, "video-frame-request"));
+    expect(request?.requestId).toBeDefined();
 
     await vi.advanceTimersByTimeAsync(90_000);
 
     expect(captureError).toEqual(new Error("截图请求已中止"));
     expect(session.postedMessages).toContainEqual({
       type: "video-frame-cancel",
-      requestId: request.requestId,
+      requestId: request!.requestId,
       cachedContextKey: CHAT_MSG_1.contextKey
     });
     expect(session.postedMessages).toContainEqual(expect.objectContaining({
@@ -809,7 +825,7 @@ describe("Offscreen 请求代际与过期工作清理", () => {
     session.send(CHAT_MSG_1);
     await vi.advanceTimersByTimeAsync(10);
 
-    const costGuardRequests = session.postedMessages.filter((m: any) => m?.type === "cost-guard");
+    const costGuardRequests = session.postedMessages.filter((m) => hasPortMessageType(m, "cost-guard"));
     expect(costGuardRequests).toHaveLength(1);
 
     session.send(CHAT_MSG_2);
@@ -942,7 +958,7 @@ function createHostPermissionHarness() {
   let checkReply: unknown = { granted: true };
   let searchReply: unknown = { ok: true };
 
-  async function loadOffscreen(providerOverride?: Record<string, unknown>, fetchImpl?: (...args: any[]) => unknown) {
+  async function loadOffscreen(providerOverride?: Record<string, unknown>, fetchImpl?: FetchImpl) {
     events = [];
     checkReply = { granted: true };
     searchReply = { ok: true };
@@ -1165,7 +1181,7 @@ describe("offscreen 对话链 presetId 穿线", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`${PROXY_BASE_URL}/chat/completions`);
-    expect(JSON.parse(init.body)).toMatchObject({
+    expect(JSON.parse(String(init?.body ?? ""))).toMatchObject({
       model: "llama3.2",
       stream: true,
       reasoning_effort: "none"
@@ -1177,7 +1193,7 @@ describe("offscreen 对话链 presetId 穿线", () => {
   it("评论工具按当前对话 context.aid 拉取并回填，不依赖当前页面", async () => {
     const { host, fetchMock } = await importRealOffscreen(PRESET_REPLIES);
     const modelBodies: Array<{ messages?: Array<{ role?: string; content?: string }>; tools?: unknown[] }> = [];
-    fetchMock.mockImplementation(async (url: unknown, init?: { body?: string }) => {
+    fetchMock.mockImplementation(async (url, init) => {
       if (String(url).startsWith("https://api.bilibili.com/x/v2/reply/main")) {
         return {
           ok: true,
@@ -1190,7 +1206,7 @@ describe("offscreen 对话链 presetId 穿线", () => {
           })
         };
       }
-      modelBodies.push(JSON.parse(init!.body!));
+      modelBodies.push(JSON.parse(String(init?.body ?? "")));
       if (modelBodies.length === 1) {
         return sseResponse([
           `data: ${JSON.stringify({

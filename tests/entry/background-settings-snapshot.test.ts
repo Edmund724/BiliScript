@@ -99,10 +99,18 @@ type BackgroundMessageListener = (
   sendResponse: (response?: unknown) => void
 ) => boolean | void;
 
-function callHandler(listener: BackgroundMessageListener, message: unknown): Promise<any> {
-  return new Promise<any>((resolve) => {
+type HandlerResponse = {
+  ok?: boolean;
+  apiKey?: string;
+  settings?: Record<string, unknown>;
+  providers?: unknown[];
+  chain?: Array<{ provider: { id: string } } & Record<string, unknown>>;
+} & Record<string, unknown>;
+
+function callHandler(listener: BackgroundMessageListener, message: unknown): Promise<HandlerResponse | undefined> {
+  return new Promise<HandlerResponse | undefined>((resolve) => {
     const sender: chrome.runtime.MessageSender = { url: "chrome-extension://test/entry/offscreen.html" };
-    const resolved = listener(message, sender, (resp) => resolve(resp));
+    const resolved = listener(message, sender, (resp) => resolve(resp as HandlerResponse | undefined));
     setTimeout(() => resolve(undefined), 50);
     void sender;
     void resolved;
@@ -135,7 +143,7 @@ beforeEach(() => {
 });
 
 describe("热路径命中：四个读 handler 二次调用 storage 读为 0", () => {
-  async function assertSecondCallZeroReads(message: unknown, firstAssert: (response: any) => void) {
+  async function assertSecondCallZeroReads(message: unknown, firstAssert: (response: HandlerResponse | undefined) => void) {
     const listener = await importBackground();
     const first = await callHandler(listener, message);
     firstAssert(first);
@@ -217,9 +225,9 @@ describe("热路径命中：四个读 handler 二次调用 storage 读为 0", ()
   it("get-settings", async () => {
     stubStorage({ syncFixture: { defaultModel: "openai", readerTheme: "dark" } });
     await assertSecondCallZeroReads({ type: "get-settings" }, (response) => {
-      expect(response.ok).toBe(true);
-      expect(response.settings.defaultModel).toBe("openai");
-      expect(response.settings.readerTheme).toBe("dark");
+      expect(response?.ok).toBe(true);
+      expect(response?.settings?.defaultModel).toBe("openai");
+      expect(response?.settings?.readerTheme).toBe("dark");
     });
   });
 });
@@ -233,7 +241,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-ai-provider" });
-    expect(before.apiKey).toBe("sk-old");
+    expect(before?.apiKey).toBe("sk-old");
 
     const saved = await callHandler(listener, {
       type: "ai-providers-save",
@@ -242,8 +250,8 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     expect(saved).toEqual({ ok: true, providers: [{ ...AI_PROVIDER, hasSavedKey: true }] });
 
     const after = await callHandler(listener, { type: "resolve-ai-provider" });
-    expect(after.ok).toBe(true);
-    expect(after.apiKey).toBe("sk-new");
+    expect(after?.ok).toBe(true);
+    expect(after?.apiKey).toBe("sk-new");
   });
 
   it("ai-providers-delete 后 resolve-ai-provider 精确匹配落空", async () => {
@@ -271,7 +279,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     expect(saved).toEqual({ ok: true });
 
     const after = await callHandler(listener, { type: "get-settings" });
-    expect(after.settings.defaultModel).toBe("anthropic");
+    expect(after?.settings?.defaultModel).toBe("anthropic");
   });
 
   it("search-providers-save 后 resolve-search-provider 命中新激活平台", async () => {
@@ -331,7 +339,7 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
     });
 
     const after = await callHandler(listener, { type: "get-asr-runtime-config" });
-    expect(after.providers).toEqual([{ ...ASR_PROVIDER, hasSavedKey: true }]);
+    expect(after?.providers).toEqual([{ ...ASR_PROVIDER, hasSavedKey: true }]);
   });
 });
 
@@ -344,13 +352,13 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "get-asr-runtime-config" });
-    expect(before.providers).toEqual([{ ...ASR_PROVIDER, hasSavedKey: true }]);
+    expect(before?.providers).toEqual([{ ...ASR_PROVIDER, hasSavedKey: true }]);
 
     const removed = await callHandler(listener, { type: "asr-providers-delete", providerId: "whisper" });
     expect(removed).toEqual({ ok: true, providers: [] });
 
     const after = await callHandler(listener, { type: "get-asr-runtime-config" });
-    expect(after.providers).toEqual([]);
+    expect(after?.providers).toEqual([]);
   });
 
   it("search-providers-delete 后 resolve-search-provider 不再含该记录（清掉热缓存）", async () => {
@@ -365,7 +373,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(before.chain).toEqual([
+    expect(before?.chain).toEqual([
       {
         provider: {
           id: "tavily",
@@ -394,7 +402,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(before.chain).toHaveLength(1);
+    expect(before?.chain).toHaveLength(1);
 
     for (let index = 0; index < 3; index += 1) {
       const recorded = await callHandler(listener, {
@@ -418,13 +426,13 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "get-settings" });
-    expect(before.settings.enablePlayerAiQuickAction).toBe(false);
+    expect(before?.settings?.enablePlayerAiQuickAction).toBe(false);
 
     const onInstalled = vi.mocked(chrome.runtime.onInstalled.addListener).mock.calls[0][0] as unknown as () => Promise<void>;
     await onInstalled();
 
     const after = await callHandler(listener, { type: "get-settings" });
-    expect(after.settings.enablePlayerAiQuickAction, "迁移写点必须清 settings 快照").toBe(true);
+    expect(after?.settings?.enablePlayerAiQuickAction, "迁移写点必须清 settings 快照").toBe(true);
   });
 
   it("onInstalled 自动激活写 flag：autoActivate 自己刚暖过的 settings 快照必须被清", async () => {
@@ -450,7 +458,7 @@ describe("写入口收口：写点落盘后对应域快照失效（桩不触发 
     await onInstalled();
 
     const after = await callHandler(listener, { type: "get-settings" });
-    expect(after.settings.searchPresetsAutoActivated).toBe(true);
+    expect(after?.settings?.searchPresetsAutoActivated).toBe(true);
   });
 });
 
@@ -477,7 +485,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     const listener = await importBackground();
 
     const before = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(before.chain.map((entry: { provider: { id: string } }) => entry.provider.id)).toEqual(["tavily", "exa"]);
+    expect(before?.chain?.map((entry) => entry.provider.id)).toEqual(["tavily", "exa"]);
 
     await callHandler(listener, { type: "search-providers-delete", providerId: "tavily" });
 
@@ -489,7 +497,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
       providers: [EXA, { ...SEARCH_PROVIDER, apiKey: "tvly-key" }]
     });
     const after = await callHandler(listener, { type: "resolve-search-provider" });
-    expect(after.chain.map((entry: { provider: { id: string } }) => entry.provider.id)).toEqual(["exa", "tavily"]);
+    expect(after?.chain?.map((entry) => entry.provider.id)).toEqual(["exa", "tavily"]);
   });
 
   it("onInstalled 迁移写点：settings 键全落 sync 区（迁移路径不碰 local）", async () => {
@@ -507,7 +515,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     expect(writtenKeys("local")).toEqual([]);
 
     const after = await callHandler(listener, { type: "get-settings" });
-    expect(after.settings.enablePlayerAiQuickAction).toBe(true);
+    expect(after?.settings?.enablePlayerAiQuickAction).toBe(true);
   });
 
   it("onInstalled 自动激活写点：链首与 flag 只落 sync 区，写后读拿到两个新值", async () => {
@@ -527,7 +535,7 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     expect(writtenKeys("local")).not.toContain("searchPresetsAutoActivated");
 
     const after = await callHandler(listener, { type: "get-settings" });
-    expect(after.settings.activeSearchProviderId).toBe(SMART_SEARCH_ACTIVE_ID);
-    expect(after.settings.searchPresetsAutoActivated).toBe(true);
+    expect(after?.settings?.activeSearchProviderId).toBe(SMART_SEARCH_ACTIVE_ID);
+    expect(after?.settings?.searchPresetsAutoActivated).toBe(true);
   });
 });

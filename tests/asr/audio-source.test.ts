@@ -22,7 +22,7 @@ function audioTrack(id: number, bandwidth: number, baseUrl: string, backupUrl: s
   return track;
 }
 
-function buildDashData(audio: any) {
+function buildDashData(audio: ReturnType<typeof audioTrack>[] | null | undefined) {
   return { audio };
 }
 

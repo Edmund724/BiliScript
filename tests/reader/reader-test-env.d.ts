@@ -12,11 +12,11 @@ export type TestState = Omit<State, "reader" | "readerState" | "clip" | "clipSta
 
 export interface ChromeRuntimeStub {
   runtime: {
-    sendMessage: Mock<(...args: any[]) => any>;
+    sendMessage: Mock<(message?: { type?: string } & Record<string, unknown>, callback?: (response?: unknown) => void) => unknown>;
   };
   storage: {
     onChanged: {
-      addListener: Mock<(...args: any[]) => any>;
+      addListener: Mock<(listener: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void) => void>;
     };
   };
 }

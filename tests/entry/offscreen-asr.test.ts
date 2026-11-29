@@ -408,9 +408,14 @@ const PROBE_TASK = {
   language: "auto"
 };
 
+interface RecordedProbeRequest {
+  url: string;
+  init?: RequestInit & { headers?: Record<string, string> };
+}
+
 function createProbeContext() {
   resetOffscreenState();
-  const requests: Array<{ url: string; init: any }> = [];
+  const requests: RecordedProbeRequest[] = [];
   const messages: string[] = [];
   let platformStatus = 200;
   let platformBody: unknown = { text: "" };
@@ -433,8 +438,8 @@ function createProbeContext() {
     }
   });
 
-  const fetchMock = vi.fn(async (url: unknown, init?: unknown) => {
-    requests.push({ url: String(url), init });
+  const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
+    requests.push({ url: String(url), init: init as RecordedProbeRequest["init"] });
     return {
       ok: platformStatus >= 200 && platformStatus < 300,
       status: platformStatus,
@@ -532,12 +537,12 @@ describe("探针走真链路：请求构造与实际转写逐字同源", () => {
     expect(probe.requests).toHaveLength(1);
     const { url, init } = probe.requests[0];
     expect(url).toBe(`${ASR_BASE_URL}/audio/transcriptions`);
-    expect(init.method).toBe("POST");
-    expect(init.headers.Authorization).toBe("Bearer sk-draft");
-    expect(init.body).toBeInstanceOf(FormData);
-    expect(init.headers["Content-Type"]).toBeUndefined();
-    expect((init.body as FormData).get("model")).toBe(PROBE_MODEL);
-    expect((init.body as FormData).get("response_format")).toBe("verbose_json");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers?.Authorization).toBe("Bearer sk-draft");
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect(init?.headers?.["Content-Type"]).toBeUndefined();
+    expect((init?.body as FormData).get("model")).toBe(PROBE_MODEL);
+    expect((init?.body as FormData).get("response_format")).toBe("verbose_json");
   });
 
   it("语言档位 en → ?language=english 由适配器的 URL 构造给出（探针不再自抄一份）", async () => {

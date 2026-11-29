@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = {
+  type: string;
+  settings?: Record<string, unknown>;
+} & Record<string, unknown>;
 
 vi.mock("../../extension/ai/provider-test.js", () => ({
   testAiProviderConnection: vi.fn(async () => ({ ok: true }))

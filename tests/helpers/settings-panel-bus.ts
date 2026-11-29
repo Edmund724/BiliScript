@@ -2,7 +2,7 @@ import { installSendMessageHost, type RuntimeReplies, type SendMessageHost } fro
 
 export type BusMessage = { type: string } & Record<string, unknown>;
 
-export type BusResponder<M = any> = (message: M) => unknown;
+export type BusResponder<M = BusMessage> = (message: M) => unknown;
 
 export const SETTINGS_PANEL_BUS_REPLIES: RuntimeReplies = {
   "get-settings": () => ({ ok: true, settings: {} }),

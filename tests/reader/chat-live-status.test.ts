@@ -6,16 +6,44 @@ import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import type { TestState } from "./reader-test-env.js";
 import { createLiveTextToolRecordStore } from "../../extension/live/live-text-tool-records.js";
+import type { LiveChatControllerDeps, LiveChatState } from "../../extension/live/live-chat-controller.js";
+import type { LiveFailureKind } from "../../extension/live/live-session-tracker.js";
+
+type LiveTextToolRecordStore = ReturnType<typeof createLiveTextToolRecordStore>;
+
+interface MockLiveChatController {
+  getState: () => LiveChatState;
+  isReconnecting: () => boolean;
+  getLastError: () => string | undefined;
+  getLastFailureKind: () => LiveFailureKind | undefined;
+  getTextToolRecords: LiveTextToolRecordStore["getSnapshot"];
+  subscribeTextToolRecords: LiveTextToolRecordStore["subscribe"];
+  retryTextToolRecord: ReturnType<typeof vi.fn<(callId: string) => boolean>>;
+  dismissTextToolRecord: ReturnType<typeof vi.fn<(callId: string) => void>>;
+  isMuted: () => boolean;
+  isSpeaking: () => boolean;
+  isMicVadActive: () => boolean;
+  isVoiceRecentlyActive: () => boolean;
+  isSharingVideoAudio: () => boolean;
+  isVoicePriority: () => boolean;
+  isDucked: () => boolean;
+  getSpeed: () => number;
+  getVolume: () => number;
+  start: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+  stop: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  refreshTarget: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  dispose: ReturnType<typeof vi.fn<() => void>>;
+}
 
 const liveHarness = vi.hoisted(() => ({
-  deps: null as any,
-  controller: null as any,
-  records: null as any,
-  state: "idle",
+  deps: null as LiveChatControllerDeps | null,
+  controller: null as MockLiveChatController | null,
+  records: null as LiveTextToolRecordStore | null,
+  state: "idle" as LiveChatState,
   lastError: undefined as string | undefined,
-  lastFailureKind: undefined as string | undefined,
+  lastFailureKind: undefined as LiveFailureKind | undefined,
   reconnecting: false,
-  emit: (_state: string, _error?: string, _failureKind?: string, _reconnecting?: boolean) => {}
+  emit: (_state: LiveChatState, _error?: string, _failureKind?: LiveFailureKind, _reconnecting?: boolean) => {}
 }));
 
 const shellHarness = vi.hoisted(() => ({
@@ -24,7 +52,7 @@ const shellHarness = vi.hoisted(() => ({
 }));
 
 vi.mock("../../extension/live/live-chat-controller.js", () => ({
-  createLiveChatController: (deps: any) => {
+  createLiveChatController: (deps: LiveChatControllerDeps) => {
     liveHarness.deps = deps;
     liveHarness.state = "idle";
     liveHarness.lastError = undefined;
@@ -221,7 +249,7 @@ describe("AI 对话实时伴看状态区", () => {
     expect(document.getElementById(ids.readingChatMessages)?.contains(statusElement())).toBe(false);
     expect(statusText.getAttribute("role")).toBe("status");
     expect(statusText.getAttribute("aria-live")).not.toBe("assertive");
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
     expect(statusText.textContent).toBe("");
     expect(visibleActions()).toEqual([]);
     expect(actionButton("start")).toBeNull();
@@ -326,33 +354,33 @@ describe("AI 对话实时伴看状态区", () => {
     (document.getElementById(ids.readingChatNewBtn) as HTMLButtonElement).click();
     await vi.waitFor(() => expect(messages.contains(marker)).toBe(false));
     expect(statusElement()).toBe(status);
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
   });
 
   it("输入框麦克风与失败重试进入同一启动链，连接中防连点，取消与重试都先完整停止旧 Live", async () => {
     await activateChat();
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
 
     composerButton().focus();
     expect(document.activeElement).toBe(composerButton());
     composerButton().click();
-    await vi.waitFor(() => expect(liveHarness.controller.start).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(liveHarness.controller!.start).toHaveBeenCalledTimes(1));
     expect(statusElement().dataset.state).toBe("connecting");
     expect(composerButton().disabled).toBe(true);
     composerButton().click();
-    expect(liveHarness.controller.start).toHaveBeenCalledTimes(1);
+    expect(liveHarness.controller!.start).toHaveBeenCalledTimes(1);
 
     actionButton("cancel").click();
-    await vi.waitFor(() => expect(liveHarness.controller.stop).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(liveHarness.controller!.stop).toHaveBeenCalledTimes(1));
     expect(statusElement().dataset.state).toBe("idle");
     expect(composerButton().classList.contains("is-live")).toBe(true);
 
     liveHarness.emit("failure", "网络失败", "network");
     actionButton("retry").click();
-    await vi.waitFor(() => expect(liveHarness.controller.start).toHaveBeenCalledTimes(2));
-    expect(liveHarness.controller.stop).toHaveBeenCalledTimes(2);
-    expect(liveHarness.controller.stop.mock.invocationCallOrder[1]).toBeLessThan(
-      liveHarness.controller.start.mock.invocationCallOrder[1]
+    await vi.waitFor(() => expect(liveHarness.controller!.start).toHaveBeenCalledTimes(2));
+    expect(liveHarness.controller!.stop).toHaveBeenCalledTimes(2);
+    expect(liveHarness.controller!.stop.mock.invocationCallOrder[1]).toBeLessThan(
+      liveHarness.controller!.start.mock.invocationCallOrder[1]
     );
   });
 
@@ -385,8 +413,8 @@ describe("AI 对话实时伴看状态区", () => {
       intent: "open",
       settingsTarget: "live"
     });
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
-    expect(liveHarness.controller.stop).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.stop).not.toHaveBeenCalled();
   });
 
   it("显示浮窗只 restore，结束只 stop Live；两者都不停止文本流或删除文本会话", async () => {
@@ -408,13 +436,13 @@ describe("AI 对话实时伴看状态区", () => {
 
     expect(overlay?.isVisible()).toBe(true);
     expect(overlay?.isMinimized()).toBe(false);
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
-    expect(liveHarness.controller.stop).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.stop).not.toHaveBeenCalled();
     expect(ports[0].disconnect).not.toHaveBeenCalled();
     expect(messages.innerHTML).toBe(messageHtml);
 
     actionButton("stop").click();
-    await vi.waitFor(() => expect(liveHarness.controller.stop).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(liveHarness.controller!.stop).toHaveBeenCalledTimes(1));
     expect(statusElement().dataset.state).toBe("idle");
     expect(ports[0].disconnect).not.toHaveBeenCalled();
     expect(messages.innerHTML).toBe(messageHtml);
@@ -430,13 +458,13 @@ describe("AI 对话实时伴看状态区", () => {
     liveHarness.emit("connected");
     expect(statusElement().hidden).toBe(true);
     expect(shellHarness.ensure).not.toHaveBeenCalled();
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
 
     await chat.ensureChatTabActivated();
     expect(statusElement().hidden).toBe(false);
     expect(statusElement().dataset.state).toBe("connected");
     expect(shellHarness.ensure).not.toHaveBeenCalled();
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
   });
 
   it("两类来源在稳定状态区显示统一记录，完整 Markdown 可展开且不影响普通消息与发送闸", async () => {
@@ -450,7 +478,7 @@ describe("AI 对话实时伴看状态区", () => {
     const history = [...chatState.chatSessionState.chatHistory];
     const messageHtml = messages.innerHTML;
     const postCount = ports[0].postMessage.mock.calls.length;
-    const records = liveHarness.records;
+    const records = liveHarness.records!;
 
     records.apply({ type: "started", callId: "gemini-1", source: "gemini", objective: "回答跨片段问题", startedAt: Date.now() - 1250 });
     records.apply({ type: "progress", callId: "gemini-1", summary: "生成中的摘要", markdown: "生成中的摘要" });
@@ -503,20 +531,20 @@ describe("AI 对话实时伴看状态区", () => {
   it("失败记录提供重试和继续伴看，关闭面板不保留记录 DOM 且事件不自动打开", async () => {
     const chat = await activateChat();
     liveHarness.emit("connected");
-    const records = liveHarness.records;
+    const records = liveHarness.records!;
     records.apply({ type: "started", callId: "failed-1", source: "moss", objective: "生成全片总结", startedAt: 10 });
     records.apply({ type: "failed", callId: "failed-1", error: "文本模型限流", endedAt: 20 });
     const root = statusElement().querySelector<HTMLElement>(".chat-live-tool-records") as HTMLElement;
     expect(root.textContent).toContain("文本模型限流");
 
     root.querySelector<HTMLButtonElement>("[data-live-record-action='retry']")?.click();
-    expect(liveHarness.controller.retryTextToolRecord).toHaveBeenCalledWith("failed-1");
+    expect(liveHarness.controller!.retryTextToolRecord).toHaveBeenCalledWith("failed-1");
     expect(root.querySelectorAll("[data-live-tool-record]")).toHaveLength(1);
     expect(root.textContent).toContain("正在生成");
     records.apply({ type: "failed", callId: "failed-1", error: "再次失败", endedAt: 30 });
     root.querySelector<HTMLButtonElement>("[data-live-record-action='continue']")?.click();
     expect(root.querySelectorAll("[data-live-tool-record]")).toHaveLength(0);
-    expect(liveHarness.controller.stop).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.stop).not.toHaveBeenCalled();
 
     records.apply({ type: "started", callId: "closed-1", source: "gemini", objective: "保留当前会话记录", startedAt: 40 });
     records.apply({ type: "completed", callId: "closed-1", summary: "完成", markdown: "完整结果", endedAt: 50 });
@@ -532,13 +560,13 @@ describe("AI 对话实时伴看状态区", () => {
     expect(root.querySelectorAll("[data-live-tool-record]")).toHaveLength(1);
     expect(root.textContent).toContain("完整结果");
     expect(shellHarness.ensure).not.toHaveBeenCalled();
-    expect(liveHarness.controller.start).not.toHaveBeenCalled();
+    expect(liveHarness.controller!.start).not.toHaveBeenCalled();
   });
 
   it("按 failureKind 过滤动作与设置文案，支持无参 sync 回查 controller 错误；非 connected 隐藏重试并链接化记录时间戳", async () => {
     const chat = await activateChat();
 
-    const cases: Array<[string, string[], string | undefined]> = [
+    const cases: Array<[LiveFailureKind, string[], string | undefined]> = [
       ["provider-unconfigured", ["settings", "stop"], "设置伴看"],
       ["key-missing", ["settings", "stop"], "填写 Key"],
       ["key-rejected", ["retry", "settings", "stop"], "检查 Key"],
@@ -564,15 +592,15 @@ describe("AI 对话实时伴看状态区", () => {
     expect(visibleActions()).toEqual(["settings", "stop"]);
     expect(actionButton("settings")?.textContent).toBe("填写 Key");
 
-    liveHarness.records.apply({ type: "started", callId: "rec-1", source: "gemini", objective: "分析片段", startedAt: 1 });
-    liveHarness.records.apply({ type: "failed", callId: "rec-1", error: "失败", endedAt: 2 });
+    liveHarness.records!.apply({ type: "started", callId: "rec-1", source: "gemini", objective: "分析片段", startedAt: 1 });
+    liveHarness.records!.apply({ type: "failed", callId: "rec-1", error: "失败", endedAt: 2 });
     const recordsRoot = statusElement().querySelector<HTMLElement>(".chat-live-tool-records")!;
     expect(recordsRoot.querySelector("[data-live-record-action='retry']")).toBeNull();
     expect(recordsRoot.querySelector("[data-live-record-action='continue']")).not.toBeNull();
 
     liveHarness.emit("connected");
-    liveHarness.records.apply({ type: "started", callId: "rec-2", source: "moss", objective: "带时间戳结果", startedAt: 1 });
-    liveHarness.records.apply({
+    liveHarness.records!.apply({ type: "started", callId: "rec-2", source: "moss", objective: "带时间戳结果", startedAt: 1 });
+    liveHarness.records!.apply({
       type: "completed",
       callId: "rec-2",
       summary: "摘要",

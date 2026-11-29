@@ -56,11 +56,18 @@ function createDeferredPromise<T = void>() {
   return { promise, resolve, reject };
 }
 
+type ControllerDeps = Extract<
+  NonNullable<Parameters<typeof createInterpretSessionController>[0]>,
+  { runAsr?: unknown }
+>;
+type RunAsrArgs = Parameters<NonNullable<ControllerDeps["runAsr"]>>[0];
+type TranslateTrackArgs = Parameters<NonNullable<ControllerDeps["translateTrack"]>>[0];
+
 interface SessionCaptureBag {
   asrSignal?: AbortSignal | null;
   translateSignal?: AbortSignal | null;
-  onChunkResult?: (record: any, items: any[]) => unknown;
-  onCueReady?: (cue: any) => void;
+  onChunkResult?: RunAsrArgs["onChunkResult"];
+  onCueReady?: TranslateTrackArgs["onCueReady"];
   offscreenHostPromise?: Promise<unknown>;
 }
 
@@ -170,7 +177,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     expect(capture.asrSignal).toBeTruthy();
 
     void capture.onChunkResult?.(
-      { index: 0, startSec: 0, durationSec: 60 },
+      { index: 0, startSec: 0, durationSec: 60, result: null },
       [{ from: 0, to: 5, content: "First ASR sentence" }]
     );
     await vi.advanceTimersByTimeAsync(200);

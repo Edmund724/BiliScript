@@ -32,7 +32,7 @@ const PRESETS: ProviderRowPreset[] = [
   { id: "custom", name: "自定义", baseUrl: "", requiresKey: true }
 ];
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = { type: string } & Record<string, unknown>;
 
 let sent: SentMessage[] = [];
 let pendingPermission: ((response?: unknown) => void) | null = null;

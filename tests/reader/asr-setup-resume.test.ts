@@ -18,7 +18,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({ refreshClip: vi.fn() }))
 }));
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = { type: string } & Record<string, unknown>;
 type MessageResponder = (message: SentMessage) => unknown;
 
 const ASR_PROVIDER = {

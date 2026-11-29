@@ -1,27 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
+function createMockAsrPort() {
+  const listeners = new Set<(msg: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
+  const posted: unknown[] = [];
+  return {
+    name: "asr-decode",
+    posted,
+    postMessage: vi.fn((msg: unknown) => posted.push(msg)),
+    onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
+    onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
+    disconnect: vi.fn(),
+    _listeners: listeners,
+    _disconnectListeners: disconnectListeners,
+    _emit: (msg: unknown) => listeners.forEach((fn) => fn(msg)),
+    _emitDisconnect: () => disconnectListeners.forEach((fn) => fn())
+  };
+}
+
 function installConnectMock() {
-  const connections: any[] = [];
+  const connections: Array<ReturnType<typeof createMockAsrPort>> = [];
   const sendMessage = vi.fn((_message, callback) => {
     callback?.({ ok: true, ruleId: 32001 });
     return undefined;
   });
   const connect = vi.fn(() => {
-    const listeners = new Set<(msg: unknown) => void>();
-    const disconnectListeners = new Set<() => void>();
-    const port = {
-      name: "asr-decode",
-      posted: [] as unknown[],
-      postMessage: vi.fn((msg: unknown) => port.posted.push(msg)),
-      onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
-      onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
-      disconnect: vi.fn(),
-      _listeners: listeners,
-      _disconnectListeners: disconnectListeners,
-      _emit: (msg: unknown) => listeners.forEach((fn) => fn(msg)),
-      _emitDisconnect: () => disconnectListeners.forEach((fn) => fn())
-    };
+    const port = createMockAsrPort();
     connections.push(port);
     return port;
   });

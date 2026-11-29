@@ -3,7 +3,7 @@ import { ASR_PROVIDER_PRESETS, PRESETS } from "../../extension/core/presets.js";
 import { LIVE_PROVIDER_PRESETS } from "../../extension/live/live-provider-store.js";
 import type { ProviderRowItem } from "../../extension/ui/provider-row.js";
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = { type: string } & Record<string, unknown>;
 
 const { testAsrConnection, testLiveConnection } = vi.hoisted(() => ({
   testAsrConnection: vi.fn(async (_params: { baseUrl?: string; model?: string }) => ({ ok: true })),

@@ -2,8 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { ASR_PROBE_TIMEOUT_MS } from "../../extension/asr/protocol.js";
 
+function createMockProbePort() {
+  const listeners = new Set<(msg: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
+  const posted: unknown[] = [];
+  return {
+    name: "asr-decode",
+    posted,
+    postMessage: vi.fn((msg: unknown) => posted.push(msg)),
+    onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
+    onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
+    disconnect: vi.fn(),
+    _emit: (msg: unknown) => listeners.forEach((fn) => fn(msg)),
+    _emitDisconnect: () => disconnectListeners.forEach((fn) => fn())
+  };
+}
+
 function installChromeStub(options: { ensureReply?: unknown; ensureThrows?: boolean } = {}) {
-  const connections: any[] = [];
+  const connections: Array<ReturnType<typeof createMockProbePort>> = [];
   const sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
     if (message?.type === "ensure-offscreen-chat") {
       if (options.ensureThrows) {
@@ -16,18 +32,7 @@ function installChromeStub(options: { ensureReply?: unknown; ensureThrows?: bool
     return undefined;
   });
   const connect = vi.fn(() => {
-    const listeners = new Set<(msg: unknown) => void>();
-    const disconnectListeners = new Set<() => void>();
-    const port = {
-      name: "asr-decode",
-      posted: [] as unknown[],
-      postMessage: vi.fn((msg: unknown) => port.posted.push(msg)),
-      onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
-      onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
-      disconnect: vi.fn(),
-      _emit: (msg: unknown) => listeners.forEach((fn) => fn(msg)),
-      _emitDisconnect: () => disconnectListeners.forEach((fn) => fn())
-    };
+    const port = createMockProbePort();
     connections.push(port);
     return port;
   });

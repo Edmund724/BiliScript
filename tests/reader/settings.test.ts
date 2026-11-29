@@ -547,7 +547,7 @@ describe("主题：只剩明暗一轴", () => {
   it("设置抽屉：文摘排版滑块与重置键渲染、滑动即时预览与重置恢复", async () => {
     transitionReaderShell("open");
 
-    const sentMessages: any[] = [];
+    const sentMessages: Array<({ type?: string } & Record<string, unknown>) | undefined> = [];
     chromeStub.runtime.sendMessage.mockImplementation((message, callback) => {
       sentMessages.push(message);
       if (message?.type === "get-settings") {
@@ -577,7 +577,7 @@ describe("主题：只剩明暗一轴", () => {
     const panel = await import("../../extension/ui/settings-panel.js");
     panel.renderReaderSettingsPanel();
     await vi.waitFor(() => {
-      expect(sentMessages.map((m: any) => m.type)).toContain("search-providers-list");
+      expect(sentMessages.map((m) => m?.type)).toContain("search-providers-list");
     });
 
     const fontSlider = document.getElementById("readerFontSizeScale") as HTMLInputElement;

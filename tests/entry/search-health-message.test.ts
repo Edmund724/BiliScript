@@ -125,15 +125,15 @@ async function importBackground(): Promise<Listener> {
   return vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0] as Listener;
 }
 
-function callHandler(listener: Listener, message: unknown): Promise<any> {
+function callHandler(listener: Listener, message: unknown): Promise<unknown> {
   return new Promise((resolve) => {
     listener(message, TAB_SENDER, (resp) => resolve(resp));
     setTimeout(() => resolve(undefined), 50);
   });
 }
 
-function recordHealth(listener: Listener, message: SearchHealthMessage): Promise<SearchHealthResponse> {
-  return callHandler(listener, message) as Promise<SearchHealthResponse>;
+async function recordHealth(listener: Listener, message: SearchHealthMessage): Promise<SearchHealthResponse> {
+  return (await callHandler(listener, message)) as SearchHealthResponse;
 }
 
 async function resolveProvider(

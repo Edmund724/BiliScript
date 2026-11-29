@@ -104,8 +104,13 @@ beforeEach(() => {
   resetModuleState();
   document.body.innerHTML = "";
   vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
-    (message: any, callback?: (res: unknown) => void) => {
-      if (message?.type === "resolve-subtitle-translate-provider") {
+    (message: unknown, callback?: (res: unknown) => void) => {
+      if (
+        typeof message === "object" &&
+        message !== null &&
+        "type" in message &&
+        message.type === "resolve-subtitle-translate-provider"
+      ) {
         callback?.({
           ok: true,
           provider: {

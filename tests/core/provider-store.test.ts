@@ -2,17 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createProviderStore } from "../../extension/core/provider-store.js";
 
-let syncStorage: Record<string, any>;
-let localStorage: Record<string, any>;
+let syncStorage: Record<string, unknown>;
+let localStorage: Record<string, unknown>;
 
-function normalizeProvider(item: any) {
+function normalizeProvider(item: unknown) {
   if (!item || typeof item !== "object") return null;
-  const id = String(item.id || "").trim();
+  const rec = item as Record<string, unknown>;
+  const id = String(rec.id || "").trim();
   if (!id) return null;
   return {
     id,
-    name: String(item.name || "").trim(),
-    model: String(item.model || "").trim()
+    name: String(rec.name || "").trim(),
+    model: String(rec.model || "").trim()
   };
 }
 
@@ -35,9 +36,12 @@ beforeEach(() => {
       sync: {
         ...globalThis.chrome.storage.sync,
         get: vi.fn(async (keys: unknown) => {
-          const out: Record<string, any> = {};
+          const out: Record<string, unknown> = {};
           const names = Array.isArray(keys) ? keys : [keys];
-          for (const k of names) out[k] = syncStorage[k];
+          for (const k of names) {
+            const key = String(k);
+            out[key] = syncStorage[key];
+          }
           return out;
         }),
         set: vi.fn(async (obj) => { Object.assign(syncStorage, obj); })
@@ -45,9 +49,12 @@ beforeEach(() => {
       local: {
         ...globalThis.chrome.storage.local,
         get: vi.fn(async (keys: unknown) => {
-          const out: Record<string, any> = {};
+          const out: Record<string, unknown> = {};
           const names = Array.isArray(keys) ? keys : [keys];
-          for (const k of names) out[k] = localStorage[k];
+          for (const k of names) {
+            const key = String(k);
+            out[key] = localStorage[key];
+          }
           return out;
         }),
         set: vi.fn(async (obj) => { Object.assign(localStorage, obj); })
@@ -78,7 +85,7 @@ describe("loadProviders / saveProviders 往返", () => {
     expect(localStorage.testProviderKeys).toEqual({ p1: "secret-1", p2: "secret-2" });
     expect(JSON.stringify(syncStorage.testProviders)).not.toContain("secret-1");
     expect(JSON.stringify(syncStorage.testProviders)).not.toContain("secret-2");
-    expect(syncStorage.testProviders[0]).not.toHaveProperty("apiKey");
+    expect((syncStorage.testProviders as unknown[])[0]).not.toHaveProperty("apiKey");
 
     const list = await store.loadProviders();
     expect(list).toEqual([

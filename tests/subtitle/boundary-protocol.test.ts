@@ -15,6 +15,8 @@ import {
 import type { SubtitleTranslateProviderResolution } from "../../extension/ai/subtitle-translate-config.js";
 import type { AtomicSubtitleEvent } from "../../extension/subtitle/segmentation.js";
 
+type ChatCompletionFn = NonNullable<Parameters<typeof translateSubtitleTrack>[0]["chatCompletionFn"]>;
+
 const TEST_PROVIDER_RESOLUTION: SubtitleTranslateProviderResolution = {
   provider: {
     id: "test-provider",
@@ -182,7 +184,7 @@ describe("takeContinuousCuePrefix & mapBoundaryGroupsToCues：连续无跳号校
 describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () => {
   it("初次只返回 0..5（共 8 个事件）时自动触发 1 次 Tail Retry 补齐 6..7，且首尾时间轴误差严格为 0", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<ChatCompletionFn>()
       .mockResolvedValueOnce(
         JSON.stringify({
           groups: [
@@ -206,11 +208,11 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
       targetLang: "zh",
       mode: "boundary-v3",
       providerResolution: TEST_PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(2);
-    const retryUserContent = mockChatCompletion.mock.calls[1][0].messages[1].content;
+    const retryUserContent = String(mockChatCompletion.mock.calls[1][0].messages[1].content);
     expect(JSON.parse(retryUserContent)).toEqual([
       { id: "0", text: "Even tail", pauseMs: 60 },
       { id: "1", text: "fragments matter." }
@@ -238,7 +240,7 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
 
   it("初次覆盖 0..5、Tail Retry 仍缺 7 时，不再无限重试 boundary-v3，仅对残余 7 局部降级规则合并并补译", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<ChatCompletionFn>()
       .mockResolvedValueOnce(
         JSON.stringify({
           groups: [
@@ -263,11 +265,11 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
       targetLang: "zh",
       mode: "boundary-v3",
       providerResolution: TEST_PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(3);
-    const fallbackUserContent = mockChatCompletion.mock.calls[2][0].messages[1].content;
+    const fallbackUserContent = String(mockChatCompletion.mock.calls[2][0].messages[1].content);
     expect(JSON.parse(fallbackUserContent)).toEqual([{ id: "0", text: "fragments matter." }]);
 
     expect(result.items).toEqual([
@@ -288,7 +290,7 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
 
   it("Tail Retry 返回无法解析内容时，尾部多事件残余切片 6..7 经 mergeSubtitlesByRule 合并为单句并补译", async () => {
     const mockChatCompletion = vi
-      .fn()
+      .fn<ChatCompletionFn>()
       .mockResolvedValueOnce(
         JSON.stringify({
           groups: [
@@ -309,11 +311,11 @@ describe("Tail Retry 与 finalizeAiCues 四重容错闭环端到端验证", () =
       targetLang: "zh",
       mode: "boundary-v3",
       providerResolution: TEST_PROVIDER_RESOLUTION,
-      chatCompletionFn: mockChatCompletion as any
+      chatCompletionFn: mockChatCompletion
     });
 
     expect(mockChatCompletion).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(mockChatCompletion.mock.calls[2][0].messages[1].content)).toEqual([
+    expect(JSON.parse(String(mockChatCompletion.mock.calls[2][0].messages[1].content))).toEqual([
       { id: "0", text: "Even tail fragments matter." }
     ]);
     expect(result.items[2]).toEqual({

@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import type { TestAiConnectionResult } from "../../extension/ai/provider-test.js";
 
-type SentMessage = { type: string } & Record<string, any>;
+type SentMessage = {
+  type: string;
+  providers?: Array<Record<string, unknown>>;
+} & Record<string, unknown>;
 type MessageResponder = (message: SentMessage) => unknown;
 type SendMessageStub = ReturnType<typeof vi.fn>;
 
@@ -144,7 +147,7 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
 
     const saveMessage = sent.find((message) => message.type === "ai-providers-save")!;
     expect(saveMessage.providers).toHaveLength(1);
-    expect(saveMessage.providers[0]).toMatchObject({
+    expect(saveMessage.providers?.[0]).toMatchObject({
       presetId: "custom",
       name: "自定义",
       baseUrl: "https://api.example.com/v1",
@@ -153,7 +156,7 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
       enabled: true,
       apiKey: "sk-test"
     });
-    expect(saveMessage.providers[0].id).toMatch(/^p_/);
+    expect(saveMessage.providers?.[0]?.id).toMatch(/^p_/);
 
     expect(editorGone()).toBe(true);
     expect(host.querySelectorAll("#aiProvidersList .ai-provider-row")).toHaveLength(1);
@@ -181,14 +184,14 @@ describe("provider-editor：新增保存链（拍板 Q2/Q4）", () => {
     });
 
     const saveMessage = sent.find((message) => message.type === "asr-providers-save")!;
-    expect(saveMessage.providers[0]).toMatchObject({
+    expect(saveMessage.providers?.[0]).toMatchObject({
       presetId: "siliconflow-sensevoice",
       type: "openai-transcriptions",
       name: "SiliconFlow 硅基流动",
       baseUrl: "https://asr.example.com/v1",
       model: "whisper-1"
     });
-    const newId = saveMessage.providers[0].id;
+    const newId = saveMessage.providers?.[0]?.id;
     expect(newId).toMatch(/^asr_/);
     expect(editorGone()).toBe(true);
     expect(host.querySelectorAll("#asrProvidersList .asr-provider-row")).toHaveLength(1);
@@ -291,7 +294,7 @@ describe("provider-editor：编辑预填与 upsert 替换（拍板 Q3）", () =>
 
     const saveMessage = sent.find((message) => message.type === "ai-providers-save")!;
     expect(saveMessage.providers).toHaveLength(1);
-    expect(saveMessage.providers[0]).toMatchObject({ id: "p1", name: "我的端点", models: ["gpt-4", "gpt-4o"], baseUrl: "https://api.example.com/v1" });
+    expect(saveMessage.providers?.[0]).toMatchObject({ id: "p1", name: "我的端点", models: ["gpt-4", "gpt-4o"], baseUrl: "https://api.example.com/v1" });
     expect(editorGone()).toBe(true);
   });
 
@@ -309,7 +312,7 @@ describe("provider-editor：编辑预填与 upsert 替换（拍板 Q3）", () =>
     await waitForFast(() => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].name).toBe("自定义");
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.name).toBe("自定义");
   });
 });
 
@@ -335,7 +338,7 @@ describe("provider-editor：协议下拉（multi-protocol-ai 设置 UI 章）", 
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
       expect(editorGone()).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].protocol).toBe("openai");
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.protocol).toBe("openai");
   });
 
   it("存量记录缺 protocol 字段：编辑显示「OpenAI」（无提示），保存回写显式值", async () => {
@@ -354,7 +357,7 @@ describe("provider-editor：协议下拉（multi-protocol-ai 设置 UI 章）", 
     await waitForFast(() => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].protocol).toBe("openai");
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.protocol).toBe("openai");
   });
 
   it("编辑 anthropic 记录：预填选中；限制点小字两协议都不露出（文案已删）", async () => {
@@ -481,7 +484,7 @@ describe("provider-editor：协议下拉（multi-protocol-ai 设置 UI 章）", 
     await waitForFast(() => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].protocol).toBe("anthropic");
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.protocol).toBe("anthropic");
   });
 
   it("编辑 DeepSeek 记录（protocol=anthropic，baseUrl /anthropic）→ 切回 openai 联动 /v1（该预设协议端点）", async () => {
@@ -711,7 +714,7 @@ describe("provider-editor：模型目录草稿语义（拍板 Q10/Q7/Q13）", ()
     await waitForFast(() => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].models).toEqual(["gpt-4o-mini"]);
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.models).toEqual(["gpt-4o-mini"]);
   });
 
   it("空目录合法：0 行保存落盘 models: []（Q13）", async () => {
@@ -728,7 +731,7 @@ describe("provider-editor：模型目录草稿语义（拍板 Q10/Q7/Q13）", ()
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
       expect(editorGone()).toBe(true);
     });
-    expect(sent.find((message) => message.type === "ai-providers-save")!.providers[0].models).toEqual([]);
+    expect(sent.find((message) => message.type === "ai-providers-save")?.providers?.[0]?.models).toEqual([]);
     expect(editorGone()).toBe(true);
   });
 });
@@ -1629,7 +1632,7 @@ describe("provider-editor：draft 投影语义（候选 4 片 3）", () => {
       expect(sent.some((message) => message.type === "ai-providers-save")).toBe(true);
     });
     const saveMessage = sent.find((message) => message.type === "ai-providers-save")!;
-    expect(saveMessage.providers[0].baseUrl).toBe("https://api.example.com/v1");
+    expect(saveMessage.providers?.[0]?.baseUrl).toBe("https://api.example.com/v1");
   });
 
   it("裸写 DOM 不产生 dirty：取消直关，不弹确认弹层", async () => {

@@ -267,6 +267,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       togglePlayerInterpretMenu: vi.fn()
     }));
     const { state } = await import("../../extension/core/state.js");
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
     const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
     const {
       startEnhancedSubtitleControl,
@@ -287,9 +288,10 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
         </div>
       `;
       state.setSettings({
+        ...DEFAULT_SETTINGS,
         enablePlayerAiQuickAction: true,
         enableEnhancedPlayerSubtitles: true
-      } as any);
+      });
       schedulePlayerAiQuickActionSync(0);
       startEnhancedSubtitleControl();
       await vi.advanceTimersByTimeAsync(20);
@@ -403,12 +405,13 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
   it("Firefox 下清空历史确认弹窗仅在存在伴看记录时提及伴看，Chromium 保持完整文案", async () => {
     const { createConversationStore } = await import("../../extension/chat/conversation-store.js");
     const { setSavedConversations } = await import("../../extension/chat/chat-state.js");
+    type ConversationSummaryInput = import("../../extension/chat/conversation-types.js").ConversationSummaryInput;
     const runClearAllPrompt = async (
       scheme: "moz-extension" | "chrome-extension",
-      history: Array<Record<string, unknown>>
+      history: readonly ConversationSummaryInput[]
     ): Promise<string> => {
       stubRuntimeScheme(scheme);
-      setSavedConversations(history as any);
+      setSavedConversations(history);
       let seenMessage = "";
       const store = createConversationStore({
         loadContextState: async () => true,
@@ -425,9 +428,42 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
       return seenMessage;
     };
 
-    const plainHistory = [{ id: "c1", title: "普通对话", messages: [{ role: "user", content: "hi" }] }];
-    const liveHistory = [
-      { id: "c2", title: "伴看会话", kind: "live-text-tool", messages: [], records: [] }
+    const plainHistory: ConversationSummaryInput[] = [
+      {
+        id: "c1",
+        kind: "chat",
+        title: "普通对话",
+        contextKey: "video:BV1test|1",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        createdAt: 1,
+        updatedAt: 1,
+        contextRef: null,
+        messages: [{ role: "user", content: "hi" }]
+      }
+    ];
+    const liveHistory: ConversationSummaryInput[] = [
+      {
+        id: "c2",
+        kind: "live-text-tool",
+        title: "伴看会话",
+        contextKey: "video:BV1test|1",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        createdAt: 1,
+        updatedAt: 1,
+        contextRef: {
+          bvid: "BV1test",
+          cid: "1",
+          pageIndex: 1,
+          title: "测试视频",
+          url: "https://www.bilibili.com/video/BV1test"
+        },
+        messages: [],
+        records: []
+      }
     ];
 
     expect(await runClearAllPrompt("moz-extension", plainHistory)).toBe("确定要清空全部历史记录吗？");
