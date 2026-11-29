@@ -157,7 +157,7 @@ beforeEach(async () => {
   installSendMessageHost({
     "get-settings": () => ({ ok: true, settings: Object.fromEntries(storageHost.syncMap.entries()) }),
     "subtitle-cache": () => ({ handled: false }),
-    "asr-providers-list": () => ({ providers: configuredProviders }),
+    "asr-providers-list": () => ({ ok: true, providers: configuredProviders }),
     "offload-task": () => ({ ok: true, ruleId: 1 }),
     "biliscript-subtitle-status": () => ({ ok: true }),
     "fetch-json": (message: unknown) => {

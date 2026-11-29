@@ -954,7 +954,7 @@ describe("单源模型归一与 boundary-v3 分块 L1 章节上下文注入", ()
 
     try {
       clearChromeTranslatorCache();
-      const mockChat = vi.fn();
+      const mockChat = vi.fn<typeof chatCompletion>();
       const result = await translateSubtitleTrack({
         items: [],
         events: [
@@ -964,7 +964,7 @@ describe("单源模型归一与 boundary-v3 分块 L1 章节上下文注入", ()
         sourceLang: "en",
         targetLang: "zh",
         providerResolution: createChromeTranslatorResolution(),
-        chatCompletionFn: mockChat as any
+        chatCompletionFn: mockChat
       });
 
       expect(mockChat).not.toHaveBeenCalled();
