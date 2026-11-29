@@ -46,24 +46,24 @@ function smartOptions(overrides: Record<string, unknown> = {}) {
 
 describe("链装配：付费候选过滤（GLOSSARY「付费平台」）", () => {
   it("智能链：开关关 → paid 候选跳过（即便有 Key）", () => {
-    const resolved = resolveSearchChain(
-      [DEEPSEEK_RECORD, TAVILY_RECORD],
-      {},
-      "__smart__",
-      SEARCH_PROVIDER_PRESETS,
-      smartOptions({ allowPaid: false, paidKeys: { deepseek: "sk-deepseek" } })
-    );
+    const resolved = resolveSearchChain({
+      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      keys: {},
+      activeId: "__smart__",
+      presets: SEARCH_PROVIDER_PRESETS,
+      ...smartOptions({ allowPaid: false, paidKeys: { deepseek: "sk-deepseek" } })
+    });
     expect(resolved.chain.map((c) => c.provider.presetId)).toEqual(["tavily"]);
   });
 
   it("智能链：开关开 + 有 Key → paid 入链，且默认序排末位", () => {
-    const resolved = resolveSearchChain(
-      [DEEPSEEK_RECORD, TAVILY_RECORD],
-      {},
-      "__smart__",
-      SEARCH_PROVIDER_PRESETS,
-      smartOptions({ allowPaid: true, paidKeys: { deepseek: "sk-deepseek" } })
-    );
+    const resolved = resolveSearchChain({
+      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      keys: {},
+      activeId: "__smart__",
+      presets: SEARCH_PROVIDER_PRESETS,
+      ...smartOptions({ allowPaid: true, paidKeys: { deepseek: "sk-deepseek" } })
+    });
     expect(resolved.chain.map((c) => c.provider.presetId)).toEqual(["tavily", "deepseek"]);
     const deepseek = resolved.chain[1];
     expect(deepseek.provider.access).toBe("paid");
@@ -71,36 +71,46 @@ describe("链装配：付费候选过滤（GLOSSARY「付费平台」）", () =>
   });
 
   it("智能链：开关开但无 Key（凭据引用解析产物为空）→ 跳过（同 free-quota 无 Key 口径）", () => {
-    const resolved = resolveSearchChain(
-      [DEEPSEEK_RECORD],
-      {},
-      "__smart__",
-      SEARCH_PROVIDER_PRESETS,
-      smartOptions({ allowPaid: true, paidKeys: { deepseek: "" } })
-    );
+    const resolved = resolveSearchChain({
+      providers: [DEEPSEEK_RECORD],
+      keys: {},
+      activeId: "__smart__",
+      presets: SEARCH_PROVIDER_PRESETS,
+      ...smartOptions({ allowPaid: true, paidKeys: { deepseek: "" } })
+    });
     expect(resolved.chain).toEqual([]);
   });
 
   it("单选：付费平台不受开关限制（单选本身是显式付费意图），有 Key 即独苗链", () => {
-    const resolved = resolveSearchChain(
-      [DEEPSEEK_RECORD, TAVILY_RECORD],
-      {},
-      "search_deepseek",
-      SEARCH_PROVIDER_PRESETS,
-      { mode: "single", order: [], cooldownUntil: {}, now: 0, allowPaid: false, paidKeys: { deepseek: "sk-deepseek" } }
-    );
+    const resolved = resolveSearchChain({
+      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      keys: {},
+      activeId: "search_deepseek",
+      presets: SEARCH_PROVIDER_PRESETS,
+      mode: "single",
+      order: [],
+      cooldownUntil: {},
+      now: 0,
+      allowPaid: false,
+      paidKeys: { deepseek: "sk-deepseek" }
+    });
     expect(resolved.chain).toHaveLength(1);
     expect(resolved.chain[0].provider.presetId).toBe("deepseek");
   });
 
   it("单选：无 Key 仍是空链（走既有「未配置」路径）", () => {
-    const resolved = resolveSearchChain(
-      [DEEPSEEK_RECORD],
-      {},
-      "search_deepseek",
-      SEARCH_PROVIDER_PRESETS,
-      { mode: "single", order: [], cooldownUntil: {}, now: 0, allowPaid: true, paidKeys: { deepseek: "" } }
-    );
+    const resolved = resolveSearchChain({
+      providers: [DEEPSEEK_RECORD],
+      keys: {},
+      activeId: "search_deepseek",
+      presets: SEARCH_PROVIDER_PRESETS,
+      mode: "single",
+      order: [],
+      cooldownUntil: {},
+      now: 0,
+      allowPaid: true,
+      paidKeys: { deepseek: "" }
+    });
     expect(resolved.chain).toEqual([]);
   });
 });

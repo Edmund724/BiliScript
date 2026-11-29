@@ -66,6 +66,10 @@ export function subtitleSourceKey(identity: TrackIdentity): string {
       return trackIdComponent(translatedTrackId(identity.targetLang));
     case "track-translated":
       return trackTranslatedSlotId(identity.sourceKey, identity.targetLang);
+    default: {
+      const _exhaustive: never = identity;
+      throw new Error(`Unsupported track identity: ${String(_exhaustive)}`);
+    }
   }
 }
 

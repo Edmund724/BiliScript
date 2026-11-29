@@ -59,11 +59,11 @@ afterEach(() => {
 });
 
 function fail(current: SearchProviderHealth | undefined, now: number, latencyMs = 10): SearchProviderHealth {
-  return applySearchAttempt(current, false, latencyMs, now);
+  return applySearchAttempt({ current, ok: false, latencyMs, now });
 }
 
 function pass(current: SearchProviderHealth | undefined, now: number, latencyMs = 10): SearchProviderHealth {
-  return applySearchAttempt(current, true, latencyMs, now);
+  return applySearchAttempt({ current, ok: true, latencyMs, now });
 }
 
 function trigger(current: SearchProviderHealth | undefined, now: number): SearchProviderHealth {
@@ -84,7 +84,7 @@ describe("applySearchAttempt 滑窗与连败边界（§10 第 71、69 行）", (
   it("25 次记账 → 只留最近 20 条（旧 → 新，溢出丢头部）", () => {
     let health: SearchProviderHealth | undefined;
     for (let index = 0; index < 25; index += 1) {
-      health = applySearchAttempt(health, index % 2 === 0, index, T0 + index);
+      health = applySearchAttempt({ current: health, ok: index % 2 === 0, latencyMs: index, now: T0 + index });
     }
 
     expect(health!.attempts).toHaveLength(SEARCH_HEALTH_WINDOW);
@@ -113,8 +113,8 @@ describe("applySearchAttempt 滑窗与连败边界（§10 第 71、69 行）", (
   });
 
   it("延迟脏值（非有限 / 负数）归 0", () => {
-    const health = applySearchAttempt(undefined, false, Number.NaN, T0);
-    const negative = applySearchAttempt(health, false, -5, T0 + 1);
+    const health = applySearchAttempt({ current: undefined, ok: false, latencyMs: Number.NaN, now: T0 });
+    const negative = applySearchAttempt({ current: health, ok: false, latencyMs: -5, now: T0 + 1 });
 
     expect(health.attempts).toEqual([{ ok: false, latencyMs: 0 }]);
     expect(negative.attempts[1]).toEqual({ ok: false, latencyMs: 0 });
@@ -259,8 +259,8 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
   it("记账落 chrome.storage.local 单键、按 presetId 聚合、条目只含 ok 与延迟", async () => {
     stubLocalStorage();
 
-    await recordSearchAttempt("tavily", true, 42, T0);
-    await recordSearchAttempt("tavily", false, 7, T0 + 1);
+    await recordSearchAttempt({ presetId: "tavily", ok: true, latencyMs: 42, now: T0 });
+    await recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 7, now: T0 + 1 });
 
     expect(Object.keys(localFixture)).toEqual([SEARCH_HEALTH_KEY]);
     const stored = localFixture[SEARCH_HEALTH_KEY] as Record<string, { attempts: unknown[] }>;
@@ -275,9 +275,9 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
   it("引擎级聚合：同一 presetId 的多次尝试落同一个 key（与记录 id 无关）", async () => {
     stubLocalStorage();
 
-    await recordSearchAttempt("firecrawl", false, 1, T0);
-    await recordSearchAttempt("firecrawl", false, 1, T0 + 1);
-    await recordSearchAttempt("firecrawl", false, 1, T0 + 2);
+    await recordSearchAttempt({ presetId: "firecrawl", ok: false, latencyMs: 1, now: T0 });
+    await recordSearchAttempt({ presetId: "firecrawl", ok: false, latencyMs: 1, now: T0 + 1 });
+    await recordSearchAttempt({ presetId: "firecrawl", ok: false, latencyMs: 1, now: T0 + 2 });
 
     const stored = localFixture[SEARCH_HEALTH_KEY] as Record<string, SearchProviderHealth>;
     expect(Object.keys(stored)).toEqual(["firecrawl"]);
@@ -290,9 +290,9 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
     vi.setSystemTime(T0);
     stubLocalStorage();
 
-    await recordSearchAttempt("tavily", false, 1);
-    await recordSearchAttempt("tavily", false, 1);
-    await recordSearchAttempt("tavily", false, 1);
+    await recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1 });
+    await recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1 });
+    await recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1 });
 
     const stored = localFixture[SEARCH_HEALTH_KEY] as Record<string, SearchProviderHealth>;
     expect(stored.tavily.cooldownUntil).toBe(T0 + 5 * MINUTE);
@@ -314,14 +314,14 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
   it("写失败（storage.set 抛）→ 静默 no-op，不抛", async () => {
     stubLocalStorage({ set: vi.fn(async () => Promise.reject(new Error("quota exceeded"))) });
 
-    await expect(recordSearchAttempt("tavily", false, 1, T0)).resolves.toBeUndefined();
+    await expect(recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 })).resolves.toBeUndefined();
   });
 
   it("空 / 空白 presetId 与消息边界脏载荷（ok 非布尔 / 缺省字段）→ 不写盘", async () => {
     stubLocalStorage();
 
-    await recordSearchAttempt("", true, 1, T0);
-    await recordSearchAttempt("   ", true, 1, T0);
+    await recordSearchAttempt({ presetId: "", ok: true, latencyMs: 1, now: T0 });
+    await recordSearchAttempt({ presetId: "   ", ok: true, latencyMs: 1, now: T0 });
 
     const handler = createSearchHealthHandler();
     const invoke = (payload: unknown): Promise<SearchHealthResponse> =>
@@ -339,9 +339,9 @@ describe("search-health 薄 storage 层（§12.4 第 6–7、10 条）", () => {
   it("SW 冷启动：模块零内存态，重新 import 后账仍在 storage 里（冷却不丢）", async () => {
     stubLocalStorage();
     const first = await import("../../extension/search/search-health.js");
-    await first.recordSearchAttempt("tavily", false, 1, T0);
-    await first.recordSearchAttempt("tavily", false, 1, T0 + 1);
-    await first.recordSearchAttempt("tavily", false, 1, T0 + 2);
+    await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 });
+    await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 + 1 });
+    await first.recordSearchAttempt({ presetId: "tavily", ok: false, latencyMs: 1, now: T0 + 2 });
 
     vi.resetModules();
     const restarted = await import("../../extension/search/search-health.js");

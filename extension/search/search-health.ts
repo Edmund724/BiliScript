@@ -37,42 +37,33 @@ function normalizeUntil(value: unknown): number {
   return until > 0 ? until : 0;
 }
 
-interface RawSearchAttempt {
-  ok?: unknown;
-  latencyMs?: unknown;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function normalizeAttempt(value: unknown): SearchAttempt | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const attempt = value as RawSearchAttempt;
-  return { ok: attempt.ok === true, latencyMs: clampNonNegativeFinite(finiteNumber(attempt.latencyMs, 0)) };
+  if (!isRecord(value)) return null;
+  return { ok: value.ok === true, latencyMs: clampNonNegativeFinite(finiteNumber(value.latencyMs, 0)) };
 }
 
 export function normalizeSearchHealth(entry: unknown): SearchProviderHealth | null {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
-  const raw = entry as {
-    attempts?: unknown;
-    consecutiveFailures?: unknown;
-    cooldownLevel?: unknown;
-    cooldownUntil?: unknown;
-  };
-  if (!Array.isArray(raw.attempts)) return null;
-  const attempts = raw.attempts
+  if (!isRecord(entry) || !Array.isArray(entry.attempts)) return null;
+  const attempts = entry.attempts
     .map(normalizeAttempt)
     .filter((attempt): attempt is SearchAttempt => attempt !== null)
     .slice(-SEARCH_HEALTH_WINDOW);
   return {
     attempts,
-    consecutiveFailures: normalizeCount(raw.consecutiveFailures),
-    cooldownLevel: normalizeCount(raw.cooldownLevel),
-    cooldownUntil: normalizeUntil(raw.cooldownUntil)
+    consecutiveFailures: normalizeCount(entry.consecutiveFailures),
+    cooldownLevel: normalizeCount(entry.cooldownLevel),
+    cooldownUntil: normalizeUntil(entry.cooldownUntil)
   };
 }
 
 export function normalizeSearchHealthMap(raw: unknown): SearchHealthMap {
   const map: SearchHealthMap = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return map;
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  if (!isRecord(raw)) return map;
+  for (const [key, value] of Object.entries(raw)) {
     const presetId = key.trim();
     if (!presetId) continue;
     const entry = normalizeSearchHealth(value);
@@ -81,12 +72,19 @@ export function normalizeSearchHealthMap(raw: unknown): SearchHealthMap {
   return map;
 }
 
-export function applySearchAttempt(
-  current: SearchProviderHealth | null | undefined,
-  ok: boolean,
-  latencyMs: number,
-  now: number
-): SearchProviderHealth {
+export interface ApplySearchAttemptInput {
+  current: SearchProviderHealth | null | undefined;
+  ok: boolean;
+  latencyMs: number;
+  now: number;
+}
+
+export function applySearchAttempt({
+  current,
+  ok,
+  latencyMs,
+  now
+}: ApplySearchAttemptInput): SearchProviderHealth {
   const attempts = [
     ...(current?.attempts ?? []),
     { ok, latencyMs: clampNonNegativeFinite(latencyMs) }
@@ -123,26 +121,33 @@ export function cooldownUntilByPresetId(
 
 export async function readSearchHealth(): Promise<SearchHealthMap> {
   try {
-    const raw = (await chrome.storage.local.get(SEARCH_HEALTH_KEY)) as Record<string, unknown> | null | undefined;
+    const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);
     return normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);
   } catch {
     return {};
   }
 }
 
-export async function recordSearchAttempt(
-  presetId: string,
-  ok: boolean,
-  latencyMs: number,
-  now?: number
-): Promise<void> {
+export interface RecordSearchAttemptInput {
+  presetId: string;
+  ok: boolean;
+  latencyMs: number;
+  now?: number;
+}
+
+export async function recordSearchAttempt({
+  presetId,
+  ok,
+  latencyMs,
+  now
+}: RecordSearchAttemptInput): Promise<void> {
   const id = presetId.trim();
   if (!id) return;
   const at = now !== undefined && Number.isFinite(now) ? now : Date.now();
   try {
-    const raw = (await chrome.storage.local.get(SEARCH_HEALTH_KEY)) as Record<string, unknown> | null | undefined;
+    const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);
     const map = normalizeSearchHealthMap(raw?.[SEARCH_HEALTH_KEY]);
-    map[id] = applySearchAttempt(map[id], ok, latencyMs, at);
+    map[id] = applySearchAttempt({ current: map[id], ok, latencyMs, now: at });
     await chrome.storage.local.set({ [SEARCH_HEALTH_KEY]: map });
   } catch {
   }

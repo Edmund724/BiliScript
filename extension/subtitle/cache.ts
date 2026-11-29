@@ -179,7 +179,7 @@ export interface TranslationSignatureInput {
   protocolVersion?: unknown;
   targetLang?: unknown;
   customPrompt?: unknown;
-  glossary?: unknown;
+  glossary?: SubtitleGlossaryInput | null;
   matchedGlossary?: readonly TranslationSignatureGlossaryEntry[];
   sourceText?: unknown;
   [key: string]: unknown;
@@ -187,9 +187,9 @@ export interface TranslationSignatureInput {
 
 function resolveMatchedGlossaryForSignature(input: TranslationSignatureInput): SubtitleGlossaryEntry[] {
   if (Array.isArray(input.matchedGlossary)) {
-    return parseSubtitleGlossary(input.matchedGlossary as SubtitleGlossaryInput);
+    return parseSubtitleGlossary(input.matchedGlossary);
   }
-  const entries = parseSubtitleGlossary(input.glossary as SubtitleGlossaryInput | null | undefined);
+  const entries = parseSubtitleGlossary(input.glossary);
   if (entries.length === 0) {
     return [];
   }
@@ -237,7 +237,7 @@ async function wrapStoreWrite(
     }
     return { ok: false, error: err };
   } catch (error) {
-    const err = new CacheWriteError((error as Error)?.message || String(error), error);
+    const err = new CacheWriteError(error instanceof Error && error.message ? error.message : String(error), error);
     if (logFailure) {
       logError(logFailure.message, { ...logFailure.meta, error: err.message });
     }
@@ -795,8 +795,12 @@ async function readLegacyChromeStorageEntry(cacheKey: string): Promise<SubtitleB
   }
   try {
     const result = await chrome.storage.local.get(cacheKey);
-    const cached = result?.[cacheKey] as { body?: SubtitleBodyItem[] } | undefined;
-    return Array.isArray(cached?.body) ? cached.body : null;
+    const cached = result?.[cacheKey];
+    if (!cached || typeof cached !== "object" || !("body" in cached) || !Array.isArray(cached.body)) {
+      return null;
+    }
+    const items = sanitizeMonolingualItems(cached.body);
+    return items.length > 0 ? items : null;
   } catch {
     return null;
   }
@@ -905,8 +909,8 @@ async function isLegacyLocalStorageMigrated(): Promise<boolean> {
     if (shouldRouteViaBackground()) {
       if (!globalThis.chrome?.storage?.local) return false;
       const marker = await chrome.storage.local.get(LEGACY_LOCAL_MIGRATION_DONE_META_KEY);
-      const done = marker?.[LEGACY_LOCAL_MIGRATION_DONE_META_KEY] as { version?: unknown } | undefined;
-      return Boolean(done && Number(done.version) >= 2);
+      const done = marker?.[LEGACY_LOCAL_MIGRATION_DONE_META_KEY];
+      return Boolean(done && typeof done === "object" && "version" in done && Number(done.version) >= 2);
     }
     const done = await resolveActiveStore().getStoreMeta<{ version?: unknown }>(
       LEGACY_LOCAL_MIGRATION_DONE_META_KEY
@@ -1102,7 +1106,7 @@ export async function findCachedAsrSubtitleTrack({
       const parsed = parseSubtitleCacheKey(preferredCacheKey);
       const trackKey = parsed && parsed.kind === "raw" ? parsed.trackKey : "";
       return {
-        body: preferredBody as SubtitleBodyItem[],
+        body: preferredBody,
         lang: extractAsrLangFromTrackKey(trackKey),
         trackKey,
         cacheKey: preferredCacheKey
@@ -1156,7 +1160,7 @@ export async function findCachedAsrSubtitleTrack({
           const parsed = parseSubtitleCacheKey(legacyKey);
           const trackKey = parsed && parsed.kind === "raw" ? parsed.trackKey : "";
           return {
-            body: migrated as SubtitleBodyItem[],
+            body: migrated,
             lang: extractAsrLangFromTrackKey(trackKey),
             trackKey,
             cacheKey: legacyKey

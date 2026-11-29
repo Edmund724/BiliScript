@@ -1,9 +1,19 @@
-export interface DurationValidationResult {
-  ok: boolean;
-  reason: string;
-  videoDuration: number;
-  maxTo: number;
-}
+export type DurationValidationOkReason = "ok" | "skip-no-video-duration";
+export type DurationValidationFailReason = "empty" | "too-long" | "too-short";
+
+export type DurationValidationResult =
+  | {
+      ok: true;
+      reason: DurationValidationOkReason;
+      videoDuration: number;
+      maxTo: number;
+    }
+  | {
+      ok: false;
+      reason: DurationValidationFailReason;
+      videoDuration: number;
+      maxTo: number;
+    };
 
 export function validateSubtitleByDuration(body: unknown[], videoDuration: unknown): DurationValidationResult {
   const duration = Number(videoDuration || 0);
@@ -13,8 +23,11 @@ export function validateSubtitleByDuration(body: unknown[], videoDuration: unkno
 
   let maxTo = 0;
   for (const item of body) {
-    const to = Number((item as { to?: unknown }).to);
-    const from = Number((item as { from?: unknown }).from);
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const to = "to" in item ? Number(item.to) : NaN;
+    const from = "from" in item ? Number(item.from) : NaN;
     if (Number.isFinite(to) && to > maxTo) {
       maxTo = to;
     }

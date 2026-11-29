@@ -260,15 +260,56 @@ function normalizeHistoricalFrameRequest(
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isAgentBridgeFrame(value: unknown): value is AgentBridgeFramesResult["frames"][number] {
+  return (
+    isRecord(value) &&
+    typeof value.data === "string" &&
+    typeof value.targetTime === "number" &&
+    typeof value.currentTime === "number" &&
+    (value.anchorTime === undefined || typeof value.anchorTime === "number")
+  );
+}
+
+function isAgentBridgeFramesResult(value: unknown): value is AgentBridgeFramesResult {
+  return (
+    isRecord(value) &&
+    typeof value.bvid === "string" &&
+    typeof value.cid === "string" &&
+    Array.isArray(value.frames) &&
+    value.frames.every(isAgentBridgeFrame)
+  );
+}
+
+function parseOffscreenFrameResponse(raw: unknown): AgentBridgeOffscreenFrameResponse | undefined {
+  if (!isRecord(raw) || typeof raw.ok !== "boolean") {
+    return undefined;
+  }
+  return {
+    ok: raw.ok,
+    ...(isAgentBridgeFramesResult(raw.result) ? { result: raw.result } : {}),
+    ...(typeof raw.error === "string" ? { error: raw.error } : {})
+  };
+}
+
+function parseBridgeRequestOptions(rawOptions: unknown): Record<string, unknown> {
+  return isRecord(rawOptions) ? rawOptions : {};
+}
+
 async function defaultCaptureOffscreenFrames(
   input: AgentBridgeOffscreenFrameInput
 ): Promise<AgentBridgeFramesResult> {
   return withBiliMediaSessionRule("video-media", async () => {
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: "agent-bridge-offscreen-frame",
-        ...input
-      })) as AgentBridgeOffscreenFrameResponse | undefined;
+      const response = parseOffscreenFrameResponse(
+        await chrome.runtime.sendMessage({
+          type: "agent-bridge-offscreen-frame",
+          ...input
+        })
+      );
       if (!response?.ok || !response.result) {
         throw new Error(response?.error || "Offscreen 文档未完成视频截帧");
       }
@@ -357,7 +398,7 @@ export function createAgentBridgeCommandRouter(
   };
 
   const resolveTarget = async (rawOptions: unknown): Promise<ResolvedTarget> => {
-    const options = (rawOptions && typeof rawOptions === "object" ? rawOptions : {}) as AgentBridgeRequestOptions;
+    const options = parseBridgeRequestOptions(rawOptions);
     let target: ResolvedTarget;
     if (options.tabId !== undefined) {
       const tabId = Number(options.tabId);
@@ -384,13 +425,19 @@ export function createAgentBridgeCommandRouter(
       if (!tab) throw new Error("当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标");
       target = await snapshotTarget(tab);
     }
+    const rawTimes = options.times;
+    const times = Array.isArray(rawTimes)
+      ? rawTimes.map((item) => Number(item))
+      : rawTimes !== undefined
+        ? []
+        : undefined;
     return {
       ...target,
-      from: options.from,
-      to: options.to,
-      targetTime: options.targetTime,
-      times: options.times,
-      spanSeconds: options.spanSeconds
+      from: options.from !== undefined ? Number(options.from) : undefined,
+      to: options.to !== undefined ? Number(options.to) : undefined,
+      targetTime: options.targetTime !== undefined ? Number(options.targetTime) : undefined,
+      times,
+      spanSeconds: options.spanSeconds !== undefined ? Number(options.spanSeconds) : undefined
     };
   };
 
@@ -406,10 +453,11 @@ export function createAgentBridgeCommandRouter(
       return null;
     }
     if (!response) return null;
-    if (!response.ok || !response.result) {
+    const result = response.result;
+    if (!response.ok || !result) {
       throw new Error(response.error || fallbackError);
     }
-    return response.result as NonNullable<ResponseOf<M>["result"]>;
+    return result;
   };
 
   const captureFrames = async (options: unknown): Promise<AgentBridgeFramesResult> => {

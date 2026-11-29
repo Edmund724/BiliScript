@@ -259,7 +259,7 @@ function collectCompletedArrayObjectEnds(source: string, arrayOpenIndex: number)
   return ends;
 }
 
-export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null {
+export function salvageTruncatedSubtitleJson(raw: string): unknown {
   if (typeof raw !== "string" || !raw.trim()) {
     return null;
   }
@@ -267,7 +267,7 @@ export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null
   const unfenced = stripMarkdownCodeFences(raw);
   const direct = tryParseJson(unfenced);
   if (direct.ok) {
-    return direct.value as T;
+    return direct.value;
   }
 
   const firstBrace = unfenced.indexOf("{");
@@ -280,7 +280,7 @@ export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null
     if (lastBrace > firstBrace) {
       const wrapped = tryParseJson(unfenced.slice(firstBrace, lastBrace + 1));
       if (wrapped.ok) {
-        return wrapped.value as T;
+        return wrapped.value;
       }
     }
   } else if (firstBracket !== -1) {
@@ -288,7 +288,7 @@ export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null
     if (lastBracket > firstBracket) {
       const wrapped = tryParseJson(unfenced.slice(firstBracket, lastBracket + 1));
       if (wrapped.ok) {
-        return wrapped.value as T;
+        return wrapped.value;
       }
     }
   }
@@ -302,7 +302,7 @@ export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null
       const prefix = `${unfenced.slice(firstBrace, completedEnds[i] + 1)}]}`;
       const salvaged = tryParseJson(prefix);
       if (salvaged.ok) {
-        return salvaged.value as T;
+        return salvaged.value;
       }
     }
   }
@@ -313,7 +313,7 @@ export function salvageTruncatedSubtitleJson<T = unknown>(raw: string): T | null
       const prefix = `${unfenced.slice(firstBracket, completedEnds[i] + 1)}]`;
       const salvaged = tryParseJson(prefix);
       if (salvaged.ok) {
-        return salvaged.value as T;
+        return salvaged.value;
       }
     }
   }
@@ -401,16 +401,20 @@ export function takeContinuousCuePrefix<
   return prefix;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function toRawBoundaryGroups(list: readonly unknown[]): RawBoundaryGroup[] {
+  return list.map((item) => (isRecord(item) ? item : {}));
+}
+
 function extractRawGroups(groupsInput: unknown): RawBoundaryGroup[] {
   if (Array.isArray(groupsInput)) {
-    return groupsInput as RawBoundaryGroup[];
+    return toRawBoundaryGroups(groupsInput);
   }
-  if (
-    groupsInput &&
-    typeof groupsInput === "object" &&
-    Array.isArray((groupsInput as { groups?: unknown }).groups)
-  ) {
-    return (groupsInput as { groups: RawBoundaryGroup[] }).groups;
+  if (isRecord(groupsInput) && Array.isArray(groupsInput.groups)) {
+    return toRawBoundaryGroups(groupsInput.groups);
   }
   return [];
 }
@@ -503,33 +507,31 @@ export function parseCcTranslationMap(
   let entries: unknown[] = [];
   if (Array.isArray(parsed)) {
     entries = parsed;
-  } else if (parsed && typeof parsed === "object") {
-    const obj = parsed as Record<string, unknown>;
-    if (Array.isArray(obj.translations)) {
-      entries = obj.translations;
-    } else if (Array.isArray(obj.items)) {
-      entries = obj.items;
-    } else if (Array.isArray(obj.groups)) {
-      entries = obj.groups;
+  } else if (isRecord(parsed)) {
+    if (Array.isArray(parsed.translations)) {
+      entries = parsed.translations;
+    } else if (Array.isArray(parsed.items)) {
+      entries = parsed.items;
+    } else if (Array.isArray(parsed.groups)) {
+      entries = parsed.groups;
     }
   }
 
   for (const rawEntry of entries) {
-    if (!rawEntry || typeof rawEntry !== "object") {
+    if (!isRecord(rawEntry)) {
       continue;
     }
-    const entry = rawEntry as { id?: unknown; ids?: unknown; translation?: unknown; text?: unknown };
-    let id = parseSingleEventId(entry.id);
-    if (id === null && Array.isArray(entry.ids) && entry.ids.length === 1) {
-      id = parseSingleEventId(entry.ids[0]);
+    let id = parseSingleEventId(rawEntry.id);
+    if (id === null && Array.isArray(rawEntry.ids) && rawEntry.ids.length === 1) {
+      id = parseSingleEventId(rawEntry.ids[0]);
     }
     if (id === null || id < 0 || id >= itemCount || result.has(id)) {
       continue;
     }
-    const rawTranslation = String(entry.translation ?? "").trim();
+    const rawTranslation = String(rawEntry.translation ?? "").trim();
     const translation =
       rawTranslation ||
-      (entry.translation === undefined ? String(entry.text ?? "").trim() : "");
+      (rawEntry.translation === undefined ? String(rawEntry.text ?? "").trim() : "");
     if (translation) {
       result.set(id, translation);
     }

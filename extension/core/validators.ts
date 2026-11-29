@@ -69,7 +69,13 @@ export function booleanField(defaultValue = false): (value: unknown) => boolean 
     : function (value: unknown): boolean { return value === true; };
 }
 
-export function clampedIntField(min: number, max: number, fallback: number): (value: unknown) => number {
+export interface ClampedIntFieldOptions {
+  min: number;
+  max: number;
+  fallback: number;
+}
+
+export function clampedIntField({ min, max, fallback }: ClampedIntFieldOptions): (value: unknown) => number {
   return function (value: unknown): number {
     if (value === null || value === undefined || value === "") {
       return fallback;
@@ -148,13 +154,13 @@ export function normalizeObsidianFolder(value: unknown): string {
 export const MAX_NOTE_CUSTOM_PROMPT_BYTES = 4096;
 export const MAX_NOTE_DOWNLOAD_SUBDIR_LENGTH = 120;
 
-const NOTE_PROMPT_PRESETS: ReadonlySet<NotePromptPreset> = new Set([
+const NOTE_PROMPT_PRESETS: readonly NotePromptPreset[] = [
   "general",
   "tutorial",
   "course",
   "opinion",
   "custom"
-]);
+];
 
 export const WINDOWS_RESERVED_PATH_SEGMENT_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 
@@ -168,8 +174,8 @@ export function normalizePlayerAiActionMode(value: unknown): PlayerAiActionMode 
 export const normalizePlayerAiAutoExportNote = booleanField(false);
 
 export function normalizeNotePromptPreset(value: unknown): NotePromptPreset {
-  const normalized = toString(value).trim() as NotePromptPreset;
-  return NOTE_PROMPT_PRESETS.has(normalized) ? normalized : DEFAULT_SETTINGS.notePromptPreset;
+  const normalized = toString(value).trim();
+  return NOTE_PROMPT_PRESETS.find((preset) => preset === normalized) ?? DEFAULT_SETTINGS.notePromptPreset;
 }
 
 export function normalizeNoteCustomPrompt(value: unknown): string {
@@ -301,16 +307,16 @@ export function normalizeDefaultAiModel(value: unknown): string {
 export { normalizeThinkingLevel as normalizeAiThinkingLevel } from "../ai/thinking-levels.js";
 
 export { normalizeLiveVoiceSpeed } from "../live/live-voice-speed.js";
-export const normalizeLiveVoiceVolume = clampedIntField(
-  0,
-  200,
-  DEFAULT_SETTINGS.liveVoiceVolume
-);
-export const normalizeSpeechVoiceVolume = clampedIntField(
-  0,
-  100,
-  DEFAULT_SETTINGS.speechVoiceVolume
-);
+export const normalizeLiveVoiceVolume = clampedIntField({
+  min: 0,
+  max: 200,
+  fallback: DEFAULT_SETTINGS.liveVoiceVolume
+});
+export const normalizeSpeechVoiceVolume = clampedIntField({
+  min: 0,
+  max: 100,
+  fallback: DEFAULT_SETTINGS.speechVoiceVolume
+});
 export const normalizeLiveVoicePriority = booleanField(true);
 export const normalizeLiveShareVideoAudio = booleanField(false);
 export const normalizeLiveGeminiNativeSearch = booleanField(false);
@@ -344,11 +350,11 @@ export function normalizeLiveInterpretDisplayMode(value: unknown): InterpretSubt
     ?? DEFAULT_SETTINGS.liveInterpretDisplayMode;
 }
 
-export const normalizeLiveInterpretFontScale = clampedIntField(
-  INTERPRET_SUBTITLE_SCALE_MIN,
-  INTERPRET_SUBTITLE_SCALE_MAX,
-  DEFAULT_SETTINGS.liveInterpretFontScale
-);
+export const normalizeLiveInterpretFontScale = clampedIntField({
+  min: INTERPRET_SUBTITLE_SCALE_MIN,
+  max: INTERPRET_SUBTITLE_SCALE_MAX,
+  fallback: DEFAULT_SETTINGS.liveInterpretFontScale
+});
 
 export const normalizeLiveInterpretBlurSecondary = booleanField(false);
 
@@ -356,11 +362,11 @@ export const normalizeLiveInterpretTextColor = normalizeInterpretTextColor;
 
 export const normalizeLiveInterpretStrokeStyle = normalizeInterpretStrokeStyle;
 
-export const normalizeLiveInterpretBgOpacity = clampedIntField(
-  INTERPRET_SUBTITLE_BG_OPACITY_MIN,
-  INTERPRET_SUBTITLE_BG_OPACITY_MAX,
-  DEFAULT_SETTINGS.liveInterpretBgOpacity
-);
+export const normalizeLiveInterpretBgOpacity = clampedIntField({
+  min: INTERPRET_SUBTITLE_BG_OPACITY_MIN,
+  max: INTERPRET_SUBTITLE_BG_OPACITY_MAX,
+  fallback: DEFAULT_SETTINGS.liveInterpretBgOpacity
+});
 
 export const normalizeLiveInterpretPositionPreset = normalizeInterpretPositionPreset;
 
@@ -374,44 +380,44 @@ export const normalizeSearchPresetsAutoActivated = booleanField(false);
 
 export const normalizeSearchOptInNoticeAcknowledged = booleanField(false);
 
-export const normalizeWebSearchMaxToolCalls = clampedIntField(
-  1,
-  20,
-  DEFAULT_SETTINGS.webSearchMaxToolCalls
-);
+export const normalizeWebSearchMaxToolCalls = clampedIntField({
+  min: 1,
+  max: 20,
+  fallback: DEFAULT_SETTINGS.webSearchMaxToolCalls
+});
 
 export const normalizeAllowPaidSearchProviders = booleanField(false);
 
 export const normalizeBilingualSubtitles = booleanField(false);
 
-export const normalizeReaderFontSizeScale = clampedIntField(
-  70,
-  130,
-  DEFAULT_SETTINGS.readerFontSizeScale
-);
+export const normalizeReaderFontSizeScale = clampedIntField({
+  min: 70,
+  max: 130,
+  fallback: DEFAULT_SETTINGS.readerFontSizeScale
+});
 
-export const normalizeChatLineHeight = clampedIntField(
-  120,
-  200,
-  DEFAULT_SETTINGS.chatLineHeight
-);
+export const normalizeChatLineHeight = clampedIntField({
+  min: 120,
+  max: 200,
+  fallback: DEFAULT_SETTINGS.chatLineHeight
+});
 
-export const normalizeChatParagraphSpacing = clampedIntField(
-  4,
-  20,
-  DEFAULT_SETTINGS.chatParagraphSpacing
-);
+export const normalizeChatParagraphSpacing = clampedIntField({
+  min: 4,
+  max: 20,
+  fallback: DEFAULT_SETTINGS.chatParagraphSpacing
+});
 
 export const CUSTOM_PANEL_WIDTH_MIN = 400;
 export const CUSTOM_PANEL_WIDTH_MAX = 960;
 
 export const normalizeCustomPanelWidthEnabled = booleanField(false);
 
-export const normalizeCustomPanelWidth = clampedIntField(
-  CUSTOM_PANEL_WIDTH_MIN,
-  CUSTOM_PANEL_WIDTH_MAX,
-  DEFAULT_SETTINGS.customPanelWidth
-);
+export const normalizeCustomPanelWidth = clampedIntField({
+  min: CUSTOM_PANEL_WIDTH_MIN,
+  max: CUSTOM_PANEL_WIDTH_MAX,
+  fallback: DEFAULT_SETTINGS.customPanelWidth
+});
 
 export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode {
   return value === "popup" ? "popup" : "pip";
@@ -433,35 +439,29 @@ export function normalizeBilingualDisplayOrder(value: unknown): BilingualDisplay
     ?? DEFAULT_SETTINGS.bilingualDisplayOrder;
 }
 
-const SUBTITLE_SEGMENTATION_STRATEGIES: ReadonlySet<SubtitleSegmentationStrategy> = new Set([
+const SUBTITLE_SEGMENTATION_STRATEGIES: readonly SubtitleSegmentationStrategy[] = [
   "auto",
   "rule",
   "stats",
   "off"
-]);
+];
 
 export function normalizeSubtitleSegmentationStrategy(value: unknown): SubtitleSegmentationStrategy {
-  const normalized = toString(value).trim().toLowerCase() as SubtitleSegmentationStrategy;
-  return SUBTITLE_SEGMENTATION_STRATEGIES.has(normalized)
-    ? normalized
-    : DEFAULT_SETTINGS.subtitleSegmentationStrategy;
+  const normalized = toString(value).trim().toLowerCase();
+  return SUBTITLE_SEGMENTATION_STRATEGIES.find((strategy) => strategy === normalized)
+    ?? DEFAULT_SETTINGS.subtitleSegmentationStrategy;
 }
 
 export const CHAT_HISTORY_MAX_COUNT_OPTIONS: readonly ChatHistoryMaxCount[] = [0, 20, 50, 100, 200];
 export const VIDEO_CACHE_MAX_MB_OPTIONS: readonly VideoCacheMaxMb[] = [50, 150, 300, 500, 1024];
-
-const CHAT_HISTORY_MAX_COUNT_SET: ReadonlySet<number> = new Set(CHAT_HISTORY_MAX_COUNT_OPTIONS);
-const VIDEO_CACHE_MAX_MB_SET: ReadonlySet<number> = new Set(VIDEO_CACHE_MAX_MB_OPTIONS);
 
 export function normalizeChatHistoryMaxCount(value: unknown): ChatHistoryMaxCount {
   if (value === null || value === undefined || value === "") {
     return DEFAULT_SETTINGS.chatHistoryMaxCount;
   }
   const parsed = Number(value);
-  if (Number.isInteger(parsed) && CHAT_HISTORY_MAX_COUNT_SET.has(parsed)) {
-    return parsed as ChatHistoryMaxCount;
-  }
-  return DEFAULT_SETTINGS.chatHistoryMaxCount;
+  return CHAT_HISTORY_MAX_COUNT_OPTIONS.find((option) => option === parsed)
+    ?? DEFAULT_SETTINGS.chatHistoryMaxCount;
 }
 
 export function normalizeVideoCacheMaxMb(value: unknown): VideoCacheMaxMb {
@@ -469,54 +469,46 @@ export function normalizeVideoCacheMaxMb(value: unknown): VideoCacheMaxMb {
     return DEFAULT_SETTINGS.videoCacheMaxMb;
   }
   const parsed = Number(value);
-  if (Number.isInteger(parsed) && VIDEO_CACHE_MAX_MB_SET.has(parsed)) {
-    return parsed as VideoCacheMaxMb;
-  }
-  return DEFAULT_SETTINGS.videoCacheMaxMb;
+  return VIDEO_CACHE_MAX_MB_OPTIONS.find((option) => option === parsed)
+    ?? DEFAULT_SETTINGS.videoCacheMaxMb;
 }
 
 export function videoCacheMaxMbToBytes(mb: VideoCacheMaxMb | number): number {
   return normalizeVideoCacheMaxMb(mb) * 1024 * 1024;
 }
 
-interface ValidationResult {
-  ok: boolean;
-  row?: unknown;
-  message?: string;
-}
+export type ValidationResult =
+  | { ok: true }
+  | { ok: false; message: string };
 
-interface AiProviderValidationInput {
-  baseUrl?: unknown;
-  requiresKey?: unknown;
-  apiKey?: unknown;
-  hasSavedKey?: unknown;
-  models?: unknown;
-  id?: unknown;
-  name?: unknown;
+function isValidationRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function validateAiProviders(items: unknown[]): ValidationResult {
   const seenIds = new Set<string>();
-  for (let i = 0; i < (items as unknown[]).length; i++) {
-    const item = (items as unknown[])[i] as AiProviderValidationInput;
-    if (!item.baseUrl) {
+  for (let i = 0; i < items.length; i++) {
+    const rawItem = items[i];
+    if (!isValidationRecord(rawItem) || !rawItem.baseUrl) {
       return { ok: false, message: "每个平台都需要填写 baseUrl" };
     }
+    const baseUrl = String(rawItem.baseUrl);
     try {
-      const u = new URL(String(item.baseUrl));
+      const u = new URL(baseUrl);
       if (u.protocol !== "http:" && u.protocol !== "https:") {
-        return { ok: false, message: "baseUrl 必须以 http(s):// 开头（" + item.baseUrl + "）" };
+        return { ok: false, message: "baseUrl 必须以 http(s):// 开头（" + baseUrl + "）" };
       }
     } catch {
-      return { ok: false, message: "baseUrl 格式不正确：" + item.baseUrl };
+      return { ok: false, message: "baseUrl 格式不正确：" + baseUrl };
     }
-    if (item.requiresKey && !item.apiKey && !item.hasSavedKey) {
-      return { ok: false, message: "平台「" + item.name + "」需要填写 API Key" };
+    if (rawItem.requiresKey && !rawItem.apiKey && !rawItem.hasSavedKey) {
+      return { ok: false, message: "平台「" + String(rawItem.name ?? "") + "」需要填写 API Key" };
     }
-    if (seenIds.has(String(item.id))) {
+    const id = String(rawItem.id);
+    if (seenIds.has(id)) {
       return { ok: false, message: "平台 id 重复，请刷新页面后重试" };
     }
-    seenIds.add(String(item.id));
+    seenIds.add(id);
   }
   return { ok: true };
 }

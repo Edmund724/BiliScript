@@ -6,29 +6,54 @@ import { ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERRO
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 import { attachOffscreenChatPort } from "./offscreen-chat-port.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
-import type { OffscreenAsrPortMessage } from "../shared/messaging-protocol.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import type { AgentBridgeOffscreenFrameMessage } from "../agent-bridge/protocol.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridgeOffscreenFrameMessage {
+  if (!isRecord(value) || value.type !== "agent-bridge-offscreen-frame") {
+    return false;
+  }
+  if (typeof value.bvid !== "string" || typeof value.cid !== "string") {
+    return false;
+  }
+  if (value.targetTime !== undefined && typeof value.targetTime !== "number") {
+    return false;
+  }
+  if (value.spanSeconds !== undefined && typeof value.spanSeconds !== "number") {
+    return false;
+  }
+  if (
+    value.times !== undefined &&
+    (!Array.isArray(value.times) || !value.times.every((item) => typeof item === "number"))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 let debugGateEnabled = false;
 registerDebugGate(() => debugGateEnabled);
 
 chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
-  const type = (rawMessage as { type?: unknown } | null)?.type;
-  if (type === "debug-log-gate-changed") {
-    debugGateEnabled = Boolean((rawMessage as { enabled?: unknown }).enabled);
-  } else if (type === "offscreen-bilibili-tabs-empty") {
+  if (!isRecord(rawMessage)) return false;
+  if (rawMessage.type === "debug-log-gate-changed") {
+    debugGateEnabled = Boolean(rawMessage.enabled);
+  } else if (rawMessage.type === "offscreen-bilibili-tabs-empty") {
     lifetime.notifyAllBilibiliTabsClosed();
   }
   return false;
 });
 
 chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse) => {
-  if ((rawMessage as { type?: unknown } | null)?.type !== "agent-bridge-offscreen-frame") return false;
-  const message = rawMessage as AgentBridgeOffscreenFrameMessage;
+  if (!isAgentBridgeOffscreenFrameMessage(rawMessage)) return false;
+  const message = rawMessage;
   void lifetime.withTask(
     async () => {
       try {
@@ -128,14 +153,13 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === ASR_DECODE_PORT_NAME) {
     lifetime.trackAsrPort(port);
     port.onMessage.addListener((rawMsg) => {
-      const msg = rawMsg as OffscreenAsrPortMessage;
-      if (!msg) return;
-      if (msg.action === ASR_PROBE_ACTION) {
-        dispatchAsrProbeTask(msg.task || {}, port);
+      if (!isRecord(rawMsg)) return;
+      if (rawMsg.action === ASR_PROBE_ACTION) {
+        dispatchAsrProbeTask(rawMsg.task || {}, port);
         return;
       }
-      if (msg.action !== ASR_DECODE_ACTION) return;
-      dispatchAsrDecodeTask(msg.task || {}, port);
+      if (rawMsg.action !== ASR_DECODE_ACTION) return;
+      dispatchAsrDecodeTask(rawMsg.task || {}, port);
     });
     return;
   }
@@ -147,16 +171,20 @@ chrome.runtime.onConnect.addListener((port) => {
   if (
     !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
     port &&
-    port.name === MOSS_LIVE_PORT_NAME
+    port.name === MOSS_LIVE_PORT_NAME &&
+    mossLiveLoader &&
+    geminiLiveLoader
   ) {
+    const loadGemini = geminiLiveLoader;
+    const loadMoss = mossLiveLoader;
     lifetime.trackMediaPort(port);
     attachMossLivePort(port, {
       loadClient: async (providerType) => {
         if (providerType === "gemini-live") {
-          const GeminiClientClass = await geminiLiveLoader!.load();
+          const GeminiClientClass = await loadGemini.load();
           return (opts) => new GeminiClientClass(opts);
         }
-        const MossClientClass = await mossLiveLoader!.load();
+        const MossClientClass = await loadMoss.load();
         return (opts) => new MossClientClass(opts);
       },
       postMessage: safePostMessage

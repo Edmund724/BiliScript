@@ -1,7 +1,7 @@
 import { bgFetchJson } from "../bilibili/gateway-core.js";
 import { fetchHotCommentsJson } from "../bilibili/hot-comments.js";
 import { logInfo, shouldDebugLog } from "../shared/logging.js";
-import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
   checkHostPermissionFromOffscreen,
@@ -13,15 +13,14 @@ import {
   SEARCH_NOT_CONFIGURED_NOTICE,
   type WebSearchRuntimeResolution
 } from "../search/search-runtime.js";
-import type { ChatMsg } from "../ai/ladder.js";
-import type { CapturedVideoFrame, ConversationSummaryAnchor } from "../ai/types.js";
+import type { CapturedVideoFrame, ConversationSummaryAnchor, ImagePart } from "../ai/types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
+  OffscreenChatMessage,
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
-  ResolveAiProviderResponse,
-  SubtitleCacheResponseMap
+  OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
 import type {
   PatchConversationSummaryAnchorInput,
@@ -46,10 +45,106 @@ export interface AttachOffscreenChatPortDeps {
   streamIdleTimeoutMs?: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isImagePart(value: unknown): value is ImagePart {
+  return (
+    isRecord(value) &&
+    typeof value.mime === "string" &&
+    value.mime.length > 0 &&
+    typeof value.data === "string" &&
+    value.data.length > 0
+  );
+}
+
+function isCapturedVideoFrame(value: unknown): value is CapturedVideoFrame {
+  return (
+    isRecord(value) &&
+    isImagePart(value.image) &&
+    typeof value.currentTime === "number" &&
+    Number.isFinite(value.currentTime)
+  );
+}
+
+function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenChatMessage {
+  return (
+    raw.action === "chat" &&
+    (raw.providerId === undefined || typeof raw.providerId === "string") &&
+    (raw.model === undefined || typeof raw.model === "string") &&
+    (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
+    (raw.webSearchEnabled === undefined || typeof raw.webSearchEnabled === "boolean") &&
+    (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean")
+  );
+}
+
+function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage | null {
+  if (!isRecord(raw) || typeof raw.action !== "string") {
+    return null;
+  }
+  switch (raw.action) {
+    case "stop":
+      return { action: "stop" };
+    case "cost-guard-confirm":
+      return {
+        action: "cost-guard-confirm",
+        ...(typeof raw.ok === "boolean" ? { ok: raw.ok } : {})
+      };
+    case "video-frame-result": {
+      if (typeof raw.requestId !== "string") {
+        return null;
+      }
+      const frames =
+        Array.isArray(raw.frames) && raw.frames.every(isCapturedVideoFrame)
+          ? raw.frames
+          : undefined;
+      const image = isImagePart(raw.image) ? raw.image : undefined;
+      const result: OffscreenVideoFrameResultMessage = {
+        action: "video-frame-result",
+        requestId: raw.requestId,
+        ...(image ? { image } : {}),
+        ...(typeof raw.currentTime === "number" ? { currentTime: raw.currentTime } : {}),
+        ...(frames ? { frames } : {}),
+        ...(typeof raw.error === "string" ? { error: raw.error } : {})
+      };
+      return result;
+    }
+    case "compact-history": {
+      const batchMessages = Array.isArray(raw.batchMessages)
+        ? raw.batchMessages.filter(
+            (item): item is { role: "user" | "assistant"; content: string } =>
+              isRecord(item) &&
+              (item.role === "user" || item.role === "assistant") &&
+              typeof item.content === "string"
+          )
+        : [];
+      const expectedCoveredMessageIds = Array.isArray(raw.expectedCoveredMessageIds)
+        ? raw.expectedCoveredMessageIds.filter((item): item is string => typeof item === "string")
+        : undefined;
+      return {
+        action: "compact-history",
+        conversationId: typeof raw.conversationId === "string" ? raw.conversationId : "",
+        ...(typeof raw.providerId === "string" ? { providerId: raw.providerId } : {}),
+        ...(typeof raw.model === "string" ? { model: raw.model } : {}),
+        ...(typeof raw.previousSummaryText === "string" ? { previousSummaryText: raw.previousSummaryText } : {}),
+        batchMessages,
+        coveredMessageCount: typeof raw.coveredMessageCount === "number" ? raw.coveredMessageCount : Number(raw.coveredMessageCount),
+        ...(expectedCoveredMessageIds ? { expectedCoveredMessageIds } : {}),
+        ...(typeof raw.expectedBoundaryContent === "string" ? { expectedBoundaryContent: raw.expectedBoundaryContent } : {})
+      };
+    }
+    case "chat":
+      return isOffscreenChatMessage(raw) ? raw : null;
+    default:
+      return null;
+  }
+}
+
 async function defaultPatchSummaryAnchorViaBackground(
   input: PatchConversationSummaryAnchorInput
 ): Promise<PatchConversationSummaryAnchorResult> {
-  const resp = (await chrome.runtime.sendMessage({
+  const resp = await sendRuntimeMessagePromise({
     type: "subtitle-cache",
     op: "patch-conversation-summary-anchor",
     id: input.id,
@@ -60,7 +155,7 @@ async function defaultPatchSummaryAnchorViaBackground(
     ...(input.expectedBoundaryContent !== undefined
       ? { expectedBoundaryContent: input.expectedBoundaryContent }
       : {})
-  })) as SubtitleCacheResponseMap["patch-conversation-summary-anchor"] | null;
+  });
   if (!resp?.ok || !("updated" in resp)) {
     return { updated: false };
   }
@@ -220,10 +315,10 @@ export function attachOffscreenChatPort(
     providerId: string | undefined,
     generation?: number
   ) {
-    const resp = (await chrome.runtime.sendMessage({
+    const resp = await sendRuntimeMessagePromise({
       type: "resolve-ai-provider",
       providerId
-    })) as ResolveAiProviderResponse | null;
+    });
     if (generation !== undefined && generation !== activeGeneration) {
       return { error: true as const };
     }
@@ -263,10 +358,10 @@ export function attachOffscreenChatPort(
 
     await runWithLease(async () => {
       try {
-        const resp = (await chrome.runtime.sendMessage({
+        const resp = await sendRuntimeMessagePromise({
           type: "resolve-ai-provider",
           providerId: msg.providerId
-        })) as ResolveAiProviderResponse | null;
+        });
         if (!resp?.ok || !resp.provider) {
           safePostMessage(port, {
             type: "compact-history-result",
@@ -322,9 +417,8 @@ export function attachOffscreenChatPort(
             ? { expectedBoundaryContent: msg.expectedBoundaryContent }
             : {})
         });
-        const resolvedAnchor = (patchResult.summaryAnchor ?? (patchResult.updated ? anchor : undefined)) as
-          | ConversationSummaryAnchor
-          | undefined;
+        const resolvedAnchor: ConversationSummaryAnchor | undefined =
+          patchResult.summaryAnchor ?? (patchResult.updated ? anchor : undefined);
         safePostMessage(port, {
           type: "compact-history-result",
           conversationId,
@@ -343,7 +437,7 @@ export function attachOffscreenChatPort(
   }
 
   port.onMessage.addListener(async (rawMsg) => {
-    const msg = rawMsg as OffscreenChatPortMessage;
+    const msg = parseOffscreenChatPortMessage(rawMsg);
     if (!msg) return;
     switch (msg.action) {
       case "compact-history":
@@ -412,7 +506,7 @@ export function attachOffscreenChatPort(
     activeGeneration = generation;
 
     try {
-      const webSearchRequested = (msg as ChatMsg).webSearchEnabled === true;
+      const webSearchRequested = msg.webSearchEnabled === true;
       const [resolved, runLadderChat, searchResolution] = await Promise.all([
         resolveProviderWithKey(ackedPort, msg.providerId, generation),
         deps.loadLadder(),
@@ -446,15 +540,17 @@ export function attachOffscreenChatPort(
       armIdleTimeout(generation, requestController, ackedPort);
 
       if (shouldDebugLog()) {
-        const chatBody = (msg as ChatMsg).context?.subtitleBody;
-        const materialChars = ((chatBody || []) as Array<{ content?: unknown }>).reduce((sum, item) => {
-          const text = String(item?.content ?? "").trim();
-          return sum + text.length;
-        }, 0);
+        const chatBody = msg.context?.subtitleBody;
+        const materialChars = Array.isArray(chatBody)
+          ? chatBody.reduce((sum, item) => {
+              const text = String(item?.content ?? "").trim();
+              return sum + text.length;
+            }, 0)
+          : 0;
         logInfo("[BILISCRIPT] AI chat material chars:", materialChars);
       }
 
-      const chatContext = (msg as ChatMsg).context;
+      const chatContext = msg.context;
       const chatSite = normalizeSiteId(
         chatContext?.site ?? (chatContext?.url ? detectSiteFromUrl(chatContext.url) : undefined)
       );
@@ -462,7 +558,7 @@ export function attachOffscreenChatPort(
 
       await runLadderChat(
         {
-          msg: msg as ChatMsg,
+          msg,
           provider: {
             ...provider,
             apiKey,
@@ -498,7 +594,10 @@ export function attachOffscreenChatPort(
       if (generation !== activeGeneration || requestController.signal.aborted) {
         return;
       }
-      ackedPort.postMessage({ type: "error", error: String((e as Error | undefined)?.message || e) });
+      ackedPort.postMessage({
+        type: "error",
+        error: e instanceof Error && e.message ? e.message : String(e)
+      });
     } finally {
       clearIdleTimeout(generation);
       clearActiveRequestState(generation);

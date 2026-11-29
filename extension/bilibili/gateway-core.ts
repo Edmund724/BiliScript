@@ -10,7 +10,7 @@ export function isBiliUrl(url: unknown): boolean {
   }
 }
 
-export async function bgFetchJson<T = unknown>(url: string): Promise<T> {
+export async function bgFetchJson(url: string): Promise<unknown> {
   const headers = new Headers();
   const isBiliRequest = isBiliUrl(url);
   if (isBiliRequest) {
@@ -35,5 +35,5 @@ export async function bgFetchJson<T = unknown>(url: string): Promise<T> {
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
-  return response.json() as Promise<T>;
+  return response.json();
 }

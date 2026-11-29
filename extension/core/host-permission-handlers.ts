@@ -114,8 +114,25 @@ function hasPermissionRequest(
   return typeof permissions?.request === "function";
 }
 
+function hasPermissionContains(
+  permissions: PermissionApiLike | undefined
+): permissions is PermissionApiLike & { contains: NonNullable<PermissionApiLike["contains"]> } {
+  return typeof permissions?.contains === "function";
+}
+
+function hasPermissionRemove(
+  permissions: PermissionApiLike | undefined
+): permissions is PermissionApiLike & { remove: NonNullable<PermissionApiLike["remove"]> } {
+  return typeof permissions?.remove === "function";
+}
+
 function isUserGesturePermissionError(error: unknown): boolean {
-  const message = String((error as { message?: unknown } | null | undefined)?.message ?? error ?? "");
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error !== null && "message" in error
+        ? String(error.message ?? "")
+        : String(error ?? "");
   return USER_GESTURE_PERMISSION_ERROR_RE.test(message);
 }
 
@@ -247,13 +264,13 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
 
   async function filterMissingOrigins(origins: string[]): Promise<string[]> {
     const permissions = host.permissions;
-    if (typeof permissions?.contains !== "function") {
+    if (!hasPermissionContains(permissions)) {
       return origins;
     }
     const checks = await Promise.all(
       origins.map(async (origin) => {
         try {
-          return (await permissions.contains!({ origins: [origin] })) ? null : origin;
+          return (await permissions.contains({ origins: [origin] })) ? null : origin;
         } catch {
           return origin;
         }
@@ -266,13 +283,13 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     requested: OptionalApiPermission[]
   ): Promise<OptionalApiPermission[]> {
     const permissions = host.permissions;
-    if (typeof permissions?.contains !== "function") {
+    if (!hasPermissionContains(permissions)) {
       return requested;
     }
     const checks = await Promise.all(
       requested.map(async (permission) => {
         try {
-          return (await permissions.contains!({ permissions: [permission] })) ? null : permission;
+          return (await permissions.contains({ permissions: [permission] })) ? null : permission;
         } catch {
           return permission;
         }
@@ -397,10 +414,9 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     sendResponse: Reply<"check-provider-origin">
   ): void {
     const permissions = host.permissions;
-    const contains =
-      typeof permissions?.contains === "function"
-        ? (query: { origins?: string[]; permissions?: string[] }) => permissions.contains!(query)
-        : undefined;
+    const contains = hasPermissionContains(permissions)
+      ? (query: { origins?: string[]; permissions?: string[] }) => permissions.contains(query)
+      : undefined;
     void checkHostPermission(message.origin, contains).then(sendResponse);
   }
 
@@ -410,14 +426,12 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     sendResponse: Reply<"revoke-provider-origin">
   ): void {
     const permissions = host.permissions;
-    const contains =
-      typeof permissions?.contains === "function"
-        ? (query: { origins?: string[]; permissions?: string[] }) => permissions.contains!(query)
-        : undefined;
-    const remove =
-      typeof permissions?.remove === "function"
-        ? (query: { origins?: string[]; permissions?: string[] }) => permissions.remove!(query)
-        : undefined;
+    const contains = hasPermissionContains(permissions)
+      ? (query: { origins?: string[]; permissions?: string[] }) => permissions.contains(query)
+      : undefined;
+    const remove = hasPermissionRemove(permissions)
+      ? (query: { origins?: string[]; permissions?: string[] }) => permissions.remove(query)
+      : undefined;
     void revokeOriginPermission(message.origin, {
       contains,
       remove,

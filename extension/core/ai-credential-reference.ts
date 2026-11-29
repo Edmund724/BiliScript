@@ -4,6 +4,10 @@ import {
   type AiProviderPreset
 } from "./presets.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import type {
+  AiProvidersListMessage,
+  GetAiProviderKeyMessage
+} from "../shared/messaging-protocol.js";
 
 export type AiCredentialPresetLike = Pick<
   AiProviderPreset,
@@ -219,18 +223,27 @@ export function annotateAiCredentialRows<T extends AiCredentialRowAnnotation>(
   return result;
 }
 
-export type AiCredentialMessageSender = (message: {
-  type: "ai-providers-list" | "get-ai-provider-key";
-  providerId?: string;
-}) => Promise<{
+export type AiCredentialMessage = AiProvidersListMessage | GetAiProviderKeyMessage;
+
+export type AiCredentialMessageSender = (message: AiCredentialMessage) => Promise<{
   ok?: boolean;
   providers?: AiCredentialRecordLike[];
   apiKey?: string;
 }>;
 
+function defaultSendAiCredentialMessage(
+  message: AiCredentialMessage
+): Promise<{
+  ok?: boolean;
+  providers?: AiCredentialRecordLike[];
+  apiKey?: string;
+}> {
+  return sendRuntimeMessage(message);
+}
+
 export async function queryAiCredentialKey(
   target: AiCredentialReferenceTarget,
-  send: AiCredentialMessageSender = sendRuntimeMessage as unknown as AiCredentialMessageSender,
+  send: AiCredentialMessageSender = defaultSendAiCredentialMessage,
   presets: readonly AiCredentialPresetLike[] = PRESETS
 ): Promise<AiCredentialKeyResolution> {
   try {

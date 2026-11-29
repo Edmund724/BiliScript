@@ -63,7 +63,7 @@ export function createMessageRouter(options: MessageRouterOptions): MessageRoute
   const registrationTable = new Map<string, RegistrationLike>(Object.entries(registry));
 
   return (rawMessage, rawSender, sendResponse) => {
-    if (!rawMessage || typeof rawMessage !== "object" || !("type" in rawMessage)) {
+    if (!rawMessage || typeof rawMessage !== "object" || Array.isArray(rawMessage) || !("type" in rawMessage)) {
       return false;
     }
 

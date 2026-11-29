@@ -13,20 +13,24 @@ import { searchProviderStore } from "./search-provider-store.js";
 
 export const SEARCH_TEST_QUERY = "联网搜索测试";
 
+export function parseSearchProviderType(value: unknown): SearchProviderType | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return SEARCH_PROVIDER_PRESETS.find((preset) => preset.type === trimmed)?.type;
+}
+
 export interface SearchConnectionTestInput {
   id?: string;
   presetId?: string;
-  type?: SearchProviderType | string;
+  type?: SearchProviderType;
   baseUrl: string;
   apiKey?: string;
   requiresKey?: boolean;
 }
 
-export interface SearchConnectionTestResult {
-  ok: boolean;
-  message?: string;
-  error?: string;
-}
+export type SearchConnectionTestResult =
+  | { ok: true; message: string }
+  | { ok: false; error: string };
 
 export async function testSearchConnection(
   input: SearchConnectionTestInput
@@ -55,7 +59,7 @@ export async function testSearchConnection(
     return { ok: false, error: "请先填写 API Key" };
   }
 
-  const type = (String(input.type || "").trim() || preset?.type || DEFAULT_SEARCH_PROVIDER_PRESET.type) as SearchProviderType;
+  const type: SearchProviderType = input.type ?? preset?.type ?? DEFAULT_SEARCH_PROVIDER_PRESET.type;
   try {
     const outcome = await executeWebSearch(
       {
@@ -77,6 +81,7 @@ export async function testSearchConnection(
     if (failure === "auth") {
       return { ok: false, error: "Key 无效或无权限" };
     }
-    return { ok: false, error: `连接失败：${(error as Error)?.message || "未知错误"}` };
+    const detail = error instanceof Error && error.message ? error.message : "未知错误";
+    return { ok: false, error: `连接失败：${detail}` };
   }
 }

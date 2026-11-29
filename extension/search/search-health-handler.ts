@@ -40,7 +40,11 @@ export function createSearchHealthHandler(): (
       record: async (message) => {
         const parsed = parseSearchHealthRecordMessage(message);
         if (parsed) {
-          await recordSearchAttemptWithInvalidate(parsed.presetId, parsed.ok, parsed.latencyMs);
+          await recordSearchAttemptWithInvalidate({
+            presetId: parsed.presetId,
+            ok: parsed.ok,
+            latencyMs: parsed.latencyMs
+          });
         }
         return { ok: true };
       }

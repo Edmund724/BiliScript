@@ -50,7 +50,11 @@ export function createResolveSearchProviderHandler({
         const at = now ? now() : Date.now();
         const cooldownUntil = cooldownUntilByPresetId(await getHealth(), at);
         const mode = resolveSearchMode(activeId);
-        const resolved = resolveSearchChain(providers, keys, activeId, SEARCH_PROVIDER_PRESETS, {
+        const resolved = resolveSearchChain({
+          providers,
+          keys,
+          activeId,
+          presets: SEARCH_PROVIDER_PRESETS,
           mode,
           order,
           cooldownUntil,

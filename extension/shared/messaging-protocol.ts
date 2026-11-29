@@ -7,6 +7,7 @@ import type {
   SearchProviderType
 } from "../core/presets.js";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
+import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
@@ -949,7 +950,10 @@ export type DebugLogGateChangedBroadcast = {
   enabled: boolean;
 };
 
-export type OffscreenChatMessage = {
+export type OffscreenChatMessage = Pick<
+  ChatMsg,
+  "context" | "history" | "prompt" | "thinkingLevel"
+> & {
   action: "chat";
   providerId?: string;
   model?: string;
@@ -1115,9 +1119,11 @@ export type BackgroundMessageRegistration<
   readonly __response?: R;
 };
 
+type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+
 type BackgroundMessageRegistrationArgument<M extends BackgroundMessage, Mode extends MessageReplyMode> = {
   reply: Mode;
-  shape?: (message: Partial<Record<keyof M, unknown>>) => boolean;
+  shape?: (message: Partial<Record<KeysOfUnion<M>, unknown>>) => boolean;
   sender?: SenderLabel;
 };
 
@@ -1147,15 +1153,25 @@ function registerBackgroundMessage<M extends BackgroundMessage, R>(
   };
 }
 
-function isProvidersArrayOrAbsent(message: {
-  providers?: unknown;
-}): boolean {
-  return message.providers === undefined || Array.isArray(message.providers);
-}
+const isOptStr = (value: unknown): boolean => value === undefined || typeof value === "string";
+const isOptBool = (value: unknown): boolean => value === undefined || typeof value === "boolean";
+const isOptFinite = (value: unknown): boolean => value === undefined || Number.isFinite(value);
+const isNonEmptyStr = (value: unknown): boolean => typeof value === "string" && value.trim().length > 0;
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isOptPlainObject = (value: unknown): boolean => value === undefined || isPlainObject(value);
+const isOptStringRecord = (value: unknown): boolean =>
+  value === undefined || (isPlainObject(value) && Object.values(value).every((item) => typeof item === "string"));
 
-function isNonEmptyStringArray(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string");
-}
+const isProvidersArrayOrAbsent = (message: { providers?: unknown }): boolean =>
+  message.providers === undefined || Array.isArray(message.providers);
+const hasNonEmptyFiles = (message: { files?: unknown }): boolean =>
+  Array.isArray(message.files) && message.files.length > 0 && message.files.every((item) => typeof item === "string");
+const hasOptProviderId = (message: { providerId?: unknown }): boolean => isOptStr(message.providerId);
+const hasOptUrl = (message: { url?: unknown }): boolean => isOptStr(message.url);
+const hasOptOrigin = (message: { origin?: unknown }): boolean => isOptStr(message.origin);
+const hasOptPermission = (message: { permission?: unknown }): boolean => isOptStr(message.permission);
+const hasNonEmptyOp = (message: { op?: unknown }): boolean => isNonEmptyStr(message.op);
 
 export const BACKGROUND_MESSAGE_REGISTRY = {
   "get-settings": registerBackgroundMessage<GetSettingsMessage, GetSettingsResponse>({
@@ -1163,9 +1179,7 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   }),
   "save-settings": registerBackgroundMessage<SaveSettingsMessage, SaveSettingsResponse>({
     reply: "async",
-    shape: (message) =>
-      message.settings == null
-      || (typeof message.settings === "object" && !Array.isArray(message.settings))
+    shape: (message) => message.settings == null || isPlainObject(message.settings)
   }),
   "agent-bridge-status": registerBackgroundMessage<AgentBridgeStatusMessage, AgentBridgeStatusResponse>({
     reply: "async"
@@ -1174,43 +1188,52 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "async"
   }),
   "agent-bridge-test": registerBackgroundMessage<AgentBridgeTestMessage, AgentBridgeTestResponse>({
-    reply: "async"
+    reply: "async",
+    shape: hasOptUrl
   }),
   "request-provider-origins": registerBackgroundMessage<
     RequestProviderOriginsMessage,
     RequestProviderOriginsResponse
   >({
-    reply: "branch"
+    reply: "branch",
+    shape: (message) =>
+      message.baseUrls === undefined || typeof message.baseUrls === "string" || Array.isArray(message.baseUrls)
   }),
   "check-provider-origin": registerBackgroundMessage<
     CheckProviderOriginMessage,
     CheckProviderOriginResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptOrigin
   }),
   "revoke-provider-origin": registerBackgroundMessage<
     RevokeProviderOriginMessage,
     RevokeProviderOriginResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptOrigin
   }),
   "check-optional-permission": registerBackgroundMessage<
     CheckOptionalPermissionMessage,
     CheckOptionalPermissionResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptPermission
   }),
   "request-optional-permission": registerBackgroundMessage<
     RequestOptionalPermissionMessage,
     RequestOptionalPermissionResponse
   >({
-    reply: "branch"
+    reply: "branch",
+    shape: hasOptPermission
   }),
   "download-note-artifact": registerBackgroundMessage<
     DownloadNoteArtifactMessage,
     DownloadNoteArtifactResponse
   >({
-    reply: "branch"
+    reply: "branch",
+    shape: (message) =>
+      typeof message.markdown === "string" && typeof message.fileName === "string" && isOptStr(message.subdir)
   }),
   "ensure-offscreen-chat": registerBackgroundMessage<
     EnsureOffscreenChatMessage,
@@ -1223,10 +1246,11 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     PlayerAiQuickActionResponse
   >({
     reply: "branch",
-    shape: (message) => message.tabId === undefined || Number.isFinite(message.tabId)
+    shape: (message) => isOptFinite(message.tabId)
   }),
   "fetch-json": registerBackgroundMessage<FetchJsonMessage, FetchJsonResponse>({
-    reply: "branch"
+    reply: "branch",
+    shape: hasOptUrl
   }),
   "ai-providers-list": registerBackgroundMessage<AiProvidersListMessage, AiProvidersListResponse>({
     reply: "async"
@@ -1235,7 +1259,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "sync"
   }),
   "get-ai-provider-key": registerBackgroundMessage<GetAiProviderKeyMessage, GetAiProviderKeyResponse>({
-    reply: "branch"
+    reply: "branch",
+    shape: hasOptProviderId
   }),
   "ai-providers-save": registerBackgroundMessage<AiProvidersSaveMessage, AiProvidersSaveResponse>({
     reply: "async",
@@ -1245,16 +1270,23 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     AiProvidersDeleteMessage,
     AiProvidersDeleteResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptProviderId
   }),
   "provider-http": registerBackgroundMessage<ProviderHttpMessage, ProviderHttpResponse>({
-    reply: "async"
+    reply: "async",
+    shape: (message) =>
+      isOptStr(message.url)
+      && isOptStr(message.method)
+      && isOptStringRecord(message.headers)
+      && isOptStr(message.body)
   }),
   "resolve-ai-provider": registerBackgroundMessage<
     ResolveAiProviderMessage,
     ResolveAiProviderResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptProviderId
   }),
   "resolve-subtitle-translate-provider": registerBackgroundMessage<
     ResolveSubtitleTranslateProviderMessage,
@@ -1272,7 +1304,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     SubtitleTranslateSiliconFlowKeySaveMessage,
     SubtitleTranslateSiliconFlowKeySaveResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: (message) => typeof message.apiKey === "string"
   }),
   "asr-presets-list": registerBackgroundMessage<AsrPresetsListMessage, AsrPresetsListResponse>({
     reply: "sync"
@@ -1291,7 +1324,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     AsrProvidersDeleteMessage,
     AsrProvidersDeleteResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptProviderId
   }),
   "get-asr-runtime-config": registerBackgroundMessage<
     GetAsrRuntimeConfigMessage,
@@ -1316,7 +1350,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     SearchProvidersDeleteMessage,
     SearchProvidersDeleteResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptProviderId
   }),
   "live-providers-list": registerBackgroundMessage<
     LiveProvidersListMessage,
@@ -1335,19 +1370,22 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     LiveProvidersDeleteMessage,
     LiveProvidersDeleteResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: hasOptProviderId
   }),
   "live-session-prepare": registerBackgroundMessage<
     LiveSessionPrepareMessage,
     LiveSessionPrepareResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: (message) => isOptStr(message.sessionId)
   }),
   "live-session-cleanup": registerBackgroundMessage<
     LiveSessionCleanupMessage,
     LiveSessionCleanupResponse
   >({
-    reply: "async"
+    reply: "async",
+    shape: (message) => isNonEmptyStr(message.sessionId)
   }),
 
   "resolve-search-provider": registerBackgroundMessage<
@@ -1357,27 +1395,45 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "async"
   }),
   "search-cache": registerBackgroundMessage<SearchCacheMessage, SearchCacheResponse>({
-    reply: "async"
+    reply: "async",
+    shape: (message) =>
+      hasNonEmptyOp(message)
+      && (message.op !== "get" || typeof message.query === "string")
+      && (message.op !== "put"
+        || (typeof message.query === "string"
+          && Array.isArray(message.results)
+          && typeof message.platform === "string"))
   }),
   "search-health": registerBackgroundMessage<SearchHealthMessage, SearchHealthResponse>({
-    reply: "async"
+    reply: "async",
+    shape: (message) =>
+      hasNonEmptyOp(message)
+      && (message.op !== "record"
+        || (isOptStr(message.presetId) && isOptBool(message.ok) && isOptFinite(message.latencyMs)))
   }),
   "segment-cache": registerBackgroundMessage<SegmentCacheMessage, SegmentCacheResponse>({
     reply: "async",
-    sender: "offscreen"
+    sender: "offscreen",
+    shape: (message) =>
+      hasNonEmptyOp(message)
+      && isOptPlainObject(message.context)
+      && (message.op !== "save-summary" || typeof message.summary === "string")
   }),
   "subtitle-cache": registerBackgroundMessage<SubtitleCacheMessage, SubtitleCacheResponse>({
-    reply: "async"
+    reply: "async",
+    shape: hasNonEmptyOp
   }),
   "offload-task": registerBackgroundMessage<OffloadTaskMessage, OffloadTaskResponse>({
-    reply: "branch"
+    reply: "branch",
+    shape: (message) => isOptStr(message.taskType)
   }),
   "offscreen-request-close": registerBackgroundMessage<
     OffscreenRequestCloseMessage,
     OffscreenRequestCloseResponse
   >({
     reply: "async",
-    sender: "offscreen"
+    sender: "offscreen",
+    shape: (message) => isOptStr(message.reason) && isOptBool(message.onlyIfNoBilibiliTabs)
   }),
   "get-debug-log-gate": registerBackgroundMessage<
     GetDebugLogGateMessage,
@@ -1395,7 +1451,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     PermissionGrantResultMessage,
     PermissionGrantResultResponse
   >({
-    reply: "sync"
+    reply: "sync",
+    shape: (message) =>
+      isNonEmptyStr(message.reqId) && typeof message.ok === "boolean" && isOptStr(message.error)
   }),
   "youtube-page-snapshot": registerBackgroundMessage<
     YoutubePageSnapshotMessage,
@@ -1407,7 +1465,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     YoutubeCaptureTimedtextPotMessage,
     YoutubeCaptureTimedtextPotResponse
   >({
-    reply: "branch"
+    reply: "branch",
+    shape: (message) =>
+      isOptStr(message.expectedVideoId) && isOptStr(message.languageCode) && isOptStr(message.kind)
   }),
   "youtube-ensure-sabr-worker": registerBackgroundMessage<
     YoutubeEnsureSabrWorkerMessage,
@@ -1420,28 +1480,28 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     ContentStyleInsertResponse
   >({
     reply: "branch",
-    shape: (message) => isNonEmptyStringArray(message.files)
+    shape: hasNonEmptyFiles
   }),
   "content-style-remove": registerBackgroundMessage<
     ContentStyleRemoveMessage,
     ContentStyleRemoveResponse
   >({
     reply: "branch",
-    shape: (message) => isNonEmptyStringArray(message.files)
+    shape: hasNonEmptyFiles
   }),
   "content-style-read": registerBackgroundMessage<
     ContentStyleReadMessage,
     ContentStyleReadResponse
   >({
     reply: "branch",
-    shape: (message) => isNonEmptyStringArray(message.files)
+    shape: hasNonEmptyFiles
   }),
   "content-chunk-load": registerBackgroundMessage<
     ContentChunkLoadMessage,
     ContentChunkLoadResponse
   >({
     reply: "branch",
-    shape: (message) => typeof message.chunkId === "string" && message.chunkId.trim().length > 0
+    shape: (message) => isNonEmptyStr(message.chunkId)
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<

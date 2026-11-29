@@ -112,13 +112,21 @@ export function resolveVideoPageFromMeta(
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
 export async function fetchSubtitleBodyJson<T = unknown>(
   transport: JsonTransport,
   url: string
 ): Promise<T[]> {
   logInfo("[BILISCRIPT] fetch subtitle body", { url });
-  const payload = await transport(url);
-  return Array.isArray((payload as { body?: unknown })?.body) ? (payload as { body: T[] }).body : [];
+  const payload = asRecord(await transport(url));
+  return Array.isArray(payload?.body) ? (payload.body as T[]) : [];
 }
 
 function isUpowerBlockedPayload(data: Record<string, unknown> | null | undefined): boolean {
@@ -138,12 +146,13 @@ function isLoginRequiredPayload(data: Record<string, unknown> | null | undefined
 export async function fetchVideoMeta(transport: JsonTransport, bvid: string): Promise<VideoMeta> {
   const url = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
   logInfo("[BILISCRIPT] fetch video meta", { url, bvid });
-  const payload = await transport(url);
-  if ((payload as { code?: unknown })?.code !== 0) {
-    throw new Error(toReadableText((payload as { message?: unknown })?.message, "无法获取视频信息"));
+  const payload = asRecord(await transport(url));
+  if (payload?.code !== 0) {
+    throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
   }
 
-  const data = (payload as { data?: Record<string, unknown> }).data || {};
+  const data = asRecord(payload.data) ?? {};
+  const owner = asRecord(data.owner);
   const pubdate = Number(data.pubdate || 0);
   const pages = Array.isArray(data.pages) ? data.pages : [];
   const upowerBlocked = isUpowerBlockedPayload(data);
@@ -151,17 +160,20 @@ export async function fetchVideoMeta(transport: JsonTransport, bvid: string): Pr
   return {
     aid: String(data.aid || ""),
     title: String(data.title || ""),
-    author: String((data.owner as { name?: unknown })?.name || ""),
+    author: String(owner?.name || ""),
     description: String(data.desc || ""),
     uploadDate: pubdate > 0 ? formatLocalDate(pubdate * 1000) : "",
     defaultCid: data.cid ? String(data.cid) : "",
     defaultDuration: Number(data.duration || 0) || 0,
-    pages: pages.map((item) => ({
-      cid: String((item as { cid?: unknown })?.cid || ""),
-      page: Number((item as { page?: unknown })?.page || 0) || 0,
-      part: String((item as { part?: unknown })?.part || "").trim(),
-      duration: Number((item as { duration?: unknown })?.duration || 0) || 0
-    })),
+    pages: pages.map((item) => {
+      const record = asRecord(item);
+      return {
+        cid: String(record?.cid || ""),
+        page: Number(record?.page || 0) || 0,
+        part: String(record?.part || "").trim(),
+        duration: Number(record?.duration || 0) || 0
+      };
+    }),
     ...(upowerBlocked ? { upowerBlocked: true } : {})
   };
 }
@@ -233,17 +245,17 @@ async function fetchSubtitleBundleInner(
   const requests: SubtitleInfoRequest[] = buildSubtitleInfoRequests({ bvid, cid, aid });
 
   const fetchByRequest = async (request: SubtitleInfoRequest) => {
-    const payload = await transport(request.url);
-    if ((payload as { code?: unknown })?.code !== 0) {
-      throw buildBiliApiError(payload, "无法获取字幕列表");
+    const rawPayload = await transport(request.url);
+    const payload = asRecord(rawPayload);
+    if (payload?.code !== 0) {
+      throw buildBiliApiError(rawPayload, "无法获取字幕列表");
     }
 
-    const data = (payload as { data?: Record<string, unknown> }).data;
-    const chapters = mapChaptersFromPlayerData(data);
-    const subtitles = mapSubtitleTracks(
-      ((data as { subtitle?: { subtitles?: unknown } } | undefined)?.subtitle?.subtitles || []) as unknown[],
-      request.source
-    );
+    const data = asRecord(payload.data);
+    const subtitleBlock = asRecord(data?.subtitle);
+    const rawSubtitles = Array.isArray(subtitleBlock?.subtitles) ? subtitleBlock.subtitles : [];
+    const chapters = mapChaptersFromPlayerData(data ?? undefined);
+    const subtitles = mapSubtitleTracks(rawSubtitles, request.source);
     const withUrl = subtitles.filter((item) => item.subtitleUrl);
     const upowerBlocked = isUpowerBlockedPayload(data);
     const loginRequired = isLoginRequiredPayload(data);

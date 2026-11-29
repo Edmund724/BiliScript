@@ -4,22 +4,31 @@ import type { HotComment } from "../shared/video-dto.js";
 
 export type { HotComment } from "../shared/video-dto.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
 export function normalizeHotComments(comments: unknown, limit = 20): HotComment[] {
   if (!Array.isArray(comments)) {
     return [];
   }
 
   return comments
-    .map((item) => {
-      const subMessages = Array.isArray((item as { subMessages?: unknown })?.subMessages)
-        ? ((item as { subMessages?: unknown[] }).subMessages || [])
-            .map((sub) => String((sub as unknown) ?? "").trim())
+    .map((rawItem) => {
+      const item = asRecord(rawItem);
+      const subMessages = Array.isArray(item?.subMessages)
+        ? item.subMessages
+            .map((sub) => String(sub ?? "").trim())
             .filter(Boolean)
         : [];
       const normalized: HotComment = {
-        uname: String((item as { uname?: unknown })?.uname || "匿名").trim() || "匿名",
-        like: Number((item as { like?: unknown })?.like || 0) || 0,
-        message: String((item as { message?: unknown })?.message || "").trim()
+        uname: String(item?.uname || "匿名").trim() || "匿名",
+        like: Number(item?.like || 0) || 0,
+        message: String(item?.message || "").trim()
       };
       if (subMessages.length) {
         normalized.subMessages = subMessages;
@@ -30,19 +39,15 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
     .slice(0, limit);
 }
 
-function toReplyList(value: unknown): unknown[] {
+function toReplyList(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) {
-    return value.filter(isReplyObject);
+    return value.filter(isRecord);
   }
-  return isReplyObject(value) ? [value] : [];
+  return isRecord(value) ? [value] : [];
 }
 
-function isReplyObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function replyRpidKey(item: unknown): string | null {
-  const rpid = (item as { rpid?: unknown })?.rpid;
+function replyRpidKey(item: Record<string, unknown>): string | null {
+  const rpid = item.rpid;
   if (typeof rpid === "number" && Number.isFinite(rpid)) {
     return String(rpid);
   }
@@ -52,20 +57,18 @@ function replyRpidKey(item: unknown): string | null {
   return null;
 }
 
-function mergedReplyItems(payload: unknown): unknown[] {
-  const data = (payload as { data?: unknown })?.data as
-    | { top?: unknown; top_replies?: unknown; replies?: unknown }
-    | null
-    | undefined;
+function mergedReplyItems(payload: unknown): Record<string, unknown>[] {
+  const data = asRecord(asRecord(payload)?.data);
+  const top = asRecord(data?.top);
 
-  const merged: unknown[] = [
-    ...toReplyList((data?.top as { upper?: unknown } | null | undefined)?.upper),
+  const merged: Record<string, unknown>[] = [
+    ...toReplyList(top?.upper),
     ...toReplyList(data?.top_replies),
     ...toReplyList(data?.replies)
   ];
 
   const seenRpid = new Set<string>();
-  const picked: unknown[] = [];
+  const picked: Record<string, unknown>[] = [];
   for (const item of merged) {
     const key = replyRpidKey(item);
     if (key !== null) {
@@ -79,28 +82,29 @@ function mergedReplyItems(payload: unknown): unknown[] {
   return picked;
 }
 
-function replyContentMessage(item: unknown): string {
-  return String((item as { content?: { message?: unknown } })?.content?.message || "").trim();
+function replyContentMessage(item: Record<string, unknown>): string {
+  const content = asRecord(item.content);
+  return String(content?.message || "").trim();
 }
 
 export function subReplyRootIds(payload: unknown): (number | string)[] {
   return mergedReplyItems(payload)
     .filter((item) => hasOutlineTimestampLine(replyContentMessage(item)))
-    .map((item) => (item as { rpid?: unknown }).rpid)
+    .map((item) => item.rpid)
     .filter((rpid): rpid is number | string => typeof rpid === "number" || (typeof rpid === "string" && !!rpid));
 }
 
 export function highLikedReplyRootIds(payload: unknown, limit = 5): (number | string)[] {
   return mergedReplyItems(payload)
-    .filter((item) => Number((item as { like?: unknown }).like) > 0)
-    .sort((a, b) => Number((b as { like?: unknown }).like || 0) - Number((a as { like?: unknown }).like || 0))
+    .filter((item) => Number(item.like) > 0)
+    .sort((a, b) => Number(b.like || 0) - Number(a.like || 0))
     .slice(0, limit)
-    .map((item) => (item as { rpid?: unknown }).rpid)
+    .map((item) => item.rpid)
     .filter((rpid): rpid is number | string => typeof rpid === "number" || (typeof rpid === "string" && !!rpid));
 }
 
 export function subReplyMessages(payload: unknown): string[] {
-  const data = (payload as { data?: unknown })?.data as { replies?: unknown } | null | undefined;
+  const data = asRecord(asRecord(payload)?.data);
   return toReplyList(data?.replies)
     .map(replyContentMessage)
     .filter(Boolean);
@@ -119,7 +123,7 @@ export function mergeHotCommentsFromPayload(
   const subByKey = new Map<string, string[]>();
   for (const sub of subReplies) {
     const messages = (Array.isArray(sub?.messages) ? sub.messages : [])
-      .map((message) => String((message as unknown) ?? "").trim())
+      .map((message) => String(message ?? "").trim())
       .filter(Boolean);
     if (messages.length) {
       subByKey.set(String(sub.root), messages);
@@ -130,9 +134,10 @@ export function mergeHotCommentsFromPayload(
     mergedReplyItems(payload).map((item) => {
       const key = replyRpidKey(item);
       const subMessages = key !== null ? subByKey.get(key) : undefined;
+      const member = asRecord(item.member);
       return {
-        uname: (item as { member?: { uname?: unknown } })?.member?.uname || "匿名",
-        like: (item as { like?: unknown })?.like || 0,
+        uname: member?.uname || "匿名",
+        like: item.like || 0,
         message: replyContentMessage(item),
         ...(subMessages ? { subMessages } : {})
       };
@@ -189,11 +194,14 @@ export interface BiliApiError extends Error {
 }
 
 export function buildBiliApiError(payload: unknown, fallbackMessage: string): BiliApiError {
-  const msg = toReadableText((payload as { message?: unknown })?.message, fallbackMessage);
-  const error = new Error(msg) as BiliApiError;
-  error.code = (payload as { code?: number | string })?.code;
-  error.retryable = isRetryableError(error.code);
-  return error;
+  const record = asRecord(payload);
+  const msg = toReadableText(record?.message, fallbackMessage);
+  const rawCode = record?.code;
+  const code = typeof rawCode === "number" || typeof rawCode === "string" ? rawCode : undefined;
+  return Object.assign(new Error(msg), {
+    code,
+    retryable: isRetryableError(code)
+  });
 }
 
 function isRetryableError(code: number | string | undefined): boolean {
@@ -201,7 +209,7 @@ function isRetryableError(code: number | string | undefined): boolean {
 }
 
 export function buildHotCommentsApiError(payload: unknown): BiliApiError | null {
-  const code = (payload as { code?: unknown })?.code;
+  const code = asRecord(payload)?.code;
   if (typeof code !== "number" || code === 0) {
     return null;
   }
@@ -211,8 +219,8 @@ export function buildHotCommentsApiError(payload: unknown): BiliApiError | null 
       : code === -404
         ? "评论不存在或已关闭（-404）"
         : `热评接口返回错误码 ${code}`;
-  const error = new Error(message) as BiliApiError;
-  error.code = code;
-  error.retryable = isRetryableError(code);
-  return error;
+  return Object.assign(new Error(message), {
+    code,
+    retryable: isRetryableError(code)
+  });
 }

@@ -31,6 +31,7 @@ import {
 import type {
   ContentScriptMessage,
   ContentScriptMessageType,
+  ResponseOf,
   SendResponse
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
@@ -48,17 +49,18 @@ export function bindRuntimeEvents() {
 }
 
 type Msg<T extends ContentScriptMessageType> = Extract<ContentScriptMessage, { type: T }>;
+type ContentScriptReply<K extends ContentScriptMessageType> = (response: ResponseOf<Msg<K>>) => void;
 
 type ContentScriptHandler<K extends ContentScriptMessageType> = (
   message: Msg<K>,
-  sendResponse: SendResponse
+  sendResponse: ContentScriptReply<K>
 ) => boolean;
 
 type ReaderShellEntryType = "reader-enter" | "reader-restore";
 
 function handleReaderShellEnter(
   message: Msg<ReaderShellEntryType>,
-  sendResponse: SendResponse
+  sendResponse: ContentScriptReply<ReaderShellEntryType>
 ): boolean {
   (async () => {
     try {
@@ -90,7 +92,7 @@ function handleReaderShellEnter(
 
 function handleLiveSessionTakeover(
   _message: Msg<"live-session-takeover">,
-  sendResponse: SendResponse
+  sendResponse: ContentScriptReply<"live-session-takeover">
 ): boolean {
   try {
     requestLiveCompanionStop("takeover");
@@ -101,7 +103,10 @@ function handleLiveSessionTakeover(
   return false;
 }
 
-function handleReaderClose(_message: Msg<"reader-close">, sendResponse: SendResponse): boolean {
+function handleReaderClose(
+  _message: Msg<"reader-close">,
+  sendResponse: ContentScriptReply<"reader-close">
+): boolean {
   (async () => {
     try {
       const shell = await ensureReaderShell();
@@ -114,7 +119,10 @@ function handleReaderClose(_message: Msg<"reader-close">, sendResponse: SendResp
   return true;
 }
 
-function handleReaderToggle(message: Msg<"reader-toggle">, sendResponse: SendResponse): boolean {
+function handleReaderToggle(
+  message: Msg<"reader-toggle">,
+  sendResponse: ContentScriptReply<"reader-toggle">
+): boolean {
   (async () => {
     try {
       const shell = await ensureReaderShell();
@@ -142,7 +150,10 @@ function isAgentBridgeSupportedForActiveSite(): boolean {
   return getSiteCapabilities(state.clip.site).supportsAgentBridge;
 }
 
-function handleAgentBridgeSnapshot(_message: Msg<"agent-bridge-snapshot">, sendResponse: SendResponse): boolean {
+function handleAgentBridgeSnapshot(
+  _message: Msg<"agent-bridge-snapshot">,
+  sendResponse: ContentScriptReply<"agent-bridge-snapshot">
+): boolean {
   if (!isAgentBridgeSupportedForActiveSite()) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
     return false;
@@ -158,7 +169,10 @@ function handleAgentBridgeSnapshot(_message: Msg<"agent-bridge-snapshot">, sendR
   return true;
 }
 
-function handleAgentBridgeSubtitles(_message: Msg<"agent-bridge-subtitles">, sendResponse: SendResponse): boolean {
+function handleAgentBridgeSubtitles(
+  _message: Msg<"agent-bridge-subtitles">,
+  sendResponse: ContentScriptReply<"agent-bridge-subtitles">
+): boolean {
   if (!isAgentBridgeSupportedForActiveSite()) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
     return false;
@@ -174,7 +188,10 @@ function handleAgentBridgeSubtitles(_message: Msg<"agent-bridge-subtitles">, sen
   return true;
 }
 
-function handleAgentBridgeComments(_message: Msg<"agent-bridge-comments">, sendResponse: SendResponse): boolean {
+function handleAgentBridgeComments(
+  _message: Msg<"agent-bridge-comments">,
+  sendResponse: ContentScriptReply<"agent-bridge-comments">
+): boolean {
   if (!isAgentBridgeSupportedForActiveSite()) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
     return false;
@@ -190,7 +207,10 @@ function handleAgentBridgeComments(_message: Msg<"agent-bridge-comments">, sendR
   return true;
 }
 
-function handleAgentBridgeFrame(message: Msg<"agent-bridge-frame">, sendResponse: SendResponse): boolean {
+function handleAgentBridgeFrame(
+  message: Msg<"agent-bridge-frame">,
+  sendResponse: ContentScriptReply<"agent-bridge-frame">
+): boolean {
   if (!isAgentBridgeSupportedForActiveSite()) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
     return false;

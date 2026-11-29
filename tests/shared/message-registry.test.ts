@@ -65,16 +65,42 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
 };
 
 const SHAPE_REGISTERED_TYPES = [
+  "agent-bridge-test",
+  "ai-providers-delete",
   "ai-providers-save",
+  "asr-providers-delete",
   "asr-providers-save",
+  "check-optional-permission",
+  "check-provider-origin",
   "content-chunk-load",
   "content-style-insert",
   "content-style-read",
   "content-style-remove",
+  "download-note-artifact",
+  "fetch-json",
+  "get-ai-provider-key",
+  "live-providers-delete",
   "live-providers-save",
+  "live-session-cleanup",
+  "live-session-prepare",
+  "offload-task",
+  "offscreen-request-close",
+  "permission-grant-result",
   "player-ai-quick-action",
+  "provider-http",
+  "request-optional-permission",
+  "request-provider-origins",
+  "resolve-ai-provider",
+  "revoke-provider-origin",
   "save-settings",
-  "search-providers-save"
+  "search-cache",
+  "search-health",
+  "search-providers-delete",
+  "search-providers-save",
+  "segment-cache",
+  "subtitle-cache",
+  "subtitle-translate-siliconflow-key-save",
+  "youtube-capture-timedtext-pot"
 ];
 
 const registryKeys = Object.keys(BACKGROUND_MESSAGE_REGISTRY) as BackgroundMessageType[];
@@ -123,7 +149,7 @@ describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
 });
 
 describe("SW 消息注册表：payload 最小 schema 判据", () => {
-  it("形状判据恰好登记五条（漏登记即静默缺检）", () => {
+  it("形状判据覆盖全部带载荷消息（漏登记即静默缺检）", () => {
     const withShape = registryKeys
       .filter((type) => typeof BACKGROUND_MESSAGE_REGISTRY[type].shape === "function")
       .sort();
@@ -173,5 +199,32 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
     expect(shape({ type: "content-chunk-load", chunkId: "   " })).toBe(false);
     expect(shape({ type: "content-chunk-load", chunkId: 123 })).toBe(false);
     expect(shape({ type: "content-chunk-load" })).toBe(false);
+  });
+
+  it("高风险载荷消息：provider-http / download-note-artifact / permission-grant-result / search-cache / segment-cache", () => {
+    const providerHttp = shapeOf("provider-http");
+    expect(providerHttp({ type: "provider-http", url: "https://api.example.com", headers: { Authorization: "x" } })).toBe(true);
+    expect(providerHttp({ type: "provider-http", headers: { Authorization: 123 } })).toBe(false);
+    expect(providerHttp({ type: "provider-http", url: 123 })).toBe(false);
+
+    const download = shapeOf("download-note-artifact");
+    expect(download({ type: "download-note-artifact", markdown: "# md", fileName: "note.md" })).toBe(true);
+    expect(download({ type: "download-note-artifact", markdown: "# md" })).toBe(false);
+
+    const permResult = shapeOf("permission-grant-result");
+    expect(permResult({ type: "permission-grant-result", reqId: "r1", ok: true })).toBe(true);
+    expect(permResult({ type: "permission-grant-result", reqId: "", ok: true })).toBe(false);
+    expect(permResult({ type: "permission-grant-result", reqId: "r1", ok: "yes" })).toBe(false);
+
+    const searchCache = shapeOf("search-cache");
+    expect(searchCache({ type: "search-cache", op: "get", query: "q" })).toBe(true);
+    expect(searchCache({ type: "search-cache", op: "put", query: "q", results: [], platform: "tavily" })).toBe(true);
+    expect(searchCache({ type: "search-cache", op: "put", query: "q", results: "bad", platform: "tavily" })).toBe(false);
+
+    const segmentCache = shapeOf("segment-cache");
+    expect(segmentCache({ type: "segment-cache", op: "load-summary", context: { bvid: "BV1" } })).toBe(true);
+    expect(segmentCache({ type: "segment-cache", op: "save-summary", summary: "ok" })).toBe(true);
+    expect(segmentCache({ type: "segment-cache", op: "save-summary" })).toBe(false);
+    expect(segmentCache({ type: "segment-cache", op: "load-summary", context: [] })).toBe(false);
   });
 });

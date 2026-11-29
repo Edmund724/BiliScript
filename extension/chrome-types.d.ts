@@ -299,9 +299,26 @@ declare namespace chrome {
   }
 
   namespace offscreen {
+    type Reason =
+      | "TESTING"
+      | "AUDIO_PLAYBACK"
+      | "IFRAME_SCRIPTING"
+      | "DOM_SCRAPING"
+      | "BLOBS"
+      | "DOM_PARSER"
+      | "USER_MEDIA"
+      | "DISPLAY_MEDIA"
+      | "WEB_RTC"
+      | "CLIPBOARD"
+      | "LOCAL_STORAGE"
+      | "WORKERS"
+      | "BATTERY_STATUS"
+      | "MATCH_MEDIA"
+      | "GEOLOCATION";
+
     interface CreateDocumentOptions {
       url: string;
-      reasons: string[];
+      reasons: Reason[];
       justification: string;
     }
 

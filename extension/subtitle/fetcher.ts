@@ -72,12 +72,12 @@ configureCommitUi({
 
 const YOUTUBE_CAPTIONS_UNAVAILABLE_CODE = "YOUTUBE_CAPTIONS_UNAVAILABLE";
 
+function getErrorCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
 function isYoutubeCaptionsUnavailableError(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === "object" &&
-      (error as { code?: unknown }).code === YOUTUBE_CAPTIONS_UNAVAILABLE_CODE
-  );
+  return getErrorCode(error) === YOUTUBE_CAPTIONS_UNAVAILABLE_CODE;
 }
 
 export async function tryLoadSubtitleCandidates(
@@ -105,7 +105,7 @@ export async function tryLoadSubtitleCandidates(
       return item;
     } catch (error) {
       lastError = error;
-      const reasonCode = toReadableText((error as { code?: unknown }).code, "");
+      const reasonCode = toReadableText(getErrorCode(error), "");
       const reasonMessage = getErrorMessage(error, "unknown");
       const meta = {
         id: item.id,
@@ -203,7 +203,7 @@ async function resolveRetainedAsrTrack({
   if (!durationCheck.ok) {
     logWarn("[BILISCRIPT] cached asr subtitle duration mismatch during clip refresh, clearing cache", {
       cacheKey: cachedAsr.cacheKey,
-      reason: (durationCheck as { reason?: string }).reason
+      reason: durationCheck.reason
     });
     await clearSubtitleCacheByKey(cachedAsr.cacheKey);
     ensureRunActive(runId, state.clip.fetchRunId);
@@ -230,7 +230,7 @@ async function loadNativeCandidatesWithRetry({
       throw error;
     }
     const message = getErrorMessage(error, "");
-    if (!message.includes("HTTP") && (error as { code?: string }).code !== "SUBTITLE_DURATION_MISMATCH") {
+    if (!message.includes("HTTP") && getErrorCode(error) !== "SUBTITLE_DURATION_MISMATCH") {
       throw error;
     }
     return retryWithFreshBundle({ retryReason: error, preferred, runId, forceRefresh });
@@ -385,7 +385,7 @@ async function refreshYoutubeClip({
     if (isStaleRunError(error)) {
       throw error;
     }
-    const code = (error as { code?: unknown })?.code;
+    const code = getErrorCode(error);
     if (
       code === youtubeGateway.YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE ||
       code === "SUBTITLE_DURATION_MISMATCH" ||
@@ -653,14 +653,14 @@ async function handleClipFetchError(error: unknown, runId: number): Promise<void
       return;
     }
   }
-  const errorCode = (error as { code?: string })?.code;
+  const errorCode = getErrorCode(error);
   resetClipState({ keepFetchState: true });
   clipState.setSubtitleFetchState("error");
   if (isReaderViewOpen()) {
     notifyReaderPresenter({ kind: "rerender" });
   }
   if (errorCode === "YOUTUBE_LIVE_UNSUPPORTED") {
-    const liveMsg = (error as Error)?.message || "暂不支持 YouTube 直播中视频的字幕抓取。";
+    const liveMsg = (error instanceof Error && error.message) || "暂不支持 YouTube 直播中视频的字幕抓取。";
     setStatus(liveMsg);
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "notice", text: liveMsg });

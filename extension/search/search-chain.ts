@@ -80,13 +80,20 @@ function buildPresetCooldownMap(
   return out;
 }
 
-export function resolveSearchChain(
-  providers: ReadonlyArray<SearchProvider>,
-  keys: Record<string, string> | null | undefined,
-  activeId: string | null | undefined,
-  presets: readonly SearchProviderPreset[],
-  options: SearchChainOptions
-): SearchChainResolution {
+export interface ResolveSearchChainInput extends SearchChainOptions {
+  providers: ReadonlyArray<SearchProvider>;
+  keys: Record<string, string> | null | undefined;
+  activeId: string | null | undefined;
+  presets: readonly SearchProviderPreset[];
+}
+
+export function resolveSearchChain({
+  providers,
+  keys,
+  activeId,
+  presets,
+  ...options
+}: ResolveSearchChainInput): SearchChainResolution {
   const presetById = new Map<SearchPresetId, SearchProviderPreset>();
   for (const preset of presets) {
     const presetId = parseSearchPresetId(preset.id);
@@ -209,8 +216,16 @@ export function formatPaidFallbackNotice(fallback: PaidSearchFallback): string {
   return `${fallback.platform} 搜索不可用（${reasonText}），已回退至 ${fallback.fallbackTo}`;
 }
 
+function isErrorRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readErrorField(error: unknown, field: "status" | "providerCode"): unknown {
+  return isErrorRecord(error) ? error[field] : undefined;
+}
+
 function paidFallbackReason(error: unknown): PaidFallbackReason {
-  const status = Number((error as { status?: unknown } | null | undefined)?.status);
+  const status = Number(readErrorField(error, "status"));
   if (status === 402) return "balance";
   if (status === 429) return "rate-limit";
   return "timeout";
@@ -239,14 +254,12 @@ const QUOTA_PROVIDER_CODES = new Set(["10406", "10407", "700429"]);
 const AUTH_PROVIDER_CODES = new Set(["700901", "10403"]);
 
 export function classifySearchFailure(error: unknown): SearchFailureClass {
-  const status = Number((error as { status?: unknown } | null | undefined)?.status);
+  const status = Number(readErrorField(error, "status"));
   if (Number.isFinite(status)) {
     if (QUOTA_HTTP_STATUSES.has(status)) return "quota";
     if (AUTH_HTTP_STATUSES.has(status)) return "auth";
   }
-  const providerCode = String(
-    (error as { providerCode?: unknown } | null | undefined)?.providerCode ?? ""
-  ).trim();
+  const providerCode = String(readErrorField(error, "providerCode") ?? "").trim();
   if (QUOTA_PROVIDER_CODES.has(providerCode)) return "quota";
   if (AUTH_PROVIDER_CODES.has(providerCode)) return "auth";
   return "other";

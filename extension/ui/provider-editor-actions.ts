@@ -1,7 +1,7 @@
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
-import { testSearchConnection } from "../search/provider-test.js";
+import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { ModelPickerFetchResult } from "./model-picker.js";
 import type { ProviderEditorKind, ProviderEditorSession } from "./provider-editor-session.js";
@@ -64,7 +64,7 @@ export const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbe
       testSearchConnection({
         id,
         presetId,
-        type,
+        type: parseSearchProviderType(type),
         baseUrl,
         apiKey,
         requiresKey

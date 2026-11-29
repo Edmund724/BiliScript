@@ -39,9 +39,11 @@ function getChromeTts(): typeof chrome.tts | undefined {
     : undefined;
 }
 
-function hasChromeTts(): boolean {
+function getAvailableChromeTts(): typeof chrome.tts | null {
   const tts = getChromeTts();
-  return Boolean(tts && typeof tts.speak === "function" && typeof tts.getVoices === "function");
+  return tts && typeof tts.speak === "function" && typeof tts.getVoices === "function"
+    ? tts
+    : null;
 }
 
 function stopChromeTts(): void {
@@ -54,8 +56,44 @@ function stopChromeTts(): void {
   } catch {}
 }
 
+function parseChatSpeechRequest(value: unknown): ChatSpeechRequest | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const type = "type" in value ? value.type : undefined;
+  if (type === "stop") {
+    return { type: "stop" };
+  }
+  const requestId = "requestId" in value ? value.requestId : undefined;
+  if (typeof requestId !== "number") {
+    return null;
+  }
+  if (type === "get-voices") {
+    return { type: "get-voices", requestId };
+  }
+  if (type === "speak") {
+    const text = "text" in value ? value.text : undefined;
+    if (typeof text !== "string") {
+      return null;
+    }
+    const voiceName = "voiceName" in value && typeof value.voiceName === "string" ? value.voiceName : undefined;
+    const lang = "lang" in value && typeof value.lang === "string" ? value.lang : undefined;
+    const volume = "volume" in value && typeof value.volume === "number" ? value.volume : undefined;
+    return {
+      type: "speak",
+      requestId,
+      text,
+      ...(voiceName !== undefined ? { voiceName } : {}),
+      ...(lang !== undefined ? { lang } : {}),
+      ...(volume !== undefined ? { volume } : {})
+    };
+  }
+  return null;
+}
+
 function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { type: "speak" }>): void {
-  if (!hasChromeTts()) {
+  const tts = getAvailableChromeTts();
+  if (!tts) {
     post(port, { type: "error", requestId: request.requestId, message: TTS_UNSUPPORTED_ERROR });
     return;
   }
@@ -68,7 +106,6 @@ function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { 
   }
   activePort = port;
   activeRequestId = request.requestId;
-  const tts = getChromeTts()!;
   try {
     const result = tts.speak(request.text, {
       voiceName: request.voiceName,
@@ -102,29 +139,37 @@ export function attachChatSpeechPort(port: chrome.runtime.Port): boolean {
     return false;
   }
   port.onMessage.addListener((value: unknown) => {
-    const request = value as ChatSpeechRequest;
-    if (request?.type === "stop") {
-      if (activePort === port) {
-        activePort = null;
-        activeRequestId = null;
-      }
-      stopChromeTts();
+    const request = parseChatSpeechRequest(value);
+    if (!request) {
       return;
     }
-    if (request?.type === "get-voices") {
-      if (!hasChromeTts()) {
-        post(port, { type: "error", requestId: request.requestId, message: TTS_UNSUPPORTED_ERROR });
+    switch (request.type) {
+      case "stop":
+        if (activePort === port) {
+          activePort = null;
+          activeRequestId = null;
+        }
+        stopChromeTts();
+        return;
+      case "get-voices": {
+        const tts = getAvailableChromeTts();
+        if (!tts) {
+          post(port, { type: "error", requestId: request.requestId, message: TTS_UNSUPPORTED_ERROR });
+          return;
+        }
+        void Promise.resolve()
+          .then(() => tts.getVoices())
+          .then((voices) => post(port, { type: "voices", requestId: request.requestId, voices: Array.isArray(voices) ? voices : [] }))
+          .catch((error: unknown) => post(port, { type: "error", requestId: request.requestId, message: errorMessage(error) }));
         return;
       }
-      const tts = getChromeTts()!;
-      void Promise.resolve()
-        .then(() => tts.getVoices())
-        .then((voices) => post(port, { type: "voices", requestId: request.requestId, voices: Array.isArray(voices) ? voices : [] }))
-        .catch((error: unknown) => post(port, { type: "error", requestId: request.requestId, message: errorMessage(error) }));
-      return;
-    }
-    if (request?.type === "speak") {
-      speak(port, request);
+      case "speak":
+        speak(port, request);
+        return;
+      default: {
+        const _exhaustive: never = request;
+        void _exhaustive;
+      }
     }
   });
   port.onDisconnect.addListener(() => {
