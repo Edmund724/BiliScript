@@ -1,84 +1,34 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NORMAL_PAGE_URL, setupEnvironment, setLocationUrl } from "../setup.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
+import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
+import { installConnectPortHost } from "../helpers/fake-chrome-port.js";
+import {
+  ASR_DECODE_ACTION,
+  ASR_DECODE_PORT_NAME,
+  ASR_MSG_CHUNK_RESULT,
+  ASR_MSG_DONE
+} from "../../extension/asr/protocol.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
-import {
-  clipState,
-  registerSubtitleSessionBoundaryHooks,
-  state
-} from "../../extension/core/state.js";
+import type { AsrProviderListEntry } from "../../extension/asr/asr-setup.js";
 
-const mockAsrDeps = vi.hoisted(() => ({
-  providers: [
-    { id: "p1", type: "openai-transcriptions", name: "Whisper", model: "whisper-1" }
-  ] as Array<{ id: string; type?: string; name?: string; model?: string }>,
-  runAsrPipeline: vi.fn<(...args: unknown[]) => Promise<Array<{ from: number; to: number; content: string }>>>()
-}));
+interface StubMetaConfig {
+  aid: string;
+  title: string;
+  author: string;
+  description: string;
+  defaultCid: string;
+  defaultDuration: number;
+  upowerBlocked?: boolean;
+}
 
-vi.mock("../../extension/reader/reader-bus.js", () => ({
-  subscribeSubtitleRefresh: vi.fn(),
-  notifyReaderPresenter: vi.fn()
-}));
-vi.mock("../../extension/core/ui-status.js", () => ({
-  setStatus: vi.fn()
-}));
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
-  return {
-    ...actual,
-    fetchVideoMeta: vi.fn(),
-    fetchSubtitleBundle: vi.fn(),
-    contentFetchJson: vi.fn(),
-    readRuntimeVideoDuration: vi.fn(() => 300)
-  };
-});
-vi.mock("../../extension/reader/page-context.js", () => ({
-  resolvePageContext: vi.fn((_url: string, meta: { defaultCid?: string; defaultDuration?: number }) => ({
-    pageIndex: 1,
-    cid: meta?.defaultCid || "101",
-    cidSource: "test",
-    pageTitle: "P1",
-    duration: meta?.defaultDuration || 300
-  }))
-}));
-vi.mock("../../extension/subtitle/core.js", () => ({
-  readVideoTitle: vi.fn(() => "测试标题"),
-  readVideoAuthor: vi.fn(() => "测试作者"),
-  readUploadDate: vi.fn(() => "2026-01-01"),
-  readVideoDescription: vi.fn(() => ""),
-  refreshHotComments: vi.fn(async () => {}),
-  invalidateDerived: vi.fn(),
-  refreshDerivedContent: vi.fn(async () => {})
-}));
-vi.mock("../../extension/subtitle/commit.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/subtitle/commit.js")>();
-  return {
-    ...actual,
-    acceptSubtitle: vi.fn(actual.acceptSubtitle),
-    commitNoSubtitle: vi.fn(actual.commitNoSubtitle)
-  };
-});
-vi.mock("../../extension/asr/asr-setup.js", () => ({
-  loadAsrProviderList: vi.fn(async () => mockAsrDeps.providers)
-}));
-vi.mock("../../extension/asr/pipeline.js", () => ({
-  runAsrPipeline: (...args: unknown[]) => mockAsrDeps.runAsrPipeline(...args)
-}));
-
-import * as fetcher from "../../extension/subtitle/fetcher.js";
-import {
-  contentFetchJson as fetchBodyMock,
-  fetchSubtitleBundle as fetchBundleMock,
-  fetchVideoMeta as fetchMetaMock
-} from "../../extension/bilibili/gateway.js";
-import {
-  getSubtitleCacheKey,
-  persistAsrSubtitleToCache,
-  setSubtitleCacheWriteInterceptorForTests
-} from "../../extension/subtitle/cache.js";
-import { createAsrPseudoTrack } from "../../extension/subtitle/selection.js";
-import { acceptSubtitle, commitNoSubtitle } from "../../extension/subtitle/commit.js";
+interface RawBiliTrack {
+  id_str: string;
+  lan: string;
+  lan_doc: string;
+  subtitle_url: string;
+}
 
 const ASR_BODY = [
   { from: 0, to: 2, content: "转写第一句" },
@@ -114,55 +64,196 @@ const NATIVE_EN = {
   origin: "bilibili" as const
 };
 
-let storageHost: ChromeHost;
+function toRawTrack(track: { id: string; lan: string; lanDoc: string; subtitleUrl: string }): RawBiliTrack {
+  return {
+    id_str: track.id,
+    lan: track.lan,
+    lan_doc: track.lanDoc,
+    subtitle_url: track.subtitleUrl
+  };
+}
 
-function stubMeta(overrides: Record<string, unknown> = {}) {
-  vi.mocked(fetchMetaMock).mockResolvedValue({
+let coreState: typeof import("../../extension/core/state.js");
+let fetcher: typeof import("../../extension/subtitle/fetcher.js");
+let cache: typeof import("../../extension/subtitle/cache.js");
+let selection: typeof import("../../extension/subtitle/selection.js");
+
+let storageHost: ChromeHost;
+let metaConfig: StubMetaConfig;
+let bundleQueue: RawBiliTrack[][];
+let bodyResponses: Map<string, { ok: true; body: typeof NATIVE_BODY } | { ok: false; error: string }>;
+let configuredProviders: AsrProviderListEntry[];
+let bundleFetchCount: number;
+let asrDecodeCount: number;
+
+function configureMeta(overrides: Partial<StubMetaConfig> = {}) {
+  metaConfig = {
     aid: "100",
     title: "测试标题",
     author: "测试作者",
     description: "",
-    uploadDate: "2026-01-01",
     defaultCid: "101",
     defaultDuration: 300,
-    pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
     ...overrides
-  } as never);
+  };
 }
 
-beforeEach(() => {
-  setupEnvironment();
+function queueBundleTracks(...responses: RawBiliTrack[][]) {
+  bundleQueue = [...responses];
+}
+
+function buildViewApiPayload(meta: StubMetaConfig) {
+  return {
+    code: 0,
+    data: {
+      aid: Number(meta.aid),
+      title: meta.title,
+      owner: { name: meta.author },
+      desc: meta.description,
+      pubdate: 1767225600,
+      cid: Number(meta.defaultCid),
+      duration: meta.defaultDuration,
+      pages: [{ cid: Number(meta.defaultCid), page: 1, part: "P1", duration: meta.defaultDuration }],
+      ...(meta.upowerBlocked ? { is_upower_exclusive: true, is_upower_play: false } : {})
+    }
+  };
+}
+
+function readMessageUrl(message: unknown): string {
+  if (typeof message === "object" && message !== null && "url" in message && typeof message.url === "string") {
+    return message.url;
+  }
+  return "";
+}
+
+function readMessageAction(message: unknown): string {
+  if (typeof message === "object" && message !== null && "action" in message && typeof message.action === "string") {
+    return message.action;
+  }
+  return "";
+}
+
+beforeEach(async () => {
+  resetModuleState();
   setLocationUrl(NORMAL_PAGE_URL);
-  setSubtitleCacheWriteInterceptorForTests(null);
+
   storageHost = installChromeHost();
-  state.setSettings({
+  metaConfig = {
+    aid: "100",
+    title: "测试标题",
+    author: "测试作者",
+    description: "",
+    defaultCid: "101",
+    defaultDuration: 300
+  };
+  bundleQueue = [];
+  bodyResponses = new Map();
+  configuredProviders = [
+    { id: "p1", type: "openai-transcriptions", name: "Whisper", model: "whisper-1", hasSavedKey: true }
+  ];
+  bundleFetchCount = 0;
+  asrDecodeCount = 0;
+
+  installSendMessageHost({
+    "get-settings": () => ({ ok: true, settings: Object.fromEntries(storageHost.syncMap.entries()) }),
+    "subtitle-cache": () => ({ handled: false }),
+    "asr-providers-list": () => ({ providers: configuredProviders }),
+    "offload-task": () => ({ ok: true, ruleId: 1 }),
+    "biliscript-subtitle-status": () => ({ ok: true }),
+    "fetch-json": (message: unknown) => {
+      const url = readMessageUrl(message);
+      if (url.includes("/x/web-interface/view")) {
+        return { ok: true, data: buildViewApiPayload(metaConfig) };
+      }
+      if (url.includes("/x/player/wbi/v2") || url.includes("/x/player/v2")) {
+        bundleFetchCount += 1;
+        const tracks = bundleQueue.length > 1 ? bundleQueue.shift()! : (bundleQueue[0] ?? []);
+        return { ok: true, data: { code: 0, data: { subtitle: { subtitles: tracks }, view_points: [] } } };
+      }
+      if (url.includes("/x/v2/reply/main")) {
+        return { ok: true, data: { code: 0, data: { replies: [] } } };
+      }
+      if (url.includes("/x/player/playurl")) {
+        return {
+          ok: true,
+          data: {
+            code: 0,
+            data: {
+              dash: {
+                audio: [
+                  { baseUrl: "https://example.com/audio.m4s", backupUrl: [], bandwidth: 64000 }
+                ]
+              }
+            }
+          }
+        };
+      }
+      const bodyReply = bodyResponses.get(url);
+      if (bodyReply) {
+        return bodyReply.ok ? { ok: true, data: { body: bodyReply.body } } : { ok: false, error: bodyReply.error };
+      }
+      return { ok: false, error: `Unexpected URL: ${url}` };
+    }
+  });
+
+  installConnectPortHost((port, info) => {
+    if (info.name !== ASR_DECODE_PORT_NAME) {
+      return;
+    }
+    port.postMessage.mockImplementation((msg: unknown) => {
+      port.posted.push(msg);
+      if (readMessageAction(msg) === ASR_DECODE_ACTION) {
+        asrDecodeCount += 1;
+        queueMicrotask(() => {
+          port.emitMessage({
+            type: ASR_MSG_CHUNK_RESULT,
+            index: 0,
+            startSec: 0,
+            durationSec: 300,
+            result: {
+              text: "转写第一句转写收尾句",
+              segments: ASR_BODY.map((item) => ({ start: item.from, end: item.to, text: item.content }))
+            }
+          });
+          port.emitMessage({
+            type: ASR_MSG_DONE,
+            totalChunks: 1,
+            skippedSegments: 0,
+            failedChunks: 0
+          });
+        });
+      }
+    });
+  });
+
+  coreState = await import("../../extension/core/state.js");
+  fetcher = await import("../../extension/subtitle/fetcher.js");
+  cache = await import("../../extension/subtitle/cache.js");
+  selection = await import("../../extension/subtitle/selection.js");
+
+  cache.setSubtitleCacheWriteInterceptorForTests(null);
+  coreState.state.setSettings({
     ...DEFAULT_SETTINGS,
     asrAutoFallback: true,
     activeAsrProviderId: "p1",
     asrLanguage: "zh"
   });
-  chrome.storage.sync.set({
+  await chrome.storage.sync.set({
     asrAutoFallback: true,
     activeAsrProviderId: "p1",
     asrLanguage: "zh"
   });
+});
 
-  mockAsrDeps.providers = [
-    { id: "p1", type: "openai-transcriptions", name: "Whisper", model: "whisper-1" }
-  ];
-  mockAsrDeps.runAsrPipeline.mockReset();
-
-  vi.mocked(fetchBodyMock).mockReset();
-  vi.mocked(fetchBundleMock).mockReset();
-  vi.mocked(fetchMetaMock).mockReset();
-  vi.mocked(acceptSubtitle).mockClear();
-  vi.mocked(commitNoSubtitle).mockClear();
-  stubMeta();
+afterEach(() => {
+  cache?.setSubtitleCacheWriteInterceptorForTests(null);
+  vi.restoreAllMocks();
 });
 
 describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => {
   it("同视频已有 ASR 伪轨 + 缓存时再次 refreshClip 且 bundle.tracks 为空：保留 ASR 伪轨并从缓存恢复，不洗成空", async () => {
-    await persistAsrSubtitleToCache({
+    const { state, clipState } = coreState;
+    await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
@@ -171,14 +262,14 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
-    clipState.setSubtitles([{ ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([{ ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId("asr");
     clipState.setSelectedSubtitleUrl("");
     clipState.setSelectedSubtitleLang("自配平台转写（中文）");
     clipState.setSubtitleBody(ASR_BODY);
     clipState.setSubtitleFetchState("ready");
 
-    vi.mocked(fetchBundleMock).mockResolvedValue({ tracks: [], chapters: [] });
+    queueBundleTracks([]);
     const setSubtitlesSpy = vi.spyOn(clipState, "setSubtitles");
 
     await fetcher.refreshClip();
@@ -188,25 +279,26 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.subtitles[0]).toMatchObject({ id: "asr", origin: "asr", source: "asr" });
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.subtitleFetchState).toBe("ready");
+    expect(state.clip.noSubtitleReason).toBeNull();
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
-    expect(mockAsrDeps.runAsrPipeline).not.toHaveBeenCalled();
-    expect(commitNoSubtitle).not.toHaveBeenCalled();
+    expect(asrDecodeCount).toBe(0);
   });
 
   it("同视频仅内存 ASR 正文（缓存未落盘）且关闭 asrAutoFallback 时重抓空轨：保留 ASR 伪轨与正文", async () => {
-    chrome.storage.sync.set({ asrAutoFallback: false });
+    const { state, clipState } = coreState;
+    await chrome.storage.sync.set({ asrAutoFallback: false });
     state.setSettings({ ...state.settings, asrAutoFallback: false });
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
-    clipState.setSubtitles([{ ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([{ ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId("asr");
     clipState.setSelectedSubtitleUrl("");
     clipState.setSelectedSubtitleLang("自配平台转写（中文）");
     clipState.setSubtitleBody(ASR_BODY);
     clipState.setSubtitleFetchState("ready");
 
-    vi.mocked(fetchBundleMock).mockResolvedValue({ tracks: [], chapters: [] });
+    queueBundleTracks([]);
 
     await fetcher.refreshClip();
 
@@ -214,20 +306,21 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.subtitles[0]).toMatchObject({ id: "asr", origin: "asr" });
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.subtitleFetchState).toBe("ready");
+    expect(state.clip.noSubtitleReason).toBeNull();
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
-    expect(commitNoSubtitle).not.toHaveBeenCalled();
   });
 
   it("刷新/回访（内存无轨但 IDB 有有效 ASR 缓存，即使关闭自动回退）：bundle.tracks 为空时重种 ASR 伪轨并恢复 ready", async () => {
-    chrome.storage.sync.set({ asrAutoFallback: false });
+    const { state } = coreState;
+    await chrome.storage.sync.set({ asrAutoFallback: false });
     state.setSettings({ ...state.settings, asrAutoFallback: false });
-    await persistAsrSubtitleToCache({
+    await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
       body: ASR_BODY
     });
-    vi.mocked(fetchBundleMock).mockResolvedValue({ tracks: [], chapters: [] });
+    queueBundleTracks([]);
 
     await fetcher.refreshClip();
 
@@ -240,22 +333,23 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.subtitleFetchState).toBe("ready");
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
-    expect(mockAsrDeps.runAsrPipeline).not.toHaveBeenCalled();
+    expect(asrDecodeCount).toBe(0);
   });
 
   it("切换到不同视频（不同 bvid/cid）：不串带旧视频的内存 ASR 伪轨", async () => {
-    chrome.storage.sync.set({ asrAutoFallback: false });
+    const { state, clipState } = coreState;
+    await chrome.storage.sync.set({ asrAutoFallback: false });
     state.setSettings({ ...state.settings, asrAutoFallback: false });
     clipState.setBvid("BV1oldvideo00");
     clipState.setCid("999");
-    clipState.setSubtitles([{ ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([{ ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId("asr");
     clipState.setSubtitleBody(ASR_BODY);
     clipState.setSubtitleFetchState("ready");
 
     setLocationUrl("https://www.bilibili.com/video/BV1newvideo00/");
-    stubMeta({ defaultCid: "202" });
-    vi.mocked(fetchBundleMock).mockResolvedValue({ tracks: [], chapters: [] });
+    configureMeta({ defaultCid: "202" });
+    queueBundleTracks([]);
 
     await fetcher.refreshClip();
 
@@ -263,11 +357,13 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     expect(state.clip.cid).toBe("202");
     expect(state.clip.subtitles).toEqual([]);
     expect(state.clip.subtitleFetchState).toBe("empty");
-    expect(commitNoSubtitle).toHaveBeenCalledTimes(1);
+    expect(state.clip.noSubtitleReason).toBe("asr-disabled");
+    expect(state.ui.statusText).toContain("当前视频无字幕");
   });
 
   it("充电专属或未登录（accessBlocker）时：不保留也不重种 ASR 伪轨", async () => {
-    await persistAsrSubtitleToCache({
+    const { state, clipState } = coreState;
+    await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
@@ -275,11 +371,11 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
     });
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
-    clipState.setSubtitles([{ ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([{ ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId("asr");
 
-    stubMeta({ upowerBlocked: true });
-    vi.mocked(fetchBundleMock).mockResolvedValue({ tracks: [], chapters: [] });
+    configureMeta({ upowerBlocked: true });
+    queueBundleTracks([]);
 
     await fetcher.refreshClip();
 
@@ -291,17 +387,15 @@ describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => 
 
 describe("refreshClip：B 站原生轨与缓存 ASR 伪轨共存", () => {
   it("首次进入有 B 站原生轨且本地有 ASR 缓存：默认选原生轨（不干扰普通有轨行为），轨列保留 ASR 供切换", async () => {
-    await persistAsrSubtitleToCache({
+    const { state } = coreState;
+    await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
       body: ASR_BODY
     });
-    vi.mocked(fetchBundleMock).mockResolvedValue({
-      tracks: [NATIVE_ZH_OLD, NATIVE_EN],
-      chapters: []
-    });
-    vi.mocked(fetchBodyMock).mockResolvedValue({ body: NATIVE_BODY });
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD), toRawTrack(NATIVE_EN)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: true, body: NATIVE_BODY });
 
     await fetcher.refreshClip();
 
@@ -311,22 +405,20 @@ describe("refreshClip：B 站原生轨与缓存 ASR 伪轨共存", () => {
   });
 
   it("混源视频原生轨遇 HTTP 403：仍正常走 retryWithFreshBundle 重试且保留 ASR 伪轨", async () => {
-    await persistAsrSubtitleToCache({
+    const { state } = coreState;
+    await cache.persistAsrSubtitleToCache({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" },
       body: ASR_BODY
     });
-    vi.mocked(fetchBundleMock)
-      .mockResolvedValueOnce({ tracks: [NATIVE_ZH_OLD], chapters: [] })
-      .mockResolvedValueOnce({ tracks: [NATIVE_ZH_FRESH], chapters: [] });
-    vi.mocked(fetchBodyMock)
-      .mockRejectedValueOnce(new Error("HTTP 403"))
-      .mockResolvedValueOnce({ body: NATIVE_BODY });
+    queueBundleTracks([toRawTrack(NATIVE_ZH_OLD)], [toRawTrack(NATIVE_ZH_FRESH)]);
+    bodyResponses.set(NATIVE_ZH_OLD.subtitleUrl, { ok: false, error: "HTTP 403" });
+    bodyResponses.set(NATIVE_ZH_FRESH.subtitleUrl, { ok: true, body: NATIVE_BODY });
 
     await fetcher.refreshClip();
 
-    expect(fetchBundleMock).toHaveBeenCalledTimes(2);
+    expect(bundleFetchCount).toBe(2);
     expect(state.clip.selectedSubtitleId).toBe("sub-zh");
     expect(state.clip.selectedSubtitleUrl).toBe(NATIVE_ZH_FRESH.subtitleUrl);
     expect(state.clip.subtitles.map((t) => t.id)).toEqual(["sub-zh", "asr"]);
@@ -335,17 +427,18 @@ describe("refreshClip：B 站原生轨与缓存 ASR 伪轨共存", () => {
 
 describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败不破坏原轨）", () => {
   it("从 B 站轨切到 ASR 伪轨：触发 source-track-switch 边界并优先命中 ASR 缓存", async () => {
-    const cacheKey = getSubtitleCacheKey({
+    const { state, clipState, registerSubtitleSessionBoundaryHooks } = coreState;
+    const cacheKey = cache.getSubtitleCacheKey({
       bvid: "BV1test000000",
       cid: "101",
       identity: { kind: "asr", providerId: "p1", model: "whisper-1", lang: "zh" }
     });
-    await storageHost.seedCacheEntry(cacheKey, ASR_BODY);
+    storageHost.seedCacheEntry(cacheKey, ASR_BODY);
 
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
-    clipState.setSubtitles([NATIVE_ZH_OLD, { ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([NATIVE_ZH_OLD, { ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId(NATIVE_ZH_OLD.id);
     clipState.setSelectedSubtitleUrl(NATIVE_ZH_OLD.subtitleUrl);
     clipState.setSelectedSubtitleLang(NATIVE_ZH_OLD.lanDoc);
@@ -370,17 +463,18 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.selectedSubtitleUrl).toBe("");
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
-    expect(mockAsrDeps.runAsrPipeline).not.toHaveBeenCalled();
+    expect(asrDecodeCount).toBe(0);
   });
 
   it("缓存缺失但配置了 ASR provider（即使自动回退关闭）：切回 ASR 伪轨主动触发转写并落盘", async () => {
+    const { state, clipState } = coreState;
+    await chrome.storage.sync.set({ asrAutoFallback: false });
     state.setSettings({ ...state.settings, asrAutoFallback: false });
-    mockAsrDeps.runAsrPipeline.mockResolvedValue(ASR_BODY);
 
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
-    clipState.setSubtitles([NATIVE_ZH_OLD, { ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([NATIVE_ZH_OLD, { ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId(NATIVE_ZH_OLD.id);
     clipState.setSelectedSubtitleUrl(NATIVE_ZH_OLD.subtitleUrl);
     clipState.setSubtitleBody(NATIVE_BODY);
@@ -392,18 +486,24 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
       allowTranscribe: true
     });
 
-    expect(mockAsrDeps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    const cached = await cache.findCachedAsrSubtitleTrack({
+      bvid: "BV1test000000",
+      cid: "101"
+    });
+    expect(asrDecodeCount).toBe(1);
     expect(state.clip.selectedSubtitleId).toBe("asr");
     expect(state.clip.subtitleBody).toEqual(ASR_BODY);
     expect(state.clip.subtitles.map((t) => t.id)).toEqual([NATIVE_ZH_OLD.id, "asr"]);
+    expect(cached?.body).toEqual(ASR_BODY);
   });
 
   it("缓存缺失且无可用 ASR provider：抛错且不调 commitNoSubtitle，保留当前已读 B 站轨", async () => {
-    mockAsrDeps.providers = [];
+    const { state, clipState } = coreState;
+    configuredProviders = [];
     clipState.setBvid("BV1test000000");
     clipState.setCid("101");
     clipState.setVideoDuration(300);
-    clipState.setSubtitles([NATIVE_ZH_OLD, { ...createAsrPseudoTrack("自配平台转写（中文）") }]);
+    clipState.setSubtitles([NATIVE_ZH_OLD, { ...selection.createAsrPseudoTrack("自配平台转写（中文）") }]);
     clipState.setSelectedSubtitleId(NATIVE_ZH_OLD.id);
     clipState.setSelectedSubtitleUrl(NATIVE_ZH_OLD.subtitleUrl);
     clipState.setSubtitleBody(NATIVE_BODY);
@@ -417,9 +517,9 @@ describe("loadAsrSubtitle：显式切回 ASR 伪轨（缓存 / 重建 / 失败�
       })
     ).rejects.toThrow("未配置语音转写服务且无本地缓存");
 
-    expect(commitNoSubtitle).not.toHaveBeenCalled();
     expect(state.clip.selectedSubtitleId).toBe(NATIVE_ZH_OLD.id);
     expect(state.clip.subtitleBody).toEqual(NATIVE_BODY);
     expect(state.clip.subtitleFetchState).toBe("ready");
+    expect(state.clip.noSubtitleReason).toBeNull();
   });
 });

@@ -1,12 +1,29 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NORMAL_PAGE_URL,
   READER_MODE_URL,
   resetModuleState,
   setLocationUrl
 } from "../setup.js";
+import { installChromeHost } from "../helpers/chrome-host.js";
+import { installConnectPortHost } from "../helpers/fake-chrome-port.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
+import {
+  MERMAID_BLOCK_ATTR,
+  MERMAID_SOURCE_CLASS
+} from "../../extension/ui/markdown-block-constants.js";
+
+const mermaidBoundary = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  detectType: vi.fn(() => "flowchart"),
+  render: vi.fn(async (id: string) => ({ svg: `<svg id="${id}"></svg>` }))
+}));
+
+vi.mock("mermaid", () => ({
+  default: mermaidBoundary
+}));
 
 class StubChildWindow extends EventTarget {
   closed = false;
@@ -35,92 +52,73 @@ class StubChildWindow extends EventTarget {
   }
 }
 
-const mocks = vi.hoisted(() => ({
-  replaceReaderModeUrl: vi.fn(),
-  requestUiCommand: vi.fn(),
-  dispatchChatTabOutsideClick: vi.fn(),
-  closeReaderSettingsMode: vi.fn(),
-  stepBackReaderSettings: vi.fn(),
-  toggleCommandPalette: vi.fn(),
-  runQuickActionPrompt: vi.fn(async () => true),
-  ensureChatTabActivated: vi.fn(async () => {}),
-  closeChatSession: vi.fn(async () => {}),
-  removePlayerAiQuickActionButton: vi.fn(async () => {}),
-  isPlayerAiLoaded: vi.fn(() => false),
-  hydrateMermaid: vi.fn(),
-  waitForScriptAnchor: vi.fn(async () => true)
-}));
+interface ChildRealmConstructors {
+  MouseEvent: typeof MouseEvent;
+  KeyboardEvent: typeof KeyboardEvent;
+}
 
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
+function asChildWindow(win: StubChildWindow): Window {
+  return win as unknown as Window;
+}
+
+function stubPipWindow(requestWindow: () => Promise<Window>) {
+  vi.stubGlobal("documentPictureInPicture", { requestWindow });
+}
+
+function createCrossRealmIframe(): {
+  iframe: HTMLIFrameElement;
+  childDoc: Document;
+  childWin: StubChildWindow;
+  events: ChildRealmConstructors;
+} {
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  const childDoc = iframe.contentDocument!;
+  const contentWin = iframe.contentWindow! as Window & ChildRealmConstructors;
+  const childWin = new StubChildWindow({ width: 540, height: 720 });
+  childWin.document = childDoc;
   return {
-    ...actual,
-    replaceReaderModeUrl: mocks.replaceReaderModeUrl
+    iframe,
+    childDoc,
+    childWin,
+    events: {
+      MouseEvent: contentWin.MouseEvent,
+      KeyboardEvent: contentWin.KeyboardEvent
+    }
   };
-});
+}
 
-vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/reader-bus.js")>();
-  return {
-    ...actual,
-    requestUiCommand: mocks.requestUiCommand,
-    dispatchChatTabOutsideClick: vi.fn((event: Parameters<typeof actual.dispatchChatTabOutsideClick>[0]) => {
-      mocks.dispatchChatTabOutsideClick(event);
-      return actual.dispatchChatTabOutsideClick(event);
-    })
-  };
-});
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-vi.mock("../../extension/reader/settings-mode.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/settings-mode.js")>();
-  return {
-    ...actual,
-    closeReaderSettingsMode: mocks.closeReaderSettingsMode,
-    stepBackReaderSettings: mocks.stepBackReaderSettings
-  };
-});
+function buildStylesReply(message: unknown) {
+  const styles: Record<string, string> = {};
+  if (isRecord(message) && Array.isArray(message.files)) {
+    for (const file of message.files) {
+      if (typeof file === "string") {
+        styles[file] = `/* ${file} */`;
+      }
+    }
+  }
+  return { ok: true, styles };
+}
 
-vi.mock("../../extension/reader/command-palette.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/reader/command-palette.js")>();
-  return {
-    ...actual,
-    toggleCommandPalette: vi.fn(() => {
-      mocks.toggleCommandPalette();
-    })
-  };
-});
+function readChatPrompt(message: unknown): string | null {
+  if (isRecord(message) && message.action === "chat" && typeof message.prompt === "string") {
+    return message.prompt;
+  }
+  return null;
+}
 
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
-  ensureReaderChatTab: vi.fn(async () => ({
-    ensureChatTabActivated: mocks.ensureChatTabActivated,
-    runQuickActionPrompt: mocks.runQuickActionPrompt,
-    closeChatSession: mocks.closeChatSession
-  })),
-  isReaderChatTabLoaded: vi.fn(() => false)
-}));
-
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
-  loadPlayerAi: vi.fn(async () => ({
-    removePlayerAiQuickActionButton: mocks.removePlayerAiQuickActionButton
-  })),
-  isPlayerAiLoaded: mocks.isPlayerAiLoaded
-}));
-
-vi.mock("../../extension/ui/lazy-mermaid.js", () => ({
-  hydrateMermaid: mocks.hydrateMermaid
-}));
-
-vi.mock("../../extension/reader/script-host.js", async (importActual) => {
-  const actual = (await importActual()) as typeof import("../../extension/reader/script-host.js");
-  return {
-    ...actual,
-    openScriptHost: vi.fn(() => actual.openScriptHost()),
-    closeScriptHost: vi.fn(() => actual.closeScriptHost()),
-    waitForScriptAnchor: mocks.waitForScriptAnchor
-  };
-});
+function mountRightAnchor(): void {
+  const anchor = document.createElement("div");
+  anchor.className = "right-container";
+  document.body.appendChild(anchor);
+}
 
 let state: typeof import("../../extension/core/state.js").state;
+let clipState: typeof import("../../extension/core/state.js").clipState;
 let getReaderShellState: typeof import("../../extension/core/state.js").getReaderShellState;
 let contentEventBus: typeof import("../../extension/shared/content-event-bus.js").contentEventBus;
 let activeHost: typeof import("../../extension/shared/active-host.js");
@@ -129,41 +127,211 @@ let detachedWindow: typeof import("../../extension/reader/detached-window.js");
 let shell: typeof import("../../extension/reader/shell.js");
 let presentation: typeof import("../../extension/reader/presentation.js");
 let readerState: typeof import("../../extension/reader/state.js");
+let readerBus: typeof import("../../extension/reader/reader-bus.js");
+let settingsMode: typeof import("../../extension/reader/settings-mode.js");
+let commandPalette: typeof import("../../extension/reader/command-palette.js");
 let scriptHost: typeof import("../../extension/reader/script-host.js");
+let lazyPlayerAi: typeof import("../../extension/ai/lazy-player-ai.js");
 let uiRenderer: typeof import("../../extension/ui/ui-renderer.js");
 let clipTxMod: typeof import("../../extension/entry/clip-switch-transaction.js");
 let videoShared: typeof import("../../extension/bilibili/video-id-shared.js");
 
+let chatPromptsSent: string[];
+let cleanupDisposers: Array<() => void>;
+
 function getReadingView(doc: Document = activeHost.getActiveReaderDocument()): HTMLElement | null {
   return doc.getElementById(readerState.ids.readingView);
 }
+
+function installDeferredLocalStorageGet(): {
+  started: () => boolean;
+  resolve: (value: Record<string, unknown>) => void;
+} {
+  let isStarted = false;
+  let release: (value: Record<string, unknown>) => void = () => {};
+  const originalGet = chrome.storage.local.get.bind(chrome.storage.local);
+  const deferredGet: typeof chrome.storage.local.get = ((keys?: unknown, callback?: (items: Record<string, unknown>) => void) => {
+    chrome.storage.local.get = originalGet;
+    const promise = new Promise<Record<string, unknown>>((resolve) => {
+      isStarted = true;
+      release = (value) => {
+        callback?.(value);
+        resolve(value);
+      };
+    });
+    return callback ? undefined : promise;
+  }) as typeof chrome.storage.local.get;
+  chrome.storage.local.get = deferredGet;
+  return {
+    started: () => isStarted,
+    resolve: (value) => release(value)
+  };
+}
+
+beforeAll(async () => {
+  const ui = await import("../../extension/ui/ui-renderer.js");
+  ui.ensureUiReady();
+  await Promise.all([
+    import("../../extension/reader/shell.js"),
+    import("../../extension/reader/index.js"),
+    import("../../extension/reader/chat-tab.js"),
+    import("../../extension/reader/command-palette.js"),
+    import("../../extension/ui/mermaid-render.js")
+  ]);
+  document.head.innerHTML = "";
+  document.body.innerHTML = "";
+}, 30_000);
 
 beforeEach(async () => {
   resetModuleState();
   setLocationUrl(NORMAL_PAGE_URL);
   document.head.innerHTML = "";
   document.body.innerHTML = "";
-  delete (globalThis as Record<string, unknown>).documentPictureInPicture;
+  mountRightAnchor();
+  Reflect.deleteProperty(globalThis, "documentPictureInPicture");
   vi.clearAllMocks();
-  mocks.isPlayerAiLoaded.mockReturnValue(false);
 
-  const coreState = await import("../../extension/core/state.js");
+  chatPromptsSent = [];
+  cleanupDisposers = [];
+
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false)
+    }))
+  );
+
+  installChromeHost({
+    runtime: {
+      lastError: null,
+      getURL: (path: string) => `chrome-extension://test/${path}`,
+      getManifest: () => ({ version: "0.0.0" }),
+      sendMessage: vi.fn((message: unknown, callback?: (response: unknown) => void) => {
+        const msgType = isRecord(message) && typeof message.type === "string" ? message.type : "";
+        if (msgType === "content-style-read") {
+          callback?.(buildStylesReply(message));
+          return undefined;
+        }
+        if (msgType === "ai-providers-list") {
+          callback?.({
+            ok: true,
+            providers: [
+              {
+                id: "p1",
+                name: "Test AI",
+                type: "openai",
+                model: "gpt-test",
+                enabled: true,
+                hasSavedKey: true
+              }
+            ]
+          });
+          return undefined;
+        }
+        if (msgType === "get-settings") {
+          callback?.({ ok: true, settings: {} });
+          return undefined;
+        }
+        if (msgType === "subtitle-cache") {
+          callback?.({ handled: false });
+          return undefined;
+        }
+        if (msgType === "fetch-json") {
+          callback?.({ ok: true, data: { code: 0, data: { replies: [] } } });
+          return undefined;
+        }
+        callback?.({ ok: true });
+        return undefined;
+      })
+    }
+  });
+
+  installConnectPortHost((port, info) => {
+    if (info.name !== OFFSCREEN_CHAT_PORT_NAME) {
+      return;
+    }
+    port.postMessage.mockImplementation((msg: unknown) => {
+      port.posted.push(msg);
+      const prompt = readChatPrompt(msg);
+      if (prompt) {
+        chatPromptsSent.push(prompt);
+        queueMicrotask(() => {
+          port.emitMessage({ type: "done" });
+        });
+      }
+    });
+  });
+
+  const [
+    coreState,
+    eventBusModule,
+    activeHostModule,
+    styleInjectorModule,
+    detachedWindowModule,
+    shellModule,
+    presentationModule,
+    readerStateModule,
+    readerBusModule,
+    settingsModeModule,
+    commandPaletteModule,
+    scriptHostModule,
+    lazyPlayerAiModule,
+    uiRendererModule,
+    clipTxModule,
+    videoSharedModule
+  ] = await Promise.all([
+    import("../../extension/core/state.js"),
+    import("../../extension/shared/content-event-bus.js"),
+    import("../../extension/shared/active-host.js"),
+    import("../../extension/shared/style-injector.js"),
+    import("../../extension/reader/detached-window.js"),
+    import("../../extension/reader/shell.js"),
+    import("../../extension/reader/presentation.js"),
+    import("../../extension/reader/state.js"),
+    import("../../extension/reader/reader-bus.js"),
+    import("../../extension/reader/settings-mode.js"),
+    import("../../extension/reader/command-palette.js"),
+    import("../../extension/reader/script-host.js"),
+    import("../../extension/ai/lazy-player-ai.js"),
+    import("../../extension/ui/ui-renderer.js"),
+    import("../../extension/entry/clip-switch-transaction.js"),
+    import("../../extension/bilibili/video-id-shared.js")
+  ]);
+
   state = coreState.state;
+  clipState = coreState.clipState;
   getReaderShellState = coreState.getReaderShellState;
-  contentEventBus = (await import("../../extension/shared/content-event-bus.js")).contentEventBus;
-  activeHost = await import("../../extension/shared/active-host.js");
-  styleInjector = await import("../../extension/shared/style-injector.js");
-  detachedWindow = await import("../../extension/reader/detached-window.js");
-  shell = await import("../../extension/reader/shell.js");
-  presentation = await import("../../extension/reader/presentation.js");
-  readerState = await import("../../extension/reader/state.js");
-  scriptHost = await import("../../extension/reader/script-host.js");
-  uiRenderer = await import("../../extension/ui/ui-renderer.js");
-  clipTxMod = await import("../../extension/entry/clip-switch-transaction.js");
-  videoShared = await import("../../extension/bilibili/video-id-shared.js");
+  contentEventBus = eventBusModule.contentEventBus;
+  activeHost = activeHostModule;
+  styleInjector = styleInjectorModule;
+  detachedWindow = detachedWindowModule;
+  shell = shellModule;
+  presentation = presentationModule;
+  readerState = readerStateModule;
+  readerBus = readerBusModule;
+  settingsMode = settingsModeModule;
+  commandPalette = commandPaletteModule;
+  scriptHost = scriptHostModule;
+  lazyPlayerAi = lazyPlayerAiModule;
+  uiRenderer = uiRendererModule;
+  clipTxMod = clipTxModule;
+  videoShared = videoSharedModule;
 });
 
 afterEach(async () => {
+  for (const dispose of cleanupDisposers) {
+    dispose();
+  }
+  cleanupDisposers = [];
+  readerBus?.setChatTabOutsideClickHandler(null);
+  commandPalette?.disposeCommandPalette();
   try {
     detachedWindow?.closeDetachedWindowHost(true);
   } catch {
@@ -172,7 +340,9 @@ afterEach(async () => {
     await shell?.exitReaderShell();
   } catch {
   }
-  delete (globalThis as Record<string, unknown>).documentPictureInPicture;
+  Reflect.deleteProperty(globalThis, "documentPictureInPicture");
+  document.documentElement.removeAttribute("data-biliscript-reader-mode");
+  document.body.removeAttribute("data-biliscript-reader-mode");
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   vi.restoreAllMocks();
@@ -181,14 +351,14 @@ afterEach(async () => {
 describe("M2 独立窗口 Shell 生命周期与路由", () => {
   it("detachReaderShell 迁移面板与滚动位置至独立窗口，暂停 script-host 并保持 #biliscript-root 在页内", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 760 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
 
     const openerRoot = document.getElementById(readerState.ids.root)!;
+    const openerView = document.getElementById(readerState.ids.readingView)!;
+    expect(openerView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
     const subtitleList = document.getElementById(readerState.ids.readingSubtitleList)!;
     subtitleList.scrollTop = 184;
 
@@ -200,7 +370,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(state.reader.readingDetachedMode).toBe("pip");
     expect(readerState.isReaderViewOpen()).toBe(true);
     expect(shell.isReaderShellIntact()).toBe(true);
-    expect(scriptHost.closeScriptHost).toHaveBeenCalled();
 
     expect(document.getElementById(readerState.ids.root)).toBe(openerRoot);
     expect(openerRoot.contains(document.getElementById(readerState.ids.readingView))).toBe(false);
@@ -208,6 +377,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     const movedView = getReadingView(pipWin.document)!;
     expect(movedView).not.toBeNull();
     expect(movedView.ownerDocument).toBe(pipWin.document);
+    expect(movedView.style.getPropertyValue("--biliscript-script-left")).toBe("");
     expect(movedView.getAttribute("data-biliscript-detached")).toBe("1");
     expect(pipWin.document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
     expect(pipWin.document.documentElement.getAttribute("data-biliscript-detached")).toBe("1");
@@ -243,9 +413,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("redockReaderShell 归位面板、清理镜像样式、恢复 script-host 与滚动位置并保持打开", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 760 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
@@ -253,7 +421,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     const detachedSub = pipWin.document.getElementById(readerState.ids.readingSubtitleList)!;
     detachedSub.scrollTop = 312;
-    vi.mocked(scriptHost.openScriptHost).mockClear();
     const rafCallbacks: FrameRequestCallback[] = [];
     const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
       rafCallbacks.push(cb);
@@ -277,8 +444,8 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(openerView.getAttribute("data-biliscript-reader-restore")).toBe("1");
     rafCallbacks.forEach((cb) => cb(0));
     expect(openerView.getAttribute("data-biliscript-reader-restore")).toBeNull();
+    expect(openerView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
     expect(document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(312);
-    expect(scriptHost.openScriptHost).toHaveBeenCalledTimes(1);
     expect(document.getElementById(uiRenderer.DETACH_BTN_ID)!.getAttribute("aria-pressed")).toBe("false");
     expect(document.getElementById(uiRenderer.DETACH_BTN_ID)!.title).toBe("弹出独立窗口");
     expect((document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(false);
@@ -287,25 +454,21 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("子窗口外部 pagehide 关闭时同步抢救面板回 #biliscript-root 并完整归位回页内", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 760 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
     await shell.detachReaderShell();
     pipWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop = 275;
-    vi.mocked(scriptHost.openScriptHost).mockClear();
 
     pipWin.closed = true;
     pipWin.dispatchEvent(new Event("pagehide"));
 
-    expect(
-      document.getElementById(readerState.ids.root)!.contains(document.getElementById(readerState.ids.readingView))
-    ).toBe(true);
+    const rescuedView = document.getElementById(readerState.ids.readingView)!;
+    expect(document.getElementById(readerState.ids.root)!.contains(rescuedView)).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
     expect(state.reader.readingDetached).toBe(false);
-    expect(scriptHost.openScriptHost).toHaveBeenCalledTimes(1);
+    expect(rescuedView.style.getPropertyValue("--biliscript-script-left")).not.toBe("");
 
     await vi.waitFor(() => {
       expect(getReaderShellState()).toBe("open");
@@ -325,9 +488,9 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   it("原位模式切换迁移 DOM/样式并在被拦截时保留原窗口且显示非阻塞提示", async () => {
     const pipWin = new StubChildWindow({ width: 560, height: 700 });
     const popupWin = new StubChildWindow({ width: 560, height: 700 });
-    const requestWindow = vi.fn(async () => pipWin as unknown as Window);
-    vi.stubGlobal("documentPictureInPicture", { requestWindow });
-    vi.spyOn(window, "open").mockImplementation(() => popupWin as unknown as Window);
+    const requestWindow = vi.fn(async () => asChildWindow(pipWin));
+    stubPipWindow(requestWindow);
+    vi.spyOn(window, "open").mockImplementation(() => asChildWindow(popupWin));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await styleInjector.ensureReaderStyles();
@@ -362,10 +525,8 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   it("并发 detach/switch/redock 在 shellTransactionQueue 上串行收敛", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
     const popupWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
-    vi.spyOn(window, "open").mockImplementation(() => popupWin as unknown as Window);
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
+    vi.spyOn(window, "open").mockImplementation(() => asChildWindow(popupWin));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
 
@@ -387,9 +548,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态执行 exitReaderShell 直接关闭窗口、归还隐藏面板并跳过退场动画等待", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -408,12 +567,22 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态同步主题/色板/排版变量/发光/降透/头部按钮且 B 站探测保持在 opener", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
+
+    const movedView = pipWin.document.getElementById(readerState.ids.readingView)!;
+    const mermaidBlock = pipWin.document.createElement("div");
+    mermaidBlock.setAttribute(MERMAID_BLOCK_ATTR, "done");
+    mermaidBlock.setAttribute("data-biliscript-mermaid-theme", "light");
+    const srcPre = pipWin.document.createElement("pre");
+    srcPre.className = MERMAID_SOURCE_CLASS;
+    const srcCode = pipWin.document.createElement("code");
+    srcCode.textContent = "graph TD; A-->B";
+    srcPre.appendChild(srcCode);
+    mermaidBlock.appendChild(srcPre);
+    movedView.appendChild(mermaidBlock);
 
     state.reader.setTheme("dark");
     state.reader.setThemeMode("dark");
@@ -439,36 +608,49 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-line-height")).toBe("1.7");
     expect(pipWin.document.documentElement.style.getPropertyValue("--biliscript-chat-paragraph-spacing")).toBe("16px");
     expect(pipWin.document.getElementById(readerState.ids.readingThemeSelect)!.title).toBe("主题：深色");
-    expect(mocks.hydrateMermaid).toHaveBeenCalledWith(
-      pipWin.document.getElementById(readerState.ids.readingView),
-      { force: true }
-    );
+    await vi.waitFor(() => {
+      expect(mermaidBlock.getAttribute("data-biliscript-mermaid-theme")).toBe("dark");
+      expect(mermaidBlock.querySelector(".biliscript-md-mermaid-svg svg")).not.toBeNull();
+    });
+    expect(mermaidBoundary.initialize).toHaveBeenCalledWith(expect.objectContaining({ theme: "dark" }));
     expect(activeHost.getOpenerDocument()).toBe(document);
   });
 
   it("独立窗口态外部入口：open 仅聚焦窗口，chat 聚焦并执行提问且不摘除快速按钮，restore 为空操作", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
-    mocks.isPlayerAiLoaded.mockReturnValue(true);
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
+
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1test000000");
+    clipState.setAid("100");
+    clipState.setCid("101");
+    clipState.setTitle("测试视频");
+    clipState.setVideoDuration(300);
+    clipState.setSubtitleBody([{ from: 0, to: 10, content: "测试字幕内容" }]);
+    clipState.setSubtitleFetchState("ready");
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
-    mocks.removePlayerAiQuickActionButton.mockClear();
-    mocks.replaceReaderModeUrl.mockClear();
+
+    const quickBtn = document.createElement("button");
+    quickBtn.id = "biliscript-player-ai-quick-action";
+    document.body.appendChild(quickBtn);
+
+    const replaceStateSpy = vi.spyOn(history, "replaceState");
     pipWin.focus.mockClear();
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(pipWin.focus).toHaveBeenCalledTimes(1);
-    expect(mocks.removePlayerAiQuickActionButton).not.toHaveBeenCalled();
-    expect(mocks.replaceReaderModeUrl).not.toHaveBeenCalled();
+    expect(document.getElementById("biliscript-player-ai-quick-action")).toBe(quickBtn);
+    expect(lazyPlayerAi.isPlayerAiLoaded()).toBe(false);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
     expect(activeHost.isReaderDetached()).toBe(true);
 
     await shell.enterReaderShell({ readerUrl: "", intent: "chat", prompt: "总结这期视频" });
     expect(pipWin.focus).toHaveBeenCalledTimes(2);
-    expect(mocks.runQuickActionPrompt).toHaveBeenCalledWith("总结这期视频");
-    expect(mocks.removePlayerAiQuickActionButton).not.toHaveBeenCalled();
+    expect(chatPromptsSent).toEqual(["总结这期视频"]);
+    expect(document.getElementById("biliscript-player-ai-quick-action")).toBe(quickBtn);
+    expect(lazyPlayerAi.isPlayerAiLoaded()).toBe(false);
     expect(activeHost.isReaderDetached()).toBe(true);
 
     pipWin.focus.mockClear();
@@ -479,9 +661,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态 script-host 保持暂停，不写锚定变量", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -496,9 +676,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("SPA 切 P/切视频保持独立窗口打开且 ensureUiReady 不重复建壳，离开视频页时退出", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -576,30 +754,22 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   it("switchDetachedWindowMode 在等待几何尺寸期间触发子窗口 pagehide 时取消切换且不打开幽灵窗口", async () => {
     const popupWin = new StubChildWindow({ width: 0, height: 0 });
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    const pipRequest = vi.fn(async () => pipWin as unknown as Window);
-    vi.stubGlobal("documentPictureInPicture", { requestWindow: pipRequest });
-    vi.spyOn(window, "open").mockImplementation(() => popupWin as unknown as Window);
+    const pipRequest = vi.fn(async () => asChildWindow(pipWin));
+    stubPipWindow(pipRequest);
+    vi.spyOn(window, "open").mockImplementation(() => asChildWindow(popupWin));
     state.setSettings({ ...state.settings, detachedWindowMode: "popup" });
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    let resolveStorage!: (value: Record<string, unknown>) => void;
-    let storageStarted = false;
-    vi.spyOn(chrome.storage.local, "get").mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          storageStarted = true;
-          resolveStorage = resolve;
-        }) as unknown as Promise<Record<string, unknown>>
-    );
+    const storageGate = installDeferredLocalStorageGet();
 
     const switchPromise = shell.switchDetachedWindowMode("pip");
     await vi.waitFor(() => {
-      expect(storageStarted).toBe(true);
+      expect(storageGate.started()).toBe(true);
     });
     popupWin.close();
-    resolveStorage({});
+    storageGate.resolve({});
 
     expect(await switchPromise).toBe(false);
     expect(pipRequest).not.toHaveBeenCalled();
@@ -616,19 +786,19 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("requestWindow 期间触发子窗口 pagehide 且切换被拦截时不将面板重迁回已关闭子窗口", async () => {
     const popupWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.spyOn(window, "open").mockImplementation(() => popupWin as unknown as Window);
+    vi.spyOn(window, "open").mockImplementation(() => asChildWindow(popupWin));
     state.setSettings({ ...state.settings, detachedWindowMode: "popup" });
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
     const originalView = popupWin.document.getElementById(readerState.ids.readingView)!;
 
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => {
+    stubPipWindow(
+      vi.fn(async () => {
         popupWin.close();
         throw new Error("blocked");
       })
-    });
+    );
 
     const switched = await shell.switchDetachedWindowMode("pip");
 
@@ -647,9 +817,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态阅读视图节点被移除后执行 exitReaderShell 仍能干净收尾退出", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -670,9 +838,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态面板损坏时 enterReaderShell restore 会自愈关闭并重新在页内打开", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -695,9 +861,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态阅读视图被移除后，enterReaderShell restore 能自愈重建视图并页内重开", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -721,9 +885,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("独立窗口态阅读视图被移除并 exitReaderShell 后，再次 enterReaderShell open 能重建视图并打开", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
@@ -746,14 +908,8 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   });
 
   it("跨 realm 独立窗口内元素聚焦时，exitReaderShell 先 blur 再归还节点并恢复宿主焦点", async () => {
-    const iframe = document.createElement("iframe");
-    document.body.appendChild(iframe);
-    const childDoc = iframe.contentDocument!;
-    const childWin = new StubChildWindow({ width: 540, height: 720 });
-    childWin.document = childDoc;
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => childWin as unknown as Window)
-    });
+    const { iframe, childDoc, childWin } = createCrossRealmIframe();
+    stubPipWindow(vi.fn(async () => asChildWindow(childWin)));
 
     const returnBtn = document.createElement("button");
     returnBtn.id = "test-return-focus-btn";
@@ -780,14 +936,8 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   });
 
   it("跨 realm 独立窗口内元素聚焦时，外部 pagehide 归位不触发退出焦点恢复且保持阅读视图开启并聚焦", async () => {
-    const iframe = document.createElement("iframe");
-    document.body.appendChild(iframe);
-    const childDoc = iframe.contentDocument!;
-    const childWin = new StubChildWindow({ width: 540, height: 720 });
-    childWin.document = childDoc;
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => childWin as unknown as Window)
-    });
+    const { iframe, childDoc, childWin } = createCrossRealmIframe();
+    stubPipWindow(vi.fn(async () => asChildWindow(childWin)));
 
     const returnBtn = document.createElement("button");
     returnBtn.id = "test-external-close-return-btn";
@@ -818,9 +968,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("redockReaderShell 归位时不触发关闭焦点恢复，且保持阅读视图打开并聚焦", async () => {
     const pipWin = new StubChildWindow({ width: 540, height: 720 });
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => pipWin as unknown as Window)
-    });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
 
     const returnBtn = document.createElement("button");
     returnBtn.id = "test-redock-return-btn";
@@ -848,32 +996,24 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     const pipWin1 = new StubChildWindow({ width: 0, height: 0 });
     const pipWin2 = new StubChildWindow({ width: 540, height: 720 });
     const requestWindow = vi
-      .fn()
-      .mockResolvedValueOnce(pipWin1 as unknown as Window)
-      .mockResolvedValueOnce(pipWin2 as unknown as Window);
-    vi.stubGlobal("documentPictureInPicture", { requestWindow });
+      .fn<() => Promise<Window>>()
+      .mockResolvedValueOnce(asChildWindow(pipWin1))
+      .mockResolvedValueOnce(asChildWindow(pipWin2));
+    stubPipWindow(requestWindow);
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     await shell.detachReaderShell();
 
-    let resolveStorage!: (value: Record<string, unknown>) => void;
-    let storageStarted = false;
-    vi.spyOn(chrome.storage.local, "get").mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          storageStarted = true;
-          resolveStorage = resolve;
-        }) as unknown as Promise<Record<string, unknown>>
-    );
+    const storageGate = installDeferredLocalStorageGet();
 
     const switchPromise = shell.switchDetachedWindowMode("popup");
     await vi.waitFor(() => {
-      expect(storageStarted).toBe(true);
+      expect(storageGate.started()).toBe(true);
     });
 
     const queuedDetach = shell.detachReaderShell();
     pipWin1.close();
-    resolveStorage({});
+    storageGate.resolve({});
 
     expect(await switchPromise).toBe(false);
     expect(await queuedDetach).toBe(false);
@@ -887,18 +1027,15 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
   });
 
   it("跨 realm iframe 独立窗口态 detachReaderShell 与完整态 ensureUiReady 正确切换按钮并单次响应子文档监听", async () => {
-    const iframe = document.createElement("iframe");
-    document.body.appendChild(iframe);
-    const childDoc = iframe.contentDocument!;
-    const iframeWin = iframe.contentWindow! as Window & {
-      MouseEvent: typeof MouseEvent;
-      KeyboardEvent: typeof KeyboardEvent;
-    };
-    const childWin = new StubChildWindow({ width: 540, height: 720 });
-    childWin.document = childDoc;
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => childWin as unknown as Window)
-    });
+    const { iframe, childDoc, childWin, events: iframeWin } = createCrossRealmIframe();
+    stubPipWindow(vi.fn(async () => asChildWindow(childWin)));
+
+    const onOutsideClick = vi.fn();
+    const onSettingsClose = vi.fn();
+    const onSettingsBack = vi.fn(() => false);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
+    cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
+    cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
@@ -911,54 +1048,62 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(closeBtn.hidden).toBe(true);
 
     state.reader.setSettingsExpanded(true);
-    mocks.dispatchChatTabOutsideClick.mockClear();
-    mocks.closeReaderSettingsMode.mockClear();
-    mocks.stepBackReaderSettings.mockClear();
-    mocks.toggleCommandPalette.mockClear();
+    onOutsideClick.mockClear();
+    onSettingsClose.mockClear();
+    onSettingsBack.mockClear();
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).not.toHaveBeenCalled();
-    expect(mocks.closeReaderSettingsMode).not.toHaveBeenCalled();
+    expect(onOutsideClick).not.toHaveBeenCalled();
+    expect(onSettingsClose).not.toHaveBeenCalled();
+    expect(state.reader.readingSettingsExpanded).toBe(true);
 
     childDoc.body.dispatchEvent(new iframeWin.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).toHaveBeenCalledTimes(1);
-    expect(mocks.closeReaderSettingsMode).toHaveBeenCalledTimes(1);
+    expect(onOutsideClick).toHaveBeenCalledTimes(1);
+    expect(onSettingsClose).toHaveBeenCalledTimes(1);
+    expect(state.reader.readingSettingsExpanded).toBe(false);
 
+    state.reader.setSettingsExpanded(true);
     childDoc.dispatchEvent(new iframeWin.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(mocks.stepBackReaderSettings).toHaveBeenCalledTimes(1);
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
+    expect(state.reader.readingSettingsExpanded).toBe(false);
 
     childDoc.dispatchEvent(
       new iframeWin.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })
     );
     await vi.waitFor(() => {
-      expect(mocks.toggleCommandPalette).toHaveBeenCalledTimes(1);
+      expect(commandPalette.isCommandPaletteOpen()).toBe(true);
     });
+    expect(childDoc.getElementById("biliscript-command-palette")).not.toBeNull();
+    commandPalette.closeCommandPalette();
 
     uiRenderer.ensureUiReady({ forceRecreate: false });
     state.reader.setSettingsExpanded(true);
-    mocks.dispatchChatTabOutsideClick.mockClear();
-    mocks.closeReaderSettingsMode.mockClear();
-    mocks.stepBackReaderSettings.mockClear();
-    mocks.toggleCommandPalette.mockClear();
+    onOutsideClick.mockClear();
+    onSettingsClose.mockClear();
+    onSettingsBack.mockClear();
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).not.toHaveBeenCalled();
-    expect(mocks.closeReaderSettingsMode).not.toHaveBeenCalled();
+    expect(onOutsideClick).not.toHaveBeenCalled();
+    expect(onSettingsClose).not.toHaveBeenCalled();
+    expect(state.reader.readingSettingsExpanded).toBe(true);
 
     childDoc.body.dispatchEvent(new iframeWin.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).toHaveBeenCalledTimes(1);
-    expect(mocks.closeReaderSettingsMode).toHaveBeenCalledTimes(1);
+    expect(onOutsideClick).toHaveBeenCalledTimes(1);
+    expect(onSettingsClose).toHaveBeenCalledTimes(1);
+    expect(state.reader.readingSettingsExpanded).toBe(false);
 
     state.reader.setSettingsExpanded(true);
     childDoc.dispatchEvent(new iframeWin.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(mocks.stepBackReaderSettings).toHaveBeenCalledTimes(1);
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
+    expect(state.reader.readingSettingsExpanded).toBe(false);
 
     childDoc.dispatchEvent(
       new iframeWin.KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true })
     );
     await vi.waitFor(() => {
-      expect(mocks.toggleCommandPalette).toHaveBeenCalledTimes(1);
+      expect(commandPalette.isCommandPaletteOpen()).toBe(true);
     });
+    commandPalette.closeCommandPalette();
 
     await shell.exitReaderShell();
     iframe.remove();
@@ -966,33 +1111,23 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
   it("空根重建（restore 与 exit+open）后再次进入跨 realm iframe 独立窗口，按钮状态与子文档监听均单次生效", async () => {
     const pipWin0 = new StubChildWindow({ width: 540, height: 720 });
-    const iframe1 = document.createElement("iframe");
-    document.body.appendChild(iframe1);
-    const childDoc1 = iframe1.contentDocument!;
-    const iframeWin1 = iframe1.contentWindow! as Window & {
-      MouseEvent: typeof MouseEvent;
-      KeyboardEvent: typeof KeyboardEvent;
-    };
-    const childWin1 = new StubChildWindow({ width: 540, height: 720 });
-    childWin1.document = childDoc1;
+    const realm1 = createCrossRealmIframe();
+    const realm2 = createCrossRealmIframe();
 
-    const iframe2 = document.createElement("iframe");
-    document.body.appendChild(iframe2);
-    const childDoc2 = iframe2.contentDocument!;
-    const iframeWin2 = iframe2.contentWindow! as Window & {
-      MouseEvent: typeof MouseEvent;
-      KeyboardEvent: typeof KeyboardEvent;
-    };
-    const childWin2 = new StubChildWindow({ width: 540, height: 720 });
-    childWin2.document = childDoc2;
+    stubPipWindow(
+      vi
+        .fn<() => Promise<Window>>()
+        .mockResolvedValueOnce(asChildWindow(pipWin0))
+        .mockResolvedValueOnce(asChildWindow(realm1.childWin))
+        .mockResolvedValueOnce(asChildWindow(realm2.childWin))
+    );
 
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi
-        .fn()
-        .mockResolvedValueOnce(pipWin0 as unknown as Window)
-        .mockResolvedValueOnce(childWin1 as unknown as Window)
-        .mockResolvedValueOnce(childWin2 as unknown as Window)
-    });
+    const onOutsideClick = vi.fn();
+    const onSettingsClose = vi.fn();
+    const onSettingsBack = vi.fn(() => false);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
+    cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
+    cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
@@ -1001,85 +1136,83 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "restore" });
     expect(await shell.detachReaderShell()).toBe(true);
 
-    const btn1 = childDoc1.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement;
+    const btn1 = realm1.childDoc.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement;
     expect(btn1.title).toBe("归位回页面");
     expect(btn1.getAttribute("aria-pressed")).toBe("true");
 
     state.reader.setSettingsExpanded(true);
-    mocks.dispatchChatTabOutsideClick.mockClear();
-    mocks.closeReaderSettingsMode.mockClear();
-    mocks.stepBackReaderSettings.mockClear();
-    mocks.toggleCommandPalette.mockClear();
+    onOutsideClick.mockClear();
+    onSettingsClose.mockClear();
+    onSettingsBack.mockClear();
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).not.toHaveBeenCalled();
+    expect(onOutsideClick).not.toHaveBeenCalled();
 
-    childDoc1.body.dispatchEvent(new iframeWin1.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).toHaveBeenCalledTimes(1);
-    expect(mocks.closeReaderSettingsMode).toHaveBeenCalledTimes(1);
+    realm1.childDoc.body.dispatchEvent(new realm1.events.MouseEvent("click", { bubbles: true }));
+    expect(onOutsideClick).toHaveBeenCalledTimes(1);
+    expect(onSettingsClose).toHaveBeenCalledTimes(1);
 
     state.reader.setSettingsExpanded(true);
-    childDoc1.dispatchEvent(new iframeWin1.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(mocks.stepBackReaderSettings).toHaveBeenCalledTimes(1);
+    realm1.childDoc.dispatchEvent(new realm1.events.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
 
-    childDoc1.dispatchEvent(
-      new iframeWin1.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })
+    realm1.childDoc.dispatchEvent(
+      new realm1.events.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })
     );
     await vi.waitFor(() => {
-      expect(mocks.toggleCommandPalette).toHaveBeenCalledTimes(1);
+      expect(commandPalette.isCommandPaletteOpen()).toBe(true);
     });
+    commandPalette.closeCommandPalette();
 
-    childDoc1.getElementById(readerState.ids.readingView)!.remove();
+    realm1.childDoc.getElementById(readerState.ids.readingView)!.remove();
     await shell.exitReaderShell();
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
 
-    const btn2 = childDoc2.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement;
+    const btn2 = realm2.childDoc.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement;
     expect(btn2.title).toBe("归位回页面");
     expect(btn2.getAttribute("aria-pressed")).toBe("true");
 
     state.reader.setSettingsExpanded(true);
-    mocks.dispatchChatTabOutsideClick.mockClear();
-    mocks.closeReaderSettingsMode.mockClear();
-    mocks.stepBackReaderSettings.mockClear();
-    mocks.toggleCommandPalette.mockClear();
+    onOutsideClick.mockClear();
+    onSettingsClose.mockClear();
+    onSettingsBack.mockClear();
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    childDoc1.body.dispatchEvent(new iframeWin1.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).not.toHaveBeenCalled();
+    realm1.childDoc.body.dispatchEvent(new realm1.events.MouseEvent("click", { bubbles: true }));
+    expect(onOutsideClick).not.toHaveBeenCalled();
 
-    childDoc2.body.dispatchEvent(new iframeWin2.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).toHaveBeenCalledTimes(1);
-    expect(mocks.closeReaderSettingsMode).toHaveBeenCalledTimes(1);
+    realm2.childDoc.body.dispatchEvent(new realm2.events.MouseEvent("click", { bubbles: true }));
+    expect(onOutsideClick).toHaveBeenCalledTimes(1);
+    expect(onSettingsClose).toHaveBeenCalledTimes(1);
 
     state.reader.setSettingsExpanded(true);
-    childDoc2.dispatchEvent(new iframeWin2.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(mocks.stepBackReaderSettings).toHaveBeenCalledTimes(1);
+    realm2.childDoc.dispatchEvent(new realm2.events.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
 
-    childDoc2.dispatchEvent(
-      new iframeWin2.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })
+    realm2.childDoc.dispatchEvent(
+      new realm2.events.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })
     );
     await vi.waitFor(() => {
-      expect(mocks.toggleCommandPalette).toHaveBeenCalledTimes(1);
+      expect(commandPalette.isCommandPaletteOpen()).toBe(true);
     });
+    commandPalette.closeCommandPalette();
 
     await shell.exitReaderShell();
-    iframe1.remove();
-    iframe2.remove();
+    realm1.iframe.remove();
+    realm2.iframe.remove();
   });
 
   it("Probe R3-6：独立窗口态视图被移除且未先 exit/restore 时调用 ensureUiReady 关闭残留宿主并重建页内面板", async () => {
-    const iframe = document.createElement("iframe");
-    document.body.appendChild(iframe);
-    const childDoc = iframe.contentDocument!;
-    const iframeWin = iframe.contentWindow! as Window & {
-      MouseEvent: typeof MouseEvent;
-    };
-    const childWin = new StubChildWindow({ width: 540, height: 720 });
-    childWin.document = childDoc;
-    vi.stubGlobal("documentPictureInPicture", {
-      requestWindow: vi.fn(async () => childWin as unknown as Window)
-    });
+    const { iframe, childDoc, childWin, events: iframeWin } = createCrossRealmIframe();
+    stubPipWindow(vi.fn(async () => asChildWindow(childWin)));
+
+    const onOutsideClick = vi.fn();
+    const onSettingsClose = vi.fn();
+    const onSettingsBack = vi.fn(() => false);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
+    cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
+    cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
     await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(await shell.detachReaderShell()).toBe(true);
@@ -1105,26 +1238,26 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(detachBtn.getAttribute("aria-pressed")).toBe("false");
 
     state.reader.setSettingsExpanded(true);
-    mocks.dispatchChatTabOutsideClick.mockClear();
-    mocks.closeReaderSettingsMode.mockClear();
-    mocks.stepBackReaderSettings.mockClear();
-    mocks.toggleCommandPalette.mockClear();
+    onOutsideClick.mockClear();
+    onSettingsClose.mockClear();
+    onSettingsBack.mockClear();
 
     childDoc.body.dispatchEvent(new iframeWin.MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).not.toHaveBeenCalled();
+    expect(onOutsideClick).not.toHaveBeenCalled();
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(mocks.dispatchChatTabOutsideClick).toHaveBeenCalledTimes(1);
-    expect(mocks.closeReaderSettingsMode).toHaveBeenCalledTimes(1);
+    expect(onOutsideClick).toHaveBeenCalledTimes(1);
+    expect(onSettingsClose).toHaveBeenCalledTimes(1);
 
     state.reader.setSettingsExpanded(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(mocks.stepBackReaderSettings).toHaveBeenCalledTimes(1);
+    expect(onSettingsBack).toHaveBeenCalledTimes(1);
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
     await vi.waitFor(() => {
-      expect(mocks.toggleCommandPalette).toHaveBeenCalledTimes(1);
+      expect(commandPalette.isCommandPaletteOpen()).toBe(true);
     });
+    commandPalette.closeCommandPalette();
 
     await shell.exitReaderShell();
     iframe.remove();

@@ -1,63 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  ensureReaderDomain: vi.fn(),
-  isReaderViewOpen: vi.fn(() => false),
-  ensureReaderChatTab: vi.fn()
-}));
-
-vi.mock("../../extension/reader/lazy-reader.js", () => ({
-  ensureReaderDomain: mocks.ensureReaderDomain
-}));
-vi.mock("../../extension/reader/state.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../extension/reader/state.js")>(),
-  isReaderViewOpen: mocks.isReaderViewOpen,
-  enforceNormalPageStateIfNeeded: vi.fn(),
-  setReaderActiveScriptTab: vi.fn()
-}));
-vi.mock("../../extension/core/url-watcher.js", () => ({
-  startUrlWatcher: vi.fn()
-}));
-vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/bilibili/reader-url.js")>();
-  return {
-    ...actual,
-    replaceReaderModeUrl: vi.fn()
-  };
-});
-vi.mock("../../extension/subtitle/lazy.js", () => ({
-  ensureSummarizeChain: vi.fn()
-}));
-vi.mock("../../extension/core/ui-status.js", () => ({
-  setStatus: vi.fn()
-}));
-vi.mock("../../extension/ui/lazy-ui.js", () => ({
-  ensureUiReady: vi.fn(async () => {})
-}));
-vi.mock("../../extension/ai/lazy-player-ai.js", () => ({
-  loadPlayerAi: vi.fn(),
-  isPlayerAiLoaded: vi.fn(() => false)
-}));
-vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
-  ensureReaderChatTab: mocks.ensureReaderChatTab,
-  isReaderChatTabLoaded: vi.fn(() => false)
-}));
-vi.mock("../../extension/bilibili/gateway.js", () => ({
-  getCurrentAid: vi.fn(() => ""),
-  fetchHotComments: vi.fn(async () => [])
-}));
-
-import { bindRuntimeEvents } from "../../extension/entry/message-handler.js";
-import {
-  setLiveCompanionStopHandler
-} from "../../extension/reader/reader-bus.js";
-
-const {
-  ensureReaderDomain,
-  isReaderViewOpen,
-  ensureReaderChatTab: ensureReaderChatTabMock
-} = mocks;
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NORMAL_PAGE_URL, READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
+import { installChromeHost } from "../helpers/chrome-host.js";
+import { installConnectPortHost, type FakeChromePort } from "../helpers/fake-chrome-port.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 
 type OnMessageListener = (
   message: unknown,
@@ -65,171 +11,362 @@ type OnMessageListener = (
   sendResponse: (response?: unknown) => void
 ) => boolean | void;
 
-const onMessageListeners: OnMessageListener[] = [];
-vi.stubGlobal("chrome", {
-  runtime: {
-    getURL: (path: string) => `chrome-extension://test/${path}`,
-    onMessage: {
-      addListener: (listener: OnMessageListener) => onMessageListeners.push(listener)
-    }
+interface ChatPortPayload {
+  action?: string;
+  prompt?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readChatPortPayload(value: unknown): ChatPortPayload {
+  if (!isRecord(value)) {
+    return {};
   }
-});
-
-bindRuntimeEvents();
-const messageListener = onMessageListeners[0];
-
-function makeChatStub() {
   return {
-    ensureChatTabActivated: vi.fn(async () => {}),
-    runQuickActionPrompt: vi.fn(async () => true),
-    closeChatSession: vi.fn(),
-    stopLiveCompanion: vi.fn()
+    action: typeof value.action === "string" ? value.action : undefined,
+    prompt: typeof value.prompt === "string" ? value.prompt : undefined
   };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  isReaderViewOpen.mockReturnValue(false);
-  ensureReaderChatTabMock.mockReset();
-  ensureReaderChatTabMock.mockResolvedValue(makeChatStub());
+let messageHandler: typeof import("../../extension/entry/message-handler.js");
+let coreState: typeof import("../../extension/core/state.js");
+let readerState: typeof import("../../extension/reader/state.js");
+let readerBus: typeof import("../../extension/reader/reader-bus.js");
+let readerShell: typeof import("../../extension/reader/shell.js");
+let lazyChatTab: typeof import("../../extension/reader/lazy-chat-tab.js");
+let explainIntent: typeof import("../../extension/reader/explain-intent.js");
+
+let messageListener: OnMessageListener;
+let chatPorts: FakeChromePort[];
+let chatPromptsSent: string[];
+let pendingStyleCallback: (() => void) | null;
+let holdStyleRead: boolean;
+
+function buildStylesReply(message: unknown) {
+  const styles: Record<string, string> = {};
+  if (isRecord(message) && Array.isArray(message.files)) {
+    for (const file of message.files) {
+      if (typeof file === "string") {
+        styles[file] = `/* ${file} */`;
+      }
+    }
+  }
+  return { ok: true, styles };
+}
+
+function seedReadySubtitle() {
+  const { clipState } = coreState;
+  clipState.setSite("bilibili");
+  clipState.setBvid("BV1test000000");
+  clipState.setAid("100");
+  clipState.setCid("101");
+  clipState.setTitle("测试视频");
+  clipState.setVideoDuration(300);
+  clipState.setSubtitleBody([{ from: 0, to: 10, content: "测试字幕内容" }]);
+  clipState.setSubtitleFetchState("ready");
+}
+
+function mountRightAnchor() {
+  const anchor = document.createElement("div");
+  anchor.className = "right-container";
+  document.body.appendChild(anchor);
+}
+
+beforeAll(async () => {
+  const ui = await import("../../extension/ui/ui-renderer.js");
+  ui.ensureUiReady();
+  await Promise.all([
+    import("../../extension/entry/message-handler.js"),
+    import("../../extension/reader/shell.js"),
+    import("../../extension/reader/index.js"),
+    import("../../extension/reader/chat-tab.js")
+  ]);
+  document.head.innerHTML = "";
+  document.body.innerHTML = "";
+}, 30_000);
+
+beforeEach(async () => {
+  resetModuleState();
+  setLocationUrl(NORMAL_PAGE_URL);
+  document.head.innerHTML = "";
+  document.body.innerHTML = "";
+  mountRightAnchor();
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false)
+    }))
+  );
+
+  pendingStyleCallback = null;
+  holdStyleRead = false;
+  chatPorts = [];
+  chatPromptsSent = [];
+
+  const onMessageListeners: OnMessageListener[] = [];
+  installChromeHost({
+    runtime: {
+      lastError: null,
+      getURL: (path: string) => `chrome-extension://test/${path}`,
+      getManifest: () => ({ version: "0.0.0" }),
+      onMessage: {
+        addListener: (listener: OnMessageListener) => {
+          onMessageListeners.push(listener);
+        },
+        removeListener: vi.fn()
+      },
+      sendMessage: vi.fn((message: unknown, callback?: (response: unknown) => void) => {
+        const msgType = isRecord(message) && typeof message.type === "string" ? message.type : "";
+        if (msgType === "content-style-insert") {
+          const reply = { ok: true };
+          if (holdStyleRead) {
+            pendingStyleCallback = () => callback?.(reply);
+            return undefined;
+          }
+          callback?.(reply);
+          return undefined;
+        }
+        if (msgType === "content-style-read") {
+          callback?.(buildStylesReply(message));
+          return undefined;
+        }
+        if (msgType === "ai-providers-list") {
+          callback?.({
+            ok: true,
+            providers: [
+              {
+                id: "p1",
+                name: "Test AI",
+                type: "openai",
+                model: "gpt-test",
+                enabled: true,
+                hasSavedKey: true
+              }
+            ]
+          });
+          return undefined;
+        }
+        if (msgType === "get-settings") {
+          callback?.({ ok: true, settings: {} });
+          return undefined;
+        }
+        if (msgType === "subtitle-cache") {
+          callback?.({ handled: false });
+          return undefined;
+        }
+        if (msgType === "ensure-offscreen-chat" || msgType === "save-settings") {
+          callback?.({ ok: true });
+          return undefined;
+        }
+        if (msgType === "fetch-json") {
+          callback?.({ ok: true, data: { code: 0, data: { replies: [] } } });
+          return undefined;
+        }
+        callback?.({ ok: true });
+        return undefined;
+      })
+    }
+  });
+
+  installConnectPortHost((port, info) => {
+    if (info.name !== OFFSCREEN_CHAT_PORT_NAME) {
+      return;
+    }
+    chatPorts.push(port);
+    port.postMessage.mockImplementation((msg: unknown) => {
+      port.posted.push(msg);
+      const payload = readChatPortPayload(msg);
+      if (payload.action === "chat" && payload.prompt) {
+        chatPromptsSent.push(payload.prompt);
+        queueMicrotask(() => {
+          port.emitMessage({ type: "done" });
+        });
+      }
+    });
+  });
+
+  [
+    coreState,
+    readerState,
+    readerBus,
+    readerShell,
+    lazyChatTab,
+    explainIntent,
+    messageHandler
+  ] = await Promise.all([
+    import("../../extension/core/state.js"),
+    import("../../extension/reader/state.js"),
+    import("../../extension/reader/reader-bus.js"),
+    import("../../extension/reader/shell.js"),
+    import("../../extension/reader/lazy-chat-tab.js"),
+    import("../../extension/reader/explain-intent.js"),
+    import("../../extension/entry/message-handler.js")
+  ]);
+
+  seedReadySubtitle();
+  messageHandler.bindRuntimeEvents();
+  messageListener = onMessageListeners[0];
 });
+
+afterEach(async () => {
+  readerBus?.setLiveCompanionStopHandler(null);
+  explainIntent?.clearPendingExplainIntent();
+  try {
+    await readerShell?.exitReaderShell();
+  } catch {
+  }
+  document.documentElement.removeAttribute("data-biliscript-reader-mode");
+  document.body.removeAttribute("data-biliscript-reader-mode");
+  document.head.innerHTML = "";
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+function sendMessageAndAwaitReply(message: unknown): {
+  keepOpen: boolean | void;
+  sendResponse: ReturnType<typeof vi.fn>;
+  replied: Promise<unknown>;
+} {
+  let resolveReply: (response: unknown) => void = () => {};
+  const replied = new Promise<unknown>((resolve) => {
+    resolveReply = resolve;
+  });
+  const sendResponse = vi.fn((response?: unknown) => {
+    resolveReply(response);
+  });
+  const keepOpen = messageListener(message, {}, sendResponse);
+  return { keepOpen, sendResponse, replied };
+}
 
 describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（单命令）", () => {
   it("reader 未开：先 enterReaderMode，再带 prompt 走 runQuickActionPrompt", async () => {
-    const chat = makeChatStub();
-    ensureReaderChatTabMock.mockResolvedValue(chat);
-    const enterReaderMode = vi.fn(async () => {});
-    ensureReaderDomain.mockResolvedValue({ enterReaderMode });
-
-    const sendResponse = vi.fn();
-    const keepOpen = messageListener(
-      { type: "reader-enter", readerUrl: "https://www.bilibili.com/video/BV1/?biliscript_reader=1", chat: { prompt: "总结" } },
-      {},
-      sendResponse
-    );
+    const { keepOpen, sendResponse, replied } = sendMessageAndAwaitReply({
+      type: "reader-enter",
+      readerUrl: READER_MODE_URL,
+      chat: { prompt: "总结" }
+    });
 
     expect(keepOpen).toBe(true);
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await vi.waitFor(() => expect(chat.runQuickActionPrompt).toHaveBeenCalledTimes(1));
-    expect(chat.runQuickActionPrompt).toHaveBeenCalledWith("总结");
-    expect(chat.ensureChatTabActivated).not.toHaveBeenCalled();
-    expect(ensureReaderDomain).toHaveBeenCalledTimes(1);
+    expect(await replied).toEqual({ ok: true });
+    expect(sendResponse).toHaveBeenCalledWith({ ok: true });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(readerState.getReaderActiveScriptTab()).toBe("chat");
+    expect(lazyChatTab.isReaderChatTabLoaded()).toBe(true);
+    expect(chatPromptsSent).toEqual(["总结"]);
   });
 
   it("reader 已开：不重复 enterReaderMode，无 prompt 只激活对话 tab（consumeIntent:false）", async () => {
-    const chat = makeChatStub();
-    ensureReaderChatTabMock.mockResolvedValue(chat);
-    isReaderViewOpen.mockReturnValue(true);
+    await readerShell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(readerState.getReaderActiveScriptTab()).toBe("subtitle");
 
-    const sendResponse = vi.fn();
-    messageListener({ type: "reader-enter", chat: {} }, {}, sendResponse);
+    explainIntent.setPendingExplainIntent({
+      content: "待解释片段",
+      from: 10,
+      createdAt: Date.now()
+    });
 
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await vi.waitFor(() => expect(chat.ensureChatTabActivated).toHaveBeenCalledTimes(1));
-    expect(chat.ensureChatTabActivated).toHaveBeenCalledWith({ consumeIntent: false });
-    expect(ensureReaderDomain).not.toHaveBeenCalled();
-    expect(chat.runQuickActionPrompt).not.toHaveBeenCalled();
+    const setViewReadySpy = vi.spyOn(coreState.state.reader, "setViewReady");
+    const replaceStateSpy = vi.spyOn(history, "replaceState");
+    const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", chat: {} });
+
+    expect(await replied).toEqual({ ok: true });
+
+    expect(readerState.getReaderActiveScriptTab()).toBe("chat");
+    expect(lazyChatTab.isReaderChatTabLoaded()).toBe(true);
+    expect(setViewReadySpy).not.toHaveBeenCalled();
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    expect(chatPromptsSent).toEqual([]);
+
+    const chat = await lazyChatTab.ensureReaderChatTab();
+    await chat.ensureChatTabActivated({ consumeIntent: true });
+    expect(chatPromptsSent).toHaveLength(1);
+    expect(chatPromptsSent[0]).toContain("待解释片段");
   });
 
   it("无 chat 负载：纯 open 意图，零对话激活", async () => {
-    const enterReaderMode = vi.fn(async () => {});
-    ensureReaderDomain.mockResolvedValue({ enterReaderMode });
+    const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", readerUrl: READER_MODE_URL });
 
-    const sendResponse = vi.fn();
-    messageListener({ type: "reader-enter", readerUrl: "https://www.bilibili.com/video/BV1/?biliscript_reader=1" }, {}, sendResponse);
-
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await vi.waitFor(() => expect(enterReaderMode).toHaveBeenCalledTimes(1));
-    expect(ensureReaderChatTabMock).not.toHaveBeenCalled();
+    expect(await replied).toEqual({ ok: true });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(readerState.getReaderActiveScriptTab()).toBe("subtitle");
+    expect(lazyChatTab.isReaderChatTabLoaded()).toBe(false);
+    expect(chatPorts).toHaveLength(0);
   });
 
   it("完成语义：进入事务未完成时不回 ok，完成后才回成功", async () => {
-    let releaseEnter: () => void = () => {};
-    const enterGate = new Promise<void>((resolve) => {
-      releaseEnter = resolve;
-    });
-    ensureReaderDomain.mockResolvedValue({
-      enterReaderMode: vi.fn(async () => {
-        await enterGate;
-      })
+    holdStyleRead = true;
+
+    const { sendResponse, replied } = sendMessageAndAwaitReply({
+      type: "reader-enter",
+      readerUrl: "",
+      chat: { prompt: "总结" }
     });
 
-    const sendResponse = vi.fn();
-    messageListener({ type: "reader-enter", readerUrl: "", chat: { prompt: "总结" } }, {}, sendResponse);
-
-    await vi.waitFor(() => expect(ensureReaderDomain).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(pendingStyleCallback).not.toBeNull());
+    expect(coreState.getReaderShellState()).toBe("entering");
     expect(sendResponse).not.toHaveBeenCalled();
-    releaseEnter();
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
+
+    holdStyleRead = false;
+    pendingStyleCallback?.();
+    expect(await replied).toEqual({ ok: true });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(chatPromptsSent).toEqual(["总结"]);
   });
 });
 
 describe("空 readerUrl 兜底：视图未开时用当前地址构造阅读 URL", () => {
-  afterEach(() => {
-    document.documentElement.removeAttribute("data-biliscript-reader-mode");
-    document.body.removeAttribute("data-biliscript-reader-mode");
-  });
-
   it("reader-enter：空 readerUrl 且视图未开 → 兜底改写 + 翻门控属性 + enterReaderMode", async () => {
-    const { setLocationUrl, NORMAL_PAGE_URL } = await import("../setup.js");
-    setLocationUrl(NORMAL_PAGE_URL);
-    const { replaceReaderModeUrl } = await import("../../extension/bilibili/reader-url.js");
-    const enterReaderMode = vi.fn(async () => {});
-    ensureReaderDomain.mockResolvedValue({ enterReaderMode });
+    const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", readerUrl: "" });
 
-    const sendResponse = vi.fn();
-    messageListener({ type: "reader-enter", readerUrl: "" }, {}, sendResponse);
-
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await vi.waitFor(() => expect(enterReaderMode).toHaveBeenCalledTimes(1));
-    expect(replaceReaderModeUrl).toHaveBeenCalledWith("https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1");
+    expect(await replied).toEqual({ ok: true });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(location.href).toBe(READER_MODE_URL);
     expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
     expect(document.body.getAttribute("data-biliscript-reader-mode")).toBe("1");
   });
 
   it("reader-enter：空 readerUrl 且视图已开 → 保持纯聚焦语义，不改写 URL", async () => {
-    isReaderViewOpen.mockReturnValue(true);
-    ensureReaderDomain.mockResolvedValue({ focusReadingView: vi.fn() });
-    const { replaceReaderModeUrl } = await import("../../extension/bilibili/reader-url.js");
+    await readerShell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
+    setLocationUrl(NORMAL_PAGE_URL);
+    const replaceStateSpy = vi.spyOn(history, "replaceState");
 
-    const sendResponse = vi.fn();
-    messageListener({ type: "reader-enter", readerUrl: "" }, {}, sendResponse);
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { replied } = sendMessageAndAwaitReply({ type: "reader-enter", readerUrl: "" });
+    expect(await replied).toEqual({ ok: true });
 
-    expect(replaceReaderModeUrl).not.toHaveBeenCalled();
-    expect(ensureReaderDomain).toHaveBeenCalledTimes(1);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    expect(location.href).toBe(NORMAL_PAGE_URL);
+    expect(readerState.isReaderViewOpen()).toBe(true);
   });
 
   it("reader-enter + chat：空 readerUrl 且视图未开 → 兜底改写后 enterReaderMode + runQuickActionPrompt", async () => {
-    const { setLocationUrl, NORMAL_PAGE_URL } = await import("../setup.js");
-    setLocationUrl(NORMAL_PAGE_URL);
-    const { replaceReaderModeUrl } = await import("../../extension/bilibili/reader-url.js");
-    const chat = makeChatStub();
-    ensureReaderChatTabMock.mockResolvedValue(chat);
-    ensureReaderDomain.mockResolvedValue({ enterReaderMode: vi.fn(async () => {}) });
+    const { replied } = sendMessageAndAwaitReply({
+      type: "reader-enter",
+      readerUrl: "",
+      chat: { prompt: "总结" }
+    });
 
-    messageListener({ type: "reader-enter", readerUrl: "", chat: { prompt: "总结" } }, {}, vi.fn());
-
-    await vi.waitFor(() => expect(chat.runQuickActionPrompt).toHaveBeenCalledWith("总结"));
-    expect(replaceReaderModeUrl).toHaveBeenCalledWith("https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1");
+    expect(await replied).toEqual({ ok: true });
+    expect(readerState.isReaderViewOpen()).toBe(true);
+    expect(location.href).toBe(READER_MODE_URL);
     expect(document.documentElement.getAttribute("data-biliscript-reader-mode")).toBe("1");
+    expect(chatPromptsSent).toEqual(["总结"]);
   });
-
 });
 
 describe("live-session-takeover 跨标签页接管伴看停止", () => {
-  afterEach(() => {
-    setLiveCompanionStopHandler(null);
-  });
-
-  it("仅经 reader-bus 通知当前页伴看停止，不触碰或装载对话 tab", async () => {
-    const { isReaderChatTabLoaded } = await import("../../extension/reader/lazy-chat-tab.js");
-    (isReaderChatTabLoaded as any).mockReturnValue(true);
-    const chat = makeChatStub();
-    ensureReaderChatTabMock.mockResolvedValue(chat);
+  it("仅经 reader-bus 通知当前页伴看停止，不触碰或装载对话 tab", () => {
     const companionStop = vi.fn();
-    setLiveCompanionStopHandler(companionStop);
+    readerBus.setLiveCompanionStopHandler(companionStop);
 
     const sendResponse = vi.fn();
     const keepOpen = messageListener({ type: "live-session-takeover" }, {}, sendResponse);
@@ -237,7 +374,7 @@ describe("live-session-takeover 跨标签页接管伴看停止", () => {
 
     expect(sendResponse).toHaveBeenCalledWith({ ok: true });
     expect(companionStop).toHaveBeenCalledWith("takeover");
-    expect(ensureReaderChatTabMock).not.toHaveBeenCalled();
-    expect(chat.stopLiveCompanion).not.toHaveBeenCalled();
+    expect(lazyChatTab.isReaderChatTabLoaded()).toBe(false);
+    expect(chatPorts).toHaveLength(0);
   });
 });

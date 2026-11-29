@@ -1,43 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { AsrChunkResult } from "../../extension/asr/offscreen-bridge.page.js";
+import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
+import type { AsrChunkResult, OffscreenChunkHost } from "../../extension/asr/offscreen-bridge.page.js";
 import type { AsrProvider } from "../../extension/asr/asr-provider-store.js";
 
-vi.mock("../../extension/asr/audio-source.js", () => ({
-  getSourceAudioUrl: vi.fn(async () => ({
-    url: "https://example.com/audio.m4s",
-    backupUrls: []
-  }))
-}));
-vi.mock("../../extension/reader/reader-bus.js", () => ({
-  subscribeSubtitleRefresh: vi.fn(),
-  notifyReaderPresenter: vi.fn()
-}));
-vi.mock("../../extension/ui/ui-renderer.js", () => ({
-  renderMeta: vi.fn(),
-  renderSubtitleSelect: vi.fn(),
-  setStatus: vi.fn(),
-  setMessage: vi.fn()
-}));
-vi.mock("../../extension/subtitle/ui.js", () => ({
-  applyNoSubtitleState: vi.fn(),
-  readVideoDescription: vi.fn(() => "")
-}));
-vi.mock("../../extension/subtitle/core.js", () => ({
-  readVideoTitle: vi.fn(() => "标题"),
-  readVideoAuthor: vi.fn(() => "作者"),
-  readUploadDate: vi.fn(() => "2026-01-01"),
-  refreshHotComments: vi.fn(async () => {}),
-  invalidateDerived: vi.fn(),
-  refreshDerivedContent: vi.fn(async () => {})
-}));
-vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
-  const actual = (await importOriginal()) as Record<string, unknown>;
-  return { ...actual, contentFetchJson: vi.fn() };
-});
-
-function makeSynthTaskHost(chunks: Array<{ startSec: number; durationSec: number; result: AsrChunkResult }>) {
-  return vi.fn(async () => ({
+function makeSynthTaskHost(
+  chunks: Array<{ startSec: number; durationSec: number; result: AsrChunkResult }>
+): ReturnType<typeof vi.fn<OffscreenChunkHost>> {
+  return vi.fn<OffscreenChunkHost>(async () => ({
     results: chunks.map((chunk, index) => ({
       index,
       startSec: chunk.startSec,
@@ -48,6 +18,42 @@ function makeSynthTaskHost(chunks: Array<{ startSec: number; durationSec: number
     skippedSegments: 0,
     failedChunks: 0
   }));
+}
+
+function makeJsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readErrorProps(error: unknown): {
+  message?: unknown;
+  status?: unknown;
+  kind?: unknown;
+  detail?: unknown;
+} {
+  const bag: Record<string, unknown> = {};
+  if (error instanceof Error) {
+    Object.assign(bag, error);
+    bag.message = error.message;
+  } else if (isRecord(error)) {
+    Object.assign(bag, error);
+  }
+  return {
+    message: bag.message,
+    status: bag.status,
+    kind: bag.kind,
+    detail: bag.detail
+  };
+}
+
+function readHeader(headers: HeadersInit | undefined, name: string): string | null {
+  return new Headers(headers).get(name);
 }
 
 const OPENAI_PROVIDER: AsrProvider = {
@@ -63,28 +69,52 @@ const OPENAI_PROVIDER: AsrProvider = {
 };
 
 let pipeline: typeof import("../../extension/asr/pipeline.js");
+const originalFetch = globalThis.fetch;
 
 beforeEach(async () => {
   resetModuleState();
+  installSendMessageHost({
+    "fetch-json": () => ({
+      ok: true,
+      data: {
+        code: 0,
+        data: {
+          dash: {
+            audio: [
+              {
+                baseUrl: "https://example.com/audio.m4s",
+                backupUrl: [],
+                bandwidth: 64000
+              }
+            ]
+          }
+        }
+      }
+    })
+  });
   pipeline = await import("../../extension/asr/pipeline.js");
-  vi.stubGlobal("fetch", vi.fn(async () => {
-    return { ok: true, status: 200, json: async () => ({ text: "" }) };
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => makeJsonResponse({ text: "" }))
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  globalThis.fetch = originalFetch;
 });
 
 describe("openai-transcriptions 适配器", () => {
   it("verbose_json 有 segments：正常映射片内相对秒", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      makeJsonResponse({
         text: "你好世界",
         segments: [
           { start: 0.5, end: 1.2, text: "你好" },
           { start: 1.5, end: 2.4, text: "世界" }
         ]
       })
-    }));
+    );
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
@@ -100,8 +130,8 @@ describe("openai-transcriptions 适配器", () => {
 
   it("2xx 仅返回 { text }（无 segments，如 SiliconFlow SenseVoiceSmall）→ 直接复用 text，只 fetch 1 次不重复上传", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ text: "单行第一句。单行第二句！" }) });
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(makeJsonResponse({ text: "单行第一句。单行第二句！" }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
     const result = await adapter.transcribe({
@@ -124,26 +154,27 @@ describe("openai-transcriptions 适配器", () => {
     expect(items[1].from).toBeLessThan(items[1].to);
   });
 
-  it("verbose_json 返回 HTTP 400 / 422（不支持 verbose_json）→ 降级重发 response_format=json（共 2 次 fetch）", async () => {
-    for (const status of [400, 422]) {
+  it.each([400, 422])(
+    "verbose_json 返回 HTTP %i（不支持 verbose_json）→ 降级重发 response_format=json（共 2 次 fetch）",
+    async (status) => {
       const formats: string[] = [];
       const fetchMock = vi
-        .fn()
-        .mockImplementationOnce(async (_url: string, init: RequestInit) => {
-          formats.push(String((init.body as FormData).get("response_format")));
-          return {
-            ok: false,
-            status,
-            text: async () => '{"error":{"message":"response_format verbose_json is not supported"}}'
-          };
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async (_url, init) => {
+          expect(init?.body).toBeInstanceOf(FormData);
+          if (init?.body instanceof FormData) {
+            formats.push(String(init.body.get("response_format")));
+          }
+          return new Response('{"error":{"message":"response_format verbose_json is not supported"}}', {
+            status
+          });
         })
-        .mockImplementationOnce(async (_url: string, init: RequestInit) => {
-          formats.push(String((init.body as FormData).get("response_format")));
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ text: `降级成功-${status}` })
-          };
+        .mockImplementationOnce(async (_url, init) => {
+          expect(init?.body).toBeInstanceOf(FormData);
+          if (init?.body instanceof FormData) {
+            formats.push(String(init.body.get("response_format")));
+          }
+          return makeJsonResponse({ text: `降级成功-${status}` });
         });
       vi.stubGlobal("fetch", fetchMock);
       const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
@@ -158,33 +189,29 @@ describe("openai-transcriptions 适配器", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(formats).toEqual(["verbose_json", "json"]);
     }
-  });
+  );
 
   it("verbose_json 同时返回 words 数组：归一化保留 { word, start, end }，缺省时不附带 words 键", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        makeJsonResponse({
           text: "Hello world",
           segments: [{ start: 0, end: 1.5, text: "Hello world" }],
           words: [
             { word: " Hello", start: "0.1", end: 0.6 },
             { word: "   ", start: 0.6, end: 0.7 },
-            { word: "invalid", start: Number.NaN, end: 0.8 },
+            { word: "invalid", start: "not-a-number", end: 0.8 },
             { word: "world", start: 0.7, end: 1.4 }
           ]
         })
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({
+      )
+      .mockResolvedValueOnce(
+        makeJsonResponse({
           text: "星辰结果",
           segments: [{ start: 0, end: 1, text: "星辰结果" }]
         })
-      });
+      );
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
 
@@ -214,15 +241,9 @@ describe("openai-transcriptions 适配器", () => {
 
   it("2xx 但响应体不是合法 JSON（status=-1）：仍走 json 降级（平台兼容问题，共 2 次 fetch）", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => {
-          throw new SyntaxError("Unexpected token < in JSON");
-        }
-      })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ text: "降级文本" }) });
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("<html>not json</html>", { status: 200 }))
+      .mockResolvedValueOnce(makeJsonResponse({ text: "降级文本" }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
     const result = await adapter.transcribe({
@@ -237,11 +258,7 @@ describe("openai-transcriptions 适配器", () => {
   });
 
   it("verbose_json 500：直接抛 HTTP 错误且只 fetch 1 次（非 2xx 不再降级第二次 POST）", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: false,
-      status: 500,
-      text: async () => "internal error"
-    }));
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("internal error", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
     const wavBlob = new Blob([new Uint8Array(16000 * 2 * 2)]);
@@ -253,11 +270,7 @@ describe("openai-transcriptions 适配器", () => {
   });
 
   it("verbose_json 401：确定性鉴权失败直接抛且只 fetch 1 次（不再降级）", async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: false,
-      status: 401,
-      text: async () => "invalid api key"
-    }));
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("invalid api key", { status: 401 }));
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
 
@@ -273,14 +286,14 @@ describe("openai-transcriptions 适配器", () => {
   });
 
   it("fetch 网络拒绝：错误原样上抛并挂 kind=asr-network，消息形态可被 isRetryableNetworkError 命中", async () => {
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
       throw new TypeError("Failed to fetch");
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
     const { isRetryableNetworkError } = await import("../../extension/shared/error-helpers.js");
 
-    let caught: (Error & { kind?: string }) | null = null;
+    let caught: unknown = null;
     try {
       await adapter.transcribe({
         wavBlob: new Blob([new Uint8Array(8)]),
@@ -289,27 +302,23 @@ describe("openai-transcriptions 适配器", () => {
         provider: OPENAI_PROVIDER
       });
     } catch (error) {
-      caught = error as Error & { kind?: string };
+      caught = error;
     }
 
     expect(caught).toBeInstanceOf(TypeError);
-    expect(caught?.message).toBe("Failed to fetch");
+    expect(readErrorProps(caught).message).toBe("Failed to fetch");
     expect(isRetryableNetworkError(caught)).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   describe("抛出物携带 kind / detail（分类在完整报文还在手上时完成）", () => {
     function stubHttpResponse({ status, body }: { status: number; body: string }) {
-      const fetchMock = vi.fn(async () => ({
-        ok: false,
-        status,
-        text: async () => body
-      }));
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response(body, { status }));
       vi.stubGlobal("fetch", fetchMock);
       return fetchMock;
     }
 
-    async function catchTranscribeError(): Promise<Record<string, unknown>> {
+    async function catchTranscribeError(): Promise<ReturnType<typeof readErrorProps>> {
       const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
       try {
         await adapter.transcribe({
@@ -319,12 +328,12 @@ describe("openai-transcriptions 适配器", () => {
           provider: OPENAI_PROVIDER
         });
       } catch (error) {
-        return error as Record<string, unknown>;
+        return readErrorProps(error);
       }
       throw new Error("transcribe 应当抛出");
     }
 
-    it.each([
+    it.each<readonly [number, string, string]>([
       [401, "invalid api key", "asr-auth"],
       [402, '{"code":30014,"message":"余额不足"}', "asr-quota"],
       [403, '{"detail":"Invalid API key."}', "asr-auth"],
@@ -334,12 +343,12 @@ describe("openai-transcriptions 适配器", () => {
       [429, '{"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}', "asr-quota"],
       [429, '{"error":{"message":"Rate limit reached","type":"rate_limit_exceeded"}}', "asr-ratelimit"]
     ])("HTTP %s → kind=%s（message 与 status 形状不变）", async (status, body, kind) => {
-      const fetchMock = stubHttpResponse({ status: status as number, body: body as string });
+      const fetchMock = stubHttpResponse({ status, body });
 
       const error = await catchTranscribeError();
 
-      expect(error).toMatchObject({ status, kind, detail: String(body).slice(0, 200) });
-      expect(error.message).toBe(`HTTP ${status}: ${String(body).slice(0, 200)}`);
+      expect(error).toMatchObject({ status, kind, detail: body.slice(0, 200) });
+      expect(error.message).toBe(`HTTP ${status}: ${body.slice(0, 200)}`);
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -350,18 +359,13 @@ describe("openai-transcriptions 适配器", () => {
       const error = await catchTranscribeError();
 
       expect(error.kind).toBe("asr-quota");
-      expect((error.detail as string).length).toBe(200);
+      expect(typeof error.detail).toBe("string");
+      expect(String(error.detail).length).toBe(200);
       expect(error.detail).not.toContain("insufficient_quota");
     });
 
     it("响应体非 JSON（status=-1 哨兵）：走 json 降级，降级也失败则 kind=asr-unknown", async () => {
-      const fetchMock = vi.fn(async () => ({
-        ok: true,
-        status: 200,
-        json: async () => {
-          throw new SyntaxError("Unexpected token < in JSON");
-        }
-      }));
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response("<html>not json</html>", { status: 200 }));
       vi.stubGlobal("fetch", fetchMock);
 
       const error = await catchTranscribeError();
@@ -371,11 +375,11 @@ describe("openai-transcriptions 适配器", () => {
     });
 
     it("平台 baseUrl 未配置：无网络交互，kind=no-asr-config", async () => {
-      const fetchMock = vi.fn();
+      const fetchMock = vi.fn<typeof fetch>();
       vi.stubGlobal("fetch", fetchMock);
       const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
 
-      let caught: Record<string, unknown> | null = null;
+      let caught: unknown = null;
       try {
         await adapter.transcribe({
           wavBlob: new Blob([new Uint8Array(8)]),
@@ -384,22 +388,23 @@ describe("openai-transcriptions 适配器", () => {
           provider: { ...OPENAI_PROVIDER, baseUrl: "" }
         });
       } catch (error) {
-        caught = error as Record<string, unknown>;
+        caught = error;
       }
 
-      expect(caught).toMatchObject({ message: "平台 baseUrl 未配置", kind: "no-asr-config" });
-      expect((caught as { status?: unknown }).status).toBeUndefined();
+      const props = readErrorProps(caught);
+      expect(props).toMatchObject({ message: "平台 baseUrl 未配置", kind: "no-asr-config" });
+      expect(props.status).toBeUndefined();
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
   it("FormData 字段断言：body 为 FormData、model 正确、绝无 Content-Type 头、apiKey 带 Bearer", async () => {
-    let captured: { body: FormData; headers: Record<string, string> } | null = null;
+    let capturedInit: RequestInit | undefined;
     let capturedUrl: string | null = null;
-    const fetchMock = vi.fn(async (url, init) => {
-      captured = init;
-      capturedUrl = url;
-      return { ok: true, status: 200, json: async () => ({ text: "ok", segments: [] }) };
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      capturedInit = init;
+      capturedUrl = String(input);
+      return makeJsonResponse({ text: "ok", segments: [] });
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
@@ -411,21 +416,22 @@ describe("openai-transcriptions 适配器", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(captured!.body).toBeInstanceOf(FormData);
-    expect(captured!.body.get("model")).toBe("FunAudioLLM/SenseVoiceSmall");
-    expect(captured!.body.get("response_format")).toBe("verbose_json");
-    expect(captured!.body.get("language")).toBeNull();
-    expect(captured!.body.get("file")).toBeInstanceOf(Blob);
-    expect(captured!.headers["Content-Type"]).toBeUndefined();
-    expect(captured!.headers.Authorization).toBe("Bearer sk-test");
+    expect(capturedInit?.body).toBeInstanceOf(FormData);
+    const body = capturedInit?.body instanceof FormData ? capturedInit.body : null;
+    expect(body?.get("model")).toBe("FunAudioLLM/SenseVoiceSmall");
+    expect(body?.get("response_format")).toBe("verbose_json");
+    expect(body?.get("language")).toBeNull();
+    expect(body?.get("file")).toBeInstanceOf(Blob);
+    expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
+    expect(readHeader(capturedInit?.headers, "Authorization")).toBe("Bearer sk-test");
     expect(capturedUrl).toBe("https://api.siliconflow.cn/v1/audio/transcriptions");
   });
 
   it("language=en 时 URL 附加 ?language=english（英文转写链路）", async () => {
-    let capturedUrls: string[] = [];
-    const fetchMock = vi.fn(async (url, init) => {
-      capturedUrls.push(url);
-      return { ok: true, status: 200, json: async () => ({ text: "hello" }) };
+    const capturedUrls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      capturedUrls.push(String(input));
+      return makeJsonResponse({ text: "hello" });
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
@@ -442,10 +448,10 @@ describe("openai-transcriptions 适配器", () => {
   });
 
   it("language=zh 时 URL 附加 ?language=zh", async () => {
-    let capturedUrls: string[] = [];
-    const fetchMock = vi.fn(async (url) => {
-      capturedUrls.push(url);
-      return { ok: true, status: 200, json: async () => ({ text: "你好" }) };
+    const capturedUrls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      capturedUrls.push(String(input));
+      return makeJsonResponse({ text: "你好" });
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
@@ -459,10 +465,10 @@ describe("openai-transcriptions 适配器", () => {
   });
 
   it("apiKey 为空时不带 Authorization 头", async () => {
-    let captured: { headers: Record<string, string> } | null = null;
-    const fetchMock = vi.fn(async (url, init) => {
-      captured = init;
-      return { ok: true, status: 200, json: async () => ({ text: "ok" }) };
+    let capturedInit: RequestInit | undefined;
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      capturedInit = init;
+      return makeJsonResponse({ text: "ok" });
     });
     vi.stubGlobal("fetch", fetchMock);
     const adapter = await import("../../extension/asr/adapters/openai-transcriptions.js");
@@ -472,8 +478,8 @@ describe("openai-transcriptions 适配器", () => {
       durationSec: 60,
       provider: { ...OPENAI_PROVIDER, apiKey: "" }
     });
-    expect(captured!.headers.Authorization).toBeUndefined();
-    expect(captured!.headers["Content-Type"]).toBeUndefined();
+    expect(readHeader(capturedInit?.headers, "Authorization")).toBeNull();
+    expect(readHeader(capturedInit?.headers, "Content-Type")).toBeNull();
   });
 });
 
@@ -515,14 +521,12 @@ describe("pipeline 时间戳合成与偏移合并", () => {
       { from: 1200, to: 1201, content: "第三句" },
       { from: 1201.5, to: 1202.5, content: "第四句" }
     ]);
-    for (let i = 1; i < body.length; i += 1) {
-      expect(body[i].from).toBeGreaterThan(body[i - 1].from);
-    }
+    expect(body.slice(1).every((item, idx) => item.from > body[idx].from)).toBe(true);
   });
 
   it("任务参数：host 收到音轨地址与 onProgress 透传，进度文本原样中继，不再携带 isStale", async () => {
     const onProgress = vi.fn();
-    const host = vi.fn(async ({ onProgress: relay }) => {
+    const host = vi.fn<OffscreenChunkHost>(async ({ onProgress: relay }) => {
       relay?.("语音识别中 1 片…");
       return {
         results: [{ index: 0, startSec: 0, durationSec: 60, result: { text: "片文本" } }],
@@ -541,9 +545,10 @@ describe("pipeline 时间戳合成与偏移合并", () => {
 
     expect(host).toHaveBeenCalledTimes(1);
     const hostArgs = host.mock.calls[0][0];
-    expect(hostArgs.audioUrl).toBe("https://example.com/audio.m4s");
-    expect(hostArgs.backupUrls).toEqual([]);
-    expect(hostArgs.isStale).toBeUndefined();
+    expect(hostArgs.sourceMode).toBe("url");
+    expect(hostArgs.sourceMode === "url" ? hostArgs.audioUrl : "").toBe("https://example.com/audio.m4s");
+    expect(hostArgs.sourceMode === "url" ? hostArgs.backupUrls : null).toEqual([]);
+    expect("isStale" in hostArgs).toBe(false);
     expect(onProgress).toHaveBeenCalledWith("无字幕轨，正在获取音频流…");
     expect(onProgress).toHaveBeenCalledWith("音频下载与解码中…");
     expect(onProgress).toHaveBeenCalledWith("语音识别中 1 片…");
@@ -641,7 +646,7 @@ describe("pipeline 空结果与诊断", () => {
 
   it("空结果诊断追加失败计数：N 片转写失败、M 段解码失败已跳过", async () => {
     const onEmptyDiagnostic = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [],
       totalChunks: 3,
       skippedSegments: 2,
@@ -664,7 +669,7 @@ describe("pipeline 空结果与诊断", () => {
 
   it("非空结果不追加失败计数（不改变成功路径文案）", async () => {
     const onEmptyDiagnostic = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [{ index: 0, startSec: 0, durationSec: 60, result: { text: "有内容" } }],
       totalChunks: 2,
       skippedSegments: 1,
@@ -686,7 +691,7 @@ describe("pipeline 空结果与诊断", () => {
 describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => {
   it("空结果：回调携带 totalChunks/failedChunks/elapsedMs", async () => {
     const onAttemptOutcome = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [],
       totalChunks: 3,
       skippedSegments: 1,
@@ -709,7 +714,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
 
   it("非空结果：同样上报（failedChunks 反映部分片失败）", async () => {
     const onAttemptOutcome = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [{ index: 0, startSec: 0, durationSec: 60, result: { text: "有内容" } }],
       totalChunks: 2,
       skippedSegments: 0,
@@ -730,7 +735,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
 
   it("失败信号透传：宿主结果的 failedKind/failedStatus/failedDetail 进 outcome", async () => {
     const onAttemptOutcome = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [],
       totalChunks: 2,
       skippedSegments: 0,
@@ -743,7 +748,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
     await pipeline.runAsrPipeline({ bvid: "BV1test", cid: "101", chunkHost: host, onAttemptOutcome });
 
     expect(onAttemptOutcome.mock.calls[0][0]).toMatchObject({
-      failedKind: "asr-quota" as const,
+      failedKind: "asr-quota",
       failedStatus: 402,
       failedDetail: '{"code":30014,"message":"余额不足"}'
     });
@@ -751,7 +756,7 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
 
   it("宿主未带失败信号（成功路径）→ outcome 不多出失败字段", async () => {
     const onAttemptOutcome = vi.fn();
-    const host = vi.fn(async () => ({
+    const host = vi.fn<OffscreenChunkHost>(async () => ({
       results: [{ index: 0, startSec: 0, durationSec: 60, result: { text: "有内容" } }],
       totalChunks: 1,
       skippedSegments: 0,
@@ -953,9 +958,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
 
     const merged = mergeChunkResults(records);
     expect(merged.length).toBeGreaterThanOrEqual(4);
-    for (let i = 1; i < merged.length; i++) {
-      expect(merged[i].from).toBeGreaterThanOrEqual(merged[i - 1].from);
-    }
+    expect(merged.slice(1).every((item, idx) => item.from >= merged[idx].from)).toBe(true);
     expect(merged[0].content).toBe("第一片第一句。");
     expect(merged[merged.length - 1].content).toBe("第三片内容。");
   });
@@ -1004,7 +1007,12 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     await streamWavChunks([sine], {
       chunkSeconds: 60,
       sampleRate: rate,
-      decodeSegment: async (seg) => seg as Float32Array,
+      decodeSegment: async (seg) => {
+        if (seg instanceof Float32Array) {
+          return seg;
+        }
+        throw new Error("expected Float32Array segment");
+      },
       onChunk: (chunk) => {
         emitted.push({
           index: chunk.index,
@@ -1059,7 +1067,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     expect(mergedExact[1].to).toBeCloseTo(59.3, 6);
     expect(mergedExact[2].from).toBeCloseTo(59.3, 6);
     expect(mergedExact[2].to).toBeCloseTo(62.0, 6);
-    expect((mergedExact[2] as { words?: Array<{ word: string }> }).words?.map((w) => w.word)).toEqual([
+    expect(mergedExact[2].words?.map((w) => w.word)).toEqual([
       "核心",
       "原理。"
     ]);
@@ -1161,9 +1169,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
       { from: 57.5, to: 63.0, content: "今天我们一起来学习如何构建高可用架构。" },
       { from: 64.0, to: 67.0, content: "这是下一句。" }
     ]);
-    for (let i = 1; i < snap2.mergedItems.length; i += 1) {
-      expect(snap2.mergedItems[i].from).toBeGreaterThanOrEqual(snap2.mergedItems[i - 1].to);
-    }
+    expect(snap2.mergedItems.slice(1).every((item, idx) => item.from >= snap2.mergedItems[idx].to)).toBe(true);
 
     const progressive = createProgressiveChunkMerger();
     const firstView = progressive.push({
@@ -1205,7 +1211,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     expect(updatedView.mergedItems[0].from).toBe(57.0);
     expect(updatedView.mergedItems[0].to).toBe(62.5);
     expect(updatedView.mergedItems[0].content).toBe("We are going to build this system.");
-    expect((updatedView.mergedItems[0] as { words?: Array<{ word: string }> }).words).toHaveLength(7);
+    expect(updatedView.mergedItems[0].words).toHaveLength(7);
   });
 
   it("跨片缝合守卫：句末含标点、距边界 >= 0.45s 或合并后 > 10s 时不误缝合", async () => {
