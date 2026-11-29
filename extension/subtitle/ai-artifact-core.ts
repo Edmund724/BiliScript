@@ -132,7 +132,7 @@ function readLegacyEnvelope<TValue>(
     : undefined;
   const rawTs = Number(rawTsValue);
   const timestamp = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
-  return { value, timestamp };
+  return timestamp !== undefined ? { value, timestamp } : { value };
 }
 
 function legacyCleanupKeys(family: AiArtifactFamily, key: string, bvid: string): string[] {

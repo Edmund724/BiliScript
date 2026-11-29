@@ -87,7 +87,11 @@ function bindAutoSetters<T extends object>(
       continue;
     }
     const base = stripPrefix && prop.startsWith(stripPrefix) ? prop.slice(stripPrefix.length) : prop;
-    record["set" + base[0].toUpperCase() + base.slice(1)] = function (this: Record<string, unknown>, value: unknown) {
+    const firstChar = base[0];
+    if (!firstChar) {
+      continue;
+    }
+    record["set" + firstChar.toUpperCase() + base.slice(1)] = function (this: Record<string, unknown>, value: unknown) {
       this[prop] = value;
     };
   }

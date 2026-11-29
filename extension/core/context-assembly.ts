@@ -79,7 +79,7 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
     return {
       kind: "payload",
       tabUrl,
-      payload: { ...payload, hotComments, isVideoContext: true, signature }
+      payload: { ...payload, url: tabUrl, hotComments, isVideoContext: true, signature }
     };
   };
 }
@@ -125,10 +125,10 @@ export function createInProcessPinnedContextResolver(
   deps: InProcessPinnedContextResolverDeps
 ): (contextRef: unknown) => Promise<Record<string, unknown>> {
   const fetchContext = createInProcessContextFetch({
-    clip: deps.clip,
-    settings: deps.settings,
-    url: deps.url,
-    fetchHotComments: deps.fetchHotComments,
+    ...(deps.clip !== undefined ? { clip: deps.clip } : {}),
+    ...(deps.settings !== undefined ? { settings: deps.settings } : {}),
+    ...(deps.url !== undefined ? { url: deps.url } : {}),
+    ...(deps.fetchHotComments !== undefined ? { fetchHotComments: deps.fetchHotComments } : {}),
     verifyPageIdentity: false
   });
   const getClip = deps.clip || (() => ({}));

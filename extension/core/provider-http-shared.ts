@@ -32,13 +32,13 @@ export interface ProviderRequestPayload {
   url: string;
   method: string;
   headers: Record<string, string>;
-  body?: string;
+  body?: string | undefined;
 }
 
 export interface ProviderFetchInitInput {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string | null;
+  method?: string | undefined;
+  headers?: Record<string, string> | undefined;
+  body?: string | null | undefined;
 }
 
 export function extractRequestUrl(input: RequestInfo | URL): string {
@@ -79,8 +79,8 @@ export function resolveRequestTarget(url: unknown, isValidTarget: (target: strin
 export function buildProviderFetchInit(input: ProviderFetchInitInput, signal: AbortSignal): RequestInit {
   return {
     method: String(input.method || "GET"),
-    headers: input.headers,
-    body: input.body == null ? undefined : input.body,
+    ...(input.headers !== undefined ? { headers: input.headers } : {}),
+    ...(input.body != null ? { body: input.body } : {}),
     signal
   };
 }

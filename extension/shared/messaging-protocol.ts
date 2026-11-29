@@ -226,7 +226,7 @@ export type ProviderHttpMessage = {
   url?: string;
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | undefined;
 };
 export type ProviderHttpResponse =
   | { ok: true; status: number; body: string }
@@ -981,7 +981,7 @@ export type OffscreenProviderHttpPortMessage = {
   url?: string;
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | undefined;
 };
 
 export type OffscreenProviderHttpPortReply =

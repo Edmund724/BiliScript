@@ -148,11 +148,11 @@ export function formatCcSubtitleItems(
 function stripMarkdownCodeFences(raw: string): string {
   const trimmed = raw.trim();
   const fullFenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  if (fullFenceMatch) {
+  if (fullFenceMatch?.[1] !== undefined) {
     return fullFenceMatch[1].trim();
   }
   const openFenceMatch = /```(?:json)?\s*([\s\S]*)$/i.exec(trimmed);
-  if (openFenceMatch) {
+  if (openFenceMatch?.[1] !== undefined) {
     return openFenceMatch[1].trim();
   }
   return trimmed;
@@ -185,7 +185,7 @@ export function stripTrailingCommasOutsideStrings(input: string): string {
 
     if (ch === ",") {
       let lookahead = i + 1;
-      while (lookahead < input.length && /\s/.test(input[lookahead])) {
+      while (lookahead < input.length && /\s/.test(input.charAt(lookahead))) {
         lookahead += 1;
       }
       const nextNonWs = input[lookahead];
@@ -299,7 +299,11 @@ export function salvageTruncatedSubtitleJson(raw: string): unknown {
       groupsArrayMatch.index + groupsArrayMatch[0].lastIndexOf("[");
     const completedEnds = collectCompletedArrayObjectEnds(unfenced, arrayOpenIdx);
     for (let i = completedEnds.length - 1; i >= 0; i -= 1) {
-      const prefix = `${unfenced.slice(firstBrace, completedEnds[i] + 1)}]}`;
+      const endPos = completedEnds[i];
+      if (endPos === undefined) {
+        continue;
+      }
+      const prefix = `${unfenced.slice(firstBrace, endPos + 1)}]}`;
       const salvaged = tryParseJson(prefix);
       if (salvaged.ok) {
         return salvaged.value;
@@ -310,7 +314,11 @@ export function salvageTruncatedSubtitleJson(raw: string): unknown {
   if (firstBracket !== -1) {
     const completedEnds = collectCompletedArrayObjectEnds(unfenced, firstBracket);
     for (let i = completedEnds.length - 1; i >= 0; i -= 1) {
-      const prefix = `${unfenced.slice(firstBracket, completedEnds[i] + 1)}]`;
+      const endPos = completedEnds[i];
+      if (endPos === undefined) {
+        continue;
+      }
+      const prefix = `${unfenced.slice(firstBracket, endPos + 1)}]`;
       const salvaged = tryParseJson(prefix);
       if (salvaged.ok) {
         return salvaged.value;
@@ -349,20 +357,28 @@ export function parseGroupIdRange(ids: unknown): { startIndex: number; endIndex:
     parsed.push(n);
   }
 
+  const first = parsed[0];
+  const last = parsed[parsed.length - 1];
+  if (first === undefined || last === undefined) {
+    return null;
+  }
+
   if (parsed.length === 1) {
-    return { startIndex: parsed[0], endIndex: parsed[0] };
+    return { startIndex: first, endIndex: first };
   }
 
   if (parsed.length === 2) {
-    return { startIndex: parsed[0], endIndex: parsed[1] };
+    return { startIndex: first, endIndex: last };
   }
 
   for (let i = 1; i < parsed.length; i += 1) {
-    if (parsed[i] !== parsed[i - 1] + 1) {
+    const prev = parsed[i - 1];
+    const curr = parsed[i];
+    if (prev === undefined || curr === undefined || curr !== prev + 1) {
       return null;
     }
   }
-  return { startIndex: parsed[0], endIndex: parsed[parsed.length - 1] };
+  return { startIndex: first, endIndex: last };
 }
 
 export function takeContinuousCuePrefix<
@@ -588,22 +604,23 @@ export async function finalizeAiCues(
     lastTo = cue.to;
   }
 
-  const coveredEnd =
-    validCues.length > 0 ? validCues[validCues.length - 1].endIndex : -1;
+  const lastValidCue = validCues[validCues.length - 1];
+  const coveredEnd = lastValidCue ? lastValidCue.endIndex : -1;
 
   if (coveredEnd < events.length - 1) {
     const residualStart = coveredEnd + 1;
     const residualEvents = events.slice(residualStart);
+    const mergedLang = sourceLang ?? ruleOptions?.lang;
     const mergedResidual = mergeSubtitlesByRule(residualEvents, {
       ...ruleOptions,
-      lang: sourceLang ?? ruleOptions?.lang
+      ...(mergedLang !== undefined ? { lang: mergedLang } : {})
     });
 
     if (mergedResidual.length > 0) {
       const speechIndices: number[] = [];
       const speechTexts: string[] = [];
-      for (let i = 0; i < mergedResidual.length; i += 1) {
-        const text = mergedResidual[i].text.trim();
+      for (const [i, item] of mergedResidual.entries()) {
+        const text = item.text.trim();
         if (text && !isNonSpeechSegment(text)) {
           speechIndices.push(i);
           speechTexts.push(text);
@@ -615,10 +632,10 @@ export async function finalizeAiCues(
         try {
           const translatedLines = await translateFallbackLines(speechTexts);
           if (Array.isArray(translatedLines)) {
-            for (let i = 0; i < speechIndices.length; i += 1) {
+            for (const [i, speechIdx] of speechIndices.entries()) {
               const line = String(translatedLines[i] ?? "").trim();
               if (line) {
-                fallbackTranslations.set(speechIndices[i], line);
+                fallbackTranslations.set(speechIdx, line);
               }
             }
           }
@@ -627,8 +644,7 @@ export async function finalizeAiCues(
       }
 
       let cursorIndex = residualStart;
-      for (let i = 0; i < mergedResidual.length; i += 1) {
-        const ev = mergedResidual[i];
+      for (const [i, ev] of mergedResidual.entries()) {
         const rawFrom = ev.startMs / 1000;
         const rawTo = ev.endMs / 1000;
         const safeFrom =
@@ -643,10 +659,11 @@ export async function finalizeAiCues(
             : Number((safeFrom + 0.001).toFixed(3));
 
         let matchedEnd = cursorIndex;
-        while (
-          matchedEnd + 1 < events.length &&
-          events[matchedEnd].endMs < ev.endMs
-        ) {
+        while (matchedEnd + 1 < events.length) {
+          const currentEv = events[matchedEnd];
+          if (!currentEv || currentEv.endMs >= ev.endMs) {
+            break;
+          }
           matchedEnd += 1;
         }
         if (i === mergedResidual.length - 1) {

@@ -73,7 +73,7 @@ export async function ensureAsrSecondarySubtitle(
   const session = createTranslatedTrackSession({
     bvid,
     cid,
-    runId,
+    ...(runId !== undefined ? { runId } : {}),
     primaryItems: usableBody,
     source: resolveTranslatedTrackSource(
       {
@@ -107,9 +107,10 @@ export async function ensureAsrSecondarySubtitle(
       l1Index = cachedL1;
       baseContext = await resolveRuntimeSubtitleContext({ l1Index: cachedL1 });
       const providerRes = await translateModule.resolveSubtitleTranslateProvider().catch(() => null);
+      const glossary = baseContext?.glossary ?? state.settings?.subtitleTranslateGlossary;
       return {
-        model: providerRes?.model,
-        glossary: baseContext?.glossary ?? state.settings?.subtitleTranslateGlossary,
+        ...(providerRes?.model !== undefined ? { model: providerRes.model } : {}),
+        ...(glossary !== undefined ? { glossary } : {}),
         resolveProtocolMode: translateModule.resolveSubtitleTranslateProtocolMode,
         translateTrack: translateModule.translateSubtitleTrack,
         protocolItems: body
@@ -159,7 +160,7 @@ export async function ensureAsrSecondarySubtitle(
     maxRateLimitRetries: 2,
     rateLimitBaseDelayMs: 250,
     pauseTimeoutMs: 0,
-    signal: args.signal,
+    ...(args.signal !== undefined ? { signal: args.signal } : {}),
     runChunk: async (scheduled, chunkSignal) => {
       const chunk = scheduled.payload;
       if (!chunk) {
@@ -175,7 +176,7 @@ export async function ensureAsrSecondarySubtitle(
         chunkToSec: chunk.endSec,
         items: chunk.items,
         l1Index,
-        baseContext,
+        ...(baseContext !== undefined ? { baseContext } : {}),
         signal: chunkSignal
       });
       if (res.status === "aborted") {

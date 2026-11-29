@@ -373,13 +373,9 @@ function handleAiPresetsList(_message: Msg<"ai-presets-list">, _sender: MessageS
 }
 
 function handleProviderHttp(message: Msg<"provider-http">, _sender: MessageSender, sendResponse: Reply<"provider-http">): void {
+  const { type: _type, ...req } = message;
   withOkResponse(
-    handleProviderHttpRequest({
-      url: message.url,
-      method: message.method,
-      headers: message.headers,
-      body: message.body
-    }),
+    handleProviderHttpRequest(req),
     sendResponse,
     (error) => (error as Error | undefined)?.message || String(error)
   );
@@ -630,7 +626,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   await triggerReaderEntryInTab({
     mode: "enter",
     tabId: tab.id ?? 0,
-    url: tab.url
+    ...(tab.url !== undefined ? { url: tab.url } : {})
   });
 });
 
@@ -668,7 +664,7 @@ chrome.commands.onCommand.addListener(async (command, commandTab) => {
   await triggerReaderEntryInTab({
     mode,
     tabId: targetTab?.id ?? 0,
-    url: targetTab?.url
+    ...(targetTab?.url !== undefined ? { url: targetTab.url } : {})
   });
 });
 
@@ -750,7 +746,7 @@ watchStorageKeys((changes) => {
   void Promise.resolve(
     chrome.runtime.sendMessage({
       type: "debug-log-gate-changed",
-      enabled: Boolean(changes.enableDebugLogs.newValue)
+      enabled: Boolean(changes.enableDebugLogs?.newValue)
     })
   ).catch(() => {});
 }, { sync: ["enableDebugLogs"] });

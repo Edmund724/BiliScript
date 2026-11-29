@@ -433,8 +433,8 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
       ? (query: { origins?: string[]; permissions?: string[] }) => permissions.remove(query)
       : undefined;
     void revokeOriginPermission(message.origin, {
-      contains,
-      remove,
+      ...(contains !== undefined ? { contains } : {}),
+      ...(remove !== undefined ? { remove } : {}),
       ...(host.staticHostPermissions !== undefined
         ? { staticHostPermissions: host.staticHostPermissions }
         : {})

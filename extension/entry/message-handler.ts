@@ -96,9 +96,9 @@ function handleReaderShellEnter(
               : chat
                 ? "chat"
                 : "open",
-        prompt: chat?.prompt,
-        chatMode: chat?.mode,
-        chatTurnKind: chat?.turnKind
+        ...(chat?.prompt !== undefined ? { prompt: chat.prompt } : {}),
+        ...(chat?.mode !== undefined ? { chatMode: chat.mode } : {}),
+        ...(chat?.turnKind !== undefined ? { chatTurnKind: chat.turnKind } : {})
       });
       return { ok: true };
     },

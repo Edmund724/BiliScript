@@ -39,9 +39,10 @@ export function parseClock(text: unknown): number | null {
     return null;
   }
   const three = parts.length === 3;
-  const hh = three ? parts[0] : 0;
-  const mm = three ? parts[1] : parts[0];
-  const ss = three ? parts[2] : parts[1];
+  const [p0 = 0, p1 = 0, p2 = 0] = parts;
+  const hh = three ? p0 : 0;
+  const mm = three ? p1 : p0;
+  const ss = three ? p2 : p1;
   if (ss >= 60) {
     return null;
   }

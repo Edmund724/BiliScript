@@ -58,19 +58,21 @@ function extractAiArtifactPayload(
   const rawTs = Number(obj.timestamp);
   const timestamp = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
 
+  const tsPart = timestamp !== undefined ? { timestamp } : {};
+
   if (family === "biliscript_lvs_l1_index_") {
     return isL1VideoIndexCacheRecord(obj.index)
-      ? { valid: true, payload: obj.index, timestamp }
+      ? { valid: true, payload: obj.index, ...tsPart }
       : { valid: false };
   }
   if (family === "biliscript_lvs_analysis_final_" || family === "biliscript_lvs_analysis_") {
     return isOverviewAnalysisShape(obj.analysis)
-      ? { valid: true, payload: obj.analysis, timestamp }
+      ? { valid: true, payload: obj.analysis, ...tsPart }
       : { valid: false };
   }
   if (family === "biliscript_lvs_summary_") {
     return typeof obj.summary === "string"
-      ? { valid: true, payload: obj.summary, timestamp }
+      ? { valid: true, payload: obj.summary, ...tsPart }
       : { valid: false };
   }
   return { valid: false };

@@ -253,9 +253,13 @@ function normalizeHistoricalFrameRequest(
       `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${totalFrames} 帧），请分批请求或减小 spanSeconds`
     );
   }
+  const firstTime = times[0];
+  if (firstTime === undefined) {
+    throw new Error("--times 必须是非空的时间点数组");
+  }
   return {
     times,
-    targetTime: times[0],
+    targetTime: firstTime,
     spanSeconds
   };
 }
@@ -352,7 +356,7 @@ export function createAgentBridgeCommandRouter(
     if (!snapshot) return fallback;
     const site = snapshot.site ? normalizeSiteId(snapshot.site) : fallback.site;
     return {
-      site,
+      ...(site !== undefined ? { site } : {}),
       tabId: fallback.tabId,
       bvid: String(snapshot.bvid || fallback.bvid),
       cid: String(snapshot.cid || (site === "youtube" ? YOUTUBE_UNIT_CID : "")),
@@ -388,11 +392,12 @@ export function createAgentBridgeCommandRouter(
     if (!snapshot.bvid) {
       throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
     }
+    const cid = snapshot.cid || (site === "youtube" ? YOUTUBE_UNIT_CID : undefined);
     return {
       site,
       bvid: snapshot.bvid,
       pageIndex: site === "youtube" ? 1 : extractPageIndex(tab.url || ""),
-      cid: snapshot.cid || (site === "youtube" ? YOUTUBE_UNIT_CID : undefined),
+      ...(cid !== undefined ? { cid } : {}),
       tabId: snapshot.tabId
     };
   };
@@ -433,11 +438,11 @@ export function createAgentBridgeCommandRouter(
         : undefined;
     return {
       ...target,
-      from: options.from !== undefined ? Number(options.from) : undefined,
-      to: options.to !== undefined ? Number(options.to) : undefined,
-      targetTime: options.targetTime !== undefined ? Number(options.targetTime) : undefined,
-      times,
-      spanSeconds: options.spanSeconds !== undefined ? Number(options.spanSeconds) : undefined
+      ...(options.from !== undefined ? { from: Number(options.from) } : {}),
+      ...(options.to !== undefined ? { to: Number(options.to) } : {}),
+      ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
+      ...(times !== undefined ? { times } : {}),
+      ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {})
     };
   };
 

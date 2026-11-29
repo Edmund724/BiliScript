@@ -85,5 +85,7 @@ const SUBTITLE_LANG_NAMES: Record<string, string> = {
 export function resolveSubtitleLangLabel(lan: unknown): string {
   const raw = String(lan ?? "").trim();
   const tag = subtitlePrimaryLangTag(raw);
-  return Object.prototype.hasOwnProperty.call(SUBTITLE_LANG_NAMES, tag) ? SUBTITLE_LANG_NAMES[tag] : raw;
+  return Object.prototype.hasOwnProperty.call(SUBTITLE_LANG_NAMES, tag)
+    ? (SUBTITLE_LANG_NAMES[tag] ?? raw)
+    : raw;
 }

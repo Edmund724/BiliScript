@@ -127,27 +127,28 @@ function parseColorLuminance(raw: string | null | undefined): number | null {
     /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/
   );
   if (rgbMatch) {
-    const alphaRaw = rgbMatch[4];
+    const [, rRaw, gRaw, bRaw, alphaRaw] = rgbMatch;
     if (alphaRaw !== undefined) {
       const alpha = alphaRaw.endsWith("%") ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
       if (!Number.isFinite(alpha) || alpha < 0.1) return null;
     }
-    const r = srgbChannelToLinear(parseFloat(rgbMatch[1]));
-    const g = srgbChannelToLinear(parseFloat(rgbMatch[2]));
-    const b = srgbChannelToLinear(parseFloat(rgbMatch[3]));
+    if (rRaw === undefined || gRaw === undefined || bRaw === undefined) return null;
+    const r = srgbChannelToLinear(parseFloat(rRaw));
+    const g = srgbChannelToLinear(parseFloat(gRaw));
+    const b = srgbChannelToLinear(parseFloat(bRaw));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
   const hexMatch = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/);
-  if (hexMatch) {
-    const hex = hexMatch[1];
+  const hex = hexMatch?.[1];
+  if (hex !== undefined) {
     let r255 = 0;
     let g255 = 0;
     let b255 = 0;
     if (hex.length === 3) {
-      r255 = parseInt(hex[0] + hex[0], 16);
-      g255 = parseInt(hex[1] + hex[1], 16);
-      b255 = parseInt(hex[2] + hex[2], 16);
+      r255 = parseInt(hex.charAt(0) + hex.charAt(0), 16);
+      g255 = parseInt(hex.charAt(1) + hex.charAt(1), 16);
+      b255 = parseInt(hex.charAt(2) + hex.charAt(2), 16);
     } else {
       r255 = parseInt(hex.slice(0, 2), 16);
       g255 = parseInt(hex.slice(2, 4), 16);
@@ -167,12 +168,12 @@ function parseColorLuminance(raw: string | null | undefined): number | null {
     /^oklch\(\s*([\d.]+%?)\s+[\d.]+\s+[\d.a-z]+(?:\s*\/\s*([\d.]+%?))?\s*\)$/
   );
   if (oklchMatch) {
-    const alphaRaw = oklchMatch[2];
+    const [, lRaw, alphaRaw] = oklchMatch;
     if (alphaRaw !== undefined) {
       const alpha = alphaRaw.endsWith("%") ? parseFloat(alphaRaw) / 100 : parseFloat(alphaRaw);
       if (!Number.isFinite(alpha) || alpha < 0.1) return null;
     }
-    const lRaw = oklchMatch[1];
+    if (lRaw === undefined) return null;
     const l = lRaw.endsWith("%") ? parseFloat(lRaw) / 100 : parseFloat(lRaw);
     if (!Number.isFinite(l)) return null;
     return Math.pow(Math.min(1, Math.max(0, l)), 3);

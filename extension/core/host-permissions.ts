@@ -181,10 +181,10 @@ export interface ProviderOriginsProxyResult {
 export async function requestProviderOriginsViaBackground(baseUrls: string[]): Promise<ProviderOriginsProxyResult> {
   if (typeof globalThis.chrome?.permissions?.request === "function") {
     const result = await requestProviderOrigins(baseUrls);
-    return { ok: result.ok, error: result.error };
+    return result.error !== undefined ? { ok: result.ok, error: result.error } : { ok: result.ok };
   }
   const resp = await sendRuntimeMessage({ type: "request-provider-origins", baseUrls });
-  return resp?.ok ? { ok: true } : { ok: false, error: resp?.error };
+  return resp?.ok ? { ok: true } : { ok: false, ...(resp?.error !== undefined ? { error: resp.error } : {}) };
 }
 
 export async function checkOptionalPermissionViaBackground(permission: OptionalApiPermission): Promise<boolean> {
@@ -226,7 +226,7 @@ export async function requestOptionalPermissionViaBackground(
     }
   }
   const resp = await sendRuntimeMessage({ type: "request-optional-permission", permission: valid });
-  return resp?.ok ? { ok: true } : { ok: false, error: resp?.error };
+  return resp?.ok ? { ok: true } : { ok: false, ...(resp?.error !== undefined ? { error: resp.error } : {}) };
 }
 
 export async function checkHostPermission(

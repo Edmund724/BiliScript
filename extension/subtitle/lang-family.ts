@@ -60,7 +60,7 @@ export function getLangFamily(lan: unknown): string {
     return "";
   }
   return Object.prototype.hasOwnProperty.call(LANG_FAMILY_ALIASES, primary)
-    ? LANG_FAMILY_ALIASES[primary]
+    ? (LANG_FAMILY_ALIASES[primary] ?? primary)
     : primary;
 }
 

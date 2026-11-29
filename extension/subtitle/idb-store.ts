@@ -714,7 +714,7 @@ export function chatImageDataUrlToParts(input: string, fallbackMime = ""): { mim
   if (trimmed.startsWith("data:")) {
     const comma = trimmed.indexOf(",");
     if (comma !== -1) {
-      const mime = trimmed.slice(5, comma).split(";")[0].trim() || fallbackMime;
+      const mime = (trimmed.slice(5, comma).split(";")[0] ?? "").trim() || fallbackMime;
       return { mime, data: trimmed.slice(comma + 1) };
     }
   }
@@ -1375,14 +1375,23 @@ function createMemoryIdbFactory(shared: boolean): IDBFactory {
       let i = 0;
       const step = () =>
         enq(() => {
-          while (i < list.length && !st.records.has(list[i].pk)) i += 1;
-          if (i >= list.length) {
+          while (i < list.length) {
+            const candidate = list[i];
+            if (candidate && st.records.has(candidate.pk)) break;
+            i += 1;
+          }
+          const e = list[i];
+          if (!e) {
             r.result = null;
             (r.onsuccess as ((e: Event) => void) | null)?.({} as Event);
             return;
           }
-          const e = list[i++];
-          const live = st.records.get(e.pk)!;
+          i += 1;
+          const live = st.records.get(e.pk);
+          if (!live) {
+            step();
+            return;
+          }
           r.result = {
             key: e.ik,
             primaryKey: e.pk,

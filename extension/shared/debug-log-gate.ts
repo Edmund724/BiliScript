@@ -16,6 +16,6 @@ export function registerDebugLogGate(): void {
   };
   void loadInitialDebugGate();
   watchStorageKeys((changes) => {
-    enabled = Boolean(changes.enableDebugLogs.newValue);
+    enabled = Boolean(changes.enableDebugLogs?.newValue);
   }, { sync: ["enableDebugLogs"] });
 }

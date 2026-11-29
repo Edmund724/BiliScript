@@ -109,7 +109,7 @@ export function resolveTranslatedTrackSource(
     selectedSubtitleId: selectedId,
     selectedSubtitleUrl: selectedUrl,
     selectedSubtitleLang: selectedLang,
-    trackLan: matchedTrack?.lan,
+    ...(matchedTrack?.lan !== undefined ? { trackLan: matchedTrack.lan } : {}),
     ...(matchedTrack?.origin !== undefined ? { origin: matchedTrack.origin } : {}),
     ...(matchedTrack?.kind !== undefined ? { kind: matchedTrack.kind } : {}),
     ...(matchedTrack?.source !== undefined ? { source: matchedTrack.source } : {}),
@@ -472,7 +472,7 @@ export function createTranslatedTrackSession(
     if (resolveProtocolFn) {
       return resolveProtocolFn({
         selectedSubtitleId: source.isAsrSource ? "asr" : selectedId,
-        selectedSubtitleLang: source.isAsrSource ? undefined : selectedLang,
+        ...(!source.isAsrSource ? { selectedSubtitleLang: selectedLang } : {}),
         trackLan,
         ...(source.isAsrSource
           ? {}
@@ -494,7 +494,7 @@ export function createTranslatedTrackSession(
       model: resolvedModel,
       protocolVersion: protocol,
       targetLang: canonicalTargetLang,
-      glossary: activeGlossary,
+      ...(activeGlossary !== undefined ? { glossary: activeGlossary } : {}),
       ...(sourceText !== undefined ? { sourceText } : {})
     });
   }
@@ -581,7 +581,7 @@ export function createTranslatedTrackSession(
       body: current.slice(),
       subtitleId: slotId,
       subtitleUrl: "",
-      runId
+      ...(runId !== undefined ? { runId } : {})
     });
   }
 
@@ -637,7 +637,7 @@ export function createTranslatedTrackSession(
         body: displayBody,
         subtitleId: slotId,
         subtitleUrl: "",
-        runId
+        ...(runId !== undefined ? { runId } : {})
       });
     }
     if (isStale() || !cacheBodyToSave || cacheBodyToSave.length === 0) {
@@ -710,9 +710,10 @@ export function createTranslatedTrackSession(
             return abortedResult();
           }
           if (config) {
+            const protocolItems = config.protocolItems ?? input.protocolItems;
             sigChanged = reconfigureInternal({
               ...config,
-              protocolItems: config.protocolItems ?? input.protocolItems
+              ...(protocolItems !== undefined ? { protocolItems } : {})
             });
           }
         }
@@ -770,9 +771,10 @@ export function createTranslatedTrackSession(
           return abortedResult();
         }
         if (config) {
+          const protocolItems = config.protocolItems ?? input.protocolItems;
           sigChanged = reconfigureInternal({
             ...config,
-            protocolItems: config.protocolItems ?? input.protocolItems
+            ...(protocolItems !== undefined ? { protocolItems } : {})
           });
         }
         if (sigChanged) {
@@ -899,13 +901,14 @@ export function createTranslatedTrackSession(
         chunkFromSec,
         2
       );
+      const resolvedGlossary = baseContext?.glossary ?? activeGlossary;
       const chunkL1 = l1Index
         ? resolveL1ChapterTranslateContext({
             l1Index,
             chunkFromSec,
             chunkToSec,
             items,
-            glossary: baseContext?.glossary ?? activeGlossary
+            ...(resolvedGlossary !== undefined ? { glossary: resolvedGlossary } : {})
           })
         : {};
       const chunkContext = baseContext
@@ -920,7 +923,7 @@ export function createTranslatedTrackSession(
           items,
           targetLang,
           selectedSubtitleId: source.isAsrSource ? "asr" : selectedId,
-          selectedSubtitleLang: source.isAsrSource ? undefined : selectedLang,
+          ...(!source.isAsrSource ? { selectedSubtitleLang: selectedLang } : {}),
           trackLan,
           ...(source.isAsrSource
             ? {}
@@ -943,7 +946,7 @@ export function createTranslatedTrackSession(
                   : {})
               }),
           ...(previousLines.length > 0 ? { previousLines } : {}),
-          signal,
+          ...(signal !== undefined ? { signal } : {}),
           onCueReady: (cue) => {
             if (isStale() || signal?.aborted) {
               return;
@@ -988,7 +991,7 @@ export function createTranslatedTrackSession(
                   body: previewBody,
                   subtitleId: slotId,
                   subtitleUrl: "",
-                  runId
+                  ...(runId !== undefined ? { runId } : {})
                 });
                 if (!isStale()) {
                   deps.onAfterStreamingAccept?.();
@@ -1042,7 +1045,7 @@ export function createTranslatedTrackSession(
                 chunkIndex,
                 displayBody,
                 completedBody,
-                updatedRange
+                ...(updatedRange !== undefined ? { updatedRange } : {})
               });
             }
           });
@@ -1097,7 +1100,7 @@ export function createTranslatedTrackSession(
               body: rolledBack,
               subtitleId: slotId,
               subtitleUrl: "",
-              runId
+              ...(runId !== undefined ? { runId } : {})
             });
           }).catch((rollbackErr) => {
             warnUnlessStaleRun(

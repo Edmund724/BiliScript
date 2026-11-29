@@ -317,7 +317,7 @@ export function attachOffscreenChatPort(
   ) {
     const resp = await sendRuntimeMessagePromise({
       type: "resolve-ai-provider",
-      providerId
+      ...(providerId !== undefined ? { providerId } : {})
     });
     if (generation !== undefined && generation !== activeGeneration) {
       return { error: true as const };
@@ -364,7 +364,7 @@ export function attachOffscreenChatPort(
       try {
         const resp = await sendRuntimeMessagePromise({
           type: "resolve-ai-provider",
-          providerId: msg.providerId
+          ...(msg.providerId !== undefined ? { providerId: msg.providerId } : {})
         });
         if (!resp?.ok || !resp.provider) {
           safePostMessage(port, {

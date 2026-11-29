@@ -46,15 +46,19 @@ export function buildSecondaryAlignment(secondary: readonly SubtitleBodyItem[] |
       let right = froms.length;
       while (left < right) {
         const mid = (left + right) >> 1;
-        if (froms[mid] <= mainFrom) {
+        const midFrom = froms[mid];
+        if (midFrom !== undefined && midFrom <= mainFrom) {
           left = mid + 1;
         } else {
           right = mid;
         }
       }
       const parts: string[] = [];
-      for (let index = Math.max(0, left - 1); index < segments.length && froms[index] < mainTo; index += 1) {
+      for (let index = Math.max(0, left - 1); index < segments.length; index += 1) {
         const segment = segments[index];
+        if (!segment || segment.from >= mainTo) {
+          break;
+        }
         if (Math.min(segment.to, mainTo) > Math.max(segment.from, mainFrom)) {
           parts.push(segment.content);
         }

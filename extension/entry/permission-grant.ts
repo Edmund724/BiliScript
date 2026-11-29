@@ -183,7 +183,12 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   const replyAndClose = async (ok: boolean, error?: string): Promise<void> => {
     if (reqId) {
       try {
-        await sendRuntimeMessage({ type: "permission-grant-result", reqId, ok, error });
+        await sendRuntimeMessage({
+          type: "permission-grant-result",
+          reqId,
+          ok,
+          ...(error !== undefined ? { error } : {})
+        });
       } catch {
       }
     }

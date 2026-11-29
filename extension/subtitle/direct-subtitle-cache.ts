@@ -95,7 +95,7 @@ export async function persistDirectAsrSubtitleToCache({
     bvid: resolved.bvid,
     cid: resolved.cid,
     trackKey,
-    lang: identity.kind === "asr" ? String(identity.lang || "") : undefined,
+    ...(identity.kind === "asr" ? { lang: String(identity.lang || "") } : {}),
     kind: "asr",
     items: sanitizeMonolingualItems(body)
   });

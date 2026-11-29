@@ -274,11 +274,10 @@ function createSearchChainError(
   lastError: unknown,
   budgetExpired: boolean
 ): SearchChainError {
+  const lastFailure = failures[failures.length - 1];
   const terminal: SearchFailureClass = failures.includes("quota")
     ? "quota"
-    : failures.length > 0
-      ? failures[failures.length - 1]
-      : "other";
+    : (lastFailure ?? "other");
   const lastMessage =
     lastError instanceof Error ? lastError.message : lastError ? String(lastError) : "";
   const fallback = budgetExpired ? "搜索超时" : "搜索失败：无可用搜索平台";
@@ -325,7 +324,7 @@ export async function executeSearchChain(
     } catch {
     }
   };
-  const headName = candidates.length > 0 ? candidates[0].provider.name : "";
+  const headName = candidates[0]?.provider.name ?? "";
   const failures: SearchFailureClass[] = [];
   const controller = new AbortController();
   let lastError: unknown = null;
@@ -347,19 +346,19 @@ export async function executeSearchChain(
 
   const run = async (): Promise<SearchChainOutcome> => {
     const paidFailures: Array<{ name: string; error: unknown }> = [];
-    for (let index = 0; index < candidates.length; index += 1) {
+    for (const [index, candidate] of candidates.entries()) {
       if (externalSignal?.aborted) throw makeAbortError();
-      const candidate = candidates[index];
       const presetId = candidate.provider.presetId;
       const startedAt = nowMs();
       try {
         const outcome = await execute(candidate, query, controller.signal);
         noteAttempt(presetId, true, nowMs() - startedAt);
         const paid = candidate.provider.access === "paid";
-        const paidFallback = paidFailures.length
+        const firstPaidFailure = paidFailures[0];
+        const paidFallback = firstPaidFailure
           ? {
-              platform: paidFailures[0].name,
-              reason: paidFallbackReason(paidFailures[0].error),
+              platform: firstPaidFailure.name,
+              reason: paidFallbackReason(firstPaidFailure.error),
               fallbackTo: outcome.platform
             }
           : undefined;

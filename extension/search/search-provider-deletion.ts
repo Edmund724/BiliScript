@@ -63,8 +63,8 @@ export function deleteSearchProviderAndClearCache(
 
     try {
       await pruneSearchProviderOrder(providerId, {
-        getSyncStorage: deps.getSyncStorage,
-        writeSnapshotKeys: deps.writeSnapshotKeys
+        ...(deps.getSyncStorage !== undefined ? { getSyncStorage: deps.getSyncStorage } : {}),
+        ...(deps.writeSnapshotKeys !== undefined ? { writeSnapshotKeys: deps.writeSnapshotKeys } : {})
       });
     } catch (error) {
       const warn = deps.logWarn ?? logWarn;

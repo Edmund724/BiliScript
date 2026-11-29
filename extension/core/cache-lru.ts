@@ -482,7 +482,10 @@ export async function writeWithEviction({
   if (typeof write !== "function") {
     return { ok: false, error: new CacheWriteError("writeWithEviction：write 必须是函数") };
   }
-  return writeBundleWithEviction([{ family, bvid, cacheKeys: keys }], write, { keep, pruneFamilies });
+  return writeBundleWithEviction([{ family, bvid, cacheKeys: keys }], write, {
+    ...(keep !== undefined ? { keep } : {}),
+    pruneFamilies
+  });
 }
 
 export type CacheSaveResult = EvictionResult | EvictionFailure;

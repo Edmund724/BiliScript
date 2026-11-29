@@ -205,9 +205,14 @@ export function createStreamingSubtitleParser(
 
     switch (source.kind) {
       case "events": {
+        const startEv = source.events[startIndex];
+        const endEv = source.events[endIndex];
+        if (!startEv || !endEv) {
+          return null;
+        }
         const slice = source.events.slice(startIndex, endIndex + 1);
-        from = source.events[startIndex].startMs / 1000;
-        to = source.events[endIndex].endMs / 1000;
+        from = startEv.startMs / 1000;
+        to = endEv.endMs / 1000;
         text = joinEventsSliceText(slice, sourceLang) || rawText;
         break;
       }
@@ -258,7 +263,7 @@ export function createStreamingSubtitleParser(
         break;
       }
 
-      const ch = buffer[scanIndex];
+      const ch = buffer.charAt(scanIndex);
 
       if (inString) {
         if (escaped) {

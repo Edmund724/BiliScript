@@ -110,7 +110,11 @@ function toRpcChatImageWriteResult(
   fallbackErrorMessage: string
 ): ChatImageWriteResult {
   if (response.ok) {
-    return { ok: true, evictedIds: response.evictedIds ?? [], estimatedBytes: response.estimatedBytes };
+    return {
+      ok: true,
+      evictedIds: response.evictedIds ?? [],
+      ...(response.estimatedBytes !== undefined ? { estimatedBytes: response.estimatedBytes } : {})
+    };
   }
   return { ok: false, evictedIds: [], error: new Error(response.error || fallbackErrorMessage) };
 }
@@ -120,7 +124,11 @@ function toRpcWriteResult(
   fallbackErrorMessage: string
 ): SubtitleStoreWriteResult {
   if (response.ok) {
-    return { ok: true, evictedIds: response.evictedIds ?? [], estimatedBytes: response.estimatedBytes };
+    return {
+      ok: true,
+      evictedIds: response.evictedIds ?? [],
+      ...(response.estimatedBytes !== undefined ? { estimatedBytes: response.estimatedBytes } : {})
+    };
   }
   return { ok: false, evictedIds: [], error: new Error(response.error || fallbackErrorMessage) };
 }
@@ -130,7 +138,11 @@ function toRpcAiWriteResult(
   fallbackErrorMessage: string
 ): AiArtifactWriteResult {
   if (response.ok) {
-    return { ok: true, evictedKeys: response.evictedKeys ?? [], estimatedBytes: response.estimatedBytes };
+    return {
+      ok: true,
+      evictedKeys: response.evictedKeys ?? [],
+      ...(response.estimatedBytes !== undefined ? { estimatedBytes: response.estimatedBytes } : {})
+    };
   }
   return { ok: false, evictedKeys: [], error: new Error(response.error || fallbackErrorMessage) };
 }
@@ -175,7 +187,8 @@ async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutCha
     };
   }
   if (typeof input.dataUrl === "string" && input.dataUrl) {
-    return { ...input, blob: undefined };
+    const { blob: _blob, ...rest } = input;
+    return rest;
   }
   if (typeof input.data === "string" && input.data) {
     return {

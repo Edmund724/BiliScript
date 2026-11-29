@@ -363,7 +363,10 @@ export function createSubtitleChunkScheduler<T = unknown>(
         }
         return a.chunk.index - b.chunk.index;
       });
-      return { kind: "window", record: windowRecords[0] };
+      const firstWindow = windowRecords[0];
+      if (firstWindow) {
+        return { kind: "window", record: firstWindow };
+      }
     }
 
     if (backgroundRecords.length > 0) {
@@ -379,7 +382,10 @@ export function createSubtitleChunkScheduler<T = unknown>(
         }
         return a.chunk.index - b.chunk.index;
       });
-      return { kind: "background", record: backgroundRecords[0] };
+      const firstBg = backgroundRecords[0];
+      if (firstBg) {
+        return { kind: "background", record: firstBg };
+      }
     }
 
     return null;

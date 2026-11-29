@@ -94,18 +94,19 @@ export function buildSlimSyncAiProviders(providers: readonly AiProvider[]): AiPr
   while (serializedSyncItemBytes(slim) > AI_PROVIDERS_SYNC_SOFT_BYTE_LIMIT) {
     let widestIndex = -1;
     let widestCount = 1;
-    for (let i = 0; i < slim.length; i += 1) {
-      if (slim[i].models.length > widestCount) {
-        widestCount = slim[i].models.length;
+    for (const [i, item] of slim.entries()) {
+      if (item.models.length > widestCount) {
+        widestCount = item.models.length;
         widestIndex = i;
       }
     }
-    if (widestIndex === -1) {
+    const widest = widestIndex === -1 ? undefined : slim[widestIndex];
+    if (!widest) {
       break;
     }
     slim[widestIndex] = {
-      ...slim[widestIndex],
-      models: slim[widestIndex].models.slice(0, -1)
+      ...widest,
+      models: widest.models.slice(0, -1)
     };
   }
   return slim;

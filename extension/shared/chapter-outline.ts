@@ -27,7 +27,7 @@ export function parseChapterOutline(text: unknown, limit: number = MAX_OUTLINE_C
   const seen = new Set<number>();
   for (const line of lines) {
     const match = line.match(OUTLINE_LINE_RE);
-    if (!match) continue;
+    if (!match || match[1] === undefined || match[2] === undefined) continue;
     const seconds = parseOutlineClock(match[1]);
     const title = decodeHtmlEntities(match[2]).trim();
     if (seconds < 0 || !title || seen.has(seconds)) continue;
@@ -76,7 +76,11 @@ export function manuscriptChapterOutline(chapters: unknown): OutlineChapter[] {
   for (const item of list) {
     if (seen.has(item.seconds)) continue;
     seen.add(item.seconds);
-    out.push(item.to === undefined ? { seconds: item.seconds, title: item.title } : item);
+    out.push(
+      item.to === undefined
+        ? { seconds: item.seconds, title: item.title }
+        : { seconds: item.seconds, title: item.title, to: item.to }
+    );
   }
   return out.slice(0, MAX_OUTLINE_CHAPTERS);
 }

@@ -110,7 +110,7 @@ export function readUploadDate(): string {
       document.querySelector('meta[itemprop="uploadDate"]')?.getAttribute("content")?.trim() ||
       "";
     const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (isoMatch) {
+    if (isoMatch?.[1]) {
       return isoMatch[1];
     }
     return rawDate || formatLocalDate();

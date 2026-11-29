@@ -146,19 +146,27 @@ function bindPasswordToggle(
     button.setAttribute("aria-pressed", show ? "true" : "false");
     button.textContent = show ? "隐藏" : "显示";
     button.setAttribute("aria-label", show ? "隐藏 API Key" : "显示 API Key");
-  }, { signal });
+  }, signal ? { signal } : undefined);
 }
 
 function resolveAiPreset(presetId: string): AiProviderPreset {
-  return PRESETS.find((p) => p.id === presetId) ?? PRESETS.find((p) => p.id === DEFAULT_AI_PRESET_ID) ?? PRESETS[0];
+  const preset =
+    PRESETS.find((p) => p.id === presetId) ?? PRESETS.find((p) => p.id === DEFAULT_AI_PRESET_ID) ?? PRESETS[0];
+  if (!preset) {
+    throw new Error("缺少默认 AI 预设");
+  }
+  return preset;
 }
 
 function resolveAsrPreset(presetId: string): AsrProviderPreset {
-  return (
+  const preset =
     ASR_PROVIDER_PRESETS.find((p) => p.id === presetId) ??
     ASR_PROVIDER_PRESETS.find((p) => p.id === DEFAULT_ASR_PRESET_ID) ??
-    ASR_PROVIDER_PRESETS[0]
-  );
+    ASR_PROVIDER_PRESETS[0];
+  if (!preset) {
+    throw new Error("缺少默认 ASR 预设");
+  }
+  return preset;
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -700,7 +708,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         const res = await fetchProviderModels({
           baseUrl: draft.baseUrl,
           apiKey: draft.apiKey,
-          providerId: editingAiId || undefined,
+          ...(editingAiId ? { providerId: editingAiId } : {}),
           protocol: draft.protocol,
           preset
         });
@@ -730,7 +738,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       permissionUrls: draft.baseUrl ? [draft.baseUrl] : [],
       run: async () => {
         const result = await testAiProviderConnection({
-          providerId: editingAiId || undefined,
+          ...(editingAiId ? { providerId: editingAiId } : {}),
           baseUrl: draft.baseUrl,
           apiKey: draft.apiKey,
           model: draft.model,

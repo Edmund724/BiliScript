@@ -56,7 +56,7 @@ export function createResolveSearchProviderHandler({
           activeId,
           presets: SEARCH_PROVIDER_PRESETS,
           mode,
-          order,
+          ...(order !== undefined ? { order } : {}),
           cooldownUntil,
           now: at,
           allowPaid: settings.allowPaidSearchProviders === true,
@@ -72,7 +72,9 @@ export function createResolveSearchProviderHandler({
         return {
           ok: true,
           chain: resolved.chain,
-          maxToolCalls: settings.webSearchMaxToolCalls
+          ...(settings.webSearchMaxToolCalls !== undefined
+            ? { maxToolCalls: settings.webSearchMaxToolCalls }
+            : {})
         };
       })(),
       sendResponse,

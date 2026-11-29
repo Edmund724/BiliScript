@@ -191,9 +191,10 @@ export async function loadPreferredNativeSubtitle<
   for (const track of candidates) {
     try {
       const target = resolveTrackTarget(track);
+      const trackSite = track.site ?? site;
       const body = await loadTrackBody<TBody>(
         {
-          site: track.site ?? site,
+          ...(trackSite !== undefined ? { site: trackSite } : {}),
           bvid,
           cid,
           videoDuration,
@@ -202,10 +203,10 @@ export async function loadPreferredNativeSubtitle<
           subtitleId: target.id,
           forceRefresh,
           transport,
-          checkActive,
-          onCacheSaveFailed
+          ...(checkActive !== undefined ? { checkActive } : {}),
+          ...(onCacheSaveFailed !== undefined ? { onCacheSaveFailed } : {})
         },
-        { log }
+        { ...(log !== undefined ? { log } : {}) }
       );
       return { tracks: normalizedTracks, track, body };
     } catch (error) {

@@ -150,7 +150,7 @@ export function createAsrRuntimeConfigHandler({
           providers,
           activeAsrProviderId: activeId,
           activeKey,
-          asrLanguage: settings.asrLanguage,
+          ...(settings.asrLanguage !== undefined ? { asrLanguage: settings.asrLanguage } : {}),
           asrAutoFallback: settings.asrAutoFallback === true
         };
       })(),
@@ -273,8 +273,8 @@ export function createSubtitleTranslateProviderHandler({
           loadSiliconFlowTranslateKey ? loadSiliconFlowTranslateKey() : Promise.resolve("")
         ]);
         const resolved = resolveSubtitleTranslateProviderConfig(providers, keys, settings, {
-          asrProviders,
-          asrKeys,
+          ...(asrProviders !== undefined ? { asrProviders } : {}),
+          ...(asrKeys !== undefined ? { asrKeys } : {}),
           siliconFlowApiKey,
           activeAsrProviderId: settings?.activeAsrProviderId
         });

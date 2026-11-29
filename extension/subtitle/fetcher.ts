@@ -135,8 +135,8 @@ export async function tryLoadSubtitleCandidates(
 export function resetClipState({ keepFetchState = false }: { keepFetchState?: boolean } = {}): void {
   if (!keepFetchState && (state.clip.bvid || state.clip.cid)) {
     void flushSubtitleCache({
-      bvid: state.clip.bvid || undefined,
-      cid: state.clip.cid || undefined,
+      ...(state.clip.bvid ? { bvid: state.clip.bvid } : {}),
+      ...(state.clip.cid ? { cid: state.clip.cid } : {}),
       site: state.clip.site
     });
   }
@@ -256,7 +256,7 @@ async function loadRetainedAsrTrack({
     runId,
     sourceLabel: track.lanDoc || track.lan || "",
     allowTranscribe: false,
-    fallbackBody: !forceRefresh && fallbackBody ? fallbackBody : undefined
+    ...(!forceRefresh && fallbackBody ? { fallbackBody } : {})
   });
   ensureRunActive(runId, state.clip.fetchRunId);
   if (result === "done") {
@@ -816,6 +816,13 @@ export async function loadSubtitle(
     (activeSite === "youtube" &&
       Boolean(options?.preferTimedtextPot) &&
       (await isYoutubeCoarseTranscriptLoaded(activeVideoId, url)));
+  const fetchBody = createTrackBodyLoader({
+    site: activeSite,
+    videoId: activeVideoId,
+    url,
+    lang,
+    ...(options !== undefined ? { options } : {})
+  });
   await loadTrackBody<SubtitleBodyItem>(
     {
       site: activeSite,
@@ -827,8 +834,8 @@ export async function loadSubtitle(
       subtitleId,
       forceRefresh: effectiveForceRefresh,
       transport: contentFetchJson,
-      fetchBody: createTrackBodyLoader({ site: activeSite, videoId: activeVideoId, url, lang, options }),
-      checkActive: runId !== undefined ? () => ensureRunActive(runId, state.clip.fetchRunId) : undefined,
+      ...(fetchBody !== undefined ? { fetchBody } : {}),
+      ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
       onCacheSaveFailed: notifyCacheSaveFailed
     },
     {
@@ -920,6 +927,13 @@ export async function loadSecondarySubtitle(
   try {
     const activeSite = state.clip.site;
     const activeVideoId = state.clip.bvid;
+    const fetchBody = createTrackBodyLoader({
+      site: activeSite,
+      videoId: activeVideoId,
+      url,
+      lang,
+      ...(options !== undefined ? { options } : {})
+    });
     await loadTrackBody<SubtitleBodyItem>(
       {
         site: activeSite,
@@ -931,8 +945,8 @@ export async function loadSecondarySubtitle(
         subtitleId,
         forceRefresh,
         transport: contentFetchJson,
-        fetchBody: createTrackBodyLoader({ site: activeSite, videoId: activeVideoId, url, lang, options }),
-        checkActive: runId !== undefined ? () => ensureRunActive(runId, state.clip.fetchRunId) : undefined,
+        ...(fetchBody !== undefined ? { fetchBody } : {}),
+        ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
         onCacheSaveFailed: notifyCacheSaveFailed
       },
       {

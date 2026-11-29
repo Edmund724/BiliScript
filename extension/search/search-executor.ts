@@ -29,7 +29,7 @@ export async function executeWebSearch(
   const adapter = resolveSearchAdapter(config.type);
   const built = adapter.build({
     baseUrl: config.baseUrl,
-    apiKey: config.apiKey,
+    ...(config.apiKey !== undefined ? { apiKey: config.apiKey } : {}),
     query,
     count: SEARCH_RESULT_COUNT
   });
@@ -38,7 +38,7 @@ export async function executeWebSearch(
     method: built.method,
     headers: built.headers,
     ...(built.body !== undefined ? { body: built.body } : {}),
-    signal: signal ?? undefined
+    ...(signal ? { signal } : {})
   });
   if (!response.ok) {
     throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });

@@ -34,7 +34,7 @@ export function parseSubtitleCacheKey(cacheKey: string): ParsedSubtitleCacheKey 
     };
   }
   const translatedMatch = /^(.+)_translate-(.+)$/.exec(sourceKey);
-  if (translatedMatch) {
+  if (translatedMatch?.[1]) {
     return {
       kind: "translated",
       bvid,

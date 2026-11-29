@@ -59,28 +59,23 @@ export async function acceptSubtitle({
   const trackKind = matchedTrack?.kind;
   const trackSource = matchedTrack?.source;
   const strategy = normalizeSubtitleSegmentationStrategy(state.settings?.subtitleSegmentationStrategy);
+  const segTrackOpts = {
+    strategy,
+    selectedSubtitleId,
+    selectedSubtitleLang,
+    ...(trackLan !== undefined ? { trackLan } : {}),
+    ...(trackOrigin !== undefined ? { origin: trackOrigin } : {}),
+    ...(trackKind !== undefined ? { kind: trackKind } : {}),
+    ...(trackSource !== undefined ? { source: trackSource } : {})
+  };
   const segmented = Array.isArray(sortedInput)
     ? shouldSegmentTrack({
-        strategy,
-        selectedSubtitleId,
-        selectedSubtitleLang,
-        trackLan,
-        origin: trackOrigin,
-        kind: trackKind,
-        source: trackSource,
+        ...segTrackOpts,
         items: sortedInput
       })
     : false;
   const segmentedBody = Array.isArray(sortedInput)
-    ? segmentSubtitles(sortedInput, {
-        strategy,
-        selectedSubtitleId,
-        selectedSubtitleLang,
-        trackLan,
-        origin: trackOrigin,
-        kind: trackKind,
-        source: trackSource
-      })
+    ? segmentSubtitles(sortedInput, segTrackOpts)
     : sortedInput;
   const sortedBody = sortSubtitleBodyByFrom(segmentedBody);
   const normalizedBody: SubtitleBodyItem[] = Array.isArray(sortedBody) ? sortedBody : [];

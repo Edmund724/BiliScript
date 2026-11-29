@@ -233,5 +233,5 @@ export function pickPreferredSubtitle<TTrack extends SubtitleTrackCandidate = Su
     }
   }
 
-  return tracks[0];
+  return tracks[0] ?? null;
 }

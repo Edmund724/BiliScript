@@ -284,6 +284,9 @@ function distributeTimeWindow(
   const safeEnd = endMs >= startMs ? endMs : startMs;
   if (cleaned.length === 1) {
     const text = cleaned[0];
+    if (text === undefined) {
+      return [];
+    }
     return [
       {
         text,
@@ -302,13 +305,12 @@ function distributeTimeWindow(
   let cursorStart: Milliseconds = startMs;
   let accumulatedWeight = 0;
 
-  for (let i = 0; i < cleaned.length; i += 1) {
-    accumulatedWeight += weights[i];
+  for (const [i, piece] of cleaned.entries()) {
+    accumulatedWeight += weights[i] ?? 1;
     const cursorEnd: Milliseconds =
       i === cleaned.length - 1
         ? safeEnd
         : clampMs(Math.max(cursorStart, startMs + Math.round((totalDuration * accumulatedWeight) / totalWeight)));
-    const piece = cleaned[i];
     out.push({
       text: piece,
       startMs: cursorStart,
@@ -636,10 +638,16 @@ function mergeSubtitlesByRuleInternal(
       return;
     }
 
+    const firstBuf = buffer[0];
+    const lastBuf = buffer[buffer.length - 1];
+    if (!firstBuf || !lastBuf) {
+      buffer = [];
+      return;
+    }
     result.push({
       text: joinedText,
-      startMs: buffer[0].startMs,
-      endMs: buffer[buffer.length - 1].endMs
+      startMs: firstBuf.startMs,
+      endMs: lastBuf.endMs
     });
     buffer = [];
   };
@@ -664,10 +672,11 @@ function mergeSubtitlesByRuleInternal(
       continue;
     }
 
-    if (buffer.length > 0) {
-      const prev = buffer[buffer.length - 1];
+    const firstBuf = buffer[0];
+    const prev = buffer[buffer.length - 1];
+    if (firstBuf && prev) {
       const gapMs = ev.startMs - prev.endMs;
-      const durationMs = ev.endMs - buffer[0].startMs;
+      const durationMs = ev.endMs - firstBuf.startMs;
       const { isCjk, wordCount, cjkChars } = measureBuffer(buffer, lang);
       const reachedLimit = isCjk ? cjkChars >= maxCjkChars : wordCount >= maxWords;
 
@@ -706,10 +715,15 @@ function computeMedian(values: readonly number[]): number {
   }
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return sorted[mid];
+  const midVal = sorted[mid];
+  if (midVal === undefined) {
+    return 0;
   }
-  return (sorted[mid - 1] + sorted[mid]) / 2;
+  if (sorted.length % 2 === 1) {
+    return midVal;
+  }
+  const prevVal = sorted[mid - 1] ?? midVal;
+  return (prevVal + midVal) / 2;
 }
 
 export function breakSubtitlesByStats(
@@ -752,7 +766,7 @@ export function breakSubtitlesByStats(
   for (let i = 1; i < normalized.length; i += 1) {
     const prev = normalized[i - 1];
     const curr = normalized[i];
-    if (prev.isNonSpeech || curr.isNonSpeech) {
+    if (!prev || !curr || prev.isNonSpeech || curr.isNonSpeech) {
       continue;
     }
     const gap = curr.startMs - prev.endMs;
@@ -769,13 +783,16 @@ export function breakSubtitlesByStats(
   let buffer: BrandedAtomicSubtitleEvent[] = [];
 
   const flushBuffer = () => {
-    if (buffer.length === 0) {
+    const firstBuf = buffer[0];
+    const lastBuf = buffer[buffer.length - 1];
+    if (!firstBuf || !lastBuf) {
+      buffer = [];
       return;
     }
     result.push({
       text: joinEventBuffer(buffer, lang),
-      startMs: buffer[0].startMs,
-      endMs: buffer[buffer.length - 1].endMs
+      startMs: firstBuf.startMs,
+      endMs: lastBuf.endMs
     });
     buffer = [];
   };
@@ -787,9 +804,10 @@ export function breakSubtitlesByStats(
       continue;
     }
 
-    if (buffer.length > 0) {
-      const prev = buffer[buffer.length - 1];
-      const totalDurationWithCurr = curr.endMs - buffer[0].startMs;
+    const firstBuf = buffer[0];
+    const prev = buffer[buffer.length - 1];
+    if (firstBuf && prev) {
+      const totalDurationWithCurr = curr.endMs - firstBuf.startMs;
 
       if (totalDurationWithCurr > maxDurationMs) {
         flushBuffer();
@@ -813,7 +831,7 @@ export function breakSubtitlesByStats(
           : (/^[A-Z]/u.test(curr.text) ? 0.5 : 0);
 
         const totalScore = pauseScore + punctScore + hintScore;
-        const bufferDurationMs = prev.endMs - buffer[0].startMs;
+        const bufferDurationMs = prev.endMs - firstBuf.startMs;
         const meetsMinLength =
           bufferDurationMs >= minDurationMs &&
           (isCjk ? cjkChars >= minCjkChars : wordCount >= minWords);
@@ -917,13 +935,13 @@ export function segmentSubtitles(
   if (
     !shouldSegmentTrack({
       strategy,
-      selectedSubtitleId: options.selectedSubtitleId,
-      selectedSubtitleLang: options.selectedSubtitleLang,
-      trackLan: options.trackLan,
-      trackKind: options.trackKind,
-      origin: options.origin,
-      kind: options.kind,
-      source: options.source,
+      ...(options.selectedSubtitleId !== undefined ? { selectedSubtitleId: options.selectedSubtitleId } : {}),
+      ...(options.selectedSubtitleLang !== undefined ? { selectedSubtitleLang: options.selectedSubtitleLang } : {}),
+      ...(options.trackLan !== undefined ? { trackLan: options.trackLan } : {}),
+      ...(options.trackKind !== undefined ? { trackKind: options.trackKind } : {}),
+      ...(options.origin !== undefined ? { origin: options.origin } : {}),
+      ...(options.kind !== undefined ? { kind: options.kind } : {}),
+      ...(options.source !== undefined ? { source: options.source } : {}),
       items
     })
   ) {
@@ -937,8 +955,14 @@ export function segmentSubtitles(
   const atomicEvents = expandCoarseEvents(items, effectiveLang);
   const segmentedEvents =
     strategy === "stats"
-      ? breakSubtitlesByStats(atomicEvents, { ...options.statsOptions, lang: effectiveLang })
-      : mergeSubtitlesByRule(atomicEvents, { ...options.ruleOptions, lang: effectiveLang });
+      ? breakSubtitlesByStats(atomicEvents, {
+          ...options.statsOptions,
+          ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
+        })
+      : mergeSubtitlesByRule(atomicEvents, {
+          ...options.ruleOptions,
+          ...(effectiveLang !== undefined ? { lang: effectiveLang } : {})
+        });
 
   return fromAtomicSubtitleEvents(segmentedEvents);
 }

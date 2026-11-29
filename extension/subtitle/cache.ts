@@ -699,6 +699,13 @@ export function scheduleTranslatedTrackWrite(options: TranslatedTrackWriteOption
   }
 
   const debounceMs = Math.max(0, Number(options.debounceMs ?? DEFAULT_TRANSLATED_WRITE_DEBOUNCE_MS));
+  const mergedReplaceRange =
+    existing?.replaceRange && options.replaceRange
+      ? {
+          from: Math.min(existing.replaceRange.from, options.replaceRange.from),
+          to: Math.max(existing.replaceRange.to, options.replaceRange.to)
+        }
+      : (options.replaceRange ?? existing?.replaceRange);
   const record: PendingTranslatedWrite = {
     key: pendingKey,
     bvid: cleanBvid,
@@ -708,17 +715,7 @@ export function scheduleTranslatedTrackWrite(options: TranslatedTrackWriteOption
     translationSig: cleanSig,
     ...(options.mode ? { mode: options.mode } : {}),
     items: mergedItems,
-    ...(existing?.replaceRange || options.replaceRange
-      ? {
-          replaceRange:
-            existing?.replaceRange && options.replaceRange
-              ? {
-                  from: Math.min(existing.replaceRange.from, options.replaceRange.from),
-                  to: Math.max(existing.replaceRange.to, options.replaceRange.to)
-                }
-              : options.replaceRange ?? existing?.replaceRange
-        }
-      : {}),
+    ...(mergedReplaceRange ? { replaceRange: mergedReplaceRange } : {}),
     timer: null,
     commit: commitTranslatedWriteToStore
   };
@@ -1024,7 +1021,7 @@ export async function clearTranslatedSubtitleCache({
     const removedMapKeys = await resolveActiveStore().clearTranslatedTracksForPage({
       bvid: cleanBvid,
       cid: cleanCid,
-      sourceTrackKey
+      ...(sourceTrackKey !== undefined ? { sourceTrackKey } : {})
     });
 
     const removedKeys = new Set<string>(removedMapKeys);
@@ -1189,7 +1186,7 @@ export async function persistAsrSubtitleToCache({
     cid: resolved.cid,
     site: resolved.site,
     trackKey,
-    lang: identity.kind === "asr" ? String(identity.lang || "") : undefined,
+    ...(identity.kind === "asr" ? { lang: String(identity.lang || "") } : {}),
     kind: "asr",
     items: body
   });

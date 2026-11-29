@@ -66,5 +66,5 @@ export function resolveCatalogModel(
   if (preferred && models.includes(preferred)) {
     return preferred;
   }
-  return models[0];
+  return models[0] ?? "";
 }

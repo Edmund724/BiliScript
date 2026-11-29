@@ -54,7 +54,7 @@ export function isNoSpaceLanguage(langOrText?: string): boolean {
   }
   const normalized = trimmed.replace(/_/g, "-");
   const codeMatch = LANG_CODE_RE.exec(normalized);
-  if (codeMatch) {
+  if (codeMatch?.[1]) {
     return NO_SPACE_LANG_CODES.has(codeMatch[1].toLowerCase());
   }
   return NO_SPACE_SCRIPT_RE.test(trimmed);
@@ -74,8 +74,8 @@ export function joinSubtitleText(prev: string, next: string, lang?: string): str
     return `${a}${b}`;
   }
 
-  const lastChar = a[a.length - 1];
-  const firstChar = b[0];
+  const lastChar = a.charAt(a.length - 1);
+  const firstChar = b.charAt(0);
 
   if (NO_SPACE_SCRIPT_RE.test(lastChar) || NO_SPACE_SCRIPT_RE.test(firstChar)) {
     return `${a}${b}`;

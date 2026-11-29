@@ -637,7 +637,8 @@ async function captureYoutubeTimedtextPotInMainWorld(
       }
       for (const k of keys) {
         if (Object.prototype.hasOwnProperty.call(before, k)) {
-          if (store.getItem(k) !== before[k]) store.setItem(k, before[k]);
+          const prev = before[k];
+          if (prev !== undefined && store.getItem(k) !== prev) store.setItem(k, prev);
         } else {
           store.removeItem(k);
         }
@@ -648,7 +649,7 @@ async function captureYoutubeTimedtextPotInMainWorld(
   const readPrefCookie = (): string | null => {
     try {
       const m = document.cookie.match(/(?:^|;\s*)PREF=([^;]*)/);
-      return m ? m[1] : null;
+      return m?.[1] ?? null;
     } catch {
       return null;
     }

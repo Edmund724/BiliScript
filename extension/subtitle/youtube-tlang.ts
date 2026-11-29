@@ -42,14 +42,15 @@ export function resolveYoutubeTranslationLangCode(
   translationLanguages?: readonly string[] | null
 ): string {
   const candidates = getCandidatesForTargetLang(targetLang);
-  if (candidates.length === 0) {
+  const firstCandidate = candidates[0];
+  if (firstCandidate === undefined) {
     return "";
   }
   const available = Array.isArray(translationLanguages)
     ? translationLanguages.map((code) => String(code || "").trim()).filter(Boolean)
     : [];
   if (available.length === 0) {
-    return candidates[0];
+    return firstCandidate;
   }
 
   const byLower = new Map<string, string>();
@@ -65,7 +66,7 @@ export function resolveYoutubeTranslationLangCode(
       return exact;
     }
   }
-  const primary = candidates[0].toLowerCase().split("-")[0] || "";
+  const primary = firstCandidate.toLowerCase().split("-")[0] || "";
   if (primary) {
     const prefixMatch = available.find((code) => {
       const lc = code.toLowerCase();

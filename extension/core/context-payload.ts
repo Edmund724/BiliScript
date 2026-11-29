@@ -168,7 +168,11 @@ export function createFetchedContextPayload({
     subtitles: subtitleOptions,
     chapters
   };
-  return createReaderContextPayload({ clip: merged, settings, url });
+  return createReaderContextPayload({
+    clip: merged,
+    ...(settings !== undefined ? { settings } : {}),
+    ...(url !== undefined ? { url } : {})
+  });
 }
 
 type SignatureProjection = readonly [keyof ReaderContextPayload | "cid", (s: Partial<ReaderContextPayload>) => string | number];

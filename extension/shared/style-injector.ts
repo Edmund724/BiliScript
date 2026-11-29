@@ -138,14 +138,12 @@ function mountMainStyles(paths: readonly string[]): Promise<void> {
     const batchPromise = enqueueMainOp(async () => {
       const resp = await sendStyleRequest({ type: "content-style-insert", files: toInsert });
       if (!resp?.ok) {
-        for (let i = 0; i < toInsert.length; i += 1) {
-          const path = toInsert[i];
+        for (const [i, path] of toInsert.entries()) {
           if (slots.generation.get(path) === gens[i]) slots.mounted.delete(path);
         }
       } else if (resp.styles && typeof resp.styles === "object") {
         const activeBatch: string[] = [];
-        for (let i = 0; i < toInsert.length; i += 1) {
-          const path = toInsert[i];
+        for (const [i, path] of toInsert.entries()) {
           if (slots.generation.get(path) === gens[i]) {
             activeBatch.push(path);
             slots.localMounted.add(path);
@@ -168,7 +166,7 @@ function mountMainStyles(paths: readonly string[]): Promise<void> {
   return waits.length === 0
     ? Promise.resolve()
     : waits.length === 1
-      ? waits[0]
+      ? (waits[0] ?? Promise.resolve())
       : Promise.all(waits).then(() => {});
 }
 
@@ -369,7 +367,7 @@ function ensureMirrorRuntime(): MirrorRuntime {
     return waits.length === 0
       ? Promise.resolve()
       : waits.length === 1
-        ? waits[0]
+        ? (waits[0] ?? Promise.resolve())
         : Promise.all(waits).then(() => {});
   };
 

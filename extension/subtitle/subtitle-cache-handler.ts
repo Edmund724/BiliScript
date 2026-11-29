@@ -87,7 +87,12 @@ export function createSubtitleCacheHandler(
           ...(m.kind ? { kind: m.kind } : {}),
           items: Array.isArray(m.items) ? m.items : []
         });
-        return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入原生字幕缓存失败");
+        return res.ok
+          ? ok({
+              evictedIds: res.evictedIds,
+              ...(res.estimatedBytes !== undefined ? { estimatedBytes: res.estimatedBytes } : {})
+            })
+          : fail(res.error?.message || "写入原生字幕缓存失败");
       },
       "get-segmented": async (m) =>
         ok({ items: await store.getSegmentedTrack(str(m.bvid), str(m.cid), str(m.trackKey), str(m.segmentationSig)) }),
@@ -100,7 +105,12 @@ export function createSubtitleCacheHandler(
           segmentationSig: str(m.segmentationSig),
           items: Array.isArray(m.items) ? m.items : []
         });
-        return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入重断句缓存失败");
+        return res.ok
+          ? ok({
+              evictedIds: res.evictedIds,
+              ...(res.estimatedBytes !== undefined ? { estimatedBytes: res.estimatedBytes } : {})
+            })
+          : fail(res.error?.message || "写入重断句缓存失败");
       },
       "get-translated": async (m) =>
         ok({ items: await store.getTranslatedTrack(str(m.bvid), str(m.cid), str(m.sourceTrackKey), str(m.targetLang), m.translationSig) }),
@@ -116,15 +126,33 @@ export function createSubtitleCacheHandler(
           items: Array.isArray(m.items) ? m.items : [],
           ...(m.replaceRange ? { replaceRange: m.replaceRange } : {})
         });
-        return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入译文缓存失败");
+        return res.ok
+          ? ok({
+              evictedIds: res.evictedIds,
+              ...(res.estimatedBytes !== undefined ? { estimatedBytes: res.estimatedBytes } : {})
+            })
+          : fail(res.error?.message || "写入译文缓存失败");
       },
       "delete-entry": async (m) => {
         await store.deleteTrackEntry({ bvid: str(m.bvid), cid: str(m.cid), tier: m.tier || "rawTracks", key: str(m.key) });
         return ok();
       },
-      "prune-asr": async (m) => ok({ removedKeys: await store.pruneAsrVariants({ bvid: str(m.bvid), cid: str(m.cid), keepTrackKey: m.keepTrackKey }) }),
+      "prune-asr": async (m) =>
+        ok({
+          removedKeys: await store.pruneAsrVariants({
+            bvid: str(m.bvid),
+            cid: str(m.cid),
+            ...(m.keepTrackKey !== undefined ? { keepTrackKey: m.keepTrackKey } : {})
+          })
+        }),
       "clear-translated": async (m) =>
-        ok({ removedKeys: await store.clearTranslatedTracksForPage({ bvid: str(m.bvid), cid: str(m.cid), sourceTrackKey: m.sourceTrackKey }) }),
+        ok({
+          removedKeys: await store.clearTranslatedTracksForPage({
+            bvid: str(m.bvid),
+            cid: str(m.cid),
+            ...(m.sourceTrackKey !== undefined ? { sourceTrackKey: m.sourceTrackKey } : {})
+          })
+        }),
       "get-ai-artifact": async (m) => ok({ artifact: await store.getAiArtifact(str(m.key)) }),
       "get-ai-artifacts": async (m) => ok({ artifacts: await store.getAiArtifactsMany(Array.isArray(m.keys) ? m.keys : []) }),
       "put-ai-artifact": async (m) => {
@@ -139,7 +167,12 @@ export function createSubtitleCacheHandler(
           ...(m.updatedAt !== undefined ? { updatedAt: m.updatedAt } : {}),
           ...(m.lastUsedAt !== undefined ? { lastUsedAt: m.lastUsedAt } : {})
         });
-        return res.ok ? ok({ evictedKeys: res.evictedKeys, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入 AI 产物缓存失败");
+        return res.ok
+          ? ok({
+              evictedKeys: res.evictedKeys,
+              ...(res.estimatedBytes !== undefined ? { estimatedBytes: res.estimatedBytes } : {})
+            })
+          : fail(res.error?.message || "写入 AI 产物缓存失败");
       },
       "delete-ai-artifact": async (m) => ok({ deleted: await store.deleteAiArtifact(str(m.key)) }),
       "list-ai-artifacts": async (m) =>
@@ -170,7 +203,12 @@ export function createSubtitleCacheHandler(
           ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
           ...(input.updatedAt !== undefined ? { updatedAt: input.updatedAt } : {})
         });
-        return res.ok ? ok({ evictedIds: res.evictedIds, estimatedBytes: res.estimatedBytes }) : fail(res.error?.message || "写入对话图片缓存失败");
+        return res.ok
+          ? ok({
+              evictedIds: res.evictedIds,
+              ...(res.estimatedBytes !== undefined ? { estimatedBytes: res.estimatedBytes } : {})
+            })
+          : fail(res.error?.message || "写入对话图片缓存失败");
       },
       "delete-chat-images": async (m) => ok({ removedIds: await store.deleteChatImages(Array.isArray(m.ids) ? m.ids : []) }),
       "delete-chat-images-by-conversations": async (m) =>

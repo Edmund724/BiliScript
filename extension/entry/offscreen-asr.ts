@@ -114,10 +114,8 @@ function parseAsrRuntimeConfigResponse(
   raw: unknown
 ): { ok: true; config: AsrRuntimeConfig } | { ok: false; error?: string } {
   if (!isRecord(raw) || raw.ok !== true) {
-    return {
-      ok: false,
-      error: isRecord(raw) && typeof raw.error === "string" ? raw.error : undefined
-    };
+    const error = isRecord(raw) && typeof raw.error === "string" ? raw.error : undefined;
+    return error !== undefined ? { ok: false, error } : { ok: false };
   }
   const providers: AsrProvider[] | undefined = Array.isArray(raw.providers)
     ? raw.providers
@@ -296,7 +294,7 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         reply({ ok: false, error: failure.message, kind: failure.kind });
         return;
       }
-      await adapterEntry.adapter({ wavBlob: buildSilentProbeWavBlob(), provider, signal: undefined });
+      await adapterEntry.adapter({ wavBlob: buildSilentProbeWavBlob(), provider });
       reply({ ok: true });
     } catch (error) {
       const errObj = isRecord(error) ? error : null;
@@ -368,7 +366,6 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
               startSec: chunk.startSec,
               durationSec: chunk.durationSec,
               provider,
-              signal: undefined,
               onProgress
             });
           } catch (error) {

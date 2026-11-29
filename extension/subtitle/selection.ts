@@ -87,13 +87,13 @@ export function upsertAsrPseudoTrack<T extends SubtitleTrackOriginLike>(
     return [asrTrack, ...list];
   }
   const deduped: T[] = [];
-  for (let i = 0; i < list.length; i += 1) {
+  for (const [i, item] of list.entries()) {
     if (i === existingIndex) {
       deduped.push(asrTrack);
       continue;
     }
-    if (!isAsrSubtitleTrack(list[i])) {
-      deduped.push(list[i]);
+    if (!isAsrSubtitleTrack(item)) {
+      deduped.push(item);
     }
   }
   return deduped;
