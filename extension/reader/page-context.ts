@@ -6,7 +6,12 @@ import { getRuntimeVideoElement as defaultGetVideo } from "../bilibili/video-pro
 import { extractPageIndex } from "../bilibili/video-id-shared.js";
 import { resolveVideoPageFromMeta } from "../bilibili/video-api.js";
 import { isDomExceptionNamed } from "../shared/dom-utils.js";
-import { detectSiteFromUrl, YOUTUBE_UNIT_CID } from "../shared/site.js";
+import {
+  detectSiteFromUrl,
+  extractYoutubeVideoId,
+  resolveVideoStorageKey
+} from "../shared/site.js";
+import { createYoutubeVideoRef, toLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { getYoutubeVideoElement } from "../youtube/host-adapter.js";
 
 interface PageItem {
@@ -235,58 +240,70 @@ export function resolvePageContext(
   options: PageContextOptions = {}
 ) {
   const safePages = Array.isArray(meta.pages) ? meta.pages : [];
-  if (detectSiteFromUrl(url || options.ctx?.href) === "youtube") {
-    const firstPage = safePages[0];
-    const videoDuration = readCrossOriginSafely(() => {
-      const video = (options.getVideo ?? (() => getYoutubeVideoElement(document)))();
-      const raw = Number(video?.duration);
-      return Number.isFinite(raw) && raw > 0 ? raw : 0;
-    });
-    const duration =
-      Number(meta.defaultDuration || 0) ||
-      Number(firstPage?.duration || 0) ||
-      videoDuration ||
-      0;
-    const cid =
-      String(meta.defaultCid || options.defaultCid || YOUTUBE_UNIT_CID).trim() ||
-      YOUTUBE_UNIT_CID;
-    const pageTitle = String(firstPage?.part || "").trim();
-    return {
-      pageIndex: 1,
-      cid,
-      cidSource: "youtube-unit",
-      duration,
-      pageTitle
-    };
-  }
+  const targetUrl = url || options.ctx?.href || "";
+  const site = detectSiteFromUrl(targetUrl);
+  switch (site) {
+    case "youtube": {
+      const firstPage = safePages[0];
+      const videoDuration = readCrossOriginSafely(() => {
+        const video = (options.getVideo ?? (() => getYoutubeVideoElement(document)))();
+        const raw = Number(video?.duration);
+        return Number.isFinite(raw) && raw > 0 ? raw : 0;
+      });
+      const duration =
+        Number(meta.defaultDuration || 0) ||
+        Number(firstPage?.duration || 0) ||
+        videoDuration ||
+        0;
+      const ytRef = createYoutubeVideoRef(extractYoutubeVideoId(targetUrl));
+      const unitCid = ytRef
+        ? toLegacyVideoStoragePair(ytRef).cid
+        : resolveVideoStorageKey("youtube", "").cid;
+      const explicitCid = String(meta.defaultCid || options.defaultCid || "").trim();
+      const cid = explicitCid || unitCid;
+      const pageTitle = String(firstPage?.part || "").trim();
+      return {
+        pageIndex: 1,
+        cid,
+        cidSource: "youtube-unit",
+        duration,
+        pageTitle
+      };
+    }
+    case "bilibili": {
+      const defaultPageIndex = extractPageIndex(url);
+      const oid = extractOid(url);
+      const hasPageParam = hasExplicitPageParam(url);
 
-  const defaultPageIndex = extractPageIndex(url);
-  const oid = extractOid(url);
-  const hasPageParam = hasExplicitPageParam(url);
+      let resolvedPageIndex = defaultPageIndex;
+      if (safePages.length > 1 && !hasPageParam) {
+        const pageIndexFromOid = pickPageIndexFromOid(safePages, oid, {
+          ...(meta.aid !== undefined ? { aid: meta.aid } : {}),
+          ...(meta.defaultCid !== undefined ? { defaultCid: meta.defaultCid } : {}),
+          ...options
+        });
+        if (pageIndexFromOid > 0) {
+          resolvedPageIndex = pageIndexFromOid;
+        } else {
+          resolvedPageIndex = 1;
+        }
+      }
 
-  let resolvedPageIndex = defaultPageIndex;
-  if (safePages.length > 1 && !hasPageParam) {
-    const pageIndexFromOid = pickPageIndexFromOid(safePages, oid, {
-      ...(meta.aid !== undefined ? { aid: meta.aid } : {}),
-      ...(meta.defaultCid !== undefined ? { defaultCid: meta.defaultCid } : {}),
-      ...options
-    });
-    if (pageIndexFromOid > 0) {
-      resolvedPageIndex = pageIndexFromOid;
-    } else {
-      resolvedPageIndex = 1;
+      const resolved = resolveVideoPageFromMeta(meta, { pageIndex: resolvedPageIndex });
+      if (!resolved.cid) {
+        throw new Error("没有找到当前分P的 CID。");
+      }
+      return {
+        pageIndex: resolvedPageIndex,
+        cid: resolved.cid,
+        cidSource: "meta-pages",
+        duration: resolved.duration,
+        pageTitle: resolved.pageTitle
+      };
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
     }
   }
-
-  const resolved = resolveVideoPageFromMeta(meta, { pageIndex: resolvedPageIndex });
-  if (!resolved.cid) {
-    throw new Error("没有找到当前分P的 CID。");
-  }
-  return {
-    pageIndex: resolvedPageIndex,
-    cid: resolved.cid,
-    cidSource: "meta-pages",
-    duration: resolved.duration,
-    pageTitle: resolved.pageTitle
-  };
 }

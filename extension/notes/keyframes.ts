@@ -7,11 +7,17 @@ import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
 import { parseClock } from "../shared/clock-text.js";
 import { logWarn } from "../shared/logging.js";
 import {
-  YOUTUBE_UNIT_CID,
+  extractYoutubeVideoId,
   getSiteCapabilities,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { scanMarkdownBodyLines } from "./markdown-scan.js";
 import { buildNoteTimestampDeepLink } from "./template.js";
 import type { NoteKeyframeCandidate } from "./turn-frame-cache.js";
@@ -311,6 +317,44 @@ function snapshotToCandidate(
   };
 }
 
+function resolveKeyframeVideoRef(context: NoteKeyframeResolveContext): VideoRef | null {
+  const site = normalizeSiteId(context.site);
+  const primaryId =
+    site === "youtube" ? context.videoId || context.bvid : context.bvid || context.videoId;
+  const fromPair = fromLegacyVideoStoragePair({
+    site,
+    bvid: primaryId,
+    cid: context.cid
+  });
+  if (fromPair) {
+    return fromPair;
+  }
+  switch (site) {
+    case "youtube":
+      return createYoutubeVideoRef(extractYoutubeVideoId(context.pageUrl));
+    case "bilibili":
+      return null;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
+}
+
+function toHistoricalSessionInput(ref: VideoRef): { site: SiteId; bvid: string; cid: string } {
+  const pair = toLegacyVideoStoragePair(ref);
+  switch (ref.site) {
+    case "bilibili":
+      return { site: "bilibili", bvid: pair.bvid, cid: pair.cid };
+    case "youtube":
+      return { site: "youtube", bvid: pair.bvid, cid: pair.cid };
+    default: {
+      const _exhaustive: never = ref;
+      return _exhaustive;
+    }
+  }
+}
+
 export async function resolveNoteKeyframes(
   markdown: string,
   context: NoteKeyframeResolveContext,
@@ -369,10 +413,8 @@ export async function resolveNoteKeyframes(
     }
   }
 
-  const sessionBvid = site === "youtube" ? context.videoId || context.bvid : context.bvid || context.videoId;
-  const sessionCid = site === "youtube" ? context.cid || YOUTUBE_UNIT_CID : context.cid;
-  const canCaptureHistorical =
-    supportsHistorical && (site === "youtube" ? Boolean(sessionBvid) : Boolean(sessionBvid && sessionCid));
+  const videoRef = resolveKeyframeVideoRef(context);
+  const canCaptureHistorical = supportsHistorical && videoRef !== null;
 
   const encodedCache = new Map<string, string>();
   let historicalSession: NoteKeyframeHistoricalSession | null = null;
@@ -390,14 +432,10 @@ export async function resolveNoteKeyframes(
         toleranceSeconds
       );
 
-      if (!rawCandidate && canCaptureHistorical) {
+      if (!rawCandidate && canCaptureHistorical && videoRef) {
         try {
           if (!historicalSession) {
-            historicalSession = createSession({
-              site,
-              bvid: sessionBvid,
-              cid: sessionCid
-            });
+            historicalSession = createSession(toHistoricalSessionInput(videoRef));
           }
           const snapshots = await historicalSession.capture(marker.seconds, {
             ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),

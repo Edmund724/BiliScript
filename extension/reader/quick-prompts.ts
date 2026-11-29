@@ -3,12 +3,12 @@ import { resolveActiveProvider } from "../ai/active-provider.js";
 import { state } from "../core/state.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { logWarn } from "../shared/logging.js";
+import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
-  isEncodedYoutubeStorageBvid,
-  normalizeSiteId,
-  YOUTUBE_UNIT_CID,
-  type SiteId
-} from "../shared/site.js";
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import {
   QUICK_PROMPT_MAX_TOKENS,
   buildQuickPromptExcerpt,
@@ -29,12 +29,34 @@ export interface QuickPromptSource {
 
 const inflight = new Map<string, Promise<void>>();
 
-function resolveQuickPromptSite(source: QuickPromptSource): SiteId {
+function parseQuickPromptVideoRef(source: QuickPromptSource): VideoRef | null {
+  const bvid = typeof source?.bvid === "string" ? source.bvid : undefined;
+  const cid =
+    typeof source?.cid === "string" || typeof source?.cid === "number"
+      ? source.cid
+      : undefined;
+  return fromLegacyVideoStoragePair({
+    ...(source?.site !== undefined ? { site: normalizeSiteId(source.site) } : {}),
+    ...(bvid !== undefined ? { bvid } : {}),
+    ...(cid !== undefined ? { cid } : {})
+  });
+}
+
+function resolveQuickPromptSite(source: QuickPromptSource, ref: VideoRef | null): SiteId {
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+        return "bilibili";
+      case "youtube":
+        return "youtube";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
   if (source?.site !== undefined) {
     return normalizeSiteId(source.site);
-  }
-  if (String(source?.cid ?? "").trim() === YOUTUBE_UNIT_CID || isEncodedYoutubeStorageBvid(source?.bvid)) {
-    return "youtube";
   }
   const sourceBvid = String(source?.bvid ?? "").trim();
   if (sourceBvid && sourceBvid === String(state.clip.bvid || "").trim()) {
@@ -44,8 +66,15 @@ function resolveQuickPromptSite(source: QuickPromptSource): SiteId {
 }
 
 export function warmUpInitialQuickPrompts(source: QuickPromptSource): Promise<void> {
-  const site = resolveQuickPromptSite(source);
-  const keyInput = { site, bvid: source?.bvid, cid: source?.cid, aid: source?.aid };
+  const ref = parseQuickPromptVideoRef(source);
+  const site = resolveQuickPromptSite(source, ref);
+  const pair = ref ? toLegacyVideoStoragePair(ref) : null;
+  const keyInput = {
+    site,
+    bvid: pair ? pair.bvid : source?.bvid,
+    cid: pair ? pair.cid : source?.cid,
+    aid: source?.aid
+  };
   const key = buildContextKey(keyInput);
   const body = Array.isArray(source?.subtitleBody) ? source.subtitleBody : [];
   if (!key || !body.length) {

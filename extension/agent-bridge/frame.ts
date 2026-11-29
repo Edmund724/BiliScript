@@ -11,6 +11,12 @@ import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { detectActiveSite, type SiteId } from "../shared/site.js";
 import {
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  toVideoStorageKey,
+  type VideoRef
+} from "../shared/video-ref.js";
+import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   type AgentBridgeFrame,
   type AgentBridgeFramesResult
@@ -57,7 +63,19 @@ function resolveSite(): SiteId {
   return state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
 }
 
+function parseFrameVideoRef(site: SiteId, input: AgentBridgeFrameInput): VideoRef | null {
+  return fromLegacyVideoStoragePair({
+    site,
+    bvid: input.bvid,
+    cid: input.cid
+  });
+}
+
 function inputKey(site: SiteId, input: AgentBridgeFrameInput): string {
+  const ref = parseFrameVideoRef(site, input);
+  if (ref) {
+    return toVideoStorageKey(ref);
+  }
   return JSON.stringify([site, input.bvid, input.cid]);
 }
 
@@ -95,10 +113,21 @@ function resolveHistoricalSpecAndTimeout(
       `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${targets.length} 帧），请分批请求或减小 spanSeconds`
     );
   }
-  const clusters = clusterYoutubeFrameWindows(
-    targets,
-    site === "youtube" ? undefined : { maxClusters: Number.POSITIVE_INFINITY }
-  );
+  const ref = parseFrameVideoRef(site, input);
+  const effectiveSite: SiteId = ref ? ref.site : site;
+  let clusters;
+  switch (effectiveSite) {
+    case "youtube":
+      clusters = clusterYoutubeFrameWindows(targets);
+      break;
+    case "bilibili":
+      clusters = clusterYoutubeFrameWindows(targets, { maxClusters: Number.POSITIVE_INFINITY });
+      break;
+    default: {
+      const _exhaustive: never = effectiveSite;
+      return _exhaustive;
+    }
+  }
   return {
     spec,
     timeoutMs: explicitTimeoutMs ?? computeBridgeFrameTimeoutMs(clusters.length)
@@ -110,6 +139,9 @@ async function captureQueued(
   signal: AbortSignal
 ): Promise<AgentBridgeFramesResult> {
   const site = resolveSite();
+  const ref = parseFrameVideoRef(site, input);
+  const resolvedSite: SiteId = ref ? ref.site : site;
+  const pair = ref ? toLegacyVideoStoragePair(ref) : { bvid: input.bvid, cid: input.cid };
   let frames: AgentBridgeFrame[];
   if (spec === null) {
     const frame = await capturePageVideoFrame({ getVideo: () => getSiteRuntimeVideoElement() });
@@ -125,7 +157,11 @@ async function captureQueued(
       closeHistoricalSession();
     }
     if (!historicalSession) {
-      historicalSession = createHistoricalVideoFrameSession({ site, bvid: input.bvid, cid: input.cid });
+      historicalSession = createHistoricalVideoFrameSession({
+        site: resolvedSite,
+        bvid: pair.bvid,
+        cid: pair.cid
+      });
       historicalSessionKey = key;
     }
     const snapshots = await historicalSession.capture(spec, { timeoutMs, signal });
@@ -137,7 +173,7 @@ async function captureQueued(
     }));
   }
   if (!frames.length) throw new Error("目标时间点附近没有截取到可用画面");
-  return { site, bvid: input.bvid, cid: input.cid, frames };
+  return { site: resolvedSite, bvid: pair.bvid, cid: pair.cid, frames };
 }
 
 async function captureWithTimeout(request: QueuedFrameRequest): Promise<AgentBridgeFramesResult> {

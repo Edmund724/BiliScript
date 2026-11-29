@@ -379,6 +379,42 @@ describe("notes/keyframes 核心合成、上限、缓存与双站门控", () => 
     expect(partialRes).toContain("![02:00 正常帧](data:image/webp;base64,OK_FRAME)");
     expect(partialRes).toContain("*▲ [02:00](https://www.bilibili.com/video/BV1err00001/?t=120) 正常帧*");
   });
+
+  it("YouTube 历史抽帧通过 VideoRef 补齐标准 unit cid 并解码编码存储键", async () => {
+    const capture = vi.fn(async (targetTime: number) => [
+      { jpegBytes: new Uint8Array([7]), currentTime: targetTime, targetTime }
+    ]);
+    const close = vi.fn();
+    const createHistoricalSession = vi.fn(
+      (): NoteKeyframeHistoricalSession => ({ capture, close })
+    );
+
+    const output = await resolveNoteKeyframes(
+      "{{frame:01:05 | 关键画面}}",
+      {
+        site: "youtube",
+        bvid: "yt~_a-B1234567",
+        videoId: "",
+        cid: "",
+        pageUrl: "https://www.youtube.com/watch?v=_a-B1234567",
+        includeKeyframes: true
+      },
+      {
+        supportsHistoricalFrameCapture: true,
+        createHistoricalSession,
+        reencodeDataUrl: async () => "data:image/webp;base64,YT_FRAME"
+      }
+    );
+
+    expect(createHistoricalSession).toHaveBeenCalledWith({
+      site: "youtube",
+      bvid: "_a-B1234567",
+      cid: "yt"
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(output).toContain("![01:05 关键画面](data:image/webp;base64,YT_FRAME)");
+    expect(output).toContain("*▲ [01:05](https://www.youtube.com/watch?v=_a-B1234567&t=65s) 关键画面*");
+  });
 });
 
 describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {

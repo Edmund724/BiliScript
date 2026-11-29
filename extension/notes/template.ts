@@ -1,13 +1,18 @@
 import { extractBvid, extractPageIndexFromUrl } from "../bilibili/video-id-shared.js";
+import { parseBvid } from "../shared/brand.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import {
-  decodeVideoStorageBvid,
   detectSiteFromUrl,
   extractYoutubeVideoId,
-  isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { sanitizeFileName } from "../shared/string-utils.js";
 import { formatLocalDate } from "../shared/utils.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
@@ -159,6 +164,46 @@ function formatHighlightsMarkdown(
     .join("\n");
 }
 
+function parseNoteVideoRef(input: {
+  site?: SiteId | unknown;
+  bvid?: unknown;
+  videoId?: unknown;
+  url?: string;
+}): VideoRef | null {
+  const rawUrl = String(input.url || "").trim();
+  const hasExplicitSite =
+    input.site !== undefined && input.site !== null && String(input.site).trim() !== "";
+  const explicitSite = hasExplicitSite ? normalizeSiteId(input.site) : undefined;
+  const rawVideoId = String(input.videoId || "").trim();
+  const rawBvid = String(input.bvid || "").trim();
+  const primaryId =
+    explicitSite === "bilibili" ? rawBvid || rawVideoId : rawVideoId || rawBvid;
+
+  const fromPair = fromLegacyVideoStoragePair({
+    ...(explicitSite !== undefined ? { site: explicitSite } : {}),
+    bvid: primaryId
+  });
+  if (fromPair) {
+    return fromPair;
+  }
+
+  const inferredSite: SiteId = explicitSite ?? (rawUrl ? detectSiteFromUrl(rawUrl) : "bilibili");
+  switch (inferredSite) {
+    case "youtube": {
+      const urlId = extractYoutubeVideoId(rawUrl);
+      return urlId ? createYoutubeVideoRef(urlId) : null;
+    }
+    case "bilibili": {
+      const bvid = parseBvid(primaryId) ?? parseBvid(extractBvid(rawUrl));
+      return bvid ? createBiliVideoRef({ bvid, cid: 1 }) : null;
+    }
+    default: {
+      const _exhaustive: never = inferredSite;
+      return _exhaustive;
+    }
+  }
+}
+
 export function buildNoteTemplateVariables(
   input: BuildNoteTemplateVariablesInput
 ): NoteTemplateVariables {
@@ -169,13 +214,37 @@ export function buildNoteTemplateVariables(
   const rawIdInput = String(meta.videoId || meta.bvid || "").trim();
   const url = String(meta.url || "").trim();
   const hasExplicitSite = meta.site !== undefined && meta.site !== null && String(meta.site).trim() !== "";
-  const site: SiteId = hasExplicitSite
-    ? normalizeSiteId(meta.site)
-    : isEncodedYoutubeStorageBvid(rawIdInput) || (Boolean(url) && detectSiteFromUrl(url) === "youtube")
-      ? "youtube"
-      : "bilibili";
-  const decodedId = decodeVideoStorageBvid(rawIdInput);
-  const externalId = decodedId || (site === "youtube" ? extractYoutubeVideoId(url) : "");
+  const ref = parseNoteVideoRef({
+    site: meta.site,
+    bvid: meta.bvid,
+    videoId: meta.videoId,
+    url
+  });
+  let site: SiteId;
+  let externalId: string;
+  if (ref) {
+    switch (ref.site) {
+      case "youtube":
+        site = "youtube";
+        externalId = ref.videoId;
+        break;
+      case "bilibili":
+        site = "bilibili";
+        externalId = ref.bvid;
+        break;
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  } else {
+    site = hasExplicitSite
+      ? normalizeSiteId(meta.site)
+      : url && detectSiteFromUrl(url) === "youtube"
+        ? "youtube"
+        : "bilibili";
+    externalId = rawIdInput;
+  }
   const title = String(meta.title || "").trim() || externalId || "未命名视频";
   const bvid = externalId;
   const videoId = externalId;
@@ -312,8 +381,6 @@ export interface NoteTimestampLinkContext {
   videoId?: string;
 }
 
-const YOUTUBE_RAW_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-const BILIBILI_BVID_RE = /^BV[0-9A-Za-z]+$/;
 const CLOCK_TOKEN_RE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const LINE_PREFIX_CLOCK_CODE_RE =
   /^(\s*(?:(?:[-*+]|\d+\.)\s+|>\s+)*)`(\d{1,2}:\d{2}(?::\d{2})?)`(?=\s|$)/;
@@ -327,29 +394,30 @@ export function buildNoteTimestampDeepLink(
   }
   const sec = Math.max(0, Math.floor(seconds));
   const pageUrl = String(context.pageUrl || "").trim();
-  const hasExplicitSite =
-    context.site !== undefined && context.site !== null && String(context.site).trim() !== "";
-  const site: SiteId = hasExplicitSite ? normalizeSiteId(context.site) : detectSiteFromUrl(pageUrl);
-
-  if (site === "youtube") {
-    const candidate = decodeVideoStorageBvid(String(context.videoId || context.bvid || "").trim());
-    const rawId = YOUTUBE_RAW_ID_RE.test(candidate) ? candidate : extractYoutubeVideoId(pageUrl);
-    if (!rawId) {
-      return "";
-    }
-    return `https://www.youtube.com/watch?v=${rawId}&t=${sec}s`;
-  }
-
-  const candidate = decodeVideoStorageBvid(String(context.bvid || context.videoId || "").trim());
-  const bvid = BILIBILI_BVID_RE.test(candidate) ? candidate : extractBvid(pageUrl);
-  if (!bvid) {
+  const ref = parseNoteVideoRef({
+    site: context.site,
+    bvid: context.bvid,
+    videoId: context.videoId,
+    url: pageUrl
+  });
+  if (!ref) {
     return "";
   }
-  const pageIndex = extractPageIndexFromUrl(pageUrl);
-  if (pageIndex > 1) {
-    return `https://www.bilibili.com/video/${bvid}/?p=${pageIndex}&t=${sec}`;
+  switch (ref.site) {
+    case "youtube":
+      return `https://www.youtube.com/watch?v=${ref.videoId}&t=${sec}s`;
+    case "bilibili": {
+      const pageIndex = extractPageIndexFromUrl(pageUrl);
+      if (pageIndex > 1) {
+        return `https://www.bilibili.com/video/${ref.bvid}/?p=${pageIndex}&t=${sec}`;
+      }
+      return `https://www.bilibili.com/video/${ref.bvid}/?t=${sec}`;
+    }
+    default: {
+      const _exhaustive: never = ref;
+      return _exhaustive;
+    }
   }
-  return `https://www.bilibili.com/video/${bvid}/?t=${sec}`;
 }
 
 function findMatchingDelimiter(

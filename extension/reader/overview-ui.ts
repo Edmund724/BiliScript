@@ -17,7 +17,8 @@ import {
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections
 } from "../shared/overview-sections.js";
-import { getSiteCapabilities, normalizeSiteId, YOUTUBE_UNIT_CID } from "../shared/site.js";
+import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { fromLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { dispatchNoteExport } from "../notes/export-actions.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-export-visual.js";
@@ -174,8 +175,29 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   }
 }
 
+function resolveOverviewClipSite(): SiteId {
+  const ref = fromLegacyVideoStoragePair({
+    site: state.clip.site,
+    bvid: state.clip.bvid,
+    cid: state.clip.cid
+  });
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+        return "bilibili";
+      case "youtube":
+        return "youtube";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  return normalizeSiteId(state.clip.site);
+}
+
 function getLocalOutlineChapters(): AnalysisChapter[] {
-  const site = normalizeSiteId(state.clip.site ?? (state.clip.cid === YOUTUBE_UNIT_CID ? "youtube" : undefined));
+  const site = resolveOverviewClipSite();
   const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
   const chapterSource = resolveChapterSource(
     state.clip.description,

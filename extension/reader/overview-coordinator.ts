@@ -8,7 +8,12 @@ import {
   type OverviewAiSections,
   type OverviewGenerationConfig
 } from "../shared/overview-sections.js";
-import { getSiteCapabilities, normalizeSiteId, YOUTUBE_UNIT_CID, type SiteId } from "../shared/site.js";
+import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import type { AiContext, AiProvider, ChapterItem, HotComment } from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
@@ -233,8 +238,29 @@ export function createOverviewCoordinator(
     return Array.isArray(body) ? body : [];
   }
 
+  function resolveClipVideoRef(clip: OverviewClipSource): VideoRef | null {
+    return fromLegacyVideoStoragePair({
+      ...(clip.site !== undefined ? { site: clip.site } : {}),
+      bvid: clip.bvid,
+      cid: clip.cid
+    });
+  }
+
   function resolveClipSite(clip: OverviewClipSource): SiteId {
-    return normalizeSiteId(clip.site ?? (clip.cid === YOUTUBE_UNIT_CID ? "youtube" : undefined));
+    const ref = resolveClipVideoRef(clip);
+    if (ref) {
+      switch (ref.site) {
+        case "bilibili":
+          return "bilibili";
+        case "youtube":
+          return "youtube";
+        default: {
+          const _exhaustive: never = ref;
+          return _exhaustive;
+        }
+      }
+    }
+    return normalizeSiteId(clip.site);
   }
 
   function currentChapterSource(): ChapterSource {
@@ -259,6 +285,8 @@ export function createOverviewCoordinator(
 
   function currentOverviewKey(): string {
     const clip = deps.getClip();
+    const ref = resolveClipVideoRef(clip);
+    const pair = ref ? toLegacyVideoStoragePair(ref) : null;
     const chapterSource = currentChapterSource();
     const config = currentOverviewConfig();
     const signature = buildSubtitleSignature({
@@ -269,17 +297,19 @@ export function createOverviewCoordinator(
       chapters: chapterSource.signatureChapters,
       chapterOutline: chapterSource.chapters
     });
-    return `${clip.bvid}|${clip.cid}|${signature}${overviewSectionsCacheSuffix(config.sections)}`;
+    return `${pair ? pair.bvid : clip.bvid}|${pair ? pair.cid : clip.cid}|${signature}${overviewSectionsCacheSuffix(config.sections)}`;
   }
 
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
+    const ref = resolveClipVideoRef(clip);
+    const pair = ref ? toLegacyVideoStoragePair(ref) : null;
     const site = resolveClipSite(clip);
     const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
     return {
       site,
-      bvid: clip.bvid,
-      cid: clip.cid,
+      bvid: pair ? pair.bvid : clip.bvid,
+      cid: pair ? pair.cid : clip.cid,
       aid: clip.aid,
       title: clip.title,
       author: clip.author,

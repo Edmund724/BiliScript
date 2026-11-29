@@ -4,9 +4,15 @@ import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import {
   detectActiveSite,
   extractYoutubeVideoId,
-  YOUTUBE_UNIT_CID,
   type SiteId
 } from "../shared/site.js";
+import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  isSameVideoRef,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { normalizeSubtitleItems } from "../subtitle/signature.js";
 import { fetchYoutubeHotComments, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
@@ -22,34 +28,131 @@ function resolveActiveSite(): SiteId {
   return state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
 }
 
+function parseCurrentClipVideoRef(): VideoRef | null {
+  return fromLegacyVideoStoragePair({
+    site: state.clip.site,
+    bvid: state.clip.bvid,
+    cid: state.clip.cid
+  });
+}
+
 function isCurrentClip(): boolean {
-  if (resolveActiveSite() === "youtube") {
-    return state.clip.site === "youtube"
-      && Boolean(state.clip.bvid)
-      && state.clip.bvid === extractYoutubeVideoId(location.href);
+  const activeSite = resolveActiveSite();
+  const ref = parseCurrentClipVideoRef();
+  if (ref) {
+    switch (ref.site) {
+      case "youtube": {
+        if (activeSite !== "youtube") {
+          return false;
+        }
+        const pageRef = createYoutubeVideoRef(extractYoutubeVideoId(location.href));
+        return pageRef !== null && isSameVideoRef(ref, pageRef);
+      }
+      case "bilibili":
+        return (
+          activeSite === "bilibili" &&
+          ref.bvid === extractBvid(location.href) &&
+          state.clip.pageIndex === extractPageIndex(location.href)
+        );
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
   }
-  return state.clip.site === "bilibili"
-    && Boolean(state.clip.bvid)
-    && state.clip.bvid === extractBvid(location.href)
-    && state.clip.pageIndex === extractPageIndex(location.href);
+  switch (activeSite) {
+    case "youtube":
+      return false;
+    case "bilibili":
+      return (
+        state.clip.site === "bilibili" &&
+        Boolean(state.clip.bvid) &&
+        state.clip.bvid === extractBvid(location.href) &&
+        state.clip.pageIndex === extractPageIndex(location.href)
+      );
+    default: {
+      const _exhaustive: never = activeSite;
+      return _exhaustive;
+    }
+  }
 }
 
 function buildClipVideoSnapshot(): AgentBridgeVideo {
-  const isYoutube = state.clip.site === "youtube";
+  const ref = parseCurrentClipVideoRef();
   const duration = Number(state.clip.videoDuration);
-  return {
-    site: state.clip.site,
-    bvid: state.clip.bvid,
-    aid: isYoutube ? "" : state.clip.aid,
-    cid: isYoutube ? state.clip.cid || YOUTUBE_UNIT_CID : state.clip.cid,
-    title: state.clip.title,
-    author: state.clip.author,
-    description: state.clip.description,
-    uploadDate: state.clip.uploadDate,
-    duration: Number.isFinite(duration) && duration >= 0 ? duration : 0,
-    page: isYoutube ? 1 : state.clip.pageIndex,
-    pageCount: isYoutube ? 1 : state.clip.pageCount
-  };
+  const safeDuration = Number.isFinite(duration) && duration >= 0 ? duration : 0;
+  if (ref) {
+    const pair = toLegacyVideoStoragePair(ref);
+    switch (ref.site) {
+      case "youtube":
+        return {
+          site: "youtube",
+          bvid: pair.bvid,
+          aid: "",
+          cid: pair.cid,
+          title: state.clip.title,
+          author: state.clip.author,
+          description: state.clip.description,
+          uploadDate: state.clip.uploadDate,
+          duration: safeDuration,
+          page: 1,
+          pageCount: 1
+        };
+      case "bilibili":
+        return {
+          site: "bilibili",
+          bvid: pair.bvid,
+          aid: state.clip.aid,
+          cid: pair.cid,
+          title: state.clip.title,
+          author: state.clip.author,
+          description: state.clip.description,
+          uploadDate: state.clip.uploadDate,
+          duration: safeDuration,
+          page: state.clip.pageIndex,
+          pageCount: state.clip.pageCount
+        };
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  const site = state.clip.site;
+  switch (site) {
+    case "youtube":
+      return {
+        site: "youtube",
+        bvid: state.clip.bvid,
+        aid: "",
+        cid: state.clip.cid,
+        title: state.clip.title,
+        author: state.clip.author,
+        description: state.clip.description,
+        uploadDate: state.clip.uploadDate,
+        duration: safeDuration,
+        page: 1,
+        pageCount: 1
+      };
+    case "bilibili":
+      return {
+        site: "bilibili",
+        bvid: state.clip.bvid,
+        aid: state.clip.aid,
+        cid: state.clip.cid,
+        title: state.clip.title,
+        author: state.clip.author,
+        description: state.clip.description,
+        uploadDate: state.clip.uploadDate,
+        duration: safeDuration,
+        page: state.clip.pageIndex,
+        pageCount: state.clip.pageCount
+      };
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
 }
 
 function normalizeBridgeComments(
@@ -73,21 +176,39 @@ function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
     content: String(item.content || "").trim()
   }));
   if (!items.length) return null;
-  const isYoutube = state.clip.site === "youtube";
+  const video = buildClipVideoSnapshot();
+  const ref = parseCurrentClipVideoRef();
+  const site: SiteId = ref ? ref.site : state.clip.site;
+  let pageIndex: number;
+  let sourceSite: "youtube" | "bilibili";
+  switch (site) {
+    case "youtube":
+      pageIndex = 1;
+      sourceSite = "youtube";
+      break;
+    case "bilibili":
+      pageIndex = state.clip.pageIndex;
+      sourceSite = "bilibili";
+      break;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
   return {
-    site: state.clip.site,
-    bvid: state.clip.bvid,
-    cid: isYoutube ? state.clip.cid || YOUTUBE_UNIT_CID : state.clip.cid,
-    pageIndex: isYoutube ? 1 : state.clip.pageIndex,
-    video: buildClipVideoSnapshot(),
+    site,
+    bvid: video.bvid,
+    cid: video.cid,
+    pageIndex,
+    video,
     chapters: state.clip.chapters.map((chapter) => ({
       title: String(chapter.title || ""),
       from: Number(chapter.from) || 0,
       to: Number(chapter.to) || 0,
-      source: isYoutube ? "youtube" : "bilibili"
+      source: sourceSite
     })),
     subtitle: {
-      source: state.clip.selectedSubtitleId === "asr" ? "asr" : (isYoutube ? "youtube" : "bilibili"),
+      source: state.clip.selectedSubtitleId === "asr" ? "asr" : sourceSite,
       trackId: state.clip.selectedSubtitleId,
       language: state.clip.selectedSubtitleLang || "unknown",
       items
@@ -141,53 +262,65 @@ export async function getAgentBridgeSubtitles(
 }
 
 export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeContentCommentsResult> {
-  if (resolveActiveSite() !== "youtube") {
-    return {
-      site: "bilibili",
-      video: buildClipVideoSnapshot(),
-      comments: normalizeBridgeComments(state.clip.hotComments)
-    };
-  }
+  const site = resolveActiveSite();
+  switch (site) {
+    case "bilibili":
+      return {
+        site: "bilibili",
+        video: buildClipVideoSnapshot(),
+        comments: normalizeBridgeComments(state.clip.hotComments)
+      };
+    case "youtube": {
+      const ytRef =
+        createYoutubeVideoRef(extractYoutubeVideoId(location.href)) ??
+        fromLegacyVideoStoragePair({ site: "youtube", bvid: state.clip.bvid });
+      if (!ytRef || ytRef.site !== "youtube") {
+        throw new Error("当前标签页不是有效的 YouTube 视频页");
+      }
+      const videoId = ytRef.videoId;
 
-  const videoId = extractYoutubeVideoId(location.href) || state.clip.bvid;
-  if (!videoId) {
-    throw new Error("当前标签页不是有效的 YouTube 视频页");
-  }
+      let video: AgentBridgeVideo;
+      let snapshot = null;
+      if (isCurrentClip() && state.clip.title) {
+        video = buildClipVideoSnapshot();
+      } else {
+        const bundle = await fetchYoutubeVideoBundle(videoId);
+        snapshot = bundle.meta;
+        const resolvedRef = createYoutubeVideoRef(bundle.meta.videoId) ?? ytRef;
+        const pair = toLegacyVideoStoragePair(resolvedRef);
+        video = {
+          site: "youtube",
+          bvid: pair.bvid,
+          aid: "",
+          cid: pair.cid,
+          title: bundle.meta.title || document.title.replace(/\s*-\s*YouTube$/i, "").trim(),
+          author: bundle.meta.author || "",
+          description: bundle.meta.description || "",
+          uploadDate: bundle.meta.publishDate || "",
+          duration: Number.isFinite(bundle.meta.duration) && bundle.meta.duration >= 0 ? bundle.meta.duration : 0,
+          page: 1,
+          pageCount: 1
+        };
+      }
 
-  let video: AgentBridgeVideo;
-  let snapshot = null;
-  if (isCurrentClip() && state.clip.title) {
-    video = buildClipVideoSnapshot();
-  } else {
-    const bundle = await fetchYoutubeVideoBundle(videoId);
-    snapshot = bundle.meta;
-    video = {
-      site: "youtube",
-      bvid: bundle.meta.videoId || videoId,
-      aid: "",
-      cid: YOUTUBE_UNIT_CID,
-      title: bundle.meta.title || document.title.replace(/\s*-\s*YouTube$/i, "").trim(),
-      author: bundle.meta.author || "",
-      description: bundle.meta.description || "",
-      uploadDate: bundle.meta.publishDate || "",
-      duration: Number.isFinite(bundle.meta.duration) && bundle.meta.duration >= 0 ? bundle.meta.duration : 0,
-      page: 1,
-      pageCount: 1
-    };
-  }
+      if (isCurrentClip() && state.clip.hotComments.length > 0) {
+        return {
+          site: "youtube",
+          video,
+          comments: normalizeBridgeComments(state.clip.hotComments.slice(0, Math.max(0, limit)))
+        };
+      }
 
-  if (isCurrentClip() && state.clip.hotComments.length > 0) {
-    return {
-      site: "youtube",
-      video,
-      comments: normalizeBridgeComments(state.clip.hotComments.slice(0, Math.max(0, limit)))
-    };
+      const comments = await fetchYoutubeHotComments(limit, { videoId, snapshot });
+      return {
+        site: "youtube",
+        video,
+        comments: normalizeBridgeComments(comments)
+      };
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-
-  const comments = await fetchYoutubeHotComments(limit, { videoId, snapshot });
-  return {
-    site: "youtube",
-    video,
-    comments: normalizeBridgeComments(comments)
-  };
 }

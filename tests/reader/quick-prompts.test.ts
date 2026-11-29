@@ -157,6 +157,22 @@ describe("预热成功路径", () => {
     await Promise.all([first, second]);
     expect(mocks.chatCompletion).toHaveBeenCalledTimes(1);
   });
+
+  it("未显式传 site 时按 VideoRef 识别 YouTube 编码键并写入 youtube 上下文缓存", async () => {
+    await warmUpInitialQuickPrompts({
+      bvid: "yt~_a~ub-C12~u34",
+      cid: "yt",
+      title: "YouTube Architecture Talk",
+      subtitleBody: SOURCE.subtitleBody
+    });
+
+    expect(mocks.chatCompletion).toHaveBeenCalledTimes(1);
+    expect(readCachedQuickPrompts("video:youtube:_a_b-C12_34")).toEqual([
+      "核心结论是什么",
+      "三种成因分别是什么",
+      "怎么避免缓存穿透"
+    ]);
+  });
 });
 
 describe("不该发请求的情形", () => {

@@ -1,14 +1,27 @@
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import {
+  parseBvid,
+  parseCid,
+  parseYoutubeVideoId,
+  type Bvid,
+  type Cid
+} from "../shared/brand.js";
 import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
   normalizeSiteId,
-  YOUTUBE_UNIT_CID,
-  type SiteId
+  resolveVideoStorageKey
 } from "../shared/site.js";
+import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  isSameVideoRef,
+  toLegacyVideoStoragePair,
+  type YoutubeVideoRef
+} from "../shared/video-ref.js";
 import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
@@ -96,50 +109,69 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
   }
 }
 
-interface ResolvedTarget extends AgentBridgeRequestOptions {
-  site: SiteId;
-  bvid: string;
-  pageIndex: number;
-  cid?: string;
-  tabId?: number;
-}
+type ParsedTarget =
+  | {
+      readonly site: "bilibili";
+      readonly bvid: Bvid;
+      readonly pageIndex: number;
+      readonly cid?: Cid;
+    }
+  | {
+      readonly site: "youtube";
+      readonly ref: YoutubeVideoRef;
+      readonly pageIndex: 1;
+    };
 
-function normalizeYoutubeTargetId(candidate: string): string {
-  if (!candidate || /[/?#&%=\s]/.test(candidate)) return "";
-  return extractYoutubeVideoId(`https://www.youtube.com/watch?v=${candidate}`);
-}
+type BridgeQueryRangeOptions = Omit<AgentBridgeRequestOptions, "tabId" | "bvid">;
+
+type ResolvedBiliTarget = BridgeQueryRangeOptions & {
+  readonly site: "bilibili";
+  readonly bvid: Bvid;
+  readonly pageIndex: number;
+  readonly cid?: Cid;
+  readonly tabId?: number;
+};
+
+type ResolvedYoutubeTarget = BridgeQueryRangeOptions & {
+  readonly site: "youtube";
+  readonly ref: YoutubeVideoRef;
+  readonly pageIndex: 1;
+  readonly tabId?: number;
+};
+
+type ResolvedTarget = ResolvedBiliTarget | ResolvedYoutubeTarget;
 
 function extractYoutubeTargetId(value: string): string {
   const input = value.trim();
   if (!input) return "";
   const directWatch = extractYoutubeVideoId(input);
   if (directWatch) return directWatch;
-  const bareId = normalizeYoutubeTargetId(input);
+  const bareId = parseYoutubeVideoId(input);
   if (bareId) return bareId;
   if (detectSiteFromUrl(input) !== "youtube") return "";
   try {
     const parsed = new URL(input);
     const host = parsed.hostname.toLowerCase();
     if (host === "youtu.be") {
-      return normalizeYoutubeTargetId(parsed.pathname.replace(/^\/+/, "").split("/")[0] || "");
+      return parseYoutubeVideoId(parsed.pathname.replace(/^\/+/, "").split("/")[0] || "") ?? "";
     }
     if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
-      return normalizeYoutubeTargetId(parsed.searchParams.get("v") || "");
+      return parseYoutubeVideoId(parsed.searchParams.get("v") || "") ?? "";
     }
   } catch {
   }
   return "";
 }
 
-function parseTargetInput(value: unknown): { site: SiteId; bvid: string; pageIndex: number; cid?: string } {
+function parseTargetInput(value: unknown): ParsedTarget {
   const input = String(value || "").trim();
-  const bvid = /^BV[0-9A-Za-z]+$/.test(input) ? input : extractBvid(input);
+  const bvid = parseBvid(input) ?? parseBvid(extractBvid(input));
   if (bvid) {
     return { site: "bilibili", bvid, pageIndex: extractPageIndex(input) };
   }
-  const youtubeId = extractYoutubeTargetId(input);
-  if (youtubeId) {
-    return { site: "youtube", bvid: youtubeId, pageIndex: 1, cid: YOUTUBE_UNIT_CID };
+  const youtubeRef = createYoutubeVideoRef(extractYoutubeTargetId(input));
+  if (youtubeRef) {
+    return { site: "youtube", ref: youtubeRef, pageIndex: 1 };
   }
   throw new Error("请传入有效的 BV 号、YouTube 视频 ID 或视频链接");
 }
@@ -147,35 +179,66 @@ function parseTargetInput(value: unknown): { site: SiteId; bvid: string; pageInd
 function fallbackTabSnapshot(tab: chrome.tabs.Tab): AgentBridgeTabSnapshot {
   const url = tab.url || "";
   const site = detectSiteFromUrl(url);
-  return {
-    site,
-    tabId: tab.id || 0,
-    bvid: site === "youtube" ? extractYoutubeVideoId(url) : extractBvid(url),
-    cid: site === "youtube" ? YOUTUBE_UNIT_CID : "",
-    title: tab.title || "",
-    currentTime: 0,
-    duration: 0,
-    subtitlesReady: false
-  };
+  switch (site) {
+    case "youtube": {
+      const ref = createYoutubeVideoRef(extractYoutubeVideoId(url));
+      const pair = ref ? toLegacyVideoStoragePair(ref) : null;
+      return {
+        site: "youtube",
+        tabId: tab.id || 0,
+        bvid: pair ? pair.bvid : "",
+        cid: pair ? pair.cid : resolveVideoStorageKey("youtube", "").cid,
+        title: tab.title || "",
+        currentTime: 0,
+        duration: 0,
+        subtitlesReady: false
+      };
+    }
+    case "bilibili":
+      return {
+        site: "bilibili",
+        tabId: tab.id || 0,
+        bvid: extractBvid(url),
+        cid: "",
+        title: tab.title || "",
+        currentTime: 0,
+        duration: 0,
+        subtitlesReady: false
+      };
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
 }
 
-function resolveYoutubeVideo(target: ResolvedTarget, content: AgentBridgeContentSubtitlesResult): AgentBridgeVideo {
+function resolveYoutubeVideo(
+  ref: YoutubeVideoRef,
+  content: AgentBridgeContentSubtitlesResult
+): AgentBridgeVideo {
+  const pair = toLegacyVideoStoragePair(ref);
   if (content.video) {
+    const contentRef = fromLegacyVideoStoragePair({
+      site: "youtube",
+      bvid: content.video.bvid,
+      cid: content.video.cid
+    });
+    const resolvedPair = contentRef ? toLegacyVideoStoragePair(contentRef) : pair;
     return {
       ...content.video,
       site: "youtube",
-      bvid: content.video.bvid || target.bvid,
+      bvid: resolvedPair.bvid,
       aid: "",
-      cid: content.video.cid || YOUTUBE_UNIT_CID,
+      cid: resolvedPair.cid,
       page: 1,
       pageCount: 1
     };
   }
   return {
     site: "youtube",
-    bvid: target.bvid,
+    bvid: pair.bvid,
     aid: "",
-    cid: target.cid || YOUTUBE_UNIT_CID,
+    cid: pair.cid,
     title: "",
     author: "",
     description: "",
@@ -184,6 +247,35 @@ function resolveYoutubeVideo(target: ResolvedTarget, content: AgentBridgeContent
     page: 1,
     pageCount: 1
   };
+}
+
+function attachRequestOptions(
+  target: ResolvedTarget,
+  options: Record<string, unknown>
+): ResolvedTarget {
+  const rawTimes = options.times;
+  const times = Array.isArray(rawTimes)
+    ? rawTimes.map((item) => Number(item))
+    : rawTimes !== undefined
+      ? []
+      : undefined;
+  const extra: BridgeQueryRangeOptions = {
+    ...(options.from !== undefined ? { from: Number(options.from) } : {}),
+    ...(options.to !== undefined ? { to: Number(options.to) } : {}),
+    ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
+    ...(times !== undefined ? { times } : {}),
+    ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {})
+  };
+  switch (target.site) {
+    case "youtube":
+      return { ...target, ...extra };
+    case "bilibili":
+      return { ...target, ...extra };
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
 }
 
 const FRAME_DEDUP_EPSILON_SEC = 0.25;
@@ -355,11 +447,19 @@ export function createAgentBridgeCommandRouter(
     const snapshot = response?.ok && response.snapshot ? response.snapshot : null;
     if (!snapshot) return fallback;
     const site = snapshot.site ? normalizeSiteId(snapshot.site) : fallback.site;
+    const rawBvid = String(snapshot.bvid || fallback.bvid);
+    const rawCid = String(snapshot.cid || "");
+    const ref = fromLegacyVideoStoragePair({
+      ...(site !== undefined ? { site } : {}),
+      bvid: rawBvid,
+      cid: rawCid
+    });
+    const pair = ref ? toLegacyVideoStoragePair(ref) : null;
     return {
       ...(site !== undefined ? { site } : {}),
       tabId: fallback.tabId,
-      bvid: String(snapshot.bvid || fallback.bvid),
-      cid: String(snapshot.cid || (site === "youtube" ? YOUTUBE_UNIT_CID : "")),
+      bvid: pair ? pair.bvid : rawBvid,
+      cid: pair ? pair.cid : rawCid || (site === "youtube" ? fallback.cid : ""),
       title: String(snapshot.title || fallback.title),
       currentTime: Number.isFinite(snapshot.currentTime) ? Number(snapshot.currentTime) : 0,
       duration: Number.isFinite(snapshot.duration) ? Number(snapshot.duration) : 0,
@@ -392,14 +492,42 @@ export function createAgentBridgeCommandRouter(
     if (!snapshot.bvid) {
       throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
     }
-    const cid = snapshot.cid || (site === "youtube" ? YOUTUBE_UNIT_CID : undefined);
-    return {
-      site,
-      bvid: snapshot.bvid,
-      pageIndex: site === "youtube" ? 1 : extractPageIndex(tab.url || ""),
-      ...(cid !== undefined ? { cid } : {}),
-      tabId: snapshot.tabId
-    };
+    switch (site) {
+      case "youtube": {
+        const ref = fromLegacyVideoStoragePair({
+          site: "youtube",
+          bvid: snapshot.bvid,
+          cid: snapshot.cid
+        });
+        if (!ref || ref.site !== "youtube") {
+          throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
+        }
+        return {
+          site: "youtube",
+          ref,
+          pageIndex: 1,
+          tabId: snapshot.tabId
+        };
+      }
+      case "bilibili": {
+        const bvid = parseBvid(snapshot.bvid);
+        if (!bvid) {
+          throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
+        }
+        const cid = parseCid(snapshot.cid);
+        return {
+          site: "bilibili",
+          bvid,
+          pageIndex: extractPageIndex(tab.url || ""),
+          ...(cid ? { cid } : {}),
+          tabId: snapshot.tabId
+        };
+      }
+      default: {
+        const _exhaustive: never = site;
+        return _exhaustive;
+      }
+    }
   };
 
   const resolveTarget = async (rawOptions: unknown): Promise<ResolvedTarget> => {
@@ -412,38 +540,43 @@ export function createAgentBridgeCommandRouter(
     } else if (String(options.bvid || "").trim()) {
       const parsed = parseTargetInput(options.bvid);
       const tabs = await host.queryTabs({ url: VIDEO_URL_PATTERNS });
-      if (parsed.site === "youtube") {
-        const match = tabs.find((tab) => extractYoutubeVideoId(tab.url || "") === parsed.bvid);
-        if (!match?.id) {
-          throw new Error("目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试");
+      switch (parsed.site) {
+        case "youtube": {
+          const match = tabs.find((tab) => {
+            const tabRef = createYoutubeVideoRef(extractYoutubeVideoId(tab.url || ""));
+            return tabRef !== null && isSameVideoRef(tabRef, parsed.ref);
+          });
+          if (!match?.id) {
+            throw new Error("目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试");
+          }
+          const tabTarget = await snapshotTarget(match);
+          target = tabTarget.site === "youtube" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
+          break;
         }
-        target = { ...parsed, ...(await snapshotTarget(match)) };
-      } else {
-        const match = tabs.find(
-          (tab) =>
-            extractBvid(tab.url || "") === parsed.bvid && extractPageIndex(tab.url || "") === parsed.pageIndex
-        );
-        target = match?.id ? { ...parsed, ...(await snapshotTarget(match)) } : parsed;
+        case "bilibili": {
+          const match = tabs.find(
+            (tab) =>
+              extractBvid(tab.url || "") === parsed.bvid && extractPageIndex(tab.url || "") === parsed.pageIndex
+          );
+          if (match?.id) {
+            const tabTarget = await snapshotTarget(match);
+            target = tabTarget.site === "bilibili" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
+          } else {
+            target = parsed;
+          }
+          break;
+        }
+        default: {
+          const _exhaustive: never = parsed;
+          return _exhaustive;
+        }
       }
     } else {
       const [tab] = await host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS });
       if (!tab) throw new Error("当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标");
       target = await snapshotTarget(tab);
     }
-    const rawTimes = options.times;
-    const times = Array.isArray(rawTimes)
-      ? rawTimes.map((item) => Number(item))
-      : rawTimes !== undefined
-        ? []
-        : undefined;
-    return {
-      ...target,
-      ...(options.from !== undefined ? { from: Number(options.from) } : {}),
-      ...(options.to !== undefined ? { to: Number(options.to) } : {}),
-      ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
-      ...(times !== undefined ? { times } : {}),
-      ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {})
-    };
+    return attachRequestOptions(target, options);
   };
 
   const unwrapTabResult = <T>(
@@ -481,62 +614,83 @@ export function createAgentBridgeCommandRouter(
       if (!target.tabId) {
         throw new Error("目标视频未在标签页中打开；未打开视频请使用 --time <sec> 截取历史帧");
       }
+      let framePair: { bvid: string; cid: string };
+      switch (target.site) {
+        case "youtube":
+          framePair = toLegacyVideoStoragePair(target.ref);
+          break;
+        case "bilibili":
+          framePair = { bvid: target.bvid, cid: target.cid || "" };
+          break;
+        default: {
+          const _exhaustive: never = target;
+          return _exhaustive;
+        }
+      }
       const result = await requestTabResult(
         target.tabId,
-        { type: "agent-bridge-frame", bvid: target.bvid, cid: target.cid || "" },
+        { type: "agent-bridge-frame", bvid: framePair.bvid, cid: framePair.cid },
         "页内视频截帧失败"
       );
       if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试当前帧截取");
       return result;
     }
 
-    if (target.site === "youtube") {
-      if (!target.tabId) {
-        throw new Error("未在浏览器标签页中找到该 YouTube 视频，请先打开视频页后重试");
+    switch (target.site) {
+      case "youtube": {
+        if (!target.tabId) {
+          throw new Error("未在浏览器标签页中找到该 YouTube 视频，请先打开视频页后重试");
+        }
+        const pair = toLegacyVideoStoragePair(target.ref);
+        const result = await requestTabResult(
+          target.tabId,
+          {
+            type: "agent-bridge-frame",
+            bvid: pair.bvid,
+            cid: pair.cid,
+            targetTime: historical.targetTime,
+            times: historical.times,
+            spanSeconds: historical.spanSeconds
+          },
+          "页内视频截帧失败"
+        );
+        if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试历史截帧");
+        return result;
       }
-      const result = await requestTabResult(
-        target.tabId,
-        {
-          type: "agent-bridge-frame",
+      case "bilibili": {
+        const cid = target.cid || (await videoService.resolveVideoInfo(target)).cid;
+        const input: AgentBridgeOffscreenFrameInput = {
           bvid: target.bvid,
-          cid: target.cid || YOUTUBE_UNIT_CID,
+          cid,
           targetTime: historical.targetTime,
           times: historical.times,
           spanSeconds: historical.spanSeconds
-        },
-        "页内视频截帧失败"
-      );
-      if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试历史截帧");
-      return result;
+        };
+        let contextTabId = target.tabId;
+        if (!contextTabId) {
+          const tabs = await host.queryTabs({ url: VIDEO_URL_PATTERNS });
+          contextTabId = tabs.find((tab) => tab.id && detectSiteFromUrl(tab.url || "") === "bilibili")?.id;
+        }
+        if (contextTabId) {
+          const result = await requestTabResult(
+            contextTabId,
+            { type: "agent-bridge-frame", ...input },
+            "页内视频截帧失败"
+          );
+          if (result) return result;
+        }
+        return host.captureOffscreenFrames(input);
+      }
+      default: {
+        const _exhaustive: never = target;
+        return _exhaustive;
+      }
     }
-
-    const cid = target.cid || (await videoService.resolveVideoInfo(target)).cid;
-    const input: AgentBridgeOffscreenFrameInput = {
-      bvid: target.bvid,
-      cid,
-      targetTime: historical.targetTime,
-      times: historical.times,
-      spanSeconds: historical.spanSeconds
-    };
-    let contextTabId = target.tabId;
-    if (!contextTabId) {
-      const tabs = await host.queryTabs({ url: VIDEO_URL_PATTERNS });
-      contextTabId = tabs.find((tab) => tab.id && detectSiteFromUrl(tab.url || "") === "bilibili")?.id;
-    }
-    if (contextTabId) {
-      const result = await requestTabResult(
-        contextTabId,
-        { type: "agent-bridge-frame", ...input },
-        "页内视频截帧失败"
-      );
-      if (result) return result;
-    }
-    return host.captureOffscreenFrames(input);
   };
 
   const executeYoutube = async (
     command: AgentBridgeVideoCommand,
-    target: ResolvedTarget
+    target: ResolvedYoutubeTarget
   ): Promise<AgentBridgeFetchResult | AgentBridgeSubtitlesResult | AgentBridgeCommentsResult> => {
     const tabId = target.tabId;
     if (!tabId) {
@@ -553,7 +707,7 @@ export function createAgentBridgeCommandRouter(
         const content = await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
         if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
         return {
-          video: resolveYoutubeVideo(target, content),
+          video: resolveYoutubeVideo(target.ref, content),
           pages: [],
           chapters: content.chapters,
           subtitle: {
@@ -579,7 +733,7 @@ export function createAgentBridgeCommandRouter(
         ]);
         if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
         return {
-          video: resolveYoutubeVideo(target, content),
+          video: resolveYoutubeVideo(target.ref, content),
           pages: [],
           chapters: content.chapters,
           subtitle: {
@@ -609,32 +763,38 @@ export function createAgentBridgeCommandRouter(
       case "subtitles":
       case "comments": {
         const target = await resolveTarget(options);
-        if (target.site === "youtube") {
-          return executeYoutube(parsedCommand, target);
-        }
-        switch (parsedCommand) {
-          case "comments":
-            return videoService.getComments(target);
-          case "fetch": {
-            const tabId = target.tabId;
-            return videoService.getVideoBundle(
-              target,
-              tabId
-                ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败")
-                : undefined
-            );
-          }
-          case "subtitles": {
-            if (target.tabId) {
-              const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
-              if (content) return videoService.completeContentSubtitles(target, content);
+        switch (target.site) {
+          case "youtube":
+            return executeYoutube(parsedCommand, target);
+          case "bilibili":
+            switch (parsedCommand) {
+              case "comments":
+                return videoService.getComments(target);
+              case "fetch": {
+                const tabId = target.tabId;
+                return videoService.getVideoBundle(
+                  target,
+                  tabId
+                    ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败")
+                    : undefined
+                );
+              }
+              case "subtitles": {
+                if (target.tabId) {
+                  const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
+                  if (content) return videoService.completeContentSubtitles(target, content);
+                }
+                return videoService.getSubtitles(target);
+              }
+              default: {
+                const _exhaustive: never = parsedCommand;
+                void _exhaustive;
+                throw new Error("不支持的桥接命令");
+              }
             }
-            return videoService.getSubtitles(target);
-          }
           default: {
-            const _exhaustive: never = parsedCommand;
-            void _exhaustive;
-            throw new Error("不支持的桥接命令");
+            const _exhaustive: never = target;
+            return _exhaustive;
           }
         }
       }

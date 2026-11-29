@@ -5,9 +5,15 @@ import { clipState, state } from "../core/state.js";
 import {
   detectActiveSite,
   extractYoutubeVideoId,
-  YOUTUBE_UNIT_CID,
+  resolveVideoStorageKey,
   type SiteId
 } from "../shared/site.js";
+import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import type { AgentBridgeTabSnapshot } from "./protocol.js";
 
 const YOUTUBE_TITLE_SELECTORS = [
@@ -23,15 +29,49 @@ function finiteTime(value: unknown, fallback = 0): number {
 }
 
 function readHostTitle(site: SiteId): string {
-  const selectors = site === "youtube" ? YOUTUBE_TITLE_SELECTORS : BILI_HOST_SELECTORS.videoTitles;
-  for (const selector of selectors) {
-    const text = document.querySelector(selector)?.textContent?.trim();
-    if (text) return text;
+  switch (site) {
+    case "youtube": {
+      for (const selector of YOUTUBE_TITLE_SELECTORS) {
+        const text = document.querySelector(selector)?.textContent?.trim();
+        if (text) return text;
+      }
+      return document.title.replace(/\s*-\s*YouTube$/i, "").trim();
+    }
+    case "bilibili": {
+      for (const selector of BILI_HOST_SELECTORS.videoTitles) {
+        const text = document.querySelector(selector)?.textContent?.trim();
+        if (text) return text;
+      }
+      return "";
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  if (site === "youtube") {
-    return document.title.replace(/\s*-\s*YouTube$/i, "").trim();
+}
+
+function resolveSnapshotVideoRef(site: SiteId): VideoRef | null {
+  switch (site) {
+    case "youtube":
+      return (
+        fromLegacyVideoStoragePair({
+          site: "youtube",
+          bvid: clipState.bvid,
+          cid: clipState.cid
+        }) ?? createYoutubeVideoRef(extractYoutubeVideoId(location.href))
+      );
+    case "bilibili":
+      return fromLegacyVideoStoragePair({
+        site: "bilibili",
+        bvid: clipState.bvid || extractBvid(location.href),
+        cid: clipState.cid
+      });
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  return "";
 }
 
 export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "tabId"> {
@@ -40,11 +80,38 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
     state.reader.readingVideoEl ??
     getSiteRuntimeVideoElement() ??
     document.querySelector<HTMLVideoElement>("video");
-  const bvid =
-    site === "youtube"
-      ? clipState.bvid || extractYoutubeVideoId(location.href)
-      : clipState.bvid || extractBvid(location.href);
-  const cid = site === "youtube" ? clipState.cid || YOUTUBE_UNIT_CID : clipState.cid;
+  const ref = resolveSnapshotVideoRef(site);
+  let bvid: string;
+  let cid: string;
+  if (ref) {
+    const pair = toLegacyVideoStoragePair(ref);
+    switch (ref.site) {
+      case "youtube":
+      case "bilibili":
+        bvid = pair.bvid;
+        cid = pair.cid;
+        break;
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  } else {
+    switch (site) {
+      case "youtube":
+        bvid = clipState.bvid || extractYoutubeVideoId(location.href);
+        cid = clipState.cid || resolveVideoStorageKey("youtube", "").cid;
+        break;
+      case "bilibili":
+        bvid = clipState.bvid || extractBvid(location.href);
+        cid = clipState.cid;
+        break;
+      default: {
+        const _exhaustive: never = site;
+        return _exhaustive;
+      }
+    }
+  }
   return {
     site,
     bvid,

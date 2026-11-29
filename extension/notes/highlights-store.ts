@@ -1,13 +1,16 @@
-import { parseVideoKey, type VideoKey } from "../shared/brand.js";
+import { parseBvid, parseVideoKey, type VideoKey } from "../shared/brand.js";
 import {
-  decodeVideoStorageBvid,
   detectSiteFromUrl,
-  encodeVideoStorageBvid,
   extractYoutubeVideoId,
-  isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  toVideoStorageBvid
+} from "../shared/video-ref.js";
 import {
   clearSharedMemoryNoteHighlightsForTests,
   type NoteHighlightBucketRecord,
@@ -59,31 +62,52 @@ export function resolveHighlightVideoKey(
 ): VideoKey | "" {
   const cleanBvid = String(bvid || "").trim();
   const rawUrl = String(url || "").trim();
-  const ytIdFromUrl = rawUrl ? extractYoutubeVideoId(rawUrl) : "";
   const hasExplicitSite = site !== undefined && site !== null && String(site).trim() !== "";
-  const effectiveSite: SiteId = hasExplicitSite
-    ? normalizeSiteId(site)
-    : isEncodedYoutubeStorageBvid(cleanBvid) ||
-        Boolean(ytIdFromUrl) ||
-        (Boolean(rawUrl) && detectSiteFromUrl(rawUrl) === "youtube")
-      ? "youtube"
-      : "bilibili";
+  const explicitSite = hasExplicitSite ? normalizeSiteId(site) : undefined;
+  const parsedFromPair = fromLegacyVideoStoragePair({
+    ...(explicitSite !== undefined ? { site: explicitSite } : {}),
+    bvid: cleanBvid
+  });
+  const ytRef =
+    parsedFromPair && parsedFromPair.site === "youtube"
+      ? parsedFromPair
+      : explicitSite !== "bilibili" && rawUrl
+        ? createYoutubeVideoRef(extractYoutubeVideoId(rawUrl))
+        : null;
+  if (ytRef) {
+    return toVideoStorageBvid(ytRef);
+  }
 
-  if (effectiveSite === "youtube") {
-    const targetId = cleanBvid || ytIdFromUrl;
-    return targetId ? encodeVideoStorageBvid("youtube", targetId) : "";
-  }
-  if (cleanBvid) {
-    return parseVideoKey(cleanBvid) ?? "";
-  }
-  if (!rawUrl) {
-    return "";
-  }
-  try {
-    const parsed = new URL(rawUrl);
-    return parseVideoKey(`${parsed.origin}${parsed.pathname}`) ?? "";
-  } catch {
-    return parseVideoKey(rawUrl) ?? "";
+  const effectiveSite: SiteId =
+    explicitSite ?? (rawUrl && detectSiteFromUrl(rawUrl) === "youtube" ? "youtube" : "bilibili");
+  switch (effectiveSite) {
+    case "youtube":
+      return "";
+    case "bilibili": {
+      const parsedBvid = parseBvid(cleanBvid);
+      if (parsedBvid) {
+        const ref = createBiliVideoRef({ bvid: parsedBvid, cid: 1 });
+        if (ref) {
+          return toVideoStorageBvid(ref);
+        }
+      }
+      if (cleanBvid) {
+        return parseVideoKey(cleanBvid) ?? "";
+      }
+      if (!rawUrl) {
+        return "";
+      }
+      try {
+        const parsed = new URL(rawUrl);
+        return parseVideoKey(`${parsed.origin}${parsed.pathname}`) ?? "";
+      } catch {
+        return parseVideoKey(rawUrl) ?? "";
+      }
+    }
+    default: {
+      const _exhaustive: never = effectiveSite;
+      return _exhaustive;
+    }
   }
 }
 
@@ -115,8 +139,18 @@ function normalizeHighlightItem(raw: unknown): NoteHighlightItem | null {
 }
 
 function inferBucketMeta(videoKey: VideoKey): { site: SiteId; bvid: string } {
-  if (isEncodedYoutubeStorageBvid(videoKey)) {
-    return { site: "youtube", bvid: decodeVideoStorageBvid(videoKey) };
+  const ref = fromLegacyVideoStoragePair({ bvid: videoKey });
+  if (ref) {
+    switch (ref.site) {
+      case "youtube":
+        return { site: "youtube", bvid: ref.videoId };
+      case "bilibili":
+        return { site: "bilibili", bvid: ref.bvid };
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
   }
   return { site: "bilibili", bvid: videoKey.startsWith("http") ? "" : videoKey };
 }

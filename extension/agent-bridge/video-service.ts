@@ -15,6 +15,7 @@ import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
+import { createBiliVideoRef, type BiliVideoRef } from "../shared/video-ref.js";
 import {
   buildDirectSubtitleCacheKey as getSubtitleCacheKey,
   clearDirectSubtitleCacheByKey as clearSubtitleCacheByKey,
@@ -47,6 +48,7 @@ export interface AgentBridgeSubtitleQuery {
 }
 
 interface ResolvedVideo {
+  ref: BiliVideoRef;
   meta: VideoMeta;
   page: VideoPage;
   video: AgentBridgeVideo;
@@ -142,24 +144,27 @@ function normalizeItems(items: unknown): AgentBridgeSubtitleItem[] {
     .sort((a, b) => a.from - b.from);
 }
 
-function resolveVideo(meta: VideoMeta, pageIndex = 1, cid = ""): ResolvedVideo {
+function resolveVideo(bvid: string, meta: VideoMeta, pageIndex = 1, cid = ""): ResolvedVideo {
   const resolved = resolveVideoPageFromMeta(meta, { cid, pageIndex });
   if (!resolved.cid) throw new Error("视频信息缺少 cid，无法获取字幕或评论");
+  const ref = createBiliVideoRef({ bvid, cid: resolved.cid });
+  if (!ref) throw new Error("视频信息缺少有效的 BV 号或 cid，无法获取字幕或评论");
   const resolvedPage: VideoPage = resolved.page
-    ? { ...resolved.page, cid: resolved.cid }
+    ? { ...resolved.page, cid: ref.cid }
     : {
-        cid: resolved.cid,
+        cid: ref.cid,
         page: resolved.pageIndex,
         part: resolved.pageTitle,
         duration: resolved.duration
       };
   return {
+    ref,
     meta,
     page: resolvedPage,
     video: {
-      bvid: "",
+      bvid: ref.bvid,
       aid: meta.aid,
-      cid: resolved.cid,
+      cid: ref.cid,
       title: meta.title,
       author: meta.author,
       description: meta.description,
@@ -197,9 +202,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
   async function resolve(bvid: string, pageIndex?: number, cid?: string): Promise<ResolvedVideo> {
     const meta = await fetchVideoMeta(transport, bvid);
-    const resolved = resolveVideo(meta, pageIndex, cid);
-    resolved.video.bvid = bvid;
-    return resolved;
+    return resolveVideo(bvid, meta, pageIndex, cid);
   }
 
   async function loadNativeSubtitle(resolved: ResolvedVideo): Promise<{
@@ -207,9 +210,11 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     chapters: Chapter[];
     items: AgentBridgeSubtitleItem[];
   } | null> {
-    const { bvid, cid, aid, duration } = resolved.video;
+    const { bvid, cid, site } = resolved.ref;
+    const { aid, duration } = resolved.video;
     const bundle = await fetchSubtitleBundle(transport, { bvid, cid, aid });
     const loaded = await loadPreferredNativeSubtitle({
+      site,
       tracks: bundle.tracks,
       bvid,
       cid,
@@ -242,7 +247,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       throw new Error("该视频没有可用字幕，且未配置可用的语音识别平台。请在扩展设置中配置后重试。");
     }
 
-    const { bvid, cid } = resolved.video;
+    const { bvid, cid, site } = resolved.ref;
     const model = String(runtime.provider.model || "").trim();
     const identity: TrackIdentity = {
       kind: "asr",
@@ -250,7 +255,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       model,
       lang: runtime.language
     };
-    const cacheKey = getSubtitleCacheKey({ bvid, cid, identity });
+    const cacheKey = getSubtitleCacheKey({ site, bvid, cid, identity });
     const cached = await loadSubtitleFromCache(cacheKey);
     if (cached?.length) {
       const items = normalizeItems(cached);
@@ -265,7 +270,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       task = (async () => {
         const items = normalizeItems(await transcribe(bvid, cid));
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
-        await persistAsrSubtitleToCache({ bvid, cid, identity, body: items });
+        await persistAsrSubtitleToCache({ site, bvid, cid, identity, body: items });
         return items;
       })();
       activeAsr.set(cacheKey, task);
@@ -378,9 +383,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
       const [meta, content] = await Promise.all([metaTask, contentTask]);
       const resolved = content
-        ? resolveVideo(meta, content.pageIndex, content.cid)
-        : resolveVideo(meta, query.pageIndex, query.cid);
-      resolved.video.bvid = query.bvid;
+        ? resolveVideo(query.bvid, meta, content.pageIndex, content.cid)
+        : resolveVideo(query.bvid, meta, query.pageIndex, query.cid);
 
       const [{ chapters, subtitle }, { comments, commentsError }] = await Promise.all([
         content
