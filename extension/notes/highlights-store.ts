@@ -1,3 +1,4 @@
+import { parseVideoKey, type VideoKey } from "../shared/brand.js";
 import {
   decodeVideoStorageBvid,
   detectSiteFromUrl,
@@ -55,7 +56,7 @@ export function resolveHighlightVideoKey(
   bvid?: unknown,
   url?: unknown,
   site?: SiteId | unknown
-): string {
+): VideoKey | "" {
   const cleanBvid = String(bvid || "").trim();
   const rawUrl = String(url || "").trim();
   const ytIdFromUrl = rawUrl ? extractYoutubeVideoId(rawUrl) : "";
@@ -73,16 +74,16 @@ export function resolveHighlightVideoKey(
     return targetId ? encodeVideoStorageBvid("youtube", targetId) : "";
   }
   if (cleanBvid) {
-    return cleanBvid;
+    return parseVideoKey(cleanBvid) ?? "";
   }
   if (!rawUrl) {
     return "";
   }
   try {
     const parsed = new URL(rawUrl);
-    return `${parsed.origin}${parsed.pathname}`;
+    return parseVideoKey(`${parsed.origin}${parsed.pathname}`) ?? "";
   } catch {
-    return rawUrl;
+    return parseVideoKey(rawUrl) ?? "";
   }
 }
 
@@ -113,7 +114,7 @@ function normalizeHighlightItem(raw: unknown): NoteHighlightItem | null {
   };
 }
 
-function inferBucketMeta(videoKey: string): { site: SiteId; bvid: string } {
+function inferBucketMeta(videoKey: VideoKey): { site: SiteId; bvid: string } {
   if (isEncodedYoutubeStorageBvid(videoKey)) {
     return { site: "youtube", bvid: decodeVideoStorageBvid(videoKey) };
   }
@@ -124,7 +125,7 @@ function normalizeLegacyBuckets(raw: unknown): NoteHighlightBucketRecord[] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
   const records: NoteHighlightBucketRecord[] = [];
   for (const [videoKey, bucket] of Object.entries(raw as Record<string, unknown>)) {
-    const key = String(videoKey || "").trim();
+    const key = parseVideoKey(videoKey);
     if (!key || !bucket || typeof bucket !== "object") continue;
     const rec = bucket as Record<string, unknown>;
     const rawItems = Array.isArray(rec.items) ? rec.items : [];
@@ -232,8 +233,8 @@ function normalizeBucketItems(bucket: NoteHighlightBucketRecord | null): NoteHig
     .filter((entry): entry is NoteHighlightItem => entry !== null);
 }
 
-export async function loadVideoHighlights(videoKey: string): Promise<NoteHighlightItem[]> {
-  const key = String(videoKey || "").trim();
+export async function loadVideoHighlights(videoKey: VideoKey | string): Promise<NoteHighlightItem[]> {
+  const key = parseVideoKey(videoKey);
   if (!key) return [];
   const store = resolveActiveSubtitleStore();
   await ensureLegacyHighlightsMigrated(store);
@@ -242,10 +243,10 @@ export async function loadVideoHighlights(videoKey: string): Promise<NoteHighlig
 }
 
 export async function addVideoHighlight(
-  videoKey: string,
+  videoKey: VideoKey | string,
   input: AddNoteHighlightInput
 ): Promise<{ item: NoteHighlightItem | null; added: boolean; items: NoteHighlightItem[] }> {
-  const key = String(videoKey || "").trim();
+  const key = parseVideoKey(videoKey);
   const text = String(input.text || "").trim();
   if (!key || !text) return { item: null, added: false, items: [] };
   const store = resolveActiveSubtitleStore();
@@ -289,10 +290,10 @@ export async function addVideoHighlight(
 }
 
 export async function removeVideoHighlight(
-  videoKey: string,
+  videoKey: VideoKey | string,
   highlightId: string
 ): Promise<{ removed: boolean; items: NoteHighlightItem[] }> {
-  const key = String(videoKey || "").trim();
+  const key = parseVideoKey(videoKey);
   const targetId = String(highlightId || "").trim();
   if (!key || !targetId) return { removed: false, items: [] };
   const store = resolveActiveSubtitleStore();
@@ -318,10 +319,10 @@ export async function removeVideoHighlight(
 }
 
 export async function removeSubtitleIndexHighlights(
-  videoKey: string,
+  videoKey: VideoKey | string,
   subtitleIndex: number
 ): Promise<{ removedCount: number; items: NoteHighlightItem[] }> {
-  const key = String(videoKey || "").trim();
+  const key = parseVideoKey(videoKey);
   if (!key || !Number.isInteger(subtitleIndex) || subtitleIndex < 0) {
     return { removedCount: 0, items: [] };
   }

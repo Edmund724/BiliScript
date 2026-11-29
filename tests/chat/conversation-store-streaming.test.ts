@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import type { OrdinaryConversation } from "../../extension/chat/conversation-types.js";
 import type { CreateConversationStoreDeps, StorageArea } from "../../extension/chat/conversation-store.js";
@@ -28,7 +29,7 @@ function makeConversation(
   }: { contextKey?: string; url?: string; messages?: OrdinaryConversation["messages"] } = {}
 ): SavedConversation {
   return {
-    id,
+    id: mustConversationId(id),
     kind: "chat",
     title: `对话${id}`,
     contextKey,
@@ -229,8 +230,8 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   it("restoreLatest 无匹配（非流式中）：停流回调幂等，当前会话状态清空", async () => {
     const h = makeStreamHarness();
     setSavedConversations([makeConversation("c1", { url: "https://www.bilibili.com/video/BVother" })]);
-    applyConversationIdentity({ id: "c1" });
-    applyConversationIdentity({ meta: { id: "c1", pinnedContext: true, contextKey: "" } });
+    applyConversationIdentity({ id: mustConversationId("c1") });
+    applyConversationIdentity({ meta: { id: mustConversationId("c1"), pinnedContext: true, contextKey: "" } });
     applyConversationIdentity({ history: makeConversation("c1").messages });
 
     const result = await h.store.restoreLatest();
@@ -245,8 +246,8 @@ describe("conversation-store reset 路径在流式中的停流", () => {
   it("restoreLatest 无匹配（防御性流式中）：同样先停流，流结束不复活", async () => {
     const h = makeStreamHarness();
     setSavedConversations([makeConversation("c1", { url: "https://www.bilibili.com/video/BVother" })]);
-    applyConversationIdentity({ id: "c1" });
-    applyConversationIdentity({ meta: { id: "c1", pinnedContext: true, contextKey: "" } });
+    applyConversationIdentity({ id: mustConversationId("c1") });
+    applyConversationIdentity({ meta: { id: mustConversationId("c1"), pinnedContext: true, contextKey: "" } });
     applyConversationIdentity({ history: makeConversation("c1").messages });
     h.startStream("在途问题");
 
@@ -292,14 +293,14 @@ describe("conversation-store reset 路径在流式中的停流", () => {
 describe("store.isCurrent 会话身份守卫", () => {
   it("当前会话命中：id 与 currentConversationId 相等 → true", async () => {
     const { store } = makeStreamHarness();
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
 
     expect(store.isCurrent("c1")).toBe(true);
   });
 
   it("非当前：id 不等（切换/恢复了另一会话）或当前已删（空串）→ false", async () => {
     const { store } = makeStreamHarness();
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
 
     expect(store.isCurrent("c2")).toBe(false);
 
@@ -313,7 +314,7 @@ describe("store.isCurrent 会话身份守卫", () => {
     applyConversationIdentity({ id: "" });
     expect(store.isCurrent("")).toBe(true);
 
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
     expect(store.isCurrent("")).toBe(false);
   });
 });
@@ -359,8 +360,8 @@ describe("chat-runtime 流结束的会话身份校验", () => {
   }
 
   it("finalize：发送后当前会话已删（id 已变）→ 只渲染 DOM，不 push 不 persist", async () => {
-    applyConversationIdentity({ id: "c1" });
-    applyConversationIdentity({ meta: { id: "c1", pinnedContext: true, contextKey: "k1" } });
+    applyConversationIdentity({ id: mustConversationId("c1") });
+    applyConversationIdentity({ meta: { id: mustConversationId("c1"), pinnedContext: true, contextKey: "k1" } });
     chatSessionStateForTests.contextData = { bvid: "BV1abc", url: URL_A, title: "视频A" };
     const { deps, runtime, emit } = makeSendHarness();
 
@@ -380,8 +381,8 @@ describe("chat-runtime 流结束的会话身份校验", () => {
   });
 
   it("stopped：发送后当前会话已删 → 同样不 push 不 persist", async () => {
-    applyConversationIdentity({ id: "c1" });
-    applyConversationIdentity({ meta: { id: "c1", pinnedContext: true, contextKey: "k1" } });
+    applyConversationIdentity({ id: mustConversationId("c1") });
+    applyConversationIdentity({ meta: { id: mustConversationId("c1"), pinnedContext: true, contextKey: "k1" } });
     chatSessionStateForTests.contextData = { bvid: "BV1abc", url: URL_A, title: "视频A" };
     const { deps, runtime, emit } = makeSendHarness();
 
@@ -410,14 +411,14 @@ describe("chat-runtime 流结束的会话身份校验", () => {
   });
 
   it("流式中切换到另一会话（applyById 改 id）→ finalize 不把回答串进新会话", async () => {
-    applyConversationIdentity({ id: "c1" });
-    applyConversationIdentity({ meta: { id: "c1", pinnedContext: true, contextKey: "k1" } });
+    applyConversationIdentity({ id: mustConversationId("c1") });
+    applyConversationIdentity({ meta: { id: mustConversationId("c1"), pinnedContext: true, contextKey: "k1" } });
     chatSessionStateForTests.contextData = { bvid: "BV1abc", url: URL_A, title: "视频A" };
     const { deps, runtime, emit } = makeSendHarness();
 
     await runtime.sendTurn(deps.input.value);
 
-    applyConversationIdentity({ id: "c2" });
+    applyConversationIdentity({ id: mustConversationId("c2") });
     applyConversationIdentity({ history: makeConversation("c2").messages });
 
     emit({ type: "token", data: "回答" });

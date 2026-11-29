@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetModuleState, setupEnvironment } from "../setup.js";
 
 beforeAll(() => {
@@ -430,7 +431,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
 
     const plainHistory: ConversationSummaryInput[] = [
       {
-        id: "c1",
+        id: mustConversationId("c1"),
         kind: "chat",
         title: "普通对话",
         contextKey: "video:BV1test|1",
@@ -445,7 +446,7 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     ];
     const liveHistory: ConversationSummaryInput[] = [
       {
-        id: "c2",
+        id: mustConversationId("c2"),
         kind: "live-text-tool",
         title: "伴看会话",
         contextKey: "video:BV1test|1",

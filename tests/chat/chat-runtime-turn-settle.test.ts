@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { TURN_SETTLE_FALLBACK_MS, type CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
 import type { GateOutcome } from "../../extension/chat/send-gate.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
@@ -541,7 +542,7 @@ describe("W3 现状 characterization（动机证据，非新行为）", () => {
     const { deps, session } = await makeRuntime("原会话的问题");
     const node = assistantNode(deps);
 
-    applyConversationIdentity({ id: "other-conversation", history: [] });
+    applyConversationIdentity({ id: mustConversationId("other-conversation"), history: [] });
     deps.messages.innerHTML = "";
 
     emitMessage(session, { type: "token", data: "脱离后的正文" });

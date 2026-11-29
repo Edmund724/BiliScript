@@ -17,6 +17,7 @@ import {
   isYoutubeCacheEvictedError
 } from "../ai/context-resolver.js";
 import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
+import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";
 import {
@@ -149,7 +150,7 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
 }
 
 export interface ConversationMeta {
-  id: string;
+  id: ConversationId;
   title: string;
   createdAt: number;
   updatedAt: number;
@@ -212,7 +213,7 @@ export interface CreateConversationStoreDeps {
 }
 
 export interface ConversationDeletion {
-  id: string;
+  id: ConversationId;
   undo: () => Promise<void>;
 }
 
@@ -494,12 +495,16 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
   }
 
   async function deleteById(id: string): Promise<ConversationDeletion | null> {
-    const initialIndex = saved().findIndex((item) => item.id === id);
+    const parsedId = parseConversationId(id);
+    if (!parsedId) {
+      return null;
+    }
+    const initialIndex = saved().findIndex((item) => item.id === parsedId);
     if (initialIndex < 0) {
       return null;
     }
-    const fullRecord = await readConversationById(id, storage);
-    const currentIndex = saved().findIndex((item) => item.id === id);
+    const fullRecord = await readConversationById(parsedId, storage);
+    const currentIndex = saved().findIndex((item) => item.id === parsedId);
     if (currentIndex < 0) {
       return null;
     }
@@ -507,15 +512,15 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     if (!summarySnapshot) {
       return null;
     }
-    const wasCurrent = id === chatSessionState.currentConversationId;
+    const wasCurrent = parsedId === chatSessionState.currentConversationId;
     if (wasCurrent) {
       detachCurrent();
     } else {
       applySeq += 1;
     }
-    const next = saved().filter((item) => item.id !== id);
+    const next = saved().filter((item) => item.id !== parsedId);
     commitSaved(next);
-    await deleteConversationEntry(id, {
+    await deleteConversationEntry(parsedId, {
       ...(storage !== undefined ? { storage } : {}),
       ...(clientId ? { clientId } : {})
     });
@@ -527,7 +532,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
 
     let consumed = false;
     return {
-      id,
+      id: parsedId,
       undo: async () => {
         if (consumed) {
           return;
@@ -540,20 +545,20 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
             ...(maxCount !== undefined ? { maxCount } : {}),
             ...(clientId ? { clientId } : {})
           });
-          const prunedSet = new Set(saveRes.prunedIds);
-          const restored = saved().filter((item) => item.id !== id && !prunedSet.has(item.id));
+          const prunedSet = new Set<string>(saveRes.prunedIds);
+          const restored = saved().filter((item) => item.id !== parsedId && !prunedSet.has(item.id));
           const restoredSummary = saveRes.summary ?? summarySnapshot;
-          if (!prunedSet.has(id)) {
+          if (!prunedSet.has(parsedId)) {
             restored.splice(Math.min(currentIndex, restored.length), 0, restoredSummary);
           }
           commitSaved(restored);
           emitChange({});
-          if (wasCurrent && !isLiveTextToolHistoryEntry(fullRecord) && !prunedSet.has(id)) {
+          if (wasCurrent && !isLiveTextToolHistoryEntry(fullRecord) && !prunedSet.has(parsedId)) {
             apply(fullRecord, { resetView: true });
           }
           return;
         }
-        const restored = saved().filter((item) => item.id !== id);
+        const restored = saved().filter((item) => item.id !== parsedId);
         restored.splice(Math.min(currentIndex, restored.length), 0, summarySnapshot);
         commitSaved(restored);
         emitChange({});
@@ -916,11 +921,13 @@ export async function applyConversationSyncSignal(
         : Array.isArray(rawSignal.ids)
           ? rawSignal.ids
           : [];
-      const ids = rawIds.map((id) => String(id || "").trim()).filter(Boolean);
+      const ids = rawIds
+        .map((id) => parseConversationId(id))
+        .filter((id): id is ConversationId => id !== null);
       if (ids.length === 0) {
         return false;
       }
-      const removedSet = new Set(ids);
+      const removedSet = new Set<string>(ids);
       const next = chatSessionState.savedConversations.filter((item) => !removedSet.has(item.id));
       const listChanged = next.length !== chatSessionState.savedConversations.length;
       if (listChanged) {
@@ -941,9 +948,11 @@ export async function applyConversationSyncSignal(
         return false;
       }
       const prunedIds = Array.isArray(rawSignal.prunedIds)
-        ? rawSignal.prunedIds.map((id) => String(id || "").trim()).filter(Boolean)
+        ? rawSignal.prunedIds
+            .map((id) => parseConversationId(id))
+            .filter((id): id is ConversationId => id !== null)
         : [];
-      const prunedSet = new Set(prunedIds);
+      const prunedSet = new Set<string>(prunedIds);
       const prev = chatSessionState.savedConversations;
       const next = patchSavedConversationSummaries(summary, prunedIds);
       const listChanged = !areSavedConversationsEquivalent(prev, next);

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
+import type { ConversationId } from "../../extension/shared/brand.js";
 import type { ChatSessionState } from "../../extension/chat/chat-state.js";
 import type { CreateReaderChatListsDeps } from "../../extension/reader/chat-lists.js";
 
@@ -65,10 +67,10 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("有会话：清空按钮显示，渲染条目，open 点击触发 applyById + 关历史 popover", () => {
     setSavedConversations([
-      { id: "c1", kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] },
-      { id: "c2", kind: "chat", title: "会话二", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
+      { id: mustConversationId("c1"), kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] },
+      { id: mustConversationId("c2"), kind: "chat", title: "会话二", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
     ]);
-    applyConversationIdentity({ id: "c2" });
+    applyConversationIdentity({ id: mustConversationId("c2") });
     const { lists, deps, historyList, historyClearBtn } = makeDeps();
     lists.renderHistoryList();
 
@@ -85,7 +87,7 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("remove 点击：调用 deleteById 回调", async () => {
     setSavedConversations([
-      { id: "c1", kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
+      { id: mustConversationId("c1"), kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
     ]);
     const { lists, deps, historyList } = makeDeps();
     lists.renderHistoryList();
@@ -97,7 +99,7 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("伴看记录展示类别与数量，打开只读详情按需水合不恢复对话或提供伴看动作", async () => {
     const liveFull = {
-      id: "live:BV1test000000:1",
+      id: mustConversationId("live:BV1test000000:1"),
       kind: "live-text-tool" as const,
       title: "伴看视频",
       contextKey: "video:BV1test000000|1",
@@ -135,7 +137,7 @@ describe("renderHistoryList（历史会话）", () => {
       ]
     };
     const loadLiveHistoryById = vi.fn(async () => liveFull);
-    applyConversationIdentity({ id: "ordinary", history: [{ role: "user", content: "普通问题" }] });
+    applyConversationIdentity({ id: mustConversationId("ordinary"), history: [{ role: "user", content: "普通问题" }] });
     setSavedConversations([liveFull]);
     expect("records" in chatSessionState.savedConversations[0]).toBe(false);
     expect(chatSessionState.savedConversations[0]).toMatchObject({ kind: "live-text-tool", recordCount: 2 });
@@ -178,7 +180,7 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("水合返回缺损伴看条目（缺少 records 数组）时安全降级为空列表不崩溃", async () => {
     const liveSummarySeed = {
-      id: "live:BV1broken:1",
+      id: mustConversationId("live:BV1broken:1"),
       kind: "live-text-tool" as const,
       title: "损坏伴看记录",
       contextKey: "video:BV1broken|1",
@@ -207,7 +209,7 @@ describe("renderHistoryList（历史会话）", () => {
 
 describe("历史定位、切换与删除撤销（工单 05）", () => {
   function conversation(id: string) {
-    return { id, kind: "chat" as const, title: `会话 ${id}`, contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] };
+    return { id: mustConversationId(id), kind: "chat" as const, title: `会话 ${id}`, contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] };
   }
 
   function seed(ids = ["c1", "c2", "c3"]) {
@@ -222,7 +224,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
 
   it("当前项有文字徽标与 aria-current，打开时以 nearest 定位", () => {
     seed(["c1", "c2"]);
-    applyConversationIdentity({ id: "c2" });
+    applyConversationIdentity({ id: mustConversationId("c2") });
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
     const scrollIntoView = vi.fn();
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
@@ -254,7 +256,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
       lists.renderHistoryList();
       expect(scrollIntoView).not.toHaveBeenCalled();
 
-      applyConversationIdentity({ id: "c2" });
+      applyConversationIdentity({ id: mustConversationId("c2") });
       lists.renderHistoryList();
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
     } finally {
@@ -408,7 +410,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
 
   it("当前在途会话删除前确认，取消零副作用", async () => {
     seed(["c1"]);
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
     const confirmDeleteCurrent = vi.fn(async () => false);
     const { lists, deps, historyList } = makeDeps({
       isTurnActive: () => true,
@@ -448,9 +450,9 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     seed(["c1", "c2", "c3"]);
     const pending: Array<() => void> = [];
     const undos = new Map<string, ReturnType<typeof vi.fn>>();
-    const deleteById = vi.fn((id: string) => {
+    const deleteById = vi.fn((id: ConversationId) => {
       setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
-      return new Promise<{ id: string; undo: () => Promise<void> }>((resolve) => {
+      return new Promise<{ id: ConversationId; undo: () => Promise<void> }>((resolve) => {
         pending.push(() => {
           const undo = vi.fn(async () => {});
           undos.set(id, undo);
@@ -484,9 +486,9 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     seed(["c1", "c2"]);
     let resolveDeletion: (() => void) | null = null;
     const { lists, historyList } = makeDeps({
-      deleteById: vi.fn((id: string) => {
+      deleteById: vi.fn((id: ConversationId) => {
         setSavedConversations(chatSessionState.savedConversations.filter((item) => item.id !== id));
-        return new Promise<{ id: string; undo: () => Promise<void> }>((resolve) => {
+        return new Promise<{ id: ConversationId; undo: () => Promise<void> }>((resolve) => {
           resolveDeletion = () => resolve({ id, undo: vi.fn(async () => {}) });
         });
       })

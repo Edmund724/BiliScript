@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateConversationStoreDeps, StorageArea } from "../../extension/chat/conversation-store.js";
 import {
   toConversationSummaryItem,
@@ -52,7 +53,7 @@ function makeStore(
 function makeStoredConversation(id: string, bvid: string, cid: string, updatedAt: number): OrdinaryConversation {
   const url = `https://www.bilibili.com/video/${bvid}/`;
   return {
-    id,
+    id: mustConversationId(id),
     kind: "chat",
     title: `视频 ${bvid}`,
     contextKey: `video:${bvid}|${cid}`,
@@ -120,9 +121,9 @@ describe("跨标签页并发会话持久化与外部同步", () => {
       "video:BVA|101"
     );
     applyConversationIdentity({
-      id: "conv-a",
+      id: mustConversationId("conv-a"),
       meta: {
-        id: "conv-a",
+        id: mustConversationId("conv-a"),
         title: "视频 A",
         createdAt: 3000,
         updatedAt: 3000,

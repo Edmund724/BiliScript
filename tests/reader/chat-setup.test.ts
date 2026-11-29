@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
@@ -466,7 +467,7 @@ describe("取消 / 换视频 / 关会话：返回意图作废", () => {
     const [, session] = capturedSetupSession();
 
     const { applyConversationIdentity } = await import("../../extension/chat/chat-state.js");
-    applyConversationIdentity({ id: "conv-other" });
+    applyConversationIdentity({ id: mustConversationId("conv-other") });
     session.onAfterSave();
     await Promise.resolve();
     await Promise.resolve();

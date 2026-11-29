@@ -4,6 +4,7 @@ import { normalizeChatHistoryMaxCount } from "../core/validators.js";
 import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { logWarn } from "../shared/logging.js";
+import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import {
   YOUTUBE_UNIT_CID,
   detectSiteFromUrl,
@@ -49,12 +50,12 @@ interface ConversationSyncSignalBase {
 export interface UpsertConversationSyncSignal extends ConversationSyncSignalBase {
   op: "upsert";
   summary: ConversationSummaryItem;
-  prunedIds?: string[];
+  prunedIds?: ConversationId[];
 }
 
 export interface DeleteConversationSyncSignal extends ConversationSyncSignalBase {
   op: "delete";
-  deletedIds: string[];
+  deletedIds: ConversationId[];
 }
 
 export interface ClearConversationSyncSignal extends ConversationSyncSignalBase {
@@ -469,11 +470,22 @@ function sortSummariesDesc(list: ConversationSummaryItem[]): ConversationSummary
   });
 }
 
+function parseConversationIdList(raw: readonly unknown[]): ConversationId[] {
+  const ids: ConversationId[] = [];
+  for (const item of raw) {
+    const id = parseConversationId(item);
+    if (id) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export function patchSavedConversationSummaries(
   summary: ConversationSummaryItem,
-  prunedIds: readonly string[] = []
+  prunedIds: readonly ConversationId[] = []
 ): ConversationSummaryItem[] {
-  const prunedSet = new Set(prunedIds);
+  const prunedSet = new Set<string>(prunedIds);
   const next = sortSummariesDesc([
     summary,
     ...chatSessionState.savedConversations.filter(
@@ -630,7 +642,7 @@ export async function saveConversationEntry(
 ): Promise<{
   conversation: StoredConversation | null;
   summary: ConversationSummaryItem | null;
-  prunedIds: string[];
+  prunedIds: ConversationId[];
 }> {
   const store = resolveActiveSubtitleStore();
   const targetStorage = resolveDefaultLocalStorage(options.storage);
@@ -660,18 +672,19 @@ export async function saveConversationEntry(
     images,
     ...(resolvedMaxCount !== undefined ? { maxCount: resolvedMaxCount } : {})
   });
+  const prunedIds = parseConversationIdList(res.prunedIds);
   const summary = toConversationSummaryItem(res.summary) ?? toConversationSummaryItem(normalized);
   if (summary) {
-    patchSavedConversationSummaries(summary, res.prunedIds);
+    patchSavedConversationSummaries(summary, prunedIds);
     await emitConversationSyncSignal(targetStorage, {
       op: "upsert",
       originClientId: options.clientId || TAB_CLIENT_ID,
       summary,
-      ...(res.prunedIds.length > 0 ? { prunedIds: res.prunedIds } : {})
+      ...(prunedIds.length > 0 ? { prunedIds } : {})
     });
   }
 
-  return { conversation: normalized, summary, prunedIds: res.prunedIds };
+  return { conversation: normalized, summary, prunedIds };
 }
 
 export async function saveLiveTextToolRecordEntry(
@@ -707,13 +720,13 @@ export async function patchConversationSummaryAnchorEntry(
 }
 
 export async function deleteConversationEntry(
-  id: string,
+  id: ConversationId | string,
   options: { storage?: StorageArea; clientId?: string } = {}
-): Promise<string[]> {
+): Promise<ConversationId[]> {
   const store = resolveActiveSubtitleStore();
   const targetStorage = resolveDefaultLocalStorage(options.storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
-  const cleanId = String(id || "").trim();
+  const cleanId = parseConversationId(id);
   if (!cleanId) {
     return [];
   }
@@ -724,12 +737,12 @@ export async function deleteConversationEntry(
     originClientId: options.clientId || TAB_CLIENT_ID,
     deletedIds: [cleanId]
   });
-  return res.removedIds;
+  return parseConversationIdList(res.removedIds);
 }
 
 export async function clearConversationHistory(
   options: { storage?: StorageArea; clientId?: string } = {}
-): Promise<string[]> {
+): Promise<ConversationId[]> {
   const store = resolveActiveSubtitleStore();
   const targetStorage = resolveDefaultLocalStorage(options.storage);
   await clearLegacyLocalHistoryKey(targetStorage);
@@ -739,7 +752,7 @@ export async function clearConversationHistory(
     op: "clear",
     originClientId: options.clientId || TAB_CLIENT_ID
   });
-  return res.removedIds;
+  return parseConversationIdList(res.removedIds);
 }
 
 export async function pruneConversationHistoryToLimit(
@@ -750,8 +763,9 @@ export async function pruneConversationHistoryToLimit(
   const targetStorage = resolveDefaultLocalStorage(options.storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
   const result = await store.pruneConversationsToLimit(maxCount);
-  if (result.removedIds.length > 0) {
-    const removedSet = new Set(result.removedIds);
+  const removedIds = parseConversationIdList(result.removedIds);
+  if (removedIds.length > 0) {
+    const removedSet = new Set<string>(removedIds);
     const nextMemory = chatSessionState.savedConversations.filter((item) => !removedSet.has(item.id));
     setSavedConversations(nextMemory);
     if (chatSessionState.currentConversationId && removedSet.has(chatSessionState.currentConversationId)) {
@@ -761,7 +775,7 @@ export async function pruneConversationHistoryToLimit(
     await emitConversationSyncSignal(targetStorage, {
       op: "delete",
       originClientId: options.clientId || TAB_CLIENT_ID,
-      deletedIds: result.removedIds
+      deletedIds: removedIds
     });
   }
   return result;

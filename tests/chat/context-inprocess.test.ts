@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 import type { AiContext, HotComment } from "../../extension/ai/types.js";
@@ -512,7 +513,7 @@ describe("pinned 补水身份短路（工单 04）", () => {
     });
     applyConversationIdentity({
       meta: {
-        id: "conv-1",
+        id: mustConversationId("conv-1"),
         title: "测试视频",
         createdAt: 1,
         updatedAt: 1,

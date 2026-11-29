@@ -5,6 +5,7 @@ import {
   type CacheFamilyKeyFields,
   type CacheSaveResult
 } from "../core/cache-lru.js";
+import type { SourceKey } from "../shared/brand.js";
 import {
   YOUTUBE_UNIT_CID,
   isEncodedYoutubeStorageBvid,
@@ -62,7 +63,7 @@ export interface AiArtifactBatchSpec<TValue = unknown> {
 export interface AiArtifactFamilyCoreOptions<TValue> {
   family: AiArtifactFamily;
   payloadField: string;
-  toSourceKey: (subtitleId: unknown, subtitleUrl: unknown, lang: unknown) => string;
+  toSourceKey: (subtitleId: unknown, subtitleUrl: unknown, lang: unknown) => SourceKey | string;
   validate: (value: unknown) => value is TValue;
   logFailure?: (info: { key: string; error: unknown }) => void;
   getStore: () => SubtitleIdbStore;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import {
   NON_VIDEO_CONTEXT_MESSAGE,
   chatSessionState,
@@ -212,9 +213,9 @@ describe("createChatTabDomain 任务级接口行为", () => {
 
     await h.domain.loadContextState({ silent: true });
     applyConversationIdentity({
-      id: "conv-1",
+      id: mustConversationId("conv-1"),
       meta: {
-        id: "conv-1",
+        id: mustConversationId("conv-1"),
         title: "视频甲",
         createdAt: 1,
         updatedAt: 1,
@@ -430,7 +431,7 @@ describe("createChatTabDomain 任务级接口行为", () => {
     await h.domain.loadContextState({ silent: true });
     chatSessionStateForTests.savedConversations = [
       {
-        id: "conv-bili",
+        id: mustConversationId("conv-bili"),
         kind: "chat",
         title: "视频甲",
         createdAt: 1,

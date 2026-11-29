@@ -1,4 +1,10 @@
 import { normalizeSubtitleUrlForCache } from "../bilibili/native-payload.js";
+import {
+  isSourceKey,
+  isTrackKey,
+  type SourceKey,
+  type TrackKey
+} from "../shared/brand.js";
 
 export type TrackIdentity =
   | { kind: "track"; trackId: unknown }
@@ -19,8 +25,12 @@ export function translatedTrackId(targetLang: unknown): string {
   return `${TRANSLATED_VARIANT_ROOT}${String(targetLang || "").trim()}`;
 }
 
-export function trackTranslatedSlotId(sourceKey: unknown, targetLang: unknown): string {
-  return `${String(sourceKey || "").trim()}_${translatedTrackId(targetLang)}`;
+export function trackTranslatedSlotId(sourceKey: unknown, targetLang: unknown): TrackKey {
+  const key = `${String(sourceKey || "").trim()}_${translatedTrackId(targetLang)}`;
+  if (!isTrackKey(key)) {
+    throw new Error("Invalid translated track slot id");
+  }
+  return key;
 }
 
 function trackIdComponent(rawId: unknown): string {
@@ -47,33 +57,44 @@ export function trackIdentity(subtitleId: unknown, subtitleUrl: unknown, lang: u
   return { kind: "lang", lang };
 }
 
-export function subtitleSourceKey(identity: TrackIdentity): string {
+export function subtitleSourceKey(identity: TrackIdentity): SourceKey {
+  let raw: string;
   switch (identity.kind) {
     case "track":
-      return trackIdComponent(identity.trackId);
+      raw = trackIdComponent(identity.trackId);
+      break;
     case "url":
-      return `url_${normalizeSubtitleUrlForCache(identity.url)}`;
+      raw = `url_${normalizeSubtitleUrlForCache(identity.url)}`;
+      break;
     case "lang":
-      return `lang_${String(identity.lang || "").trim().toLowerCase() || "unknown"}`;
+      raw = `lang_${String(identity.lang || "").trim().toLowerCase() || "unknown"}`;
+      break;
     case "asr": {
       const audioTrackSeg = normalizeAsrAudioTrackSegment(identity.audioTrackId);
       const trackSuffix = audioTrackSeg ? `${ASR_AUDIO_TRACK_SUFFIX_PREFIX}${audioTrackSeg}` : "";
-      return trackIdComponent(
+      raw = trackIdComponent(
         `${ASR_VARIANT_ROOT}:${asrSegmentText(identity.providerId)}:${asrSegmentText(identity.model)}:${asrSegmentText(identity.lang)}${trackSuffix}`
       );
+      break;
     }
     case "translated":
-      return trackIdComponent(translatedTrackId(identity.targetLang));
+      raw = trackIdComponent(translatedTrackId(identity.targetLang));
+      break;
     case "track-translated":
-      return trackTranslatedSlotId(identity.sourceKey, identity.targetLang);
+      raw = trackTranslatedSlotId(identity.sourceKey, identity.targetLang);
+      break;
     default: {
       const _exhaustive: never = identity;
       throw new Error(`Unsupported track identity: ${String(_exhaustive)}`);
     }
   }
+  if (!isSourceKey(raw)) {
+    throw new Error(`Invalid subtitle source key: ${raw}`);
+  }
+  return raw;
 }
 
-export function buildSubtitleSourceKey(subtitleId: unknown, subtitleUrl: unknown, lang: unknown): string {
+export function buildSubtitleSourceKey(subtitleId: unknown, subtitleUrl: unknown, lang: unknown): SourceKey {
   return subtitleSourceKey(trackIdentity(subtitleId, subtitleUrl, lang));
 }
 

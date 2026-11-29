@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { mountPlayerChain } from "../helpers/reader-skeleton.js";
 import { callbackStyleSendMessage } from "../helpers/chrome-runtime-host.js";
 import { createMemoryStorageArea, type ChromeHostStorageArea } from "../helpers/memory-storage-area.js";
@@ -1127,7 +1128,7 @@ describe("新建会话风险确认", () => {
     input.value = "不能丢失的草稿";
     pasteImage(input);
     await waitFor(() => imageStrip.querySelectorAll(".chat-image-item").length === 1);
-    applyConversationIdentity({ id: "conv-keep" });
+    applyConversationIdentity({ id: mustConversationId("conv-keep") });
     const messagesBefore = messages.innerHTML;
     const sendMessage = (window.chrome as unknown as { runtime: { sendMessage: Sendstub } }).runtime.sendMessage;
     const messageCallsBefore = sendMessage.mock.calls.length;
@@ -1871,7 +1872,7 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
   function seedSavedConversationForList(id: string, title: string): void {
     setSavedConversations([
       {
-        id,
+        id: mustConversationId(id),
         kind: "chat",
         title,
         contextKey: "",

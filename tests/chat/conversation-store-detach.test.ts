@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type {
   ConversationStore,
   CreateConversationStoreDeps
@@ -23,7 +24,7 @@ interface ConversationOverrides {
 
 function makeConversation(id: string, { contextKey = "", url = URL_A }: ConversationOverrides = {}) {
   return {
-    id,
+    id: mustConversationId(id),
     kind: "chat" as const,
     title: `对话${id}`,
     contextKey,
@@ -111,11 +112,12 @@ function makeOrderLog(deps: StoreDeps, storage: ReturnType<typeof makeStorage>) 
 }
 
 function seedCurrentConversation(id = "c1", overrides: ConversationOverrides = {}) {
+  const convId = mustConversationId(id);
   setSavedConversations([makeConversation(id, overrides)]);
   applyConversationIdentity({
-    id,
+    id: convId,
     meta: {
-      id,
+      id: convId,
       title: `对话${id}`,
       pinnedContext: true,
       contextKey: overrides.contextKey || "",
@@ -364,7 +366,7 @@ describe("公开接口面", () => {
     });
     applyConversationIdentity({
       meta: {
-        id: "conv-1",
+        id: mustConversationId("conv-1"),
         title: "视频A",
         createdAt: 1,
         updatedAt: 1,

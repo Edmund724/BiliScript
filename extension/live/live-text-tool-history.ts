@@ -1,3 +1,8 @@
+import {
+  isConversationId,
+  parseConversationId,
+  type ConversationId
+} from "../shared/brand.js";
 import type {
   LiveTextToolRecord,
   LiveTextToolSource,
@@ -24,7 +29,7 @@ export interface LiveTextToolVideo {
 }
 
 export interface LiveTextToolHistoryEntry {
-  id: string;
+  id: ConversationId;
   kind: typeof LIVE_TEXT_TOOL_HISTORY_KIND;
   title: string;
   contextKey: string;
@@ -164,8 +169,7 @@ export function isLiveTextToolHistoryEntry(value: unknown): value is LiveTextToo
   if (!isPlainRecord(value)) return false;
   return (
     value.kind === LIVE_TEXT_TOOL_HISTORY_KIND &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
+    isConversationId(value.id) &&
     typeof value.title === "string" &&
     typeof value.contextKey === "string" &&
     typeof value.contextTitle === "string" &&
@@ -212,7 +216,8 @@ export function normalizeLiveTextToolHistoryEntry(value: unknown): LiveTextToolH
   const oldest = records[records.length - 1];
   const latest = records[0];
   if (!oldest || !latest) return null;
-  const id = `live:${video.bvid}:${video.cid}`;
+  const id = parseConversationId(`live:${video.bvid}:${video.cid}`);
+  if (!id) return null;
   return {
     id,
     kind: LIVE_TEXT_TOOL_HISTORY_KIND,

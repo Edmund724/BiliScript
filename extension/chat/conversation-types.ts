@@ -7,6 +7,11 @@ import type {
   UserChatMessage
 } from "../ai/types.js";
 import type { LiveTextToolHistoryEntry, LiveTextToolVideo } from "../live/live-text-tool-history.js";
+import {
+  isConversationId,
+  parseConversationId,
+  type ConversationId
+} from "../shared/brand.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 import type { ChatTranscriptMode } from "./protocol.js";
@@ -28,7 +33,7 @@ export type ChatSessionMessage =
   | ChatSessionToolMessage;
 
 export interface OrdinaryConversation {
-  id: string;
+  id: ConversationId;
   kind: "chat";
   title: string;
   contextKey: string;
@@ -44,7 +49,7 @@ export interface OrdinaryConversation {
 }
 
 export interface ConversationSummaryBase {
-  id: string;
+  id: ConversationId;
   title: string;
   contextKey: string;
   contextTitle: string;
@@ -157,7 +162,7 @@ export function isLiveTextToolSummary(value: unknown): value is LiveTextToolSumm
   }
   return (
     value.kind === "live-text-tool" &&
-    typeof value.id === "string" &&
+    isConversationId(value.id) &&
     typeof value.title === "string" &&
     typeof value.contextKey === "string" &&
     typeof value.contextTitle === "string" &&
@@ -181,7 +186,7 @@ export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem
   if (!isPlainObject(raw)) {
     return null;
   }
-  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  const id = parseConversationId(raw.id);
   if (!id) {
     return null;
   }

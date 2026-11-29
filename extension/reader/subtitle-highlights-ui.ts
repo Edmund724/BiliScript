@@ -1,5 +1,6 @@
 import { state } from "../core/state.js";
 import { activeById } from "../shared/active-host.js";
+import type { VideoKey } from "../shared/brand.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
 import {
   loadVideoHighlights,
@@ -13,10 +14,10 @@ import { ids } from "./state.js";
 export const SUBTITLE_HIGHLIGHT_CLASS = "is-note-highlighted";
 export const SUBTITLE_HIGHLIGHT_BADGE_CLASS = "biliscript-reading-note-badge";
 
-let cachedVideoKey = "";
+let cachedVideoKey: VideoKey | "" = "";
 let cachedSubtitleIndexes = new Set<number>();
 
-export function currentHighlightVideoKey(): string {
+export function currentHighlightVideoKey(): VideoKey | "" {
   const url = state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "");
   return resolveHighlightVideoKey(state.clip.bvid, url, state.clip.site);
 }
@@ -86,7 +87,7 @@ export function applySubtitleHighlightsToRange(
   }
 }
 
-export function syncSubtitleHighlightsCache(videoKey: string, items: readonly NoteHighlightItem[]): void {
+export function syncSubtitleHighlightsCache(videoKey: VideoKey | "", items: readonly NoteHighlightItem[]): void {
   cachedVideoKey = videoKey;
   cachedSubtitleIndexes = collectHighlightedSubtitleIndexes(items);
   applySubtitleHighlightsToList();
@@ -119,6 +120,6 @@ export async function removeSubtitleItemHighlight(itemIndex: number): Promise<bo
   return result.removedCount > 0;
 }
 
-export function getCachedHighlightVideoKey(): string {
+export function getCachedHighlightVideoKey(): VideoKey | "" {
   return cachedVideoKey;
 }

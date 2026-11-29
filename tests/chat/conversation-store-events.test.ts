@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import type { CreateConversationStoreDeps } from "../../extension/chat/conversation-store.js";
 
 let createConversationStore: typeof import("../../extension/chat/conversation-store.js").createConversationStore;
@@ -21,7 +22,7 @@ interface ConversationOverrides {
 
 function makeConversation(id: string, { contextKey = "", url = URL_A, pageIndex }: ConversationOverrides = {}) {
   return {
-    id,
+    id: mustConversationId(id),
     kind: "chat" as const,
     title: `对话${id}`,
     contextKey,
@@ -98,7 +99,7 @@ interface PinnedMetaOverrides {
 
 function makePinnedMeta(overrides: PinnedMetaOverrides = {}) {
   return {
-    id: "conv-1",
+    id: mustConversationId("conv-1"),
     title: "视频A",
     createdAt: 1,
     updatedAt: 1,
@@ -274,7 +275,7 @@ describe("restoreLatest / applyById 的 change 时序", () => {
     const { store, deps } = makeHarness();
     const log = makeOrderLog(deps);
     setSavedConversations([makeConversation("c1", { url: "https://www.bilibili.com/video/BVother" })]);
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
 
     const result = await store.restoreLatest();
 
@@ -351,7 +352,7 @@ describe("deleteById / clearAll 的断流与 change 时序", () => {
     const { store, deps } = makeHarness();
     makeOrderLog(deps);
     setSavedConversations([makeConversation("c1"), makeConversation("c2")]);
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
 
     await store.deleteById("c2");
 
@@ -527,7 +528,7 @@ describe("删除撤销的存储、顺序与当前身份（工单 05）", () => {
     const { store, storage } = makeHarness();
     const conversations = [makeConversation("c1"), makeConversation("c2"), makeConversation("c3")];
     setSavedConversations(conversations);
-    applyConversationIdentity({ id: "c1" });
+    applyConversationIdentity({ id: mustConversationId("c1") });
     await storage.set({ biliscript_ai_conversations_v1: conversations });
     storage.set.mockClear();
 

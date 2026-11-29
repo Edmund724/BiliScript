@@ -1,5 +1,10 @@
 import { extractBvid, extractPageIndexFromUrl, extractVideoId } from "../bilibili/video-id-shared.js";
 import {
+  isConversationId,
+  parseConversationId,
+  type ConversationId
+} from "../shared/brand.js";
+import {
   YOUTUBE_UNIT_CID,
   decodeVideoStorageBvid,
   detectSiteFromUrl,
@@ -219,7 +224,7 @@ export function normalizeConversations(
             })
             .filter((msg: ChatSessionMessage | null): msg is ChatSessionMessage => msg !== null)
         : [];
-      const id = String(item?.id || "").trim();
+      const id = parseConversationId(item?.id);
       if (!id || !messages.length) {
         return null;
       }
@@ -381,8 +386,12 @@ function extractConversationPageSuffix(
   return pageIndex > 1 ? `-P${pageIndex}` : "";
 }
 
-export function generateConversationId(): string {
-  return `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+export function generateConversationId(): ConversationId {
+  const id = `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  if (!isConversationId(id)) {
+    throw new Error("Invalid generated conversation id");
+  }
+  return id;
 }
 
 export function formatConversationTimestamp(value: unknown): string {

@@ -2,6 +2,7 @@ import type { AiContext } from "../ai/types.js";
 import { buildContextKey } from "../ai/conversation.js";
 import type { ThinkingLevelValue } from "../ai/thinking-levels.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
+import type { ConversationId } from "../shared/brand.js";
 import {
   toConversationSummaryItem,
   type ChatSessionMessage,
@@ -31,7 +32,7 @@ export interface ChatSessionProvider {
 }
 
 export interface CurrentConversationMeta {
-  id?: string;
+  id?: ConversationId;
   title?: string;
   createdAt?: number;
   updatedAt?: number;
@@ -49,7 +50,7 @@ export interface CurrentConversationMeta {
 type ChatSessionGuardedState = {
   chatHistory: ChatSessionMessage[];
   savedConversations: ChatSessionSavedConversation[];
-  currentConversationId: string;
+  currentConversationId: ConversationId | "";
   currentConversationMeta: CurrentConversationMeta | null;
 };
 
@@ -114,7 +115,7 @@ export const chatSessionState: ChatSessionState = chatSessionStateMutable;
 export const chatSessionStateForTests = chatSessionStateMutable;
 
 export interface ConversationIdentityInput {
-  id?: string;
+  id?: ConversationId | "";
   meta?: CurrentConversationMeta | null;
   history?: ChatSessionMessage[];
 }
@@ -145,7 +146,7 @@ export function clearConversationIdentity(): void {
   applyConversationIdentity({ id: "", meta: null });
 }
 
-export function ensureConversationId(id: string): void {
+export function ensureConversationId(id: ConversationId): void {
   if (chatSessionStateMutable.currentConversationId) {
     return;
   }

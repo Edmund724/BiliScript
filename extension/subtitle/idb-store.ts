@@ -1,6 +1,15 @@
 import type { SubtitleBodyItem, SubtitleWord } from "../shared/video-dto.js";
 import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
 import {
+  isTrackKey,
+  isVideoKey,
+  parseConversationId,
+  parseVideoKey,
+  type ConversationId,
+  type TrackKey,
+  type VideoKey
+} from "../shared/brand.js";
+import {
   LIVE_TEXT_TOOL_HISTORY_KIND,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
   normalizeLiveTextToolHistoryEntry,
@@ -367,7 +376,7 @@ export interface VideoCacheLimitUpdateResult {
 }
 
 export interface ConversationMetaRecord {
-  id: string;
+  id: ConversationId;
   kind: "chat" | "live-text-tool";
   contextKey: string;
   site?: SiteId;
@@ -399,8 +408,8 @@ export interface ConversationSummaryAnchor {
 }
 
 export type ConversationMessagesRecord =
-  | { id: string; kind: "chat"; messages: unknown[]; summaryAnchor?: ConversationSummaryAnchor; updatedAt: number }
-  | { id: string; kind: "live-text-tool"; records: unknown[]; updatedAt: number };
+  | { id: ConversationId; kind: "chat"; messages: unknown[]; summaryAnchor?: ConversationSummaryAnchor; updatedAt: number }
+  | { id: ConversationId; kind: "live-text-tool"; records: unknown[]; updatedAt: number };
 
 export interface PersistedConversationRecord {
   id: string;
@@ -471,7 +480,7 @@ export interface NoteHighlightRecordItem {
 }
 
 export interface NoteHighlightBucketRecord {
-  videoKey: string;
+  videoKey: VideoKey;
   site: SiteId;
   bvid: string;
   updatedAt: number;
@@ -567,25 +576,38 @@ const DEFAULT_MEMORY_BACKING_SYMBOL: typeof DEFAULT_MEMORY_BACKING_KEY = Symbol.
   "biliscript.defaultSubtitleIdbMemoryBacking"
 ) as typeof DEFAULT_MEMORY_BACKING_KEY;
 
-export function buildSubtitlePageId(bvid: string, cid: string, site?: SiteId): string {
+export function buildSubtitlePageId(bvid: string, cid: string, site?: SiteId): VideoKey | "" {
   const resolved = resolveVideoStorageIdentity(bvid, cid, site);
-  return resolved.bvid && resolved.cid ? `${resolved.bvid}:${resolved.cid}` : "";
+  const pageId = resolved.bvid && resolved.cid ? `${resolved.bvid}:${resolved.cid}` : "";
+  return isVideoKey(pageId) ? pageId : "";
 }
 
-export function buildSubtitleTrackId(pageId: string, tier: SubtitleTrackTier, trackKey: string): string {
-  return `${pageId}::${tier}::${trackKey}`;
+export function buildSubtitleTrackId(pageId: string, tier: SubtitleTrackTier, trackKey: string): TrackKey {
+  const trackId = `${pageId}::${tier}::${trackKey}`;
+  if (!isTrackKey(trackId)) {
+    throw new Error("Invalid subtitle track id");
+  }
+  return trackId;
 }
 
-export function buildSegmentedTrackMapKey(trackKey: string, segmentationSig: string): string {
-  return `${String(trackKey || "").trim()}:${String(segmentationSig || "").trim()}`;
+export function buildSegmentedTrackMapKey(trackKey: string, segmentationSig: string): TrackKey {
+  const key = `${String(trackKey || "").trim()}:${String(segmentationSig || "").trim()}`;
+  if (!isTrackKey(key)) {
+    throw new Error("Invalid segmented track map key");
+  }
+  return key;
 }
 
 export function buildTranslatedTrackMapKey(
   sourceTrackKey: string,
   targetLang: string,
   translationSig: string
-): string {
-  return `${String(sourceTrackKey || "").trim()}->${String(targetLang || "").trim()}:${String(translationSig || "").trim()}`;
+): TrackKey {
+  const key = `${String(sourceTrackKey || "").trim()}->${String(targetLang || "").trim()}:${String(translationSig || "").trim()}`;
+  if (!isTrackKey(key)) {
+    throw new Error("Invalid translated track map key");
+  }
+  return key;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -1068,7 +1090,7 @@ const KNOWN_CONVERSATION_META_KEYS = new Set([
 
 function normalizeConversationMetaRecord(raw: unknown): ConversationMetaRecord | null {
   if (!isPlainObject(raw)) return null;
-  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  const id = parseConversationId(raw.id);
   if (!id || (raw.kind !== "chat" && raw.kind !== "live-text-tool")) return null;
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -1103,7 +1125,7 @@ function normalizeConversationMetaRecord(raw: unknown): ConversationMetaRecord |
 
 function normalizeConversationMessagesRecord(raw: unknown): ConversationMessagesRecord | null {
   if (!isPlainObject(raw)) return null;
-  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  const id = parseConversationId(raw.id);
   if (!id || !isFiniteNumber(raw.updatedAt)) return null;
   if (raw.kind === "live-text-tool") {
     if (!Array.isArray(raw.records)) return null;
@@ -1146,7 +1168,7 @@ function splitConversationRecord(
 ): { meta: ConversationMetaRecord; body: ConversationMessagesRecord } | null {
   if (!isPlainObject(raw)) return null;
   const src = cloneValue(raw);
-  const id = typeof src.id === "string" ? src.id.trim() : "";
+  const id = parseConversationId(src.id);
   if (!id) return null;
   const createdAt = Number.isFinite(Number(src.createdAt)) ? Number(src.createdAt) : 0;
   const updatedAt = Number.isFinite(Number(src.updatedAt)) ? Number(src.updatedAt) : createdAt;
@@ -1258,7 +1280,7 @@ function isNoteHighlightRecordItem(value: unknown): value is NoteHighlightRecord
 
 function normalizeNoteHighlightBucket(raw: unknown): NoteHighlightBucketRecord | null {
   if (!isPlainObject(raw)) return null;
-  const videoKey = typeof raw.videoKey === "string" ? raw.videoKey.trim() : "";
+  const videoKey = parseVideoKey(raw.videoKey);
   if (!videoKey) return null;
   return {
     videoKey,

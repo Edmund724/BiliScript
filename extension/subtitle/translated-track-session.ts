@@ -27,6 +27,12 @@ import { acceptSecondarySubtitle } from "./commit.js";
 import { classifySubtitleTrack, findTrackByRef, toCanonicalTargetLangBcp47 } from "./selection.js";
 import type { SubtitleTrackOrigin, SubtitleWord } from "../shared/video-dto.js";
 import {
+  isSourceKey,
+  isTrackKey,
+  type SourceKey,
+  type TrackKey
+} from "../shared/brand.js";
+import {
   buildSubtitleSourceKey,
   trackTranslatedSlotId,
   translatedTrackId,
@@ -236,8 +242,8 @@ export interface HydrateTranslatedTrackResult {
 }
 
 export interface TranslatedTrackSession {
-  readonly slotId: string;
-  readonly sourceKey: string;
+  readonly slotId: TrackKey;
+  readonly sourceKey: SourceKey;
   readonly canonicalTargetLang: string;
   readonly legacyCacheKey: string;
   readonly protocolMode: TranslationProtocolMode;
@@ -384,12 +390,20 @@ export function createTranslatedTrackSession(
   const selectedLang = String(source.selectedSubtitleLang || "").trim();
   const trackLan = source.isAsrSource ? "asr-zh" : String(source.trackLan || "").trim();
 
-  const sourceKey = source.isAsrSource
+  const rawSourceKey: string = source.isAsrSource
     ? "asr"
     : buildSubtitleSourceKey(selectedId, selectedUrl, selectedLang);
-  const slotId = source.isAsrSource
+  if (!isSourceKey(rawSourceKey)) {
+    throw new Error("Invalid translated track source key");
+  }
+  const sourceKey: SourceKey = rawSourceKey;
+  const rawSlotId: string = source.isAsrSource
     ? translatedTrackId(targetLang)
     : trackTranslatedSlotId(sourceKey, canonicalTargetLang);
+  if (!isTrackKey(rawSlotId)) {
+    throw new Error("Invalid translated track slot id");
+  }
+  const slotId: TrackKey = rawSlotId;
   const cacheIdentity: TrackIdentity = source.isAsrSource
     ? { kind: "translated", targetLang }
     : { kind: "track-translated", sourceKey, targetLang: canonicalTargetLang };

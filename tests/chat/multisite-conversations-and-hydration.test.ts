@@ -126,6 +126,7 @@ import {
   resolveVideoStorageKey
 } from "../../extension/shared/site.js";
 import { createMemoryStorageArea } from "../helpers/memory-storage-area.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 
 function makeMemoryStorage(): StorageArea & {
   data: Map<string, unknown>;
@@ -153,7 +154,7 @@ function makeYoutubeConversation(
 ): OrdinaryConversation {
   const url = `https://www.youtube.com/watch?v=${videoId}`;
   return {
-    id,
+    id: mustConversationId(id),
     title: `YT Video ${id}`,
     contextKey: `video:youtube:${videoId}`,
     contextTitle: `YT Video ${id}`,
@@ -195,7 +196,7 @@ function makeBilibiliConversation(
 ): OrdinaryConversation {
   const url = `https://www.bilibili.com/video/${bvid}/`;
   return {
-    id,
+    id: mustConversationId(id),
     title: `Bili Video ${id}`,
     contextKey: `video:${bvid}|${cid}`,
     contextTitle: `Bili Video ${id}`,
@@ -499,9 +500,9 @@ describe("历史列表站点徽标与阅读模式能力门控", () => {
       isVideoContext: true
     });
     applyConversationIdentity({
-      id: "c-bili",
+      id: mustConversationId("c-bili"),
       meta: {
-        id: "c-bili",
+        id: mustConversationId("c-bili"),
         title: "Bili Video c-bili",
         createdAt: 1_000,
         updatedAt: 3_000,

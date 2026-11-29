@@ -19,6 +19,7 @@ import { ids } from "../../extension/reader/state.js";
 import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
 import { formatCacheBytes } from "../../extension/ui/settings/data-retention-settings.js";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 
 function makeMemoryStorage(initial: Record<string, unknown> = {}): StorageArea & {
@@ -48,7 +49,7 @@ function makeMemoryStorage(initial: Record<string, unknown> = {}): StorageArea &
 
 function makeConversation(id: string, updatedAt: number) {
   return {
-    id,
+    id: mustConversationId(id),
     kind: "chat" as const,
     title: `对话 ${id}`,
     contextKey: `video:BV1${id}|100`,

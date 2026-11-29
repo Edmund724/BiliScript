@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import {
   CONVERSATIONS_V1_MIGRATED_META_KEY,
   createSubtitleIdbStore,
@@ -664,7 +665,7 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
       op: "delete",
       originClientId: "tab-a",
       seq: 99,
-      deletedIds: ["c1"]
+      deletedIds: [mustConversationId("c1")]
     };
     const deleted = await applyConversationSyncSignal(deleteSignal, {
       storage,

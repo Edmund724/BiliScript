@@ -17,6 +17,7 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../extension/subtitle/store-client.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { isLiveTextToolHistoryEntry } from "../../extension/live/live-text-tool-history.js";
 import type { ConversationSummaryAnchor } from "../../extension/ai/types.js";
 
@@ -149,9 +150,9 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
       { id: `m${idx * 2 + 2}`, role: "assistant" as const, content: `回答 ${idx + 1}` }
     ]).flat();
     applyConversationIdentity({
-      id: "conv-12",
+      id: mustConversationId("conv-12"),
       meta: {
-        id: "conv-12",
+        id: mustConversationId("conv-12"),
         title: "测试视频",
         createdAt: 1000,
         updatedAt: 2000,
@@ -315,9 +316,9 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
     };
 
     applyConversationIdentity({
-      id: "conv-roll",
+      id: mustConversationId("conv-roll"),
       meta: {
-        id: "conv-roll",
+        id: mustConversationId("conv-roll"),
         title: "回滚测试",
         createdAt: 1000,
         updatedAt: 2000,
@@ -447,9 +448,9 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
       { role: "assistant" as const, content: `A${idx + 1}` }
     ]).flat();
     applyConversationIdentity({
-      id: "conv-silent",
+      id: mustConversationId("conv-silent"),
       meta: {
-        id: "conv-silent",
+        id: mustConversationId("conv-silent"),
         title: "静默失败",
         createdAt: 1000,
         updatedAt: 2000,

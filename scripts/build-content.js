@@ -540,6 +540,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "core/runtime.ts", mutable: false },
   { source: "core/version.ts", mutable: false },
   { source: "reader/presentation-fields.ts", mutable: false },
+  { source: "shared/brand.ts", mutable: false },
   { source: "shared/dom-ids.ts", mutable: false },
   { source: "shared/error-helpers.ts", mutable: false },
   { source: "shared/site.ts", mutable: false },

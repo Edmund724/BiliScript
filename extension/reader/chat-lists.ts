@@ -4,6 +4,7 @@ import {
   formatConversationTimestamp,
   buildConversationTitleDisplay
 } from "../ai/conversation.js";
+import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { chatSessionState } from "../chat/chat-state.js";
@@ -19,14 +20,14 @@ import type { ConversationDeletion } from "../chat/conversation-store.js";
 export interface CreateReaderChatListsDeps {
   historyList: HTMLElement;
   historyClearBtn: HTMLButtonElement | null;
-  applyById: (id: string) => Promise<boolean | void> | boolean | void;
-  deleteById: (id: string) => Promise<ConversationDeletion | null>;
+  applyById: (id: ConversationId) => Promise<boolean | void> | boolean | void;
+  deleteById: (id: ConversationId) => Promise<ConversationDeletion | null>;
   isTurnActive: () => boolean;
   confirmDeleteCurrent: (message: string) => boolean | Promise<boolean>;
   startNewConversation: () => Promise<boolean> | boolean;
   hideHistoryPopover: () => void;
   settleTurn?: () => Promise<void> | undefined;
-  loadLiveHistoryById?: (id: string) => Promise<LiveTextToolHistoryEntry | null>;
+  loadLiveHistoryById?: (id: ConversationId) => Promise<LiveTextToolHistoryEntry | null>;
 }
 
 export interface ReaderChatLists {
@@ -67,17 +68,17 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     return site === "youtube" ? "YouTube" : "B 站";
   }
 
-  let openLiveHistoryId: string | null = null;
+  let openLiveHistoryId: ConversationId | null = null;
   let openLiveHistoryRecords: LiveTextToolRecord[] | null = null;
   let liveDetailSeq = 0;
   let liveHistoryReturnScrollTop = 0;
-  let pendingSwitchId: string | null = null;
+  let pendingSwitchId: ConversationId | null = null;
   let switchSeq = 0;
-  let pendingDeletion: { id: string; undo: () => Promise<void>; timer: number } | null = null;
+  let pendingDeletion: { id: ConversationId; undo: () => Promise<void>; timer: number } | null = null;
   let deletionSeq = 0;
-  let lastCurrentId = "";
+  let lastCurrentId: ConversationId | "" = "";
 
-  function focusHistoryOpen(id: string): void {
+  function focusHistoryOpen(id: ConversationId): void {
     historyList.querySelectorAll<HTMLButtonElement>(".chat-history-open").forEach((button) => {
       if (button.dataset.id === id) button.focus({ preventScroll: true });
     });
@@ -142,7 +143,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     renderHistoryList();
   }
 
-  function openConversation(id: string): void {
+  function openConversation(id: ConversationId): void {
     if (pendingSwitchId) {
       return;
     }
@@ -242,7 +243,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     switching.then(completeSwitch, abortSwitch);
   }
 
-  async function deleteConversation(id: string): Promise<void> {
+  async function deleteConversation(id: ConversationId): Promise<void> {
     if (pendingSwitchId) {
       return;
     }
@@ -289,13 +290,19 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       item.addEventListener("click", (event) => {
         if (isElementNode(event.target) && event.target.closest(".chat-history-remove")) return;
         event.stopPropagation();
-        openConversation(String(item.dataset.id || ""));
+        const id = parseConversationId(item.dataset.id);
+        if (id) {
+          openConversation(id);
+        }
       });
     });
     historyList.querySelectorAll(".chat-history-remove").forEach((button) => {
       button.addEventListener("click", (event) => {
         event.stopPropagation();
-        void deleteConversation(String((button as HTMLElement).dataset.id || ""));
+        const id = parseConversationId((button as HTMLElement).dataset.id);
+        if (id) {
+          void deleteConversation(id);
+        }
       });
     });
     historyList.querySelector<HTMLButtonElement>(".chat-history-undo-button")?.addEventListener("click", async (event) => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { normalizeConversations } from "../../extension/ai/conversation.js";
 import { renderMarkdown } from "../../extension/ui/markdown.js";
 import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
@@ -161,7 +162,8 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
         { role: "user", content: "问" },
         { role: "assistant", content: "", thinking: "深度思考", stopped: true }
       );
-      applyConversationIdentity({ id: "conv-test", meta: { id: "conv-test", title: "测试" } });
+      const convId = mustConversationId("conv-test");
+      applyConversationIdentity({ id: convId, meta: { id: convId, title: "测试" } });
 
       const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
       await store.persistCurrent();

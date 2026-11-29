@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 import type { ChatPortMessage, CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
 import { linkifyNoteTimestamps } from "../../extension/notes/template.js";
@@ -502,7 +503,7 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
     expect(Object.keys(assistantMsg)).toEqual(["role", "content"]);
     expect(syncSet).not.toHaveBeenCalled();
 
-    applyConversationIdentity({ id: "conv-other", meta: null, history: [] });
+    applyConversationIdentity({ id: mustConversationId("conv-other"), meta: null, history: [] });
     expect(getMessageFrames(assistantMsg)).toEqual([]);
     expect(getIndexFrames(assistantIndex)).toEqual([]);
     expect(getLatestFrames()).toEqual([]);

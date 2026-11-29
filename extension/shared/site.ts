@@ -1,9 +1,9 @@
+import { isVideoKey, isYoutubeVideoId, type VideoKey } from "./brand.js";
+
 export type SiteId = "bilibili" | "youtube";
 
 export const YOUTUBE_UNIT_CID = "yt" as const;
 export const YOUTUBE_STORAGE_KEY_PREFIX = "yt~" as const;
-
-const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 export interface SiteCapabilities {
   readonly supportsAsr: boolean;
@@ -90,7 +90,7 @@ export function extractYoutubeVideoId(url?: unknown): string {
       return "";
     }
     const videoId = parsed.searchParams.get("v") || "";
-    return YOUTUBE_VIDEO_ID_RE.test(videoId) ? videoId : "";
+    return isYoutubeVideoId(videoId) ? videoId : "";
   } catch {
     return "";
   }
@@ -136,9 +136,9 @@ export function isEncodedYoutubeStorageBvid(value: unknown): boolean {
   return typeof value === "string" && value.startsWith(YOUTUBE_STORAGE_KEY_PREFIX);
 }
 
-export function encodeVideoStorageBvid(site: SiteId | unknown, rawVideoId: string): string {
+export function encodeVideoStorageBvid(site: SiteId | unknown, rawVideoId: string): VideoKey | "" {
   const raw = String(rawVideoId ?? "").trim();
-  if (!raw) {
+  if (!isVideoKey(raw)) {
     return "";
   }
   if (normalizeSiteId(site) !== "youtube") {
@@ -147,7 +147,8 @@ export function encodeVideoStorageBvid(site: SiteId | unknown, rawVideoId: strin
   if (isEncodedYoutubeStorageBvid(raw)) {
     return raw;
   }
-  return `${YOUTUBE_STORAGE_KEY_PREFIX}${raw.replace(/~/g, "~t").replace(/_/g, "~u")}`;
+  const encoded = `${YOUTUBE_STORAGE_KEY_PREFIX}${raw.replace(/~/g, "~t").replace(/_/g, "~u")}`;
+  return isVideoKey(encoded) ? encoded : "";
 }
 
 export function decodeVideoStorageBvid(storedBvid: string): string {
@@ -162,7 +163,7 @@ export function decodeVideoStorageBvid(storedBvid: string): string {
 
 export interface VideoStorageKey {
   site: SiteId;
-  bvid: string;
+  bvid: VideoKey | "";
   cid: string;
 }
 
