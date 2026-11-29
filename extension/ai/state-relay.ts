@@ -88,6 +88,10 @@ export interface MergedRelayResult {
   finalStateCard: StateRelayCard | null;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function clampText(value: unknown, maxLen: number): string {
   return truncateWithEllipsis(value, maxLen, { singleLine: true });
 }
@@ -186,10 +190,11 @@ export function buildRelayWindows(
 
       if (chunk.length > 0) {
         const crossedTarget = line.from >= targetEndSec && (line.from - windowStartSec >= minSec || targetEndSec < totalEndSec);
+        const lastFrom = prevFrom;
         const crossedChapter =
-          prevFrom !== null &&
+          lastFrom !== null &&
           line.from - windowStartSec >= minSec &&
-          chapterStarts.some((s) => prevFrom! < s && line.from >= s && Math.abs(s - targetEndSec) <= 120);
+          chapterStarts.some((s) => lastFrom < s && line.from >= s && Math.abs(s - targetEndSec) <= 120);
         if (crossedTarget || crossedChapter) {
           break;
         }
@@ -423,8 +428,8 @@ function parseStringArray(value: unknown, maxItems: number, maxItemLen: number):
     rawList = value;
   } else if (typeof value === "string") {
     rawList = value.split(/[,，、;；/|]+/);
-  } else if (value && typeof value === "object") {
-    rawList = Object.entries(value as Record<string, unknown>).map(([k, v]) =>
+  } else if (isPlainObject(value)) {
+    rawList = Object.entries(value).map(([k, v]) =>
       v && String(v).trim() && String(v).trim() !== k ? `${k}(${String(v).trim()})` : k
     );
   }
@@ -457,13 +462,12 @@ export function backfillQuoteFromL0(
   rawQuote: unknown,
   bounds?: { minLineNumber?: number; maxLineNumber?: number; minSeconds?: number; maxSeconds?: number }
 ): L1QuoteRef | null {
-  if (!Array.isArray(allLines) || allLines.length === 0 || !rawQuote || typeof rawQuote !== "object") {
+  if (!Array.isArray(allLines) || allLines.length === 0 || !isPlainObject(rawQuote)) {
     return null;
   }
-  const raw = rawQuote as Record<string, unknown>;
-  const hintText = clampText(raw.hint ?? raw.quote ?? raw.content ?? raw.text ?? "", 300);
-  const timestampSec = parseSecondsField(raw, ["timestampSeconds", "from", "startSeconds", "timestamp"]);
-  const range = parseLineRangeFromRaw(raw);
+  const hintText = clampText(rawQuote.hint ?? rawQuote.quote ?? rawQuote.content ?? rawQuote.text ?? "", 300);
+  const timestampSec = parseSecondsField(rawQuote, ["timestampSeconds", "from", "startSeconds", "timestamp"]);
+  const range = parseLineRangeFromRaw(rawQuote);
 
   const minIdx =
     bounds?.minLineNumber !== undefined
@@ -597,19 +601,52 @@ export function backfillQuoteFromL0(
   };
 }
 
-function resolveCardInput(rawSource: Record<string, unknown>): Record<string, unknown> | null {
+interface ParsedRawStateCard {
+  rollingSummary: string;
+  rawEntities: string[];
+  openThreads: string[];
+  activeTopic?: RelayActiveTopic;
+}
+
+function parseRawStateCard(
+  rawSource: Record<string, unknown>,
+  window: StateRelayWindow
+): ParsedRawStateCard | null {
   const candidates = [
     rawSource.nextStateCard,
     rawSource.stateCard,
     rawSource.state,
     rawSource.relayCard
   ];
-  for (const cand of candidates) {
-    if (cand && typeof cand === "object" && !Array.isArray(cand)) {
-      return cand as Record<string, unknown>;
-    }
+  const rawCard = candidates.find(isPlainObject) ?? null;
+  if (!rawCard) {
+    return null;
   }
-  return null;
+  const rollingSummary = clampText(
+    rawCard.rollingSummary ??
+      rawCard.coreThesis ??
+      rawCard.mainline ??
+      rawCard.summary ??
+      "",
+    STATE_CARD_SUMMARY_MAX_CHARS
+  );
+  const rawEntities = parseStringArray(
+    rawCard.confirmedEntities ?? rawCard.entities ?? rawCard.terms ?? rawCard.terminology,
+    STATE_CARD_MAX_ENTITIES,
+    20
+  );
+  const openThreads = parseStringArray(
+    rawCard.openThreads ?? rawCard.suspense ?? rawCard.unresolved,
+    STATE_CARD_MAX_THREADS,
+    32
+  );
+  const activeTopic = normalizeActiveTopic(rawCard.activeTopic, window.fromSeconds, window.toSeconds);
+  return {
+    rollingSummary,
+    rawEntities,
+    openThreads,
+    ...(activeTopic ? { activeTopic } : {})
+  };
 }
 
 function mergeUniqueBounded(
@@ -646,15 +683,14 @@ function normalizeActiveTopic(
     const title = clampText(rawTopic, 24);
     return title ? { title, from: windowFromSeconds } : undefined;
   }
-  if (typeof rawTopic === "object") {
-    const obj = rawTopic as Record<string, unknown>;
-    const title = clampText(obj.title ?? obj.topic ?? "", 24);
+  if (isPlainObject(rawTopic)) {
+    const title = clampText(rawTopic.title ?? rawTopic.topic ?? "", 24);
     if (!title) {
       return undefined;
     }
     const from =
-      parseSecondsField(obj, ["from", "timestampSeconds", "timestamp"]) ?? windowFromSeconds;
-    const thesisDraft = clampText(obj.thesisDraft ?? obj.summary ?? obj.thesis ?? "", 40);
+      parseSecondsField(rawTopic, ["from", "timestampSeconds", "timestamp"]) ?? windowFromSeconds;
+    const thesisDraft = clampText(rawTopic.thesisDraft ?? rawTopic.summary ?? rawTopic.thesis ?? "", 40);
     return {
       title,
       from: Math.max(0, Math.min(from, windowToSeconds)),
@@ -665,7 +701,7 @@ function normalizeActiveTopic(
 }
 
 function buildNextStateCard(
-  rawCard: Record<string, unknown> | null,
+  parsedCard: ParsedRawStateCard | null,
   previousCard: StateRelayCard | null,
   window: StateRelayWindow,
   windowChapters: readonly L1ChapterNode[],
@@ -677,21 +713,11 @@ function buildNextStateCard(
   const prevTitles = previousCard?.recentChapterTitles ?? [];
 
   const rollingSummary = clampText(
-    rawCard?.rollingSummary ??
-      rawCard?.coreThesis ??
-      rawCard?.mainline ??
-      rawCard?.summary ??
-      fallbackSummary ??
-      previousCard?.rollingSummary ??
-      "",
+    parsedCard?.rollingSummary || fallbackSummary || previousCard?.rollingSummary || "",
     STATE_CARD_SUMMARY_MAX_CHARS
   );
 
-  const rawEntities = parseStringArray(
-    rawCard?.confirmedEntities ?? rawCard?.entities ?? rawCard?.terms ?? rawCard?.terminology,
-    STATE_CARD_MAX_ENTITIES,
-    20
-  );
+  const rawEntities = parsedCard?.rawEntities ?? [];
   const chapterEntities = windowChapters.flatMap((c) => c.keyEntities);
   const confirmedEntities = mergeUniqueBounded(
     prevEntities,
@@ -700,22 +726,14 @@ function buildNextStateCard(
     20
   );
 
-  const openThreads = rawCard
-    ? parseStringArray(
-        rawCard.openThreads ?? rawCard.suspense ?? rawCard.unresolved,
-        STATE_CARD_MAX_THREADS,
-        32
-      )
-    : [...prevThreads];
+  const openThreads = parsedCard ? parsedCard.openThreads : [...prevThreads];
 
   const recentChapterTitles = [
     ...prevTitles,
     ...windowChapters.map((c) => clampText(c.title, 24)).filter(Boolean)
   ].slice(-STATE_CARD_MAX_RECENT_CHAPTERS);
 
-  const activeTopic = rawCard
-    ? normalizeActiveTopic(rawCard.activeTopic, window.fromSeconds, window.toSeconds)
-    : undefined;
+  const activeTopic = parsedCard?.activeTopic;
 
   return {
     windowIndex: window.windowIndex,
@@ -801,45 +819,68 @@ export interface ParseStateRelayOutputContext {
   titlesOnly?: boolean;
 }
 
+interface ParsedRelayEnvelope {
+  rawChapters: unknown[];
+  rawQuotes: unknown[];
+  rawSummary: unknown;
+  parsedCard: ParsedRawStateCard | null;
+  usedFallbackParser: boolean;
+}
+
+function parseRelayEnvelope(
+  cleaned: string,
+  ctx: ParseStateRelayOutputContext
+): ParsedRelayEnvelope {
+  if (cleaned) {
+    try {
+      const parsed = parseLooseJson(cleaned);
+      if (isPlainObject(parsed)) {
+        const rawChapters = Array.isArray(parsed.chapters)
+          ? parsed.chapters
+          : Array.isArray(parsed.sections)
+            ? parsed.sections
+            : Array.isArray(parsed.nodes)
+              ? parsed.nodes
+              : [];
+        const rawQuotes = Array.isArray(parsed.keyQuotes)
+          ? parsed.keyQuotes
+          : Array.isArray(parsed.quotes)
+            ? parsed.quotes
+            : Array.isArray(parsed.highlights)
+              ? parsed.highlights
+              : [];
+        return {
+          rawChapters,
+          rawQuotes,
+          rawSummary: parsed.summary ?? parsed.windowSummary,
+          parsedCard: parseRawStateCard(parsed, ctx.window),
+          usedFallbackParser: false
+        };
+      }
+    } catch {
+    }
+  }
+
+  const heuristic = fallbackParseRelayText(cleaned, ctx.allLines, ctx.window);
+  return {
+    rawChapters: heuristic.chapters,
+    rawQuotes: heuristic.quotes,
+    rawSummary: heuristic.summary,
+    parsedCard: null,
+    usedFallbackParser: true
+  };
+}
+
 export function parseStateRelayOutput(
   rawText: unknown,
   ctx: ParseStateRelayOutputContext
 ): RawRelayStepData {
   const cleaned = stripModelReasoningAndFences(rawText);
-  let source: Record<string, unknown> | null = null;
-  let usedFallbackParser = false;
-
-  if (cleaned) {
-    try {
-      const parsed = parseLooseJson(cleaned);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        source = parsed as Record<string, unknown>;
-      }
-    } catch {
-      source = null;
-    }
-  }
-
-  if (!source) {
-    usedFallbackParser = true;
-    const heuristic = fallbackParseRelayText(cleaned, ctx.allLines, ctx.window);
-    source = {
-      summary: heuristic.summary,
-      chapters: heuristic.chapters,
-      keyQuotes: heuristic.quotes
-    };
-  }
+  const envelope = parseRelayEnvelope(cleaned, ctx);
+  const { usedFallbackParser } = envelope;
 
   const minSec = ctx.hasGivenChapters ? 0 : ctx.window.fromSeconds;
   const maxSec = ctx.window.toSeconds;
-
-  const rawChaptersList = Array.isArray(source.chapters)
-    ? source.chapters
-    : Array.isArray(source.sections)
-      ? source.sections
-      : Array.isArray(source.nodes)
-        ? source.nodes
-        : [];
 
   const parsedChapters: L1ChapterNode[] = [];
   if (!ctx.titlesOnly) {
@@ -853,17 +894,16 @@ export function parseStateRelayOutput(
       endLineNumber?: number;
     }> = [];
 
-    for (const item of rawChaptersList.slice(0, MAX_ANALYSIS_CHAPTERS)) {
-      if (!item || typeof item !== "object") {
+    for (const item of envelope.rawChapters.slice(0, MAX_ANALYSIS_CHAPTERS)) {
+      if (!isPlainObject(item)) {
         continue;
       }
-      const ch = item as Record<string, unknown>;
-      const title = clampText(ch.title ?? ch.name ?? "", 300);
+      const title = clampText(item.title ?? item.name ?? "", 300);
       if (!title) {
         continue;
       }
-      let from = parseSecondsField(ch, ["timestampSeconds", "from", "startSeconds", "startTime", "timestamp"]);
-      const lineRef = parseLineNumberToken(ch.startLine ?? ch.startLineNumber ?? ch.lineNumber ?? ch.line);
+      let from = parseSecondsField(item, ["timestampSeconds", "from", "startSeconds", "startTime", "timestamp"]);
+      const lineRef = parseLineNumberToken(item.startLine ?? item.startLineNumber ?? item.lineNumber ?? item.line);
       if (from === null && lineRef !== null) {
         const idx = findLineIndexByLineNumber(ctx.allLines, lineRef);
         if (idx >= 0) {
@@ -874,15 +914,15 @@ export function parseStateRelayOutput(
         continue;
       }
 
-      const explicitTo = parseSecondsField(ch, ["to", "endSeconds", "endTimestampSeconds", "endTime"]);
-      const coreThesis = clampText(ch.summary ?? ch.coreThesis ?? ch.thesis ?? ch.description ?? "", 600);
+      const explicitTo = parseSecondsField(item, ["to", "endSeconds", "endTimestampSeconds", "endTime"]);
+      const coreThesis = clampText(item.summary ?? item.coreThesis ?? item.thesis ?? item.description ?? "", 600);
       const keyEntities = parseStringArray(
-        ch.keyEntities ?? ch.entities ?? ch.keywords ?? ch.terms,
+        item.keyEntities ?? item.entities ?? item.keywords ?? item.terms,
         6,
         24
       );
       const startLineNumber = lineRef ?? undefined;
-      const endLineRef = parseLineNumberToken(ch.endLine ?? ch.endLineNumber);
+      const endLineRef = parseLineNumberToken(item.endLine ?? item.endLineNumber);
 
       rawItems.push({
         from,
@@ -914,17 +954,9 @@ export function parseStateRelayOutput(
     }
   }
 
-  const rawQuotesList = Array.isArray(source.keyQuotes)
-    ? source.keyQuotes
-    : Array.isArray(source.quotes)
-      ? source.quotes
-      : Array.isArray(source.highlights)
-        ? source.highlights
-        : [];
-
   const quotes: L1QuoteRef[] = [];
   const seenQuoteKeys = new Set<string>();
-  for (const rawQuote of rawQuotesList.slice(0, MAX_RELAY_QUOTES)) {
+  for (const rawQuote of envelope.rawQuotes.slice(0, MAX_RELAY_QUOTES)) {
     const backfilled = backfillQuoteFromL0(ctx.allLines, rawQuote, {
       minLineNumber: ctx.window.startLineNumber,
       maxLineNumber: ctx.window.endLineNumber,
@@ -961,16 +993,14 @@ export function parseStateRelayOutput(
     }
   }
 
-  const rawCard = resolveCardInput(source);
   const fallbackWindowSummary = clampText(
-    source.summary ??
-      source.windowSummary ??
+    envelope.rawSummary ??
       parsedChapters.map((c) => `${c.title}${c.coreThesis ? `：${c.coreThesis}` : ""}`).join("；"),
     STATE_CARD_SUMMARY_MAX_CHARS
   );
 
   const nextStateCard = buildNextStateCard(
-    rawCard,
+    envelope.parsedCard,
     ctx.previousStateCard,
     ctx.window,
     parsedChapters,
@@ -1137,9 +1167,8 @@ export function parseRelayFinalSummary(rawText: unknown): string {
   }
   try {
     const parsed = parseLooseJson(cleaned);
-    if (parsed && typeof parsed === "object") {
-      const obj = parsed as Record<string, unknown>;
-      const summary = clampText(obj.summary ?? obj.globalSummary ?? obj.overview ?? "", 2000);
+    if (isPlainObject(parsed)) {
+      const summary = clampText(parsed.summary ?? parsed.globalSummary ?? parsed.overview ?? "", 2000);
       if (summary) {
         return summary;
       }

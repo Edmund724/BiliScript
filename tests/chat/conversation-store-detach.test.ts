@@ -24,6 +24,7 @@ interface ConversationOverrides {
 function makeConversation(id: string, { contextKey = "", url = URL_A }: ConversationOverrides = {}) {
   return {
     id,
+    kind: "chat" as const,
     title: `对话${id}`,
     contextKey,
     contextTitle: "视频A",
@@ -33,8 +34,8 @@ function makeConversation(id: string, { contextKey = "", url = URL_A }: Conversa
     updatedAt: 1000,
     contextRef: { bvid: "BV1abc", cid: "1", url },
     messages: [
-      { role: "user", content: "hi" },
-      { role: "assistant", content: "hello" }
+      { role: "user" as const, content: "hi" },
+      { role: "assistant" as const, content: "hello" }
     ]
   };
 }

@@ -30,7 +30,10 @@ import {
 } from "./chat-state.js";
 import {
   toConversationSummaryItem,
-  type ConversationSummaryItem
+  type ChatSessionMessage,
+  type ChatSessionUserMessage,
+  type ConversationSummaryItem,
+  type OrdinaryConversation
 } from "./conversation-types.js";
 import type { StorageArea } from "./conversation-store.js";
 
@@ -38,14 +41,35 @@ export type StoredConversation = ReturnType<typeof normalizeConversations>[numbe
 export const HISTORY_STORAGE_KEY = "biliscript_ai_conversations_v1";
 export const CONVERSATIONS_SYNC_SIGNAL_KEY = "biliscript_ai_conversations_sync_v2";
 
-export interface ConversationSyncSignal {
-  op: "upsert" | "delete" | "clear";
+interface ConversationSyncSignalBase {
   originClientId: string;
   seq: number;
-  summary?: ConversationSummaryItem;
-  prunedIds?: string[];
-  deletedIds?: string[];
 }
+
+export interface UpsertConversationSyncSignal extends ConversationSyncSignalBase {
+  op: "upsert";
+  summary: ConversationSummaryItem;
+  prunedIds?: string[];
+}
+
+export interface DeleteConversationSyncSignal extends ConversationSyncSignalBase {
+  op: "delete";
+  deletedIds: string[];
+}
+
+export interface ClearConversationSyncSignal extends ConversationSyncSignalBase {
+  op: "clear";
+}
+
+export type ConversationSyncSignal =
+  | UpsertConversationSyncSignal
+  | DeleteConversationSyncSignal
+  | ClearConversationSyncSignal;
+
+type ConversationSyncSignalInput =
+  | Omit<UpsertConversationSyncSignal, "seq">
+  | Omit<DeleteConversationSyncSignal, "seq">
+  | Omit<ClearConversationSyncSignal, "seq">;
 
 export interface PersistedImageRef {
   mime: string;
@@ -315,6 +339,61 @@ async function hydrateRawConversations(
   };
 }
 
+type PersistedChatSessionMessage =
+  | (Omit<ChatSessionUserMessage, "images"> & { images?: PersistedImageEntry[] })
+  | Exclude<ChatSessionMessage, ChatSessionUserMessage>;
+
+function toPersistedOrdinaryConversation(
+  conv: OrdinaryConversation,
+  messages: readonly PersistedChatSessionMessage[]
+): PersistedConversationRecord {
+  return {
+    id: conv.id,
+    kind: conv.kind,
+    title: conv.title,
+    contextKey: conv.contextKey,
+    contextTitle: conv.contextTitle,
+    contextUrl: conv.contextUrl,
+    isVideoContext: conv.isVideoContext,
+    createdAt: conv.createdAt,
+    updatedAt: conv.updatedAt,
+    contextRef: conv.contextRef,
+    messages: [...messages],
+    ...(conv.transcriptMode ? { transcriptMode: conv.transcriptMode } : {}),
+    ...(conv.summaryAnchor ? { summaryAnchor: conv.summaryAnchor } : {})
+  };
+}
+
+function serializeLiveTextToolRecord(record: LiveTextToolRecord): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    callId: record.callId,
+    source: record.source,
+    status: record.status,
+    objective: record.objective,
+    summary: record.summary,
+    markdown: record.markdown,
+    startedAt: record.startedAt,
+    ...(record.video ? { video: { ...record.video } } : {})
+  };
+  switch (record.status) {
+    case "completed":
+      base.endedAt = record.endedAt;
+      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
+      return base;
+    case "failed":
+      base.endedAt = record.endedAt;
+      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
+      base.error = record.error;
+      return base;
+    case "running":
+      return base;
+    default: {
+      const _exhaustive: never = record;
+      return _exhaustive;
+    }
+  }
+}
+
 function extractImagesForAtomicWrite(
   conversations: readonly StoredConversation[]
 ): {
@@ -328,15 +407,14 @@ function extractImagesForAtomicWrite(
 
   for (const conv of conversations) {
     if (isLiveTextToolHistoryEntry(conv)) {
-      persisted.push(conv as unknown as PersistedConversationRecord);
+      persisted.push(conv);
       continue;
     }
     const bvid = extractConversationStorageBvid(conv);
-    let convChanged = false;
-    const nextMessages: unknown[] = [];
+    const nextMessages: PersistedChatSessionMessage[] = [];
 
     for (const msg of conv.messages) {
-      if (!Array.isArray(msg.images) || msg.images.length === 0) {
+      if (msg.role !== "user" || !Array.isArray(msg.images) || msg.images.length === 0) {
         nextMessages.push(msg);
         continue;
       }
@@ -348,7 +426,6 @@ function extractImagesForAtomicWrite(
         const mime = img.mime.trim();
         const idbRef = computeChatImageId(conv.id, mime, img.data);
         nextImages.push({ mime, idbRef });
-        convChanged = true;
         if (!seenImageIds.has(idbRef)) {
           seenImageIds.add(idbRef);
           images.push({
@@ -366,14 +443,12 @@ function extractImagesForAtomicWrite(
       if (nextImages.length > 0) {
         nextMessages.push({ ...msg, images: nextImages });
       } else {
-        const stripped = { ...msg };
-        delete stripped.images;
+        const { images: _dropped, ...stripped } = msg;
         nextMessages.push(stripped);
       }
     }
 
-    const record = convChanged ? { ...conv, messages: nextMessages } : conv;
-    persisted.push(record as unknown as PersistedConversationRecord);
+    persisted.push(toPersistedOrdinaryConversation(conv, nextMessages));
   }
 
   return { persisted, images };
@@ -408,14 +483,14 @@ export function patchSavedConversationSummaries(
 
 async function emitConversationSyncSignal(
   storage: StorageArea | undefined,
-  signal: Omit<ConversationSyncSignal, "seq">
+  signal: ConversationSyncSignalInput
 ): Promise<void> {
   if (!storage?.set) {
     return;
   }
   const payload: ConversationSyncSignal = {
-    seq: ++syncSignalSeq,
-    ...signal
+    ...signal,
+    seq: ++syncSignalSeq
   };
   try {
     await storage.set({ [CONVERSATIONS_SYNC_SIGNAL_KEY]: payload });
@@ -604,7 +679,7 @@ export async function saveLiveTextToolRecordEntry(
   const targetStorage = resolveDefaultLocalStorage(options.storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
   const res = await store.upsertLiveTextToolItemAtomic({
-    record: record as unknown as Record<string, unknown>
+    record: serializeLiveTextToolRecord(record)
   });
   if (!res.summary) {
     return null;

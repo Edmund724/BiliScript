@@ -1,4 +1,11 @@
-import type { AiContext, ImagePart, ThinkingBlock } from "../ai/types.js";
+import type {
+  AiContext,
+  AssistantChatMessage,
+  ChatToolCall,
+  ThinkingBlock,
+  ToolChatMessage,
+  UserChatMessage
+} from "../ai/types.js";
 import type { LiveTextToolHistoryEntry, LiveTextToolVideo } from "../live/live-text-tool-history.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
@@ -6,23 +13,23 @@ import type { ChatTranscriptMode } from "./protocol.js";
 
 export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 
-export interface ChatSessionMessage {
+export interface ChatSessionMessageMeta {
   id?: string;
-  role: string;
-  content: string;
-  images?: ImagePart[];
   contextKey?: string;
-  tool_calls?: unknown[];
-  tool_call_id?: string;
-  thoughtSignature?: string;
-  thinkingBlocks?: ThinkingBlock[];
-  thinking?: string;
-  stopped?: boolean;
 }
+
+export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> & ChatSessionMessageMeta;
+export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> & ChatSessionMessageMeta;
+export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;
+
+export type ChatSessionMessage =
+  | ChatSessionUserMessage
+  | ChatSessionAssistantMessage
+  | ChatSessionToolMessage;
 
 export interface OrdinaryConversation {
   id: string;
-  kind?: "chat";
+  kind: "chat";
   title: string;
   contextKey: string;
   contextTitle: string;
@@ -42,27 +49,28 @@ export interface ConversationSummaryBase {
   contextKey: string;
   contextTitle: string;
   contextUrl: string;
-  isVideoContext: boolean;
   createdAt: number;
   updatedAt: number;
   site?: SiteId;
   bvid?: string;
   cid?: string;
   aid?: string;
-  messageCount: number;
-  recordCount: number;
-  hasImages: boolean;
-  transcriptMode?: ChatTranscriptMode;
 }
 
 export interface ChatConversationSummaryItem extends ConversationSummaryBase {
   kind: "chat";
+  isVideoContext: boolean;
   contextRef: AiContext | null;
+  messageCount: number;
+  hasImages: boolean;
+  transcriptMode?: ChatTranscriptMode;
 }
 
 export interface LiveTextToolSummaryItem extends ConversationSummaryBase {
   kind: "live-text-tool";
+  isVideoContext: true;
   contextRef: LiveTextToolVideo;
+  recordCount: number;
 }
 
 export type ConversationSummaryItem = ChatConversationSummaryItem | LiveTextToolSummaryItem;
@@ -75,6 +83,57 @@ export type ConversationSummaryInput = ConversationSummaryItem | FullSavedConver
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isChatToolCall(value: unknown): value is ChatToolCall {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const fn = value.function;
+  return (
+    typeof value.id === "string" &&
+    value.type === "function" &&
+    isPlainObject(fn) &&
+    typeof fn.name === "string" &&
+    typeof fn.arguments === "string"
+  );
+}
+
+export function normalizeChatToolCall(value: unknown): ChatToolCall | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+  const fn = value.function;
+  if (
+    typeof value.id !== "string" ||
+    (value.type !== undefined && value.type !== "function") ||
+    !isPlainObject(fn) ||
+    typeof fn.name !== "string" ||
+    typeof fn.arguments !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: value.id,
+    type: "function",
+    function: {
+      name: fn.name,
+      arguments: fn.arguments
+    }
+  };
+}
+
+export function isThinkingBlock(value: unknown): value is ThinkingBlock {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  if (value.type === "thinking") {
+    return typeof value.thinking === "string" && typeof value.signature === "string";
+  }
+  if (value.type === "redacted_thinking") {
+    return typeof value.data === "string";
+  }
+  return false;
 }
 
 function isLiveTextToolVideo(value: unknown): value is LiveTextToolVideo {
@@ -103,107 +162,67 @@ export function isLiveTextToolSummary(value: unknown): value is LiveTextToolSumm
     typeof value.contextKey === "string" &&
     typeof value.contextTitle === "string" &&
     typeof value.contextUrl === "string" &&
-    typeof value.isVideoContext === "boolean" &&
+    value.isVideoContext === true &&
     typeof value.createdAt === "number" &&
     Number.isFinite(value.createdAt) &&
     typeof value.updatedAt === "number" &&
     Number.isFinite(value.updatedAt) &&
-    typeof value.messageCount === "number" &&
-    Number.isFinite(value.messageCount) &&
     typeof value.recordCount === "number" &&
     Number.isFinite(value.recordCount) &&
-    typeof value.hasImages === "boolean" &&
     isLiveTextToolVideo(value.contextRef) &&
     (value.site === undefined || value.site === "bilibili" || value.site === "youtube") &&
     (value.bvid === undefined || typeof value.bvid === "string") &&
     (value.cid === undefined || typeof value.cid === "string") &&
-    (value.aid === undefined || typeof value.aid === "string") &&
-    (value.transcriptMode === undefined || value.transcriptMode === "full" || value.transcriptMode === "hybrid")
+    (value.aid === undefined || typeof value.aid === "string")
   );
 }
 
 export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem | null {
-  if (!raw || typeof raw !== "object") {
+  if (!isPlainObject(raw)) {
     return null;
   }
-  const obj = raw as Record<string, unknown>;
-  const id = typeof obj.id === "string" ? obj.id.trim() : "";
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (!id) {
     return null;
   }
-  const isLive = obj.kind === "live-text-tool";
-  const ref = obj.contextRef && typeof obj.contextRef === "object"
-    ? (obj.contextRef as Record<string, unknown>)
-    : null;
+  const isLive = raw.kind === "live-text-tool";
+  const ref = isPlainObject(raw.contextRef) ? raw.contextRef : null;
   const pickStr = (a: unknown, b: unknown): string | undefined =>
     typeof a === "string" && a.trim() ? a.trim() : typeof b === "string" && b.trim() ? b.trim() : undefined;
 
-  const siteRaw = obj.site ?? ref?.site;
+  const siteRaw = raw.site ?? ref?.site;
   const site = siteRaw !== undefined && siteRaw !== null && String(siteRaw).trim() !== ""
     ? normalizeSiteId(siteRaw)
     : undefined;
-  const bvid = pickStr(obj.bvid, ref?.bvid);
-  const cid = pickStr(obj.cid, ref?.cid);
-  const aid = pickStr(obj.aid, ref?.aid);
+  const bvid = pickStr(raw.bvid, ref?.bvid);
+  const cid = pickStr(raw.cid, ref?.cid);
+  const aid = pickStr(raw.aid, ref?.aid);
 
-  const createdAt = Number.isFinite(Number(obj.createdAt)) ? Number(obj.createdAt) : 0;
-  const updatedAt = Number.isFinite(Number(obj.updatedAt)) ? Number(obj.updatedAt) : createdAt;
-
-  const rawMessages = Array.isArray(obj.messages) ? obj.messages : null;
-  const rawRecords = Array.isArray(obj.records) ? obj.records : null;
-
-  const messageCount = isLive
-    ? 0
-    : typeof obj.messageCount === "number" && Number.isFinite(obj.messageCount)
-      ? Math.max(0, Math.floor(obj.messageCount))
-      : rawMessages
-        ? rawMessages.length
-        : 0;
-  const recordCount = !isLive
-    ? 0
-    : typeof obj.recordCount === "number" && Number.isFinite(obj.recordCount)
-      ? Math.max(0, Math.floor(obj.recordCount))
-      : rawRecords
-        ? rawRecords.length
-        : 0;
-  const hasImages = isLive
-    ? false
-    : typeof obj.hasImages === "boolean"
-      ? obj.hasImages
-      : rawMessages
-        ? rawMessages.some(
-            (msg) =>
-              Boolean(msg) &&
-              typeof msg === "object" &&
-              Array.isArray((msg as { images?: unknown }).images) &&
-              (msg as { images: unknown[] }).images.length > 0
-          )
-        : false;
-  const transcriptMode: ChatTranscriptMode | undefined =
-    !isLive && (obj.transcriptMode === "full" || obj.transcriptMode === "hybrid")
-      ? obj.transcriptMode
-      : undefined;
+  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
 
   const base: ConversationSummaryBase = {
     id,
-    title: typeof obj.title === "string" ? obj.title : "",
-    contextKey: typeof obj.contextKey === "string" ? obj.contextKey : "",
-    contextTitle: typeof obj.contextTitle === "string" ? obj.contextTitle : "",
-    contextUrl: typeof obj.contextUrl === "string" ? obj.contextUrl : "",
-    isVideoContext: obj.isVideoContext !== false,
+    title: typeof raw.title === "string" ? raw.title : "",
+    contextKey: typeof raw.contextKey === "string" ? raw.contextKey : "",
+    contextTitle: typeof raw.contextTitle === "string" ? raw.contextTitle : "",
+    contextUrl: typeof raw.contextUrl === "string" ? raw.contextUrl : "",
     createdAt,
     updatedAt,
     ...(site ? { site } : {}),
     ...(bvid ? { bvid } : {}),
     ...(cid ? { cid } : {}),
-    ...(aid ? { aid } : {}),
-    messageCount,
-    recordCount,
-    hasImages,
-    ...(transcriptMode ? { transcriptMode } : {})
+    ...(aid ? { aid } : {})
   };
 
   if (isLive) {
+    const rawRecords = Array.isArray(raw.records) ? raw.records : null;
+    const recordCount =
+      typeof raw.recordCount === "number" && Number.isFinite(raw.recordCount)
+        ? Math.max(0, Math.floor(raw.recordCount))
+        : rawRecords
+          ? rawRecords.length
+          : 0;
     const liveRef: LiveTextToolVideo = {
       bvid: String(ref?.bvid || bvid || "").trim(),
       cid: String(ref?.cid || cid || "").trim(),
@@ -216,13 +235,41 @@ export function toConversationSummaryItem(raw: unknown): ConversationSummaryItem
       ...base,
       kind: "live-text-tool",
       isVideoContext: true,
-      contextRef: liveRef
+      contextRef: liveRef,
+      recordCount
     };
   }
+
+  const rawMessages = Array.isArray(raw.messages) ? raw.messages : null;
+  const messageCount =
+    typeof raw.messageCount === "number" && Number.isFinite(raw.messageCount)
+      ? Math.max(0, Math.floor(raw.messageCount))
+      : rawMessages
+        ? rawMessages.length
+        : 0;
+  const hasImages =
+    typeof raw.hasImages === "boolean"
+      ? raw.hasImages
+      : rawMessages
+        ? rawMessages.some(
+            (msg) =>
+              isPlainObject(msg) &&
+              Array.isArray(msg.images) &&
+              msg.images.length > 0
+          )
+        : false;
+  const transcriptMode: ChatTranscriptMode | undefined =
+    raw.transcriptMode === "full" || raw.transcriptMode === "hybrid"
+      ? raw.transcriptMode
+      : undefined;
 
   return {
     ...base,
     kind: "chat",
-    contextRef: ref ? ({ ...ref } as AiContext) : null
+    isVideoContext: raw.isVideoContext !== false,
+    contextRef: ref ? ({ ...ref } as AiContext) : null,
+    messageCount,
+    hasImages,
+    ...(transcriptMode ? { transcriptMode } : {})
   };
 }

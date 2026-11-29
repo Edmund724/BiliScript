@@ -213,6 +213,11 @@ describe("fetchProviderModels 的协议分派", () => {
   });
 });
 
+function expectFailedModelFetch(resp: Awaited<ReturnType<Awaited<ReturnType<typeof loadModule>>["fetchProviderModels"]>>): string {
+  expect(resp.ok).toBe(false);
+  return resp.ok ? "" : resp.error;
+}
+
 describe("fetchProviderModels 的错误分流", () => {
   it("HTTP 错误：回 `HTTP <status>: <body 截断>`", async () => {
     mocks.providerFetch.mockResolvedValue(jsonResponse(401, "unauthorized"));
@@ -220,8 +225,7 @@ describe("fetchProviderModels 的错误分流", () => {
 
     const resp = await fetchProviderModels({ baseUrl: "https://api.openai.com/v1", apiKey: "sk-1" });
 
-    expect(resp.ok).toBe(false);
-    expect(resp.error).toBe("HTTP 401: unauthorized");
+    expect(resp).toEqual({ ok: false, error: "HTTP 401: unauthorized" });
   });
 
   it("HTTP 错误（JSON / HTML）：401/403/404/429 提炼摘要与错误说明，不吐裸 JSON/HTML 噪声", async () => {
@@ -230,34 +234,37 @@ describe("fetchProviderModels 的错误分流", () => {
     mocks.providerFetch.mockResolvedValueOnce(
       jsonResponse(401, JSON.stringify({ error: { message: "Incorrect API key provided" } }))
     );
-    const r401 = await fetchProviderModels({ baseUrl: "https://api.openai.com/v1", apiKey: "sk-bad" });
-    expect(r401.ok).toBe(false);
-    expect(r401.error).toContain("401");
-    expect(r401.error).toContain("API Key 无效或未授权");
-    expect(r401.error).toContain("Incorrect API key provided");
-    expect(r401.error).not.toContain("{");
+    const r401Error = expectFailedModelFetch(
+      await fetchProviderModels({ baseUrl: "https://api.openai.com/v1", apiKey: "sk-bad" })
+    );
+    expect(r401Error).toContain("401");
+    expect(r401Error).toContain("API Key 无效或未授权");
+    expect(r401Error).toContain("Incorrect API key provided");
+    expect(r401Error).not.toContain("{");
 
     mocks.providerFetch.mockResolvedValueOnce(
       jsonResponse(404, "<!doctype html><html><body><h1>404 Not Found</h1></body></html>")
     );
-    const r404 = await fetchProviderModels({ baseUrl: "https://api.openai.com/v1", apiKey: "sk-1" });
-    expect(r404.ok).toBe(false);
-    expect(r404.error).toContain("404");
-    expect(r404.error).toContain("模型列表接口不存在");
-    expect(r404.error).not.toContain("<html");
+    const r404Error = expectFailedModelFetch(
+      await fetchProviderModels({ baseUrl: "https://api.openai.com/v1", apiKey: "sk-1" })
+    );
+    expect(r404Error).toContain("404");
+    expect(r404Error).toContain("模型列表接口不存在");
+    expect(r404Error).not.toContain("<html");
 
     mocks.providerFetch.mockResolvedValueOnce(
       jsonResponse(403, JSON.stringify({ error: { message: "Permission denied on model list" } }))
     );
-    const rGemini403 = await fetchProviderModels({
-      baseUrl: "https://generativelanguage.googleapis.com",
-      apiKey: "gk-bad",
-      protocol: "gemini"
-    });
-    expect(rGemini403.ok).toBe(false);
-    expect(rGemini403.error).toContain("403");
-    expect(rGemini403.error).toContain("无权限访问该接口");
-    expect(rGemini403.error).toContain("Permission denied on model list");
+    const rGemini403Error = expectFailedModelFetch(
+      await fetchProviderModels({
+        baseUrl: "https://generativelanguage.googleapis.com",
+        apiKey: "gk-bad",
+        protocol: "gemini"
+      })
+    );
+    expect(rGemini403Error).toContain("403");
+    expect(rGemini403Error).toContain("无权限访问该接口");
+    expect(rGemini403Error).toContain("Permission denied on model list");
   });
 
   it("代发通道抛错（未授权提示 / 超时文案）：原样透传", async () => {

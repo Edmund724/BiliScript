@@ -603,7 +603,7 @@ describe("当前视频截帧工具", () => {
     expect(captureCurrentVideoFrame).toHaveBeenCalledTimes(1);
     expect(captureCurrentVideoFrame).toHaveBeenCalledWith();
     expect(capture.toolTurns[0]).toHaveLength(2);
-    expect(capture.toolTurns[0].some((message) => message.images?.length)).toBe(false);
+    expect(capture.toolTurns[0].some((message) => message.role === "user" && Boolean(message.images?.length))).toBe(false);
   });
 
   it("历史帧工具声明 times(1..6) 与 spanSeconds(0..8) 且 parseHistoricalFrameArgs 兼容新旧参数", () => {
@@ -710,7 +710,7 @@ describe("当前视频截帧工具", () => {
       { type: "image_url", image_url: { url: "data:image/jpeg;base64,Q0VO" } },
       { type: "image_url", image_url: { url: "data:image/jpeg;base64,QUZU" } }
     ]);
-    expect(capture.toolTurns[0].some((message) => message.images?.length)).toBe(false);
+    expect(capture.toolTurns[0].some((message) => message.role === "user" && Boolean(message.images?.length))).toBe(false);
   });
 
   it("旧入参 { targetTime: 90 } 兼容归一化为单帧 [90]，后续消息标注目标秒数与实际截图时间", async () => {
@@ -1427,7 +1427,7 @@ describe("历史截帧 tool-status 可见闭环", () => {
       expectedCount: 3,
       frames
     });
-    expect(capture.toolTurns[0].some((message) => message.images?.length)).toBe(false);
+    expect(capture.toolTurns[0].some((message) => message.role === "user" && Boolean(message.images?.length))).toBe(false);
   });
 
   it("部分成功：done 携带实际两帧与预期三帧，模型请求只含成功图片", async () => {

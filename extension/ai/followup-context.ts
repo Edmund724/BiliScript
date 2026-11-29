@@ -67,9 +67,9 @@ export function buildCompressedSummary({
 }
 
 interface LoadSegmentSummariesInput {
-  context?: Record<string, unknown>;
-  plan?: { segments?: BudgetPlanSegment[] } | null;
-  loadSummaries?: (input: { context?: Record<string, unknown>; segmentIndexes?: Array<number | string> }) => Promise<(string | null)[]>;
+  context?: AiContext;
+  plan?: { segments?: readonly BudgetPlanSegment[] } | null;
+  loadSummaries?: (input: { context?: AiContext; segmentIndexes?: Array<number | string> }) => Promise<(string | null)[]>;
 }
 
 function keepSummary(summary: unknown): summary is string {
@@ -105,7 +105,7 @@ interface ResolveFollowupContextInput {
   plan?: BudgetPlan | null;
   history?: unknown[];
   loadSummaries?: typeof loadSegmentSummaries;
-  loadStoredSummaries?: (input: { context?: Record<string, unknown>; budgetScale?: unknown }) => Promise<string[]>;
+  loadStoredSummaries?: (input: { context?: AiContext; budgetScale?: unknown }) => Promise<string[]>;
 }
 
 export async function resolveFollowupContext({

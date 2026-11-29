@@ -98,7 +98,7 @@ export class FetchModelsController {
         },
         ok: (resp) => {
           this.inFlight = false;
-          if (resp?.ok && Array.isArray(resp.models)) {
+          if (resp?.ok) {
             this.renderList(resp.models);
           } else {
             this.renderError(String(resp?.error || "拉取失败"));

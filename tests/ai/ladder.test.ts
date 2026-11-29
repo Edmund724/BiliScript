@@ -27,16 +27,29 @@ function makePort(): ChatPort & { messages: ChatPortMessage[] } {
   };
 }
 
-function makeBudgetPlan(overrides: Partial<BudgetPlan> = {}): BudgetPlan {
+function makeBudgetPlan(
+  overrides: Partial<Extract<BudgetPlan, { mode: "map-reduce" }>> | Partial<Extract<BudgetPlan, { mode: "single" }>> = {}
+): BudgetPlan {
+  if (overrides.mode === "map-reduce") {
+    return {
+      totalChars: 0,
+      estimatedTokens: 0,
+      segments: [],
+      estimatedCalls: 1,
+      needsReduce: false,
+      reduceGroupInputChars: 100000,
+      ...overrides,
+      mode: "map-reduce"
+    };
+  }
   return {
-    totalChars: 0,
-    estimatedTokens: 0,
+    totalChars: overrides.totalChars ?? 0,
+    estimatedTokens: overrides.estimatedTokens ?? 0,
     mode: "single",
     segments: [],
     estimatedCalls: 1,
     needsReduce: false,
-    reduceGroupInputChars: 100000,
-    ...overrides
+    reduceGroupInputChars: overrides.reduceGroupInputChars ?? 100000
   };
 }
 
@@ -205,7 +218,7 @@ describe("runLadderChat 分派", () => {
     const port = makePort();
     const { deps, calls } = makeDeps({
       buildBudgetPlan: () => makeBudgetPlan({ mode: "map-reduce", estimatedCalls: 8 }),
-      resolveFollowupContext: vi.fn(async () => ({ kind: "followup" })),
+      resolveFollowupContext: vi.fn(async () => ({ title: "followup" })),
       streamChat: vi.fn(async () => {
         throw makeOverflowError();
       })

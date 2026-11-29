@@ -378,10 +378,11 @@ describe("历史工具结果折叠（Tool Result Clearing）与三协议合法�
     expect(oldShortToolMsg?.content).toBe(oldShortPayload);
     expect(recent2ToolMsg?.content).toBe(recent2LongPayload);
     expect(recent1ToolMsg?.content).toBe(recent1LongPayload);
-    expect(oldAssistantToolMsg?.thoughtSignature).toBe("gem-sig-1");
-    expect(oldAssistantToolMsg?.thinkingBlocks).toEqual([
-      { type: "thinking", thinking: "思考过程 1", signature: "anth-sig-1" }
-    ]);
+    expect(oldAssistantToolMsg).toMatchObject({
+      role: "assistant",
+      thoughtSignature: "gem-sig-1",
+      thinkingBlocks: [{ type: "thinking", thinking: "思考过程 1", signature: "anth-sig-1" }]
+    });
     expect(fullHistory[4].content).toBe(oldLongPayload);
 
     const openaiBody = openaiAdapter.buildBody({

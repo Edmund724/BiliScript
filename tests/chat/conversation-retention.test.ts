@@ -49,6 +49,7 @@ function makeMemoryStorage(initial: Record<string, unknown> = {}): StorageArea &
 function makeConversation(id: string, updatedAt: number) {
   return {
     id,
+    kind: "chat" as const,
     title: `对话 ${id}`,
     contextKey: `video:BV1${id}|100`,
     contextTitle: `视频 ${id}`,
@@ -63,8 +64,8 @@ function makeConversation(id: string, updatedAt: number) {
       title: `视频 ${id}`
     },
     messages: [
-      { role: "user", content: `问题 ${id}` },
-      { role: "assistant", content: `回答 ${id}` }
+      { role: "user" as const, content: `问题 ${id}` },
+      { role: "assistant" as const, content: `回答 ${id}` }
     ]
   };
 }

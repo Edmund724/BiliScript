@@ -327,7 +327,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   const resolveConversationContext = createInProcessPinnedContextResolver({
     clip: deps.clip,
     settings: deps.settings,
-    resolveNetwork: resolveAiConversationContext
+    resolveNetwork: async (contextRef) => ({ ...(await resolveAiConversationContext(contextRef)) })
   });
   const store = createConversationStore({
     loadContextState: (opts) => contextLoad.loadContextState(opts),

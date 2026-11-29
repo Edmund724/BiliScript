@@ -48,8 +48,12 @@ import {
 import {
   isLiveTextToolSummary,
   toConversationSummaryItem,
+  type ChatSessionAssistantMessage,
   type ChatSessionMessage,
+  type ChatSessionMessageMeta,
   type ChatSessionSavedConversation,
+  type ChatSessionToolMessage,
+  type ChatSessionUserMessage,
   type ConversationSummaryAnchor,
   type ConversationSummaryItem,
   type OrdinaryConversation
@@ -91,36 +95,57 @@ export function isPinnedYoutubeCacheEvicted(meta: CurrentConversationMeta | null
 }
 
 function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
-  const base: ChatSessionMessage = { role: item.role, content: String(item.content || "") };
+  const meta: ChatSessionMessageMeta = {};
   if (typeof item.id === "string" && item.id.trim()) {
-    base.id = item.id.trim();
-  }
-  const images = normalizeImageParts(item.images);
-  if (images) {
-    base.images = images;
+    meta.id = item.id.trim();
   }
   if (typeof item.contextKey === "string" && item.contextKey.trim()) {
-    base.contextKey = item.contextKey;
+    meta.contextKey = item.contextKey;
   }
-  if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
-    base.thoughtSignature = item.thoughtSignature;
+  const content = String(item.content || "");
+  switch (item.role) {
+    case "user": {
+      const userMsg: ChatSessionUserMessage = { role: "user", content, ...meta };
+      const images = normalizeImageParts(item.images);
+      if (images) {
+        userMsg.images = images;
+      }
+      if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
+        userMsg.thoughtSignature = item.thoughtSignature;
+      }
+      return userMsg;
+    }
+    case "assistant": {
+      const assistantMsg: ChatSessionAssistantMessage = { role: "assistant", content, ...meta };
+      if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
+        assistantMsg.thoughtSignature = item.thoughtSignature;
+      }
+      if (Array.isArray(item.thinkingBlocks) && item.thinkingBlocks.length) {
+        assistantMsg.thinkingBlocks = item.thinkingBlocks;
+      }
+      if (typeof item.thinking === "string" && item.thinking.trim()) {
+        assistantMsg.thinking = item.thinking;
+      }
+      if (item.stopped === true) {
+        assistantMsg.stopped = true;
+      }
+      if (Array.isArray(item.tool_calls) && item.tool_calls.length) {
+        assistantMsg.tool_calls = item.tool_calls;
+      }
+      return assistantMsg;
+    }
+    case "tool": {
+      const toolMsg: ChatSessionToolMessage = { role: "tool", content, ...meta };
+      if (typeof item.tool_call_id === "string" && item.tool_call_id) {
+        toolMsg.tool_call_id = item.tool_call_id;
+      }
+      return toolMsg;
+    }
+    default: {
+      const _exhaustive: never = item;
+      return _exhaustive;
+    }
   }
-  if (Array.isArray(item.thinkingBlocks) && item.thinkingBlocks.length) {
-    base.thinkingBlocks = item.thinkingBlocks;
-  }
-  if (typeof item.thinking === "string" && item.thinking.trim()) {
-    base.thinking = item.thinking;
-  }
-  if (item.stopped === true) {
-    base.stopped = true;
-  }
-  if (Array.isArray(item.tool_calls) && item.tool_calls.length) {
-    return { ...base, tool_calls: item.tool_calls };
-  }
-  if (typeof item.tool_call_id === "string" && item.tool_call_id) {
-    return { ...base, tool_call_id: item.tool_call_id };
-  }
-  return base;
 }
 
 export interface ConversationMeta {
@@ -598,6 +623,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const shouldClearSummaryAnchor = Boolean(opts?.clearSummaryAnchor || (rawAnchor && !anchorValid));
     const nextConversation: OrdinaryConversation = {
       id: currentId,
+      kind: "chat",
       title: meta?.title || buildConversationTitle(context),
       contextKey: String(meta?.contextKey || chatSessionState.currentContextKey || "").trim(),
       contextTitle: String(meta?.contextTitle || context.title || "").trim(),
@@ -783,13 +809,22 @@ function areSavedConversationsEquivalent(
       a.kind !== b.kind ||
       Number(a.updatedAt) !== Number(b.updatedAt) ||
       a.title !== b.title ||
-      a.contextKey !== b.contextKey ||
-      a.messageCount !== b.messageCount ||
-      a.recordCount !== b.recordCount ||
-      a.hasImages !== b.hasImages ||
-      a.transcriptMode !== b.transcriptMode
+      a.contextKey !== b.contextKey
     ) {
       return false;
+    }
+    if (a.kind === "chat" && b.kind === "chat") {
+      if (
+        a.messageCount !== b.messageCount ||
+        a.hasImages !== b.hasImages ||
+        a.transcriptMode !== b.transcriptMode
+      ) {
+        return false;
+      }
+    } else if (a.kind === "live-text-tool" && b.kind === "live-text-tool") {
+      if (a.recordCount !== b.recordCount) {
+        return false;
+      }
     }
   }
   return true;

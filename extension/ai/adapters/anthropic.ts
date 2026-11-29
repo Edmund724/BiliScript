@@ -64,53 +64,85 @@ function attachRollingCacheBreakpoint(messages: AnthropicMessage[]): void {
 function toAnthropicMessages(messages: ChatMessage[]): AnthropicMessage[] {
   const out: AnthropicMessage[] = [];
   for (const message of messages) {
-    if (message.role === "assistant" && (message.tool_calls?.length || message.thinkingBlocks?.length)) {
-      const blocks: AnthropicContentBlock[] = [];
-      if (message.thinkingBlocks?.length) {
-        for (const block of message.thinkingBlocks) {
-          if (block.type === "thinking" && block.signature) {
-            blocks.push({ type: "thinking", thinking: block.thinking, signature: block.signature });
-          } else if (block.type === "redacted_thinking" && block.data) {
-            blocks.push({ type: "redacted_thinking", data: block.data });
+    switch (message.role) {
+      case "assistant": {
+        if (message.tool_calls?.length || message.thinkingBlocks?.length) {
+          const blocks: AnthropicContentBlock[] = [];
+          if (message.thinkingBlocks?.length) {
+            for (const block of message.thinkingBlocks) {
+              switch (block.type) {
+                case "thinking":
+                  if (block.signature) {
+                    blocks.push({ type: "thinking", thinking: block.thinking, signature: block.signature });
+                  }
+                  break;
+                case "redacted_thinking":
+                  if (block.data) {
+                    blocks.push({ type: "redacted_thinking", data: block.data });
+                  }
+                  break;
+                default: {
+                  const _exhaustive: never = block;
+                  void _exhaustive;
+                }
+              }
+            }
           }
-        }
-      }
-      if (message.content) blocks.push({ type: "text", text: message.content });
-      for (const call of message.tool_calls ?? []) {
-        blocks.push({ type: "tool_use", id: call.id, name: call.function.name, input: parseToolInput(call.function.arguments) });
-      }
-      out.push({ role: "assistant", content: blocks.length ? blocks : message.content });
-    } else if (message.role === "tool") {
-      const resultBlock: AnthropicContentBlock = { type: "tool_result", tool_use_id: message.tool_call_id ?? "", content: message.content };
-      const last = out[out.length - 1];
-      if (
-        last?.role === "user" &&
-        Array.isArray(last.content) &&
-        last.content.some((b) => b.type === "tool_result")
-      ) {
-        last.content.push(resultBlock);
-      } else {
-        out.push({ role: "user", content: [resultBlock] });
-      }
-    } else if (message.images?.length) {
-      const blocks: AnthropicContentBlock[] = [];
-      if (message.content) blocks.push({ type: "text", text: message.content });
-      for (const image of message.images) {
-        blocks.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } });
-      }
-      const last = out[out.length - 1];
-      if (message.role === "user" && last?.role === "user") {
-        if (typeof last.content === "string") {
-          const prevBlocks: AnthropicContentBlock[] = last.content ? [{ type: "text", text: last.content }] : [];
-          last.content = [...prevBlocks, ...blocks];
+          if (message.content) blocks.push({ type: "text", text: message.content });
+          for (const call of message.tool_calls ?? []) {
+            blocks.push({ type: "tool_use", id: call.id, name: call.function.name, input: parseToolInput(call.function.arguments) });
+          }
+          out.push({ role: "assistant", content: blocks.length ? blocks : message.content });
         } else {
-          last.content.push(...blocks);
+          out.push({ role: "assistant", content: message.content });
         }
-      } else {
-        out.push({ role: message.role, content: blocks });
+        break;
       }
-    } else {
-      out.push({ role: message.role, content: message.content });
+      case "tool": {
+        const resultBlock: AnthropicContentBlock = { type: "tool_result", tool_use_id: message.tool_call_id ?? "", content: message.content };
+        const last = out[out.length - 1];
+        if (
+          last?.role === "user" &&
+          Array.isArray(last.content) &&
+          last.content.some((b) => b.type === "tool_result")
+        ) {
+          last.content.push(resultBlock);
+        } else {
+          out.push({ role: "user", content: [resultBlock] });
+        }
+        break;
+      }
+      case "user": {
+        if (message.images?.length) {
+          const blocks: AnthropicContentBlock[] = [];
+          if (message.content) blocks.push({ type: "text", text: message.content });
+          for (const image of message.images) {
+            blocks.push({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } });
+          }
+          const last = out[out.length - 1];
+          if (last?.role === "user") {
+            if (typeof last.content === "string") {
+              const prevBlocks: AnthropicContentBlock[] = last.content ? [{ type: "text", text: last.content }] : [];
+              last.content = [...prevBlocks, ...blocks];
+            } else {
+              last.content.push(...blocks);
+            }
+          } else {
+            out.push({ role: "user", content: blocks });
+          }
+        } else {
+          out.push({ role: "user", content: message.content });
+        }
+        break;
+      }
+      case "system": {
+        out.push({ role: "system", content: message.content });
+        break;
+      }
+      default: {
+        const _exhaustive: never = message;
+        void _exhaustive;
+      }
     }
   }
   return out;
@@ -237,7 +269,10 @@ export const anthropicAdapter: ProtocolAdapter = {
   },
 
   async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
-    const reader = response.body!.getReader();
+    const reader = response.body?.getReader();
+    if (!reader) {
+      throw new Error("响应没有可读流");
+    }
     const decoder = new TextDecoder();
     let buffer = "";
     let content = "";
@@ -256,7 +291,7 @@ export const anthropicAdapter: ProtocolAdapter = {
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
-      buffer = lines.length ? lines.pop()! : "";
+      buffer = lines.pop() ?? "";
 
       for (const rawLine of lines) {
         const line = rawLine.trim();

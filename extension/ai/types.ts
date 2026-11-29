@@ -53,18 +53,51 @@ export type ThinkingBlock =
 
 export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 
-export interface ChatMessage {
-  role: ChatMessageRole;
+export type ChatMessagePart =
+  | { text: string; thought?: boolean; thoughtSignature?: string }
+  | {
+      functionCall: { name: string; args?: Record<string, unknown>; id?: string };
+      thoughtSignature?: string;
+    }
+  | { functionResponse: { name: string; response: Record<string, unknown>; id?: string } }
+  | { inlineData: { mimeType: string; data: string } }
+  | { thoughtSignature: string; text?: string; thought?: boolean };
+
+export interface SystemChatMessage {
+  role: "system";
+  content: string;
+}
+
+export interface UserChatMessage {
+  role: "user";
   content: string;
   images?: ImagePart[];
+  thoughtSignature?: string;
+  parts?: ChatMessagePart[];
+}
+
+export interface AssistantChatMessage {
+  role: "assistant";
+  content: string;
   tool_calls?: ChatToolCall[];
-  tool_call_id?: string;
   thoughtSignature?: string;
   thinkingBlocks?: ThinkingBlock[];
-  parts?: unknown[];
+  parts?: ChatMessagePart[];
   thinking?: string;
   stopped?: boolean;
 }
+
+export interface ToolChatMessage {
+  role: "tool";
+  content: string;
+  tool_call_id?: string;
+}
+
+export type ChatMessage =
+  | SystemChatMessage
+  | UserChatMessage
+  | AssistantChatMessage
+  | ToolChatMessage;
 
 export interface ChatUsage {
   inputTokens?: number;
@@ -74,15 +107,17 @@ export interface ChatUsage {
 
 export interface AiProvider {
   id?: string;
+  name?: string;
   baseUrl?: string;
   apiKey?: string;
   model?: string;
+  models?: string[];
   presetId?: string;
   sessionId?: string;
   requiresKey?: boolean;
+  hasSavedKey?: boolean;
   enabled?: boolean;
   protocol?: AiProtocol;
-  [key: string]: unknown;
 }
 
 export type ProviderRequest = Pick<
@@ -124,7 +159,6 @@ export interface AiContext {
   frameContextNote?: string;
   l1Index?: L1VideoIndexCacheRecord | null;
   aiSystemPrompt?: string;
-  [key: string]: unknown;
 }
 
 export interface BudgetPlanSegment {
@@ -135,15 +169,27 @@ export interface BudgetPlanSegment {
   items: SubtitleBodyItem[];
 }
 
-export interface BudgetPlan {
+export interface SingleBudgetPlan {
+  mode: "single";
   totalChars: number;
   estimatedTokens: number;
-  mode: "single" | "map-reduce";
+  segments: readonly [];
+  estimatedCalls: 1;
+  needsReduce: false;
+  reduceGroupInputChars: number;
+}
+
+export interface MapReduceBudgetPlan {
+  mode: "map-reduce";
+  totalChars: number;
+  estimatedTokens: number;
   segments: BudgetPlanSegment[];
   estimatedCalls: number;
   needsReduce: boolean;
   reduceGroupInputChars: number;
 }
+
+export type BudgetPlan = SingleBudgetPlan | MapReduceBudgetPlan;
 
 export interface SseEvent {
   type: "reasoning" | "content";

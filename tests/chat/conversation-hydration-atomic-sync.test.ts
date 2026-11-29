@@ -245,7 +245,7 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
       expect("records" in item).toBe(false);
     }
     const liveA = chatSessionState.savedConversations.find((item) => item.id === "live:BV1liveA:1");
-    expect(liveA).toMatchObject({ kind: "live-text-tool", recordCount: 2, messageCount: 0, hasImages: false });
+    expect(liveA).toMatchObject({ kind: "live-text-tool", recordCount: 2 });
     const chat10 = chatSessionState.savedConversations.find((item) => item.id === "c10");
     expect(chat10).toMatchObject({ kind: "chat", messageCount: 2, hasImages: true, transcriptMode: "hybrid" });
 
@@ -255,12 +255,12 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
     expect(chatSessionState.currentConversationId).toBe("c10");
     expect(chatSessionState.currentConversationMeta?.transcriptMode).toBe("hybrid");
     expect(chatSessionState.chatHistory).toHaveLength(2);
-    expect(chatSessionState.chatHistory[0].images).toEqual([IMG_A]);
+    expect(chatSessionState.chatHistory[0]).toMatchObject({ role: "user", images: [IMG_A] });
 
     await convStore.applyById("c1");
     expect(chatSessionState.currentConversationId).toBe("c1");
     expect(chatSessionState.currentConversationMeta?.transcriptMode).toBe("full");
-    expect(chatSessionState.chatHistory[0].images).toBeUndefined();
+    expect(chatSessionState.chatHistory[0]).not.toHaveProperty("images");
 
     const historyList = document.createElement("div");
     const historyClearBtn = document.createElement("button");
@@ -354,12 +354,12 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
     const restoredChat = await readConversationById("c-img", storage);
     expect(restoredChat && !isLiveTextToolHistoryEntry(restoredChat)).toBe(true);
     if (restoredChat && !isLiveTextToolHistoryEntry(restoredChat)) {
-      expect(restoredChat.messages[0].images).toEqual([IMG_A]);
+      expect(restoredChat.messages[0]).toMatchObject({ role: "user", images: [IMG_A] });
       expect(restoredChat.transcriptMode).toBe("hybrid");
     }
     expect(await remoteStore.listChatImagesByConversationId("c-img")).toHaveLength(1);
     expect(chatSessionState.currentConversationId).toBe("c-img");
-    expect(chatSessionState.chatHistory[0].images).toEqual([IMG_A]);
+    expect(chatSessionState.chatHistory[0]).toMatchObject({ role: "user", images: [IMG_A] });
 
     const liveDel = await convStore.deleteById("live:BV1live0001:1001");
     expect(liveDel).not.toBeNull();
@@ -426,12 +426,12 @@ describe("Issue #34：轻量摘要头、按需水合、后台原子 RPC 与多�
     });
 
     const convId = chatSessionState.currentConversationId;
-    expect(chatSessionState.savedConversations[0].transcriptMode).toBe("hybrid");
+    expect(chatSessionState.savedConversations[0]).toMatchObject({ kind: "chat", transcriptMode: "hybrid" });
 
     runtime.resetStreamState();
     resetChatSessionStateForTests();
     await convStore.loadAll();
-    expect(chatSessionState.savedConversations[0].transcriptMode).toBe("hybrid");
+    expect(chatSessionState.savedConversations[0]).toMatchObject({ kind: "chat", transcriptMode: "hybrid" });
     await convStore.applyById(convId);
     expect(chatSessionState.currentConversationMeta?.transcriptMode).toBe("hybrid");
 

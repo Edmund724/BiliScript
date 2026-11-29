@@ -222,7 +222,7 @@ describe("Ticket 04: 原地无缝“继续生成”流式编排", () => {
       role: "assistant",
       content: "1. 冒泡排序\n2. 插入排序\n3. 快速排序"
     });
-    expect(chatSessionState.chatHistory[1].stopped).toBeUndefined();
+    expect(chatSessionState.chatHistory[1]).not.toHaveProperty("stopped");
     expect(deps.store.persistCurrent).toHaveBeenCalled();
 
     expect(assistantEl.querySelector(".chat-msg-stopped")).toBeNull();

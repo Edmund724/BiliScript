@@ -134,30 +134,34 @@ export function buildBudgetPlan(
     totalChars += chars;
   }
 
-  const mode: BudgetPlan["mode"] = totalChars > MATERIAL_BUDGET_CHARS ? "map-reduce" : "single";
-
-  let segments: BudgetPlanSegment[] = [];
-  if (mode === "map-reduce") {
-    const chapterStarts: number[] = [];
-    for (const chapter of chapterItems) {
-      const start = Number(chapter && (chapter as { from?: unknown }).from);
-      if (Number.isFinite(start) && start >= 0) {
-        chapterStarts.push(start);
-      }
-    }
-    segments = splitByBudget(items, chapterStarts, segmentInputChars);
+  if (totalChars <= MATERIAL_BUDGET_CHARS) {
+    return {
+      mode: "single",
+      totalChars,
+      estimatedTokens: totalChars * CHAR_PER_TOKEN,
+      segments: [],
+      estimatedCalls: 1,
+      needsReduce: false,
+      reduceGroupInputChars
+    };
   }
 
+  const chapterStarts: number[] = [];
+  for (const chapter of chapterItems) {
+    const start = Number(chapter && (chapter as { from?: unknown }).from);
+    if (Number.isFinite(start) && start >= 0) {
+      chapterStarts.push(start);
+    }
+  }
+  const segments = splitByBudget(items, chapterStarts, segmentInputChars);
   const needsReduce = totalChars > REDUCE_TRIGGER_CHARS;
   const estimatedCalls =
-    mode === "single"
-      ? 1
-      : segments.length + 1 + (needsReduce ? estimateReduceCalls(segments.length, reduceGroupInputChars) : 0);
+    segments.length + 1 + (needsReduce ? estimateReduceCalls(segments.length, reduceGroupInputChars) : 0);
 
   return {
+    mode: "map-reduce",
     totalChars,
     estimatedTokens: totalChars * CHAR_PER_TOKEN,
-    mode,
     segments,
     estimatedCalls,
     needsReduce,

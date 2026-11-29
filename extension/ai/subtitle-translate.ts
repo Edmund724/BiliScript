@@ -634,7 +634,11 @@ async function translateCcBatchWithRetry(args: {
   }));
 
   const batchText = normalizedItems.map((item) => item.content).join(" ");
-  const chunkContext = buildChunkSubtitleContext(context, batchText, previousLines ?? context?.previousLines);
+  const chunkContext = buildChunkSubtitleContext({
+    baseContext: context,
+    chunkText: batchText,
+    previousLines: previousLines ?? context?.previousLines
+  });
   const primaryMessages = buildCcTranslateMessages(normalizedItems, targetLang, chunkContext);
   const primaryRaw = await invokeWithOptionalStreamingParser(exec, primaryMessages, {
     items: normalizedItems,
@@ -662,7 +666,11 @@ async function translateCcBatchWithRetry(args: {
       }));
       try {
         const missingText = missingItems.map((item) => item.content).join(" ");
-        const retryContext = buildChunkSubtitleContext(context, missingText, previousLines ?? context?.previousLines);
+        const retryContext = buildChunkSubtitleContext({
+          baseContext: context,
+          chunkText: missingText,
+          previousLines: previousLines ?? context?.previousLines
+        });
         const retryMessages = buildCcTranslateMessages(missingItems, targetLang, retryContext);
         const retryRaw = await invokeTranslationLlm(exec, { messages: retryMessages });
         const retryMap = parseCcTranslationMap(retryRaw, missingIndices.length);
@@ -732,7 +740,11 @@ async function translateBoundaryChunkWithRecovery(args: {
   } = args;
 
   const chunkText = chunkEvents.map((ev) => String(ev?.text ?? "")).join(" ");
-  const chunkContext = buildChunkSubtitleContext(context, chunkText, previousLines ?? context?.previousLines);
+  const chunkContext = buildChunkSubtitleContext({
+    baseContext: context,
+    chunkText,
+    previousLines: previousLines ?? context?.previousLines
+  });
   const omitTextField = isIndexTranslateProvider(exec.resolved.provider);
   const primaryMessages = buildBoundaryTranslateMessages(chunkEvents, targetLang, chunkContext, {
     omitTextField
@@ -764,7 +776,11 @@ async function translateBoundaryChunkWithRecovery(args: {
             .filter((cue) => cue.text.trim().length > 0 && cue.translation.trim().length > 0)
             .map((cue) => ({ original: cue.text.trim(), translation: cue.translation.trim() }))
         : (previousLines ?? context?.previousLines);
-      const tailContext = buildChunkSubtitleContext(context, tailText, tailPrevLines);
+      const tailContext = buildChunkSubtitleContext({
+        baseContext: context,
+        chunkText: tailText,
+        previousLines: tailPrevLines
+      });
       const retryMessages = buildBoundaryTranslateMessages(tailEvents, targetLang, tailContext, {
         omitTextField
       });
@@ -952,11 +968,11 @@ async function runRollingTranslationBatches<TBatch extends SubtitleTimeItemHint>
     });
     outItems.push(...batchResult.items);
     outTranslations.push(...batchResult.translations);
-    const nextPrevious = extractPreviousBilingualLines(
-      batchResult.items,
-      batchResult.translations,
-      2
-    );
+    const nextPrevious = extractPreviousBilingualLines({
+      items: batchResult.items,
+      translations: batchResult.translations,
+      maxLines: 2
+    });
     if (nextPrevious.length > 0) {
       rollingPreviousLines = nextPrevious;
     }

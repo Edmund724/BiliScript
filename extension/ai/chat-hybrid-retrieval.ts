@@ -99,7 +99,6 @@ export interface LongVideoChatContextInput {
   chapters?: unknown[];
   subtitleBody?: unknown[];
   l1Index?: L1VideoIndexCacheRecord | null;
-  [key: string]: unknown;
 }
 
 export function isMacroSummaryPrompt(prompt: unknown): boolean {

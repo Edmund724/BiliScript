@@ -68,11 +68,15 @@ beforeEach(() => {
 
 describe("静态视频语境提取：多 P 标题组合与简介清洗截断", () => {
   it("多 P 视频拼接主标题与分 P 标题，单 P 或同名分 P 不重复拼接", () => {
-    expect(formatMultiPartTitle("MIT 6.824 分布式系统", "Lecture 1: MapReduce", 20)).toBe(
-      "MIT 6.824 分布式系统 - Lecture 1: MapReduce"
+    expect(
+      formatMultiPartTitle({ title: "MIT 6.824 分布式系统", partTitle: "Lecture 1: MapReduce", pageCount: 20 })
+    ).toBe("MIT 6.824 分布式系统 - Lecture 1: MapReduce");
+    expect(formatMultiPartTitle({ title: "CUDA 架构解析", partTitle: "raw_capture_01.mp4", pageCount: 1 })).toBe(
+      "CUDA 架构解析"
     );
-    expect(formatMultiPartTitle("CUDA 架构解析", "raw_capture_01.mp4", 1)).toBe("CUDA 架构解析");
-    expect(formatMultiPartTitle("CUDA 架构解析", "CUDA 架构解析", 3)).toBe("CUDA 架构解析");
+    expect(formatMultiPartTitle({ title: "CUDA 架构解析", partTitle: "CUDA 架构解析", pageCount: 3 })).toBe(
+      "CUDA 架构解析"
+    );
   });
 
   it("清洗简介中的网址与抽奖文案并截断至前 400 字符以内", () => {
@@ -85,7 +89,7 @@ describe("静态视频语境提取：多 P 标题组合与简介清洗截断", (
       longTechBody
     ].join("\n");
 
-    const cleaned = cleanVideoDescription(rawDescription);
+    const cleaned = cleanVideoDescription({ description: rawDescription });
 
     expect(cleaned).not.toContain("https://");
     expect(cleaned).not.toContain("www.nvidia.com");
@@ -195,7 +199,7 @@ describe("跨分块末尾 2 条只读双语前情注入", () => {
       { from: 4, to: 6, content: "第三句。" }
     ];
 
-    const prev = extractPreviousBilingualLines(items, translations, 2);
+    const prev = extractPreviousBilingualLines({ items, translations, maxLines: 2 });
     expect(prev).toEqual([
       { original: "Line two.", translation: "第二句。" },
       { original: "Line three.", translation: "第三句。" }
@@ -509,15 +513,15 @@ describe("单源术语/模型叶与 L1 章节索引翻译上下文复用", () =>
   });
 
   it("buildSubtitleContextPromptBlock 与 buildChunkSubtitleContext 区分渲染参考实体与硬性术语表", () => {
-    const chunkContext = buildChunkSubtitleContext(
-      {
+    const chunkContext = buildChunkSubtitleContext({
+      baseContext: {
         title: "GPU 架构公开课",
         chapterContext: "Warp 调度原理：双发射与记分牌机制",
         referenceEntities: ["Warp Scheduler", "Tensor Core", "Scoreboard"],
         glossary: "Warp Scheduler = 线程束调度器\nUnused = 无关词"
       },
-      "The warp scheduler works with scoreboard."
-    );
+      chunkText: "The warp scheduler works with scoreboard."
+    });
 
     expect(chunkContext?.chapterContext).toBe("Warp 调度原理：双发射与记分牌机制");
     expect(chunkContext?.referenceEntities).toEqual(["Tensor Core", "Scoreboard"]);

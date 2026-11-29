@@ -125,8 +125,7 @@ describe("probeAiChatCompletion { ok, error } 形状", () => {
 
     const resp = await probeAiChatCompletion({ baseUrl: "https://x", apiKey: "sk", model: "m" });
 
-    expect(resp.ok).toBe(false);
-    expect(resp.error).toBe("HTTP 401: [openai] bad key");
+    expect(resp).toEqual({ ok: false, error: "HTTP 401: [openai] bad key" });
     expect(sent).toHaveLength(1);
   });
 
@@ -145,9 +144,14 @@ describe("probeAiChatCompletion { ok, error } 形状", () => {
 
     const resp = await probeAiChatCompletion({ baseUrl: "https://x", apiKey: "sk", model: "m" });
 
-    expect(resp.ok).toBe(false);
-    expect(resp.error).toContain("HTTP 400");
-    expect(resp.error).toContain("context_length_exceeded");
+    expect(resp).toEqual({
+      ok: false,
+      error: expect.stringContaining("HTTP 400")
+    });
+    expect(resp).toEqual({
+      ok: false,
+      error: expect.stringContaining("context_length_exceeded")
+    });
   });
 
   it("接缝守卫（缺 model 直调探针）→ { ok:false, error: '模型未配置' }，不发代发请求", async () => {
@@ -254,8 +258,7 @@ describe("testAiProviderConnection 无页面侧权限预检（未授权由 SW �
       model: "gpt"
     });
 
-    expect(resp.ok).toBe(false);
-    expect(resp.error).toContain("HTTP 401");
+    expect(resp).toEqual({ ok: false, error: expect.stringContaining("HTTP 401") });
     expect(sent).toHaveLength(1);
   });
 });

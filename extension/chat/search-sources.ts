@@ -115,20 +115,22 @@ export function collectHistorySearchTurns(history: readonly ChatSessionMessage[]
       if (!pending) {
         return;
       }
-      const sources = parseToolSourceArray((message as ChatSessionMessage).content);
+      const sources = parseToolSourceArray(message.content);
       pending.resultCounts.push(sources.length);
       pending.sources.push(...sources);
       return;
     }
-    const toolCalls = (message as ChatSessionMessage).tool_calls;
+    if (message.role !== "assistant") {
+      return;
+    }
+    const toolCalls = message.tool_calls;
     if (Array.isArray(toolCalls) && toolCalls.length) {
       if (!pending) {
         pending = { queries: [], resultCounts: [], sources: [] };
       }
       for (const call of toolCalls) {
-        const fn = (call as { function?: { name?: unknown; arguments?: unknown } }).function;
-        if (fn && fn.name === "web_search") {
-          pending.queries.push(parseQueryFromArguments(fn.arguments));
+        if (call.function.name === "web_search") {
+          pending.queries.push(parseQueryFromArguments(call.function.arguments));
         }
       }
       return;

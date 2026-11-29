@@ -170,7 +170,7 @@ describe("createConversationReplay（历史回放事务）", () => {
       {
         role: "assistant",
         content: "",
-        tool_calls: [{ id: "call_1", function: { name: "web_search", arguments: '{"query":"第一问"}' } }]
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "web_search", arguments: '{"query":"第一问"}' } }]
       },
       {
         role: "tool",

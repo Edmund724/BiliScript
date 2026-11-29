@@ -13,7 +13,7 @@ import {
   type SubtitleGlossaryEntry,
   type SubtitleGlossaryInput
 } from "../shared/subtitle-glossary.js";
-import type { AiProtocol } from "./protocol-vocab.js";
+import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 
 export {
   INDEX_TRANSLATE_DEFAULT_MODEL,
@@ -141,11 +141,33 @@ export function hasSavedSiliconFlowAsrKey(
   return asrProviders.some((provider) => isSiliconFlowAsrProvider(provider) && provider.hasSavedKey === true);
 }
 
+export interface ResolveSiliconFlowAsrApiKeyInput {
+  asrProviders: readonly SiliconFlowAsrProviderLike[] | undefined;
+  asrKeys: Record<string, string> | undefined;
+  activeAsrProviderId?: unknown;
+}
+
+function isResolveSiliconFlowAsrApiKeyInput(
+  value: ResolveSiliconFlowAsrApiKeyInput | readonly SiliconFlowAsrProviderLike[] | undefined
+): value is ResolveSiliconFlowAsrApiKeyInput {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function resolveSiliconFlowAsrApiKey(input: ResolveSiliconFlowAsrApiKeyInput): string;
 export function resolveSiliconFlowAsrApiKey(
   asrProviders: readonly SiliconFlowAsrProviderLike[] | undefined,
   asrKeys: Record<string, string> | undefined,
   activeAsrProviderId?: unknown
+): string;
+export function resolveSiliconFlowAsrApiKey(
+  inputOrProviders: ResolveSiliconFlowAsrApiKeyInput | readonly SiliconFlowAsrProviderLike[] | undefined,
+  asrKeysArg?: Record<string, string>,
+  activeAsrProviderIdArg?: unknown
 ): string {
+  const isObjectArg = isResolveSiliconFlowAsrApiKeyInput(inputOrProviders);
+  const asrProviders = isObjectArg ? inputOrProviders.asrProviders : inputOrProviders;
+  const asrKeys = isObjectArg ? inputOrProviders.asrKeys : asrKeysArg;
+  const activeAsrProviderId = isObjectArg ? inputOrProviders.activeAsrProviderId : activeAsrProviderIdArg;
   const list = Array.isArray(asrProviders) ? asrProviders : [];
   const activeId = String(activeAsrProviderId || "").trim();
   const candidates = list.filter(isSiliconFlowAsrProvider);
@@ -264,12 +286,32 @@ export interface ResolveSubtitleTranslateProviderConfigOptions {
   activeAsrProviderId?: unknown;
 }
 
+export interface ResolveSubtitleTranslateProviderConfigInput extends ResolveSubtitleTranslateProviderConfigOptions {
+  providers: ProviderListEntry[];
+  keys: Record<string, string>;
+  settings?: SubtitleTranslateSettingsInput;
+}
+
+export function resolveSubtitleTranslateProviderConfig(
+  input: ResolveSubtitleTranslateProviderConfigInput
+): SubtitleTranslateProviderResolution;
 export function resolveSubtitleTranslateProviderConfig(
   providers: ProviderListEntry[],
   keys: Record<string, string>,
   settings?: SubtitleTranslateSettingsInput,
   options?: ResolveSubtitleTranslateProviderConfigOptions
+): SubtitleTranslateProviderResolution;
+export function resolveSubtitleTranslateProviderConfig(
+  inputOrProviders: ResolveSubtitleTranslateProviderConfigInput | ProviderListEntry[],
+  keysArg?: Record<string, string>,
+  settingsArg?: SubtitleTranslateSettingsInput,
+  optionsArg?: ResolveSubtitleTranslateProviderConfigOptions
 ): SubtitleTranslateProviderResolution {
+  const isObjectArg = !Array.isArray(inputOrProviders) && typeof inputOrProviders === "object" && inputOrProviders !== null;
+  const providers = isObjectArg ? inputOrProviders.providers : inputOrProviders;
+  const keys = isObjectArg ? inputOrProviders.keys : (keysArg ?? {});
+  const settings = isObjectArg ? inputOrProviders.settings : settingsArg;
+  const options: ResolveSubtitleTranslateProviderConfigOptions | undefined = isObjectArg ? inputOrProviders : optionsArg;
   const providerList = Array.isArray(providers) ? providers : [];
   const enabled = providerList.filter(
     (item) =>
@@ -286,7 +328,11 @@ export function resolveSubtitleTranslateProviderConfig(
     const directKey = String(options?.siliconFlowApiKey || "").trim();
     const apiKey =
       directKey ||
-      resolveSiliconFlowAsrApiKey(options?.asrProviders, options?.asrKeys, options?.activeAsrProviderId);
+      resolveSiliconFlowAsrApiKey({
+        asrProviders: options?.asrProviders,
+        asrKeys: options?.asrKeys,
+        activeAsrProviderId: options?.activeAsrProviderId
+      });
     if (!apiKey) {
       throw new Error(MISSING_SILICONFLOW_TRANSLATE_KEY_MESSAGE);
     }
@@ -321,7 +367,7 @@ export function resolveSubtitleTranslateProviderConfig(
           baseUrl: String(explicitEntry.baseUrl || "").trim() || INDEX_TRANSLATE_BASE_URL,
           model: normalizeIndexTranslateModel(preferredModel || resolveCatalogModel(explicitEntry)),
           presetId: String(explicitEntry.presetId || INDEX_TRANSLATE_PROVIDER_ID),
-          protocol: (explicitEntry.protocol as AiProtocol | undefined) ?? "openai",
+          protocol: isAiProtocol(explicitEntry.protocol) ? explicitEntry.protocol : "openai",
           isFallback: false
         };
       }
@@ -351,7 +397,7 @@ export function resolveSubtitleTranslateProviderConfig(
     baseUrl: String(chosen.baseUrl || "").trim(),
     model,
     presetId: String(chosen.presetId || ""),
-    protocol: chosen.protocol as AiProtocol | undefined,
+    protocol: isAiProtocol(chosen.protocol) ? chosen.protocol : undefined,
     isFallback: false
   };
 }
@@ -371,7 +417,7 @@ export async function resolveSubtitleTranslateProvider(
       deps.loadProviders(),
       deps.loadKeys()
     ]);
-    return resolveSubtitleTranslateProviderConfig(providers, keys, settings);
+    return resolveSubtitleTranslateProviderConfig({ providers, keys, settings });
   }
 
   const resp = await sendRuntimeMessage({ type: "resolve-subtitle-translate-provider" });
@@ -385,7 +431,7 @@ export async function resolveSubtitleTranslateProvider(
     baseUrl: String(provider.baseUrl || "").trim(),
     model: String(resp.model || provider.model || "").trim(),
     presetId: String(provider.presetId || ""),
-    protocol: provider.protocol as AiProtocol | undefined,
+    protocol: isAiProtocol(provider.protocol) ? provider.protocol : undefined,
     isFallback: resp.isFallback === true
   };
 }

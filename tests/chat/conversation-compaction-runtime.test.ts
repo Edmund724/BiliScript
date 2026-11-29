@@ -145,8 +145,8 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
     });
 
     const initial11 = Array.from({ length: 11 }, (_, idx) => [
-      { id: `m${idx * 2 + 1}`, role: "user", content: `问题 ${idx + 1}` },
-      { id: `m${idx * 2 + 2}`, role: "assistant", content: `回答 ${idx + 1}` }
+      { id: `m${idx * 2 + 1}`, role: "user" as const, content: `问题 ${idx + 1}` },
+      { id: `m${idx * 2 + 2}`, role: "assistant" as const, content: `回答 ${idx + 1}` }
     ]).flat();
     applyConversationIdentity({
       id: "conv-12",
@@ -305,8 +305,8 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
     });
 
     const turns10 = Array.from({ length: 10 }, (_, idx) => [
-      { role: "user", content: `Q${idx + 1}`, contextKey: "video:BV129roll|200" },
-      { role: "assistant", content: `A${idx + 1}` }
+      { role: "user" as const, content: `Q${idx + 1}`, contextKey: "video:BV129roll|200" },
+      { role: "assistant" as const, content: `A${idx + 1}` }
     ]).flat();
     const anchor: ConversationSummaryAnchor = {
       text: "旧归档摘要（覆盖前 8 轮）",
@@ -443,8 +443,8 @@ describe("chat-runtime 滚动摘要触发、并发第 13 轮安全与回滚失�
     });
 
     const initial11 = Array.from({ length: 11 }, (_, idx) => [
-      { role: "user", content: `Q${idx + 1}` },
-      { role: "assistant", content: `A${idx + 1}` }
+      { role: "user" as const, content: `Q${idx + 1}` },
+      { role: "assistant" as const, content: `A${idx + 1}` }
     ]).flat();
     applyConversationIdentity({
       id: "conv-silent",

@@ -3,7 +3,15 @@ import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.j
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
-import type { ChatMessage, ChatToolCall, ChatUsage } from "../types.js";
+import type {
+  AssistantChatMessage,
+  ChatMessage,
+  ChatToolCall,
+  ChatUsage,
+  SystemChatMessage,
+  ToolChatMessage,
+  UserChatMessage
+} from "../types.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 
 export const OPENAI_CHAT_PATH = "/chat/completions";
@@ -22,9 +30,11 @@ type ChatContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string } };
 
-interface WireMessage extends Omit<ChatMessage, "content" | "images"> {
-  content: string | ChatContentPart[];
-}
+type WireMessage =
+  | SystemChatMessage
+  | (Omit<UserChatMessage, "content" | "images"> & { content: string | ChatContentPart[] })
+  | AssistantChatMessage
+  | ToolChatMessage;
 
 type ChatRequestBody = {
   model: string;
@@ -35,14 +45,18 @@ type ChatRequestBody = {
 } & Record<string, unknown>;
 
 function toWireMessages(messages: ChatMessage[]): WireMessage[] {
-  return messages.map(({ images, ...message }) => {
-    if (!images?.length) return message;
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+    const { images, ...rest } = message;
+    if (!images?.length) return rest;
     const parts: ChatContentPart[] = [];
-    if (message.content) parts.push({ type: "text", text: message.content });
+    if (rest.content) parts.push({ type: "text", text: rest.content });
     for (const image of images) {
       parts.push({ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } });
     }
-    return { ...message, content: parts };
+    return { ...rest, content: parts };
   });
 }
 
@@ -82,7 +96,10 @@ export function parseToolArgs(rawArguments: string): { query: string } {
 }
 
 async function drainSseStream({ response, signal, onEvent }: { response: ProviderHttpResponseLike } & DrainContext): Promise<DrainResult> {
-  const reader = response.body!.getReader();
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("响应没有可读流");
+  }
   const decoder = new TextDecoder();
   let buffer = "";
   let content = "";
@@ -100,7 +117,7 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
 
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
-    buffer = lines.length ? lines.pop()! : "";
+    buffer = lines.pop() ?? "";
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
@@ -110,24 +127,32 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
 
       const events = parseSsePayload(data);
       for (const event of events) {
-        if (event.type === "reasoning" || event.type === "content") {
-          if (event.type === "content") {
+        switch (event.type) {
+          case "reasoning":
+            onEvent?.({ type: "reasoning", data: event.data });
+            break;
+          case "content":
             content += event.data;
+            onEvent?.({ type: "token", data: event.data });
+            break;
+          case "tool-call-fragment": {
+            const existing = fragments.get(event.index) || { id: "", name: "", args: "" };
+            if (event.id) existing.id = event.id;
+            if (event.name) existing.name = event.name;
+            existing.args += event.argsFragment;
+            fragments.set(event.index, existing);
+            break;
           }
-          onEvent?.({
-            type: event.type === "reasoning" ? "reasoning" : "token",
-            data: event.data
-          });
-        } else if (event.type === "tool-call-fragment") {
-          const existing = fragments.get(event.index) || { id: "", name: "", args: "" };
-          if (event.id) existing.id = event.id;
-          if (event.name) existing.name = event.name;
-          existing.args += event.argsFragment;
-          fragments.set(event.index, existing);
-        } else if (event.type === "finish") {
-          finishReason = event.reason;
-        } else if (event.type === "usage") {
-          usage = event.usage;
+          case "finish":
+            finishReason = event.reason;
+            break;
+          case "usage":
+            usage = event.usage;
+            break;
+          default: {
+            const _exhaustive: never = event;
+            void _exhaustive;
+          }
         }
       }
     }

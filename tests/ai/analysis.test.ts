@@ -961,12 +961,14 @@ describe("缓存键与签名", () => {
   it("分段缓存键 = 族前缀 + bvid_cid_轨道_段序号_签名（段产物随签名失效，不再「新键装旧段」）", async () => {
     const segmentCacheMod = await import("../../extension/ai/segment-cache.js");
     const context = makeContext();
-    const key = mod.buildAnalysisSegmentCacheKey(context, 3, "sigA");
+    const key = mod.buildAnalysisSegmentCacheKey({ context, segmentIndex: 3, signature: "sigA" });
     expect(key).toBe("biliscript_lvs_analysis_BV1test_123_id_sub-1_3_sigA");
-    expect(mod.buildAnalysisSegmentCacheKey(context, 3, "sigA", 0.5)).toBe(
+    expect(
+      mod.buildAnalysisSegmentCacheKey({ context, segmentIndex: 3, signature: "sigA", budgetScale: 0.5 })
+    ).toBe(
       "biliscript_lvs_analysis_BV1test_123_id_sub-1_3_b50_sigA"
     );
-    expect(mod.buildAnalysisSegmentCacheKey(context, 3, "sigB")).not.toBe(key);
+    expect(mod.buildAnalysisSegmentCacheKey({ context, segmentIndex: 3, signature: "sigB" })).not.toBe(key);
     expect(segmentCacheMod.getSegmentSummaryKey({ bvid: "BV1test", cid: "123", subtitleId: "sub-1", segmentIndex: 3 })).toBe(
       "biliscript_lvs_summary_BV1test_123_id_sub-1_3"
     );

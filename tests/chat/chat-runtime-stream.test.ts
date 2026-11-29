@@ -235,7 +235,7 @@ describe("sendMessage 建流与协议入口", () => {
       expect.objectContaining({ role: "user", content: "看看 1:30 的画面" }),
       expect.objectContaining({ role: "assistant" })
     ]);
-    expect(chatSessionState.chatHistory.every((message) => !message.images?.length)).toBe(true);
+    expect(chatSessionState.chatHistory.every((message) => message.role !== "user" || !message.images?.length)).toBe(true);
   });
 
   it("video-frame-cancel 中止在飞取帧并丢弃迟到结果", async () => {

@@ -50,11 +50,9 @@ export interface ListModelsInput {
   fetchImpl?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
 
-export interface ListModelsResult {
-  ok: boolean;
-  models?: string[];
-  error?: string;
-}
+export type ListModelsResult =
+  | { ok: true; models: string[] }
+  | { ok: false; error: string };
 
 export interface ProtocolAdapter {
   readonly protocol: AiProtocol;

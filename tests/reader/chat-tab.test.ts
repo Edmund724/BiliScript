@@ -1775,7 +1775,7 @@ describe("在途回合点历史项（C′：先体面停流落盘、再切换）
     await waitFor(() => chatSessionState.currentConversationId === "conv-b");
 
     const saved = chatSessionState.savedConversations;
-    expect(saved.find((item) => item.id === "conv-a")?.messageCount).toBe(4);
+    expect(saved.find((item) => item.id === "conv-a")).toMatchObject({ kind: "chat", messageCount: 4 });
     const { resolveActiveSubtitleStore } = await import("../../extension/subtitle/store-client.js");
     const persisted = (await resolveActiveSubtitleStore().listConversations()) as unknown as Array<{
       id: string;
@@ -1872,6 +1872,7 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
     setSavedConversations([
       {
         id,
+        kind: "chat",
         title,
         contextKey: "",
         contextTitle: "",

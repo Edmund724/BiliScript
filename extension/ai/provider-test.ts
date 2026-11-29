@@ -5,15 +5,25 @@ import { formatProbeConnectionError } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { logWarn } from "../shared/logging.js";
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function formatProbeSeamError(error: unknown): string {
-  const err = error as { status?: unknown; overflow?: boolean; cause?: unknown; message?: string };
-  if (err?.status != null || err?.overflow) {
-    return String(err.message || "");
+  if (isPlainObject(error) || error instanceof Error) {
+    const status = "status" in error ? error.status : undefined;
+    const overflow = "overflow" in error ? Boolean(error.overflow) : false;
+    const cause = "cause" in error ? error.cause : undefined;
+    const message = "message" in error ? String(error.message || "") : "";
+    if (status != null || overflow) {
+      return message;
+    }
+    if (cause) {
+      return formatProbeConnectionError(cause);
+    }
+    return message;
   }
-  if (err?.cause) {
-    return formatProbeConnectionError(err.cause);
-  }
-  return String(err.message || "");
+  return "";
 }
 
 export interface TestAiConnectionInput {
@@ -24,10 +34,9 @@ export interface TestAiConnectionInput {
   protocol?: string;
 }
 
-export interface TestAiConnectionResult {
-  ok: boolean;
-  error?: string;
-}
+export type TestAiConnectionResult =
+  | { ok: true }
+  | { ok: false; error: string };
 
 export async function testAiConnection({ baseUrl, apiKey, model, presetId, protocol }: TestAiConnectionInput): Promise<TestAiConnectionResult> {
   const normalizedBaseUrl = String(baseUrl || "").trim().replace(/\/+$/, "");

@@ -17,7 +17,16 @@ import {
 } from "./compaction.js";
 import { normalizeImageParts } from "./conversation.js";
 import { buildSubtitlePrompt } from "./subtitle-prompt.js";
-import type { AiContext, ChatMessage, ChatToolCall, ImagePart, ThinkingBlock } from "./types.js";
+import type {
+  AiContext,
+  AssistantChatMessage,
+  ChatMessage,
+  ChatMessagePart,
+  ChatToolCall,
+  ImagePart,
+  ThinkingBlock,
+  UserChatMessage
+} from "./types.js";
 
 export { getDefaultAiSystemPrompt };
 
@@ -76,16 +85,44 @@ function isThinkingBlock(value: unknown): value is ThinkingBlock {
   return false;
 }
 
-function pickOptionalMessageFields(item: Record<string, unknown>): Partial<ChatMessage> {
-  const extra: Partial<ChatMessage> = {};
+function isChatMessagePart(value: unknown): value is ChatMessagePart {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (typeof item.text === "string") return true;
+  if (typeof item.thoughtSignature === "string") return true;
+  if (item.functionCall && typeof item.functionCall === "object") return true;
+  if (item.functionResponse && typeof item.functionResponse === "object") return true;
+  if (item.inlineData && typeof item.inlineData === "object") return true;
+  return false;
+}
+
+function pickUserOptionalFields(
+  item: Record<string, unknown>
+): Omit<UserChatMessage, "role" | "content"> {
+  const extra: Omit<UserChatMessage, "role" | "content"> = {};
   const images = normalizeImageParts(item.images);
   if (images) extra.images = images;
+  if (typeof item.thoughtSignature === "string") extra.thoughtSignature = item.thoughtSignature;
+  if (Array.isArray(item.parts)) {
+    const parts = item.parts.filter(isChatMessagePart);
+    if (parts.length) extra.parts = parts;
+  }
+  return extra;
+}
+
+function pickAssistantOptionalFields(
+  item: Record<string, unknown>
+): Omit<AssistantChatMessage, "role" | "content" | "tool_calls"> {
+  const extra: Omit<AssistantChatMessage, "role" | "content" | "tool_calls"> = {};
   if (typeof item.thoughtSignature === "string") extra.thoughtSignature = item.thoughtSignature;
   if (Array.isArray(item.thinkingBlocks)) {
     const blocks = item.thinkingBlocks.filter(isThinkingBlock);
     if (blocks.length) extra.thinkingBlocks = blocks;
   }
-  if (Array.isArray(item.parts)) extra.parts = item.parts;
+  if (Array.isArray(item.parts)) {
+    const parts = item.parts.filter(isChatMessagePart);
+    if (parts.length) extra.parts = parts;
+  }
   if (typeof item.thinking === "string") extra.thinking = item.thinking;
   if (typeof item.stopped === "boolean") extra.stopped = item.stopped;
   return extra;
@@ -104,7 +141,7 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
           role: "assistant",
           content: typeof item.content === "string" ? item.content : "",
           tool_calls: toolCalls,
-          ...pickOptionalMessageFields(item)
+          ...pickAssistantOptionalFields(item)
         };
       }
     }
@@ -112,19 +149,25 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
       return {
         role: "tool",
         content: item.content,
-        tool_call_id: item.tool_call_id,
-        ...pickOptionalMessageFields(item)
+        tool_call_id: item.tool_call_id
       };
     }
   }
 
   if (role === "tool") return null;
   if (role === "assistant" && !item.content && item.tool_calls != null) return null;
-  if ((role === "user" || role === "assistant") && typeof item.content === "string") {
+  if (role === "user" && typeof item.content === "string") {
     return {
-      role,
+      role: "user",
       content: item.content,
-      ...pickOptionalMessageFields(item)
+      ...pickUserOptionalFields(item)
+    };
+  }
+  if (role === "assistant" && typeof item.content === "string") {
+    return {
+      role: "assistant",
+      content: item.content,
+      ...pickAssistantOptionalFields(item)
     };
   }
   return null;
@@ -138,13 +181,17 @@ function replaceEarlierImages(historyMessages: ChatMessage[], hasCurrentImages: 
   let keepIndex = -1;
   if (!hasCurrentImages) {
     for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
-      if (normalizeImageParts(historyMessages[i].images)?.length) {
+      const msg = historyMessages[i];
+      if (msg.role === "user" && normalizeImageParts(msg.images)?.length) {
         keepIndex = i;
         break;
       }
     }
   }
   return historyMessages.map((message, index) => {
+    if (message.role !== "user") {
+      return message;
+    }
     const parts = normalizeImageParts(message.images);
     if (!parts || index === keepIndex) {
       return message;

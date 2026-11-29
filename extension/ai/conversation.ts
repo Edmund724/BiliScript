@@ -9,9 +9,18 @@ import {
 } from "../shared/site.js";
 import type { AiContext } from "./types.js";
 export type { AiContext };
-import type { ChapterItem, HotComment, ImagePart, ThinkingBlock } from "./types.js";
+import type { ChapterItem, HotComment, ImagePart } from "./types.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
-import type { ChatSessionMessage, OrdinaryConversation } from "../chat/conversation-types.js";
+import {
+  isThinkingBlock,
+  normalizeChatToolCall,
+  type ChatSessionAssistantMessage,
+  type ChatSessionMessage,
+  type ChatSessionMessageMeta,
+  type ChatSessionToolMessage,
+  type ChatSessionUserMessage,
+  type OrdinaryConversation
+} from "../chat/conversation-types.js";
 import {
   hasLiveTextToolHistoryKind,
   normalizeLiveTextToolHistoryEntry,
@@ -132,43 +141,83 @@ export function normalizeConversations(
       if (hasLiveTextToolHistoryKind(item)) {
         return normalizeLiveTextToolHistoryEntry(item);
       }
-      const messages = Array.isArray(item?.messages)
+      const messages: ChatSessionMessage[] = Array.isArray(item?.messages)
         ? item.messages
-            .filter((msg: { role?: unknown; content?: unknown }) => msg && (msg.role === "user" || msg.role === "assistant" || msg.role === "tool") && typeof msg.content === "string")
-            .map((msg: { id?: unknown; role?: unknown; content?: unknown; images?: unknown; contextKey?: unknown; tool_calls?: unknown; tool_call_id?: unknown; thoughtSignature?: unknown; thinkingBlocks?: unknown; thinking?: unknown; stopped?: unknown }) => {
-              const base: ChatSessionMessage = { role: String(msg.role), content: String(msg.content) };
-              if (typeof msg.id === "string" && msg.id.trim()) {
-                base.id = msg.id.trim();
+            .map((rawMsg: unknown): ChatSessionMessage | null => {
+              if (!rawMsg || typeof rawMsg !== "object") {
+                return null;
               }
-              const images = normalizeImageParts(msg.images);
-              if (images) {
-                base.images = images;
+              const msg = rawMsg as Record<string, unknown>;
+              if (typeof msg.content !== "string") {
+                return null;
+              }
+              const meta: ChatSessionMessageMeta = {};
+              if (typeof msg.id === "string" && msg.id.trim()) {
+                meta.id = msg.id.trim();
               }
               if (typeof msg.contextKey === "string" && msg.contextKey.trim()) {
-                base.contextKey = msg.contextKey;
+                meta.contextKey = msg.contextKey;
               }
-              if (typeof msg.thoughtSignature === "string" && msg.thoughtSignature) {
-                base.thoughtSignature = msg.thoughtSignature;
+              if (msg.role === "user") {
+                const userMsg: ChatSessionUserMessage = {
+                  role: "user",
+                  content: msg.content,
+                  ...meta
+                };
+                const images = normalizeImageParts(msg.images);
+                if (images) {
+                  userMsg.images = images;
+                }
+                if (typeof msg.thoughtSignature === "string" && msg.thoughtSignature) {
+                  userMsg.thoughtSignature = msg.thoughtSignature;
+                }
+                return userMsg;
               }
-              if (Array.isArray(msg.thinkingBlocks) && msg.thinkingBlocks.length) {
-                base.thinkingBlocks = msg.thinkingBlocks as ThinkingBlock[];
+              if (msg.role === "assistant") {
+                const assistantMsg: ChatSessionAssistantMessage = {
+                  role: "assistant",
+                  content: msg.content,
+                  ...meta
+                };
+                if (typeof msg.thoughtSignature === "string" && msg.thoughtSignature) {
+                  assistantMsg.thoughtSignature = msg.thoughtSignature;
+                }
+                if (Array.isArray(msg.thinkingBlocks)) {
+                  const blocks = msg.thinkingBlocks.filter(isThinkingBlock);
+                  if (blocks.length) {
+                    assistantMsg.thinkingBlocks = blocks;
+                  }
+                }
+                if (typeof msg.thinking === "string" && msg.thinking.trim()) {
+                  assistantMsg.thinking = msg.thinking;
+                }
+                if (msg.stopped === true) {
+                  assistantMsg.stopped = true;
+                }
+                if (Array.isArray(msg.tool_calls)) {
+                  const calls = msg.tool_calls
+                    .map(normalizeChatToolCall)
+                    .filter((call): call is NonNullable<typeof call> => call !== null);
+                  if (calls.length) {
+                    assistantMsg.tool_calls = calls;
+                  }
+                }
+                return assistantMsg;
               }
-              if (typeof msg.thinking === "string" && msg.thinking.trim()) {
-                base.thinking = msg.thinking;
+              if (msg.role === "tool") {
+                const toolMsg: ChatSessionToolMessage = {
+                  role: "tool",
+                  content: msg.content,
+                  ...meta
+                };
+                if (typeof msg.tool_call_id === "string" && msg.tool_call_id) {
+                  toolMsg.tool_call_id = msg.tool_call_id;
+                }
+                return toolMsg;
               }
-              if (msg.stopped === true) {
-                base.stopped = true;
-              }
-              const calls = msg.tool_calls;
-              if (Array.isArray(calls) && calls.length) {
-                return { ...base, tool_calls: calls };
-              }
-              const callId = msg.tool_call_id;
-              if (typeof callId === "string" && callId) {
-                return { ...base, tool_call_id: callId };
-              }
-              return base;
+              return null;
             })
+            .filter((msg: ChatSessionMessage | null): msg is ChatSessionMessage => msg !== null)
         : [];
       const id = String(item?.id || "").trim();
       if (!id || !messages.length) {
@@ -179,6 +228,7 @@ export function normalizeConversations(
       const contextUrl = String(item?.contextUrl || "").trim();
       const normalized: OrdinaryConversation = {
         id,
+        kind: "chat",
         title: normalizeConversationTitle(item?.title, contextTitle, contextRef, contextUrl),
         contextKey: resolveConversationStorageKey(item?.contextKey, contextRef, contextUrl),
         contextTitle,
@@ -322,11 +372,12 @@ function appendConversationPageSuffix(title: string, context: AiContext | { url?
 function extractConversationPageSuffix(
   context: AiContext | { site?: unknown; url?: string; pageIndex?: unknown; page?: unknown }
 ): string {
-  const site = normalizeSiteId((context as { site?: unknown })?.site ?? detectSiteFromUrl(context?.url));
+  const site = normalizeSiteId(context?.site ?? detectSiteFromUrl(context?.url));
   if (site === "youtube") {
     return "";
   }
-  const pageIndex = Number(context?.pageIndex || context?.page || 0) || extractPageIndexFromUrl(context?.url || "");
+  const page = "page" in context ? context.page : undefined;
+  const pageIndex = Number(context?.pageIndex || page || 0) || extractPageIndexFromUrl(context?.url || "");
   return pageIndex > 1 ? `-P${pageIndex}` : "";
 }
 

@@ -506,7 +506,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
         if (Array.isArray(msg.messages)) {
           pendingToolMessages.push(
-            ...msg.messages.filter((m) => Boolean(m && typeof m === "object" && typeof (m as { role?: unknown }).role === "string"))
+            ...msg.messages.filter(
+              (m): m is ChatSessionMessage =>
+                Boolean(m && typeof m === "object") &&
+                (m.role === "user" || m.role === "assistant" || m.role === "tool")
+            )
           );
         }
         return;
@@ -764,8 +768,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         activeUserNode = null;
       }
 
+      const branchUserMsg = branch ? branch.originalHistory[branch.userIndex] : undefined;
       const images = branch
-        ? (branch.originalHistory[branch.userIndex]?.images ?? [])
+        ? (branchUserMsg?.role === "user" ? branchUserMsg.images ?? [] : [])
         : preserveInputDraft
           ? []
           : retryDraft

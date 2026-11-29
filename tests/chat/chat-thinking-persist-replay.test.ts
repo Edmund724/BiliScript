@@ -133,8 +133,8 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
         role: "assistant",
         content: "另一条回答"
       });
-      expect(msgs[3].thinking).toBeUndefined();
-      expect(msgs[3].stopped).toBeUndefined();
+      expect(msgs[3]).not.toHaveProperty("thinking");
+      expect(msgs[3]).not.toHaveProperty("stopped");
     });
 
     it("conversation-store 持久化：保存与加载均保留 thinking 与 stopped", async () => {
@@ -380,7 +380,7 @@ describe("Ticket 03: 思考过程会话持久化与历史回放", () => {
         content: "等于2。",
         thinking: "思考皮亚诺公理..."
       });
-      expect(chatSessionState.chatHistory[1].stopped).toBeUndefined();
+      expect(chatSessionState.chatHistory[1]).not.toHaveProperty("stopped");
       expect(deps.store.persistCurrent).toHaveBeenCalledTimes(1);
     });
   });

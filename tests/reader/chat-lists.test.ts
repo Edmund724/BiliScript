@@ -65,8 +65,8 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("有会话：清空按钮显示，渲染条目，open 点击触发 applyById + 关历史 popover", () => {
     setSavedConversations([
-      { id: "c1", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] },
-      { id: "c2", title: "会话二", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
+      { id: "c1", kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] },
+      { id: "c2", kind: "chat", title: "会话二", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
     ]);
     applyConversationIdentity({ id: "c2" });
     const { lists, deps, historyList, historyClearBtn } = makeDeps();
@@ -85,7 +85,7 @@ describe("renderHistoryList（历史会话）", () => {
 
   it("remove 点击：调用 deleteById 回调", async () => {
     setSavedConversations([
-      { id: "c1", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
+      { id: "c1", kind: "chat", title: "会话一", contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] }
     ]);
     const { lists, deps, historyList } = makeDeps();
     lists.renderHistoryList();
@@ -138,7 +138,7 @@ describe("renderHistoryList（历史会话）", () => {
     applyConversationIdentity({ id: "ordinary", history: [{ role: "user", content: "普通问题" }] });
     setSavedConversations([liveFull]);
     expect("records" in chatSessionState.savedConversations[0]).toBe(false);
-    expect(chatSessionState.savedConversations[0].recordCount).toBe(2);
+    expect(chatSessionState.savedConversations[0]).toMatchObject({ kind: "live-text-tool", recordCount: 2 });
 
     const { lists, deps, historyList } = makeDeps({ loadLiveHistoryById });
     lists.renderHistoryList();
@@ -207,7 +207,7 @@ describe("renderHistoryList（历史会话）", () => {
 
 describe("历史定位、切换与删除撤销（工单 05）", () => {
   function conversation(id: string) {
-    return { id, title: `会话 ${id}`, contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] };
+    return { id, kind: "chat" as const, title: `会话 ${id}`, contextKey: "", contextTitle: "", contextUrl: "", isVideoContext: true, createdAt: 0, updatedAt: 0, contextRef: null, messages: [] };
   }
 
   function seed(ids = ["c1", "c2", "c3"]) {

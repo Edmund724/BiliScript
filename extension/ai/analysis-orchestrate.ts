@@ -193,12 +193,19 @@ const analysisSegmentFamily = createAiArtifactFamily<OverviewAnalysis>({
   logFailure: (info) => logError("[BILISCRIPT] failed to save analysis cache after eviction", info)
 });
 
-export function buildAnalysisSegmentCacheKey(
-  context: AiContext | undefined | null,
-  segmentIndex: number | string | unknown,
-  signature: unknown,
-  budgetScale: number | string | unknown = 1
-): string {
+export interface BuildAnalysisSegmentCacheKeyInput {
+  context: AiContext | undefined | null;
+  segmentIndex: number | string | unknown;
+  signature: unknown;
+  budgetScale?: number | string | unknown;
+}
+
+export function buildAnalysisSegmentCacheKey({
+  context,
+  segmentIndex,
+  signature,
+  budgetScale = 1
+}: BuildAnalysisSegmentCacheKeyInput): string {
   return analysisSegmentFamily.key(
     segmentCacheKeyStringFields(context),
     `${segmentIndex}${budgetScaleSuffix(budgetScale)}_${String(signature ?? "")}`
@@ -362,11 +369,15 @@ function appendOverviewSectionsDirective(prompt: string, sections: OverviewAiSec
   return `${prompt}\n\n⚠️ 本次生成范围约束 ⚠️\n用户仅需要部分概览模块，请严格遵守：${skipped.join("；")}，不要为上述省略模块消耗输出。`;
 }
 
-function selectOverviewSystemPrompt(
-  chapterPlan: ChapterPlan,
-  site: SiteId,
-  sections: OverviewAiSections
-): string {
+function selectOverviewSystemPrompt({
+  chapterPlan,
+  site,
+  sections
+}: {
+  chapterPlan: ChapterPlan;
+  site: SiteId;
+  sections: OverviewAiSections;
+}): string {
   const base = getOverviewSystemPrompt({
     site,
     hasGivenChapters: chapterPlan.hasGivenChapters,
@@ -375,11 +386,15 @@ function selectOverviewSystemPrompt(
   return appendOverviewSectionsDirective(base, sections);
 }
 
-function selectRelaySystemPrompt(
-  chapterPlan: ChapterPlan,
-  site: SiteId,
-  sections: OverviewAiSections
-): string {
+function selectRelaySystemPrompt({
+  chapterPlan,
+  site,
+  sections
+}: {
+  chapterPlan: ChapterPlan;
+  site: SiteId;
+  sections: OverviewAiSections;
+}): string {
   const base = getStateRelaySystemPrompt({
     site,
     hasGivenChapters: chapterPlan.hasGivenChapters,
@@ -388,11 +403,15 @@ function selectRelaySystemPrompt(
   return appendOverviewSectionsDirective(base, sections);
 }
 
-function applyOverviewSections(
-  analysis: OverviewAnalysis,
-  sections: OverviewAiSections,
-  localChapters: AnalysisChapter[]
-): OverviewAnalysis {
+function applyOverviewSections({
+  analysis,
+  sections,
+  localChapters
+}: {
+  analysis: OverviewAnalysis;
+  sections: OverviewAiSections;
+  localChapters: AnalysisChapter[];
+}): OverviewAnalysis {
   const summary = sections.summary ? String(analysis.summary || "") : "";
   const chapters = sections.chapters
     ? Array.isArray(analysis.chapters)
@@ -454,7 +473,9 @@ export async function loadCachedOverviewAnalysis(
     if (!cached) {
       return null;
     }
-    const shaped = fromFullCache ? applyOverviewSections(cached, sections, localChapters) : cached;
+    const shaped = fromFullCache
+      ? applyOverviewSections({ analysis: cached, sections, localChapters })
+      : cached;
     const allSummariesEmpty =
       expectsChapterSummaries &&
       shaped.chapters.length > 0 &&
@@ -650,7 +671,7 @@ async function executeOverviewRun({
     });
     const text = await requestStreamedAnalysisText({
       provider,
-      systemPrompt: selectOverviewSystemPrompt(chapterPlan, site, sections),
+      systemPrompt: selectOverviewSystemPrompt({ chapterPlan, site, sections }),
       built,
       thinkingLevel,
       signal,
@@ -667,7 +688,7 @@ async function executeOverviewRun({
       ...part,
       chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters
     };
-    const analysis = applyOverviewSections(rawAnalysis, sections, localChapters);
+    const analysis = applyOverviewSections({ analysis: rawAnalysis, sections, localChapters });
     analysis.summaryFailed = sections.summary ? !analysis.summary : false;
     if (!hasRequestedOverviewContent(analysis, sections)) {
       throw makeEmptyAnalysisError();
@@ -697,7 +718,7 @@ async function executeOverviewRun({
     });
   }
 
-  const relaySystemPrompt = selectRelaySystemPrompt(chapterPlan, site, sections);
+  const relaySystemPrompt = selectRelaySystemPrompt({ chapterPlan, site, sections });
   const totalWindows = windows.length;
   const stepOutcomes: Array<{ ok: true; data: RawRelayStepData } | { ok: false; from: number; to: number; error: unknown }> = [];
   let previousStateCard: StateRelayCard | null = null;
@@ -707,7 +728,11 @@ async function executeOverviewRun({
     if (signal?.aborted) {
       throw makeAbortedError();
     }
-    const segKey = buildAnalysisSegmentCacheKey(ctx, win.windowIndex + 1, `${signature}${sectionSuffix}`);
+    const segKey = buildAnalysisSegmentCacheKey({
+      context: ctx,
+      segmentIndex: win.windowIndex + 1,
+      signature: `${signature}${sectionSuffix}`
+    });
     try {
       const cachedSeg = await analysisSegmentFamily.load(segKey);
       if (isRelaySegmentCacheEntry(cachedSeg)) {

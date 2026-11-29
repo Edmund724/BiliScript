@@ -17,7 +17,7 @@ describe("buildMessages images", () => {
       content: "这张图里是什么",
       images: [IMAGE]
     });
-    expect(messages[0].images).toBeUndefined();
+    expect("images" in messages[0]).toBe(false);
   });
 
   it("无图 / 空数组：不带 images 字段（线格式与改动前一致）", () => {
@@ -140,7 +140,7 @@ describe("buildMessages images", () => {
     expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "assistant", "user"]);
     expect(messages[2]).toEqual({ role: "assistant", content: "我先帮你查一下。" });
     expect("tool_calls" in messages[2]).toBe(false);
-    expect(messages[2].tool_calls).toBeUndefined();
+    expect(messages[2]).not.toHaveProperty("tool_calls");
     expect(assistantWithContentAndTools.tool_calls).toEqual(toolCalls);
     expect(messages[3]).toEqual({ role: "assistant", content: "这是最终回答" });
   });

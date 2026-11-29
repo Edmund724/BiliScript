@@ -96,17 +96,35 @@ export function isCompleteUserTurnBoundary(
   return false;
 }
 
+export function isSummaryAnchorValidForMessages<T extends SummaryAnchorLike>(
+  messages: readonly { role?: unknown; tool_calls?: unknown }[],
+  anchor: T | null | undefined
+): anchor is T;
 export function isSummaryAnchorValidForMessages(
   messages: readonly { role?: unknown; tool_calls?: unknown }[],
-  anchor: SummaryAnchorLike | null | undefined
-): boolean {
-  if (!anchor || typeof anchor !== "object") {
+  anchor: unknown
+): anchor is SummaryAnchorLike;
+export function isSummaryAnchorValidForMessages(
+  messages: readonly { role?: unknown; tool_calls?: unknown }[],
+  anchor: unknown
+): anchor is SummaryAnchorLike {
+  if (!anchor || typeof anchor !== "object" || Array.isArray(anchor)) {
     return false;
   }
-  if (!getSummaryAnchorText(anchor)) {
+  const candidate = anchor as Partial<SummaryAnchorLike>;
+  if (typeof candidate.coveredMessageCount !== "number") {
     return false;
   }
-  return isCompleteUserTurnBoundary(messages, Number(anchor.coveredMessageCount));
+  if (candidate.text !== undefined && typeof candidate.text !== "string") {
+    return false;
+  }
+  if (candidate.summaryText !== undefined && typeof candidate.summaryText !== "string") {
+    return false;
+  }
+  if (!getSummaryAnchorText(candidate as SummaryAnchorLike)) {
+    return false;
+  }
+  return isCompleteUserTurnBoundary(messages, candidate.coveredMessageCount);
 }
 
 export function shouldInvalidateSummaryAnchor(
@@ -146,9 +164,9 @@ export function sliceActiveHistoryWithFallback<T extends { role?: unknown; tool_
   summaryAnchor?: SummaryAnchorLike | null
 ): ActiveHistorySliceResult<T> {
   const list = Array.isArray(rawHistory) ? rawHistory : [];
-  const validAnchor = isSummaryAnchorValidForMessages(list, summaryAnchor);
-  const anchorText = validAnchor ? getSummaryAnchorText(summaryAnchor) : "";
-  const effectiveCoveredCount = validAnchor ? Number(summaryAnchor!.coveredMessageCount) : 0;
+  const hasValidAnchor = isSummaryAnchorValidForMessages(list, summaryAnchor);
+  const anchorText = hasValidAnchor ? getSummaryAnchorText(summaryAnchor) : "";
+  const effectiveCoveredCount = hasValidAnchor ? summaryAnchor.coveredMessageCount : 0;
   let active = effectiveCoveredCount > 0 ? list.slice(effectiveCoveredCount) : list.slice();
 
   const turnStarts = getUserTurnStartIndexes(active);
@@ -238,9 +256,9 @@ export function planConversationCompaction(
   if (!Array.isArray(messages) || messages.length === 0) {
     return null;
   }
-  const validAnchor = isSummaryAnchorValidForMessages(messages, currentAnchor);
-  const baseCovered = validAnchor ? Number(currentAnchor!.coveredMessageCount) : 0;
-  const previousSummaryText = validAnchor ? getSummaryAnchorText(currentAnchor) : "";
+  const hasValidAnchor = isSummaryAnchorValidForMessages(messages, currentAnchor);
+  const baseCovered = hasValidAnchor ? currentAnchor.coveredMessageCount : 0;
+  const previousSummaryText = hasValidAnchor ? getSummaryAnchorText(currentAnchor) : "";
   const unarchived = messages.slice(baseCovered);
   const turnStarts = getUserTurnStartIndexes(unarchived);
   if (turnStarts.length < COMPACT_TRIGGER_TURNS) {

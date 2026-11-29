@@ -176,7 +176,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   it("S4 行级测试在飞时删行：过期回执不写已删行（存活判据）", async () => {
     const editor = await import("../../extension/ui/provider-editor.js");
     const { testAiProviderConnection } = await import("../../extension/ai/provider-test.js");
-    let resolveProbe: ((result: { ok: boolean; error?: string }) => void) | undefined;
+    let resolveProbe: ((result: { ok: true } | { ok: false; error: string }) => void) | undefined;
     vi.mocked(testAiProviderConnection).mockImplementationOnce(
       () => new Promise((resolve) => { resolveProbe = resolve; })
     );
@@ -279,8 +279,8 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   it("S8 「获取可用模型」拉取在飞时关子视图重开：旧回执不覆盖新子视图（票 09 代次令牌）", async () => {
     const editor = await import("../../extension/ui/provider-editor.js");
     const { fetchProviderModels } = await import("../../extension/ai/provider-models.js");
-    let resolveA: ((result: { ok: boolean; models?: string[] }) => void) | undefined;
-    let resolveB: ((result: { ok: boolean; models?: string[] }) => void) | undefined;
+    let resolveA: ((result: { ok: true; models: string[] } | { ok: false; error: string }) => void) | undefined;
+    let resolveB: ((result: { ok: true; models: string[] } | { ok: false; error: string }) => void) | undefined;
     vi.mocked(fetchProviderModels)
       .mockImplementationOnce(() => new Promise((resolve) => { resolveA = resolve; }))
       .mockImplementationOnce(() => new Promise((resolve) => { resolveB = resolve; }));

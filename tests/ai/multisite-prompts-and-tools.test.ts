@@ -653,7 +653,7 @@ describe("简介清洗与字幕上下文标签站点参数化", () => {
       "核心内容：讲解神经网络的反向传播推导。"
     ].join("\n");
 
-    const ytCleaned = cleanVideoDescription(raw, "youtube");
+    const ytCleaned = cleanVideoDescription({ description: raw, site: "youtube" });
     expect(ytCleaned).not.toContain("https://example.com");
     expect(ytCleaned).not.toContain("www.example.org");
     expect(ytCleaned).toContain("b23.tv/BV1xx411c7mD");
@@ -661,11 +661,15 @@ describe("简介清洗与字幕上下文标签站点参数化", () => {
     expect(ytCleaned).toContain("互动抽奖");
     expect(ytCleaned).toContain("核心内容：讲解神经网络的反向传播推导。");
 
-    const ytCapped = cleanVideoDescription("b23.tv/abc 这里是一段比较长的说明文字用于截断测试", "youtube", 18);
+    const ytCapped = cleanVideoDescription({
+      description: "b23.tv/abc 这里是一段比较长的说明文字用于截断测试",
+      site: "youtube",
+      maxChars: 18
+    });
     expect(ytCapped).toContain("b23.tv/abc");
     expect(ytCapped.length).toBeLessThanOrEqual(18);
 
-    const biliCleaned = cleanVideoDescription(raw, "bilibili");
+    const biliCleaned = cleanVideoDescription({ description: raw, site: "bilibili" });
     expect(biliCleaned).not.toContain("b23.tv");
     expect(biliCleaned).not.toContain("一键三连");
     expect(biliCleaned).not.toContain("互动抽奖");
@@ -695,10 +699,10 @@ describe("简介清洗与字幕上下文标签站点参数化", () => {
     expect(ytBlock).not.toContain("UP 主");
     expect(ytBlock).toContain("b23.tv/demo");
 
-    const chunkCtx = buildChunkSubtitleContext(
-      { site: "youtube", title: "Compiler Design", ownerName: "Computerphile" },
-      "Parser"
-    );
+    const chunkCtx = buildChunkSubtitleContext({
+      baseContext: { site: "youtube", title: "Compiler Design", ownerName: "Computerphile" },
+      chunkText: "Parser"
+    });
     expect(chunkCtx?.site).toBe("youtube");
 
     clipState.setSite("youtube");

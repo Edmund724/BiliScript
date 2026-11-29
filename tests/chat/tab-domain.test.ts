@@ -446,7 +446,6 @@ describe("createChatTabDomain 任务级接口行为", () => {
           url: "https://www.bilibili.com/video/BV1alpha00001/"
         },
         messageCount: 1,
-        recordCount: 0,
         hasImages: false
       }
     ];

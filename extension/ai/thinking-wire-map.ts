@@ -47,6 +47,10 @@ export function openaiVocabularyFields(vocabulary: ThinkingVocabulary): Record<s
     case "noFields":
     case "unknown":
       return {};
+    default: {
+      const _exhaustive: never = vocabulary;
+      return _exhaustive;
+    }
   }
 }
 
@@ -492,6 +496,10 @@ function vocabularyWireForm(vocabulary: ThinkingVocabulary): VocabularyWireForm 
     case "noFields":
     case "unknown":
       return { form: "none" };
+    default: {
+      const _exhaustive: never = vocabulary;
+      return _exhaustive;
+    }
   }
 }
 
@@ -500,33 +508,38 @@ function anthropicWireMap(input: AnthropicWireInput): ThinkingWireOutput {
   if (input.probe) return output;
   if (messagesTierExitCell(input.platformId).kind === "non-messages") return output;
   const form = vocabularyWireForm(input.vocabulary);
-  if (form.form === "none") return output;
-
-  if (form.form === "off") {
-    const cell = messagesOffExitCell(input.platformId);
-    if (cell.kind === "non-messages" || cell.kind === "silent") return output;
-    if (cell.kind === "word" && cell.fields) {
-      Object.assign(output.fields, cell.fields);
+  switch (form.form) {
+    case "none":
+      return output;
+    case "off": {
+      const cell = messagesOffExitCell(input.platformId);
+      if (cell.kind === "non-messages" || cell.kind === "silent") return output;
+      if (cell.kind === "word" && cell.fields) {
+        Object.assign(output.fields, cell.fields);
+        return output;
+      }
+      output.fields.thinking = { type: "disabled" };
       return output;
     }
-    output.fields.thinking = { type: "disabled" };
-    return output;
-  }
-
-  if (form.form === "effort") {
-    const cell = messagesTierExitCell(input.platformId);
-    if (cell.kind === "non-messages") return output;
-    if (cell.kind === "reasoning-effort") {
-      output.fields.reasoning_effort = form.word;
+    case "effort": {
+      const cell = messagesTierExitCell(input.platformId);
+      if (cell.kind === "non-messages") return output;
+      if (cell.kind === "reasoning-effort") {
+        output.fields.reasoning_effort = form.word;
+        return output;
+      }
+      output.fields.output_config = { effort: form.word };
+      if (cell.kind === "effort") Object.assign(output.fields, onThinkingFields(input.platformId));
       return output;
     }
-    output.fields.output_config = { effort: form.word };
-    if (cell.kind === "effort") Object.assign(output.fields, onThinkingFields(input.platformId));
-    return output;
+    case "on":
+      Object.assign(output.fields, onThinkingFields(input.platformId));
+      return output;
+    default: {
+      const _exhaustive: never = form;
+      return _exhaustive;
+    }
   }
-
-  Object.assign(output.fields, onThinkingFields(input.platformId));
-  return output;
 }
 
 function googleThinkingLevelOf(level: string): "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | null {

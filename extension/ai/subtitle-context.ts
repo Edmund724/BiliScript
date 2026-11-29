@@ -95,11 +95,17 @@ export function truncateTextSafe(text: string, maxChars: number): string {
   return truncateWithEllipsis(text, maxChars);
 }
 
-export function formatMultiPartTitle(
-  rawTitle: unknown,
-  rawPartTitle?: unknown,
-  rawPageCount?: unknown
-): string {
+export interface FormatMultiPartTitleInput {
+  title: unknown;
+  partTitle?: unknown;
+  pageCount?: unknown;
+}
+
+export function formatMultiPartTitle({
+  title: rawTitle,
+  partTitle: rawPartTitle,
+  pageCount: rawPageCount
+}: FormatMultiPartTitleInput): string {
   const title = normalizeSingleLine(rawTitle);
   const partTitle = normalizeSingleLine(rawPartTitle);
   const hasExplicitPageCount =
@@ -131,23 +137,18 @@ const DANGLING_LABEL_PREFIX =
   /^(?:项目|课程|视频|相关|参考|原文)?(?:源码|地址|链接|网址|资料|仓库|官网|传送门)\s*[:：]\s*$/i;
 const EMPTY_WRAPPER_PATTERN = /\(\s*\)|\[\s*\]|【\s*】|（\s*）/g;
 
-export function cleanVideoDescription(rawDescription: unknown, maxChars?: number, site?: SiteId): string;
-export function cleanVideoDescription(rawDescription: unknown, site?: SiteId, maxChars?: number): string;
-export function cleanVideoDescription(
-  rawDescription: unknown,
-  siteOrMaxChars: SiteId | number = "bilibili",
-  maybeMaxCharsOrSite: number | SiteId = SUBTITLE_CONTEXT_DESCRIPTION_MAX_CHARS
-): string {
-  const site: SiteId =
-    typeof siteOrMaxChars === "number"
-      ? normalizeSiteId(typeof maybeMaxCharsOrSite === "string" ? maybeMaxCharsOrSite : "bilibili")
-      : normalizeSiteId(siteOrMaxChars);
-  const maxChars: number =
-    typeof siteOrMaxChars === "number"
-      ? siteOrMaxChars
-      : typeof maybeMaxCharsOrSite === "number"
-        ? maybeMaxCharsOrSite
-        : SUBTITLE_CONTEXT_DESCRIPTION_MAX_CHARS;
+export interface CleanVideoDescriptionInput {
+  description: unknown;
+  site?: SiteId;
+  maxChars?: number;
+}
+
+export function cleanVideoDescription({
+  description: rawDescription,
+  site: rawSite = "bilibili",
+  maxChars = SUBTITLE_CONTEXT_DESCRIPTION_MAX_CHARS
+}: CleanVideoDescriptionInput): string {
+  const site = normalizeSiteId(rawSite);
 
   const normalized = String(rawDescription ?? "").replace(/\r\n?/g, "\n").trim();
   if (!normalized) {
@@ -206,13 +207,13 @@ export function extractVideoStaticContext(
       : Array.isArray(input.pages)
         ? input.pages.length
         : undefined;
-  const title = formatMultiPartTitle(
-    input.title,
-    input.partTitle ?? input.pageTitle,
+  const title = formatMultiPartTitle({
+    title: input.title,
+    partTitle: input.partTitle ?? input.pageTitle,
     pageCount
-  );
+  });
   const ownerName = normalizeSingleLine(input.ownerName ?? input.author);
-  const description = cleanVideoDescription(input.description, site);
+  const description = cleanVideoDescription({ description: input.description, site });
   return { title, ownerName, description };
 }
 
@@ -338,11 +339,17 @@ export function normalizePreviousLines(
   return valid.slice(-maxLines);
 }
 
-export function extractPreviousBilingualLines(
-  items: readonly SubtitleBodyItem[] | null | undefined,
-  translations: readonly SubtitleBodyItem[] | null | undefined,
+export interface ExtractPreviousBilingualLinesInput {
+  items: readonly SubtitleBodyItem[] | null | undefined;
+  translations: readonly SubtitleBodyItem[] | null | undefined;
+  maxLines?: number;
+}
+
+export function extractPreviousBilingualLines({
+  items,
+  translations,
   maxLines = SUBTITLE_CONTEXT_PREVIOUS_LINES_MAX
-): SubtitlePreviousLine[] {
+}: ExtractPreviousBilingualLinesInput): SubtitlePreviousLine[] {
   if (!Array.isArray(items) || !Array.isArray(translations) || maxLines <= 0) {
     return [];
   }
@@ -426,11 +433,15 @@ export interface L1ChapterTranslateContext {
   referenceEntities?: string[];
 }
 
-function normalizeReferenceEntities(
-  entities: readonly unknown[] | null | undefined,
-  glossary?: SubtitleGlossaryInput | null,
+function normalizeReferenceEntities({
+  entities,
+  glossary,
   maxEntities = SUBTITLE_CONTEXT_REFERENCE_ENTITIES_MAX
-): string[] {
+}: {
+  entities: readonly unknown[] | null | undefined;
+  glossary?: SubtitleGlossaryInput | null;
+  maxEntities?: number;
+}): string[] {
   if (!Array.isArray(entities) || entities.length === 0 || maxEntities <= 0) {
     return [];
   }
@@ -513,11 +524,15 @@ function resolveChunkTimeBounds(input: ResolveL1ChapterContextInput): {
   return { fromSec, toSec };
 }
 
-function collectOverlappingL1Chapters(
-  chapters: readonly L1ChapterNode[],
-  fromSec: number,
-  toSec: number
-): L1ChapterNode[] {
+function collectOverlappingL1Chapters({
+  chapters,
+  fromSec,
+  toSec
+}: {
+  chapters: readonly L1ChapterNode[];
+  fromSec: number;
+  toSec: number;
+}): L1ChapterNode[] {
   if (chapters.length === 0) {
     return [];
   }
@@ -546,7 +561,11 @@ export function resolveL1ChapterTranslateContext(
   if (!bounds) {
     return {};
   }
-  const activeChapters = collectOverlappingL1Chapters(index.chapters, bounds.fromSec, bounds.toSec);
+  const activeChapters = collectOverlappingL1Chapters({
+    chapters: index.chapters,
+    fromSec: bounds.fromSec,
+    toSec: bounds.toSec
+  });
   if (activeChapters.length === 0) {
     return {};
   }
@@ -569,11 +588,11 @@ export function resolveL1ChapterTranslateContext(
     chapterParts.length > 0
       ? truncateTextSafe(chapterParts.join("；"), SUBTITLE_CONTEXT_CHAPTER_MAX_CHARS)
       : undefined;
-  const referenceEntities = normalizeReferenceEntities(
-    rawEntities,
-    input.glossary,
-    input.maxEntities ?? SUBTITLE_CONTEXT_REFERENCE_ENTITIES_MAX
-  );
+  const referenceEntities = normalizeReferenceEntities({
+    entities: rawEntities,
+    glossary: input.glossary,
+    maxEntities: input.maxEntities ?? SUBTITLE_CONTEXT_REFERENCE_ENTITIES_MAX
+  });
 
   return {
     ...(chapterContext ? { chapterContext } : {}),
@@ -611,19 +630,19 @@ export function buildSubtitleContextPromptBlock(
   const contextLines: string[] = [];
   const site = normalizeSiteId(context.site);
   const ownerLabel = site === "youtube" ? "频道作者" : "UP 主";
-  const title = formatMultiPartTitle(
-    context.title,
-    context.partTitle,
-    context.pageCount
-  );
+  const title = formatMultiPartTitle({
+    title: context.title,
+    partTitle: context.partTitle,
+    pageCount: context.pageCount
+  });
   const ownerName = normalizeSingleLine(context.ownerName);
-  const description = cleanVideoDescription(context.description, site);
+  const description = cleanVideoDescription({ description: context.description, site });
   const summary = String(context.summary ?? "").trim();
   const chapterContext = normalizeSingleLine(context.chapterContext);
-  const referenceEntities = normalizeReferenceEntities(
-    context.referenceEntities,
-    context.glossary
-  );
+  const referenceEntities = normalizeReferenceEntities({
+    entities: context.referenceEntities,
+    glossary: context.glossary
+  });
   const previousLines = normalizePreviousLines(context.previousLines);
 
   if (title) {
@@ -679,27 +698,33 @@ export function buildSubtitleContextPromptBlock(
   return `\n\n${sections.join("\n\n")}`;
 }
 
-export function buildChunkSubtitleContext(
-  baseContext: SubtitleTranslatePromptContext | undefined,
-  chunkText: string,
-  previousLines?: readonly SubtitlePreviousLine[]
-): SubtitleTranslatePromptContext | undefined {
+export interface BuildChunkSubtitleContextInput {
+  baseContext: SubtitleTranslatePromptContext | undefined;
+  chunkText: string;
+  previousLines?: readonly SubtitlePreviousLine[];
+}
+
+export function buildChunkSubtitleContext({
+  baseContext,
+  chunkText,
+  previousLines
+}: BuildChunkSubtitleContextInput): SubtitleTranslatePromptContext | undefined {
   const site = normalizeSiteId(baseContext?.site);
   const effectivePrevious =
     previousLines !== undefined ? normalizePreviousLines(previousLines) : normalizePreviousLines(baseContext?.previousLines);
   const filteredGlossary = filterGlossaryForText(baseContext?.glossary, chunkText);
   const chapterContext = normalizeSingleLine(baseContext?.chapterContext);
-  const referenceEntities = normalizeReferenceEntities(
-    baseContext?.referenceEntities,
-    baseContext?.glossary
-  );
+  const referenceEntities = normalizeReferenceEntities({
+    entities: baseContext?.referenceEntities,
+    glossary: baseContext?.glossary
+  });
 
   const hasBaseStatic = Boolean(
     baseContext &&
       (normalizeSingleLine(baseContext.title) ||
         normalizeSingleLine(baseContext.partTitle) ||
         normalizeSingleLine(baseContext.ownerName) ||
-        cleanVideoDescription(baseContext.description, site) ||
+        cleanVideoDescription({ description: baseContext.description, site }) ||
         String(baseContext.summary ?? "").trim() ||
         chapterContext ||
         referenceEntities.length > 0)
@@ -753,13 +778,17 @@ export async function resolveRuntimeSubtitleContext(
 
   const title =
     explicitTitle !== undefined
-      ? formatMultiPartTitle(explicitTitle, explicitPartTitle, explicitPageCount)
+      ? formatMultiPartTitle({
+          title: explicitTitle,
+          partTitle: explicitPartTitle,
+          pageCount: explicitPageCount
+        })
       : clipStatic.title;
   const ownerName =
     explicitOwner !== undefined ? normalizeSingleLine(explicitOwner) : clipStatic.ownerName;
   const description =
     explicitDescription !== undefined
-      ? cleanVideoDescription(explicitDescription, site)
+      ? cleanVideoDescription({ description: explicitDescription, site })
       : clipStatic.description;
   const glossary =
     explicitGlossary !== undefined
@@ -818,7 +847,7 @@ export async function resolveRuntimeSubtitleContext(
       : l1ChapterCtx.chapterContext ?? "";
   const referenceEntities =
     explicitReferenceEntities !== undefined
-      ? normalizeReferenceEntities(explicitReferenceEntities, glossary)
+      ? normalizeReferenceEntities({ entities: explicitReferenceEntities, glossary })
       : l1ChapterCtx.referenceEntities ?? [];
   const previousLines = normalizePreviousLines(explicitPreviousLines);
 

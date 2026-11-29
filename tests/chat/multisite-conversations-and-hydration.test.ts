@@ -182,7 +182,8 @@ function makeYoutubeConversation(
       { role: "user", content: "总结这个视频" },
       { role: "assistant", content: "这是只读历史回答" }
     ],
-    ...overrides
+    ...overrides,
+    kind: "chat"
   };
 }
 
@@ -223,7 +224,8 @@ function makeBilibiliConversation(
       { role: "user", content: "你好" },
       { role: "assistant", content: "你好！" }
     ],
-    ...overrides
+    ...overrides,
+    kind: "chat"
   };
 }
 

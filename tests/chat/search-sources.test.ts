@@ -43,18 +43,18 @@ describe("parseToolSourceArray", () => {
 describe("collectHistorySearchTurns", () => {
   it("按回合聚合：assistant(tool_calls) 的查询词 + tool 消息结果，编号跨搜索累计", () => {
     const history = [
-      { role: "user", content: "问" },
+      { role: "user" as const, content: "问" },
       {
-        role: "assistant",
+        role: "assistant" as const,
         content: "",
         tool_calls: [
-          { id: "call_1", function: { name: "web_search", arguments: '{"query":"第一问"}' } },
-          { id: "call_2", function: { name: "web_search", arguments: '{"query":"第二问"}' } }
+          { id: "call_1", type: "function" as const, function: { name: "web_search", arguments: '{"query":"第一问"}' } },
+          { id: "call_2", type: "function" as const, function: { name: "web_search", arguments: '{"query":"第二问"}' } }
         ]
       },
-      { role: "tool", tool_call_id: "call_1", content: JSON.stringify([{ title: "A", url: "https://a.com", snippet: "sa" }]) },
-      { role: "tool", tool_call_id: "call_2", content: JSON.stringify([{ title: "B", url: "https://b.com", snippet: "sb" }, { title: "C", url: "https://c.com", snippet: "sc" }]) },
-      { role: "assistant", content: "答 [1] 与 [2]。" }
+      { role: "tool" as const, tool_call_id: "call_1", content: JSON.stringify([{ title: "A", url: "https://a.com", snippet: "sa" }]) },
+      { role: "tool" as const, tool_call_id: "call_2", content: JSON.stringify([{ title: "B", url: "https://b.com", snippet: "sb" }, { title: "C", url: "https://c.com", snippet: "sc" }]) },
+      { role: "assistant" as const, content: "答 [1] 与 [2]。" }
     ];
     const turns = collectHistorySearchTurns(history);
     expect(turns).toHaveLength(1);
@@ -70,16 +70,16 @@ describe("collectHistorySearchTurns", () => {
 
   it("多回合各成一条；无 tool 轮的 assistant 不产出", () => {
     const history = [
-      { role: "user", content: "问一" },
-      { role: "assistant", content: "答一" },
-      { role: "user", content: "问二" },
+      { role: "user" as const, content: "问一" },
+      { role: "assistant" as const, content: "答一" },
+      { role: "user" as const, content: "问二" },
       {
-        role: "assistant",
+        role: "assistant" as const,
         content: "",
-        tool_calls: [{ id: "c", function: { name: "web_search", arguments: '{"query":"q"}' } }]
+        tool_calls: [{ id: "c", type: "function" as const, function: { name: "web_search", arguments: '{"query":"q"}' } }]
       },
-      { role: "tool", tool_call_id: "c", content: "搜索失败：HTTP 429" },
-      { role: "assistant", content: "答二" }
+      { role: "tool" as const, tool_call_id: "c", content: "搜索失败：HTTP 429" },
+      { role: "assistant" as const, content: "答二" }
     ];
     const turns = collectHistorySearchTurns(history);
     expect(turns).toHaveLength(1);
@@ -91,34 +91,34 @@ describe("collectHistorySearchTurns", () => {
 
   it("arguments 解析失败的 tool call：查询词记空串，回合仍产出", () => {
     const history = [
-      { role: "user", content: "问" },
+      { role: "user" as const, content: "问" },
       {
-        role: "assistant",
+        role: "assistant" as const,
         content: "",
-        tool_calls: [{ id: "c", function: { name: "web_search", arguments: "not-json" } }]
+        tool_calls: [{ id: "c", type: "function" as const, function: { name: "web_search", arguments: "not-json" } }]
       },
-      { role: "tool", tool_call_id: "c", content: "[]" },
-      { role: "assistant", content: "答" }
+      { role: "tool" as const, tool_call_id: "c", content: "[]" },
+      { role: "assistant" as const, content: "答" }
     ];
     expect(collectHistorySearchTurns(history)[0].queries).toEqual([""]);
   });
 
   it("同一 user 回合内多个 tool-turn 聚为一张多步骤卡（累积落盘形状：连续多组 assistant(tool_calls)+tool）", () => {
     const history = [
-      { role: "user", content: "问" },
+      { role: "user" as const, content: "问" },
       {
-        role: "assistant",
+        role: "assistant" as const,
         content: "",
-        tool_calls: [{ id: "call_1", function: { name: "web_search", arguments: '{"query":"第一轮"}' } }]
+        tool_calls: [{ id: "call_1", type: "function" as const, function: { name: "web_search", arguments: '{"query":"第一轮"}' } }]
       },
-      { role: "tool", tool_call_id: "call_1", content: JSON.stringify([{ title: "A", url: "https://a.com", snippet: "sa" }]) },
+      { role: "tool" as const, tool_call_id: "call_1", content: JSON.stringify([{ title: "A", url: "https://a.com", snippet: "sa" }]) },
       {
-        role: "assistant",
+        role: "assistant" as const,
         content: "",
-        tool_calls: [{ id: "call_2", function: { name: "web_search", arguments: '{"query":"第二轮"}' } }]
+        tool_calls: [{ id: "call_2", type: "function" as const, function: { name: "web_search", arguments: '{"query":"第二轮"}' } }]
       },
-      { role: "tool", tool_call_id: "call_2", content: JSON.stringify([{ title: "B", url: "https://b.com", snippet: "sb" }]) },
-      { role: "assistant", content: "答 [1] 与 [2]。" }
+      { role: "tool" as const, tool_call_id: "call_2", content: JSON.stringify([{ title: "B", url: "https://b.com", snippet: "sb" }]) },
+      { role: "assistant" as const, content: "答 [1] 与 [2]。" }
     ];
     const turns = collectHistorySearchTurns(history);
     expect(turns).toHaveLength(1);

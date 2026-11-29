@@ -48,6 +48,7 @@ function makeConversation(
 ): SavedConversation {
   return {
     id,
+    kind: "chat",
     title: `对话${id}`,
     contextKey,
     contextTitle: "视频A",
