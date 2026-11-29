@@ -120,7 +120,8 @@ export function encodeFloat32ToPcmS16LE(samples: Float32Array): Uint8Array<Array
   const buffer = new ArrayBuffer(samples.length * 2);
   const view = new DataView(buffer);
   for (let i = 0; i < samples.length; i++) {
-    const raw = Number.isFinite(samples[i]) ? samples[i] : 0;
+    const sample = samples[i] ?? 0;
+    const raw = Number.isFinite(sample) ? sample : 0;
     const clamped = Math.max(-1, Math.min(1, raw));
     const int16 = clamped < 0 ? Math.round(clamped * 0x8000) : Math.floor(clamped * 0x7fff);
     view.setInt16(i * 2, int16, true);
@@ -161,7 +162,7 @@ export function resampleMonoFloat32(
     const leftIndex = Math.floor(srcPos);
     const rightIndex = Math.min(samples.length - 1, leftIndex + 1);
     const frac = srcPos - leftIndex;
-    out[i] = samples[leftIndex] * (1 - frac) + samples[rightIndex] * frac;
+    out[i] = (samples[leftIndex] ?? 0) * (1 - frac) + (samples[rightIndex] ?? 0) * frac;
   }
   return out;
 }
@@ -229,18 +230,19 @@ export function createPcm16kFrameChunker(
         const frac = phase - leftIndex;
         let sample: number;
         if (leftIndex < 0) {
-          const left = hasPrevSample ? prevSample : samples[0];
-          sample = left * (1 - frac) + samples[0] * frac;
+          const first = samples[0] ?? 0;
+          const left = hasPrevSample ? prevSample : first;
+          sample = left * (1 - frac) + first * frac;
         } else if (leftIndex >= lastIndex || frac === 0) {
-          sample = samples[leftIndex];
+          sample = samples[leftIndex] ?? 0;
         } else {
-          sample = samples[leftIndex] * (1 - frac) + samples[leftIndex + 1] * frac;
+          sample = (samples[leftIndex] ?? 0) * (1 - frac) + (samples[leftIndex + 1] ?? 0) * frac;
         }
         pushSample(sample);
         phase += ratio;
       }
 
-      prevSample = samples[lastIndex];
+      prevSample = samples[lastIndex] ?? 0;
       hasPrevSample = true;
       phase -= samples.length;
     },
@@ -413,7 +415,7 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
 
     if (micSamples && micSamples.length > 0) {
       for (let i = 0; i < micSamples.length; i++) {
-        const s = micSamples[i];
+        const s = micSamples[i] ?? 0;
         bargeInWindowSumSq += s * s;
         bargeInWindowCount += 1;
         if (bargeInWindowCount >= frameSamples) {
@@ -454,7 +456,7 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
 
     let sum = 0;
     for (let i = 0; i < len; i++) {
-      const s = micSamples[i];
+      const s = micSamples[i] ?? 0;
       sum += s * s;
     }
     const rms = Math.sqrt(sum / len);
@@ -552,14 +554,14 @@ export function createPcmCaptureCore(options: PcmCaptureCoreOptions): PcmCapture
     const videoGain = vadSpeaking ? config.upstreamVideoDuckGain : 1;
 
     for (let i = 0; i < len; i++) {
-      const micSample = micChannel && i < micLen ? micChannel[i] : 0;
+      const micSample = micChannel && i < micLen ? (micChannel[i] ?? 0) : 0;
       let rawVideo = 0;
       if (videoCh0 && videoCh1) {
-        const s0 = i < videoCh0.length ? videoCh0[i] : 0;
-        const s1 = i < videoCh1.length ? videoCh1[i] : 0;
+        const s0 = i < videoCh0.length ? (videoCh0[i] ?? 0) : 0;
+        const s1 = i < videoCh1.length ? (videoCh1[i] ?? 0) : 0;
         rawVideo = 0.5 * (s0 + s1);
       } else if (videoCh0 && i < videoCh0.length) {
-        rawVideo = videoCh0[i];
+        rawVideo = videoCh0[i] ?? 0;
       }
       const sum = micSample + rawVideo * videoGain;
       mixScratch[i] = sum > 1 ? 1 : sum < -1 ? -1 : sum;

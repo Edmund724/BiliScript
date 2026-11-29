@@ -222,10 +222,11 @@ function buildSubtitleBundleResult(result: {
 
 export async function fetchSubtitleBundle(
   transport: JsonTransport,
-  { bvid, cid, aid }: { bvid?: string | number; cid?: string | number; aid?: string | number }
+  params: { bvid?: string | number; cid?: string | number; aid?: string | number }
 ): Promise<SubtitleBundleResult> {
+  const { bvid, cid, aid } = params;
   try {
-    return await fetchSubtitleBundleInner(transport, { bvid, cid, aid });
+    return await fetchSubtitleBundleInner(transport, params);
   } catch (error) {
     logWarn("[BILISCRIPT] subtitles API request failed", {
       bvid,
@@ -239,10 +240,11 @@ export async function fetchSubtitleBundle(
 
 async function fetchSubtitleBundleInner(
   transport: JsonTransport,
-  { bvid, cid, aid }: { bvid?: string | number; cid?: string | number; aid?: string | number }
+  params: { bvid?: string | number; cid?: string | number; aid?: string | number }
 ): Promise<SubtitleBundleResult> {
+  const { bvid, cid, aid } = params;
   logInfo("[BILISCRIPT] fetch subtitles list", { bvid, cid, aid });
-  const requests: SubtitleInfoRequest[] = buildSubtitleInfoRequests({ bvid, cid, aid });
+  const requests: SubtitleInfoRequest[] = buildSubtitleInfoRequests(params);
 
   const fetchByRequest = async (request: SubtitleInfoRequest) => {
     const rawPayload = await transport(request.url);
@@ -262,16 +264,17 @@ async function fetchSubtitleBundleInner(
     return { chapters, withUrl, upowerBlocked, loginRequired };
   };
 
-  if (requests.length === 0) {
+  const primaryRequest = requests[0];
+  if (!primaryRequest) {
     return { tracks: [], chapters: [] };
   }
 
-  const primaryRequest = requests[0];
   try {
     return buildSubtitleBundleResult(await fetchByRequest(primaryRequest));
   } catch (primaryError) {
-    if (requests.length > 1) {
-      return buildSubtitleBundleResult(await fetchByRequest(requests[1]));
+    const fallbackRequest = requests[1];
+    if (fallbackRequest) {
+      return buildSubtitleBundleResult(await fetchByRequest(fallbackRequest));
     }
     throw primaryError;
   }

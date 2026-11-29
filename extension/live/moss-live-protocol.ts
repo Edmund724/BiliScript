@@ -103,7 +103,7 @@ export function unpackTaggedBinary(data: ArrayBufferLike): { tag: MossBinaryTag;
   if (data.byteLength < 1) return null;
   const view = new Uint8Array(data);
   const tag = view[0];
-  if (!isMossBinaryTag(tag)) return null;
+  if (tag === undefined || !isMossBinaryTag(tag)) return null;
   return {
     tag,
     payload: view.subarray(1)

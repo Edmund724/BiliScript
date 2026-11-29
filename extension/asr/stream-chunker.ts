@@ -133,7 +133,7 @@ export async function streamWavChunks(
       continue;
     }
     for (let i = 0; i < segMono.length; i += 1) {
-      const abs = Math.abs(segMono[i]);
+      const abs = Math.abs(segMono[i] ?? 0);
       if (abs > peak) peak = abs;
     }
     parts.push(segMono);

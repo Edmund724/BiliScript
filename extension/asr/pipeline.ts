@@ -35,12 +35,11 @@ export function mergeShortSentences(sentences: string[], minChars = 4): string[]
   const merged: string[] = [];
 
   for (const s of sentences) {
-    if (merged.length === 0) {
+    const prev = merged[merged.length - 1];
+    if (prev === undefined) {
       merged.push(s);
-    } else if (s.length < minChars) {
-      merged[merged.length - 1] = joinSubtitleText(merged[merged.length - 1], s);
-    } else if (merged[merged.length - 1].length < minChars) {
-      merged[merged.length - 1] = joinSubtitleText(merged[merged.length - 1], s);
+    } else if (s.length < minChars || prev.length < minChars) {
+      merged[merged.length - 1] = joinSubtitleText(prev, s);
     } else {
       merged.push(s);
     }
@@ -100,10 +99,12 @@ export function interpolateSentenceTimestamps({
   const dur = Number(durationSec) || 0;
 
   if (sentences.length === 1) {
+    const first = sentences[0];
+    if (first === undefined) return [];
     return [{
       from: start,
       to: dur > 0 ? start + dur : start,
-      content: sentences[0]
+      content: first
     }];
   }
 
@@ -123,7 +124,9 @@ export function interpolateSentenceTimestamps({
   let accumulatedWeight = 0;
 
   for (let i = 0; i < sentences.length; i++) {
-    accumulatedWeight += weights[i];
+    const sentence = sentences[i];
+    if (sentence === undefined) continue;
+    accumulatedWeight += weights[i] ?? 1;
     const currentTo = (i === sentences.length - 1)
       ? start + dur
       : start + (dur * accumulatedWeight) / totalWeight;
@@ -131,7 +134,7 @@ export function interpolateSentenceTimestamps({
     out.push({
       from: currentFrom,
       to: currentTo,
-      content: sentences[i]
+      content: sentence
     });
     currentFrom = currentTo;
   }
@@ -322,7 +325,9 @@ function buildNormalizedStream(items: RichSubtitleItem[]): NormalizedStream {
   let norm = "";
   const refs: NormCharRef[] = [];
   for (let itemIdx = 0; itemIdx < items.length; itemIdx += 1) {
-    const content = items[itemIdx].content;
+    const item = items[itemIdx];
+    if (!item) continue;
+    const content = item.content;
     let rawIdx = 0;
     for (const rawCh of content) {
       const nextRawIdx = rawIdx + rawCh.length;
@@ -340,10 +345,10 @@ function buildNormalizedStream(items: RichSubtitleItem[]): NormalizedStream {
 }
 
 function isSameRawToken(refs: NormCharRef[], leftIdx: number, rightIdx: number): boolean {
-  return (
-    refs[leftIdx].itemIdx === refs[rightIdx].itemIdx &&
-    refs[leftIdx].rawEndIdx === refs[rightIdx].rawIdx
-  );
+  const left = refs[leftIdx];
+  const right = refs[rightIdx];
+  if (!left || !right) return false;
+  return left.itemIdx === right.itemIdx && left.rawEndIdx === right.rawIdx;
 }
 
 interface OverlapMatchResult {
@@ -372,13 +377,13 @@ function alignMatchToWordBoundaries(
   while (startT < endT && startH < endH) {
     const leftInsideT =
       startT > 0 &&
-      ASCII_WORD_CHAR_RE.test(tNorm[startT]) &&
-      ASCII_WORD_CHAR_RE.test(tNorm[startT - 1]) &&
+      ASCII_WORD_CHAR_RE.test(tNorm.charAt(startT)) &&
+      ASCII_WORD_CHAR_RE.test(tNorm.charAt(startT - 1)) &&
       isSameRawToken(tRefs, startT - 1, startT);
     const leftInsideH =
       startH > 0 &&
-      ASCII_WORD_CHAR_RE.test(hNorm[startH]) &&
-      ASCII_WORD_CHAR_RE.test(hNorm[startH - 1]) &&
+      ASCII_WORD_CHAR_RE.test(hNorm.charAt(startH)) &&
+      ASCII_WORD_CHAR_RE.test(hNorm.charAt(startH - 1)) &&
       isSameRawToken(hRefs, startH - 1, startH);
     if (!leftInsideT && !leftInsideH) break;
     startT += 1;
@@ -388,13 +393,13 @@ function alignMatchToWordBoundaries(
   while (endT > startT && endH > startH) {
     const rightInsideT =
       endT < tNorm.length &&
-      ASCII_WORD_CHAR_RE.test(tNorm[endT - 1]) &&
-      ASCII_WORD_CHAR_RE.test(tNorm[endT]) &&
+      ASCII_WORD_CHAR_RE.test(tNorm.charAt(endT - 1)) &&
+      ASCII_WORD_CHAR_RE.test(tNorm.charAt(endT)) &&
       isSameRawToken(tRefs, endT - 1, endT);
     const rightInsideH =
       endH < hNorm.length &&
-      ASCII_WORD_CHAR_RE.test(hNorm[endH - 1]) &&
-      ASCII_WORD_CHAR_RE.test(hNorm[endH]) &&
+      ASCII_WORD_CHAR_RE.test(hNorm.charAt(endH - 1)) &&
+      ASCII_WORD_CHAR_RE.test(hNorm.charAt(endH)) &&
       isSameRawToken(hRefs, endH - 1, endH);
     if (!rightInsideT && !rightInsideH) break;
     endT -= 1;
@@ -438,7 +443,7 @@ function findBestOverlapMatch(
       if (tc !== hNorm[j - 1]) {
         continue;
       }
-      const rawLen = prevRow[j - 1] + 1;
+      const rawLen = (prevRow[j - 1] ?? 0) + 1;
       currRow[j] = rawLen;
 
       const rawStartT = i - rawLen;
@@ -458,10 +463,21 @@ function findBestOverlapMatch(
         continue;
       }
 
-      const prevFrom = tailSlice[tRefs[startT].itemIdx].from;
-      const prevTo = tailSlice[tRefs[startT + len - 1].itemIdx].to;
-      const nextFrom = headSlice[hRefs[startH].itemIdx].from;
-      const nextTo = headSlice[hRefs[startH + len - 1].itemIdx].to;
+      const tStartRef = tRefs[startT];
+      const tEndRef = tRefs[startT + len - 1];
+      const hStartRef = hRefs[startH];
+      const hEndRef = hRefs[startH + len - 1];
+      const prevStartItem = tStartRef ? tailSlice[tStartRef.itemIdx] : undefined;
+      const prevEndItem = tEndRef ? tailSlice[tEndRef.itemIdx] : undefined;
+      const nextStartItem = hStartRef ? headSlice[hStartRef.itemIdx] : undefined;
+      const nextEndItem = hEndRef ? headSlice[hEndRef.itemIdx] : undefined;
+      if (!prevStartItem || !prevEndItem || !nextStartItem || !nextEndItem) {
+        continue;
+      }
+      const prevFrom = prevStartItem.from;
+      const prevTo = prevEndItem.to;
+      const nextFrom = nextStartItem.from;
+      const nextTo = nextEndItem.to;
       const timeOverlap = Math.min(prevTo, nextTo) - Math.max(prevFrom, nextFrom);
       if (timeOverlap <= -0.25) {
         continue;
@@ -532,7 +548,11 @@ function deduplicateOverlapBetweenChunks(
     tailStartIdx = prevItems.length;
   }
   let headEndIdx = 0;
-  while (headEndIdx < nextItems.length && nextItems[headEndIdx].from < nextStart + OVERLAP_WINDOW_SEC) {
+  while (headEndIdx < nextItems.length) {
+    const nextItem = nextItems[headEndIdx];
+    if (!nextItem || !(nextItem.from < nextStart + OVERLAP_WINDOW_SEC)) {
+      break;
+    }
     headEndIdx += 1;
   }
 
@@ -554,80 +574,90 @@ function deduplicateOverlapBetweenChunks(
 
       if (match.tTailSlack > 0 && match.tEnd > 0) {
         const lastRef = tStream.refs[match.tEnd - 1];
-        const keepCount = tailStartIdx + lastRef.itemIdx + 1;
-        outPrev = outPrev.slice(0, keepCount);
-        const keptTail = outPrev[keepCount - 1];
-        let keepNormInLast = 0;
-        for (let idx = match.tEnd - 1; idx >= 0 && tStream.refs[idx].itemIdx === lastRef.itemIdx; idx -= 1) {
-          keepNormInLast += 1;
-        }
-        const nextDroppedRef = match.tEnd < tStream.refs.length ? tStream.refs[match.tEnd] : undefined;
-        const cutLimit =
-          nextDroppedRef && nextDroppedRef.itemIdx === lastRef.itemIdx
-            ? nextDroppedRef.rawIdx
-            : keptTail.content.length;
-        const closingPunct = keptTail.content
-          .slice(lastRef.rawEndIdx, cutLimit)
-          .match(/^[。！？.!?…]["'”’」』）\)\]]*/);
-        const sliceEnd = lastRef.rawEndIdx + (closingPunct ? closingPunct[0].length : 0);
-        keptTail.content = keptTail.content
-          .slice(0, sliceEnd)
-          .replace(TRAILING_DANGLING_PUNCT_RE, "")
-          .trim();
-        if (keptTail.words) {
-          const trimmedWords = trimWordsKeepPrefix(keptTail.words, keepNormInLast);
-          if (trimmedWords) {
-            keptTail.words = trimmedWords;
-          } else {
-            delete keptTail.words;
+        if (lastRef) {
+          const keepCount = tailStartIdx + lastRef.itemIdx + 1;
+          outPrev = outPrev.slice(0, keepCount);
+          const keptTail = outPrev[keepCount - 1];
+          if (keptTail) {
+            let keepNormInLast = 0;
+            for (let idx = match.tEnd - 1; idx >= 0 && tStream.refs[idx]?.itemIdx === lastRef.itemIdx; idx -= 1) {
+              keepNormInLast += 1;
+            }
+            const nextDroppedRef = match.tEnd < tStream.refs.length ? tStream.refs[match.tEnd] : undefined;
+            const cutLimit =
+              nextDroppedRef && nextDroppedRef.itemIdx === lastRef.itemIdx
+                ? nextDroppedRef.rawIdx
+                : keptTail.content.length;
+            const closingPunct = keptTail.content
+              .slice(lastRef.rawEndIdx, cutLimit)
+              .match(/^[。！？.!?…]["'”’」』）\)\]]*/);
+            const sliceEnd = lastRef.rawEndIdx + (closingPunct ? closingPunct[0].length : 0);
+            keptTail.content = keptTail.content
+              .slice(0, sliceEnd)
+              .replace(TRAILING_DANGLING_PUNCT_RE, "")
+              .trim();
+            if (keptTail.words) {
+              const trimmedWords = trimWordsKeepPrefix(keptTail.words, keepNormInLast);
+              if (trimmedWords) {
+                keptTail.words = trimmedWords;
+              } else {
+                delete keptTail.words;
+              }
+            }
+            if (!keptTail.content) {
+              outPrev.pop();
+            }
           }
-        }
-        if (!keptTail.content) {
-          outPrev.pop();
         }
       }
 
       if (match.hEnd >= hStream.norm.length) {
         for (let i = 0; i < headEndIdx; i += 1) {
-          if (outNext[i].to > droppedHeadMaxTo) {
-            droppedHeadMaxTo = outNext[i].to;
+          const item = outNext[i];
+          if (item && item.to > droppedHeadMaxTo) {
+            droppedHeadMaxTo = item.to;
           }
         }
         outNext = outNext.slice(headEndIdx);
       } else {
         const firstRef = hStream.refs[match.hEnd];
-        const firstKeptHeadIdx = firstRef.itemIdx;
-        for (let i = 0; i < firstKeptHeadIdx; i += 1) {
-          if (outNext[i].to > droppedHeadMaxTo) {
-            droppedHeadMaxTo = outNext[i].to;
-          }
-        }
-        let dropNormInFirst = 0;
-        for (let idx = match.hEnd - 1; idx >= 0 && hStream.refs[idx].itemIdx === firstKeptHeadIdx; idx -= 1) {
-          dropNormInFirst += 1;
-        }
-        const target = outNext[firstKeptHeadIdx];
-        const trimmedContent = target.content
-          .slice(firstRef.rawIdx)
-          .replace(LEADING_TRIM_PUNCT_RE, "")
-          .trim();
-        if (trimmedContent) {
-          target.content = trimmedContent;
-          if (target.words) {
-            const trimmedWords = trimWordsDropPrefix(target.words, dropNormInFirst);
-            if (trimmedWords) {
-              target.words = trimmedWords;
-            } else {
-              delete target.words;
+        if (firstRef) {
+          const firstKeptHeadIdx = firstRef.itemIdx;
+          for (let i = 0; i < firstKeptHeadIdx; i += 1) {
+            const item = outNext[i];
+            if (item && item.to > droppedHeadMaxTo) {
+              droppedHeadMaxTo = item.to;
             }
           }
-          nFirstTrimmed = firstRef.rawIdx > 0;
-          outNext = outNext.slice(firstKeptHeadIdx);
-        } else {
-          if (target.to > droppedHeadMaxTo) {
-            droppedHeadMaxTo = target.to;
+          let dropNormInFirst = 0;
+          for (let idx = match.hEnd - 1; idx >= 0 && hStream.refs[idx]?.itemIdx === firstKeptHeadIdx; idx -= 1) {
+            dropNormInFirst += 1;
           }
-          outNext = outNext.slice(firstKeptHeadIdx + 1);
+          const target = outNext[firstKeptHeadIdx];
+          if (target) {
+            const trimmedContent = target.content
+              .slice(firstRef.rawIdx)
+              .replace(LEADING_TRIM_PUNCT_RE, "")
+              .trim();
+            if (trimmedContent) {
+              target.content = trimmedContent;
+              if (target.words) {
+                const trimmedWords = trimWordsDropPrefix(target.words, dropNormInFirst);
+                if (trimmedWords) {
+                  target.words = trimmedWords;
+                } else {
+                  delete target.words;
+                }
+              }
+              nFirstTrimmed = firstRef.rawIdx > 0;
+              outNext = outNext.slice(firstKeptHeadIdx);
+            } else {
+              if (target.to > droppedHeadMaxTo) {
+                droppedHeadMaxTo = target.to;
+              }
+              outNext = outNext.slice(firstKeptHeadIdx + 1);
+            }
+          }
         }
       }
     }
@@ -669,12 +699,17 @@ function deduplicateOverlapBetweenChunks(
     pLast.to = Math.max(pLast.to, droppedHeadMaxTo);
   }
 
-  return { prevItems: outPrev, nextItems: outNext, seamSec };
+  return {
+    prevItems: outPrev,
+    nextItems: outNext,
+    ...(seamSec !== undefined ? { seamSec } : {})
+  };
 }
 
 function findLastNonSpeechExcludedIdx(items: RichSubtitleItem[]): number {
   for (let i = items.length - 1; i >= 0; i -= 1) {
-    if (!isNonSpeechSegment(items[i].content)) {
+    const item = items[i];
+    if (item && !isNonSpeechSegment(item.content)) {
       return i;
     }
   }
@@ -683,7 +718,8 @@ function findLastNonSpeechExcludedIdx(items: RichSubtitleItem[]): number {
 
 function findFirstNonSpeechExcludedIdx(items: RichSubtitleItem[]): number {
   for (let i = 0; i < items.length; i += 1) {
-    if (!isNonSpeechSegment(items[i].content)) {
+    const item = items[i];
+    if (item && !isNonSpeechSegment(item.content)) {
       return i;
     }
   }
@@ -709,7 +745,7 @@ function stitchUnclosedTrailingSentence(
 
   const prevItem = prevItems[lastNonSfxIdx];
   const nextItem = nextItems[firstNonSfxIdx];
-  if (SENTENCE_END_PUNCT_RE.test(prevItem.content.trim())) {
+  if (!prevItem || !nextItem || SENTENCE_END_PUNCT_RE.test(prevItem.content.trim())) {
     return { prevItems, nextItems };
   }
 
@@ -779,7 +815,9 @@ function wordsEqual(a: SynthesizedWord[] | undefined, b: SynthesizedWord[] | und
   if (!a || a.length === 0) return !b || b.length === 0;
   if (!b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i].word !== b[i].word || a[i].start !== b[i].start || a[i].end !== b[i].end) {
+    const ai = a[i];
+    const bi = b[i];
+    if (!ai || !bi || ai.word !== bi.word || ai.start !== bi.start || ai.end !== bi.end) {
       return false;
     }
   }
@@ -789,11 +827,15 @@ function wordsEqual(a: SynthesizedWord[] | undefined, b: SynthesizedWord[] | und
 function itemsEqual(a: RichSubtitleItem[] | undefined, b: RichSubtitleItem[]): boolean {
   if (!a || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
+    const ai = a[i];
+    const bi = b[i];
     if (
-      a[i].from !== b[i].from ||
-      a[i].to !== b[i].to ||
-      a[i].content !== b[i].content ||
-      !wordsEqual(a[i].words, b[i].words)
+      !ai ||
+      !bi ||
+      ai.from !== bi.from ||
+      ai.to !== bi.to ||
+      ai.content !== bi.content ||
+      !wordsEqual(ai.words, bi.words)
     ) {
       return false;
     }
@@ -822,12 +864,15 @@ function assembleOrderedChunks(records: AsrChunkRecord[]): {
   for (let i = 0; i + 1 < ordered.length; i += 1) {
     const prevRecord = ordered[i];
     const nextRecord = ordered[i + 1];
+    let prevList = synthesized[i];
+    let nextList = synthesized[i + 1];
+    if (!prevRecord || !nextRecord || !prevList || !nextList) {
+      continue;
+    }
     if ((Number(nextRecord.index) || 0) !== (Number(prevRecord.index) || 0) + 1) {
       continue;
     }
 
-    let prevList = synthesized[i];
-    let nextList = synthesized[i + 1];
     let seamSec: number | undefined;
 
     if ((Number(nextRecord.overlapLeadSec) || 0) > 0) {
@@ -844,11 +889,14 @@ function assembleOrderedChunks(records: AsrChunkRecord[]): {
 
   const mergedItems: RichSubtitleItem[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
-    const chunkIndex = Number(ordered[i].index) || 0;
+    const record = ordered[i];
     const list = synthesized[i];
+    if (!record || !list) continue;
+    const chunkIndex = Number(record.index) || 0;
     for (const item of list) {
-      if (mergedItems.length > 0 && item.from < mergedItems[mergedItems.length - 1].to) {
-        const clampedFrom = mergedItems[mergedItems.length - 1].to;
+      const lastMerged = mergedItems[mergedItems.length - 1];
+      if (lastMerged && item.from < lastMerged.to) {
+        const clampedFrom = lastMerged.to;
         item.from = clampedFrom;
         item.to = Math.max(clampedFrom, item.to);
         if (item.words?.length) {
@@ -982,9 +1030,9 @@ export async function runAsrPipeline({
     hostResult = await host({
       sourceMode: "stream",
       streamSource,
-      trigger,
-      onProgress,
-      signal,
+      ...(trigger !== undefined ? { trigger } : {}),
+      ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(signal !== undefined ? { signal } : {}),
       onChunkResult: handleChunkResult
     });
   } else {
@@ -996,9 +1044,9 @@ export async function runAsrPipeline({
       sourceMode: "url",
       audioUrl: source.url ?? "",
       backupUrls: source.backupUrls || [],
-      trigger,
-      onProgress,
-      signal,
+      ...(trigger !== undefined ? { trigger } : {}),
+      ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(signal !== undefined ? { signal } : {}),
       onChunkResult: handleChunkResult
     });
   }

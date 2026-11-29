@@ -27,7 +27,7 @@ export function encodeWavBytes(monoFloat32: Float32Array, sampleRate = 16000): U
 
   const pcmView = new DataView(buffer, 44, dataSize);
   for (let i = 0; i < sampleCount; i++) {
-    const q = Math.round(monoFloat32[i] * 32768);
+    const q = Math.round((monoFloat32[i] ?? 0) * 32768);
     pcmView.setInt16(i * 2, q > 32767 ? 32767 : q < -32768 ? -32768 : q, true);
   }
 

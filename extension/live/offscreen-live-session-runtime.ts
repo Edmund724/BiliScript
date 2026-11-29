@@ -305,9 +305,13 @@ export class OffscreenLiveSessionRuntime {
     this.maxReconnectAttempts = options.maxReconnectAttempts ?? MAX_MOSS_RECONNECT_ATTEMPTS;
     this.reconnectDelayMs = options.reconnectDelayMs ?? DEFAULT_MOSS_RECONNECT_DELAY_MS;
     this.audioPlayer = new MossAudioPlayer({
-      sampleRate: adapter.audioSampleRate,
-      enablePlaybackReceipts: adapter.enablePlaybackReceipts,
-      createAudioContext: options.createAudioContext,
+      ...(adapter.audioSampleRate !== undefined ? { sampleRate: adapter.audioSampleRate } : {}),
+      ...(adapter.enablePlaybackReceipts !== undefined
+        ? { enablePlaybackReceipts: adapter.enablePlaybackReceipts }
+        : {}),
+      ...(options.createAudioContext !== undefined
+        ? { createAudioContext: options.createAudioContext }
+        : {}),
       onSendJson: (payload) => {
         this.sendJson(payload);
       },
@@ -701,7 +705,10 @@ export class OffscreenLiveSessionRuntime {
         if (options?.emitSessionAttached && options.sessionId) {
           this.emit({ type: "session_attached", sessionId: options.sessionId });
         }
-        this.emit({ type: "connected", sessionId: this.sessionId || undefined });
+        this.emit({
+          type: "connected",
+          ...(this.sessionId ? { sessionId: this.sessionId } : {})
+        });
         this.configureOutput();
       },
       updateSessionHandle: (sessionId, options) => {
@@ -931,7 +938,7 @@ export class OffscreenLiveSessionRuntime {
         maxAttempts,
         code,
         reason,
-        error: errorText || undefined
+        ...(errorText ? { error: errorText } : {})
       });
       if (this.reconnectDelayMs > 0) {
         this.reconnectTimer = setTimeout(() => {
@@ -965,7 +972,7 @@ export class OffscreenLiveSessionRuntime {
         type: "closed",
         code,
         reason,
-        error: finalDetail || undefined
+        ...(finalDetail ? { error: finalDetail } : {})
       });
     } else {
       this.state = "failed";
@@ -1209,7 +1216,11 @@ export class OffscreenLiveSessionRuntime {
     this.cancelAllToolCalls();
     this.stopAndResetAllPlayback();
     this.closeSocket();
-    this.emit({ type: "error", error: error.message, code });
+    this.emit({
+      type: "error",
+      error: error.message,
+      ...(code !== undefined ? { code } : {})
+    });
   }
 
   protected applyOutputPlaybackGain(): void {

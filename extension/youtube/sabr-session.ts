@@ -748,8 +748,10 @@ export async function runYoutubeSabrVideoWindow(
   const hasWindowCoverage = (): boolean => {
     if (!initSeg || mediaBySeq.size === 0) return false;
     const sorted = [...mediaBySeq.values()].sort((a, b) => a.header.startMs - b.header.startMs);
-    const firstStart = sorted[0].header.startMs;
+    const firstSeg = sorted[0];
     const lastSeg = sorted[sorted.length - 1];
+    if (!firstSeg || !lastSeg) return false;
+    const firstStart = firstSeg.header.startMs;
     const lastEnd = lastSeg.header.startMs + lastSeg.header.durationMs;
     const effectiveTargetEnd =
       knownEndTimeMs > 0 ? Math.min(normalizedEndMs, Math.max(0, knownEndTimeMs - 200)) : normalizedEndMs;
@@ -767,19 +769,19 @@ export async function runYoutubeSabrVideoWindow(
     const sortedSeqs = [...mediaBySeq.values()].sort(
       (a, b) => a.header.sequenceNumber - b.header.sequenceNumber
     );
+    const firstSeq = sortedSeqs[0];
+    const lastSeq = sortedSeqs[sortedSeqs.length - 1];
     const bufferedRange: SabrBufferedRangeSpec | null =
-      sortedSeqs.length > 0
+      firstSeq && lastSeq
         ? {
             formatId: targetFormat,
-            startTimeMs: sortedSeqs[0].header.startMs,
+            startTimeMs: firstSeq.header.startMs,
             durationMs: Math.max(
               0,
-              sortedSeqs[sortedSeqs.length - 1].header.startMs +
-                sortedSeqs[sortedSeqs.length - 1].header.durationMs -
-                sortedSeqs[0].header.startMs
+              lastSeq.header.startMs + lastSeq.header.durationMs - firstSeq.header.startMs
             ),
-            startSegmentIndex: sortedSeqs[0].header.sequenceNumber,
-            endSegmentIndex: sortedSeqs[sortedSeqs.length - 1].header.sequenceNumber
+            startSegmentIndex: firstSeq.header.sequenceNumber,
+            endSegmentIndex: lastSeq.header.sequenceNumber
           }
         : null;
 

@@ -78,7 +78,7 @@ export function decideAudioChunkCut(
   for (let pos = 0; pos + winSamples <= targetSamples; pos += winSamples) {
     let sumSq = 0;
     for (let j = pos; j < pos + winSamples; j += 1) {
-      const v = chunkSamplesBuf[j];
+      const v = chunkSamplesBuf[j] ?? 0;
       sumSq += v * v;
     }
     blockRms.push(Math.sqrt(sumSq / winSamples));
@@ -89,8 +89,8 @@ export function decideAudioChunkCut(
     blockRms.length === 0
       ? 0
       : blockRms.length % 2 === 1
-        ? blockRms[midIdx]
-        : (blockRms[midIdx - 1] + blockRms[midIdx]) / 2;
+        ? (blockRms[midIdx] ?? 0)
+        : ((blockRms[midIdx - 1] ?? 0) + (blockRms[midIdx] ?? 0)) / 2;
 
   const lookbackSamples = Math.min(targetSamples, Math.round(SOFT_CUT_LOOKBACK_SEC * rate));
   const searchStart = targetSamples - lookbackSamples;
@@ -100,15 +100,15 @@ export function decideAudioChunkCut(
 
   const prefixSq = new Float64Array(lookbackSamples + 1);
   for (let i = 0; i < lookbackSamples; i += 1) {
-    const v = chunkSamplesBuf[searchStart + i];
-    prefixSq[i + 1] = prefixSq[i] + v * v;
+    const v = chunkSamplesBuf[searchStart + i] ?? 0;
+    prefixSq[i + 1] = (prefixSq[i] ?? 0) + v * v;
   }
 
   const offsets: number[] = [];
   const rmsValues: number[] = [];
   let minRms = Infinity;
   for (let offset = 0; offset + winSamples <= lookbackSamples; offset += stepSamples) {
-    const sumSq = Math.max(0, prefixSq[offset + winSamples] - prefixSq[offset]);
+    const sumSq = Math.max(0, (prefixSq[offset + winSamples] ?? 0) - (prefixSq[offset] ?? 0));
     const rms = Math.sqrt(sumSq / winSamples);
     offsets.push(offset);
     rmsValues.push(rms);
@@ -127,11 +127,16 @@ export function decideAudioChunkCut(
 
     let i = 0;
     while (i < rmsValues.length) {
-      if (rmsValues[i] < effectiveThreshold && rmsValues[i] <= valleyCutoff) {
+      const cur = rmsValues[i];
+      if (cur !== undefined && cur < effectiveThreshold && cur <= valleyCutoff) {
         const rStart = i;
         let containsMin = false;
-        while (i < rmsValues.length && rmsValues[i] < effectiveThreshold && rmsValues[i] <= valleyCutoff) {
-          if (rmsValues[i] <= minRms + 1e-9) {
+        while (i < rmsValues.length) {
+          const val = rmsValues[i];
+          if (val === undefined || !(val < effectiveThreshold && val <= valleyCutoff)) {
+            break;
+          }
+          if (val <= minRms + 1e-9) {
             containsMin = true;
           }
           i += 1;
@@ -152,9 +157,11 @@ export function decideAudioChunkCut(
       }
     }
 
-    if (bestStart >= 0) {
-      const valleyLeft = searchStart + offsets[bestStart];
-      const valleyRight = searchStart + offsets[bestEnd] + winSamples;
+    const startOff = bestStart >= 0 ? offsets[bestStart] : undefined;
+    const endOff = bestEnd >= 0 ? offsets[bestEnd] : undefined;
+    if (startOff !== undefined && endOff !== undefined) {
+      const valleyLeft = searchStart + startOff;
+      const valleyRight = searchStart + endOff + winSamples;
       const cutSamples = Math.max(1, Math.min(targetSamples, Math.round((valleyLeft + valleyRight) / 2)));
       return { cutSamples, nextOverlapSamples: 0 };
     }
@@ -181,7 +188,7 @@ export function makeDecodedBuffer(
     sampleRate,
     length: channelData.length,
     getChannelData: () => channelData,
-    diagnostic
+    ...(diagnostic !== undefined ? { diagnostic } : {})
   };
 }
 

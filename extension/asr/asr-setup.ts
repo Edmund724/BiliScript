@@ -45,7 +45,10 @@ function resolveAsrProviderState(input: AsrSetupInput): {
     providers,
     typeof input.activeAsrProviderId === "string" ? input.activeAsrProviderId : ""
   );
-  const active = providers.find((item) => item.id === activeId) || providers[0];
+  const active = providers.find((item) => item.id === activeId) ?? providers[0];
+  if (!active) {
+    return { providerStatus: "no-provider", targetProviderId: "" };
+  }
   return {
     providerStatus: active.hasSavedKey ? "provider-config" : "missing-key",
     targetProviderId: active.id

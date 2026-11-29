@@ -129,7 +129,7 @@ export function createTranscriptionEngine({
     if (failures.length === 0) {
       return null;
     }
-    return failures.find((failure) => !isRetryableNetworkError(failure.error)) || failures[0];
+    return failures.find((failure) => !isRetryableNetworkError(failure.error)) ?? failures[0] ?? null;
   }
 
   function drain(): void {
@@ -139,7 +139,10 @@ export function createTranscriptionEngine({
         queue.length = 0;
         break;
       }
-      const chunk = queue.shift()!;
+      const chunk = queue.shift();
+      if (!chunk) {
+        break;
+      }
       inFlight += 1;
       runChunk(chunk);
     }

@@ -48,8 +48,8 @@ class PcmCaptureWorkletProcessor extends AudioWorkletProcessor {
 
     this.core = createPcmCaptureCore({
       batchSamples: PCM_WORKLET_BATCH_SAMPLES,
-      sampleRate: workletRate,
-      initialConfig,
+      ...(workletRate !== undefined ? { sampleRate: workletRate } : {}),
+      ...(initialConfig !== undefined ? { initialConfig } : {}),
       onVadChange: (active) => {
         post({ type: "vad", active });
       },

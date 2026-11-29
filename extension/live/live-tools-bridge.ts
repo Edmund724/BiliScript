@@ -165,7 +165,10 @@ function projectVideoContext(
       from: chapter.from,
       to: chapter.to
     })),
-    overview: projectLiveOverview(overviewSource, { fetchState: clip.subtitleFetchState })
+    overview: projectLiveOverview(
+      overviewSource,
+      clip.subtitleFetchState !== undefined ? { fetchState: clip.subtitleFetchState } : {}
+    )
   };
 }
 
@@ -531,7 +534,10 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
 
       if (isSummarizeVideo) {
         const cachedSnapshot = getOverview();
-        const cachedOverview = projectLiveOverview(cachedSnapshot, { fetchState: clip.subtitleFetchState });
+        const cachedOverview = projectLiveOverview(
+          cachedSnapshot,
+          clip.subtitleFetchState !== undefined ? { fetchState: clip.subtitleFetchState } : {}
+        );
         if (cachedOverview && (cachedOverview.coverage === "complete" || cachedOverview.coverage === "partial")) {
           const message = cachedOverview.coverage === "partial" ? "全片概览覆盖不完整" : "全片概览已就绪";
           showNotice(message, 1800);
@@ -572,7 +578,11 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
           return { ok: false, error };
         }
 
-        const overview = projectLiveOverview(source, { fetchState: getClip().subtitleFetchState });
+        const latestFetchState = getClip().subtitleFetchState;
+        const overview = projectLiveOverview(
+          source,
+          latestFetchState !== undefined ? { fetchState: latestFetchState } : {}
+        );
         if (overview && (overview.coverage === "complete" || overview.coverage === "partial")) {
           const message = overview.coverage === "partial" ? "全片概览覆盖不完整" : "全片概览生成完成";
           showNotice(message, 1800);

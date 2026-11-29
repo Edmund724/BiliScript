@@ -235,7 +235,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
   const backendTasks = deps.videoBackendTaskManager ?? new VideoBackendTaskManager();
   const textToolCoordinator = createLiveTextToolCoordinator({
-    persistRecord: deps.persistTextToolRecord,
+    ...(deps.persistTextToolRecord !== undefined ? { persistRecord: deps.persistTextToolRecord } : {}),
     canRetry: () => stateSnapshot.kind === "connected" && Boolean(activePort)
   });
 
@@ -374,8 +374,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   const credentialMessageSender: AiCredentialMessageSender = (message) =>
     message.type === "ai-providers-list"
-      ? sendRuntimeMessage({ type: "ai-providers-list" })
-      : sendRuntimeMessage({ type: "get-ai-provider-key", providerId: message.providerId });
+      ? sendRuntimeMessage(message)
+      : sendRuntimeMessage(message);
 
   async function isActiveTargetCredentialReady(
     active: (LiveProvider & { hasSavedKey?: boolean }) | undefined,
@@ -590,8 +590,9 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     try {
       const providers = await loadLiveProvidersList();
       const index = providers.findIndex((provider) => provider.id === activeTargetProviderId);
-      if (index < 0 || providers[index].voiceId !== voiceId) return;
-      const { voiceId: _removed, ...rest } = providers[index];
+      const targetProvider = index >= 0 ? providers[index] : undefined;
+      if (!targetProvider || targetProvider.voiceId !== voiceId) return;
+      const { voiceId: _removed, ...rest } = targetProvider;
       const next = providers.map((provider, i) => (i === index ? rest : provider));
       await sendRuntimeMessage({ type: "live-providers-save", providers: next });
     } catch {
@@ -659,13 +660,14 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     retry = false
   ): Promise<void> {
     const callId = delegation.delegationId;
+    const video = currentTextToolVideo();
     const attempt = textToolCoordinator.startAttempt({
       callId,
       retry,
       source: activeTargetProviderType === "gemini-live" ? "gemini" : "moss",
       objective: delegation.objective,
       startedAt: Date.now(),
-      video: currentTextToolVideo(),
+      ...(video !== undefined ? { video } : {}),
       onRetry: () => {
         void runBackendDelegation(delegation, generation, true);
       }
@@ -689,8 +691,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         taskId: callId,
         objective: delegation.objective,
         context: delegation.context,
-        scope: delegation.scope,
-        timeRange: delegation.timeRange,
+        ...(delegation.scope !== undefined ? { scope: delegation.scope } : {}),
+        ...(delegation.timeRange !== undefined ? { timeRange: delegation.timeRange } : {}),
         signal: controller.signal,
         onSilentProgress: (content) => {
           if (!textToolCoordinator.isCurrentAttempt(callId, attempt)) return;
@@ -773,13 +775,14 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       return;
     }
 
+    const video = currentTextToolVideo();
     const attempt = textToolCoordinator.startAttempt({
       callId,
       retry,
       source: "moss",
       objective: "生成当前视频全片总结",
       startedAt: Date.now(),
-      video: currentTextToolVideo(),
+      ...(video !== undefined ? { video } : {}),
       onRetry: () => {
         void runPageTool(call, generation, true, videoGeneration);
       }
@@ -924,7 +927,11 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
     if (!prepResp?.ok) {
       const errorMsg = prepResp?.error || "伴看会话准备失败";
-      updateUi({ kind: "failure", error: errorMsg, failureKind: prepResp?.failureKind });
+      updateUi({
+        kind: "failure",
+        error: errorMsg,
+        ...(prepResp?.failureKind !== undefined ? { failureKind: prepResp.failureKind } : {})
+      });
       return false;
     }
 
@@ -1144,14 +1151,14 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
             isReconnect: true,
             attempt: msg.attempt,
             maxAttempts: msg.maxAttempts,
-            code: msg.code
+            ...(msg.code !== undefined ? { code: msg.code } : {})
           });
           updateUi({ kind: "connecting", reconnectingNotice: notice });
           showNotice(notice, 6000);
           onReconnecting?.({
             attempt: msg.attempt,
             maxAttempts: msg.maxAttempts,
-            code: msg.code,
+            ...(msg.code !== undefined ? { code: msg.code } : {}),
             notice
           });
           break;
@@ -1174,7 +1181,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         ? resolvedProviderType === "gemini-live"
           ? "Gemini 凭据无效或已被拒绝，请检查后重试"
           : "平台拒绝了 API Key，请检查或更换后重试"
-        : formatLiveCloseDiagnostics({ code: msg.code });
+        : formatLiveCloseDiagnostics(msg.code !== undefined ? { code: msg.code } : {});
       stopActiveMedia();
       textToolCoordinator.failRunning("伴看连接已断开，本次分析已中断。");
       updateUi({ kind: "failure", error: errorMsg, failureKind });

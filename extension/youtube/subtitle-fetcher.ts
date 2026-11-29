@@ -387,6 +387,7 @@ function buildJson3Words(
   const words: SubtitleWord[] = [];
   for (let i = 0; i < validSegs.length; i += 1) {
     const seg = validSegs[i];
+    if (!seg) continue;
     const nextSeg = validSegs[i + 1];
     const startMs = Math.min(eventEndMs, eventStartMs + seg.offsetMs);
     const rawWordEndMs = nextSeg
@@ -446,7 +447,8 @@ export function parseYoutubeJson3Subtitles(payload: unknown): SubtitleBodyItem[]
   const items: SubtitleBodyItem[] = [];
   for (let i = 0; i < cleaned.length; i += 1) {
     const ev = cleaned[i];
-    const nextStartMs = i + 1 < cleaned.length ? cleaned[i + 1].startMs : null;
+    if (!ev) continue;
+    const nextStartMs = cleaned[i + 1]?.startMs ?? null;
     const endMs =
       ev.durationMs > 0
         ? ev.startMs + ev.durationMs
@@ -587,7 +589,7 @@ export function parseYoutubeGetTranscriptSubtitles(payload: unknown): SubtitleBo
   const entries = fromCueGroups.length > 0 ? fromCueGroups : parseInitialSegmentsList(initialSegments);
 
   return entries.map((entry, idx) => {
-    const nextStartMs = idx + 1 < entries.length ? entries[idx + 1].startMs : null;
+    const nextStartMs = entries[idx + 1]?.startMs ?? null;
     const resolvedEndMs = Number.isFinite(entry.endMs)
       ? entry.endMs
       : nextStartMs !== null && nextStartMs > entry.startMs
@@ -788,7 +790,7 @@ export function encodeModernYoutubeTranscriptParams(videoId: string): string {
   bytes[17] = 0x01;
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+    binary += String.fromCharCode(bytes[i] ?? 0);
   }
   return btoa(binary);
 }
@@ -800,10 +802,8 @@ function parseTimestampTextMs(raw: unknown): number {
   if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) {
     return NaN;
   }
-  const totalSec =
-    parts.length === 3
-      ? parts[0] * 3600 + parts[1] * 60 + parts[2]
-      : parts[0] * 60 + parts[1];
+  const [p0 = 0, p1 = 0, p2 = 0] = parts;
+  const totalSec = parts.length === 3 ? p0 * 3600 + p1 * 60 + p2 : p0 * 60 + p1;
   return Math.round(totalSec * 1000);
 }
 
@@ -897,7 +897,7 @@ export function parseYoutubeGetPanelSubtitles(payload: unknown): SubtitleBodyIte
 
     for (let look = syncCursor; look < Math.min(syncTimings.length, syncCursor + 4); look += 1) {
       const candidate = syncTimings[look];
-      if (Math.abs(candidate.videoTimeMs - seg.startMs) <= 1500) {
+      if (candidate && Math.abs(candidate.videoTimeMs - seg.startMs) <= 1500) {
         startMs = candidate.videoTimeMs;
         endMs = candidate.endTimeMs;
         syncCursor = look + 1;
@@ -906,7 +906,7 @@ export function parseYoutubeGetPanelSubtitles(payload: unknown): SubtitleBodyIte
     }
 
     if (!Number.isFinite(endMs) || endMs <= startMs) {
-      const nextStartMs = idx + 1 < rawSegments.length ? rawSegments[idx + 1].startMs : null;
+      const nextStartMs = rawSegments[idx + 1]?.startMs ?? null;
       endMs =
         nextStartMs !== null && nextStartMs > startMs
           ? nextStartMs

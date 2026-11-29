@@ -554,7 +554,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
 
     const handleSpeedEvent = (target: HTMLInputElement, persist: boolean): void => {
       const index = Math.max(0, Math.min(LIVE_VOICE_SPEED_STEPS.length - 1, Math.round(Number(target.value) || 0)));
-      const speed = LIVE_VOICE_SPEED_STEPS[index];
+      const speed = LIVE_VOICE_SPEED_STEPS[index] ?? 1;
       syncSpeedDisplay(speed);
       emitAudioChange({ liveVoiceSpeed: speed }, persist);
     };

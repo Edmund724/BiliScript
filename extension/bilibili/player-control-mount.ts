@@ -179,9 +179,11 @@ export function observePlayerContainer(
 ): PlayerContainerObserverHandle {
   return biliHostAdapter.observeContainer({
     containerSelector: options.containerSelector ?? DEFAULT_PLAYER_CONTAINER_SELECTOR,
-    containerObserveOptions: options.containerObserveOptions,
+    ...(options.containerObserveOptions !== undefined
+      ? { containerObserveOptions: options.containerObserveOptions }
+      : {}),
     onMutations: options.onMutations,
-    onObserverChange: options.onObserverChange,
-    signal: options.signal
+    ...(options.onObserverChange !== undefined ? { onObserverChange: options.onObserverChange } : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {})
   });
 }

@@ -199,7 +199,7 @@ export function buildBiliApiError(payload: unknown, fallbackMessage: string): Bi
   const rawCode = record?.code;
   const code = typeof rawCode === "number" || typeof rawCode === "string" ? rawCode : undefined;
   return Object.assign(new Error(msg), {
-    code,
+    ...(code !== undefined ? { code } : {}),
     retryable: isRetryableError(code)
   });
 }

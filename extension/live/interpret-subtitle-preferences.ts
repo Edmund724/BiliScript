@@ -177,15 +177,16 @@ export function stepInterpretFontScale(current: number, direction: -1 | 1): numb
   const normalized = normalizeInterpretFontScale(current);
   if (direction < 0) {
     for (let i = INTERPRET_SUBTITLE_SCALE_STEPS.length - 1; i >= 0; i -= 1) {
-      if (INTERPRET_SUBTITLE_SCALE_STEPS[i] < normalized) {
-        return INTERPRET_SUBTITLE_SCALE_STEPS[i];
+      const step = INTERPRET_SUBTITLE_SCALE_STEPS[i];
+      if (step !== undefined && step < normalized) {
+        return step;
       }
     }
     return INTERPRET_SUBTITLE_SCALE_MIN;
   }
-  for (let i = 0; i < INTERPRET_SUBTITLE_SCALE_STEPS.length; i += 1) {
-    if (INTERPRET_SUBTITLE_SCALE_STEPS[i] > normalized) {
-      return INTERPRET_SUBTITLE_SCALE_STEPS[i];
+  for (const step of INTERPRET_SUBTITLE_SCALE_STEPS) {
+    if (step > normalized) {
+      return step;
     }
   }
   return INTERPRET_SUBTITLE_SCALE_MAX;

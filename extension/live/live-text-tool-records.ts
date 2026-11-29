@@ -323,7 +323,7 @@ export async function persistLiveTextToolRecord(
   const target = storage || (typeof chrome !== "undefined" ? (chrome.storage?.local as StorageArea) : undefined);
   if ((record.status !== "completed" && record.status !== "failed") || !record.video) return;
   const { saveLiveTextToolRecordEntry } = await import("../chat/conversation-storage.js");
-  await saveLiveTextToolRecordEntry(record, { storage: target });
+  await saveLiveTextToolRecordEntry(record, target !== undefined ? { storage: target } : {});
 }
 
 export function createLiveTextToolCoordinator(
@@ -359,7 +359,7 @@ export function createLiveTextToolCoordinator(
       source: options.source,
       objective: options.objective,
       startedAt: options.startedAt,
-      video: options.video,
+      ...(options.video !== undefined ? { video: options.video } : {}),
       retry
     });
     return attempt;

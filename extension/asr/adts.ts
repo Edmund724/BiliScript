@@ -73,6 +73,7 @@ export function createAdtsExtractor(config: AdtsExtractorConfig = {}): AdtsExtra
       const chHigh = (chCfg & 3) << 6;
       for (let i = 0; i < validCount; i += 1) {
         const sampleSize = sizes[i];
+        if (sampleSize === undefined) break;
         const frameTotal = sampleSize + 7;
         chunk[dstOff] = 0xff;
         chunk[dstOff + 1] = 0xf1;
@@ -90,8 +91,9 @@ export function createAdtsExtractor(config: AdtsExtractorConfig = {}): AdtsExtra
     }
     moofsInSegment += 1;
     if (moofsInSegment >= segmentMoofs) {
-      if (curParts.length > 0) {
-        out!.push(curParts.length === 1 ? curParts[0] : concatByteArrays(curParts));
+      const firstPart = curParts[0];
+      if (out && firstPart) {
+        out.push(curParts.length === 1 ? firstPart : concatByteArrays(curParts));
       }
       curParts = [];
       moofsInSegment = 0;
@@ -135,8 +137,9 @@ export function createAdtsExtractor(config: AdtsExtractorConfig = {}): AdtsExtra
     flush(): Uint8Array[] {
       const segments: Uint8Array[] = [];
       out = segments;
-      if (curParts.length > 0) {
-        segments.push(curParts.length === 1 ? curParts[0] : concatByteArrays(curParts));
+      const firstPart = curParts[0];
+      if (firstPart) {
+        segments.push(curParts.length === 1 ? firstPart : concatByteArrays(curParts));
       }
       curParts = [];
       moofsInSegment = 0;
@@ -167,14 +170,20 @@ export function parseAudioSpecificConfig(bytes: Uint8Array | ArrayBuffer): Audio
   const parsed = parseEsdsDescriptors(u8, box.contentStart + 4, box.end, 0);
   if (parsed) return parsed;
   for (let i = box.contentStart; i + 7 < box.end; i += 1) {
+    const lenByte = u8[i + 4];
+    const b0 = u8[i + 5];
+    const b1 = u8[i + 6];
     if (
       u8[i] === 0x05 &&
       u8[i + 1] === 0x80 &&
       u8[i + 2] === 0x80 &&
       u8[i + 3] === 0x80 &&
-      u8[i + 4] >= 0x02
+      lenByte !== undefined &&
+      lenByte >= 0x02 &&
+      b0 !== undefined &&
+      b1 !== undefined
     ) {
-      return decodeAudioSpecificConfigBytes(u8[i + 5], u8[i + 6]);
+      return decodeAudioSpecificConfigBytes(b0, b1);
     }
   }
   return null;
@@ -219,6 +228,7 @@ function readDescriptorLength(
   for (let i = 0; i < 4; i += 1) {
     if (p >= end) return null;
     const b = u8[p];
+    if (b === undefined) return null;
     p += 1;
     length = (length << 7) | (b & 0x7f);
     if ((b & 0x80) === 0) {
@@ -245,8 +255,10 @@ function parseEsdsDescriptors(
     if (payloadStart > payloadEnd) return null;
 
     if (tag === 0x05) {
-      if (payloadStart + 2 <= payloadEnd) {
-        return decodeAudioSpecificConfigBytes(u8[payloadStart], u8[payloadStart + 1]);
+      const b0 = u8[payloadStart];
+      const b1 = u8[payloadStart + 1];
+      if (payloadStart + 2 <= payloadEnd && b0 !== undefined && b1 !== undefined) {
+        return decodeAudioSpecificConfigBytes(b0, b1);
       }
       return null;
     }
@@ -254,10 +266,10 @@ function parseEsdsDescriptors(
     if (tag === 0x03) {
       let childStart = payloadStart + 3;
       if (childStart <= payloadEnd) {
-        const flags = u8[payloadStart + 2];
+        const flags = u8[payloadStart + 2] ?? 0;
         if (flags & 0x80) childStart += 2;
         if (flags & 0x40 && childStart < payloadEnd) {
-          childStart += 1 + u8[childStart];
+          childStart += 1 + (u8[childStart] ?? 0);
         }
         if (flags & 0x20) childStart += 2;
         if (childStart < payloadEnd) {
@@ -302,18 +314,27 @@ function readBoxHeader(u8: Uint8Array, pos: number, limit: number): Mp4BoxHeader
 }
 
 function readU32(u8: Uint8Array, p: number): number {
-  return ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0;
+  return (
+    (((u8[p] ?? 0) << 24) |
+      ((u8[p + 1] ?? 0) << 16) |
+      ((u8[p + 2] ?? 0) << 8) |
+      (u8[p + 3] ?? 0)) >>>
+    0
+  );
 }
 
 function readAscii(u8: Uint8Array, p: number, len: number): string {
   let s = "";
-  for (let i = 0; i < len; i += 1) s += String.fromCharCode(u8[p + i]);
+  for (let i = 0; i < len; i += 1) s += String.fromCharCode(u8[p + i] ?? 0);
   return s;
 }
 
 function parseTfhdDefaultSampleSize(u8: Uint8Array, contentStart: number, boxEnd: number): number {
   if (contentStart + 8 > boxEnd) return 0;
-  const flags = (u8[contentStart + 1] << 16) | (u8[contentStart + 2] << 8) | u8[contentStart + 3];
+  const flags =
+    ((u8[contentStart + 1] ?? 0) << 16) |
+    ((u8[contentStart + 2] ?? 0) << 8) |
+    (u8[contentStart + 3] ?? 0);
   let pp = contentStart + 8;
   if (flags & 0x000001) pp += 8;
   if (flags & 0x000002) pp += 4;
@@ -350,9 +371,9 @@ function parseTrunSampleSizes(
           sawTrun = true;
           if (sub.contentStart + 8 <= sub.end) {
             const flags =
-              (u8[sub.contentStart + 1] << 16) |
-              (u8[sub.contentStart + 2] << 8) |
-              u8[sub.contentStart + 3];
+              ((u8[sub.contentStart + 1] ?? 0) << 16) |
+              ((u8[sub.contentStart + 2] ?? 0) << 8) |
+              (u8[sub.contentStart + 3] ?? 0);
             const n = readU32(u8, sub.contentStart + 4);
             let pp = sub.contentStart + 8;
             if (flags & 0x000001) pp += 4;

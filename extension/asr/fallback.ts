@@ -42,7 +42,10 @@ function classifyEmptyOutcome(outcome?: AsrAttemptOutcome | null): { reason: NoS
   const failed = Number(outcome?.failedChunks) || 0;
   const failure = readAsrFailureSummary(outcome);
   const reason: NoSubtitleReason = failed > 0 ? reasonFromFailureKind(failure?.kind) : "asr-empty";
-  const detail = getAsrFailureNotice(reason, { status: failure?.status, detail: failure?.detail }).detail;
+  const detail = getAsrFailureNotice(reason, {
+    ...(failure?.status !== undefined ? { status: failure.status } : {}),
+    ...(failure?.detail !== undefined ? { detail: failure.detail } : {})
+  }).detail;
   return { reason, detail };
 }
 
@@ -477,7 +480,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         bvid,
         cid,
         site,
-        preferredCacheKey,
+        ...(preferredCacheKey !== undefined ? { preferredCacheKey } : {}),
         ...(audioTrackId ? { audioTrackId } : {})
       });
       ensureRunActive(runId, state.clip.fetchRunId);
@@ -589,7 +592,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         const { reason, detail } = classifyEmptyOutcome(shared.outcome);
         setNoSubtitleReasonWithDetail(reason, detail);
         const failure = readAsrFailureSummary(shared.outcome);
-        setStatus(buildAsrNoSubtitleMessage("status-line", reason, { status: failure?.status, detail: failure?.detail }));
+        setStatus(buildAsrNoSubtitleMessage("status-line", reason, {
+          ...(failure?.status !== undefined ? { status: failure.status } : {}),
+          ...(failure?.detail !== undefined ? { detail: failure.detail } : {})
+        }));
         broadcastSubtitleStatus("asr-done");
         return;
       }

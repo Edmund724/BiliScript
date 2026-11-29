@@ -480,7 +480,7 @@ export class MossAudioPlayer {
     }
     for (let i = this.pendingChunks.length - 1; i >= 0; i--) {
       const pending = this.pendingChunks[i];
-      if (pending.context.runId === runId && pending.context.turnId === turnId) {
+      if (pending && pending.context.runId === runId && pending.context.turnId === turnId) {
         pending.context.discard = true;
         this.pendingChunks.splice(i, 1);
       }

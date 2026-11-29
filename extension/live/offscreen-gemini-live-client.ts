@@ -902,8 +902,10 @@ export class OffscreenGeminiLiveClient extends OffscreenLiveSessionRuntime {
   constructor(options: GeminiLiveClientOptions = {}) {
     super(
       new GeminiWireAdapter({
-        model: options.model,
-        liveGeminiNativeSearch: options.liveGeminiNativeSearch
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        ...(options.liveGeminiNativeSearch !== undefined
+          ? { liveGeminiNativeSearch: options.liveGeminiNativeSearch }
+          : {})
       }),
       options
     );

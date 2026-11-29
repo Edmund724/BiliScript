@@ -533,10 +533,16 @@ export async function createPageAudioCapture(
   const vadReleaseMs = options.vadReleaseMs ?? DEFAULT_VAD_RELEASE_MS;
   const vadBargeInMs = options.vadBargeInMs ?? DEFAULT_VAD_BARGE_IN_MS;
   const videoSendGainOptions: VideoSendGainOptions = {
-    normalGain: options.videoSendNormalGain,
-    aiSpeakingGain: options.videoSendAiSpeakingGain,
-    duckTimeConstantSec: options.videoSendDuckTimeConstantSec,
-    restoreTimeConstantSec: options.videoSendRestoreTimeConstantSec
+    ...(options.videoSendNormalGain !== undefined ? { normalGain: options.videoSendNormalGain } : {}),
+    ...(options.videoSendAiSpeakingGain !== undefined
+      ? { aiSpeakingGain: options.videoSendAiSpeakingGain }
+      : {}),
+    ...(options.videoSendDuckTimeConstantSec !== undefined
+      ? { duckTimeConstantSec: options.videoSendDuckTimeConstantSec }
+      : {}),
+    ...(options.videoSendRestoreTimeConstantSec !== undefined
+      ? { restoreTimeConstantSec: options.videoSendRestoreTimeConstantSec }
+      : {})
   };
   const upstreamVideoDuckGain =
     typeof options.upstreamVideoDuckGain === "number" &&

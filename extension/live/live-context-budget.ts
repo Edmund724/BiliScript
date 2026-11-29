@@ -108,8 +108,9 @@ export function extractCoreSummaryLead(markdown: string, maxChars: number): stri
   if (!sanitized || limit === 0) return "";
 
   const finalMatch = FINAL_NOTE_SECTION_RE.exec(sanitized);
-  const rawBody = finalMatch && finalMatch[1].trim()
-    ? finalMatch[1]
+  const matchedLead = finalMatch?.[1];
+  const rawBody = matchedLead && matchedLead.trim()
+    ? matchedLead
     : sanitized
         .replace(SEGMENT_SUMMARIES_HEADING_RE, "")
         .replace(SEGMENT_ITEM_HEADING_RE, "");
@@ -174,8 +175,9 @@ function normalizeBudgetChapters(
     const key = `${item.from}|${item.title.toLowerCase()}`;
     const existingIndex = indexByKey.get(key);
     if (existingIndex !== undefined) {
-      if (!unique[existingIndex].summary && item.summary) {
-        unique[existingIndex] = { ...unique[existingIndex], summary: item.summary };
+      const existing = unique[existingIndex];
+      if (existing && !existing.summary && item.summary) {
+        unique[existingIndex] = { ...existing, summary: item.summary };
       }
       continue;
     }
@@ -198,13 +200,14 @@ export function mergeChapterSkeletonIntervals(
       (chapter) => `${formatClock(chapter.from, { hours: "auto" })} ${truncateUtf16Safe(chapter.title, titleMaxChars)}`
     );
   }
+  const firstAnchor = chapters[0];
+  if (!firstAnchor) return [];
   if (cap === 1) {
-    const first = chapters[0];
-    return [`${formatClock(first.from, { hours: "auto" })} ${truncateUtf16Safe(first.title, titleMaxChars)}`];
+    return [`${formatClock(firstAnchor.from, { hours: "auto" })} ${truncateUtf16Safe(firstAnchor.title, titleMaxChars)}`];
   }
 
-  const firstAnchor = chapters[0];
   const lastAnchor = chapters[count - 1];
+  if (!lastAnchor) return [];
   const lines: string[] = [
     `${formatClock(firstAnchor.from, { hours: "auto" })} ${truncateUtf16Safe(firstAnchor.title, titleMaxChars)}`
   ];
@@ -219,6 +222,7 @@ export function mergeChapterSkeletonIntervals(
       if (bucketCount <= 0) continue;
       const bucketFirst = chapters[startIdx];
       const bucketLast = chapters[endIdx - 1];
+      if (!bucketFirst || !bucketLast) continue;
       const safeTitle = truncateUtf16Safe(bucketFirst.title, titleMaxChars);
       if (bucketCount === 1) {
         lines.push(`${formatClock(bucketFirst.from, { hours: "auto" })} ${safeTitle}`);

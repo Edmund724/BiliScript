@@ -197,10 +197,10 @@ export async function testLiveConnection(
   if (!model) return { ok: false, error: "请填写模型名" };
   const res = await listLiveModels({
     baseUrl,
-    apiKey: provider?.apiKey,
-    providerId: provider?.id,
-    type: provider?.type,
-    presetId: provider?.presetId
+    ...(provider?.apiKey !== undefined ? { apiKey: provider.apiKey } : {}),
+    ...(provider?.id !== undefined ? { providerId: provider.id } : {}),
+    ...(provider?.type !== undefined ? { type: provider.type } : {}),
+    ...(provider?.presetId !== undefined ? { presetId: provider.presetId } : {})
   });
   return res.ok ? { ok: true } : { ok: false, error: res.error || "连接失败" };
 }

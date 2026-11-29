@@ -386,7 +386,9 @@ export function createLiveOverlayTranscriptMerger(
   }
 
   return createTranscriptTurnStateMachine<HTMLDivElement, HTMLDivElement>({
-    isVoiceRecentlyActive: deps.isVoiceRecentlyActive,
+    ...(deps.isVoiceRecentlyActive !== undefined
+      ? { isVoiceRecentlyActive: deps.isVoiceRecentlyActive }
+      : {}),
     createUserTurn() {
       const container = deps.getMessagesContainer();
       if (!container) return null;

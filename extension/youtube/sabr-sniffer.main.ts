@@ -66,20 +66,37 @@ function parseFreshGooglevideoExpire(rawUrl: string): number {
 function readUmpVarint(u8: Uint8Array, pos: number, end: number): { v: number; n: number } | null {
   if (pos >= end) return null;
   const b = u8[pos];
+  if (b === undefined) return null;
   if (b < 128) return { v: b, n: pos + 1 };
-  if (b < 192) return pos + 2 <= end ? { v: (b & 0x3f) + (u8[pos + 1] << 6), n: pos + 2 } : null;
+  if (b < 192) return pos + 2 <= end ? { v: (b & 0x3f) + ((u8[pos + 1] ?? 0) << 6), n: pos + 2 } : null;
   if (b < 224) {
     return pos + 3 <= end
-      ? { v: (b & 0x1f) + (u8[pos + 1] << 5) + (u8[pos + 2] << 13), n: pos + 3 }
+      ? { v: (b & 0x1f) + ((u8[pos + 1] ?? 0) << 5) + ((u8[pos + 2] ?? 0) << 13), n: pos + 3 }
       : null;
   }
   if (b < 240) {
     return pos + 4 <= end
-      ? { v: ((b & 0x0f) + (u8[pos + 1] << 4) + (u8[pos + 2] << 12) + (u8[pos + 3] << 20)) >>> 0, n: pos + 4 }
+      ? {
+          v:
+            ((b & 0x0f) +
+              ((u8[pos + 1] ?? 0) << 4) +
+              ((u8[pos + 2] ?? 0) << 12) +
+              ((u8[pos + 3] ?? 0) << 20)) >>>
+            0,
+          n: pos + 4
+        }
       : null;
   }
   return pos + 5 <= end
-    ? { v: (u8[pos + 1] | (u8[pos + 2] << 8) | (u8[pos + 3] << 16) | (u8[pos + 4] << 24)) >>> 0, n: pos + 5 }
+    ? {
+        v:
+          ((u8[pos + 1] ?? 0) |
+            ((u8[pos + 2] ?? 0) << 8) |
+            ((u8[pos + 3] ?? 0) << 16) |
+            ((u8[pos + 4] ?? 0) << 24)) >>>
+          0,
+        n: pos + 5
+      }
     : null;
 }
 
@@ -89,6 +106,7 @@ function readProtoVarintNum(u8: Uint8Array, pos: number, end: number): { v: numb
   let p = pos;
   while (p < end && shift < 49) {
     const b = u8[p++];
+    if (b === undefined) return null;
     v += (b & 0x7f) * 2 ** shift;
     if ((b & 0x80) === 0) return { v, n: p };
     shift += 7;

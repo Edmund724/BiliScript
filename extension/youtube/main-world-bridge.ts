@@ -131,7 +131,7 @@ function normalizePublishDate(raw: unknown): string {
     return "";
   }
   const isoDate = text.match(/^(\d{4}-\d{2}-\d{2})/);
-  return isoDate ? isoDate[1] : text;
+  return isoDate?.[1] ?? text;
 }
 
 function normalizePlainObject(value: unknown): Record<string, unknown> | null {

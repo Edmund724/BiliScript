@@ -181,10 +181,11 @@ async function runTextModelTask(
 ): Promise<PreparedTask> {
   const provider = await deps.resolveProvider();
   throwIfAborted(options.signal);
+  const chapters = options.timeRange ? [] : clip.chapters;
   const subtitleText = buildSubtitlePrompt({
     body: items,
-    chapters: options.timeRange ? [] : clip.chapters,
-    videoDuration: clip.videoDuration
+    ...(chapters !== undefined ? { chapters } : {}),
+    ...(clip.videoDuration !== undefined ? { videoDuration: clip.videoDuration } : {})
   });
   const contextText = (options.context || []).map((item) => item.trim()).filter(Boolean).join("\n");
   const rangeText = options.timeRange

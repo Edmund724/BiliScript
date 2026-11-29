@@ -209,9 +209,10 @@ export function normalizeLiveTextToolHistoryEntry(value: unknown): LiveTextToolH
     });
   if (!records.length) return null;
 
-  const id = `live:${video.bvid}:${video.cid}`;
   const oldest = records[records.length - 1];
   const latest = records[0];
+  if (!oldest || !latest) return null;
+  const id = `live:${video.bvid}:${video.cid}`;
   return {
     id,
     kind: LIVE_TEXT_TOOL_HISTORY_KIND,

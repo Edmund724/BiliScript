@@ -236,7 +236,7 @@ export function generateCpn(length = 16): string {
   }
   let out = "";
   for (let i = 0; i < length; i += 1) {
-    out += CPN_ALPHABET[bytes[i] & 63];
+    out += CPN_ALPHABET.charAt((bytes[i] ?? 0) & 63);
   }
   return out;
 }
@@ -261,6 +261,7 @@ export function readProtoVarint(
   let p = pos;
   while (p < end && shift <= 63n) {
     const byte = u8[p];
+    if (byte === undefined) return null;
     p += 1;
     result |= BigInt(byte & 0x7f) << shift;
     if ((byte & 0x80) === 0) {
@@ -544,17 +545,18 @@ export function readUmpVarint(
 ): { value: number; next: number } | null {
   if (pos >= end) return null;
   const prefix = u8[pos];
+  if (prefix === undefined) return null;
   if (prefix < 128) {
     return { value: prefix, next: pos + 1 };
   }
   if (prefix < 192) {
     if (pos + 2 > end) return null;
-    return { value: (prefix & 0x3f) + (u8[pos + 1] << 6), next: pos + 2 };
+    return { value: (prefix & 0x3f) + ((u8[pos + 1] ?? 0) << 6), next: pos + 2 };
   }
   if (prefix < 224) {
     if (pos + 3 > end) return null;
     return {
-      value: (prefix & 0x1f) + (u8[pos + 1] << 5) + (u8[pos + 2] << 13),
+      value: (prefix & 0x1f) + ((u8[pos + 1] ?? 0) << 5) + ((u8[pos + 2] ?? 0) << 13),
       next: pos + 3
     };
   }
@@ -563,9 +565,9 @@ export function readUmpVarint(
     return {
       value:
         ((prefix & 0x0f) +
-          (u8[pos + 1] << 4) +
-          (u8[pos + 2] << 12) +
-          (u8[pos + 3] << 20)) >>>
+          ((u8[pos + 1] ?? 0) << 4) +
+          ((u8[pos + 2] ?? 0) << 12) +
+          ((u8[pos + 3] ?? 0) << 20)) >>>
         0,
       next: pos + 4
     };
@@ -573,7 +575,11 @@ export function readUmpVarint(
   if (pos + 5 > end) return null;
   return {
     value:
-      (u8[pos + 1] | (u8[pos + 2] << 8) | (u8[pos + 3] << 16) | (u8[pos + 4] << 24)) >>> 0,
+      ((u8[pos + 1] ?? 0) |
+        ((u8[pos + 2] ?? 0) << 8) |
+        ((u8[pos + 3] ?? 0) << 16) |
+        ((u8[pos + 4] ?? 0) << 24)) >>>
+      0,
     next: pos + 5
   };
 }
@@ -823,10 +829,11 @@ export function parseUmpResponse(u8: Uint8Array): UmpParsedResponse {
         if (idInfo) {
           const header = headersById.get(idInfo.value);
           const list = chunksById.get(idInfo.value);
-          if (header && list && list.length > 0) {
+          const firstChunk = list?.[0];
+          if (header && list && firstChunk) {
             mediaSegments.push({
               header,
-              data: list.length === 1 ? list[0].slice() : concatByteArrays(list)
+              data: list.length === 1 ? firstChunk.slice() : concatByteArrays(list)
             });
           }
           headersById.delete(idInfo.value);

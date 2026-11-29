@@ -47,7 +47,7 @@ function classifyPlatformFailure(
 ): AsrFailureKind {
   return classifyAsrFailure({
     source: "platform",
-    status,
+    ...(status !== undefined ? { status } : {}),
     body,
     provider: provider as AsrFailureProviderLike
   });
@@ -136,7 +136,7 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
       method: "POST",
       headers,
       body: form,
-      signal
+      ...(signal !== undefined ? { signal } : {})
     });
   } catch (error) {
     if (signal?.aborted) {
@@ -160,26 +160,33 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
     }
     const detail = raw.slice(0, 200);
     logPlatformFailure(response.status, raw);
-    return { status: response.status, detail, raw, text: "", segments: undefined };
+    return { status: response.status, detail, raw, text: "" };
   }
 
   try {
     const data: { text?: unknown; segments?: unknown; words?: unknown } = await response.json();
+    const segments = normalizeSegments(data?.segments);
+    const words = normalizeWords(data?.words);
     return {
       status: 0,
       detail: "",
       raw: "",
       text: String(data?.text || "").trim(),
-      segments: normalizeSegments(data?.segments),
-      words: normalizeWords(data?.words)
+      ...(segments !== undefined ? { segments } : {}),
+      ...(words !== undefined ? { words } : {})
     };
   } catch {
-    return { status: -1, detail: "响应体不是合法 JSON", raw: "", text: "", segments: undefined };
+    return { status: -1, detail: "响应体不是合法 JSON", raw: "", text: "" };
   }
 }
 
 export async function transcribe({ wavBlob, startSec, durationSec, provider, signal, onProgress }: TranscribeArgs): Promise<TranscriptionResult> {
-  const first = await postTranscription({ wavBlob, provider, signal, responseFormat: "verbose_json" });
+  const first = await postTranscription({
+    wavBlob,
+    provider,
+    ...(signal !== undefined ? { signal } : {}),
+    responseFormat: "verbose_json"
+  });
   if (first.status === 0) {
     onProgress?.();
     return {
@@ -197,7 +204,12 @@ export async function transcribe({ wavBlob, startSec, durationSec, provider, sig
     });
   }
 
-  const second = await postTranscription({ wavBlob, provider, signal, responseFormat: "json" });
+  const second = await postTranscription({
+    wavBlob,
+    provider,
+    ...(signal !== undefined ? { signal } : {}),
+    responseFormat: "json"
+  });
   if (second.status === 0) {
     onProgress?.();
     return {

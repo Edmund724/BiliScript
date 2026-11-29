@@ -391,7 +391,7 @@ export function createBiliHostAdapter(): BiliHostAdapter {
       resolveContainer: createContainerResolver(options.containerSelector),
       options: normalizeObserveOptions(options.containerObserveOptions),
       onMutations: options.onMutations,
-      onObserverChange: options.onObserverChange,
+      ...(options.onObserverChange !== undefined ? { onObserverChange: options.onObserverChange } : {}),
       target: null,
       disposed: false
     };
@@ -414,7 +414,7 @@ export function createBiliHostAdapter(): BiliHostAdapter {
       resolveContainer: null,
       options: normalizeObserveOptions(options.observeOptions),
       onMutations: options.onMutations,
-      onObserverChange: options.onObserverChange,
+      ...(options.onObserverChange !== undefined ? { onObserverChange: options.onObserverChange } : {}),
       target: null,
       disposed: false
     };

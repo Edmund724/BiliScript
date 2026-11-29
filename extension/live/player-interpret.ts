@@ -1560,7 +1560,7 @@ async function renderMenu(): Promise<void> {
           void choose({
             kind: "native-bilingual",
             primaryTrackId: track.id,
-            secondaryTrackId: nextSecondary
+            ...(nextSecondary !== undefined ? { secondaryTrackId: nextSecondary } : {})
           });
         });
         primaryList.appendChild(item);
@@ -1574,7 +1574,7 @@ async function renderMenu(): Promise<void> {
         void choose({
           kind: "bilingual",
           targetLang: option.value,
-          sourceTrackId: activeNativePrimaryId || undefined
+          ...(activeNativePrimaryId ? { sourceTrackId: activeNativePrimaryId } : {})
         })
       );
       primaryList.appendChild(item);
@@ -1604,7 +1604,7 @@ async function renderMenu(): Promise<void> {
                 : nativeTracks.find((other) => other.id !== track.id)?.id;
             void choose({
               kind: "native-bilingual",
-              primaryTrackId: nextPrimary,
+              ...(nextPrimary !== undefined ? { primaryTrackId: nextPrimary } : {}),
               secondaryTrackId: track.id
             });
             return;
@@ -1673,14 +1673,14 @@ async function renderMenu(): Promise<void> {
     if (inNativePairMode) {
       void choose({
         kind: "native-bilingual",
-        primaryTrackId: activeNativePrimaryId || undefined
+        ...(activeNativePrimaryId ? { primaryTrackId: activeNativePrimaryId } : {})
       });
       return;
     }
     void choose({
       kind: "bilingual",
       targetLang: currentLang,
-      sourceTrackId: activeNativePrimaryId || undefined
+      ...(activeNativePrimaryId ? { sourceTrackId: activeNativePrimaryId } : {})
     });
   });
   bilingualRow.append(bilingualLabel, toggle);
@@ -2257,8 +2257,8 @@ export async function applyInterpretMenuChoice(
   if (choice.kind === "native-bilingual") {
     await controller.applyMode({
       kind: "native-bilingual",
-      primaryTrackId: choice.primaryTrackId,
-      secondaryTrackId: choice.secondaryTrackId
+      ...(choice.primaryTrackId !== undefined ? { primaryTrackId: choice.primaryTrackId } : {}),
+      ...(choice.secondaryTrackId !== undefined ? { secondaryTrackId: choice.secondaryTrackId } : {})
     });
     return;
   }
@@ -2268,11 +2268,12 @@ export async function applyInterpretMenuChoice(
     return;
   }
 
+  const sourceTrackId = choice.kind === "bilingual" ? choice.sourceTrackId : undefined;
   await controller.applyMode({
     kind: "translate",
     displayMode: choice.kind === "bilingual" ? "bilingual" : "translation",
     targetLang: choice.targetLang,
-    sourceTrackId: choice.kind === "bilingual" ? choice.sourceTrackId : undefined
+    ...(sourceTrackId !== undefined ? { sourceTrackId } : {})
   });
 }
 
@@ -2291,8 +2292,12 @@ function buildPlayerInterpretMenuDeps(): InterpretSubtitleMenuDeps {
         activeNativePrimaryId: snapshot.activeNativePrimaryId,
         activeNativeSecondaryId: snapshot.activeNativeSecondaryId,
         nativePairAvailable: snapshot.nativePairAvailable,
-        youtubeOfficialAvailable: snapshot.youtubeOfficialAvailable,
-        youtubeOfficialKind: snapshot.youtubeOfficialKind,
+        ...(snapshot.youtubeOfficialAvailable !== undefined
+          ? { youtubeOfficialAvailable: snapshot.youtubeOfficialAvailable }
+          : {}),
+        ...(snapshot.youtubeOfficialKind !== undefined
+          ? { youtubeOfficialKind: snapshot.youtubeOfficialKind }
+          : {}),
         foreignRefineAvailable: snapshot.foreignRefineAvailable,
         aiRefineMode: snapshot.aiRefineMode,
         fontScale: normalizeInterpretFontScale(
@@ -2381,10 +2386,11 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
       return;
     }
   }
-  if (snapshot.nativeTracks.length > 0) {
+  const firstNativeTrack = snapshot.nativeTracks[0];
+  if (firstNativeTrack) {
     await applyInterpretMenuChoice({
       kind: "native-single",
-      trackId: snapshot.nativeTracks[0].id
+      trackId: firstNativeTrack.id
     });
     void syncInterpretSubtitleMenu();
     return;

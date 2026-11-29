@@ -163,7 +163,7 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
         const pending: PendingAttach = {
           callbacks,
           videoContext,
-          sessionId: parsed.sessionId || undefined,
+          ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
           emitSessionAttached: Boolean(parsed.sessionId)
         };
         this.attachPending = pending;
@@ -337,7 +337,7 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
     pending.callbacks.sendJson(buildMinimalSessionUpdatePayload(pending.videoContext));
     pending.callbacks.sendJson(buildClientContextUpdatePayload());
     pending.callbacks.completeHandshake({
-      sessionId: pending.sessionId,
+      ...(pending.sessionId !== undefined ? { sessionId: pending.sessionId } : {}),
       emitSessionAttached: pending.emitSessionAttached
     });
   }

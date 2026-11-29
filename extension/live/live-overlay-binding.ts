@@ -109,7 +109,9 @@ export function createLiveOverlayBinding(options: LiveOverlayBindingOptions = {}
         onAudioChange: (patch, { persist }) => {
           void dispatchLiveAudioChange(patch, { source: "overlay", persist });
         },
-        onOpenLiveSettings: options.onOpenLiveSettings,
+        ...(options.onOpenLiveSettings !== undefined
+          ? { onOpenLiveSettings: options.onOpenLiveSettings }
+          : {}),
         onStopLive: () => {
           void stop();
         },

@@ -402,11 +402,12 @@ export function createInterpretSessionController(
     if (!current || isAsrSubtitleTrack(current)) {
       return null;
     }
+    const translationLanguages = getYoutubeTranslationLanguages(state.clip.bvid);
     return resolveYoutubeOfficialSecondaryTarget({
       tracks: nativeTracks,
       mainTrack: current,
       targetLang: targetLangOverride ?? resolveCurrentTargetLang(),
-      translationLanguages: getYoutubeTranslationLanguages(state.clip.bvid)
+      ...(translationLanguages !== undefined ? { translationLanguages } : {})
     });
   }
 
@@ -542,9 +543,9 @@ export function createInterpretSessionController(
             error: "当前视频暂无可用字幕"
           });
         }
-        const { activeProvider: activeAsr, setupState } = await resolveActiveAsrRuntimeState({
-          loadProviders: loadAsrProviders
-        });
+        const { activeProvider: activeAsr, setupState } = await resolveActiveAsrRuntimeState(
+          loadAsrProviders !== undefined ? { loadProviders: loadAsrProviders } : {}
+        );
 
         if (currentGeneration !== availabilityGeneration) return availability;
         if (!activeAsr || activeAsr.enabled === false) {
@@ -600,7 +601,9 @@ export function createInterpretSessionController(
     const activeIdx = findActiveSubtitleIndex(currentTime);
     if (activeIdx >= 0 && activeIdx < body.length) {
       const activeItem = body[activeIdx];
-      return Math.min(rangeTo, activeItem.to) > Math.max(rangeFrom, activeItem.from);
+      if (activeItem) {
+        return Math.min(rangeTo, activeItem.to) > Math.max(rangeFrom, activeItem.from);
+      }
     }
     return rangeFrom <= currentTime && currentTime < rangeTo;
   }
@@ -753,9 +756,11 @@ export function createInterpretSessionController(
       {
         bvid,
         cid,
-        model: activeProviderRes?.model,
-        primaryItems: params.primaryItems,
-        protocolProbeItems: params.protocolProbeItems,
+        ...(activeProviderRes?.model !== undefined ? { model: activeProviderRes.model } : {}),
+        ...(params.primaryItems !== undefined ? { primaryItems: params.primaryItems } : {}),
+        ...(params.protocolProbeItems !== undefined
+          ? { protocolProbeItems: params.protocolProbeItems }
+          : {}),
         source: params.source,
         isStale: () =>
           isSessionStale(currentGeneration) ||
@@ -805,12 +810,11 @@ export function createInterpretSessionController(
     return async () => {
       const translateMod = await subtitleTranslateLoader.load();
       return {
-        resolveProtocolMode:
-          typeof translateMod.resolveSubtitleTranslateProtocolMode === "function"
-            ? translateMod.resolveSubtitleTranslateProtocolMode
-            : undefined,
+        ...(typeof translateMod.resolveSubtitleTranslateProtocolMode === "function"
+          ? { resolveProtocolMode: translateMod.resolveSubtitleTranslateProtocolMode }
+          : {}),
         translateTrack: translateMod.translateSubtitleTrack,
-        protocolItems
+        ...(protocolItems !== undefined ? { protocolItems } : {})
       };
     };
   }
@@ -823,13 +827,14 @@ export function createInterpretSessionController(
 
     const taskPromise = (async () => {
       try {
+        const signal = processingAbortController?.signal;
         await session.translateChunk({
           chunkIndex,
           chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
           chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
           l1Index: activeL1Index,
-          providerResolution: activeProviderRes,
-          signal: processingAbortController?.signal
+          ...(activeProviderRes !== undefined ? { providerResolution: activeProviderRes } : {}),
+          ...(signal !== undefined ? { signal } : {})
         });
       } catch (err) {
         if (isSessionStale(currentGeneration) || processingAbortController?.signal.aborted) {
@@ -854,6 +859,7 @@ export function createInterpretSessionController(
     initialTimeSec: number,
     initialChunks: Array<{ index: number; startSec: number; endSec: number; status?: "pending" | "done" }>
   ): SubtitleChunkScheduler<void> {
+    const signal = processingAbortController?.signal;
     return createSubtitleChunkScheduler<void>({
       chunks: initialChunks,
       preloadWindowSec: 180,
@@ -868,7 +874,7 @@ export function createInterpretSessionController(
       pauseTimeoutMs: PAUSE_TIMEOUT_MS,
       initialTimeSec,
       getCurrentTimeSec: () => (boundVideo || getVideoElement())?.currentTime ?? initialTimeSec,
-      signal: processingAbortController?.signal,
+      ...(signal !== undefined ? { signal } : {}),
       runChunk: async (chunk) => {
         await translateChunk(chunk.index, currentGeneration);
       },
@@ -1029,6 +1035,7 @@ export function createInterpretSessionController(
             url: state.clip.selectedSubtitleUrl
           }) ??
           nativeTracks[0];
+        if (!mainRef) return false;
         const mainTarget = resolveTrackTarget(mainRef, nativeTracks);
         preferredNativePrimaryId = mainTarget.id;
         if (
@@ -1102,6 +1109,7 @@ export function createInterpretSessionController(
             url: state.clip.selectedSubtitleUrl
           }) ??
           nativeTracks[0];
+        if (!sourceTrack) return false;
         const sourceTarget = resolveTrackTarget(sourceTrack, nativeTracks);
         preferredNativePrimaryId = sourceTarget.id;
         preferredNativeSecondaryId = "";
@@ -1137,11 +1145,12 @@ export function createInterpretSessionController(
         primaryCacheKey = "";
 
         if (state.clip.site === "youtube" && refineMode === "off") {
+          const translationLanguages = getYoutubeTranslationLanguages(bvid);
           const official = resolveYoutubeOfficialSecondaryTarget({
             tracks: nativeTracks,
             mainTrack: sourceTrack,
             targetLang,
-            translationLanguages: getYoutubeTranslationLanguages(bvid)
+            ...(translationLanguages !== undefined ? { translationLanguages } : {})
           });
           if (official) {
             let officialReady =
@@ -1206,9 +1215,10 @@ export function createInterpretSessionController(
         activeL1Index = await readCachedL1VideoIndex(state.clip);
         if (isSessionStale(currentGeneration)) return false;
 
+        const loadTranslator = buildLoadTranslator(primaryItems);
         const hydrated = await session.hydrate({
           mode: "translate",
-          loadTranslator: buildLoadTranslator(primaryItems),
+          ...(loadTranslator !== undefined ? { loadTranslator } : {}),
           acceptOnHit: true,
           protocolItems: primaryItems
         });
@@ -1230,9 +1240,9 @@ export function createInterpretSessionController(
       activeSessionKind = "asr";
       const targetLang = resolveCurrentTargetLang();
 
-      const { activeId, activeProvider: activeAsr, asrLanguage } = await resolveActiveAsrRuntimeState({
-        loadProviders: loadAsrProviders
-      });
+      const { activeId, activeProvider: activeAsr, asrLanguage } = await resolveActiveAsrRuntimeState(
+        loadAsrProviders !== undefined ? { loadProviders: loadAsrProviders } : {}
+      );
       if (isSessionStale(currentGeneration)) return false;
       activeAsrLabel = buildAsrSubtitleLabel(asrLanguage);
 
@@ -1267,7 +1277,7 @@ export function createInterpretSessionController(
         bvid,
         cid,
         source: resolveTranslatedTrackSource({ isAsrSource: true }, targetLang),
-        primaryItems: primaryItems ?? undefined,
+        ...(primaryItems !== null ? { primaryItems } : {}),
         protocolProbeItems: probeItems
       });
       activeTrackSession = session;
@@ -1286,9 +1296,10 @@ export function createInterpretSessionController(
         activeL1Index = await readCachedL1VideoIndex(state.clip);
         if (isSessionStale(currentGeneration)) return false;
 
+        const cachedLoadTranslator = buildLoadTranslator(primaryItems);
         const hydrated = await session.hydrate({
           mode: "translate",
-          loadTranslator: buildLoadTranslator(primaryItems),
+          ...(cachedLoadTranslator !== undefined ? { loadTranslator: cachedLoadTranslator } : {}),
           acceptOnHit: true,
           protocolItems: primaryItems
         });
@@ -1308,9 +1319,10 @@ export function createInterpretSessionController(
 
       const runAsr = customRunAsr ?? (await asrPipelineLoader.load()).runAsrPipeline;
       if (isSessionStale(currentGeneration)) return false;
+      const probeLoadTranslator = buildLoadTranslator(probeItems);
       const hydrated = await session.hydrate({
         mode: "translate",
-        loadTranslator: buildLoadTranslator(probeItems),
+        ...(probeLoadTranslator !== undefined ? { loadTranslator: probeLoadTranslator } : {}),
         acceptOnHit: false,
         protocolItems: probeItems
       });
@@ -1320,10 +1332,11 @@ export function createInterpretSessionController(
       showNotice("正在转写并翻译字幕...", 3000);
       startScheduledTranslation(currentGeneration, session, false);
 
+      const asrSignal = acquisitionAbortController?.signal;
       void runAsr({
         bvid,
         cid,
-        signal: acquisitionAbortController?.signal,
+        ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
         onChunkResult: async (record, items, snapshot) => {
           if (isSessionStale(currentGeneration) || acquisitionAbortController?.signal.aborted) {
             return;

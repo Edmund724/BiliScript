@@ -79,9 +79,10 @@ export async function fetchYoutubeVideoBundle(
   expectedVideoId?: string,
   options: ReadYoutubePageSnapshotOptions = {}
 ): Promise<YoutubeVideoBundle> {
+  const resolvedExpectedVideoId = expectedVideoId || options.expectedVideoId;
   const snapshot = await readYoutubePageSnapshot({
     ...options,
-    expectedVideoId: expectedVideoId || options.expectedVideoId
+    ...(resolvedExpectedVideoId !== undefined ? { expectedVideoId: resolvedExpectedVideoId } : {})
   });
   if (snapshot.videoId) {
     snapshotCacheByVideoId.set(snapshot.videoId, snapshot);
@@ -201,7 +202,7 @@ export async function fetchYoutubeSubtitleBody({
       languageCode,
       snapshot: resolvedSnapshot,
       preferTimedtextPot: preferTimedtextPot || Boolean(extractYoutubeTlangFromUrl(trackUrl)),
-      capturePot
+      ...(capturePot !== undefined ? { capturePot } : {})
     });
     if (result.capturedTimedtextUrls && result.capturedTimedtextUrls.length > 0 && effectiveVideoId) {
       const cached = snapshotCacheByVideoId.get(effectiveVideoId);
