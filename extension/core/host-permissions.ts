@@ -245,7 +245,7 @@ export async function checkHostPermission(
       ? { granted: true, status: "granted" }
       : { granted: false, status: "denied" };
   } catch {
-    return { granted: true, status: "granted" };
+    return { granted: false, status: "denied" };
   }
 }
 
@@ -275,7 +275,7 @@ async function checkProviderOriginViaSW(target: unknown, send: CheckProviderOrig
     }
     return { granted: true, status: "granted" };
   } catch {
-    return { granted: true, status: "granted" };
+    return { granted: false, status: "denied" };
   }
 }
 
@@ -297,6 +297,12 @@ export async function hasHostPermissionViaBackground(target: unknown): Promise<b
 }
 
 export async function checkHostPermissionFromOffscreen(target: unknown): Promise<HostPermissionResult> {
+  if (!toPermissionMatchPattern(target)) {
+    return { granted: false, status: "invalid-origin" };
+  }
+  if (typeof globalThis.chrome?.runtime?.sendMessage !== "function") {
+    return { granted: true, status: "granted" };
+  }
   return checkProviderOriginViaSW(target, sendRuntimeMessagePromise);
 }
 

@@ -45,7 +45,8 @@ function stubOffscreenEnv() {
     replyStyle: "both",
     replies: {
       "get-debug-log-gate": { ok: true },
-      "offscreen-request-close": { ok: true }
+      "offscreen-request-close": { ok: true },
+      "check-provider-origin": { granted: true, status: "granted" }
     }
   });
   installRuntimeExtras();

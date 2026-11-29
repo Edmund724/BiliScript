@@ -136,8 +136,12 @@ describe("SW 消息注册表：键集与回包口径", () => {
 });
 
 describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
-  it("offscreen 专属名单由注册表派生：恰为协议约定的两项、顺序稳定", () => {
-    expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual(["segment-cache", "offscreen-request-close"]);
+  it("offscreen 专属名单由注册表派生：恰为协议约定的三项、顺序稳定", () => {
+    expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual([
+      "get-asr-runtime-config",
+      "segment-cache",
+      "offscreen-request-close"
+    ]);
   });
 
   it("名单 ⇄ sender 标签登记双向一致（无未登记进名单项、无漏登记项）", () => {

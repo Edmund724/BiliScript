@@ -887,7 +887,7 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
                   .map((c) => c.trim());
                 for (const cell of cells) {
                   const td = doc.createElement("td");
-                  td.innerHTML = renderInline(cell);
+                  td.innerHTML = renderInline(escapeHtml(cell));
                   tr.appendChild(td);
                 }
                 tbody.appendChild(tr);

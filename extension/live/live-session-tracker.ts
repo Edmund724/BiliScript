@@ -1,4 +1,8 @@
-import { ensureOffscreenDocument } from "../core/offscreen-host.js";
+import {
+  ensureOffscreenDocument,
+  NON_TAB_DNR_TAB_ID,
+  updateExtensionScopedSessionRule
+} from "../core/offscreen-host.js";
 import {
   getAiCredentialStatusText,
   isOfficialAiCredentialEndpoint,
@@ -15,7 +19,7 @@ import {
 import {
   resolveMossLivePermissionOrigins,
   type LiveProviderType
-} from "./moss-live-protocol.js";
+} from "./live-protocol-constants.js";
 import type { LiveSessionTakeoverMessage } from "../shared/messaging-protocol.js";
 
 export const MOSS_LIVE_WS_RULE_ID = 9002;
@@ -70,30 +74,25 @@ export async function setMossLiveWsAuthRule(
         operation: "set" as const,
         value: `Bearer ${trimmedKey}`
       };
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [MOSS_LIVE_WS_RULE_ID],
-    addRules: [
-      {
-        id: MOSS_LIVE_WS_RULE_ID,
-        priority: 1,
-        action: {
-          type: "modifyHeaders",
-          requestHeaders: [
-            authHeader,
-            {
-              header: "Origin",
-              operation: "set",
-              value: origin
-            }
-          ]
-        },
-        condition: {
-          requestDomains: [domain],
-          resourceTypes: ["websocket"]
+  await updateExtensionScopedSessionRule(
+    MOSS_LIVE_WS_RULE_ID,
+    {
+      type: "modifyHeaders",
+      requestHeaders: [
+        authHeader,
+        {
+          header: "Origin",
+          operation: "set",
+          value: origin
         }
-      }
-    ]
-  });
+      ]
+    },
+    {
+      requestDomains: [domain],
+      tabIds: [NON_TAB_DNR_TAB_ID],
+      resourceTypes: ["websocket"]
+    }
+  );
 }
 
 export async function clearMossLiveWsAuthRule(): Promise<void> {

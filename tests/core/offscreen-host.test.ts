@@ -514,4 +514,21 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
       logging.registerDebugGate(() => false);
     }
   });
+
+  it("ensureIndexTranslateSessionRule 将 9003 规则隔离到 tabIds: [-1] 与扩展 initiatorDomains", async () => {
+    const { ruleStore } = stubHostEnv();
+    const host = await import("../../extension/core/offscreen-host.js");
+
+    await host.ensureIndexTranslateSessionRule();
+
+    expect(ruleStore.rules.get(host.INDEX_TRANSLATE_SESSION_RULE_ID)).toMatchObject({
+      id: host.INDEX_TRANSLATE_SESSION_RULE_ID,
+      condition: {
+        requestDomains: [host.INDEX_TRANSLATE_DOMAIN],
+        tabIds: [host.NON_TAB_DNR_TAB_ID],
+        initiatorDomains: ["test-extension-id"],
+        resourceTypes: ["xmlhttprequest"]
+      }
+    });
+  });
 });

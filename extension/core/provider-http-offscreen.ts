@@ -1,5 +1,10 @@
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
-import { checkHostPermissionViaBackground, extractOriginFromBaseUrl, HOST_PERMISSION_HINT } from "./host-permissions.js";
+import {
+  checkHostPermissionFromOffscreen,
+  checkHostPermissionViaBackground,
+  extractOriginFromBaseUrl,
+  HOST_PERMISSION_HINT
+} from "./host-permissions.js";
 import {
   buildProviderFetchInit,
   buildProviderRequestPayload,
@@ -491,6 +496,20 @@ async function forwardProviderRequest(
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
     safePostMessage(port, { ok: false, error: "请求地址不合法" } satisfies OffscreenProviderHttpPortReply);
+    return;
+  }
+  const permission = await checkHostPermissionFromOffscreen(target);
+  if (controller.signal.aborted) {
+    return;
+  }
+  if (!permission.granted) {
+    safePostMessage(
+      port,
+      {
+        ok: false,
+        error: permission.status === "invalid-origin" ? "请求地址不合法" : HOST_PERMISSION_HINT
+      } satisfies OffscreenProviderHttpPortReply
+    );
     return;
   }
   let resp: Response;

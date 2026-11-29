@@ -616,7 +616,9 @@ describe("Manifest 权限与 DNR 会话规则适配", () => {
           },
           condition: {
             requestDomains: [INDEX_TRANSLATE_DOMAIN],
-            resourceTypes: ["xmlhttprequest"]
+            tabIds: [-1],
+            resourceTypes: ["xmlhttprequest"],
+            initiatorDomains: ["test"]
           }
         }
       ]

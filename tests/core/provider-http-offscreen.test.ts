@@ -87,11 +87,13 @@ function stubChrome(overrides: Record<string, unknown> = {}) {
           ensureCalls += 1;
         }
         if ((message as { type?: string })?.type === "check-provider-origin") {
-          callback?.({ granted: permissionGranted });
-          return undefined;
+          const reply = { granted: permissionGranted, status: permissionGranted ? "granted" : "denied" };
+          callback?.(reply);
+          return Promise.resolve(reply);
         }
-        callback?.({ ok: true, ensured: true });
-        return undefined;
+        const reply = { ok: true, ensured: true };
+        callback?.(reply);
+        return Promise.resolve(reply);
       }),
       connect: vi.fn((info: { name?: string }) => {
         connected.push(info);
@@ -713,6 +715,26 @@ describe("attachProviderHttpPort（offscreen 侧）", () => {
       { ok: false, error: "请求地址不合法" }
     ]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("offscreen 侧二次权限校验未授权 → 先回接管确认再返回未授权错误，不发 fetch", async () => {
+    permissionGranted = false;
+    const { attachProviderHttpPort } = await loadModule();
+    const port = makeFakePort("provider-http-offscreen");
+
+    attachProviderHttpPort(port as unknown as chrome.runtime.Port);
+    port.send({ action: "provider-http", url: "https://api.example.com/v1/messages", method: "POST" });
+
+    await vi.waitFor(() => expect(port.posted).toHaveLength(2));
+    expect(port.posted).toEqual([
+      { ok: true, accepted: true },
+      { ok: false, error: HOST_PERMISSION_HINT }
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(sentRuntimeMessages).toContainEqual({
+      type: "check-provider-origin",
+      origin: "https://api.example.com/*"
+    });
   });
 
   it("fetch 抛错 → { ok:false, error }（文案经 completion 包装成「网络错误：…」）", async () => {

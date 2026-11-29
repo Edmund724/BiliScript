@@ -1331,7 +1331,8 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     GetAsrRuntimeConfigMessage,
     GetAsrRuntimeConfigResponse
   >({
-    reply: "async"
+    reply: "async",
+    sender: "offscreen"
   }),
   "search-providers-list": registerBackgroundMessage<
     SearchProvidersListMessage,

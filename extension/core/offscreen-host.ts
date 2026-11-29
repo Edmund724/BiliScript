@@ -435,45 +435,29 @@ function resolveExtensionInitiatorDomain(): string | null {
   return getHostnameFromRuntimeUrl();
 }
 
-async function addBiliMediaSessionRule(ruleId: number, kind: BiliMediaSessionRuleKind): Promise<void> {
-  const id = Number(ruleId) || 0;
-  if (id <= 0) {
-    throw new Error("缺少防盗链规则 id");
-  }
-  const isVideoMedia = kind === "video-media";
+export async function updateExtensionScopedSessionRule(
+  ruleId: number,
+  action: chrome.declarativeNetRequest.RuleAction,
+  baseCondition: chrome.declarativeNetRequest.RuleCondition
+): Promise<void> {
   const initiatorDomain = resolveExtensionInitiatorDomain();
-  const action: chrome.declarativeNetRequest.RuleAction = {
-    type: "modifyHeaders",
-    requestHeaders: [
-      { header: "Referer", operation: "set", value: BILI_MEDIA_ORIGIN_PAGE },
-      { header: "Origin", operation: "set", value: BILI_MEDIA_ORIGIN_PAGE }
-    ],
-    ...(isVideoMedia
-      ? {
-          responseHeaders: [
-            { header: "Access-Control-Allow-Origin", operation: "set", value: "*" }
-          ]
-        }
-      : {})
-  };
-  const baseCondition: chrome.declarativeNetRequest.RuleCondition = {
-    requestDomains: [...BILI_MEDIA_CDN_DOMAINS],
-    tabIds: [NON_TAB_DNR_TAB_ID],
-    resourceTypes: [isVideoMedia ? "media" : "xmlhttprequest"]
+  const normalizedBaseCondition: chrome.declarativeNetRequest.RuleCondition = {
+    ...baseCondition,
+    tabIds: baseCondition.tabIds ?? [NON_TAB_DNR_TAB_ID]
   };
   const scopedCondition: chrome.declarativeNetRequest.RuleCondition = initiatorDomain
     ? {
-        ...baseCondition,
+        ...normalizedBaseCondition,
         initiatorDomains: [initiatorDomain]
       }
-    : baseCondition;
+    : normalizedBaseCondition;
 
   try {
     await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [id],
+      removeRuleIds: [ruleId],
       addRules: [
         {
-          id,
+          id: ruleId,
           priority: 1,
           action,
           condition: scopedCondition
@@ -488,17 +472,44 @@ async function addBiliMediaSessionRule(ruleId: number, kind: BiliMediaSessionRul
       error: getErrorMessage(error)
     });
     await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [id],
+      removeRuleIds: [ruleId],
       addRules: [
         {
-          id,
+          id: ruleId,
           priority: 1,
           action,
-          condition: baseCondition
+          condition: normalizedBaseCondition
         }
       ]
     });
   }
+}
+
+async function addBiliMediaSessionRule(ruleId: number, kind: BiliMediaSessionRuleKind): Promise<void> {
+  const id = Number(ruleId) || 0;
+  if (id <= 0) {
+    throw new Error("缺少防盗链规则 id");
+  }
+  const isVideoMedia = kind === "video-media";
+  const action: chrome.declarativeNetRequest.RuleAction = {
+    type: "modifyHeaders",
+    requestHeaders: [
+      { header: "Referer", operation: "set", value: BILI_MEDIA_ORIGIN_PAGE },
+      { header: "Origin", operation: "set", value: BILI_MEDIA_ORIGIN_PAGE }
+    ],
+    ...(isVideoMedia
+      ? {
+          responseHeaders: [
+            { header: "Access-Control-Allow-Origin", operation: "set", value: "*" }
+          ]
+        }
+      : {})
+  };
+  await updateExtensionScopedSessionRule(id, action, {
+    requestDomains: [...BILI_MEDIA_CDN_DOMAINS],
+    tabIds: [NON_TAB_DNR_TAB_ID],
+    resourceTypes: [isVideoMedia ? "media" : "xmlhttprequest"]
+  });
 }
 
 export async function acquireBiliMediaSessionRule(
@@ -567,24 +578,19 @@ export async function ensureIndexTranslateSessionRule(): Promise<void> {
   ) {
     return;
   }
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [INDEX_TRANSLATE_SESSION_RULE_ID],
-    addRules: [
-      {
-        id: INDEX_TRANSLATE_SESSION_RULE_ID,
-        priority: 1,
-        action: {
-          type: "modifyHeaders",
-          requestHeaders: [
-            { header: "User-Agent", operation: "set", value: INDEX_TRANSLATE_USER_AGENT_VALUE },
-            { header: "Origin", operation: "set", value: INDEX_TRANSLATE_ORIGIN_HEADER }
-          ]
-        },
-        condition: {
-          requestDomains: [INDEX_TRANSLATE_DOMAIN],
-          resourceTypes: ["xmlhttprequest"]
-        }
-      }
-    ]
-  });
+  await updateExtensionScopedSessionRule(
+    INDEX_TRANSLATE_SESSION_RULE_ID,
+    {
+      type: "modifyHeaders",
+      requestHeaders: [
+        { header: "User-Agent", operation: "set", value: INDEX_TRANSLATE_USER_AGENT_VALUE },
+        { header: "Origin", operation: "set", value: INDEX_TRANSLATE_ORIGIN_HEADER }
+      ]
+    },
+    {
+      requestDomains: [INDEX_TRANSLATE_DOMAIN],
+      tabIds: [NON_TAB_DNR_TAB_ID],
+      resourceTypes: ["xmlhttprequest"]
+    }
+  );
 }

@@ -691,7 +691,21 @@ chrome.tabs.onRemoved.addListener(() => {
   })().catch(() => {});
 });
 
+const FOREIGN_SENDER_REJECTION_MESSAGE = "拒绝来自非本扩展的消息";
+
+function isSameExtensionSender(sender: MessageSender | undefined): boolean {
+  const runtimeId = chrome.runtime?.id;
+  if (!runtimeId) {
+    return true;
+  }
+  return sender?.id === runtimeId;
+}
+
 chrome.runtime.onConnect.addListener((port) => {
+  if (!isSameExtensionSender(port.sender)) {
+    port.disconnect?.();
+    return;
+  }
   if (attachChatSpeechPort(port)) {
     return;
   }
@@ -747,7 +761,13 @@ const messageRouter = createMessageRouter({
   rejectionMessage: OFFSCREEN_SENDER_REJECTION_MESSAGE
 });
 
-chrome.runtime.onMessage.addListener(messageRouter);
+chrome.runtime.onMessage.addListener((rawMessage, rawSender, sendResponse) => {
+  if (!isSameExtensionSender(rawSender)) {
+    sendResponse({ ok: false, error: FOREIGN_SENDER_REJECTION_MESSAGE });
+    return false;
+  }
+  return messageRouter(rawMessage, rawSender, sendResponse);
+});
 
 async function initializeSettingsStorage() {
   const syncCurrent = await chrome.storage.sync.get(DEFAULT_SETTINGS);

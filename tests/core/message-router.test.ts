@@ -245,8 +245,12 @@ describe("消息 router：注册表外类型的回包口径", () => {
 });
 
 describe("消息 router：来源名单单源（注册表 sender 标签派生）", () => {
-  it("OFFSCREEN_ONLY_MESSAGE_TYPES 导出且恰为协议约定的两项", () => {
-    expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual(["segment-cache", "offscreen-request-close"]);
+  it("OFFSCREEN_ONLY_MESSAGE_TYPES 导出且恰为协议约定的三项", () => {
+    expect([...OFFSCREEN_ONLY_MESSAGE_TYPES]).toEqual([
+      "get-asr-runtime-config",
+      "segment-cache",
+      "offscreen-request-close"
+    ]);
   });
 
   it("名单每一项从 tab 来源都被拒：守卫拒绝集与派生名单一致", () => {

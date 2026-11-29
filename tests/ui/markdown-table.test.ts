@@ -50,6 +50,23 @@ describe("Markdown 表格横滑容器", () => {
     expect(root.querySelectorAll("tbody tr")).toHaveLength(2);
     expect(root.querySelector("tbody")?.textContent).toContain("C");
   });
+
+  it("流式表格续行中的 HTML 标签转义为文本而不注入 DOM 节点", () => {
+    const root = document.createElement("div");
+    const cursor = createMarkdownCommitCursor();
+    cursor.commit(renderMarkdown(tableMarkdown(["| A | B |"])), root);
+
+    const payload = "<img src=x onerror=alert(1)>";
+    cursor.commit(renderMarkdown(`| C | ${payload} |`), root);
+
+    const rows = root.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(root.querySelector("img")).toBeNull();
+    const cells = rows[1].querySelectorAll("td");
+    expect(cells[0]?.textContent).toBe("C");
+    expect(cells[1]?.textContent).toBe(payload);
+    expect(cells[1]?.innerHTML).toContain("&lt;img");
+  });
 });
 
 describe("Markdown 长文本表格卡片布局", () => {

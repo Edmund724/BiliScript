@@ -74,7 +74,9 @@ describe("MOSS-LIVE DNR session rules", () => {
     expect(added).toBeDefined();
     expect(added?.id).toBe(9002);
     expect(added?.condition?.requestDomains).toEqual(["api.mosi.cn"]);
+    expect(added?.condition?.tabIds).toEqual([-1]);
     expect(added?.condition?.resourceTypes).toEqual(["websocket"]);
+    expect(added?.condition?.initiatorDomains).toBeUndefined();
     expect(added?.action?.requestHeaders).toEqual([
       { header: "Authorization", operation: "set", value: "Bearer test-api-key-123" },
       { header: "Origin", operation: "set", value: "https://api.mosi.cn" }
@@ -105,11 +107,33 @@ describe("MOSS-LIVE DNR session rules", () => {
 
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
     expect(added?.condition?.requestDomains).toEqual(["generativelanguage.googleapis.com"]);
+    expect(added?.condition?.tabIds).toEqual([-1]);
     expect(added?.condition?.resourceTypes).toEqual(["websocket"]);
     expect(added?.action?.requestHeaders).toEqual([
       { header: "x-goog-api-key", operation: "set", value: "AIza-gemini-key" },
       { header: "Origin", operation: "set", value: "https://generativelanguage.googleapis.com" }
     ]);
+  });
+
+  it("setMossLiveWsAuthRule scopes initiatorDomains to chrome.runtime.id when runtime is present", async () => {
+    const { rules } = installDnrStub();
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        id: "live-ext-id",
+        getURL: (path: string) => `chrome-extension://live-ext-id/${path}`
+      }
+    });
+
+    await setMossLiveWsAuthRule("test-api-key-123", "https://api.mosi.cn");
+
+    const added = rules.get(MOSS_LIVE_WS_RULE_ID);
+    expect(added?.condition).toEqual({
+      requestDomains: ["api.mosi.cn"],
+      tabIds: [-1],
+      resourceTypes: ["websocket"],
+      initiatorDomains: ["live-ext-id"]
+    });
   });
 
   it("clearMossLiveWsAuthRule removes only rule 9002 and leaves other rules untouched", async () => {

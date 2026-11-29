@@ -206,12 +206,16 @@ describe("checkHostPermission / hasHostPermission（探针/模型列表的权限
     expect(contains).not.toHaveBeenCalled();
   });
 
-  it("origin 合法但取不到 chrome.permissions 实现或 contains 抛错 → 按已授权处理", async () => {
+  it("无 chrome.permissions 实现按非扩展测试环境放行；contains 抛错时 fail-closed 返回 denied", async () => {
     expect(await hasHostPermission("https://api.openai.com/v1", undefined)).toBe(true);
     const throwing = vi.fn(async () => {
       throw new Error("no permissions API");
     });
-    expect(await hasHostPermission("https://api.openai.com/v1", throwing)).toBe(true);
+    expect(await checkHostPermission("https://api.openai.com/v1", throwing)).toEqual({
+      granted: false,
+      status: "denied"
+    });
+    expect(await hasHostPermission("https://api.openai.com/v1", throwing)).toBe(false);
   });
 });
 
@@ -306,7 +310,7 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("已授权 → true；origin 合法但无回包 / 消息抛错 / 非扩展环境 → 按已授权处理（fail-open）", async () => {
+  it("已授权 → true；消息抛错 fail-closed 返回 denied；无回包与非扩展环境保持兼容", async () => {
     vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(async () => ({ granted: true, status: "granted" })) } });
     expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);
 
@@ -320,7 +324,11 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
         })
       }
     });
-    expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);
+    expect(await checkHostPermissionFromOffscreen("https://api.openai.com/v1")).toEqual({
+      granted: false,
+      status: "denied"
+    });
+    expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(false);
 
     vi.stubGlobal("chrome", {});
     expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);

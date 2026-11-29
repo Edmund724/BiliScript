@@ -58,7 +58,7 @@ function installMinimalBackgroundStub() {
 function sendToBackground(
   listener: RuntimeListener,
   message: unknown,
-  sender: chrome.runtime.MessageSender = { url: "https://www.bilibili.com/video/BV1test000000" }
+  sender: chrome.runtime.MessageSender = { url: "https://www.bilibili.com/video/BV1test000000", id: "ext-test-id" }
 ): Promise<unknown> {
   return new Promise((resolve) => {
     listener(message, sender, (resp) => resolve(resp));
@@ -180,6 +180,44 @@ describe("entry/background host 权限消息族接线", () => {
     [...disconnectListeners].forEach((fn) => fn());
     expect(removeListener).toHaveBeenCalledTimes(1);
     expect(disconnectListeners.size).toBe(0);
+  });
+
+  it("background 入口拒绝非本扩展 sender.id 的消息与端口连接", async () => {
+    const stub = installMinimalBackgroundStub();
+    await import("../../extension/entry/background.js");
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0] as RuntimeListener;
+    const onConnect = stub.onConnectListeners[0];
+
+    const wrongIdReply = vi.fn();
+    expect(
+      listener(
+        { type: "check-provider-origin", origin: "https://api.openai.com/*" },
+        { id: "foreign-ext-id", url: "https://www.bilibili.com/video/BV1test000000" },
+        wrongIdReply
+      )
+    ).toBe(false);
+    expect(wrongIdReply).toHaveBeenCalledWith({ ok: false, error: "拒绝来自非本扩展的消息" });
+    expect(stub.containsMock).not.toHaveBeenCalled();
+
+    const missingIdReply = vi.fn();
+    expect(
+      listener(
+        { type: "check-provider-origin", origin: "https://api.openai.com/*" },
+        { url: "https://www.bilibili.com/video/BV1test000000" },
+        missingIdReply
+      )
+    ).toBe(false);
+    expect(missingIdReply).toHaveBeenCalledWith({ ok: false, error: "拒绝来自非本扩展的消息" });
+    expect(stub.containsMock).not.toHaveBeenCalled();
+
+    const foreignPort = {
+      name: "permission-grant-keepalive",
+      sender: { id: "foreign-ext-id", url: "moz-extension://ext-test-uuid/entry/permission-grant.html?reqId=req-1" },
+      disconnect: vi.fn(),
+      onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() }
+    };
+    onConnect(foreignPort);
+    expect(foreignPort.disconnect).toHaveBeenCalledTimes(1);
   });
 });
 

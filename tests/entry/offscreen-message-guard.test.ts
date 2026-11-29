@@ -103,6 +103,24 @@ describe("查询缓存消息族：来源守卫（spec §5 / §10 第 39 行）",
       error: "不支持的搜索缓存操作：purge"
     });
   });
+
+  it("get-asr-runtime-config 仅接受 offscreen 文档发送，拒绝普通 tab 来源", async () => {
+    const listener = await importBackground();
+
+    const tabResponse = vi.fn();
+    const tabKeepOpen = listener({ type: "get-asr-runtime-config" }, TAB_SENDER(7), tabResponse);
+    expect(tabKeepOpen).toBe(false);
+    expect(tabResponse).toHaveBeenCalledWith({ ok: false, error: "仅接受 offscreen 文档发送" });
+
+    const offscreenResponse = vi.fn();
+    const offscreenKeepOpen = listener(
+      { type: "get-asr-runtime-config" },
+      { url: "chrome-extension://test/entry/offscreen.html" },
+      offscreenResponse
+    );
+    expect(offscreenKeepOpen).toBe(true);
+    await vi.waitFor(() => expect(offscreenResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true })));
+  });
 });
 
 describe("撤回同意：清空查询缓存（spec §6.7 / §10 第 40 行）", () => {
