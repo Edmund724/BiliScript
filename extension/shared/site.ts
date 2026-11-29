@@ -20,33 +20,28 @@ export interface SiteCapabilities {
   readonly supportsMultiPage: boolean;
 }
 
+const BILIBILI_CAPABILITIES: SiteCapabilities = Object.freeze({
+  supportsAsr: true,
+  supportsLiveCompanion: true,
+  supportsNativeBilingualPair: true,
+  supportsPlayerInterpretOverlay: true,
+  supportsPlayerQuickAiButton: true,
+  supportsExtraPlaybackRates: true,
+  supportsEnhancedPlayerSubtitles: true,
+  supportsCurrentFrameCapture: true,
+  supportsHistoricalFrameCapture: true,
+  supportsHotComments: true,
+  supportsAgentBridge: true,
+  supportsMultiPage: true
+});
+
 const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
-  bilibili: Object.freeze({
-    supportsAsr: true,
-    supportsLiveCompanion: true,
-    supportsNativeBilingualPair: true,
-    supportsPlayerInterpretOverlay: true,
-    supportsPlayerQuickAiButton: true,
-    supportsExtraPlaybackRates: true,
-    supportsEnhancedPlayerSubtitles: true,
-    supportsCurrentFrameCapture: true,
-    supportsHistoricalFrameCapture: true,
-    supportsHotComments: true,
-    supportsAgentBridge: true,
-    supportsMultiPage: true
-  }),
+  bilibili: BILIBILI_CAPABILITIES,
   youtube: Object.freeze({
-    supportsAsr: true,
+    ...BILIBILI_CAPABILITIES,
     supportsLiveCompanion: false,
-    supportsNativeBilingualPair: true,
-    supportsPlayerInterpretOverlay: true,
-    supportsPlayerQuickAiButton: true,
     supportsExtraPlaybackRates: false,
     supportsEnhancedPlayerSubtitles: false,
-    supportsCurrentFrameCapture: true,
-    supportsHistoricalFrameCapture: true,
-    supportsHotComments: true,
-    supportsAgentBridge: true,
     supportsMultiPage: false
   })
 });

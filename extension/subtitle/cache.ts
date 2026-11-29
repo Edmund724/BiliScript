@@ -20,7 +20,7 @@ import {
   subtitleSourceKey,
   type TrackIdentity
 } from "./source-key.js";
-import { getLangFamily, toCanonicalTargetLangBcp47 } from "./selection.js";
+import { getLangFamily, toCanonicalTargetLangBcp47 } from "./lang-family.js";
 import {
   matchesGlossarySourceInText,
   normalizeModelForSignature,

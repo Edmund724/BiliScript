@@ -76,31 +76,44 @@ type ReaderSetters = {
 export type ReaderState = Readonly<ReaderBusinessState> & ReaderInternalState & ReaderSetters;
 type ReaderStateWritable = ReaderBusinessState & ReaderInternalState & ReaderSetters;
 
-const localReaderState: ReaderStateWritable = {
-  readingShellState: "closed",
-  get readingViewOpen() { return this.readingShellState === "open"; },
-  get readingDetached() { return this.readingDetachedMode !== null; },
-  readingDetachedMode: null,
-  readingTheme: "light",
-  readingThemeMode: "bilibili",
-  readingPalette: "flyme",
-  readingSettingsExpanded: false,
-  readingActiveSubtitleIndex: -1,
-  readingActiveChapterIndex: -1,
-  readingNextScrollBehavior: "smooth",
-  readingVideoEl: null,
-  readingDocumentClickBound: false,
-  readingViewReady: false,
-  setDetachedMode(value) { this.readingDetachedMode = value; },
-  setTheme(value) { this.readingTheme = value; },
-  setThemeMode(value) { this.readingThemeMode = value; },
-  setPalette(value) { this.readingPalette = value; },
-  setSettingsExpanded(value) { this.readingSettingsExpanded = value; },
-  setActiveSubtitleIndex(value) { this.readingActiveSubtitleIndex = value; },
-  setActiveChapterIndex(value) { this.readingActiveChapterIndex = value; },
-  setNextScrollBehavior(value) { this.readingNextScrollBehavior = value; },
-  setViewReady(value) { this.readingViewReady = value; }
-};
+function bindAutoSetters<T extends object>(
+  target: T,
+  skip: readonly string[],
+  stripPrefix = ""
+): T {
+  const record = target as Record<string, unknown>;
+  for (const prop of Object.keys(record)) {
+    if (skip.includes(prop) || typeof record[prop] === "function") {
+      continue;
+    }
+    const base = stripPrefix && prop.startsWith(stripPrefix) ? prop.slice(stripPrefix.length) : prop;
+    record["set" + base[0].toUpperCase() + base.slice(1)] = function (this: Record<string, unknown>, value: unknown) {
+      this[prop] = value;
+    };
+  }
+  return target;
+}
+
+const localReaderState = bindAutoSetters(
+  {
+    readingShellState: "closed" as ReaderShellState,
+    get readingViewOpen() { return this.readingShellState === "open"; },
+    get readingDetached() { return this.readingDetachedMode !== null; },
+    readingDetachedMode: null as DetachedWindowMode | null,
+    readingTheme: "light",
+    readingThemeMode: "bilibili",
+    readingPalette: "flyme",
+    readingSettingsExpanded: false,
+    readingActiveSubtitleIndex: -1,
+    readingActiveChapterIndex: -1,
+    readingNextScrollBehavior: "smooth",
+    readingVideoEl: null as HTMLVideoElement | null,
+    readingDocumentClickBound: false,
+    readingViewReady: false
+  },
+  ["readingShellState", "readingViewOpen", "readingDetached", "readingVideoEl", "readingDocumentClickBound"],
+  "reading"
+) as unknown as ReaderStateWritable;
 
 type ClipBusinessState = {
   site: SiteId;
@@ -179,95 +192,68 @@ type ClipSetters = {
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
 
-const localClipState: ClipStateWritable = {
-  site: detectActiveSite(),
-  currentUrl: typeof location !== "undefined" ? location.href : "",
-  fetchRunId: 0,
-  acquisitionVersion: 0,
-  processingVersion: 0,
-  bvid: "",
-  aid: "",
-  cid: "",
-  cidSource: "",
-  pageIndex: 1,
-  pageCount: 0,
-  pageTitle: "",
-  videoDuration: 0,
-  description: "",
-  title: "",
-  author: "",
-  uploadDate: "",
-  subtitles: [],
-  selectedSubtitleId: "",
-  selectedSubtitleUrl: "",
-  selectedSubtitleLang: "",
-  subtitleBody: [],
-  subtitleFetchState: "idle",
-  noSubtitleReason: null,
-  noSubtitleDetail: "",
-  secondarySubtitle: emptySecondarySubtitle(),
-  chapters: [],
-  hotComments: [],
-  hotCommentsNotice: "",
-  markdown: "",
-  srt: "",
-  txt: "",
-  currentClipSignature: "",
-  setSite(value) { this.site = value; },
-  setCurrentUrl(value) { this.currentUrl = value; },
-  setFetchRunId(value) { this.fetchRunId = value; },
-  advanceSubtitleVersions(scope = "both") {
-    if (scope === "both") {
-      this.acquisitionVersion += 1;
+const localClipState = bindAutoSetters(
+  {
+    site: detectActiveSite(),
+    currentUrl: typeof location !== "undefined" ? location.href : "",
+    fetchRunId: 0,
+    acquisitionVersion: 0,
+    processingVersion: 0,
+    bvid: "",
+    aid: "",
+    cid: "",
+    cidSource: "",
+    pageIndex: 1,
+    pageCount: 0,
+    pageTitle: "",
+    videoDuration: 0,
+    description: "",
+    title: "",
+    author: "",
+    uploadDate: "",
+    subtitles: [] as SubtitleOption[],
+    selectedSubtitleId: "",
+    selectedSubtitleUrl: "",
+    selectedSubtitleLang: "",
+    subtitleBody: [] as SubtitleBodyItem[],
+    subtitleFetchState: "idle" as SubtitleFetchState,
+    noSubtitleReason: null as NoSubtitleReason,
+    noSubtitleDetail: "",
+    secondarySubtitle: emptySecondarySubtitle(),
+    chapters: [] as ChapterItem[],
+    hotComments: [] as HotComment[],
+    hotCommentsNotice: "",
+    markdown: "",
+    srt: "",
+    txt: "",
+    currentClipSignature: "",
+    advanceSubtitleVersions(scope: "both" | "processing" = "both") {
+      if (scope === "both") {
+        this.acquisitionVersion += 1;
+      }
+      this.processingVersion += 1;
+      return {
+        acquisitionVersion: this.acquisitionVersion,
+        processingVersion: this.processingVersion
+      };
+    },
+    markSecondarySubtitleLoading({ id, url }: { id: string; url: string }) {
+      this.secondarySubtitle = { id, url, body: [], state: "loading" };
+    },
+    applySecondarySubtitle({ id, url, body }: { id: string; url: string; body: SubtitleBodyItem[] }) {
+      this.secondarySubtitle = { id, url, body, state: "ready" };
+    },
+    markSecondarySubtitleError(target?: { id: string; url: string }) {
+      this.secondarySubtitle = target
+        ? { id: target.id, url: target.url, body: [], state: "error" }
+        : { ...this.secondarySubtitle, body: [], state: "error" };
+    },
+    clearSecondarySubtitle() {
+      this.secondarySubtitle = emptySecondarySubtitle();
     }
-    this.processingVersion += 1;
-    return {
-      acquisitionVersion: this.acquisitionVersion,
-      processingVersion: this.processingVersion
-    };
   },
-  setBvid(value) { this.bvid = value; },
-  setAid(value) { this.aid = value; },
-  setCid(value) { this.cid = value; },
-  setCidSource(value) { this.cidSource = value; },
-  setPageIndex(value) { this.pageIndex = value; },
-  setPageCount(value) { this.pageCount = value; },
-  setPageTitle(value) { this.pageTitle = value; },
-  setVideoDuration(value) { this.videoDuration = value; },
-  setDescription(value) { this.description = value; },
-  setTitle(value) { this.title = value; },
-  setAuthor(value) { this.author = value; },
-  setUploadDate(value) { this.uploadDate = value; },
-  setSubtitles(value) { this.subtitles = value; },
-  setSelectedSubtitleId(value) { this.selectedSubtitleId = value; },
-  setSelectedSubtitleUrl(value) { this.selectedSubtitleUrl = value; },
-  setSelectedSubtitleLang(value) { this.selectedSubtitleLang = value; },
-  setSubtitleBody(value) { this.subtitleBody = value; },
-  setSubtitleFetchState(value) { this.subtitleFetchState = value; },
-  setNoSubtitleReason(value) { this.noSubtitleReason = value; },
-  setNoSubtitleDetail(value) { this.noSubtitleDetail = value; },
-  markSecondarySubtitleLoading({ id, url }) {
-    this.secondarySubtitle = { id, url, body: [], state: "loading" };
-  },
-  applySecondarySubtitle({ id, url, body }) {
-    this.secondarySubtitle = { id, url, body, state: "ready" };
-  },
-  markSecondarySubtitleError(target) {
-    this.secondarySubtitle = target
-      ? { id: target.id, url: target.url, body: [], state: "error" }
-      : { ...this.secondarySubtitle, body: [], state: "error" };
-  },
-  clearSecondarySubtitle() {
-    this.secondarySubtitle = emptySecondarySubtitle();
-  },
-  setChapters(value) { this.chapters = value; },
-  setHotComments(value) { this.hotComments = value; },
-  setHotCommentsNotice(value) { this.hotCommentsNotice = value; },
-  setMarkdown(value) { this.markdown = value; },
-  setSrt(value) { this.srt = value; },
-  setTxt(value) { this.txt = value; },
-  setCurrentClipSignature(value) { this.currentClipSignature = value; }
-};
+  ["acquisitionVersion", "processingVersion", "secondarySubtitle"]
+) as unknown as ClipStateWritable;
 
 type UiBusinessState = {
   uiEventsBound: boolean;
@@ -290,20 +276,18 @@ type UiSetters = {
 export type UiState = Readonly<UiBusinessState> & UiSetters;
 type UiStateWritable = UiBusinessState & UiSetters;
 
-const localUiState: UiStateWritable = {
-  uiEventsBound: false,
-  runtimeEventsBound: false,
-  settingsWatcherBound: false,
-  normalPageStateGuardBound: false,
-  urlWatcherStarted: false,
-  statusText: "准备就绪，点击“刷新抓取”开始。",
-  setEventsBound(value) { this.uiEventsBound = value; },
-  setRuntimeEventsBound(value) { this.runtimeEventsBound = value; },
-  setSettingsWatcherBound(value) { this.settingsWatcherBound = value; },
-  setNormalPageStateGuardBound(value) { this.normalPageStateGuardBound = value; },
-  setUrlWatcherStarted(value) { this.urlWatcherStarted = value; },
-  setStatusText(value) { this.statusText = value; }
-};
+const localUiState = bindAutoSetters(
+  {
+    uiEventsBound: false,
+    runtimeEventsBound: false,
+    settingsWatcherBound: false,
+    normalPageStateGuardBound: false,
+    urlWatcherStarted: false,
+    statusText: "准备就绪，点击“刷新抓取”开始。",
+    setEventsBound(value: boolean) { this.uiEventsBound = value; }
+  },
+  ["uiEventsBound"]
+) as unknown as UiStateWritable;
 
 export interface State {
   settings: Settings;

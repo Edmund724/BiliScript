@@ -17,13 +17,13 @@ import { runAsrPipeline } from "../asr/pipeline.js";
 import { createOffscreenChunkHost } from "../asr/offscreen-bridge.page.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import { loadPreferredNativeSubtitle } from "../subtitle/body.js";
 import {
-  clearSubtitleCacheByKey,
-  getSubtitleCacheKey,
-  loadSubtitleFromCache,
-  persistAsrSubtitleToCache
-} from "../subtitle/cache.js";
+  buildDirectSubtitleCacheKey as getSubtitleCacheKey,
+  clearDirectSubtitleCacheByKey as clearSubtitleCacheByKey,
+  loadDirectPreferredNativeSubtitle as loadPreferredNativeSubtitle,
+  loadDirectSubtitleFromCache as loadSubtitleFromCache,
+  persistDirectAsrSubtitleToCache as persistAsrSubtitleToCache
+} from "../subtitle/direct-subtitle-cache.js";
 import { normalizeSubtitleItems } from "../subtitle/signature.js";
 import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
 import { buildAsrSubtitleLabel } from "../subtitle/labels.js";

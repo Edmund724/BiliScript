@@ -5,7 +5,7 @@ import {
   listStorageKeysByPrefix,
   parseBvidFromCacheKey
 } from "../core/cache-lru.js";
-import { isL1VideoIndexCacheRecord } from "../ai/l1-directory.js";
+import { isL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
 import {
   defaultSubtitleIdbStore,
   parseAiArtifactKey,

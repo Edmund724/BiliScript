@@ -1,0 +1,198 @@
+import {
+  YOUTUBE_UNIT_CID,
+  detectSiteFromUrl,
+  normalizeSiteId,
+  type SiteId
+} from "../shared/site.js";
+import type { JsonTransport } from "../bilibili/gateway-core.js";
+import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
+import type { SubtitleBodyItem } from "../ai/types.js";
+import { validateSubtitleByDuration } from "./duration-validation.js";
+import { resolveDirectSubtitleStore } from "./direct-store.js";
+import { resolveVideoStorageIdentity, sanitizeMonolingualItems } from "./idb-store.js";
+import { SUBTITLE_CACHE_KEY_PREFIX, parseSubtitleCacheKey } from "./legacy-key.js";
+import { buildSubtitleCandidates } from "./signature.js";
+import { subtitleSourceKey, trackIdentity, type TrackIdentity } from "./source-key.js";
+import {
+  normalizeSubtitleTracks,
+  pickPreferredSubtitle,
+  resolveTrackTarget,
+  type SubtitleTrackCandidate
+} from "./track-selection-core.js";
+
+export function buildDirectSubtitleCacheKey({
+  bvid,
+  cid,
+  identity,
+  site
+}: {
+  bvid: string;
+  cid: string;
+  identity: TrackIdentity;
+  site?: SiteId;
+}): string {
+  const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+  return `${SUBTITLE_CACHE_KEY_PREFIX}${resolved.bvid}_${resolved.cid}_${subtitleSourceKey(identity)}`;
+}
+
+export async function loadDirectSubtitleFromCache(cacheKey: string): Promise<SubtitleBodyItem[] | null> {
+  try {
+    const parsed = parseSubtitleCacheKey(cacheKey);
+    if (!parsed || parsed.kind !== "raw") {
+      return null;
+    }
+    const hit = await resolveDirectSubtitleStore().getRawTrack(parsed.bvid, parsed.cid, parsed.trackKey);
+    return Array.isArray(hit) && hit.length > 0 ? hit : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDirectSubtitleCacheByKey(cacheKey: string): Promise<void> {
+  try {
+    const parsed = parseSubtitleCacheKey(cacheKey);
+    if (parsed) {
+      const store = resolveDirectSubtitleStore();
+      if (parsed.kind === "raw") {
+        await store.deleteTrackEntry({
+          bvid: parsed.bvid,
+          cid: parsed.cid,
+          tier: "rawTracks",
+          key: parsed.trackKey
+        });
+      } else {
+        await store.clearTranslatedTracksForPage({
+          bvid: parsed.bvid,
+          cid: parsed.cid,
+          sourceTrackKey: parsed.sourceTrackKey
+        });
+      }
+    }
+    if (globalThis.chrome?.storage?.local) {
+      await chrome.storage.local.remove(cacheKey);
+    }
+  } catch {
+  }
+}
+
+export async function persistDirectAsrSubtitleToCache({
+  bvid,
+  cid,
+  identity,
+  body,
+  site
+}: {
+  bvid: string;
+  cid: string;
+  identity: TrackIdentity;
+  body: unknown[];
+  site?: SiteId;
+}): Promise<void> {
+  const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+  const trackKey = subtitleSourceKey(identity);
+  const store = resolveDirectSubtitleStore();
+  const res = await store.putRawTrack({
+    bvid: resolved.bvid,
+    cid: resolved.cid,
+    trackKey,
+    lang: identity.kind === "asr" ? String(identity.lang || "") : undefined,
+    kind: "asr",
+    items: sanitizeMonolingualItems(body)
+  });
+  if (!res.ok) {
+    return;
+  }
+  await store.pruneAsrVariants({
+    bvid: resolved.bvid,
+    cid: resolved.cid,
+    keepTrackKey: trackKey
+  });
+  await store.clearTranslatedTracksForPage({
+    bvid: resolved.bvid,
+    cid: resolved.cid,
+    sourceTrackKey: "asr"
+  });
+}
+
+function resolveBodySite(site: SiteId | undefined, cid: string, url: string): SiteId {
+  if (site !== undefined) {
+    return normalizeSiteId(site);
+  }
+  if (String(cid || "").trim() === YOUTUBE_UNIT_CID) {
+    return "youtube";
+  }
+  return detectSiteFromUrl(url);
+}
+
+export async function loadDirectPreferredNativeSubtitle<
+  TBody = unknown,
+  TTrack extends SubtitleTrackCandidate = SubtitleTrack
+>({
+  site,
+  tracks,
+  bvid,
+  cid,
+  videoDuration,
+  transport
+}: {
+  site?: SiteId;
+  tracks: TTrack[] | null | undefined;
+  bvid: string;
+  cid: string;
+  videoDuration: number;
+  transport: JsonTransport;
+}): Promise<{ tracks: TTrack[]; track: TTrack; body: TBody[] } | null> {
+  const normalizedTracks = normalizeSubtitleTracks(tracks);
+  if (normalizedTracks.length === 0) {
+    return null;
+  }
+  const preferredTrack = pickPreferredSubtitle(normalizedTracks);
+  const candidates = buildSubtitleCandidates(normalizedTracks, preferredTrack);
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  let lastError: unknown = null;
+  const store = resolveDirectSubtitleStore();
+  for (const track of candidates) {
+    try {
+      const target = resolveTrackTarget(track);
+      if (!target.url) {
+        throw new Error("字幕 URL 为空。");
+      }
+      const activeSite = resolveBodySite(track.site ?? site, cid, target.url);
+      const resolved = resolveVideoStorageIdentity(bvid, cid, activeSite);
+      const trackKey = subtitleSourceKey(trackIdentity(target.id, target.url, target.lang));
+      const cacheKey = `${SUBTITLE_CACHE_KEY_PREFIX}${resolved.bvid}_${resolved.cid}_${trackKey}`;
+
+      const cachedBody = await store.getRawTrack(resolved.bvid, resolved.cid, trackKey).catch(() => null);
+      if (Array.isArray(cachedBody) && cachedBody.length > 0) {
+        if (validateSubtitleByDuration(cachedBody, videoDuration).ok) {
+          return { tracks: normalizedTracks, track, body: cachedBody as TBody[] };
+        }
+        await clearDirectSubtitleCacheByKey(cacheKey);
+      }
+
+      const body = await fetchSubtitleBodyJson<TBody>(transport, target.url);
+      if (!Array.isArray(body) || body.length === 0) {
+        throw new Error("字幕文件为空。");
+      }
+      if (!validateSubtitleByDuration(body, videoDuration).ok) {
+        throw new Error("字幕时长与当前视频不匹配。");
+      }
+      await store
+        .putRawTrack({
+          bvid: resolved.bvid,
+          cid: resolved.cid,
+          trackKey,
+          items: sanitizeMonolingualItems(body)
+        })
+        .catch(() => {});
+      return { tracks: normalizedTracks, track, body };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error("这个视频暂时没有可用字幕。");
+}

@@ -1,10 +1,14 @@
 import { logError } from "../shared/logging.js";
 import type { SiteId } from "../shared/site.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
-import { createAiArtifactFamily, type AiArtifactTargetMeta } from "../subtitle/ai-artifact-cache.js";
-import { resolveVideoStorageIdentity } from "../subtitle/idb-store.js";
+import {
+  createAiArtifactFamilyWithStore,
+  type AiArtifactTargetMeta
+} from "../subtitle/ai-artifact-core.js";
+import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
+import { resolveVideoStorageIdentity, type SubtitleIdbStore } from "../subtitle/idb-store.js";
 import type { EvictionFailure, EvictionResult } from "../core/cache-lru.js";
-import { L1_INDEX_CACHE_PREFIX, isL1VideoIndexCacheRecord } from "./l1-directory.js";
+import { L1_INDEX_CACHE_PREFIX, isL1VideoIndexCacheRecord } from "./l1-index-schema.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import {
   segmentCacheKeyFields,
@@ -14,22 +18,26 @@ import {
 
 const SEGMENT_SUMMARY_PREFIX = "biliscript_lvs_summary_";
 
-const summaryFamily = createAiArtifactFamily<string>({
-  family: SEGMENT_SUMMARY_PREFIX,
-  payloadField: "summary",
-  toSourceKey: buildSubtitleSourceKey,
-  validate: (value) => typeof value === "string",
-  logFailure: (info) => logError("[BILISCRIPT] failed to save segment summary cache after eviction", info),
-  directStore: true
-});
+function createSummaryFamily(getStore: () => SubtitleIdbStore) {
+  return createAiArtifactFamilyWithStore<string>({
+    family: SEGMENT_SUMMARY_PREFIX,
+    payloadField: "summary",
+    toSourceKey: buildSubtitleSourceKey,
+    validate: (value) => typeof value === "string",
+    logFailure: (info) => logError("[BILISCRIPT] failed to save segment summary cache after eviction", info),
+    getStore
+  });
+}
 
-const l1IndexReaderFamily = createAiArtifactFamily<L1VideoIndexCacheRecord>({
-  family: L1_INDEX_CACHE_PREFIX,
-  payloadField: "index",
-  toSourceKey: buildSubtitleSourceKey,
-  validate: isL1VideoIndexCacheRecord,
-  directStore: true
-});
+function createL1IndexReaderFamily(getStore: () => SubtitleIdbStore) {
+  return createAiArtifactFamilyWithStore<L1VideoIndexCacheRecord>({
+    family: L1_INDEX_CACHE_PREFIX,
+    payloadField: "index",
+    toSourceKey: buildSubtitleSourceKey,
+    validate: isL1VideoIndexCacheRecord,
+    getStore
+  });
+}
 
 interface SegmentKeyOptions {
   bvid: unknown;
@@ -47,54 +55,9 @@ export function budgetScaleSuffix(budgetScale: unknown): string {
   return Number.isFinite(scale) && scale !== 1 ? `_b${Math.round(scale * 100)}` : "";
 }
 
-export function getSegmentSummaryKey({
-  bvid,
-  cid,
-  site,
-  subtitleId = "",
-  subtitleUrl = "",
-  lang = "",
-  segmentIndex,
-  budgetScale = 1
-}: SegmentKeyOptions): string {
-  return summaryFamily.key(
-    { bvid, cid, site, subtitleId, subtitleUrl, lang },
-    `${segmentIndex}${budgetScaleSuffix(budgetScale)}`
-  );
-}
-
 export { segmentCacheKeyFields, segmentCacheKeyStringFields };
 
-export function buildSegmentSummaryCacheKey(
-  context: SegmentCacheContextFields | null | undefined,
-  segmentIndex: number | string | unknown,
-  budgetScale: number | string | unknown = 1
-): string {
-  return getSegmentSummaryKey({
-    ...segmentCacheKeyStringFields(context),
-    site: context?.site,
-    segmentIndex,
-    budgetScale
-  });
-}
-
-export async function loadSegmentSummary(key: string): Promise<string | null> {
-  return summaryFamily.load(key);
-}
-
-export async function loadSegmentSummariesByKeys(keys: string[]): Promise<(string | null)[]> {
-  return summaryFamily.loadMany(keys);
-}
-
 type SaveResult = EvictionResult | EvictionFailure;
-
-export async function saveSegmentSummary(
-  key: string,
-  summary: string,
-  meta?: AiArtifactTargetMeta
-): Promise<SaveResult> {
-  return summaryFamily.save(key, summary, meta);
-}
 
 function parseSummarySegmentIndex(key: string, keyPrefix: string, scaleSuffix: string): number | null {
   const tail = String(key).slice(keyPrefix.length);
@@ -129,45 +92,6 @@ interface LoadStoredSegmentSummariesInput {
   budgetScale?: number | string | unknown;
 }
 
-export async function loadStoredSegmentSummaries({
-  bvid,
-  cid,
-  site,
-  subtitleId = "",
-  subtitleUrl = "",
-  lang = "",
-  budgetScale = 1
-}: LoadStoredSegmentSummariesInput = {}): Promise<string[]> {
-  try {
-    const resolved = resolveVideoStorageIdentity(bvid, cid, site);
-    if (!resolved.bvid || !resolved.cid) {
-      return [];
-    }
-    const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);
-    const keyPrefix = `${SEGMENT_SUMMARY_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_`;
-    const scaleSuffix = budgetScaleSuffix(budgetScale);
-    const items = await summaryFamily.loadByPrefix(resolved.bvid, keyPrefix, resolved.site);
-
-    const entries: Array<{ index: number; summary: string }> = [];
-    for (const item of items) {
-      if (!item.key.startsWith(keyPrefix)) {
-        continue;
-      }
-      const segmentIndex = parseSummarySegmentIndex(item.key, keyPrefix, scaleSuffix);
-      if (segmentIndex === null) {
-        continue;
-      }
-      if (typeof item.payload === "string" && item.payload.trim().length > 0) {
-        entries.push({ index: segmentIndex, summary: item.payload });
-      }
-    }
-    entries.sort((a, b) => a.index - b.index);
-    return entries.map((entry) => entry.summary);
-  } catch {
-    return [];
-  }
-}
-
 interface LoadStoredL1IndexInput {
   bvid?: string;
   cid?: string;
@@ -177,37 +101,146 @@ interface LoadStoredL1IndexInput {
   lang?: string;
 }
 
-export async function loadStoredL1Index({
-  bvid,
-  cid,
-  site,
-  subtitleId = "",
-  subtitleUrl = "",
-  lang = ""
-}: LoadStoredL1IndexInput = {}): Promise<L1VideoIndexCacheRecord | null> {
-  try {
-    const resolved = resolveVideoStorageIdentity(bvid, cid, site);
-    if (!resolved.bvid || !resolved.cid) {
+export function createSegmentCacheStoreOps(getStore: () => SubtitleIdbStore) {
+  const summaryFamily = createSummaryFamily(getStore);
+  const l1IndexReaderFamily = createL1IndexReaderFamily(getStore);
+
+  function getSegmentSummaryKey({
+    bvid,
+    cid,
+    site,
+    subtitleId = "",
+    subtitleUrl = "",
+    lang = "",
+    segmentIndex,
+    budgetScale = 1
+  }: SegmentKeyOptions): string {
+    return summaryFamily.key(
+      { bvid, cid, site, subtitleId, subtitleUrl, lang },
+      `${segmentIndex}${budgetScaleSuffix(budgetScale)}`
+    );
+  }
+
+  function buildSegmentSummaryCacheKey(
+    context: SegmentCacheContextFields | null | undefined,
+    segmentIndex: number | string | unknown,
+    budgetScale: number | string | unknown = 1
+  ): string {
+    return getSegmentSummaryKey({
+      ...segmentCacheKeyStringFields(context),
+      site: context?.site,
+      segmentIndex,
+      budgetScale
+    });
+  }
+
+  async function loadSegmentSummary(key: string): Promise<string | null> {
+    return summaryFamily.load(key);
+  }
+
+  async function loadSegmentSummariesByKeys(keys: string[]): Promise<(string | null)[]> {
+    return summaryFamily.loadMany(keys);
+  }
+
+  async function saveSegmentSummary(
+    key: string,
+    summary: string,
+    meta?: AiArtifactTargetMeta
+  ): Promise<SaveResult> {
+    return summaryFamily.save(key, summary, meta);
+  }
+
+  async function loadStoredSegmentSummaries({
+    bvid,
+    cid,
+    site,
+    subtitleId = "",
+    subtitleUrl = "",
+    lang = "",
+    budgetScale = 1
+  }: LoadStoredSegmentSummariesInput = {}): Promise<string[]> {
+    try {
+      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+      if (!resolved.bvid || !resolved.cid) {
+        return [];
+      }
+      const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);
+      const keyPrefix = `${SEGMENT_SUMMARY_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_`;
+      const scaleSuffix = budgetScaleSuffix(budgetScale);
+      const items = await summaryFamily.loadByPrefix(resolved.bvid, keyPrefix, resolved.site);
+
+      const entries: Array<{ index: number; summary: string }> = [];
+      for (const item of items) {
+        if (!item.key.startsWith(keyPrefix)) {
+          continue;
+        }
+        const segmentIndex = parseSummarySegmentIndex(item.key, keyPrefix, scaleSuffix);
+        if (segmentIndex === null) {
+          continue;
+        }
+        if (typeof item.payload === "string" && item.payload.trim().length > 0) {
+          entries.push({ index: segmentIndex, summary: item.payload });
+        }
+      }
+      entries.sort((a, b) => a.index - b.index);
+      return entries.map((entry) => entry.summary);
+    } catch {
+      return [];
+    }
+  }
+
+  async function loadStoredL1Index({
+    bvid,
+    cid,
+    site,
+    subtitleId = "",
+    subtitleUrl = "",
+    lang = ""
+  }: LoadStoredL1IndexInput = {}): Promise<L1VideoIndexCacheRecord | null> {
+    try {
+      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+      if (!resolved.bvid || !resolved.cid) {
+        return null;
+      }
+      const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);
+      const keyPrefix = `${L1_INDEX_CACHE_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_`;
+      const items = await l1IndexReaderFamily.loadByPrefix(resolved.bvid, keyPrefix, resolved.site);
+      let best: L1VideoIndexCacheRecord | null = null;
+      for (const item of items) {
+        if (!item.key.startsWith(keyPrefix)) {
+          continue;
+        }
+        const candidate = item.payload;
+        if (!isL1VideoIndexCacheRecord(candidate)) {
+          continue;
+        }
+        if (!best || (candidate.updatedAt || 0) >= (best.updatedAt || 0)) {
+          best = candidate;
+        }
+      }
+      return best;
+    } catch {
       return null;
     }
-    const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);
-    const keyPrefix = `${L1_INDEX_CACHE_PREFIX}${resolved.bvid}_${resolved.cid}_${sourceKey}_`;
-    const items = await l1IndexReaderFamily.loadByPrefix(resolved.bvid, keyPrefix, resolved.site);
-    let best: L1VideoIndexCacheRecord | null = null;
-    for (const item of items) {
-      if (!item.key.startsWith(keyPrefix)) {
-        continue;
-      }
-      const candidate = item.payload;
-      if (!isL1VideoIndexCacheRecord(candidate)) {
-        continue;
-      }
-      if (!best || (candidate.updatedAt || 0) >= (best.updatedAt || 0)) {
-        best = candidate;
-      }
-    }
-    return best;
-  } catch {
-    return null;
   }
+
+  return {
+    getSegmentSummaryKey,
+    buildSegmentSummaryCacheKey,
+    loadSegmentSummary,
+    loadSegmentSummariesByKeys,
+    saveSegmentSummary,
+    loadStoredSegmentSummaries,
+    loadStoredL1Index
+  };
 }
+
+const defaultOps = createSegmentCacheStoreOps(resolveDirectSubtitleStore);
+
+export const getSegmentSummaryKey = defaultOps.getSegmentSummaryKey;
+export const buildSegmentSummaryCacheKey = defaultOps.buildSegmentSummaryCacheKey;
+export const loadSegmentSummary = defaultOps.loadSegmentSummary;
+export const loadSegmentSummariesByKeys = defaultOps.loadSegmentSummariesByKeys;
+export const saveSegmentSummary = defaultOps.saveSegmentSummary;
+export const loadStoredSegmentSummaries = defaultOps.loadStoredSegmentSummaries;
+export const loadStoredL1Index = defaultOps.loadStoredL1Index;

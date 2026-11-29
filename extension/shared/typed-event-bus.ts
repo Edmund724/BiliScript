@@ -174,40 +174,30 @@ export function createDisposableContext(parentSignal?: AbortSignal): DisposableC
   const rafs = new Set<number>();
   let isDisposedFlag = false;
 
+  const clearSet = (ids: Set<number>, clearFn?: (id: number) => void): void => {
+    if (clearFn) {
+      for (const id of ids) {
+        clearFn(id);
+      }
+    }
+    ids.clear();
+  };
+
   const dispose = (): void => {
     if (isDisposedFlag) {
       return;
     }
     isDisposedFlag = true;
-    if (parentSignal) {
-      parentSignal.removeEventListener("abort", dispose);
-    }
-
-    for (const id of timeouts) {
-      globalThis.clearTimeout(id);
-    }
-    timeouts.clear();
-
-    for (const id of intervals) {
-      globalThis.clearInterval(id);
-    }
-    intervals.clear();
-
-    if (typeof globalThis.cancelAnimationFrame === "function") {
-      for (const id of rafs) {
-        globalThis.cancelAnimationFrame(id);
-      }
-    }
-    rafs.clear();
-
+    parentSignal?.removeEventListener("abort", dispose);
+    clearSet(timeouts, globalThis.clearTimeout);
+    clearSet(intervals, globalThis.clearInterval);
+    clearSet(rafs, typeof globalThis.cancelAnimationFrame === "function" ? globalThis.cancelAnimationFrame : undefined);
     if (!controller.signal.aborted) {
       controller.abort();
     }
-
     while (cleanups.length > 0) {
-      const cleanup = cleanups.pop()!;
       try {
-        cleanup();
+        cleanups.pop()!();
       } catch {
       }
     }
@@ -237,56 +227,49 @@ export function createDisposableContext(parentSignal?: AbortSignal): DisposableC
         : { ...options, signal: controller.signal };
     target.addEventListener(type, listener, normalized);
     let removed = false;
-    const remove = (): void => {
-      if (removed) {
-        return;
-      }
+    return track(() => {
+      if (removed) return;
       removed = true;
       target.removeEventListener(type, listener, capture);
-    };
-    return track(remove);
+    });
   }
 
-  function setTrackedTimeout(callback: () => void, delayMs: number): number {
-    if (isDisposedFlag) {
-      return 0;
-    }
+  function scheduleOneShot<TArg>(
+    ids: Set<number>,
+    schedule: (cb: (arg: TArg) => void) => number,
+    callback: (arg: TArg) => void
+  ): number {
     let id = 0;
     let fired = false;
-    id = Number(
-      globalThis.setTimeout(() => {
-        fired = true;
-        if (id) {
-          timeouts.delete(id);
-        }
-        if (!isDisposedFlag) {
-          callback();
-        }
-      }, delayMs)
-    );
-    if (!fired) {
-      timeouts.add(id);
-    }
+    id = schedule((arg) => {
+      fired = true;
+      if (id) ids.delete(id);
+      if (!isDisposedFlag) callback(arg);
+    });
+    if (!fired) ids.add(id);
     return id;
   }
 
+  function clearHandle(ids: Set<number>, clearFn: ((id: number) => void) | undefined, id: number): void {
+    if (!id) return;
+    ids.delete(id);
+    clearFn?.(id);
+  }
+
+  function setTrackedTimeout(callback: () => void, delayMs: number): number {
+    if (isDisposedFlag) return 0;
+    return scheduleOneShot(timeouts, (cb) => Number(globalThis.setTimeout(cb, delayMs)), callback);
+  }
+
   function clearTrackedTimeout(id: number): void {
-    if (!id) {
-      return;
-    }
-    timeouts.delete(id);
-    globalThis.clearTimeout(id);
+    clearHandle(timeouts, globalThis.clearTimeout, id);
   }
 
   function setTrackedInterval(callback: () => void, intervalMs: number): number {
-    if (isDisposedFlag) {
-      return 0;
-    }
+    if (isDisposedFlag) return 0;
     const id = Number(
       globalThis.setInterval(() => {
-        if (!isDisposedFlag) {
-          callback();
-        }
+        if (!isDisposedFlag) callback();
       }, intervalMs)
     );
     intervals.add(id);
@@ -294,42 +277,20 @@ export function createDisposableContext(parentSignal?: AbortSignal): DisposableC
   }
 
   function clearTrackedInterval(id: number): void {
-    if (!id) {
-      return;
-    }
-    intervals.delete(id);
-    globalThis.clearInterval(id);
+    clearHandle(intervals, globalThis.clearInterval, id);
   }
 
   function requestTrackedAnimationFrame(callback: FrameRequestCallback): number {
-    if (isDisposedFlag || typeof globalThis.requestAnimationFrame !== "function") {
-      return 0;
-    }
-    let id = 0;
-    let fired = false;
-    id = globalThis.requestAnimationFrame((timestamp) => {
-      fired = true;
-      if (id) {
-        rafs.delete(id);
-      }
-      if (!isDisposedFlag) {
-        callback(timestamp);
-      }
-    });
-    if (!fired) {
-      rafs.add(id);
-    }
-    return id;
+    if (isDisposedFlag || typeof globalThis.requestAnimationFrame !== "function") return 0;
+    return scheduleOneShot(rafs, (cb) => globalThis.requestAnimationFrame(cb), callback);
   }
 
   function cancelTrackedAnimationFrame(id: number): void {
-    if (!id) {
-      return;
-    }
-    rafs.delete(id);
-    if (typeof globalThis.cancelAnimationFrame === "function") {
-      globalThis.cancelAnimationFrame(id);
-    }
+    clearHandle(
+      rafs,
+      typeof globalThis.cancelAnimationFrame === "function" ? globalThis.cancelAnimationFrame : undefined,
+      id
+    );
   }
 
   function track(cleanup: DisposableCleanup | null | undefined): () => void {

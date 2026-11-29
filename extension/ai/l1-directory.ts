@@ -12,8 +12,19 @@ import type {
   L1VideoIndexCacheRecord
 } from "./long-video-hybrid-types.js";
 
-export const L1_INDEX_CACHE_PREFIX = "biliscript_lvs_l1_index_";
-export const L1_INDEX_SCHEMA_VERSION = 1;
+import {
+  L1_INDEX_CACHE_PREFIX,
+  L1_INDEX_SCHEMA_VERSION,
+  isL1VideoIndexCacheRecord,
+  unwrapL1IndexEnvelope
+} from "./l1-index-schema.js";
+export {
+  L1_INDEX_CACHE_PREFIX,
+  L1_INDEX_SCHEMA_VERSION,
+  isL1VideoIndexCacheRecord,
+  unwrapL1IndexEnvelope
+};
+
 export const DEFAULT_L1_MEMORY_MAX_ENTRIES = 16;
 export const DEFAULT_L1_PROMPT_MAX_TOKENS = 1200;
 export const DEFAULT_L1_PROMPT_MAX_CHARS = 1200;
@@ -439,30 +450,4 @@ export function serializeL1DirectoryPrompt(
     return clampSingleLine(candidate, effectiveLimit);
   }
   return candidate;
-}
-
-export function isL1VideoIndexCacheRecord(value: unknown): value is L1VideoIndexCacheRecord {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  const rec = value as Partial<L1VideoIndexCacheRecord>;
-  return (
-    typeof rec.schemaVersion === "number" &&
-    rec.schemaVersion === L1_INDEX_SCHEMA_VERSION &&
-    typeof rec.bvid === "string" &&
-    typeof rec.cid === "string" &&
-    typeof rec.sourceKey === "string" &&
-    typeof rec.subtitleSignature === "string" &&
-    typeof rec.globalSummary === "string" &&
-    Array.isArray(rec.chapters) &&
-    Array.isArray(rec.quotes)
-  );
-}
-
-export function unwrapL1IndexEnvelope(raw: unknown): L1VideoIndexCacheRecord | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  const candidate = (raw as { index?: unknown }).index;
-  return isL1VideoIndexCacheRecord(candidate) ? candidate : null;
 }

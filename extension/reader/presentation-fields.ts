@@ -27,91 +27,99 @@ export interface ReaderPresentationField {
   readValue: ((reader: ReaderState) => string) | null;
 }
 
+const ATTR_PREFIX = "data-biliscript-reader-";
+const DATA_PREFIX = "biliscriptReader";
+
+function makeField(
+  id: string,
+  kind: ReaderPresentationFieldKind,
+  targets: [string | null, string | null, string | null],
+  datasetKeys: [string | null, string | null, string | null],
+  opts: Partial<
+    Pick<
+      ReaderPresentationField,
+      | "storageKey"
+      | "watchedByGuard"
+      | "clearOnGuard"
+      | "clearOnClose"
+      | "clearViewOnClose"
+      | "writtenByApply"
+      | "readValue"
+    >
+  > = {}
+): ReaderPresentationField {
+  return {
+    id,
+    kind,
+    targets: { html: targets[0], body: targets[1], readingView: targets[2] },
+    datasetKeys: { html: datasetKeys[0], body: datasetKeys[1], readingView: datasetKeys[2] },
+    storageKey: opts.storageKey ?? null,
+    legacyStorageKey: null,
+    watchedByGuard: opts.watchedByGuard ?? false,
+    clearOnGuard: opts.clearOnGuard ?? false,
+    clearOnClose: opts.clearOnClose ?? false,
+    clearViewOnClose: opts.clearViewOnClose ?? false,
+    writtenByApply: opts.writtenByApply ?? false,
+    readValue: opts.readValue ?? null
+  };
+}
+
 export const READER_PRESENTATION_FIELDS: ReaderPresentationField[] = [
-  {
-    id: "theme",
-    kind: "presentation",
-    targets: { html: "data-biliscript-reader-theme", body: "data-biliscript-reader-theme", readingView: "data-theme" },
-    datasetKeys: { html: "biliscriptReaderTheme", body: "biliscriptReaderTheme", readingView: "theme" },
-    storageKey: "readerTheme",
-    legacyStorageKey: null,
-    watchedByGuard: true,
-    clearOnGuard: true,
-    clearOnClose: true,
-    clearViewOnClose: false,
-    writtenByApply: true,
-    readValue: (reader) => reader.readingTheme
-  },
-  {
-    id: "palette",
-    kind: "presentation",
-    targets: { html: "data-biliscript-reader-palette", body: "data-biliscript-reader-palette", readingView: "data-palette" },
-    datasetKeys: { html: "biliscriptReaderPalette", body: "biliscriptReaderPalette", readingView: "palette" },
-    storageKey: "readerPalette",
-    legacyStorageKey: null,
-    watchedByGuard: true,
-    clearOnGuard: true,
-    clearOnClose: true,
-    clearViewOnClose: false,
-    writtenByApply: true,
-    readValue: (reader) => reader.readingPalette
-  },
-  {
-    id: "mode",
-    kind: "enter-flag",
-    targets: { html: "data-biliscript-reader-mode", body: "data-biliscript-reader-mode", readingView: null },
-    datasetKeys: { html: "biliscriptReaderMode", body: "biliscriptReaderMode", readingView: null },
-    storageKey: null,
-    legacyStorageKey: null,
-    watchedByGuard: true,
-    clearOnGuard: true,
-    clearOnClose: true,
-    clearViewOnClose: false,
-    writtenByApply: false,
-    readValue: null
-  },
-  {
-    id: "readingActive",
-    kind: "enter-flag",
-    targets: { html: null, body: "data-biliscript-reading-active", readingView: null },
-    datasetKeys: { html: null, body: "biliscriptReadingActive", readingView: null },
-    storageKey: null,
-    legacyStorageKey: null,
-    watchedByGuard: true,
-    clearOnGuard: true,
-    clearOnClose: true,
-    clearViewOnClose: false,
-    writtenByApply: false,
-    readValue: null
-  },
-  {
-    id: "follow",
-    kind: "view-flag",
-    targets: { html: null, body: null, readingView: "data-biliscript-reader-follow" },
-    datasetKeys: { html: null, body: null, readingView: "biliscriptReaderFollow" },
-    storageKey: null,
-    legacyStorageKey: null,
-    watchedByGuard: false,
-    clearOnGuard: false,
-    clearOnClose: true,
-    clearViewOnClose: true,
-    writtenByApply: false,
-    readValue: null
-  },
-  {
-    id: "ready",
-    kind: "view-flag",
-    targets: { html: null, body: null, readingView: "data-biliscript-reader-ready" },
-    datasetKeys: { html: null, body: null, readingView: "biliscriptReaderReady" },
-    storageKey: null,
-    legacyStorageKey: null,
-    watchedByGuard: false,
-    clearOnGuard: false,
-    clearOnClose: false,
-    clearViewOnClose: false,
-    writtenByApply: false,
-    readValue: null
-  }
+  makeField(
+    "theme",
+    "presentation",
+    [ATTR_PREFIX + "theme", ATTR_PREFIX + "theme", "data-theme"],
+    [DATA_PREFIX + "Theme", DATA_PREFIX + "Theme", "theme"],
+    {
+      storageKey: "readerTheme",
+      watchedByGuard: true,
+      clearOnGuard: true,
+      clearOnClose: true,
+      writtenByApply: true,
+      readValue: (reader) => reader.readingTheme
+    }
+  ),
+  makeField(
+    "palette",
+    "presentation",
+    [ATTR_PREFIX + "palette", ATTR_PREFIX + "palette", "data-palette"],
+    [DATA_PREFIX + "Palette", DATA_PREFIX + "Palette", "palette"],
+    {
+      storageKey: "readerPalette",
+      watchedByGuard: true,
+      clearOnGuard: true,
+      clearOnClose: true,
+      writtenByApply: true,
+      readValue: (reader) => reader.readingPalette
+    }
+  ),
+  makeField(
+    "mode",
+    "enter-flag",
+    [ATTR_PREFIX + "mode", ATTR_PREFIX + "mode", null],
+    [DATA_PREFIX + "Mode", DATA_PREFIX + "Mode", null],
+    { watchedByGuard: true, clearOnGuard: true, clearOnClose: true }
+  ),
+  makeField(
+    "readingActive",
+    "enter-flag",
+    [null, "data-biliscript-reading-active", null],
+    [null, "biliscriptReadingActive", null],
+    { watchedByGuard: true, clearOnGuard: true, clearOnClose: true }
+  ),
+  makeField(
+    "follow",
+    "view-flag",
+    [null, null, ATTR_PREFIX + "follow"],
+    [null, null, DATA_PREFIX + "Follow"],
+    { clearOnClose: true, clearViewOnClose: true }
+  ),
+  makeField(
+    "ready",
+    "view-flag",
+    [null, null, ATTR_PREFIX + "ready"],
+    [null, null, DATA_PREFIX + "Ready"]
+  )
 ];
 
 export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.freeze([

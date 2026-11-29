@@ -4,7 +4,6 @@ import {
   chatImageBlobToBase64,
   chatImageDataUrlToParts,
   chatImageToDataUrl,
-  clearSharedMemoryDbsForTests,
   defaultSubtitleIdbStore,
   type AiArtifactRecord,
   type AiArtifactWriteResult,
@@ -12,9 +11,16 @@ import {
   type ChatImageWriteResult,
   type PutChatImageInput,
   type SubtitleIdbStore,
-  type SubtitleStoreWriteInterceptor,
   type SubtitleStoreWriteResult
 } from "./idb-store.js";
+import {
+  configureSubtitleCacheStoreForTests,
+  getSubtitleStoreOverrideForTests,
+  registerSubtitleStoreResetHookForTests,
+  resetSubtitleStoreClientForTests,
+  resolveDirectSubtitleStore,
+  setSubtitleCacheWriteInterceptorForTests
+} from "./direct-store.js";
 import type {
   SubtitleCacheMessage,
   SubtitleCacheOkResponse,
@@ -23,48 +29,16 @@ import type {
   WireChatImageRecord
 } from "../shared/messaging-protocol.js";
 
-let storeOverrideForTests: SubtitleIdbStore | null = null;
-declare const SUBTITLE_STORE_RESET_KEY: unique symbol;
-const SUBTITLE_STORE_RESET_SYMBOL: typeof SUBTITLE_STORE_RESET_KEY = Symbol.for(
-  "biliscript.subtitleStoreReset"
-) as typeof SUBTITLE_STORE_RESET_KEY;
-const extraResetHooks = new Set<() => void>();
-
-type SubtitleStoreResetGlobal = typeof globalThis & {
-  [SUBTITLE_STORE_RESET_SYMBOL]?: () => void;
+export {
+  configureSubtitleCacheStoreForTests,
+  registerSubtitleStoreResetHookForTests,
+  resetSubtitleStoreClientForTests,
+  resolveDirectSubtitleStore,
+  setSubtitleCacheWriteInterceptorForTests
 };
 
-export function configureSubtitleCacheStoreForTests(store: SubtitleIdbStore | null): void {
-  storeOverrideForTests = store;
-}
-
-export function setSubtitleCacheWriteInterceptorForTests(
-  interceptor: SubtitleStoreWriteInterceptor | null
-): void {
-  (storeOverrideForTests ?? defaultSubtitleIdbStore).setWriteInterceptorForTests(interceptor);
-}
-
-export function registerSubtitleStoreResetHookForTests(hook: () => void): void {
-  extraResetHooks.add(hook);
-}
-
-export function resetSubtitleStoreClientForTests(): void {
-  storeOverrideForTests = null;
-  for (const hook of extraResetHooks) {
-    try {
-      hook();
-    } catch {
-    }
-  }
-  clearSharedMemoryDbsForTests();
-  void defaultSubtitleIdbStore.clearAll();
-}
-
-(globalThis as SubtitleStoreResetGlobal)[SUBTITLE_STORE_RESET_SYMBOL] =
-  resetSubtitleStoreClientForTests;
-
 export function shouldRouteViaBackground(): boolean {
-  if (storeOverrideForTests) return false;
+  if (getSubtitleStoreOverrideForTests()) return false;
   if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function") return false;
   if (typeof window === "undefined") return false;
   const protocol = String(window.location?.protocol || "").toLowerCase();
@@ -724,12 +698,9 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
 
 const rpcSubtitleIdbStore = createSubtitleCacheRpcAdapter(defaultSubtitleIdbStore);
 
-export function resolveDirectSubtitleStore(): SubtitleIdbStore {
-  return storeOverrideForTests ?? defaultSubtitleIdbStore;
-}
-
 export function resolveActiveSubtitleStore(): SubtitleIdbStore {
-  if (storeOverrideForTests) return storeOverrideForTests;
+  const override = getSubtitleStoreOverrideForTests();
+  if (override) return override;
   return shouldRouteViaBackground() ? rpcSubtitleIdbStore : defaultSubtitleIdbStore;
 }
 

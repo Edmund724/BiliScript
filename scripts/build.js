@@ -160,6 +160,36 @@ function youtubeMainScriptsOptions() {
   };
 }
 
+const FIREFOX_BACKGROUND_LIVE_STUBS = new Map([
+  [
+    path.join(extensionRoot, "live", "live-session-tracker.ts"),
+    path.join(extensionRoot, "live", "live-session-tracker-firefox-stub.ts"),
+  ],
+  [
+    path.join(extensionRoot, "live", "live-provider-store.ts"),
+    path.join(extensionRoot, "live", "live-provider-store-firefox-stub.ts"),
+  ],
+]);
+
+const firefoxLiveBackgroundStubPlugin = {
+  name: "firefox-live-background-stub",
+  setup(buildApi) {
+    buildApi.onResolve({ filter: /(?:live-session-tracker|live-provider-store)/ }, (args) => {
+      const resolved = path.resolve(args.resolveDir, args.path);
+      const candidates = [resolved];
+      if (resolved.endsWith(".js")) candidates.push(resolved.slice(0, -3) + ".ts");
+      else if (!resolved.endsWith(".ts")) candidates.push(resolved + ".ts");
+      for (const candidate of candidates) {
+        const stub = FIREFOX_BACKGROUND_LIVE_STUBS.get(candidate);
+        if (stub) {
+          return { path: stub };
+        }
+      }
+      return undefined;
+    });
+  },
+};
+
 function restJsOptions() {
   return {
     entryPoints: jsEntries.map((rel) => path.join(extensionRoot, rel)),
@@ -175,7 +205,10 @@ function restJsOptions() {
     define: targetDefine,
     metafile: true,
     logLevel: "warning",
-    plugins: [localImportGuard],
+    plugins: [
+      localImportGuard,
+      ...(targetPlatform === "firefox" ? [firefoxLiveBackgroundStubPlugin] : []),
+    ],
   };
 }
 
@@ -392,7 +425,16 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)ai\/catalog\/models-dev-catalog\.generated\.ts$/,
   /(^|\/)ai\/catalog\/models-dev-thinking\.generated\.ts$/,
   /(^|\/)ai\/model-catalog\.ts$/,
+  /(^|\/)ai\/l0-bm25\.ts$/,
+  /(^|\/)ai\/l1-directory\.ts$/,
+  /(^|\/)subtitle\/store-client\.ts$/,
+  /(^|\/)subtitle\/selection\.ts$/,
   /(^|\/)youtube\//,
+];
+const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [
+  /(^|\/)live\/live-session-tracker\.ts$/,
+  /(^|\/)live\/live-provider-store\.ts$/,
+  /(^|\/)live\/moss-live-protocol\.ts$/,
 ];
 function assertBackgroundStaticGraphSlim() {
   const mapPath = path.join(distDir, "entry", "background.js.map");
@@ -406,10 +448,22 @@ function assertBackgroundStaticGraphSlim() {
   );
   if (leaked.length > 0) {
     console.error(
-      "build.js: SW 静态图包含禁止的模块（协议栈须留在词表叶后 / 模型目录只能懒加载）：\n" +
+      "build.js: SW 静态图包含禁止的模块（协议栈须留在词表叶后 / 模型目录只能懒加载 / SW 不得引入客户端代理或全量选轨）：\n" +
         leaked.map((source) => `  - ${source}`).join("\n")
     );
     process.exit(1);
+  }
+  if (targetPlatform === "firefox") {
+    const liveLeaked = sources.filter((source) =>
+      FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES.some((re) => re.test(source))
+    );
+    if (liveLeaked.length > 0) {
+      console.error(
+        "build.js: dist-firefox/entry/background.js 仍包含已门控的 live 后台模块：\n" +
+          liveLeaked.map((source) => `  - ${source}`).join("\n")
+      );
+      process.exit(1);
+    }
   }
 }
 

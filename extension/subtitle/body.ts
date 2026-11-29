@@ -22,7 +22,7 @@ import {
   resolveTrackTarget,
   type PreferredSubtitleContext,
   type SubtitleTrackCandidate
-} from "./selection.js";
+} from "./track-selection-core.js";
 import { trackIdentity } from "./source-key.js";
 
 interface SubtitleDurationMismatchError extends Error {

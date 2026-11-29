@@ -33,4 +33,4 @@
 - **审查红线**：
   - 不得在清单中新增 `https://*.googlevideo.com/*` 常驻 `host_permissions`，也不得通过伪装 `ANDROID` / `IOS` 客户端绕过 SABR/PO Token 校验。
   - 不得在 `youtube-captions-unavailable` 或存在 YouTube 官方 `kind=asr` 时静默自动触发付费 ASR。
-  - 不得将完整 SABR 协议逻辑打入 `45 KB` 常驻 `content-resident.iife.js` 或 `256 KB` `background.js`。
+  - 不得将完整 SABR 协议逻辑打入 `45 KB` 常驻 `content-resident.iife.js` 或 `300 KB` `background.js`。

@@ -21,7 +21,7 @@
 
 ### 3. Event Page 隐藏 `iframe` 承载 Offscreen 与 DNR 源适配（`extension/core/offscreen-host.ts`）
 
-- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`ensureOffscreenDocument()` 在后台 `document.body` 下幂等挂载 `<iframe id="biliscript-offscreen-iframe" src="entry/offscreen.html" hidden>` 并等待首次加载；关闭时移除该节点释放解码内存。子帧内的 `runtime.sendMessage` 与 `runtime.connect` 原生触发父级 Event Page 监听器并维持活跃端口保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 256KB 后台体积守卫与 [ADR-0018](0018-layered-storage-and-extension-idb.md) 存储拓扑。
+- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`ensureOffscreenDocument()` 在后台 `document.body` 下幂等挂载 `<iframe id="biliscript-offscreen-iframe" src="entry/offscreen.html" hidden>` 并等待首次加载；关闭时移除该节点释放解码内存。子帧内的 `runtime.sendMessage` 与 `runtime.connect` 原生触发父级 Event Page 监听器并维持活跃端口保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 300KB 后台体积守卫与 [ADR-0018](0018-layered-storage-and-extension-idb.md) 存储拓扑。
 - 注入 DNR 会话规则时，从 `runtime.getURL("")` 提取 `moz-extension` UUID 主机名作为 `initiatorDomains`（规避含 `@` 的 `gecko.id` 被 Firefox DNR 校验拒绝），异常时降级 `tabIds: [-1]`。
 
 ### 4. 无端口 Match Pattern 与自定义域独立弹窗授权
@@ -34,16 +34,16 @@
 - **禁劫持 DOM 属性描述符**：Firefox Content Script 的 `XrayWrapper` 会使覆写原生 DOM 属性描述符（如拦截 `hidden`）失效，组件显隐同步统一使用原生 `MutationObserver`（`attributeFilter: ["hidden"]`）。
 - **Content Script 禁止构造 `new ReadableStream({...})`**：Firefox Content Script 的 `XrayWrapper` 会在构造 WebIDL `ReadableStream` 时跨 compartment 读取沙箱配置对象属性（触发 `Permission denied to access property "autoAllocateChunkSize"`），流式代发在同 realm 用纯 JS 队列合成响应对象。
 - **Firefox 滚动条样式隔离**：`scrollbar-width` 与 `scrollbar-color` 必须包裹在 `@supports (-moz-appearance: none)` 内，严禁裸写以免覆盖 Chromium 121+ 的 `::-webkit-scrollbar` 定制样式；滑块补齐 `::-moz-range-track` / `::-moz-range-thumb`。
-- **门控隐藏 `tts` 与 `live`**：Firefox 无 `chrome.tts`，且实时伴看涉及媒体捕获前缀与 WSS DNR 差异，当前在 Firefox 下完整门控隐藏对话朗读、视频页伴看入口与设置分区，核心阅读（[ADR-0003](0003-light-dom-script-panel.md)）、双轨翻译、概览、对话、金句导出、Agent 桥接与无字幕 ASR 全量交付。
+- **门控隐藏 `live` 与 Web Speech API 朗读**：Firefox 无 `chrome.tts`（清单移除 `tts` 权限），对话朗读在具备 `window.speechSynthesis` 时通过 Web Speech API 放行（`extension/shared/runtime-capabilities.ts`）；实时伴看涉及媒体捕获前缀与 WSS DNR 差异，当前在 Firefox 下完整门控隐藏视频页/直播间伴看入口与设置分区，并在构建期以 stub 裁剪后台 `live` 运行时模块。核心阅读（[ADR-0003](0003-light-dom-script-panel.md)）、双轨翻译、概览、对话、语音朗读、金句导出、Agent 桥接与无字幕 ASR 全量交付。
 
 ## 考虑过的方案
 
 - **单份 `manifest.json` 混写双端字段或申请 `<all_urls>` 常驻权限**：前者触发 Firefox 未知字段警告并扩大 Chromium 权限提示，后者违背最小权限原则并引发 AMO 高风险人工审查。
-- **将 `offscreen.ts` 直接并入 Event Page 主窗口**：同窗口 `runtime.sendMessage` 不自触发 `onMessage`，需另造进程内回环总线并撑破 256KB 后台静态图上限。
+- **将 `offscreen.ts` 直接并入 Event Page 主窗口**：同窗口 `runtime.sendMessage` 不自触发 `onMessage`，需另造进程内回环总线并撑破 300KB 后台静态图上限。
 
 ## 后果
 
 - **审查红线**：
   - 不得将 `<all_urls>` 或 `https://*/*` 移入任一端的常驻 `host_permissions`；Firefox 常驻预设域必须由 `presets.ts` 官方 HTTPS 预设自动派生并经单测锁死。
   - 不得在未包裹 `@supports (-moz-appearance: none)` 的选择器上裸写 `scrollbar-width` 或 `scrollbar-color`。
-  - 二期专项立项验收前，不得在 Firefox 构建中暴露半成品 `live` 实时伴看或 `tts` 朗读入口。
+  - 二期专项立项验收前，不得在 Firefox 构建中暴露半成品 `live` 实时伴看入口。

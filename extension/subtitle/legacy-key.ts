@@ -1,5 +1,5 @@
 import { TRANSLATED_SOURCE_KEY_PREFIX } from "./source-key.js";
-import { toCanonicalTargetLangBcp47 } from "./selection.js";
+import { toCanonicalTargetLangBcp47 } from "./lang-family.js";
 
 export const SUBTITLE_CACHE_KEY_PREFIX = "biliscript_subtitle_cache_";
 

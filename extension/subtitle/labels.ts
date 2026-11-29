@@ -1,4 +1,9 @@
-import { classifySubtitleTrack, isPlatformAutoTrack, subtitlePrimaryLangTag, type SubtitleTrackOriginLike } from "./selection.js";
+import {
+  classifySubtitleTrack,
+  isPlatformAutoTrack,
+  type SubtitleTrackOriginLike
+} from "./track-selection-core.js";
+import { subtitlePrimaryLangTag } from "./lang-family.js";
 
 export const BILI_AI_TRACK_SUFFIX = "（B 站 AI）";
 export const YOUTUBE_AUTO_TRACK_SUFFIX = "（YouTube 自动）";

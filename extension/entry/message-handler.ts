@@ -58,12 +58,31 @@ type ContentScriptHandler<K extends ContentScriptMessageType> = (
 
 type ReaderShellEntryType = "reader-enter" | "reader-restore";
 
+function runAsyncMessage<K extends ContentScriptMessageType>(
+  sendResponse: ContentScriptReply<K>,
+  task: () => Promise<ResponseOf<Msg<K>>>,
+  warnLabel?: string
+): boolean {
+  void (async () => {
+    try {
+      sendResponse(await task());
+    } catch (error) {
+      if (warnLabel) {
+        logWarn(warnLabel, error);
+      }
+      sendResponse({ ok: false, error: getErrorMessage(error) } as ResponseOf<Msg<K>>);
+    }
+  })();
+  return true;
+}
+
 function handleReaderShellEnter(
   message: Msg<ReaderShellEntryType>,
   sendResponse: ContentScriptReply<ReaderShellEntryType>
 ): boolean {
-  (async () => {
-    try {
+  return runAsyncMessage(
+    sendResponse,
+    async () => {
       const shell = await ensureReaderShell();
       const chat = message.type === "reader-enter" ? message.chat : undefined;
       const overview = message.type === "reader-enter" ? message.overview : undefined;
@@ -81,13 +100,10 @@ function handleReaderShellEnter(
         chatMode: chat?.mode,
         chatTurnKind: chat?.turnKind
       });
-      sendResponse({ ok: true });
-    } catch (error) {
-      logWarn("[BILISCRIPT] reading shell enter failed", error);
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+      return { ok: true };
+    },
+    "[BILISCRIPT] reading shell enter failed"
+  );
 }
 
 function handleLiveSessionTakeover(
@@ -107,123 +123,86 @@ function handleReaderClose(
   _message: Msg<"reader-close">,
   sendResponse: ContentScriptReply<"reader-close">
 ): boolean {
-  (async () => {
-    try {
-      const shell = await ensureReaderShell();
-      await shell.exitReaderShell();
-      sendResponse({ ok: true });
-    } catch (error) {
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+  return runAsyncMessage(sendResponse, async () => {
+    const shell = await ensureReaderShell();
+    await shell.exitReaderShell();
+    return { ok: true };
+  });
 }
 
 function handleReaderToggle(
   message: Msg<"reader-toggle">,
   sendResponse: ContentScriptReply<"reader-toggle">
 ): boolean {
-  (async () => {
-    try {
+  return runAsyncMessage(
+    sendResponse,
+    async () => {
       const shell = await ensureReaderShell();
       const shellState = getReaderShellState();
       const shouldClose = isReaderViewOpen() || shellState === "entering";
       if (shouldClose) {
         await shell.exitReaderShell();
-        sendResponse({ ok: true, open: false });
-      } else {
-        await shell.enterReaderShell({
-          readerUrl: String(message.readerUrl || ""),
-          intent: "open"
-        });
-        sendResponse({ ok: true, open: true });
+        return { ok: true, open: false };
       }
-    } catch (error) {
-      logWarn("[BILISCRIPT] reading shell toggle failed", error);
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+      await shell.enterReaderShell({
+        readerUrl: String(message.readerUrl || ""),
+        intent: "open"
+      });
+      return { ok: true, open: true };
+    },
+    "[BILISCRIPT] reading shell toggle failed"
+  );
 }
 
-function isAgentBridgeSupportedForActiveSite(): boolean {
-  return getSiteCapabilities(state.clip.site).supportsAgentBridge;
+function runAgentBridgeMessage<K extends ContentScriptMessageType>(
+  sendResponse: ContentScriptReply<K>,
+  task: () => Promise<ResponseOf<Msg<K>>>
+): boolean {
+  if (!getSiteCapabilities(state.clip.site).supportsAgentBridge) {
+    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" } as ResponseOf<Msg<K>>);
+    return false;
+  }
+  return runAsyncMessage(sendResponse, task);
 }
 
 function handleAgentBridgeSnapshot(
   _message: Msg<"agent-bridge-snapshot">,
   sendResponse: ContentScriptReply<"agent-bridge-snapshot">
 ): boolean {
-  if (!isAgentBridgeSupportedForActiveSite()) {
-    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
-    return false;
-  }
-  void (async () => {
-    try {
-      const { collectAgentBridgeTabSnapshot } = await import("../agent-bridge/content.js");
-      sendResponse({ ok: true, snapshot: collectAgentBridgeTabSnapshot() });
-    } catch (error) {
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+  return runAgentBridgeMessage(sendResponse, async () => {
+    const { collectAgentBridgeTabSnapshot } = await import("../agent-bridge/content.js");
+    return { ok: true, snapshot: collectAgentBridgeTabSnapshot() };
+  });
 }
 
 function handleAgentBridgeSubtitles(
   _message: Msg<"agent-bridge-subtitles">,
   sendResponse: ContentScriptReply<"agent-bridge-subtitles">
 ): boolean {
-  if (!isAgentBridgeSupportedForActiveSite()) {
-    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
-    return false;
-  }
-  void (async () => {
-    try {
-      const { getAgentBridgeSubtitles } = await import("../agent-bridge/content-subtitles.js");
-      sendResponse({ ok: true, result: await getAgentBridgeSubtitles() });
-    } catch (error) {
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+  return runAgentBridgeMessage(sendResponse, async () => {
+    const { getAgentBridgeSubtitles } = await import("../agent-bridge/content-subtitles.js");
+    return { ok: true, result: await getAgentBridgeSubtitles() };
+  });
 }
 
 function handleAgentBridgeComments(
   _message: Msg<"agent-bridge-comments">,
   sendResponse: ContentScriptReply<"agent-bridge-comments">
 ): boolean {
-  if (!isAgentBridgeSupportedForActiveSite()) {
-    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
-    return false;
-  }
-  void (async () => {
-    try {
-      const { getAgentBridgeComments } = await import("../agent-bridge/content-subtitles.js");
-      sendResponse({ ok: true, result: await getAgentBridgeComments() });
-    } catch (error) {
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+  return runAgentBridgeMessage(sendResponse, async () => {
+    const { getAgentBridgeComments } = await import("../agent-bridge/content-subtitles.js");
+    return { ok: true, result: await getAgentBridgeComments() };
+  });
 }
 
 function handleAgentBridgeFrame(
   message: Msg<"agent-bridge-frame">,
   sendResponse: ContentScriptReply<"agent-bridge-frame">
 ): boolean {
-  if (!isAgentBridgeSupportedForActiveSite()) {
-    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" });
-    return false;
-  }
-  void (async () => {
-    try {
-      const { captureAgentBridgeFrames } = await import("../agent-bridge/frame.js");
-      sendResponse({ ok: true, result: await captureAgentBridgeFrames(message) });
-    } catch (error) {
-      sendResponse({ ok: false, error: getErrorMessage(error) });
-    }
-  })();
-  return true;
+  return runAgentBridgeMessage(sendResponse, async () => {
+    const { captureAgentBridgeFrames } = await import("../agent-bridge/frame.js");
+    return { ok: true, result: await captureAgentBridgeFrames(message) };
+  });
 }
 
 const contentMessageHandlerTable = {
