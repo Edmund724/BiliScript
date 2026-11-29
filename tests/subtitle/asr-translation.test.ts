@@ -30,10 +30,10 @@ vi.mock("../../extension/ai/subtitle-translate.js", async () => {
     ...actual,
     resolveSubtitleTranslateProtocolMode: (input: Parameters<typeof actual.resolveSubtitleTranslateProtocolMode>[0]) => {
       translator.protocolInputs.push({
-        selectedSubtitleId: input.selectedSubtitleId,
-        origin: input.origin,
-        kind: input.kind,
-        source: input.source
+        ...(input.selectedSubtitleId !== undefined ? { selectedSubtitleId: input.selectedSubtitleId } : {}),
+        ...(input.origin !== undefined ? { origin: input.origin } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.source !== undefined ? { source: input.source } : {})
       });
       return actual.resolveSubtitleTranslateProtocolMode(input);
     },
@@ -51,7 +51,14 @@ vi.mock("../../extension/ai/subtitle-translate.js", async () => {
       source?: string;
     }) => {
       const start = Math.floor((items[0]?.from || 0) / 60) * 60;
-      translator.calls.push({ count: items.length, targetLang, startSec: start, origin, kind, source });
+      translator.calls.push({
+        count: items.length,
+        targetLang,
+        startSec: start,
+        ...(origin !== undefined ? { origin } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        ...(source !== undefined ? { source } : {})
+      });
       if (translator.failStarts.has(start)) {
         throw new Error("平台 429");
       }

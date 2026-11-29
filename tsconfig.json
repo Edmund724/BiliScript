@@ -5,8 +5,7 @@
     "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
-    "allowJs": true,
-    "checkJs": false,
+    "allowJs": false,
     "noEmit": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -15,11 +14,18 @@
     "moduleDetection": "force"
   },
   "include": [
-    "extension/**/*.js",
     "extension/**/*.ts",
     "extension/**/*.d.ts",
     "tests/**/*.ts",
+    "tests/**/*.d.ts",
     "eval/**/*.ts"
   ],
-  "exclude": ["node_modules", "dist"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-firefox",
+    "extension/entry/content-resident.iife.js",
+    "extension/entry/chunks/**/*.js",
+    "extension/entry/theme-init.js"
+  ]
 }

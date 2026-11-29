@@ -92,7 +92,6 @@ function makeDeps(overrides: Partial<RunLadderChatDeps> = {}) {
     askCostGuard: vi.fn<RunLadderChatDeps["askCostGuard"]>(async () => true),
     onActivity: vi.fn(),
     pauseIdleTimeout: vi.fn(),
-    acquireSwKeepalive: undefined,
     ...overrides
   };
   return { deps, calls };

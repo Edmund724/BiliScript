@@ -64,8 +64,8 @@ type RunAsrArgs = Parameters<NonNullable<ControllerDeps["runAsr"]>>[0];
 type TranslateTrackArgs = Parameters<NonNullable<ControllerDeps["translateTrack"]>>[0];
 
 interface SessionCaptureBag {
-  asrSignal?: AbortSignal | null;
-  translateSignal?: AbortSignal | null;
+  asrSignal?: AbortSignal | null | undefined;
+  translateSignal?: AbortSignal | null | undefined;
   onChunkResult?: RunAsrArgs["onChunkResult"];
   onCueReady?: TranslateTrackArgs["onCueReady"];
   offscreenHostPromise?: Promise<unknown>;
@@ -146,7 +146,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
         capture.offscreenHostPromise = offscreenHost({
           sourceMode: "url",
           audioUrl: "https://cdn.example.com/audio.m4s",
-          signal
+          ...(signal !== undefined ? { signal } : {})
         });
         await capture.offscreenHostPromise.catch(() => {});
       },

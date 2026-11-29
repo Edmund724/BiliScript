@@ -66,7 +66,7 @@ describe("live/viewport-drag 浮窗拖拽", () => {
       handleEl: handle,
       getTargetEl: () => target,
       getHostEl: () => host,
-      ignoreSelector,
+      ...(ignoreSelector !== undefined ? { ignoreSelector } : {}),
       onClickWithoutDrag: onClick,
       onDragEnd
     });

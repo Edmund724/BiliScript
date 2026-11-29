@@ -18,12 +18,11 @@ type ChatRuntime = ReturnType<typeof import("../../extension/chat/chat-runtime.j
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
   store: MockedMethods<CreateChatRuntimeDeps["store"]>;
-  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
-    messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
-    inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
-    onTurnFailedRestoreDraft?: CreateChatRuntimeDeps["ui"]["onTurnFailedRestoreDraft"];
-    onSetupRequired?: CreateChatRuntimeDeps["ui"]["onSetupRequired"];
-  };
+  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> &
+    Pick<CreateChatRuntimeDeps["ui"], "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
+      messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
+      inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
+    };
   ensureCurrentContextForSend: Mock<CreateChatRuntimeDeps["ensureCurrentContextForSend"]>;
   connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }
@@ -368,7 +367,10 @@ describe("sendMessage 建流与协议入口", () => {
     const deps = makeDeps();
     const committed: Array<{ turnKind: string; transcriptMode?: string }> = [];
     deps.onTurnCommitted = (info) => {
-      committed.push({ turnKind: info.turnKind, transcriptMode: info.transcriptMode });
+      committed.push({
+        turnKind: info.turnKind,
+        ...(info.transcriptMode !== undefined ? { transcriptMode: info.transcriptMode } : {})
+      });
     };
     const runtime = createChatRuntime(deps);
 

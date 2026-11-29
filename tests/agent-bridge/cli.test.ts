@@ -517,7 +517,11 @@ describe("桌面 Agent CLI 端到端", () => {
           previous?.(message as never);
           return;
         }
-        legacyRequests.push({ targetTime: message.options?.targetTime });
+        legacyRequests.push(
+          message.options?.targetTime !== undefined
+            ? { targetTime: message.options.targetTime }
+            : {}
+        );
         const center = Number(message.options?.targetTime ?? 10);
         extension?.sendJSON({
           type: "response",

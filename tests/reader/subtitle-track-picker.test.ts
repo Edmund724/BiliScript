@@ -39,7 +39,7 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
         selectedSubtitleId: "asr",
         selectedSubtitleUrl: "",
         selectedSubtitleLang: options.sourceLabel || "自配平台转写（中文）",
-        runId: options.runId
+        ...(options.runId !== undefined ? { runId: options.runId } : {})
       });
     },
     loadSecondarySubtitle: async (url: string, lang: string, runId: number, subtitleId: string) => {
@@ -53,7 +53,11 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
       });
     },
     ensureAsrTranslation: async (args: { mode: string; targetLang: string; runId?: number }) => {
-      lazy.translationCalls.push({ mode: args.mode, targetLang: args.targetLang, runId: args.runId });
+      lazy.translationCalls.push({
+        mode: args.mode,
+        targetLang: args.targetLang,
+        ...(args.runId !== undefined ? { runId: args.runId } : {})
+      });
       return { kind: "pending", total: 1, done: 0, failed: 0 };
     }
   }))

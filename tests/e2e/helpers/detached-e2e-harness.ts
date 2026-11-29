@@ -948,7 +948,7 @@ function installEventListenerTracker(targets: EventTarget[]): ListenerTracker {
       tracked.splice(idx, 1);
     }
     entry.cleanupAbort?.();
-    entry.cleanupAbort = undefined;
+    delete entry.cleanupAbort;
   };
 
   for (const target of targets) {
@@ -1041,7 +1041,7 @@ function installEventListenerTracker(targets: EventTarget[]): ListenerTracker {
       if (idx >= 0) {
         const [entry] = tracked.splice(idx, 1);
         entry.cleanupAbort?.();
-        entry.cleanupAbort = undefined;
+        delete entry.cleanupAbort;
         origRemove.call(target, type, entry.registeredListener, options);
         return;
       }
@@ -1065,7 +1065,7 @@ function installEventListenerTracker(targets: EventTarget[]): ListenerTracker {
       const snapshot = tracked.splice(0, tracked.length);
       for (const entry of snapshot) {
         entry.cleanupAbort?.();
-        entry.cleanupAbort = undefined;
+        delete entry.cleanupAbort;
         const state = targetStates.get(entry.target);
         state?.origRemove.call(entry.target, entry.type, entry.registeredListener, entry.capture);
       }
@@ -1175,8 +1175,8 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
 
   const storage = installStorageAndRuntimeBridge({
     extensionBaseUrl: options.extensionBaseUrl ?? "chrome-extension://test/",
-    initialSync: options.sync,
-    initialLocal: options.local,
+    ...(options.sync !== undefined ? { initialSync: options.sync } : {}),
+    ...(options.local !== undefined ? { initialLocal: options.local } : {}),
     modules: activeWarmed?.modules ?? null
   });
 

@@ -47,7 +47,10 @@ function attachExtensionMock(
   };
   peer.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
     if (message.type !== "request") return;
-    requests.push({ command: message.command, options: message.options });
+    requests.push({
+      ...(message.command !== undefined ? { command: message.command } : {}),
+      ...(message.options !== undefined ? { options: message.options } : {})
+    });
 
     if (message.command === "tabs") {
       peer.sendJSON({ type: "response", id: message.id, ok: true, result: { tabs } });

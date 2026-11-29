@@ -162,8 +162,8 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         translateTrack,
         resolveTranslateProvider,
         loadAsrProviders,
-        loadNativePrimaryTrack: overrides.loadNativePrimaryTrack,
-        loadNativeSecondaryTrack: overrides.loadNativeSecondaryTrack
+        ...(overrides.loadNativePrimaryTrack !== undefined ? { loadNativePrimaryTrack: overrides.loadNativePrimaryTrack } : {}),
+        ...(overrides.loadNativeSecondaryTrack !== undefined ? { loadNativeSecondaryTrack: overrides.loadNativeSecondaryTrack } : {})
       }
     });
 

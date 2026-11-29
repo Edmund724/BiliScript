@@ -339,7 +339,7 @@ describe("多站点导出模板、{{videoId}}/{{site}} 与 bilingualDisplayOrder
         meta: { site: "youtube", bvid: YT_ID_A, title: "Bilingual" },
         body: primary,
         settings: translationFirstSettings,
-        secondaryFor: resolver
+        ...(resolver !== undefined ? { secondaryFor: resolver } : {})
       })
     );
 

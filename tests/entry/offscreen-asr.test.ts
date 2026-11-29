@@ -439,7 +439,10 @@ function createProbeContext() {
   });
 
   const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
-    requests.push({ url: String(url), init: init as RecordedProbeRequest["init"] });
+    requests.push({
+      url: String(url),
+      ...(init !== undefined ? { init: init as NonNullable<RecordedProbeRequest["init"]> } : {})
+    });
     return {
       ok: platformStatus >= 200 && platformStatus < 300,
       status: platformStatus,

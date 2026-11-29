@@ -24,8 +24,8 @@ function buildOpenAiChatBody({ baseUrl, presetId, thinkingLevel, ...request }: O
     thinkingWire: planThinkingWire({
       protocol: "openai",
       model: request.model,
-      presetId,
-      baseUrl,
+      ...(presetId !== undefined ? { presetId } : {}),
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
       level: thinkingLevel,
       stream: request.stream ?? false,
       probe: false

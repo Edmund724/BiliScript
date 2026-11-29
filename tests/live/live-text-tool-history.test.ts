@@ -166,7 +166,8 @@ describe("伴看文本工具历史留档", () => {
   it("运行中记录与缺失视频身份的记录不落盘", async () => {
     const storage = makeStorage();
     await persistLiveTextToolRecord(makeRunningRecord(), storage);
-    await persistLiveTextToolRecord(makeRecord({ video: undefined }), storage);
+    const { video: _omitted, ...recordWithoutVideo } = makeRecord();
+    await persistLiveTextToolRecord(recordWithoutVideo, storage);
     expect(storage.get).not.toHaveBeenCalled();
     expect(storage.set).not.toHaveBeenCalled();
   });

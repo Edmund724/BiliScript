@@ -31,8 +31,8 @@ vi.mock("../../extension/ai/subtitle-translate.js", async () => {
       mockRuntime.llmCalls.push({
         items: input.items,
         targetLang: input.targetLang,
-        selectedSubtitleId: input.selectedSubtitleId,
-        trackLan: input.trackLan
+        ...(input.selectedSubtitleId !== undefined ? { selectedSubtitleId: input.selectedSubtitleId } : {}),
+        ...(input.trackLan !== undefined ? { trackLan: input.trackLan } : {})
       });
       return {
         mode: "cc-json" as const,

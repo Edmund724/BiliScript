@@ -25,8 +25,8 @@ function readChatPortPayload(value: unknown): ChatPortPayload {
     return {};
   }
   return {
-    action: typeof value.action === "string" ? value.action : undefined,
-    prompt: typeof value.prompt === "string" ? value.prompt : undefined
+    ...(typeof value.action === "string" ? { action: value.action } : {}),
+    ...(typeof value.prompt === "string" ? { prompt: value.prompt } : {})
   };
 }
 

@@ -162,7 +162,7 @@ describe("端到端：置顶评论目录全量识别 → 章节只留标题 + �
       uname,
       like,
       message,
-      subMessages
+      ...(subMessages !== undefined ? { subMessages } : {})
     }));
     const messages = context.buildMessages({
       context: { title: VIDEO.title, author: VIDEO.owner, hotComments: displayComments },

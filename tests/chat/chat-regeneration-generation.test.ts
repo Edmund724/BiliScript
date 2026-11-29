@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { AiContext, ImagePart } from "../../extension/ai/types.js";
+import type { CreateChatRuntimeDeps } from "../../extension/chat/chat-runtime.js";
 import type { ChatPortMessage } from "../../extension/chat/protocol.js";
 
 let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
@@ -14,7 +15,7 @@ type TestPort = ReturnType<typeof makePort>;
 const runtimePorts = new WeakMap<ChatRuntime, TestPort[]>();
 
 const IMAGE: ImagePart = { mime: "image/webp", data: "b3JpZ2luYWwtaW1hZ2U" };
-const VIDEO_A: AiContext = {
+const VIDEO_A = {
   title: "视频 A",
   bvid: "BV1A",
   cid: "101",
@@ -22,8 +23,8 @@ const VIDEO_A: AiContext = {
   pageTitle: "原分P",
   url: "https://www.bilibili.com/video/BV1A/?p=2",
   subtitleBody: [{ from: 0, to: 1, content: "原视频字幕" }]
-};
-const VIDEO_B: AiContext = {
+} satisfies AiContext;
+const VIDEO_B = {
   title: "视频 B",
   bvid: "BV1B",
   cid: "202",
@@ -31,7 +32,7 @@ const VIDEO_B: AiContext = {
   pageTitle: "当前视频",
   url: "https://www.bilibili.com/video/BV1B/",
   subtitleBody: [{ from: 0, to: 1, content: "当前视频字幕" }]
-};
+} satisfies AiContext;
 
 function makePort() {
   const listeners: { message: Array<(msg: unknown) => void>; disconnect: Array<() => void> } = {
@@ -55,7 +56,7 @@ function makePort() {
   };
 }
 
-function makeDeps() {
+function createBaseDeps() {
   const messages = document.createElement("div");
   const input = document.createElement("textarea");
   const ports: Array<ReturnType<typeof makePort>> = [];
@@ -91,14 +92,17 @@ function makeDeps() {
     setInputImages(images: ImagePart[]) {
       inputImages = [...images];
     },
-    confirmRegenerationContext: undefined as ((message: string) => boolean | Promise<boolean>) | undefined,
-    canUseVideoFrameTool: undefined as (() => Promise<boolean>) | undefined,
     connectPort: vi.fn(async () => {
       const session = makePort();
       ports.push(session);
       return session.port;
     })
   };
+}
+
+function makeDeps(): ReturnType<typeof createBaseDeps> &
+  Pick<CreateChatRuntimeDeps, "confirmRegenerationContext" | "canUseVideoFrameTool"> {
+  return createBaseDeps();
 }
 
 async function makeRuntime(text = "问题") {

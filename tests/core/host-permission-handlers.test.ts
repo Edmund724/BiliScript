@@ -30,7 +30,8 @@ interface HarnessOptions {
 
 const RUNTIME_BASE = "moz-extension://ext-test-uuid/";
 const RUNTIME_ID = "ext-test-id";
-const CONTENT_SENDER: MessageSender = { url: "https://www.bilibili.com/video/BV1test000000" };
+const CONTENT_SENDER_URL = "https://www.bilibili.com/video/BV1test000000";
+const CONTENT_SENDER: MessageSender = { url: CONTENT_SENDER_URL };
 
 function createHarness(options: HarnessOptions = {}) {
   const windowRemovedListeners = new Set<(windowId: number) => void>();
@@ -64,8 +65,8 @@ function createHarness(options: HarnessOptions = {}) {
     staticHostPermissions: options.staticHostPermissions ?? [],
     getRuntimeUrl: (path: string) => `${RUNTIME_BASE}${path}`,
     runtimeId: RUNTIME_ID,
-    timeoutMs: options.timeoutMs,
-    logWarn: options.logWarn
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.logWarn !== undefined ? { logWarn: options.logWarn } : {})
   };
 
   const handlers = createHostPermissionHandlers(adapter);
@@ -249,7 +250,7 @@ describe("request-provider-origins：同步手势链与 Firefox 授权回退", (
     expect(parsed.origins).toEqual(["http://localhost/*"]);
 
     expect(
-      h.grantResult({ reqId: parsed.reqId, ok: true }, { url: CONTENT_SENDER.url, id: RUNTIME_ID })
+      h.grantResult({ reqId: parsed.reqId, ok: true }, { url: CONTENT_SENDER_URL, id: RUNTIME_ID })
     ).toEqual({ ok: false, error: "拒绝非授权扩展页面的权限回包" });
     expect(
       h.grantResult({ reqId: parsed.reqId, ok: true }, { url: createArgs.url, id: "foreign-ext-id" })
@@ -414,7 +415,7 @@ describe("Firefox 授权小窗 keepalive 端口接管与清理", () => {
     });
     const port: PermissionGrantKeepalivePort = {
       name,
-      sender,
+      ...(sender !== undefined ? { sender } : {}),
       disconnect,
       onDisconnect: { addListener, removeListener }
     };
@@ -459,7 +460,7 @@ describe("Firefox 授权小窗 keepalive 端口接管与清理", () => {
 
     const forgedPort = makeKeepalivePort(PERMISSION_GRANT_KEEPALIVE_PORT_NAME, {
       id: RUNTIME_ID,
-      url: CONTENT_SENDER.url
+      url: CONTENT_SENDER_URL
     });
     expect(h.handlers.attachKeepalivePort(forgedPort.port)).toBe(true);
     expect(forgedPort.disconnect).toHaveBeenCalledTimes(1);
@@ -472,7 +473,7 @@ describe("Firefox 授权小窗 keepalive 端口接管与清理", () => {
 
     const alreadyClosedPort = makeKeepalivePort(PERMISSION_GRANT_KEEPALIVE_PORT_NAME, {
       id: RUNTIME_ID,
-      url: CONTENT_SENDER.url
+      url: CONTENT_SENDER_URL
     });
     alreadyClosedPort.disconnect.mockImplementationOnce(() => {
       throw new Error("Attempting to use a disconnected port object");
@@ -482,7 +483,7 @@ describe("Firefox 授权小窗 keepalive 端口接管与清理", () => {
 
     const brokenPort = makeKeepalivePort(PERMISSION_GRANT_KEEPALIVE_PORT_NAME, {
       id: RUNTIME_ID,
-      url: CONTENT_SENDER.url
+      url: CONTENT_SENDER_URL
     });
     const unexpectedError = new TypeError("unexpected disconnect failure");
     brokenPort.disconnect.mockImplementationOnce(() => {

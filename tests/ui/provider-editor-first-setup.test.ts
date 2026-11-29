@@ -14,13 +14,14 @@ async function openFirstSetupEditor(session: {
   submitLabel?: string;
 }) {
   const firstSetup = session.firstSetup ?? true;
+  const submitLabel = session.submitLabel ?? (firstSetup ? "保存并继续" : undefined);
   openProviderEditor({
     kind: "ai",
     item: null,
     presets: PRESETS,
     onSave: session.onSave ?? (async () => ({ ok: true })),
     onDelete: async () => ({ ok: true }),
-    submitLabel: session.submitLabel ?? (firstSetup ? "保存并继续" : undefined),
+    ...(submitLabel !== undefined ? { submitLabel } : {}),
     firstSetup,
     onAfterSave: session.onAfterSave ?? null,
     onSessionEnd: session.onSessionEnd ?? null

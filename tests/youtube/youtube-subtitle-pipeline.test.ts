@@ -1429,9 +1429,9 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
         selectedSubtitleUrl: autoEn.subtitleUrl,
         selectedSubtitleLang: "English",
         trackLan: autoEn.lan,
-        origin: autoEn.origin,
-        kind: autoEn.kind,
-        source: autoEn.source,
+        ...(autoEn.origin !== undefined ? { origin: autoEn.origin } : {}),
+        ...(autoEn.kind !== undefined ? { kind: autoEn.kind } : {}),
+        ...(autoEn.source !== undefined ? { source: autoEn.source } : {}),
         targetLang: "zh"
       },
       primaryItems: state.clip.subtitleBody

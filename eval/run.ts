@@ -109,7 +109,7 @@ function loadConfig(configPath: string): EvalConfig {
     baseUrl: String(cfg.baseUrl || "https://api.siliconflow.cn/v1").trim().replace(/\/+$/, "") || "https://api.siliconflow.cn/v1",
     inlineTimestampPatterns,
     requestGapMs: Number.isFinite(Number(cfg.requestGapMs)) ? Number(cfg.requestGapMs) : RUN_GAP_MS,
-    audioSeconds
+    ...(audioSeconds !== undefined ? { audioSeconds } : {})
   };
 }
 
@@ -190,7 +190,10 @@ async function evalModel(
       concurrency: ASR_CONCURRENCY,
       onChunkResult: (_chunk, result) => {
         if (!firstSuccess.sample && typeof result?.text === "string") {
-          firstSuccess.sample = { text: result.text, segments: result.segments };
+          firstSuccess.sample =
+            result.segments !== undefined
+              ? { text: result.text, segments: result.segments }
+              : { text: result.text };
         }
       }
     });

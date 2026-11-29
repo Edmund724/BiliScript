@@ -18,7 +18,10 @@ function attachMockExtensionHandler(extension: Awaited<ReturnType<typeof connect
   const received: Array<{ command?: string; options?: unknown }> = [];
   extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: unknown }) => {
     if (message.type !== "request") return;
-    received.push({ command: message.command, options: message.options });
+    received.push({
+      ...(message.command !== undefined ? { command: message.command } : {}),
+      ...(message.options !== undefined ? { options: message.options } : {})
+    });
     const result = message.command === "tabs"
       ? {
           tabs: [{

@@ -1,0 +1,314 @@
+declare module "*/skills/biliscript/scripts/biliscript.mjs" {
+  import type * as http from "node:http";
+
+  export interface BridgeWebSocketPeer {
+    onMessage: ((message: never) => void) | null | undefined;
+    onClose: (() => void) | null | undefined;
+    sendJSON(payload: unknown): void;
+    close(): void;
+  }
+
+  export interface ExpandedFrameTarget {
+    anchorTime: number;
+    targetTime: number;
+  }
+
+  export const SUBTITLE_INLINE_MAX_BYTES: number;
+  export const MCP_SUBTITLE_INLINE_MAX_BYTES: number;
+  export const MCP_SUBTITLE_RANGE_MAX_BYTES: number;
+  export const MCP_SUBTITLE_PREVIEW_SECONDS: number;
+  export const MCP_SUBTITLE_PREVIEW_MAX_BYTES: number;
+  export const MCP_SUBTITLE_BUCKET_SECONDS: number;
+  export const MAX_MCP_FRAMES: number;
+  export const MAX_CLI_FRAMES: number;
+  export const MAX_FRAME_SPAN_SECONDS: number;
+  export const FRAME_DEDUPE_TOLERANCE_SECONDS: number;
+  export const DEFAULT_FRAME_TIMEOUT_MS: number;
+
+  export function connectWebSocket(options: {
+    port?: number;
+    protocol: string;
+    origin?: string;
+    timeoutMs?: number;
+  }): Promise<BridgeWebSocketPeer>;
+
+  export function requestDaemon(
+    command: string,
+    options?: {
+      port?: number;
+      timeoutMs?: number;
+      options?: Record<string, unknown>;
+    }
+  ): Promise<Record<string, unknown>>;
+
+  export function startDaemon(options?: {
+    port?: number;
+    token?: string;
+    frameTimeoutMs?: number;
+    extensionGraceMs?: number;
+  }): Promise<http.Server>;
+
+  export function formatSubtitleClock(seconds: number, withHours?: boolean): string;
+  export function parseTimestampSeconds(value: unknown): number | null;
+  export function expandFrameTargets(
+    times: readonly number[] | undefined,
+    options?: { spanSeconds?: number; dedupeToleranceSeconds?: number }
+  ): ExpandedFrameTarget[];
+
+  export function formatMcpSubtitlePayload(
+    result: Record<string, unknown>,
+    requestOptions?: { from?: number; to?: number },
+    limits?: {
+      maxInlineBytes?: number;
+      maxRangeBytes?: number;
+      previewSeconds?: number;
+      previewMaxBytes?: number;
+      bucketSeconds?: number;
+    }
+  ): Record<string, unknown>;
+
+  export function formatMcpFrameContent(
+    result: Record<string, unknown>,
+    options?: {
+      requestedTimes?: readonly number[];
+      spanSeconds?: number;
+      maxFrames?: number;
+    }
+  ): [
+    { type: "text"; text: string },
+    ...Array<{ type: "image"; data: string; mimeType: string }>
+  ];
+
+  export function applySubtitleSpillover(
+    result: Record<string, unknown>,
+    out?: string,
+    options?: { maxInlineBytes?: number }
+  ): Record<string, unknown>;
+}
+
+declare module "*/scripts/models-dev-upstream-providers.mjs" {
+  export interface UpstreamProviderEntry {
+    preset: string;
+    id: string;
+  }
+
+  export const DEFAULT_SOURCE: string;
+  export const UPSTREAM_PRESET_ORDER: string[];
+  export const UPSTREAM_PROVIDERS: UpstreamProviderEntry[];
+  export function readPresetCatalogProviders(presetsPath?: string): Map<string, string | undefined>;
+}
+
+declare module "*/scripts/build-guards.js" {
+  export type TargetPlatform = "chromium" | "firefox";
+
+  export interface ForbiddenInputViolation {
+    output: string;
+    hits: string[];
+  }
+
+  export interface DualInstanceDiff {
+    unexpected: string[];
+    missing: string[];
+  }
+
+  export const BUILD_TARGET: string;
+  export const BUILD_TARGETS: Readonly<Record<TargetPlatform, string>>;
+
+  export function resolveTargetPlatform(argv?: readonly string[]): TargetPlatform;
+  export function getEsbuildTarget(platform?: string): string;
+  export function getTargetDefine(platform?: string): Record<string, string>;
+  export function createLocalImportGuard(extensionRoot: string): {
+    name: string;
+    setup(build: unknown): void;
+  };
+  export function sourcesFromMap(
+    mapJson: { sources: readonly string[] },
+    mapDir: string,
+    extensionRoot: string
+  ): string[];
+  export function findForbiddenInputs(
+    meta: {
+      outputs?: Record<
+        string,
+        {
+          inputs?: Record<string, unknown>;
+          imports?: Array<{ path?: string; kind?: string; external?: boolean }>;
+        }
+      >;
+    } | null | undefined,
+    options: {
+      seed: string;
+      forbidden: readonly string[];
+      outputExtensions?: readonly string[];
+    }
+  ): ForbiddenInputViolation[];
+  export function diffDualInstanceAllowlist(
+    actualSources: Iterable<string>,
+    allowlistSources: Iterable<string>
+  ): DualInstanceDiff;
+}
+
+declare module "*/scripts/firefox-manifest.js" {
+  export interface FirefoxGeckoSettings {
+    readonly id: string;
+    readonly strict_min_version: string;
+    readonly data_collection_permissions: {
+      readonly required: readonly string[];
+    };
+  }
+
+  export interface DerivedFirefoxManifest {
+    minimum_chrome_version?: string;
+    permissions: string[];
+    optional_permissions?: string[];
+    host_permissions: string[];
+    optional_host_permissions?: string[];
+    background: {
+      service_worker?: string;
+      scripts: string[];
+      type: string;
+    };
+    content_scripts: Array<{
+      matches: string[];
+      js?: string[];
+      css?: string[];
+      [key: string]: unknown;
+    }>;
+    web_accessible_resources?: Array<{
+      resources: string[];
+      matches: string[];
+      [key: string]: unknown;
+    }>;
+    browser_specific_settings: {
+      gecko: {
+        id: string;
+        strict_min_version: string;
+        data_collection_permissions: {
+          required: string[];
+        };
+        [key: string]: unknown;
+      };
+      gecko_android?: unknown;
+      [key: string]: unknown;
+    };
+    content_security_policy: {
+      extension_pages: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  }
+
+  export interface PresetHostSource {
+    id?: string;
+    baseUrl?: string;
+    protocolBaseUrls?: Record<string, string>;
+  }
+
+  export const FIREFOX_GECKO_SETTINGS: FirefoxGeckoSettings;
+  export const FIREFOX_EXTENSION_PAGES_CSP: string;
+  export const LIVE_MATCH_PATTERN: string;
+  export function toOfficialHttpsHostPattern(rawUrl: unknown): string | null;
+  export function extractOfficialHttpsHostPermissions(
+    presets?: readonly PresetHostSource[],
+    asrPresets?: readonly PresetHostSource[]
+  ): string[];
+  export function loadExtensionPresets(presetsPath?: string): {
+    presets: PresetHostSource[];
+    asrPresets: PresetHostSource[];
+  };
+  export function deriveFirefoxManifest(
+    chromiumManifest: Record<string, unknown>,
+    options?: {
+      presets?: readonly PresetHostSource[];
+      asrPresets?: readonly PresetHostSource[];
+    }
+  ): DerivedFirefoxManifest;
+}
+
+declare module "*/scripts/check-no-comments.mjs" {
+  export interface ScannedComment {
+    type: string;
+    start: number;
+    end: number;
+    startLine: number;
+    endLine: number;
+    text: string;
+    standalone: boolean;
+  }
+
+  export interface CommentViolation {
+    file: string;
+    line: number;
+    text: string;
+    preview: string;
+  }
+
+  export const EXCLUDED_DIRS: Set<string>;
+  export const EXCLUDED_PREFIXES: string[];
+  export const EXCLUDED_FILES: Set<string>;
+  export const RATCHET_EXEMPT_FILES: Set<string>;
+  export const RATCHET_EXEMPT_PREFIXES: string[];
+
+  export function scanComments(src: string): ScannedComment[];
+  export function scanCssComments(src: string): ScannedComment[];
+  export function scanHtmlComments(src: string, options?: { scanEmbedded?: boolean }): ScannedComment[];
+  export function scanSvgComments(src: string): ScannedComment[];
+  export function scanPythonComments(src: string): ScannedComment[];
+  export function isAllowedDirective(comment: Partial<ScannedComment> & { type: string; text: string }): boolean;
+  export function isRatchetExempt(
+    relPath: string,
+    exemptFiles?: Set<string>,
+    exemptPrefixes?: readonly string[]
+  ): boolean;
+  export function checkNoComments(
+    rootDir?: string,
+    options?: {
+      exemptFiles?: Set<string>;
+      exemptPrefixes?: readonly string[];
+    }
+  ): {
+    filesChecked: number;
+    violations: CommentViolation[];
+  };
+}
+
+declare module "*/scripts/vendor-d3-slim.mjs" {
+  export interface D3SlimTransition {
+    duration(value: number): D3SlimTransition;
+    style(name: string, value: string, priority?: string): D3SlimTransition;
+    attr(name: string, value: string): D3SlimTransition;
+    text(value: string): D3SlimTransition;
+    html(value: string): D3SlimTransition;
+    remove(): D3SlimTransition;
+    selection(): D3SlimSelection;
+    [method: string]: unknown;
+  }
+
+  export interface D3SlimSelection {
+    transition(name?: unknown): D3SlimTransition;
+    interrupt(): never;
+    style(name: string, value?: string, priority?: string): unknown;
+    attr(name: string, value?: string): unknown;
+    text(value?: string): unknown;
+    html(value?: string): unknown;
+    remove(): unknown;
+  }
+
+  export function select(node: Element | string): D3SlimSelection;
+}
+
+declare module "*/scripts/vendor-mermaid-slim.mjs" {
+  export interface MermaidTransitionCall {
+    source: string;
+    line: number;
+    methods: string[];
+  }
+
+  export function auditMermaidTransitionCalls(
+    rawSource: string,
+    sourceLabel?: string
+  ): {
+    calls: MermaidTransitionCall[];
+    violations: string[];
+  };
+}

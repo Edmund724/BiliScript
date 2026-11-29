@@ -215,7 +215,7 @@ describe("LiveChatController", () => {
     });
 
     const controller = createLiveChatController({
-      onStateChange: overrides.onStateChange,
+      ...(overrides.onStateChange !== undefined ? { onStateChange: overrides.onStateChange } : {}),
       showNotice,
       connectPort,
       sendRuntimeMessage: makeRuntimeSender(sendRuntimeMessage),
@@ -225,10 +225,10 @@ describe("LiveChatController", () => {
       onTranscript: (ev) => {
         receivedTranscripts.push(ev);
       },
-      getVideoElement: overrides.getVideoElement,
-      getVideoContext: overrides.getVideoContext,
-      executeTool: overrides.executeTool,
-      subscribeVideoContextChanges: overrides.subscribeVideoContextChanges
+      ...(overrides.getVideoElement !== undefined ? { getVideoElement: overrides.getVideoElement } : {}),
+      ...(overrides.getVideoContext !== undefined ? { getVideoContext: overrides.getVideoContext } : {}),
+      ...(overrides.executeTool !== undefined ? { executeTool: overrides.executeTool } : {}),
+      ...(overrides.subscribeVideoContextChanges !== undefined ? { subscribeVideoContextChanges: overrides.subscribeVideoContextChanges } : {})
     });
 
     return {
@@ -1132,12 +1132,12 @@ describe("LiveChatController video context and page tools", () => {
         videoCapture = new FakeVideoCapture(options);
         return videoCapture;
       },
-      getVideoContext: overrides.getVideoContext,
-      executeTool: overrides.executeTool,
-      subscribeVideoContextChanges: overrides.subscribeVideoContextChanges,
-      onVideoContextSwitch: overrides.onVideoContextSwitch,
-      videoBackendTaskManager: overrides.videoBackendTaskManager,
-      persistTextToolRecord: overrides.persistTextToolRecord
+      ...(overrides.getVideoContext !== undefined ? { getVideoContext: overrides.getVideoContext } : {}),
+      ...(overrides.executeTool !== undefined ? { executeTool: overrides.executeTool } : {}),
+      ...(overrides.subscribeVideoContextChanges !== undefined ? { subscribeVideoContextChanges: overrides.subscribeVideoContextChanges } : {}),
+      ...(overrides.onVideoContextSwitch !== undefined ? { onVideoContextSwitch: overrides.onVideoContextSwitch } : {}),
+      ...(overrides.videoBackendTaskManager !== undefined ? { videoBackendTaskManager: overrides.videoBackendTaskManager } : {}),
+      ...(overrides.persistTextToolRecord !== undefined ? { persistTextToolRecord: overrides.persistTextToolRecord } : {})
     });
     return {
       controller,

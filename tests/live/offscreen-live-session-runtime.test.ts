@@ -104,7 +104,7 @@ class FakeWireAdapter implements LiveWireProtocolAdapter {
     };
     if (msg.type === "ready") {
       callbacks.completeHandshake({
-        sessionId: msg.sessionId,
+        ...(msg.sessionId !== undefined ? { sessionId: msg.sessionId } : {}),
         emitSessionAttached: Boolean(msg.sessionId)
       });
     }

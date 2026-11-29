@@ -114,7 +114,7 @@ class FakeCaptureAudioContext implements PageAudioContextLike {
 
     const core = createPcmCaptureCore({
       sampleRate: this.sampleRate,
-      initialConfig,
+      ...(initialConfig !== undefined ? { initialConfig } : {}),
       onVadChange: (active) => postToMain({ type: "vad", active }),
       onSpeechHeartbeat: () => postToMain({ type: "speech" }),
       onPcmBatch: (pcmBuffer, hadSpeech) => postToMain({ type: "pcm", pcmBuffer, hadSpeech })

@@ -17,12 +17,11 @@ type ChatRuntime = ReturnType<typeof createChatRuntime>;
 interface TestDeps extends CreateChatRuntimeDeps {
   ports: TestPort[];
   store: MockedMethods<CreateChatRuntimeDeps["store"]>;
-  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
-    messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
-    inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
-    onTurnFailedRestoreDraft?: CreateChatRuntimeDeps["ui"]["onTurnFailedRestoreDraft"];
-    onSetupRequired?: CreateChatRuntimeDeps["ui"]["onSetupRequired"];
-  };
+  ui: Omit<MockedMethods<CreateChatRuntimeDeps["ui"]>, "messagesNotice" | "inputNotice" | "onTurnFailedRestoreDraft" | "onSetupRequired"> &
+    Pick<CreateChatRuntimeDeps["ui"], "onTurnFailedRestoreDraft" | "onSetupRequired"> & {
+      messagesNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["messagesNotice"]>;
+      inputNotice: MockedMethods<CreateChatRuntimeDeps["ui"]["inputNotice"]>;
+    };
   ensureCurrentContextForSend: Mock<CreateChatRuntimeDeps["ensureCurrentContextForSend"]>;
   connectPort: Mock<CreateChatRuntimeDeps["connectPort"]>;
 }

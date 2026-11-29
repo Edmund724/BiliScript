@@ -326,8 +326,9 @@ describe("resolveWebSearchRuntime 联网搜索运行时解析", () => {
       runtime: stubRuntime({ ...CHAIN_OK, maxToolCalls: 0 })
     });
     await expect(resolveWebSearchRuntime()).resolves.toMatchObject({ runtime: { maxToolCalls: 5 } });
+    const { maxToolCalls: _omitted, ...chainWithoutMaxToolCalls } = CHAIN_OK;
     vi.stubGlobal("chrome", {
-      runtime: stubRuntime({ ...CHAIN_OK, maxToolCalls: undefined })
+      runtime: stubRuntime(chainWithoutMaxToolCalls)
     });
     await expect(resolveWebSearchRuntime()).resolves.toMatchObject({ runtime: { maxToolCalls: 5 } });
   });

@@ -115,7 +115,15 @@ export function channelHarness(channel: Channel): ChannelHarness {
           model,
           messages: MESSAGES,
           stream,
-          thinkingWire: planThinkingWire({ protocol: "openai", model, presetId, baseUrl: resolvedBaseUrl, level, stream, probe: false }),
+          thinkingWire: planThinkingWire({
+            protocol: "openai",
+            model,
+            ...(presetId !== undefined ? { presetId } : {}),
+            ...(resolvedBaseUrl !== undefined ? { baseUrl: resolvedBaseUrl } : {}),
+            level,
+            stream,
+            probe: false
+          }),
           ...(maxTokens != null ? { maxTokens } : {})
         }) as Record<string, unknown>;
       },
@@ -132,7 +140,15 @@ export function channelHarness(channel: Channel): ChannelHarness {
           model,
           messages: MESSAGES,
           stream,
-          thinkingWire: planThinkingWire({ protocol: "gemini", model, presetId, baseUrl: resolvedBaseUrl, level, stream, probe: false }),
+          thinkingWire: planThinkingWire({
+            protocol: "gemini",
+            model,
+            ...(presetId !== undefined ? { presetId } : {}),
+            ...(resolvedBaseUrl !== undefined ? { baseUrl: resolvedBaseUrl } : {}),
+            level,
+            stream,
+            probe: false
+          }),
           ...(maxTokens != null ? { maxTokens } : {})
         }) as Record<string, unknown>;
       },
@@ -157,7 +173,15 @@ export function channelHarness(channel: Channel): ChannelHarness {
         model,
         messages: MESSAGES,
         stream,
-        thinkingWire: planThinkingWire({ protocol: "anthropic", model, presetId, baseUrl: resolvedBaseUrl, level, stream, probe }),
+        thinkingWire: planThinkingWire({
+          protocol: "anthropic",
+          model,
+          ...(presetId !== undefined ? { presetId } : {}),
+          baseUrl: resolvedBaseUrl,
+          level,
+          stream,
+          probe
+        }),
         ...(maxTokens != null ? { maxTokens } : {})
       }) as Record<string, unknown>;
     },

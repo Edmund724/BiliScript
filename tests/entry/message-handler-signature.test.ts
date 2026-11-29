@@ -384,7 +384,11 @@ describe("createReaderContextPayload 组装映射", () => {
 
   it("includeTimestampInBody 口径：仅显式 false 关闭，缺失按默认 true", () => {
     const build = (settings: Record<string, unknown> | undefined) =>
-      createReaderContextPayload({ clip: {}, settings: settings as Partial<Settings> | undefined, url: "u" });
+      createReaderContextPayload({
+        clip: {},
+        ...(settings !== undefined ? { settings: settings as Partial<Settings> } : {}),
+        url: "u"
+      });
     expect(build(undefined).includeTimestampInBody).toBe(true);
     expect(build({}).includeTimestampInBody).toBe(true);
     expect(build({ includeTimestampInBody: false }).includeTimestampInBody).toBe(false);

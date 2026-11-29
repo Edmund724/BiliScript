@@ -82,8 +82,7 @@ describe("buildExplainMessages", () => {
       selection: "词",
       line: "句子",
       from: 5,
-      body: [],
-      index: undefined
+      body: []
     });
     expect(messages[1].content).toContain("（无可用上下文）");
     expect(messages[1].content).toContain("视频标题：未知");

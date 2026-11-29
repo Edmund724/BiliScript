@@ -18,8 +18,8 @@ function anthropicBody({ baseUrl, presetId, thinkingLevel, probe, ...request }: 
     thinkingWire: planThinkingWire({
       protocol: "anthropic",
       model: request.model,
-      presetId,
-      baseUrl,
+      ...(presetId !== undefined ? { presetId } : {}),
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
       level: thinkingLevel,
       stream: request.stream,
       probe: probe ?? false

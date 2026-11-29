@@ -18,7 +18,7 @@ function readerFromChunks(chunks: Uint8Array[]) {
     read: async (): Promise<{ done: boolean; value?: Uint8Array }> =>
       i < chunks.length
         ? { done: false, value: chunks[i++] }
-        : { done: true, value: undefined },
+        : { done: true },
     cancel: vi.fn(async () => {})
   };
 }

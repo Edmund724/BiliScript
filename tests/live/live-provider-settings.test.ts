@@ -71,7 +71,8 @@ async function mountPanel(overrides: Record<string, BusResponder<BusMessage>> = 
     mountedFamilies: ["live"],
     getEditorMountHost: () => view,
     reportMutationStatus: false,
-    onStatus: (message, isError) => statusLog.push({ message, isError }),
+    onStatus: (message, isError) =>
+      statusLog.push({ message, ...(isError !== undefined ? { isError } : {}) }),
     onMutated: ({ kind, providerId }) => savedLog.push({ kind, providerId })
   });
   await panel.load();

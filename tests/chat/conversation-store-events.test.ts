@@ -30,7 +30,12 @@ function makeConversation(id: string, { contextKey = "", url = URL_A, pageIndex 
     isVideoContext: true,
     createdAt: 1000,
     updatedAt: 1000,
-    contextRef: { bvid: "BV1abc", cid: pageIndex ? String(pageIndex) : "1", url, pageIndex },
+    contextRef: {
+      bvid: "BV1abc",
+      cid: pageIndex ? String(pageIndex) : "1",
+      url,
+      ...(pageIndex !== undefined ? { pageIndex } : {})
+    },
     messages: [
       { role: "user" as const, content: "hi" },
       { role: "assistant" as const, content: "hello" }

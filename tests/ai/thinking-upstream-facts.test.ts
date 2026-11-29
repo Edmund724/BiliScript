@@ -523,7 +523,13 @@ describe("完整性：对指派表命中的模型，结论只来自上游投影�
     ];
     for (const [presetId, baseUrl, model] of cases) {
       for (const level of LEVELS) {
-        const actual = resolveThinkingProfile({ presetId, baseUrl, model, level, stream: STREAM });
+        const actual = resolveThinkingProfile({
+          ...(presetId !== undefined ? { presetId } : {}),
+          baseUrl,
+          model,
+          level,
+          stream: STREAM
+        });
         const expected = outcomeOf(presetId ? handRuleOf(presetId, model) : undefined, level);
         expect(patchShape(actual), `${model} · ${level}`).toBe(expected);
       }

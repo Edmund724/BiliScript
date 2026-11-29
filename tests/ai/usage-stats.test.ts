@@ -33,7 +33,7 @@ describe("learnedCharsPerToken：比例学习", () => {
   it("inputTokens 非有限或 ≤0 → 样本丢弃（0 / 负数 / NaN / Infinity / 缺失）", () => {
     for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, undefined]) {
       resetUsageStatsForTests();
-      noteUsageSample(SCOPE, { payloadChars: 1000, inputTokens: bad as number | undefined });
+      noteUsageSample(SCOPE, { payloadChars: 1000, ...(bad !== undefined ? { inputTokens: bad } : {}) });
       expect(learnedCharsPerToken(SCOPE), `inputTokens=${String(bad)} 应被丢弃`).toBeUndefined();
     }
   });
@@ -41,7 +41,7 @@ describe("learnedCharsPerToken：比例学习", () => {
   it("payloadChars 非有限 → 比值非有限，样本丢弃", () => {
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
       resetUsageStatsForTests();
-      noteUsageSample(SCOPE, { payloadChars: bad as number | undefined, inputTokens: 100 });
+      noteUsageSample(SCOPE, { ...(bad !== undefined ? { payloadChars: bad } : {}), inputTokens: 100 });
       expect(learnedCharsPerToken(SCOPE), `payloadChars=${String(bad)} 应被丢弃`).toBeUndefined();
     }
   });

@@ -11,7 +11,12 @@ let buildModelOptionValue: typeof import("../../extension/shared/selected-provid
 
 function seedProvider(provider: { id: string; presetId?: string; baseUrl?: string }): void {
   chatSessionStateForTests.providers = [
-    { id: provider.id, presetId: provider.presetId, baseUrl: provider.baseUrl, models: ["m1"] }
+    {
+      id: provider.id,
+      ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+      ...(provider.baseUrl !== undefined ? { baseUrl: provider.baseUrl } : {}),
+      models: ["m1"]
+    }
   ];
 }
 

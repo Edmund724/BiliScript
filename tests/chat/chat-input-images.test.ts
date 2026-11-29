@@ -56,10 +56,10 @@ function makeRuntime(overrides: {
   const images = createChatInputImages({
     strip,
     compress,
-    isStreaming: overrides.isStreaming,
+    ...(overrides.isStreaming !== undefined ? { isStreaming: overrides.isStreaming } : {}),
     onReject,
-    onPendingChange: overrides.onPendingChange,
-    focusInput: overrides.focusInput
+    ...(overrides.onPendingChange !== undefined ? { onPendingChange: overrides.onPendingChange } : {}),
+    ...(overrides.focusInput !== undefined ? { focusInput: overrides.focusInput } : {})
   });
   return { images, strip, onReject, compress };
 }

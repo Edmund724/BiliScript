@@ -162,7 +162,7 @@ describe("createDownloadNoteArtifactHandler 后台静默落盘处理器", () => 
     expect(await throwingContains.responsePromise).toEqual({ ok: false, fallbackRequired: true });
 
     const missingDownloadsApi = invokeDownloadHandler(
-      { permissions: { contains: vi.fn(async () => true) }, downloads: undefined },
+      { permissions: { contains: vi.fn(async () => true) } },
       { type: "download-note-artifact", markdown: "# 笔记", fileName: "note.md" }
     );
     expect(await missingDownloadsApi.responsePromise).toEqual({ ok: false, fallbackRequired: true });

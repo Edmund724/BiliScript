@@ -251,10 +251,10 @@ describe("TranslatedTrackSession deepened interface", () => {
       loadTranslator: async () => ({
         resolveProtocolMode: (input) => {
           capturedProtocolInputs.push({
-            selectedSubtitleId: input.selectedSubtitleId,
-            origin: input.origin,
-            kind: input.kind,
-            source: input.source
+            ...(input.selectedSubtitleId !== undefined ? { selectedSubtitleId: input.selectedSubtitleId } : {}),
+            ...(input.origin !== undefined ? { origin: input.origin } : {}),
+            ...(input.kind !== undefined ? { kind: input.kind } : {}),
+            ...(input.source !== undefined ? { source: input.source } : {})
           });
           return resolveSubtitleTranslateProtocolMode(input);
         },

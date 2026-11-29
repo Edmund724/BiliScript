@@ -438,7 +438,7 @@ describe("prepare 前的死标签页残留回收（异常取消 / 后台终止�
       contextsResult: existingDocContexts,
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules,
-      tabsGet
+      ...(tabsGet !== undefined ? { tabsGet } : {})
     });
     bridge = await import("../../extension/asr/offscreen-bridge.bg.js");
     return store;

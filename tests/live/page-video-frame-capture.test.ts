@@ -69,7 +69,12 @@ describe("capturePageVideoFrame", () => {
     } as HTMLVideoElement;
     const drawImage = vi.fn();
     const toBlob = vi.fn((callback: BlobCallback, mime?: string, quality?: number) => {
-      callback(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: mime }));
+      callback(
+        new Blob(
+          [new Uint8Array([0xff, 0xd8, 0xff, 0xd9])],
+          mime !== undefined ? { type: mime } : {}
+        )
+      );
       expect(quality).toBe(0.72);
     });
     const canvas = {

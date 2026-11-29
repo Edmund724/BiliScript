@@ -84,13 +84,16 @@ describe("planSearchPresetsAutoActivation 决策", () => {
     const applied = first.providersToAdd.map((record) => ({ ...record }));
 
     const second = planSearchPresetsAutoActivation(
-      { searchPresetsAutoActivated: true, activeSearchProviderId: first.activeSearchProviderId },
+      {
+        searchPresetsAutoActivated: true,
+        ...(first.activeSearchProviderId !== undefined ? { activeSearchProviderId: first.activeSearchProviderId } : {})
+      },
       applied
     );
     expect(second).toEqual({ providersToAdd: [], shouldWriteFlag: false });
 
     const retryWithoutFlag = planSearchPresetsAutoActivation(
-      { activeSearchProviderId: first.activeSearchProviderId },
+      first.activeSearchProviderId !== undefined ? { activeSearchProviderId: first.activeSearchProviderId } : {},
       applied
     );
     expect(retryWithoutFlag.providersToAdd).toEqual([]);

@@ -70,9 +70,9 @@ describe("LiveChatController AI volume", () => {
     const port = new FakePort();
     const controller = createLiveChatController({
       initialVolume: 0.6,
-      initialSpeed: options.initialSpeed,
-      onServerOutputConfigured: options.onServerOutputConfigured,
-      onAiSpeakingChange: options.onAiSpeakingChange,
+      ...(options.initialSpeed !== undefined ? { initialSpeed: options.initialSpeed } : {}),
+      ...(options.onServerOutputConfigured !== undefined ? { onServerOutputConfigured: options.onServerOutputConfigured } : {}),
+      ...(options.onAiSpeakingChange !== undefined ? { onAiSpeakingChange: options.onAiSpeakingChange } : {}),
       connectPort: () => port,
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender((message) =>
@@ -234,7 +234,7 @@ describe("LiveChatController voice priority and ducking", () => {
         };
       },
       startVideoCapture: () => ({ stop: () => {}, configure: () => {} }),
-      videoBackendTaskManager: options.videoBackendTaskManager
+      ...(options.videoBackendTaskManager !== undefined ? { videoBackendTaskManager: options.videoBackendTaskManager } : {})
     });
 
     await controller.start();

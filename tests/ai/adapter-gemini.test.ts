@@ -64,8 +64,8 @@ function geminiBody({ baseUrl, presetId, thinkingLevel, probe, ...request }: Gem
     thinkingWire: planThinkingWire({
       protocol: "gemini",
       model: request.model,
-      presetId,
-      baseUrl,
+      ...(presetId !== undefined ? { presetId } : {}),
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
       level: thinkingLevel,
       stream: request.stream,
       probe: probe ?? false
@@ -457,7 +457,7 @@ describe("geminiAdapter: thinking 档位 × 模型家族表驱动用例", () => 
   const MATRIX: Array<{
     model: string;
     level: string | undefined;
-    expectedConfig?: Record<string, unknown>;
+    expectedConfig: Record<string, unknown> | undefined;
   }> = [
     { model: "gemini-3-flash-preview", level: "off", expectedConfig: { thinkingLevel: "MINIMAL", includeThoughts: false } },
     { model: "gemini-3-flash-preview", level: "minimal", expectedConfig: { thinkingLevel: "MINIMAL", includeThoughts: true } },

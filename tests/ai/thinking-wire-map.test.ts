@@ -178,7 +178,7 @@ describe("anthropic 行：Messages 通道的写法", () => {
     expect(anthropicWire({ vocabulary: reasoningEffort("high"), platformId: "ollama" }).fields).toEqual({
       output_config: { effort: "high" }
     });
-    expect(anthropicWire({ vocabulary: reasoningEffort("high"), platformId: undefined }).fields).toEqual({
+    expect(anthropicWire({ vocabulary: reasoningEffort("high") }).fields).toEqual({
       output_config: { effort: "high" }
     });
   });
@@ -338,7 +338,7 @@ describe("off 出口表（thinking-wire-protocol-split 02）：逐格可审，�
       }
     }
     expect(anthropicWire({ vocabulary: reasoningEffort("none") }).fields).toEqual({ thinking: { type: "disabled" } });
-    expect(anthropicWire({ vocabulary: enableThinking(false), platformId: undefined }).fields).toEqual({
+    expect(anthropicWire({ vocabulary: enableThinking(false) }).fields).toEqual({
       thinking: { type: "disabled" }
     });
   });
@@ -413,7 +413,7 @@ describe("档位出口表（thinking-wire-protocol-split 01）：逐格可审，
               : { output_config: { effort: "high" } };
       expect(out.fields, `${platform} kind=${cell.kind}${cell.owner ? ` owner=${cell.owner}` : ""}`).toEqual(expected);
     }
-    expect(anthropicWire({ vocabulary: reasoningEffort("high"), platformId: undefined }).fields).toEqual({
+    expect(anthropicWire({ vocabulary: reasoningEffort("high") }).fields).toEqual({
       output_config: { effort: "high" }
     });
     expect(anthropicWire({ vocabulary: reasoningEffort("high"), platformId: "未登记的平台" }).fields).toEqual({
@@ -513,7 +513,7 @@ describe("开词出口表（MESSAGES_ON_EXIT）：逐格可审，纯查表分派
         ).toEqual({ output_config: { effort: "high" }, ...expected });
       }
     }
-    expect(anthropicWire({ vocabulary: enableThinking(true), platformId: undefined }).fields).toEqual({
+    expect(anthropicWire({ vocabulary: enableThinking(true) }).fields).toEqual({
       thinking: { type: "enabled" }
     });
   });

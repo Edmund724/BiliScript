@@ -187,7 +187,7 @@ describe("无 URL 参数同步页面的刷新恢复", () => {
     }> = [];
     vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
       if (type === "pagehide" && listener) {
-        listeners.push({ listener, options });
+        listeners.push({ listener, ...(options !== undefined ? { options } : {}) });
       }
       return nativeAdd(type, listener as EventListenerOrEventListenerObject, options);
     });

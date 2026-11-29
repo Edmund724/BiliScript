@@ -115,7 +115,7 @@ describe("成本护栏数字两链同源", () => {
         forceRefresh: true
       },
       {
-        chatCompletion: chatCompletion as unknown as NonNullable<Parameters<typeof runOverviewAnalysis>[1]>["chatCompletion"],
+        chatCompletion: chatCompletion as unknown as NonNullable<NonNullable<Parameters<typeof runOverviewAnalysis>[1]>["chatCompletion"]>,
         askCostGuard: askOverviewGuard
       }
     );

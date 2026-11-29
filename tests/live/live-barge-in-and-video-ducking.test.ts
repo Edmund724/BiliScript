@@ -122,7 +122,11 @@ class SpyGainNode implements PageAudioGainNodeLike {
   }
 
   connect(destination: unknown, outputIndex?: number, inputIndex?: number): void {
-    this.connections.push({ destination, outputIndex, inputIndex });
+    this.connections.push({
+      destination,
+      ...(outputIndex !== undefined ? { outputIndex } : {}),
+      ...(inputIndex !== undefined ? { inputIndex } : {})
+    });
   }
 
   disconnect(): void {
@@ -137,7 +141,11 @@ class SpySourceNode implements PageAudioSourceNodeLike {
   constructor(readonly streamKind: "mic" | "video" | "unknown") {}
 
   connect(destination: unknown, outputIndex?: number, inputIndex?: number): void {
-    this.connections.push({ destination, outputIndex, inputIndex });
+    this.connections.push({
+      destination,
+      ...(outputIndex !== undefined ? { outputIndex } : {}),
+      ...(inputIndex !== undefined ? { inputIndex } : {})
+    });
   }
 
   disconnect(): void {
@@ -199,7 +207,7 @@ class SpyCaptureAudioContext implements PageAudioContextLike {
 
     const core = createPcmCaptureCore({
       sampleRate: this.sampleRate,
-      initialConfig,
+      ...(initialConfig !== undefined ? { initialConfig } : {}),
       onVadChange: (active) => postToMain({ type: "vad", active }),
       onBargeInChange: (active) => postToMain({ type: "barge_in", active }),
       onSpeechHeartbeat: () => postToMain({ type: "speech" }),
@@ -231,7 +239,11 @@ class SpyCaptureAudioContext implements PageAudioContextLike {
       port,
       connections,
       connect: (destination: unknown, outputIndex?: number, inputIndex?: number) => {
-        connections.push({ destination, outputIndex, inputIndex });
+        connections.push({
+          destination,
+          ...(outputIndex !== undefined ? { outputIndex } : {}),
+          ...(inputIndex !== undefined ? { inputIndex } : {})
+        });
       },
       disconnect: () => {}
     };

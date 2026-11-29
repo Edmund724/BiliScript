@@ -395,7 +395,10 @@ describe("MCP stdio 协议栈端到端", () => {
 
     extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
       if (message.type !== "request") return;
-      receivedRequests.push({ command: message.command, options: message.options });
+      receivedRequests.push({
+        ...(message.command !== undefined ? { command: message.command } : {}),
+        ...(message.options !== undefined ? { options: message.options } : {})
+      });
       const bvid = String(message.options?.bvid || "");
       const from = Number(message.options?.from ?? 0);
       const to = Number(message.options?.to ?? Number.POSITIVE_INFINITY);
@@ -509,7 +512,10 @@ describe("MCP stdio 协议栈端到端", () => {
     receivedRequests.length = 0;
     extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
       if (message.type !== "request" || message.command !== "frame") return;
-      receivedRequests.push({ command: message.command, options: message.options });
+      receivedRequests.push({
+        ...(message.command !== undefined ? { command: message.command } : {}),
+        ...(message.options !== undefined ? { options: message.options } : {})
+      });
       const bvid = String(message.options?.bvid || "BV1frame00000");
       const rawTimes = message.options?.times as number[] | undefined;
       const targetTime = message.options?.targetTime as number | undefined;

@@ -245,7 +245,14 @@ describe("off 出口逐格 golden（thinking-wire-protocol-split 02）：表键�
 
   for (const [platform, rep] of Object.entries(OFF_CELL_REPRESENTATIVES)) {
     it(`${platform}（${rep.note}）：off → 整 body 逐字节`, () => {
-      expect(HARNESS.bodyAt({ presetId: rep.presetId, baseUrl: rep.baseUrl, model: rep.model, level: "off" })).toEqual(
+      expect(
+        HARNESS.bodyAt({
+          presetId: rep.presetId,
+          ...(rep.baseUrl !== undefined ? { baseUrl: rep.baseUrl } : {}),
+          model: rep.model,
+          level: "off"
+        })
+      ).toEqual(
         HARNESS.expectedBody(rep.model, rep.expect)
       );
     });
@@ -393,7 +400,12 @@ describe("档位出口逐格 golden（thinking-wire-protocol-split 01）：表�
   for (const [platform, rep] of Object.entries(TIER_CELL_REPRESENTATIVES)) {
     it(`${platform}（${rep.note}）：${rep.level} → 整 body 逐字节`, () => {
       expect(
-        HARNESS.bodyAt({ presetId: rep.presetId, baseUrl: rep.baseUrl, model: rep.model, level: rep.level })
+        HARNESS.bodyAt({
+          presetId: rep.presetId,
+          ...(rep.baseUrl !== undefined ? { baseUrl: rep.baseUrl } : {}),
+          model: rep.model,
+          level: rep.level
+        })
       ).toEqual(HARNESS.expectedBody(rep.model, rep.expect));
     });
   }

@@ -3,11 +3,19 @@ import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
 import type { AsrFailureInput, AsrFailureKind, AsrFailureSource } from "../../extension/asr/failure-kind.js";
 
 function platform(status: number | null | undefined, body?: string | null, baseUrl?: unknown): AsrFailureInput {
-  return { source: "platform", status, body, provider: baseUrl === undefined ? null : { baseUrl } };
+  return {
+    source: "platform",
+    ...(status !== undefined ? { status } : {}),
+    ...(body !== undefined ? { body } : {}),
+    provider: baseUrl === undefined ? null : { baseUrl }
+  };
 }
 
 function media(message?: string | null): AsrFailureInput {
-  return { source: "media", status: undefined, body: message };
+  return {
+    source: "media",
+    ...(message !== undefined ? { body: message } : {})
+  };
 }
 
 const SHAPES = {
@@ -404,13 +412,13 @@ describe("输入容错：非法 status", () => {
   it("body 为 null / undefined / 数字不抛错", () => {
     expect(classifyAsrFailure(platform(401, null))).toBe("asr-auth");
     expect(classifyAsrFailure(platform(undefined, null))).toBe("asr-unknown");
-    expect(classifyAsrFailure({ source: "platform", status: undefined, body: 123 as unknown as string })).toBe(
+    expect(classifyAsrFailure({ source: "platform", body: 123 as unknown as string })).toBe(
       "asr-unknown"
     );
   });
 
   it("provider 为 null / undefined 不抛错", () => {
     expect(classifyAsrFailure({ source: "platform", status: 429, provider: null })).toBe("asr-quota");
-    expect(classifyAsrFailure({ source: "platform", status: 429, provider: undefined })).toBe("asr-quota");
+    expect(classifyAsrFailure({ source: "platform", status: 429 })).toBe("asr-quota");
   });
 });

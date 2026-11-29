@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true
+  },
+  "include": [
+    "extension/**/*.ts",
+    "extension/**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "dist-firefox",
+    "tests",
+    "eval",
+    "extension/entry/content-resident.iife.js",
+    "extension/entry/chunks/**/*.js",
+    "extension/entry/theme-init.js"
+  ]
+}
