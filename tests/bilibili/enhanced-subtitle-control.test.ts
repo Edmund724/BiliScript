@@ -56,7 +56,7 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
 
   afterEach(async () => {
     const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
-    mod.stopEnhancedSubtitleControl();
+    mod.disposeEnhancedSubtitleControl();
     const interpret = await import("../../extension/live/player-interpret.js");
     interpret.disposePlayerInterpret();
     vi.useRealTimers();
@@ -139,5 +139,37 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
       rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
     ).toBeNull();
     expect(lateNative.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+  });
+
+  it("异步读取存储期间调用 stop/dispose 不会在旧回调落地后误启动，且彻底释放容器观察器", async () => {
+    const pending: { resolve?: (value: Record<string, unknown>) => void } = {};
+    vi.spyOn(chrome.storage.sync, "get").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          pending.resolve = resolve;
+        }) as unknown as Promise<Record<string, unknown>>
+    );
+
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    const { biliHostAdapter } = await import("../../extension/bilibili/host-adapter.js");
+
+    mod.initEnhancedSubtitleControl();
+    mod.disposeEnhancedSubtitleControl();
+
+    pending.resolve?.({ enableEnhancedPlayerSubtitles: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(biliHostAdapter.getActiveObserverCount()).toBe(0);
+    expect(biliHostAdapter.getSubscriberCount()).toBe(0);
+
+    createBiliControlBarDom({ withNativeSubtitle: true });
+    mod.initEnhancedSubtitleControl();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(biliHostAdapter.getActiveObserverCount()).toBe(1);
+
+    mod.disposeEnhancedSubtitleControl();
+    expect(biliHostAdapter.getActiveObserverCount()).toBe(0);
+    expect(biliHostAdapter.getSubscriberCount()).toBe(0);
   });
 });

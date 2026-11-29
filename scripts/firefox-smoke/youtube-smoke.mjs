@@ -351,8 +351,8 @@ async function startMockYoutubeProxy() {
       const lang = parsedUrl.searchParams.get("lang") || "";
       const pot = parsedUrl.searchParams.get("pot") || "";
       const fmt = parsedUrl.searchParams.get("fmt") || "";
-      const isProbe = parsedUrl.searchParams.get("probe") === "1";
-      if (!isProbe) {
+      const isInitialProbe = parsedUrl.searchParams.get("probe") === "1" && fmt !== "json3";
+      if (!isInitialProbe) {
         timedtextHits.push({ lang, pot, fmt });
       }
       if (lang === "en") {
@@ -920,11 +920,21 @@ export async function runYoutubeSmoke({
         const select = document.getElementById("biliscript-reading-subtitle-select");
         if (!v || !v.classList.contains("open") || v.getAttribute("data-biliscript-reader-ready") !== "1") return null;
         if (!list || !(list.textContent || "").includes("Firefox YouTube 冒烟中文主轨第一句")) return null;
-        const optionTexts = select ? Array.from(select.options).map((o) => o.textContent || "") : [];
+        const options = select
+          ? Array.from(select.options).map((o) => ({
+              text: o.textContent || "",
+              id: o.dataset.id || "",
+              group: o.dataset.group || ""
+            }))
+          : [];
+        const nativeOptionCount = options.filter((o) => !o.id.startsWith("yt-tlang-")).length;
+        const tlangOptionCount = options.filter((o) => o.id.startsWith("yt-tlang-") && o.group === "自动翻译").length;
         return {
           meta,
-          optionCount: optionTexts.length,
-          optionTexts
+          optionCount: options.length,
+          nativeOptionCount,
+          tlangOptionCount,
+          optionTexts: options.map((o) => o.text)
         };
         `,
         [],
@@ -933,7 +943,9 @@ export async function runYoutubeSmoke({
       )
     );
     const timedtextHitsAfterOpen = proxy.getTimedtextHits();
-    const potObserved = timedtextHitsAfterOpen.some((hit) => hit.lang === "zh-Hans" && hit.pot === "fx-smoke-pot");
+    const potObserved = timedtextHitsAfterOpen.some(
+      (hit) => hit.lang === "zh-Hans" && hit.pot === "fx-smoke-pot" && hit.fmt === "json3"
+    );
 
     record(
       "fx-youtube-main-world-snapshot-and-xray",
@@ -945,7 +957,9 @@ export async function runYoutubeSmoke({
         darkThemeSync &&
         mainWorldProbe?.ok &&
         readerOpenState?.meta.includes("作者：SmokeChannel") &&
-        readerOpenState.optionCount === 2 &&
+        readerOpenState.nativeOptionCount === 2 &&
+        readerOpenState.tlangOptionCount === 12 &&
+        readerOpenState.optionCount === 14 &&
         potObserved
       ),
       { buttonState, darkThemeSync, mainWorldProbe, readerOpenState, timedtextHitsAfterOpen }

@@ -40,6 +40,8 @@ interface SubtitleHostBinding {
 
 let isRunning = false;
 let featureInitialized = false;
+let initGeneration = 0;
+let storageUnwatch: (() => void) | null = null;
 let runtimeScope: DisposableContext | null = null;
 let fullscreenTimer = 0;
 let rAFScheduled = false;
@@ -364,6 +366,7 @@ export function startEnhancedSubtitleControl(): void {
 }
 
 export function stopEnhancedSubtitleControl(): void {
+  initGeneration += 1;
   if (!isRunning) {
     return;
   }
@@ -390,15 +393,24 @@ export function stopEnhancedSubtitleControl(): void {
   }
 }
 
+export function disposeEnhancedSubtitleControl(): void {
+  stopEnhancedSubtitleControl();
+  storageUnwatch?.();
+  storageUnwatch = null;
+  featureInitialized = false;
+}
+
 export function initEnhancedSubtitleControl(): void {
   if (featureInitialized || !getSiteCapabilities(state.clip.site).supportsEnhancedPlayerSubtitles) {
     return;
   }
   featureInitialized = true;
-  watchStorageKeys(
+  const generation = ++initGeneration;
+  storageUnwatch = watchStorageKeys(
     (changes) => {
       const change = changes["enableEnhancedPlayerSubtitles"];
       if (!change) return;
+      initGeneration += 1;
       const enabled =
         change.newValue === undefined
           ? DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles
@@ -416,6 +428,9 @@ export function initEnhancedSubtitleControl(): void {
   void (async () => {
     try {
       const data = await chrome.storage?.sync?.get?.("enableEnhancedPlayerSubtitles");
+      if (generation !== initGeneration) {
+        return;
+      }
       const raw = (data as { enableEnhancedPlayerSubtitles?: unknown } | undefined)
         ?.enableEnhancedPlayerSubtitles;
       const enabled =
@@ -425,6 +440,9 @@ export function initEnhancedSubtitleControl(): void {
         startEnhancedSubtitleControl();
       }
     } catch {
+      if (generation !== initGeneration) {
+        return;
+      }
       if (DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles) {
         startEnhancedSubtitleControl();
       }

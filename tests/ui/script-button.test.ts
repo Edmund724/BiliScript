@@ -40,8 +40,14 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 
-afterEach(() => {
-  loadedScriptButton?.removeScriptButton();
+afterEach(async () => {
+  if (loadedScriptButton) {
+    loadedScriptButton.removeScriptButton();
+    const { disposeEnhancedSubtitleControl } = await import(
+      "../../extension/bilibili/enhanced-subtitle-control.js"
+    );
+    disposeEnhancedSubtitleControl();
+  }
   loadedScriptButton = null;
   document.body.innerHTML = "";
   vi.restoreAllMocks();
