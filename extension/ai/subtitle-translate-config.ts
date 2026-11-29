@@ -495,8 +495,11 @@ export async function resolveSubtitleTranslateProvider(
   }
 
   const resp = await sendRuntimeMessage({ type: "resolve-subtitle-translate-provider" });
-  if (!resp?.ok || !resp.provider) {
+  if (!resp?.ok) {
     throw new Error(String(resp?.error || "解析字幕翻译平台配置失败"));
+  }
+  if (!resp.provider) {
+    throw new Error("解析字幕翻译平台配置失败");
   }
   const provider = resp.provider;
   if (isChromeTranslatorProvider(provider)) {

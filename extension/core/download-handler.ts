@@ -84,7 +84,7 @@ export function createDownloadNoteArtifactHandler(
       return "answered";
     }
     withOkResponse(
-      (async () => {
+      (async (): Promise<BackgroundResponseOf<"download-note-artifact">> => {
         const permissionsApi = host.permissions;
         if (typeof permissionsApi?.contains !== "function") {
           return { ok: false, fallbackRequired: true };

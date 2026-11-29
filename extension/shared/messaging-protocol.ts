@@ -53,51 +53,45 @@ export type ReaderEnterMessage = {
   overview?: ReaderEnterOverviewPayload;
 };
 
-export type ReaderEnterResponse = { ok: boolean; error?: string };
+export type ReaderEnterResponse = { ok: true } | { ok: false; error?: string };
 
 export type ReaderCloseMessage = {
   type: "reader-close";
 };
 
-export type ReaderCloseResponse = { ok: boolean; error?: string };
+export type ReaderCloseResponse = { ok: true } | { ok: false; error?: string };
 
 export type ReaderToggleMessage = {
   type: "reader-toggle";
   readerUrl?: string;
 };
 
-export type ReaderToggleResponse = { ok: boolean; open?: boolean; error?: string };
+export type ReaderToggleResponse = { ok: true; open: boolean } | { ok: false; error?: string };
 
 export type ReaderRestoreMessage = {
   type: "reader-restore";
   readerUrl?: string;
 };
 
-export type ReaderRestoreResponse = { ok: boolean; error?: string };
+export type ReaderRestoreResponse = { ok: true } | { ok: false; error?: string };
 
 export type LiveSessionTakeoverMessage = {
   type: "live-session-takeover";
 };
-export type LiveSessionTakeoverResponse = { ok: boolean };
+export type LiveSessionTakeoverResponse = { ok: true } | { ok: false };
 
 export type AgentBridgeSnapshotMessage = { type: "agent-bridge-snapshot" };
-export type AgentBridgeSnapshotResponse = {
-  ok: boolean;
-  snapshot?: Omit<AgentBridgeTabSnapshot, "tabId">;
-  error?: string;
-};
+export type AgentBridgeSnapshotResponse =
+  | { ok: true; snapshot: Omit<AgentBridgeTabSnapshot, "tabId"> }
+  | { ok: false; error?: string };
 export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles" };
-export type AgentBridgeSubtitlesResponse = {
-  ok: boolean;
-  result?: AgentBridgeContentSubtitlesResult;
-  error?: string;
-};
+export type AgentBridgeSubtitlesResponse =
+  | { ok: true; result: AgentBridgeContentSubtitlesResult }
+  | { ok: false; error?: string };
 export type AgentBridgeCommentsMessage = { type: "agent-bridge-comments" };
-export type AgentBridgeCommentsResponse = {
-  ok: boolean;
-  result?: AgentBridgeContentCommentsResult;
-  error?: string;
-};
+export type AgentBridgeCommentsResponse =
+  | { ok: true; result: AgentBridgeContentCommentsResult }
+  | { ok: false; error?: string };
 export type AgentBridgeFrameMessage = {
   type: "agent-bridge-frame";
   bvid: string;
@@ -106,11 +100,9 @@ export type AgentBridgeFrameMessage = {
   times?: number[];
   spanSeconds?: number;
 };
-export type AgentBridgeFrameResponse = {
-  ok: boolean;
-  result?: AgentBridgeFramesResult;
-  error?: string;
-};
+export type AgentBridgeFrameResponse =
+  | { ok: true; result: AgentBridgeFramesResult }
+  | { ok: false; error?: string };
 
 export type ContentScriptMessage =
   | ReaderEnterMessage
@@ -126,24 +118,28 @@ export type ContentScriptMessage =
 export type ContentScriptMessageType = ContentScriptMessage["type"];
 
 export type GetSettingsMessage = { type: "get-settings" };
-export type GetSettingsResponse = {
-  ok: boolean;
-  settings?: Settings;
-  error?: string;
-};
+export type GetSettingsResponse =
+  | { ok: true; settings: Settings }
+  | { ok: false; error?: string };
 export type SaveSettingsMessage = { type: "save-settings"; settings?: unknown };
-export type SaveSettingsResponse = { ok: boolean; error?: string };
+export type SaveSettingsResponse = { ok: true } | { ok: false; error?: string };
 export type AgentBridgeStatusMessage = { type: "agent-bridge-status" };
-export type AgentBridgeStatusResponse = { ok: boolean; connected?: boolean; error?: string };
+export type AgentBridgeStatusResponse =
+  | { ok: true; connected: boolean }
+  | { ok: false; error?: string };
 export type AgentBridgeConnectMessage = { type: "agent-bridge-connect" };
-export type AgentBridgeConnectResponse = { ok: boolean; connected?: boolean; error?: string };
+export type AgentBridgeConnectResponse =
+  | { ok: true; connected: boolean }
+  | { ok: false; error?: string };
 export type AgentBridgeTestMessage = { type: "agent-bridge-test"; url?: unknown };
-export type AgentBridgeTestResponse = { ok: boolean; connected?: boolean; error?: string };
+export type AgentBridgeTestResponse =
+  | { ok: true; connected: boolean }
+  | { ok: false; error?: string };
 export type RequestProviderOriginsMessage = {
   type: "request-provider-origins";
   baseUrls?: unknown;
 };
-export type RequestProviderOriginsResponse = { ok: boolean; error?: string };
+export type RequestProviderOriginsResponse = { ok: true } | { ok: false; error?: string };
 export type CheckProviderOriginMessage = {
   type: "check-provider-origin";
   origin?: unknown;
@@ -164,89 +160,67 @@ export type CheckOptionalPermissionMessage = {
   type: "check-optional-permission";
   permission?: unknown;
 };
-export type CheckOptionalPermissionResponse = {
-  ok: boolean;
-  granted: boolean;
-  error?: string;
-};
+export type CheckOptionalPermissionResponse =
+  | { ok: true; granted: boolean }
+  | { ok: false; granted?: false; error?: string };
 export type RequestOptionalPermissionMessage = {
   type: "request-optional-permission";
   permission?: unknown;
 };
-export type RequestOptionalPermissionResponse = {
-  ok: boolean;
-  error?: string;
-};
+export type RequestOptionalPermissionResponse = { ok: true } | { ok: false; error?: string };
 export type DownloadNoteArtifactMessage = {
   type: "download-note-artifact";
   markdown: string;
   fileName: string;
   subdir?: string;
 };
-export type DownloadNoteArtifactResponse = {
-  ok: boolean;
-  downloadId?: number;
-  fallbackRequired?: boolean;
-  error?: string;
-};
+export type DownloadNoteArtifactResponse =
+  | { ok: true; downloadId: number }
+  | { ok: false; fallbackRequired?: boolean; error?: string };
 export type EnsureOffscreenChatMessage = { type: "ensure-offscreen-chat" };
-export type EnsureOffscreenChatResponse = {
-  ok: boolean;
-  ensured?: boolean;
-  error?: string;
-};
+export type EnsureOffscreenChatResponse =
+  | { ok: true; ensured: boolean }
+  | { ok: false; error?: string };
 export type PlayerAiQuickActionMessage = {
   type: "player-ai-quick-action";
   tabId?: number;
 };
-export type PlayerAiQuickActionResponse = { ok: boolean; error?: string };
+export type PlayerAiQuickActionResponse = { ok: true } | { ok: false; error?: string };
 export type FetchJsonMessage = { type: "fetch-json"; url?: string };
-export type FetchJsonResponse = {
-  ok: boolean;
-  data?: unknown;
-  error?: string;
-};
+export type FetchJsonResponse =
+  | { ok: true; data: unknown }
+  | { ok: false; error?: string };
 
 export type ProviderListEntry = AiProvider & { hasSavedKey: boolean };
 export type AsrProviderListEntry = AsrProvider & { hasSavedKey: boolean };
 export type SearchProviderListEntry = SearchProvider & { hasSavedKey: boolean };
 
 export type AiProvidersListMessage = { type: "ai-providers-list" };
-export type AiProvidersListResponse = {
-  ok: boolean;
-  providers?: ProviderListEntry[];
-  error?: string;
-};
+export type AiProvidersListResponse =
+  | { ok: true; providers: ProviderListEntry[] }
+  | { ok: false; error?: string };
 export type AiPresetsListMessage = { type: "ai-presets-list" };
-export type AiPresetsListResponse = {
-  ok: boolean;
-  presets?: AiProviderPreset[];
-  error?: string;
-};
+export type AiPresetsListResponse =
+  | { ok: true; presets: AiProviderPreset[] }
+  | { ok: false; error?: string };
 export type GetAiProviderKeyMessage = {
   type: "get-ai-provider-key";
   providerId?: string;
 };
-export type GetAiProviderKeyResponse = {
-  ok: boolean;
-  apiKey?: string;
-  error?: string;
-};
+export type GetAiProviderKeyResponse =
+  | { ok: true; apiKey: string }
+  | { ok: false; error?: string };
 export type AiProvidersSaveMessage = { type: "ai-providers-save"; providers?: unknown };
-export type AiProvidersSaveResponse = {
-  ok: boolean;
-  providers?: ProviderListEntry[];
-  error?: string;
-};
+export type AiProvidersSaveResponse =
+  | { ok: true; providers: ProviderListEntry[] }
+  | { ok: false; error?: string };
 export type AiProvidersDeleteMessage = {
   type: "ai-providers-delete";
   providerId?: string;
 };
-export type AiProvidersDeleteResponse = {
-  ok: boolean;
-  providers?: ProviderListEntry[];
-  error?: string;
-};
+export type AiProvidersDeleteResponse =
+  | { ok: true; providers: ProviderListEntry[] }
+  | { ok: false; error?: string };
 export type ProviderHttpMessage = {
   type: "provider-http";
   url?: string;
@@ -254,37 +228,36 @@ export type ProviderHttpMessage = {
   headers?: Record<string, string>;
   body?: string;
 };
-export type ProviderHttpResponse = {
-  ok: boolean;
-  status?: number;
-  body?: string;
-  error?: string;
-};
+export type ProviderHttpResponse =
+  | { ok: true; status: number; body: string }
+  | { ok: false; error?: string };
 export type ResolveAiProviderMessage = {
   type: "resolve-ai-provider";
   providerId?: string;
 };
-export type ResolveAiProviderResponse = {
-  ok: boolean;
-  provider?: ProviderListEntry;
-  apiKey?: string;
-  model?: string;
-  isFallback?: boolean;
-  error?: string;
-};
+export type ResolveAiProviderResponse =
+  | {
+      ok: true;
+      provider: ProviderListEntry;
+      apiKey: string;
+      model?: string;
+      isFallback?: boolean;
+    }
+  | { ok: false; error?: string };
 
 export type ResolveSubtitleTranslateProviderMessage = {
   type: "resolve-subtitle-translate-provider";
 };
 
-export type ResolveSubtitleTranslateProviderResponse = {
-  ok: boolean;
-  provider?: ProviderListEntry;
-  apiKey?: string;
-  model?: string;
-  isFallback?: boolean;
-  error?: string;
-};
+export type ResolveSubtitleTranslateProviderResponse =
+  | {
+      ok: true;
+      provider: ProviderListEntry;
+      apiKey: string;
+      model: string;
+      isFallback?: boolean;
+    }
+  | { ok: false; error?: string };
 
 export type SubtitleTranslateSiliconFlowKeyStatusMessage = {
   type: "subtitle-translate-siliconflow-key-status";
@@ -295,12 +268,9 @@ export type SubtitleTranslateSiliconFlowKeySaveMessage = {
   apiKey: string;
 };
 
-export type SubtitleTranslateSiliconFlowKeyResponse = {
-  ok: boolean;
-  hasOwnKey?: boolean;
-  hasAsrKey?: boolean;
-  error?: string;
-};
+export type SubtitleTranslateSiliconFlowKeyResponse =
+  | { ok: true; hasOwnKey: boolean; hasAsrKey: boolean }
+  | { ok: false; error?: string };
 
 export type SubtitleTranslateSiliconFlowKeyStatusResponse = SubtitleTranslateSiliconFlowKeyResponse;
 export type SubtitleTranslateSiliconFlowKeySaveResponse = SubtitleTranslateSiliconFlowKeyResponse;
@@ -569,64 +539,51 @@ export type SubtitleCacheResponseMap = {
 export type SubtitleCacheResponse = SubtitleCacheResponseMap[SubtitleCacheOp];
 
 export type AsrPresetsListMessage = { type: "asr-presets-list" };
-export type AsrPresetsListResponse = {
-  ok: boolean;
-  presets?: AsrProviderPreset[];
-  error?: string;
-};
+export type AsrPresetsListResponse =
+  | { ok: true; presets: AsrProviderPreset[] }
+  | { ok: false; error?: string };
 export type AsrProvidersListMessage = { type: "asr-providers-list" };
-export type AsrProvidersListResponse = {
-  ok: boolean;
-  providers?: AsrProviderListEntry[];
-  error?: string;
-};
+export type AsrProvidersListResponse =
+  | { ok: true; providers: AsrProviderListEntry[] }
+  | { ok: false; error?: string };
 export type AsrProvidersSaveMessage = { type: "asr-providers-save"; providers?: unknown };
-export type AsrProvidersSaveResponse = {
-  ok: boolean;
-  providers?: AsrProviderListEntry[];
-  error?: string;
-};
+export type AsrProvidersSaveResponse =
+  | { ok: true; providers: AsrProviderListEntry[] }
+  | { ok: false; error?: string };
 export type AsrProvidersDeleteMessage = {
   type: "asr-providers-delete";
   providerId?: string;
 };
-export type AsrProvidersDeleteResponse = {
-  ok: boolean;
-  providers?: AsrProviderListEntry[];
-  error?: string;
-};
+export type AsrProvidersDeleteResponse =
+  | { ok: true; providers: AsrProviderListEntry[] }
+  | { ok: false; error?: string };
 export type GetAsrRuntimeConfigMessage = { type: "get-asr-runtime-config" };
-export type GetAsrRuntimeConfigResponse = {
-  ok: boolean;
-  providers?: AsrProviderListEntry[];
-  activeAsrProviderId?: string;
-  activeKey?: string;
-  asrLanguage?: string;
-  asrAutoFallback?: boolean;
-  error?: string;
-};
+export type GetAsrRuntimeConfigResponse =
+  | {
+      ok: true;
+      providers: AsrProviderListEntry[];
+      activeAsrProviderId: string;
+      activeKey: string;
+      asrLanguage?: string;
+      asrAutoFallback: boolean;
+    }
+  | { ok: false; error?: string };
 
 export type SearchProvidersListMessage = { type: "search-providers-list" };
-export type SearchProvidersListResponse = {
-  ok: boolean;
-  providers?: SearchProviderListEntry[];
-  error?: string;
-};
+export type SearchProvidersListResponse =
+  | { ok: true; providers: SearchProviderListEntry[] }
+  | { ok: false; error?: string };
 export type SearchProvidersSaveMessage = { type: "search-providers-save"; providers?: unknown };
-export type SearchProvidersSaveResponse = {
-  ok: boolean;
-  providers?: SearchProviderListEntry[];
-  error?: string;
-};
+export type SearchProvidersSaveResponse =
+  | { ok: true; providers: SearchProviderListEntry[] }
+  | { ok: false; error?: string };
 export type SearchProvidersDeleteMessage = {
   type: "search-providers-delete";
   providerId?: string;
 };
-export type SearchProvidersDeleteResponse = {
-  ok: boolean;
-  providers?: SearchProviderListEntry[];
-  error?: string;
-};
+export type SearchProvidersDeleteResponse =
+  | { ok: true; providers: SearchProviderListEntry[] }
+  | { ok: false; error?: string };
 
 export type LiveProviderListEntry = {
   id: string;
@@ -640,47 +597,38 @@ export type LiveProviderListEntry = {
 };
 
 export type LiveProvidersListMessage = { type: "live-providers-list" };
-export type LiveProvidersListResponse = {
-  ok: boolean;
-  providers?: LiveProviderListEntry[];
-  error?: string;
-};
+export type LiveProvidersListResponse =
+  | { ok: true; providers: LiveProviderListEntry[] }
+  | { ok: false; error?: string };
 export type LiveProvidersSaveMessage = { type: "live-providers-save"; providers?: unknown };
-export type LiveProvidersSaveResponse = {
-  ok: boolean;
-  providers?: LiveProviderListEntry[];
-  error?: string;
-};
+export type LiveProvidersSaveResponse =
+  | { ok: true; providers: LiveProviderListEntry[] }
+  | { ok: false; error?: string };
 export type LiveProvidersDeleteMessage = {
   type: "live-providers-delete";
   providerId?: string;
 };
-export type LiveProvidersDeleteResponse = {
-  ok: boolean;
-  providers?: LiveProviderListEntry[];
-  error?: string;
-};
+export type LiveProvidersDeleteResponse =
+  | { ok: true; providers: LiveProviderListEntry[] }
+  | { ok: false; error?: string };
 export type LiveSessionPrepareMessage = {
   type: "live-session-prepare";
   sessionId?: string;
 };
-export type LiveSessionPrepareResponse = {
-  ok: boolean;
-  provider?: LiveProviderListEntry;
-  liveGeminiNativeSearch?: boolean;
-  liveLowBandwidth?: boolean;
-  sessionId?: string;
-  error?: string;
-  failureKind?: LiveFailureKind;
-};
+export type LiveSessionPrepareResponse =
+  | {
+      ok: true;
+      provider: LiveProviderListEntry;
+      sessionId: string;
+      liveGeminiNativeSearch?: boolean;
+      liveLowBandwidth?: boolean;
+    }
+  | { ok: false; error?: string; failureKind?: LiveFailureKind };
 export type LiveSessionCleanupMessage = {
   type: "live-session-cleanup";
   sessionId: string;
 };
-export type LiveSessionCleanupResponse = {
-  ok: boolean;
-  error?: string;
-};
+export type LiveSessionCleanupResponse = { ok: true } | { ok: false; error?: string };
 
 export type ResolveSearchProviderMessage = { type: "resolve-search-provider" };
 
@@ -696,13 +644,14 @@ export type SearchChainCandidate = {
   apiKey: string;
 };
 
-export type ResolveSearchProviderResponse = {
-  ok: boolean;
-  chain?: SearchChainCandidate[];
-  maxToolCalls?: number;
-  chainEmptyReason?: "cooldown";
-  error?: string;
-};
+export type ResolveSearchProviderResponse =
+  | {
+      ok: true;
+      chain?: SearchChainCandidate[];
+      maxToolCalls?: number;
+      chainEmptyReason?: "cooldown";
+    }
+  | { ok: false; error?: string };
 
 export type SearchCacheGetMessage = {
   type: "search-cache";
@@ -743,18 +692,16 @@ export type SearchHealthMessage = {
   ok?: boolean;
   latencyMs?: number;
 };
-export type SearchHealthResponse = { ok: boolean; error?: string };
+export type SearchHealthResponse = { ok: true } | { ok: false; error?: string };
 
 export type OffloadTaskMessage = {
   type: "offload-task";
   taskType?: string;
   [key: string]: unknown;
 };
-export type OffloadTaskResponse = {
-  ok: boolean;
-  ruleId?: number;
-  error?: string;
-};
+export type OffloadTaskResponse =
+  | { ok: true; ruleId?: number }
+  | { ok: false; error?: string };
 
 export type OffscreenCloseReason = "asr-idle" | "media-idle" | "light-idle" | "no-bilibili-tabs";
 
@@ -763,25 +710,23 @@ export type OffscreenRequestCloseMessage = {
   reason?: OffscreenCloseReason;
   onlyIfNoBilibiliTabs?: boolean;
 };
-export type OffscreenRequestCloseResponse = { ok: boolean; closed?: boolean; error?: string };
+export type OffscreenRequestCloseResponse =
+  | { ok: true; closed?: boolean }
+  | { ok: false; error?: string };
 
 export type GetDebugLogGateMessage = { type: "get-debug-log-gate" };
-export type GetDebugLogGateResponse = {
-  ok: boolean;
-  enabled?: boolean;
-  error?: string;
-};
+export type GetDebugLogGateResponse =
+  | { ok: true; enabled: boolean }
+  | { ok: false; error?: string };
 
 export type OpenOnboardingMessage = { type: "open-onboarding" };
-export type OpenOnboardingResponse = { ok: boolean; error?: string };
+export type OpenOnboardingResponse = { ok: true } | { ok: false; error?: string };
 
 export type PermissionGrantResultMessage = {
   type: "permission-grant-result";
   reqId: string;
-  ok: boolean;
-  error?: string;
-};
-export type PermissionGrantResultResponse = { ok: boolean; error?: string };
+} & ({ ok: true } | { ok: false; error?: string });
+export type PermissionGrantResultResponse = { ok: true } | { ok: false; error?: string };
 
 export type YoutubeCaptionTrackSnapshot = {
   baseUrl: string;
@@ -822,11 +767,9 @@ export type YoutubePageSnapshot = {
 export type YoutubePageSnapshotMessage = {
   type: "youtube-page-snapshot";
 };
-export type YoutubePageSnapshotResponse = {
-  ok: boolean;
-  snapshot?: YoutubePageSnapshot;
-  error?: string;
-};
+export type YoutubePageSnapshotResponse =
+  | { ok: true; snapshot: YoutubePageSnapshot }
+  | { ok: false; error?: string };
 
 export type YoutubeCaptureTimedtextPotMessage = {
   type: "youtube-capture-timedtext-pot";
@@ -834,58 +777,42 @@ export type YoutubeCaptureTimedtextPotMessage = {
   languageCode?: string;
   kind?: string;
 };
-export type YoutubeCaptureTimedtextPotResponse = {
-  ok: boolean;
-  observedTimedtextUrls?: string[];
-  skippedReason?: string;
-  error?: string;
-};
+export type YoutubeCaptureTimedtextPotResponse =
+  | { ok: true; observedTimedtextUrls: string[]; skippedReason?: string }
+  | { ok: false; error?: string };
 
 export type YoutubeEnsureSabrWorkerMessage = {
   type: "youtube-ensure-sabr-worker";
 };
-export type YoutubeEnsureSabrWorkerResponse = {
-  ok: boolean;
-  error?: string;
-};
+export type YoutubeEnsureSabrWorkerResponse = { ok: true } | { ok: false; error?: string };
 
 export type ContentStyleInsertMessage = {
   type: "content-style-insert";
   files: string[];
 };
-export type ContentStyleInsertResponse = {
-  ok: boolean;
-  styles?: Record<string, string>;
-  error?: string;
-};
+export type ContentStyleInsertResponse =
+  | { ok: true; styles?: Record<string, string> }
+  | { ok: false; error?: string };
 
 export type ContentStyleRemoveMessage = {
   type: "content-style-remove";
   files: string[];
 };
-export type ContentStyleRemoveResponse = {
-  ok: boolean;
-  error?: string;
-};
+export type ContentStyleRemoveResponse = { ok: true } | { ok: false; error?: string };
 
 export type ContentStyleReadMessage = {
   type: "content-style-read";
   files: string[];
 };
-export type ContentStyleReadResponse = {
-  ok: boolean;
-  styles?: Record<string, string>;
-  error?: string;
-};
+export type ContentStyleReadResponse =
+  | { ok: true; styles: Record<string, string> }
+  | { ok: false; error?: string };
 
 export type ContentChunkLoadMessage = {
   type: "content-chunk-load";
   chunkId: string;
 };
-export type ContentChunkLoadResponse = {
-  ok: boolean;
-  error?: string;
-};
+export type ContentChunkLoadResponse = { ok: true } | { ok: false; error?: string };
 
 export type BackgroundMessage =
   | GetSettingsMessage

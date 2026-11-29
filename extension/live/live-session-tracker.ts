@@ -140,20 +140,21 @@ export type LiveFailureKind =
   | "network"
   | "unknown";
 
-export interface LiveSessionPrepareResult {
-  ok: boolean;
-  provider?: LiveProviderListEntry;
-  sessionId?: string;
-  liveGeminiNativeSearch?: boolean;
-  liveLowBandwidth?: boolean;
-  error?: string;
-  failureKind?: LiveFailureKind;
-}
+export type LiveSessionPrepareResult =
+  | {
+      ok: true;
+      provider: LiveProviderListEntry;
+      sessionId: string;
+      liveGeminiNativeSearch?: boolean;
+      liveLowBandwidth?: boolean;
+    }
+  | {
+      ok: false;
+      error?: string;
+      failureKind?: LiveFailureKind;
+    };
 
-export interface LiveSessionCleanupResult {
-  ok: boolean;
-  error?: string;
-}
+export type LiveSessionCleanupResult = { ok: true } | { ok: false; error?: string };
 
 async function isTabAliveByChromeTabs(tabId: number): Promise<boolean> {
   if (typeof chrome === "undefined" || typeof chrome.tabs?.get !== "function") {

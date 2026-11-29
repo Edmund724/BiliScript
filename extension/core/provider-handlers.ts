@@ -43,12 +43,12 @@ export function withOkResponse<R>(
   })();
 }
 
-export type ProviderProvidersResponse<E> = {
-  ok: boolean;
-  providers?: E[];
-  error?: string;
-};
-export type ProviderKeyResponse = { ok: boolean; apiKey?: string; error?: string };
+export type ProviderProvidersResponse<E> =
+  | { ok: true; providers: E[] }
+  | { ok: false; error?: string };
+export type ProviderKeyResponse =
+  | { ok: true; apiKey: string }
+  | { ok: false; error?: string };
 
 export interface ProviderMessageHandlersDeps<E> {
   loadProviders: () => Promise<E[]>;

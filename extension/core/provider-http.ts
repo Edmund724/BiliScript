@@ -1,5 +1,5 @@
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import type { ProviderHttpMessage } from "../shared/messaging-protocol.js";
+import type { ProviderHttpMessage, ProviderHttpResponse } from "../shared/messaging-protocol.js";
 import { withTimeout } from "../shared/error-helpers.js";
 import { extractOriginFromBaseUrl, HOST_PERMISSION_HINT, hasHostPermission } from "./host-permissions.js";
 import {
@@ -15,12 +15,7 @@ import {
 
 export type ProviderHttpRequestMessage = Omit<ProviderHttpMessage, "type">;
 
-export interface ProviderHttpRequestResult {
-  ok: boolean;
-  status?: number;
-  body?: string;
-  error?: string;
-}
+export type ProviderHttpRequestResult = ProviderHttpResponse;
 
 export async function handleProviderHttpRequest({
   url,

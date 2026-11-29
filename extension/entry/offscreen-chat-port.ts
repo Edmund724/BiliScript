@@ -322,8 +322,12 @@ export function attachOffscreenChatPort(
     if (generation !== undefined && generation !== activeGeneration) {
       return { error: true as const };
     }
-    if (!resp?.ok || !resp.provider) {
+    if (!resp?.ok) {
       targetPort.postMessage({ type: "error", error: resp?.error || "解析 AI 平台配置失败" });
+      return { error: true as const };
+    }
+    if (!resp.provider) {
+      targetPort.postMessage({ type: "error", error: "解析 AI 平台配置失败" });
       return { error: true as const };
     }
     const apiKey = String(resp.apiKey || "").trim();

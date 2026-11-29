@@ -184,7 +184,7 @@ export async function requestProviderOriginsViaBackground(baseUrls: string[]): P
     return { ok: result.ok, error: result.error };
   }
   const resp = await sendRuntimeMessage({ type: "request-provider-origins", baseUrls });
-  return { ok: Boolean(resp?.ok), error: resp?.error };
+  return resp?.ok ? { ok: true } : { ok: false, error: resp?.error };
 }
 
 export async function checkOptionalPermissionViaBackground(permission: OptionalApiPermission): Promise<boolean> {
@@ -226,7 +226,7 @@ export async function requestOptionalPermissionViaBackground(
     }
   }
   const resp = await sendRuntimeMessage({ type: "request-optional-permission", permission: valid });
-  return { ok: Boolean(resp?.ok), error: resp?.error };
+  return resp?.ok ? { ok: true } : { ok: false, error: resp?.error };
 }
 
 export async function checkHostPermission(

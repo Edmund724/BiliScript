@@ -7,7 +7,7 @@ import type {
 type Expect<T extends true> = T;
 type Extends<A, B> = A extends B ? true : false;
 
-type ProtocolChainElement = NonNullable<ResolveSearchProviderResponse["chain"]>[number];
+type ProtocolChainElement = NonNullable<Extract<ResolveSearchProviderResponse, { ok: true }>["chain"]>[number];
 type SearchChainElement = SearchChainResolution["chain"][number];
 
 export type ProtocolChainElementExtendsSearchChainElement = Expect<

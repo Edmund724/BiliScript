@@ -813,7 +813,7 @@ export function createYoutubeScriptingHandlers(
     }
 
     withOkResponse(
-      (async () => {
+      (async (): Promise<BackgroundResponseOf<"youtube-page-snapshot">> => {
         const results = await resolved.scripting.executeScript({
           target: { tabId: resolved.tabId },
           world: "MAIN",
@@ -849,7 +849,7 @@ export function createYoutubeScriptingHandlers(
     const kind = typeof message.kind === "string" ? message.kind.trim() : "";
 
     withOkResponse(
-      (async () => {
+      (async (): Promise<BackgroundResponseOf<"youtube-capture-timedtext-pot">> => {
         const results = await resolved.scripting.executeScript({
           target: { tabId: resolved.tabId },
           world: "MAIN",
@@ -889,7 +889,7 @@ export function createYoutubeScriptingHandlers(
     }
 
     withOkResponse(
-      (async () => {
+      (async (): Promise<BackgroundResponseOf<"youtube-ensure-sabr-worker">> => {
         await resolved.scripting.executeScript({
           target: { tabId: resolved.tabId },
           world: "MAIN",

@@ -190,8 +190,10 @@ describe("request-provider-origins：同步手势链与 Firefox 授权回退", (
   it("用户拒绝返回可操作错误；非手势异常原样失败且不查 contains / 不弹窗", async () => {
     const denied = createHarness({ requestImpl: async () => false });
     const deniedResp = await denied.requestOrigins(["https://custom.example.com/v1"]);
-    expect(deniedResp.ok).toBe(false);
-    expect(deniedResp.error).toContain("未授权 https://custom.example.com/*");
+    expect(deniedResp).toEqual({
+      ok: false,
+      error: expect.stringContaining("未授权 https://custom.example.com/*")
+    });
 
     const failed = createHarness({
       requestImpl: async () => {
@@ -285,8 +287,10 @@ describe("request-provider-origins：同步手势链与 Firefox 授权回退", (
     onRemoved(99);
 
     const response = await pending;
-    expect(response.ok).toBe(false);
-    expect(response.error).toContain("未授权 http://localhost/*");
+    expect(response).toEqual({
+      ok: false,
+      error: expect.stringContaining("未授权 http://localhost/*")
+    });
     expect(h.removeRemovedListener).toHaveBeenCalledTimes(1);
     expect(h.windowRemovedListeners.size).toBe(0);
   });
@@ -306,8 +310,10 @@ describe("request-provider-origins：同步手势链与 Firefox 授权回退", (
     await vi.advanceTimersByTimeAsync(PERMISSION_GRANT_POPUP_TIMEOUT_MS);
 
     const response = await pending;
-    expect(response.ok).toBe(false);
-    expect(response.error).toContain("授权超时");
+    expect(response).toEqual({
+      ok: false,
+      error: expect.stringContaining("授权超时")
+    });
     expect(h.removeWindowMock).toHaveBeenCalledWith(77);
     expect(h.removeRemovedListener).toHaveBeenCalledTimes(1);
     expect(h.windowRemovedListeners.size).toBe(0);
@@ -611,8 +617,10 @@ describe("可选 downloads API 权限查询与跨端申请（Chromium 同步 + F
     listener(707);
 
     const result = await pending;
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain("downloads");
+    expect(result).toEqual({
+      ok: false,
+      error: expect.stringContaining("downloads")
+    });
     expect(h.removeRemovedListener).toHaveBeenCalledWith(listener);
   });
 });

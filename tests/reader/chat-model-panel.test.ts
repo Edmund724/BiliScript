@@ -73,7 +73,7 @@ function mockRuntimeReplies(options: {
   settings?: () => Promise<Record<string, unknown>>;
 }): void {
   const routes: Record<string, () => Promise<unknown>> = {
-    "ai-providers-list": async () => options.providers ?? { providers: [] },
+    "ai-providers-list": async () => ({ ok: true, ...(options.providers ?? { providers: [] }) }),
     "get-settings": options.settings ?? (async () => ({ ok: true, settings: {} }))
   };
   sendRuntimeMessageMock.mockImplementation(async (message) => {

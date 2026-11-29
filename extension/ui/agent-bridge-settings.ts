@@ -201,7 +201,10 @@ export function bindAgentBridgeSettings(
       const response = await sendRuntimeMessage({ type: "agent-bridge-test", url });
       if (disposed) return;
       const ok = response?.ok === true && response.connected === true;
-      setAddressStatus(ok ? "连接成功" : response?.error || "连接失败，请确认本地 Agent 已启动", !ok);
+      setAddressStatus(
+        ok ? "连接成功" : (!response?.ok && response?.error) || "连接失败，请确认本地 Agent 已启动",
+        !ok
+      );
     } catch {
       if (disposed) return;
       setAddressStatus("连接失败，请确认本地 Agent 已启动", true);

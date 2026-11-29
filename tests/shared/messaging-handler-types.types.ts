@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
 import type {
   BackgroundMessageHandler,
   ResponseOf
@@ -22,19 +23,19 @@ export function assertHandlerRegistrationTyped(): void {
 
   // @ts-expect-error branch 档 handler 必须返回显式判定（MessageReplyDecision）
   const missingDecision: BackgroundMessageHandler<"fetch-json"> = (_message, _sender, sendResponse) => {
-    sendResponse({ ok: true });
+    sendResponse({ ok: true, data: null });
   };
   void missingDecision;
 
   // @ts-expect-error 裸布尔不再是回包口径的形态（判定联合取代）
   const bareBoolean: BackgroundMessageHandler<"fetch-json"> = (_message, _sender, sendResponse) => {
-    sendResponse({ ok: true });
+    sendResponse({ ok: true, data: null });
     return true;
   };
   void bareBoolean;
 
   const asyncVoid: BackgroundMessageHandler<"get-settings"> = (_message, _sender, sendResponse) => {
-    sendResponse({ ok: true });
+    sendResponse({ ok: true, settings: DEFAULT_SETTINGS });
   };
   void asyncVoid;
 

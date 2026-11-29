@@ -253,8 +253,7 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
     }));
 
     const res2 = await prep2Promise;
-    expect(res2.ok).toBe(true);
-    expect(res2.sessionId).toBe("session-2");
+    expect(res2).toMatchObject({ ok: true, sessionId: "session-2" });
     expect(tracker.getLatestOwner()).toBe("session-2");
     expect(tracker.getActiveRuleOwner()).toBe("session-2");
     expect(setAuthRule).toHaveBeenCalledTimes(1);
@@ -262,8 +261,7 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
     resolvePerm1(true);
     const res1 = await prep1Promise;
 
-    expect(res1.ok).toBe(false);
-    expect(res1.error).toContain("已过期");
+    expect(res1).toMatchObject({ ok: false, error: expect.stringContaining("已过期") });
     expect(tracker.getLatestOwner()).toBe("session-2");
     expect(tracker.getActiveRuleOwner()).toBe("session-2");
     expect(setAuthRule).toHaveBeenCalledTimes(1);
@@ -321,9 +319,11 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
         setAuthRule
       })
     );
-    expect(res.ok).toBe(false);
-    expect(res.failureKind).toBe("permission-denied");
-    expect(res.error).toContain("未授予平台域名权限");
+    expect(res).toMatchObject({
+      ok: false,
+      failureKind: "permission-denied",
+      error: expect.stringContaining("未授予平台域名权限")
+    });
     expect(setAuthRule).not.toHaveBeenCalled();
   });
 
@@ -441,14 +441,16 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
       })
     );
 
-    expect(res.ok).toBe(true);
-    expect(res.liveGeminiNativeSearch).toBe(true);
-    expect(res.provider).toMatchObject({
-      id: "gemini-live-1",
-      name: "Gemini Live",
-      type: "gemini-live",
-      baseUrl: "https://generativelanguage.googleapis.com",
-      model: "gemini-3.1-flash-live-preview"
+    expect(res).toMatchObject({
+      ok: true,
+      liveGeminiNativeSearch: true,
+      provider: {
+        id: "gemini-live-1",
+        name: "Gemini Live",
+        type: "gemini-live",
+        baseUrl: "https://generativelanguage.googleapis.com",
+        model: "gemini-3.1-flash-live-preview"
+      }
     });
     expect(checkedOrigins).toEqual([
       "https://generativelanguage.googleapis.com",
@@ -481,8 +483,10 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
         loadAiProviders: async () => []
       })
     );
-    expect(missingProviderRes.ok).toBe(false);
-    expect(missingProviderRes.error).toBe("尚未配置官方 Gemini AI Key");
+    expect(missingProviderRes).toMatchObject({
+      ok: false,
+      error: "尚未配置官方 Gemini AI Key"
+    });
 
     const missingKeyRes = await tracker.prepare(
       "session-gemini-no-key",
@@ -503,8 +507,10 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
         loadAiKeys: async () => ({})
       })
     );
-    expect(missingKeyRes.ok).toBe(false);
-    expect(missingKeyRes.error).toBe("官方 Gemini AI Key 缺失或引用已失效");
+    expect(missingKeyRes).toMatchObject({
+      ok: false,
+      error: "官方 Gemini AI Key 缺失或引用已失效"
+    });
 
     const unofficialAiRes = await tracker.prepare(
       "session-gemini-unofficial-ai",
@@ -525,8 +531,10 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
         loadAiKeys: async () => ({ "ai-gemini-1": "proxy-key" })
       })
     );
-    expect(unofficialAiRes.ok).toBe(false);
-    expect(unofficialAiRes.error).toBe("AI 平台配置的并非 Gemini 官方接口地址");
+    expect(unofficialAiRes).toMatchObject({
+      ok: false,
+      error: "AI 平台配置的并非 Gemini 官方接口地址"
+    });
 
     const unofficialLiveRes = await tracker.prepare(
       "session-gemini-unofficial-live",
@@ -552,8 +560,10 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
         loadAiKeys: async () => ({ "ai-gemini-1": "AIza-key" })
       })
     );
-    expect(unofficialLiveRes.ok).toBe(false);
-    expect(unofficialLiveRes.error).toBe("AI 平台配置的并非 Gemini 官方接口地址");
+    expect(unofficialLiveRes).toMatchObject({
+      ok: false,
+      error: "AI 平台配置的并非 Gemini 官方接口地址"
+    });
   });
 
   it("classifies Gemini credential setup and endpoint failures separately from provider-owned keys", async () => {

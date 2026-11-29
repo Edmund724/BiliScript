@@ -632,7 +632,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       loadStoredPrefs()
     ]);
     storedSelectedProviderId = String(storedPrefs[SELECTED_PROVIDER_KEY] || "").trim();
-    const providers = Array.isArray(providersResp?.providers) ? providersResp.providers : [];
+    const providers = providersResp?.ok && Array.isArray(providersResp.providers) ? providersResp.providers : [];
     const settings = settingsResp?.ok ? settingsResp.settings : null;
     applyProviderPrefs({
       providers: providers
@@ -653,7 +653,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         defaultAiModel: String(settings?.defaultAiModel || "").trim()
       },
       aiThinkingLevel: normalizeAiThinkingLevel(
-        settingsResp?.settings?.aiThinkingLevel ?? storedPrefs[THINKING_LEVEL_KEY] ?? DEFAULT_SETTINGS.aiThinkingLevel
+        settings?.aiThinkingLevel ?? storedPrefs[THINKING_LEVEL_KEY] ?? DEFAULT_SETTINGS.aiThinkingLevel
       ),
       webSearchEnabled: Boolean(settings?.webSearchEnabled)
     });

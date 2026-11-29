@@ -51,7 +51,7 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
       if (type === "get-settings") {
         callback?.({ ok: true, settings: { asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "zh" } });
       } else if (type === "asr-providers-list") {
-        callback?.({ providers: [{ id: "p1", name: "平台甲", model: "model-a" }] });
+        callback?.({ ok: true, providers: [{ id: "p1", name: "平台甲", model: "model-a" }] });
       } else {
         callback?.({ ok: true });
       }

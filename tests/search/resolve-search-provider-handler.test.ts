@@ -78,10 +78,17 @@ function makeHandler(fixture: Fixture) {
   return { handler, reads };
 }
 
-function call(handler: (message: unknown, sender: unknown, sendResponse: (response: ResolveSearchProviderResponse) => void) => void) {
-  return new Promise<ResolveSearchProviderResponse>((resolve) => {
-    handler({ type: "resolve-search-provider" }, {}, (response) => resolve(response));
+async function call(
+  handler: (message: unknown, sender: unknown, sendResponse: (response: ResolveSearchProviderResponse) => void) => void
+): Promise<Extract<ResolveSearchProviderResponse, { ok: true }>> {
+  const response = await new Promise<ResolveSearchProviderResponse>((resolve) => {
+    handler({ type: "resolve-search-provider" }, {}, (resp) => resolve(resp));
   });
+  expect(response.ok).toBe(true);
+  if (!response.ok) {
+    throw new Error(response.error ?? "resolve-search-provider failed");
+  }
+  return response;
 }
 
 describe("resolve-search-provider handler 工厂（链装配编排）", () => {

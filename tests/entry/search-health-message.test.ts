@@ -136,8 +136,17 @@ function recordHealth(listener: Listener, message: SearchHealthMessage): Promise
   return callHandler(listener, message) as Promise<SearchHealthResponse>;
 }
 
-function resolveProvider(listener: Listener): Promise<ResolveSearchProviderResponse> {
-  return callHandler(listener, { type: "resolve-search-provider" }) as Promise<ResolveSearchProviderResponse>;
+async function resolveProvider(
+  listener: Listener
+): Promise<Extract<ResolveSearchProviderResponse, { ok: true }>> {
+  const response = (await callHandler(listener, {
+    type: "resolve-search-provider"
+  })) as ResolveSearchProviderResponse;
+  expect(response.ok).toBe(true);
+  if (!response.ok) {
+    throw new Error(response.error ?? "resolve-search-provider failed");
+  }
+  return response;
 }
 
 function healthReads(): number {

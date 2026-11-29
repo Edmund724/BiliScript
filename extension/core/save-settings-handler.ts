@@ -1,5 +1,6 @@
 import { withOkResponse } from "./provider-handlers.js";
 import { isSearchOptOut } from "../search/search-opt-out.js";
+import type { SaveSettingsResponse } from "../shared/messaging-protocol.js";
 
 export interface SaveSettingsHandlerDeps {
   saveSettingsWithInvalidate: (payload: unknown) => Promise<unknown>;
@@ -16,12 +17,12 @@ export function createSaveSettingsHandler({
 }: SaveSettingsHandlerDeps): (
   message: unknown,
   sender: unknown,
-  sendResponse: (response: { ok: boolean; error?: string }) => void
+  sendResponse: (response: SaveSettingsResponse) => void
 ) => void {
   return function handleSaveSettings(
     message: unknown,
     _sender: unknown,
-    sendResponse: (response: { ok: boolean; error?: string }) => void
+    sendResponse: (response: SaveSettingsResponse) => void
   ): void {
     withOkResponse(
       (async () => {

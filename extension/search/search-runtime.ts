@@ -30,14 +30,17 @@ export async function resolveWebSearchRuntime(
     const resp = (await chrome.runtime.sendMessage({
       type: "resolve-search-provider"
     })) as ResolveSearchProviderResponse | null;
-    const chain = resp?.ok && Array.isArray(resp.chain) ? resp.chain : [];
+    if (!resp?.ok) {
+      return { notice: SEARCH_NOT_CONFIGURED_NOTICE };
+    }
+    const chain = Array.isArray(resp.chain) ? resp.chain : [];
     if (chain.length === 0) {
       return {
         notice:
-          resp?.chainEmptyReason === "cooldown" ? SEARCH_COOLDOWN_NOTICE : SEARCH_NOT_CONFIGURED_NOTICE
+          resp.chainEmptyReason === "cooldown" ? SEARCH_COOLDOWN_NOTICE : SEARCH_NOT_CONFIGURED_NOTICE
       };
     }
-    const maxToolCalls = Number(resp?.maxToolCalls) > 0 ? Number(resp?.maxToolCalls) : 5;
+    const maxToolCalls = Number(resp.maxToolCalls) > 0 ? Number(resp.maxToolCalls) : 5;
     return {
       runtime: {
         maxToolCalls,

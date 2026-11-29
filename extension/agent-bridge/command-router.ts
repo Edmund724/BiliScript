@@ -441,23 +441,32 @@ export function createAgentBridgeCommandRouter(
     };
   };
 
+  const unwrapTabResult = <T>(
+    response: { ok: true; result: T } | { ok: false; error?: string } | undefined,
+    fallbackError: string
+  ): T | null => {
+    if (!response) return null;
+    if (!response.ok) {
+      throw new Error(response.error || fallbackError);
+    }
+    if (!response.result) {
+      throw new Error(fallbackError);
+    }
+    return response.result;
+  };
+
   const requestTabResult = async <M extends AgentBridgeTabResultMessage>(
     tabId: number,
     message: M,
     fallbackError: string
-  ): Promise<NonNullable<ResponseOf<M>["result"]> | null> => {
+  ): Promise<Extract<ResponseOf<M>, { ok: true }>["result"] | null> => {
     let response: ResponseOf<M> | undefined;
     try {
       response = await host.sendTabMessage(tabId, message);
     } catch {
       return null;
     }
-    if (!response) return null;
-    const result = response.result;
-    if (!response.ok || !result) {
-      throw new Error(response.error || fallbackError);
-    }
-    return result;
+    return unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
   };
 
   const captureFrames = async (options: unknown): Promise<AgentBridgeFramesResult> => {

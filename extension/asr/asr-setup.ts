@@ -99,7 +99,7 @@ export interface ResolveActiveAsrRuntimeDeps {
 export async function loadAsrProviderList(): Promise<AsrProviderListEntry[]> {
   try {
     const resp = await sendRuntimeMessage({ type: "asr-providers-list" });
-    return Array.isArray(resp?.providers) ? (resp.providers as AsrProviderListEntry[]) : [];
+    return resp?.ok && Array.isArray(resp.providers) ? resp.providers : [];
   } catch {
     return [];
   }
