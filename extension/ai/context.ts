@@ -182,6 +182,7 @@ function replaceEarlierImages(historyMessages: ChatMessage[], hasCurrentImages: 
   if (!hasCurrentImages) {
     for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
       const msg = historyMessages[i];
+      if (!msg) continue;
       if (msg.role === "user" && normalizeImageParts(msg.images)?.length) {
         keepIndex = i;
         break;
@@ -239,10 +240,10 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
   const fullSubtitleText =
     !staticDirectory && !compressedSummary
       ? buildSubtitlePrompt({
-          body: ctx.subtitleBody,
-          chapters: ctx.chapters,
-          videoDuration: ctx.videoDuration,
-          includeTimestampInBody: ctx.includeTimestampInBody
+          ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
+          ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
+          ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
+          ...(ctx.includeTimestampInBody !== undefined ? { includeTimestampInBody: ctx.includeTimestampInBody } : {})
         })
       : "";
   if (staticDirectory) {

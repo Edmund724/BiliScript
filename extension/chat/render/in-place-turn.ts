@@ -96,7 +96,9 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
 
     const baseTurn = deps.createTurnHandle(
       node,
-      options.mode === "continue" ? { initialThinking: options.thinking } : undefined
+      options.mode === "continue" && options.thinking !== undefined
+        ? { initialThinking: options.thinking }
+        : undefined
     );
     let settled = false;
 

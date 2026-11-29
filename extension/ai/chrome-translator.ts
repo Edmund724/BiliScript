@@ -280,23 +280,28 @@ export function normalizeChromeTranslatorLang(raw: unknown): string {
   if (normalizedTag && GENERIC_BCP47_RE.test(normalizedTag)) {
     const subtags = normalizedTag.split("-");
     const primary = subtags[0];
-    if (
-      primary === "zh" ||
-      primary === "zho" ||
-      primary === "chi" ||
-      primary === "cmn" ||
-      primary === "yue" ||
-      primary === "wuu" ||
-      primary === "nan" ||
-      primary === "hak"
-    ) {
-      const hasTraditional = subtags.slice(1).some((part) => TRADITIONAL_CHINESE_SUBTAGS.has(part));
-      return hasTraditional ? "zh-Hant" : "zh-Hans";
+    if (primary) {
+      if (
+        primary === "zh" ||
+        primary === "zho" ||
+        primary === "chi" ||
+        primary === "cmn" ||
+        primary === "yue" ||
+        primary === "wuu" ||
+        primary === "nan" ||
+        primary === "hak"
+      ) {
+        const hasTraditional = subtags.slice(1).some((part) => TRADITIONAL_CHINESE_SUBTAGS.has(part));
+        return hasTraditional ? "zh-Hant" : "zh-Hans";
+      }
+      if (Object.prototype.hasOwnProperty.call(LANG_PRIMARY_ALIASES, primary)) {
+        const alias = LANG_PRIMARY_ALIASES[primary];
+        if (alias !== undefined) {
+          return alias;
+        }
+      }
+      return primary;
     }
-    if (Object.prototype.hasOwnProperty.call(LANG_PRIMARY_ALIASES, primary)) {
-      return LANG_PRIMARY_ALIASES[primary];
-    }
-    return primary;
   }
 
   if (
@@ -520,7 +525,10 @@ export async function resolveChromeTranslatorSourceLanguage(input: {
 
   const sampleText = buildSubtitleLanguageSample(items);
   if (sampleText) {
-    const detectedByApi = await detectLanguageWithChromeApi(sampleText, { signal, scope });
+    const detectedByApi = await detectLanguageWithChromeApi(sampleText, {
+      ...(signal !== undefined ? { signal } : {}),
+      ...(scope !== undefined ? { scope } : {})
+    });
     if (detectedByApi) {
       return {
         sourceLanguage: detectedByApi,
@@ -841,11 +849,11 @@ export async function translateSubtitleItemsWithChromeTranslator(
   const { sourceLanguage, isSameLanguage } = await resolveChromeTranslatorSourceLanguage({
     targetLanguage,
     items: normalizedItems,
-    sourceLang,
-    trackLan,
-    selectedSubtitleLang,
-    signal,
-    scope
+    ...(sourceLang !== undefined ? { sourceLang } : {}),
+    ...(trackLan !== undefined ? { trackLan } : {}),
+    ...(selectedSubtitleLang !== undefined ? { selectedSubtitleLang } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(scope !== undefined ? { scope } : {})
   });
 
   if (isSameLanguage) {
@@ -874,8 +882,8 @@ export async function translateSubtitleItemsWithChromeTranslator(
   const translator = await pool.acquire({
     sourceLanguage,
     targetLanguage,
-    signal,
-    onDownloadProgress,
+    ...(signal !== undefined ? { signal } : {}),
+    ...(onDownloadProgress !== undefined ? { onDownloadProgress } : {}),
     ...(scope !== undefined ? { scope } : {})
   });
 
@@ -883,6 +891,9 @@ export async function translateSubtitleItemsWithChromeTranslator(
   for (let i = 0; i < normalizedItems.length; i += 1) {
     throwIfAborted(signal);
     const item = normalizedItems[i];
+    if (!item) {
+      continue;
+    }
     let translatedContent = "";
 
     if (!item.content) {

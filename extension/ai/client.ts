@@ -45,19 +45,20 @@ export async function streamChat({ provider, context, userPrompt, history, summa
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
 
   const messages = buildMessages({
-    context,
-    userPrompt,
-    history,
-    summaryAnchor,
-    images: userImages,
-    systemPrompt: context?.aiSystemPrompt,
+    ...(context !== undefined ? { context } : {}),
+    ...(userPrompt !== undefined ? { userPrompt } : {}),
+    ...(history !== undefined ? { history } : {}),
+    ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
+    ...(userImages !== undefined ? { images: userImages } : {}),
+    ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
     includeToolHistory: Boolean(webSearch || effectiveFetchHotComments)
   });
 
   const tokenBatcher = new TokenBatcher({
     onFlush: (tokens) => {
-      if (tokens.length === 1) {
-        port.postMessage({ type: "token", data: tokens[0] } satisfies ChatPortMessage);
+      const firstToken = tokens[0];
+      if (tokens.length === 1 && firstToken !== undefined) {
+        port.postMessage({ type: "token", data: firstToken } satisfies ChatPortMessage);
       } else {
         port.postMessage({ type: "token-batch", data: tokens } satisfies ChatPortMessage);
       }
@@ -113,9 +114,9 @@ export async function streamChat({ provider, context, userPrompt, history, summa
           requestProfile: {
             provider,
             stream: true,
-            signal,
-            thinkingLevel,
-            maxTokens,
+            ...(signal !== undefined ? { signal } : {}),
+            ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            ...(maxTokens !== undefined ? { maxTokens } : {}),
             includeWebSearchTool: Boolean(webSearch),
             includeHistoricalFrameTool: capabilities.supportsHistoricalFrameCapture,
             ...streamCallbacks
@@ -125,9 +126,9 @@ export async function streamChat({ provider, context, userPrompt, history, summa
           executeSearch: webSearch?.executeSearch ?? (async () => {
             throw new Error("本轮未启用联网搜索");
           }),
-          captureCurrentVideoFrame: effectiveCaptureFrame,
+          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
           ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
-          fetchHotComments: effectiveFetchHotComments,
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
           onNotice: (text) => {
             onActivity?.();
             flushTokens();
@@ -146,9 +147,9 @@ export async function streamChat({ provider, context, userPrompt, history, summa
           provider,
           messages,
           stream: true,
-          signal,
-          thinkingLevel,
-          maxTokens,
+          ...(signal !== undefined ? { signal } : {}),
+          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+          ...(maxTokens !== undefined ? { maxTokens } : {}),
           ...streamCallbacks
         });
 

@@ -50,10 +50,10 @@ export async function testAiConnection({ baseUrl, apiKey, model, presetId, proto
 
   return probeAiChatCompletion({
     baseUrl: normalizedBaseUrl,
-    apiKey,
+    ...(apiKey !== undefined ? { apiKey } : {}),
     model: normalizedModel,
-    presetId,
-    protocol,
+    ...(presetId !== undefined ? { presetId } : {}),
+    ...(protocol !== undefined ? { protocol } : {}),
     headers: { Accept: "application/json" }
   });
 }
@@ -72,7 +72,13 @@ export async function probeAiChatCompletion({ baseUrl, apiKey, model, presetId, 
 
   try {
     await chatCompletion({
-      provider: { baseUrl, apiKey, model, presetId, protocol: resolveAdapter(protocol).protocol },
+      provider: {
+        ...(baseUrl !== undefined ? { baseUrl } : {}),
+        ...(apiKey !== undefined ? { apiKey } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(presetId !== undefined ? { presetId } : {}),
+        protocol: resolveAdapter(protocol).protocol
+      },
       messages: [{ role: "user", content: "ping" }],
       probe: true,
       headers: requestHeaders,
@@ -102,5 +108,11 @@ export async function testAiProviderConnection({ providerId, baseUrl, apiKey, mo
     }
   }
   const resolvedApiKey = await aiProviderStore.resolveDraftApiKey(apiKey, providerId);
-  return testAiConnection({ baseUrl, apiKey: resolvedApiKey, model, presetId: resolvedPresetId, protocol: resolvedProtocol });
+  return testAiConnection({
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
+    apiKey: resolvedApiKey,
+    ...(model !== undefined ? { model } : {}),
+    presetId: resolvedPresetId,
+    protocol: resolvedProtocol
+  });
 }

@@ -327,10 +327,15 @@ export function clampThinkingLevel(preference: ThinkingLevelValue, available: re
   }
   const rank = (level: ThinkingLevel): number => AI_THINKING_LEVELS.indexOf(level);
   const below = available.filter((level) => rank(level) <= rank(preference as ThinkingLevel));
-  if (below.length > 0) {
-    return below.reduce((best, level) => (rank(level) > rank(best) ? level : best), below[0]);
+  const firstBelow = below[0];
+  if (firstBelow !== undefined) {
+    return below.reduce((best, level) => (rank(level) > rank(best) ? level : best), firstBelow);
   }
-  return available.reduce((best, level) => (rank(level) < rank(best) ? level : best), available[0]);
+  const firstAvailable = available[0];
+  if (firstAvailable === undefined) {
+    return "default";
+  }
+  return available.reduce((best, level) => (rank(level) < rank(best) ? level : best), firstAvailable);
 }
 
 export type ThinkingClampReason = "model-vocabulary" | "upstream-unlisted";

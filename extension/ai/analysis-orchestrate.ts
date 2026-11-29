@@ -291,9 +291,9 @@ async function requestStreamedAnalysisText({
   const requestBase = {
     provider,
     messages,
-    thinkingLevel,
-    signal,
-    retries,
+    ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(retries !== undefined ? { retries } : {}),
     fetchImpl: providerFetchViaOffscreen,
     stream: true,
     onEvent,
@@ -521,6 +521,7 @@ async function persistL1IndexForOverview({
     return;
   }
   const globalSummary = String(analysis.summary || fallbackGlobalSummary || "").trim();
+  const duration = Number(videoDuration);
   const record = buildL1VideoIndex({
     bvid: identity.bvid,
     cid: identity.cid,
@@ -528,7 +529,7 @@ async function persistL1IndexForOverview({
     subtitleUrl: identity.subtitleUrl,
     subtitleLang: identity.subtitleLang,
     subtitleSignature: identity.signature,
-    videoDuration: Number(videoDuration) || undefined,
+    ...(duration ? { videoDuration: duration } : {}),
     globalSummary,
     lines: l0Lines,
     chapters: l1Chapters ?? analysis.chapters,
@@ -580,12 +581,12 @@ export function runOverviewAnalysis(
     sections,
     sectionSuffix,
     effectiveFinalKey,
-    signal,
-    thinkingLevel,
+    ...(signal !== undefined ? { signal } : {}),
+    ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     forceRefresh,
     chatCompletionImpl: deps.chatCompletion ?? _chatCompletion,
-    askCostGuard: deps.askCostGuard,
-    onProgress: deps.onProgress
+    ...(deps.askCostGuard !== undefined ? { askCostGuard: deps.askCostGuard } : {}),
+    ...(deps.onProgress !== undefined ? { onProgress: deps.onProgress } : {})
   });
   if (!forceRefresh) {
     inflightOverviews.set(effectiveFinalKey, promise);
@@ -669,15 +670,16 @@ async function executeOverviewRun({
       segmentIndex: 1,
       totalSegments: 1
     });
+    const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
       provider,
       systemPrompt: selectOverviewSystemPrompt({ chapterPlan, site, sections }),
       built,
-      thinkingLevel,
-      signal,
+      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+      ...(signal !== undefined ? { signal } : {}),
       retries: 2,
       chatCompletionImpl,
-      onTokenProgress: buildTokenProgressReporter(onProgress)
+      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {})
     });
     const part = validateAnalysis(
       parseLooseJson(text),
@@ -725,6 +727,9 @@ async function executeOverviewRun({
 
   for (let i = 0; i < totalWindows; i += 1) {
     const win = windows[i];
+    if (!win) {
+      continue;
+    }
     if (signal?.aborted) {
       throw makeAbortedError();
     }
@@ -764,8 +769,8 @@ async function executeOverviewRun({
         provider,
         systemPrompt: relaySystemPrompt,
         built,
-        thinkingLevel,
-        signal,
+        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+        ...(signal !== undefined ? { signal } : {}),
         chatCompletionImpl
       });
 
@@ -823,9 +828,10 @@ async function executeOverviewRun({
     throw new Error(firstError ? String(firstError) : "概览生成失败。");
   }
 
+  const lastL0Line = l0Lines[l0Lines.length - 1];
   const endSeconds = Math.max(
     Math.floor(Number(ctx.videoDuration) || 0),
-    l0Lines.length > 0 ? Math.max(0, Math.floor(l0Lines[l0Lines.length - 1].to)) : 0
+    lastL0Line ? Math.max(0, Math.floor(lastL0Line.to)) : 0
   );
   const merged = mergeRelayOutcomes(successfulSteps, chapterPlan, l0Lines, endSeconds);
 
@@ -849,8 +855,8 @@ async function executeOverviewRun({
         provider,
         systemPrompt: STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT,
         built: summaryBuilt,
-        thinkingLevel,
-        signal,
+        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+        ...(signal !== undefined ? { signal } : {}),
         retries: 2,
         chatCompletionImpl
       });
@@ -873,6 +879,7 @@ async function executeOverviewRun({
 
   await saveAnalysisFinal(effectiveFinalKey, analysis);
   if (isFullOverviewAiSections(sections)) {
+    const fallbackGlobalSummary = merged.finalStateCard?.rollingSummary;
     await persistL1IndexForOverview({
       identity,
       videoDuration: ctx.videoDuration,
@@ -880,7 +887,7 @@ async function executeOverviewRun({
       analysis,
       l1Chapters: merged.l1Chapters,
       l1Quotes: merged.l1Quotes,
-      fallbackGlobalSummary: merged.finalStateCard?.rollingSummary
+      ...(fallbackGlobalSummary !== undefined ? { fallbackGlobalSummary } : {})
     });
   }
   return analysis;

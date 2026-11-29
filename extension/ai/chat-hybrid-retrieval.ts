@@ -96,7 +96,7 @@ export interface LongVideoChatContextInput {
   videoDescription?: unknown;
   hotComments?: unknown[];
   videoDuration?: unknown;
-  chapters?: unknown[];
+  chapters?: unknown[] | undefined;
   subtitleBody?: unknown[];
   l1Index?: L1VideoIndexCacheRecord | null;
 }
@@ -217,7 +217,9 @@ export function buildLocalFallbackDirectory(
   if (validGivenChapters.length >= 2) {
     for (let idx = 0; idx < validGivenChapters.length; idx += 1) {
       const ch = validGivenChapters[idx];
-      const nextFrom = idx + 1 < validGivenChapters.length ? validGivenChapters[idx + 1].seconds : null;
+      if (!ch) continue;
+      const nextCh = validGivenChapters[idx + 1];
+      const nextFrom = nextCh !== undefined ? nextCh.seconds : null;
       const to =
         ch.to !== undefined && ch.to > ch.seconds
           ? Math.min(ch.to, endSeconds)
@@ -232,6 +234,8 @@ export function buildLocalFallbackDirectory(
         [ch.title, ...chapterLines.map((l) => l.content)],
         5
       );
+      const firstChapterLine = chapterLines[0];
+      const lastChapterLine = chapterLines[chapterLines.length - 1];
       builtChapters.push({
         chapterIndex: idx,
         title: ch.title,
@@ -240,10 +244,10 @@ export function buildLocalFallbackDirectory(
         coreThesis: "",
         keyEntities,
         quoteLineNumbers: [],
-        ...(chapterLines.length > 0
+        ...(firstChapterLine && lastChapterLine
           ? {
-              startLineNumber: chapterLines[0].lineNumber,
-              endLineNumber: chapterLines[chapterLines.length - 1].lineNumber
+              startLineNumber: firstChapterLine.lineNumber,
+              endLineNumber: lastChapterLine.lineNumber
             }
           : {})
       });
@@ -264,9 +268,13 @@ export function buildLocalFallbackDirectory(
     const sortedBucketIndices = [...buckets.keys()].sort((a, b) => a - b);
     for (let i = 0; i < sortedBucketIndices.length; i += 1) {
       const bucketIdx = sortedBucketIndices[i];
-      const bucketLines = buckets.get(bucketIdx)!;
+      if (bucketIdx === undefined) continue;
+      const bucketLines = buckets.get(bucketIdx);
+      const firstBucketLine = bucketLines?.[0];
+      const lastBucketLine = bucketLines?.[bucketLines.length - 1];
+      if (!bucketLines || !firstBucketLine || !lastBucketLine) continue;
       const from = bucketIdx * bucketSec;
-      const rawTo = Math.min((bucketIdx + 1) * bucketSec, Math.max(endSeconds, Math.ceil(bucketLines[bucketLines.length - 1].to)));
+      const rawTo = Math.min((bucketIdx + 1) * bucketSec, Math.max(endSeconds, Math.ceil(lastBucketLine.to)));
       const to = Math.max(from + 1, rawTo);
       const keywords = extractTopMultiCharContentWords(bucketLines.map((l) => l.content), 5);
       const title =
@@ -281,8 +289,8 @@ export function buildLocalFallbackDirectory(
         coreThesis: "",
         keyEntities: keywords,
         quoteLineNumbers: [],
-        startLineNumber: bucketLines[0].lineNumber,
-        endLineNumber: bucketLines[bucketLines.length - 1].lineNumber
+        startLineNumber: firstBucketLine.lineNumber,
+        endLineNumber: lastBucketLine.lineNumber
       });
     }
   }
@@ -331,8 +339,13 @@ export function isLongVideoForHybridChat(
   if (totalChars > MATERIAL_BUDGET_CHARS) {
     return true;
   }
-  const firstFrom = Math.max(0, l0Lines[0].from);
-  const lastTo = Math.max(firstFrom, l0Lines[l0Lines.length - 1].to);
+  const firstLine = l0Lines[0];
+  const lastLine = l0Lines[l0Lines.length - 1];
+  if (!firstLine || !lastLine) {
+    return false;
+  }
+  const firstFrom = Math.max(0, firstLine.from);
+  const lastTo = Math.max(firstFrom, lastLine.to);
   const spanSeconds = Math.floor(lastTo - firstFrom);
   if (spanSeconds > LONG_VIDEO_DURATION_THRESHOLD_SECONDS) {
     return true;
@@ -507,17 +520,19 @@ function clampWindowsToBudget(
 
   for (const span of spans) {
     const slice = allLines.slice(span.startIdx, span.endIdx + 1);
-    if (slice.length === 0) {
+    const firstSliceLine = slice[0];
+    const lastSliceLine = slice[slice.length - 1];
+    if (!firstSliceLine || !lastSliceLine) {
       continue;
     }
     const spanChars = slice.reduce((sum, item) => sum + item.content.length, 0);
     if (injectedChars + spanChars <= maxInjectedChars) {
       windows.push({
         anchorLineNumber: span.anchorLineNumber,
-        startLineNumber: slice[0].lineNumber,
-        endLineNumber: slice[slice.length - 1].lineNumber,
-        from: slice[0].from,
-        to: slice[slice.length - 1].to,
+        startLineNumber: firstSliceLine.lineNumber,
+        endLineNumber: lastSliceLine.lineNumber,
+        from: firstSliceLine.from,
+        to: lastSliceLine.to,
         lines: slice
       });
       injectedChars += spanChars;
@@ -534,13 +549,15 @@ function clampWindowsToBudget(
         break;
       }
     }
-    if (keptLines.length > 0) {
+    const firstKept = keptLines[0];
+    const lastKept = keptLines[keptLines.length - 1];
+    if (firstKept && lastKept) {
       windows.push({
         anchorLineNumber: span.anchorLineNumber,
-        startLineNumber: keptLines[0].lineNumber,
-        endLineNumber: keptLines[keptLines.length - 1].lineNumber,
-        from: keptLines[0].from,
-        to: keptLines[keptLines.length - 1].to,
+        startLineNumber: firstKept.lineNumber,
+        endLineNumber: lastKept.lineNumber,
+        from: firstKept.from,
+        to: lastKept.to,
         lines: keptLines
       });
     }
@@ -569,9 +586,9 @@ export function mergeL0ContextWindows(
       : STAGE_B_TOTAL_SUBTITLE_MAX_CHARS;
 
   const lineIndexByNumber = new Map<number, number>();
-  for (let i = 0; i < allLines.length; i += 1) {
-    lineIndexByNumber.set(allLines[i].lineNumber, i);
-  }
+  allLines.forEach((line, i) => {
+    lineIndexByNumber.set(line.lineNumber, i);
+  });
 
   const rawSpans: Array<{ startIdx: number; endIdx: number; anchorLineNumber: number }> = [];
   for (const group of windowGroups) {
@@ -582,8 +599,14 @@ export function mergeL0ContextWindows(
       if (!win || !Array.isArray(win.lines) || win.lines.length === 0) {
         continue;
       }
-      const startIdx = lineIndexByNumber.get(win.startLineNumber) ?? lineIndexByNumber.get(win.lines[0].lineNumber);
-      const endIdx = lineIndexByNumber.get(win.endLineNumber) ?? lineIndexByNumber.get(win.lines[win.lines.length - 1].lineNumber);
+      const firstWinLine = win.lines[0];
+      const lastWinLine = win.lines[win.lines.length - 1];
+      const startIdx =
+        lineIndexByNumber.get(win.startLineNumber) ??
+        (firstWinLine !== undefined ? lineIndexByNumber.get(firstWinLine.lineNumber) : undefined);
+      const endIdx =
+        lineIndexByNumber.get(win.endLineNumber) ??
+        (lastWinLine !== undefined ? lineIndexByNumber.get(lastWinLine.lineNumber) : undefined);
       if (startIdx === undefined || endIdx === undefined || endIdx < startIdx) {
         continue;
       }
@@ -595,17 +618,25 @@ export function mergeL0ContextWindows(
     }
   }
 
-  if (rawSpans.length === 0) {
+  rawSpans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
+  const firstRawSpan = rawSpans[0];
+  if (!firstRawSpan) {
     return { windows: [], injectedChars: 0, truncated: false };
   }
-
-  rawSpans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
-  const mergedSpans: Array<{ startIdx: number; endIdx: number; anchorLineNumber: number }> = [{ ...rawSpans[0] }];
+  const mergedSpans: Array<{ startIdx: number; endIdx: number; anchorLineNumber: number }> = [{ ...firstRawSpan }];
   for (let i = 1; i < rawSpans.length; i += 1) {
     const next = rawSpans[i];
     const current = mergedSpans[mergedSpans.length - 1];
+    if (!next || !current) {
+      continue;
+    }
     const adjacentOrOverlap = next.startIdx <= current.endIdx + 1;
-    const touchesByTime = allLines[next.startIdx].from <= allLines[current.endIdx].to + mergeGapSeconds;
+    const nextLine = allLines[next.startIdx];
+    const currentEndLine = allLines[current.endIdx];
+    const touchesByTime =
+      nextLine !== undefined &&
+      currentEndLine !== undefined &&
+      nextLine.from <= currentEndLine.to + mergeGapSeconds;
     if (adjacentOrOverlap || touchesByTime) {
       current.endIdx = Math.max(current.endIdx, next.endIdx);
     } else {
@@ -655,10 +686,11 @@ export function buildFastPathContext(input: {
     maxInjectedChars: plan.maxInjectedChars || STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
   });
 
+  const lastAllLine = allLines[allLines.length - 1];
   const maxEnd = Math.max(
     Number(videoDuration) || 0,
     Number(l1Index?.videoDuration) || 0,
-    allLines.length > 0 ? allLines[allLines.length - 1].to : 0
+    lastAllLine ? lastAllLine.to : 0
   );
   const withHours = shouldUseHoursForRange(0, maxEnd);
   const sections: string[] = [];
@@ -728,10 +760,11 @@ function findFallbackChapterForTime(
     }))
     .filter((ch) => ch.title && Number.isFinite(ch.from) && ch.from >= 0)
     .sort((a, b) => a.from - b.from);
-  if (normalized.length === 0) {
+  const firstNormalized = normalized[0];
+  if (!firstNormalized) {
     return null;
   }
-  let owner = normalized[0];
+  let owner = firstNormalized;
   for (const ch of normalized) {
     if (ch.from <= seconds) {
       owner = ch;
@@ -807,13 +840,18 @@ export function extractPriorTurnExpansion(
       if (idx < 0) {
         continue;
       }
-      const fromMin = Math.max(0, lines[idx].from - 15);
-      const toMax = Math.max(lines[idx].to, lines[idx].from) + 15;
+      const anchorLine = lines[idx];
+      if (!anchorLine) {
+        continue;
+      }
+      const fromMin = Math.max(0, anchorLine.from - 15);
+      const toMax = Math.max(anchorLine.to, anchorLine.from) + 15;
       for (let j = Math.max(0, idx - 3); j <= Math.min(lines.length - 1, idx + 3); j += 1) {
-        if (lines[j].to < fromMin || lines[j].from > toMax) {
+        const nearby = lines[j];
+        if (!nearby || nearby.to < fromMin || nearby.from > toMax) {
           continue;
         }
-        for (const token of tokenizeLexicalText(lines[j].content)) {
+        for (const token of tokenizeLexicalText(nearby.content)) {
           termSet.add(token);
         }
       }
@@ -861,9 +899,10 @@ function resolveRangeFromRouterItem(
   l1Index: L1VideoIndexCacheRecord
 ): RetrievalTimeRange | null {
   const chapters = l1Index.chapters;
+  const lastChapter = chapters[chapters.length - 1];
   const maxDuration = Math.max(
     l1Index.videoDuration || 0,
-    chapters.length > 0 ? chapters[chapters.length - 1].to : 0
+    lastChapter ? lastChapter.to : 0
   );
 
   if (typeof rawItem === "number" && Number.isInteger(rawItem)) {
@@ -1115,7 +1154,11 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
     (a, b) => b[1] - a[1] || a[0] - b[0]
   );
 
-  const topChunkIndex = orderedCandidates[0][0];
+  const firstCandidate = orderedCandidates[0];
+  if (!firstCandidate) {
+    return { windows: [], injectedChars: 0, truncated: false, selectedChunkIndexes: [] };
+  }
+  const topChunkIndex = firstCandidate[0];
   const selectedLineIndices = new Set<number>();
   const acceptedSpans: Array<{ startIdx: number; endIdx: number; anchorLineNumber: number }> = [];
   const selectedChunkIndexes: number[] = [];
@@ -1124,16 +1167,24 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
 
   for (const [chunkIdx] of orderedCandidates) {
     const chunk = chunks[chunkIdx];
+    if (!chunk) {
+      continue;
+    }
     const startIdx = Math.max(0, chunk.startLineIdx);
     const endIdx = Math.min(lines.length - 1, chunk.endLineIdx);
     if (endIdx < startIdx) {
       continue;
     }
+    const startLine = lines[startIdx];
+    if (!startLine) {
+      continue;
+    }
 
     let deltaChars = 0;
     for (let i = startIdx; i <= endIdx; i += 1) {
-      if (!selectedLineIndices.has(i)) {
-        deltaChars += lines[i].content.length;
+      const line = lines[i];
+      if (line && !selectedLineIndices.has(i)) {
+        deltaChars += line.content.length;
       }
     }
 
@@ -1146,7 +1197,7 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
       acceptedSpans.push({
         startIdx,
         endIdx,
-        anchorLineNumber: lines[startIdx].lineNumber
+        anchorLineNumber: startLine.lineNumber
       });
       continue;
     }
@@ -1155,7 +1206,11 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
       let keptEnd = startIdx;
       let acc = 0;
       for (let i = startIdx; i <= endIdx; i += 1) {
-        const len = lines[i].content.length;
+        const line = lines[i];
+        if (!line) {
+          continue;
+        }
+        const len = line.content.length;
         if (acc + len <= maxInjectedChars || i === startIdx) {
           selectedLineIndices.add(i);
           acc += len;
@@ -1169,7 +1224,7 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
       acceptedSpans.push({
         startIdx,
         endIdx: keptEnd,
-        anchorLineNumber: lines[startIdx].lineNumber
+        anchorLineNumber: startLine.lineNumber
       });
       truncated = true;
       break;
@@ -1181,19 +1236,28 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
     }
   }
 
-  if (acceptedSpans.length === 0) {
+  acceptedSpans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
+  const firstAcceptedSpan = acceptedSpans[0];
+  if (!firstAcceptedSpan) {
     return { windows: [], injectedChars: 0, truncated, selectedChunkIndexes: [], topChunkIndex };
   }
 
-  acceptedSpans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
   const mergedSpans: Array<{ startIdx: number; endIdx: number; anchorLineNumber: number }> = [
-    { ...acceptedSpans[0] }
+    { ...firstAcceptedSpan }
   ];
   for (let i = 1; i < acceptedSpans.length; i += 1) {
     const next = acceptedSpans[i];
     const current = mergedSpans[mergedSpans.length - 1];
+    if (!next || !current) {
+      continue;
+    }
     const adjacentOrOverlap = next.startIdx <= current.endIdx + 1;
-    const touchesByTime = lines[next.startIdx].from <= lines[current.endIdx].to + mergeGapSeconds;
+    const nextLine = lines[next.startIdx];
+    const currentEndLine = lines[current.endIdx];
+    const touchesByTime =
+      nextLine !== undefined &&
+      currentEndLine !== undefined &&
+      nextLine.from <= currentEndLine.to + mergeGapSeconds;
     if (adjacentOrOverlap || touchesByTime) {
       current.endIdx = Math.max(current.endIdx, next.endIdx);
     } else {
@@ -1205,7 +1269,9 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
   let injectedChars = 0;
   for (const span of mergedSpans) {
     const slice = lines.slice(span.startIdx, span.endIdx + 1);
-    if (slice.length === 0) {
+    const firstSliceLine = slice[0];
+    const lastSliceLine = slice[slice.length - 1];
+    if (!firstSliceLine || !lastSliceLine) {
       continue;
     }
     for (const item of slice) {
@@ -1213,10 +1279,10 @@ export function fuseAndPackRrfChunks(input: FuseAndPackRrfChunksInput): FuseAndP
     }
     windows.push({
       anchorLineNumber: span.anchorLineNumber,
-      startLineNumber: slice[0].lineNumber,
-      endLineNumber: slice[slice.length - 1].lineNumber,
-      from: slice[0].from,
-      to: slice[slice.length - 1].to,
+      startLineNumber: firstSliceLine.lineNumber,
+      endLineNumber: lastSliceLine.lineNumber,
+      from: firstSliceLine.from,
+      to: lastSliceLine.to,
       lines: slice
     });
   }
@@ -1271,9 +1337,10 @@ function collectRoutedL1ChunkRanks(input: {
       expansionWeight: COREF_EXPANSION_WEIGHT,
       topK: HYBRID_BM25_CANDIDATE_TOP_K
     });
+    const topHitTimestamp = termSearch.hits[0]?.chunk.fromSeconds;
     return {
       chunkIndexes: termSearch.hits.map((h) => h.chunk.chunkIndex),
-      topHitTimestamp: termSearch.hits[0]?.chunk.fromSeconds
+      ...(topHitTimestamp !== undefined ? { topHitTimestamp } : {})
     };
   }
 
@@ -1336,9 +1403,10 @@ function collectRoutedL1ChunkRanks(input: {
     }
   }
 
+  const topHitTimestamp = scopedSearch.hits[0]?.chunk.fromSeconds ?? inRangeChunks[0]?.fromSeconds;
   return {
     chunkIndexes,
-    topHitTimestamp: scopedSearch.hits[0]?.chunk.fromSeconds ?? inRangeChunks[0]?.fromSeconds
+    ...(topHitTimestamp !== undefined ? { topHitTimestamp } : {})
   };
 }
 
@@ -1443,17 +1511,18 @@ export async function resolveLongVideoHybridContext(
       cid: context.cid ?? l1Index?.cid
     },
     {
-      preNormalizedLines: input.preNormalizedLines,
-      subtitleCacheKey: input.subtitleCacheKey
+      ...(input.preNormalizedLines !== undefined ? { preNormalizedLines: input.preNormalizedLines } : {}),
+      ...(input.subtitleCacheKey !== undefined ? { subtitleCacheKey: input.subtitleCacheKey } : {})
     }
   );
 
   const effectiveDirectory = l1Index ?? buildLocalFallbackDirectory({ context, lines: l0Lines });
   const usedLocalFallbackDirectory = !l1Index && effectiveDirectory !== null;
+  const lastL0Line = l0Lines[l0Lines.length - 1];
   const videoDuration = Math.max(
     Number(context.videoDuration) || 0,
     Number(effectiveDirectory?.videoDuration) || 0,
-    l0Lines.length > 0 ? Math.ceil(l0Lines[l0Lines.length - 1].to) : 0
+    lastL0Line ? Math.ceil(lastL0Line.to) : 0
   );
   const l1DirectoryPrompt = effectiveDirectory ? serializeL1DirectoryPrompt(effectiveDirectory) : "";
   const staticDirectoryMarkdown = buildStaticDirectoryMarkdown(l1DirectoryPrompt);
@@ -1461,9 +1530,9 @@ export async function resolveLongVideoHybridContext(
   const fastPathPlan = detectInteractionAnchorPlan({
     userPrompt,
     interactionAnchor,
-    playbackCursorSeconds,
+    ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
     chapters: Array.isArray(context.chapters) ? (context.chapters as Array<{ title?: unknown; from?: unknown; to?: unknown }>) : [],
-    l1Chapters: effectiveDirectory?.chapters
+    ...(effectiveDirectory?.chapters !== undefined ? { l1Chapters: effectiveDirectory.chapters } : {})
   });
   if (fastPathPlan) {
     const fast = buildFastPathContext({
@@ -1505,7 +1574,7 @@ export async function resolveLongVideoHybridContext(
   const bm25Index = getOrCreateL0ContextualBm25Index({
     subtitleKey,
     lines: l0Lines,
-    chapters: effectiveDirectory?.chapters
+    ...(effectiveDirectory?.chapters !== undefined ? { chapters: effectiveDirectory.chapters } : {})
   });
   const chunks = bm25Index.getChunks();
   const { expansionTerms } = extractPriorTurnExpansion(history, l0Lines);
@@ -1527,6 +1596,7 @@ export async function resolveLongVideoHybridContext(
       ],
       maxInjectedChars: STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
     });
+    const bypassedCoreTimestamp = bm25Result.hits[0]?.chunk.fromSeconds ?? bypassedPacked.windows[0]?.from;
     return {
       mode: "hybrid-single-hop",
       staticDirectoryMarkdown,
@@ -1539,7 +1609,7 @@ export async function resolveLongVideoHybridContext(
       injectedChars: bypassedPacked.injectedChars,
       degraded: false,
       routerBypassed: true,
-      coreTimestamp: bm25Result.hits[0]?.chunk.fromSeconds ?? bypassedPacked.windows[0]?.from,
+      ...(bypassedCoreTimestamp !== undefined ? { coreTimestamp: bypassedCoreTimestamp } : {}),
       ...(usedLocalFallbackDirectory ? { usedLocalFallbackDirectory: true } : {})
     };
   }
@@ -1548,7 +1618,7 @@ export async function resolveLongVideoHybridContext(
     Boolean(effectiveDirectory && l1DirectoryPrompt && provider?.baseUrl && provider?.model) &&
     (!usedLocalFallbackDirectory || (effectiveDirectory?.chapters.length ?? 0) >= 2);
 
-  if (!canRouteDirectory || !effectiveDirectory) {
+  if (!canRouteDirectory || !effectiveDirectory || !provider) {
     const degradedPacked = fuseAndPackRrfChunks({
       lines: l0Lines,
       chunks,
@@ -1557,6 +1627,7 @@ export async function resolveLongVideoHybridContext(
       ],
       maxInjectedChars: STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
     });
+    const degradedCoreTimestamp = bm25Result.hits[0]?.chunk.fromSeconds;
     return {
       mode: "degraded-bm25",
       staticDirectoryMarkdown,
@@ -1569,7 +1640,7 @@ export async function resolveLongVideoHybridContext(
       injectedChars: degradedPacked.injectedChars,
       degraded: true,
       degradeReason: "l1-index-missing",
-      coreTimestamp: bm25Result.hits[0]?.chunk.fromSeconds,
+      ...(degradedCoreTimestamp !== undefined ? { coreTimestamp: degradedCoreTimestamp } : {}),
       ...(usedLocalFallbackDirectory ? { usedLocalFallbackDirectory: true } : {})
     };
   }
@@ -1593,7 +1664,7 @@ export async function resolveLongVideoHybridContext(
       history
     });
     const rawRouterText = await routeChatCompletion({
-      provider: provider!,
+      provider,
       messages: routerMessages,
       stream: false,
       thinkingLevel: "off",
@@ -1630,6 +1701,7 @@ export async function resolveLongVideoHybridContext(
       ],
       maxInjectedChars: STAGE_B_TOTAL_SUBTITLE_MAX_CHARS
     });
+    const fallbackCoreTimestamp = bm25Result.hits[0]?.chunk.fromSeconds;
     return {
       mode: "degraded-bm25",
       staticDirectoryMarkdown,
@@ -1642,7 +1714,7 @@ export async function resolveLongVideoHybridContext(
       injectedChars: degradedPacked.injectedChars,
       degraded: true,
       degradeReason: routeErrorReason ?? "router-error",
-      coreTimestamp: bm25Result.hits[0]?.chunk.fromSeconds,
+      ...(fallbackCoreTimestamp !== undefined ? { coreTimestamp: fallbackCoreTimestamp } : {}),
       ...(usedLocalFallbackDirectory ? { usedLocalFallbackDirectory: true } : {})
     };
   }
@@ -1693,7 +1765,7 @@ export async function resolveLongVideoHybridContext(
     windows: packed.windows,
     injectedChars: packed.injectedChars,
     degraded: false,
-    coreTimestamp,
+    ...(coreTimestamp !== undefined ? { coreTimestamp } : {}),
     ...(usedLocalFallbackDirectory ? { usedLocalFallbackDirectory: true } : {})
   };
 }

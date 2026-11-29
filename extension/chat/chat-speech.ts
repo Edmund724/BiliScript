@@ -158,7 +158,14 @@ function createChromeSpeechEngine(): ChatSpeechEngine {
       const requestId = nextRequestId++;
       eventListeners.set(requestId, options.onEvent);
       try {
-        send({ type: "speak", requestId, text, voiceName: options.voiceName, lang: options.lang, volume: options.volume });
+        send({
+          type: "speak",
+          requestId,
+          text,
+          ...(options.voiceName !== undefined ? { voiceName: options.voiceName } : {}),
+          ...(options.lang !== undefined ? { lang: options.lang } : {}),
+          ...(options.volume !== undefined ? { volume: options.volume } : {})
+        });
       } catch (error) {
         eventListeners.delete(requestId);
         throw error;
@@ -671,10 +678,15 @@ export function createChatSpeechController(deps: CreateChatSpeechControllerDeps 
       const volume = typeof rawVolume === "number" && Number.isFinite(rawVolume)
         ? Math.max(0, Math.min(1, rawVolume))
         : undefined;
-      const result = engine.speak(chunks[index], {
-        voiceName: voice.voiceName,
+      const chunkText = chunks[index];
+      if (chunkText === undefined) {
+        stop();
+        return;
+      }
+      const result = engine.speak(chunkText, {
+        ...(voice.voiceName !== undefined ? { voiceName: voice.voiceName } : {}),
         lang: voice.lang || lang,
-        volume,
+        ...(volume !== undefined ? { volume } : {}),
         onEvent: (event) => {
           if (!isActive(token)) {
             return;

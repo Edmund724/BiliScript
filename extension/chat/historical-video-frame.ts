@@ -187,14 +187,16 @@ export function clusterYoutubeFrameWindows(
     const current = clusters[clusters.length - 1];
     if (current) {
       const prevTarget = current.targets[current.targets.length - 1];
-      const prevPointMs = Math.round(prevTarget.targetTime * 1000);
-      const gapMs = pointMs - prevPointMs;
-      const mergedEndMs = Math.max(current.endMs, winEndMs);
-      const mergedSpanMs = mergedEndMs - current.startMs;
-      if (gapMs <= YT_MAX_CLUSTER_GAP_MS && mergedSpanMs <= YT_MAX_CLUSTER_SPAN_MS) {
-        current.endMs = mergedEndMs;
-        current.targets.push(target);
-        continue;
+      if (prevTarget) {
+        const prevPointMs = Math.round(prevTarget.targetTime * 1000);
+        const gapMs = pointMs - prevPointMs;
+        const mergedEndMs = Math.max(current.endMs, winEndMs);
+        const mergedSpanMs = mergedEndMs - current.startMs;
+        if (gapMs <= YT_MAX_CLUSTER_GAP_MS && mergedSpanMs <= YT_MAX_CLUSTER_SPAN_MS) {
+          current.endMs = mergedEndMs;
+          current.targets.push(target);
+          continue;
+        }
       }
     }
     clusters.push({
@@ -244,7 +246,7 @@ function normalizeCaptureSpec(request: number | HistoricalFrameRequestSpec): His
   return {
     times: request.times,
     spanSeconds: request.spanSeconds ?? 0,
-    maxFrames: request.maxFrames
+    ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {})
   };
 }
 
@@ -391,7 +393,7 @@ async function captureExpandedTargets(
       frames.push({
         ...(await capturePageVideoFrame({
           getVideo: () => media,
-          createCanvas
+          ...(createCanvas !== undefined ? { createCanvas } : {})
         })),
         anchorTime: target.anchorTime,
         targetTime: target.targetTime
@@ -706,11 +708,18 @@ export async function captureHistoricalVideoFrame(
   { site, bvid, cid, targetTime, times, spanSeconds, maxFrames }: HistoricalVideoFrameInput,
   options: HistoricalVideoFrameOptions = {}
 ): Promise<HistoricalVideoFrameSnapshot[]> {
-  const session = createHistoricalVideoFrameSession({ site, bvid, cid }, options);
+  const session = createHistoricalVideoFrameSession(
+    {
+      ...(site !== undefined ? { site } : {}),
+      bvid,
+      cid
+    },
+    options
+  );
   const request: HistoricalFrameRequestSpec = {
     times: times !== undefined ? times : targetTime !== undefined ? [targetTime] : [],
     spanSeconds: spanSeconds ?? 0,
-    maxFrames
+    ...(maxFrames !== undefined ? { maxFrames } : {})
   };
   try {
     return await session.capture(request, options);

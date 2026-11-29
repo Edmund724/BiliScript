@@ -78,7 +78,7 @@ export function thinkingPickerEntries(input: ThinkingPickerInput): ThinkingPicke
   if (availableLevels.includes("off")) {
     entries.push({
       level: "off",
-      label: THINKING_LEVEL_LABELS.off,
+      label: thinkingLevelValueLabel("off"),
       effective: effective === "off",
       writesPreference: requestedLevel !== "off"
     });
@@ -92,12 +92,13 @@ export function thinkingPickerEntries(input: ThinkingPickerInput): ThinkingPicke
     });
     return entries;
   }
-  if (tiers.length === 1) {
+  const singleTier = tiers[0];
+  if (tiers.length === 1 && singleTier !== undefined) {
     entries.push({
-      level: tiers[0],
+      level: singleTier,
       label: THINKING_ON_LABEL,
-      effective: effective === tiers[0],
-      writesPreference: requestedLevel !== tiers[0]
+      effective: effective === singleTier,
+      writesPreference: requestedLevel !== singleTier
     });
     return entries;
   }

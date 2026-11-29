@@ -324,8 +324,10 @@ async function resolveYoutubeCachedContext(ref: AiContext): Promise<AiContext> {
     settings
   });
 
+  const { url: resolvedUrl, ...payloadRest } = payload;
   return {
-    ...payload,
+    ...payloadRest,
+    ...(resolvedUrl !== undefined ? { url: resolvedUrl } : {}),
     ...(l1Index ? { l1Index } : {}),
     isVideoContext: true
   };
@@ -335,11 +337,11 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
   const ref = buildAiContextRef(contextRef);
   if (!ref.isVideoContext || !ref.bvid) {
     return {
-      site: ref.site,
-      title: ref.title,
-      url: ref.url,
-      author: ref.author,
-      uploadDate: ref.uploadDate,
+      ...(ref.site !== undefined ? { site: ref.site } : {}),
+      ...(ref.title !== undefined ? { title: ref.title } : {}),
+      ...(ref.url !== undefined ? { url: ref.url } : {}),
+      ...(ref.author !== undefined ? { author: ref.author } : {}),
+      ...(ref.uploadDate !== undefined ? { uploadDate: ref.uploadDate } : {}),
       subtitleBody: [],
       hotComments: [],
       isVideoContext: false
@@ -353,7 +355,7 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
   const settings = await getMergedSettings();
   const videoMeta = await fetchVideoMeta(bgFetchJson, ref.bvid);
   const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
-    cid: ref.cid,
+    ...(ref.cid !== undefined ? { cid: ref.cid } : {}),
     pageIndex: resolveQueryPageIndex(ref)
   });
   const cid = resolvedPage.cid;
@@ -367,9 +369,9 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
   const loaded = await loadPreferredNativeSubtitle<SubtitleBodyItem>({
     tracks: subtitleBundle.tracks,
     preferred: {
-      previousId: ref.selectedSubtitleId,
-      previousUrl: ref.selectedSubtitleUrl,
-      previousLang: ref.subtitleLang
+      ...(ref.selectedSubtitleId !== undefined ? { previousId: ref.selectedSubtitleId } : {}),
+      ...(ref.selectedSubtitleUrl !== undefined ? { previousUrl: ref.selectedSubtitleUrl } : {}),
+      ...(ref.subtitleLang !== undefined ? { previousLang: ref.subtitleLang } : {})
     },
     bvid: ref.bvid,
     cid,
@@ -410,7 +412,12 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
     chapters: subtitleBundle.chapters,
     settings
   });
-  return { ...payload, isVideoContext: true };
+  const { url: resolvedUrl, ...payloadRest } = payload;
+  return {
+    ...payloadRest,
+    ...(resolvedUrl !== undefined ? { url: resolvedUrl } : {}),
+    isVideoContext: true
+  };
 }
 
 export async function resolveAiConversationPageRef(contextRef: unknown): Promise<{
@@ -443,7 +450,7 @@ export async function resolveAiConversationPageRef(contextRef: unknown): Promise
 
   const videoMeta = await fetchVideoMeta(bgFetchJson, ref.bvid);
   const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
-    cid: ref.cid,
+    ...(ref.cid !== undefined ? { cid: ref.cid } : {}),
     pageIndex: resolveQueryPageIndex(ref)
   });
   return {

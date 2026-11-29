@@ -590,7 +590,7 @@ export function resolveL1ChapterTranslateContext(
       : undefined;
   const referenceEntities = normalizeReferenceEntities({
     entities: rawEntities,
-    glossary: input.glossary,
+    ...(input.glossary !== undefined ? { glossary: input.glossary } : {}),
     maxEntities: input.maxEntities ?? SUBTITLE_CONTEXT_REFERENCE_ENTITIES_MAX
   });
 
@@ -641,7 +641,7 @@ export function buildSubtitleContextPromptBlock(
   const chapterContext = normalizeSingleLine(context.chapterContext);
   const referenceEntities = normalizeReferenceEntities({
     entities: context.referenceEntities,
-    glossary: context.glossary
+    ...(context.glossary !== undefined ? { glossary: context.glossary } : {})
   });
   const previousLines = normalizePreviousLines(context.previousLines);
 
@@ -716,7 +716,7 @@ export function buildChunkSubtitleContext({
   const chapterContext = normalizeSingleLine(baseContext?.chapterContext);
   const referenceEntities = normalizeReferenceEntities({
     entities: baseContext?.referenceEntities,
-    glossary: baseContext?.glossary
+    ...(baseContext?.glossary !== undefined ? { glossary: baseContext.glossary } : {})
   });
 
   const hasBaseStatic = Boolean(
@@ -834,10 +834,10 @@ export async function resolveRuntimeSubtitleContext(
   const l1ChapterCtx = needsL1ForChapter
     ? resolveL1ChapterTranslateContext({
         l1Index: effectiveL1Index,
-        chunkFromSec: input.chunkFromSec,
-        chunkToSec: input.chunkToSec,
-        items: input.items,
-        glossary
+        ...(input.chunkFromSec !== undefined ? { chunkFromSec: input.chunkFromSec } : {}),
+        ...(input.chunkToSec !== undefined ? { chunkToSec: input.chunkToSec } : {}),
+        ...(input.items !== undefined ? { items: input.items } : {}),
+        ...(glossary !== undefined ? { glossary } : {})
       })
     : {};
 

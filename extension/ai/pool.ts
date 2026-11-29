@@ -39,7 +39,13 @@ export async function runCachedMap<T, R>({
     }
     return await run(item, index);
   };
-  return await runMapBounded({ items, worker, concurrency, signal, onItemDone });
+  return await runMapBounded({
+    items,
+    worker,
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(onItemDone !== undefined ? { onItemDone } : {})
+  });
 }
 
 export async function runMapBounded<T, R>({
@@ -52,7 +58,7 @@ export async function runMapBounded<T, R>({
   const list = Array.isArray(items) ? items : [];
   const limit = Math.max(1, Math.floor(Number(concurrency)) || 1);
   const results = new Array<R | undefined>(list.length);
-  const queue = list.map((_, index) => index);
+  const queue = list.map((item, index) => ({ item, index }));
   let inFlight = 0;
   let finished = false;
 
@@ -66,22 +72,22 @@ export async function runMapBounded<T, R>({
 
     const pump = () => {
       while (!finished && !signal?.aborted && inFlight < limit && queue.length > 0) {
-        const index = queue.shift();
-        if (index === undefined) break;
+        const entry = queue.shift();
+        if (!entry) break;
         inFlight += 1;
-        runItem(index);
+        runItem(entry.item, entry.index);
       }
       if (!finished && (signal?.aborted || queue.length === 0) && inFlight === 0) {
         settle(null);
       }
     };
 
-    const runItem = async (index: number) => {
+    const runItem = async (item: T, index: number) => {
       let lastError: MarkedError | null = null;
       let result: R | undefined;
       for (let attempt = 0; attempt <= MAX_MAP_RETRIES; attempt++) {
         try {
-          result = await worker(list[index], index);
+          result = await worker(item, index);
           break;
         } catch (e) {
           const err = e as MarkedError;

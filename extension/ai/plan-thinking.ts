@@ -20,14 +20,18 @@ interface ThinkingPlanInput {
 }
 
 function planOpenAiRow({ thinking }: ThinkingPlanInput): ThinkingWireOutput {
-  return THINKING_WIRE_MAPS.openai({ vocabulary: thinking.vocabulary, tokenParam: thinking.tokenParam });
+  return THINKING_WIRE_MAPS.openai({
+    vocabulary: thinking.vocabulary,
+    ...(thinking.tokenParam !== undefined ? { tokenParam: thinking.tokenParam } : {})
+  });
 }
 
 function planAnthropicRow({ facts, thinking }: ThinkingPlanInput): ThinkingWireOutput {
+  const platformId = resolvePlatformId(facts.presetId, facts.baseUrl);
   return THINKING_WIRE_MAPS.anthropic({
     vocabulary: thinking.vocabulary,
     probe: facts.probe,
-    platformId: resolvePlatformId(facts.presetId, facts.baseUrl)
+    ...(platformId !== undefined ? { platformId } : {})
   });
 }
 
@@ -46,8 +50,8 @@ const PLANNING_ROWS: Record<AiProtocol, (input: ThinkingPlanInput) => ThinkingWi
 
 export function planThinkingWire(facts: ThinkingRequestFacts): ThinkingWireOutput {
   const thinking = resolveThinkingProfile({
-    presetId: facts.presetId,
-    baseUrl: facts.baseUrl,
+    ...(facts.presetId !== undefined ? { presetId: facts.presetId } : {}),
+    ...(facts.baseUrl !== undefined ? { baseUrl: facts.baseUrl } : {}),
     model: facts.model,
     level: facts.level,
     stream: facts.stream

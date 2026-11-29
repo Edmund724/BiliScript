@@ -208,6 +208,9 @@ export function buildRelayWindows(
 
     const first = chunk[0];
     const last = chunk[chunk.length - 1];
+    if (!first || !last) {
+      continue;
+    }
     const prevWindow = windows.length > 0 ? windows[windows.length - 1] : null;
     const overlapLines = prevWindow ? pickOverlapLines(prevWindow.lines) : [];
 
@@ -234,6 +237,9 @@ function pickOverlapLines(prevLines: readonly L0SubtitleLine[]): L0SubtitleLine[
   let chars = 0;
   for (let i = prevLines.length - 1; i >= 0; i -= 1) {
     const item = prevLines[i];
+    if (!item) {
+      continue;
+    }
     if (picked.length >= RELAY_OVERLAP_MAX_LINES) {
       break;
     }
@@ -252,8 +258,10 @@ export function decideOverviewRelaySplit(
 ): OverviewRelayDecision {
   const lines = normalizeL0SubtitleLines(rawLines);
   const totalChars = lines.reduce((sum, line) => sum + line.content.length, 0);
-  const firstFrom = lines.length > 0 ? Math.max(0, lines[0].from) : 0;
-  const lastTo = lines.length > 0 ? Math.max(firstFrom, lines[lines.length - 1].to) : 0;
+  const firstLine = lines[0];
+  const lastLine = lines[lines.length - 1];
+  const firstFrom = firstLine ? Math.max(0, firstLine.from) : 0;
+  const lastTo = lastLine ? Math.max(firstFrom, lastLine.to) : 0;
   const subtitleSpanSeconds = Math.max(0, Math.floor(lastTo - firstFrom));
 
   const durationThreshold = Number(options.durationThresholdSeconds) || OVERVIEW_RELAY_DURATION_THRESHOLD_SECONDS;
@@ -325,11 +333,12 @@ export function serializeStateRelayCard(card: StateRelayCard | null | undefined)
   if (!card) {
     return "";
   }
+  const compactTier = { summaryMax: 40, maxThreads: 1, threadMax: 12, maxEntities: 3, entityMax: 10, includeTopic: false, includeRecent: false, includeCount: false };
   const tiers = [
     { summaryMax: 72, maxThreads: 3, threadMax: 22, maxEntities: 6, entityMax: 16, includeTopic: true, includeRecent: true, includeCount: true },
     { summaryMax: 64, maxThreads: 2, threadMax: 18, maxEntities: 5, entityMax: 14, includeTopic: true, includeRecent: false, includeCount: false },
     { summaryMax: 52, maxThreads: 2, threadMax: 14, maxEntities: 4, entityMax: 12, includeTopic: false, includeRecent: false, includeCount: false },
-    { summaryMax: 40, maxThreads: 1, threadMax: 12, maxEntities: 3, entityMax: 10, includeTopic: false, includeRecent: false, includeCount: false }
+    compactTier
   ];
   for (const tier of tiers) {
     const candidate = formatStateCardLines(card, tier);
@@ -340,7 +349,7 @@ export function serializeStateRelayCard(card: StateRelayCard | null | undefined)
       return candidate;
     }
   }
-  return formatStateCardLines(card, tiers[tiers.length - 1]).slice(0, STATE_CARD_PROMPT_MAX_CHARS);
+  return formatStateCardLines(card, compactTier).slice(0, STATE_CARD_PROMPT_MAX_CHARS);
 }
 
 function parseLineNumberToken(value: unknown): number | null {
@@ -784,7 +793,7 @@ function fallbackParseRelayText(
     );
     if (chapMatch) {
       const sec = parseClock(chapMatch[1]);
-      const rest = chapMatch[2].trim();
+      const rest = (chapMatch[2] ?? "").trim();
       if (sec !== null && sec >= window.fromSeconds && sec <= window.toSeconds && rest) {
         const sepIdx = rest.search(/[：:|—]/);
         const title = sepIdx > 0 ? rest.slice(0, sepIdx).trim() : rest.slice(0, 40);
@@ -797,8 +806,9 @@ function fallbackParseRelayText(
     const quoteMatch = line.match(/(?:#?L)(\d+)\s*[：:「"']?([^」"']+)/i);
     if (quoteMatch) {
       const ln = Number(quoteMatch[1]);
-      if (Number.isInteger(ln) && ln >= window.startLineNumber && ln <= window.endLineNumber) {
-        quotes.push({ lineNumber: ln, quote: quoteMatch[2].trim() });
+      const quoteText = (quoteMatch[2] ?? "").trim();
+      if (Number.isInteger(ln) && ln >= window.startLineNumber && ln <= window.endLineNumber && quoteText) {
+        quotes.push({ lineNumber: ln, quote: quoteText });
       }
     }
   }
@@ -906,8 +916,9 @@ export function parseStateRelayOutput(
       const lineRef = parseLineNumberToken(item.startLine ?? item.startLineNumber ?? item.lineNumber ?? item.line);
       if (from === null && lineRef !== null) {
         const idx = findLineIndexByLineNumber(ctx.allLines, lineRef);
-        if (idx >= 0) {
-          from = Math.floor(ctx.allLines[idx].from);
+        const matchedLine = idx >= 0 ? ctx.allLines[idx] : undefined;
+        if (matchedLine) {
+          from = Math.floor(matchedLine.from);
         }
       }
       if (from === null || from < minSec || from > maxSec) {
@@ -926,19 +937,23 @@ export function parseStateRelayOutput(
 
       rawItems.push({
         from,
-        explicitTo: explicitTo !== null && explicitTo > from ? explicitTo : undefined,
+        ...(explicitTo !== null && explicitTo > from ? { explicitTo } : {}),
         title,
         coreThesis,
         keyEntities,
-        startLineNumber,
-        endLineNumber: endLineRef ?? undefined
+        ...(startLineNumber !== undefined ? { startLineNumber } : {}),
+        ...(endLineRef !== null ? { endLineNumber: endLineRef } : {})
       });
     }
 
     rawItems.sort((a, b) => a.from - b.from);
     for (let i = 0; i < rawItems.length; i += 1) {
       const curr = rawItems[i];
-      const nextFrom = i + 1 < rawItems.length ? rawItems[i + 1].from : maxSec;
+      if (!curr) {
+        continue;
+      }
+      const nextItem = rawItems[i + 1];
+      const nextFrom = nextItem !== undefined ? nextItem.from : maxSec;
       const to = curr.explicitTo !== undefined ? curr.explicitTo : Math.max(curr.from, nextFrom);
       parsedChapters.push({
         chapterIndex: i,
@@ -978,17 +993,19 @@ export function parseStateRelayOutput(
   for (const quote of quotes) {
     let ownerIdx = -1;
     for (let i = 0; i < parsedChapters.length; i += 1) {
-      if (parsedChapters[i].from <= quote.from) {
+      const chapter = parsedChapters[i];
+      if (chapter && chapter.from <= quote.from) {
         ownerIdx = i;
       } else {
         break;
       }
     }
-    if (ownerIdx >= 0) {
+    const ownerChapter = ownerIdx >= 0 ? parsedChapters[ownerIdx] : undefined;
+    if (ownerChapter) {
       quote.chapterIndex = ownerIdx;
       parsedChapters[ownerIdx] = {
-        ...parsedChapters[ownerIdx],
-        quoteLineNumbers: [...parsedChapters[ownerIdx].quoteLineNumbers, quote.lineNumber]
+        ...ownerChapter,
+        quoteLineNumbers: [...ownerChapter.quoteLineNumbers, quote.lineNumber]
       };
     }
   }
@@ -1052,12 +1069,15 @@ export function mergeRelayOutcomes(
   rawChapters.sort((a, b) => a.from - b.from);
   const clampedRawChapters = rawChapters.slice(0, MAX_ANALYSIS_CHAPTERS);
 
-  const analysisChaptersInput: AnalysisChapter[] = clampedRawChapters.map((ch, idx) => ({
-    from: ch.from,
-    to: idx + 1 < clampedRawChapters.length ? clampedRawChapters[idx + 1].from : Math.max(ch.from, endSeconds),
-    title: ch.title,
-    summary: ch.coreThesis
-  }));
+  const analysisChaptersInput: AnalysisChapter[] = clampedRawChapters.map((ch, idx) => {
+    const nextChapter = clampedRawChapters[idx + 1];
+    return {
+      from: ch.from,
+      to: nextChapter !== undefined ? nextChapter.from : Math.max(ch.from, endSeconds),
+      title: ch.title,
+      summary: ch.coreThesis
+    };
+  });
 
   const graftedChapters = chapterPlan.graft(analysisChaptersInput);
   const entitiesByFrom = new Map<number, readonly string[]>();
@@ -1073,7 +1093,8 @@ export function mergeRelayOutcomes(
     .slice(0, MAX_RELAY_QUOTES);
 
   const l1Chapters: L1ChapterNode[] = graftedChapters.map((ch, idx) => {
-    const nextFrom = idx + 1 < graftedChapters.length ? graftedChapters[idx + 1].from : null;
+    const nextGrafted = graftedChapters[idx + 1];
+    const nextFrom = nextGrafted !== undefined ? nextGrafted.from : null;
     const to = Math.max(ch.from, ch.to || (nextFrom ?? endSeconds));
     const matchedEntities = findNearestEntities(ch.from, clampedRawChapters, entitiesByFrom);
     let startLineNumber: number | undefined;
@@ -1103,14 +1124,15 @@ export function mergeRelayOutcomes(
   const l1Quotes: L1QuoteRef[] = sortedQuotes.map((q) => {
     let ownerIdx: number | undefined;
     for (let i = 0; i < l1Chapters.length; i += 1) {
-      if (l1Chapters[i].from <= q.from) {
+      const chapter = l1Chapters[i];
+      if (chapter && chapter.from <= q.from) {
         ownerIdx = i;
       } else {
         break;
       }
     }
     if (ownerIdx !== undefined && q.lineNumber >= 0) {
-      chapterQuoteSets[ownerIdx].add(q.lineNumber);
+      chapterQuoteSets[ownerIdx]?.add(q.lineNumber);
     }
     return {
       from: q.from,
@@ -1122,7 +1144,7 @@ export function mergeRelayOutcomes(
 
   const finalizedL1Chapters = l1Chapters.map((ch, idx) => ({
     ...ch,
-    quoteLineNumbers: [...chapterQuoteSets[idx]].sort((a, b) => a - b)
+    quoteLineNumbers: [...(chapterQuoteSets[idx] ?? [])].sort((a, b) => a - b)
   }));
 
   const uiQuotes: AnalysisQuote[] = l1Quotes.map((q) => ({

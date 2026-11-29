@@ -299,8 +299,10 @@ export function tailItems(items: unknown, minChars: number): SubtitleBodyItem[] 
   const tail: SubtitleBodyItem[] = [];
   let total = 0;
   for (let i = list.length - 1; i >= 0; i -= 1) {
-    tail.unshift(list[i]);
-    total += String(list[i]?.content ?? "").length;
+    const item = list[i];
+    if (!item) continue;
+    tail.unshift(item);
+    total += String(item.content ?? "").length;
     if (total >= minChars) break;
   }
   return tail;

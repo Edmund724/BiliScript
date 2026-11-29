@@ -150,18 +150,11 @@ export function convertGeminiMessages(
 
   let systemInstruction: { parts: Array<{ text: string }> } | undefined;
   let topSystemIdx = -1;
-  for (let i = 0; i < messages.length; i++) {
-    if (messages[i].role === "system") {
-      topSystemIdx = i;
-      break;
-    } else {
-      break;
-    }
-  }
-  if (topSystemIdx !== -1) {
-    const sysMsg = messages[topSystemIdx];
-    if (typeof sysMsg.content === "string" && sysMsg.content.trim()) {
-      systemInstruction = { parts: [{ text: sysMsg.content }] };
+  const firstMsg = messages[0];
+  if (firstMsg?.role === "system") {
+    topSystemIdx = 0;
+    if (typeof firstMsg.content === "string" && firstMsg.content.trim()) {
+      systemInstruction = { parts: [{ text: firstMsg.content }] };
     }
   }
 
@@ -179,6 +172,7 @@ export function convertGeminiMessages(
     }
 
     const msg = messages[i];
+    if (!msg) continue;
 
     if (msg.role === "system") {
       if (!hasEncounteredNonSystem) {
@@ -225,7 +219,7 @@ export function convertGeminiMessages(
               functionCall: fc,
               ...(isG3 && thoughtSignature ? { thoughtSignature } : {})
             });
-            pendingCalls.push({ id: fcId, name: fcName, responded: false });
+            pendingCalls.push({ ...(fcId !== undefined ? { id: fcId } : {}), name: fcName, responded: false });
           } else if (p.thoughtSignature) {
             parts.push({ ...p });
           } else if (typeof p.text === "string") {
@@ -318,8 +312,9 @@ export function convertGeminiMessages(
         name: matchedCall.name,
         response: responseObj
       };
-      if (isG3 && (matchedCall.id || msg.tool_call_id)) {
-        fr.id = sanitizeGeminiCallId(matchedCall.id || msg.tool_call_id!);
+      const resolvedCallId = matchedCall.id || msg.tool_call_id;
+      if (isG3 && resolvedCallId) {
+        fr.id = sanitizeGeminiCallId(resolvedCallId);
       }
 
       intermediateTurns.push({
@@ -371,8 +366,9 @@ export function convertGeminiMessages(
   const contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }> = [];
 
   for (const turn of intermediateTurns) {
-    if (contents.length > 0 && contents[contents.length - 1].role === turn.role) {
-      contents[contents.length - 1].parts.push(...turn.parts);
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.parts.push(...turn.parts);
     } else {
       contents.push({ role: turn.role, parts: [...turn.parts] });
     }
@@ -393,7 +389,7 @@ export function convertGeminiMessages(
     }
   }
 
-  return { systemInstruction, contents };
+  return { ...(systemInstruction !== undefined ? { systemInstruction } : {}), contents };
 }
 
 export function buildGeminiRequestBody(request: ChatRequest): Record<string, unknown> {
@@ -525,7 +521,7 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
 
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
-    buffer = lines.length ? lines.pop()! : "";
+    buffer = lines.pop() ?? "";
 
     for (const rawLine of lines) {
       processLine(rawLine);

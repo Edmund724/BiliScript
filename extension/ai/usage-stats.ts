@@ -48,7 +48,15 @@ export function learnedCharsPerToken(scope: BudgetScope | null | undefined): num
   }
   const sorted = [...ratios].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  const midVal = sorted[middle];
+  if (midVal === undefined) {
+    return undefined;
+  }
+  if (sorted.length % 2 === 1) {
+    return midVal;
+  }
+  const prevVal = sorted[middle - 1];
+  return prevVal !== undefined ? (prevVal + midVal) / 2 : midVal;
 }
 
 export function estimateTokensFromChars(scope: BudgetScope | null | undefined, chars: unknown): number {

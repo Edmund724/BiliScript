@@ -126,8 +126,8 @@ async function summarizeSegment({
       { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
       { role: "user", content: prompt }
     ],
-    thinkingLevel,
-    signal
+    ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+    ...(signal !== undefined ? { signal } : {})
   });
 
   const trimmed = String(summary || "").trim();
@@ -239,15 +239,15 @@ export async function orchestrateMapReduce({
             context: ctx,
             segment,
             total,
-            signal,
-            thinkingLevel,
+            ...(signal !== undefined ? { signal } : {}),
+            ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             chatCompletionImpl,
             segmentCache,
             notifyCacheWriteError,
             budgetScale
           })
         }),
-        signal,
+        ...(signal !== undefined ? { signal } : {}),
         onItemDone: (result, index) => {
           segmentSummaries[index] = result?.summary || "";
           emitProgress(result?.segment?.index ?? index + 1);
@@ -279,12 +279,12 @@ export async function orchestrateMapReduce({
                 { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
                 { role: "user", content: prompt || "" }
               ],
-              thinkingLevel,
-              signal
+              ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+              ...(signal !== undefined ? { signal } : {})
             });
             return String(text || "");
           },
-          signal,
+          ...(signal !== undefined ? { signal } : {}),
           onProgress: emitNotice
         });
       } catch (e) {
@@ -311,8 +311,8 @@ export async function orchestrateMapReduce({
             { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
             { role: "user", content: notePrompt }
           ],
-          thinkingLevel,
-          signal
+          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+          ...(signal !== undefined ? { signal } : {})
         }) || ""
       ).trim();
     } catch (e) {

@@ -269,9 +269,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
   function buildBranchRequestHistory(branch: ActiveBranch): ChatSessionMessage[] {
     if (branch.kind === "continue-append") {
+      const userMessage = branch.originalHistory[branch.userIndex];
       return [
         ...branch.originalHistory.slice(0, branch.userIndex),
-        branch.originalHistory[branch.userIndex],
+        ...(userMessage !== undefined ? [userMessage] : []),
         { role: "assistant", content: branch.initialRaw }
       ];
     }
@@ -293,8 +294,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     for (const controller of controllers) controller.abort();
   }
   const speech = createChatSpeechController({
-    engine: deps.speechEngine,
-    getVolume: deps.getSpeechVolume,
+    ...(deps.speechEngine !== undefined ? { engine: deps.speechEngine } : {}),
+    ...(deps.getSpeechVolume !== undefined ? { getVolume: deps.getSpeechVolume } : {}),
     onError: (message) => deps.ui.messagesNotice.show(message, 4000)
   });
   async function saveNoteAssistant(
@@ -338,7 +339,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       startBranch("continue", historyIndex, node);
     },
     onSaveNote: saveNoteAssistant,
-    getNoteExportTarget: deps.getNoteExportTarget,
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
     onSpeak: (messageId, button, text) => speech.toggle(button, text, { messageId }),
     onClear: () => speech.stop(),
@@ -1069,7 +1069,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       role: "assistant",
       content: raw || ""
     };
-    if (hasThinking) {
+    if (thinkingText !== undefined) {
       assistantMsg.thinking = thinkingText;
     }
     if (isStopped) {
@@ -1089,15 +1089,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(activeTurnTranscriptMode ? { transcriptMode: activeTurnTranscriptMode } : {}),
         ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {})
       };
+      const existingAnchor = clearSummaryAnchor
+        ? undefined
+        : chatSessionState.currentConversationMeta?.summaryAnchor;
       const compactionSnapshot = !isStopped
         ? {
             conversationId: activeConversationId,
             providerId: activeTurnProviderId,
             model: deps.getSelectedModel() || "",
             history: [...chatSessionState.chatHistory],
-            summaryAnchor: clearSummaryAnchor
-              ? undefined
-              : chatSessionState.currentConversationMeta?.summaryAnchor
+            ...(existingAnchor !== undefined ? { summaryAnchor: existingAnchor } : {})
           }
         : null;
       void Promise.resolve(
@@ -1182,7 +1183,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       });
       const thinking = turn.getThinking?.();
       appendTruncatedBadge(turn);
-      const committed = commitAssistantTurn(raw, { thinking });
+      const committed = commitAssistantTurn(raw, thinking !== undefined ? { thinking } : {});
       settleActiveBranchSession(committed);
     });
   }
@@ -1250,7 +1251,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         historyIndex: getActiveAssistantHistoryIndex()
       });
       const thinking = turn.getThinking?.();
-      const committed = commitAssistantTurn(raw, { thinking, stopped: true });
+      const committed = commitAssistantTurn(raw, {
+        ...(thinking !== undefined ? { thinking } : {}),
+        stopped: true
+      });
       settleActiveBranchSession(committed);
     });
   }

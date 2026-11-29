@@ -33,7 +33,7 @@ export const segmentCacheProxy: SegmentCacheOps = {
       type: "segment-cache",
       op: "load-summary",
       context: projectSegmentCacheContext(context),
-      segmentIndex,
+      ...(segmentIndex !== undefined ? { segmentIndex } : {}),
       budgetScale
     });
     if (!response.ok) {
@@ -46,7 +46,7 @@ export const segmentCacheProxy: SegmentCacheOps = {
       type: "segment-cache",
       op: "load-summaries",
       context: projectSegmentCacheContext(context),
-      segmentIndexes,
+      ...(segmentIndexes !== undefined ? { segmentIndexes } : {}),
       budgetScale
     });
     if (!response.ok || !Array.isArray(response.summaries)) {
@@ -71,7 +71,7 @@ export const segmentCacheProxy: SegmentCacheOps = {
       type: "segment-cache",
       op: "save-summary",
       context: projectSegmentCacheContext(context),
-      segmentIndex,
+      ...(segmentIndex !== undefined ? { segmentIndex } : {}),
       budgetScale,
       summary
     });

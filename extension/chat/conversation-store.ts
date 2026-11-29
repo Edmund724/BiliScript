@@ -378,7 +378,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
   async function saveHydratedConversation(hydrated: OrdinaryConversation): Promise<void> {
     const maxCount = await resolveExplicitMaxCount();
     await saveConversationEntry(hydrated, {
-      storage,
+      ...(storage !== undefined ? { storage } : {}),
       ...(maxCount !== undefined ? { maxCount } : {}),
       ...(clientId ? { clientId } : {})
     });
@@ -391,7 +391,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
   ): Promise<void> {
     const maxCount = await resolveExplicitMaxCount();
     await saveConversationEntry(nextConversation, {
-      storage,
+      ...(storage !== undefined ? { storage } : {}),
       ...(maxCount !== undefined ? { maxCount } : {}),
       ...(clientId ? { clientId } : {}),
       ...(opts?.clearSummaryAnchor ? { clearSummaryAnchor: true } : {})
@@ -504,6 +504,9 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       return null;
     }
     const summarySnapshot = saved()[currentIndex];
+    if (!summarySnapshot) {
+      return null;
+    }
     const wasCurrent = id === chatSessionState.currentConversationId;
     if (wasCurrent) {
       detachCurrent();
@@ -513,7 +516,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const next = saved().filter((item) => item.id !== id);
     commitSaved(next);
     await deleteConversationEntry(id, {
-      storage,
+      ...(storage !== undefined ? { storage } : {}),
       ...(clientId ? { clientId } : {})
     });
     emitChange({});
@@ -533,7 +536,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
         if (fullRecord) {
           const maxCount = await resolveExplicitMaxCount();
           const saveRes = await saveConversationEntry(fullRecord, {
-            storage,
+            ...(storage !== undefined ? { storage } : {}),
             ...(maxCount !== undefined ? { maxCount } : {}),
             ...(clientId ? { clientId } : {})
           });
@@ -572,7 +575,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     commitSaved([]);
     detachCurrent();
     await clearConversationHistory({
-      storage,
+      ...(storage !== undefined ? { storage } : {}),
       ...(clientId ? { clientId } : {})
     });
     emitChange({});
@@ -804,6 +807,9 @@ function areSavedConversationsEquivalent(
   for (let i = 0; i < left.length; i += 1) {
     const a = left[i];
     const b = right[i];
+    if (!a || !b) {
+      return false;
+    }
     if (
       a.id !== b.id ||
       a.kind !== b.kind ||

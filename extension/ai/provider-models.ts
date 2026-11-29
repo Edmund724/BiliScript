@@ -56,7 +56,11 @@ export async function fetchProviderModels({
   protocol,
   preset
 }: FetchProviderModelsInput): Promise<FetchProviderModelsResult> {
-  const { baseUrl: normalizedBaseUrl } = resolveAiModelListTarget({ baseUrl, protocol, preset });
+  const { baseUrl: normalizedBaseUrl } = resolveAiModelListTarget({
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
+    ...(protocol !== undefined ? { protocol } : {}),
+    ...(preset !== undefined ? { preset } : {})
+  });
   if (!normalizedBaseUrl) {
     return { ok: false, error: "请填写 baseUrl" };
   }

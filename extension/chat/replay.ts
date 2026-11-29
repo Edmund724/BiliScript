@@ -77,6 +77,9 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
         return;
       }
       const message = history[index];
+      if (!message) {
+        continue;
+      }
       if (message.role === "user") {
         deps.renderer.messageArea.appendUserMessage(message.content, {
           source: "replay",

@@ -463,7 +463,7 @@ export function resolveSubtitleTranslateProviderConfig(
     baseUrl: String(chosen.baseUrl || "").trim(),
     model,
     presetId: String(chosen.presetId || ""),
-    protocol: isAiProtocol(chosen.protocol) ? chosen.protocol : undefined,
+    ...(isAiProtocol(chosen.protocol) ? { protocol: chosen.protocol } : {}),
     isFallback: false
   };
 }
@@ -520,7 +520,7 @@ export async function resolveSubtitleTranslateProvider(
     baseUrl: String(provider.baseUrl || "").trim(),
     model: String(resp.model || provider.model || "").trim(),
     presetId: String(provider.presetId || ""),
-    protocol: isAiProtocol(provider.protocol) ? provider.protocol : undefined,
+    ...(isAiProtocol(provider.protocol) ? { protocol: provider.protocol } : {}),
     isFallback: resp.isFallback === true
   };
 }

@@ -72,7 +72,10 @@ export function buildSubtitlePrompt({
     return "";
   }
   return buildAiConversationMarkdown(
-    { chapters, videoDuration },
+    {
+      ...(chapters !== undefined ? { chapters } : {}),
+      ...(videoDuration !== undefined ? { videoDuration } : {})
+    },
     items,
     { includeTimestampInBody: includeTimestampInBody !== false }
   );

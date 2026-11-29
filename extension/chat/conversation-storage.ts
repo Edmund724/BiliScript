@@ -244,6 +244,9 @@ async function hydrateRawConversations(
       const records = await store.getChatImagesMany(refsToFetch);
       for (let i = 0; i < refsToFetch.length; i += 1) {
         const refId = refsToFetch[i];
+        if (refId === undefined) {
+          continue;
+        }
         const rec = Array.isArray(records) ? records[i] : null;
         if (
           rec &&

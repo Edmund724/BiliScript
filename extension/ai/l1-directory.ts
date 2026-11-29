@@ -81,7 +81,8 @@ function resolveEndSeconds(
   chapters: ReadonlyArray<{ from: number; to?: number }>
 ): number {
   const dur = Number(videoDuration);
-  const lastLineTo = lines.length > 0 ? Math.max(0, Math.ceil(lines[lines.length - 1].to)) : 0;
+  const lastLine = lines[lines.length - 1];
+  const lastLineTo = lastLine ? Math.max(0, Math.ceil(lastLine.to)) : 0;
   const lastChapterTo = chapters.reduce((max, ch) => Math.max(max, Number(ch.to) || 0, ch.from), 0);
   return Math.max(Number.isFinite(dur) && dur > 0 ? Math.floor(dur) : 0, lastLineTo, lastChapterTo);
 }
@@ -144,14 +145,14 @@ function findNearestL0LineNumber(lines: readonly L0SubtitleLine[], targetFrom: n
       return overlap * 10 - distance;
     }
   });
-  return bestIdx >= 0 ? lines[bestIdx].lineNumber : -1;
+  return bestIdx >= 0 ? (lines[bestIdx]?.lineNumber ?? -1) : -1;
 }
 
 function findOwnerChapterIndex(chapters: readonly L1ChapterNode[], seconds: number): number | undefined {
   let owner: number | undefined;
-  for (let i = 0; i < chapters.length; i += 1) {
-    if (chapters[i].from <= seconds) {
-      owner = chapters[i].chapterIndex;
+  for (const ch of chapters) {
+    if (ch.from <= seconds) {
+      owner = ch.chapterIndex;
     } else {
       break;
     }
@@ -169,6 +170,7 @@ export function findL1ChapterForTime(
   const target = Math.max(0, seconds);
   for (let i = 0; i < chapters.length; i += 1) {
     const ch = chapters[i];
+    if (!ch) continue;
     const isLast = i === chapters.length - 1;
     if (target >= ch.from && (isLast ? target <= Math.max(ch.to, ch.from) : target < ch.to)) {
       return ch;
@@ -217,15 +219,17 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
     const coreThesis = String(
       (raw as L1ChapterInput).coreThesis ?? (raw as AnalysisChapter).summary ?? ""
     ).trim();
-    const explicitEntities = Array.isArray((raw as L1ChapterInput).keyEntities)
-      ? (raw as L1ChapterInput).keyEntities!
+    const rawKeyEntities = (raw as L1ChapterInput).keyEntities;
+    const explicitEntities = Array.isArray(rawKeyEntities)
+      ? rawKeyEntities
           .map((item) => String(item ?? "").trim())
           .filter(Boolean)
       : [];
     const keyEntities =
       explicitEntities.length > 0 ? [...new Set(explicitEntities)] : extractFallbackEntities(title, coreThesis);
-    const explicitQuoteLines = Array.isArray((raw as L1ChapterInput).quoteLineNumbers)
-      ? (raw as L1ChapterInput).quoteLineNumbers!
+    const rawQuoteLineNumbers = (raw as L1ChapterInput).quoteLineNumbers;
+    const explicitQuoteLines = Array.isArray(rawQuoteLineNumbers)
+      ? rawQuoteLineNumbers
           .map((n) => Number(n))
           .filter((n) => Number.isInteger(n) && n >= 0)
       : [];
@@ -233,12 +237,12 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
 
     parsedChapters.push({
       from,
-      explicitTo,
+      ...(explicitTo !== undefined ? { explicitTo } : {}),
       title,
       coreThesis,
       keyEntities,
       quoteLineNumbers: [...new Set(explicitQuoteLines)],
-      missingSummary
+      ...(missingSummary !== undefined ? { missingSummary } : {})
     });
   }
 
@@ -246,7 +250,8 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
   const endSeconds = resolveEndSeconds(lines, input.videoDuration, parsedChapters);
 
   const chapters: L1ChapterNode[] = parsedChapters.map((item, idx) => {
-    const nextFrom = idx + 1 < parsedChapters.length ? parsedChapters[idx + 1].from : null;
+    const nextChapter = parsedChapters[idx + 1];
+    const nextFrom = nextChapter !== undefined ? nextChapter.from : null;
     const to =
       item.explicitTo !== undefined
         ? item.explicitTo
@@ -298,7 +303,7 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
 
   const finalizedChapters: L1ChapterNode[] = chapters.map((ch, idx) => ({
     ...ch,
-    quoteLineNumbers: [...chapterQuoteSets[idx]].sort((a, b) => a - b)
+    quoteLineNumbers: [...(chapterQuoteSets[idx] ?? [])].sort((a, b) => a - b)
   }));
 
   return {
@@ -432,6 +437,7 @@ export function serializeL1DirectoryPrompt(
       const slice = chapters.slice(i, i + bucketSize);
       const first = slice[0];
       const last = slice[slice.length - 1];
+      if (!first || !last) continue;
       const range = formatChapterRange(first.from, last.to, withHours);
       const titlePreview =
         slice.length === 1

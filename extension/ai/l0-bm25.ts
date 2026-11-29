@@ -113,9 +113,9 @@ export function normalizeL0SubtitleLines(
     });
   }
   normalized.sort((a, b) => a.from - b.from || a.to - b.to);
-  for (let i = 0; i < normalized.length; i += 1) {
-    normalized[i].lineNumber = i;
-  }
+  normalized.forEach((item, i) => {
+    item.lineNumber = i;
+  });
   return normalized;
 }
 
@@ -247,7 +247,11 @@ export function findLineIndexByLineNumber(lines: readonly L0SubtitleLine[], line
   let hi = lines.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const current = lines[mid].lineNumber;
+    const midLine = lines[mid];
+    if (!midLine) {
+      break;
+    }
+    const current = midLine.lineNumber;
     if (current === lineNumber) {
       return mid;
     }
@@ -271,7 +275,11 @@ export function findNearestLineIndexBySeconds(
   let hi = lines.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (lines[mid].to < targetSeconds) {
+    const midLine = lines[mid];
+    if (!midLine) {
+      break;
+    }
+    if (midLine.to < targetSeconds) {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -280,11 +288,13 @@ export function findNearestLineIndexBySeconds(
   if (lo > 0) {
     const prev = lines[lo - 1];
     const curr = lines[lo];
-    if (targetSeconds >= prev.from && targetSeconds <= prev.to) {
-      return lo - 1;
-    }
-    if (Math.abs(prev.from - targetSeconds) < Math.abs(curr.from - targetSeconds)) {
-      return lo - 1;
+    if (prev && curr) {
+      if (targetSeconds >= prev.from && targetSeconds <= prev.to) {
+        return lo - 1;
+      }
+      if (Math.abs(prev.from - targetSeconds) < Math.abs(curr.from - targetSeconds)) {
+        return lo - 1;
+      }
     }
   }
   return lo;
@@ -301,13 +311,15 @@ function expandSpanForAnchor(
 
   if (windowRadiusSeconds > 0) {
     const anchor = lines[anchorIdx];
-    const minFrom = Math.max(0, anchor.from - windowRadiusSeconds);
-    const maxTo = Math.max(anchor.to, anchor.from) + windowRadiusSeconds;
-    while (startIdx > 0 && lines[startIdx - 1].to > minFrom) {
-      startIdx -= 1;
-    }
-    while (endIdx + 1 < lines.length && lines[endIdx + 1].from < maxTo) {
-      endIdx += 1;
+    if (anchor) {
+      const minFrom = Math.max(0, anchor.from - windowRadiusSeconds);
+      const maxTo = Math.max(anchor.to, anchor.from) + windowRadiusSeconds;
+      while (startIdx > 0 && (lines[startIdx - 1]?.to ?? -Infinity) > minFrom) {
+        startIdx -= 1;
+      }
+      while (endIdx + 1 < lines.length && (lines[endIdx + 1]?.from ?? Infinity) < maxTo) {
+        endIdx += 1;
+      }
     }
   }
 
@@ -334,30 +346,44 @@ export function expandAndMergeHitWindows(
     const lineNumber = typeof rawAnchor === "number" ? rawAnchor : rawAnchor.lineNumber;
     const score = typeof rawAnchor === "number" ? 0 : Number(rawAnchor.score) || 0;
     const idx = findLineIndexByLineNumber(lines, lineNumber);
-    if (idx < 0) {
+    const anchorLine = idx >= 0 ? lines[idx] : undefined;
+    if (!anchorLine) {
       continue;
     }
     const { startIdx, endIdx } = expandSpanForAnchor(lines, idx, radiusLines, radiusSeconds);
     spans.push({
       startIdx,
       endIdx,
-      anchorLineNumber: lines[idx].lineNumber,
+      anchorLineNumber: anchorLine.lineNumber,
       bestScore: score
     });
   }
 
-  if (spans.length === 0) {
+  const firstSpan = spans[0];
+  if (!firstSpan) {
     return [];
   }
 
   spans.sort((a, b) => a.startIdx - b.startIdx || a.endIdx - b.endIdx);
+  const sortedFirst = spans[0];
+  if (!sortedFirst) {
+    return [];
+  }
 
-  const merged: RawExpandedSpan[] = [spans[0]];
+  const merged: RawExpandedSpan[] = [{ ...sortedFirst }];
   for (let i = 1; i < spans.length; i += 1) {
     const next = spans[i];
     const current = merged[merged.length - 1];
+    if (!next || !current) {
+      continue;
+    }
     const overlapsByLine = next.startIdx <= current.endIdx;
-    const touchesByTime = lines[next.startIdx].from <= lines[current.endIdx].to + mergeGapSeconds;
+    const nextStartLine = lines[next.startIdx];
+    const currentEndLine = lines[current.endIdx];
+    const touchesByTime =
+      nextStartLine !== undefined &&
+      currentEndLine !== undefined &&
+      nextStartLine.from <= currentEndLine.to + mergeGapSeconds;
 
     if (overlapsByLine || touchesByTime) {
       current.endIdx = Math.max(current.endIdx, next.endIdx);
@@ -370,18 +396,21 @@ export function expandAndMergeHitWindows(
     }
   }
 
-  return merged.map((span) => {
+  return merged.flatMap((span) => {
     const windowLines = lines.slice(span.startIdx, span.endIdx + 1);
     const first = windowLines[0];
     const last = windowLines[windowLines.length - 1];
-    return {
+    if (!first || !last) {
+      return [];
+    }
+    return [{
       anchorLineNumber: span.anchorLineNumber,
       startLineNumber: first.lineNumber,
       endLineNumber: last.lineNumber,
       from: first.from,
       to: last.to,
       lines: windowLines
-    };
+    }];
   });
 }
 
@@ -517,6 +546,7 @@ function findOwnerChapterForSeconds(
   let owner: NormalizedChunkChapter | undefined;
   for (let i = 0; i < chapters.length; i += 1) {
     const ch = chapters[i];
+    if (!ch) continue;
     const isLast = i === chapters.length - 1;
     if (seconds >= ch.from && (isLast ? seconds <= Math.max(ch.to, ch.from) : seconds < ch.to)) {
       return ch;
@@ -552,12 +582,19 @@ export function buildL0SemanticChunks(
   let startIdx = 0;
 
   while (startIdx < lines.length) {
-    const windowStartSec = lines[startIdx].from;
+    const startLine = lines[startIdx];
+    if (!startLine) {
+      break;
+    }
+    const windowStartSec = startLine.from;
     let endIdx = startIdx;
-    let chars = lines[startIdx].content.length;
+    let chars = startLine.content.length;
 
     while (endIdx + 1 < lines.length) {
       const nextLine = lines[endIdx + 1];
+      if (!nextLine) {
+        break;
+      }
       const nextSpan = Math.max(nextLine.to, nextLine.from) - windowStartSec;
       const nextChars = chars + nextLine.content.length;
       if (nextSpan <= targetSeconds && nextChars <= maxChars) {
@@ -571,6 +608,9 @@ export function buildL0SemanticChunks(
     const chunkLines = lines.slice(startIdx, endIdx + 1);
     const first = chunkLines[0];
     const last = chunkLines[chunkLines.length - 1];
+    if (!first || !last) {
+      break;
+    }
     const fromSeconds = first.from;
     const toSeconds = Math.max(first.from, last.to);
     const midpoint = (fromSeconds + toSeconds) / 2;
@@ -599,7 +639,8 @@ export function buildL0SemanticChunks(
       const overlapCutoff = toSeconds - overlapSeconds;
       let nextStart = endIdx + 1;
       for (let idx = startIdx + 1; idx <= endIdx; idx += 1) {
-        if (lines[idx].from >= overlapCutoff) {
+        const candidateLine = lines[idx];
+        if (candidateLine && candidateLine.from >= overlapCutoff) {
           nextStart = idx;
           break;
         }
@@ -748,6 +789,9 @@ export function createL0ContextualBm25Index(
   let totalDocLength = 0;
   for (let docIdx = 0; docIdx < docCount; docIdx += 1) {
     const chunk = chunks[docIdx];
+    if (!chunk) {
+      continue;
+    }
     const fullText = chunk.contextPrefix ? `${chunk.contextPrefix}\n${chunk.bodyText}` : chunk.bodyText;
     const tokens = tokenizeDualGranularity(fullText);
     const wordSet = new Set<string>();
@@ -829,10 +873,11 @@ export function createL0ContextualBm25Index(
         }
         const idf = idfMap.get(termKey) ?? 0;
         for (const { docIdx, tf } of postings) {
-          if (timeRanges && !chunkMatchesTimeRanges(chunks[docIdx], timeRanges)) {
+          const docChunk = chunks[docIdx];
+          if (!docChunk || (timeRanges && !chunkMatchesTimeRanges(docChunk, timeRanges))) {
             continue;
           }
-          const dl = docLengths[docIdx];
+          const dl = docLengths[docIdx] ?? 0;
           const norm = 1 - b + b * (dl / avgDocLength);
           const denom = tf + k1 * norm;
           const termScore = denom > 0 ? meta.weight * idf * ((tf * (k1 + 1)) / denom) : 0;
@@ -878,7 +923,11 @@ export function createL0ContextualBm25Index(
       const stdDevScore = Math.sqrt(sumSq / totalChunksScanned);
 
       const hits: L0ChunkHit[] = [...scores.entries()]
-        .map(([docIdx, score]) => {
+        .flatMap(([docIdx, score]) => {
+          const chunk = chunks[docIdx];
+          if (!chunk) {
+            return [];
+          }
           const wordSet = chunkWordSets[docIdx];
           let matchedCore = 0;
           if (primaryCoreTerms.length > 0 && wordSet) {
@@ -889,14 +938,13 @@ export function createL0ContextualBm25Index(
             }
           }
           const coreTermCoverage = primaryCoreTerms.length > 0 ? matchedCore / primaryCoreTerms.length : 0;
-          const chunk = chunks[docIdx];
-          return {
+          return [{
             chunk,
             score,
             matchedTerms: [...(matchedMap.get(docIdx) ?? [])],
             coreTermCoverage,
             ...(chunk.chapterIndex !== undefined ? { chapterIndex: chunk.chapterIndex } : {})
-          };
+          }];
         })
         .sort((a, bHit) => bHit.score - a.score || a.chunk.chunkIndex - bHit.chunk.chunkIndex)
         .slice(0, topK);
@@ -1042,10 +1090,10 @@ export function getOrCreateL0ContextualBm25Index(
   }
 
   const index = createL0ContextualBm25Index(input.lines, {
-    k1: input.k1,
-    b: input.b,
-    chapters: input.chapters,
-    chunkOptions: input.chunkOptions
+    ...(input.k1 !== undefined ? { k1: input.k1 } : {}),
+    ...(input.b !== undefined ? { b: input.b } : {}),
+    ...(input.chapters !== undefined ? { chapters: input.chapters } : {}),
+    ...(input.chunkOptions !== undefined ? { chunkOptions: input.chunkOptions } : {})
   });
 
   cache.set(cacheKey, {

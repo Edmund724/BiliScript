@@ -183,7 +183,7 @@ export function createIndexTranslateRateLimiter(
 
   function pruneExpired(currentNow: number): void {
     const cutoff = currentNow - windowMs;
-    while (recentTimestamps.length > 0 && recentTimestamps[0] <= cutoff) {
+    while (recentTimestamps[0] !== undefined && recentTimestamps[0] <= cutoff) {
       recentTimestamps.shift();
     }
   }
@@ -224,9 +224,10 @@ export function createIndexTranslateRateLimiter(
       pruneExpired(currentNow);
 
       const cooldownWait = cooldownUntil > currentNow ? cooldownUntil - currentNow : 0;
+      const oldestTimestamp = recentTimestamps[0];
       const windowWait =
-        recentTimestamps.length >= maxRequestsPerWindow
-          ? Math.max(1, recentTimestamps[0] + windowMs - currentNow)
+        recentTimestamps.length >= maxRequestsPerWindow && oldestTimestamp !== undefined
+          ? Math.max(1, oldestTimestamp + windowMs - currentNow)
           : 0;
 
       if (active < maxConcurrency && cooldownWait === 0 && windowWait === 0) {

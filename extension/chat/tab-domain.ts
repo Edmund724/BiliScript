@@ -349,7 +349,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       }
     },
     onContextNotice: deps.onContextNotice,
-    storage: deps.storage
+    ...(deps.storage !== undefined ? { storage: deps.storage } : {})
   });
   const contextLoad = createContextLoad({
     fetchContext:
@@ -371,7 +371,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     restoreLatest: (opts) => restoreLatestSilently(opts),
     isStreaming: () => runtime.isStreaming(),
     hasPendingUserPrompt: () => runtime.hasPendingUserPrompt(),
-    isLiveActive: deps.isLiveActive
+    ...(deps.isLiveActive !== undefined ? { isLiveActive: deps.isLiveActive } : {})
   });
   const sendGate = createSendGate({
     loadContextState: (opts) => contextLoad.loadContextState(opts),
@@ -385,8 +385,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     clip: () => deps.clip() as ClipState,
     startSubtitleFetch: deps.startSubtitleFetch,
     subscribeStatusPhase: deps.subscribeStatusPhase,
-    onWaitingChange: deps.onWaitingChange,
-    onRetrySubtitleReady: deps.onRetrySubtitleReady
+    ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
+    ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {})
   });
   const runtime = createChatRuntime({
     messages: deps.messages,
@@ -399,18 +399,18 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ensureCurrentContextForSend: () => sendGate.ensureContextForSend(),
     getProviderId: deps.getProviderId,
     getSelectedModel: deps.getSelectedModel,
-    getInputImages: deps.getInputImages,
-    takeInputImages: deps.takeInputImages,
-    canUseVideoFrameTool: deps.canUseVideoFrameTool,
-    captureCurrentVideoFrame: deps.captureCurrentVideoFrame,
-    getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds,
+    ...(deps.getInputImages !== undefined ? { getInputImages: deps.getInputImages } : {}),
+    ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
+    ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
+    ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
+    ...(deps.getPlaybackCursorSeconds !== undefined ? { getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds } : {}),
     getTimestampNavDeps,
     connectPort: deps.connectPort,
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
-    getSpeechVolume: deps.getSpeechVolume,
-    onSaveNote: deps.onSaveNote,
-    getNoteExportTarget: deps.getNoteExportTarget,
-    onTurnCommitted: deps.onTurnCommitted,
+    ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
+    ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
+    ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
     smoothStream: true
   });
   const replay = createConversationReplay({

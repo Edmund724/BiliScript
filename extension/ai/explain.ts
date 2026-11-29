@@ -131,13 +131,22 @@ export async function explainSelection({
   onSearchStatus,
   onNotice
 }: ExplainSelectionInput): Promise<string> {
-  const messages = buildExplainMessages({ site, videoTitle, selection, line, from, body, index, webSearch });
+  const messages = buildExplainMessages({
+    ...(site !== undefined ? { site } : {}),
+    ...(videoTitle !== undefined ? { videoTitle } : {}),
+    selection,
+    line,
+    from,
+    ...(body !== undefined ? { body } : {}),
+    ...(index !== undefined ? { index } : {}),
+    ...(webSearch !== undefined ? { webSearch } : {})
+  });
   if (webSearch) {
     const webResult = await runToolLoop({
       requestProfile: {
         provider,
         stream: false,
-        signal,
+        ...(signal !== undefined ? { signal } : {}),
         thinkingLevel: "off",
         toolDefinition: webSearchTool({ requireCitations: false }),
         maxTokens: EXPLAIN_MAX_TOKENS,
@@ -147,8 +156,8 @@ export async function explainSelection({
       messages,
       maxToolCalls: webSearch.maxToolCalls,
       executeSearch: webSearch.executeSearch,
-      onToolStatus: onSearchStatus,
-      onNotice
+      ...(onSearchStatus !== undefined ? { onToolStatus: onSearchStatus } : {}),
+      ...(onNotice !== undefined ? { onNotice } : {})
     });
     const webText = typeof webResult === "string" ? webResult.trim() : "";
     if (!webText) {
@@ -161,7 +170,7 @@ export async function explainSelection({
     messages,
     stream: false,
     thinkingLevel: "off",
-    signal,
+    ...(signal !== undefined ? { signal } : {}),
     maxTokens: EXPLAIN_MAX_TOKENS,
     retries: 1,
     fetchImpl: providerFetchViaBackground

@@ -364,7 +364,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         ...requestProfile,
         stream,
         messages,
-        tools: withTools ? tools : undefined
+        ...(withTools ? { tools } : {})
       });
     } catch (e) {
       if (isAbortedMarkerError(e) || signal?.aborted) {
@@ -444,12 +444,13 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
               planned = planHistoricalTargets(parsedHistorical.times, parsedHistorical.spanSeconds, remainingFrames);
               historicalQuery = formatHistoricalStatusQuery(parsedHistorical.times, parsedHistorical.spanSeconds);
               historicalStatusStarted = true;
+              const firstTargetTime = parsedHistorical.times[0];
               onToolStatus?.({
                 status: "searching",
                 tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
                 query: historicalQuery,
                 callId: call.id,
-                targetTime: parsedHistorical.times[0],
+                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
                 targetTimes: [...parsedHistorical.times],
                 ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
               });
@@ -473,6 +474,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             framesUsed += frames.length;
             const actualClocks = frames.map((frame) => formatClock(frame.currentTime, { hours: "auto" }));
             if (isHistoricalFrame && parsedHistorical && planned) {
+              const historicalTimes = parsedHistorical.times;
+              const firstTargetTime = historicalTimes[0];
               const completedTargetClocks = planned.targets.map((item) =>
                 formatClock(item.targetTime, { hours: "auto" })
               );
@@ -493,18 +496,19 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
                 query: historicalQuery,
                 callId: call.id,
-                targetTime: parsedHistorical.times[0],
-                targetTimes: [...parsedHistorical.times],
+                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
+                targetTimes: [...historicalTimes],
                 ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {}),
                 resultCount: frames.length,
                 expectedCount: planned.targets.length,
                 frames
               });
               const itemLines = frames.map((frame, index) => {
-                const actualClock = actualClocks[index];
+                const actualClock = actualClocks[index] ?? formatClock(frame.currentTime, { hours: "auto" });
                 const fallbackTarget =
                   planned.targets[index]?.targetTime ??
-                  parsedHistorical!.times[Math.min(index, parsedHistorical!.times.length - 1)];
+                  historicalTimes[Math.min(index, historicalTimes.length - 1)] ??
+                  frame.currentTime;
                 const targetSec = frame.targetTime ?? fallbackTarget;
                 const anchorSec = frame.anchorTime ?? planned.targets[index]?.anchorTime ?? targetSec;
                 const targetClock = formatClock(targetSec, { hours: "auto" });
@@ -525,11 +529,16 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 images: frames.map((frame) => frame.image)
               });
             } else {
-              toolContent = `已截取视频在 ${actualClocks[0]} 的画面。`;
+              const firstFrame = frames[0];
+              if (!firstFrame) {
+                throw new Error("目标时间点均未截取成功");
+              }
+              const firstClock = actualClocks[0] ?? formatClock(firstFrame.currentTime, { hours: "auto" });
+              toolContent = `已截取视频在 ${firstClock} 的画面。`;
               frameMessages.push({
                 role: "user",
-                content: `以下是 ${call.function.name} 工具在 ${actualClocks[0]} 截取的视频画面，请结合画面回答用户的问题。`,
-                images: [frames[0].image]
+                content: `以下是 ${call.function.name} 工具在 ${firstClock} 截取的视频画面，请结合画面回答用户的问题。`,
+                images: [firstFrame.image]
               });
             }
           } catch (e) {
@@ -539,12 +548,13 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             const reason = String((e as { message?: unknown })?.message ?? e);
             toolContent = `截取视频画面失败：${reason}`;
             if (historicalStatusStarted && parsedHistorical) {
+              const firstTargetTime = parsedHistorical.times[0];
               onToolStatus?.({
                 status: "failed",
                 tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
                 query: historicalQuery,
                 callId: call.id,
-                targetTime: parsedHistorical.times[0],
+                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
                 targetTimes: [...parsedHistorical.times],
                 ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
               });

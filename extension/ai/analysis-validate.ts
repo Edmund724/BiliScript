@@ -59,12 +59,15 @@ export function validateAnalysis(analysis: unknown, maxSeconds: unknown, minSeco
     })
     .filter((item): item is { from: number; title: string; summary: string } => item !== null)
     .sort((a, b) => a.from - b.from)
-    .map((item, index, list) => ({
-      from: item.from,
-      to: index < list.length - 1 ? list[index + 1].from : safeMax,
-      title: item.title,
-      summary: item.summary
-    }));
+    .map((item, index, list) => {
+      const nextItem = list[index + 1];
+      return {
+        from: item.from,
+        to: nextItem !== undefined ? nextItem.from : safeMax,
+        title: item.title,
+        summary: item.summary
+      };
+    });
 
   const quotes = (Array.isArray(source.keyQuotes) ? source.keyQuotes : [])
     .slice(0, MAX_ANALYSIS_QUOTES)
@@ -137,12 +140,12 @@ export function groupQuotesIntoChapters(
 
   for (const quote of quoteList) {
     const seconds = Number(quote.from);
-    let owner = -1;
-    for (let i = 0; i < chapterList.length; i += 1) {
-      if (Number(chapterList[i].from) <= seconds) owner = i;
+    let ownerGroup: { chapter: AnalysisChapter; quotes: AnalysisQuote[] } | undefined;
+    for (const group of grouped) {
+      if (Number(group.chapter.from) <= seconds) ownerGroup = group;
       else break;
     }
-    if (owner >= 0) grouped[owner].quotes.push(quote);
+    if (ownerGroup) ownerGroup.quotes.push(quote);
     else orphans.push(quote);
   }
 

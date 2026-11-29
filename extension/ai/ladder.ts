@@ -149,7 +149,11 @@ async function preCaptureVisualFramesIfNeeded(input: {
     coreTimestamp < 0 ||
     !doesPromptNeedVisualFrame(userPrompt)
   ) {
-    return { finalUserImages: userImages, remainingCaptureFn: captureCurrentVideoFrame, initialFramesUsed: 0 };
+    return {
+      ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
+      ...(captureCurrentVideoFrame !== undefined ? { remainingCaptureFn: captureCurrentVideoFrame } : {}),
+      initialFramesUsed: 0
+    };
   }
 
   const targetTime = Math.floor(coreTimestamp);
@@ -195,7 +199,7 @@ async function preCaptureVisualFramesIfNeeded(input: {
     const mergedImages = [...(userImages ?? []), ...frameImages].slice(0, MAX_TURN_IMAGES);
     const frameContextNote = `[已联动视频关键帧采样：目标时间点 ${query}，实际截图时间依次为 ${actualTimes}。图片已附带在当前消息中，请结合画面与字幕作答，不要将实际截图时间误述为目标时间点。]`;
     return {
-      finalUserImages: mergedImages.length > 0 ? mergedImages : undefined,
+      ...(mergedImages.length > 0 ? { finalUserImages: mergedImages } : {}),
       frameContextNote,
       remainingCaptureFn: captureCurrentVideoFrame,
       initialFramesUsed: frameImages.length
@@ -216,7 +220,7 @@ async function preCaptureVisualFramesIfNeeded(input: {
       generation: 0
     });
     return {
-      finalUserImages: userImages,
+      ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
       remainingCaptureFn: captureCurrentVideoFrame,
       initialFramesUsed: 0
     };
@@ -233,7 +237,7 @@ export function runConversationCompaction(input: {
     provider: input.provider,
     plan: input.plan,
     complete: input.complete ?? _chatCompletion,
-    signal: input.signal
+    ...(input.signal !== undefined ? { signal: input.signal } : {})
   });
 }
 
@@ -284,7 +288,7 @@ export async function runLadderChat(
       !isFirstTurn &&
       Boolean(firstUserMsg && isMacroSummaryTurn({ userPrompt: firstUserMsg.content, isFirstTurn: true }));
     const currentIsMacroSummary = isMacroSummaryTurn({
-      turnKind: msg.turnKind,
+      ...(msg.turnKind !== undefined ? { turnKind: msg.turnKind } : {}),
       userPrompt,
       isFirstTurn
     });
@@ -303,15 +307,15 @@ export async function runLadderChat(
           context: msg.context || {},
           userPrompt,
           history: rawHistory,
-          summaryAnchor: msg.summaryAnchor,
-          userImages,
-          thinkingLevel: msg.thinkingLevel,
+          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
+          ...(userImages !== undefined ? { userImages } : {}),
+          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
-          signal,
-          onActivity,
-          webSearch,
-          captureCurrentVideoFrame: effectiveCaptureFrame,
-          fetchHotComments: effectiveFetchHotComments
+          ...(signal !== undefined ? { signal } : {}),
+          ...(onActivity !== undefined ? { onActivity } : {}),
+          ...(webSearch !== undefined ? { webSearch } : {}),
+          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
         });
       } catch (e) {
         if (!(e as { overflow?: boolean }).overflow) {
@@ -326,8 +330,8 @@ export async function runLadderChat(
           context: msg.context || {},
           plan: null,
           port,
-          signal,
-          thinkingLevel: msg.thinkingLevel,
+          ...(signal !== undefined ? { signal } : {}),
+          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           onProgress: function (notice: string) {
             port.postMessage({ type: "notice", data: notice });
           }
@@ -365,38 +369,40 @@ export async function runLadderChat(
         l1Index: args.l1Index,
         preNormalizedLines: l0Lines,
         subtitleCacheKey,
-        compressedSummaryMarkdown: args.compressedSummaryMarkdown,
-        interactionAnchor,
-        playbackCursorSeconds,
+        ...(args.compressedSummaryMarkdown !== undefined ? { compressedSummaryMarkdown: args.compressedSummaryMarkdown } : {}),
+        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
+        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         provider,
-        signal,
-        routeChatCompletion: deps.routeChatCompletion,
-        routerTimeoutMs: deps.routerTimeoutMs
+        ...(signal !== undefined ? { signal } : {}),
+        ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
+        ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {})
       });
       const visual = capabilities.supportsHistoricalFrameCapture
         ? await preCaptureVisualFramesIfNeeded({
             userPrompt,
-            coreTimestamp: resolution.coreTimestamp,
-            captureCurrentVideoFrame: effectiveCaptureFrame,
-            userImages,
+            ...(resolution.coreTimestamp !== undefined ? { coreTimestamp: resolution.coreTimestamp } : {}),
+            ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
+            ...(userImages !== undefined ? { userImages } : {}),
             port,
-            signal,
-            onActivity
+            signal: signal ?? null,
+            ...(onActivity !== undefined ? { onActivity } : {})
           })
         : {
-            finalUserImages: userImages,
-            frameContextNote: undefined,
-            remainingCaptureFn: effectiveCaptureFrame,
+            ...(userImages !== undefined ? { finalUserImages: userImages } : {}),
+            ...(effectiveCaptureFrame !== undefined ? { remainingCaptureFn: effectiveCaptureFrame } : {}),
             initialFramesUsed: 0
           };
       const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
+      const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
       const hybridContext: ChatContext = {
-        ...args.baseContext,
+        ...baseWithoutSummary,
         ...(resolvedContextSite !== undefined ? { site: resolvedContextSite } : {}),
         ...(resolution.staticDirectoryMarkdown ? { staticDirectoryMarkdown: resolution.staticDirectoryMarkdown } : {}),
         hybridRetrievalMarkdown: resolution.hybridRetrievalMarkdown,
         ...(visual.frameContextNote ? { frameContextNote: visual.frameContextNote } : {}),
-        ...(resolution.hybridRetrievalMarkdown ? { compressedSummaryMarkdown: undefined } : {}),
+        ...(!resolution.hybridRetrievalMarkdown && existingSummary !== undefined
+          ? { compressedSummaryMarkdown: existingSummary }
+          : {}),
         subtitleBody: []
       };
       try {
@@ -405,16 +411,16 @@ export async function runLadderChat(
           context: hybridContext,
           userPrompt,
           history: rawHistory,
-          summaryAnchor: msg.summaryAnchor,
-          userImages: visual.finalUserImages,
-          thinkingLevel: msg.thinkingLevel,
+          ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
+          ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
+          ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
-          signal,
-          onActivity,
-          webSearch,
-          captureCurrentVideoFrame: visual.remainingCaptureFn,
+          ...(signal !== undefined ? { signal } : {}),
+          ...(onActivity !== undefined ? { onActivity } : {}),
+          ...(webSearch !== undefined ? { webSearch } : {}),
+          ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
           ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
-          fetchHotComments: effectiveFetchHotComments
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
         });
       } catch (e) {
         if (!(e as { overflow?: boolean }).overflow) {
@@ -428,8 +434,8 @@ export async function runLadderChat(
     if ((isLongVideo || isLocalHybridCandidate) && l0Lines.length > 0) {
       const fastPathPlan = detectInteractionAnchorPlan({
         userPrompt,
-        interactionAnchor,
-        playbackCursorSeconds,
+        ...(interactionAnchor !== undefined ? { interactionAnchor } : {}),
+        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
       });
       if (fastPathPlan) {
@@ -494,8 +500,8 @@ export async function runLadderChat(
         context: msg.context || {},
         plan,
         port,
-        signal,
-        thinkingLevel: msg.thinkingLevel,
+        ...(signal !== undefined ? { signal } : {}),
+        ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
         onProgress: function (notice: string) {
           port.postMessage({ type: "notice", data: notice });
         }

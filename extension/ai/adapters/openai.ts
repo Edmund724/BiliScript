@@ -230,9 +230,9 @@ export const openaiAdapter: ProtocolAdapter = {
       messages: request.messages,
       stream: request.stream,
       thinkingWire: request.thinkingWire,
-      maxTokens: request.maxTokens,
-      temperature: request.temperature,
-      tools: request.tools
+      ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+      ...(request.tools !== undefined ? { tools: request.tools } : {})
     });
   },
 
@@ -247,7 +247,11 @@ export const openaiAdapter: ProtocolAdapter = {
   },
 
   async drainStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
-    return drainSseStream({ response, signal: ctx.signal, onEvent: ctx.onEvent });
+    return drainSseStream({
+      response,
+      ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
+      ...(ctx.onEvent !== undefined ? { onEvent: ctx.onEvent } : {})
+    });
   },
 
   parseResponse(json: unknown): DrainResult {

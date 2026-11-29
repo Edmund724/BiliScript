@@ -107,12 +107,14 @@ function speak(port: chrome.runtime.Port, request: Extract<ChatSpeechRequest, { 
   activePort = port;
   activeRequestId = request.requestId;
   try {
-    const result = tts.speak(request.text, {
-      voiceName: request.voiceName,
-      lang: request.lang,
-      volume: typeof request.volume === "number" && Number.isFinite(request.volume)
+    const clampedVolume =
+      typeof request.volume === "number" && Number.isFinite(request.volume)
         ? Math.max(0, Math.min(1, request.volume))
-        : undefined,
+        : undefined;
+    const result = tts.speak(request.text, {
+      ...(request.voiceName !== undefined ? { voiceName: request.voiceName } : {}),
+      ...(request.lang !== undefined ? { lang: request.lang } : {}),
+      ...(clampedVolume !== undefined ? { volume: clampedVolume } : {}),
       onEvent: (event) => {
         if (activePort !== port || activeRequestId !== request.requestId) {
           return;

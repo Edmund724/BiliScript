@@ -20,7 +20,7 @@ export function shouldPromptCostGuard(estimatedCalls: unknown, estimatedTokens?:
 function formatThousands(value: unknown): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return "0";
-  const [intPart, fracPart] = String(Math.trunc(Math.abs(n))).split(".");
+  const [intPart = "0", fracPart] = String(Math.trunc(Math.abs(n))).split(".");
   const digits = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const sign = n < 0 ? "-" : "";
   return fracPart ? `${sign}${digits}.${fracPart}` : `${sign}${digits}`;
@@ -66,7 +66,11 @@ export async function runCostGuard({
   onDecline,
   precheck
 }: RunCostGuardArgs): Promise<boolean> {
-  const notice = buildCostGuardNotice({ estimatedCalls, estimatedTokens, taskLabel });
+  const notice = buildCostGuardNotice({
+    ...(estimatedCalls !== undefined ? { estimatedCalls } : {}),
+    ...(estimatedTokens !== undefined ? { estimatedTokens } : {}),
+    ...(taskLabel !== undefined ? { taskLabel } : {})
+  });
   if (!notice.shouldPrompt) {
     return false;
   }

@@ -153,9 +153,9 @@ export async function chatCompletion({
   const thinkingWire = planThinkingWire({
     protocol: adapter.protocol,
     model,
-    presetId: provider.presetId,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
     baseUrl,
-    level: thinkingLevel,
+    ...(thinkingLevel !== undefined ? { level: thinkingLevel } : {}),
     stream,
     probe
   });
@@ -182,8 +182,8 @@ export async function chatCompletion({
       stream,
       thinkingWire,
       maxTokens: effectiveMaxTokens,
-      temperature,
-      tools
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(tools !== undefined ? { tools } : {})
     });
     if (extraBody) {
       Object.assign(built, extraBody);
@@ -202,7 +202,7 @@ export async function chatCompletion({
     );
     noteUsageSample(budgetScope, {
       payloadChars,
-      inputTokens: usage.inputTokens
+      ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {})
     });
   };
 
@@ -219,7 +219,7 @@ export async function chatCompletion({
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal
+        ...(signal !== undefined ? { signal } : {})
       });
       if (response.ok) {
         if (retreatedTo != null) {
@@ -289,7 +289,10 @@ export async function chatCompletion({
     if (stream) {
       let streamResult: DrainResult;
       try {
-        streamResult = await adapter.drainStream(response, { signal, onEvent });
+        streamResult = await adapter.drainStream(response, {
+          ...(signal !== undefined ? { signal } : {}),
+          ...(onEvent !== undefined ? { onEvent } : {})
+        });
       } catch (e) {
         if (isAbortedMarkerError(e) || signal?.aborted) {
           throw makeAbortedError();

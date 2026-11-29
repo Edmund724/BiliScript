@@ -196,12 +196,19 @@ export const TARGET_LANG_NAME_MAP: Record<string, string> = Object.fromEntries(
 export function resolveTargetLangDisplayName(lang: string): string {
   const code = String(lang || "").trim().toLowerCase();
   if (Object.prototype.hasOwnProperty.call(TARGET_LANG_NAME_MAP, code)) {
-    return TARGET_LANG_NAME_MAP[code];
+    const exact = TARGET_LANG_NAME_MAP[code];
+    if (exact !== undefined) {
+      return exact;
+    }
   }
   const primary = code.replace(/^(ai|asr)[-_]/, "").split(/[-_]/)[0] || "";
-  return Object.prototype.hasOwnProperty.call(TARGET_LANG_NAME_MAP, primary)
-    ? TARGET_LANG_NAME_MAP[primary]
-    : lang;
+  if (Object.prototype.hasOwnProperty.call(TARGET_LANG_NAME_MAP, primary)) {
+    const mapped = TARGET_LANG_NAME_MAP[primary];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+  }
+  return lang;
 }
 
 export interface BuildBoundaryTranslateMessagesOptions {
@@ -310,9 +317,9 @@ export function resolveSubtitleTranslateProtocolMode({
     selectedSubtitleId,
     selectedSubtitleLang,
     trackLan,
-    origin,
-    kind,
-    source,
+    ...(origin !== undefined ? { origin } : {}),
+    ...(kind !== undefined ? { kind } : {}),
+    ...(source !== undefined ? { source } : {}),
     items
   });
 
@@ -423,7 +430,7 @@ async function invokeSingleTranslationAttempt(args: {
       messages,
       stream: false,
       ...(retries !== undefined ? { retries } : {}),
-      signal,
+      ...(signal !== undefined ? { signal } : {}),
       fetchImpl
     });
     const rawResult = await chatCompletionFn(request);
@@ -449,7 +456,7 @@ async function invokeSingleTranslationAttempt(args: {
     messages,
     stream: true,
     retries: retries ?? 0,
-    signal,
+    ...(signal !== undefined ? { signal } : {}),
     fetchImpl,
     onEvent: (event) => {
       if (event.type === "token" && event.data) {
@@ -502,19 +509,20 @@ async function runStreamWithFallback(
   channel: TranslationChannelAdapter
 ): Promise<string> {
   const invoke = (useStream: boolean) =>
-    channel.executeAttempt(() =>
-      invokeSingleTranslationAttempt({
+    channel.executeAttempt(() => {
+      const attemptRetries = useStream ? 0 : channel.nonStreamRetries;
+      return invokeSingleTranslationAttempt({
         providerConfig: args.providerConfig,
         messages: args.messages,
         stream: useStream,
-        retries: useStream ? 0 : channel.nonStreamRetries,
-        signal: args.signal,
+        ...(attemptRetries !== undefined ? { retries: attemptRetries } : {}),
+        ...(args.signal !== undefined ? { signal: args.signal } : {}),
         fetchImpl: args.fetchImpl,
         chatCompletionFn: args.chatCompletionFn,
-        onDelta: args.onDelta,
+        ...(args.onDelta !== undefined ? { onDelta: args.onDelta } : {}),
         ...(useStream && args.onStreamReset ? { onStreamReset: args.onStreamReset } : {})
-      })
-    );
+      });
+    });
 
   if (!args.stream) {
     return invoke(false);
@@ -543,12 +551,12 @@ async function invokeTranslationLlm(
 ): Promise<string> {
   throwIfAborted(exec.signal);
   const providerConfig: SubtitleTranslateRequestInput["provider"] = {
-    id: exec.resolved.provider?.id,
+    ...(exec.resolved.provider?.id !== undefined ? { id: exec.resolved.provider.id } : {}),
     baseUrl: exec.resolved.baseUrl,
     apiKey: exec.resolved.apiKey,
     model: exec.resolved.model,
     presetId: exec.resolved.presetId,
-    protocol: exec.resolved.protocol
+    ...(exec.resolved.protocol !== undefined ? { protocol: exec.resolved.protocol } : {})
   };
 
   let channel: TranslationChannelAdapter;
@@ -556,7 +564,7 @@ async function invokeTranslationLlm(
     const retryOpts: IndexTranslateRetryOptions = {
       ...(exec.indexTranslateOptions ?? {}),
       limiter: exec.indexTranslateOptions?.limiter ?? defaultIndexTranslateLimiter,
-      signal: exec.signal,
+      ...(exec.signal !== undefined ? { signal: exec.signal } : {}),
       onRetry: () => {
         args.onStreamReset?.();
       }
@@ -579,11 +587,11 @@ async function invokeTranslationLlm(
       providerConfig,
       messages: args.messages,
       stream: exec.stream ?? true,
-      signal: exec.signal,
+      ...(exec.signal !== undefined ? { signal: exec.signal } : {}),
       fetchImpl: exec.fetchImpl,
       chatCompletionFn: exec.chatCompletionFn,
-      onDelta: args.onDelta,
-      onStreamReset: args.onStreamReset
+      ...(args.onDelta !== undefined ? { onDelta: args.onDelta } : {}),
+      ...(args.onStreamReset !== undefined ? { onStreamReset: args.onStreamReset } : {})
     },
     channel
   );
@@ -599,8 +607,7 @@ function invokeWithOptionalStreamingParser(
     : null;
   return invokeTranslationLlm(exec, {
     messages,
-    onDelta: parser ? (delta) => parser.feed(delta) : undefined,
-    onStreamReset: parser ? () => parser.resetStreamAttempt() : undefined
+    ...(parser ? { onDelta: (delta: string) => parser.feed(delta), onStreamReset: () => parser.resetStreamAttempt() } : {})
   });
 }
 
@@ -652,10 +659,11 @@ async function translateCcBatchWithRetry(args: {
   }));
 
   const batchText = normalizedItems.map((item) => item.content).join(" ");
+  const effectivePreviousLines = previousLines ?? context?.previousLines;
   const chunkContext = buildChunkSubtitleContext({
     baseContext: context,
     chunkText: batchText,
-    previousLines: previousLines ?? context?.previousLines
+    ...(effectivePreviousLines !== undefined ? { previousLines: effectivePreviousLines } : {})
   });
   const primaryMessages = buildCcTranslateMessages(normalizedItems, targetLang, chunkContext);
   const primaryRaw = await invokeWithOptionalStreamingParser(exec, primaryMessages, {
@@ -663,7 +671,7 @@ async function translateCcBatchWithRetry(args: {
     mode: "cc-json",
     indexOffset: batchOffset,
     emittedKeys,
-    onCueReady
+    ...(onCueReady !== undefined ? { onCueReady } : {})
   });
 
   const translationMap = parseCcTranslationMap(primaryRaw, normalizedItems.length);
@@ -671,7 +679,7 @@ async function translateCcBatchWithRetry(args: {
   if (allowMissingRetry) {
     const missingIndices: number[] = [];
     for (let i = 0; i < normalizedItems.length; i += 1) {
-      const srcText = normalizedItems[i].content;
+      const srcText = normalizedItems[i]?.content ?? "";
       if (srcText && !isNonSpeechSegment(srcText) && !translationMap.has(i)) {
         missingIndices.push(i);
       }
@@ -680,29 +688,30 @@ async function translateCcBatchWithRetry(args: {
     if (missingIndices.length > 0) {
       throwIfAborted(exec.signal);
       const missingItems = missingIndices.map((idx) => ({
-        content: normalizedItems[idx].content
+        content: normalizedItems[idx]?.content ?? ""
       }));
       try {
         const missingText = missingItems.map((item) => item.content).join(" ");
         const retryContext = buildChunkSubtitleContext({
           baseContext: context,
           chunkText: missingText,
-          previousLines: previousLines ?? context?.previousLines
+          ...(effectivePreviousLines !== undefined ? { previousLines: effectivePreviousLines } : {})
         });
         const retryMessages = buildCcTranslateMessages(missingItems, targetLang, retryContext);
         const retryRaw = await invokeTranslationLlm(exec, { messages: retryMessages });
         const retryMap = parseCcTranslationMap(retryRaw, missingIndices.length);
         for (const [retryIdx, translatedText] of retryMap.entries()) {
           const origIdx = missingIndices[retryIdx];
-          if (origIdx !== undefined && translatedText) {
+          const origItem = origIdx !== undefined ? normalizedItems[origIdx] : undefined;
+          if (origIdx !== undefined && origItem !== undefined && translatedText) {
             translationMap.set(origIdx, translatedText);
             const globalIdx = origIdx + batchOffset;
             emitStreamingCueOnce(onCueReady, emittedKeys, {
               startIndex: globalIdx,
               endIndex: globalIdx,
-              from: normalizedItems[origIdx].from,
-              to: normalizedItems[origIdx].to,
-              text: normalizedItems[origIdx].content,
+              from: origItem.from,
+              to: origItem.to,
+              text: origItem.content,
               translation: translatedText
             });
           }
@@ -758,10 +767,11 @@ async function translateBoundaryChunkWithRecovery(args: {
   } = args;
 
   const chunkText = chunkEvents.map((ev) => String(ev?.text ?? "")).join(" ");
+  const effectivePreviousLines = previousLines ?? context?.previousLines;
   const chunkContext = buildChunkSubtitleContext({
     baseContext: context,
     chunkText,
-    previousLines: previousLines ?? context?.previousLines
+    ...(effectivePreviousLines !== undefined ? { previousLines: effectivePreviousLines } : {})
   });
   const omitTextField = isIndexTranslateProvider(exec.resolved.provider);
   const primaryMessages = buildBoundaryTranslateMessages(chunkEvents, targetLang, chunkContext, {
@@ -769,11 +779,11 @@ async function translateBoundaryChunkWithRecovery(args: {
   });
   const primaryRaw = await invokeWithOptionalStreamingParser(exec, primaryMessages, {
     events: chunkEvents,
-    sourceLang,
+    ...(sourceLang !== undefined ? { sourceLang } : {}),
     mode: "boundary-v3",
     indexOffset: eventOffset,
     emittedKeys,
-    onCueReady
+    ...(onCueReady !== undefined ? { onCueReady } : {})
   });
 
   const salvagedPrimary = salvageTruncatedSubtitleJson(primaryRaw);
@@ -781,7 +791,8 @@ async function translateBoundaryChunkWithRecovery(args: {
     ? mapBoundaryGroupsToCues(salvagedPrimary, chunkEvents, sourceLang)
     : [];
 
-  const coveredEnd = cues.length > 0 ? cues[cues.length - 1].endIndex : -1;
+  const lastCue = cues[cues.length - 1];
+  const coveredEnd = lastCue ? lastCue.endIndex : -1;
   if (coveredEnd >= 0 && coveredEnd < chunkEvents.length - 1) {
     throwIfAborted(exec.signal);
     const offset = coveredEnd + 1;
@@ -793,22 +804,22 @@ async function translateBoundaryChunkWithRecovery(args: {
             .slice(-2)
             .filter((cue) => cue.text.trim().length > 0 && cue.translation.trim().length > 0)
             .map((cue) => ({ original: cue.text.trim(), translation: cue.translation.trim() }))
-        : (previousLines ?? context?.previousLines);
+        : effectivePreviousLines;
       const tailContext = buildChunkSubtitleContext({
         baseContext: context,
         chunkText: tailText,
-        previousLines: tailPrevLines
+        ...(tailPrevLines !== undefined ? { previousLines: tailPrevLines } : {})
       });
       const retryMessages = buildBoundaryTranslateMessages(tailEvents, targetLang, tailContext, {
         omitTextField
       });
       const retryRaw = await invokeWithOptionalStreamingParser(exec, retryMessages, {
         events: tailEvents,
-        sourceLang,
+        ...(sourceLang !== undefined ? { sourceLang } : {}),
         mode: "boundary-v3",
         indexOffset: eventOffset + offset,
         emittedKeys,
-        onCueReady
+        ...(onCueReady !== undefined ? { onCueReady } : {})
       });
       const salvagedRetry = salvageTruncatedSubtitleJson(retryRaw);
       if (salvagedRetry) {
@@ -828,7 +839,7 @@ async function translateBoundaryChunkWithRecovery(args: {
   }
 
   const finalized = await finalizeAiCues(cues, chunkEvents, {
-    sourceLang,
+    ...(sourceLang !== undefined ? { sourceLang } : {}),
     fallbackToOriginal,
     translateFallbackLines: async (texts: string[]) => {
       throwIfAborted(exec.signal);
@@ -840,8 +851,8 @@ async function translateBoundaryChunkWithRecovery(args: {
       const res = await translateCcBatchWithRetry({
         batch: pseudoItems,
         targetLang,
-        context,
-        previousLines: previousLines ?? context?.previousLines,
+        ...(context !== undefined ? { context } : {}),
+        ...(effectivePreviousLines !== undefined ? { previousLines: effectivePreviousLines } : {}),
         exec,
         fallbackToOriginal: false,
         allowMissingRetry: false
@@ -893,11 +904,9 @@ async function resolveTrackContextSetup(
         ? null
         : await readCachedL1VideoIndex();
 
+  const { items: _ignoredItems, chunkFromSec: _ignoredFrom, chunkToSec: _ignoredTo, ...runtimeInput } = input;
   const baseContext = await resolveRuntimeSubtitleContext({
-    ...input,
-    items: undefined,
-    chunkFromSec: undefined,
-    chunkToSec: undefined,
+    ...runtimeInput,
     l1Index
   });
 
@@ -935,7 +944,7 @@ function resolveChunkPromptContext(
     items: chunkItems,
     ...(chunkFromSec !== undefined ? { chunkFromSec } : {}),
     ...(chunkToSec !== undefined ? { chunkToSec } : {}),
-    glossary: baseContext?.glossary
+    ...(baseContext?.glossary !== undefined ? { glossary: baseContext.glossary } : {})
   });
   if (
     !l1Chapter.chapterContext &&
@@ -1036,14 +1045,14 @@ export async function translateSubtitleTrack(
 
   const resolvedMode = resolveSubtitleTranslateProtocolMode({
     mode,
-    selectedSubtitleId,
-    selectedSubtitleLang,
-    trackLan,
-    origin,
-    kind,
-    source,
+    ...(selectedSubtitleId !== undefined ? { selectedSubtitleId } : {}),
+    ...(selectedSubtitleLang !== undefined ? { selectedSubtitleLang } : {}),
+    ...(trackLan !== undefined ? { trackLan } : {}),
+    ...(origin !== undefined ? { origin } : {}),
+    ...(kind !== undefined ? { kind } : {}),
+    ...(source !== undefined ? { source } : {}),
     items,
-    events: explicitEvents
+    ...(explicitEvents !== undefined ? { events: explicitEvents } : {})
   });
 
   if (!hasExplicitEvents && !hasItems) {
@@ -1054,7 +1063,7 @@ export async function translateSubtitleTrack(
   if (isChromeTranslatorProvider(resolvedProvider.provider)) {
     const sourceItems: SubtitleBodyItem[] = hasItems
       ? items
-      : explicitEvents!.map((ev) => ({
+      : (explicitEvents ?? []).map((ev) => ({
           from: (Number(ev.startMs) || 0) / 1000,
           to: (Number(ev.endMs) || 0) / 1000,
           content: String(ev.text ?? "")
@@ -1062,13 +1071,13 @@ export async function translateSubtitleTrack(
     const chromeResult = await translateSubtitleItemsWithChromeTranslator({
       items: sourceItems,
       targetLang,
-      sourceLang,
-      trackLan,
-      selectedSubtitleLang,
-      signal,
+      ...(sourceLang !== undefined ? { sourceLang } : {}),
+      ...(trackLan !== undefined ? { trackLan } : {}),
+      ...(selectedSubtitleLang !== undefined ? { selectedSubtitleLang } : {}),
+      ...(signal !== undefined ? { signal } : {}),
       fallbackToOriginal,
-      onCueReady,
-      onDownloadProgress
+      ...(onCueReady !== undefined ? { onCueReady } : {}),
+      ...(onDownloadProgress !== undefined ? { onDownloadProgress } : {})
     });
     return {
       mode: chromeResult.mode,
@@ -1079,8 +1088,8 @@ export async function translateSubtitleTrack(
 
   const atomicEvents =
     resolvedMode === "boundary-v3"
-      ? hasExplicitEvents
-        ? explicitEvents!
+      ? hasExplicitEvents && explicitEvents
+        ? explicitEvents
         : toAtomicSubtitleEvents(items)
       : null;
 
@@ -1091,11 +1100,11 @@ export async function translateSubtitleTrack(
   const contextSetup = await resolveTrackContextSetup(input);
   const exec: TranslationExecutionContext = {
     resolved: resolvedProvider,
-    stream,
-    signal,
+    ...(stream !== undefined ? { stream } : {}),
+    ...(signal !== undefined ? { signal } : {}),
     fetchImpl,
     chatCompletionFn,
-    indexTranslateOptions
+    ...(indexTranslateOptions !== undefined ? { indexTranslateOptions } : {})
   };
   const emittedKeys = new Set<string>();
   const effectiveSourceLang = sourceLang ?? trackLan ?? selectedSubtitleLang;
@@ -1105,20 +1114,20 @@ export async function translateSubtitleTrack(
     return runRollingTranslationBatches({
       mode: "boundary-v3",
       batches: chunks,
-      signal,
+      ...(signal !== undefined ? { signal } : {}),
       contextSetup,
       runBatch: (chunkEvents, batchState) =>
         translateBoundaryChunkWithRecovery({
           chunkEvents,
           targetLang,
-          sourceLang: effectiveSourceLang,
-          context: batchState.context,
-          previousLines: batchState.previousLines,
+          ...(effectiveSourceLang !== undefined ? { sourceLang: effectiveSourceLang } : {}),
+          ...(batchState.context !== undefined ? { context: batchState.context } : {}),
+          ...(batchState.previousLines !== undefined ? { previousLines: batchState.previousLines } : {}),
           exec,
           fallbackToOriginal,
           eventOffset: batchState.offset,
           emittedKeys,
-          onCueReady
+          ...(onCueReady !== undefined ? { onCueReady } : {})
         })
     });
   }
@@ -1127,20 +1136,20 @@ export async function translateSubtitleTrack(
   return runRollingTranslationBatches({
     mode: "cc-json",
     batches,
-    signal,
+    ...(signal !== undefined ? { signal } : {}),
     contextSetup,
     runBatch: (batch, batchState) =>
       translateCcBatchWithRetry({
         batch,
         targetLang,
-        context: batchState.context,
-        previousLines: batchState.previousLines,
+        ...(batchState.context !== undefined ? { context: batchState.context } : {}),
+        ...(batchState.previousLines !== undefined ? { previousLines: batchState.previousLines } : {}),
         exec,
         fallbackToOriginal,
         allowMissingRetry: true,
         batchOffset: batchState.offset,
         emittedKeys,
-        onCueReady
+        ...(onCueReady !== undefined ? { onCueReady } : {})
       })
   });
 }

@@ -398,7 +398,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     const chainRoot = deps.thoughtChain.applyTerminalThinkingFallback(node, {
       mode: "message",
       citedSubtitleCount,
-      thinking
+      ...(thinking !== undefined ? { thinking } : {})
     });
 
     node.innerHTML = "";
@@ -409,7 +409,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
     const actions = createActionBar(node, {
       stopped,
-      historyIndex,
+      ...(historyIndex !== undefined ? { historyIndex } : {}),
       content,
       hasSpeakableContent,
       cleanedRaw

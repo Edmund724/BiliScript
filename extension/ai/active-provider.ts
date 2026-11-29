@@ -13,12 +13,13 @@ export async function resolveActiveProvider(): Promise<AiProvider> {
   if (!model) {
     throw new Error(NO_ACTIVE_MODEL_MESSAGE);
   }
+  const protocol = resp.provider?.protocol as AiProtocol | undefined;
   return {
     baseUrl: String(resp.provider?.baseUrl || "").trim(),
     apiKey: String(resp.apiKey || "").trim(),
     model,
     presetId: String(resp.provider?.presetId || ""),
-    protocol: resp.provider?.protocol as AiProtocol | undefined
+    ...(protocol !== undefined ? { protocol } : {})
   };
 }
 

@@ -298,7 +298,7 @@ function createThoughtStep(
 
   return {
     row,
-    callId: opts.callId,
+    ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
     kind,
     status,
     titleEl,
@@ -307,7 +307,7 @@ function createThoughtStep(
     bodyEl,
     frameCount: 0,
     expectedFrameCount: 1,
-    implicit: opts.implicit
+    ...(opts.implicit !== undefined ? { implicit: opts.implicit } : {})
   };
 }
 
@@ -346,8 +346,8 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
 function updateThoughtChainHeader(chain: ThoughtChainState): void {
   syncThoughtChainStatus(chain);
   const running = chain.steps.filter((step) => step.status === "searching");
-  if (running.length > 0) {
-    const current = running[running.length - 1];
+  const current = running[running.length - 1];
+  if (current) {
     const detail = current.detailEl.textContent?.trim() || "";
     if (current.kind === "read_subtitles") {
       chain.summaryEl.textContent = detail ? `读取字幕 · ${detail}…` : "读取字幕中…";
@@ -709,7 +709,11 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           : undefined;
       if (implicitSub) {
         implicitSub.implicit = false;
-        implicitSub.callId = msg.callId;
+        if (msg.callId !== undefined) {
+          implicitSub.callId = msg.callId;
+        } else {
+          delete implicitSub.callId;
+        }
         implicitSub.detailEl.textContent = detailText;
         applyStepStatus(implicitSub, "searching", "读取中…");
         chain.announcerEl.textContent = "";
@@ -727,7 +731,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
             ? "读取中…"
             : "搜索中…";
       const step = createThoughtStep(kind, detailText, runningMeta, "searching", {
-        callId: msg.callId,
+        ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
         doc: resolveNodeDocument(node),
       });
       chain.steps.push(step);
@@ -748,12 +752,16 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const implicitSub = chain.steps.find((candidate) => candidate.kind === "read_subtitles" && candidate.implicit);
       if (implicitSub) {
         implicitSub.implicit = false;
-        implicitSub.callId = msg.callId;
+        if (msg.callId !== undefined) {
+          implicitSub.callId = msg.callId;
+        } else {
+          delete implicitSub.callId;
+        }
         implicitSub.detailEl.textContent = detailText;
         step = implicitSub;
       } else {
         step = createThoughtStep(kind, detailText, "", "searching", {
-          callId: msg.callId,
+          ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
           doc: resolveNodeDocument(node),
         });
         chain.steps.push(step);
@@ -782,21 +790,32 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           break;
         }
         case "read_subtitles": {
-          step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
+          if (typeof msg.resultCount === "number") {
+            step.resultCount = msg.resultCount;
+          } else {
+            delete step.resultCount;
+          }
           applyStepStatus(step, "done", typeof msg.resultCount === "number" ? `${msg.resultCount} 处` : "已完成");
           break;
         }
         case "web_search":
         case undefined: {
           const platform = String(msg.platform || "").trim();
-          step.resultCount = typeof msg.resultCount === "number" ? msg.resultCount : undefined;
+          if (typeof msg.resultCount === "number") {
+            step.resultCount = msg.resultCount;
+          } else {
+            delete step.resultCount;
+          }
           applyStepStatus(
             step,
             "done",
             typeof msg.resultCount === "number" ? `${msg.resultCount} 条${platform ? ` · ${platform}` : ""}` : ""
           );
           if (Array.isArray(msg.sources) && (msg.sources.length || msg.paidFallbackNotice)) {
-            appendSourceList(chain, msg.sources, { paid: msg.paid, notice: msg.paidFallbackNotice });
+            appendSourceList(chain, msg.sources, {
+              ...(msg.paid !== undefined ? { paid: msg.paid } : {}),
+              ...(msg.paidFallbackNotice !== undefined ? { notice: msg.paidFallbackNotice } : {})
+            });
           }
           break;
         }
@@ -839,7 +858,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
     const latest = runningTools[runningTools.length - 1];
     updateThoughtChainHeader(chain);
-    announceToolTerminal(chain, latest, status);
+    if (latest) {
+      announceToolTerminal(chain, latest, status);
+    }
   }
 
   function takeSearchSources(node: HTMLDivElement | null): ChatSearchSource[] {

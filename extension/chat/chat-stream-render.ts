@@ -112,13 +112,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     messages: deps.messages,
     imageViewer,
     getTimestampNavDeps: deps.getTimestampNavDeps,
-    onRegenerate: deps.onRegenerate,
-    onContinue: deps.onContinue,
-    onSaveNote: deps.onSaveNote,
-    getNoteExportTarget: deps.getNoteExportTarget,
-    onSpeak: deps.onSpeak,
-    isRegenerationDisabled: deps.isRegenerationDisabled,
-    onNotice: deps.onNotice,
+    ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
+    ...(deps.onContinue !== undefined ? { onContinue: deps.onContinue } : {}),
+    ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
+    ...(deps.onSpeak !== undefined ? { onSpeak: deps.onSpeak } : {}),
+    ...(deps.isRegenerationDisabled !== undefined ? { isRegenerationDisabled: deps.isRegenerationDisabled } : {}),
+    ...(deps.onNotice !== undefined ? { onNotice: deps.onNotice } : {}),
     onLiveAppend: () => {
       setAutoScroll(true);
       scrollToBottom(true, { instant: true });
@@ -190,7 +190,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
           messageActions.renderAssistantMessage(node, text, {
             userPrompt,
             sources: sources ?? thoughtChain.takeSearchSources(node),
-            historyIndex,
+            ...(historyIndex !== undefined ? { historyIndex } : {}),
             stopped: true,
             thinking: finalThinking
           });
@@ -206,14 +206,19 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         if (chainRoot) {
           node.appendChild(chainRoot);
         }
-        node.appendChild(messageActions.createActionBar(node, { stopped: true, historyIndex }));
+        node.appendChild(
+          messageActions.createActionBar(node, {
+            stopped: true,
+            ...(historyIndex !== undefined ? { historyIndex } : {})
+          })
+        );
         messageActions.appendBadge(node, "chat-msg-stopped", label);
         return text;
       }
       messageActions.renderAssistantMessage(node, text, {
         userPrompt,
         sources: sources ?? thoughtChain.takeSearchSources(node),
-        historyIndex,
+        ...(historyIndex !== undefined ? { historyIndex } : {}),
         thinking: finalThinking
       });
       return text;
@@ -249,7 +254,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         messageActions.renderAssistantMessage(node, text, {
           userPrompt,
           sources: thoughtChain.takeSearchSources(node),
-          historyIndex,
+          ...(historyIndex !== undefined ? { historyIndex } : {}),
           stopped: true,
           thinking: accumulatedThinking
         });
@@ -263,7 +268,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       });
       if (keptRoot) {
         tokenStream.detachStreamDom(node);
-        node.appendChild(messageActions.createActionBar(node, { stopped: true, historyIndex }));
+        node.appendChild(
+          messageActions.createActionBar(node, {
+            stopped: true,
+            ...(historyIndex !== undefined ? { historyIndex } : {})
+          })
+        );
         messageActions.appendBadge(node, "chat-msg-stopped", label);
         return { raw: text, body: false };
       }

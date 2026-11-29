@@ -121,7 +121,7 @@ export async function reduceSummaries({
         return trimmed.length > maxChars ? trimmed.slice(0, maxChars) : trimmed;
       },
       concurrency: REDUCE_CONCURRENCY,
-      signal,
+      ...(signal !== undefined ? { signal } : {}),
       onItemDone: (_result, index) => {
         if (typeof onProgress === "function") {
           onProgress(`正在归并第 ${levels} 层 ${index + 1}/${groups.length} 组`);

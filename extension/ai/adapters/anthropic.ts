@@ -46,6 +46,7 @@ interface AnthropicMessage {
 function attachRollingCacheBreakpoint(messages: AnthropicMessage[]): void {
   if (messages.length < 2) return;
   const target = messages[messages.length - 2];
+  if (!target) return;
   if (typeof target.content === "string") {
     if (!target.content) return;
     target.content = [{ type: "text", text: target.content, cache_control: { ...EPHEMERAL_CACHE_CONTROL } }];

@@ -204,6 +204,9 @@ export function foldHistoricalToolResults(messages: readonly ChatMessage[]): Cha
     return messages.slice();
   }
   const preserveFromIndex = turnStarts[turnStarts.length - TOOL_RESULT_FOLD_RECENT_TURNS];
+  if (preserveFromIndex === undefined) {
+    return messages.slice();
+  }
   return messages.map((msg, index) => {
     if (
       index < preserveFromIndex &&
@@ -267,7 +270,11 @@ export function planConversationCompaction(
 
   let targetCovered = 0;
   for (let turnIndex = Math.min(COMPACT_BATCH_TURNS, turnStarts.length - 1); turnIndex >= 1; turnIndex -= 1) {
-    const candidate = baseCovered + turnStarts[turnIndex];
+    const turnStart = turnStarts[turnIndex];
+    if (turnStart === undefined) {
+      continue;
+    }
+    const candidate = baseCovered + turnStart;
     if (isCompleteUserTurnBoundary(messages, candidate)) {
       targetCovered = candidate;
       break;
@@ -279,7 +286,11 @@ export function planConversationCompaction(
 
   const batchMessages: CompactionBatchMessage[] = [];
   for (let i = baseCovered; i < targetCovered; i += 1) {
-    const sanitized = sanitizeMessageForCompaction(messages[i]);
+    const rawMsg = messages[i];
+    if (!rawMsg) {
+      continue;
+    }
+    const sanitized = sanitizeMessageForCompaction(rawMsg);
     if (sanitized) {
       batchMessages.push(sanitized);
     }
@@ -355,7 +366,7 @@ export async function synthesizeCompactedSummary(
     maxTokens: COMPACT_MAX_TOKENS,
     temperature: 0,
     retries: 0,
-    signal: input.signal
+    ...(input.signal !== undefined ? { signal: input.signal } : {})
   });
   const rawText = typeof result === "string"
     ? result
