@@ -58,7 +58,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     vi.restoreAllMocks();
   });
 
-  it("启动时增强原生倍速入口而不新增底栏兄弟按钮，挂载滑块与 6 颗快捷胶囊", () => {
+  it("启动时增强原生倍速入口而不新增底栏兄弟按钮，挂载滑块与 7 颗快捷胶囊", () => {
     startPlaybackRateButtons();
 
     expect(container.children.length).toBe(1);
@@ -78,7 +78,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
 
     const presets = Array.from(popover?.querySelectorAll<HTMLButtonElement>(".biliscript-rate-preset") ?? []);
     expect(presets.map((btn) => Number(btn.dataset.ratePreset))).toEqual([...PLAYBACK_RATE_PRESETS]);
-    expect(presets.map((btn) => btn.textContent)).toEqual(["1.0", "1.25", "1.5", "2.0", "3.0", "4.0"]);
+    expect(presets.map((btn) => btn.textContent)).toEqual(["1.0", "1.25", "1.5", "2.0", "3.0", "4.0", "8.0"]);
   });
 
   it("支持快捷胶囊、滑块输入与 -/+ 0.05x 步进调速，并同步展示与底栏文案", () => {
@@ -126,13 +126,13 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(video.playbackRate).toBe(1);
     expect(nativeResult.textContent).toBe("倍速");
 
-    const preset4 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="4"]')!;
+    const preset8 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="8"]')!;
     const increaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="0.05"]')!;
     const decreaseBtn = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-step="-0.05"]')!;
     const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
 
-    preset4.click();
-    expect(video.playbackRate).toBe(4);
+    preset8.click();
+    expect(video.playbackRate).toBe(8);
     expect(increaseBtn.disabled).toBe(true);
     expect(decreaseBtn.disabled).toBe(false);
 
@@ -140,7 +140,7 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(video.playbackRate).toBe(1);
 
     nativeRateBtn.click();
-    expect(video.playbackRate).toBe(4);
+    expect(video.playbackRate).toBe(8);
 
     slider.value = "0.25";
     slider.dispatchEvent(new Event("input", { bubbles: true }));

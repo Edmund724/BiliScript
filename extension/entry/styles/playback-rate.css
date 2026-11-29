@@ -217,7 +217,7 @@
 
 .biliscript-rate-presets {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -227,7 +227,7 @@
   justify-content: center;
   min-width: 0;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 0;
   border-radius: var(--biliscript-radius-xs, var(--biliscript-primitive-radius-4, 4px));
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));

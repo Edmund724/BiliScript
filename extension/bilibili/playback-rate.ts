@@ -14,9 +14,9 @@ const LAST_RATE_LOCAL_STORAGE_KEY = "biliscript:last-playback-rate";
 export const LAST_PLAYBACK_RATE_STORAGE_KEY = "biliscript_last_playback_rate_v1";
 
 export const PLAYBACK_RATE_MIN = 0.25;
-export const PLAYBACK_RATE_MAX = 4;
+export const PLAYBACK_RATE_MAX = 8;
 export const PLAYBACK_RATE_STEP = 0.05;
-export const PLAYBACK_RATE_PRESETS = [1, 1.25, 1.5, 2, 3, 4] as const;
+export const PLAYBACK_RATE_PRESETS = [1, 1.25, 1.5, 2, 3, 4, 8] as const;
 
 const DEFAULT_QUICK_TOGGLE_RATE = 2;
 const CLOSE_DELAY_MS = 180;
