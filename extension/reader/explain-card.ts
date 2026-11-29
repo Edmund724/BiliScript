@@ -8,8 +8,9 @@ import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
+import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import { resolveWebSearchOptIn } from "../search/opt-in-notice.js";
-import { resolveWebSearchRuntime, type WebSearchRuntime } from "../search/search-runtime.js";
+import { createNativeOnlyWebSearchRuntime, resolveWebSearchRuntime, type WebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "../shared/logging.js";
 import { ids } from "./state.js";
 import { setPendingExplainIntent } from "./explain-intent.js";
@@ -319,6 +320,9 @@ function startExplainRequest(): void {
       if (optIn === "granted") {
         const resolved = await resolveWebSearchRuntime(controller?.signal ?? null);
         webSearch = resolved.runtime;
+        if (!webSearch && canAttemptNativeWebSearch(provider)) {
+          webSearch = createNativeOnlyWebSearchRuntime(resolved.notice);
+        }
         if (!webSearch && resolved.notice && runId === card.runId) {
           card.notice = resolved.notice;
           renderCard();

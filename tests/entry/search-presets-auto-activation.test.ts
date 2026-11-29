@@ -24,21 +24,18 @@ describe("planSearchPresetsAutoActivation 决策", () => {
     expect(decision.shouldWriteFlag).toBe(true);
   });
 
-  it("豆包 / Exa（free-quota）不自动建", () => {
+  it("Exa（free-quota）不自动建，仅自动建 Tavily 与 Firecrawl", () => {
     const ids = planSearchPresetsAutoActivation({}, []).providersToAdd.map((record) => record.id);
 
-    expect(ids).not.toContain("search_doubao");
     expect(ids).not.toContain("search_exa");
-    expect(ids).toEqual(["search_firecrawl", "search_tavily", "search_anysearch", "search_parallel"]);
+    expect(ids).toEqual(["search_tavily", "search_firecrawl"]);
   });
 
   it("已有同 presetId 记录（含生成式 id）→ 不重建、不返回改写（判据是 presetId 而非 id）", () => {
     const decision = planSearchPresetsAutoActivation({}, [{ id: "my-firecrawl", presetId: "firecrawl" }]);
 
     expect(decision.providersToAdd.map((record) => record.id)).toEqual([
-      "search_tavily",
-      "search_anysearch",
-      "search_parallel"
+      "search_tavily"
     ]);
   });
 
@@ -212,9 +209,7 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
     ]);
     expect(records.map((record) => record.id)).toEqual([
       "tavily-picked",
-      "search_firecrawl",
-      "search_anysearch",
-      "search_parallel"
+      "search_firecrawl"
     ]);
   });
 
@@ -247,9 +242,7 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
     ]);
     expect(records.map((record) => record.id)).toEqual([
       "my-firecrawl",
-      "search_tavily",
-      "search_anysearch",
-      "search_parallel"
+      "search_tavily"
     ]);
     expect(localFixture.searchProviderKeys).toEqual({ "my-firecrawl": "fc-key" });
   });

@@ -34,9 +34,19 @@ describe("normalizeSearchProvider", () => {
     expect(out?.presetId).toBe("custom");
   });
 
-  it("未知 type 的条目丢弃（不做自定义预设，spec 非目标）", () => {
+  it("未知 type 与已淘汰四源（parallel / doubao / deepseek / anysearch）静默过滤返回 null", () => {
     expect(normalizeSearchProvider({ id: "x", type: "serpapi", baseUrl: "https://x" })).toBeNull();
     expect(normalizeSearchProvider({ id: "x", type: "", baseUrl: "https://x" })).toBeNull();
+    for (const retired of ["parallel", "doubao", "deepseek", "anysearch"]) {
+      expect(
+        normalizeSearchProvider({
+          id: `search_${retired}`,
+          presetId: retired,
+          type: retired,
+          baseUrl: `https://api.${retired}.example`
+        })
+      ).toBeNull();
+    }
   });
 
   it("缺 id / 非对象输入返回 null", () => {

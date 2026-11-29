@@ -26,16 +26,6 @@ interface AiCredentialLinkProfile {
 const AI_CREDENTIAL_LINK_PROFILES: Readonly<
   Record<AiCredentialLinkTarget, AiCredentialLinkProfile>
 > = {
-  deepseek: {
-    consumerLabel: "搜索平台",
-    aiPresetId: "deepseek",
-    actionLabels: {
-      "no-record": "配置官方 DeepSeek Key",
-      "no-key": "填写 AI Key",
-      unofficial: "新建独立官方记录"
-    },
-    showSource: true
-  },
   "gemini-live": {
     consumerLabel: "伴看平台",
     aiPresetId: "gemini",
@@ -59,7 +49,6 @@ export function linkedCredentialTargetForDraft(
 ): AiCredentialLinkTarget | null {
   const presetId = String(draft?.presetId || "").trim();
   if (kind === "live" && presetId === "gemini-live") return "gemini-live";
-  if (kind === "search" && presetId === "deepseek") return "deepseek";
   return null;
 }
 

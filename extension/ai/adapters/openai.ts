@@ -3,6 +3,13 @@ import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.j
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import { formatModelListHttpError } from "./http-error.js";
 import type { ThinkingWireOutput } from "../thinking-wire-map.js";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
+import {
+  dedupeNativeSearchSources,
+  NATIVE_SEARCH_PLATFORM_LABELS,
+  type NativeWebSearchConfig,
+  type NativeWebSearchResult
+} from "../native-web-search.js";
 import type {
   AssistantChatMessage,
   ChatMessage,
@@ -24,6 +31,7 @@ interface BuildChatRequestBodyInput {
   maxTokens?: number | null;
   temperature?: number;
   tools?: ChatToolDefinition[];
+  nativeWebSearch?: NativeWebSearchConfig;
 }
 
 type ChatContentPart =
@@ -40,8 +48,9 @@ type ChatRequestBody = {
   model: string;
   messages: WireMessage[];
   stream: boolean;
-  tools?: ChatToolDefinition[];
+  tools?: Array<ChatToolDefinition | { type: "deepseek_web_search"; name: "deepseek_web_search" }>;
   tool_choice?: "auto";
+  web_search_options?: Record<string, unknown>;
 } & Record<string, unknown>;
 
 function toWireMessages(messages: ChatMessage[]): WireMessage[] {
@@ -60,17 +69,30 @@ function toWireMessages(messages: ChatMessage[]): WireMessage[] {
   });
 }
 
-export function buildChatRequestBody({ model, messages, stream = false, thinkingWire, maxTokens, temperature, tools }: BuildChatRequestBodyInput): ChatRequestBody {
+export function buildChatRequestBody({ model, messages, stream = false, thinkingWire, maxTokens, temperature, tools, nativeWebSearch }: BuildChatRequestBodyInput): ChatRequestBody {
   const body: ChatRequestBody = { model, messages: toWireMessages(messages), stream };
-  if (tools && tools.length) {
-    const clientTools = tools
-      .filter((t) => t.execution !== "server")
-      .map((t) => ({ type: t.type, function: t.function }));
+  const isOpenAiNativeSearch = nativeWebSearch?.provider === "openai";
+  const isDeepSeekNativeSearch = nativeWebSearch?.provider === "deepseek";
+  const clientTools = (tools ?? [])
+    .filter((t) => t.execution !== "server" && !((isOpenAiNativeSearch || isDeepSeekNativeSearch) && t.function.name === "web_search"))
+    .map((t) => ({ type: t.type, function: t.function }));
+
+  if (isOpenAiNativeSearch) {
+    body.web_search_options = {};
     if (clientTools.length) {
       body.tools = clientTools;
       body.tool_choice = "auto";
     }
+  } else if (isDeepSeekNativeSearch) {
+    body.tools = [{ type: "deepseek_web_search", name: "deepseek_web_search" }, ...clientTools];
+    if (clientTools.length) {
+      body.tool_choice = "auto";
+    }
+  } else if (clientTools.length) {
+    body.tools = clientTools;
+    body.tool_choice = "auto";
   }
+
   Object.assign(body, thinkingWire.fields);
   if (maxTokens != null) {
     body[thinkingWire.tokenParam] = maxTokens;
@@ -95,6 +117,31 @@ export function parseToolArgs(rawArguments: string): { query: string } {
   return { query: rawArguments };
 }
 
+function extractOpenAiAnnotationSources(rawAnnotations: unknown): NormalizedSearchResult[] {
+  if (!Array.isArray(rawAnnotations)) return [];
+  const raw: NormalizedSearchResult[] = [];
+  for (const item of rawAnnotations) {
+    if (!isPlainObject(item) || item.type !== "url_citation" || !isPlainObject(item.url_citation)) continue;
+    const url = typeof item.url_citation.url === "string" ? item.url_citation.url.trim() : "";
+    if (!url) continue;
+    const title = typeof item.url_citation.title === "string" && item.url_citation.title.trim()
+      ? item.url_citation.title.trim()
+      : url;
+    raw.push({ title, url, snippet: "" });
+  }
+  return dedupeNativeSearchSources(raw);
+}
+
+function buildOpenAiNativeSearch(sources: NormalizedSearchResult[]): NativeWebSearchResult | undefined {
+  const deduped = dedupeNativeSearchSources(sources);
+  if (!deduped.length) return undefined;
+  return {
+    platform: NATIVE_SEARCH_PLATFORM_LABELS.openai,
+    query: "",
+    sources: deduped
+  };
+}
+
 async function drainSseStream({ response, signal, onEvent }: { response: ProviderHttpResponseLike } & DrainContext): Promise<DrainResult> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -106,6 +153,7 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
   let finishReason: string | null = null;
   let usage: ChatUsage | undefined;
   const fragments = new Map<number, { id: string; name: string; args: string }>();
+  const rawCitations: NormalizedSearchResult[] = [];
 
   while (true) {
     if (signal?.aborted) {
@@ -143,6 +191,9 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
             fragments.set(event.index, existing);
             break;
           }
+          case "url-citation":
+            rawCitations.push({ title: event.title, url: event.url, snippet: "" });
+            break;
           case "finish":
             finishReason = event.reason;
             break;
@@ -160,6 +211,7 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
 
   const toolCalls: ChatToolCall[] = [...fragments.entries()]
     .sort((a, b) => a[0] - b[0])
+    .filter(([, fragment]) => fragment.name !== "deepseek_web_search")
     .map(([index, fragment]) => ({
       id: fragment.id || `tool_call_${index}`,
       type: "function" as const,
@@ -168,7 +220,14 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
   for (const call of toolCalls) {
     onEvent?.({ type: "tool-call", name: call.function.name, args: parseToolArgs(call.function.arguments) });
   }
-  return { content, toolCalls, finishReason, ...(usage ? { usage } : {}) };
+  const nativeSearch = buildOpenAiNativeSearch(rawCitations);
+  return {
+    content,
+    toolCalls,
+    finishReason,
+    ...(usage ? { usage } : {}),
+    ...(nativeSearch ? { nativeSearch } : {})
+  };
 }
 
 export async function listOpenAiCompatibleModels({ baseUrl, apiKey, fetchImpl }: ListModelsInput): Promise<ListModelsResult> {
@@ -232,7 +291,8 @@ export const openaiAdapter: ProtocolAdapter = {
       thinkingWire: request.thinkingWire,
       ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
       ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-      ...(request.tools !== undefined ? { tools: request.tools } : {})
+      ...(request.tools !== undefined ? { tools: request.tools } : {}),
+      ...(request.nativeWebSearch !== undefined ? { nativeWebSearch: request.nativeWebSearch } : {})
     });
   },
 
@@ -266,21 +326,25 @@ export const openaiAdapter: ProtocolAdapter = {
     for (const [index, call] of rawToolCalls.entries()) {
       if (!isPlainObject(call)) continue;
       const fn = isPlainObject(call.function) ? call.function : null;
+      const fnName = typeof fn?.name === "string" ? fn.name : "";
+      if (fnName === "deepseek_web_search") continue;
       toolCalls.push({
         id: typeof call.id === "string" && call.id ? call.id : `tool_call_${index}`,
         type: "function",
         function: {
-          name: typeof fn?.name === "string" ? fn.name : "",
+          name: fnName,
           arguments: typeof fn?.arguments === "string" ? fn.arguments : "{}"
         }
       });
     }
     const usage = parseOpenAiUsage(json.usage);
+    const nativeSearch = buildOpenAiNativeSearch(extractOpenAiAnnotationSources(message?.annotations));
     return {
       content: typeof content === "string" ? content : "",
       toolCalls,
       finishReason: typeof firstChoice?.finish_reason === "string" ? firstChoice.finish_reason : null,
-      ...(usage ? { usage } : {})
+      ...(usage ? { usage } : {}),
+      ...(nativeSearch ? { nativeSearch } : {})
     };
   },
 

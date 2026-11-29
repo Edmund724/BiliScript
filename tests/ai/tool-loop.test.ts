@@ -1079,7 +1079,7 @@ describe("tool-loop: Gemini 原生协议支持（Ticket 05）", () => {
     await runToolLoop({
       requestProfile: {
         provider: {
-          baseUrl: "https://generativelanguage.googleapis.com",
+          baseUrl: "https://gemini-proxy.example.com",
           model: "gemini-3-flash",
           protocol: "gemini"
         },

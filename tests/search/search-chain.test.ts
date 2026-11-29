@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
 import type { SearchProvider } from "../../extension/search/search-provider-normalize.js";
-import { parseDoubaoSearchResponse } from "../../extension/search/adapters/doubao.js";
 import {
   SEARCH_CHAIN_BUDGET_MS,
+  SEARCH_PERMISSION_DENIED_MESSAGE,
   classifySearchFailure,
   executeSearchChain,
   resolveSearchChain,
@@ -36,30 +36,6 @@ const TAVILY_USER: SearchProvider = {
   name: "Tavily",
   type: "tavily",
   baseUrl: "https://api.tavily.com",
-  enabled: true
-};
-const DOUBAO: SearchProvider = {
-  id: "search_doubao",
-  presetId: "doubao",
-  name: "豆包",
-  type: "doubao",
-  baseUrl: "https://open.feedcoopapi.com",
-  enabled: true
-};
-const ANYSEARCH: SearchProvider = {
-  id: "search_anysearch",
-  presetId: "anysearch",
-  name: "AnySearch",
-  type: "anysearch",
-  baseUrl: "https://api.anysearch.com",
-  enabled: true
-};
-const PARALLEL: SearchProvider = {
-  id: "search_parallel",
-  presetId: "parallel",
-  name: "Parallel",
-  type: "parallel",
-  baseUrl: "https://search.parallel.ai",
   enabled: true
 };
 const EXA: SearchProvider = {
@@ -123,9 +99,9 @@ describe("resolveSearchChain 单选模式（spec §12.1 / §10 第 59 行）", (
 
   it("单选选了未配 Key 的 free-quota → chain 空且**不带**归因（收口裁定 2，走既有「未配置」路径）", () => {
     const resolved = resolveChain(
-      [DOUBAO, TAVILY_USER],
+      [EXA, TAVILY_USER],
       {},
-      "search_doubao",
+      "search_exa",
       single()
     );
 
@@ -170,55 +146,56 @@ describe("resolveSearchChain 单选模式（spec §12.1 / §10 第 59 行）", (
 });
 
 describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行）", () => {
-  it("无自定义 order → 全部在组记录按内置默认序（free-quota 无 Key 跳过）", () => {
-    const resolved = resolveChain(
-      [ANYSEARCH, PARALLEL, FIRECRAWL, TAVILY_USER, EXA, DOUBAO],
-      { search_doubao: "db-key" },
+  it("无自定义 order → 全部在组记录按内置默认序（Tavily → Exa → Firecrawl，free-quota 无 Key 跳过）", () => {
+    const resolvedWithExa = resolveChain(
+      [FIRECRAWL, EXA, TAVILY_USER],
+      { search_exa: "exa-key" },
       "",
       smart()
     );
+    expect(ids(resolvedWithExa)).toEqual(["tavily-picked", "search_exa", "search_firecrawl"]);
 
-    expect(ids(resolved)).toEqual([
-      "search_doubao",
-      "tavily-picked",
-      "search_firecrawl",
-      "search_anysearch",
-      "search_parallel"
-    ]);
+    const resolvedWithoutExaKey = resolveChain(
+      [FIRECRAWL, EXA, TAVILY_USER],
+      {},
+      "",
+      smart()
+    );
+    expect(ids(resolvedWithoutExaKey)).toEqual(["tavily-picked", "search_firecrawl"]);
   });
 
   it("哨兵与空串同解（都是智能链）", () => {
-    const records = [ANYSEARCH, TAVILY_USER];
+    const records = [FIRECRAWL, TAVILY_USER];
     expect(ids(resolveChain(records, {}, SMART_SEARCH_ACTIVE_ID, smart()))).toEqual([
       "tavily-picked",
-      "search_anysearch"
+      "search_firecrawl"
     ]);
     expect(ids(resolveChain(records, {}, "", smart()))).toEqual([
       "tavily-picked",
-      "search_anysearch"
+      "search_firecrawl"
     ]);
   });
 
   it("chain 顺序 = 归一 order 顺序，逐项相等（§10 第 61 行）", () => {
     const resolved = resolveChain(
-      [TAVILY_USER, FIRECRAWL, ANYSEARCH, PARALLEL],
-      {},
+      [TAVILY_USER, FIRECRAWL, EXA],
+      { search_exa: "exa-key" },
       "",
-      smart({ order: ["search_parallel", "search_firecrawl", "tavily-picked", "search_anysearch"] })
+      smart({ order: ["search_firecrawl", "search_exa", "tavily-picked"] })
     );
 
-    expect(ids(resolved)).toEqual(["search_parallel", "search_firecrawl", "tavily-picked", "search_anysearch"]);
+    expect(ids(resolved)).toEqual(["search_firecrawl", "search_exa", "tavily-picked"]);
   });
 
   it("不在 order 里的记录排到数组内记录之后，相互之间按内置默认序（§10 第 62 行）", () => {
     const resolved = resolveChain(
-      [ANYSEARCH, FIRECRAWL, TAVILY_USER, PARALLEL],
-      {},
+      [FIRECRAWL, EXA, TAVILY_USER],
+      { search_exa: "exa-key" },
       "",
-      smart({ order: ["tavily-picked"] })
+      smart({ order: ["search_firecrawl"] })
     );
 
-    expect(ids(resolved)).toEqual(["tavily-picked", "search_firecrawl", "search_anysearch", "search_parallel"]);
+    expect(ids(resolved)).toEqual(["search_firecrawl", "tavily-picked", "search_exa"]);
   });
 
   it("脏 order（未知 id）→ 整体作废回落到内置默认序（§10 第 65 行）", () => {
@@ -268,7 +245,7 @@ describe("resolveSearchChain 智能模式（spec §12.2 / §10 第 61–64 行�
 
 describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 第 66–67 行）", () => {
   it("keyless 无 Key 无条件进候选（apiKey:''）；free-quota 无 Key 不进", () => {
-    const resolved = resolveChain([DOUBAO, FIRECRAWL], {}, "", smart());
+    const resolved = resolveChain([EXA, FIRECRAWL], {}, "", smart());
 
     expect(ids(resolved)).toEqual(["search_firecrawl"]);
     expect(resolved.chain[0].apiKey).toBe("");
@@ -276,20 +253,20 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
 
   it("free-quota 有 Key 进候选，apiKey 取该记录自己的 Key；空白 Key 视为无 Key", () => {
     const withKey = resolveChain(
-      [DOUBAO, FIRECRAWL],
-      { search_doubao: "db-key" },
+      [EXA, FIRECRAWL],
+      { search_exa: "exa-key" },
       "",
       smart()
     );
     const blankKey = resolveChain(
-      [DOUBAO],
-      { search_doubao: "   " },
+      [EXA],
+      { search_exa: "   " },
       "",
       smart()
     );
 
-    expect(ids(withKey)).toEqual(["search_doubao", "search_firecrawl"]);
-    expect(withKey.chain[0].apiKey).toBe("db-key");
+    expect(ids(withKey)).toEqual(["search_exa", "search_firecrawl"]);
+    expect(withKey.chain[0].apiKey).toBe("exa-key");
     expect(blankKey.chain).toEqual([]);
     expect(blankKey.emptyCause).toBeUndefined();
   });
@@ -324,22 +301,23 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
   });
 
   it("智能：cooldownUntil[presetId] > now 的引擎全部记录跳过；now ≥ cooldownUntil 回链（§10 第 66 行）", () => {
-    const records = [FIRECRAWL, FIRECRAWL_USER, TAVILY_USER, ANYSEARCH];
+    const records = [FIRECRAWL, FIRECRAWL_USER, TAVILY_USER, EXA];
+    const keys = { search_exa: "exa-key" };
     const cooled = resolveChain(
       records,
-      {},
+      keys,
       "",
       smart({ cooldownUntil: { firecrawl: 2000 }, now: 1000 })
     );
     const expired = resolveChain(
       records,
-      {},
+      keys,
       "",
       smart({ cooldownUntil: { firecrawl: 1000 }, now: 1000 })
     );
 
-    expect(ids(cooled)).toEqual(["tavily-picked", "search_anysearch"]);
-    expect(ids(expired)).toEqual(["tavily-picked", "search_firecrawl", "search_anysearch"]);
+    expect(ids(cooled)).toEqual(["tavily-picked", "search_exa"]);
+    expect(ids(expired)).toEqual(["tavily-picked", "search_exa", "search_firecrawl"]);
     expect(cooled.emptyCause).toBeUndefined();
     expect(expired.emptyCause).toBeUndefined();
   });
@@ -381,8 +359,8 @@ describe("resolveSearchChain 进组判据与冷却（spec §2 / §12.4 / §10 �
   });
 
   it("候选形状 = { provider:{id,presetId,name,type,baseUrl,access}, apiKey }，且不改写入参（§1 S4）", () => {
-    const records = [FIRECRAWL, DOUBAO];
-    const keys = { search_doubao: "db-key" };
+    const records = [FIRECRAWL, EXA];
+    const keys = { search_exa: "exa-key" };
     const order = ["search_firecrawl"];
     const cooldownUntil = { firecrawl: 0 };
     const before = JSON.stringify({ records, keys, order, cooldownUntil });
@@ -432,15 +410,6 @@ function httpError(status: number): Error {
   return Object.assign(new Error(`HTTP ${status}`), { status });
 }
 
-function doubaoEnvelopeError(error: Record<string, unknown>): unknown {
-  try {
-    parseDoubaoSearchResponse({ ResponseMetadata: { Error: error }, Result: { WebResults: [] } });
-  } catch (thrown) {
-    return thrown;
-  }
-  throw new Error("豆包信封错误未被适配器抛出");
-}
-
 function rejectMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -481,15 +450,39 @@ describe("classifySearchFailure 失败分类（§6.4 唯一映射表）", () => 
     expect(classifySearchFailure("boom")).toBe("other");
     expect(classifySearchFailure(Object.assign(new Error("x"), { providerCode: "999999" }))).toBe("other");
   });
+});
 
-  it("豆包 HTTP 200 信封码经真实适配器 parse → 分类映射（§10 第 45 行）", () => {
-    for (const code of ["10406", "10407", "700429"]) {
-      expect(classifySearchFailure(doubaoEnvelopeError({ Code: code, Message: "quota" }))).toBe("quota");
-    }
-    for (const code of ["700901", "10403"]) {
-      expect(classifySearchFailure(doubaoEnvelopeError({ CodeN: code }))).toBe("auth");
-    }
-    expect(classifySearchFailure(doubaoEnvelopeError({ Code: "0", CodeN: 10406 }))).toBe("quota");
+describe("executeSearchChain 按需权限校验跳过与提示", () => {
+  it("首候选域名未获权时静默跳过至已获权源，且不向未获权源记健康度失败", async () => {
+    const attempts: Array<{ presetId: string; ok: boolean }> = [];
+    const outcome = await executeSearchChain([TAVILY_CHAIN, FIRECRAWL_CHAIN], "bilibili ai", {
+      checkPermission: async (url) => url.startsWith("https://api.firecrawl.dev"),
+      fetchImpl: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { web: [{ title: "f1", url: "https://f.example", description: "desc" }] } })
+      }) as unknown as Response),
+      recordAttempt: (presetId, ok) => {
+        attempts.push({ presetId, ok });
+      }
+    });
+
+    expect(outcome.platform).toBe("Firecrawl");
+    expect(outcome.downgradedFrom).toBe("Tavily");
+    expect(attempts).toEqual([{ presetId: "firecrawl", ok: true }]);
+  });
+
+  it("全部候选域名未获权时给出清晰权限提示", async () => {
+    await expect(
+      executeSearchChain([TAVILY_CHAIN, FIRECRAWL_CHAIN], "bilibili ai", {
+        checkPermission: async () => false,
+        fetchImpl: vi.fn(),
+        recordAttempt: () => {}
+      })
+    ).rejects.toMatchObject({
+      message: SEARCH_PERMISSION_DENIED_MESSAGE,
+      permissionDenied: true
+    });
   });
 });
 

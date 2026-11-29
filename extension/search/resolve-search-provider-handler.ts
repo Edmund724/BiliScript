@@ -4,7 +4,7 @@ import { resolveSearchChain } from "./search-chain.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";
-import { resolveAiCredentialKey, type AiCredentialRecordLike } from "../core/ai-credential-reference.js";
+import type { AiCredentialRecordLike } from "../core/ai-credential-reference.js";
 import { withOkResponse } from "../core/provider-handlers.js";
 import type { ResolveSearchProviderResponse } from "../shared/messaging-protocol.js";
 
@@ -18,7 +18,7 @@ export interface ResolveSearchProviderHandlerDeps {
     providers: ReadonlyArray<SearchProvider>;
     keys: Record<string, string> | null | undefined;
   }>;
-  getAiStore: () => Promise<{
+  getAiStore?: () => Promise<{
     providers: ReadonlyArray<AiCredentialRecordLike>;
     keys: Record<string, string> | null | undefined;
   }>;
@@ -30,7 +30,6 @@ export interface ResolveSearchProviderHandlerDeps {
 export function createResolveSearchProviderHandler({
   getSettings,
   getSearchStore,
-  getAiStore,
   getOrder,
   getHealth,
   now
@@ -44,7 +43,6 @@ export function createResolveSearchProviderHandler({
       (async (): Promise<ResolveSearchProviderResponse> => {
         const settings = await getSettings();
         const { providers, keys } = await getSearchStore();
-        const { providers: aiProviders, keys: aiKeys } = await getAiStore();
         const order = await getOrder();
         const activeId = String(settings.activeSearchProviderId || "");
         const at = now ? now() : Date.now();
@@ -59,10 +57,7 @@ export function createResolveSearchProviderHandler({
           ...(order !== undefined ? { order } : {}),
           cooldownUntil,
           now: at,
-          allowPaid: settings.allowPaidSearchProviders === true,
-          paidKeys: {
-            deepseek: resolveAiCredentialKey("deepseek", aiProviders, aiKeys).key
-          }
+          allowPaid: settings.allowPaidSearchProviders === true
         });
         if (resolved.chain.length === 0) {
           return resolved.emptyCause === "cooldown"

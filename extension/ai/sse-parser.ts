@@ -22,7 +22,14 @@ function toTokenCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-export function parseSsePayload(text: unknown): (SseEvent | { type: "tool-call-fragment"; index: number; id?: string; name?: string; argsFragment: string } | { type: "finish"; reason: string } | { type: "usage"; usage: ChatUsage })[] {
+export type OpenAiSseEvent =
+  | SseEvent
+  | { type: "tool-call-fragment"; index: number; id?: string; name?: string; argsFragment: string }
+  | { type: "url-citation"; title: string; url: string }
+  | { type: "finish"; reason: string }
+  | { type: "usage"; usage: ChatUsage };
+
+export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
   const trimmed = String(text || "").trim();
   if (!trimmed || trimmed === "[DONE]") {
     return [];
@@ -31,20 +38,35 @@ export function parseSsePayload(text: unknown): (SseEvent | { type: "tool-call-f
   try {
     const json = JSON.parse(trimmed) as {
       choices?: Array<{
-        delta?: { reasoning_content?: unknown; content?: unknown; tool_calls?: unknown };
+        delta?: { reasoning_content?: unknown; content?: unknown; tool_calls?: unknown; annotations?: unknown };
         finish_reason?: unknown;
       }>;
       usage?: unknown;
     };
     const choice = json?.choices?.[0];
     const delta = choice?.delta || {};
-    const events: ReturnType<typeof parseSsePayload> = [];
+    const events: OpenAiSseEvent[] = [];
 
     if (delta.reasoning_content) {
       events.push({ type: "reasoning", data: String(delta.reasoning_content) });
     }
     if (delta.content) {
       events.push({ type: "content", data: String(delta.content) });
+    }
+    if (Array.isArray(delta.annotations)) {
+      for (const annotation of delta.annotations as Array<{
+        type?: unknown;
+        url_citation?: { url?: unknown; title?: unknown };
+      }>) {
+        if (!annotation || typeof annotation !== "object") continue;
+        if (annotation.type === "url_citation" && annotation.url_citation && typeof annotation.url_citation.url === "string" && annotation.url_citation.url) {
+          events.push({
+            type: "url-citation",
+            url: annotation.url_citation.url,
+            title: typeof annotation.url_citation.title === "string" && annotation.url_citation.title ? annotation.url_citation.title : annotation.url_citation.url
+          });
+        }
+      }
     }
     if (Array.isArray(delta.tool_calls)) {
       for (const fragment of delta.tool_calls as Array<{

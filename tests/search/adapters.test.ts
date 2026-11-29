@@ -3,9 +3,6 @@ import { resetModuleState } from "../setup.js";
 import { buildTavilySearchRequest, parseTavilySearchResponse } from "../../extension/search/adapters/tavily.js";
 import { buildExaSearchRequest, parseExaSearchResponse } from "../../extension/search/adapters/exa.js";
 import { buildFirecrawlSearchRequest, parseFirecrawlSearchResponse } from "../../extension/search/adapters/firecrawl.js";
-import { buildDoubaoSearchRequest, parseDoubaoSearchResponse } from "../../extension/search/adapters/doubao.js";
-import { buildAnySearchRequest, parseAnySearchResponse } from "../../extension/search/adapters/anysearch.js";
-import { buildParallelSearchRequest, parseParallelSearchResponse } from "../../extension/search/adapters/parallel.js";
 
 beforeEach(() => {
   resetModuleState();
@@ -19,15 +16,6 @@ function authHeaderNames(headers: Record<string, string>): string[] {
     .filter((key) => key === "authorization" || key.includes("api-key") || key.includes("token") || key.includes("access-mode"));
 }
 
-function thrownBy(fn: () => unknown): Error {
-  try {
-    fn();
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("期望抛出错误，但未抛出");
-}
-
 describe("Tavily 适配器", () => {
   it("POST /search + Bearer 头，body 含 query/max_results/include_raw_content=false", () => {
     const req = buildTavilySearchRequest(INPUT);
@@ -37,7 +25,7 @@ describe("Tavily 适配器", () => {
     expect(JSON.parse(req.body!)).toEqual({ query: "B站 UP 主", max_results: 5, include_raw_content: false });
   });
 
-  it("无 Key：发 x-tavily-access-mode: keyless 且不发 Authorization（spec §2）", () => {
+  it("无 Key：发 x-tavily-access-mode: keyless 且不发 Authorization", () => {
     const req = buildTavilySearchRequest({ ...INPUT, apiKey: "" });
     expect(req.headers["x-tavily-access-mode"]).toBe("keyless");
     expect(req.headers.Authorization).toBeUndefined();
@@ -102,103 +90,6 @@ describe("Firecrawl 适配器", () => {
     expect(out.results).toEqual([
       { title: "F1", url: "https://f", snippet: "描述" },
       { title: "F2", url: "https://g", snippet: "第二段" }
-    ]);
-  });
-});
-
-describe("豆包适配器", () => {
-  it("POST /search_api/web_search，authorization: Bearer，body PascalCase（Query/SearchType/Count/NeedSummary）", () => {
-    const req = buildDoubaoSearchRequest({ ...INPUT, baseUrl: "https://open.feedcoopapi.com" });
-    expect(req.method).toBe("POST");
-    expect(req.url).toBe("https://open.feedcoopapi.com/search_api/web_search");
-    expect(req.headers.authorization).toBe("Bearer key-1");
-    expect(JSON.parse(req.body!)).toEqual({ Query: "B站 UP 主", SearchType: "web", Count: 5, NeedSummary: true });
-  });
-
-  it("Result.WebResults[] 映射 Title/Url，摘要按 Summary → Content → Snippet 回退", () => {
-    const out = parseDoubaoSearchResponse({
-      Result: {
-        WebResults: [
-          { Title: "D1", Url: "https://d", Summary: "长摘要" },
-          { Title: "D2", Url: "https://e", Content: "正文回退" },
-          { Title: "D3", Url: "https://f", Snippet: "片段回退" }
-        ]
-      }
-    });
-    expect(out.results).toEqual([
-      { title: "D1", url: "https://d", snippet: "长摘要" },
-      { title: "D2", url: "https://e", snippet: "正文回退" },
-      { title: "D3", url: "https://f", snippet: "片段回退" }
-    ]);
-  });
-
-  it("HTTP 200 信封 data.ResponseMetadata.Error：按 Code / CodeN 双查（码可为字符串）抛出，Error 带 providerCode", () => {
-    const byCode = thrownBy(() =>
-      parseDoubaoSearchResponse({ ResponseMetadata: { Error: { Code: 10406, Message: "free quota exhausted" } }, Result: { WebResults: [] } })
-    );
-    expect(byCode.message).toContain("10406");
-    expect((byCode as Error & { providerCode?: string }).providerCode).toBe("10406");
-
-    const byCodeN = thrownBy(() =>
-      parseDoubaoSearchResponse({ ResponseMetadata: { Error: { CodeN: "700901", Message: "invalid api key" } }, Result: { WebResults: [] } })
-    );
-    expect((byCodeN as Error & { providerCode?: string }).providerCode).toBe("700901");
-  });
-});
-
-describe("AnySearch 适配器", () => {
-  it("POST /v1/search，完全无鉴权头，body 含 query/max_results", () => {
-    const req = buildAnySearchRequest({ ...INPUT, baseUrl: "https://api.anysearch.com" });
-    expect(req.method).toBe("POST");
-    expect(req.url).toBe("https://api.anysearch.com/v1/search");
-    expect(authHeaderNames(req.headers)).toEqual([]);
-    expect(JSON.parse(req.body!)).toEqual({ query: "B站 UP 主", max_results: 5 });
-  });
-
-  it("data.results[].snippet 映射为 snippet（不用更长的 content）", () => {
-    const out = parseAnySearchResponse({
-      data: {
-        results: [
-          { title: "A1", url: "https://a", snippet: "片段", content: "更长的正文" },
-          { title: "A2", url: "https://b", snippet: "第二段" }
-        ]
-      }
-    });
-    expect(out.results).toEqual([
-      { title: "A1", url: "https://a", snippet: "片段" },
-      { title: "A2", url: "https://b", snippet: "第二段" }
-    ]);
-  });
-});
-
-describe("Parallel 适配器", () => {
-  it("POST /mcp，JSON-RPC tools/call + web_search，完全无鉴权头", () => {
-    const req = buildParallelSearchRequest({ ...INPUT, baseUrl: "https://search.parallel.ai" });
-    expect(req.method).toBe("POST");
-    expect(req.url).toBe("https://search.parallel.ai/mcp");
-    expect(authHeaderNames(req.headers)).toEqual([]);
-    expect(JSON.parse(req.body!)).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "web_search", arguments: { objective: "B站 UP 主", search_queries: ["B站 UP 主"] } }
-    });
-  });
-
-  it("两层 JSON 信封：result.structuredContent.results[] 的 title/url/excerpts[0]", () => {
-    const out = parseParallelSearchResponse({
-      result: {
-        structuredContent: {
-          results: [
-            { title: "P1", url: "https://p", excerpts: ["摘录", "第二段"] },
-            { title: "P2", url: "https://q", excerpts: ["第二段"] }
-          ]
-        }
-      }
-    });
-    expect(out.results).toEqual([
-      { title: "P1", url: "https://p", snippet: "摘录" },
-      { title: "P2", url: "https://q", snippet: "第二段" }
     ]);
   });
 });

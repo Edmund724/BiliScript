@@ -5,6 +5,8 @@ import type { ResolveSearchProviderResponse } from "../shared/messaging-protocol
 
 export interface WebSearchRuntime {
   maxToolCalls: number;
+  nativeOnly?: boolean;
+  fallbackNotice?: string;
   executeSearch: (query: string) => Promise<{
     results: NormalizedSearchResult[];
     platform: string;
@@ -17,6 +19,20 @@ export interface WebSearchRuntime {
 export const SEARCH_NOT_CONFIGURED_NOTICE = "未配置搜索平台，本轮未联网";
 export const SEARCH_COOLDOWN_NOTICE =
   "搜索平台连续故障，本轮进入冷却稍后自动恢复：可稍后再试，或在设置中手动指定一个平台";
+
+export function createNativeOnlyWebSearchRuntime(
+  fallbackNotice = SEARCH_NOT_CONFIGURED_NOTICE,
+  maxToolCalls = 5
+): WebSearchRuntime {
+  return {
+    maxToolCalls,
+    nativeOnly: true,
+    fallbackNotice,
+    executeSearch: async () => {
+      throw new Error(fallbackNotice);
+    }
+  };
+}
 
 export interface WebSearchRuntimeResolution {
   runtime?: WebSearchRuntime;

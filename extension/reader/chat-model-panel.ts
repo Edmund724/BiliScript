@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import type { ThinkingLevelInput } from "../ai/thinking-levels.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import { ensureSearchChainHostPermissions } from "../search/opt-in-notice.js";
 import type { GetSettingsResponse } from "../shared/messaging-protocol.js";
 import {
   getActiveReaderWindow,
@@ -617,6 +618,9 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     setWebSearchEnabledState(Boolean(enabled));
     renderWebSearchEnabled();
     await sendRuntimeMessage({ type: "save-settings", settings: { webSearchEnabled: chatSessionState.webSearchEnabled } }).catch(() => null);
+    if (chatSessionState.webSearchEnabled) {
+      void ensureSearchChainHostPermissions().catch(() => null);
+    }
   }
 
   async function loadStoredPrefs(): Promise<Record<string, unknown>> {

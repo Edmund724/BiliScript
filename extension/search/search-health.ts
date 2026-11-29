@@ -1,3 +1,7 @@
+import { RETIRED_SEARCH_PRESET_IDS } from "../core/presets.js";
+
+const RETIRED_HEALTH_PRESET_SET = new Set<string>(RETIRED_SEARCH_PRESET_IDS);
+
 export interface SearchAttempt {
   ok: boolean;
   latencyMs: number;
@@ -65,7 +69,7 @@ export function normalizeSearchHealthMap(raw: unknown): SearchHealthMap {
   if (!isRecord(raw)) return map;
   for (const [key, value] of Object.entries(raw)) {
     const presetId = key.trim();
-    if (!presetId) continue;
+    if (!presetId || RETIRED_HEALTH_PRESET_SET.has(presetId)) continue;
     const entry = normalizeSearchHealth(value);
     if (entry) map[presetId] = entry;
   }
@@ -142,7 +146,7 @@ export async function recordSearchAttempt({
   now
 }: RecordSearchAttemptInput): Promise<void> {
   const id = presetId.trim();
-  if (!id) return;
+  if (!id || RETIRED_HEALTH_PRESET_SET.has(id)) return;
   const at = now !== undefined && Number.isFinite(now) ? now : Date.now();
   try {
     const raw = await chrome.storage.local.get(SEARCH_HEALTH_KEY);

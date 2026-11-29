@@ -59,7 +59,7 @@ export const PLATFORM_PROBE_IO: Partial<Record<ProviderEditorKind, PlatformProbe
     formatFailure: (error) => `失败：${error || "未知错误"}`
   },
   search: {
-    preflightOrigin: false,
+    preflightOrigin: true,
     probePlatform: ({ id, presetId, type, baseUrl, apiKey, requiresKey }) => {
       const parsedType = parseSearchProviderType(type);
       return testSearchConnection({

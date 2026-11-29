@@ -8,7 +8,9 @@ import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_PERMISSION_HINT
 } from "../core/host-permissions.js";
+import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import {
+  createNativeOnlyWebSearchRuntime,
   resolveWebSearchRuntime,
   SEARCH_NOT_CONFIGURED_NOTICE,
   type WebSearchRuntimeResolution
@@ -524,13 +526,27 @@ export function attachOffscreenChatPort(
         clearActiveRequestState(generation);
         return;
       }
-      if (webSearchRequested && !searchRuntime) {
+      const { provider, apiKey } = resolved;
+      const effectiveModel = msg.model ? String(msg.model) : provider.model;
+      const nativeWebSearchAvailable =
+        webSearchRequested &&
+        canAttemptNativeWebSearch({
+          protocol: provider.protocol,
+          baseUrl: provider.baseUrl,
+          model: effectiveModel,
+          apiKey
+        });
+      const effectiveWebSearch =
+        searchRuntime ??
+        (nativeWebSearchAvailable
+          ? createNativeOnlyWebSearchRuntime(searchResolution?.notice ?? SEARCH_NOT_CONFIGURED_NOTICE)
+          : undefined);
+      if (webSearchRequested && !effectiveWebSearch) {
         ackedPort.postMessage({
           type: "notice",
           data: searchResolution?.notice ?? SEARCH_NOT_CONFIGURED_NOTICE
         });
       }
-      const { provider, apiKey } = resolved;
 
       const permission = await checkHostPermissionFromOffscreen(provider?.baseUrl);
       if (!permission.granted) {
@@ -571,7 +587,7 @@ export function attachOffscreenChatPort(
           },
           port: ackedPort,
           signal: requestController.signal,
-          ...(searchRuntime ? { webSearch: searchRuntime } : {}),
+          ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
           ...(msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
             ? { captureCurrentVideoFrame: (request?: HistoricalFrameRequestSpec | number) => requestVideoFrame(ackedPort, generation, request) }
             : {}),

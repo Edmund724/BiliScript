@@ -1,5 +1,12 @@
 import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
+import {
+  dedupeNativeSearchSources,
+  NATIVE_SEARCH_PLATFORM_LABELS,
+  type NativeWebSearchConfig,
+  type NativeWebSearchResult
+} from "../native-web-search.js";
 import { DEFAULT_MAX_TOKENS } from "../output-budget.js";
 import { listOpenAiCompatibleModels, parseToolArgs } from "./openai.js";
 import type { ChatRequest, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
@@ -149,16 +156,68 @@ function toAnthropicMessages(messages: ChatMessage[]): AnthropicMessage[] {
   return out;
 }
 
-function toAnthropicTools(tools: ChatRequest["tools"]): unknown[] | undefined {
-  if (!tools?.length) return undefined;
-  const translated = tools
-    .filter((t) => t.execution !== "server")
+function toAnthropicTools(
+  tools: ChatRequest["tools"],
+  nativeWebSearch?: NativeWebSearchConfig
+): { tools?: unknown[]; hasClientTools: boolean } {
+  const enableNativeSearch = nativeWebSearch?.provider === "anthropic";
+  const clientTools = (tools ?? [])
+    .filter((t) => t.execution !== "server" && !(enableNativeSearch && t.function.name === "web_search"))
     .map((t) => ({
       name: t.function.name,
       description: t.function.description,
       input_schema: t.function.parameters
     }));
-  return translated.length ? translated : undefined;
+  const combined: unknown[] = [];
+  if (enableNativeSearch) {
+    const maxUses = Math.max(1, Math.min(20, Math.floor(Number(nativeWebSearch?.maxUses) || 5)));
+    combined.push({
+      type: "web_search_20250305",
+      name: "web_search",
+      max_uses: maxUses
+    });
+  }
+  combined.push(...clientTools);
+  return {
+    tools: combined.length ? combined : undefined,
+    hasClientTools: clientTools.length > 0
+  };
+}
+
+function extractAnthropicWebSearchResults(content: unknown): NormalizedSearchResult[] {
+  if (!Array.isArray(content)) return [];
+  const out: NormalizedSearchResult[] = [];
+  for (const item of content) {
+    if (!isPlainObject(item) || item.type !== "web_search_result") continue;
+    const url = typeof item.url === "string" ? item.url.trim() : "";
+    if (!url) continue;
+    const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : url;
+    out.push({ title, url, snippet: "" });
+  }
+  return out;
+}
+
+function extractAnthropicCitationSource(citation: unknown): NormalizedSearchResult | null {
+  if (!isPlainObject(citation) || citation.type !== "web_search_result_location") return null;
+  const url = typeof citation.url === "string" ? citation.url.trim() : "";
+  if (!url) return null;
+  const title = typeof citation.title === "string" && citation.title.trim() ? citation.title.trim() : url;
+  const snippet = typeof citation.cited_text === "string" ? citation.cited_text.trim() : "";
+  return { title, url, snippet };
+}
+
+function buildAnthropicNativeSearch(
+  queries: readonly string[],
+  rawSources: readonly NormalizedSearchResult[]
+): NativeWebSearchResult | undefined {
+  const uniqueQueries = [...new Set(queries.map((q) => q.trim()).filter(Boolean))];
+  const sources = dedupeNativeSearchSources(rawSources);
+  if (!uniqueQueries.length && !sources.length) return undefined;
+  return {
+    platform: NATIVE_SEARCH_PLATFORM_LABELS.anthropic,
+    query: uniqueQueries.join(" / "),
+    sources
+  };
 }
 
 function mapStopReason(reason: string): string {
@@ -166,6 +225,7 @@ function mapStopReason(reason: string): string {
     case "end_turn":
     case "stop_sequence":
     case "refusal":
+    case "pause_turn":
       return "stop";
     case "tool_use":
       return "tool_calls";
@@ -243,10 +303,12 @@ export const anthropicAdapter: ProtocolAdapter = {
     if (system) {
       body.system = [{ type: "text", text: system, cache_control: { ...EPHEMERAL_CACHE_CONTROL } }];
     }
-    const tools = toAnthropicTools(request.tools);
+    const { tools, hasClientTools } = toAnthropicTools(request.tools, request.nativeWebSearch);
     if (tools) {
       body.tools = tools;
-      body.tool_choice = { type: "auto", disable_parallel_tool_use: true };
+      if (hasClientTools) {
+        body.tool_choice = { type: "auto", disable_parallel_tool_use: true };
+      }
     }
     Object.assign(body, wire.fields);
     if (typeof request.temperature === "number" && Number.isFinite(request.temperature)) {
@@ -280,6 +342,8 @@ export const anthropicAdapter: ProtocolAdapter = {
     let finishReason: string | null = null;
     let usage: ChatUsage | undefined;
     const fragments = new Map<number, { id: string; name: string; args: string }>();
+    const serverToolFragments = new Map<number, { name: string; query: string; args: string }>();
+    const nativeSources: NormalizedSearchResult[] = [];
     const thinkingFragments = new Map<number, ThinkingBlock>();
 
     while (true) {
@@ -319,6 +383,15 @@ export const anthropicAdapter: ProtocolAdapter = {
                 name: typeof contentBlock.name === "string" ? contentBlock.name : "",
                 args: ""
               });
+            } else if (contentBlock?.type === "server_tool_use") {
+              const inputObj = isPlainObject(contentBlock.input) ? contentBlock.input : null;
+              serverToolFragments.set(index, {
+                name: typeof contentBlock.name === "string" ? contentBlock.name : "",
+                query: typeof inputObj?.query === "string" ? inputObj.query : "",
+                args: ""
+              });
+            } else if (contentBlock?.type === "web_search_tool_result") {
+              nativeSources.push(...extractAnthropicWebSearchResults(contentBlock.content));
             } else if (contentBlock?.type === "thinking") {
               const initialThinking = typeof contentBlock.thinking === "string" ? contentBlock.thinking : "";
               const initialSignature = typeof contentBlock.signature === "string" ? contentBlock.signature : "";
@@ -337,6 +410,9 @@ export const anthropicAdapter: ProtocolAdapter = {
               const chunk = typeof delta.text === "string" ? delta.text : "";
               content += chunk;
               ctx.onEvent?.({ type: "token", data: chunk });
+            } else if (delta?.type === "citations_delta") {
+              const source = extractAnthropicCitationSource(delta.citation);
+              if (source) nativeSources.push(source);
             } else if (delta?.type === "thinking_delta") {
               const chunk = typeof delta.thinking === "string" ? delta.thinking : "";
               ctx.onEvent?.({ type: "reasoning", data: chunk });
@@ -355,9 +431,15 @@ export const anthropicAdapter: ProtocolAdapter = {
                 thinkingFragments.set(index, { type: "thinking", thinking: "", signature: sigChunk });
               }
             } else if (delta?.type === "input_json_delta") {
-              const existing = fragments.get(index) || { id: "", name: "", args: "" };
-              existing.args += typeof delta.partial_json === "string" ? delta.partial_json : "";
-              fragments.set(index, existing);
+              const partial = typeof delta.partial_json === "string" ? delta.partial_json : "";
+              const serverFragment = serverToolFragments.get(index);
+              if (serverFragment) {
+                serverFragment.args += partial;
+              } else {
+                const existing = fragments.get(index) || { id: "", name: "", args: "" };
+                existing.args += partial;
+                fragments.set(index, existing);
+              }
             }
             break;
           }
@@ -400,12 +482,23 @@ export const anthropicAdapter: ProtocolAdapter = {
     for (const call of toolCalls) {
       ctx.onEvent?.({ type: "tool-call", name: call.function.name, args: parseToolArgs(call.function.arguments) });
     }
+    const nativeQueries: string[] = [];
+    for (const [, fragment] of [...serverToolFragments.entries()].sort((a, b) => a[0] - b[0])) {
+      if (fragment.query) {
+        nativeQueries.push(fragment.query);
+      } else if (fragment.args) {
+        const parsedQuery = parseToolArgs(fragment.args).query.trim();
+        if (parsedQuery) nativeQueries.push(parsedQuery);
+      }
+    }
+    const nativeSearch = buildAnthropicNativeSearch(nativeQueries, nativeSources);
     return {
       content,
       toolCalls,
       finishReason,
       ...(usage ? { usage } : {}),
-      ...(thinkingBlocks.length ? { thinkingBlocks } : {})
+      ...(thinkingBlocks.length ? { thinkingBlocks } : {}),
+      ...(nativeSearch ? { nativeSearch } : {})
     };
   },
 
@@ -416,11 +509,26 @@ export const anthropicAdapter: ProtocolAdapter = {
     let content = "";
     const toolCalls: ChatToolCall[] = [];
     const thinkingBlocks: ThinkingBlock[] = [];
+    const nativeQueries: string[] = [];
+    const nativeSources: NormalizedSearchResult[] = [];
     const rawContent = Array.isArray(json.content) ? json.content : [];
     for (const block of rawContent) {
       if (!isPlainObject(block)) continue;
       if (block.type === "text" && typeof block.text === "string") {
         content += block.text;
+        if (Array.isArray(block.citations)) {
+          for (const citation of block.citations) {
+            const source = extractAnthropicCitationSource(citation);
+            if (source) nativeSources.push(source);
+          }
+        }
+      } else if (block.type === "server_tool_use") {
+        const inputObj = isPlainObject(block.input) ? block.input : null;
+        if (typeof inputObj?.query === "string" && inputObj.query.trim()) {
+          nativeQueries.push(inputObj.query.trim());
+        }
+      } else if (block.type === "web_search_tool_result") {
+        nativeSources.push(...extractAnthropicWebSearchResults(block.content));
       } else if (block.type === "thinking" && typeof block.thinking === "string" && typeof block.signature === "string" && block.signature) {
         thinkingBlocks.push({ type: "thinking", thinking: block.thinking, signature: block.signature });
       } else if (block.type === "redacted_thinking" && typeof block.data === "string" && block.data) {
@@ -434,12 +542,14 @@ export const anthropicAdapter: ProtocolAdapter = {
       }
     }
     const usage = usageFromContainer(json.usage);
+    const nativeSearch = buildAnthropicNativeSearch(nativeQueries, nativeSources);
     return {
       content,
       toolCalls,
       finishReason: typeof json.stop_reason === "string" && json.stop_reason ? mapStopReason(json.stop_reason) : null,
       ...(usage ? { usage } : {}),
-      ...(thinkingBlocks.length ? { thinkingBlocks } : {})
+      ...(thinkingBlocks.length ? { thinkingBlocks } : {}),
+      ...(nativeSearch ? { nativeSearch } : {})
     };
   },
 

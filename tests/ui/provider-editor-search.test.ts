@@ -22,10 +22,13 @@ vi.mock("../../extension/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: false, error: "not used" }))
 }));
 
-vi.mock("../../extension/search/search-executor.js", () => ({
-  executeWebSearch: executeWebSearchMock,
-  SEARCH_RESULT_COUNT: 5
-}));
+vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
+  return {
+    ...actual,
+    executeWebSearch: executeWebSearchMock
+  };
+});
 
 import { closeProviderEditor } from "../../extension/ui/provider-editor.js";
 import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
@@ -146,10 +149,6 @@ describe("搜索 Modal：Key 输入三态（spec §6.3 / §10 第 31 行）", ()
     expect(key.placeholder).toBe("API Key");
     expect(key.required).toBe(true);
 
-    switchPreset(dialog, "doubao");
-    expect(key.placeholder).toBe("API Key");
-    expect(key.required).toBe(true);
-
     switchPreset(dialog, "tavily");
     expect(key.placeholder).toBe("API Key（可选）");
     expect(key.required).toBe(false);
@@ -177,7 +176,7 @@ describe("搜索 Modal：Key 输入三态（spec §6.3 / §10 第 31 行）", ()
     expect(key.placeholder).toBe("已保存");
     expect(key.required).toBe(false);
 
-    switchPreset(dialog, "doubao");
+    switchPreset(dialog, "exa");
     expect(key.placeholder).toBe("已切换平台或地址，请重新确认 API Key");
     expect(key.required).toBe(true);
     expect(statusNode(dialog).textContent).toContain("重新确认");
@@ -374,31 +373,21 @@ describe("搜索 Modal：测试动作五态与前置校验（spec §6.6 / §10 �
     expect(executeWebSearchMock).not.toHaveBeenCalled();
   });
 
-  it("DeepSeek 搜索测试：经 queryAiCredentialKey 复用 AI 平台 Key 发起测试", async () => {
-    const item = {
-      id: "p_deepseek",
-      presetId: "deepseek",
-      name: "DeepSeek",
-      baseUrl: "https://api.deepseek.com",
-      enabled: true,
-      hasSavedKey: true
-    };
-    const { host } = await mountPanel({
-      "ai-providers-list": () => ({ ok: true, providers: [item] }),
-      "get-ai-provider-key": () => ({ ok: true, apiKey: "sk-deepseek-shared" })
+  it("测试与保存搜索平台均按需申请域名可选权限，拒绝授权时不发起搜索请求", async () => {
+    const { sent, host } = await mountPanel({
+      "request-provider-origins": () => ({ ok: false, error: "未授权 https://api.tavily.com/*" })
     });
     const dialog = await openSearchEditor(host);
-    switchPreset(dialog, "deepseek");
-    executeWebSearchMock.mockResolvedValueOnce({ results, platform: "DeepSeek" });
 
     await clickTest(dialog);
 
-    expect(executeWebSearchMock).toHaveBeenCalledTimes(1);
-    expect(executeWebSearchMock.mock.calls[0][0]).toMatchObject({
-      baseUrl: "https://api.deepseek.com",
-      apiKey: "sk-deepseek-shared"
+    expect(sent).toContainEqual({
+      type: "request-provider-origins",
+      baseUrls: ["https://api.tavily.com"]
     });
-    expect(statusNode(dialog).textContent).toBe("连接成功 · 3 条结果");
+    expect(executeWebSearchMock).not.toHaveBeenCalled();
+    expect(statusNode(dialog).dataset.error).toBe("true");
+    expect(statusNode(dialog).textContent).toContain("未测试");
   });
 
   it("硬约束：探针词是设置页常量「联网搜索测试」、不走也不写查询缓存、不落盘", async () => {

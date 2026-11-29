@@ -1724,7 +1724,7 @@ describe("opt-in 一次性说明闸（§6.7 / 票 11）", () => {
     const box = dialog()!;
     expect(box.querySelector(".confirm-dialog-title")!.textContent).toBe("允许联网搜索？");
     expect(box.querySelector(".confirm-dialog-message")!.textContent).toContain(
-      "联网搜索会把查询词发往内置的免 Key 服务（Tavily / Firecrawl / AnySearch / Parallel）"
+      "联网搜索会把查询词发往内置的免 Key 服务（Tavily / Firecrawl）"
     );
     expect(box.querySelector(".confirm-dialog-cancel")!.textContent).toBe("关闭联网搜索");
     expect(box.querySelector(".confirm-dialog-confirm")!.textContent).toBe("允许并继续");

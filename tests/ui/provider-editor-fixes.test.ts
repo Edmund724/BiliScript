@@ -34,9 +34,13 @@ vi.mock("../../extension/asr/provider-models.js", () => ({
   listAsrModels: vi.fn(async () => ({ ok: true, models: ["whisper-1"] }))
 }));
 
-vi.mock("../../extension/search/search-executor.js", () => ({
-  executeWebSearch: mocks.executeWebSearch
-}));
+vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
+  return {
+    ...actual,
+    executeWebSearch: mocks.executeWebSearch
+  };
+});
 
 vi.mock("../../extension/search/search-provider-store.js", () => ({
   searchProviderStore: {
@@ -310,6 +314,9 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
     fireClick(searchTestBtn);
     expect(searchTestBtn.disabled).toBe(true);
     fireClick(searchTestBtn);
+    expect(sent.filter((m) => m.type === "request-provider-origins")).toHaveLength(2);
+    permissionGate!({ ok: true });
+    await flushMicrotasks();
     expect(mocks.searchGetKey).toHaveBeenCalledTimes(1);
     resolveKey!("sk-stored");
     await flushMicrotasks();
@@ -382,11 +389,11 @@ describe("4. 动态 resolveLinkedCredential、setupContextBanner 与 initialStat
       setupContextBanner: "来自首次联网搜索配置，保存后将返回继续提问",
       initialStatus: { message: "已回到原搜索草稿，请点击「保存」落盘" },
       resolveLinkedCredential: (draft) => {
-        if (draft.presetId !== "deepseek") return null;
+        if (draft.presetId !== "exa") return null;
         if (draft.baseUrl.includes("custom-proxy")) {
           return { statusText: "当前为自定义中转地址", actionLabel: "新建独立官方记录", onAction };
         }
-        return { statusText: "缺少官方 DeepSeek Key", actionLabel: "配置官方 DeepSeek Key", onAction };
+        return { statusText: "缺少官方 Exa Key", actionLabel: "配置官方 Exa Key", onAction };
       },
       onSave: async () => ({ ok: true })
     });
@@ -402,11 +409,11 @@ describe("4. 动态 resolveLinkedCredential、setupContextBanner 与 initialStat
     expect(status.textContent).toContain("请点击「保存」落盘");
     expect(linked.hidden).toBe(true);
 
-    switchPreset(dialog, "deepseek");
+    switchPreset(dialog, "exa");
     expect(linked.hidden).toBe(false);
-    expect(linked.textContent).toContain("缺少官方 DeepSeek Key");
+    expect(linked.textContent).toContain("缺少官方 Exa Key");
     const btn = linked.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
-    expect(btn.textContent).toBe("配置官方 DeepSeek Key");
+    expect(btn.textContent).toBe("配置官方 Exa Key");
     fireClick(btn);
     expect(onAction).toHaveBeenCalledTimes(1);
 

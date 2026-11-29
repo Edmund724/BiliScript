@@ -314,12 +314,12 @@ describe("写后读失效：写消息落盘后读 handler 拿新值", () => {
       ok: true,
       chain: [
         {
-          provider: { id: "exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", access: "free-quota" },
-          apiKey: "exa-key"
-        },
-        {
           provider: { id: "tavily", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", access: "keyless" },
           apiKey: ""
+        },
+        {
+          provider: { id: "exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", access: "free-quota" },
+          apiKey: "exa-key"
         }
       ],
       maxToolCalls: 3

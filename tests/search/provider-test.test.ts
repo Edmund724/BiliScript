@@ -3,21 +3,14 @@ import { resetModuleState } from "../setup.js";
 
 const mocks = vi.hoisted(() => ({
   executeWebSearch: vi.fn(),
-  queryAiCredentialKey: vi.fn(),
-  getAiCredentialStatusText: vi.fn((_target: string, status: string) => `status:${status}`),
   resolveDraftApiKey: vi.fn()
 }));
 
-vi.mock("../../extension/search/search-executor.js", () => ({
-  executeWebSearch: mocks.executeWebSearch
-}));
-
-vi.mock("../../extension/core/ai-credential-reference.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../extension/core/ai-credential-reference.js")>();
+vi.mock("../../extension/search/search-executor.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../extension/search/search-executor.js")>();
   return {
     ...actual,
-    queryAiCredentialKey: mocks.queryAiCredentialKey,
-    getAiCredentialStatusText: mocks.getAiCredentialStatusText
+    executeWebSearch: mocks.executeWebSearch
   };
 });
 
@@ -34,8 +27,6 @@ async function loadModule() {
 beforeEach(() => {
   resetModuleState();
   mocks.executeWebSearch.mockReset();
-  mocks.queryAiCredentialKey.mockReset();
-  mocks.getAiCredentialStatusText.mockClear();
   mocks.resolveDraftApiKey.mockReset().mockResolvedValue("");
 });
 
@@ -97,43 +88,6 @@ describe("testSearchConnection", () => {
     expect(SEARCH_TEST_QUERY).toBe("联网搜索测试");
     expect(mocks.executeWebSearch).toHaveBeenCalledWith(
       { type: "exa", baseUrl: "https://api.exa.ai", apiKey: "sk-resolved" },
-      "联网搜索测试"
-    );
-  });
-
-  it("DeepSeek 经 queryAiCredentialKey 引用 AI Key，缺失时按状态映射文案", async () => {
-    const { testSearchConnection } = await loadModule();
-    mocks.queryAiCredentialKey.mockResolvedValueOnce({ key: "", status: "no-record" });
-    await expect(
-      testSearchConnection({
-        presetId: "deepseek",
-        type: "deepseek",
-        baseUrl: "https://api.deepseek.com"
-      })
-    ).resolves.toEqual({
-      ok: false,
-      error: "status:no-record"
-    });
-    expect(mocks.resolveDraftApiKey).not.toHaveBeenCalled();
-    expect(mocks.executeWebSearch).not.toHaveBeenCalled();
-
-    mocks.queryAiCredentialKey.mockResolvedValueOnce({ key: "sk-ai-ds", status: "ok" });
-    mocks.executeWebSearch.mockResolvedValueOnce({
-      results: [{ title: "1", url: "https://a.example.com", snippet: "a" }],
-      platform: "DeepSeek"
-    });
-    await expect(
-      testSearchConnection({
-        presetId: "deepseek",
-        type: "deepseek",
-        baseUrl: "https://api.deepseek.com"
-      })
-    ).resolves.toEqual({
-      ok: true,
-      message: "连接成功 · 1 条结果"
-    });
-    expect(mocks.executeWebSearch).toHaveBeenCalledWith(
-      { type: "deepseek", baseUrl: "https://api.deepseek.com", apiKey: "sk-ai-ds" },
       "联网搜索测试"
     );
   });

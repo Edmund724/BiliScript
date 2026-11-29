@@ -27,6 +27,8 @@ export interface ExplainSelectionInput {
 
 export interface ExplainWebSearch {
   maxToolCalls: number;
+  nativeOnly?: boolean;
+  fallbackNotice?: string;
   executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
 }
 
@@ -149,6 +151,8 @@ export async function explainSelection({
         ...(signal !== undefined ? { signal } : {}),
         thinkingLevel: "off",
         toolDefinition: webSearchTool({ requireCitations: false }),
+        hasThirdPartyWebSearch: !webSearch.nativeOnly,
+        ...(webSearch.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
         maxTokens: EXPLAIN_MAX_TOKENS,
         retries: 1,
         fetchImpl: providerFetchViaBackground

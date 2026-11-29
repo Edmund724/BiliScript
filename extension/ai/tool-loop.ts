@@ -5,7 +5,12 @@ import {
   type ChatCompletionStreamResult
 } from "./completion.js";
 import { parseToolArgs } from "./adapters/openai.js";
-import type { ChatToolDefinition } from "./protocol-adapter.js";
+import { resolveAdapter, type ChatToolDefinition, type NativeWebSearchResult } from "./protocol-adapter.js";
+import {
+  canUseDeepSeekOfficialSearchEndpoint,
+  executeDeepSeekNativeSearch,
+  resolveNativeWebSearchPlan
+} from "./native-web-search.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
@@ -269,6 +274,8 @@ export interface ToolLoopRequestProfile
   > {
   toolDefinition?: ChatToolDefinition;
   includeWebSearchTool?: boolean;
+  hasThirdPartyWebSearch?: boolean;
+  thirdPartyFallbackNotice?: string;
   includeHistoricalFrameTool?: boolean;
 }
 
@@ -326,9 +333,12 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     onToolTurn
   } = input;
   const {
+    provider,
     signal,
     toolDefinition = WEB_SEARCH_TOOL,
     includeWebSearchTool = true,
+    hasThirdPartyWebSearch = true,
+    thirdPartyFallbackNotice,
     includeHistoricalFrameTool = true,
     stream = true
   } = requestProfile;
@@ -338,11 +348,77 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       ? [CAPTURE_CURRENT_VIDEO_FRAME_TOOL, CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL]
       : [CAPTURE_CURRENT_VIDEO_FRAME_TOOL]
     : [];
-  const initialTools: ChatToolDefinition[] = [
-    ...(includeWebSearchTool && maxToolCalls > 0 ? [toolDefinition] : []),
+  const otherClientTools: ChatToolDefinition[] = [
     ...initialFrameTools,
     ...(fetchHotComments ? [FETCH_HOT_COMMENTS_TOOL] : [])
   ];
+  const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
+  const canUseDeepSeekOfficialSearch = webSearchEnabled && canUseDeepSeekOfficialSearchEndpoint(provider);
+  const canUseFunctionSearch = hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch;
+  const adapterProtocol = resolveAdapter(provider.protocol).protocol;
+  const nativePlan = webSearchEnabled
+    ? resolveNativeWebSearchPlan({
+        protocol: adapterProtocol,
+        baseUrl: provider.baseUrl,
+        model: provider.model,
+        maxUses: maxToolCalls,
+        hasOtherClientTools: otherClientTools.length > 0,
+        hasThirdPartyFallback: canUseFunctionSearch
+      })
+    : { mode: "third-party" as const };
+
+  let searchMode: "native" | "function-tool" | "none" = !webSearchEnabled
+    ? "none"
+    : nativePlan.mode === "native"
+      ? "native"
+      : canUseFunctionSearch
+        ? "function-tool"
+        : "none";
+  let nativeSearchSeq = 0;
+
+  const runEffectiveSearch: ExecuteSearchFn = async (query) => {
+    if (canUseDeepSeekOfficialSearch) {
+      try {
+        return await executeDeepSeekNativeSearch({
+          apiKey: String(provider.apiKey || ""),
+          query,
+          fetchImpl: requestProfile.fetchImpl,
+          signal
+        });
+      } catch (error) {
+        if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+          throw error;
+        }
+        if (!hasThirdPartyWebSearch) {
+          throw error;
+        }
+      }
+    }
+    return executeSearch(query);
+  };
+
+  const emitNativeSearchStatus = (nativeResult: NativeWebSearchResult): void => {
+    if (!nativeResult.sources.length && !nativeResult.query) {
+      return;
+    }
+    const callId = `native_search_${++nativeSearchSeq}`;
+    const query = nativeResult.query || "模型原生联网搜索";
+    onToolStatus?.({
+      status: "searching",
+      tool: "web_search",
+      query,
+      callId
+    });
+    onToolStatus?.({
+      status: "done",
+      tool: "web_search",
+      query,
+      callId,
+      resultCount: nativeResult.sources.length,
+      platform: nativeResult.platform,
+      sources: nativeResult.sources
+    });
+  };
 
   let toolCallCount = 0;
   let retriedWithoutTools = false;
@@ -355,7 +431,20 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   let finalText = "";
 
   while (true) {
-    const tools = retriedWithoutTools ? [] : initialTools;
+    const activeNativeWebSearch =
+      !retriedWithoutTools && searchMode === "native" && nativePlan.mode === "native"
+        ? nativePlan.config
+        : undefined;
+    const activeOtherTools =
+      activeNativeWebSearch && nativePlan.mode === "native" && nativePlan.omitOtherClientTools
+        ? []
+        : otherClientTools;
+    const tools: ChatToolDefinition[] = retriedWithoutTools
+      ? []
+      : [
+          ...(searchMode === "function-tool" && webSearchEnabled ? [toolDefinition] : []),
+          ...activeOtherTools
+        ];
     const withTools = tools.length > 0;
 
     let result: ChatCompletionResult;
@@ -364,7 +453,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         ...requestProfile,
         stream,
         messages,
-        ...(withTools ? { tools } : {})
+        ...(withTools ? { tools } : {}),
+        ...(activeNativeWebSearch ? { nativeWebSearch: activeNativeWebSearch, onNativeSearch: emitNativeSearchStatus } : {})
       });
     } catch (e) {
       if (isAbortedMarkerError(e) || signal?.aborted) {
@@ -375,21 +465,30 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
       const status = (e as { status?: unknown })?.status;
       if (
-        withTools &&
-        !retriedWithoutTools &&
         !(e as { retryable?: boolean })?.retryable &&
         typeof status === "number" &&
         status >= 400 &&
         status < 500
       ) {
-        const unavailableActions = [
-          ...(includeWebSearchTool ? ["联网"] : []),
-          ...(captureCurrentVideoFrame ? ["截取画面"] : []),
-          ...(fetchHotComments ? ["获取评论"] : [])
-        ];
-        onNotice?.(`当前平台不支持工具调用，本轮未${unavailableActions.join("或")}`);
-        retriedWithoutTools = true;
-        continue;
+        if (activeNativeWebSearch) {
+          if (canUseFunctionSearch) {
+            searchMode = "function-tool";
+            continue;
+          }
+          onNotice?.(thirdPartyFallbackNotice || "当前模型不支持原生联网搜索，且未配置第三方搜索平台，本轮未联网");
+          searchMode = "none";
+          continue;
+        }
+        if (withTools && !retriedWithoutTools) {
+          const unavailableActions = [
+            ...(searchMode === "function-tool" && webSearchEnabled ? ["联网"] : []),
+            ...(captureCurrentVideoFrame ? ["截取画面"] : []),
+            ...(fetchHotComments ? ["获取评论"] : [])
+          ];
+          onNotice?.(`当前平台不支持工具调用，本轮未${unavailableActions.join("或")}`);
+          retriedWithoutTools = true;
+          continue;
+        }
       }
       throw e;
     }
@@ -611,7 +710,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       onToolStatus?.({ status: "searching", query, callId: call.id });
       let toolContent: string;
       try {
-        const outcome = await executeSearch(query);
+        const outcome = await runEffectiveSearch(query);
         toolContent = serializeSearchResults(outcome.results);
         if (outcome.downgradedFrom) {
           toolContent = `注：首选 ${outcome.downgradedFrom} 未成功，以下结果来自 ${outcome.platform}。\n${toolContent}`;

@@ -14,7 +14,7 @@ export type AiCredentialPresetLike = Pick<
   "id" | "name" | "baseUrl" | "protocol" | "protocolBaseUrls"
 >;
 
-export type AiCredentialReferenceTarget = "deepseek" | "gemini-live";
+export type AiCredentialReferenceTarget = "gemini-live";
 
 export type AiCredentialStatus = "ok" | "no-record" | "unofficial" | "no-key";
 
@@ -50,19 +50,6 @@ export interface AiCredentialReferenceSpec {
 export const AI_CREDENTIAL_REFERENCE_SPECS: Readonly<
   Record<AiCredentialReferenceTarget, AiCredentialReferenceSpec>
 > = {
-  deepseek: {
-    target: "deepseek",
-    consumerKind: "search",
-    consumerPresetId: "deepseek",
-    aiPresetId: "deepseek",
-    officialHost: "api.deepseek.com",
-    rowStatusText: {
-      ok: "已复用 AI 平台 Key",
-      "no-record": "请先在 AI 平台添加官方 DeepSeek 记录",
-      "no-key": "官方 DeepSeek AI Key 缺失或引用已失效",
-      unofficial: "AI 平台配置的并非 DeepSeek 官方接口地址"
-    }
-  },
   "gemini-live": {
     target: "gemini-live",
     consumerKind: "live",
@@ -82,7 +69,7 @@ const ALL_CREDENTIAL_SPECS: readonly AiCredentialReferenceSpec[] = Object.values
   AI_CREDENTIAL_REFERENCE_SPECS
 );
 
-function extractHttpsHost(baseUrl: unknown): string {
+export function extractHttpsHost(baseUrl: unknown): string {
   const raw = String(baseUrl || "").trim();
   if (!raw) return "";
   try {

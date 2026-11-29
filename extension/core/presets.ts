@@ -76,7 +76,7 @@ export const NO_CATALOG_PRESETS = ["ollama", "custom"] as const;
 
 export type SearchProviderAccess = "keyless" | "free-quota" | "paid";
 
-export type SearchProviderType = "firecrawl" | "tavily" | "doubao" | "anysearch" | "parallel" | "exa" | "deepseek";
+export type SearchProviderType = "tavily" | "exa" | "firecrawl";
 
 export interface SearchProviderPreset {
   id: string;
@@ -88,44 +88,15 @@ export interface SearchProviderPreset {
 }
 
 export const DEFAULT_SEARCH_PROVIDER_PRESET: SearchProviderPreset = {
-  id: "firecrawl",
-  name: "Firecrawl",
-  type: "firecrawl",
-  baseUrl: "https://api.firecrawl.dev",
+  id: "tavily",
+  name: "Tavily",
+  type: "tavily",
+  baseUrl: "https://api.tavily.com",
   access: "keyless"
 };
 
 export const SEARCH_PROVIDER_PRESETS: readonly SearchProviderPreset[] = [
   DEFAULT_SEARCH_PROVIDER_PRESET,
-  {
-    id: "tavily",
-    name: "Tavily",
-    type: "tavily",
-    baseUrl: "https://api.tavily.com",
-    access: "keyless"
-  },
-  {
-    id: "doubao",
-    name: "豆包",
-    type: "doubao",
-    baseUrl: "https://open.feedcoopapi.com",
-    access: "free-quota",
-    note: "每月 500 次免费（需在火山控制台申请 Key）"
-  },
-  {
-    id: "anysearch",
-    name: "AnySearch",
-    type: "anysearch",
-    baseUrl: "https://api.anysearch.com",
-    access: "keyless"
-  },
-  {
-    id: "parallel",
-    name: "Parallel",
-    type: "parallel",
-    baseUrl: "https://search.parallel.ai",
-    access: "keyless"
-  },
   {
     id: "exa",
     name: "Exa",
@@ -135,23 +106,25 @@ export const SEARCH_PROVIDER_PRESETS: readonly SearchProviderPreset[] = [
     note: "每月 $10 赠送额度（新账户另赠 $10）"
   },
   {
-    id: "deepseek",
-    name: "DeepSeek Search",
-    type: "deepseek",
-    baseUrl: "https://api.deepseek.com",
-    access: "paid",
-    note: "按次计费（¥5/1000 次成功请求），复用 AI 平台 DeepSeek 的 Key"
+    id: "firecrawl",
+    name: "Firecrawl",
+    type: "firecrawl",
+    baseUrl: "https://api.firecrawl.dev",
+    access: "keyless"
   }
 ];
 
-export const DEFAULT_SEARCH_PROVIDER_ORDER: readonly string[] = [
-  "exa",
-  "doubao",
-  "tavily",
-  "firecrawl",
-  "anysearch",
+export const RETIRED_SEARCH_PRESET_IDS: readonly string[] = [
   "parallel",
-  "deepseek"
+  "doubao",
+  "deepseek",
+  "anysearch"
+];
+
+export const DEFAULT_SEARCH_PROVIDER_ORDER: readonly string[] = [
+  "tavily",
+  "exa",
+  "firecrawl"
 ];
 
 export function normalizeBaseUrl(value: unknown): string {

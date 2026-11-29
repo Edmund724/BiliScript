@@ -1,6 +1,9 @@
 import type { ProviderHttpResponseLike } from "../core/provider-http-shared.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
+import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
+
+export type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
 
 export { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
 import { isAiProtocol, type AiProtocol } from "./protocol-vocab.js";
@@ -28,6 +31,7 @@ export interface ChatRequest {
   maxTokens?: number | null;
   temperature?: number;
   tools?: ChatToolDefinition[];
+  nativeWebSearch?: NativeWebSearchConfig;
 }
 
 export interface DrainResult {
@@ -37,6 +41,7 @@ export interface DrainResult {
   usage?: ChatUsage;
   thoughtSignature?: string;
   thinkingBlocks?: ThinkingBlock[];
+  nativeSearch?: NativeWebSearchResult;
 }
 
 export interface DrainContext {

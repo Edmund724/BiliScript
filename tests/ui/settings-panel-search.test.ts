@@ -18,19 +18,13 @@ const SMART_ID = "__smart__";
 const SEARCH_ITEMS = [
   { id: "search_firecrawl", presetId: "firecrawl", name: "Firecrawl", type: "firecrawl", baseUrl: "https://api.firecrawl.dev", enabled: true, hasSavedKey: false },
   { id: "search_tavily", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", enabled: true, hasSavedKey: false },
-  { id: "search_doubao", presetId: "doubao", name: "豆包", type: "doubao", baseUrl: "https://open.feedcoopapi.com", enabled: true, hasSavedKey: false },
-  { id: "search_anysearch", presetId: "anysearch", name: "AnySearch", type: "anysearch", baseUrl: "https://api.anysearch.com", enabled: true, hasSavedKey: false },
-  { id: "search_parallel", presetId: "parallel", name: "Parallel", type: "parallel", baseUrl: "https://search.parallel.ai", enabled: true, hasSavedKey: false },
   { id: "search_exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", enabled: true, hasSavedKey: false }
 ];
 
 const DEFAULT_ORDER_IDS = [
-  "search_exa",
-  "search_doubao",
   "search_tavily",
-  "search_firecrawl",
-  "search_anysearch",
-  "search_parallel"
+  "search_exa",
+  "search_firecrawl"
 ];
 
 function searchList(host: HTMLElement): HTMLElement {
@@ -208,7 +202,7 @@ describe("设置页搜索节：「智能」虚拟条目（spec §6.10 / §10 第
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     const list = searchList(host);
     const first = list.children[0] as HTMLElement;
@@ -244,7 +238,7 @@ describe("设置页搜索节：「智能」虚拟条目（spec §6.10 / §10 第
       "get-settings": () => ({ ok: true, settings: { activeSearchProviderId: SMART_ID } }),
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(smartRadio(host).checked).toBe(true);
     const recordRadios = recordRows(host).map(
@@ -257,7 +251,7 @@ describe("设置页搜索节：「智能」虚拟条目（spec §6.10 / §10 第
     const { sent, host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     const radio = smartRadio(host);
     radio.checked = true;
@@ -274,19 +268,16 @@ describe("设置页搜索节：「智能」虚拟条目（spec §6.10 / §10 第
 
 describe("设置页搜索节：列表渲染顺序（spec §12.2 / 票 15 §6 第 61–65 行）", () => {
   it("自定义 order 优先，未入组记录按内置默认序排在其后", async () => {
-    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_tavily", "search_firecrawl"] });
+    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_firecrawl", "search_tavily"] });
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(recordRowIds(host)).toEqual([
-      "search_tavily",
       "search_firecrawl",
-      "search_exa",
-      "search_doubao",
-      "search_anysearch",
-      "search_parallel"
+      "search_tavily",
+      "search_exa"
     ]);
   });
 
@@ -294,7 +285,7 @@ describe("设置页搜索节：列表渲染顺序（spec §12.2 / 票 15 §6 第
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(recordRowIds(host)).toEqual(DEFAULT_ORDER_IDS);
   });
@@ -306,7 +297,7 @@ describe("设置页搜索节：列表渲染顺序（spec §12.2 / 票 15 §6 第
       const { host } = await mountPanel({
         "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
       });
-      await waitForSearchRows(host, 6);
+      await waitForSearchRows(host, 3);
       expect(recordRowIds(host), `脏值 ${JSON.stringify(dirty)} 应整体作废`).toEqual(DEFAULT_ORDER_IDS);
     }
   });
@@ -324,7 +315,7 @@ describe("设置页搜索节：列表集合语义（管理面列出全部记录�
     expect(recordRowIds(host)).toEqual(["search_firecrawl"]);
   });
 
-  it("free-quota 无 Key 记录（豆包 hasSavedKey:false）仍渲染行，状态点 missing", async () => {
+  it("free-quota 无 Key 记录（Exa hasSavedKey:false）仍渲染行，状态点 missing", async () => {
     const { host } = await mountPanel({
       "search-providers-list": () => ({
         ok: true,
@@ -332,7 +323,7 @@ describe("设置页搜索节：列表集合语义（管理面列出全部记录�
       })
     });
     await waitForSearchRows(host, 1);
-    expect(recordRowIds(host)).toEqual(["search_doubao"]);
+    expect(recordRowIds(host)).toEqual(["search_exa"]);
     expect(recordRows(host)[0].querySelector(".provider-row-dot")!.getAttribute("data-state")).toBe(
       "missing"
     );
@@ -348,15 +339,12 @@ describe("设置页搜索节：列表集合语义（管理面列出全部记录�
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: [...SEARCH_ITEMS.slice(0, 1), picked, ...SEARCH_ITEMS.slice(1)] })
     });
-    await waitForSearchRows(host, 7);
+    await waitForSearchRows(host, 4);
     expect(recordRowIds(host)).toEqual([
-      "search_exa",
-      "search_doubao",
       "search_tavily",
+      "search_exa",
       "search_firecrawl",
-      "firecrawl-picked",
-      "search_anysearch",
-      "search_parallel"
+      "firecrawl-picked"
     ]);
   });
 });
@@ -366,21 +354,18 @@ describe("设置页搜索节：拖拽落库（spec §6.10 / §10 第 78–79 行
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
     installRowRects(searchList(host));
 
-    const handle = handleOf(host, "search_exa");
+    const handle = handleOf(host, "search_tavily");
     handle.dispatchEvent(dragPointer("pointerdown", 60));
     handle.dispatchEvent(dragPointer("pointermove", 130));
     handle.dispatchEvent(dragPointer("pointerup", 130));
 
     const expected = [
-      "search_doubao",
       "search_exa",
       "search_tavily",
-      "search_firecrawl",
-      "search_anysearch",
-      "search_parallel"
+      "search_firecrawl"
     ];
     await waitForFast(() => {
       expect(syncStorage().set).toHaveBeenCalled();
@@ -394,10 +379,10 @@ describe("设置页搜索节：拖拽落库（spec §6.10 / §10 第 78–79 行
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
     installRowRects(searchList(host));
 
-    const handle = handleOf(host, "search_exa");
+    const handle = handleOf(host, "search_tavily");
     handle.dispatchEvent(dragPointer("pointerdown", 60));
     handle.dispatchEvent(dragPointer("pointermove", 62));
     handle.dispatchEvent(dragPointer("pointerup", 62));
@@ -412,10 +397,10 @@ describe("设置页搜索节：拖拽落库（spec §6.10 / §10 第 78–79 行
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
     installRowRects(searchList(host));
 
-    const handle = handleOf(host, "search_exa");
+    const handle = handleOf(host, "search_tavily");
     handle.dispatchEvent(dragPointer("pointerdown", 60));
     handle.dispatchEvent(dragPointer("pointermove", 130));
     handle.dispatchEvent(dragPointer("pointerup", 130));
@@ -438,21 +423,21 @@ describe("设置页搜索节：「恢复默认顺序」（spec §6.10 / §12.3 /
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(host.querySelector<HTMLButtonElement>("#resetSearchProviderOrderBtn")!.disabled).toBe(true);
   });
 
   it("点击 = sync.remove 该键（set 零调用），随后顺序回到内置默认序、按钮转禁用", async () => {
-    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_tavily"] });
+    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_firecrawl"] });
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     const button = host.querySelector<HTMLButtonElement>("#resetSearchProviderOrderBtn")!;
     expect(button.disabled).toBe(false);
-    expect(recordRowIds(host)[0]).toBe("search_tavily");
+    expect(recordRowIds(host)[0]).toBe("search_firecrawl");
 
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 
@@ -482,7 +467,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(host.querySelector("#toggleSearchChainBtn")).toBeNull();
     expect(host.querySelector("#searchChainContainer")).toBeNull();
@@ -494,7 +479,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(modeNote(host).hidden).toBe(true);
     expect(modeNote(host).textContent).toBe("");
@@ -509,7 +494,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
       "get-settings": () => ({ ok: true, settings: { allowPaidSearchProviders: true } }),
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     const toggle = host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!;
     expect(toggle.checked).toBe(true);
@@ -524,7 +509,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
     const { host } = await mountPanel({
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     const tavilyRadio = searchList(host).querySelector<HTMLInputElement>(
       '[data-provider-id="search_tavily"] .search-provider-active-radio'
@@ -590,7 +575,7 @@ describe("票 06：单轮搜索次数上限两种模式均可见且生效", () =
 
 describe("票 06：模式切换保留原排序与付费偏好", () => {
   it("智能 ↔ 单平台来回切换不写 searchProviderOrder、不动付费准入开关、顺序不变", async () => {
-    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_tavily", "search_firecrawl"] });
+    syncStorage().get.mockResolvedValue({ searchProviderOrder: ["search_firecrawl", "search_tavily"] });
     const { sent, host } = await mountPanel({
       "get-settings": () => ({
         ok: true,
@@ -598,15 +583,12 @@ describe("票 06：模式切换保留原排序与付费偏好", () => {
       }),
       "search-providers-list": () => ({ ok: true, providers: SEARCH_ITEMS })
     });
-    await waitForSearchRows(host, 6);
+    await waitForSearchRows(host, 3);
 
     expect(recordRowIds(host)).toEqual([
-      "search_tavily",
       "search_firecrawl",
-      "search_exa",
-      "search_doubao",
-      "search_anysearch",
-      "search_parallel"
+      "search_tavily",
+      "search_exa"
     ]);
     expect(host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!.checked).toBe(true);
 
@@ -619,7 +601,7 @@ describe("票 06：模式切换保留原排序与付费偏好", () => {
 
     expect(syncStorage().set).not.toHaveBeenCalled();
     expect(syncStorage().remove).not.toHaveBeenCalled();
-    expect(recordRowIds(host)[0]).toBe("search_tavily");
+    expect(recordRowIds(host)[0]).toBe("search_firecrawl");
     expect(host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!.checked).toBe(true);
     expect(
       sent.some(
@@ -636,7 +618,7 @@ describe("票 06：模式切换保留原排序与付费偏好", () => {
     )!;
     tavilyRadio.checked = true;
     tavilyRadio.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(recordRowIds(host)[0]).toBe("search_tavily");
+    expect(recordRowIds(host)[0]).toBe("search_firecrawl");
     expect(host.querySelector<HTMLInputElement>("#allowPaidSearchProviders")!.checked).toBe(true);
   });
 });

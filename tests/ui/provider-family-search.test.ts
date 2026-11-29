@@ -34,9 +34,6 @@ function fireChange(el: Element) {
 const ITEMS = [
   { id: "search_firecrawl", presetId: "firecrawl", name: "Firecrawl", type: "firecrawl", baseUrl: "https://api.firecrawl.dev", hasSavedKey: false },
   { id: "search_tavily", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", hasSavedKey: false },
-  { id: "search_doubao", presetId: "doubao", name: "豆包", type: "doubao", baseUrl: "https://open.feedcoopapi.com", hasSavedKey: false },
-  { id: "search_anysearch", presetId: "anysearch", name: "AnySearch", type: "anysearch", baseUrl: "https://api.anysearch.com", hasSavedKey: false },
-  { id: "search_parallel", presetId: "parallel", name: "Parallel", type: "parallel", baseUrl: "https://search.parallel.ai", hasSavedKey: false },
   { id: "search_exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", hasSavedKey: false }
 ];
 
@@ -64,11 +61,10 @@ describe("搜索平台行（provider-family.js 的搜索族声明）", () => {
   it("渲染主行 + 预设 note 副行（Exa 免费额度提示），无 note 的行无副行", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, ITEMS);
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(3);
     expect(rows[0].querySelector(".provider-row-name")!.textContent).toBe("Firecrawl");
     expect(rows[0].querySelector(".provider-row-model")).toBeNull();
-    expect(rows[2].querySelector(".provider-row-model")!.textContent).toContain("每月 500 次免费（需在火山控制台申请 Key）");
-    expect(rows[5].querySelector(".provider-row-model")!.textContent).toContain("每月 $10 赠送额度（新账户另赠 $10）");
+    expect(rows[2].querySelector(".provider-row-model")!.textContent).toContain("每月 $10 赠送额度（新账户另赠 $10）");
     expect(emptyNode.hidden).toBe(true);
   });
 
@@ -118,21 +114,19 @@ describe("搜索平台行：Key 状态点第三态（spec §6.1）", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, [
       { ...ITEMS[2], hasSavedKey: false },
-      { ...ITEMS[5], hasSavedKey: false },
-      { ...ITEMS[2], id: "search_doubao_keyed", hasSavedKey: true }
+      { ...ITEMS[2], id: "search_exa_keyed", hasSavedKey: true }
     ]);
     expect(dotOf(rows[0]).dataset.state).toBe("missing");
     expect(dotOf(rows[0]).title).toBe("未保存 API Key");
-    expect(dotOf(rows[1]).dataset.state).toBe("missing");
-    expect(dotOf(rows[2]).dataset.state).toBe("saved");
+    expect(dotOf(rows[1]).dataset.state).toBe("saved");
   });
 });
 
 describe("搜索平台行：额度形态徽章（spec §6.2）", () => {
-  it("徽章挂行内名字之后：免 Key ×4、免费额度 ×2", () => {
+  it("徽章挂行内名字之后：免 Key ×2、免费额度 ×1", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, ITEMS);
-    const expected = ["免 Key", "免 Key", "免费额度", "免 Key", "免 Key", "免费额度"];
+    const expected = ["免 Key", "免 Key", "免费额度"];
     rows.forEach((row, index) => {
       const name = row.querySelector(".provider-row-name")!;
       const badge = name.nextElementSibling as HTMLElement | null;
@@ -144,7 +138,7 @@ describe("搜索平台行：额度形态徽章（spec §6.2）", () => {
   it("徽章与「选用 / 编辑」同排（行内），不新开一行；副行仍只放 preset.note", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, ITEMS);
-    const row = rows[5];
+    const row = rows[2];
     const line = row.querySelector(".provider-row-line")!;
     expect(line.querySelector(".provider-row-badge")!.textContent).toBe("免费额度");
     expect(line.querySelector(".search-provider-active-radio")).toBeTruthy();
@@ -168,12 +162,10 @@ describe("搜索平台行：额度形态徽章（spec §6.2）", () => {
   it("free-quota 有 Key 时徽章不消失（徽章讲额度形态，不讲是否已配）", () => {
     const { listNode, emptyNode } = makeContainer();
     const rows = renderPresets(listNode, emptyNode, [
-      { ...ITEMS[5], hasSavedKey: true },
       { ...ITEMS[2], hasSavedKey: true }
     ]);
     expect(rows[0].querySelector(".provider-row-badge")!.textContent).toBe("免费额度");
     expect(dotOf(rows[0]).dataset.state).toBe("saved");
-    expect(rows[1].querySelector(".provider-row-badge")!.textContent).toBe("免费额度");
   });
 });
 

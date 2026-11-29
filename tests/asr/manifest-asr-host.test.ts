@@ -25,14 +25,7 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
       "https://*.hdslb.com/*",
       "https://*.bilivideo.com/*",
       "https://*.bilivideo.cn/*",
-      "https://*.akamaized.net/*",
-      "https://api.tavily.com/*",
-      "https://api.exa.ai/*",
-      "https://api.firecrawl.dev/*",
-      "https://open.feedcoopapi.com/*",
-      "https://api.anysearch.com/*",
-      "https://search.parallel.ai/*",
-      "https://api.deepseek.com/*"
+      "https://*.akamaized.net/*"
     ]);
   });
 });

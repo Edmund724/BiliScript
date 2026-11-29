@@ -1,12 +1,14 @@
 import { getSettings } from "../core/runtime.js";
+import { hasHostPermissionViaBackground, requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import type { SearchChainCandidate } from "../shared/messaging-protocol.js";
 import { ids } from "../shared/dom-ids.js";
 import { confirmDialogWithResult, getConfirmDialogViewGeneration } from "../ui/confirm-dialog.js";
 
 export const SEARCH_OPT_IN_TITLE = "允许联网搜索？";
 
 export const SEARCH_OPT_IN_NOTICE_MESSAGE =
-  "联网搜索会把查询词发往内置的免 Key 服务（Tavily / Firecrawl / AnySearch / Parallel）以及你配置过 Key 的搜索平台；关闭搜索开关可随时撤回，删除对应平台记录可停止向其发送查询。";
+  "联网搜索会把查询词发往内置的免 Key 服务（Tavily / Firecrawl）以及你配置过 Key 的搜索平台；支持原生联网的官方模型会优先使用模型原生搜索。关闭搜索开关可随时撤回，删除对应平台记录可停止向其发送查询。";
 
 export const SEARCH_OPT_IN_PAID_NOTICE =
   "当前搜索链可能命中付费搜索平台，使用付费平台会产生费用；具体计费方式以该平台为准。";
@@ -17,15 +19,51 @@ export const SEARCH_OPT_IN_DECLINED_NOTICE = "已关闭联网搜索，可在输�
 
 export type WebSearchOptInResult = "granted" | "skipped" | "declined" | "view-destroyed";
 
-async function chainMayHitPaidPlatform(): Promise<boolean> {
+async function resolveCurrentSearchChain(): Promise<SearchChainCandidate[]> {
   try {
     const response = await sendRuntimeMessage({ type: "resolve-search-provider" });
     if (!response?.ok || !Array.isArray(response.chain)) {
-      return false;
+      return [];
     }
-    return response.chain.some((candidate) => candidate?.provider?.access === "paid");
+    return response.chain;
   } catch {
-    return false;
+    return [];
+  }
+}
+
+export async function ensureSearchChainHostPermissions(
+  chain?: readonly SearchChainCandidate[]
+): Promise<{ ok: boolean; requestedUrls: string[]; error?: string }> {
+  const candidates = chain ? [...chain] : await resolveCurrentSearchChain();
+  const baseUrls: string[] = [];
+  for (const candidate of candidates) {
+    const url = String(candidate?.provider?.baseUrl || "").trim();
+    if (url && !baseUrls.includes(url)) {
+      baseUrls.push(url);
+    }
+  }
+  if (baseUrls.length === 0) {
+    return { ok: true, requestedUrls: [] };
+  }
+  const missingUrls: string[] = [];
+  for (const url of baseUrls) {
+    const granted = await hasHostPermissionViaBackground(url).catch(() => false);
+    if (!granted) {
+      missingUrls.push(url);
+    }
+  }
+  if (missingUrls.length === 0) {
+    return { ok: true, requestedUrls: [] };
+  }
+  try {
+    const result = await requestProviderOriginsViaBackground(missingUrls);
+    return { ok: result.ok, requestedUrls: missingUrls, ...(result.error ? { error: result.error } : {}) };
+  } catch (error) {
+    return {
+      ok: false,
+      requestedUrls: missingUrls,
+      error: (error as Error | undefined)?.message || String(error)
+    };
   }
 }
 
@@ -63,7 +101,8 @@ export async function resolveWebSearchOptIn(
   if (!view) {
     return "skipped";
   }
-  const paid = await chainMayHitPaidPlatform();
+  const chain = await resolveCurrentSearchChain();
+  const paid = chain.some((candidate) => candidate?.provider?.access === "paid");
   if (!view.isConnected || getConfirmDialogViewGeneration() !== viewGeneration) {
     return "view-destroyed";
   }
@@ -84,6 +123,7 @@ export async function resolveWebSearchOptIn(
       type: "save-settings",
       settings: { searchOptInNoticeAcknowledged: true }
     }).catch(() => null);
+    await ensureSearchChainHostPermissions(chain).catch(() => null);
     return getConfirmDialogViewGeneration() === viewGeneration ? "granted" : "view-destroyed";
   }
   await sendRuntimeMessage({

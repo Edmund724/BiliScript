@@ -1,5 +1,12 @@
 import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
+import type { NormalizedSearchResult } from "../../search/adapters/types.js";
+import {
+  dedupeNativeSearchSources,
+  NATIVE_SEARCH_PLATFORM_LABELS,
+  type NativeWebSearchConfig,
+  type NativeWebSearchResult
+} from "../native-web-search.js";
 import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
@@ -110,26 +117,103 @@ export function sanitizeGeminiCallId(id: string): string {
   return cleaned || "call_0";
 }
 
-export function toGeminiToolsAndConfig(tools: ChatToolDefinition[] | undefined): {
-  tools?: Array<{ functionDeclarations: Array<{ name: string; description: string; parametersJsonSchema: Record<string, unknown> }> }>;
+type GeminiToolEntry =
+  | { google_search: Record<string, never> }
+  | { functionDeclarations: Array<{ name: string; description: string; parametersJsonSchema: Record<string, unknown> }> };
+
+export function toGeminiToolsAndConfig(
+  tools: ChatToolDefinition[] | undefined,
+  nativeWebSearch?: NativeWebSearchConfig
+): {
+  tools?: GeminiToolEntry[];
   toolConfig?: { functionCallingConfig: { mode: "AUTO" } };
 } {
-  if (!tools || tools.length === 0) return {};
+  const enableGoogleSearch = nativeWebSearch?.provider === "gemini";
+  const clientTools = (tools ?? []).filter(
+    (t) => t.execution !== "server" && !(enableGoogleSearch && t.function.name === "web_search")
+  );
+  const geminiTools: GeminiToolEntry[] = [];
+  if (enableGoogleSearch) {
+    geminiTools.push({ google_search: {} });
+  }
+  if (clientTools.length > 0) {
+    geminiTools.push({
+      functionDeclarations: clientTools.map((t) => ({
+        name: t.function.name,
+        description: t.function.description,
+        parametersJsonSchema: t.function.parameters
+      }))
+    });
+  }
+  if (geminiTools.length === 0) return {};
   return {
-    tools: [
-      {
-        functionDeclarations: tools.map((t) => ({
-          name: t.function.name,
-          description: t.function.description,
-          parametersJsonSchema: t.function.parameters
-        }))
-      }
-    ],
-    toolConfig: {
-      functionCallingConfig: {
-        mode: "AUTO"
+    tools: geminiTools,
+    ...(clientTools.length > 0
+      ? {
+          toolConfig: {
+            functionCallingConfig: {
+              mode: "AUTO" as const
+            }
+          }
+        }
+      : {})
+  };
+}
+
+function collectGeminiGrounding(
+  groundingMetadata: unknown,
+  queriesOut: string[],
+  sourcesOut: NormalizedSearchResult[]
+): void {
+  if (!isPlainObject(groundingMetadata)) return;
+  if (Array.isArray(groundingMetadata.webSearchQueries)) {
+    for (const q of groundingMetadata.webSearchQueries) {
+      if (typeof q === "string" && q.trim()) {
+        queriesOut.push(q.trim());
       }
     }
+  }
+  const snippetByChunkIndex = new Map<number, string>();
+  if (Array.isArray(groundingMetadata.groundingSupports)) {
+    for (const support of groundingMetadata.groundingSupports) {
+      if (!isPlainObject(support)) continue;
+      const segment = isPlainObject(support.segment) ? support.segment : null;
+      const text = typeof segment?.text === "string" ? segment.text.trim() : "";
+      if (!text || !Array.isArray(support.groundingChunkIndices)) continue;
+      for (const idx of support.groundingChunkIndices) {
+        if (typeof idx === "number" && Number.isInteger(idx) && !snippetByChunkIndex.has(idx)) {
+          snippetByChunkIndex.set(idx, text);
+        }
+      }
+    }
+  }
+  if (Array.isArray(groundingMetadata.groundingChunks)) {
+    for (let index = 0; index < groundingMetadata.groundingChunks.length; index += 1) {
+      const chunk = groundingMetadata.groundingChunks[index];
+      if (!isPlainObject(chunk) || !isPlainObject(chunk.web)) continue;
+      const url = typeof chunk.web.uri === "string" ? chunk.web.uri.trim() : "";
+      if (!url) continue;
+      const title = typeof chunk.web.title === "string" && chunk.web.title.trim() ? chunk.web.title.trim() : url;
+      sourcesOut.push({
+        title,
+        url,
+        snippet: snippetByChunkIndex.get(index) ?? ""
+      });
+    }
+  }
+}
+
+function buildGeminiNativeSearch(
+  queries: readonly string[],
+  rawSources: readonly NormalizedSearchResult[]
+): NativeWebSearchResult | undefined {
+  const uniqueQueries = [...new Set(queries.map((q) => q.trim()).filter(Boolean))];
+  const sources = dedupeNativeSearchSources(rawSources);
+  if (!uniqueQueries.length && !sources.length) return undefined;
+  return {
+    platform: NATIVE_SEARCH_PLATFORM_LABELS.gemini,
+    query: uniqueQueries.join(" / "),
+    sources
   };
 }
 
@@ -408,7 +492,7 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
     generationConfig.temperature = request.temperature;
   }
 
-  const { tools, toolConfig } = toGeminiToolsAndConfig(request.tools);
+  const { tools, toolConfig } = toGeminiToolsAndConfig(request.tools, request.nativeWebSearch);
 
   const body: Record<string, unknown> = {
     contents
@@ -441,6 +525,8 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
   let usage: ChatUsage | undefined;
   let thoughtSignature: string | undefined;
   const toolCalls: ChatToolCall[] = [];
+  const groundingQueries: string[] = [];
+  const groundingSources: NormalizedSearchResult[] = [];
 
   const processLine = (rawLine: string) => {
     const line = rawLine.trim();
@@ -468,6 +554,9 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
     if (Array.isArray(parsed.candidates)) {
       for (const candidate of parsed.candidates) {
         if (!isPlainObject(candidate)) continue;
+        if (candidate.groundingMetadata) {
+          collectGeminiGrounding(candidate.groundingMetadata, groundingQueries, groundingSources);
+        }
         if (typeof candidate.finishReason === "string" && candidate.finishReason) {
           finishReason = mapGeminiFinishReason(candidate.finishReason);
         }
@@ -540,12 +629,14 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
     throw new Error("流结束时未收到 finishReason");
   }
 
+  const nativeSearch = buildGeminiNativeSearch(groundingQueries, groundingSources);
   return {
     content,
     toolCalls,
     finishReason,
     ...(usage ? { usage } : {}),
-    ...(thoughtSignature ? { thoughtSignature } : {})
+    ...(thoughtSignature ? { thoughtSignature } : {}),
+    ...(nativeSearch ? { nativeSearch } : {})
   };
 }
 
@@ -561,10 +652,15 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   let finishReason: string | null = null;
   let thoughtSignature: string | undefined;
   const toolCalls: ChatToolCall[] = [];
+  const groundingQueries: string[] = [];
+  const groundingSources: NormalizedSearchResult[] = [];
 
   const candidates = Array.isArray(json.candidates) ? json.candidates : [];
   const candidate = candidates.length > 0 && isPlainObject(candidates[0]) ? candidates[0] : null;
   if (candidate) {
+    if (candidate.groundingMetadata) {
+      collectGeminiGrounding(candidate.groundingMetadata, groundingQueries, groundingSources);
+    }
     if (typeof candidate.finishReason === "string") {
       finishReason = mapGeminiFinishReason(candidate.finishReason);
     }
@@ -605,12 +701,14 @@ export function parseGeminiResponse(json: unknown): DrainResult {
   }
 
   const usage = parseGeminiUsage(json.usageMetadata);
+  const nativeSearch = buildGeminiNativeSearch(groundingQueries, groundingSources);
   return {
     content,
     toolCalls,
     finishReason,
     ...(usage ? { usage } : {}),
-    ...(thoughtSignature ? { thoughtSignature } : {})
+    ...(thoughtSignature ? { thoughtSignature } : {}),
+    ...(nativeSearch ? { nativeSearch } : {})
   };
 }
 

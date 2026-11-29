@@ -317,7 +317,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       save: (providers) => sendRuntimeMessage({ type: "search-providers-save", providers }),
       remove: (providerId) => sendRuntimeMessage({ type: "search-providers-delete", providerId }),
       generateId: () => familyRows.search.controller.generateId(),
-      optionalHostPermission: false
+      optionalHostPermission: true
     }
   };
 
@@ -782,7 +782,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   async function enterLinkedCredentialEditor(target: AiCredentialLinkTarget): Promise<void> {
     if (disposed || linkedCredentialInFlight) return;
-    const kind = target === "deepseek" ? "search" : "live";
+    const kind: "live" = "live";
     const stash = editorModule?.stashProviderEditorDraft(kind) ?? null;
     if (!stash) return;
     linkedCredentialInFlight = true;

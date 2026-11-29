@@ -35,6 +35,15 @@ describe("normalizeSearchProviderOrder 归一（spec §12.2 / §10 第 65 行）
     expect(normalizeSearchProviderOrder(["search_ghost"], KNOWN)).toEqual([]);
   });
 
+  it("含已淘汰的旧四源 id → 静默过滤并保留其余有效顺序", () => {
+    expect(
+      normalizeSearchProviderOrder(
+        ["search_firecrawl", "search_parallel", "search_doubao", "tavily-picked", "search_anysearch", "search_deepseek"],
+        KNOWN
+      )
+    ).toEqual(["search_firecrawl", "tavily-picked"]);
+  });
+
   it("含重复 id → 整体作废 []", () => {
     expect(normalizeSearchProviderOrder(["tavily-picked", "tavily-picked"], KNOWN)).toEqual([]);
   });
@@ -42,18 +51,18 @@ describe("normalizeSearchProviderOrder 归一（spec §12.2 / §10 第 65 行）
 
 describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", () => {
   it("在 order 中 → [order 下标, 预设默认序下标]（首键即用户拖拽位次）", () => {
-    expect(providerOrderRank("search_tavily", "tavily", ["search_tavily", "search_exa"])).toEqual([0, 2]);
-    expect(providerOrderRank("search_exa", "exa", ["search_tavily", "search_exa"])).toEqual([1, 0]);
+    expect(providerOrderRank("search_tavily", "tavily", ["search_tavily", "search_exa"])).toEqual([0, 0]);
+    expect(providerOrderRank("search_exa", "exa", ["search_tavily", "search_exa"])).toEqual([1, 1]);
   });
 
   it("不在 order 中 → 首键 +Infinity（排到所有在组记录之后），次键仍按内置默认序", () => {
     expect(providerOrderRank("search_exa", "exa", ["search_tavily"])).toEqual([
       Number.POSITIVE_INFINITY,
-      0
+      1
     ]);
-    expect(providerOrderRank("search_parallel", "parallel", [])).toEqual([
+    expect(providerOrderRank("search_firecrawl", "firecrawl", [])).toEqual([
       Number.POSITIVE_INFINITY,
-      DEFAULT_SEARCH_PROVIDER_ORDER.indexOf("parallel")
+      DEFAULT_SEARCH_PROVIDER_ORDER.indexOf("firecrawl")
     ]);
   });
 

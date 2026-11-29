@@ -1,8 +1,4 @@
 import {
-  getAiCredentialStatusText,
-  queryAiCredentialKey
-} from "../core/ai-credential-reference.js";
-import {
   DEFAULT_SEARCH_PROVIDER_PRESET,
   SEARCH_PROVIDER_PRESETS,
   type SearchProviderType
@@ -44,16 +40,7 @@ export async function testSearchConnection(
   const preset = SEARCH_PROVIDER_PRESETS.find((item) => item.id === presetId) ?? null;
   const requiresKey = input.requiresKey ?? preset?.access === "free-quota";
 
-  let apiKey = "";
-  if (presetId === "deepseek") {
-    const resolved = await queryAiCredentialKey("deepseek");
-    if (!resolved.key) {
-      return { ok: false, error: getAiCredentialStatusText("deepseek", resolved.status) };
-    }
-    apiKey = resolved.key;
-  } else {
-    apiKey = await searchProviderStore.resolveDraftApiKey(input.apiKey, input.id);
-  }
+  const apiKey = await searchProviderStore.resolveDraftApiKey(input.apiKey, input.id);
 
   if (!apiKey && requiresKey) {
     return { ok: false, error: "请先填写 API Key" };

@@ -227,13 +227,13 @@ describe("Wave 2 [P0-1]: 行内删除 IPC 校验、失败回滚与搜索/AI 联�
 });
 
 describe("Wave 2 [P0-2]: 动态跨族凭据引用与双击互斥锁", () => {
-  it("新增搜索平台切换预设到 deepseek / 切离时实时显示和隐藏跨族凭据状态卡", async () => {
+  it("新增伴看平台切换预设到 gemini-live / 切离时实时显示和隐藏跨族凭据状态卡", async () => {
     const { host } = await mountPanel({
       "ai-providers-list": () => ({ ok: true, providers: [] }),
-      "search-providers-list": () => ({ ok: true, providers: [] })
+      "live-providers-list": () => ({ ok: true, providers: [] })
     });
 
-    fireClick(host.querySelector("#addSearchProviderBtn"));
+    fireClick(host.querySelector("#addLiveProviderBtn"));
     await waitForFast(() => {
       expect(document.querySelector(".provider-editor-dialog")).not.toBeNull();
     });
@@ -243,14 +243,14 @@ describe("Wave 2 [P0-2]: 动态跨族凭据引用与双击互斥锁", () => {
     const linkedRow = dialog.querySelector<HTMLElement>(".provider-editor-linked-credential")!;
     expect(linkedRow.hidden).toBe(true);
 
-    presetSelect.value = "deepseek";
+    presetSelect.value = "gemini-live";
     presetSelect.dispatchEvent(new Event("change", { bubbles: true }));
     expect(linkedRow.hidden).toBe(false);
     expect(dialog.querySelector(".provider-editor-linked-credential-btn")?.textContent).toBe(
-      "配置官方 DeepSeek Key"
+      "配置官方 Gemini Key"
     );
 
-    presetSelect.value = "tavily";
+    presetSelect.value = "moss-live";
     presetSelect.dispatchEvent(new Event("change", { bubbles: true }));
     expect(linkedRow.hidden).toBe(true);
   });

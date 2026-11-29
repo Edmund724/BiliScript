@@ -11,7 +11,12 @@ import { resolveAdapter } from "./protocol-adapter.js";
 import { planThinkingWire } from "./plan-thinking.js";
 import { presetRequestHeaders } from "./preset-headers.js";
 import { noteUsageSample } from "./usage-stats.js";
-import type { ChatToolDefinition, DrainResult } from "./protocol-adapter.js";
+import type {
+  ChatToolDefinition,
+  DrainResult,
+  NativeWebSearchConfig,
+  NativeWebSearchResult
+} from "./protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
@@ -102,6 +107,8 @@ export interface ChatCompletionInput {
   extraBody?: Record<string, unknown>;
   headers?: Record<string, string>;
   tools?: ChatToolDefinition[];
+  nativeWebSearch?: NativeWebSearchConfig;
+  onNativeSearch?: (result: NativeWebSearchResult) => void;
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
   onStreamReset?: () => void;
@@ -136,6 +143,8 @@ export async function chatCompletion({
   extraBody,
   headers: extraHeaders,
   tools,
+  nativeWebSearch,
+  onNativeSearch,
   onEvent,
   onRetry,
   onStreamReset,
@@ -183,7 +192,8 @@ export async function chatCompletion({
       thinkingWire,
       maxTokens: effectiveMaxTokens,
       ...(temperature !== undefined ? { temperature } : {}),
-      ...(tools !== undefined ? { tools } : {})
+      ...(tools !== undefined ? { tools } : {}),
+      ...(nativeWebSearch ? { nativeWebSearch } : {})
     });
     if (extraBody) {
       Object.assign(built, extraBody);
@@ -275,6 +285,9 @@ export async function chatCompletion({
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);
+      if (nativeWebSearch && !error.retryable && response.status >= 400 && response.status < 500) {
+        throw error;
+      }
       if (attempt >= maxRetries) {
         throw error;
       }
@@ -305,6 +318,9 @@ export async function chatCompletion({
         continue;
       }
       noteResponseUsage(streamResult.usage);
+      if (streamResult.nativeSearch) {
+        onNativeSearch?.(streamResult.nativeSearch);
+      }
       if (streamResult.toolCalls.length) {
         return {
           done: true,
@@ -326,6 +342,9 @@ export async function chatCompletion({
     }
     const parsed = adapter.parseResponse(json);
     noteResponseUsage(parsed.usage);
+    if (parsed.nativeSearch) {
+      onNativeSearch?.(parsed.nativeSearch);
+    }
     if (parsed.toolCalls.length) {
       return {
         done: true,

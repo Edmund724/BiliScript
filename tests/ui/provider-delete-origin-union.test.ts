@@ -121,7 +121,7 @@ describe("loadOriginSharingProviders：并集由 optionalHostPermission 推导",
 });
 
 describe("行删除路径：回收并集只含 optional 族", () => {
-  it("确认删除 AI 行：现查 ai+asr+live 存活并集，静态 host 权限的搜索族不参与回收", async () => {
+  it("确认删除 AI 行：现查 ai+asr+live+search 存活并集，按需权限的搜索族一并参与防误回收", async () => {
     const { sent, host } = await mountPanel();
     const searchBefore = countOf(sent, "search-providers-list");
     const aiBefore = countOf(sent, "ai-providers-list");
@@ -144,8 +144,8 @@ describe("行删除路径：回收并集只含 optional 族", () => {
       expect(countOf(sent, "live-providers-list")).toBeGreaterThan(liveBefore);
     });
     const deleteIndex = sent.findIndex((message) => message.type === "ai-providers-delete");
-    expect(countOf(sent.slice(0, deleteIndex), "search-providers-list")).toBe(searchBefore);
-    expect(countOf(sent, "search-providers-list")).toBe(searchBefore + 1);
+    expect(countOf(sent.slice(0, deleteIndex), "search-providers-list")).toBe(searchBefore + 1);
+    expect(countOf(sent, "search-providers-list")).toBe(searchBefore + 2);
   });
 
   it("确认删除 live 行：同样现查 optional 族存活并集并回收孤立 origin", async () => {

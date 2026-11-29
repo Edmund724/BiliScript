@@ -25,7 +25,12 @@ interface StreamChatInput {
   signal?: AbortSignal | null;
   onActivity?: () => void;
   thinkingLevel?: ThinkingLevelInput;
-  webSearch?: { maxToolCalls: number; executeSearch: (query: string) => Promise<ToolLoopSearchOutcome> };
+  webSearch?: {
+    maxToolCalls: number;
+    nativeOnly?: boolean;
+    fallbackNotice?: string;
+    executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
+  };
   fetchHotComments?: FetchHotCommentsFn;
 }
 
@@ -118,6 +123,8 @@ export async function streamChat({ provider, context, userPrompt, history, summa
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
             includeWebSearchTool: Boolean(webSearch),
+            hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
+            ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
             includeHistoricalFrameTool: capabilities.supportsHistoricalFrameCapture,
             ...streamCallbacks
           },

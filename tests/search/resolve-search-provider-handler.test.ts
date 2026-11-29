@@ -189,21 +189,22 @@ describe("resolve-search-provider handler 工厂（链装配编排）", () => {
     expect(response.chain).toEqual([TAVILY_CANDIDATE]);
   });
 
-  it("free-quota 有 Key 进链，顺序按内置默认序（Exa 位次 1）", async () => {
+  it("free-quota 有 Key 进链，顺序按内置默认序（Tavily → Exa → Firecrawl）", async () => {
     const { handler } = makeHandler({
       settings: { activeSearchProviderId: "" },
-      providers: [PROVIDER_ENTRY, EXA_ENTRY],
+      providers: [FIRECRAWL_ENTRY, EXA_ENTRY, PROVIDER_ENTRY],
       keys: { exa: "exa-key" }
     });
 
     const response = await call(handler);
 
     expect(response.chain).toEqual([
+      TAVILY_CANDIDATE,
       {
         provider: { id: "exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai", access: "free-quota" },
         apiKey: "exa-key"
       },
-      TAVILY_CANDIDATE
+      FIRECRAWL_CANDIDATE
     ]);
   });
 

@@ -113,4 +113,19 @@ describe("executeWebSearch 适配器分派", () => {
       )
     ).rejects.toThrow("搜索响应解析失败");
   });
+
+  it("按需权限未授权：发起网络请求前拦截并抛出 permissionDenied 清晰提示", async () => {
+    const { fetchImpl } = makeFetch({ results: [] });
+    await expect(
+      executeWebSearch(
+        { type: "tavily", baseUrl: "https://api.tavily.com", apiKey: "" },
+        "q",
+        { fetchImpl, checkPermission: async () => false }
+      )
+    ).rejects.toMatchObject({
+      permissionDenied: true,
+      origin: "https://api.tavily.com/*"
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

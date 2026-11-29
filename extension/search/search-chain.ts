@@ -5,7 +5,7 @@ import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers
 import { type SearchMode } from "../core/search-mode.js";
 import type { SearchChainCandidate } from "../shared/messaging-protocol.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
-import { executeWebSearch } from "./search-executor.js";
+import { executeWebSearch, isSearchPermissionDeniedError } from "./search-executor.js";
 import { recordSearchAttempt } from "./search-health-client.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
@@ -192,6 +192,9 @@ export const SEARCH_CHAIN_BUDGET_MS = 30000;
 export const SEARCH_QUOTA_MESSAGE =
   "搜索额度已用尽：可稍后再试，或在设置中为搜索平台配置 API Key 提升额度";
 
+export const SEARCH_PERMISSION_DENIED_MESSAGE =
+  "搜索平台域名未授权：请在设置中保存或测试搜索平台，或重新开启联网搜索并允许权限";
+
 export type SearchFailureClass = "quota" | "auth" | "other";
 
 export interface SearchChainOutcome {
@@ -243,6 +246,7 @@ export interface ExecuteSearchChainDeps {
     signal?: AbortSignal | null
   ) => Promise<{ results: NormalizedSearchResult[]; platform: string }>;
   fetchImpl?: typeof fetch;
+  checkPermission?: (url: string) => Promise<boolean>;
   signal?: AbortSignal | null;
   recordAttempt?: (presetId: string, ok: boolean, latencyMs: number) => void | Promise<void>;
   nowMs?: () => number;
@@ -254,6 +258,7 @@ const QUOTA_PROVIDER_CODES = new Set(["10406", "10407", "700429"]);
 const AUTH_PROVIDER_CODES = new Set(["700901", "10403"]);
 
 export function classifySearchFailure(error: unknown): SearchFailureClass {
+  if (isSearchPermissionDeniedError(error)) return "auth";
   const status = Number(readErrorField(error, "status"));
   if (Number.isFinite(status)) {
     if (QUOTA_HTTP_STATUSES.has(status)) return "quota";
@@ -272,7 +277,8 @@ function isAbortError(error: unknown): boolean {
 function createSearchChainError(
   failures: SearchFailureClass[],
   lastError: unknown,
-  budgetExpired: boolean
+  budgetExpired: boolean,
+  allPermissionDenied = false
 ): SearchChainError {
   const lastFailure = failures[failures.length - 1];
   const terminal: SearchFailureClass = failures.includes("quota")
@@ -281,15 +287,26 @@ function createSearchChainError(
   const lastMessage =
     lastError instanceof Error ? lastError.message : lastError ? String(lastError) : "";
   const fallback = budgetExpired ? "搜索超时" : "搜索失败：无可用搜索平台";
-  const message = terminal === "quota" ? SEARCH_QUOTA_MESSAGE : lastMessage || fallback;
+  const message = allPermissionDenied
+    ? SEARCH_PERMISSION_DENIED_MESSAGE
+    : terminal === "quota"
+      ? SEARCH_QUOTA_MESSAGE
+      : lastMessage || fallback;
   return Object.assign(new Error(message), {
     searchFailureClass: terminal,
-    failures: failures.slice()
+    failures: failures.slice(),
+    ...(allPermissionDenied ? { permissionDenied: true } : {})
   });
 }
 
 function defaultChainExecute(deps: ExecuteSearchChainDeps) {
-  const fetchDeps = deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : undefined;
+  const execDeps =
+    deps.fetchImpl || deps.checkPermission
+      ? {
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+          ...(deps.checkPermission ? { checkPermission: deps.checkPermission } : {})
+        }
+      : undefined;
   return (candidate: SearchChainCandidate, query: string, signal?: AbortSignal | null) =>
     executeWebSearch(
       {
@@ -298,7 +315,7 @@ function defaultChainExecute(deps: ExecuteSearchChainDeps) {
         apiKey: candidate.apiKey
       },
       query,
-      fetchDeps,
+      execDeps,
       signal ?? null
     );
 }
@@ -346,6 +363,7 @@ export async function executeSearchChain(
 
   const run = async (): Promise<SearchChainOutcome> => {
     const paidFailures: Array<{ name: string; error: unknown }> = [];
+    let permissionDeniedCount = 0;
     for (const [index, candidate] of candidates.entries()) {
       if (externalSignal?.aborted) throw makeAbortError();
       const presetId = candidate.provider.presetId;
@@ -370,7 +388,11 @@ export async function executeSearchChain(
       } catch (error) {
         if (externalSignal?.aborted) throw error;
         if (!budgetExpired && isAbortError(error)) throw error;
-        noteAttempt(presetId, false, nowMs() - startedAt);
+        if (isSearchPermissionDeniedError(error)) {
+          permissionDeniedCount += 1;
+        } else {
+          noteAttempt(presetId, false, nowMs() - startedAt);
+        }
         if (candidate.provider.access === "paid") {
           paidFailures.push({ name: candidate.provider.name, error });
         }
@@ -380,7 +402,8 @@ export async function executeSearchChain(
       }
     }
     if (externalSignal?.aborted) throw makeAbortError();
-    throw createSearchChainError(failures, lastError, budgetExpired);
+    const allPermissionDenied = candidates.length > 0 && permissionDeniedCount === candidates.length;
+    throw createSearchChainError(failures, lastError, budgetExpired, allPermissionDenied);
   };
 
   try {

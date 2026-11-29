@@ -277,21 +277,33 @@ describe("ensureWebSearchOptIn：授权与平台可用性分开", () => {
     await expect(pending).resolves.toBe(true);
   });
 
-  it("免 Key 候选（apiKey 为空）不影响授权通过", async () => {
-    stubChrome({
+  it("免 Key 候选（apiKey 为空）不影响授权通过，且确认后按需申请缺失域名权限", async () => {
+    const { sent } = stubChrome({
       chain: [
         {
           provider: {
-            id: "search_anysearch",
-            presetId: "anysearch",
-            name: "AnySearch",
-            type: "anysearch",
-            baseUrl: "https://api.anysearch.com"
+            id: "search_firecrawl",
+            presetId: "firecrawl",
+            name: "Firecrawl",
+            type: "firecrawl",
+            baseUrl: "https://api.firecrawl.dev"
           },
           apiKey: ""
         }
       ]
     });
+    const chromeStub = globalThis.chrome as unknown as {
+      runtime: { sendMessage: (msg: Record<string, unknown>, cb?: (r: unknown) => void) => void };
+    };
+    const baseSend = chromeStub.runtime.sendMessage;
+    chromeStub.runtime.sendMessage = (msg, cb) => {
+      if (msg?.type === "check-provider-origin") {
+        sent.push(msg);
+        cb?.({ ok: true, granted: false, status: "denied" });
+        return undefined;
+      }
+      return baseSend(msg, cb);
+    };
     mountReadingView();
     const { ensureWebSearchOptIn } = await loadOptIn();
 
@@ -300,6 +312,10 @@ describe("ensureWebSearchOptIn：授权与平台可用性分开", () => {
     expect(dialog()!.querySelector(".confirm-dialog-message")!.textContent).not.toContain("使用付费平台会产生费用");
     clickAction("confirm");
     await expect(pending).resolves.toBe(true);
+    expect(sent).toContainEqual({
+      type: "request-provider-origins",
+      baseUrls: ["https://api.firecrawl.dev"]
+    });
   });
 
   it("付费链探测失败（消息异常）：按不含付费平台处理，不阻断授权", async () => {

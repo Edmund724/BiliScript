@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_PROVIDER_PRESETS } from "../../extension/core/presets.js";
+import { SEARCH_PROVIDER_PRESETS, type SearchProviderPreset } from "../../extension/core/presets.js";
 import type { SearchProvider } from "../../extension/search/search-provider-normalize.js";
 import {
   executeSearchChain,
@@ -9,12 +9,21 @@ import {
   type SearchChainCandidate
 } from "../../extension/search/search-chain.js";
 
-const DEEPSEEK_RECORD: SearchProvider = {
-  id: "search_deepseek",
-  presetId: "deepseek",
-  name: "DeepSeek Search",
-  type: "deepseek",
-  baseUrl: "https://api.deepseek.com",
+const PAID_PRESET: SearchProviderPreset = {
+  id: "paid-custom",
+  name: "Paid Search",
+  type: "tavily",
+  baseUrl: "https://paid.example.com",
+  access: "paid"
+};
+const TEST_PRESETS: readonly SearchProviderPreset[] = [...SEARCH_PROVIDER_PRESETS, PAID_PRESET];
+
+const PAID_RECORD: SearchProvider = {
+  id: "search_paid",
+  presetId: "paid-custom",
+  name: "Paid Search",
+  type: "tavily",
+  baseUrl: "https://paid.example.com",
   enabled: true
 };
 const TAVILY_RECORD: SearchProvider = {
@@ -29,14 +38,14 @@ const TAVILY_RECORD: SearchProvider = {
 function paidCandidate(): SearchChainCandidate {
   return {
     provider: {
-      id: DEEPSEEK_RECORD.id,
-      presetId: "deepseek",
-      name: "DeepSeek Search",
-      type: "deepseek",
-      baseUrl: "https://api.deepseek.com",
+      id: PAID_RECORD.id,
+      presetId: "paid-custom",
+      name: "Paid Search",
+      type: "tavily",
+      baseUrl: "https://paid.example.com",
       access: "paid"
     },
-    apiKey: "sk-deepseek"
+    apiKey: "sk-paid"
   };
 }
 
@@ -47,69 +56,69 @@ function smartOptions(overrides: Record<string, unknown> = {}) {
 describe("链装配：付费候选过滤（GLOSSARY「付费平台」）", () => {
   it("智能链：开关关 → paid 候选跳过（即便有 Key）", () => {
     const resolved = resolveSearchChain({
-      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      providers: [PAID_RECORD, TAVILY_RECORD],
       keys: {},
       activeId: "__smart__",
-      presets: SEARCH_PROVIDER_PRESETS,
-      ...smartOptions({ allowPaid: false, paidKeys: { deepseek: "sk-deepseek" } })
+      presets: TEST_PRESETS,
+      ...smartOptions({ allowPaid: false, paidKeys: { "paid-custom": "sk-paid" } })
     });
     expect(resolved.chain.map((c) => c.provider.presetId)).toEqual(["tavily"]);
   });
 
   it("智能链：开关开 + 有 Key → paid 入链，且默认序排末位", () => {
     const resolved = resolveSearchChain({
-      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      providers: [PAID_RECORD, TAVILY_RECORD],
       keys: {},
       activeId: "__smart__",
-      presets: SEARCH_PROVIDER_PRESETS,
-      ...smartOptions({ allowPaid: true, paidKeys: { deepseek: "sk-deepseek" } })
+      presets: TEST_PRESETS,
+      ...smartOptions({ allowPaid: true, paidKeys: { "paid-custom": "sk-paid" } })
     });
-    expect(resolved.chain.map((c) => c.provider.presetId)).toEqual(["tavily", "deepseek"]);
-    const deepseek = resolved.chain[1];
-    expect(deepseek.provider.access).toBe("paid");
-    expect(deepseek.apiKey).toBe("sk-deepseek");
+    expect(resolved.chain.map((c) => c.provider.presetId)).toEqual(["tavily", "paid-custom"]);
+    const paid = resolved.chain[1];
+    expect(paid.provider.access).toBe("paid");
+    expect(paid.apiKey).toBe("sk-paid");
   });
 
   it("智能链：开关开但无 Key（凭据引用解析产物为空）→ 跳过（同 free-quota 无 Key 口径）", () => {
     const resolved = resolveSearchChain({
-      providers: [DEEPSEEK_RECORD],
+      providers: [PAID_RECORD],
       keys: {},
       activeId: "__smart__",
-      presets: SEARCH_PROVIDER_PRESETS,
-      ...smartOptions({ allowPaid: true, paidKeys: { deepseek: "" } })
+      presets: TEST_PRESETS,
+      ...smartOptions({ allowPaid: true, paidKeys: { "paid-custom": "" } })
     });
     expect(resolved.chain).toEqual([]);
   });
 
   it("单选：付费平台不受开关限制（单选本身是显式付费意图），有 Key 即独苗链", () => {
     const resolved = resolveSearchChain({
-      providers: [DEEPSEEK_RECORD, TAVILY_RECORD],
+      providers: [PAID_RECORD, TAVILY_RECORD],
       keys: {},
-      activeId: "search_deepseek",
-      presets: SEARCH_PROVIDER_PRESETS,
+      activeId: "search_paid",
+      presets: TEST_PRESETS,
       mode: "single",
       order: [],
       cooldownUntil: {},
       now: 0,
       allowPaid: false,
-      paidKeys: { deepseek: "sk-deepseek" }
+      paidKeys: { "paid-custom": "sk-paid" }
     });
     expect(resolved.chain).toHaveLength(1);
-    expect(resolved.chain[0].provider.presetId).toBe("deepseek");
+    expect(resolved.chain[0].provider.presetId).toBe("paid-custom");
   });
 
   it("单选：无 Key 仍是空链（走既有「未配置」路径）", () => {
     const resolved = resolveSearchChain({
-      providers: [DEEPSEEK_RECORD],
+      providers: [PAID_RECORD],
       keys: {},
-      activeId: "search_deepseek",
-      presets: SEARCH_PROVIDER_PRESETS,
+      activeId: "search_paid",
+      presets: TEST_PRESETS,
       mode: "single",
       order: [],
       cooldownUntil: {},
       now: 0,
       allowPaid: true,
-      paidKeys: { deepseek: "" }
+      paidKeys: { "paid-custom": "" }
     });
     expect(resolved.chain).toEqual([]);
   });
@@ -123,18 +132,18 @@ describe("执行器：付费可见性标注", () => {
 
   it("付费平台成功 → outcome.paid = true（来源列表「付费」徽标的输入）", async () => {
     const outcome = await executeSearchChain([paidCandidate()], "query", {
-      execute: async () => ({ results: [{ title: "t", url: "https://x", snippet: "s" }], platform: "DeepSeek Search" }),
+      execute: async () => ({ results: [{ title: "t", url: "https://x", snippet: "s" }], platform: "Paid Search" }),
       recordAttempt: () => {}
     });
     expect(outcome.paid).toBe(true);
     expect(outcome.paidFallback).toBeUndefined();
-    expect(outcome.platform).toBe("DeepSeek Search");
+    expect(outcome.platform).toBe("Paid Search");
   });
 
   it("402 余额不足 → 回退成功带 paidFallback（reason balance）", async () => {
     const outcome = await executeSearchChain([paidCandidate(), tavilyCandidate], "query", {
       execute: async (candidate) => {
-        if (candidate.provider.presetId === "deepseek") {
+        if (candidate.provider.presetId === "paid-custom") {
           throw Object.assign(new Error("HTTP 402"), { status: 402 });
         }
         return { results: [{ title: "t", url: "https://x", snippet: "s" }], platform: "Tavily" };
@@ -143,7 +152,7 @@ describe("执行器：付费可见性标注", () => {
     });
     expect(outcome.platform).toBe("Tavily");
     expect(outcome.paid).toBeUndefined();
-    expect(outcome.paidFallback).toEqual({ platform: "DeepSeek Search", reason: "balance", fallbackTo: "Tavily" });
+    expect(outcome.paidFallback).toEqual({ platform: "Paid Search", reason: "balance", fallbackTo: "Tavily" });
   });
 
   it("429 限速 → reason rate-limit；超时 / 网络错误 → reason timeout", async () => {
@@ -152,7 +161,7 @@ describe("执行器：付费可见性标注", () => {
       const outcome = await executeSearchChain([paidCandidate(), tavilyCandidate], "query", {
         execute: async (candidate) => {
           calls.push(candidate.provider.presetId);
-          if (candidate.provider.presetId === "deepseek") throw error;
+          if (candidate.provider.presetId === "paid-custom") throw error;
           return { results: [], platform: "Tavily" };
         },
         recordAttempt: () => {}
@@ -167,7 +176,7 @@ describe("执行器：付费可见性标注", () => {
     const outcome = await executeSearchChain([tavilyCandidate, paidCandidate()], "query", {
       execute: async (candidate) => {
         if (candidate.provider.presetId === "tavily") throw Object.assign(new Error("HTTP 429"), { status: 429 });
-        return { results: [], platform: "DeepSeek Search" };
+        return { results: [], platform: "Paid Search" };
       },
       recordAttempt: () => {}
     });
@@ -190,13 +199,13 @@ describe("执行器：付费可见性标注", () => {
 describe("formatPaidFallbackNotice：额度类与超时/网络类分文案", () => {
   it("余额不足 / 已达限速 / 请求超时三档措辞", () => {
     expect(
-      formatPaidFallbackNotice({ platform: "DeepSeek Search", reason: "balance", fallbackTo: "Tavily" })
-    ).toBe("DeepSeek Search 搜索不可用（余额不足），已回退至 Tavily");
+      formatPaidFallbackNotice({ platform: "Paid Search", reason: "balance", fallbackTo: "Tavily" })
+    ).toBe("Paid Search 搜索不可用（余额不足），已回退至 Tavily");
     expect(
-      formatPaidFallbackNotice({ platform: "DeepSeek Search", reason: "rate-limit", fallbackTo: "Tavily" })
-    ).toBe("DeepSeek Search 搜索不可用（已达限速），已回退至 Tavily");
+      formatPaidFallbackNotice({ platform: "Paid Search", reason: "rate-limit", fallbackTo: "Tavily" })
+    ).toBe("Paid Search 搜索不可用（已达限速），已回退至 Tavily");
     expect(
-      formatPaidFallbackNotice({ platform: "DeepSeek Search", reason: "timeout", fallbackTo: "豆包" })
-    ).toBe("DeepSeek Search 搜索不可用（请求超时），已回退至 豆包");
+      formatPaidFallbackNotice({ platform: "Paid Search", reason: "timeout", fallbackTo: "Exa" })
+    ).toBe("Paid Search 搜索不可用（请求超时），已回退至 Exa");
   });
 });

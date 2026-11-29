@@ -228,7 +228,7 @@ describe("normalizeSearchHealthMap 脏值防御与冷却图（§12.4 第 6 条�
   it("条内计数 / 截止 / 尝试项逐项归一：非法项剔除、非有限数与负数归 0、超窗截断", () => {
     const attempts = Array.from({ length: 25 }, (_value, index) => ({ ok: index % 2 === 0, latencyMs: index }));
     const map = normalizeSearchHealthMap({
-      doubao: {
+      exa: {
         attempts: [...attempts, null, "junk", { ok: "yes", latencyMs: -3 }],
         consecutiveFailures: -2,
         cooldownLevel: 1.5,
@@ -236,10 +236,23 @@ describe("normalizeSearchHealthMap 脏值防御与冷却图（§12.4 第 6 条�
       }
     });
 
-    expect(map.doubao.attempts).toHaveLength(SEARCH_HEALTH_WINDOW);
-    expect(map.doubao.attempts[0].latencyMs).toBe(6);
-    expect(map.doubao.attempts[19]).toEqual({ ok: false, latencyMs: 0 });
-    expect(map.doubao).toMatchObject({ consecutiveFailures: 0, cooldownLevel: 0, cooldownUntil: 0 });
+    expect(map.exa.attempts).toHaveLength(SEARCH_HEALTH_WINDOW);
+    expect(map.exa.attempts[0].latencyMs).toBe(6);
+    expect(map.exa.attempts[19]).toEqual({ ok: false, latencyMs: 0 });
+    expect(map.exa).toMatchObject({ consecutiveFailures: 0, cooldownLevel: 0, cooldownUntil: 0 });
+  });
+
+  it("已淘汰四源（parallel / doubao / deepseek / anysearch）的健康冷却记录在归一阶段静默清洗", () => {
+    const map = normalizeSearchHealthMap({
+      tavily: { ...VALID, cooldownUntil: 9_999 },
+      parallel: { ...VALID, cooldownUntil: 9_999 },
+      doubao: { ...VALID, cooldownUntil: 9_999 },
+      deepseek: { ...VALID, cooldownUntil: 9_999 },
+      anysearch: { ...VALID, cooldownUntil: 9_999 }
+    });
+
+    expect(Object.keys(map)).toEqual(["tavily"]);
+    expect(cooldownUntilByPresetId(map, 1_000)).toEqual({ tavily: 9_999 });
   });
 
   it("cooldownUntilByPresetId 只含 cooldownUntil > now 的项；到期 / 未冷却 / 空图不出现", () => {

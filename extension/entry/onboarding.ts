@@ -22,7 +22,7 @@ import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-mo
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { resolveWebSearchOptIn } from "../search/opt-in-notice.js";
+import { ensureSearchChainHostPermissions, resolveWebSearchOptIn } from "../search/opt-in-notice.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -1007,9 +1007,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           return;
         }
 
+        const wasAcknowledged = currentSettings.searchOptInNoticeAcknowledged === true;
         await sendRuntimeMessage({ type: "save-settings", settings: { webSearchEnabled: true } });
         const optInResult = await resolveWebSearchOptIn(true, { mountHost: doc.body });
         if (optInResult === "granted") {
+          if (wasAcknowledged) {
+            await ensureSearchChainHostPermissions().catch(() => null);
+          }
           currentSettings = {
             ...currentSettings,
             webSearchEnabled: true,
