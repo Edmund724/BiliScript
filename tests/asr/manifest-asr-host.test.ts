@@ -16,12 +16,10 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
     expect(manifest.permissions).toContain("declarativeNetRequest");
   });
 
-  it("站内域保持既有最窄集合（显式包含 B 站、YouTube 桌面端与直播间）", () => {
+  it("站内域保持既有最窄集合（直播间与本机 Agent 权限改为按需申请）", () => {
     expect(manifest.host_permissions).toEqual([
       "https://www.bilibili.com/*",
       "https://www.youtube.com/*",
-      "https://live.bilibili.com/*",
-      "ws://127.0.0.1/*",
       "https://api.bilibili.com/*",
       "https://index-translate.bilibili.com/*",
       "https://*.hdslb.com/*",

@@ -1,10 +1,29 @@
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { SiteId } from "../shared/site.js";
+export {
+  AGENT_BRIDGE_CLIENT_PROOF_PREFIX,
+  AGENT_BRIDGE_ORIGIN_PATTERN,
+  AGENT_BRIDGE_TOKEN_STORAGE_KEY
+} from "./auth.js";
 
 export const AGENT_BRIDGE_URL = DEFAULT_SETTINGS.agentBridgeUrl;
 export const AGENT_BRIDGE_PROTOCOL = "biliscript-extension-v1";
 export const AGENT_BRIDGE_ALARM = "biliscript-agent-bridge-reconnect";
 export const MAX_BRIDGE_FRAMES_PER_REQUEST = 12;
+
+export interface AgentBridgeWireHello {
+  type: "hello";
+  role: "extension";
+  version: 1;
+  nonce: string;
+  clientProof: string;
+}
+
+export interface AgentBridgeWireHelloAck {
+  type: "hello-ack";
+  nonce: string;
+  hmac: string;
+}
 
 export interface AgentBridgeTabSnapshot {
   site?: SiteId;
@@ -59,6 +78,19 @@ export interface AgentBridgeOffscreenFrameResponse {
   ok: boolean;
   result?: AgentBridgeFramesResult;
   error?: string;
+}
+
+export interface AgentBridgeOffscreenAsrMessage {
+  type: "agent-bridge-offscreen-asr";
+  bvid: string;
+  cid: string;
+}
+
+export interface AgentBridgeOffscreenAsrResponse {
+  ok: boolean;
+  items?: AgentBridgeSubtitleItem[];
+  error?: string;
+  reason?: string;
 }
 
 export interface AgentBridgeSubtitleItem {

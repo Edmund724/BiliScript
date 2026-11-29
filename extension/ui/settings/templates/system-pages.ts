@@ -150,6 +150,20 @@ ${buildShortcutsSubpageHtml()}
           </button>
         </div>
       </section>
+
+      <section class="biliscript-set-group" data-settings-section="agent-token">
+        <div class="biliscript-set-h">握手令牌</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row">
+            <input id="${ids.agentBridgeToken}" class="biliscript-set-input" type="password" spellcheck="false" autocomplete="off" aria-label="本地 Agent 握手令牌" />
+          </div>
+          <div class="biliscript-agent-bridge-address-actions">
+            <button id="${ids.agentBridgeTokenToggleBtn}" type="button" class="biliscript-agent-bridge-secondary">查看</button>
+            <button id="${ids.agentBridgeTokenCopyBtn}" type="button" class="biliscript-agent-bridge-secondary">复制</button>
+            <button id="${ids.agentBridgeTokenResetBtn}" type="button" class="biliscript-agent-bridge-secondary">重置</button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div id="${ids.subpageAdvanced}" class="biliscript-settings-view" hidden>

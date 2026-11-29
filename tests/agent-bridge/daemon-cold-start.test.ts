@@ -3,10 +3,24 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  computeAgentClientProof,
+  computeAgentServerAck,
   connectWebSocket,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
+
+const TEST_AGENT_TOKEN = "c".repeat(64);
+
+function sendAuthenticatedHello(
+  extension: Awaited<ReturnType<typeof connectWebSocket>>,
+  agentToken = TEST_AGENT_TOKEN
+): { nonce: string; expectedAck: string } {
+  const nonce = "1".repeat(64);
+  const clientProof = computeAgentClientProof(agentToken, nonce);
+  extension.sendJSON({ type: "hello", role: "extension", version: 1, nonce, clientProof });
+  return { nonce, expectedAck: computeAgentServerAck(agentToken, nonce) };
+}
 
 const script = resolve("skills/biliscript/scripts/biliscript.mjs");
 
@@ -93,7 +107,7 @@ afterEach(async () => {
 describe("Agent Bridge Daemon 冷启动宽限重连", () => {
   it("冷启动后在宽限窗口内等待扩展延迟接入，接入后立即派发 tabs/subtitles/comments/frame 与 status --wait", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 2000 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 2000 });
     let extension: Awaited<ReturnType<typeof connectWebSocket>> | null = null;
     cleanup = async () => {
       extension?.close();
@@ -130,6 +144,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
       origin: `chrome-extension://${"a".repeat(32)}`
     });
     const received = attachMockExtensionHandler(extension);
+    sendAuthenticatedHello(extension);
 
     const [statusWait, tabs, subtitles, comments, frame] = await Promise.all([
       pendingStatusWait,
@@ -149,7 +164,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
 
   it("超过宽限窗口仍无扩展接入时返回明确错误与指引；宽限过期及断线后不再挂起", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 120 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 120 });
     let extension: Awaited<ReturnType<typeof connectWebSocket>> | null = null;
     cleanup = async () => {
       extension?.close();
@@ -164,6 +179,13 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
       protocol: "biliscript-extension-v1",
       origin: `chrome-extension://${"a".repeat(32)}`
     });
+    const acked = new Promise<void>((resolveAck) => {
+      extension!.onMessage = (message: { type?: string }) => {
+        if (message.type === "hello-ack") resolveAck();
+      };
+    });
+    sendAuthenticatedHello(extension);
+    await acked;
     const disconnected = new Promise<void>((resolveDisconnect) => server.once("extension-disconnected", resolveDisconnect));
     extension.close();
     extension = null;
@@ -191,6 +213,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
       ...process.env,
       BILISCRIPT_BRIDGE_PORT: String(portSuccess),
       BILISCRIPT_BRIDGE_TOKEN_PATH: join(scratch, "token-success"),
+      BILISCRIPT_AGENT_TOKEN: TEST_AGENT_TOKEN,
       BILISCRIPT_BRIDGE_IDLE_MS: "5000",
       BILISCRIPT_BRIDGE_GRACE_MS: "3000"
     };
@@ -198,6 +221,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
     const cliTabsPromise = runCliRaw(["tabs"], envSuccess);
     extension = await connectExtensionWithRetry(portSuccess);
     attachMockExtensionHandler(extension);
+    sendAuthenticatedHello(extension);
     const tabsResult = await cliTabsPromise;
     expect(tabsResult.code).toBe(0);
     expect(tabsResult.json).toMatchObject({
@@ -213,6 +237,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
       ...process.env,
       BILISCRIPT_BRIDGE_PORT: String(portTimeout),
       BILISCRIPT_BRIDGE_TOKEN_PATH: join(scratch, "token-timeout"),
+      BILISCRIPT_AGENT_TOKEN: TEST_AGENT_TOKEN,
       BILISCRIPT_BRIDGE_IDLE_MS: "5000",
       BILISCRIPT_BRIDGE_GRACE_MS: "180"
     };

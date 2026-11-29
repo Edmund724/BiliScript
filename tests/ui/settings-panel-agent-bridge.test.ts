@@ -520,4 +520,87 @@ describe("本地 Agent 设置", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(document.querySelector(".agent-bridge-install-dialog")).toBeNull();
   });
+
+  it("开启本地 Agent 开关时申请 ws://127.0.0.1/* 权限，被拒时回退开关且不落盘", async () => {
+    const { host, sent } = await mountPanel({
+      "request-provider-origins": () => ({ ok: false, error: "用户拒绝授权" })
+    });
+    const toggle = host.querySelector<HTMLInputElement>("#enableAgentBridge")!;
+    expect(toggle.checked).toBe(false);
+
+    toggle.click();
+    await waitForFast(() => {
+      expect(sent).toContainEqual({
+        type: "request-provider-origins",
+        baseUrls: ["ws://127.0.0.1/*"]
+      });
+    });
+    await waitForFast(() => expect(toggle.checked).toBe(false));
+    expect(sent.some((message) => message.type === "save-settings")).toBe(false);
+  });
+
+  it("握手令牌区块支持查看、复制与重置，且重置后同步刷新状态", async () => {
+    const initialToken = "1".repeat(64);
+    const resetToken = "2".repeat(64);
+    const { host, sent } = await mountPanel({
+      "agent-bridge-token-get": () => ({ ok: true, token: initialToken }),
+      "agent-bridge-token-reset": () => ({ ok: true, token: resetToken })
+    });
+
+    const tokenInput = host.querySelector<HTMLInputElement>("#agentBridgeToken")!;
+    const toggleBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenToggleBtn")!;
+    const copyBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenCopyBtn")!;
+    const resetBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenResetBtn")!;
+
+    await waitForFast(() => expect(tokenInput.value).toBe(initialToken));
+    expect(tokenInput.type).toBe("password");
+    expect(toggleBtn.textContent).toBe("查看");
+
+    toggleBtn.click();
+    expect(tokenInput.type).toBe("text");
+    expect(toggleBtn.textContent).toBe("隐藏");
+
+    copyBtn.click();
+    await waitForFast(() => expect(clipboardWrite).toHaveBeenCalledWith(initialToken));
+
+    resetBtn.click();
+    await waitForFast(() => expect(tokenInput.value).toBe(resetToken));
+    expect(sent).toContainEqual({ type: "agent-bridge-token-reset" });
+  });
+
+  it("实时伴看设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
+    let granted = false;
+    const { host, sent } = await mountPanel({
+      "check-provider-origin": () => (granted ? { granted: true, status: "granted" } : { granted: false, status: "denied" }),
+      "request-provider-origins": () => {
+        granted = true;
+        return { ok: true };
+      },
+      "revoke-provider-origin": () => {
+        granted = false;
+        return { origins: ["https://live.bilibili.com/*"], revoked: true };
+      }
+    });
+
+    const statusEl = host.querySelector<HTMLElement>("#liveRoomPermissionStatus")!;
+    const btn = host.querySelector<HTMLButtonElement>("#liveRoomPermissionBtn")!;
+    await waitForFast(() => expect(statusEl.textContent).toBe("未授权"));
+    expect(btn.textContent).toBe("授权直播间");
+
+    btn.click();
+    await waitForFast(() => expect(statusEl.textContent).toBe("已授权"));
+    expect(btn.textContent).toBe("取消授权");
+    expect(sent).toContainEqual({
+      type: "request-provider-origins",
+      baseUrls: ["https://live.bilibili.com/*"]
+    });
+
+    btn.click();
+    await waitForFast(() => expect(statusEl.textContent).toBe("未授权"));
+    expect(btn.textContent).toBe("授权直播间");
+    expect(sent).toContainEqual({
+      type: "revoke-provider-origin",
+      origin: "https://live.bilibili.com/*"
+    });
+  });
 });

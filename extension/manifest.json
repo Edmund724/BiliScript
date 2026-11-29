@@ -21,8 +21,6 @@
   "host_permissions": [
     "https://www.bilibili.com/*",
     "https://www.youtube.com/*",
-    "https://live.bilibili.com/*",
-    "ws://127.0.0.1/*",
     "https://api.bilibili.com/*",
     "https://index-translate.bilibili.com/*",
     "https://*.hdslb.com/*",
@@ -64,12 +62,6 @@
       "js": ["entry/content-resident.iife.js"],
       "run_at": "document_idle",
       "all_frames": false
-    },
-    {
-      "matches": ["https://live.bilibili.com/*"],
-      "js": ["entry/content-resident.iife.js"],
-      "run_at": "document_idle",
-      "all_frames": true
     },
     {
       "matches": ["https://www.youtube.com/*"],

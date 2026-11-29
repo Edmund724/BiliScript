@@ -48,7 +48,7 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
 }
 
 describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
-  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 16 域合并为 29 个常驻域", () => {
+  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 15 域合并为 28 个常驻域", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,
@@ -61,8 +61,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     }
 
     expect(derived.host_permissions).toContain("https://www.youtube.com/*");
-    expect(derived.host_permissions).toHaveLength(29);
-    expect(new Set(derived.host_permissions).size).toBe(29);
+    expect(derived.host_permissions).toHaveLength(28);
+    expect(new Set(derived.host_permissions).size).toBe(28);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set(
         [...chromiumManifest.host_permissions, ...expectedPresetOrigins].filter(
@@ -71,6 +71,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
       )
     );
     expect(derived.host_permissions).not.toContain(LIVE_MATCH_PATTERN);
+    expect(derived.host_permissions).not.toContain("ws://127.0.0.1/*");
   });
 
   it("presets.ts 加载器与 Vitest 直接导入的官方预设完全一致", () => {

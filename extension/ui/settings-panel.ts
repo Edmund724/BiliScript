@@ -30,6 +30,10 @@ import {
   type AgentBridgeSettingsState
 } from "./agent-bridge-settings.js";
 import {
+  bindLiveRoomPermissionSettings,
+  type LiveRoomPermissionSettingsController
+} from "./live-room-permission-settings.js";
+import {
   createProviderSettingsHost,
   type ProviderSettingsHost,
   type ProviderSummarySnapshot
@@ -97,6 +101,7 @@ interface MountedSettingsHost {
   readonly elements: SettingsElements;
   capabilities: SettingsCapabilities;
   agentBridge: AgentBridgeSettingsController | null;
+  liveRoomPermission: LiveRoomPermissionSettingsController | null;
   dataRetention: DataRetentionSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
   providerHost: ProviderSettingsHost | null;
@@ -128,6 +133,9 @@ const navigator = createSettingsNavigator({
     }
     if (view === "advanced") {
       void mounted?.dataRetention?.refreshUsage();
+    }
+    if (view === "live") {
+      void mounted?.liveRoomPermission?.refresh();
     }
   },
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
@@ -247,6 +255,9 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   if (ctx.capabilities.agentAvailable) {
     ctx.agentBridge?.sync(settings);
   }
+  if (ctx.capabilities.liveAvailable) {
+    void ctx.liveRoomPermission?.refresh();
+  }
   syncSummaries(ctx);
 
   await ctx.providerHost?.load(settings);
@@ -311,6 +322,8 @@ function teardownMountedHost(): void {
   prev.unwatchStorageSync = null;
   prev.agentBridge?.dispose();
   prev.agentBridge = null;
+  prev.liveRoomPermission?.dispose();
+  prev.liveRoomPermission = null;
   prev.dataRetention?.dispose();
   prev.dataRetention = null;
   prev.shortcuts?.dispose();
@@ -331,6 +344,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     elements,
     capabilities,
     agentBridge: null,
+    liveRoomPermission: null,
     dataRetention: null,
     shortcuts: null,
     providerHost: null,
@@ -380,6 +394,13 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
           syncSummaries(ctx);
         }
       }
+    );
+  }
+
+  if (capabilities.liveAvailable) {
+    ctx.liveRoomPermission = bindLiveRoomPermissionSettings(
+      elements,
+      (text, isError) => setStatus(elements, text, isError)
     );
   }
 
@@ -487,6 +508,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       elements: collectElements(host),
       capabilities,
       agentBridge: null,
+      liveRoomPermission: null,
       dataRetention: null,
       shortcuts: null,
       providerHost: null,

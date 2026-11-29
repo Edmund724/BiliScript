@@ -244,7 +244,13 @@ function bindScalarFieldEvents(
         syncScalarSideEffects(binding.key, elements);
         deps.syncSummaries();
         void saveSettingField(elements, { [binding.key]: val }, binding.persist).then((ok) => {
-          if (ok) binding.onSaved?.(val, deps.hooks ?? {}, elements);
+          if (ok) {
+            binding.onSaved?.(val, deps.hooks ?? {}, elements);
+          } else if (binding.revertOnPersistError) {
+            el.checked = !val;
+            syncToggleSwitch(el);
+            deps.syncSummaries();
+          }
         });
       });
       break;

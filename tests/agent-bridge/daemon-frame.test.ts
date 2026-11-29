@@ -1,10 +1,35 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FRAME_TIMEOUT_MS,
+  computeAgentClientProof,
   connectWebSocket,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
+
+const TEST_AGENT_TOKEN = "d".repeat(64);
+
+function authenticatePeer(peer: Awaited<ReturnType<typeof connectWebSocket>>): Promise<void> {
+  const nonce = "2".repeat(64);
+  return new Promise((resolve) => {
+    const prev = peer.onMessage;
+    peer.onMessage = (message: { type?: string }) => {
+      if (message?.type === "hello-ack") {
+        peer.onMessage = prev;
+        resolve();
+        return;
+      }
+      prev?.(message);
+    };
+    peer.sendJSON({
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof: computeAgentClientProof(TEST_AGENT_TOKEN, nonce)
+    });
+  });
+}
 
 let cleanup = async () => {};
 
@@ -18,7 +43,7 @@ describe("Agent Bridge Daemon 截帧生命周期", () => {
   it("默认 frameTimeoutMs 为 95_000 毫秒并作用于未显式覆盖的 Daemon", async () => {
     expect(DEFAULT_FRAME_TIMEOUT_MS).toBe(95_000);
     const port = 24000 + Math.floor(Math.random() * 1000);
-    const server = await startDaemon({ port });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN });
     const extension = await connectWebSocket({
       port,
       protocol: "biliscript-extension-v1",
@@ -28,6 +53,7 @@ describe("Agent Bridge Daemon 截帧生命周期", () => {
       extension.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     };
+    await authenticatePeer(extension);
     extension.onMessage = (message: { type?: string; id?: string; command?: string }) => {
       if (message.type !== "request" || message.command !== "frame") return;
       extension.sendJSON({
@@ -54,7 +80,7 @@ describe("Agent Bridge Daemon 截帧生命周期", () => {
 
   it("扩展不回包时超时返回，后续截帧仍可执行", async () => {
     const port = 24000 + Math.floor(Math.random() * 1000);
-    const server = await startDaemon({ port, frameTimeoutMs: 50 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, frameTimeoutMs: 50 });
     const extension = await connectWebSocket({
       port,
       protocol: "biliscript-extension-v1",
@@ -64,6 +90,7 @@ describe("Agent Bridge Daemon 截帧生命周期", () => {
       extension.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     };
+    await authenticatePeer(extension);
     const requests: string[] = [];
     extension.onMessage = (message: { type?: string; id?: string; command?: string }) => {
       if (message.type !== "request" || message.command !== "frame") return;

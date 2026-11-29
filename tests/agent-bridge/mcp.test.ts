@@ -7,12 +7,15 @@ import {
   MCP_SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_PREVIEW_MAX_BYTES,
   MCP_SUBTITLE_RANGE_MAX_BYTES,
+  computeAgentClientProof,
   connectWebSocket,
   expandFrameTargets,
   formatMcpFrameContent,
   formatMcpSubtitlePayload,
   parseTimestampSeconds
 } from "../../skills/biliscript/scripts/biliscript.mjs";
+
+const TEST_MCP_AGENT_TOKEN = "b".repeat(64);
 
 interface ReadablePipe {
   setEncoding(encoding: string): void;
@@ -141,6 +144,7 @@ function makeEnv(port: number, tokenName: string, extra: Record<string, string> 
     ...process.env,
     BILISCRIPT_BRIDGE_PORT: String(port),
     BILISCRIPT_BRIDGE_TOKEN_PATH: join(scratch, tokenName),
+    BILISCRIPT_AGENT_TOKEN: TEST_MCP_AGENT_TOKEN,
     BILISCRIPT_BRIDGE_IDLE_MS: "15000",
     BILISCRIPT_BRIDGE_GRACE_MS: "0",
     ...extra
@@ -382,7 +386,19 @@ describe("MCP stdio 协议栈端到端", () => {
       origin: `chrome-extension://${"b".repeat(32)}`
     });
     openPeers.add(extension);
-    extension.sendJSON({ type: "hello", role: "extension", version: 1 });
+    await new Promise<void>((resolveAck) => {
+      const nonce = "5".repeat(64);
+      extension.onMessage = (message: { type?: string }) => {
+        if (message?.type === "hello-ack") resolveAck();
+      };
+      extension.sendJSON({
+        type: "hello",
+        role: "extension",
+        version: 1,
+        nonce,
+        clientProof: computeAgentClientProof(TEST_MCP_AGENT_TOKEN, nonce)
+      });
+    });
 
     const longItems = buildSubtitleItems(420, 4, "超长视频测试字幕内容用于触发二十四千字节导览阈值以及四十八千字节区间分页游标");
     expect(utf8Bytes(longItems.map((item) => `0:00 ${item.content}`).join("\n"))).toBeGreaterThan(MCP_SUBTITLE_RANGE_MAX_BYTES);

@@ -111,19 +111,21 @@ describe("多站点 Manifest 与多语言文案", () => {
     action: { default_title: string };
   }>("extension/manifest.json");
 
-  it("extension/manifest.json 显式声明桌面与直播权限、经典首帧注入与最小 WAR 暴露面", () => {
+  it("extension/manifest.json 显式声明桌面视频权限、按需剥离直播与本机桥接静态权限及最小 WAR 暴露面", () => {
     expect(manifest.host_permissions).toContain("https://www.bilibili.com/*");
     expect(manifest.host_permissions).toContain("https://www.youtube.com/*");
-    expect(manifest.host_permissions).toContain("https://live.bilibili.com/*");
+    expect(manifest.host_permissions).not.toContain("https://live.bilibili.com/*");
+    expect(manifest.host_permissions).not.toContain("ws://127.0.0.1/*");
     expect(manifest.host_permissions).not.toContain("<all_urls>");
     expect(manifest.host_permissions).not.toContain("https://*/*");
     expect(manifest.host_permissions).not.toContain("https://*.youtube.com/*");
 
+    expect(manifest.content_scripts).toHaveLength(2);
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/watch*");
     expect(manifest.content_scripts[0]?.js).toEqual(["entry/content-resident.iife.js"]);
-    expect(manifest.content_scripts[1]?.matches).toEqual(["https://live.bilibili.com/*"]);
-    expect(manifest.content_scripts[1]?.js).toEqual(["entry/content-resident.iife.js"]);
-    expect(manifest.content_scripts[1]?.all_frames).toBe(true);
+    expect(
+      manifest.content_scripts.some((entry) => entry.matches.includes("https://live.bilibili.com/*"))
+    ).toBe(false);
 
     expect(manifest.web_accessible_resources).toEqual([
       {
@@ -195,8 +197,10 @@ describe("常驻内容包瘦身与 45 KB 预算", () => {
 
     expect(backgroundBytes).toBeLessThanOrEqual(300 * 1024);
     expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").includes("extension/youtube/"))).toBe(false);
+    expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").endsWith("extension/asr/pipeline.ts"))).toBe(false);
     expect(bodyText).not.toContain("youtube/gateway");
     expect(forbiddenBlock).toContain("youtube\\/");
+    expect(forbiddenBlock).toContain("asr\\/pipeline\\.ts");
   });
 
   it("g-subtitle 独立分组就绪且双端 ZIP/运行时/常驻预算配置一致", () => {

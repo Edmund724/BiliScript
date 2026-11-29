@@ -90,6 +90,17 @@ export function buildProvidersPagesHtml(): string {
         </div>
         <p id="${ids.liveVoiceFallbackHint}" class="biliscript-set-hint" hidden></p>
       </section>
+
+      <section class="biliscript-set-group" data-settings-section="live-room">
+        <div class="biliscript-set-h">B 站直播间</div>
+        <div class="biliscript-set-card">
+          <div class="biliscript-set-row">
+            <span class="biliscript-set-label">直播间权限</span>
+            <span id="${ids.liveRoomPermissionStatus}" class="biliscript-entry-summary-text">未授权</span>
+            <button id="${ids.liveRoomPermissionBtn}" type="button" class="add-property-btn">授权直播间</button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div id="${ids.subpageAsr}" class="biliscript-settings-view" hidden>

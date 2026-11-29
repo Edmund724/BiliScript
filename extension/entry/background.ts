@@ -34,7 +34,16 @@ import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "../shared/logging.js";
 import { createAgentBridge, testAgentBridgeConnection } from "../agent-bridge/background.js";
-import { AGENT_BRIDGE_ALARM } from "../agent-bridge/protocol.js";
+import {
+  getOrCreateAgentBridgeToken,
+  regenerateAgentBridgeToken,
+  setAgentBridgeToken
+} from "../agent-bridge/auth.js";
+import { AGENT_BRIDGE_ALARM, AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/protocol.js";
+import {
+  attachLiveRoomPermissionListeners,
+  syncLiveRoomContentScriptRegistration
+} from "../live/live-room-script-registration.js";
 import {
   aiProviderStore
 } from "../core/ai-provider-store.js";
@@ -177,6 +186,35 @@ function handleAgentBridgeConnect(_message: Msg<"agent-bridge-connect">, _sender
 function handleAgentBridgeTest(message: Msg<"agent-bridge-test">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-test">): void {
   withOkResponse(
     (async () => ({ ok: true, connected: await testAgentBridgeConnection(message.url) }))(),
+    sendResponse
+  );
+}
+
+function handleAgentBridgeTokenGet(_message: Msg<"agent-bridge-token-get">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-get">): void {
+  withOkResponse(
+    (async () => ({ ok: true, token: await getOrCreateAgentBridgeToken() }))(),
+    sendResponse
+  );
+}
+
+function handleAgentBridgeTokenReset(_message: Msg<"agent-bridge-token-reset">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-reset">): void {
+  withOkResponse(
+    (async () => {
+      const token = await regenerateAgentBridgeToken();
+      await agentBridge.sync();
+      return { ok: true, token };
+    })(),
+    sendResponse
+  );
+}
+
+function handleAgentBridgeTokenSet(message: Msg<"agent-bridge-token-set">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-set">): void {
+  withOkResponse(
+    (async () => {
+      const token = await setAgentBridgeToken(message.token);
+      await agentBridge.sync();
+      return { ok: true, token };
+    })(),
     sendResponse
   );
 }
@@ -532,6 +570,9 @@ const messageHandlerTable = {
   "agent-bridge-status": handleAgentBridgeStatus,
   "agent-bridge-connect": handleAgentBridgeConnect,
   "agent-bridge-test": handleAgentBridgeTest,
+  "agent-bridge-token-get": handleAgentBridgeTokenGet,
+  "agent-bridge-token-reset": handleAgentBridgeTokenReset,
+  "agent-bridge-token-set": handleAgentBridgeTokenSet,
   "request-provider-origins": hostPermissionHandlers.requestProviderOrigins,
   "check-provider-origin": hostPermissionHandlers.checkProviderOrigin,
   "revoke-provider-origin": hostPermissionHandlers.revokeProviderOrigin,
@@ -594,6 +635,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       await reapAllBiliMediaSessionRules();
       await clearMossLiveWsAuthRule();
       await ensureIndexTranslateSessionRule();
+      await syncLiveRoomContentScriptRegistration();
     },
     initializeSettingsStorage,
     autoActivateSearchPresets,
@@ -719,10 +761,17 @@ const syncVideoCacheQuotaFromSettings = (): void => {
     .catch(() => {});
 };
 
-watchStorageKeys(() => void agentBridge.sync(), { sync: ["enableAgentBridge", "agentBridgeUrl"] });
+watchStorageKeys(
+  () => void agentBridge.sync(),
+  { sync: ["enableAgentBridge", "agentBridgeUrl"], local: [AGENT_BRIDGE_TOKEN_STORAGE_KEY] }
+);
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
+attachLiveRoomPermissionListeners(() => {
+  void agentBridge.sync();
+});
 chrome.runtime.onStartup.addListener(() => {
   void agentBridge.sync();
+  void syncLiveRoomContentScriptRegistration();
   syncVideoCacheQuotaFromSettings();
   void ensureIndexTranslateSessionRule().catch((error) => {
     logWarn("[BILISCRIPT] ensureIndexTranslateSessionRule onStartup failed", error);
@@ -735,6 +784,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AGENT_BRIDGE_ALARM) void agentBridge.sync();
 });
 void agentBridge.sync();
+void syncLiveRoomContentScriptRegistration();
 syncVideoCacheQuotaFromSettings();
 void migrateLegacyLocalStorageToIdb().catch((error) => {
   logWarn("[BILISCRIPT] legacy storage migration on cold start failed", error);

@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_PORT = 18492;
 const HOST = "127.0.0.1";
 const EXTENSION_PROTOCOL = "biliscript-extension-v1";
+const AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
+const EXTENSION_HANDSHAKE_TIMEOUT_MS = 5000;
 const CLI_PROTOCOL_PREFIX = "biliscript-cli-v1.";
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 export const SUBTITLE_INLINE_MAX_BYTES = 12 * 1024;
@@ -70,6 +72,45 @@ function tokensEqual(left, right) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function agentTokenPath() {
+  return process.env.BILISCRIPT_AGENT_TOKEN_PATH || path.join(homedir(), ".biliscript", "agent-token");
+}
+
+export function computeAgentClientProof(agentToken, nonce) {
+  return createHmac("sha256", agentToken).update(`${AGENT_CLIENT_PROOF_PREFIX}${nonce}`).digest("hex");
+}
+
+export function computeAgentServerAck(agentToken, nonce) {
+  return createHmac("sha256", agentToken).update(nonce).digest("hex");
+}
+
+export function ensureAgentToken({ quiet = false } = {}) {
+  const envToken = String(process.env.BILISCRIPT_AGENT_TOKEN || "").trim();
+  if (envToken) return envToken;
+  const file = agentTokenPath();
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  let created = false;
+  try {
+    const fd = openSync(file, "wx", 0o600);
+    try {
+      writeFileSync(fd, `${randomBytes(32).toString("hex")}\n`, "utf8");
+      created = true;
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const token = readFileSync(file, "utf8").trim();
+  if (!token) throw new Error("本机 Agent 握手令牌文件为空，请删除后重试");
+  if (created && !quiet) {
+    process.stderr.write(
+      `[biliscript] 已自动生成本机 Agent 握手令牌并保存至 ${file}（权限 0600）。请将该令牌填入扩展的「设置 → 本地 Agent → 握手令牌」或通过 BILISCRIPT_AGENT_TOKEN 指定。\n`
+    );
+  }
+  return token;
 }
 
 function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
@@ -402,6 +443,7 @@ function isNoActiveVideoTabError(error) {
 export async function startDaemon({
   port = configuredPort(),
   token = ensureToken(port),
+  agentToken = ensureAgentToken(),
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
   extensionGraceMs = configuredGraceMs()
 } = {}) {
@@ -726,19 +768,53 @@ export async function startDaemon({
     const peer = new WebSocketPeer(socket, { initialData: head });
 
     if (role.role === "extension") {
-      hasSeenExtension = true;
-      graceExpired = true;
-      if (graceTimer) {
-        clearTimeout(graceTimer);
-        graceTimer = null;
-      }
       const session = {
         peer,
+        authenticated: false,
         rawToPublic: new Map(),
         pending: new Map()
       };
-      extensions.add(session);
+      const handshakeTimer = setTimeout(() => {
+        if (!session.authenticated) peer.close();
+      }, EXTENSION_HANDSHAKE_TIMEOUT_MS);
+      handshakeTimer.unref?.();
+
       peer.onMessage = (message) => {
+        if (!session.authenticated) {
+          if (
+            message?.type !== "hello" ||
+            message.role !== "extension" ||
+            typeof message.nonce !== "string" ||
+            message.nonce.length < 16 ||
+            typeof message.clientProof !== "string"
+          ) {
+            clearTimeout(handshakeTimer);
+            peer.close();
+            return;
+          }
+          const expectedProof = computeAgentClientProof(agentToken, message.nonce);
+          if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
+            clearTimeout(handshakeTimer);
+            peer.close();
+            return;
+          }
+          clearTimeout(handshakeTimer);
+          session.authenticated = true;
+          hasSeenExtension = true;
+          graceExpired = true;
+          if (graceTimer) {
+            clearTimeout(graceTimer);
+            graceTimer = null;
+          }
+          peer.sendJSON({
+            type: "hello-ack",
+            nonce: message.nonce,
+            hmac: computeAgentServerAck(agentToken, message.nonce)
+          });
+          extensions.add(session);
+          flushWaitingRequests();
+          return;
+        }
         if (message?.type !== "response" || typeof message.id !== "string") return;
         const pending = session.pending.get(message.id);
         if (!pending) return;
@@ -752,6 +828,7 @@ export async function startDaemon({
         }
       };
       peer.onClose = () => {
+        clearTimeout(handshakeTimer);
         if (!extensions.has(session)) return;
         extensions.delete(session);
         for (const [publicTabId, entry] of tabRoutes) {
@@ -768,7 +845,6 @@ export async function startDaemon({
         }
         server.emit("extension-disconnected", { remaining: extensions.size });
       };
-      flushWaitingRequests();
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
       return;
     }

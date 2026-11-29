@@ -249,9 +249,21 @@ declare namespace chrome {
   }
 
   namespace permissions {
-    function contains(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
-    function request(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
-    function remove(permissions: { origins?: string[]; permissions?: string[] }): Promise<boolean>;
+    interface Permissions {
+      origins?: string[];
+      permissions?: string[];
+    }
+
+    interface PermissionsEvent {
+      addListener(listener: (permissions: Permissions) => void): void;
+      removeListener(listener: (permissions: Permissions) => void): void;
+    }
+
+    function contains(permissions: Permissions): Promise<boolean>;
+    function request(permissions: Permissions): Promise<boolean>;
+    function remove(permissions: Permissions): Promise<boolean>;
+    const onAdded: PermissionsEvent;
+    const onRemoved: PermissionsEvent;
   }
 
   namespace downloads {
@@ -278,6 +290,22 @@ declare namespace chrome {
       result?: unknown;
     }
 
+    interface RegisteredContentScript {
+      id: string;
+      matches?: string[];
+      excludeMatches?: string[];
+      css?: string[];
+      js?: string[];
+      allFrames?: boolean;
+      persistAcrossSessions?: boolean;
+      runAt?: "document_start" | "document_end" | "document_idle";
+      world?: ExecutionWorld;
+    }
+
+    interface ContentScriptFilter {
+      ids?: string[];
+    }
+
     function executeScript(injection: {
       target: InjectionTarget;
       files: string[];
@@ -296,6 +324,10 @@ declare namespace chrome {
     }): Promise<InjectionResult[]>;
     function insertCSS(injection: { target: InjectionTarget; files: string[] }): Promise<void>;
     function removeCSS(injection: { target: InjectionTarget; files: string[] }): Promise<void>;
+    function getRegisteredContentScripts(filter?: ContentScriptFilter): Promise<RegisteredContentScript[]>;
+    function registerContentScripts(scripts: RegisteredContentScript[]): Promise<void>;
+    function updateContentScripts(scripts: RegisteredContentScript[]): Promise<void>;
+    function unregisterContentScripts(filter?: ContentScriptFilter): Promise<void>;
   }
 
   namespace offscreen {

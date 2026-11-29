@@ -12,9 +12,7 @@ import {
 } from "../bilibili/video-api.js";
 import { fetchHotCommentsJson } from "../bilibili/hot-comments.js";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
-import { acquireBiliMediaSessionRule, releaseBiliMediaSessionRule } from "../core/offscreen-host.js";
-import { runAsrPipeline } from "../asr/pipeline.js";
-import { createOffscreenChunkHost } from "../asr/offscreen-bridge.page.js";
+import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
@@ -33,6 +31,7 @@ import type {
   AgentBridgeCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFetchResult,
+  AgentBridgeOffscreenAsrResponse,
   AgentBridgeSubtitle,
   AgentBridgeSubtitleItem,
   AgentBridgeSubtitlesResult,
@@ -73,28 +72,50 @@ export interface AgentBridgeVideoServiceDeps {
   transcribe?: (bvid: string, cid: string) => Promise<AgentBridgeSubtitleItem[]>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrResponse | undefined {
+  if (!isRecord(raw) || typeof raw.ok !== "boolean") {
+    return undefined;
+  }
+  const items = Array.isArray(raw.items)
+    ? raw.items
+        .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.content === "string")
+        .map((item) => ({
+          from: Number(item.from) || 0,
+          to: Number(item.to) || Number(item.from) || 0,
+          content: String(item.content)
+        }))
+    : undefined;
+  return {
+    ok: raw.ok,
+    ...(items ? { items } : {}),
+    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
+    ...(typeof raw.reason === "string" ? { reason: raw.reason } : {})
+  };
+}
+
 async function defaultTranscribe(bvid: string, cid: string): Promise<AgentBridgeSubtitleItem[]> {
-  return runAsrPipeline({
-    bvid,
-    cid,
-    sourceTransport: bgFetchJson,
-    chunkHost: createOffscreenChunkHost({
-      prepare: async () => {
-        try {
-          return { ok: true, ruleId: await acquireBiliMediaSessionRule("audio-xhr", "o") };
-        } catch (error) {
-          return { ok: false, error: getErrorMessage(error) };
-        }
-      },
-      cleanup: async (ruleId: number) => {
-        try {
-          await releaseBiliMediaSessionRule(ruleId, "o");
-          return { ok: true };
-        } catch (error) {
-          return { ok: false, error: getErrorMessage(error) };
-        }
+  return withBiliMediaSessionRule("audio-xhr", async () => {
+    const response = parseOffscreenAsrResponse(
+      await chrome.runtime.sendMessage({
+        type: "agent-bridge-offscreen-asr",
+        bvid,
+        cid
+      })
+    );
+    if (!response?.ok || !response.items) {
+      const error: Error & { reason?: string } = new Error(
+        response?.error || "Offscreen 文档未完成语音转写"
+      );
+      if (response?.reason) {
+        error.reason = response.reason;
       }
-    })
+      throw error;
+    }
+    return response.items;
   });
 }
 

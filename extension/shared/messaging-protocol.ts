@@ -135,6 +135,12 @@ export type AgentBridgeTestMessage = { type: "agent-bridge-test"; url?: unknown 
 export type AgentBridgeTestResponse =
   | { ok: true; connected: boolean }
   | { ok: false; error?: string };
+export type AgentBridgeTokenGetMessage = { type: "agent-bridge-token-get" };
+export type AgentBridgeTokenResetMessage = { type: "agent-bridge-token-reset" };
+export type AgentBridgeTokenSetMessage = { type: "agent-bridge-token-set"; token?: string };
+export type AgentBridgeTokenResponse =
+  | { ok: true; token: string }
+  | { ok: false; error?: string };
 export type RequestProviderOriginsMessage = {
   type: "request-provider-origins";
   baseUrls?: unknown;
@@ -820,6 +826,9 @@ export type BackgroundMessage =
   | AgentBridgeStatusMessage
   | AgentBridgeConnectMessage
   | AgentBridgeTestMessage
+  | AgentBridgeTokenGetMessage
+  | AgentBridgeTokenResetMessage
+  | AgentBridgeTokenSetMessage
   | RequestProviderOriginsMessage
   | CheckProviderOriginMessage
   | RevokeProviderOriginMessage
@@ -1117,6 +1126,16 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "agent-bridge-test": registerBackgroundMessage<AgentBridgeTestMessage, AgentBridgeTestResponse>({
     reply: "async",
     shape: hasOptUrl
+  }),
+  "agent-bridge-token-get": registerBackgroundMessage<AgentBridgeTokenGetMessage, AgentBridgeTokenResponse>({
+    reply: "async"
+  }),
+  "agent-bridge-token-reset": registerBackgroundMessage<AgentBridgeTokenResetMessage, AgentBridgeTokenResponse>({
+    reply: "async"
+  }),
+  "agent-bridge-token-set": registerBackgroundMessage<AgentBridgeTokenSetMessage, AgentBridgeTokenResponse>({
+    reply: "async",
+    shape: (message) => isOptStr(message.token)
   }),
   "request-provider-origins": registerBackgroundMessage<
     RequestProviderOriginsMessage,

@@ -1,10 +1,35 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseAgentBridgeUrl } from "../../extension/core/validators.js";
 import {
+  computeAgentClientProof,
   connectWebSocket,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
+
+const TEST_AGENT_TOKEN = "e".repeat(64);
+
+function authenticateExtension(peer: Peer): Promise<void> {
+  const nonce = "3".repeat(64);
+  return new Promise((resolve) => {
+    const prev = peer.onMessage;
+    peer.onMessage = (message: { type?: string }) => {
+      if (message?.type === "hello-ack") {
+        peer.onMessage = prev;
+        resolve();
+        return;
+      }
+      prev?.(message);
+    };
+    peer.sendJSON({
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof: computeAgentClientProof(TEST_AGENT_TOKEN, nonce)
+    });
+  });
+}
 
 type Peer = Awaited<ReturnType<typeof connectWebSocket>>;
 
@@ -130,7 +155,7 @@ afterEach(async () => {
 describe("回环地址归一与多浏览器实例共存", () => {
   it("localhost 与 [::1] 归一至 127.0.0.1 后可真实连通本地 Daemon", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 500 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 500 });
     const sockets: Peer[] = [];
     cleanup = async () => {
       for (const socket of sockets) socket.close();
@@ -148,6 +173,7 @@ describe("回环地址归一与多浏览器实例共存", () => {
       origin: `chrome-extension://${"a".repeat(32)}`
     });
     sockets.push(extLocalhost);
+    await authenticateExtension(extLocalhost);
     attachExtensionMock(extLocalhost, {
       tabs: [{
         tabId: 11,
@@ -172,10 +198,11 @@ describe("回环地址归一与多浏览器实例共存", () => {
 
   it("双扩展实例并发接入不互踢，tabs 聚合并生成不冲突的路由 tabId，精准路由 --tab / --bvid / 当前活动视频", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 500 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 500 });
     const origin = `chrome-extension://${"c".repeat(32)}`;
     const ext1 = await connectWebSocket({ port, protocol: "biliscript-extension-v1", origin });
     const ext2 = await connectWebSocket({ port, protocol: "biliscript-extension-v1", origin });
+    await Promise.all([authenticateExtension(ext1), authenticateExtension(ext2)]);
     cleanup = async () => {
       ext1.close();
       ext2.close();
@@ -297,7 +324,7 @@ describe("回环地址归一与多浏览器实例共存", () => {
 
   it("未标记 active 字段时，默认目标遇到无活动视频的实例会自动回退到另一个在线实例", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 500 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 500 });
     const ext1 = await connectWebSocket({
       port,
       protocol: "biliscript-extension-v1",
@@ -314,6 +341,7 @@ describe("回环地址归一与多浏览器实例共存", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     };
 
+    await Promise.all([authenticateExtension(ext1), authenticateExtension(ext2)]);
     attachExtensionMock(ext1, {
       tabs: [{
         tabId: 10,
@@ -349,7 +377,7 @@ describe("回环地址归一与多浏览器实例共存", () => {
 
   it("任一扩展实例断开（含 tabs 期间断开）不影响其余在线实例，且已失效标签页不误路由", async () => {
     const port = randomPort();
-    const server = await startDaemon({ port, extensionGraceMs: 500 });
+    const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 500 });
     const ext1 = await connectWebSocket({
       port,
       protocol: "biliscript-extension-v1",
@@ -366,6 +394,7 @@ describe("回环地址归一与多浏览器实例共存", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     };
 
+    await Promise.all([authenticateExtension(ext1), authenticateExtension(ext2)]);
     attachExtensionMock(ext1, {
       subtitleText: "实例一",
       tabs: [{

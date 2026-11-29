@@ -7,7 +7,10 @@ import {
   MAX_CLI_FRAMES,
   SUBTITLE_INLINE_MAX_BYTES,
   applySubtitleSpillover,
+  computeAgentClientProof,
+  computeAgentServerAck,
   connectWebSocket,
+  ensureAgentToken,
   expandFrameTargets,
   formatSubtitleClock
 } from "../../skills/biliscript/scripts/biliscript.mjs";
@@ -18,12 +21,46 @@ const port = 21000 + Math.floor(Math.random() * 1000);
 mkdirSync(join(process.cwd(), ".scratch"), { recursive: true });
 const scratch = mkdtempSync(join(process.cwd(), ".scratch", "agent-bridge-test-"));
 const script = resolve("skills/biliscript/scripts/biliscript.mjs");
+const TEST_AGENT_TOKEN = "a".repeat(64);
 const env = {
   ...process.env,
   BILISCRIPT_BRIDGE_PORT: String(port),
   BILISCRIPT_BRIDGE_TOKEN_PATH: join(scratch, "token"),
+  BILISCRIPT_AGENT_TOKEN: TEST_AGENT_TOKEN,
   BILISCRIPT_BRIDGE_IDLE_MS: "10000"
 };
+
+function authenticateExtensionPeer(
+  peer: Awaited<ReturnType<typeof connectWebSocket>>,
+  agentToken = TEST_AGENT_TOKEN
+): Promise<{ type: string; nonce: string; hmac: string }> {
+  const nonce = "4".repeat(64);
+  return new Promise((resolve, reject) => {
+    const prevMessage = peer.onMessage;
+    const prevClose = peer.onClose;
+    peer.onMessage = (message: { type?: string; nonce?: string; hmac?: string }) => {
+      if (message?.type === "hello-ack") {
+        peer.onMessage = prevMessage;
+        peer.onClose = prevClose;
+        resolve(message as { type: string; nonce: string; hmac: string });
+        return;
+      }
+      prevMessage?.(message);
+    };
+    peer.onClose = () => {
+      peer.onMessage = prevMessage;
+      peer.onClose = prevClose;
+      reject(new Error("握手被拒绝"));
+    };
+    peer.sendJSON({
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof: computeAgentClientProof(agentToken, nonce)
+    });
+  });
+}
 let daemonPid = 0;
 let extension: Awaited<ReturnType<typeof connectWebSocket>> | null = null;
 const extensionRequests: Array<{ command?: string; options?: unknown }> = [];
@@ -97,7 +134,8 @@ describe("桌面 Agent CLI 端到端", () => {
       protocol: "biliscript-extension-v1",
       origin: `chrome-extension://${"a".repeat(32)}`
     });
-    extension.sendJSON({ type: "hello", role: "extension", version: 1 });
+    const ack = await authenticateExtensionPeer(extension);
+    expect(ack.hmac).toBe(computeAgentServerAck(TEST_AGENT_TOKEN, ack.nonce));
     extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: unknown }) => {
       if (message.type !== "request") return;
       extensionRequests.push(message);
@@ -636,11 +674,23 @@ describe("桌面 Agent CLI 端到端", () => {
       origin: "moz-extension://550e8400-e29b-41d4-a716-446655440000"
     });
     try {
-      firefoxPeer.sendJSON({ type: "hello", role: "extension", version: 1 });
+      const ack = await authenticateExtensionPeer(firefoxPeer);
+      expect(ack.hmac).toBe(computeAgentServerAck(TEST_AGENT_TOKEN, ack.nonce));
       const status = await runCli("status");
       expect(status).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true });
     } finally {
       firefoxPeer.close();
+    }
+
+    const badTokenPeer = await connectWebSocket({
+      port,
+      protocol: "biliscript-extension-v1",
+      origin: `chrome-extension://${"z".repeat(32)}`
+    });
+    try {
+      await expect(authenticateExtensionPeer(badTokenPeer, "9".repeat(64))).rejects.toThrow("握手被拒绝");
+    } finally {
+      badTokenPeer.close();
     }
 
     await expect(connectWebSocket({
@@ -679,6 +729,7 @@ describe("桌面 Agent CLI 端到端", () => {
       ...process.env,
       BILISCRIPT_BRIDGE_PORT: String(idlePort),
       BILISCRIPT_BRIDGE_TOKEN_PATH: join(scratch, "idle-token"),
+      BILISCRIPT_AGENT_TOKEN: TEST_AGENT_TOKEN,
       BILISCRIPT_BRIDGE_IDLE_MS: "200"
     };
     const status = await runCli("status", [], idleEnv);
@@ -695,6 +746,26 @@ describe("桌面 Agent CLI 端到端", () => {
       try {
         process.kill(idleDaemonPid);
       } catch {}
+    }
+  });
+
+  it("未配置 BILISCRIPT_AGENT_TOKEN 时自动生成 32 字节 hex 令牌并复用", () => {
+    const prevEnvToken = process.env.BILISCRIPT_AGENT_TOKEN;
+    const prevTokenPath = process.env.BILISCRIPT_AGENT_TOKEN_PATH;
+    const generatedPath = join(scratch, "auto-agent-token");
+    delete process.env.BILISCRIPT_AGENT_TOKEN;
+    process.env.BILISCRIPT_AGENT_TOKEN_PATH = generatedPath;
+    try {
+      const first = ensureAgentToken({ quiet: true });
+      const second = ensureAgentToken({ quiet: true });
+      expect(first).toMatch(/^[a-f0-9]{64}$/);
+      expect(second).toBe(first);
+      expect(readFileSync(generatedPath, "utf8").trim()).toBe(first);
+    } finally {
+      if (prevEnvToken === undefined) delete process.env.BILISCRIPT_AGENT_TOKEN;
+      else process.env.BILISCRIPT_AGENT_TOKEN = prevEnvToken;
+      if (prevTokenPath === undefined) delete process.env.BILISCRIPT_AGENT_TOKEN_PATH;
+      else process.env.BILISCRIPT_AGENT_TOKEN_PATH = prevTokenPath;
     }
   });
 });

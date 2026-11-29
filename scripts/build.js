@@ -429,6 +429,7 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)ai\/l1-directory\.ts$/,
   /(^|\/)subtitle\/store-client\.ts$/,
   /(^|\/)subtitle\/selection\.ts$/,
+  /(^|\/)asr\/pipeline\.ts$/,
   /(^|\/)youtube\//,
 ];
 const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [

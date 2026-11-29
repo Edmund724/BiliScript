@@ -1,0 +1,184 @@
+import { logWarn } from "../shared/logging.js";
+import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+
+export const LIVE_ROOM_ORIGIN_PATTERN = "https://live.bilibili.com/*" as const;
+export const LIVE_ROOM_SCRIPT_ID = "biliscript-live-room" as const;
+
+export const LIVE_ROOM_CONTENT_SCRIPT: chrome.scripting.RegisteredContentScript = {
+  id: LIVE_ROOM_SCRIPT_ID,
+  matches: [LIVE_ROOM_ORIGIN_PATTERN],
+  js: ["entry/content-resident.iife.js"],
+  runAt: "document_idle",
+  allFrames: true,
+  persistAcrossSessions: true
+};
+
+export interface LiveRoomScriptRegistrationDeps {
+  supportsLive?: () => boolean;
+  permissions?: {
+    contains?: (query: { origins: string[] }) => Promise<boolean>;
+    onAdded?: {
+      addListener: (listener: (permissions: chrome.permissions.Permissions) => void) => void;
+    };
+    onRemoved?: {
+      addListener: (listener: (permissions: chrome.permissions.Permissions) => void) => void;
+    };
+  };
+  scripting?: {
+    getRegisteredContentScripts?: (filter?: { ids?: string[] }) => Promise<Array<{ id: string }>>;
+    registerContentScripts?: (scripts: chrome.scripting.RegisteredContentScript[]) => Promise<void>;
+    updateContentScripts?: (scripts: chrome.scripting.RegisteredContentScript[]) => Promise<void>;
+    unregisterContentScripts?: (filter?: { ids?: string[] }) => Promise<void>;
+  };
+  logWarn?: (message: string, detail?: unknown) => void;
+}
+
+export interface LiveRoomScriptSyncResult {
+  supported: boolean;
+  granted: boolean;
+  registered: boolean;
+}
+
+function defaultPermissionsApi(): LiveRoomScriptRegistrationDeps["permissions"] {
+  return typeof chrome !== "undefined" ? chrome.permissions : undefined;
+}
+
+function defaultScriptingApi(): LiveRoomScriptRegistrationDeps["scripting"] {
+  return typeof chrome !== "undefined" ? chrome.scripting : undefined;
+}
+
+function isDuplicateScriptError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /duplicate script id|already registered/i.test(message);
+}
+
+function isMissingScriptError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /nonexistent script id|not found|does not exist/i.test(message);
+}
+
+export function createLiveRoomScriptRegistrar(deps: LiveRoomScriptRegistrationDeps = {}) {
+  const isSupported = deps.supportsLive ?? supportsLiveCompanion;
+  const warn = deps.logWarn ?? logWarn;
+  let pendingSync: Promise<LiveRoomScriptSyncResult> | null = null;
+  let resyncRequested = false;
+
+  async function syncOnce(): Promise<LiveRoomScriptSyncResult> {
+    if (!isSupported()) {
+      return { supported: false, granted: false, registered: false };
+    }
+    const permissions = deps.permissions ?? defaultPermissionsApi();
+    const scripting = deps.scripting ?? defaultScriptingApi();
+    if (typeof permissions?.contains !== "function" || typeof scripting?.registerContentScripts !== "function") {
+      return { supported: true, granted: false, registered: false };
+    }
+
+    let granted = false;
+    try {
+      granted = Boolean(await permissions.contains({ origins: [LIVE_ROOM_ORIGIN_PATTERN] }));
+    } catch (error) {
+      warn("[BILISCRIPT] live room permission check failed", error);
+      return { supported: true, granted: false, registered: false };
+    }
+
+    let existingIds: string[] = [];
+    if (typeof scripting.getRegisteredContentScripts === "function") {
+      try {
+        const existing = await scripting.getRegisteredContentScripts({ ids: [LIVE_ROOM_SCRIPT_ID] });
+        existingIds = Array.isArray(existing) ? existing.map((item) => item.id) : [];
+      } catch (error) {
+        warn("[BILISCRIPT] getRegisteredContentScripts for live room failed", error);
+      }
+    }
+    const alreadyRegistered = existingIds.includes(LIVE_ROOM_SCRIPT_ID);
+
+    if (granted) {
+      if (alreadyRegistered) {
+        if (typeof scripting.updateContentScripts === "function") {
+          try {
+            await scripting.updateContentScripts([{ ...LIVE_ROOM_CONTENT_SCRIPT }]);
+          } catch (error) {
+            warn("[BILISCRIPT] updateContentScripts for live room failed", error);
+          }
+        }
+        return { supported: true, granted: true, registered: true };
+      }
+      try {
+        await scripting.registerContentScripts([{ ...LIVE_ROOM_CONTENT_SCRIPT }]);
+        return { supported: true, granted: true, registered: true };
+      } catch (error) {
+        if (isDuplicateScriptError(error)) {
+          if (typeof scripting.updateContentScripts === "function") {
+            try {
+              await scripting.updateContentScripts([{ ...LIVE_ROOM_CONTENT_SCRIPT }]);
+            } catch {
+            }
+          }
+          return { supported: true, granted: true, registered: true };
+        }
+        warn("[BILISCRIPT] registerContentScripts for live room failed", error);
+        return { supported: true, granted: true, registered: false };
+      }
+    }
+
+    if (
+      (alreadyRegistered || typeof scripting.getRegisteredContentScripts !== "function") &&
+      typeof scripting.unregisterContentScripts === "function"
+    ) {
+      try {
+        await scripting.unregisterContentScripts({ ids: [LIVE_ROOM_SCRIPT_ID] });
+      } catch (error) {
+        if (!isMissingScriptError(error)) {
+          warn("[BILISCRIPT] unregisterContentScripts for live room failed", error);
+        }
+      }
+    }
+    return { supported: true, granted: false, registered: false };
+  }
+
+  function sync(): Promise<LiveRoomScriptSyncResult> {
+    if (pendingSync) {
+      resyncRequested = true;
+      return pendingSync;
+    }
+    pendingSync = (async () => {
+      let lastResult = await syncOnce();
+      while (resyncRequested) {
+        resyncRequested = false;
+        lastResult = await syncOnce();
+      }
+      return lastResult;
+    })().finally(() => {
+      pendingSync = null;
+    });
+    return pendingSync;
+  }
+
+  function attachPermissionListeners(onChanged?: () => void): void {
+    const permissions = deps.permissions ?? defaultPermissionsApi();
+    const handlePermissionsChange = (changed: chrome.permissions.Permissions | undefined) => {
+      if (!changed?.origins || changed.origins.length === 0) {
+        return;
+      }
+      void sync();
+      onChanged?.();
+    };
+    permissions?.onAdded?.addListener?.(handlePermissionsChange);
+    permissions?.onRemoved?.addListener?.(handlePermissionsChange);
+  }
+
+  return {
+    sync,
+    attachPermissionListeners
+  };
+}
+
+const defaultLiveRoomScriptRegistrar = createLiveRoomScriptRegistrar();
+
+export function syncLiveRoomContentScriptRegistration(): Promise<LiveRoomScriptSyncResult> {
+  return defaultLiveRoomScriptRegistrar.sync();
+}
+
+export function attachLiveRoomPermissionListeners(onChanged?: () => void): void {
+  defaultLiveRoomScriptRegistrar.attachPermissionListeners(onChanged);
+}

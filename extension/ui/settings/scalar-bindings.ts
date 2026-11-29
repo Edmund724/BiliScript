@@ -1,7 +1,10 @@
+import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../../agent-bridge/protocol.js";
 import { DEFAULT_SETTINGS, type DetachedWindowMode, type KnownSettingKey, type KnownSettings, type Settings } from "../../core/defaults.js";
+import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "../../core/settings-store.js";
 import { state } from "../../core/state.js";
 import { normalizeReaderTheme } from "../../core/validators.js";
+import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   applyLiveAudioSettings,
   persistLiveAudioSettings,
@@ -43,6 +46,16 @@ export const persistLiveAudioField: ScalarFieldPersist = (patch) =>
 
 export const persistChatDisplayField: ScalarFieldPersist = (patch) =>
   persistChatDisplaySettings(patch as ChatDisplaySettingsPatch);
+
+export const persistAgentBridgeEnabledField: ScalarFieldPersist = async (patch) => {
+  if (patch.enableAgentBridge === true) {
+    const permission = await requestProviderOriginsViaBackground([AGENT_BRIDGE_ORIGIN_PATTERN]);
+    if (!permission.ok) {
+      return { ok: false, error: permission.error || "未授权本机连接权限" };
+    }
+  }
+  return sendRuntimeMessage({ type: "save-settings", settings: patch });
+};
 
 export type StringSettingKey = {
   [K in KnownSettingKey]: KnownSettings[K] extends string ? K : never;
@@ -140,6 +153,7 @@ export interface ToggleFieldBinding<K extends KnownSettingKey = KnownSettingKey>
   readonly normalize?: (value: unknown) => boolean;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
+  readonly revertOnPersistError?: boolean;
   readonly persist?: ScalarFieldPersist;
   readonly onApply?: (val: boolean) => void;
   readonly onChange?: (val: boolean, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
@@ -446,6 +460,8 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.enableAgentBridge,
     patchState: false,
     watchSync: true,
+    revertOnPersistError: true,
+    persist: persistAgentBridgeEnabledField,
     onSaved: (val, hooks, elements) => {
       hooks.onAgentBridgeSaved?.(val, elements);
     }

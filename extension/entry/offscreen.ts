@@ -10,7 +10,10 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
-import type { AgentBridgeOffscreenFrameMessage } from "../agent-bridge/protocol.js";
+import type {
+  AgentBridgeOffscreenAsrMessage,
+  AgentBridgeOffscreenFrameMessage
+} from "../agent-bridge/protocol.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -38,6 +41,15 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   return true;
 }
 
+function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrMessage {
+  return (
+    isRecord(value) &&
+    value.type === "agent-bridge-offscreen-asr" &&
+    typeof value.bvid === "string" &&
+    typeof value.cid === "string"
+  );
+}
+
 let debugGateEnabled = false;
 registerDebugGate(() => debugGateEnabled);
 
@@ -52,29 +64,58 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
 });
 
 chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse) => {
-  if (!isAgentBridgeOffscreenFrameMessage(rawMessage)) return false;
-  const message = rawMessage;
-  void lifetime.withTask(
-    async () => {
-      try {
-        const { captureAgentBridgeFrames } = await import("../agent-bridge/frame.js");
-        sendResponse({
-          ok: true,
-          result: await captureAgentBridgeFrames({
-            bvid: message.bvid,
-            cid: message.cid,
-            ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
-            ...(message.times !== undefined ? { times: message.times } : {}),
-            ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {})
-          })
-        });
-      } catch (error) {
-        sendResponse({ ok: false, error: getErrorMessage(error) });
-      }
-    },
-    { heavy: true }
-  );
-  return true;
+  if (isAgentBridgeOffscreenFrameMessage(rawMessage)) {
+    const message = rawMessage;
+    void lifetime.withTask(
+      async () => {
+        try {
+          const { captureAgentBridgeFrames } = await import("../agent-bridge/frame.js");
+          sendResponse({
+            ok: true,
+            result: await captureAgentBridgeFrames({
+              bvid: message.bvid,
+              cid: message.cid,
+              ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
+              ...(message.times !== undefined ? { times: message.times } : {}),
+              ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {})
+            })
+          });
+        } catch (error) {
+          sendResponse({ ok: false, error: getErrorMessage(error) });
+        }
+      },
+      { heavy: true }
+    );
+    return true;
+  }
+  if (isAgentBridgeOffscreenAsrMessage(rawMessage)) {
+    const message = rawMessage;
+    void lifetime.withTask(
+      async () => {
+        try {
+          const [handlers, { runAgentBridgeOffscreenAsr }] = await Promise.all([
+            asrHandlerLoader.load(),
+            import("../agent-bridge/offscreen-asr.js")
+          ]);
+          const items = await runAgentBridgeOffscreenAsr(
+            { bvid: message.bvid, cid: message.cid },
+            handlers.decode
+          );
+          sendResponse({ ok: true, items });
+        } catch (error) {
+          const reason = isRecord(error) && typeof error.reason === "string" ? error.reason : undefined;
+          sendResponse({
+            ok: false,
+            error: getErrorMessage(error),
+            ...(reason ? { reason } : {})
+          });
+        }
+      },
+      { heavy: true }
+    );
+    return true;
+  }
+  return false;
 });
 
 void (async () => {

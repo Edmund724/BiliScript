@@ -15,6 +15,14 @@ export const SETTINGS_PANEL_BUS_REPLIES: RuntimeReplies = {
   "agent-bridge-status": () => ({ ok: true, connected: false }),
   "agent-bridge-connect": () => ({ ok: true, connected: false }),
   "agent-bridge-test": () => ({ ok: true, connected: false }),
+  "agent-bridge-token-get": () => ({ ok: true, token: "a".repeat(64) }),
+  "agent-bridge-token-reset": () => ({ ok: true, token: "b".repeat(64) }),
+  "agent-bridge-token-set": (message: unknown) => ({
+    ok: true,
+    token: String((message as { token?: string } | null)?.token || "a".repeat(64))
+  }),
+  "check-provider-origin": () => ({ granted: false, status: "denied" }),
+  "request-provider-origins": () => ({ ok: true }),
   "revoke-provider-origin": () => ({ origins: [], revoked: false }),
   "save-settings": () => ({ ok: true }),
   "subtitle-cache": () => ({ handled: false })
