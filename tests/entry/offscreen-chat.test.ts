@@ -36,7 +36,10 @@ function installChatHost(replies: RuntimeReplies, { offscreen = true }: { offscr
     preserveExisting: true,
     onConnect: true,
     ...(offscreen ? { offscreen: true } : {}),
-    replies
+    replies: {
+      "check-provider-origin": { ok: true, granted: true, status: "granted" },
+      ...replies
+    }
   });
 }
 

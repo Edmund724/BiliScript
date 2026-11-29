@@ -43,6 +43,7 @@ function installHost() {
     offscreen: true,
     storage: true,
     replies: {
+      "check-provider-origin": { ok: true, granted: true, status: "granted" },
       "resolve-ai-provider": () => ({
         ok: true,
         provider: {

@@ -27,6 +27,7 @@ function installHost() {
     offscreen: true,
     storage: true,
     replies: {
+      "check-provider-origin": { ok: true, granted: true, status: "granted" },
       "resolve-ai-provider": () => ({
         ok: true,
         provider: { id: "p1", name: "测试平台", baseUrl: "https://api.example.com/v1", model: "m1", enabled: true, requiresKey: false, hasSavedKey: true },
