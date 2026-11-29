@@ -18,6 +18,7 @@ import {
   projectAsrFailureSummary
 } from "../asr/protocol.js";
 import type {
+  AsrDecodePort,
   AsrDecodeSourceMode,
   AsrTriggerMode,
   AsrProbeTask,
@@ -188,7 +189,7 @@ export interface AsrTask {
   backupUrls?: string[];
 }
 
-export interface AsrDecodePort extends chrome.runtime.Port {}
+export type { AsrDecodePort };
 
 export interface CreateAsrDecodeHandlerDeps {
   onTaskTerminal: (port: chrome.runtime.Port) => void;

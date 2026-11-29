@@ -11,7 +11,7 @@ import {
   readAsrFailureSummary
 } from "../asr/protocol.js";
 import type { AsrFailureKind } from "../asr/failure-kind.js";
-import type { AsrDecodePort } from "../entry/offscreen-asr.js";
+import type { AsrDecodePort } from "../asr/protocol.js";
 import type { AgentBridgeSubtitleItem } from "./protocol.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {

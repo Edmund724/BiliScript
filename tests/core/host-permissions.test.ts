@@ -338,7 +338,8 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
 const HOST_PERMISSION_SW_IMPORTERS: Record<string, string> = {
   "core/provider-http.ts": "SW 代发接收端（handleProviderHttpRequest）",
   "core/host-permission-handlers.ts": "SW host 权限消息族处理器（check-provider-origin / request-provider-origins）",
-  "live/live-session-tracker.ts": "SW 侧 Live 会话准备（liveSessionTracker.prepareFor 双 origin 权限预检）"
+  "live/live-session-tracker.ts": "SW 侧 Live 会话准备（liveSessionTracker.prepareFor 双 origin 权限预检）",
+  "agent-bridge/background.ts": "SW 侧本地 Agent Bridge 权限预检（ws://127.0.0.1/* 按需权限门控）"
 };
 
 describe("语境守卫：hasHostPermission 只准在 SW 语境界面原样调用", () => {
@@ -378,14 +379,14 @@ describe("语境守卫：hasHostPermission 只准在 SW 语境界面原样调用
     return found;
   }
 
-  it("扫描不空转：三个 SW 语境调用方确实原样 import 了它", () => {
+  it("扫描不空转：已登记的 SW 语境调用方确实原样 import 了它", () => {
     const found = importersOfRawHasHostPermission();
     for (const file of Object.keys(HOST_PERMISSION_SW_IMPORTERS)) {
       expect(found, `${file} 应原样 import hasHostPermission（否则本守卫在被改名后空转）`).toContain(file);
     }
   });
 
-  it("无第四个原样 import：content / offscreen 语境要查权限得走代查入口", () => {
+  it("无未登记的原样 import：content / offscreen 语境要查权限得走代查入口", () => {
     const extra = importersOfRawHasHostPermission().filter((file) => !(file in HOST_PERMISSION_SW_IMPORTERS));
     expect(
       extra,

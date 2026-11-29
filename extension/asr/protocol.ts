@@ -1,5 +1,7 @@
 import type { AsrFailureKind } from "./failure-kind.js";
 
+export interface AsrDecodePort extends chrome.runtime.Port {}
+
 export interface TranscriptSegment {
   start: number;
   end: number;

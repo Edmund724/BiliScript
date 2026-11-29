@@ -427,6 +427,7 @@ export function createAgentBridge({
 
   return {
     sync,
+    stop,
     getStatus: () => ({ connected: socket?.readyState === WebSocket.OPEN && authenticated }),
     connect: async (): Promise<boolean> => {
       if (syncTask) await syncTask;

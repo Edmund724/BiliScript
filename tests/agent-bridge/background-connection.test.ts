@@ -1,15 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
   AGENT_BRIDGE_TOKEN_STORAGE_KEY,
   computeAgentBridgeClientProof,
   computeAgentBridgeServerAck
 } from "../../extension/agent-bridge/auth.js";
-import { createAgentBridge, testAgentBridgeConnection } from "../../extension/agent-bridge/background.js";
+import {
+  createAgentBridge as createRawAgentBridge,
+  testAgentBridgeConnection
+} from "../../extension/agent-bridge/background.js";
 import { AGENT_BRIDGE_ALARM } from "../../extension/agent-bridge/protocol.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "../../extension/core/validators.js";
 
 const TEST_TOKEN = "a".repeat(64);
+const activeBridges: Array<ReturnType<typeof createRawAgentBridge>> = [];
+
+function createAgentBridge(deps: Parameters<typeof createRawAgentBridge>[0]) {
+  const bridge = createRawAgentBridge(deps);
+  activeBridges.push(bridge);
+  return bridge;
+}
 
 class FakeWebSocket extends EventTarget {
   static readonly CONNECTING = 0;
@@ -77,6 +87,12 @@ beforeEach(async () => {
   FakeWebSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);
   await chrome.storage.local.set({ [AGENT_BRIDGE_TOKEN_STORAGE_KEY]: TEST_TOKEN });
+});
+
+afterEach(() => {
+  while (activeBridges.length > 0) {
+    activeBridges.pop()?.stop();
+  }
 });
 
 describe("Agent Bridge 连接与双向握手鉴权", () => {
