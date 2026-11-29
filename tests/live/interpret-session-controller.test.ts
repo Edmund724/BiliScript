@@ -1170,5 +1170,43 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(translateItems).not.toHaveBeenCalled();
       expect(setSubtitle).toHaveBeenCalledWith("原版中文字幕", "", expect.any(Number));
     });
+
+    it("原生单轨模式拖动进度时直接同步字幕，不弹出转写或翻译提示", async () => {
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1nativeSingleSeek");
+      clipState.setCid("3002");
+      clipState.setSubtitles([
+        {
+          id: "cc-zh",
+          lan: "zh-CN",
+          lanDoc: "中文（简体）",
+          subtitleUrl: "https://sub.test/zh.json",
+          source: "player"
+        }
+      ]);
+      clipState.setSelectedSubtitleId("cc-zh");
+      clipState.setSelectedSubtitleUrl("https://sub.test/zh.json");
+      clipState.setSelectedSubtitleLang("中文（简体）");
+      clipState.setSubtitleBody([
+        { from: 0, to: 10, content: "开场字幕" },
+        { from: 250, to: 260, content: "跳转后的中文字幕" }
+      ]);
+      clipState.setSubtitleFetchState("ready");
+
+      const { controller, video, setSubtitle, showNotice, translateItems } = setupTest({
+        currentTime: 2
+      });
+
+      expect(await controller.applyMode({ kind: "native-single", trackId: "cc-zh" })).toBe(true);
+      showNotice.mockClear();
+      setSubtitle.mockClear();
+
+      video.currentTime = 255;
+      video.dispatchEvent(new Event("seeking"));
+
+      expect(showNotice).not.toHaveBeenCalled();
+      expect(translateItems).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith("跳转后的中文字幕", "", expect.any(Number));
+    });
   });
 });

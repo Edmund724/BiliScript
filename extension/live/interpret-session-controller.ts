@@ -616,7 +616,7 @@ export function createInterpretSessionController(
     const video = boundVideo || getVideoElement();
     if (!video) return;
     const currentTime = video.currentTime;
-    if (activeSessionKind === "native-pair") {
+    if (activeSessionKind === "native-pair" || activeSessionKind === "native-single") {
       syncCurrentSubtitles(currentTime, generation);
       return;
     }
