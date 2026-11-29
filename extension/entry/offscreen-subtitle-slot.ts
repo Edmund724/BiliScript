@@ -5,7 +5,7 @@ export type { SubtitleBodyItem } from "../shared/video-dto.js";
 export type SubtitleBody = SubtitleBodyItem[];
 
 export interface ChatMessage {
-  context?: Record<string, unknown>;
+  context?: { subtitleBody?: SubtitleBody } | Record<string, unknown>;
   contextKey?: string;
   [key: string]: unknown;
 }
