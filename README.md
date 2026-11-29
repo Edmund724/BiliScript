@@ -33,14 +33,15 @@
 
 ### 1. 安装扩展
 
-- **Edge 商店（推荐）**：从 [Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn) 直接安装并自动更新。
-- **离线包安装（Chrome / Edge）**：从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载最新 `Chromium.zip` 并解压到**长期保留**的目录，打开 `chrome://extensions/`（Edge 为 `edge://extensions/`）开启「开发者模式」，点击「加载已解压的扩展程序」选择该目录。
-- **Firefox 商店（桌面端，推荐）**：从 [Firefox Add-ons（AMO）商店](https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/) 直接安装并自动更新；亦可从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载 `Firefox.zip` 解压后在 `about:debugging#/runtime/this-firefox` 临时载入试用。
+- **商店安装（推荐）**：[Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn) / [Firefox Add-ons（桌面端）](https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/)，支持自动更新。
+- **离线包安装**：从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载对应压缩包并解压到**长期保留**的目录——Chrome / Edge 下载 `Chromium.zip`，打开 `chrome://extensions/`（或 `edge://extensions/`）开启「开发者模式」后点击「加载已解压的扩展程序」选择该目录；桌面端 Firefox 下载 `Firefox.zip`，打开 `about:debugging#/runtime/this-firefox` 点击「临时载入附加组件」选择目录中的 `manifest.json` 试用。
 
 <details>
 <summary>零命令行基础？展开复制提示词，让编程 Agent 引导安装</summary>
 
-> 请把这个项目下载或克隆到我选择的长期保留文件夹，告诉我准确的完整路径，并指导我在浏览器加载扩展：Chrome / Edge 打开扩展管理页开启「开发者模式」后「加载已解压的扩展程序」选择同一个文件夹；桌面端 Firefox 打开 `about:debugging#/runtime/this-firefox` 点击「临时载入附加组件」选择该文件夹中的 `manifest.json`。如果我在第一次安装时需要位置建议，可以推荐 macOS 或 Linux 上的 `~/Documents/biliscript`，或 Windows 上的 `%USERPROFILE%\Documents\biliscript`，但不要假设我一定使用这些路径。请用简单易懂的语言一步一步指导我完成安装和配置。https://github.com/Edmund724/BiliScript
+```text
+请把这个项目下载或克隆到我选择的长期保留文件夹，告诉我准确的完整路径，并指导我在浏览器加载扩展：Chrome / Edge 打开扩展管理页开启「开发者模式」后「加载已解压的扩展程序」选择同一个文件夹；桌面端 Firefox 打开 about:debugging#/runtime/this-firefox 点击「临时载入附加组件」选择该文件夹中的 manifest.json。如果我在第一次安装时需要位置建议，可以推荐 macOS 或 Linux 上的 ~/Documents/biliscript，或 Windows 上的 %USERPROFILE%\Documents\biliscript，但不要假设我一定使用这些路径。请用简单易懂的语言一步一步指导我完成安装和配置。https://github.com/Edmund724/BiliScript
+```
 
 安装后请勿移动或删除该文件夹，且**不要把 API Key 发送给 Agent**，由你本人在扩展设置页粘贴。
 
@@ -77,7 +78,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 ## 文档
 
-在线文档站：[edmund724.github.io/BiliScript](https://edmund724.github.io/BiliScript/)（下方保留仓库相对路径，方便在 GitHub 直接查阅）。
+在线文档站：[edmund724.github.io/BiliScript](https://edmund724.github.io/BiliScript/)
 
 | 文档 | 内容归属 |
 | :--- | :--- |
@@ -85,7 +86,6 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | [本地 Agent 桥接指南](docs/agent-bridge.md) | Skill + CLI 与 MCP 桌面客户端双模接入配置、多时间点截帧、多实例路由与卸载清理 |
 | [开发与架构指南](docs/development.md) | 构建与校验命令、`extension/` 模块结构、评测基准与 [ADR 索引](docs/adr/README.md) |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明（含 Chromium / Firefox 差异）、数据流向与本地存储隔离策略 |
-| [`AGENTS.md`](AGENTS.md) / [`GLOSSARY.md`](GLOSSARY.md) | 编程 Agent 协作规范、工具链约束与领域统一词汇表 |
 
 ## 致谢与许可
 
