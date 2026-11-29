@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
+  LAST_PLAYBACK_RATE_STORAGE_KEY,
   PLAYBACK_RATE_MAX,
   PLAYBACK_RATE_MIN,
   PLAYBACK_RATE_PRESETS,
@@ -15,9 +16,11 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
   let nativeResult: HTMLElement;
   let nativeMenu: HTMLElement;
   let video: HTMLVideoElement;
+  const originalChrome = (globalThis as { chrome?: unknown }).chrome;
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     window.sessionStorage.clear();
     document.body.innerHTML = "";
 
@@ -46,6 +49,8 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
 
   afterEach(() => {
     stopPlaybackRateButtons();
+    (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    window.localStorage.clear();
     window.sessionStorage.clear();
     document.body.innerHTML = "";
     vi.clearAllTimers();
@@ -200,5 +205,114 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
     startPlaybackRateButtons();
     expect(setIntervalSpy).not.toHaveBeenCalled();
+  });
+
+  it("记住的倍速持久化到 localStorage 与 chrome.storage.local，新开页面时恢复上次倍速而非默认 2x", () => {
+    const extensionStore: Record<string, unknown> = {};
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: extensionStore[key] })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(extensionStore, items);
+          })
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn()
+        }
+      }
+    };
+
+    startPlaybackRateButtons();
+    const preset15 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="1.5"]')!;
+    preset15.click();
+    expect(extensionStore[LAST_PLAYBACK_RATE_STORAGE_KEY]).toBe(1.5);
+    expect(window.localStorage.getItem("biliscript:last-playback-rate")).toBe("1.5");
+
+    stopPlaybackRateButtons();
+    window.sessionStorage.clear();
+    video.playbackRate = 1;
+
+    startPlaybackRateButtons();
+    expect(nativeRateBtn.title).toBe("点击切换 1.5x");
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1.5);
+  });
+
+  it("localStorage 被清空时从 chrome.storage.local 恢复上次倍速，并同步其他标签页的倍速变更", async () => {
+    let onChangedListener:
+      | ((changes: Record<string, { newValue?: unknown }>, areaName: string) => void)
+      | undefined;
+    const extensionStore: Record<string, unknown> = {
+      [LAST_PLAYBACK_RATE_STORAGE_KEY]: 1.75
+    };
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (key: string) => ({ [key]: extensionStore[key] })),
+          set: vi.fn(async (items: Record<string, unknown>) => {
+            Object.assign(extensionStore, items);
+          })
+        },
+        onChanged: {
+          addListener: vi.fn((fn) => {
+            onChangedListener = fn;
+          }),
+          removeListener: vi.fn()
+        }
+      }
+    };
+
+    startPlaybackRateButtons();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(nativeRateBtn.title).toBe("点击切换 1.75x");
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1.75);
+
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1);
+
+    onChangedListener!({ [LAST_PLAYBACK_RATE_STORAGE_KEY]: { newValue: 2.5 } }, "local");
+    expect(nativeRateBtn.title).toBe("点击切换 2.5x");
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(2.5);
+  });
+
+  it("异步读取扩展存储返回较慢时，不覆盖用户已主动选定的新倍速", async () => {
+    let resolveGet!: (value: Record<string, unknown>) => void;
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(
+            () =>
+              new Promise<Record<string, unknown>>((resolve) => {
+                resolveGet = resolve;
+              })
+          ),
+          set: vi.fn(async () => {})
+        },
+        onChanged: {
+          addListener: vi.fn(),
+          removeListener: vi.fn()
+        }
+      }
+    };
+
+    startPlaybackRateButtons();
+    const preset3 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="3"]')!;
+    preset3.click();
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(1);
+
+    resolveGet({ [LAST_PLAYBACK_RATE_STORAGE_KEY]: 1.25 });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(nativeRateBtn.title).toBe("点击切换 3.0x");
+    nativeRateBtn.click();
+    expect(video.playbackRate).toBe(3);
   });
 });

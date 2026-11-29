@@ -3,13 +3,15 @@ import { observePlayerContainer } from "./player-control-mount.js";
 import { PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 import { ensurePlaybackRateStyles, removePlaybackRateStyles } from "../shared/style-injector.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 
 const ENHANCED_ATTR = "data-biliscript-rate-enhanced";
 const ACTIVE_RATE_ATTR = "data-biliscript-rate-active";
 const POPOVER_CLASS = "biliscript-rate-popover";
 const RATE_RESULT_CLASS = "bpx-player-ctrl-playbackrate-result";
-const LAST_RATE_STORAGE_KEY = "biliscript:last-playback-rate";
+const LAST_RATE_LOCAL_STORAGE_KEY = "biliscript:last-playback-rate";
+export const LAST_PLAYBACK_RATE_STORAGE_KEY = "biliscript_last_playback_rate_v1";
 
 export const PLAYBACK_RATE_MIN = 0.25;
 export const PLAYBACK_RATE_MAX = 4;
@@ -40,6 +42,8 @@ interface HostBinding {
 let isRunning = false;
 let lastVideoSrc = "";
 let lastNonOneRate = DEFAULT_QUICK_TOGGLE_RATE;
+let lastPersistedRate: number | null = null;
+let rememberedRateRevision = 0;
 let currentBoundVideo: HTMLVideoElement | null = null;
 let videoScope: DisposableContext | null = null;
 let runtimeScope: DisposableContext | null = null;
@@ -78,14 +82,60 @@ function formatPresetRate(rate: number): string {
   return String(rate);
 }
 
-function loadRememberedRate(): number {
+function parseRememberedRate(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num)) return null;
+  const parsed = clampAndSnapRate(num);
+  return isNormalRate(parsed) ? null : parsed;
+}
+
+function readLocalMirrorRate(): number | null {
   try {
-    const raw = window.sessionStorage.getItem(LAST_RATE_STORAGE_KEY);
-    if (!raw) return DEFAULT_QUICK_TOGGLE_RATE;
-    const parsed = clampAndSnapRate(Number(raw));
-    return isNormalRate(parsed) ? DEFAULT_QUICK_TOGGLE_RATE : parsed;
+    return parseRememberedRate(window.localStorage?.getItem(LAST_RATE_LOCAL_STORAGE_KEY));
   } catch {
-    return DEFAULT_QUICK_TOGGLE_RATE;
+    return null;
+  }
+}
+
+function writeLocalMirrorRate(rate: number): void {
+  try {
+    window.localStorage?.setItem(LAST_RATE_LOCAL_STORAGE_KEY, String(rate));
+  } catch {
+  }
+}
+
+function loadRememberedRateSync(): number {
+  return readLocalMirrorRate() ?? DEFAULT_QUICK_TOGGLE_RATE;
+}
+
+function applyExternalRememberedRate(rate: number, syncLocalMirror: boolean): void {
+  rememberedRateRevision += 1;
+  lastPersistedRate = rate;
+  if (syncLocalMirror) {
+    writeLocalMirrorRate(rate);
+  }
+  if (Math.abs(lastNonOneRate - rate) < RATE_EPSILON) {
+    return;
+  }
+  lastNonOneRate = rate;
+  refreshHostBindings();
+}
+
+function hydrateRememberedRate(expectedRevision: number): void {
+  const storage = typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
+  if (!storage?.get) return;
+  try {
+    void Promise.resolve(storage.get(LAST_PLAYBACK_RATE_STORAGE_KEY))
+      .then((result) => {
+        if (!isRunning || rememberedRateRevision !== expectedRevision) return;
+        const parsed = parseRememberedRate(result?.[LAST_PLAYBACK_RATE_STORAGE_KEY]);
+        if (parsed !== null) {
+          applyExternalRememberedRate(parsed, true);
+        }
+      })
+      .catch(() => {});
+  } catch {
   }
 }
 
@@ -93,8 +143,16 @@ function saveRememberedRate(rate: number): void {
   const normalized = clampAndSnapRate(rate);
   if (isNormalRate(normalized)) return;
   lastNonOneRate = normalized;
+  if (lastPersistedRate !== null && Math.abs(lastPersistedRate - normalized) < RATE_EPSILON) {
+    return;
+  }
+  rememberedRateRevision += 1;
+  lastPersistedRate = normalized;
+  writeLocalMirrorRate(normalized);
+  const storage = typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
+  if (!storage?.set) return;
   try {
-    window.sessionStorage.setItem(LAST_RATE_STORAGE_KEY, String(normalized));
+    void Promise.resolve(storage.set({ [LAST_PLAYBACK_RATE_STORAGE_KEY]: normalized })).catch(() => {});
   } catch {
   }
 }
@@ -243,6 +301,13 @@ function updateBinding(binding: HostBinding, rate: number): void {
     : "点击恢复 1.0x";
 
   syncResultText(binding, clamped);
+}
+
+function refreshHostBindings(): void {
+  const rate = getCurrentRate();
+  hostBindings.forEach((binding) => {
+    updateBinding(binding, rate);
+  });
 }
 
 function updateAllBindings(): void {
@@ -626,13 +691,39 @@ function handleFullscreenChange(): void {
 export function startPlaybackRateButtons(): void {
   if (isRunning) return;
   isRunning = true;
-  lastNonOneRate = loadRememberedRate();
+  lastPersistedRate = null;
+  lastNonOneRate = loadRememberedRateSync();
+  const hydrateRevision = ++rememberedRateRevision;
 
   const scope = createDisposableContext();
   runtimeScope = scope;
 
   ensurePlaybackRateStyles();
   syncPlaybackRateControls();
+  hydrateRememberedRate(hydrateRevision);
+
+  scope.track(
+    watchStorageKeys(
+      (changes) => {
+        if (!isRunning) return;
+        const parsed = parseRememberedRate(changes[LAST_PLAYBACK_RATE_STORAGE_KEY]?.newValue);
+        if (parsed !== null) {
+          applyExternalRememberedRate(parsed, true);
+        }
+      },
+      { local: [LAST_PLAYBACK_RATE_STORAGE_KEY] }
+    )
+  );
+
+  scope.addListener(window, "storage", (e: Event) => {
+    if (!isRunning) return;
+    const storageEvent = e as StorageEvent;
+    if (storageEvent.key !== LAST_RATE_LOCAL_STORAGE_KEY) return;
+    const parsed = parseRememberedRate(storageEvent.newValue);
+    if (parsed !== null) {
+      applyExternalRememberedRate(parsed, false);
+    }
+  });
 
   scope.addListener(document, "fullscreenchange", handleFullscreenChange);
   scope.addListener(document, "webkitfullscreenchange", handleFullscreenChange);
@@ -651,6 +742,7 @@ export function stopPlaybackRateButtons(): void {
   isRunning = false;
   rAFScheduled = false;
   fullscreenTimer = 0;
+  lastPersistedRate = null;
 
   Array.from(hostBindings.values()).forEach((binding) => {
     unbindHost(binding);
