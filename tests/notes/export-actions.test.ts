@@ -263,10 +263,12 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       aiNoteMarkdown: "要点在 [01:35]。",
       autoTrigger: true
     });
-    expect(bgOk.ok).toBe(true);
-    expect(bgOk.target).toBe("download");
-    expect(bgOk.method).toBe("background-download");
-    expect(bgOk.downloadId).toBe(42);
+    expect(bgOk).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 42
+    });
     const dlMsg = sentMessages.find((m) => m.type === "download-note-artifact");
     expect(dlMsg?.subdir).toBe("BiliScript/Notes");
     expect(dlMsg?.markdown).toContain("[01:35](https://www.youtube.com/watch?v=_a-B1234567&t=95s)");
@@ -292,10 +294,12 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       aiNoteMarkdown: "真实下载错误不应静默回退 [01:35]。",
       autoTrigger: true
     });
-    expect(realErrorRes.ok).toBe(false);
-    expect(realErrorRes.target).toBe("download");
-    expect(realErrorRes.method).toBe("background-download");
-    expect(realErrorRes.error).toBe("磁盘写入失败");
+    expect(realErrorRes).toMatchObject({
+      ok: false,
+      target: "download",
+      method: "background-download",
+      error: "磁盘写入失败"
+    });
     expect(realErrorRes.usedBlobFallback).toBeUndefined();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -305,10 +309,12 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       aiNoteMarkdown: "无 fallbackRequired 默认报错 [01:35]。",
       autoTrigger: true
     });
-    expect(defaultErrorRes.ok).toBe(false);
-    expect(defaultErrorRes.target).toBe("download");
-    expect(defaultErrorRes.method).toBe("background-download");
-    expect(defaultErrorRes.error).toBe("下载失败");
+    expect(defaultErrorRes).toMatchObject({
+      ok: false,
+      target: "download",
+      method: "background-download",
+      error: "下载失败"
+    });
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
@@ -380,10 +386,12 @@ describe("notes/export-actions dispatchNoteExport 统一导出路由器", () => 
       target: "download",
       aiNoteMarkdown: "切到下载 [00:15]"
     });
-    expect(dlRes.ok).toBe(true);
-    expect(dlRes.target).toBe("download");
-    expect(dlRes.method).toBe("background-download");
-    expect(dlRes.downloadId).toBe(77);
+    expect(dlRes).toMatchObject({
+      ok: true,
+      target: "download",
+      method: "background-download",
+      downloadId: 77
+    });
   });
 
   it("download 模式无子目录且非 autoTrigger 时直接走活跃宿主 Blob 下载不调用后台通道", async () => {

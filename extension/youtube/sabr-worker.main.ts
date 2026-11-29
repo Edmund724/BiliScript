@@ -23,11 +23,6 @@ interface PlayerLike extends HTMLElement {
   getAudioTrack?: () => { id?: unknown; languageCode?: unknown; displayName?: unknown } | null;
 }
 
-interface YtCfgLike {
-  get?: (key: string) => unknown;
-  data_?: Record<string, unknown>;
-}
-
 const SABR_REQUEST_TIMEOUT_MS = 30_000;
 
 function asObj(value: unknown): Record<string, unknown> | null {
@@ -135,9 +130,9 @@ function createMainWorldSabrHost(): SabrSessionHost {
         if (live) return live;
       } catch {
       }
-      return parseSabrPlayerResponse(
-        (window as unknown as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse
-      );
+      const initialResponse =
+        "ytInitialPlayerResponse" in window ? window.ytInitialPlayerResponse : undefined;
+      return parseSabrPlayerResponse(initialResponse);
     },
 
     readVideoId(playerResponse: SabrPlayerResponse | null): string {
@@ -169,7 +164,8 @@ function createMainWorldSabrHost(): SabrSessionHost {
     },
 
     readYtcfg(key: string): unknown {
-      const ytcfg = asObj((window as unknown as { ytcfg?: unknown }).ytcfg) as YtCfgLike | null;
+      if (!("ytcfg" in window)) return undefined;
+      const ytcfg = asObj(window.ytcfg);
       if (!ytcfg) return undefined;
       try {
         if (typeof ytcfg.get === "function") {
@@ -235,9 +231,10 @@ function createMainWorldSabrHost(): SabrSessionHost {
 }
 
 function postSessionError(sessionId: string, type: "error" | "video-window-error", err: unknown): void {
-  const code = typeof (err as { code?: unknown })?.code === "string"
-    ? (err as { code: string }).code
-    : undefined;
+  const code =
+    typeof err === "object" && err !== null && "code" in err && typeof err.code === "string"
+      ? err.code
+      : undefined;
   const error = err instanceof Error ? err.message : String(err);
   postToIsolated({
     sessionId,

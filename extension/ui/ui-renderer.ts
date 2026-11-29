@@ -8,6 +8,7 @@ import {
   onActiveHostChange,
   resetActiveReaderHost
 } from "../shared/active-host.js";
+import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
 import { escapeHtml } from "../shared/string-utils.js";
@@ -391,8 +392,9 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     if (!state.reader.readingSettingsExpanded || hasReaderSettingsOverlayOpen()) return;
     const scriptPanel = doc.getElementById(ids.readingScriptPanel);
     const readingHeader = scriptPanel?.querySelector<HTMLElement>(".biliscript-reading-header");
-    if (!scriptPanel || readingHeader?.contains(event.target as Node | null)) return;
-    if (!scriptPanel.contains(event.target as Node | null)) {
+    const targetNode = isNode(event.target) ? event.target : null;
+    if (!scriptPanel || readingHeader?.contains(targetNode)) return;
+    if (!scriptPanel.contains(targetNode)) {
       closeReaderSettingsMode({ restoreFocus: false });
     }
   };
@@ -493,19 +495,19 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
 }
 
 export function bindUiEvents(): void {
-  const readingView = activeById(ids.readingView)!;
+  const readingView = activeById(ids.readingView);
   const readingDetachBtn = activeById<HTMLButtonElement>(DETACH_BTN_ID);
-  const readingCloseBtn = activeById(ids.readingCloseBtn)!;
-  const readingThemeSelect = activeById(ids.readingThemeSelect)!;
-  const readingSettingsToggleBtn = activeById(ids.readingSettingsBtn)!;
-  const readingHeader = readingView.querySelector<HTMLElement>(".biliscript-reading-header")!;
+  const readingCloseBtn = activeById(ids.readingCloseBtn);
+  const readingThemeSelect = activeById(ids.readingThemeSelect);
+  const readingSettingsToggleBtn = activeById(ids.readingSettingsBtn);
+  const readingHeader = readingView?.querySelector<HTMLElement>(".biliscript-reading-header") ?? null;
 
   bindSubtitleTabEvents();
   bindReadingExplainEvents();
   bindReadingOverviewEvents();
 
   for (const def of SCRIPT_TAB_DEFS) {
-    activeById(def.buttonId)!.addEventListener("click", () => {
+    activeById(def.buttonId)?.addEventListener("click", () => {
       reportTabIntent(def.name);
     });
   }
@@ -520,33 +522,32 @@ export function bindUiEvents(): void {
     const run = isReaderDetached() ? redockReaderShell() : detachReaderShell();
     void run.catch((error) => logWarn("[BILISCRIPT] detach/redock failed", error));
   });
-  readingCloseBtn.addEventListener("click", (event) => {
+  readingCloseBtn?.addEventListener("click", (event) => {
     if (consumeOverlayClick(event)) return;
     exitReaderShell().catch((error) => logWarn("[BILISCRIPT] close reading view failed", error));
   });
-  readingThemeSelect.addEventListener("click", (event) => {
-    if (consumeOverlayClick(event)) return;
-    const next = state.reader.readingTheme === "dark" ? "light" : "dark";
-    withReader("reader theme switch", (reader) => {
-      reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
-      readingThemeSelect.classList.add("is-active");
-      setTimeout(() => readingThemeSelect.classList.remove("is-active"), 300);
+  if (readingThemeSelect) {
+    readingThemeSelect.addEventListener("click", (event) => {
+      if (consumeOverlayClick(event)) return;
+      const next = state.reader.readingTheme === "dark" ? "light" : "dark";
+      withReader("reader theme switch", (reader) => {
+        reader.updateReaderPreferences({ readerTheme: next }, { persist: true });
+        readingThemeSelect.classList.add("is-active");
+        setTimeout(() => readingThemeSelect.classList.remove("is-active"), 300);
+      });
     });
-  });
-  readingView.addEventListener("click", (event) => {
-    const target = event.target as { closest?: (selector: string) => Element | null } | null;
-    const backBtn =
-      typeof target?.closest === "function"
-        ? target.closest(`#${ids.readingSettingsBackBtn}`)
-        : null;
+  }
+  readingView?.addEventListener("click", (event) => {
+    const target = isElementNode(event.target) ? event.target : null;
+    const backBtn = target?.closest(`#${ids.readingSettingsBackBtn}`) ?? null;
     if (backBtn) {
       if (consumeOverlayClick(event)) return;
       stepBackReaderSettings();
     }
   });
-  readingSettingsToggleBtn.addEventListener("pointerenter", prewarmReaderSettingsAssets, { once: true });
-  readingSettingsToggleBtn.addEventListener("focus", prewarmReaderSettingsAssets, { once: true });
-  readingSettingsToggleBtn.addEventListener("click", (event) => {
+  readingSettingsToggleBtn?.addEventListener("pointerenter", prewarmReaderSettingsAssets, { once: true });
+  readingSettingsToggleBtn?.addEventListener("focus", prewarmReaderSettingsAssets, { once: true });
+  readingSettingsToggleBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
     if (consumeOverlayClick(event)) return;
     if (state.reader.readingSettingsExpanded) {
@@ -555,11 +556,11 @@ export function bindUiEvents(): void {
       openReaderSettingsPanel();
     }
   });
-  readingHeader.addEventListener("click", (event) => {
+  readingHeader?.addEventListener("click", (event) => {
     if (!state.reader.readingSettingsExpanded) return;
     if (consumeOverlayClick(event)) return;
-    const target = event.target as { closest?: (selector: string) => Element | null } | null;
-    if (typeof target?.closest === "function" && target.closest("button")) return;
+    const target = isElementNode(event.target) ? event.target : null;
+    if (target?.closest("button")) return;
     event.stopPropagation();
     closeReaderSettingsMode();
   });
@@ -573,7 +574,7 @@ export function bindUiEvents(): void {
   refreshDetachButton(isReaderDetached());
   state.reader.readingDocumentClickBound = true;
 
-  readingView.addEventListener("transitionend", () => {
+  readingView?.addEventListener("transitionend", () => {
     if (!isReaderViewOpen()) {
       withReader(null, (reader) => reader.stopReadingViewSync());
     }

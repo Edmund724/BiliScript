@@ -25,13 +25,21 @@ export interface UpsertProviderOptions {
   ) => { ok: true; upsert: ProviderRowItem } | { ok: false; error: string };
 }
 
-export interface UpsertProviderResult {
-  ok: boolean;
-  providerId?: string;
-  providers?: ProviderRowItem[];
-  error?: string;
-  permissionDenied?: boolean;
-}
+export type UpsertProviderResult =
+  | {
+      ok: true;
+      providerId: string;
+      providers: ProviderRowItem[];
+      error?: undefined;
+      permissionDenied?: undefined;
+    }
+  | {
+      ok: false;
+      error?: string;
+      permissionDenied?: boolean;
+      providerId?: undefined;
+      providers?: undefined;
+    };
 
 export interface ProviderTransactionsDeps {
   families: ProviderFamilyTable;
@@ -40,12 +48,9 @@ export interface ProviderTransactionsDeps {
   reportOriginRevokeFailure?: (message: string) => void;
 }
 
-export interface DeleteProviderResult {
-  ok: boolean;
-  error?: string;
-  rerendered?: boolean;
-  originRevokeFailed?: boolean;
-}
+export type DeleteProviderResult =
+  | { ok: true; rerendered: boolean; originRevokeFailed: boolean }
+  | { ok: false; error?: string };
 
 export interface ProviderTransactions {
   upsertProvider(
@@ -60,11 +65,13 @@ export interface ProviderTransactions {
 }
 
 export async function loadOriginSharingProviders(families: ProviderFamilyTable): Promise<ProviderRowItem[]> {
-  const eligible = Object.values(families).filter(
-    (family): family is ProviderTransactionFamily =>
-      Boolean(family && family.optionalHostPermission && typeof family.loadProviders === "function")
-  );
-  const lists = await Promise.all(eligible.map((family) => family.loadProviders!()));
+  const tasks: Array<Promise<ProviderRowItem[]>> = [];
+  for (const family of Object.values(families)) {
+    if (family && family.optionalHostPermission && typeof family.loadProviders === "function") {
+      tasks.push(family.loadProviders());
+    }
+  }
+  const lists = await Promise.all(tasks);
   return lists.flat();
 }
 
@@ -150,11 +157,11 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
       if (!resp?.ok) {
         return { ok: false, error: resp?.error || "删除失败" };
       }
-      const rerendered = Array.isArray(resp.providers);
-      if (rerendered) {
-        deps.rerender?.(kind, resp.providers!);
+      const providers = Array.isArray(resp.providers) ? resp.providers : null;
+      if (providers) {
+        deps.rerender?.(kind, providers);
       }
-      return { ok: true, rerendered, originRevokeFailed };
+      return { ok: true, rerendered: providers !== null, originRevokeFailed };
     } catch (error) {
       return { ok: false, error: (error as Error).message || "删除失败" };
     }

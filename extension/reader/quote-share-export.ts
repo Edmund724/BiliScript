@@ -262,7 +262,7 @@ export function getQuoteSharePatternSvg(patternId: QuotePatternId): string {
   return svg;
 }
 
-function generatePatternSvg(patternId: QuotePatternId): string {
+function generatePatternSvg(patternId: Exclude<QuotePatternId, "none">): string {
   switch (patternId) {
     case "rays":
       return generateRaysSvg();
@@ -274,8 +274,11 @@ function generatePatternSvg(patternId: QuotePatternId): string {
       return generateDotsSvg();
     case "lens":
       return generateLensSvg();
-    default:
+    default: {
+      const _exhaustive: never = patternId;
+      void _exhaustive;
       return "";
+    }
   }
 }
 

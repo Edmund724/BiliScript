@@ -6,6 +6,7 @@ import {
   getOpenerWindow,
   resetActiveReaderHost
 } from "../shared/active-host.js";
+import { isElementNode, isHtmlElement } from "../shared/cross-doc.js";
 import { clearMirroredStyles } from "../shared/style-injector.js";
 
 export type { DetachedWindowMode, DetachedWindowBounds };
@@ -82,18 +83,17 @@ export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Element> | nu
   if (!root) {
     return;
   }
-  if (Symbol.iterator in Object(root)) {
-    for (const el of root as Iterable<Element>) {
+  if (Symbol.iterator in root) {
+    for (const el of root) {
       openerRealmWrapperGuard.add(el);
     }
     return;
   }
-  const node = root as ParentNode & { nodeType?: number };
-  if (node.nodeType === 1) {
-    openerRealmWrapperGuard.add(node as unknown as Element);
+  if (isElementNode(root)) {
+    openerRealmWrapperGuard.add(root);
   }
-  if (typeof node.querySelectorAll === "function") {
-    node.querySelectorAll("*").forEach((el) => {
+  if (typeof root.querySelectorAll === "function") {
+    root.querySelectorAll("*").forEach((el) => {
       openerRealmWrapperGuard.add(el);
     });
   }
@@ -144,12 +144,25 @@ function clearInstanceTimer(instance: DetachedWindowInstance): void {
   }
 }
 
+function isWindowLike(value: unknown): value is Window {
+  return typeof value === "object" && value !== null && "document" in value && "close" in value;
+}
+
+function isPopupOpener(value: unknown): value is Pick<Window, "open"> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "open" in value &&
+    typeof value.open === "function"
+  );
+}
+
 function unwaiveWindow(win: Window): Window {
-  const xpcWrap = (globalThis as unknown as { XPCNativeWrapper?: (obj: unknown) => Window }).XPCNativeWrapper;
-  if (typeof xpcWrap === "function") {
+  const host: object = globalThis;
+  if ("XPCNativeWrapper" in host && typeof host.XPCNativeWrapper === "function") {
     try {
-      const wrapped = xpcWrap(win);
-      if (wrapped && typeof wrapped === "object") {
+      const wrapped: unknown = host.XPCNativeWrapper(win);
+      if (isWindowLike(wrapped)) {
         return wrapped;
       }
     } catch {
@@ -163,8 +176,11 @@ function openPopupHost(
   previousActive: DetachedWindowInstance | null
 ): CandidateHostResult {
   const openerWin = getOpenerWindow();
-  const pageOpenerWin = (openerWin as unknown as { wrappedJSObject?: Window }).wrappedJSObject;
-  const openTargetWin = pageOpenerWin && typeof pageOpenerWin.open === "function" ? pageOpenerWin : openerWin;
+  const pageOpenerWin =
+    "wrappedJSObject" in openerWin && isPopupOpener(openerWin.wrappedJSObject)
+      ? openerWin.wrappedJSObject
+      : null;
+  const openTargetWin = pageOpenerWin ?? openerWin;
   if (typeof openTargetWin.open !== "function") {
     return { ok: false, reason: "unsupported" };
   }
@@ -555,16 +571,20 @@ export function blurActiveFocusInside(container: HTMLElement | null): boolean {
   }
   const ownerDoc = container.ownerDocument ?? getActiveReaderDocument();
   const active = ownerDoc.activeElement;
-  const contained = Boolean(active && container.contains(active as Node));
-  if (contained && typeof (active as HTMLElement | null)?.blur === "function") {
-    (active as HTMLElement).blur();
+  const contained = Boolean(active && container.contains(active));
+  if (contained && isHtmlElement(active) && typeof active.blur === "function") {
+    active.blur();
   }
   const openerDoc = getOpenerDocument();
   if (contained && ownerDoc !== openerDoc) {
-    const openerActive = openerDoc.activeElement as
-      | (HTMLElement & { contentDocument?: Document | null })
-      | null;
-    if (openerActive?.contentDocument === ownerDoc && typeof openerActive.blur === "function") {
+    const openerActive = openerDoc.activeElement;
+    if (
+      openerActive &&
+      "contentDocument" in openerActive &&
+      openerActive.contentDocument === ownerDoc &&
+      isHtmlElement(openerActive) &&
+      typeof openerActive.blur === "function"
+    ) {
       openerActive.blur();
     }
   }

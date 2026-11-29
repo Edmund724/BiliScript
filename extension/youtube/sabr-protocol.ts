@@ -28,12 +28,40 @@ const CPN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
-export interface ProtoField {
-  fieldNumber: number;
-  wireType: number;
-  raw: Uint8Array;
-  varint?: bigint;
-  bytes?: Uint8Array;
+export type ProtoField =
+  | { fieldNumber: number; wireType: 0; raw: Uint8Array; varint: bigint; bytes?: undefined }
+  | { fieldNumber: number; wireType: 1; raw: Uint8Array; varint?: undefined; bytes?: undefined }
+  | { fieldNumber: number; wireType: 2; raw: Uint8Array; varint?: undefined; bytes: Uint8Array }
+  | { fieldNumber: number; wireType: 5; raw: Uint8Array; varint?: undefined; bytes?: undefined };
+
+type KnownUmpPartType =
+  | typeof UMP_PART_MEDIA_HEADER
+  | typeof UMP_PART_MEDIA
+  | typeof UMP_PART_MEDIA_END
+  | typeof UMP_PART_NEXT_REQUEST_POLICY
+  | typeof UMP_PART_FORMAT_INIT_METADATA
+  | typeof UMP_PART_SABR_REDIRECT
+  | typeof UMP_PART_SABR_ERROR
+  | typeof UMP_PART_SABR_CONTEXT_UPDATE
+  | typeof UMP_PART_STREAM_PROTECTION_STATUS
+  | typeof UMP_PART_SABR_CONTEXT_SENDING_POLICY;
+
+function parseKnownUmpPartType(value: number): KnownUmpPartType | null {
+  switch (value) {
+    case UMP_PART_MEDIA_HEADER:
+    case UMP_PART_MEDIA:
+    case UMP_PART_MEDIA_END:
+    case UMP_PART_NEXT_REQUEST_POLICY:
+    case UMP_PART_FORMAT_INIT_METADATA:
+    case UMP_PART_SABR_REDIRECT:
+    case UMP_PART_SABR_ERROR:
+    case UMP_PART_SABR_CONTEXT_UPDATE:
+    case UMP_PART_STREAM_PROTECTION_STATUS:
+    case UMP_PART_SABR_CONTEXT_SENDING_POLICY:
+      return value;
+    default:
+      return null;
+  }
 }
 
 export interface SabrFormatId {
@@ -766,7 +794,12 @@ export function parseUmpResponse(u8: Uint8Array): UmpParsedResponse {
     const payload = u8.subarray(payloadStart, payloadEnd);
     p = payloadEnd;
 
-    switch (partTypeInfo.value) {
+    const partType = parseKnownUmpPartType(partTypeInfo.value);
+    if (partType === null) {
+      continue;
+    }
+
+    switch (partType) {
       case UMP_PART_MEDIA_HEADER: {
         const header = parseMediaHeader(payload);
         if (header) {
@@ -845,8 +878,10 @@ export function parseUmpResponse(u8: Uint8Array): UmpParsedResponse {
         contextSendingPolicies.push(parseContextSendingPolicy(payload));
         break;
       }
-      default:
-        break;
+      default: {
+        const _exhaustive: never = partType;
+        void _exhaustive;
+      }
     }
   }
 
@@ -912,6 +947,44 @@ function normalizeTrackId(raw: unknown): string {
   return String(raw ?? "").trim();
 }
 
+interface ParsedAdaptiveFormat {
+  itag: number;
+  mimeType: string;
+  lastModified: bigint;
+  xtags: string;
+  audioTrackId: string;
+  audioIsDefault: boolean;
+  width: number;
+  height: number;
+  fps: number;
+  bitrate: number;
+  approxDurationMs: number;
+}
+
+function parseAdaptiveFormat(raw: YoutubeAdaptiveFormatLike | null | undefined): ParsedAdaptiveFormat | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const itag = Number(raw.itag);
+  const mimeType = String(raw.mimeType ?? "").trim();
+  if (!Number.isFinite(itag) || itag <= 0 || !mimeType) {
+    return null;
+  }
+  return {
+    itag,
+    mimeType,
+    lastModified: parseLastModifiedBigInt(raw.lastModified),
+    xtags: String(raw.xtags ?? "").trim(),
+    audioTrackId: normalizeTrackId(raw.audioTrack?.id),
+    audioIsDefault: raw.audioTrack?.audioIsDefault === true,
+    width: Number(raw.width) || 0,
+    height: Number(raw.height) || 0,
+    fps: Number(raw.fps) || 0,
+    bitrate: Number(raw.bitrate) || 0,
+    approxDurationMs: Number(raw.approxDurationMs) || 0
+  };
+}
+
 export function selectTargetYoutubeAudioFormat(
   adaptiveFormats: readonly YoutubeAdaptiveFormatLike[] | null | undefined,
   options: {
@@ -924,37 +997,45 @@ export function selectTargetYoutubeAudioFormat(
     return null;
   }
 
+  const parsedFormats: ParsedAdaptiveFormat[] = [];
+  for (const raw of adaptiveFormats) {
+    const parsed = parseAdaptiveFormat(raw);
+    if (parsed) {
+      parsedFormats.push(parsed);
+    }
+  }
+  if (parsedFormats.length === 0) {
+    return null;
+  }
+
   let resolvedTrackId = normalizeTrackId(options.activeAudioTrackId);
   let resolvedXtags = String(options.preferredXtags ?? "").trim();
 
   if (!resolvedTrackId && options.observedAudioItag) {
-    const observed = adaptiveFormats.find(
-      (f) => Number(f?.itag) === options.observedAudioItag && (!resolvedXtags || String(f?.xtags ?? "").trim() === resolvedXtags)
+    const observed = parsedFormats.find(
+      (f) => f.itag === options.observedAudioItag && (!resolvedXtags || f.xtags === resolvedXtags)
     );
-    if (observed?.audioTrack?.id) {
-      resolvedTrackId = normalizeTrackId(observed.audioTrack.id);
+    if (observed?.audioTrackId) {
+      resolvedTrackId = observed.audioTrackId;
     }
     if (!resolvedXtags && observed?.xtags) {
-      resolvedXtags = String(observed.xtags).trim();
+      resolvedXtags = observed.xtags;
     }
   }
 
   const mp4Candidates: SelectedYoutubeAudioFormat[] = [];
-  for (const raw of adaptiveFormats) {
-    if (!raw || typeof raw !== "object") continue;
-    const itag = Number(raw.itag);
-    const mimeType = String(raw.mimeType ?? "").trim();
-    if (!Number.isFinite(itag) || itag <= 0 || !isMp4AacMime(mimeType)) {
+  for (const fmt of parsedFormats) {
+    if (!isMp4AacMime(fmt.mimeType)) {
       continue;
     }
     mp4Candidates.push({
-      itag,
-      lastModified: parseLastModifiedBigInt(raw.lastModified),
-      xtags: String(raw.xtags ?? "").trim(),
-      audioTrackId: normalizeTrackId(raw.audioTrack?.id),
-      mimeType,
-      bitrate: Number(raw.bitrate) || 0,
-      approxDurationMs: Number(raw.approxDurationMs) || 0
+      itag: fmt.itag,
+      lastModified: fmt.lastModified,
+      xtags: fmt.xtags,
+      audioTrackId: fmt.audioTrackId,
+      mimeType: fmt.mimeType,
+      bitrate: fmt.bitrate,
+      approxDurationMs: fmt.approxDurationMs
     });
   }
 
@@ -969,10 +1050,8 @@ export function selectTargetYoutubeAudioFormat(
       pool = trackMatches;
     }
   } else {
-    const defaultTrack = adaptiveFormats.find(
-      (f) => f?.audioTrack?.audioIsDefault === true && normalizeTrackId(f.audioTrack?.id)
-    );
-    const defaultId = normalizeTrackId(defaultTrack?.audioTrack?.id);
+    const defaultTrack = parsedFormats.find((f) => f.audioIsDefault && f.audioTrackId);
+    const defaultId = defaultTrack?.audioTrackId ?? "";
     if (defaultId) {
       const defaultMatches = pool.filter((item) => item.audioTrackId === defaultId);
       if (defaultMatches.length > 0) {
@@ -1042,28 +1121,26 @@ export function selectTargetYoutubeVideoFormat(
 
   const candidates: SelectedYoutubeVideoFormat[] = [];
   for (const raw of adaptiveFormats) {
-    if (!raw || typeof raw !== "object") continue;
-    const itag = Number(raw.itag);
-    const mimeType = String(raw.mimeType ?? "").trim();
-    if (!Number.isFinite(itag) || itag <= 0 || !mimeType.toLowerCase().startsWith("video/")) {
+    const fmt = parseAdaptiveFormat(raw);
+    if (!fmt || !fmt.mimeType.toLowerCase().startsWith("video/")) {
       continue;
     }
-    if (classifyYoutubeVideoCodecTier(mimeType) >= 99) {
+    if (classifyYoutubeVideoCodecTier(fmt.mimeType) >= 99) {
       continue;
     }
-    if (isSupported && !isSupported(mimeType)) {
+    if (isSupported && !isSupported(fmt.mimeType)) {
       continue;
     }
     candidates.push({
-      itag,
-      lastModified: parseLastModifiedBigInt(raw.lastModified),
-      xtags: String(raw.xtags ?? "").trim(),
-      mimeType,
-      width: Number(raw.width) || 0,
-      height: Number(raw.height) || 0,
-      fps: Number(raw.fps) || 0,
-      bitrate: Number(raw.bitrate) || 0,
-      approxDurationMs: Number(raw.approxDurationMs) || 0
+      itag: fmt.itag,
+      lastModified: fmt.lastModified,
+      xtags: fmt.xtags,
+      mimeType: fmt.mimeType,
+      width: fmt.width,
+      height: fmt.height,
+      fps: fmt.fps,
+      bitrate: fmt.bitrate,
+      approxDurationMs: fmt.approxDurationMs
     });
   }
 

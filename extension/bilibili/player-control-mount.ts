@@ -138,6 +138,11 @@ export function isControlBarItemMounted(
     case "prepend":
     case "append":
       return node.parentElement === placement.parent;
+    default: {
+      const _exhaustive: never = placement;
+      void _exhaustive;
+      return false;
+    }
   }
 }
 
@@ -161,6 +166,11 @@ export function applyControlBarPlacement(node: Node, placement: ControlBarPlacem
         return true;
       }
       return false;
+    default: {
+      const _exhaustive: never = placement;
+      void _exhaustive;
+      return false;
+    }
   }
 }
 

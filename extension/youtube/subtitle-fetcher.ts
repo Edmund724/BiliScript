@@ -102,9 +102,10 @@ export function mapYoutubeCaptionTracks(
 ): SubtitleTrack[] {
   const seenIds = new Set<string>();
   const mapped: SubtitleTrack[] = [];
+  const tracks = captionTracks ?? [];
 
-  for (let index = 0; index < (captionTracks || []).length; index += 1) {
-    const raw = captionTracks![index];
+  for (let index = 0; index < tracks.length; index += 1) {
+    const raw = tracks[index];
     if (!raw) {
       continue;
     }
@@ -299,15 +300,39 @@ export function resolveYoutubeTimedtextRequestUrl({
   return parsed.toString();
 }
 
-interface RawJson3Seg {
-  utf8?: unknown;
-  tOffsetMs?: unknown;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-interface RawJson3Event {
-  tStartMs?: unknown;
-  dDurationMs?: unknown;
-  segs?: unknown;
+function readProp(value: unknown, key: string): unknown {
+  return isPlainObject(value) ? value[key] : undefined;
+}
+
+function readNestedProp(value: unknown, path: readonly string[]): unknown {
+  let current: unknown = value;
+  for (const key of path) {
+    current = readProp(current, key);
+    if (current === undefined) {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+function readStringProp(value: unknown, key: string): string {
+  const raw = readProp(value, key);
+  return typeof raw === "string" ? raw : "";
+}
+
+function readArrayProp(value: unknown, key: string): unknown[] | null {
+  const raw = readProp(value, key);
+  return Array.isArray(raw) ? raw : null;
+}
+
+interface ParsedJson3Seg {
+  text: string;
+  offsetMs: number;
+  hasOffset: boolean;
 }
 
 function cleanCueWhitespace(text: string): string {
@@ -318,21 +343,23 @@ function msToSec(ms: number): number {
   return Math.round(ms) / 1000;
 }
 
-function extractJson3Words(
-  rawSegs: readonly RawJson3Seg[],
-  eventStartMs: number,
-  eventEndMs: number
-): SubtitleWord[] | undefined {
-  const validSegs: Array<{ text: string; offsetMs: number; hasOffset: boolean }> = [];
+function parseJson3Segs(rawSegs: readonly unknown[]): {
+  rawJoined: string;
+  validSegs: ParsedJson3Seg[];
+  anyOffset: boolean;
+} {
+  let rawJoined = "";
+  const validSegs: ParsedJson3Seg[] = [];
   let anyOffset = false;
 
-  for (const seg of rawSegs) {
-    const rawText = typeof seg?.utf8 === "string" ? seg.utf8 : "";
+  for (const rawSeg of rawSegs) {
+    const rawText = readStringProp(rawSeg, "utf8");
+    rawJoined += rawText;
     const text = cleanCueWhitespace(rawText);
     if (!text) {
       continue;
     }
-    const rawOffset = Number(seg?.tOffsetMs);
+    const rawOffset = Number(readProp(rawSeg, "tOffsetMs"));
     const hasOffset = Number.isFinite(rawOffset) && rawOffset >= 0;
     if (hasOffset) {
       anyOffset = true;
@@ -344,6 +371,15 @@ function extractJson3Words(
     });
   }
 
+  return { rawJoined, validSegs, anyOffset };
+}
+
+function buildJson3Words(
+  validSegs: readonly ParsedJson3Seg[],
+  anyOffset: boolean,
+  eventStartMs: number,
+  eventEndMs: number
+): SubtitleWord[] | undefined {
   if (!anyOffset || validSegs.length === 0) {
     return undefined;
   }
@@ -370,11 +406,8 @@ function extractJson3Words(
 }
 
 export function parseYoutubeJson3Subtitles(payload: unknown): SubtitleBodyItem[] {
-  if (!payload || typeof payload !== "object") {
-    return [];
-  }
-  const rawEvents = (payload as { events?: unknown }).events;
-  if (!Array.isArray(rawEvents) || rawEvents.length === 0) {
+  const rawEvents = readArrayProp(payload, "events");
+  if (!rawEvents || rawEvents.length === 0) {
     return [];
   }
 
@@ -382,34 +415,31 @@ export function parseYoutubeJson3Subtitles(payload: unknown): SubtitleBodyItem[]
     startMs: number;
     durationMs: number;
     content: string;
-    segs: RawJson3Seg[];
+    validSegs: ParsedJson3Seg[];
+    anyOffset: boolean;
   }> = [];
 
   for (const rawEv of rawEvents) {
-    if (!rawEv || typeof rawEv !== "object") {
+    const rawSegs = readArrayProp(rawEv, "segs");
+    if (!rawSegs || rawSegs.length === 0) {
       continue;
     }
-    const ev = rawEv as RawJson3Event;
-    if (!Array.isArray(ev.segs) || ev.segs.length === 0) {
-      continue;
-    }
-    const startMs = Number(ev.tStartMs);
+    const startMs = Number(readProp(rawEv, "tStartMs"));
     if (!Number.isFinite(startMs) || startMs < 0) {
       continue;
     }
-    const rawJoined = ev.segs
-      .map((seg) => (seg && typeof (seg as RawJson3Seg).utf8 === "string" ? (seg as RawJson3Seg).utf8 : ""))
-      .join("");
+    const { rawJoined, validSegs, anyOffset } = parseJson3Segs(rawSegs);
     const content = cleanCueWhitespace(rawJoined);
     if (!content) {
       continue;
     }
-    const durationMs = Number(ev.dDurationMs);
+    const durationMs = Number(readProp(rawEv, "dDurationMs"));
     cleaned.push({
       startMs: Math.round(startMs),
       durationMs: Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs) : 0,
       content,
-      segs: ev.segs as RawJson3Seg[]
+      validSegs,
+      anyOffset
     });
   }
 
@@ -423,7 +453,7 @@ export function parseYoutubeJson3Subtitles(payload: unknown): SubtitleBodyItem[]
         : nextStartMs !== null && nextStartMs > ev.startMs
           ? nextStartMs
           : ev.startMs + DEFAULT_CUE_FALLBACK_DURATION_MS;
-    const words = extractJson3Words(ev.segs, ev.startMs, endMs);
+    const words = buildJson3Words(ev.validSegs, ev.anyOffset, ev.startMs, endMs);
     items.push({
       from: msToSec(ev.startMs),
       to: msToSec(endMs),
@@ -436,23 +466,16 @@ export function parseYoutubeJson3Subtitles(payload: unknown): SubtitleBodyItem[]
 }
 
 function readYoutubeTextRuns(value: unknown): string {
-  if (!value || typeof value !== "object") {
+  if (!isPlainObject(value)) {
     return "";
   }
-  const obj = value as { simpleText?: unknown; runs?: unknown };
-  if (typeof obj.simpleText === "string") {
-    return obj.simpleText;
+  const simpleText = readStringProp(value, "simpleText");
+  if (typeof value.simpleText === "string") {
+    return simpleText;
   }
-  if (Array.isArray(obj.runs)) {
-    return obj.runs
-      .map((run) => {
-        if (!run || typeof run !== "object") {
-          return "";
-        }
-        const text = (run as { text?: unknown }).text;
-        return typeof text === "string" ? text : "";
-      })
-      .join("");
+  const runs = readArrayProp(value, "runs");
+  if (runs) {
+    return runs.map((run) => readStringProp(run, "text")).join("");
   }
   return "";
 }
@@ -486,14 +509,16 @@ function collectCueGroupsAndSegments(
       return;
     }
 
-    const record = node as Record<string, unknown>;
-    if (Array.isArray(record.cueGroups)) {
-      cueGroups.push(...record.cueGroups);
+    if (!isPlainObject(node)) {
+      return;
     }
-    if (Array.isArray(record.initialSegments)) {
-      initialSegments.push(...record.initialSegments);
+    if (Array.isArray(node.cueGroups)) {
+      cueGroups.push(...node.cueGroups);
     }
-    for (const value of Object.values(record)) {
+    if (Array.isArray(node.initialSegments)) {
+      initialSegments.push(...node.initialSegments);
+    }
+    for (const value of Object.values(node)) {
       if (value && typeof value === "object") {
         visit(value, depth + 1);
       }
@@ -508,36 +533,21 @@ function parseCueGroupsList(cueGroups: readonly unknown[]): RawTranscriptEntry[]
   const entries: RawTranscriptEntry[] = [];
 
   for (const group of cueGroups) {
-    if (!group || typeof group !== "object") {
-      continue;
-    }
-    const groupRenderer = (group as { transcriptCueGroupRenderer?: unknown }).transcriptCueGroupRenderer;
-    const cues =
-      groupRenderer && typeof groupRenderer === "object"
-        ? (groupRenderer as { cues?: unknown }).cues
-        : undefined;
-    if (!Array.isArray(cues)) {
+    const cues = readArrayProp(readProp(group, "transcriptCueGroupRenderer"), "cues");
+    if (!cues) {
       continue;
     }
     for (const rawCue of cues) {
-      if (!rawCue || typeof rawCue !== "object") {
+      const renderer = readProp(rawCue, "transcriptCueRenderer");
+      if (!isPlainObject(renderer)) {
         continue;
       }
-      const renderer = (rawCue as { transcriptCueRenderer?: unknown }).transcriptCueRenderer;
-      if (!renderer || typeof renderer !== "object") {
-        continue;
-      }
-      const cueObj = renderer as {
-        cue?: unknown;
-        startOffsetMs?: unknown;
-        durationMs?: unknown;
-      };
-      const content = cleanCueWhitespace(readYoutubeTextRuns(cueObj.cue));
-      const startMs = Number(cueObj.startOffsetMs);
+      const content = cleanCueWhitespace(readYoutubeTextRuns(renderer.cue));
+      const startMs = Number(renderer.startOffsetMs);
       if (!content || !Number.isFinite(startMs) || startMs < 0) {
         continue;
       }
-      const durationMs = Number(cueObj.durationMs);
+      const durationMs = Number(renderer.durationMs);
       const endMs =
         Number.isFinite(durationMs) && durationMs > 0 ? Math.round(startMs + durationMs) : NaN;
       entries.push({ startMs: Math.round(startMs), endMs, content });
@@ -551,20 +561,16 @@ function parseInitialSegmentsList(initialSegments: readonly unknown[]): RawTrans
   const entries: RawTranscriptEntry[] = [];
 
   for (const item of initialSegments) {
-    if (!item || typeof item !== "object") {
+    const renderer = readProp(item, "transcriptSegmentRenderer");
+    if (!isPlainObject(renderer)) {
       continue;
     }
-    const renderer = (item as { transcriptSegmentRenderer?: unknown }).transcriptSegmentRenderer;
-    if (!renderer || typeof renderer !== "object") {
-      continue;
-    }
-    const segObj = renderer as { snippet?: unknown; startMs?: unknown; endMs?: unknown };
-    const content = cleanCueWhitespace(readYoutubeTextRuns(segObj.snippet));
-    const startMs = Number(segObj.startMs);
+    const content = cleanCueWhitespace(readYoutubeTextRuns(renderer.snippet));
+    const startMs = Number(renderer.startMs);
     if (!content || !Number.isFinite(startMs) || startMs < 0) {
       continue;
     }
-    const rawEndMs = Number(segObj.endMs);
+    const rawEndMs = Number(renderer.endMs);
     const endMs = Number.isFinite(rawEndMs) && rawEndMs > startMs ? Math.round(rawEndMs) : NaN;
     entries.push({ startMs: Math.round(startMs), endMs, content });
   }
@@ -595,64 +601,102 @@ export function parseYoutubeGetTranscriptSubtitles(payload: unknown): SubtitleBo
   });
 }
 
-export function assertWebInnertubeContext(
-  context: Record<string, unknown> | null | undefined
-): Record<string, unknown> {
-  if (!context || typeof context !== "object" || Array.isArray(context)) {
+export interface WebInnertubeClient {
+  readonly clientName?: string;
+  readonly clientVersion?: string;
+  readonly visitorData?: string;
+  readonly hl?: string;
+  readonly [key: string]: unknown;
+}
+
+export interface WebInnertubeContext {
+  readonly client?: WebInnertubeClient;
+  readonly [key: string]: unknown;
+}
+
+const WEB_INNERTUBE_CLIENT_STRING_KEYS = ["clientName", "clientVersion", "visitorData", "hl"] as const;
+
+function isWebInnertubeClient(value: unknown): value is WebInnertubeClient {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  for (const key of WEB_INNERTUBE_CLIENT_STRING_KEYS) {
+    if (key in value && value[key] !== undefined && typeof value[key] !== "string") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function normalizeWebInnertubeClient(raw: unknown): WebInnertubeClient | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  if (isWebInnertubeClient(raw)) {
+    return raw;
+  }
+  const cleaned: { [key: string]: unknown } = { ...raw };
+  for (const key of WEB_INNERTUBE_CLIENT_STRING_KEYS) {
+    if (key in cleaned && cleaned[key] !== undefined && typeof cleaned[key] !== "string") {
+      delete cleaned[key];
+    }
+  }
+  return isWebInnertubeClient(cleaned) ? cleaned : undefined;
+}
+
+export function assertWebInnertubeContext(context: unknown): WebInnertubeContext {
+  if (!isPlainObject(context)) {
     throw new YoutubeSubtitleError(
       "缺少真实 WEB INNERTUBE_CONTEXT。",
       YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE
     );
   }
-  const client = (context as { client?: { clientName?: unknown } }).client;
-  const clientName = String(client?.clientName || "").trim().toUpperCase();
-  if (DISALLOWED_INNERTUBE_CLIENTS.has(clientName)) {
+  const rawClient = context.client;
+  const rawClientName = readStringProp(rawClient, "clientName").trim().toUpperCase();
+  if (DISALLOWED_INNERTUBE_CLIENTS.has(rawClientName)) {
     throw new YoutubeSubtitleError(
-      `禁止伪装 ${clientName} InnerTube 客户端。`,
+      `禁止伪装 ${rawClientName} InnerTube 客户端。`,
       YOUTUBE_CAPTIONS_UNAVAILABLE_ERROR_CODE
     );
+  }
+  const client = normalizeWebInnertubeClient(rawClient);
+  if (client) {
+    return { ...context, client };
+  }
+  if ("client" in context) {
+    const rest: { [key: string]: unknown } = { ...context };
+    delete rest.client;
+    return rest;
   }
   return context;
 }
 
-function readContextClientString(client: Record<string, unknown> | null, key: string): string {
-  if (!client) {
-    return "";
-  }
-  const raw = client[key];
-  return typeof raw === "string" ? raw.trim() : "";
-}
-
-export function buildWebInnertubeHeaders(context: Record<string, unknown>): Record<string, string> {
-  const rawClient = (context as { client?: unknown }).client;
-  const client =
-    rawClient && typeof rawClient === "object" && !Array.isArray(rawClient)
-      ? (rawClient as Record<string, unknown>)
-      : null;
+export function buildWebInnertubeHeaders(context: WebInnertubeContext): Record<string, string> {
+  const client = context.client;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Youtube-Client-Name": "1",
     "X-Origin": "https://www.youtube.com"
   };
-  const clientVersion = readContextClientString(client, "clientVersion");
+  const clientVersion = typeof client?.clientVersion === "string" ? client.clientVersion.trim() : "";
   if (clientVersion) {
     headers["X-Youtube-Client-Version"] = clientVersion;
   }
-  const visitorData = readContextClientString(client, "visitorData");
+  const visitorData = typeof client?.visitorData === "string" ? client.visitorData.trim() : "";
   if (visitorData) {
     headers["X-Goog-Visitor-Id"] = visitorData;
   }
   return headers;
 }
 
+export type SafeJsonResponse =
+  | { ok: false; status: number; empty: false; data: null }
+  | { ok: true; status: number; empty: true; data: null }
+  | { ok: true; status: number; empty: false; data: unknown };
+
 export async function readResponseJsonSafely(
   response: Awaited<ReturnType<YoutubeSameOriginFetch>>
-): Promise<{
-  ok: boolean;
-  status: number;
-  empty: boolean;
-  data: unknown;
-}> {
+): Promise<SafeJsonResponse> {
   if (!response.ok) {
     return { ok: false, status: response.status, empty: false, data: null };
   }
@@ -793,54 +837,47 @@ export function parseYoutubeGetPanelSubtitles(payload: unknown): SubtitleBodyIte
       return;
     }
 
-    const record = node as Record<string, unknown>;
-    const markerItem = record.macroMarkersPanelItemViewModel;
-    if (markerItem && typeof markerItem === "object" && !Array.isArray(markerItem)) {
-      const m = markerItem as Record<string, unknown>;
-      const timelineItem = (m.item as Record<string, unknown> | undefined)?.timelineItemViewModel as
-        | Record<string, unknown>
-        | undefined;
-      const contentItems = Array.isArray(timelineItem?.contentItems) ? timelineItem.contentItems : [];
+    if (!isPlainObject(node)) {
+      return;
+    }
+    const markerItem = node.macroMarkersPanelItemViewModel;
+    if (isPlainObject(markerItem)) {
+      const timelineItem = readNestedProp(markerItem, ["item", "timelineItemViewModel"]);
+      const contentItems = readArrayProp(timelineItem, "contentItems") ?? [];
       for (const ci of contentItems) {
-        const segVm = (ci as Record<string, unknown> | undefined)?.transcriptSegmentViewModel as
-          | Record<string, unknown>
-          | undefined;
-        if (!segVm || typeof segVm !== "object") continue;
+        const segVm = readProp(ci, "transcriptSegmentViewModel");
+        if (!isPlainObject(segVm)) continue;
         const content = cleanCueWhitespace(
           typeof segVm.simpleText === "string"
             ? segVm.simpleText
             : readYoutubeTextRuns(segVm.snippet ?? segVm.text)
         );
         if (!content) continue;
-        const tapCmd = (m.onTap as Record<string, unknown> | undefined)?.innertubeCommand as
-          | Record<string, unknown>
-          | undefined;
         const startSec = Number(
-          (tapCmd?.watchEndpoint as Record<string, unknown> | undefined)?.startTimeSeconds
+          readNestedProp(markerItem, ["onTap", "innertubeCommand", "watchEndpoint", "startTimeSeconds"])
         );
         const startMs =
           Number.isFinite(startSec) && startSec >= 0
             ? Math.round(startSec * 1000)
-            : parseTimestampTextMs(segVm.timestamp ?? timelineItem?.timestamp);
+            : parseTimestampTextMs(segVm.timestamp ?? readProp(timelineItem, "timestamp"));
         if (Number.isFinite(startMs) && startMs >= 0) {
           rawSegments.push({ text: content, startMs });
         }
       }
     }
 
-    if (Array.isArray(record.timedSyncDataList)) {
-      for (const rawSync of record.timedSyncDataList) {
-        if (!rawSync || typeof rawSync !== "object") continue;
-        const sync = rawSync as { videoTimeMs?: unknown; endTimeMs?: unknown };
-        const videoTimeMs = Number(sync.videoTimeMs);
-        const endTimeMs = Number(sync.endTimeMs);
+    if (Array.isArray(node.timedSyncDataList)) {
+      for (const rawSync of node.timedSyncDataList) {
+        if (!isPlainObject(rawSync)) continue;
+        const videoTimeMs = Number(rawSync.videoTimeMs);
+        const endTimeMs = Number(rawSync.endTimeMs);
         if (Number.isFinite(videoTimeMs) && videoTimeMs >= 0 && Number.isFinite(endTimeMs) && endTimeMs > videoTimeMs) {
           syncTimings.push({ videoTimeMs: Math.round(videoTimeMs), endTimeMs: Math.round(endTimeMs) });
         }
       }
     }
 
-    for (const value of Object.values(record)) {
+    for (const value of Object.values(node)) {
       if (value && typeof value === "object") {
         visit(value, depth + 1);
       }
@@ -892,7 +929,7 @@ export async function fetchYoutubeGetPanelTranscript({
   languageCode = "",
   fetchFn = getYoutubeSameOriginFetch()
 }: {
-  innertubeContext: Record<string, unknown> | null | undefined;
+  innertubeContext: unknown;
   innertubeApiKey?: string;
   modernTranscriptParams?: string;
   videoId?: string;
@@ -906,19 +943,16 @@ export async function fetchYoutubeGetPanelTranscript({
   }
   const safeContext = assertWebInnertubeContext(innertubeContext);
   const cleanLang = String(languageCode || "").trim();
-  let requestContext = safeContext;
-  if (cleanLang && YOUTUBE_BCP47_LANG_RE.test(cleanLang)) {
-    const rawClient = (safeContext as { client?: unknown }).client;
-    if (rawClient && typeof rawClient === "object" && !Array.isArray(rawClient)) {
-      requestContext = {
-        ...safeContext,
-        client: {
-          ...(rawClient as Record<string, unknown>),
-          hl: cleanLang
+  const requestContext: WebInnertubeContext =
+    cleanLang && YOUTUBE_BCP47_LANG_RE.test(cleanLang) && safeContext.client
+      ? {
+          ...safeContext,
+          client: {
+            ...safeContext.client,
+            hl: cleanLang
+          }
         }
-      };
-    }
-  }
+      : safeContext;
   const cleanKey = String(innertubeApiKey || "").trim();
   const requestUrl = cleanKey
     ? `https://www.youtube.com/youtubei/v1/get_panel?key=${encodeURIComponent(cleanKey)}`
@@ -955,7 +989,7 @@ export async function fetchYoutubeGetTranscript({
   transcriptParams,
   fetchFn = getYoutubeSameOriginFetch()
 }: {
-  innertubeContext: Record<string, unknown> | null | undefined;
+  innertubeContext: unknown;
   innertubeApiKey?: string;
   transcriptParams: string;
   fetchFn?: YoutubeSameOriginFetch;

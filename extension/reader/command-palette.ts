@@ -4,7 +4,7 @@ import {
   getActiveReaderDocument,
   onActiveHostChange,
 } from "../shared/active-host.js";
-import { resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+import { isElementNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import {
@@ -621,10 +621,13 @@ function ensurePaletteDom(): PaletteRuntime {
 
   host.appendChild(dialog);
 
-  const input = dialog.querySelector<HTMLInputElement>(".biliscript-cmd-input")!;
-  const list = dialog.querySelector<HTMLElement>(".biliscript-cmd-list")!;
-  const statusEl = dialog.querySelector<HTMLElement>(".biliscript-cmd-status")!;
-  const closeBtn = dialog.querySelector<HTMLButtonElement>(".biliscript-cmd-close")!;
+  const input = dialog.querySelector<HTMLInputElement>(".biliscript-cmd-input");
+  const list = dialog.querySelector<HTMLElement>(".biliscript-cmd-list");
+  const statusEl = dialog.querySelector<HTMLElement>(".biliscript-cmd-status");
+  const closeBtn = dialog.querySelector<HTMLButtonElement>(".biliscript-cmd-close");
+  if (!input || !list || !statusEl || !closeBtn) {
+    throw new Error("Command palette DOM template is incomplete");
+  }
 
   const rt: PaletteRuntime = {
     dialog,
@@ -714,7 +717,10 @@ function ensurePaletteDom(): PaletteRuntime {
   });
 
   list.addEventListener("mousemove", (event) => {
-    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(".biliscript-cmd-item");
+    if (!isElementNode(event.target)) {
+      return;
+    }
+    const btn = event.target.closest<HTMLButtonElement>(".biliscript-cmd-item");
     if (!btn) {
       return;
     }
@@ -725,7 +731,10 @@ function ensurePaletteDom(): PaletteRuntime {
   });
 
   list.addEventListener("click", (event) => {
-    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(".biliscript-cmd-item");
+    if (!isElementNode(event.target)) {
+      return;
+    }
+    const btn = event.target.closest<HTMLButtonElement>(".biliscript-cmd-item");
     if (!btn) {
       return;
     }

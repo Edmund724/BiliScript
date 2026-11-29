@@ -42,15 +42,23 @@ export interface EditorDraft {
 
 export type EditorDraftView = Readonly<Omit<EditorDraft, "models">> & { readonly models: readonly string[] };
 
+export type ProviderEditorSaveResult =
+  | { ok: true }
+  | { ok: false; error?: string; permissionDenied?: boolean };
+
+export type ProviderEditorDeleteResult =
+  | { ok: true }
+  | { ok: false; error?: string };
+
 export type ProviderEditorSave = (
   kind: ProviderEditorKind,
   upsert: ProviderRowItem
-) => Promise<{ ok: boolean; error?: string; permissionDenied?: boolean }>;
+) => Promise<ProviderEditorSaveResult>;
 
 export type ProviderEditorDelete = (
   kind: ProviderEditorKind,
   target: { id: string; baseUrl: string }
-) => Promise<{ ok: boolean; error?: string }>;
+) => Promise<ProviderEditorDeleteResult>;
 
 export interface LinkedCredentialAction {
   statusText: string;

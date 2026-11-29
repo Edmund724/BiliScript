@@ -226,12 +226,17 @@ function triggerActiveBlobDownload(markdown: string, fileName: string): void {
   }
 }
 
-interface OpenObsidianResult {
-  ok: boolean;
-  usedClipboardFallback: boolean;
-  uri?: string;
-  error?: string;
-}
+type OpenObsidianResult =
+  | {
+      ok: true;
+      usedClipboardFallback: boolean;
+      uri: string;
+    }
+  | {
+      ok: false;
+      usedClipboardFallback: boolean;
+      error: string;
+    };
 
 function triggerProtocolUri(uri: string): void {
   const activeDoc = getActiveReaderDocument();
@@ -282,18 +287,32 @@ export type DispatchNoteExportMethod =
   | "background-download"
   | "blob-download";
 
-export interface DispatchNoteExportResult {
-  ok: boolean;
+export type DispatchNoteExportSuccess = {
+  ok: true;
   target: NoteExportTarget;
-  method?: DispatchNoteExportMethod;
+  method: DispatchNoteExportMethod;
   fileName?: string;
   markdown?: string;
   usedClipboardFallback?: boolean;
   usedBlobFallback?: boolean;
   downloadId?: number;
   uri?: string;
-  error?: string;
-}
+};
+
+export type DispatchNoteExportFailure = {
+  ok: false;
+  target: NoteExportTarget;
+  method?: DispatchNoteExportMethod;
+  fileName?: string;
+  markdown?: string;
+  usedClipboardFallback?: boolean;
+  usedBlobFallback?: boolean;
+  error: string;
+};
+
+export type DispatchNoteExportResult =
+  | DispatchNoteExportSuccess
+  | DispatchNoteExportFailure;
 
 export async function dispatchNoteExport(
   options?: DispatchNoteExportOptions

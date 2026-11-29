@@ -14,6 +14,7 @@ import {
   type ShortcutActionId,
   type ShortcutBindings
 } from "../../shared/shortcuts.js";
+import { isElementNode, isNode } from "../../shared/cross-doc.js";
 import { escapeHtml } from "../../shared/string-utils.js";
 import { renderUiIcon } from "../icon-registry.js";
 import { READING_RESET_ICON } from "../reading-icons.js";
@@ -27,44 +28,60 @@ export interface ShortcutGroupSpec {
   readonly items: ReadonlyArray<{ readonly id: ShortcutActionId; readonly label: string }>;
 }
 
+const ACTION_LABEL_MAP = Object.freeze({
+  toggleReader: "展开或收起文摘侧边栏",
+  generateOverview: "展开并生成视频概览",
+  commandPalette: "打开或关闭命令面板",
+  subtitleSearch: "聚焦字幕搜索框",
+  openSettings: "打开或关闭设置",
+  toggleTheme: "切换浅色/深色主题",
+  toggleDetachedWindow: "切换独立窗口/停靠",
+  generateVideoNote: "生成视频笔记",
+  copyNote: "复制模板笔记（Markdown）",
+  downloadNote: "下载 Markdown 笔记",
+  exportObsidian: "写入 Obsidian 笔记"
+} as const satisfies Record<ShortcutActionId, string>);
+
+function shortcutItem(id: ShortcutActionId): { readonly id: ShortcutActionId; readonly label: string } {
+  return { id, label: ACTION_LABEL_MAP[id] };
+}
+
+function isShortcutActionId(value: string | undefined): value is ShortcutActionId {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(ACTION_LABEL_MAP, value);
+}
+
 export const SHORTCUT_GROUPS: readonly ShortcutGroupSpec[] = Object.freeze([
   {
     id: "shortcuts-global",
     title: "全局入口",
     showResetAll: true,
     items: [
-      { id: "toggleReader", label: "展开或收起文摘侧边栏" },
-      { id: "generateOverview", label: "展开并生成视频概览" }
+      shortcutItem("toggleReader"),
+      shortcutItem("generateOverview")
     ]
   },
   {
     id: "shortcuts-reader",
     title: "阅读器导航",
     items: [
-      { id: "commandPalette", label: "打开或关闭命令面板" },
-      { id: "subtitleSearch", label: "聚焦字幕搜索框" },
-      { id: "openSettings", label: "打开或关闭设置" },
-      { id: "toggleTheme", label: "切换浅色/深色主题" },
-      { id: "toggleDetachedWindow", label: "切换独立窗口/停靠" }
+      shortcutItem("commandPalette"),
+      shortcutItem("subtitleSearch"),
+      shortcutItem("openSettings"),
+      shortcutItem("toggleTheme"),
+      shortcutItem("toggleDetachedWindow")
     ]
   },
   {
     id: "shortcuts-notes",
     title: "笔记与摘要",
     items: [
-      { id: "generateVideoNote", label: "生成视频笔记" },
-      { id: "copyNote", label: "复制模板笔记（Markdown）" },
-      { id: "downloadNote", label: "下载 Markdown 笔记" },
-      { id: "exportObsidian", label: "写入 Obsidian 笔记" }
+      shortcutItem("generateVideoNote"),
+      shortcutItem("copyNote"),
+      shortcutItem("downloadNote"),
+      shortcutItem("exportObsidian")
     ]
   }
 ]);
-
-const ACTION_LABEL_MAP: Readonly<Record<ShortcutActionId, string>> = Object.freeze(
-  Object.fromEntries(
-    SHORTCUT_GROUPS.flatMap((group) => group.items.map((item) => [item.id, item.label]))
-  ) as Record<ShortcutActionId, string>
-);
 
 const CLEAR_ICON_SVG = renderUiIcon("close", { size: 14 });
 
@@ -316,7 +333,7 @@ export function bindShortcutsSettings(
       return;
     }
     const keyBtn = keyButtons.get(actionId);
-    if (keyBtn && keyBtn.contains(event.target as Node | null)) {
+    if (keyBtn && isNode(event.target) && keyBtn.contains(event.target)) {
       return;
     }
     stopRecording({ restoreFocus: false });
@@ -344,22 +361,22 @@ export function bindShortcutsSettings(
   }
 
   const onSubpageClick = (event: MouseEvent): void => {
-    const target = event.target as HTMLElement | null;
-    if (!target) {
+    if (!isElementNode(event.target)) {
       return;
     }
+    const target = event.target;
     const recordBtn = target.closest<HTMLButtonElement>("[data-shortcut-record]");
     if (recordBtn) {
-      const actionId = recordBtn.dataset.shortcutRecord as ShortcutActionId | undefined;
-      if (actionId && SHORTCUT_ACTION_IDS.includes(actionId)) {
+      const actionId = recordBtn.dataset.shortcutRecord;
+      if (isShortcutActionId(actionId)) {
         startRecording(actionId);
       }
       return;
     }
     const clearBtn = target.closest<HTMLButtonElement>("[data-shortcut-clear]");
     if (clearBtn) {
-      const actionId = clearBtn.dataset.shortcutClear as ShortcutActionId | undefined;
-      if (actionId && SHORTCUT_ACTION_IDS.includes(actionId)) {
+      const actionId = clearBtn.dataset.shortcutClear;
+      if (isShortcutActionId(actionId)) {
         stopRecording({ restoreFocus: false });
         if (bindings[actionId] !== "") {
           void commitBindings({ ...bindings, [actionId]: "" });
@@ -370,8 +387,8 @@ export function bindShortcutsSettings(
     }
     const resetBtn = target.closest<HTMLButtonElement>("[data-shortcut-reset]");
     if (resetBtn) {
-      const actionId = resetBtn.dataset.shortcutReset as ShortcutActionId | undefined;
-      if (actionId && SHORTCUT_ACTION_IDS.includes(actionId)) {
+      const actionId = resetBtn.dataset.shortcutReset;
+      if (isShortcutActionId(actionId)) {
         stopRecording({ restoreFocus: false });
         const defaultCombo = DEFAULT_SHORTCUTS[actionId];
         const conflictId = findShortcutConflict(bindings, actionId, defaultCombo);

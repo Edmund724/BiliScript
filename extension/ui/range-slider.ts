@@ -82,10 +82,10 @@ export function bindResettableRangeSlider(
 
   initRangeSlider(input);
 
-  let record = sliderRegistry.get(input);
-  if (!record) {
+  const existingRecord = sliderRegistry.get(input);
+  const record: SliderRecord = existingRecord ?? (() => {
     const applyValue = (raw: unknown): number => {
-      const current = record!.options;
+      const current = created.options;
       const val = current.normalize(raw);
       current.input.value = String(val);
       syncRangeProgress(current.input);
@@ -94,38 +94,41 @@ export function bindResettableRangeSlider(
       return val;
     };
 
-    record = {
+    const created: SliderRecord = {
       options: resolvedOptions,
       boundResetBtns: new WeakSet<HTMLButtonElement>(),
       controller: {
         setValue: applyValue
       }
     };
-    sliderRegistry.set(input, record);
+    sliderRegistry.set(input, created);
 
     input.addEventListener("input", () => {
-      const val = applyValue(record!.options.input.value);
-      record!.options.onPreview?.(val);
+      const val = applyValue(created.options.input.value);
+      created.options.onPreview?.(val);
     });
 
     input.addEventListener("change", () => {
-      const val = applyValue(record!.options.input.value);
-      void record!.options.onCommit?.(val);
+      const val = applyValue(created.options.input.value);
+      void created.options.onCommit?.(val);
     });
-  } else {
+
+    return created;
+  })();
+  if (existingRecord) {
     record.options = resolvedOptions;
   }
 
   if (!record.boundResetBtns.has(resetBtn)) {
     record.boundResetBtns.add(resetBtn);
     resetBtn.addEventListener("click", () => {
-      const val = record!.controller.setValue(record!.options.defaultValue);
-      if (record!.options.onReset) {
-        record!.options.onReset(val);
+      const val = record.controller.setValue(record.options.defaultValue);
+      if (record.options.onReset) {
+        record.options.onReset(val);
         return;
       }
-      record!.options.onPreview?.(val);
-      void record!.options.onCommit?.(val);
+      record.options.onPreview?.(val);
+      void record.options.onCommit?.(val);
     });
   }
 

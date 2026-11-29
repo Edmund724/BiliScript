@@ -53,6 +53,18 @@ type EditorModule = typeof import("./provider-editor.js");
 type ActiveRadioFamilyKind = "live" | "asr";
 type MutationResult = Awaited<ReturnType<ReturnType<typeof createProviderTransactions>["upsertProvider"]>>;
 
+function parseActiveLiveProviderSetting(raw: unknown): Partial<Settings> {
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    "activeLiveProviderId" in raw &&
+    typeof raw.activeLiveProviderId === "string"
+  ) {
+    return { activeLiveProviderId: raw.activeLiveProviderId.trim() };
+  }
+  return {};
+}
+
 export interface OpenProviderEditorSession {
   onAfterSave(): void;
   onSessionEnd(): void;
@@ -939,7 +951,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       const settingsPromise: Promise<Partial<Settings>> = knownSettings
         ? Promise.resolve(knownSettings)
         : onlyLive
-          ? chrome.storage.sync.get(["activeLiveProviderId"]) as Promise<Partial<Settings>>
+          ? chrome.storage.sync.get(["activeLiveProviderId"]).then(parseActiveLiveProviderSetting)
           : getSettings();
       const [settings, nextAi, nextLive, nextAsr, nextSearch] = await Promise.all([
         settingsPromise,

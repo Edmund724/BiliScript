@@ -1,5 +1,5 @@
 import { activeById } from "../shared/active-host.js";
-import { resolveNodeWindow, writeActiveClipboardText } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlButton, resolveNodeWindow, writeActiveClipboardText } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { DEFAULT_COPY_FEEDBACK_MS } from "./copy-feedback.js";
@@ -25,9 +25,14 @@ const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到�
 const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
 const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp"];
 
-type NavigatorWithUAData = Navigator & {
-  userAgentData?: { platform?: string };
-};
+function readUserAgentPlatform(nav: Navigator): string {
+  if (!("userAgentData" in nav)) return "";
+  const data = nav.userAgentData;
+  if (typeof data === "object" && data !== null && "platform" in data && typeof data.platform === "string") {
+    return data.platform;
+  }
+  return "";
+}
 
 function matchHostPlatform(hint: string): HostPlatform | null {
   const lower = hint.trim().toLowerCase();
@@ -40,9 +45,8 @@ function matchHostPlatform(hint: string): HostPlatform | null {
 
 export function detectHostPlatform(): HostPlatform {
   if (typeof navigator === "undefined") return "windows";
-  const nav = navigator as NavigatorWithUAData;
   return (
-    matchHostPlatform(nav.userAgentData?.platform ?? "") ??
+    matchHostPlatform(readUserAgentPlatform(navigator)) ??
     matchHostPlatform(navigator.platform ?? "") ??
     matchHostPlatform(navigator.userAgent ?? "") ??
     "windows"
@@ -288,7 +292,8 @@ export function openAgentBridgeInstallDialog(address: string): void {
   });
 
   shell.host.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement;
+    if (!isElementNode(event.target)) return;
+    const target = event.target;
     const tabButton = target.closest<HTMLButtonElement>("[data-agent-install-tab]");
     if (tabButton) {
       const nextTab = tabButton.dataset.agentInstallTab;
@@ -305,13 +310,20 @@ export function openAgentBridgeInstallDialog(address: string): void {
       return;
     }
     if (action !== "copy" && action !== "copy-mcp" && action !== "copy-mcp-command") return;
+    if (!isHtmlButton(actionEl)) return;
 
-    const button = actionEl as HTMLButtonElement;
-    const statusEl = shell.host.querySelector<HTMLElement>(".agent-bridge-install-status")!;
-    const copySpec = action === "copy"
+    const button = actionEl;
+    const statusEl = shell.host.querySelector<HTMLElement>(".agent-bridge-install-status");
+    const copySpec: {
+      text: string;
+      field: HTMLTextAreaElement | HTMLInputElement | null;
+      initialLabel: string;
+      successMessage: string;
+      failMessage: string;
+    } = action === "copy"
       ? {
           text: prompt,
-          field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-prompt")!,
+          field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-prompt"),
           initialLabel: INITIAL_COPY_LABEL,
           successMessage: "已复制安装指令",
           failMessage: "复制失败，已选中指令文本，请手动复制"
@@ -319,14 +331,14 @@ export function openAgentBridgeInstallDialog(address: string): void {
       : action === "copy-mcp"
         ? {
             text: mcpConfig.configJson,
-            field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-mcp-config")!,
+            field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-mcp-config"),
             initialLabel: INITIAL_COPY_MCP_LABEL,
             successMessage: "已复制 MCP 配置",
             failMessage: "复制失败，已选中配置文本，请手动复制"
           }
         : {
             text: mcpConfig.installCommand,
-            field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-cmd")!,
+            field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-cmd"),
             initialLabel: INITIAL_COPY_CMD_LABEL,
             successMessage: "已复制前置安装命令",
             failMessage: "复制失败，已选中安装命令，请手动复制"
@@ -343,6 +355,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
     clearCopyTimer();
 
     const announceStatus = (text: string): void => {
+      if (!statusEl) return;
       if (statusEl.textContent === text) {
         statusEl.textContent = "";
       }
@@ -361,12 +374,14 @@ export function openAgentBridgeInstallDialog(address: string): void {
           if (state.generation !== generation || state.copySeq !== seq) return;
           button.textContent = copySpec.initialLabel;
           button.classList.remove("is-copied");
-          statusEl.textContent = "";
+          if (statusEl) {
+            statusEl.textContent = "";
+          }
         }, DEFAULT_COPY_FEEDBACK_MS);
       } catch {
         if (state.generation !== generation || state.copySeq !== seq) return;
-        copySpec.field.focus();
-        copySpec.field.select();
+        copySpec.field?.focus();
+        copySpec.field?.select();
         button.textContent = COPY_FAILED_LABEL;
         button.classList.remove("is-copied");
         announceStatus(copySpec.failMessage);

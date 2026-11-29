@@ -92,6 +92,10 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
     case "agent": return elements.subpageAgent;
     case "agent-address": return elements.agentBridgeAddressView;
     case "advanced": return elements.subpageAdvanced;
+    default: {
+      const _exhaustive: never = view;
+      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+    }
   }
 }
 
@@ -108,6 +112,10 @@ function getEntryButtonForSubpage(elements: SettingsElements, view: SettingsSubp
     case "shortcuts": return elements.openShortcutsBtn;
     case "agent": return elements.openAgentSettingsBtn;
     case "advanced": return elements.openAdvancedSettingsBtn;
+    default: {
+      const _exhaustive: never = view;
+      throw new Error(`Unhandled settings subpage: ${String(_exhaustive)}`);
+    }
   }
 }
 

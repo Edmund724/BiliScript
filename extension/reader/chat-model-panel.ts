@@ -906,14 +906,18 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       });
     });
 
-    const track = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-track");
-    const range = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-range");
-    const fill = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-fill");
-    const thumb = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-thumb");
+    const trackNode = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-track");
+    const rangeNode = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-range");
+    const fillNode = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-fill");
+    const thumbNode = thinkingToggle.querySelector<HTMLElement>(".chat-thinking-thumb");
     const tickButtons = Array.from(thinkingToggle.querySelectorAll<HTMLButtonElement>(".chat-thinking-tick"));
-    if (!track || !range || !fill || !thumb || tickButtons.length < 2) {
+    if (!trackNode || !rangeNode || !fillNode || !thumbNode || tickButtons.length < 2) {
       return;
     }
+    const track: HTMLElement = trackNode;
+    const range: HTMLElement = rangeNode;
+    const fill: HTMLElement = fillNode;
+    const thumb: HTMLElement = thumbNode;
 
     let dragging = false;
     let previewNearest = 0;
@@ -921,9 +925,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     let dragObserver: ResizeObserver | null = null;
 
     const refreshRangeRect = (): void => {
-      if (range) {
-        cachedRangeRect = range.getBoundingClientRect();
-      }
+      cachedRangeRect = range.getBoundingClientRect();
     };
 
     const onDragWindowResize = (): void => {
@@ -938,24 +940,24 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       const nearest = Math.round(clamped);
       const snapped = Math.abs(clamped - nearest) <= SNAP_THRESHOLD ? nearest : clamped;
       const pct = (snapped / (n - 1)) * 100;
-      thumb!.hidden = false;
-      thumb!.style.transition = "none";
-      thumb!.style.transform = "";
-      thumb!.style.left = `${pct}%`;
+      thumb.hidden = false;
+      thumb.style.transition = "none";
+      thumb.style.transform = "";
+      thumb.style.left = `${pct}%`;
       lastThumbPct = pct;
-      fill!.style.width = snapped <= 0 ? "0px" : `calc(${pct}% + 12px)`;
+      fill.style.width = snapped <= 0 ? "0px" : `calc(${pct}% + 12px)`;
       const hasSparkle = snapped > 0;
       const atMax = n >= 3 && nearest >= n - 1 && snapped >= n - 1 - SNAP_THRESHOLD;
-      track!.classList.toggle("is-sparkle", hasSparkle);
-      track!.classList.toggle("is-max", atMax);
+      track.classList.toggle("is-sparkle", hasSparkle);
+      track.classList.toggle("is-max", atMax);
       syncUltraBurst(atMax);
-      track!.classList.toggle("is-ultra-burst", isBursting);
+      track.classList.toggle("is-ultra-burst", isBursting);
       thinkingRowValue.textContent = currentTierEntries[nearest]?.label ?? "";
       return nearest;
     }
 
     function posFromClientX(clientX: number): number | null {
-      const rect = dragging ? (cachedRangeRect ?? range!.getBoundingClientRect()) : range!.getBoundingClientRect();
+      const rect = dragging ? (cachedRangeRect ?? range.getBoundingClientRect()) : range.getBoundingClientRect();
       if (!rect || rect.width <= 0) {
         return null;
       }
@@ -1030,7 +1032,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         dragObserver = null;
       }
       cachedRangeRect = null;
-      track!.classList.remove("is-dragging");
+      track.classList.remove("is-dragging");
       if (!commit) {
         if (committedView) {
           renderThinkingPicker(committedView);
