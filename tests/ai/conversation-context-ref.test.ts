@@ -78,6 +78,23 @@ describe("buildAiContextRef 字段表（16 字段单一事实来源）", () => {
     expect(ref.cid).toBe("yt");
   });
 
+  it("YouTube 历史存储键与 cid='yt' 缺省 site：通过 VideoRef 边界还原原始 videoId 与 site", () => {
+    const fromLegacyPair = buildAiContextRef({
+      bvid: "dQw4w_9Wg-Q",
+      cid: "yt"
+    });
+    const fromEncodedBvid = buildAiContextRef({
+      bvid: "yt~dQw4w~u9Wg-Q",
+      cid: "yt"
+    });
+    expect(fromLegacyPair.site).toBe("youtube");
+    expect(fromLegacyPair.bvid).toBe("dQw4w_9Wg-Q");
+    expect(fromLegacyPair.cid).toBe("yt");
+    expect(fromEncodedBvid.site).toBe("youtube");
+    expect(fromEncodedBvid.bvid).toBe("dQw4w_9Wg-Q");
+    expect(fromEncodedBvid.cid).toBe("yt");
+  });
+
   it("chapters 为数组时原样透传（同引用），消费方可直接用于章节对齐/检索", () => {
     const chapters = [{ title: "开场", from: 0, to: 60 }];
     const ref = buildAiContextRef({ title: "t", chapters });

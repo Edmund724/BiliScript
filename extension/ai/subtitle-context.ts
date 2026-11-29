@@ -1,6 +1,7 @@
 import { state } from "../core/state.js";
 import { getReaderOverviewSource } from "../reader/live-overview-source.js";
-import { detectSiteFromUrl, normalizeSiteId, YOUTUBE_UNIT_CID, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { isSameVideoRef, parseVideoRef } from "../shared/video-ref.js";
 import {
   filterGlossaryForText,
   parseSubtitleGlossary,
@@ -47,6 +48,7 @@ export interface SubtitleTranslatePromptContext {
 
 export interface VideoStaticContextInput {
   site?: SiteId;
+  bvid?: unknown;
   cid?: unknown;
   url?: unknown;
   title?: unknown;
@@ -184,14 +186,23 @@ export function cleanVideoDescription({
 }
 
 function resolveStaticContextSite(input: VideoStaticContextInput): SiteId {
-  return normalizeSiteId(
-    input.site ??
-      (String(input.cid ?? "").trim() === YOUTUBE_UNIT_CID
-        ? "youtube"
-        : input.url
-          ? detectSiteFromUrl(input.url)
-          : undefined)
-  );
+  if (input.site !== undefined) {
+    return normalizeSiteId(input.site);
+  }
+  const ref = parseVideoRef(input);
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+        return "bilibili";
+      case "youtube":
+        return "youtube";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  return input.url ? detectSiteFromUrl(input.url) : "bilibili";
 }
 
 export function extractVideoStaticContext(
@@ -300,13 +311,16 @@ export async function readCachedOverviewSummary(
     }
   }
 
+  const inputRef = parseVideoRef(input);
+  const clipRef = parseVideoRef(state.clip);
   const bvid = String(input.bvid ?? "").trim();
   const cid = String(input.cid ?? "").trim();
+  const matchesLiveClip =
+    inputRef && clipRef
+      ? isSameVideoRef(inputRef, clipRef)
+      : (!bvid || bvid === state.clip.bvid) && (!cid || cid === state.clip.cid);
 
-  if (
-    (!bvid || bvid === state.clip.bvid) &&
-    (!cid || cid === state.clip.cid)
-  ) {
+  if (matchesLiveClip) {
     const liveSnapshot = getReaderOverviewSource();
     const liveBrief = formatOverviewSummaryBrief(liveSnapshot?.analysis);
     if (liveBrief) {

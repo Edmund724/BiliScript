@@ -1,5 +1,6 @@
 import { logError } from "../shared/logging.js";
-import type { SiteId } from "../shared/site.js";
+import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import {
   createAiArtifactFamilyWithStore,
@@ -101,6 +102,46 @@ interface LoadStoredL1IndexInput {
   lang?: string;
 }
 
+function resolveSegmentStorageIdentity(
+  bvid: unknown,
+  cid: unknown,
+  site?: SiteId | unknown
+): { site: SiteId; bvid: string; cid: string } | null {
+  const explicitSite =
+    site !== undefined && site !== null && String(site).trim() !== ""
+      ? normalizeSiteId(site)
+      : undefined;
+  const ref = fromLegacyVideoStoragePair({
+    bvid: bvid !== undefined && bvid !== null ? String(bvid) : undefined,
+    cid:
+      typeof cid === "string" || typeof cid === "number"
+        ? cid
+        : cid !== undefined && cid !== null
+          ? String(cid)
+          : undefined,
+    ...(explicitSite !== undefined ? { site: explicitSite } : {})
+  });
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+      case "youtube": {
+        const identity = toVideoStorageIdentity(ref);
+        return identity.bvid && identity.cid
+          ? { site: identity.site, bvid: identity.bvid, cid: identity.cid }
+          : null;
+      }
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  const fallback = resolveVideoStorageIdentity(bvid, cid, site);
+  return fallback.bvid && fallback.cid
+    ? { site: fallback.site, bvid: fallback.bvid, cid: fallback.cid }
+    : null;
+}
+
 export function createSegmentCacheStoreOps(getStore: () => SubtitleIdbStore) {
   const summaryFamily = createSummaryFamily(getStore);
   const l1IndexReaderFamily = createL1IndexReaderFamily(getStore);
@@ -160,8 +201,8 @@ export function createSegmentCacheStoreOps(getStore: () => SubtitleIdbStore) {
     budgetScale = 1
   }: LoadStoredSegmentSummariesInput = {}): Promise<string[]> {
     try {
-      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
-      if (!resolved.bvid || !resolved.cid) {
+      const resolved = resolveSegmentStorageIdentity(bvid, cid, site);
+      if (!resolved) {
         return [];
       }
       const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);
@@ -198,8 +239,8 @@ export function createSegmentCacheStoreOps(getStore: () => SubtitleIdbStore) {
     lang = ""
   }: LoadStoredL1IndexInput = {}): Promise<L1VideoIndexCacheRecord | null> {
     try {
-      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
-      if (!resolved.bvid || !resolved.cid) {
+      const resolved = resolveSegmentStorageIdentity(bvid, cid, site);
+      if (!resolved) {
         return null;
       }
       const sourceKey = buildSubtitleSourceKey(subtitleId, subtitleUrl, lang);

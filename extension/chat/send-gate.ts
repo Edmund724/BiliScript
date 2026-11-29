@@ -10,6 +10,7 @@ import {
   requiresAsrSetup
 } from "../core/asr-failure-notice.js";
 import { buildCanonicalVideoUrl } from "../bilibili/video-id-shared.js";
+import { parseVideoRef } from "../shared/video-ref.js";
 import { isPinnedContextStrict } from "./context-load.js";
 import { isPinnedYoutubeCacheEvicted } from "./conversation-store.js";
 import type { ClipState, NoSubtitleReason, SubtitleFetchState } from "../core/state.js";
@@ -323,9 +324,18 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   }
 
   function resolveYoutubeWatchUrl(meta: CurrentConversationMeta | null | undefined): string {
-    const bvid = String(meta?.contextRef?.bvid || "").trim();
-    if (bvid) {
-      return buildCanonicalVideoUrl(bvid, 1, "youtube");
+    const ref = parseVideoRef(meta?.contextRef);
+    if (ref) {
+      switch (ref.site) {
+        case "youtube":
+          return buildCanonicalVideoUrl(ref.videoId, 1, "youtube");
+        case "bilibili":
+          return "";
+        default: {
+          const _exhaustive: never = ref;
+          return _exhaustive;
+        }
+      }
     }
     const rawUrl = String(meta?.contextRef?.url || meta?.contextUrl || "").trim();
     return /^https?:\/\//i.test(rawUrl) ? rawUrl : "";

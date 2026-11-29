@@ -1,6 +1,8 @@
 import { defineStorageMessageFamily } from "../core/storage-message-family.js";
 import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
 import type { SubtitleIdbStore } from "../subtitle/idb-store.js";
+import { parseVideoRef } from "../shared/video-ref.js";
+import type { SiteId } from "../shared/site.js";
 import {
   createSegmentCacheStoreOps,
   segmentCacheKeyStringFields
@@ -10,6 +12,26 @@ import type {
   SegmentCacheResponse,
   SegmentCacheResponseMap
 } from "../shared/messaging-protocol.js";
+
+function resolveContextSite(context: unknown, explicitSite: unknown): SiteId | unknown {
+  if (explicitSite !== undefined && explicitSite !== null && String(explicitSite).trim() !== "") {
+    return explicitSite;
+  }
+  const ref = parseVideoRef(context);
+  if (!ref) {
+    return undefined;
+  }
+  switch (ref.site) {
+    case "bilibili":
+      return "bilibili";
+    case "youtube":
+      return "youtube";
+    default: {
+      const _exhaustive: never = ref;
+      return _exhaustive;
+    }
+  }
+}
 
 export interface SegmentCacheHandlerOptions {
   store?: SubtitleIdbStore;
@@ -61,7 +83,7 @@ export function createSegmentCacheHandler(
         const result = await ops.saveSegmentSummary(key, String(message.summary ?? ""), {
           bvid: fields.bvid,
           cid: fields.cid,
-          site: message.context?.site
+          site: resolveContextSite(message.context, message.context?.site)
         });
         return result.ok ? { ok: true } : { ok: false, error: String(result.error || "段缓存小结写入失败") };
       },
@@ -75,7 +97,7 @@ export function createSegmentCacheHandler(
       "load-stored-summaries": async (message) => {
         const summaries = await ops.loadStoredSegmentSummaries({
           ...segmentCacheKeyStringFields(message.context),
-          site: message.context?.site,
+          site: resolveContextSite(message.context, message.context?.site),
           budgetScale: message.budgetScale
         });
         return { ok: true, summaries };
@@ -83,7 +105,7 @@ export function createSegmentCacheHandler(
       "load-l1-index": async (message) => {
         const l1Index = await ops.loadStoredL1Index({
           ...segmentCacheKeyStringFields(message.context),
-          site: message.context?.site
+          site: resolveContextSite(message.context, message.context?.site)
         });
         return { ok: true, l1Index };
       }

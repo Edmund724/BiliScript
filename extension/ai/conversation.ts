@@ -1,17 +1,25 @@
 import { extractBvid, extractPageIndexFromUrl, extractVideoId } from "../bilibili/video-id-shared.js";
 import {
   isConversationId,
+  parseBvid,
   parseConversationId,
+  type Bvid,
   type ConversationId
 } from "../shared/brand.js";
 import {
-  YOUTUBE_UNIT_CID,
-  decodeVideoStorageBvid,
   detectSiteFromUrl,
   extractYoutubeVideoId,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef,
+  parseVideoRef,
+  toLegacyVideoStoragePair,
+  type VideoRef,
+  type YoutubeVideoRef
+} from "../shared/video-ref.js";
 import type { AiContext } from "./types.js";
 export type { AiContext };
 import type { ChapterItem, HotComment, ImagePart } from "./types.js";
@@ -44,33 +52,58 @@ interface BuildContextKeyPayload {
   url?: unknown;
 }
 
-function resolveContextKeySite(payload: BuildContextKeyPayload): SiteId {
-  const explicitSite = typeof payload.site === "string" ? payload.site.trim() : "";
-  if (explicitSite) {
-    return normalizeSiteId(explicitSite);
+function resolveExplicitSite(site: unknown): SiteId | undefined {
+  if (typeof site !== "string" || !site.trim()) {
+    return undefined;
   }
-  if (payload.url) {
-    const fromUrl = detectSiteFromUrl(payload.url);
-    if (fromUrl === "youtube") {
-      return "youtube";
+  return normalizeSiteId(site);
+}
+
+function resolveConversationVideoRef(payload: BuildContextKeyPayload): VideoRef | null {
+  const parsed = parseVideoRef(payload);
+  if (parsed) {
+    return parsed;
+  }
+  const explicitSite = resolveExplicitSite(payload.site);
+  const url = String(payload.url || "").trim();
+  if (url && explicitSite !== "bilibili") {
+    const ytId = extractYoutubeVideoId(url);
+    if (ytId) {
+      return createYoutubeVideoRef(ytId);
     }
   }
-  if (String(payload.cid || "").trim() === YOUTUBE_UNIT_CID) {
-    return "youtube";
+  if (url && explicitSite !== "youtube" && payload.cid !== undefined && payload.cid !== null) {
+    const urlBvid = extractBvid(url);
+    if (urlBvid) {
+      return createBiliVideoRef({ bvid: urlBvid, cid: payload.cid });
+    }
   }
-  return "bilibili";
+  return null;
 }
 
 export function buildContextKey(payload: BuildContextKeyPayload | null | undefined): string {
   if (!payload) {
     return "";
   }
-  const site = resolveContextKeySite(payload);
+  const ref = resolveConversationVideoRef(payload);
+  if (ref) {
+    switch (ref.site) {
+      case "youtube":
+        return `video:youtube:${ref.videoId}`;
+      case "bilibili":
+        return `video:${ref.bvid}|${ref.cid}`;
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  const explicitSite = resolveExplicitSite(payload.site);
+  const site = explicitSite ?? (payload.url ? detectSiteFromUrl(payload.url) : "bilibili");
   if (site === "youtube") {
-    const rawBvid = decodeVideoStorageBvid(String(payload.bvid || "").trim());
-    const videoId = rawBvid || extractYoutubeVideoId(payload.url);
-    if (videoId) {
-      return `video:youtube:${videoId}`;
+    const rawBvid = String(payload.bvid || "").trim();
+    if (rawBvid) {
+      return `video:youtube:${rawBvid}`;
     }
     const normalizedUrl = normalizeContextUrlForKey(payload.url);
     return normalizedUrl ? `url:${normalizedUrl}` : "";
@@ -279,13 +312,49 @@ export function resolveConversationStorageKey(rawKey: unknown, contextRef: AiCon
 export function buildAiContextRef(context: unknown): AiContext {
   const value = context && typeof context === "object" ? (context as Record<string, unknown>) : {};
   const url = String(value.url || "").trim();
-  const rawSite = typeof value.site === "string" && value.site.trim() ? value.site : detectSiteFromUrl(url);
-  const site = normalizeSiteId(rawSite);
-  const rawBvidInput = String(value.bvid || "").trim();
-  const decodedBvid = site === "youtube" ? decodeVideoStorageBvid(rawBvidInput) : rawBvidInput;
-  const bvid = String(decodedBvid || extractVideoId(url) || "").trim();
-  const rawCid = String(value.cid || "").trim();
-  const cid = site === "youtube" ? (rawCid || YOUTUBE_UNIT_CID) : rawCid;
+  const videoRef = resolveConversationVideoRef(value);
+  let site: SiteId;
+  let bvid: string;
+  let cid: string;
+  let aid: string;
+  let pageIndex: number;
+  let pageTitle: string;
+  if (videoRef) {
+    switch (videoRef.site) {
+      case "youtube": {
+        const legacy = toLegacyVideoStoragePair(videoRef);
+        site = "youtube";
+        bvid = legacy.bvid;
+        cid = legacy.cid;
+        aid = "";
+        pageIndex = 1;
+        pageTitle = "";
+        break;
+      }
+      case "bilibili": {
+        const legacy = toLegacyVideoStoragePair(videoRef);
+        site = "bilibili";
+        bvid = legacy.bvid;
+        cid = legacy.cid;
+        aid = String(value.aid || "").trim();
+        pageIndex = Number(value.pageIndex) > 0 ? Number(value.pageIndex) : 1;
+        pageTitle = String(value.pageTitle || "").trim();
+        break;
+      }
+      default: {
+        const _exhaustive: never = videoRef;
+        return _exhaustive;
+      }
+    }
+  } else {
+    const explicitSite = resolveExplicitSite(value.site);
+    site = explicitSite ?? detectSiteFromUrl(url);
+    bvid = String(value.bvid || extractVideoId(url) || "").trim();
+    cid = String(value.cid || "").trim();
+    aid = site === "youtube" ? "" : String(value.aid || "").trim();
+    pageIndex = site === "youtube" ? 1 : (Number(value.pageIndex) > 0 ? Number(value.pageIndex) : 1);
+    pageTitle = site === "youtube" ? "" : String(value.pageTitle || "").trim();
+  }
   return {
     site,
     title: String(value.title || "").trim(),
@@ -294,10 +363,10 @@ export function buildAiContextRef(context: unknown): AiContext {
     uploadDate: String(value.uploadDate || "").trim(),
     bvid,
     cid,
-    aid: site === "youtube" ? "" : String(value.aid || "").trim(),
-    pageIndex: site === "youtube" ? 1 : (Number(value.pageIndex) > 0 ? Number(value.pageIndex) : 1),
+    aid,
+    pageIndex,
     pageCount: Number(value.pageCount) > 0 ? Number(value.pageCount) : 0,
-    pageTitle: site === "youtube" ? "" : String(value.pageTitle || "").trim(),
+    pageTitle,
     subtitleLang: String(value.subtitleLang || "").trim(),
     selectedSubtitleId: String(value.selectedSubtitleId || "").trim(),
     selectedSubtitleUrl: String(value.selectedSubtitleUrl || "").trim(),
@@ -377,7 +446,24 @@ function appendConversationPageSuffix(title: string, context: AiContext | { url?
 function extractConversationPageSuffix(
   context: AiContext | { site?: unknown; url?: string; pageIndex?: unknown; page?: unknown }
 ): string {
-  const site = normalizeSiteId(context?.site ?? detectSiteFromUrl(context?.url));
+  const ref = parseVideoRef(context);
+  let site: SiteId;
+  if (ref) {
+    switch (ref.site) {
+      case "youtube":
+        site = "youtube";
+        break;
+      case "bilibili":
+        site = "bilibili";
+        break;
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  } else {
+    site = normalizeSiteId(context?.site ?? detectSiteFromUrl(context?.url));
+  }
   if (site === "youtube") {
     return "";
   }
@@ -430,26 +516,39 @@ export function doesConversationMatchCurrentContext(
   return false;
 }
 
+type UrlVideoIdentity =
+  | { readonly site: "youtube"; readonly ref: YoutubeVideoRef }
+  | { readonly site: "bilibili"; readonly bvid: Bvid; readonly page: number };
+
 export function doesTabMatchContextUrl(tabUrl: unknown, targetUrl: unknown): boolean {
   const current = extractVideoIdentity(tabUrl);
   const target = extractVideoIdentity(targetUrl);
-  if (!current.bvid || !target.bvid) {
+  if (!current || !target) {
     return String(tabUrl || "").trim() === String(targetUrl || "").trim();
   }
-  return current.site === target.site && current.bvid === target.bvid && current.page === target.page;
+  switch (current.site) {
+    case "youtube":
+      return target.site === "youtube" && current.ref.videoId === target.ref.videoId;
+    case "bilibili":
+      return target.site === "bilibili" && current.bvid === target.bvid && current.page === target.page;
+    default: {
+      const _exhaustive: never = current;
+      return _exhaustive;
+    }
+  }
 }
 
-function extractVideoIdentity(url: unknown): { site: SiteId; bvid: string; page: number } {
+function extractVideoIdentity(url: unknown): UrlVideoIdentity | null {
   const text = String(url || "").trim();
   const site = detectSiteFromUrl(text);
   if (site === "youtube") {
-    return {
-      site: "youtube",
-      bvid: extractYoutubeVideoId(text),
-      page: 1
-    };
+    const ytRef = createYoutubeVideoRef(extractYoutubeVideoId(text));
+    return ytRef ? { site: "youtube", ref: ytRef } : null;
   }
-  const bvid = extractBvid(text);
+  const bvid = parseBvid(extractBvid(text));
+  if (!bvid) {
+    return null;
+  }
   let page = 1;
   try {
     page = Number(new URL(text).searchParams.get("p") || "1");
@@ -461,7 +560,7 @@ function extractVideoIdentity(url: unknown): { site: SiteId; bvid: string; page:
   }
   return {
     site: "bilibili",
-    bvid: String(bvid || "").trim(),
+    bvid,
     page
   };
 }

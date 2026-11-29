@@ -6,12 +6,17 @@ import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import { logWarn } from "../shared/logging.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import {
-  YOUTUBE_UNIT_CID,
-  detectSiteFromUrl,
   extractYoutubeVideoId,
   normalizeSiteId,
-  resolveVideoStorageKey
+  resolveVideoStorageKey,
+  type SiteId
 } from "../shared/site.js";
+import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  toVideoStorageBvid,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { fnv1a32 } from "../shared/text-primitives.js";
 import type {
   ChatImageRecord,
@@ -173,17 +178,43 @@ function extractConversationStorageBvid(item: unknown): string {
   const rawCid = String(
     obj.contextRef?.cid || obj.contextSnapshot?.cid || obj.cid || ""
   ).trim();
-  const rawSite =
+  const rawExplicitSite =
     obj.contextRef?.site ||
     obj.contextSnapshot?.site ||
-    obj.site ||
-    (rawCid === YOUTUBE_UNIT_CID ? "youtube" : detectSiteFromUrl(url));
-  const site = normalizeSiteId(rawSite);
-  const videoId = rawBvid || (site === "youtube" ? extractYoutubeVideoId(url) : "");
-  if (!videoId) {
+    obj.site;
+  const explicitSite: SiteId | undefined =
+    typeof rawExplicitSite === "string" && rawExplicitSite.trim()
+      ? normalizeSiteId(rawExplicitSite)
+      : undefined;
+  let ref: VideoRef | null = fromLegacyVideoStoragePair({
+    bvid: rawBvid,
+    cid: rawCid,
+    ...(explicitSite !== undefined ? { site: explicitSite } : {})
+  });
+  if (!ref && explicitSite !== "bilibili" && url) {
+    const ytId = extractYoutubeVideoId(url);
+    if (ytId) {
+      ref = createYoutubeVideoRef(ytId);
+    }
+  }
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+      case "youtube":
+        return toVideoStorageBvid(ref);
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  if (!rawBvid) {
     return "";
   }
-  return resolveVideoStorageKey(site, videoId, rawCid).bvid;
+  if (explicitSite === "youtube") {
+    return resolveVideoStorageKey("youtube", rawBvid, rawCid).bvid;
+  }
+  return rawBvid;
 }
 
 interface HydrationScanResult {

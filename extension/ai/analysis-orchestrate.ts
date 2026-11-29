@@ -2,9 +2,9 @@ import {
   detectSiteFromUrl,
   getSiteCapabilities,
   normalizeSiteId,
-  YOUTUBE_UNIT_CID,
   type SiteId
 } from "../shared/site.js";
+import { fromLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import { normalizeSubtitleItems } from "../subtitle/signature.js";
 import { logError } from "../shared/logging.js";
@@ -347,9 +347,23 @@ function buildTokenProgressReporter(
 }
 
 function resolveOverviewSite(ctx: AiContext): SiteId {
-  return normalizeSiteId(
-    ctx.site ?? (ctx.cid === YOUTUBE_UNIT_CID ? "youtube" : ctx.url ? detectSiteFromUrl(ctx.url) : undefined)
-  );
+  if (ctx.site !== undefined) {
+    return normalizeSiteId(ctx.site);
+  }
+  const ref = fromLegacyVideoStoragePair({ bvid: ctx.bvid, cid: ctx.cid });
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+        return "bilibili";
+      case "youtube":
+        return "youtube";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  return ctx.url ? detectSiteFromUrl(ctx.url) : "bilibili";
 }
 
 function appendOverviewSectionsDirective(prompt: string, sections: OverviewAiSections): string {

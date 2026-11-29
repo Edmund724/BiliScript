@@ -1,3 +1,6 @@
+import { normalizeSiteId, resolveVideoStorageKey, type SiteId } from "../shared/site.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
+
 export const SEGMENT_CACHE_KEY_FIELDS = [
   { key: "bvid", context: "bvid" },
   { key: "cid", context: "cid" },
@@ -15,20 +18,45 @@ export type SegmentCacheKeyStringFields = { [K in SegmentCacheKeyFieldName]: str
 
 export type SegmentCacheContextFields = { [K in SegmentCacheContextFieldName]?: unknown } & { site?: unknown };
 
-const YOUTUBE_UNIT_CID = "yt";
-const YOUTUBE_STORAGE_KEY_PREFIX = "yt~";
-
-function normalizeSegmentSite(value: unknown): "bilibili" | "youtube" {
-  return typeof value === "string" && value.trim().toLowerCase() === "youtube"
-    ? "youtube"
-    : "bilibili";
+function resolveExplicitSite(site: unknown, contextSite: unknown): SiteId | undefined {
+  const candidate =
+    site !== undefined && site !== null && String(site).trim() !== ""
+      ? site
+      : contextSite;
+  if (candidate === undefined || candidate === null || String(candidate).trim() === "") {
+    return undefined;
+  }
+  return normalizeSiteId(candidate);
 }
 
-function encodeYoutubeSegmentBvid(rawBvid: string): string {
-  if (!rawBvid || rawBvid.startsWith(YOUTUBE_STORAGE_KEY_PREFIX)) {
-    return rawBvid;
+function resolveSegmentStoragePair(
+  rawBvid: string,
+  rawCid: string,
+  explicitSite: SiteId | undefined
+): { bvid: string; cid: string } {
+  const ref = fromLegacyVideoStoragePair({
+    bvid: rawBvid,
+    cid: rawCid,
+    ...(explicitSite !== undefined ? { site: explicitSite } : {})
+  });
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+      case "youtube": {
+        const identity = toVideoStorageIdentity(ref);
+        return { bvid: identity.bvid, cid: identity.cid };
+      }
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
   }
-  return `${YOUTUBE_STORAGE_KEY_PREFIX}${rawBvid.replace(/~/g, "~t").replace(/_/g, "~u")}`;
+  if (explicitSite === "youtube") {
+    const identity = resolveVideoStorageKey("youtube", rawBvid.trim(), rawCid.trim());
+    return { bvid: identity.bvid, cid: identity.cid };
+  }
+  return { bvid: rawBvid, cid: rawCid };
 }
 
 export function segmentCacheKeyFields(context?: SegmentCacheContextFields | null): SegmentCacheKeyFields {
@@ -45,24 +73,17 @@ export function segmentCacheKeyStringFields(
   context?: SegmentCacheContextFields | null,
   site?: unknown
 ): SegmentCacheKeyStringFields {
-  const fields: SegmentCacheKeyStringFields = {
-    bvid: String(context?.bvid ?? ""),
-    cid: String(context?.cid ?? ""),
+  const rawBvid = String(context?.bvid ?? "");
+  const rawCid = String(context?.cid ?? "");
+  const explicitSite = resolveExplicitSite(site, context?.site);
+  const pair = resolveSegmentStoragePair(rawBvid, rawCid, explicitSite);
+  return {
+    bvid: pair.bvid,
+    cid: pair.cid,
     subtitleId: String(context?.selectedSubtitleId ?? ""),
     subtitleUrl: String(context?.selectedSubtitleUrl ?? ""),
     lang: String(context?.subtitleLang ?? "")
   };
-  const explicitSite = site !== undefined && site !== null && String(site).trim() !== "" ? site : context?.site;
-  const isYoutube =
-    explicitSite !== undefined && explicitSite !== null && String(explicitSite).trim() !== ""
-      ? normalizeSegmentSite(explicitSite) === "youtube"
-      : fields.cid.trim() === YOUTUBE_UNIT_CID ||
-        fields.bvid.trim().startsWith(YOUTUBE_STORAGE_KEY_PREFIX);
-  if (isYoutube) {
-    fields.bvid = encodeYoutubeSegmentBvid(fields.bvid.trim());
-    fields.cid = YOUTUBE_UNIT_CID;
-  }
-  return fields;
 }
 
 export function projectSegmentCacheContext(context?: SegmentCacheContextFields | null): SegmentCacheContextFields {

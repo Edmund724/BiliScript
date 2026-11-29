@@ -21,9 +21,12 @@ function probeContext(): SegmentCacheContextFields {
 }
 
 describe("段缓存键位字段叶", () => {
-  it("纯叶：模块源码无 import（offscreen 侧不会拖入 storage 层）", () => {
+  it("纯叶：仅依赖 shared 纯值模块（offscreen 侧不会拖入 storage 层）", () => {
     const source = readFileSync("extension/ai/segment-cache-key-fields.ts", "utf8");
-    expect(source).not.toMatch(/^\s*import\s/m);
+    const imports = [...source.matchAll(/^\s*import\s+[\s\S]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]);
+    for (const specifier of imports) {
+      expect(specifier).toMatch(/^\.\.\/shared\/(?:site|video-ref|brand)\.js$/);
+    }
   });
 
   it("表 ↔ 投影：键位名 / 上下文字段名各就各位，字段集与表全等", () => {
@@ -147,6 +150,27 @@ describe("段缓存键位字段叶", () => {
           expect(projected[field.key]).toBe(nullishCoalesced);
         }
       }
+    });
+
+    it("YouTube VideoRef 边界归一：支持显式 site、历史 cid='yt' 与预编码 yt~ 幂等", () => {
+      const fromExplicit = segmentCacheKeyStringFields({
+        site: "youtube",
+        bvid: "_a_b-C12_34",
+        cid: ""
+      });
+      const fromLegacyCid = segmentCacheKeyStringFields({
+        bvid: "_a_b-C12_34",
+        cid: "yt"
+      });
+      const fromPreEncoded = segmentCacheKeyStringFields({
+        bvid: "yt~~ua~ub-C12~u34",
+        cid: "yt"
+      });
+
+      expect(fromExplicit.bvid).toBe("yt~~ua~ub-C12~u34");
+      expect(fromExplicit.cid).toBe("yt");
+      expect(fromLegacyCid).toEqual(fromExplicit);
+      expect(fromPreEncoded).toEqual(fromExplicit);
     });
   });
 });

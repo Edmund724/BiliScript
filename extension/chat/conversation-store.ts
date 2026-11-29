@@ -19,7 +19,8 @@ import {
 import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
-import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";
+import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { parseVideoRef } from "../shared/video-ref.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
   HISTORY_STORAGE_KEY,
@@ -83,6 +84,29 @@ export function clearPinnedYoutubeCacheEvicted(contextKey?: unknown): void {
   }
 }
 
+function resolveConversationSite(
+  contextRef: AiContext | null | undefined,
+  contextUrl?: string
+): SiteId {
+  if (contextRef?.site !== undefined) {
+    return normalizeSiteId(contextRef.site);
+  }
+  const ref = parseVideoRef(contextRef);
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+        return "bilibili";
+      case "youtube":
+        return "youtube";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  return detectSiteFromUrl(contextRef?.url || contextUrl);
+}
+
 export function isPinnedYoutubeCacheEvicted(meta: CurrentConversationMeta | null | undefined): boolean {
   if (!meta || !meta.pinnedContext || meta.resolvedContext) {
     return false;
@@ -91,8 +115,7 @@ export function isPinnedYoutubeCacheEvicted(meta: CurrentConversationMeta | null
   if (!key || !evictedYoutubeContextKeys.has(key)) {
     return false;
   }
-  const site = normalizeSiteId(meta.contextRef?.site ?? detectSiteFromUrl(meta.contextRef?.url || meta.contextUrl));
-  return site === "youtube";
+  return resolveConversationSite(meta.contextRef, meta.contextUrl) === "youtube";
 }
 
 function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
@@ -240,10 +263,7 @@ export function needsConversationPageHydration(
   if (!conversation?.isVideoContext || isLiveTextToolSummary(conversation)) {
     return false;
   }
-  const site = normalizeSiteId(
-    conversation.contextRef?.site ?? detectSiteFromUrl(conversation.contextUrl || conversation.contextRef?.url)
-  );
-  if (site !== "bilibili") {
+  if (resolveConversationSite(conversation.contextRef, conversation.contextUrl) !== "bilibili") {
     return false;
   }
   if (/-P\d+$/i.test(String(conversation.title || "").trim())) {
@@ -321,10 +341,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
 
   async function hydrateConversationPage(conversation: OrdinaryConversation): Promise<boolean> {
     const contextRef = conversation.contextRef || null;
-    const site = normalizeSiteId(
-      contextRef?.site ?? detectSiteFromUrl(conversation.contextUrl || contextRef?.url)
-    );
-    if (site !== "bilibili" || !contextRef?.bvid || !contextRef?.cid) {
+    if (resolveConversationSite(contextRef, conversation.contextUrl) !== "bilibili" || !contextRef?.bvid || !contextRef?.cid) {
       return false;
     }
     let response: { ok?: boolean; payload?: unknown; error?: string } = { ok: false };
@@ -699,7 +716,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
           ? liveContext
           : chatSessionState.contextData;
       const isYoutubeEmptyPlaceholder =
-        normalizeSiteId(meta?.contextRef?.site ?? detectSiteFromUrl(meta?.contextRef?.url || meta?.contextUrl)) === "youtube" &&
+        resolveConversationSite(meta?.contextRef, meta?.contextUrl) === "youtube" &&
         !(Array.isArray(context?.subtitleBody) && context.subtitleBody.length > 0);
       if (ok && context && !isYoutubeEmptyPlaceholder) {
         clearPinnedYoutubeCacheEvicted(targetKey);

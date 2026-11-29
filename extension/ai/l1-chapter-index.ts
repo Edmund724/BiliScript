@@ -1,7 +1,8 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
 import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
 import { logError } from "../shared/logging.js";
-import type { SiteId } from "../shared/site.js";
+import { normalizeSiteId, type SiteId, type VideoStorageKey } from "../shared/site.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import {
   createAiArtifactFamily,
   loadAiArtifactsBatch,
@@ -106,8 +107,37 @@ export interface L1IndexKeyInput {
   subtitleSignature: string;
 }
 
+function resolveL1StorageIdentity(bvid: unknown, cid: unknown, site?: SiteId | unknown): VideoStorageKey {
+  const explicitSite =
+    site !== undefined && site !== null && String(site).trim() !== ""
+      ? normalizeSiteId(site)
+      : undefined;
+  const ref = fromLegacyVideoStoragePair({
+    bvid: bvid !== undefined && bvid !== null ? String(bvid) : undefined,
+    cid:
+      typeof cid === "string" || typeof cid === "number"
+        ? cid
+        : cid !== undefined && cid !== null
+          ? String(cid)
+          : undefined,
+    ...(explicitSite !== undefined ? { site: explicitSite } : {})
+  });
+  if (ref) {
+    switch (ref.site) {
+      case "bilibili":
+      case "youtube":
+        return toVideoStorageIdentity(ref);
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
+  return resolveVideoStorageIdentity(bvid, cid, site);
+}
+
 export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
-  const resolved = resolveVideoStorageIdentity(input.bvid, input.cid, input.site);
+  const resolved = resolveL1StorageIdentity(input.bvid, input.cid, input.site);
   return l1IndexFamily.key(
     {
       bvid: resolved.bvid,
@@ -154,7 +184,7 @@ export interface ClipOverviewIdentity {
 export function buildClipOverviewIdentity(
   input: ClipOverviewIdentityInput | null | undefined
 ): ClipOverviewIdentity {
-  const resolved = resolveVideoStorageIdentity(input?.bvid, input?.cid, input?.site);
+  const resolved = resolveL1StorageIdentity(input?.bvid, input?.cid, input?.site);
   const bvid = resolved.bvid;
   const cid = resolved.cid;
   const site = resolved.site;
@@ -276,7 +306,7 @@ export function createL1IndexCacheStore(options: CreateL1IndexCacheStoreOptions 
   function clearMemoryByVideo(bvid: string, cid?: string, site?: SiteId): void {
     const rawBvid = String(bvid || "").trim();
     const hasCid = cid !== undefined && cid !== null && String(cid).trim() !== "";
-    const resolved = resolveVideoStorageIdentity(rawBvid, hasCid ? cid : "", site);
+    const resolved = resolveL1StorageIdentity(rawBvid, hasCid ? cid : "", site);
     const cleanBvid = resolved.bvid;
     const cleanCid = hasCid ? resolved.cid : "";
     if (!cleanBvid) {

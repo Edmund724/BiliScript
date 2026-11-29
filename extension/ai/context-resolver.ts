@@ -20,7 +20,13 @@ import {
 } from "../subtitle/idb-store.js";
 import { buildSegmentationSignature } from "../subtitle/cache.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
-import { YOUTUBE_UNIT_CID, resolveVideoStorageKey } from "../shared/site.js";
+import { parseBvid, type Bvid } from "../shared/brand.js";
+import {
+  parseVideoRef,
+  toLegacyVideoStoragePair,
+  toVideoStorageIdentity,
+  type YoutubeVideoRef
+} from "../shared/video-ref.js";
 import { getMergedSettings } from "../core/settings-store.js";
 import { createFetchedContextPayload } from "../core/context-payload.js";
 import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
@@ -198,11 +204,44 @@ async function loadYoutubeCachedArtifacts(
   }
 }
 
-async function resolveYoutubeCachedContext(ref: AiContext): Promise<AiContext> {
+type ContextResolveTarget =
+  | { readonly site: "youtube"; readonly videoRef: YoutubeVideoRef }
+  | { readonly site: "bilibili"; readonly bvid: Bvid; readonly cid?: string };
+
+function parseContextResolveTarget(ref: AiContext): ContextResolveTarget | null {
+  const parsed = parseVideoRef(ref);
+  if (parsed) {
+    switch (parsed.site) {
+      case "youtube":
+        return { site: "youtube", videoRef: parsed };
+      case "bilibili":
+        return { site: "bilibili", bvid: parsed.bvid, cid: parsed.cid };
+      default: {
+        const _exhaustive: never = parsed;
+        return _exhaustive;
+      }
+    }
+  }
+  if (ref.site === "youtube") {
+    return null;
+  }
+  const bvid = parseBvid(ref.bvid);
+  if (!bvid) {
+    return null;
+  }
+  const cid = String(ref.cid || "").trim();
+  return {
+    site: "bilibili",
+    bvid,
+    ...(cid ? { cid } : {})
+  };
+}
+
+async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVideoRef): Promise<AiContext> {
   const settings = await getMergedSettings();
   const store = resolveActiveSubtitleStore();
-  const rawVideoId = String(ref.bvid || "").trim();
-  const storageKey = resolveVideoStorageKey("youtube", rawVideoId, YOUTUBE_UNIT_CID);
+  const storageKey = toVideoStorageIdentity(videoRef);
+  const legacyPair = toLegacyVideoStoragePair(videoRef);
   const pageRecord = await store.getPageRecord(storageKey.bvid, storageKey.cid);
   if (!pageRecord) {
     throw createYoutubeCacheEvictedError();
@@ -304,13 +343,13 @@ async function resolveYoutubeCachedContext(ref: AiContext): Promise<AiContext> {
 
   const payload = createFetchedContextPayload({
     site: "youtube",
-    bvid: rawVideoId,
-    cid: YOUTUBE_UNIT_CID,
+    bvid: legacyPair.bvid,
+    cid: legacyPair.cid,
     aid: String(ref.aid || "").trim(),
     title: String(ref.title || "").trim(),
     author: String(ref.author || "").trim(),
     uploadDate: String(ref.uploadDate || "").trim(),
-    url: buildCanonicalVideoUrl(rawVideoId, 1, "youtube") || String(ref.url || "").trim(),
+    url: buildCanonicalVideoUrl(videoRef.videoId, 1, "youtube") || String(ref.url || "").trim(),
     pageIndex: 1,
     pageCount: 1,
     pageTitle: String(ref.pageTitle || "").trim(),
@@ -348,76 +387,99 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
     };
   }
 
-  if (ref.site === "youtube") {
-    return resolveYoutubeCachedContext(ref);
+  const target = parseContextResolveTarget(ref);
+  if (!target) {
+    if (ref.site === "youtube") {
+      throw createYoutubeCacheEvictedError();
+    }
+    return {
+      ...(ref.site !== undefined ? { site: ref.site } : {}),
+      ...(ref.title !== undefined ? { title: ref.title } : {}),
+      ...(ref.url !== undefined ? { url: ref.url } : {}),
+      ...(ref.author !== undefined ? { author: ref.author } : {}),
+      ...(ref.uploadDate !== undefined ? { uploadDate: ref.uploadDate } : {}),
+      subtitleBody: [],
+      hotComments: [],
+      isVideoContext: false
+    };
   }
 
-  const settings = await getMergedSettings();
-  const videoMeta = await fetchVideoMeta(bgFetchJson, ref.bvid);
-  const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
-    ...(ref.cid !== undefined ? { cid: ref.cid } : {}),
-    pageIndex: resolveQueryPageIndex(ref)
-  });
-  const cid = resolvedPage.cid;
-  if (!cid) {
-    throw new Error("无法定位原视频分P");
-  }
-  const aid = String(videoMeta.aid || ref.aid || "").trim();
-  const pageIndex = resolvedPage.pageIndex;
-  const videoDuration = resolvedPage.duration;
-  const subtitleBundle = await fetchSubtitleBundle(bgFetchJson, { bvid: ref.bvid, cid, aid });
-  const loaded = await loadPreferredNativeSubtitle<SubtitleBodyItem>({
-    tracks: subtitleBundle.tracks,
-    preferred: {
-      ...(ref.selectedSubtitleId !== undefined ? { previousId: ref.selectedSubtitleId } : {}),
-      ...(ref.selectedSubtitleUrl !== undefined ? { previousUrl: ref.selectedSubtitleUrl } : {}),
-      ...(ref.subtitleLang !== undefined ? { previousLang: ref.subtitleLang } : {})
-    },
-    bvid: ref.bvid,
-    cid,
-    videoDuration,
-    transport: bgFetchJson
-  });
-  if (!loaded) {
-    throw new Error("原视频暂时没有可用字幕");
-  }
+  switch (target.site) {
+    case "youtube":
+      return resolveYoutubeCachedContext(ref, target.videoRef);
+    case "bilibili": {
+      const settings = await getMergedSettings();
+      const videoMeta = await fetchVideoMeta(bgFetchJson, target.bvid);
+      const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
+        ...(target.cid !== undefined ? { cid: target.cid } : {}),
+        pageIndex: resolveQueryPageIndex(ref)
+      });
+      const cid = resolvedPage.cid;
+      if (!cid) {
+        throw new Error("无法定位原视频分P");
+      }
+      const aid = String(videoMeta.aid || ref.aid || "").trim();
+      const pageIndex = resolvedPage.pageIndex;
+      const videoDuration = resolvedPage.duration;
+      const subtitleBundle = await fetchSubtitleBundle(bgFetchJson, { bvid: target.bvid, cid, aid });
+      const loaded = await loadPreferredNativeSubtitle<SubtitleBodyItem>({
+        tracks: subtitleBundle.tracks,
+        preferred: {
+          ...(ref.selectedSubtitleId !== undefined ? { previousId: ref.selectedSubtitleId } : {}),
+          ...(ref.selectedSubtitleUrl !== undefined ? { previousUrl: ref.selectedSubtitleUrl } : {}),
+          ...(ref.subtitleLang !== undefined ? { previousLang: ref.subtitleLang } : {})
+        },
+        bvid: target.bvid,
+        cid,
+        videoDuration,
+        transport: bgFetchJson
+      });
+      if (!loaded) {
+        throw new Error("原视频暂时没有可用字幕");
+      }
 
-  const title = String(videoMeta.title || ref.title || "").trim();
-  const author = String(videoMeta.author || ref.author || "").trim();
-  const uploadDate = String(videoMeta.uploadDate || ref.uploadDate || "").trim();
-  const pageTitle = String(resolvedPage.pageTitle || ref.pageTitle || "").trim();
-  const url = buildCanonicalVideoUrl(ref.bvid, pageIndex, "bilibili") || ref.url;
-  const selectedSubtitleId = String(loaded.track.id || "").trim();
-  const selectedSubtitleUrl = String(loaded.track.subtitleUrl || "").trim();
-  const subtitleLang = String(loaded.track.lanDoc || loaded.track.lan || "").trim();
+      const title = String(videoMeta.title || ref.title || "").trim();
+      const author = String(videoMeta.author || ref.author || "").trim();
+      const uploadDate = String(videoMeta.uploadDate || ref.uploadDate || "").trim();
+      const pageTitle = String(resolvedPage.pageTitle || ref.pageTitle || "").trim();
+      const url = buildCanonicalVideoUrl(target.bvid, pageIndex, "bilibili") || ref.url;
+      const selectedSubtitleId = String(loaded.track.id || "").trim();
+      const selectedSubtitleUrl = String(loaded.track.subtitleUrl || "").trim();
+      const subtitleLang = String(loaded.track.lanDoc || loaded.track.lan || "").trim();
 
-  const payload = createFetchedContextPayload({
-    site: "bilibili",
-    bvid: ref.bvid,
-    cid,
-    aid,
-    title,
-    author,
-    uploadDate,
-    url,
-    pageIndex,
-    pageCount: resolvedPage.pageCount,
-    pageTitle,
-    duration: videoDuration,
-    subtitleBody: loaded.body,
-    selectedSubtitleId,
-    selectedSubtitleUrl,
-    subtitleLang,
-    subtitleOptions: loaded.tracks,
-    chapters: subtitleBundle.chapters,
-    settings
-  });
-  const { url: resolvedUrl, ...payloadRest } = payload;
-  return {
-    ...payloadRest,
-    ...(resolvedUrl !== undefined ? { url: resolvedUrl } : {}),
-    isVideoContext: true
-  };
+      const payload = createFetchedContextPayload({
+        site: "bilibili",
+        bvid: target.bvid,
+        cid,
+        aid,
+        title,
+        author,
+        uploadDate,
+        url,
+        pageIndex,
+        pageCount: resolvedPage.pageCount,
+        pageTitle,
+        duration: videoDuration,
+        subtitleBody: loaded.body,
+        selectedSubtitleId,
+        selectedSubtitleUrl,
+        subtitleLang,
+        subtitleOptions: loaded.tracks,
+        chapters: subtitleBundle.chapters,
+        settings
+      });
+      const { url: resolvedUrl, ...payloadRest } = payload;
+      return {
+        ...payloadRest,
+        ...(resolvedUrl !== undefined ? { url: resolvedUrl } : {}),
+        isVideoContext: true
+      };
+    }
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
 }
 
 export async function resolveAiConversationPageRef(contextRef: unknown): Promise<{
@@ -438,26 +500,45 @@ export async function resolveAiConversationPageRef(contextRef: unknown): Promise
     };
   }
 
-  if (ref.site === "youtube") {
+  const target = parseContextResolveTarget(ref);
+  if (!target) {
     return {
-      url: buildCanonicalVideoUrl(ref.bvid, 1, "youtube") || ref.url || "",
-      bvid: ref.bvid,
-      cid: YOUTUBE_UNIT_CID,
-      pageIndex: 1,
-      pageTitle: String(ref.pageTitle || "").trim()
+      url: ref.url || "",
+      bvid: ref.bvid || "",
+      cid: ref.cid || "",
+      pageIndex: Number(ref.pageIndex) > 0 ? Number(ref.pageIndex) : 1,
+      pageTitle: ref.pageTitle || ""
     };
   }
 
-  const videoMeta = await fetchVideoMeta(bgFetchJson, ref.bvid);
-  const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
-    ...(ref.cid !== undefined ? { cid: ref.cid } : {}),
-    pageIndex: resolveQueryPageIndex(ref)
-  });
-  return {
-    url: buildCanonicalVideoUrl(ref.bvid, resolvedPage.pageIndex, "bilibili") || ref.url || "",
-    bvid: ref.bvid,
-    cid: resolvedPage.cid,
-    pageIndex: resolvedPage.pageIndex,
-    pageTitle: String(resolvedPage.pageTitle || ref.pageTitle || "").trim()
-  };
+  switch (target.site) {
+    case "youtube": {
+      const legacyPair = toLegacyVideoStoragePair(target.videoRef);
+      return {
+        url: buildCanonicalVideoUrl(target.videoRef.videoId, 1, "youtube") || ref.url || "",
+        bvid: legacyPair.bvid,
+        cid: legacyPair.cid,
+        pageIndex: 1,
+        pageTitle: String(ref.pageTitle || "").trim()
+      };
+    }
+    case "bilibili": {
+      const videoMeta = await fetchVideoMeta(bgFetchJson, target.bvid);
+      const resolvedPage = resolveVideoPageFromMeta(videoMeta, {
+        ...(target.cid !== undefined ? { cid: target.cid } : {}),
+        pageIndex: resolveQueryPageIndex(ref)
+      });
+      return {
+        url: buildCanonicalVideoUrl(target.bvid, resolvedPage.pageIndex, "bilibili") || ref.url || "",
+        bvid: target.bvid,
+        cid: resolvedPage.cid,
+        pageIndex: resolvedPage.pageIndex,
+        pageTitle: String(resolvedPage.pageTitle || ref.pageTitle || "").trim()
+      };
+    }
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
 }

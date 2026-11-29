@@ -1,7 +1,9 @@
 import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
 import { getOpenerDocument } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { decodeVideoStorageBvid, normalizeSiteId, type SiteId } from "../shared/site.js";
+import type { YoutubeVideoId } from "../shared/brand.js";
+import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
 import {
   capturePageVideoFrame,
   type PageVideoFrameCaptureOptions,
@@ -74,6 +76,7 @@ export interface HistoricalVideoFrameSessionInput {
   site?: SiteId;
   bvid: string;
   cid: string;
+  videoRef?: VideoRef;
 }
 
 export interface HistoricalVideoFrameInput extends HistoricalVideoFrameSessionInput {
@@ -406,10 +409,16 @@ async function captureExpandedTargets(
 }
 
 export function createHistoricalVideoFrameSession(
-  { site, bvid, cid }: HistoricalVideoFrameSessionInput,
+  { site, bvid, cid, videoRef }: HistoricalVideoFrameSessionInput,
   options: HistoricalVideoFrameOptions = {}
 ): HistoricalVideoFrameSession {
-  const resolvedSite = normalizeSiteId(site);
+  const parsedRef: VideoRef | null =
+    videoRef ??
+    fromLegacyVideoStoragePair({
+      bvid,
+      cid,
+      ...(site !== undefined ? { site } : {})
+    });
   let video: HTMLVideoElement | null = null;
   let closed = false;
   let activeController: AbortController | null = null;
@@ -466,6 +475,7 @@ export function createHistoricalVideoFrameSession(
   };
 
   const captureYoutubeFrames = async (
+    videoId: YoutubeVideoId,
     spec: HistoricalFrameRequestSpec,
     initialTargets: readonly ExpandedFrameTarget[],
     timeoutMs: number,
@@ -474,7 +484,6 @@ export function createHistoricalVideoFrameSession(
     const clusters = clusterYoutubeFrameWindows(initialTargets);
     if (clusters.length === 0) return [];
     const fetchWindow = options.fetchYoutubeWindow ?? fetchYoutubeVideoWindow;
-    const videoId = decodeVideoStorageBvid(bvid);
     const openerDoc = getOpenerDocument();
 
     interface ActiveMediaBuffer {
@@ -623,13 +632,15 @@ export function createHistoricalVideoFrameSession(
   };
 
   const captureBilibiliFrames = async (
+    targetBvid: string,
+    targetCid: string,
     spec: HistoricalFrameRequestSpec,
     timeoutMs: number,
     signal: AbortSignal
   ): Promise<HistoricalVideoFrameSnapshot[]> => {
     if (!video) {
       const transport = options.transport ?? contentFetchJson;
-      const payload = (await transport(buildHistoricalPlayurlUrl(bvid, cid))) as PlayurlResponse | null;
+      const payload = (await transport(buildHistoricalPlayurlUrl(targetBvid, targetCid))) as PlayurlResponse | null;
       if (signal.aborted) throw abortError();
       if (payload?.code !== 0) {
         throw new Error(payload?.message || "无法获取视频流地址");
@@ -685,10 +696,24 @@ export function createHistoricalVideoFrameSession(
         controller.abort();
       }, timeoutMs);
     });
-    const run = async (): Promise<HistoricalVideoFrameSnapshot[]> =>
-      resolvedSite === "youtube"
-        ? captureYoutubeFrames(spec, initial.targets, timeoutMs, controller.signal)
-        : captureBilibiliFrames(spec, timeoutMs, controller.signal);
+    const run = async (): Promise<HistoricalVideoFrameSnapshot[]> => {
+      if (parsedRef) {
+        switch (parsedRef.site) {
+          case "youtube":
+            return captureYoutubeFrames(parsedRef.videoId, spec, initial.targets, timeoutMs, controller.signal);
+          case "bilibili":
+            return captureBilibiliFrames(parsedRef.bvid, parsedRef.cid, spec, timeoutMs, controller.signal);
+          default: {
+            const _exhaustive: never = parsedRef;
+            return _exhaustive;
+          }
+        }
+      }
+      if (normalizeSiteId(site) === "youtube") {
+        throw new Error("无效的 YouTube 视频标识");
+      }
+      return captureBilibiliFrames(bvid, cid, spec, timeoutMs, controller.signal);
+    };
     try {
       return await Promise.race([run(), aborted, timedOut]);
     } finally {
@@ -705,14 +730,15 @@ export function createHistoricalVideoFrameSession(
 }
 
 export async function captureHistoricalVideoFrame(
-  { site, bvid, cid, targetTime, times, spanSeconds, maxFrames }: HistoricalVideoFrameInput,
+  { site, bvid, cid, videoRef, targetTime, times, spanSeconds, maxFrames }: HistoricalVideoFrameInput,
   options: HistoricalVideoFrameOptions = {}
 ): Promise<HistoricalVideoFrameSnapshot[]> {
   const session = createHistoricalVideoFrameSession(
     {
       ...(site !== undefined ? { site } : {}),
       bvid,
-      cid
+      cid,
+      ...(videoRef !== undefined ? { videoRef } : {})
     },
     options
   );
