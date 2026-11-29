@@ -26,6 +26,36 @@ function selectorLines(css: string): string[] {
     .filter((line) => line.includes(".custom-select-") && /[{,]\s*$/.test(line));
 }
 
+function findUnscopedCustomSelectLines(css: string): { total: number; unscoped: string[] } {
+  const lines = css.split("\n");
+  let depth = 0;
+  let scopeDepth: number | null = null;
+  let total = 0;
+  const unscoped: string[] = [];
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^@scope\s*\(\s*#biliscript-reading-view\b/.test(line) && line.includes("{")) {
+      scopeDepth = depth + 1;
+    }
+    if (line.includes(".custom-select-") && /[{,]\s*$/.test(line)) {
+      total += 1;
+      const inViewScope = scopeDepth !== null && depth >= scopeDepth;
+      if (!inViewScope && !line.startsWith("#biliscript-reading-view ")) {
+        unscoped.push(line);
+      }
+    }
+    const opens = (raw.match(/\{/g) ?? []).length;
+    const closes = (raw.match(/\}/g) ?? []).length;
+    depth += opens - closes;
+    if (scopeDepth !== null && depth < scopeDepth) {
+      scopeDepth = null;
+    }
+  }
+
+  return { total, unscoped };
+}
+
 describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
   it("reader.css 不含设置分区与组件表标记（守卫回流）", () => {
     const text = read(READER_CSS);
@@ -48,20 +78,15 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
     expect(componentLines.length).toBeGreaterThan(0);
     expect(componentLines.filter((line) => !line.startsWith("#biliscript-reading-view "))).toEqual([]);
 
-    const selectorLinesAll = [...SETTINGS_CSS_FILES, COMPONENT_CSS]
-      .map((rel) => read(rel))
-      .join("\n")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(
-        (line) =>
-          line.includes(".custom-select-") && /[{,]\s*$/.test(line),
-      );
-    const unscopedSelectors = selectorLinesAll.filter(
-      (line) => !line.startsWith("#biliscript-reading-view "),
-    );
+    let total = 0;
+    const unscopedSelectors: string[] = [];
+    for (const rel of [...SETTINGS_CSS_FILES, COMPONENT_CSS]) {
+      const res = findUnscopedCustomSelectLines(read(rel));
+      total += res.total;
+      unscopedSelectors.push(...res.unscoped);
+    }
 
-    expect(selectorLinesAll.length).toBeGreaterThan(0);
+    expect(total).toBeGreaterThan(0);
     expect(unscopedSelectors).toEqual([]);
   });
 

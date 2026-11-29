@@ -378,6 +378,7 @@ body[data-biliscript-reader-mode="1"],
 
   color: var(--biliscript-reader-text);
 }
+
 @supports not (corner-shape: superellipse(1.25)) {
   #biliscript-reading-view {
     --biliscript-radius-xs: calc(var(--biliscript-primitive-radius-4) * 0.86);
@@ -389,6 +390,7 @@ body[data-biliscript-reader-mode="1"],
     --biliscript-radius-panel: calc(var(--biliscript-primitive-radius-28) * 0.86);
   }
 }
+
 :root[data-biliscript-onboarding="1"][data-theme="dark"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
@@ -461,6 +463,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"],
   --pill-indicator-shadow: 0 1px 4px rgba(var(--biliscript-primitive-color-black-rgb), 0.35);
   --toggle-thumb-shadow: 0 0 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.36), 0 0 1px rgba(var(--biliscript-primitive-color-black-rgb), 0.45);
 }
+
 :root[data-biliscript-onboarding="1"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"],
@@ -501,6 +504,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
   --biliscript-reader-mist-line: var(--biliscript-primitive-color-paper-250);
   --biliscript-reader-mist-filter: none;
 }
+
 :root[data-biliscript-onboarding="1"][data-theme="dark"][data-palette="editorial"],
 html[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
 body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-biliscript-reader-palette="editorial"],
@@ -558,6 +562,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
     --biliscript-reader-mist-surface: linear-gradient(180deg, rgba(var(--biliscript-primitive-color-blue-mist-top-dark-rgb), 0.88), rgba(var(--biliscript-primitive-color-dark-gray-950-rgb), 0.84) 180px);
   }
 }
+
 #biliscript-reading-view {
   background: var(--biliscript-reader-mist-surface);
   border-color: var(--biliscript-reader-mist-line);
@@ -588,653 +593,601 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   pointer-events: none;
 }
 
-#biliscript-reading-view .biliscript-reading-tabs {
-  --biliscript-tab-gap: 8px;
-  --biliscript-tab-pad-x: 4px;
-  --biliscript-tab-pad-y: 4px;
-  width: calc(100% - 76px);
-  max-width: 480px;
-  box-sizing: border-box;
-  background: transparent;
-  box-shadow: none;
-  justify-content: center;
-  gap: var(--biliscript-tab-gap);
-  padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
-}
-
-#biliscript-reading-view .biliscript-reading-tab {
-  flex: 1 1 0;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 12px;
-}
-
-@container (max-width: 560px) {
-  #biliscript-reading-view .biliscript-reading-tabs {
+@scope (#biliscript-reading-view) {
+  :scope .biliscript-reading-tabs {
     --biliscript-tab-gap: 8px;
+    --biliscript-tab-pad-x: 4px;
+    --biliscript-tab-pad-y: 4px;
+    width: calc(100% - 76px);
+    max-width: 480px;
+    box-sizing: border-box;
+    background: transparent;
+    box-shadow: none;
+    justify-content: center;
     gap: var(--biliscript-tab-gap);
+    padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
   }
 
-  #biliscript-reading-view .biliscript-reading-tab {
-    padding: 8px 8px;
-  }
-}
-
-@container (max-width: 460px) {
-  #biliscript-reading-view .biliscript-reading-tabs {
-    --biliscript-tab-gap: 4px;
-    --biliscript-tab-pad-x: 2px;
-    --biliscript-tab-pad-y: 2px;
-    width: calc(100% - 72px);
-    gap: var(--biliscript-tab-gap);
-    padding: 2px;
+  :scope .biliscript-reading-tab {
+    flex: 1 1 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
   }
 
-  #biliscript-reading-view .biliscript-reading-tab {
-    padding: 8px 4px;
-    font-size: var(--biliscript-font-size-base);
+  @container (max-width: 560px) {
+    :scope .biliscript-reading-tabs {
+      --biliscript-tab-gap: 8px;
+      gap: var(--biliscript-tab-gap);
+    }
+
+    :scope .biliscript-reading-tab {
+      padding: 8px 8px;
+    }
   }
-}
 
-#biliscript-reading-view .biliscript-reading-tabs::before {
-  background: var(--pill-indicator-bg, var(--biliscript-reader-card));
-  box-shadow: var(--pill-indicator-shadow);
-}
+  @container (max-width: 460px) {
+    :scope .biliscript-reading-tabs {
+      --biliscript-tab-gap: 4px;
+      --biliscript-tab-pad-x: 2px;
+      --biliscript-tab-pad-y: 2px;
+      width: calc(100% - 72px);
+      gap: var(--biliscript-tab-gap);
+      padding: 2px;
+    }
 
-#biliscript-reading-view[data-theme="dark"] .biliscript-reading-tabs::before {
-  box-shadow: var(--pill-indicator-shadow);
-}
+    :scope .biliscript-reading-tab {
+      padding: 8px 4px;
+      font-size: var(--biliscript-font-size-base);
+    }
+  }
 
-#biliscript-reading-view .biliscript-reading-tab.is-active {
-  background: var(--pill-indicator-bg, var(--biliscript-reader-card));
-  color: var(--pill-active-text, var(--biliscript-reader-accent));
-  box-shadow: var(--pill-indicator-shadow);
-}
+  :scope .biliscript-reading-tabs::before {
+    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
+    box-shadow: var(--pill-indicator-shadow);
+  }
 
-#biliscript-reading-view[data-theme="dark"] .biliscript-reading-tab.is-active {
-  box-shadow: var(--pill-indicator-shadow);
-}
+  :scope .biliscript-reading-tab.is-active {
+    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
+    color: var(--pill-active-text, var(--biliscript-reader-accent));
+    box-shadow: var(--pill-indicator-shadow);
+  }
 
-#biliscript-reading-view .biliscript-reading-tabs .biliscript-reading-tab.is-active {
-  background: transparent;
-  box-shadow: none;
-}
+  :scope .biliscript-reading-tabs .biliscript-reading-tab.is-active {
+    background: transparent;
+    box-shadow: none;
+  }
 
-#biliscript-reading-view .biliscript-reading-ov-chapter,
-#biliscript-reading-view .biliscript-reading-ov-quote {
-  background: var(--biliscript-reader-card);
-  border: none;
-  margin-bottom: 12px;
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .biliscript-reading-ov-chapter,
+  :scope .biliscript-reading-ov-quote {
+    background: var(--biliscript-reader-card);
+    border: none;
+    margin-bottom: 12px;
+    box-shadow: var(--biliscript-reader-card-highlight);
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  }
 
-#biliscript-reading-view .biliscript-reading-ov-chapter:hover,
-#biliscript-reading-view .biliscript-reading-ov-quote:hover {
-  background: var(--biliscript-reader-card);
-  box-shadow: 0 2px 5px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.09), 0 6px 16px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.09), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
+  :scope .biliscript-reading-ov-chapter:hover,
+  :scope .biliscript-reading-ov-quote:hover {
+    background: var(--biliscript-reader-card);
+    box-shadow: 0 2px 5px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.09), 0 6px 16px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.09), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
 
-#biliscript-reading-view .biliscript-reading-overview {
-  margin-inline: -12px;
-  padding: 8px 20px 12px 16px;
-}
+  :scope .biliscript-reading-overview {
+    margin-inline: -12px;
+    padding: 8px 20px 12px 16px;
+  }
 
-#biliscript-reading-view .biliscript-reading-ov-h {
-  color: var(--biliscript-reader-text);
-}
+  :scope .biliscript-reading-ov-h {
+    color: var(--biliscript-reader-text);
+  }
 
-#biliscript-reading-view .biliscript-reading-ov-chapter,
-#biliscript-reading-view .biliscript-reading-ov-quote {
-  border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-}
-
-#biliscript-reading-view .biliscript-reading-placeholder,
-#biliscript-reading-view .biliscript-reading-ov-empty-card {
-  border: none;
-  border-radius: var(--biliscript-radius-xl);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow:
+  :scope .biliscript-reading-placeholder,
+  :scope .biliscript-reading-ov-empty-card {
+    border: none;
+    border-radius: var(--biliscript-radius-xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    box-shadow:
     var(--biliscript-reader-card-highlight),
     var(--biliscript-reader-fine-border);
+  }
+
+  :scope .biliscript-reading-ov-quote-foot {
+    justify-content: space-between;
+  }
+
+  :scope .chat-msg-user-body {
+    background: var(--biliscript-reader-card);
+    border: none;
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .chat-chip {
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .chat-search-card,
+  :scope .provider-editor-fetch-list {
+    background: var(--biliscript-reader-card);
+    border: none;
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .biliscript-reading-ov-chapter.is-active,
+  :scope .biliscript-reading-ov-chapter.is-active:hover {
+    background: var(--biliscript-reader-card);
+  }
+
+  :scope .biliscript-reading-tab-body {
+    background: transparent;
+  }
+
+  :scope .biliscript-reading-settings-panel {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    corner-shape: round;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :scope .ai-provider-row,
+  :scope .biliscript-reading-settings-host .asr-provider-row,
+  :scope .search-provider-row,
+  :scope .biliscript-reading-settings-host .live-provider-row {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  :scope .search-provider-row:first-child:not(:last-child) {
+    border: 0;
+    border-bottom: 1px dashed var(--biliscript-reader-border);
+  }
+
+  :scope .biliscript-set-input,
+  :scope .biliscript-set-select,
+  :scope .biliscript-set-textarea,
+  :scope .biliscript-set-quick-prompts input,
+  :scope .provider-editor-dialog input[type="text"],
+  :scope .provider-editor-dialog input[type="password"],
+  :scope .provider-editor-dialog select,
+  :scope .provider-editor-fetch-dialog input[type="text"],
+  :scope#biliscript-reading-view .custom-select-trigger,
+  :scope .biliscript-reading-search {
+    border: none;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
+    box-shadow: 0 0 0 1.5px var(--biliscript-reader-danger);
+  }
+
+  :scope .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-valid {
+    box-shadow: 0 0 0 1.5px var(--biliscript-reader-success);
+  }
+
+  :scope .biliscript-set-input:focus,
+  :scope .biliscript-set-select:focus,
+  :scope .biliscript-set-textarea:focus,
+  :scope .biliscript-set-quick-prompts input:focus,
+  :scope .provider-editor-dialog input[type="text"]:focus,
+  :scope .provider-editor-dialog input[type="password"]:focus,
+  :scope .provider-editor-dialog select:focus,
+  :scope#biliscript-reading-view .custom-select-trigger:focus,
+  :scope#biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input:focus,
+  :scope:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
+  :scope .biliscript-reading-search:focus-within {
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .chat-model-panel,
+  :scope .chat-tools-menu,
+  :scope .chat-note-preset-menu,
+  :scope .chat-search-preview,
+  :scope#biliscript-reading-view .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
+  :scope .biliscript-reading-chat-more-menu {
+    border: none;
+    background: var(--biliscript-reader-popover-bg);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    box-shadow: 0 10px 24px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.12), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .provider-editor-dialog {
+    border: none;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    box-shadow: 0 8px 30px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .provider-editor-fetch-dialog {
+    border: none;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .provider-editor-head,
+  :scope .provider-editor-foot {
+    border: none;
+  }
 }
 
-#biliscript-reading-view:not([data-theme="dark"]) .biliscript-reading-time {
-  color: var(--biliscript-reader-time-color);
-  background: var(--biliscript-reader-time-bg);
+@scope (#biliscript-reading-view:not([data-theme="dark"])) {
+  :scope .biliscript-reading-time {
+    color: var(--biliscript-reader-time-color);
+    background: var(--biliscript-reader-time-bg);
+  }
+
+  :scope .biliscript-reading-item:hover .biliscript-reading-time {
+    color: var(--biliscript-reader-time-color);
+  }
 }
 
-#biliscript-reading-view:not([data-theme="dark"]) .biliscript-reading-item:hover .biliscript-reading-time {
-  color: var(--biliscript-reader-time-color);
+@scope (#biliscript-reading-view[data-theme="dark"]) {
+  :scope .biliscript-reading-tabs::before,
+  :scope .biliscript-reading-tab.is-active {
+    box-shadow: var(--pill-indicator-shadow);
+  }
+
+  :scope .biliscript-reading-ov-chapter:hover,
+  :scope .biliscript-reading-ov-quote:hover {
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .biliscript-set-input,
+  :scope .biliscript-set-select,
+  :scope .biliscript-set-textarea,
+  :scope .biliscript-set-quick-prompts input,
+  :scope .provider-editor-dialog input[type="text"],
+  :scope .provider-editor-dialog input[type="password"],
+  :scope .provider-editor-dialog select,
+  :scope .provider-editor-fetch-dialog input[type="text"],
+  :scope#biliscript-reading-view .custom-select-trigger,
+  :scope#biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input,
+  :scope:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input,
+  :scope .biliscript-reading-search {
+    box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
+
+  :scope .biliscript-set-input:focus,
+  :scope .biliscript-set-select:focus,
+  :scope .biliscript-set-textarea:focus,
+  :scope .biliscript-set-quick-prompts input:focus,
+  :scope .provider-editor-dialog input[type="text"]:focus,
+  :scope .provider-editor-dialog input[type="password"]:focus,
+  :scope .provider-editor-dialog select:focus,
+  :scope#biliscript-reading-view .custom-select-trigger:focus,
+  :scope#biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input:focus,
+  :scope:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
+  :scope .biliscript-reading-search:focus-within {
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
+
+  :scope .chat-model-panel,
+  :scope .chat-tools-menu,
+  :scope .chat-note-preset-menu,
+  :scope .chat-search-preview,
+  :scope#biliscript-reading-view .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
+  :scope .biliscript-reading-chat-more-menu {
+    box-shadow: 0 10px 24px rgba(var(--biliscript-primitive-color-black-rgb), 0.4), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
+
+  :scope .provider-editor-dialog {
+    box-shadow: 0 8px 30px rgba(var(--biliscript-primitive-color-black-rgb), 0.5), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
+
+  :scope .provider-editor-fetch-dialog {
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
 }
 
-#biliscript-reading-view .biliscript-reading-ov-quote-foot {
-  justify-content: space-between;
-}
+@scope (#biliscript-reading-view:not([data-palette="editorial"])) {
+  :scope .chat-input-card {
+    border: 1.5px solid transparent;
+    background: var(--biliscript-reader-card);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(185%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(185%));
+    box-shadow: var(--biliscript-reader-card-highlight);
+    transition: box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-input-card {
-  border: 1.5px solid transparent;
-  background: var(--biliscript-reader-card);
-  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(185%));
-  backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(185%));
-  box-shadow: var(--biliscript-reader-card-highlight);
-  transition: box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
-}
+  :scope .chat-input-card:has(.chat-model-panel:not([hidden]), .chat-tools-menu:not([hidden]), .chat-note-preset-menu:not([hidden])) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-input-card:has(.chat-model-panel:not([hidden]), .chat-tools-menu:not([hidden]), .chat-note-preset-menu:not([hidden])) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-chat .chat-input-card {
-  box-shadow:
+  :scope:not([data-chat-input-glow="0"]) .chat-input-card {
+    box-shadow:
     var(--biliscript-reader-card-highlight),
     var(--biliscript-gemini-glow);
-}
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-chat .chat-input-card:focus-within,
-#biliscript-reading-view:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
-  border-color: rgba(var(--biliscript-primitive-color-gemini-blue-light-rgb), 0.3);
-  box-shadow:
+  :scope:not([data-chat-input-glow="0"]) .chat-input-card:focus-within,
+  :scope:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active,
+  :scope:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
+    border-color: rgba(var(--biliscript-primitive-color-gemini-blue-light-rgb), 0.3);
+    box-shadow:
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92),
     var(--biliscript-gemini-glow),
     0 8px 30px -2px rgba(var(--biliscript-primitive-color-gemini-purple-light-rgb), 0.32);
+  }
+
+  :scope[data-chat-input-glow="0"] .chat-input-card:focus-within,
+  :scope[data-chat-input-glow="0"] .biliscript-reading-ov-chapter.is-active,
+  :scope[data-chat-input-glow="0"] .biliscript-reading-ov-chapter.is-active:hover {
+    border-color: var(--biliscript-reader-border);
+    box-shadow:
+    var(--biliscript-reader-card-highlight),
+    0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
+
+  :scope .chat-chip:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .chat-chip:active {
+    transform: scale(var(--biliscript-reader-press-scale, 1));
+  }
+
+  :scope#biliscript-reading-view .custom-select-search-input,
+  :scope .provider-editor-host .ai-provider-model-search-input {
+    border: none;
+    box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .chat-thinking-single-pill,
+  :scope .chat-image-remove {
+    border-color: transparent;
+    box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
+  }
+
+  :scope .biliscript-reading-mini-btn:not(.is-primary) {
+    border-color: transparent;
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .biliscript-reading-mini-btn:not(.is-primary):hover {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  :scope#biliscript-reading-view .biliscript-reading-track-picker .custom-select-trigger,
+  :scope#biliscript-reading-view .biliscript-bilingual-secondary-picker .custom-select-trigger {
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope#biliscript-reading-view .biliscript-reading-track-picker .custom-select-trigger:hover,
+  :scope#biliscript-reading-view .biliscript-bilingual-secondary-picker .custom-select-trigger:hover {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  :scope .biliscript-reading-follow-btn,
+  :scope .biliscript-reading-explain-btn,
+  :scope .chat-scroll-bottom {
+    border-color: transparent;
+    background: var(--biliscript-reader-card);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92), 0 10px 28px -4px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.16), 0 2px 6px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
+  }
+
+  :scope .biliscript-reading-follow-btn:hover,
+  :scope .biliscript-reading-explain-btn:hover {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  :scope .chat-scroll-bottom:hover {
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+  }
+
+  :scope .biliscript-reading-asr-banner,
+  :scope .biliscript-reading-ov-strip,
+  :scope .biliscript-reading-chat-intent,
+  :scope .chat-context-notice,
+  :scope .chat-asr-notice,
+  :scope .chat-msg-error {
+    border-color: transparent;
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75), 0 2px 8px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.03);
+  }
+
+  :scope .biliscript-reading-chat-intent {
+    border-left-color: var(--biliscript-reader-accent);
+  }
+
+  :scope .biliscript-reading-explain-card-dialog,
+  :scope .confirm-dialog,
+  :scope .agent-bridge-install-dialog,
+  :scope .biliscript-md-table-dialog {
+    border-color: transparent;
+    background: var(--biliscript-reader-popover-bg);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+    box-shadow: var(--biliscript-reader-shadow);
+  }
+
+  :scope .biliscript-agent-bridge-connect,
+  :scope .biliscript-agent-bridge-secondary,
+  :scope .agent-bridge-install-copy {
+    border-color: transparent;
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-reader-card-highlight);
+  }
+
+  :scope .biliscript-agent-bridge-connect:hover:not(:disabled),
+  :scope .biliscript-agent-bridge-secondary:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  :scope .agent-bridge-install-copy:hover {
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+  }
+
+  :scope .agent-bridge-install-prompt,
+  :scope .agent-bridge-install-mcp-config,
+  :scope .agent-bridge-install-cmd-card {
+    border: none;
+    background: var(--biliscript-reader-surface-2);
+    box-shadow: inset 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05);
+  }
+
+  :scope .biliscript-quote-share-dialog {
+    border-color: transparent;
+  }
+
+  :scope .biliscript-reading-explain-card-dialog {
+    border-radius: var(--biliscript-radius-xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    box-shadow: var(--biliscript-reader-shadow), var(--biliscript-reader-fine-border);
+  }
+
+  :scope .confirm-dialog-cancel {
+    border: 0;
+    background: transparent;
+  }
+
+  :scope .confirm-dialog-cancel:hover {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  :scope .chat-hero-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: -4px;
+    background: none;
+    box-shadow: none;
+  }
+
+  :scope .chat-hero-icon svg {
+    width: 64px;
+    height: 64px;
+  }
+
+  :scope .chat-hero-icon path {
+    fill: url(#biliscript-hero-g-light);
+    stroke: none;
+  }
+
+  :scope .biliscript-reading-ov-badge {
+    background: var(--biliscript-gemini-gradient-soft);
+    color: var(--biliscript-reader-accent);
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75);
+  }
+
+  :scope .chat-thinking-ultra-gradient {
+    background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-light) 0%, var(--biliscript-primitive-color-gemini-purple-light) 36%, var(--biliscript-primitive-color-gemini-coral-light) 100%);
+  }
+
+  :scope .biliscript-reading-ov-fill,
+  :scope .biliscript-reading-asr-fill {
+    background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-light) 0%, var(--biliscript-primitive-color-gemini-purple-light) 35%, var(--biliscript-primitive-color-gemini-coral-light) 70%, var(--biliscript-primitive-color-gemini-amber-light) 100%);
+    background-size: 200% 100%;
+    animation:
+    biliscript-asr-pulse 1.6s ease-in-out infinite alternate,
+    biliscript-gemini-shimmer 2.6s linear infinite;
+  }
+
+  :scope .chat-msg-cursor i:nth-child(1) {
+    background: var(--biliscript-primitive-color-gemini-blue-light);
+  }
+
+  :scope .chat-msg-cursor i:nth-child(2) {
+    background: var(--biliscript-primitive-color-gemini-purple-light);
+  }
+
+  :scope .chat-msg-cursor i:nth-child(3) {
+    background: var(--biliscript-primitive-color-gemini-coral-light);
+  }
 }
 
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-chat .chat-input-card:focus-within,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]):not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
-  border-color: rgba(var(--biliscript-primitive-color-gemini-blue-dark-rgb), 0.35);
-  box-shadow:
+@scope (#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"])) {
+  :scope:not([data-chat-input-glow="0"]) .chat-input-card:focus-within,
+  :scope:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active,
+  :scope:not([data-chat-input-glow="0"]) .biliscript-reading-ov-chapter.is-active:hover {
+    border-color: rgba(var(--biliscript-primitive-color-gemini-blue-dark-rgb), 0.35);
+    box-shadow:
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.16),
     var(--biliscript-gemini-glow),
     0 10px 32px -2px rgba(var(--biliscript-primitive-color-gemini-purple-dark-rgb), 0.36);
-}
+  }
 
-#biliscript-reading-view[data-chat-input-glow="0"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-input-card:focus-within,
-#biliscript-reading-view[data-chat-input-glow="0"]:not([data-palette="editorial"]) .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view[data-chat-input-glow="0"]:not([data-palette="editorial"]) .biliscript-reading-ov-chapter.is-active:hover {
-  border-color: var(--biliscript-reader-border);
-  box-shadow:
-    var(--biliscript-reader-card-highlight),
-    0 0 0 2px var(--biliscript-reader-accent-soft);
-}
+  :scope .chat-thinking-single-pill,
+  :scope .chat-image-remove {
+    box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-msg-user-body {
-  background: var(--biliscript-reader-card);
-  border: none;
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .biliscript-reading-follow-btn,
+  :scope .biliscript-reading-explain-btn,
+  :scope .chat-scroll-bottom {
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.18), 0 10px 28px -4px rgba(var(--biliscript-primitive-color-black-rgb), 0.5), 0 2px 6px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
+  }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-chip {
-  background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .biliscript-reading-asr-banner,
+  :scope .biliscript-reading-ov-strip,
+  :scope .chat-context-notice,
+  :scope .chat-asr-notice,
+  :scope .chat-msg-error,
+  :scope .biliscript-reading-chat-intent {
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.12), 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb), 0.2);
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-chip:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .agent-bridge-install-prompt,
+  :scope .agent-bridge-install-mcp-config,
+  :scope .agent-bridge-install-cmd-card {
+    background: var(--biliscript-reader-surface-3);
+    box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-chip:active {
-  transform: scale(var(--biliscript-reader-press-scale, 1));
-}
+  :scope .agent-bridge-install-tab[aria-selected="true"] {
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-accent);
+    box-shadow: var(--pill-indicator-shadow);
+  }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-search-card,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-fetch-list,
-#biliscript-reading-view .provider-editor-fetch-list {
-  background: var(--biliscript-reader-card);
-  border: none;
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .chat-hero-icon path {
+    fill: url(#biliscript-hero-g-dark);
+  }
 
-#biliscript-reading-view[data-theme="dark"] .biliscript-reading-ov-chapter:hover,
-#biliscript-reading-view[data-theme="dark"] .biliscript-reading-ov-quote:hover {
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
+  :scope .biliscript-reading-ov-badge {
+    box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
+  }
 
-#biliscript-reading-view .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view .biliscript-reading-ov-chapter.is-active:hover {
-  background: var(--biliscript-reader-card);
-}
+  :scope .chat-thinking-ultra-gradient {
+    background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-dark) 0%, var(--biliscript-primitive-color-gemini-purple-dark) 36%, var(--biliscript-primitive-color-gemini-coral-dark) 100%);
+  }
 
-#biliscript-reading-view .biliscript-reading-tab-body {
-  background: transparent;
-}
+  :scope .chat-msg-cursor i:nth-child(1) {
+    background: var(--biliscript-primitive-color-gemini-blue-dark);
+  }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-panel,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-panel {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  corner-shape: round;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+  :scope .chat-msg-cursor i:nth-child(2) {
+    background: var(--biliscript-primitive-color-gemini-purple-dark);
+  }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .ai-provider-row,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .asr-provider-row,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .search-provider-row,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .live-provider-row,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .ai-provider-row,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .asr-provider-row,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .search-provider-row,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .live-provider-row {
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .search-provider-row:first-child:not(:last-child),
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .search-provider-row:first-child:not(:last-child) {
-  border: 0;
-  border-bottom: 1px dashed var(--biliscript-reader-border);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-textarea,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog input[type="password"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-fetch-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .custom-select-trigger,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-search,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-input,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-select,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-textarea,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog input[type="password"],
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog select,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-fetch-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view .custom-select-trigger,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-search {
-  border: none;
-  border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input,
-.biliscript-live-room-settings #biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input,
-.biliscript-live-room-settings #biliscript-reading-view:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input {
-  border: none;
-  box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-invalid {
-  box-shadow: 0 0 0 1.5px var(--biliscript-reader-danger);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-valid,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog :is(input[type="text"], input[type="password"]):is([required], [pattern]):user-valid {
-  box-shadow: 0 0 0 1.5px var(--biliscript-reader-success);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog input[type="text"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog input[type="password"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .custom-select-trigger:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-search:focus-within,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-select:focus,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog input[type="text"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog input[type="password"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog select:focus,
-.biliscript-live-room-settings #biliscript-reading-view .custom-select-trigger:focus,
-.biliscript-live-room-settings #biliscript-reading-view:not([data-palette="editorial"]) .custom-select-search-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-search:focus-within {
-  box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .chat-model-panel,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .chat-tools-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .chat-note-preset-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .chat-search-preview,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .custom-select-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .biliscript-reading-chat-more-menu,
-.biliscript-live-room-settings #biliscript-reading-view .chat-model-panel,
-.biliscript-live-room-settings #biliscript-reading-view .chat-tools-menu,
-.biliscript-live-room-settings #biliscript-reading-view .chat-note-preset-menu,
-.biliscript-live-room-settings #biliscript-reading-view .chat-search-preview,
-.biliscript-live-room-settings #biliscript-reading-view .custom-select-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view .biliscript-reading-chat-more-menu {
-  border: none;
-  background: var(--biliscript-reader-popover-bg);
-  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  box-shadow: 0 10px 24px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.12), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-dialog,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-dialog {
-  border: none;
-  border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-glass-solid-bg, var(--biliscript-reader-card));
-  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  box-shadow: 0 8px 30px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-fetch-dialog,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-fetch-dialog {
-  border: none;
-  border-radius: var(--biliscript-radius-panel);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  background: var(--biliscript-reader-surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-head,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-foot,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-head,
-.biliscript-live-room-settings #biliscript-reading-view .provider-editor-foot {
-  border: none;
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-textarea,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="password"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-fetch-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .custom-select-trigger,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .custom-select-search-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-search,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-input,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-select,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-textarea,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="password"],
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog select,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-fetch-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .custom-select-trigger,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .custom-select-search-input,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-search {
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="text"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="password"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .custom-select-trigger:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .custom-select-search-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-search:focus-within,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-select:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="text"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog input[type="password"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog select:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .custom-select-trigger:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .custom-select-search-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .provider-editor-host .ai-provider-model-search-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-search:focus-within {
-  box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft), 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .chat-model-panel,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .chat-tools-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .chat-note-preset-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .chat-search-preview,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .custom-select-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-host .ai-provider-model-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .biliscript-reading-chat-more-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .chat-model-panel,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .chat-tools-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .chat-note-preset-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .chat-search-preview,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .custom-select-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-host .ai-provider-model-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .biliscript-reading-chat-more-menu {
-  box-shadow: 0 10px 24px rgba(var(--biliscript-primitive-color-black-rgb), 0.4), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-dialog {
-  box-shadow: 0 8px 30px rgba(var(--biliscript-primitive-color-black-rgb), 0.5), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-theme="dark"] .provider-editor-fetch-dialog,
-.biliscript-live-room-settings #biliscript-reading-view[data-theme="dark"] .provider-editor-fetch-dialog {
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-thinking-single-pill,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-image-remove {
-  border-color: transparent;
-  box-shadow: 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-thinking-single-pill,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-image-remove {
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-mini-btn:not(.is-primary) {
-  border-color: transparent;
-  background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-mini-btn:not(.is-primary):hover {
-  background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-accent);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-track-picker .custom-select-trigger,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .biliscript-bilingual-secondary-picker .custom-select-trigger,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-track-picker .custom-select-trigger,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-bilingual-secondary-picker .custom-select-trigger {
-  background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-track-picker .custom-select-trigger:hover,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette="editorial"]) .biliscript-bilingual-secondary-picker .custom-select-trigger:hover,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-track-picker .custom-select-trigger:hover,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-bilingual-secondary-picker .custom-select-trigger:hover {
-  background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-accent);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-scroll-bottom {
-  border-color: transparent;
-  background: var(--biliscript-reader-card);
-  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
-  backdrop-filter: var(--biliscript-reader-glass-filter, blur(20px) saturate(180%));
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.92), 0 10px 28px -4px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.16), 0 2px 6px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-follow-btn:hover,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-btn:hover {
-  background: var(--biliscript-reader-accent-soft);
-  color: var(--biliscript-reader-accent);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-scroll-bottom:hover {
-  background: var(--biliscript-reader-surface-2);
-  color: var(--biliscript-reader-text);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-scroll-bottom {
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.18), 0 10px 28px -4px rgba(var(--biliscript-primitive-color-black-rgb), 0.5), 0 2px 6px rgba(var(--biliscript-primitive-color-black-rgb), 0.3);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-asr-banner,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-ov-strip,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat-intent,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-context-notice,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-asr-notice,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-error {
-  border-color: transparent;
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75), 0 2px 8px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.03);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat-intent {
-  border-left-color: var(--biliscript-reader-accent);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-asr-banner,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-ov-strip,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-context-notice,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-asr-notice,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-error,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat-intent {
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.12), 0 2px 8px rgba(var(--biliscript-primitive-color-black-rgb), 0.2);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-card-dialog,
-#biliscript-reading-view:not([data-palette="editorial"]) .confirm-dialog,
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-dialog,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-md-table-dialog {
-  border-color: transparent;
-  background: var(--biliscript-reader-popover-bg);
-  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
-  box-shadow: var(--biliscript-reader-shadow);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-settings-host .biliscript-agent-bridge-connect,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-settings-host .biliscript-agent-bridge-secondary,
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-copy {
-  border-color: transparent;
-  background: var(--biliscript-reader-card);
-  box-shadow: var(--biliscript-reader-card-highlight);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-settings-host .biliscript-agent-bridge-connect:hover:not(:disabled),
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-settings-host .biliscript-agent-bridge-secondary:hover:not(:disabled) {
-  background: var(--biliscript-reader-fill-hover);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-copy:hover {
-  background: var(--biliscript-reader-surface-2);
-  color: var(--biliscript-reader-text);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-prompt,
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-mcp-config,
-#biliscript-reading-view:not([data-palette="editorial"]) .agent-bridge-install-cmd-card {
-  border: none;
-  background: var(--biliscript-reader-surface-2);
-  box-shadow: inset 0 1px 2px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.05);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .agent-bridge-install-prompt,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .agent-bridge-install-mcp-config,
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .agent-bridge-install-cmd-card {
-  background: var(--biliscript-reader-surface-3);
-  box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .agent-bridge-install-tab[aria-selected="true"] {
-  background: var(--biliscript-reader-surface);
-  color: var(--biliscript-reader-accent);
-  box-shadow: var(--pill-indicator-shadow);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-quote-share-dialog {
-  border-color: transparent;
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-explain-card-dialog {
-  border-radius: var(--biliscript-radius-xl);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  box-shadow: var(--biliscript-reader-shadow), var(--biliscript-reader-fine-border);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .confirm-dialog-cancel {
-  border: 0;
-  background: transparent;
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .confirm-dialog-cancel:hover {
-  background: var(--biliscript-reader-fill-hover);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-hero-icon {
-  width: 64px;
-  height: 64px;
-  margin-bottom: -4px;
-  background: none;
-  box-shadow: none;
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-hero-icon svg {
-  width: 64px;
-  height: 64px;
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-hero-icon path {
-  fill: url(#biliscript-hero-g-light);
-  stroke: none;
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-hero-icon path {
-  fill: url(#biliscript-hero-g-dark);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-ov-badge {
-  background: var(--biliscript-gemini-gradient-soft);
-  color: var(--biliscript-reader-accent);
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.75);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-ov-badge {
-  box-shadow: inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.14);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-thinking-ultra-gradient {
-  background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-light) 0%, var(--biliscript-primitive-color-gemini-purple-light) 36%, var(--biliscript-primitive-color-gemini-coral-light) 100%);
-}
-
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-thinking-ultra-gradient {
-  background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-dark) 0%, var(--biliscript-primitive-color-gemini-purple-dark) 36%, var(--biliscript-primitive-color-gemini-coral-dark) 100%);
-}
-
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-ov-fill,
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-asr-fill {
-  background: linear-gradient(90deg, var(--biliscript-primitive-color-gemini-blue-light) 0%, var(--biliscript-primitive-color-gemini-purple-light) 35%, var(--biliscript-primitive-color-gemini-coral-light) 70%, var(--biliscript-primitive-color-gemini-amber-light) 100%);
-  background-size: 200% 100%;
-  animation:
-    biliscript-asr-pulse 1.6s ease-in-out infinite alternate,
-    biliscript-gemini-shimmer 2.6s linear infinite;
+  :scope .chat-msg-cursor i:nth-child(3) {
+    background: var(--biliscript-primitive-color-gemini-coral-dark);
+  }
 }
 
 @keyframes biliscript-gemini-shimmer {
@@ -1246,240 +1199,188 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view:not([data-palette
   }
 }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(1) {
-  background: var(--biliscript-primitive-color-gemini-blue-light);
-}
+@scope (#biliscript-reading-view[data-palette="editorial"]) {
+  :scope .biliscript-reading-tabs::before {
+    background: var(--biliscript-reader-card);
+    border: 1px solid var(--biliscript-reader-border);
+    box-shadow: none;
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(2) {
-  background: var(--biliscript-primitive-color-gemini-purple-light);
-}
+  :scope .biliscript-reading-tabs .biliscript-reading-tab.is-active {
+    background: transparent;
+    box-shadow: none;
+    border-color: transparent;
+  }
 
-#biliscript-reading-view:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(3) {
-  background: var(--biliscript-primitive-color-gemini-coral-light);
-}
+  :scope .biliscript-reading-tab.is-active,
+  :scope .biliscript-reading-item.is-active,
+  :scope .biliscript-reading-ov-chapter,
+  :scope .biliscript-reading-ov-quote,
+  :scope .biliscript-reading-placeholder,
+  :scope .biliscript-reading-ov-empty-card,
+  :scope .chat-input-card,
+  :scope .chat-msg-user-body,
+  :scope .biliscript-reading-explain-card-dialog,
+  :scope .confirm-dialog,
+  :scope .agent-bridge-install-dialog,
+  :scope .agent-bridge-install-copy,
+  :scope .biliscript-md-table-dialog,
+  :scope .chat-search-card,
+  :scope .chat-chip,
+  :scope .biliscript-agent-bridge-connect,
+  :scope .biliscript-agent-bridge-secondary,
+  :scope .biliscript-set-input,
+  :scope .biliscript-set-select,
+  :scope .biliscript-set-textarea,
+  :scope .biliscript-set-quick-prompts input,
+  :scope .provider-editor-dialog input[type="text"],
+  :scope .provider-editor-dialog input[type="password"],
+  :scope .provider-editor-dialog select,
+  :scope .provider-editor-fetch-dialog input[type="text"],
+  :scope#biliscript-reading-view .custom-select-trigger,
+  :scope .biliscript-reading-search,
+  :scope .chat-model-panel,
+  :scope .chat-tools-menu,
+  :scope .chat-note-preset-menu,
+  :scope .chat-search-preview,
+  :scope#biliscript-reading-view .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
+  :scope .provider-editor-dialog,
+  :scope .provider-editor-fetch-dialog,
+  :scope .provider-editor-fetch-list,
+  :scope .biliscript-reading-chat-more-menu {
+    border: 1px solid var(--biliscript-reader-border);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(1) {
-  background: var(--biliscript-primitive-color-gemini-blue-dark);
-}
+  :scope .provider-editor-dialog {
+    background: var(--biliscript-reader-surface);
+  }
 
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(2) {
-  background: var(--biliscript-primitive-color-gemini-purple-dark);
-}
+  :scope .provider-editor-head {
+    border-bottom: 1px solid var(--biliscript-reader-border);
+  }
 
-#biliscript-reading-view[data-theme="dark"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-msg-cursor i:nth-child(3) {
-  background: var(--biliscript-primitive-color-gemini-coral-dark);
-}
+  :scope .provider-editor-foot {
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-tabs::before {
-  background: var(--biliscript-reader-card);
-  border: 1px solid var(--biliscript-reader-border);
-  box-shadow: none;
-}
+  :scope .agent-bridge-install-prompt,
+  :scope .agent-bridge-install-mcp-config,
+  :scope .agent-bridge-install-cmd-card {
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface);
+    box-shadow: none;
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-tabs .biliscript-reading-tab.is-active {
-  background: transparent;
-  box-shadow: none;
-  border-color: transparent;
-}
+  :scope .agent-bridge-install-tabs {
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface-2);
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-tab.is-active,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-item.is-active,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-quote,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-placeholder,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-empty-card,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-input-card,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-msg-user-body,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-explain-card-dialog,
-#biliscript-reading-view[data-palette="editorial"] .confirm-dialog,
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-dialog,
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-copy,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-md-table-dialog,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-search-card,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-chip,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-agent-bridge-connect,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-agent-bridge-secondary,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-textarea,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .custom-select-trigger,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-select,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-textarea,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .custom-select-trigger,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-#biliscript-reading-view[data-palette="editorial"] .chat-model-panel,
-#biliscript-reading-view[data-palette="editorial"] .chat-tools-menu,
-#biliscript-reading-view[data-palette="editorial"] .chat-note-preset-menu,
-#biliscript-reading-view[data-palette="editorial"] .chat-search-preview,
-#biliscript-reading-view[data-palette="editorial"] .custom-select-dropdown,
-#biliscript-reading-view[data-palette="editorial"] .provider-editor-host .ai-provider-model-dropdown,
-#biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog,
-#biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog,
-#biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-list,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat-more-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-model-panel,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-tools-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-note-preset-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-search-preview,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .custom-select-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-host .ai-provider-model-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-list,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat-more-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .chat-model-panel,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .chat-tools-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .chat-note-preset-menu,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .chat-search-preview,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .custom-select-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-host .ai-provider-model-dropdown,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-list,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat-more-menu {
-  border: 1px solid var(--biliscript-reader-border);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+  :scope .agent-bridge-install-tab[aria-selected="true"] {
+    border: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-accent);
+    box-shadow: none;
+  }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog {
-  background: var(--biliscript-reader-surface);
-}
+  :scope .biliscript-agent-bridge-connect:hover:not(:disabled),
+  :scope .biliscript-agent-bridge-secondary:hover:not(:disabled),
+  :scope .agent-bridge-install-copy:hover {
+    background: var(--biliscript-reader-surface-3);
+  }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-head,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-head {
-  border-bottom: 1px solid var(--biliscript-reader-border);
-}
+  :scope .biliscript-reading-ov-chapter:hover,
+  :scope .biliscript-reading-ov-quote:hover {
+    background: var(--biliscript-reader-surface-3);
+    box-shadow: none;
+  }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-foot,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-foot {
-  border-top: 1px solid var(--biliscript-reader-border);
-}
+  :scope .chat-input-card:focus-within,
+  :scope .biliscript-reading-search:focus-within,
+  :scope .biliscript-reading-ov-chapter.is-active,
+  :scope .biliscript-reading-ov-chapter.is-active:hover,
+  :scope .biliscript-set-input:focus,
+  :scope .biliscript-set-select:focus,
+  :scope .biliscript-set-textarea:focus,
+  :scope .biliscript-set-quick-prompts input:focus,
+  :scope .provider-editor-dialog input[type="text"]:focus,
+  :scope .provider-editor-dialog input[type="password"]:focus,
+  :scope .provider-editor-dialog select:focus,
+  :scope#biliscript-reading-view .custom-select-trigger:focus {
+    border: 1px solid var(--biliscript-reader-accent);
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-prompt,
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-mcp-config,
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-cmd-card {
-  border: 1px solid var(--biliscript-reader-border);
-  background: var(--biliscript-reader-surface);
-  box-shadow: none;
-}
+  :scope .biliscript-reading-ov-chapter.is-active,
+  :scope .biliscript-reading-ov-chapter.is-active:hover,
+  :scope .chat-input-card {
+    background: var(--biliscript-reader-card);
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-tabs {
-  border: 1px solid var(--biliscript-reader-border);
-  background: var(--biliscript-reader-surface-2);
-}
+  :scope .biliscript-reading-item,
+  :scope .biliscript-reading-ov-chapter,
+  :scope .biliscript-reading-ov-quote,
+  :scope .biliscript-reading-placeholder,
+  :scope .biliscript-reading-ov-empty-card,
+  :scope .chat-msg-user-body,
+  :scope .chat-search-card {
+    border-radius: var(--biliscript-radius-xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-tab[aria-selected="true"] {
-  border: 1px solid var(--biliscript-reader-border);
-  background: var(--biliscript-reader-surface);
-  color: var(--biliscript-reader-accent);
-  box-shadow: none;
-}
+  :scope .biliscript-reading-search,
+  :scope .biliscript-set-input,
+  :scope .biliscript-set-quick-prompts input,
+  :scope .provider-editor-dialog input[type="text"],
+  :scope .provider-editor-dialog input[type="password"],
+  :scope .provider-editor-dialog select,
+  :scope .provider-editor-fetch-dialog input[type="text"] {
+    border-radius: var(--biliscript-radius-2xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-agent-bridge-connect:hover:not(:disabled),
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-agent-bridge-secondary:hover:not(:disabled),
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-copy:hover {
-  background: var(--biliscript-reader-surface-3);
-}
+  :scope .chat-thinking-track.is-sparkle .chat-thinking-energy {
+    opacity: 0;
+    animation: none;
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter:hover,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-quote:hover {
-  background: var(--biliscript-reader-surface-3);
-  box-shadow: none;
-}
+  :scope .biliscript-reading-search-count,
+  :scope .biliscript-reading-ov-badge,
+  :scope .chat-thinking-row-value,
+  :scope .biliscript-set-h,
+  :scope .biliscript-reading-settings-host .biliscript-slider-badge,
+  :scope .biliscript-reading-settings-host .provider-row-badge {
+    font-family: var(--biliscript-reader-font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-input-card:focus-within,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search:focus-within,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter.is-active:hover,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"]:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select:focus,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .custom-select-trigger:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-select:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-textarea:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"]:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select:focus,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .custom-select-trigger:focus {
-  border: 1px solid var(--biliscript-reader-accent);
-  box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
-}
+  :scope .chat-model-panel,
+  :scope .chat-tools-menu,
+  :scope .chat-note-preset-menu,
+  :scope .chat-search-preview,
+  :scope#biliscript-reading-view .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
+  :scope .biliscript-reading-chat-more-menu,
+  :scope .biliscript-reading-explain-card-dialog,
+  :scope .confirm-dialog,
+  :scope .agent-bridge-install-dialog,
+  :scope .biliscript-md-table-dialog {
+    background: var(--biliscript-surface-elevated);
+    border: 1px solid var(--biliscript-surface-border);
+    box-shadow: var(--select-dropdown-shadow);
+  }
 
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter.is-active,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter.is-active:hover {
-  background: var(--biliscript-reader-card);
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-input-card {
-  background: var(--biliscript-reader-card);
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-item,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-quote,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-placeholder,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-empty-card,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-msg-user-body,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-search-card {
-  border-radius: var(--biliscript-radius-xl);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"],
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-input,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-quick-prompts input,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="text"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog input[type="password"],
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-dialog select,
-.biliscript-live-room-settings #biliscript-reading-view[data-palette="editorial"] .provider-editor-fetch-dialog input[type="text"] {
-  border-radius: var(--biliscript-radius-2xl);
-  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-thinking-track.is-sparkle .chat-thinking-energy {
-  opacity: 0;
-  animation: none;
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-search-count,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-badge,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat .chat-thinking-row-value,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-h,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-slider-badge,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .provider-row-badge {
-  font-family: var(--biliscript-reader-font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  :scope .biliscript-reading-ov-h,
+  :scope .biliscript-set-h,
+  :scope .biliscript-reading-tab.is-active,
+  :scope .biliscript-reading-ov-chapter-title {
+    font-weight: 600;
+  }
 }
 
 #biliscript-reading-view#biliscript-reading-view[data-biliscript-reduce-transparency="1"] {
@@ -1514,72 +1415,27 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="edi
   }
 }
 
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-model-panel,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-tools-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-note-preset-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-search-preview,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .custom-select-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-host .ai-provider-model-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-fetch-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-reading-explain-card-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-reading-chat-more-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .confirm-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .agent-bridge-install-dialog,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-md-table-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-model-panel,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-tools-menu,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-note-preset-menu,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .chat-search-preview,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .custom-select-dropdown,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-host .ai-provider-model-dropdown,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .provider-editor-fetch-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-reading-explain-card-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-reading-chat-more-menu,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .confirm-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .agent-bridge-install-dialog,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"] .biliscript-md-table-dialog {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-scroll-bottom,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-input-card,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-scroll-bottom,
-#biliscript-reading-view[data-biliscript-script-scrolling="1"]:not([data-palette="editorial"]) .biliscript-reading-chat .chat-input-card {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-model-panel,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-tools-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-note-preset-menu,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .chat-search-preview,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .custom-select-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .provider-editor-host .ai-provider-model-dropdown,
-body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-palette="editorial"] .biliscript-reading-chat-more-menu,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-explain-card-dialog,
-#biliscript-reading-view[data-palette="editorial"] .confirm-dialog,
-#biliscript-reading-view[data-palette="editorial"] .agent-bridge-install-dialog,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-md-table-dialog {
-  background: var(--biliscript-surface-elevated);
-  border: 1px solid var(--biliscript-surface-border);
-  box-shadow: var(--select-dropdown-shadow);
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-h,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-settings-host .biliscript-set-h {
-  font-weight: 600;
-}
-
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-tab.is-active,
-#biliscript-reading-view[data-palette="editorial"] .biliscript-reading-ov-chapter-title {
-  font-weight: 600;
+@scope (#biliscript-reading-view[data-biliscript-script-scrolling="1"]) {
+  :scope .chat-model-panel,
+  :scope .chat-tools-menu,
+  :scope .chat-note-preset-menu,
+  :scope .chat-search-preview,
+  :scope#biliscript-reading-view .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-host .ai-provider-model-dropdown,
+  :scope .provider-editor-dialog,
+  :scope .provider-editor-fetch-dialog,
+  :scope .biliscript-reading-explain-card-dialog,
+  :scope .biliscript-reading-chat-more-menu,
+  :scope .confirm-dialog,
+  :scope .agent-bridge-install-dialog,
+  :scope .biliscript-md-table-dialog,
+  :scope:not([data-palette="editorial"]) .biliscript-reading-follow-btn,
+  :scope:not([data-palette="editorial"]) .biliscript-reading-explain-btn,
+  :scope:not([data-palette="editorial"]) .chat-scroll-bottom,
+  :scope:not([data-palette="editorial"]) .chat-input-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 @media (forced-colors: active) {
@@ -1657,4 +1513,3 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-readin
   border-radius: 0;
   box-shadow: none;
 }
-

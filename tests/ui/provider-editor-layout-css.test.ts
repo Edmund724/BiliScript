@@ -9,65 +9,66 @@ const READER_CSS = read("extension/entry/styles/reader.css");
 
 function ruleBlock(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matches = Array.from(css.matchAll(new RegExp(`${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "g")));
+  const matches = Array.from(css.matchAll(new RegExp(`(?:^|[,{\\n]\\s*)${escaped}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, "g")));
   return matches.map((m) => m[1] ?? "").join("\n");
 }
 
 describe("平台编辑 Modal：矮容器滚动与窄面板折行", () => {
   it("Dialog 自身不滚动，字段区独立滚动（表头与底部动作常驻）", () => {
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-dialog")).toContain(
+    expect(PROVIDERS_CSS).toContain("@scope (#biliscript-reading-view)");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
       "overflow: hidden"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-dialog")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
       "max-height: calc(100% - 48px)"
     );
-    const body = ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-body");
+    const body = ruleBlock(PROVIDERS_CSS, ".provider-editor-body");
     expect(body).toContain("overflow-y: auto");
     expect(body).toContain("min-height: 0");
   });
 
   it("表单是纵向 flex 容器，撑满 Dialog 并允许字段区收缩", () => {
-    const form = ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-form");
+    const form = ruleBlock(PROVIDERS_CSS, ".provider-editor-form");
     expect(form).toContain("display: flex");
     expect(form).toContain("flex-direction: column");
     expect(form).toContain("min-height: 0");
   });
 
   it("模型行在窄面板折行、输入框有可收缩的 flex 基准；底部动作可折行", () => {
-    const row = ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-model-row");
+    const row = ruleBlock(PROVIDERS_CSS, ".provider-editor-model-row");
     expect(row).toContain("flex-wrap: wrap");
     const input = ruleBlock(
       PROVIDERS_CSS,
-      "#biliscript-reading-view .provider-editor-model-row .provider-editor-model-id"
+      ".provider-editor-model-row .provider-editor-model-id"
     );
     expect(input).toContain("flex: 1 1 160px");
     expect(input).toContain("min-width: 0");
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-foot")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-foot")).toContain(
       "flex-wrap: wrap"
     );
   });
 
   it("400px 窄面板：两层弹层都按视口宽度收缩（不横向溢出）", () => {
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-dialog")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
       "width: min(560px, calc(100% - 48px))"
     );
-    expect(ruleBlock(READER_CSS, "#biliscript-reading-view .confirm-dialog")).toContain(
+    expect(ruleBlock(READER_CSS, ".confirm-dialog")).toContain(
       "width: min(320px, calc(100% - 48px))"
     );
   });
 
   it("字段错误节点隐藏时不占位（无错误时布局与旧版一致）", () => {
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-field-error[hidden]")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-field-error[hidden]")).toContain(
       "display: none"
     );
   });
 
   it("确认框在矮容器内可滚动（标题、说明与动作都不被裁掉）", () => {
-    const dialog = ruleBlock(READER_CSS, "#biliscript-reading-view .confirm-dialog");
+    const dialog = ruleBlock(READER_CSS, ".confirm-dialog");
     expect(dialog).toContain("max-height: calc(100% - 48px)");
     expect(dialog).toContain("overflow-y: auto");
     expect(dialog).toContain("overscroll-behavior: contain");
-    expect(ruleBlock(READER_CSS, "#biliscript-reading-view .confirm-dialog-title")).toContain("font-weight: 700");
+    expect(ruleBlock(READER_CSS, ".confirm-dialog-title")).toContain("font-weight: 700");
   });
 });
 
@@ -77,25 +78,25 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
   const GATE_CSS = read("extension/entry/styles/reader-gate.css");
 
   it("错误文案/边框/图标统一使用 --biliscript-reader-danger，不误用 --biliscript-reader-accent", () => {
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-field-error")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-field-error")).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-status[data-error=\"true\"]")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, '.provider-editor-status[data-error="true"]')).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-model-result[data-state=\"error\"]")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, '.provider-editor-model-result[data-state="error"]')).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-catalog-error")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-catalog-error")).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-fetch-error")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-error")).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(ROWS_CSS, "#biliscript-reading-view .provider-editor-host .ai-provider-model-error")).toContain(
+    expect(ruleBlock(ROWS_CSS, ".provider-editor-host .ai-provider-model-error")).toContain(
       "var(--biliscript-reader-danger)"
     );
-    expect(ruleBlock(SHELL_CSS, "#biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-status[data-error=\"true\"]")).toContain(
+    expect(ruleBlock(SHELL_CSS, '.biliscript-set-status[data-error="true"]')).toContain(
       "var(--biliscript-reader-danger)"
     );
     expect(ruleBlock(READER_CSS, ".biliscript-reading-explain-card-state.is-error")).toContain(
@@ -126,20 +127,20 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
     expect(
       ruleBlock(
         PROVIDERS_CSS,
-        "#biliscript-reading-view .provider-editor-dialog:has(> .provider-editor-fetch-dialog) > :is(.provider-editor-head, .provider-editor-form)"
+        ".provider-editor-dialog:has(> .provider-editor-fetch-dialog) > :is(.provider-editor-head, .provider-editor-form)"
       )
     ).toContain("visibility: hidden");
-    const gateFetch = ruleBlock(GATE_CSS, 'body[data-biliscript-reader-mode="1"] #biliscript-reading-view .provider-editor-fetch-dialog');
+    const gateFetch = ruleBlock(GATE_CSS, ":scope .provider-editor-fetch-dialog");
     expect(gateFetch).toContain("background: var(--biliscript-reader-surface)");
     expect(gateFetch).toContain("backdrop-filter: none");
 
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-fetch-foot")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-fetch-foot")).toContain(
       "flex-wrap: wrap"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-status")).toContain(
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-status")).toContain(
       "overflow-wrap: anywhere"
     );
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-cancel")).toContain("min-height: 32px");
-    expect(ruleBlock(PROVIDERS_CSS, "#biliscript-reading-view .provider-editor-save")).toContain("min-height: 32px");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-cancel")).toContain("min-height: 32px");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-save")).toContain("min-height: 32px");
   });
 });
