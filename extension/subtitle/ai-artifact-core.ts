@@ -6,11 +6,12 @@ import {
   type CacheSaveResult
 } from "../core/cache-lru.js";
 import type { SourceKey } from "../shared/brand.js";
+import type { SiteId } from "../shared/site.js";
 import {
-  YOUTUBE_UNIT_CID,
-  isEncodedYoutubeStorageBvid,
-  type SiteId
-} from "../shared/site.js";
+  fromLegacyVideoStoragePair,
+  toVideoStorageIdentity,
+  type VideoRef
+} from "../shared/video-ref.js";
 import {
   LEGACY_LOCAL_MIGRATION_DONE_META_KEY,
   parseAiArtifactKey,
@@ -22,9 +23,11 @@ import { registerSubtitleStoreResetHookForTests } from "./direct-store.js";
 
 export interface AiArtifactKeyFields extends CacheFamilyKeyFields {
   site?: SiteId | unknown;
+  videoRef?: VideoRef;
 }
 
 export interface AiArtifactTargetMeta {
+  videoRef?: VideoRef;
   bvid?: unknown;
   cid?: unknown;
   site?: SiteId | unknown;
@@ -54,6 +57,7 @@ export interface AiArtifactBatchSpec<TValue = unknown> {
   key: string;
   family: AiArtifactFamily;
   payloadField: string;
+  videoRef?: VideoRef;
   bvid?: string;
   cid?: string;
   site?: SiteId | unknown;
@@ -97,6 +101,10 @@ function resolveArtifactWriteTarget(
   key: string,
   meta?: AiArtifactTargetMeta
 ): { bvid: string; cid: string } {
+  if (meta?.videoRef) {
+    const resolved = toVideoStorageIdentity(meta.videoRef);
+    return { bvid: resolved.bvid, cid: resolved.cid };
+  }
   const rawMetaBvid = String(meta?.bvid ?? "").trim();
   if (rawMetaBvid) {
     const resolved = resolveVideoStorageIdentity(rawMetaBvid, meta?.cid, meta?.site);
@@ -231,7 +239,12 @@ export async function loadAiArtifactsBatchWithStore(
         spec.key,
         extracted.value,
         extracted.timestamp,
-        { bvid: spec.bvid, cid: spec.cid, site: spec.site }
+        {
+          ...(spec.videoRef ? { videoRef: spec.videoRef } : {}),
+          bvid: spec.bvid,
+          cid: spec.cid,
+          site: spec.site
+        }
       );
       if (migrated.ok) {
         keysToRemove.push(...legacyCleanupKeys(spec.family, spec.key, migrated.bvid));
@@ -261,7 +274,9 @@ export function createAiArtifactFamilyWithStore<TValue>(
     prefix: family,
 
     key(fields, tail) {
-      const resolved = resolveVideoStorageIdentity(fields.bvid, fields.cid, fields.site);
+      const resolved = fields.videoRef
+        ? toVideoStorageIdentity(fields.videoRef)
+        : resolveVideoStorageIdentity(fields.bvid, fields.cid, fields.site);
       const sourceKey = toSourceKey(fields.subtitleId, fields.subtitleUrl, fields.lang);
       const builtKey = `${family}${resolved.bvid}_${resolved.cid}_${sourceKey}_${String(tail)}`;
       rememberGeneratedKeyMeta(builtKey, { bvid: resolved.bvid, cid: resolved.cid });
@@ -333,12 +348,13 @@ export function createAiArtifactFamilyWithStore<TValue>(
         return [];
       }
       const parsedPrefix = parseAiArtifactKey(prefix);
+      const prefixRef = parsedPrefix
+        ? fromLegacyVideoStoragePair({ bvid: parsedPrefix.bvid, cid: parsedPrefix.cid })
+        : null;
       const effectiveSite =
         site !== undefined && site !== null && String(site).trim() !== ""
           ? site
-          : parsedPrefix?.cid === YOUTUBE_UNIT_CID || isEncodedYoutubeStorageBvid(parsedPrefix?.bvid)
-            ? "youtube"
-            : undefined;
+          : prefixRef?.site;
       const resolved = resolveVideoStorageIdentity(rawBvid, undefined, effectiveSite);
       const cleanBvid = resolved.bvid;
 
@@ -394,7 +410,7 @@ export function createAiArtifactFamilyWithStore<TValue>(
                 extracted.timestamp,
                 {
                   bvid: cleanBvid,
-                  cid: parsedPrefix?.cid || (resolved.site === "youtube" ? YOUTUBE_UNIT_CID : ""),
+                  cid: parsedPrefix?.cid || resolved.cid,
                   site: resolved.site
                 }
               );

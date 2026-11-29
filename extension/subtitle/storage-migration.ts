@@ -6,6 +6,7 @@ import {
   parseBvidFromCacheKey
 } from "../core/cache-lru.js";
 import { isL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import {
   defaultSubtitleIdbStore,
   parseAiArtifactKey,
@@ -192,13 +193,18 @@ async function runMigration(
     for (const key of batch) {
       const parsedAi = parseAiArtifactKey(key);
       if (parsedAi) {
+        const aiVideoRef = fromLegacyVideoStoragePair({ bvid: parsedAi.bvid, cid: parsedAi.cid });
+        const aiStorage = aiVideoRef ? toVideoStorageIdentity(aiVideoRef) : null;
+        const aiBvid = aiStorage?.bvid || parsedAi.bvid;
+        const aiCid = aiStorage?.cid || parsedAi.cid;
         const extracted = extractAiArtifactPayload(parsedAi.family, values[key]);
         if (extracted.valid) {
           const writeRes = await store.putAiArtifact({
             key,
             family: parsedAi.family,
-            bvid: parsedAi.bvid,
-            cid: parsedAi.cid,
+            ...(aiVideoRef ? { videoRef: aiVideoRef } : {}),
+            bvid: aiBvid,
+            cid: aiCid,
             payload: extracted.payload,
             ...(extracted.timestamp !== undefined
               ? {
@@ -215,7 +221,7 @@ async function runMigration(
               removedSet,
               allKeysSet,
               parsedAi.family,
-              parsedAi.bvid,
+              aiBvid,
               key
             );
           } else {
@@ -227,7 +233,7 @@ async function runMigration(
             removedSet,
             allKeysSet,
             parsedAi.family,
-            parsedAi.bvid,
+            aiBvid,
             key
           );
         }
@@ -238,19 +244,25 @@ async function runMigration(
         const parsedSub = parseSubtitleCacheKey(key);
         const body = (values[key] as { body?: unknown } | undefined)?.body;
         if (parsedSub && Array.isArray(body) && body.length > 0) {
+          const subVideoRef = fromLegacyVideoStoragePair({ bvid: parsedSub.bvid, cid: parsedSub.cid });
+          const subStorage = subVideoRef ? toVideoStorageIdentity(subVideoRef) : null;
+          const subBvid = subStorage?.bvid || parsedSub.bvid;
+          const subCid = subStorage?.cid || parsedSub.cid;
           const writeRes =
             parsedSub.kind === "translated"
               ? await store.upsertTranslatedTrack({
-                  bvid: parsedSub.bvid,
-                  cid: parsedSub.cid,
+                  ...(subVideoRef ? { videoRef: subVideoRef } : {}),
+                  bvid: subBvid,
+                  cid: subCid,
                   sourceTrackKey: parsedSub.sourceTrackKey,
                   targetLang: parsedSub.targetLang,
                   translationSig: "legacy",
                   items: sanitizeTranslatedItems(body)
                 })
               : await store.putRawTrack({
-                  bvid: parsedSub.bvid,
-                  cid: parsedSub.cid,
+                  ...(subVideoRef ? { videoRef: subVideoRef } : {}),
+                  bvid: subBvid,
+                  cid: subCid,
                   trackKey: parsedSub.trackKey,
                   items: sanitizeMonolingualItems(body)
                 });
@@ -261,7 +273,7 @@ async function runMigration(
               removedSet,
               allKeysSet,
               SUBTITLE_CACHE_KEY_PREFIX,
-              parsedSub.bvid,
+              subBvid,
               key
             );
           } else {

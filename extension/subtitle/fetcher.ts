@@ -7,12 +7,19 @@ import {
 import type { SubtitleBodyItem } from "../core/state.js";
 import { extractBvid, computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import {
-  YOUTUBE_UNIT_CID,
   detectActiveSite,
   extractYoutubeVideoId,
   getSiteCapabilities,
   type SiteId
 } from "../shared/site.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  isSameVideoRef,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { getSettings } from "../core/runtime.js";
 import {
   ensureRunActive,
@@ -132,13 +139,48 @@ export async function tryLoadSubtitleCandidates(
   throw new Error("这个视频暂时没有可用字幕。");
 }
 
+function readClipVideoRef(input: {
+  site?: SiteId;
+  bvid?: string;
+  cid?: string;
+}): VideoRef | null {
+  return fromLegacyVideoStoragePair({
+    bvid: input.bvid,
+    cid: input.cid,
+    ...(input.site !== undefined ? { site: input.site } : {})
+  });
+}
+
+function resolveNoAsrSubtitleReason(site: SiteId): "youtube-no-subtitles" | null {
+  switch (site) {
+    case "youtube":
+      return "youtube-no-subtitles";
+    case "bilibili":
+      return null;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
+}
+
 export function resetClipState({ keepFetchState = false }: { keepFetchState?: boolean } = {}): void {
   if (!keepFetchState && (state.clip.bvid || state.clip.cid)) {
-    void flushSubtitleCache({
-      ...(state.clip.bvid ? { bvid: state.clip.bvid } : {}),
-      ...(state.clip.cid ? { cid: state.clip.cid } : {}),
-      site: state.clip.site
-    });
+    const clipRef = readClipVideoRef(state.clip);
+    if (clipRef) {
+      const pair = toLegacyVideoStoragePair(clipRef);
+      void flushSubtitleCache({
+        bvid: pair.bvid,
+        cid: pair.cid,
+        site: clipRef.site
+      });
+    } else {
+      void flushSubtitleCache({
+        ...(state.clip.bvid ? { bvid: state.clip.bvid } : {}),
+        ...(state.clip.cid ? { cid: state.clip.cid } : {}),
+        site: state.clip.site
+      });
+    }
   }
   clipState.setSite(detectActiveSite());
   clipState.setBvid("");
@@ -270,45 +312,55 @@ async function loadRetainedAsrTrack({
 }
 
 function readGenericVideoDuration(site: SiteId): number {
-  if (site !== "youtube") {
-    return readRuntimeVideoDuration();
-  }
-  if (typeof document !== "undefined") {
-    const videos = Array.from(document.querySelectorAll("video"));
-    for (const video of videos) {
-      if (video.closest("[data-biliscript-historical-frame], ytd-miniplayer, [class*='mini-player']")) {
-        continue;
+  switch (site) {
+    case "bilibili":
+      return readRuntimeVideoDuration();
+    case "youtube": {
+      if (typeof document !== "undefined") {
+        const videos = Array.from(document.querySelectorAll("video"));
+        for (const video of videos) {
+          if (video.closest("[data-biliscript-historical-frame], ytd-miniplayer, [class*='mini-player']")) {
+            continue;
+          }
+          const duration = Number(video.duration);
+          if (Number.isFinite(duration) && duration > 0) {
+            return duration;
+          }
+        }
       }
-      const duration = Number(video.duration);
-      if (Number.isFinite(duration) && duration > 0) {
-        return duration;
-      }
+      return readRuntimeVideoDuration();
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
     }
   }
-  return readRuntimeVideoDuration();
 }
 
 async function refreshYoutubeClip({
   runId,
+  prevRef,
   prevBvid,
   prevCid,
   forceRefresh
 }: {
   runId: number;
+  prevRef: VideoRef | null;
   prevBvid: string;
   prevCid: string;
   forceRefresh: boolean;
 }): Promise<void> {
-  const videoId = extractYoutubeVideoId(location.href);
-  if (!videoId) {
+  const videoRef = createYoutubeVideoRef(extractYoutubeVideoId(location.href));
+  if (!videoRef) {
     throw new Error("当前页面不是标准 YouTube 视频地址，无法抓取字幕。");
   }
-  clipState.setSite("youtube");
-  clipState.setBvid(videoId);
+  const legacyPair = toLegacyVideoStoragePair(videoRef);
+  clipState.setSite(videoRef.site);
+  clipState.setBvid(legacyPair.bvid);
   clipState.setAid("");
 
   const youtubeGateway = await import("../youtube/gateway.js");
-  const ytBundle = await youtubeGateway.fetchYoutubeVideoBundle(videoId);
+  const ytBundle = await youtubeGateway.fetchYoutubeVideoBundle(videoRef.videoId);
   ensureRunActive(runId, state.clip.fetchRunId);
 
   if (ytBundle.meta.isLiveNow) {
@@ -318,13 +370,15 @@ async function refreshYoutubeClip({
     );
   }
 
-  const nextCid = YOUTUBE_UNIT_CID;
-  if (prevBvid && prevCid && (prevBvid !== videoId || prevCid !== nextCid)) {
+  const switchedClip = prevRef
+    ? !isSameVideoRef(prevRef, videoRef)
+    : Boolean(prevBvid && prevCid && (prevBvid !== legacyPair.bvid || prevCid !== legacyPair.cid));
+  if (switchedClip) {
     await triggerSubtitleSessionBoundary("clip-switch");
     ensureRunActive(runId, state.clip.fetchRunId);
   }
 
-  clipState.setCid(nextCid);
+  clipState.setCid(legacyPair.cid);
   clipState.setCidSource("youtube-unit");
   clipState.setPageIndex(1);
   clipState.setPageCount(1);
@@ -402,10 +456,11 @@ async function refreshYoutubeClip({
 export async function refreshClip(options?: { forceRefresh?: boolean }): Promise<void> {
   const runId = state.clip.fetchRunId + 1;
   clipState.setFetchRunId(runId);
-  const activeSite = detectActiveSite();
-  clipState.setSite(activeSite);
+  const prevRef = readClipVideoRef(state.clip);
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
+  const activeSite = detectActiveSite();
+  clipState.setSite(activeSite);
   const prevSubtitles = state.clip.subtitles || [];
   const prevAsrTrack = prevSubtitles.find((track) => isAsrSubtitleTrack(track)) ?? null;
   const prevSelectedTrack =
@@ -433,12 +488,19 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
     ensureRunActive(runId, state.clip.fetchRunId);
 
     const forceRefresh = options?.forceRefresh === true;
-    if (activeSite === "youtube") {
-      await refreshYoutubeClip({ runId, prevBvid, prevCid, forceRefresh });
-      return;
+    switch (activeSite) {
+      case "youtube":
+        await refreshYoutubeClip({ runId, prevRef, prevBvid, prevCid, forceRefresh });
+        return;
+      case "bilibili":
+        break;
+      default: {
+        const _exhaustive: never = activeSite;
+        return _exhaustive;
+      }
     }
 
-    const metaResult = await resolveClipMeta(runId);
+    const metaResult = await resolveClipMeta(runId, prevRef);
 
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
@@ -457,7 +519,11 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
     ensureRunActive(runId, state.clip.fetchRunId);
 
     const accessBlocker = resolveBiliSubtitleAccessBlocker(metaResult, subtitleBundle);
-    const sameClip = Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
+    const currentRef = readClipVideoRef(state.clip);
+    const sameClip =
+      prevRef && currentRef
+        ? isSameVideoRef(prevRef, currentRef)
+        : Boolean(prevBvid && prevCid && prevBvid === state.clip.bvid && prevCid === state.clip.cid);
     const nativeTracks = normalizeSubtitleTracks(subtitleBundle.tracks);
     const retainedAsrTrack = getSiteCapabilities(activeSite).supportsAsr
       ? await resolveRetainedAsrTrack({
@@ -563,7 +629,7 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
   }
 }
 
-async function resolveClipMeta(runId: number): Promise<VideoMeta> {
+async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise<VideoMeta> {
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
   clipState.setBvid(extractBvid(location.href));
@@ -591,7 +657,12 @@ async function resolveClipMeta(runId: number): Promise<VideoMeta> {
   const pageContext = resolvePageContext(location.href, meta);
   const resolvedPageIndex = pageContext.pageIndex;
   const nextCid = String(pageContext.cid || "");
-  if (prevBvid && prevCid && (prevBvid !== state.clip.bvid || prevCid !== nextCid)) {
+  const nextRef = createBiliVideoRef({ bvid: state.clip.bvid, cid: nextCid });
+  const switchedClip =
+    prevRef && nextRef
+      ? !isSameVideoRef(prevRef, nextRef)
+      : Boolean(prevBvid && prevCid && (prevBvid !== state.clip.bvid || prevCid !== nextCid));
+  if (switchedClip) {
     await triggerSubtitleSessionBoundary("clip-switch");
     ensureRunActive(runId, state.clip.fetchRunId);
   }
@@ -688,7 +759,7 @@ async function finishNoSubtitle(
     clipState.setSubtitles([]);
     clipState.setNoSubtitleDetail("");
     await commitNoSubtitle({
-      noSubtitleReason: state.clip.site === "youtube" ? "youtube-no-subtitles" : null,
+      noSubtitleReason: resolveNoAsrSubtitleReason(state.clip.site),
       runId
     });
     return;
@@ -752,36 +823,70 @@ export interface LoadSubtitleOptions {
 }
 
 function createTrackBodyLoader({
+  videoRef,
   site,
   videoId,
   url,
   lang,
   options
 }: {
+  videoRef: VideoRef | null;
   site: SiteId;
   videoId: string;
   url: string;
   lang: string;
   options?: LoadSubtitleOptions;
 }): (() => Promise<SubtitleBodyItem[]>) | undefined {
-  if (site !== "youtube") {
-    return undefined;
+  if (videoRef) {
+    switch (videoRef.site) {
+      case "bilibili":
+        return undefined;
+      case "youtube":
+        return async () =>
+          (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
+            videoId: videoRef.videoId,
+            trackUrl: url,
+            lang,
+            ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
+          });
+      default: {
+        const _exhaustive: never = videoRef;
+        return _exhaustive;
+      }
+    }
   }
-  return async () =>
-    (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
-      videoId,
-      trackUrl: url,
-      lang,
-      ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
-    });
+  switch (site) {
+    case "bilibili":
+      return undefined;
+    case "youtube":
+      return async () =>
+        (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
+          videoId,
+          trackUrl: url,
+          lang,
+          ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
+        });
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
 }
 
 export async function isYoutubeCoarseTranscriptLoaded(videoId: string, url: string): Promise<boolean> {
-  if (state.clip.site !== "youtube") {
-    return false;
+  const site = state.clip.site;
+  switch (site) {
+    case "bilibili":
+      return false;
+    case "youtube": {
+      const { isYoutubeCoarseTranscriptLoaded: checkCoarse } = await import("../youtube/gateway.js");
+      return checkCoarse(videoId, url);
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  const { isYoutubeCoarseTranscriptLoaded: checkCoarse } = await import("../youtube/gateway.js");
-  return checkCoarse(videoId, url);
 }
 
 export async function loadSubtitle(
@@ -811,12 +916,22 @@ export async function loadSubtitle(
   }
   const activeSite = state.clip.site;
   const activeVideoId = state.clip.bvid;
+  const clipRef = readClipVideoRef(state.clip);
+  const youtubeVideoId =
+    clipRef !== null
+      ? clipRef.site === "youtube"
+        ? clipRef.videoId
+        : null
+      : activeSite === "youtube"
+        ? activeVideoId
+        : null;
   const effectiveForceRefresh =
     forceRefresh ||
-    (activeSite === "youtube" &&
+    (youtubeVideoId !== null &&
       Boolean(options?.preferTimedtextPot) &&
-      (await isYoutubeCoarseTranscriptLoaded(activeVideoId, url)));
+      (await isYoutubeCoarseTranscriptLoaded(youtubeVideoId, url)));
   const fetchBody = createTrackBodyLoader({
+    videoRef: clipRef,
     site: activeSite,
     videoId: activeVideoId,
     url,
@@ -825,6 +940,7 @@ export async function loadSubtitle(
   });
   await loadTrackBody<SubtitleBodyItem>(
     {
+      ...(clipRef !== null ? { videoRef: clipRef } : {}),
       site: activeSite,
       bvid: activeVideoId,
       cid: state.clip.cid,
@@ -927,7 +1043,9 @@ export async function loadSecondarySubtitle(
   try {
     const activeSite = state.clip.site;
     const activeVideoId = state.clip.bvid;
+    const clipRef = readClipVideoRef(state.clip);
     const fetchBody = createTrackBodyLoader({
+      videoRef: clipRef,
       site: activeSite,
       videoId: activeVideoId,
       url,
@@ -936,6 +1054,7 @@ export async function loadSecondarySubtitle(
     });
     await loadTrackBody<SubtitleBodyItem>(
       {
+        ...(clipRef !== null ? { videoRef: clipRef } : {}),
         site: activeSite,
         bvid: activeVideoId,
         cid: state.clip.cid,

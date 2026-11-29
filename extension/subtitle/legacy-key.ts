@@ -1,3 +1,4 @@
+import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
 import { TRANSLATED_SOURCE_KEY_PREFIX } from "./source-key.js";
 import { toCanonicalTargetLangBcp47 } from "./lang-family.js";
 
@@ -49,4 +50,12 @@ export function parseSubtitleCacheKey(cacheKey: string): ParsedSubtitleCacheKey 
     cid,
     trackKey: sourceKey
   };
+}
+
+export function parseSubtitleCacheKeyRef(cacheKey: string): VideoRef | null {
+  const parsed = parseSubtitleCacheKey(cacheKey);
+  if (!parsed) {
+    return null;
+  }
+  return fromLegacyVideoStoragePair({ bvid: parsed.bvid, cid: parsed.cid });
 }

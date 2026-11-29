@@ -10,8 +10,15 @@ import {
   buildSubtitlePageId,
   createSubtitleIdbStore,
   parseAiArtifactKey,
+  resolveVideoStorageIdentity,
   type SubtitleTrackStorageKind
 } from "../../extension/subtitle/idb-store.js";
+import { parseSubtitleCacheKeyRef } from "../../extension/subtitle/legacy-key.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef,
+  toVideoStorageKey
+} from "../../extension/shared/video-ref.js";
 import {
   clearVideoCache,
   configureSubtitleCacheStoreForTests,
@@ -196,6 +203,58 @@ describe("多站点存储键编码与解析（YouTube yt~ 幂等隔离 + B 站�
       bvid: BILI_ID,
       cid: BILI_CID
     });
+  });
+
+  it("VideoRef 边界重载（buildSubtitlePageId / resolveVideoStorageIdentity / parseSubtitleCacheKeyRef / IDB 写入）与既有存储键逐字节一致", async () => {
+    const biliRef = createBiliVideoRef({ bvid: BILI_ID, cid: BILI_CID });
+    const ytRef = createYoutubeVideoRef(YT_ID_LEADING_UNDERSCORE);
+    expect(biliRef).not.toBeNull();
+    expect(ytRef).not.toBeNull();
+    if (!biliRef || !ytRef) return;
+
+    expect(buildSubtitlePageId(biliRef)).toBe(toVideoStorageKey(biliRef));
+    expect(buildSubtitlePageId(ytRef)).toBe(toVideoStorageKey(ytRef));
+    expect(resolveVideoStorageIdentity(ytRef)).toEqual({
+      site: "youtube",
+      bvid: YT_ENCODED_A,
+      cid: YOUTUBE_UNIT_CID
+    });
+    expect(
+      parseSubtitleCacheKeyRef(`biliscript_subtitle_cache_${YT_ENCODED_A}_yt_id_yt_manual_1`)
+    ).toEqual(ytRef);
+    expect(
+      parseSubtitleCacheKeyRef(`biliscript_subtitle_cache_${BILI_ID}_${BILI_CID}_id_77`)
+    ).toEqual(biliRef);
+
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+
+    await store.putRawTrack({
+      videoRef: ytRef,
+      bvid: "",
+      cid: "",
+      trackKey: "id_ref_en",
+      items: [{ from: 0, to: 2, content: "VideoRef raw" }]
+    });
+    expect(await store.getRawTrack(YT_ID_LEADING_UNDERSCORE, YOUTUBE_UNIT_CID, "id_ref_en")).toEqual([
+      { from: 0, to: 2, content: "VideoRef raw" }
+    ]);
+
+    const family = createAiArtifactFamily<{ text: string }>({
+      family: "biliscript_lvs_analysis_final_",
+      payloadField: "analysis",
+      toSourceKey: (id) => `id_${String(id || "")}`,
+      validate: (value): value is { text: string } =>
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value) &&
+        "text" in value &&
+        typeof value.text === "string"
+    });
+    const refKey = family.key({ videoRef: ytRef, bvid: "", cid: "", subtitleId: "en" }, "sig_ref");
+    expect(refKey).toBe(`biliscript_lvs_analysis_final_${YT_ENCODED_A}_yt_id_en_sig_ref`);
+    expect((await family.save(refKey, { text: "ref artifact" }, { videoRef: ytRef })).ok).toBe(true);
+    expect(await family.load(refKey)).toEqual({ text: "ref artifact" });
   });
 });
 

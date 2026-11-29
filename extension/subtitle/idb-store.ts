@@ -16,13 +16,18 @@ import {
   normalizeLiveTextToolRecord
 } from "../live/live-text-tool-history.js";
 import {
-  YOUTUBE_UNIT_CID,
-  isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   resolveVideoStorageKey,
   type SiteId,
   type VideoStorageKey
 } from "../shared/site.js";
+import {
+  fromLegacyVideoStoragePair,
+  isVideoRef,
+  toVideoStorageIdentity,
+  toVideoStorageKey,
+  type VideoRef
+} from "../shared/video-ref.js";
 import { isAsrVariantSourceKey } from "./source-key.js";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
@@ -88,18 +93,56 @@ export function isAiArtifactFamily(value: unknown): value is AiArtifactFamily {
   return typeof value === "string" && (AI_ARTIFACT_FAMILIES as readonly string[]).includes(value);
 }
 
+function parseOptionalSite(site: unknown): SiteId | undefined {
+  return site !== undefined && site !== null && String(site).trim() !== ""
+    ? normalizeSiteId(site)
+    : undefined;
+}
+
 export function inferStorageSite(bvid: unknown, cid?: unknown, site?: unknown): SiteId {
-  if (site !== undefined && site !== null && String(site).trim() !== "") return normalizeSiteId(site);
-  const cleanCid = String(cid ?? "").trim();
-  const cleanBvid = String(bvid ?? "").trim();
-  if (cleanCid === YOUTUBE_UNIT_CID || isEncodedYoutubeStorageBvid(cleanBvid)) return "youtube";
+  const explicitSite = parseOptionalSite(site);
+  if (explicitSite !== undefined) return explicitSite;
+  const ref = fromLegacyVideoStoragePair({
+    bvid: typeof bvid === "string" ? bvid : String(bvid ?? ""),
+    cid: typeof cid === "number" || typeof cid === "string" ? cid : String(cid ?? "")
+  });
+  if (ref) {
+    switch (ref.site) {
+      case "youtube":
+        return "youtube";
+      case "bilibili":
+        return "bilibili";
+      default: {
+        const _exhaustive: never = ref;
+        return _exhaustive;
+      }
+    }
+  }
   return "bilibili";
 }
 
-export function resolveVideoStorageIdentity(bvid: unknown, cid?: unknown, site?: unknown): VideoStorageKey {
-  const cleanBvid = String(bvid ?? "").trim();
+export function resolveVideoStorageIdentity(ref: VideoRef): VideoStorageKey;
+export function resolveVideoStorageIdentity(bvid: unknown, cid?: unknown, site?: unknown): VideoStorageKey;
+export function resolveVideoStorageIdentity(
+  bvidOrRef: unknown,
+  cid?: unknown,
+  site?: unknown
+): VideoStorageKey {
+  if (isVideoRef(bvidOrRef)) {
+    return toVideoStorageIdentity(bvidOrRef);
+  }
+  const cleanBvid = String(bvidOrRef ?? "").trim();
   const cleanCid = String(cid ?? "").trim();
-  return resolveVideoStorageKey(inferStorageSite(cleanBvid, cleanCid, site), cleanBvid, cleanCid);
+  const explicitSite = parseOptionalSite(site);
+  const ref = fromLegacyVideoStoragePair({
+    bvid: cleanBvid,
+    cid: cleanCid,
+    ...(explicitSite !== undefined ? { site: explicitSite } : {})
+  });
+  if (ref) {
+    return toVideoStorageIdentity(ref);
+  }
+  return resolveVideoStorageKey(explicitSite ?? "bilibili", cleanBvid, cleanCid);
 }
 
 export function parseAiArtifactKey(
@@ -112,14 +155,21 @@ export function parseAiArtifactKey(
   const rest = raw.slice(family.length);
   if (!rest) return null;
   const firstSep = rest.indexOf("_");
-  if (firstSep === -1) {
-    return { family, bvid: rest, cid: isEncodedYoutubeStorageBvid(rest) ? YOUTUBE_UNIT_CID : "" };
+  const rawBvid = firstSep === -1 ? rest : rest.slice(0, firstSep);
+  if (!rawBvid) return null;
+  const secondSep = firstSep === -1 ? -1 : rest.indexOf("_", firstSep + 1);
+  const rawCid =
+    firstSep === -1
+      ? ""
+      : secondSep === -1
+        ? rest.slice(firstSep + 1)
+        : rest.slice(firstSep + 1, secondSep);
+  const ref = fromLegacyVideoStoragePair({ bvid: rawBvid, cid: rawCid });
+  if (ref) {
+    const storage = toVideoStorageIdentity(ref);
+    return { family, bvid: storage.bvid, cid: storage.cid };
   }
-  const bvid = rest.slice(0, firstSep);
-  if (!bvid) return null;
-  const secondSep = rest.indexOf("_", firstSep + 1);
-  const cid = secondSep === -1 ? rest.slice(firstSep + 1) : rest.slice(firstSep + 1, secondSep);
-  return { family, bvid, cid: cid || (isEncodedYoutubeStorageBvid(bvid) ? YOUTUBE_UNIT_CID : "") };
+  return { family, bvid: rawBvid, cid: rawCid };
 }
 
 export type SubtitleTrackStorageKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr";
@@ -242,6 +292,7 @@ export interface ChatImageRecord {
 export interface PutChatImageInput {
   id: string;
   conversationId: string;
+  videoRef?: VideoRef;
   bvid?: string;
   cid?: string;
   site?: SiteId;
@@ -267,6 +318,7 @@ export interface PruneChatImagesInput {
 }
 
 export interface PutRawTrackInput {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   site?: SiteId;
@@ -277,6 +329,7 @@ export interface PutRawTrackInput {
 }
 
 export interface PutSegmentedTrackInput {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   site?: SiteId;
@@ -286,6 +339,7 @@ export interface PutSegmentedTrackInput {
 }
 
 export interface UpsertTranslatedTrackInput {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   site?: SiteId;
@@ -298,6 +352,7 @@ export interface UpsertTranslatedTrackInput {
 }
 
 export interface DeleteTrackEntryInput {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   site?: SiteId;
@@ -308,6 +363,7 @@ export interface DeleteTrackEntryInput {
 export interface PutAiArtifactInput<TPayload = unknown> {
   key: string;
   family?: AiArtifactFamily;
+  videoRef?: VideoRef;
   bvid?: string;
   cid?: string;
   site?: SiteId;
@@ -576,8 +632,21 @@ const DEFAULT_MEMORY_BACKING_SYMBOL: typeof DEFAULT_MEMORY_BACKING_KEY = Symbol.
   "biliscript.defaultSubtitleIdbMemoryBacking"
 ) as typeof DEFAULT_MEMORY_BACKING_KEY;
 
-export function buildSubtitlePageId(bvid: string, cid: string, site?: SiteId): VideoKey | "" {
-  const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+export function buildSubtitlePageId(ref: VideoRef): VideoKey;
+export function buildSubtitlePageId(bvid: string, cid: string, site?: SiteId): VideoKey | "";
+export function buildSubtitlePageId(
+  bvidOrRef: string | VideoRef,
+  cid: string = "",
+  site?: SiteId
+): VideoKey | "" {
+  if (isVideoRef(bvidOrRef)) {
+    return toVideoStorageKey(bvidOrRef);
+  }
+  const ref = fromLegacyVideoStoragePair({ bvid: bvidOrRef, cid, site });
+  if (ref) {
+    return toVideoStorageKey(ref);
+  }
+  const resolved = resolveVideoStorageIdentity(bvidOrRef, cid, site);
   const pageId = resolved.bvid && resolved.cid ? `${resolved.bvid}:${resolved.cid}` : "";
   return isVideoKey(pageId) ? pageId : "";
 }
@@ -1284,7 +1353,7 @@ function normalizeNoteHighlightBucket(raw: unknown): NoteHighlightBucketRecord |
   if (!videoKey) return null;
   return {
     videoKey,
-    site: normalizeSiteId(raw.site ?? (isEncodedYoutubeStorageBvid(videoKey) ? "youtube" : "bilibili")),
+    site: inferStorageSite(videoKey, undefined, raw.site),
     bvid: typeof raw.bvid === "string" ? raw.bvid.trim() : "",
     updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0,
     items: Array.isArray(raw.items) ? raw.items.filter(isNoteHighlightRecordItem).map(cloneValue) : []
@@ -2298,8 +2367,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return items.map((item) => ({ ...item }));
       }),
 
-    async putRawTrack({ bvid, cid, site, trackKey, lang, kind, items }) {
-      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+    async putRawTrack({ videoRef, bvid, cid, site, trackKey, lang, kind, items }) {
+      const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
       const cleanTrackKey = String(trackKey || "").trim();
       const sanitized = sanitizeMonolingualItems(items);
       if (!cleanTrackKey || sanitized.length === 0) return { ok: true, evictedIds: [] };
@@ -2337,8 +2406,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return items.map((item) => ({ ...item }));
       }),
 
-    async putSegmentedTrack({ bvid, cid, site, trackKey, segmentationSig, items }) {
-      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+    async putSegmentedTrack({ videoRef, bvid, cid, site, trackKey, segmentationSig, items }) {
+      const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
       const cleanTrackKey = String(trackKey || "").trim();
       const cleanSig = String(segmentationSig || "").trim();
       const sanitized = sanitizeMonolingualItems(items);
@@ -2411,8 +2480,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return hit.items.map((item) => ({ ...item }));
       }),
 
-    async upsertTranslatedTrack({ bvid, cid, site, sourceTrackKey, targetLang, translationSig, mode, items, replaceRange }) {
-      const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+    async upsertTranslatedTrack({ videoRef, bvid, cid, site, sourceTrackKey, targetLang, translationSig, mode, items, replaceRange }) {
+      const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
       const cleanSource = String(sourceTrackKey || "").trim();
       const cleanLang = String(targetLang || "").trim();
       const cleanSig = String(translationSig || "").trim() || "legacy";
@@ -2452,9 +2521,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       );
     },
 
-    deleteTrackEntry: ({ bvid, cid, site, tier, key }) =>
+    deleteTrackEntry: ({ videoRef, bvid, cid, site, tier, key }) =>
       enqueue(async () => {
-        const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+        const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
         const pageId = buildSubtitlePageId(resolved.bvid, resolved.cid);
         const cleanKey = String(key || "").trim();
         if (!pageId || !cleanKey) return false;
@@ -2538,7 +2607,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const cleanKey = String(input?.key || "").trim();
         const parsed = parseAiArtifactKey(cleanKey);
         const family = isAiArtifactFamily(input?.family) ? input.family : parsed?.family;
-        const resolved = resolveVideoStorageIdentity(String(input?.bvid ?? parsed?.bvid ?? "").trim(), String(input?.cid ?? parsed?.cid ?? "").trim(), input?.site);
+        const resolved = input?.videoRef
+          ? toVideoStorageIdentity(input.videoRef)
+          : resolveVideoStorageIdentity(String(input?.bvid ?? parsed?.bvid ?? "").trim(), String(input?.cid ?? parsed?.cid ?? "").trim(), input?.site);
         const { bvid, cid } = resolved;
         if (!cleanKey || !family || !bvid || input?.payload === undefined || input?.payload === null) {
           return { ok: false, evictedKeys: [], error: new Error("Invalid ai_artifact key, family, bvid or payload") };
@@ -2615,8 +2686,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const prefix = String(keyPrefix || "");
         const parsedPrefix = prefix ? parseAiArtifactKey(prefix) : null;
-        const effectiveSite =
-          site !== undefined ? site : parsedPrefix?.cid === YOUTUBE_UNIT_CID || isEncodedYoutubeStorageBvid(parsedPrefix?.bvid) ? "youtube" : undefined;
+        const prefixRef = parsedPrefix
+          ? fromLegacyVideoStoragePair({ bvid: parsedPrefix.bvid, cid: parsedPrefix.cid })
+          : null;
+        const effectiveSite = site !== undefined ? site : prefixRef?.site;
         const cleanBvid = resolveVideoStorageIdentity(bvid, undefined, effectiveSite).bvid;
         if (!isAiArtifactFamily(family) || !cleanBvid) return [];
         const records = await withTx(AI_ARTIFACTS_IDB_STORE, "readonly", (tx) =>
@@ -2726,7 +2799,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const cleanId = String(input?.id || "").trim();
         const cleanConvId = String(input?.conversationId || "").trim();
         const rawBvid = String(input?.bvid ?? "").trim();
-        const cleanBvid = rawBvid ? resolveVideoStorageIdentity(rawBvid, input?.cid, input?.site).bvid : "";
+        const cleanBvid = input?.videoRef
+          ? toVideoStorageIdentity(input.videoRef).bvid
+          : rawBvid
+            ? resolveVideoStorageIdentity(rawBvid, input?.cid, input?.site).bvid
+            : "";
         let cleanMime = typeof input?.mime === "string" ? input.mime.trim() : "";
         let blob: Blob | null = null;
         if (isBlobLike(input?.blob) && input.blob.size > 0) {
@@ -2976,7 +3053,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const cleanId = String(rawImg?.id || "").trim();
           const cleanConvId = String(rawImg?.conversationId || split.meta.id).trim();
           const rawBvid = String(rawImg?.bvid ?? "").trim();
-          const cleanBvid = rawBvid ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid : "";
+          const cleanBvid = rawImg?.videoRef
+            ? toVideoStorageIdentity(rawImg.videoRef).bvid
+            : rawBvid
+              ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid
+              : "";
           let cleanMime = typeof rawImg?.mime === "string" ? rawImg.mime.trim() : "";
           let blob: Blob | null = null;
           const rawBlob = rawImg?.blob;
@@ -3266,7 +3347,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const cleanId = String(rawImg?.id || "").trim();
           const cleanConvId = String(rawImg?.conversationId || "").trim();
           const rawBvid = String(rawImg?.bvid ?? "").trim();
-          const cleanBvid = rawBvid ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid : "";
+          const cleanBvid = rawImg?.videoRef
+            ? toVideoStorageIdentity(rawImg.videoRef).bvid
+            : rawBvid
+              ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid
+              : "";
           let cleanMime = typeof rawImg?.mime === "string" ? rawImg.mime.trim() : "";
           let blob: Blob | null = null;
           let fallbackData = "";

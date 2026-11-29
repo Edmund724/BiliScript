@@ -1,9 +1,13 @@
 import {
-  YOUTUBE_UNIT_CID,
   detectSiteFromUrl,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  fromLegacyVideoStoragePair,
+  toVideoStorageIdentity,
+  type VideoRef
+} from "../shared/video-ref.js";
 import type { JsonTransport } from "../bilibili/gateway-core.js";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
 import type { SubtitleBodyItem } from "../ai/types.js";
@@ -21,17 +25,19 @@ import {
 } from "./track-selection-core.js";
 
 export function buildDirectSubtitleCacheKey({
+  videoRef,
   bvid,
   cid,
   identity,
   site
 }: {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   identity: TrackIdentity;
   site?: SiteId;
 }): string {
-  const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+  const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
   return `${SUBTITLE_CACHE_KEY_PREFIX}${resolved.bvid}_${resolved.cid}_${subtitleSourceKey(identity)}`;
 }
 
@@ -76,22 +82,25 @@ export async function clearDirectSubtitleCacheByKey(cacheKey: string): Promise<v
 }
 
 export async function persistDirectAsrSubtitleToCache({
+  videoRef,
   bvid,
   cid,
   identity,
   body,
   site
 }: {
+  videoRef?: VideoRef;
   bvid: string;
   cid: string;
   identity: TrackIdentity;
   body: unknown[];
   site?: SiteId;
 }): Promise<void> {
-  const resolved = resolveVideoStorageIdentity(bvid, cid, site);
+  const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
   const trackKey = subtitleSourceKey(identity);
   const store = resolveDirectSubtitleStore();
   const res = await store.putRawTrack({
+    ...(videoRef !== undefined ? { videoRef } : {}),
     bvid: resolved.bvid,
     cid: resolved.cid,
     trackKey,
@@ -114,20 +123,38 @@ export async function persistDirectAsrSubtitleToCache({
   });
 }
 
-function resolveBodySite(site: SiteId | undefined, cid: string, url: string): SiteId {
-  if (site !== undefined) {
-    return normalizeSiteId(site);
+function resolveDirectBodyIdentity({
+  videoRef,
+  site,
+  bvid,
+  cid,
+  url
+}: {
+  videoRef?: VideoRef;
+  site?: SiteId;
+  bvid: string;
+  cid: string;
+  url: string;
+}) {
+  const parsedRef =
+    videoRef ??
+    fromLegacyVideoStoragePair({
+      bvid,
+      cid,
+      ...(site !== undefined ? { site: normalizeSiteId(site) } : {})
+    });
+  if (parsedRef) {
+    return toVideoStorageIdentity(parsedRef);
   }
-  if (String(cid || "").trim() === YOUTUBE_UNIT_CID) {
-    return "youtube";
-  }
-  return detectSiteFromUrl(url);
+  const activeSite = site !== undefined ? normalizeSiteId(site) : detectSiteFromUrl(url);
+  return resolveVideoStorageIdentity(bvid, cid, activeSite);
 }
 
 export async function loadDirectPreferredNativeSubtitle<
   TBody = unknown,
   TTrack extends SubtitleTrackCandidate = SubtitleTrack
 >({
+  videoRef,
   site,
   tracks,
   bvid,
@@ -135,6 +162,7 @@ export async function loadDirectPreferredNativeSubtitle<
   videoDuration,
   transport
 }: {
+  videoRef?: VideoRef;
   site?: SiteId;
   tracks: TTrack[] | null | undefined;
   bvid: string;
@@ -160,8 +188,14 @@ export async function loadDirectPreferredNativeSubtitle<
       if (!target.url) {
         throw new Error("字幕 URL 为空。");
       }
-      const activeSite = resolveBodySite(track.site ?? site, cid, target.url);
-      const resolved = resolveVideoStorageIdentity(bvid, cid, activeSite);
+      const trackSite = track.site ?? site;
+      const resolved = resolveDirectBodyIdentity({
+        ...(videoRef !== undefined ? { videoRef } : {}),
+        ...(trackSite !== undefined ? { site: trackSite } : {}),
+        bvid,
+        cid,
+        url: target.url
+      });
       const trackKey = subtitleSourceKey(trackIdentity(target.id, target.url, target.lang));
       const cacheKey = `${SUBTITLE_CACHE_KEY_PREFIX}${resolved.bvid}_${resolved.cid}_${trackKey}`;
 

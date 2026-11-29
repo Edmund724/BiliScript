@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi, type MockedObject } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { CacheWriteError } from "../../extension/core/cache-lru.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef
+} from "../../extension/shared/video-ref.js";
 import { trackIdentity } from "../../extension/subtitle/source-key.js";
 import type { JsonTransport } from "../../extension/bilibili/gateway-core.js";
 import type { SubtitleTrack } from "../../extension/bilibili/video-api.js";
@@ -302,5 +306,36 @@ describe("loadPreferredNativeSubtitle（选轨与候选回退）", () => {
     });
     expect(loaded).toBeNull();
     expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("loadTrackBody 支持直接传入 BiliVideoRef / YoutubeVideoRef 且与旧键完全一致", async () => {
+    const biliRef = createBiliVideoRef({ bvid: "BV1test000000", cid: "101" });
+    const ytRef = createYoutubeVideoRef("_a_b-C12_34");
+    expect(biliRef).not.toBeNull();
+    expect(ytRef).not.toBeNull();
+    if (!biliRef || !ytRef) return;
+
+    cache.loadSubtitleFromCache.mockResolvedValue(GOOD_BODY);
+    await body.loadTrackBody(request({ videoRef: biliRef }));
+    expect(cache.loadSubtitleFromCache).toHaveBeenLastCalledWith(expectedCacheKey());
+
+    const ytUrl = "https://www.youtube.com/api/timedtext?v=_a_b-C12_34&lang=en";
+    const expectedYtKey = cache.getSubtitleCacheKey({
+      site: "youtube",
+      bvid: "_a_b-C12_34",
+      cid: "yt",
+      identity: trackIdentity("yt-en", ytUrl, "en")
+    });
+    await body.loadTrackBody(
+      request({
+        videoRef: ytRef,
+        bvid: "",
+        cid: "",
+        url: ytUrl,
+        lang: "en",
+        subtitleId: "yt-en"
+      })
+    );
+    expect(cache.loadSubtitleFromCache).toHaveBeenLastCalledWith(expectedYtKey);
   });
 });

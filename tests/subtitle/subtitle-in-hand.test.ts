@@ -70,4 +70,30 @@ describe("isSubtitleInHandOrInFlight：本视频字幕在手或在飞", () => {
     state.clip.setSubtitleBody([{ from: 0, to: 5, content: "第一条" }]);
     expect(isSubtitleInHandOrInFlight()).toBe(false);
   });
+
+  it("YouTube 视频页按 YoutubeVideoId 严格匹配且忽略分 P 差异，跨站或换片返回 false", () => {
+    const prevLocation = Object.getOwnPropertyDescriptor(window, "location");
+    Object.defineProperty(window, "location", {
+      value: new URL("https://www.youtube.com/watch?v=_a_b-C12_34"),
+      configurable: true
+    });
+    try {
+      state.clip.setSite("youtube");
+      state.clip.setBvid("_a_b-C12_34");
+      state.clip.setPageIndex(2);
+      state.clip.setSubtitleBody([{ from: 0, to: 5, content: "YT line" }]);
+      expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+      state.clip.setBvid("dQw4w9WgXcQ");
+      expect(isSubtitleInHandOrInFlight()).toBe(false);
+
+      state.clip.setSite("bilibili");
+      state.clip.setBvid("_a_b-C12_34");
+      expect(isSubtitleInHandOrInFlight()).toBe(false);
+    } finally {
+      if (prevLocation) {
+        Object.defineProperty(window, "location", prevLocation);
+      }
+    }
+  });
 });

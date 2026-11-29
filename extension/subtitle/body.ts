@@ -1,10 +1,14 @@
 import { logInfo, logWarn } from "../shared/logging.js";
 import {
-  YOUTUBE_UNIT_CID,
   detectSiteFromUrl,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  fromLegacyVideoStoragePair,
+  toLegacyVideoStoragePair,
+  type VideoRef
+} from "../shared/video-ref.js";
 import type { JsonTransport } from "../bilibili/gateway-core.js";
 import { fetchSubtitleBodyJson, type SubtitleTrack } from "../bilibili/video-api.js";
 import { validateSubtitleByDuration } from "./duration-validation.js";
@@ -31,6 +35,7 @@ interface SubtitleDurationMismatchError extends Error {
 }
 
 export interface SubtitleBodyRequest<T = unknown> {
+  videoRef?: VideoRef;
   site?: SiteId;
   bvid: string;
   cid: string;
@@ -62,18 +67,49 @@ const DEFAULT_BODY_LOG: SubtitleBodyLog = {
   cacheMismatch: "[BILISCRIPT] cached subtitle duration mismatch, clearing cache"
 };
 
-function resolveBodySite(site: SiteId | undefined, cid: string, url: string): SiteId {
-  if (site !== undefined) {
-    return normalizeSiteId(site);
+function resolveBodyTarget({
+  videoRef,
+  site,
+  bvid,
+  cid,
+  url
+}: {
+  videoRef?: VideoRef;
+  site?: SiteId;
+  bvid: string;
+  cid: string;
+  url: string;
+}): { site: SiteId; bvid: string; cid: string } {
+  const parsedRef =
+    videoRef ??
+    fromLegacyVideoStoragePair({
+      bvid,
+      cid,
+      ...(site !== undefined ? { site: normalizeSiteId(site) } : {})
+    });
+  if (parsedRef) {
+    const pair = toLegacyVideoStoragePair(parsedRef);
+    switch (parsedRef.site) {
+      case "youtube":
+        return { site: "youtube", bvid: pair.bvid, cid: pair.cid };
+      case "bilibili":
+        return { site: "bilibili", bvid: pair.bvid, cid: pair.cid };
+      default: {
+        const _exhaustive: never = parsedRef;
+        return _exhaustive;
+      }
+    }
   }
-  if (String(cid || "").trim() === YOUTUBE_UNIT_CID) {
-    return "youtube";
-  }
-  return detectSiteFromUrl(url);
+  return {
+    site: site !== undefined ? normalizeSiteId(site) : detectSiteFromUrl(url),
+    bvid,
+    cid
+  };
 }
 
 export async function loadTrackBody<T = unknown>(
   {
+    videoRef,
     site,
     bvid,
     cid,
@@ -92,11 +128,17 @@ export async function loadTrackBody<T = unknown>(
   if (!url) {
     throw new Error("字幕 URL 为空。");
   }
-  const activeSite = resolveBodySite(site, cid, url);
-  const cacheKey = getSubtitleCacheKey({
-    site: activeSite,
+  const target = resolveBodyTarget({
+    ...(videoRef !== undefined ? { videoRef } : {}),
+    ...(site !== undefined ? { site } : {}),
     bvid,
     cid,
+    url
+  });
+  const cacheKey = getSubtitleCacheKey({
+    site: target.site,
+    bvid: target.bvid,
+    cid: target.cid,
     identity: trackIdentity(subtitleId, url, lang)
   });
 
@@ -142,6 +184,7 @@ export async function loadTrackBody<T = unknown>(
 export type { SubtitleTrackCandidate };
 
 export interface PreferredNativeSubtitleRequest<TTrack extends SubtitleTrackCandidate = SubtitleTrack> {
+  videoRef?: VideoRef;
   site?: SiteId;
   tracks: TTrack[] | null | undefined;
   preferred?: PreferredSubtitleContext;
@@ -165,6 +208,7 @@ export async function loadPreferredNativeSubtitle<
   TBody = unknown,
   TTrack extends SubtitleTrackCandidate = SubtitleTrack
 >({
+  videoRef,
   site,
   tracks,
   preferred,
@@ -194,6 +238,7 @@ export async function loadPreferredNativeSubtitle<
       const trackSite = track.site ?? site;
       const body = await loadTrackBody<TBody>(
         {
+          ...(videoRef !== undefined ? { videoRef } : {}),
           ...(trackSite !== undefined ? { site: trackSite } : {}),
           bvid,
           cid,

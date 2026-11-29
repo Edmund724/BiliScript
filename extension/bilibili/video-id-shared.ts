@@ -1,3 +1,4 @@
+import { parseBvid } from "../shared/brand.js";
 import {
   YOUTUBE_UNIT_CID,
   cleanYoutubeWatchUrl,
@@ -9,6 +10,7 @@ import {
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import type { VideoRef } from "../shared/video-ref.js";
 
 function defaultHref(): string {
   return typeof location !== "undefined" ? location.href : "";
@@ -62,15 +64,30 @@ export function isFestivalPage(url: string = defaultHref()): boolean {
 }
 
 export function supportsReaderModeUrlSync(url: string = defaultHref()): boolean {
-  if (detectSiteFromUrl(url) === "youtube") {
-    return false;
+  const site = detectSiteFromUrl(url);
+  switch (site) {
+    case "youtube":
+      return false;
+    case "bilibili":
+      return !isPlaylistPage(url) && !isFestivalPage(url);
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  return !isPlaylistPage(url) && !isFestivalPage(url);
 }
 
 export function isAutoOpenEligible(url: string = defaultHref()): boolean {
-  if (detectSiteFromUrl(url) === "youtube") {
-    return isYoutubeAutoOpenEligible(url);
+  const site = detectSiteFromUrl(url);
+  switch (site) {
+    case "youtube":
+      return isYoutubeAutoOpenEligible(url);
+    case "bilibili":
+      break;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
   try {
     const parsed = new URL(url);
@@ -106,8 +123,16 @@ export function isAutoOpenEligible(url: string = defaultHref()): boolean {
 }
 
 export function isSupportedVideoPage(url: string = defaultHref()): boolean {
-  if (detectSiteFromUrl(url) === "youtube") {
-    return isYoutubeWatchPage(url);
+  const site = detectSiteFromUrl(url);
+  switch (site) {
+    case "youtube":
+      return isYoutubeWatchPage(url);
+    case "bilibili":
+      break;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
   if (isPlaylistPage(url)) {
     return true;
@@ -143,13 +168,22 @@ export function isLiveRoomPage(
 }
 
 export function computeCurrentClipSignature(url: string = defaultHref()): string {
-  if (detectSiteFromUrl(url) === "youtube") {
-    const videoId = extractYoutubeVideoId(url);
-    return `youtube|${videoId}|${YOUTUBE_UNIT_CID}`;
+  const site = detectSiteFromUrl(url);
+  switch (site) {
+    case "youtube": {
+      const videoId = extractYoutubeVideoId(url);
+      return `youtube|${videoId}|${YOUTUBE_UNIT_CID}`;
+    }
+    case "bilibili": {
+      const bvid = extractBvid(url);
+      const page = extractPageIndex(url);
+      return [bvid, page].map((item) => String(item || "").trim()).join("|");
+    }
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  const bvid = extractBvid(url);
-  const page = extractPageIndex(url);
-  return [bvid, page].map((item) => String(item || "").trim()).join("|");
 }
 
 export function extractBvid(url: string): string {
@@ -160,8 +194,8 @@ export function extractBvid(url: string): string {
 
   try {
     const parsed = new URL(url);
-    const fromQuery = String(parsed.searchParams.get("bvid") || "").trim();
-    if (/^BV[0-9A-Za-z]+$/.test(fromQuery)) {
+    const fromQuery = parseBvid(parsed.searchParams.get("bvid"));
+    if (fromQuery) {
       return fromQuery;
     }
   } catch {
@@ -171,10 +205,17 @@ export function extractBvid(url: string): string {
 }
 
 export function extractVideoId(url: string = defaultHref()): string {
-  if (detectSiteFromUrl(url) === "youtube") {
-    return extractYoutubeVideoId(url);
+  const site = detectSiteFromUrl(url);
+  switch (site) {
+    case "youtube":
+      return extractYoutubeVideoId(url);
+    case "bilibili":
+      return extractBvid(url);
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
-  return extractBvid(url);
 }
 
 const WATCHLATER_TRACKING_PARAM_NAMES = new Set([
@@ -214,8 +255,16 @@ function cleanContextPreservingUrl(parsed: URL, normalizedPath: string): string 
 }
 
 export function cleanVideoUrl(href: string = defaultHref()): string {
-  if (detectSiteFromUrl(href) === "youtube") {
-    return cleanYoutubeWatchUrl(href);
+  const site = detectSiteFromUrl(href);
+  switch (site) {
+    case "youtube":
+      return cleanYoutubeWatchUrl(href);
+    case "bilibili":
+      break;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
   }
   try {
     const parsed = new URL(href);
@@ -264,22 +313,43 @@ export function extractPageIndexFromUrl(url: string): number {
 }
 
 export function buildCanonicalVideoUrl(
-  videoId: string,
+  videoId: string | VideoRef,
   pageIndex: number | string = 1,
   site?: SiteId
 ): string {
+  if (typeof videoId !== "string") {
+    switch (videoId.site) {
+      case "youtube":
+        return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId.videoId)}`;
+      case "bilibili":
+        return Number(pageIndex) > 1
+          ? `https://www.bilibili.com/video/${videoId.bvid}/?p=${Number(pageIndex)}`
+          : `https://www.bilibili.com/video/${videoId.bvid}/`;
+      default: {
+        const _exhaustive: never = videoId;
+        return _exhaustive;
+      }
+    }
+  }
   const safeId = String(videoId || "").trim();
   if (!safeId) {
     return "";
   }
-  if (normalizeSiteId(site) === "youtube") {
-    const decoded = decodeVideoStorageBvid(safeId);
-    return decoded ? `https://www.youtube.com/watch?v=${encodeURIComponent(decoded)}` : "";
+  const targetSite = normalizeSiteId(site);
+  switch (targetSite) {
+    case "youtube": {
+      const decoded = decodeVideoStorageBvid(safeId);
+      return decoded ? `https://www.youtube.com/watch?v=${encodeURIComponent(decoded)}` : "";
+    }
+    case "bilibili":
+      return Number(pageIndex) > 1
+        ? `https://www.bilibili.com/video/${safeId}/?p=${Number(pageIndex)}`
+        : `https://www.bilibili.com/video/${safeId}/`;
+    default: {
+      const _exhaustive: never = targetSite;
+      return _exhaustive;
+    }
   }
-  if (Number(pageIndex) > 1) {
-    return `https://www.bilibili.com/video/${safeId}/?p=${Number(pageIndex)}`;
-  }
-  return `https://www.bilibili.com/video/${safeId}/`;
 }
 
 export function isSupportedBilibiliPage(url: unknown): boolean {

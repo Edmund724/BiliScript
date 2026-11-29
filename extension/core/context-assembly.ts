@@ -4,6 +4,12 @@ import { extractVideoId } from "../bilibili/video-id-shared.js";
 import { fetchHotCommentsWithLedger } from "../bilibili/gateway.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
+  createYoutubeVideoRef,
+  fromLegacyVideoStoragePair,
+  isSameVideoRef,
+  type VideoRef
+} from "../shared/video-ref.js";
+import {
   createReaderContextPayload,
   computeContextStateSignature
 } from "./context-payload.js";
@@ -32,24 +38,69 @@ export interface InProcessContextFetchDeps {
   verifyPageIdentity?: boolean;
 }
 
-async function defaultFetchHotComments(site: SiteId, bvid: string): Promise<HotComment[]> {
-  if (site === "youtube") {
-    const ytGateway = await import("../youtube/gateway.js");
-    return (await ytGateway.fetchYoutubeHotCommentsWithLedger(bvid)).comments;
+async function defaultFetchHotCommentsForRef(ref: VideoRef): Promise<HotComment[]> {
+  switch (ref.site) {
+    case "youtube": {
+      const ytGateway = await import("../youtube/gateway.js");
+      return (await ytGateway.fetchYoutubeHotCommentsWithLedger(ref.videoId)).comments;
+    }
+    case "bilibili":
+      return (await fetchHotCommentsWithLedger()).comments;
+    default: {
+      const _exhaustive: never = ref;
+      return _exhaustive;
+    }
   }
-  return (await fetchHotCommentsWithLedger()).comments;
+}
+
+async function defaultFetchHotComments(site: SiteId, bvid: string, cid: string): Promise<HotComment[]> {
+  const ref = fromLegacyVideoStoragePair({ site, bvid, cid });
+  if (ref) {
+    return defaultFetchHotCommentsForRef(ref);
+  }
+  switch (site) {
+    case "youtube": {
+      const ytGateway = await import("../youtube/gateway.js");
+      return (await ytGateway.fetchYoutubeHotCommentsWithLedger(bvid)).comments;
+    }
+    case "bilibili":
+      return (await fetchHotCommentsWithLedger()).comments;
+    default: {
+      const _exhaustive: never = site;
+      return _exhaustive;
+    }
+  }
 }
 
 function doesClipMatchPageUrl(clip: Partial<ClipState>, url: string): boolean {
+  const pageSite = detectSiteFromUrl(url);
   const pageVideoId = extractVideoId(url);
   if (!pageVideoId) {
     return true;
   }
-  if (normalizeSiteId(clip?.site) !== detectSiteFromUrl(url)) {
+  if (normalizeSiteId(clip?.site) !== pageSite) {
     return false;
   }
   const clipBvid = String(clip?.bvid || "").trim();
-  return !clipBvid || clipBvid === pageVideoId;
+  if (!clipBvid) {
+    return true;
+  }
+  switch (pageSite) {
+    case "youtube": {
+      const pageRef = createYoutubeVideoRef(pageVideoId);
+      const clipRef = fromLegacyVideoStoragePair({ site: "youtube", bvid: clipBvid, cid: clip?.cid });
+      if (pageRef && clipRef) {
+        return isSameVideoRef(pageRef, clipRef);
+      }
+      return clipBvid === pageVideoId;
+    }
+    case "bilibili":
+      return clipBvid === pageVideoId;
+    default: {
+      const _exhaustive: never = pageSite;
+      return _exhaustive;
+    }
+  }
 }
 
 export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}): ContextFetch {
@@ -74,7 +125,7 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
     const hotComments = getSiteCapabilities(payload.site).supportsHotComments
       ? customFetchHotComments
         ? await customFetchHotComments()
-        : await defaultFetchHotComments(payload.site, payload.bvid)
+        : await defaultFetchHotComments(payload.site, payload.bvid, payload.cid)
       : [];
     return {
       kind: "payload",
@@ -89,15 +140,31 @@ function doesContextRefMatchCurrentClip(
   clip: Partial<ClipState> | null | undefined
 ): boolean {
   const ref = buildAiContextRef(contextRef);
-  if (normalizeSiteId(ref.site) !== normalizeSiteId(clip?.site)) {
-    return false;
-  }
-  const refBvid = String(ref.bvid || "").trim();
-  const refCid = String(ref.cid || "").trim();
-  const clipBvid = String(clip?.bvid || "").trim();
-  const clipCid = String(clip?.cid || "").trim();
-  if (!refBvid || !refCid || refBvid !== clipBvid || refCid !== clipCid) {
-    return false;
+  const refVideo = fromLegacyVideoStoragePair({
+    site: normalizeSiteId(ref.site),
+    bvid: ref.bvid,
+    cid: ref.cid
+  });
+  const clipVideo = fromLegacyVideoStoragePair({
+    site: normalizeSiteId(clip?.site),
+    bvid: clip?.bvid,
+    cid: clip?.cid
+  });
+  if (refVideo && clipVideo) {
+    if (!isSameVideoRef(refVideo, clipVideo)) {
+      return false;
+    }
+  } else {
+    if (normalizeSiteId(ref.site) !== normalizeSiteId(clip?.site)) {
+      return false;
+    }
+    const refBvid = String(ref.bvid || "").trim();
+    const refCid = String(ref.cid || "").trim();
+    const clipBvid = String(clip?.bvid || "").trim();
+    const clipCid = String(clip?.cid || "").trim();
+    if (!refBvid || !refCid || refBvid !== clipBvid || refCid !== clipCid) {
+      return false;
+    }
   }
   const trackFields = [ref.selectedSubtitleId, ref.selectedSubtitleUrl, ref.subtitleLang].map((item) =>
     String(item || "").trim()

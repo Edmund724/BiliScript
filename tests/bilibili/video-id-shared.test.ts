@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCanonicalVideoUrl,
   buildReaderModeUrl,
   cleanVideoUrl,
   computeCurrentClipSignature,
@@ -10,6 +11,10 @@ import {
   isSupportedVideoPage,
   stripReaderModeUrl
 } from "../../extension/bilibili/video-id-shared.js";
+import {
+  createBiliVideoRef,
+  createYoutubeVideoRef
+} from "../../extension/shared/video-ref.js";
 
 describe("video-id-shared URL 净化与阅读模式 URL", () => {
   it("普通视频页收敛为规范 /video/BV.../ 并仅保留分 P 参数", () => {
@@ -132,5 +137,18 @@ describe("video-id-shared URL 净化与阅读模式 URL", () => {
       "https://example.com/list/watchlater?bvid=BV1wl000001"
     );
     expect(cleanVideoUrl("not-a-url")).toBe("not-a-url");
+  });
+
+  it("buildCanonicalVideoUrl 直接支持 VideoRef（BiliVideoRef 与 YoutubeVideoRef）并与旧字符串签名一致", () => {
+    const biliRef = createBiliVideoRef({ bvid: "BV1xx411c7mD", cid: "101" });
+    const ytRef = createYoutubeVideoRef("_a_b-C12_34");
+    expect(biliRef).not.toBeNull();
+    expect(ytRef).not.toBeNull();
+    if (!biliRef || !ytRef) return;
+
+    expect(buildCanonicalVideoUrl(biliRef)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/");
+    expect(buildCanonicalVideoUrl(biliRef, 3)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?p=3");
+    expect(buildCanonicalVideoUrl(ytRef)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34");
+    expect(buildCanonicalVideoUrl(ytRef, 3)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34");
   });
 });
