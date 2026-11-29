@@ -134,7 +134,7 @@ describe("播放器双语字幕叠层升级验收", () => {
     });
     clipState.setBvid("BV1heteroPair");
     clipState.setCid("1001");
-    clipState.setSubtitles([enTrack, zhTrack] as never);
+    clipState.setSubtitles([enTrack, zhTrack]);
     await acceptSubtitle({
       body: enBody,
       selectedSubtitleId: enTrack.id,
@@ -279,7 +279,7 @@ describe("播放器双语字幕叠层升级验收", () => {
         subtitleUrl: "https://sub.test/zh.json",
         source: "player"
       }
-    ] as never);
+    ]);
     await acceptSubtitle({
       body: [{ from: 0, to: 5, content: "你好，世界" }],
       selectedSubtitleId: "cc-zh",
@@ -605,15 +605,21 @@ describe("播放器双语字幕叠层升级验收", () => {
 
     const controller = createInterpretSessionController({
       media: {
-        resolveTranslateProvider: async () =>
-          ({
-            provider: { id: "test", name: "Test" },
-            apiKey: "sk-test",
+        resolveTranslateProvider: async () => ({
+          provider: {
+            id: "test",
+            name: "Test",
             baseUrl: "https://example.com",
-            model: "gpt-test",
-            presetId: "openai",
-            isFallback: false
-          }) as never
+            models: ["gpt-test"],
+            enabled: true,
+            hasSavedKey: true
+          },
+          apiKey: "sk-test",
+          baseUrl: "https://example.com",
+          model: "gpt-test",
+          presetId: "openai",
+          isFallback: false
+        })
       }
     });
     const availability = await controller.refreshAvailability();

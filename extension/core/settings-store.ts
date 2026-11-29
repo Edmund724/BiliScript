@@ -106,13 +106,21 @@ function normalizeStoredAiSystemPrompt(value: unknown): string {
   return truncateUtf8ByBytes(normalized, MAX_AI_SYSTEM_PROMPT_BYTES);
 }
 
-export interface SettingFieldSchema<K extends KnownSettingKey = KnownSettingKey> {
+interface SettingFieldSchemaBase<K extends KnownSettingKey = KnownSettingKey> {
   readonly defaultValue: KnownSettings[K];
-  readonly normalize?: (value: unknown) => KnownSettings[K];
-  readonly passthrough?: true;
   readonly resetPreference?: true;
   readonly resetPreferenceValue?: KnownSettings[K];
 }
+
+export type SettingFieldSchema<K extends KnownSettingKey = KnownSettingKey> =
+  | (SettingFieldSchemaBase<K> & {
+      readonly kind: "passthrough";
+      readonly passthrough: true;
+    })
+  | (SettingFieldSchemaBase<K> & {
+      readonly kind: "normalize";
+      readonly normalize: (value: unknown) => KnownSettings[K];
+    });
 
 type SettingSchemaTuple<K extends KnownSettingKey = KnownSettingKey> =
   | readonly [((value: unknown) => KnownSettings[K]) | null]
@@ -121,7 +129,7 @@ type SettingSchemaTuple<K extends KnownSettingKey = KnownSettingKey> =
 const boolFalse = booleanField(false);
 const trimId = (value: unknown): string => String(value || "").trim();
 
-const SETTINGS_SCHEMA_SPECS: { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> } = {
+const SETTINGS_SCHEMA_SPECS = {
   downloadFormat: [normalizeDownloadFormat, true],
   includeDateInFilename: [null, true],
   enablePlayerAiQuickAction: [normalizeEnablePlayerAiQuickAction, true],
@@ -202,102 +210,80 @@ const SETTINGS_SCHEMA_SPECS: { readonly [K in KnownSettingKey]: SettingSchemaTup
   overviewAiChapters: [booleanField(true), true],
   overviewAiQuotes: [booleanField(true), true],
   shortcuts: [normalizeShortcuts, true]
-};
+} as const satisfies { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> };
 
-export const SETTINGS_SCHEMA: {
-  readonly [K in KnownSettingKey]: SettingFieldSchema<K>;
-} = Object.freeze(
-  Object.fromEntries(
-    (Object.entries(SETTINGS_SCHEMA_SPECS) as Array<[KnownSettingKey, SettingSchemaTuple]>).map(([key, spec]) => {
-      const [normalize, reset] = spec;
-      const entry: Record<string, unknown> = { defaultValue: DEFAULT_SETTINGS[key] };
-      if (normalize) {
-        entry.normalize = normalize;
-      } else {
-        entry.passthrough = true;
-      }
-      if (reset === true) {
-        entry.resetPreference = true;
-      } else if (reset !== undefined) {
-        entry.resetPreferenceValue = reset;
-      }
-      return [key, entry];
-    })
-  ) as unknown as { readonly [K in KnownSettingKey]: SettingFieldSchema<K> }
-);
+type SettingsSchemaSpecs = typeof SETTINGS_SCHEMA_SPECS;
 
-export type PassthroughSettingKey =
-  | "includeDateInFilename"
-  | "includeTimestampInBody"
-  | "enableDebugLogs"
-  | "aiBtnDefaultOnMigrated";
+export type PassthroughSettingKey = {
+  [K in KnownSettingKey]: SettingsSchemaSpecs[K][0] extends null ? K : never;
+}[KnownSettingKey];
 
 export type NormalizableSettingKey = Exclude<KnownSettingKey, PassthroughSettingKey>;
 
-export type DefaultPreferenceKey =
-  | "downloadFormat"
-  | "subtitleSegmentationStrategy"
-  | "subtitleTranslateGlossary"
-  | "includeDateInFilename"
-  | "enablePlayerAiQuickAction"
-  | "playerAiQuickPrompt"
-  | "includeTimestampInBody"
-  | "enableDebugLogs"
-  | "enableAgentBridge"
-  | "readerTheme"
-  | "readerPalette"
-  | "readerFontSizeScale"
-  | "chatLineHeight"
-  | "chatParagraphSpacing"
-  | "speechVoiceVolume"
-  | "liveVoiceVolume"
-  | "liveVoiceSpeed"
-  | "liveShareVideoAudio"
-  | "liveVoicePriority"
-  | "aiSystemPrompt"
-  | "aiInitialQuickPrompts"
-  | "bilingualSubtitles"
-  | "secondarySubtitleLang"
-  | "bilingualDisplayOrder"
-  | "detachedWindowMode"
-  | "autoOpenReader"
-  | "enableCostGuard"
-  | "enableExtraPlaybackRates"
-  | "enableEnhancedPlayerSubtitles"
-  | "chatInputGlow"
-  | "reduceTransparency"
-  | "noteExportTemplate"
-  | "obsidianVaultName"
-  | "obsidianFolder"
-  | "playerAiActionMode"
-  | "playerAiAutoExportNote"
-  | "notePromptPreset"
-  | "noteCustomPrompt"
-  | "noteExportTarget"
-  | "noteDownloadSubdir"
-  | "noteIncludeKeyframes"
-  | "autoGenerateOverview"
-  | "overviewAiSummary"
-  | "overviewAiChapters"
-  | "overviewAiQuotes"
-  | "shortcuts";
+export type DefaultPreferenceKey = {
+  [K in KnownSettingKey]: SettingsSchemaSpecs[K] extends readonly [unknown, unknown] ? K : never;
+}[KnownSettingKey];
 
 export type DefaultPreferencePatch = Pick<KnownSettings, DefaultPreferenceKey>;
+
+function buildSettingFieldSchema<K extends KnownSettingKey>(
+  key: K,
+  spec: SettingSchemaTuple<K>
+): SettingFieldSchema<K> {
+  const [normalize, reset] = spec;
+  const resetFields: Pick<SettingFieldSchemaBase<K>, "resetPreference" | "resetPreferenceValue"> =
+    reset === true
+      ? { resetPreference: true }
+      : reset !== undefined
+        ? { resetPreferenceValue: reset }
+        : {};
+  if (normalize) {
+    return {
+      kind: "normalize",
+      defaultValue: DEFAULT_SETTINGS[key],
+      normalize,
+      ...resetFields
+    };
+  }
+  return {
+    kind: "passthrough",
+    defaultValue: DEFAULT_SETTINGS[key],
+    passthrough: true,
+    ...resetFields
+  };
+}
+
+type SettingsSchemaMap = { readonly [K in KnownSettingKey]: SettingFieldSchema<K> };
+
+function buildSettingsSchema(): SettingsSchemaMap {
+  const specs: { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> } = SETTINGS_SCHEMA_SPECS;
+  const buildEntry = <K extends KnownSettingKey>(key: K): readonly [K, SettingFieldSchema<K>] => [
+    key,
+    buildSettingFieldSchema(key, specs[key])
+  ];
+  const entries = (Object.keys(specs) as KnownSettingKey[]).map(buildEntry);
+  return Object.freeze(Object.fromEntries(entries) as SettingsSchemaMap);
+}
+
+export const SETTINGS_SCHEMA: SettingsSchemaMap = buildSettingsSchema();
 
 const SETTINGS_SCHEMA_ENTRIES = Object.entries(SETTINGS_SCHEMA) as Array<
   [KnownSettingKey, SettingFieldSchema]
 >;
 
-export const SETTINGS_PASSTHROUGH_KEYS: readonly PassthroughSettingKey[] = Object.freeze(
-  SETTINGS_SCHEMA_ENTRIES
-    .filter(([, entry]) => entry.passthrough === true)
-    .map(([key]) => key as PassthroughSettingKey)
-);
+const SETTINGS_PASSTHROUGH_LIST: PassthroughSettingKey[] = [];
+const SETTINGS_NORMALIZER_ENTRIES: Array<[NormalizableSettingKey, (value: unknown) => unknown]> = [];
+for (const [key, entry] of SETTINGS_SCHEMA_ENTRIES) {
+  if (entry.kind === "passthrough") {
+    SETTINGS_PASSTHROUGH_LIST.push(key as PassthroughSettingKey);
+  } else {
+    SETTINGS_NORMALIZER_ENTRIES.push([key as NormalizableSettingKey, entry.normalize]);
+  }
+}
 
-const SETTINGS_NORMALIZER_ENTRIES: Array<[NormalizableSettingKey, (value: unknown) => unknown]> =
-  SETTINGS_SCHEMA_ENTRIES
-    .filter(([, entry]) => entry.passthrough !== true && typeof entry.normalize === "function")
-    .map(([key, entry]) => [key as NormalizableSettingKey, entry.normalize!]);
+export const SETTINGS_PASSTHROUGH_KEYS: readonly PassthroughSettingKey[] = Object.freeze(
+  SETTINGS_PASSTHROUGH_LIST
+);
 
 export const SETTINGS_FIELD_NORMALIZERS: {
   readonly [K in NormalizableSettingKey]: (value: unknown) => Settings[K];
@@ -317,8 +303,8 @@ export function normalizeSettingField<K extends KnownSettingKey>(
   key: K,
   value: unknown
 ): KnownSettings[K] {
-  const schema = SETTINGS_SCHEMA[key] as SettingFieldSchema<K>;
-  if (schema.normalize) {
+  const schema = SETTINGS_SCHEMA[key];
+  if (schema.kind === "normalize") {
     return schema.normalize(value);
   }
   if (typeof schema.defaultValue === "boolean") {
@@ -377,7 +363,7 @@ export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings
       continue;
     }
     const schema = SETTINGS_SCHEMA[key as KnownSettingKey];
-    normalized[key] = schema.passthrough ? value : schema.normalize!(value);
+    normalized[key] = schema.kind === "passthrough" ? value : schema.normalize(value);
   }
   applySubtitleTranslateModelNormalization(normalized);
   return normalized as Partial<KnownSettings>;

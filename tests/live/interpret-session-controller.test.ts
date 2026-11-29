@@ -323,7 +323,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         subtitleUrl: "https://sub.test/zh.json",
         source: "player" as const
       };
-      clipState.setSubtitles([enTrack, zhTrack] as never);
+      clipState.setSubtitles([enTrack, zhTrack]);
       await acceptSubtitle({
         body: [{ from: 0, to: 10, content: "Hello world" }],
         selectedSubtitleId: enTrack.id,
@@ -499,13 +499,20 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           storage: { saveSettings: vi.fn() },
           media: {
             resolveTranslateProvider: vi.fn(async () => ({
-              provider: { id: "test-ai", name: "Test AI", baseUrl: "https://api.test", models: ["m1"], enabled: true },
+              provider: {
+                id: "test-ai",
+                name: "Test AI",
+                baseUrl: "https://api.test",
+                models: ["m1"],
+                enabled: true,
+                hasSavedKey: true
+              },
               apiKey: "sk-test",
               baseUrl: "https://api.test",
               model: "m1",
               presetId: "custom",
               isFallback: false
-            })) as never,
+            })),
             loadAsrProviders: vi.fn(async () => [
               { id: "mock-asr", name: "Mock ASR", enabled: true, hasSavedKey: true, model: "whisper-1" }
             ])
