@@ -179,7 +179,7 @@ function toAnthropicTools(
   }
   combined.push(...clientTools);
   return {
-    tools: combined.length ? combined : undefined,
+    ...(combined.length ? { tools: combined } : {}),
     hasClientTools: clientTools.length > 0
   };
 }

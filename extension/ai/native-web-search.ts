@@ -224,7 +224,7 @@ export async function executeDeepSeekNativeSearch({
       count,
       need_content: false
     }),
-    signal: signal ?? undefined
+    ...(signal ? { signal } : {})
   });
   if (!response.ok) {
     throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });

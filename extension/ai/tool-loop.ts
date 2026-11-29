@@ -382,8 +382,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         return await executeDeepSeekNativeSearch({
           apiKey: String(provider.apiKey || ""),
           query,
-          fetchImpl: requestProfile.fetchImpl,
-          signal
+          ...(requestProfile.fetchImpl ? { fetchImpl: requestProfile.fetchImpl } : {}),
+          ...(signal !== undefined ? { signal } : {})
         });
       } catch (error) {
         if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
