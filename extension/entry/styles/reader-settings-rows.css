@@ -119,6 +119,24 @@
   }
 }
 
+#biliscript-reading-view .agent-bridge-install-dialog::-webkit-scrollbar {
+  display: none;
+}
+
+#biliscript-reading-view .agent-bridge-install-mcp-config::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+#biliscript-reading-view .agent-bridge-install-mcp-config::-webkit-scrollbar-thumb {
+  background: var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-pill);
+}
+
+#biliscript-reading-view .agent-bridge-install-mcp-config::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 @scope (#biliscript-reading-view) {
   .provider-editor-host .ai-provider-model-search-item {
     box-sizing: border-box;
@@ -358,7 +376,6 @@
     gap: var(--biliscript-space-md);
   }
 
-  .agent-bridge-install-dialog::-webkit-scrollbar,
   .agent-bridge-install-panel[hidden] {
     display: none;
   }
@@ -431,20 +448,6 @@
     line-height: 1.5;
     white-space: pre;
     overflow-wrap: normal;
-  }
-
-  .agent-bridge-install-mcp-config::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .agent-bridge-install-mcp-config::-webkit-scrollbar-thumb {
-    background: var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-pill);
-  }
-
-  .agent-bridge-install-mcp-config::-webkit-scrollbar-track {
-    background: transparent;
   }
 
   .agent-bridge-install-copy {

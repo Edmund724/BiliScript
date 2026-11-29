@@ -136,4 +136,46 @@ describe("设置分区 CSS 拆分（arch-slim-4/04）", () => {
       expect(existsSync(join(ROOT, "extension", rel)), `injector 声明的 ${rel} 不在入口目录里`).toBe(true);
     }
   });
+
+  it("所有 ::-webkit-scrollbar 规则保持在 @scope 外部，防止作用域错放或失效", () => {
+    const cssFiles = [
+      READER_CSS,
+      "extension/entry/styles/reader-chat.css",
+      "extension/entry/styles/reader-gate.css",
+      ...SETTINGS_CSS_FILES
+    ];
+    const violations: string[] = [];
+    for (const rel of cssFiles) {
+      const lines = read(rel).split("\n");
+      let depth = 0;
+      const scopeStack: number[] = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        const raw = lines[i]!;
+        const line = raw.trim();
+        if (/^@scope\b/.test(line) && line.includes("{")) {
+          scopeStack.push(depth + 1);
+        }
+        if (line.includes("::-webkit-scrollbar") && scopeStack.length > 0) {
+          violations.push(`${rel}:${i + 1}: ${line}`);
+        }
+        const opens = (raw.match(/\{/g) ?? []).length;
+        const closes = (raw.match(/\}/g) ?? []).length;
+        depth += opens - closes;
+        while (scopeStack.length > 0 && depth < scopeStack[scopeStack.length - 1]!) {
+          scopeStack.pop();
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("reader-gate.css 的 @scope 覆写规则统一带 #biliscript-reading-view 保持 ID 特指度优势", () => {
+    const gate = read("extension/entry/styles/reader-gate.css");
+    const bareScopes = gate
+      .split("\n")
+      .map((line, idx) => ({ line: line.trim(), num: idx + 1 }))
+      .filter(({ line }) => /:scope(?!#biliscript-reading-view)/.test(line))
+      .map(({ line, num }) => `reader-gate.css:${num}: ${line}`);
+    expect(bareScopes).toEqual([]);
+  });
 });

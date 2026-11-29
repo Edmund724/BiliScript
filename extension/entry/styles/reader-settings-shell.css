@@ -3,6 +3,59 @@
   display: none;
 }
 
+#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar,
+#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar,
+#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar,
+#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar,
+#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-track,
+#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-track,
+#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-track,
+#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-track,
+#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-track,
+#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-thumb,
+#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-thumb,
+#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-thumb,
+#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-thumb,
+#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-thumb {
+  background: var(--biliscript-reader-faint);
+  border: 2px solid transparent;
+  border-radius: var(--biliscript-radius-pill);
+  background-clip: content-box;
+}
+
+#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-thumb:hover,
+#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-thumb:hover {
+  background: var(--biliscript-reader-muted);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+#biliscript-reading-view .biliscript-reading-settings-panel::-webkit-scrollbar-button,
+#biliscript-reading-view .ai-provider-model-dropdown::-webkit-scrollbar-button,
+#biliscript-reading-view .provider-editor-dialog::-webkit-scrollbar-button,
+#biliscript-reading-view .provider-editor-fetch-list::-webkit-scrollbar-button,
+#biliscript-reading-view .custom-select-dropdown::-webkit-scrollbar-button,
+#biliscript-reading-view .biliscript-set-textarea::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @scope (#biliscript-reading-view) {
   .biliscript-reading-panel.biliscript-reading-settings-panel,
   .biliscript-reading-settings-panel {
@@ -31,59 +84,6 @@
   .biliscript-reading-settings-panel[hidden][data-biliscript-settings-leaving="1"] {
     display: block;
     pointer-events: none;
-  }
-
-  .biliscript-reading-settings-panel::-webkit-scrollbar,
-  .ai-provider-model-dropdown::-webkit-scrollbar,
-  .provider-editor-dialog::-webkit-scrollbar,
-  .provider-editor-fetch-list::-webkit-scrollbar,
-  .custom-select-dropdown::-webkit-scrollbar,
-  .biliscript-set-textarea::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  .biliscript-reading-settings-panel::-webkit-scrollbar-track,
-  .ai-provider-model-dropdown::-webkit-scrollbar-track,
-  .provider-editor-dialog::-webkit-scrollbar-track,
-  .provider-editor-fetch-list::-webkit-scrollbar-track,
-  .custom-select-dropdown::-webkit-scrollbar-track,
-  .biliscript-set-textarea::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .biliscript-reading-settings-panel::-webkit-scrollbar-thumb,
-  .ai-provider-model-dropdown::-webkit-scrollbar-thumb,
-  .provider-editor-dialog::-webkit-scrollbar-thumb,
-  .provider-editor-fetch-list::-webkit-scrollbar-thumb,
-  .custom-select-dropdown::-webkit-scrollbar-thumb,
-  .biliscript-set-textarea::-webkit-scrollbar-thumb {
-    background: var(--biliscript-reader-faint);
-    border: 2px solid transparent;
-    border-radius: var(--biliscript-radius-pill);
-    background-clip: content-box;
-  }
-
-  .biliscript-reading-settings-panel::-webkit-scrollbar-thumb:hover,
-  .ai-provider-model-dropdown::-webkit-scrollbar-thumb:hover,
-  .provider-editor-dialog::-webkit-scrollbar-thumb:hover,
-  .provider-editor-fetch-list::-webkit-scrollbar-thumb:hover,
-  .custom-select-dropdown::-webkit-scrollbar-thumb:hover,
-  .biliscript-set-textarea::-webkit-scrollbar-thumb:hover {
-    background: var(--biliscript-reader-muted);
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-
-  .biliscript-reading-settings-panel::-webkit-scrollbar-button,
-  .ai-provider-model-dropdown::-webkit-scrollbar-button,
-  .provider-editor-dialog::-webkit-scrollbar-button,
-  .provider-editor-fetch-list::-webkit-scrollbar-button,
-  .custom-select-dropdown::-webkit-scrollbar-button,
-  .biliscript-set-textarea::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
   }
 
   .biliscript-reading-script-panel[data-biliscript-settings-open="1"] .biliscript-reading-header {

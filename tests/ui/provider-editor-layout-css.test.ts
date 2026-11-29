@@ -130,7 +130,7 @@ describe("语义色、校验作用域、玻璃防透字与窄屏/字号缩放适
         ".provider-editor-dialog:has(> .provider-editor-fetch-dialog) > :is(.provider-editor-head, .provider-editor-form)"
       )
     ).toContain("visibility: hidden");
-    const gateFetch = ruleBlock(GATE_CSS, ":scope .provider-editor-fetch-dialog");
+    const gateFetch = ruleBlock(GATE_CSS, ":scope#biliscript-reading-view .provider-editor-fetch-dialog");
     expect(gateFetch).toContain("background: var(--biliscript-reader-surface)");
     expect(gateFetch).toContain("backdrop-filter: none");
 
