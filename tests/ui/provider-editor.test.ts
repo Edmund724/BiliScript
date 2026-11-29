@@ -19,7 +19,7 @@ vi.mock("../../extension/ai/provider-models.js", async (importOriginal) => {
   return {
     ...actual,
     fetchProviderModels: vi.fn(async (input: SentMessage) =>
-      aiModelsState.responder ? aiModelsState.responder(input) : { ok: true }
+      aiModelsState.responder ? aiModelsState.responder(input) : { ok: true, models: [] }
     )
   };
 });
@@ -103,7 +103,7 @@ beforeEach(() => {
   vi.mocked(testAsrConnection).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(listAsrModels).mockReset().mockResolvedValue({ ok: false, error: "not used" });
   vi.mocked(fetchProviderModels).mockReset().mockImplementation(async (input) =>
-    (aiModelsState.responder ? aiModelsState.responder(input as unknown as SentMessage) : { ok: true }) as Awaited<ReturnType<typeof fetchProviderModels>>
+    (aiModelsState.responder ? aiModelsState.responder(input as unknown as SentMessage) : { ok: true, models: [] }) as Awaited<ReturnType<typeof fetchProviderModels>>
   );
 });
 
