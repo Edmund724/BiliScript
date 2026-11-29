@@ -145,9 +145,9 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     const pending: { resolve?: (value: Record<string, unknown>) => void } = {};
     vi.spyOn(chrome.storage.sync, "get").mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
+        new Promise<Record<string, unknown>>((resolve) => {
           pending.resolve = resolve;
-        }) as unknown as Promise<Record<string, unknown>>
+        })
     );
 
     const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
