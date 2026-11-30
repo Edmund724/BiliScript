@@ -287,7 +287,7 @@ describe("MCP stdio 协议栈端到端", () => {
   let extension: Awaited<ReturnType<typeof connectWebSocket>>;
   const receivedRequests: Array<{ command?: string; options?: Record<string, unknown> }> = [];
 
-  it("initialize 多版本协商、通知零回包、ping、tools/list 5 工具与 JSON-RPC 错误码", async () => {
+  it("initialize 多版本协商、通知零回包、ping、tools/list 6 工具与 JSON-RPC 错误码", async () => {
     client = new McpStdioClient(["--port", String(port)], env);
 
     const initLatest = await client.request("initialize", { protocolVersion: "2025-06-18" });
@@ -297,6 +297,7 @@ describe("MCP stdio 协议栈端到端", () => {
       serverInfo: { name: "biliscript" }
     });
     expect(String(initLatest.result?.instructions || "")).toContain("biliscript_subtitles");
+    expect(String(initLatest.result?.instructions || "")).toContain("biliscript_comments");
 
     const initMid = await client.request("initialize", { protocolVersion: "2025-03-26" });
     expect(initMid.result?.protocolVersion).toBe("2025-03-26");
@@ -321,6 +322,7 @@ describe("MCP stdio 协议栈端到端", () => {
       "biliscript_tabs",
       "biliscript_fetch",
       "biliscript_subtitles",
+      "biliscript_comments",
       "biliscript_frame"
     ]);
     expect(tools.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);
@@ -341,6 +343,18 @@ describe("MCP stdio 协议栈端到端", () => {
       arguments: { video: "BV1test000000", tabId: 1 }
     });
     expect(conflictArgs.error?.code).toBe(-32602);
+
+    const commentsConflictArgs = await client.request("tools/call", {
+      name: "biliscript_comments",
+      arguments: { video: "BV1test000000", tabId: 1 }
+    });
+    expect(commentsConflictArgs.error?.code).toBe(-32602);
+
+    const commentsExtraProp = await client.request("tools/call", {
+      name: "biliscript_comments",
+      arguments: { from: 0 }
+    });
+    expect(commentsExtraProp.error?.code).toBe(-32602);
 
     const extraPropArgs = await client.request("tools/call", {
       name: "biliscript_tabs",
@@ -418,6 +432,18 @@ describe("MCP stdio 协议栈端到端", () => {
       const bvid = String(message.options?.bvid || "");
       const from = Number(message.options?.from ?? 0);
       const to = Number(message.options?.to ?? Number.POSITIVE_INFINITY);
+      if (message.command === "comments") {
+        extension.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: true,
+          result: {
+            video: { bvid: bvid || "BV1comments00", title: "热评测试" },
+            comments: [{ uname: "热评观众", like: 120, message: "单独拉取热评" }]
+          }
+        });
+        return;
+      }
       if (message.command === "fetch" || message.command === "subtitles") {
         const items = bvid === "BV1short00000"
           ? shortItems
@@ -522,6 +548,20 @@ describe("MCP stdio 协议栈端到端", () => {
     expect(page2.truncated).toBeUndefined();
     expect(page1.count + page2.count).toBe(longItems.length);
     expect(page2.text.split("\n")[0]).toContain(`第${page1.count + 1}条`);
+
+    const commentsResp = await client.request("tools/call", {
+      name: "biliscript_comments",
+      arguments: { video: "BV1comments00" }
+    });
+    expect(parseToolText(commentsResp)).toMatchObject({
+      ok: true,
+      video: { bvid: "BV1comments00", title: "热评测试" },
+      comments: [{ uname: "热评观众", like: 120, message: "单独拉取热评" }]
+    });
+    expect(receivedRequests.at(-1)).toEqual({
+      command: "comments",
+      options: { bvid: "BV1comments00" }
+    });
   });
 
   it("biliscript_frame 返回原生 ImageContent：支持 times 多点、time 单帧、spanSeconds 展开与旧扩展三帧兜底", async () => {

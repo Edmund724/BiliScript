@@ -1558,6 +1558,26 @@ export const MCP_TOOLS = [
     annotations: READ_ONLY_MCP_ANNOTATIONS
   },
   {
+    name: "biliscript_comments",
+    description: "单独拉取指定视频或当前活动视频标签页的热门评论与高赞楼中楼（最多 20 条）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        video: {
+          type: "string",
+          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入）。"
+        },
+        tabId: {
+          type: "integer",
+          minimum: 1,
+          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: READ_ONLY_MCP_ANNOTATIONS
+  },
+  {
     name: "biliscript_frame",
     description: "截取视频关键帧并返回原生 JPEG 图片与时间戳元数据。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 6 帧。",
     inputSchema: {
@@ -1758,6 +1778,17 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
     }
   }
 
+  if (name === "biliscript_comments") {
+    assertAllowedKeys(args, new Set(["video", "tabId"]), name);
+    const options = parseTargetAndRangeArgs(args, { allowRange: false });
+    try {
+      const result = await executeDaemon("comments", Object.keys(options).length > 0 ? options : undefined);
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取热门评论失败") }] };
+    }
+  }
+
   if (name === "biliscript_frame") {
     const parsed = parseMcpFrameArgs(args);
     try {
@@ -1824,7 +1855,7 @@ export function startMcpServer({
             protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "biliscript", version: "1.0.0" },
-            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
+            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读；仅需补拉热评时调用 biliscript_comments）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
           }
         });
         return;
@@ -1970,28 +2001,84 @@ export function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_
   };
 }
 
+function parsePortValue(value) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return port;
+}
+
 export function parseCliArgs(args) {
   const command = args[0];
   if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) return null;
-  if (command === "tabs") return args.length === 1 ? { command } : null;
-  if (command === "status") {
+  if (command === "tabs") {
     if (args.length === 1) return { command };
-    if (args.length === 2 && args[1] === "--wait") return { command, options: { wait: true } };
+    if (args.length === 3 && args[1] === "--port") {
+      const port = parsePortValue(args[2]);
+      if (port === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      return { command, port };
+    }
     return null;
+  }
+  if (command === "status") {
+    let wait = false;
+    let port;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--wait") {
+        if (wait) return null;
+        wait = true;
+      } else if (flag === "--port") {
+        const value = args[index + 1];
+        if (!value || value.startsWith("--") || port !== undefined) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        port = parsedPort;
+        index += 1;
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      ...(wait ? { options: { wait: true } } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
   }
   const options = {};
   const target = {};
   const requestedTimes = [];
+  let hasTime = false;
+  let hasTimes = false;
   let spanSeconds = 0;
   let hasSpan = false;
   let out;
+  let port;
   const hasSubtitles = command === "subtitles" || command === "fetch";
   for (let index = 1; index < args.length; index += 1) {
     const flag = args[index];
     const value = args[index + 1];
-    if (!value || value.startsWith("--")) return null;
+    if (!value || value.startsWith("--")) {
+      if (flag === "--port") {
+        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      }
+      return null;
+    }
     index += 1;
-    if (flag === "--tab") {
+    if (flag === "--port") {
+      if (port !== undefined) {
+        return { command, error: "--port 不能重复指定" };
+      }
+      const parsedPort = parsePortValue(value);
+      if (parsedPort === null) {
+        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      }
+      port = parsedPort;
+    } else if (flag === "--tab") {
       options.tabId = Number(value);
       if (!Number.isInteger(options.tabId) || options.tabId <= 0) return null;
       target.tabId = options.tabId;
@@ -2007,6 +2094,7 @@ export function parseCliArgs(args) {
       if (parsedTime === null) {
         return { command, error: `--time 参数无效：${value}（支持非负秒数或 mm:ss / hh:mm:ss）` };
       }
+      hasTime = true;
       requestedTimes.push(parsedTime);
     } else if (command === "frame" && flag === "--times") {
       const parts = value.split(",");
@@ -2017,6 +2105,7 @@ export function parseCliArgs(args) {
         }
         requestedTimes.push(parsedTime);
       }
+      hasTimes = true;
     } else if (command === "frame" && flag === "--span") {
       const trimmedSpan = value.trim();
       const parsedSpan = trimmedSpan ? Number(trimmedSpan) : Number.NaN;
@@ -2031,8 +2120,14 @@ export function parseCliArgs(args) {
       return null;
     }
   }
+  if (options.bvid !== undefined && options.tabId !== undefined) {
+    return { command, error: "--tab 与 --bvid/--video 不能同时传入" };
+  }
   if (options.from !== undefined && options.to !== undefined && options.to < options.from) return null;
   if (command === "frame") {
+    if (hasTimes && hasTime) {
+      return { command, error: "--times 与 --time 不能同时传入" };
+    }
     if (hasSpan && requestedTimes.length === 0) {
       return { command, error: "指定 --span 时必须同时提供 --times 或 --time" };
     }
@@ -2056,18 +2151,19 @@ export function parseCliArgs(args) {
         requestedTimes: requestedTimes.length > 0 ? requestedTimes : undefined,
         spanSeconds
       },
-      ...(out ? { out } : {})
+      ...(out ? { out } : {}),
+      ...(port !== undefined ? { port } : {})
     };
   }
-  return { command, options, ...(out ? { out } : {}) };
+  return { command, options, ...(out ? { out } : {}), ...(port !== undefined ? { port } : {}) };
 }
 
 function parseMcpArgs(args) {
   if (args[0] !== "mcp") return null;
   if (args.length === 1) return { port: configuredPort() };
   if (args.length === 3 && args[1] === "--port") {
-    const port = Number(args[2]);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    const port = parsePortValue(args[2]);
+    if (port === null) return null;
     return { port };
   }
   return null;
@@ -2108,16 +2204,17 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <status [--wait]|tabs|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>] [--time <t>] [--span <sec>] [--out <dir>]"
+      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
   }
+  const runOpts = parsed.port !== undefined ? { port: parsed.port } : undefined;
   try {
     let output;
     if (parsed.command === "frame") {
       const result = await executeFrameRequest(
-        (command, options) => runCommand(command, options),
+        (command, options) => runCommand(command, options, runOpts),
         {
           target: parsed.frameRequest.target,
           daemonOptions: parsed.options,
@@ -2137,7 +2234,7 @@ async function main() {
         throw error;
       }
     } else {
-      const result = await runCommand(parsed.command, parsed.options);
+      const result = await runCommand(parsed.command, parsed.options, runOpts);
       output = result;
       if (parsed.command === "subtitles" || parsed.command === "fetch") {
         try {

@@ -543,7 +543,29 @@ describe("桌面 Agent CLI 端到端", () => {
     const spanWithoutTime = await runCliFailure("frame", ["--bvid", "BV1test000000", "--span", "2"]);
     expect(spanWithoutTime.code).not.toBe(0);
     expect(spanWithoutTime.body).toMatchObject({ ok: false, command: "frame" });
+
+    const tabAndBvid = await runCliFailure("fetch", ["--tab", "42", "--bvid", "BV1test000000"]);
+    expect(tabAndBvid.code).not.toBe(0);
+    expect(tabAndBvid.body).toMatchObject({ ok: false, command: "fetch" });
+    expect(String(tabAndBvid.body.error)).toContain("不能同时传入");
+
+    const timesAndTime = await runCliFailure("frame", ["--bvid", "BV1test000000", "--times", "10,20", "--time", "30"]);
+    expect(timesAndTime.code).not.toBe(0);
+    expect(timesAndTime.body).toMatchObject({ ok: false, command: "frame" });
+    expect(String(timesAndTime.body.error)).toContain("不能同时传入");
+
+    const invalidPort = await runCliFailure("status", ["--port", "99999"]);
+    expect(invalidPort.code).not.toBe(0);
+    expect(invalidPort.body).toMatchObject({ ok: false, command: "status" });
     expect(extensionRequests).toHaveLength(3);
+
+    const wrongPortEnv = { ...env, BILISCRIPT_BRIDGE_PORT: "1" };
+    const statusByPortFlag = await runCli("status", ["--port", String(port)], wrongPortEnv);
+    expect(statusByPortFlag).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true, daemonPid });
+    const tabsByPortFlag = await runCli("tabs", ["--port", String(port)], wrongPortEnv);
+    expect(tabsByPortFlag).toMatchObject({ ok: true });
+    expect(extensionRequests).toHaveLength(4);
+    expect(extensionRequests[3]).toMatchObject({ command: "tabs" });
   });
 
   it("frame 兼容未升级旧扩展的三帧返回并在默认单帧模式收敛为最接近帧", async () => {
