@@ -238,18 +238,20 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(manifest.exports["."]).toEqual({ types: "./index.d.ts", default: "./index.js" });
     expect(manifest.exports["./locale/*.json"]).toBe("./locale/*.json");
     expect(manifest.exports["./icon"]).toBe("./icon.svg");
-    expect(manifest.files).toEqual(expect.arrayContaining(["index.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"]));
+    expect(manifest.files).toEqual(expect.arrayContaining(["index.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg", "README.md"]));
 
-    for (const rel of ["index.js", "cordis.patch.yml", "locale/en.json", "locale/zh.json", "icon.svg", "README.md"]) {
+    for (const rel of ["index.js", "cordis.patch.yml", "locale/en.json", "locale/zh.json", "docs/DETAIL.md", "docs/DETAIL.zh.md", "icon.svg", "README.md"]) {
       expect(existsSync(join(pkgDir, rel)), rel).toBe(true);
     }
 
-    const en = JSON.parse(readFileSync(join(pkgDir, "locale/en.json"), "utf8")) as { meta: { title: string; description: string } };
-    const zh = JSON.parse(readFileSync(join(pkgDir, "locale/zh.json"), "utf8")) as { meta: { title: string; description: string } };
+    const en = JSON.parse(readFileSync(join(pkgDir, "locale/en.json"), "utf8")) as { meta: { title: string; description: string; detail?: string } };
+    const zh = JSON.parse(readFileSync(join(pkgDir, "locale/zh.json"), "utf8")) as { meta: { title: string; description: string; detail?: string } };
     expect(en.meta.title).toBe("BiliScript video bridge");
     expect(en.meta.description).toContain("/biliscript");
+    expect(en.meta.detail).toBe("docs/DETAIL.md");
     expect(zh.meta.title).toBe("BiliScript 视频桥接");
     expect(zh.meta.description).toContain("/biliscript");
+    expect(zh.meta.detail).toBe("docs/DETAIL.zh.md");
 
     const svg = readFileSync(join(pkgDir, "icon.svg"), "utf8");
     expect(svg).toContain('width="36"');
