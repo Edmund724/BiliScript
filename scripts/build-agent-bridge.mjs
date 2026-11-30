@@ -1,0 +1,70 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { isAllowedDirective, scanComments } from "./check-no-comments.mjs";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function stripDisallowedComments(code) {
+  const comments = scanComments(code).filter((comment) => !isAllowedDirective(comment));
+  if (comments.length === 0) return code;
+  let out = "";
+  let cursor = 0;
+  for (const comment of comments) {
+    let start = comment.start;
+    let end = comment.end;
+    if (comment.standalone) {
+      const lineStart = code.lastIndexOf("\n", start - 1) + 1;
+      start = lineStart;
+      if (code[end] === "\r" && code[end + 1] === "\n") {
+        end += 2;
+      } else if (code[end] === "\n") {
+        end += 1;
+      }
+    }
+    if (start > cursor) out += code.slice(cursor, start);
+    cursor = Math.max(cursor, end);
+  }
+  out += code.slice(cursor);
+  return out;
+}
+
+async function bundleFile({ entryPoint, outfile, banner, external }) {
+  const result = await build({
+    entryPoints: [path.join(root, entryPoint)],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    legalComments: "none",
+    ...(external ? { external } : {}),
+    ...(banner ? { banner: { js: banner } } : {})
+  });
+  const raw = result.outputFiles[0].text;
+  const cleaned = stripDisallowedComments(raw);
+  const remaining = scanComments(cleaned).filter((comment) => !isAllowedDirective(comment));
+  if (remaining.length > 0) {
+    throw new Error(`Disallowed comment remained in ${outfile} at line ${remaining[0].startLine}`);
+  }
+  const dest = path.join(root, outfile);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, cleaned, "utf8");
+}
+
+async function main() {
+  await bundleFile({
+    entryPoint: "agent-bridge/cli-entry.mjs",
+    outfile: "skills/biliscript/scripts/biliscript.mjs",
+    banner: "#!/usr/bin/env node"
+  });
+  await bundleFile({
+    entryPoint: "packages/dsh-plugin/src/index.mjs",
+    outfile: "packages/dsh-plugin/index.js",
+    external: ["@deepseek-ai/schemastery"]
+  });
+  console.log("Built skills/biliscript/scripts/biliscript.mjs and packages/dsh-plugin/index.js");
+}
+
+await main();

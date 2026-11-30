@@ -331,7 +331,7 @@
 
   .agent-bridge-install-tabs {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--biliscript-space-xs);
     margin: 0 0 var(--biliscript-space-md);
     padding: var(--biliscript-space-xs);

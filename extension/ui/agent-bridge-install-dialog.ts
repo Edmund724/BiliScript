@@ -7,23 +7,31 @@ import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 
 export type HostPlatform = "windows" | "macos" | "linux";
-export type AgentBridgeInstallTab = "skill" | "mcp";
+export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";
 
 export interface AgentBridgeMcpConfig {
   installCommand: string;
   configJson: string;
 }
 
+export interface AgentBridgeDshConfig {
+  packageName: string;
+  installPrompt: string;
+}
+
 const DEFAULT_BRIDGE_PORT = "18492";
+const DSH_PLUGIN_PACKAGE = "@edmund724/dsh-biliscript";
 const INSTALL_BASE_URL = "https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts";
 const INITIAL_COPY_LABEL = "复制指令";
 const INITIAL_COPY_CMD_LABEL = "复制命令";
 const INITIAL_COPY_MCP_LABEL = "复制配置";
+const INITIAL_COPY_PKG_LABEL = "复制包名";
 const COPIED_LABEL = "已复制";
 const COPY_FAILED_LABEL = "请手动复制";
 const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到这里点击「去连接」。";
 const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
-const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp"];
+const DSH_DESCRIPTION = "在 DeepSeek Harness 直接安装原生插件（无需安装 CLI），配对握手令牌后点击「去连接」。";
+const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp", "dsh"];
 
 function readUserAgentPlatform(nav: Navigator): string {
   if (!("userAgentData" in nav)) return "";
@@ -127,6 +135,17 @@ export function buildAgentBridgeMcpConfig(
   };
 }
 
+export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig {
+  const port = resolveBridgePort(address);
+  const portHint = port === DEFAULT_BRIDGE_PORT
+    ? ""
+    : `\n并将插件配置中的 port 设为 ${port}。`;
+  return {
+    packageName: DSH_PLUGIN_PACKAGE,
+    installPrompt: `请帮我安装并启用 BiliScript 的 DeepSeek Harness 插件 ${DSH_PLUGIN_PACKAGE}（无需安装外部 CLI）。${portHint}\n安装完成后提示我核对本机握手令牌（~/.biliscript/agent-token 或 DSH 凭据 BILISCRIPT_AGENT_TOKEN）与扩展「设置 → 本地 Agent → 握手令牌」一致，再回扩展点击「去连接」。`
+  };
+}
+
 interface DialogState {
   shell: PanelModalShell | null;
   generation: number;
@@ -181,6 +200,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
   const platform = detectHostPlatform();
   const prompt = buildAgentBridgeInstallPrompt(address, platform);
   const mcpConfig = buildAgentBridgeMcpConfig(address, platform);
+  const dshConfig = buildAgentBridgeDshConfig(address);
   const generation = state.generation + 1;
   state.generation = generation;
 
@@ -195,8 +215,9 @@ export function openAgentBridgeInstallDialog(address: string): void {
       <h2 id="agentBridgeInstallTitle">本地 Agent 未连接</h2>
       <p id="agentBridgeInstallDescription" class="agent-bridge-install-desc">${SKILL_DESCRIPTION}</p>
       <div class="agent-bridge-install-tabs" role="tablist" aria-label="客户端接入方式">
-        <button type="button" class="agent-bridge-install-tab is-active" id="agentBridgeTabSkill" role="tab" aria-selected="true" aria-controls="agentBridgePanelSkill" tabindex="0" data-agent-install-tab="skill">编程 Agent（Skill）</button>
-        <button type="button" class="agent-bridge-install-tab" id="agentBridgeTabMcp" role="tab" aria-selected="false" aria-controls="agentBridgePanelMcp" tabindex="-1" data-agent-install-tab="mcp">桌面客户端（MCP）</button>
+        <button type="button" class="agent-bridge-install-tab is-active" id="agentBridgeTabSkill" role="tab" aria-selected="true" aria-controls="agentBridgePanelSkill" tabindex="0" data-agent-install-tab="skill">Skill（CLI）</button>
+        <button type="button" class="agent-bridge-install-tab" id="agentBridgeTabMcp" role="tab" aria-selected="false" aria-controls="agentBridgePanelMcp" tabindex="-1" data-agent-install-tab="mcp">桌面端（MCP）</button>
+        <button type="button" class="agent-bridge-install-tab" id="agentBridgeTabDsh" role="tab" aria-selected="false" aria-controls="agentBridgePanelDsh" tabindex="-1" data-agent-install-tab="dsh">DSH 插件</button>
       </div>
       <div class="agent-bridge-install-panel" id="agentBridgePanelSkill" role="tabpanel" aria-labelledby="agentBridgeTabSkill" data-agent-install-panel="skill">
         <div class="agent-bridge-install-prompt-card">
@@ -220,8 +241,24 @@ export function openAgentBridgeInstallDialog(address: string): void {
           </div>
         </div>
       </div>
+      <div class="agent-bridge-install-panel" id="agentBridgePanelDsh" role="tabpanel" aria-labelledby="agentBridgeTabDsh" data-agent-install-panel="dsh" hidden>
+        <div class="agent-bridge-install-step">
+          <p class="agent-bridge-install-step-title">1. 在 DSH「插件 → 添加插件」安装 npm 包</p>
+          <div class="agent-bridge-install-cmd-card">
+            <input type="text" class="agent-bridge-install-dsh-pkg" readonly aria-label="DSH 插件包名" value="${escapeHtml(dshConfig.packageName)}" />
+            <button type="button" class="agent-bridge-install-copy agent-bridge-install-copy-inline" data-agent-install-action="copy-dsh-pkg" data-initial-label="${INITIAL_COPY_PKG_LABEL}">${INITIAL_COPY_PKG_LABEL}</button>
+          </div>
+        </div>
+        <div class="agent-bridge-install-step">
+          <p class="agent-bridge-install-step-title">2. 或直接复制指令发给 DSH 自动安装并配对</p>
+          <div class="agent-bridge-install-prompt-card">
+            <textarea class="agent-bridge-install-dsh-prompt" readonly aria-label="DSH 插件安装 Prompt">${escapeHtml(dshConfig.installPrompt)}</textarea>
+            <button type="button" class="agent-bridge-install-copy" data-agent-install-action="copy-dsh-prompt" data-initial-label="${INITIAL_COPY_LABEL}">${INITIAL_COPY_LABEL}</button>
+          </div>
+        </div>
+      </div>
       <div class="biliscript-sr-only agent-bridge-install-status" role="status" aria-live="polite" aria-atomic="true"></div>
-      <p class="agent-bridge-install-note">同一客户端仅需启用 Skill 或 MCP 其一，无需同时开启。</p>
+      <p class="agent-bridge-install-note">同一客户端仅需启用 DSH 插件、Skill 或 MCP 其一，无需同时开启。</p>
     </section>`,
     isTopLayer: () => state.generation === generation,
     onRequestDismiss: () => closeDialog(generation),
@@ -265,10 +302,16 @@ export function openAgentBridgeInstallDialog(address: string): void {
     });
     const descEl = shell.host.querySelector<HTMLElement>("#agentBridgeInstallDescription");
     if (descEl) {
-      descEl.textContent = nextTab === "mcp" ? MCP_DESCRIPTION : SKILL_DESCRIPTION;
+      descEl.textContent = nextTab === "mcp"
+        ? MCP_DESCRIPTION
+        : nextTab === "dsh"
+          ? DSH_DESCRIPTION
+          : SKILL_DESCRIPTION;
     }
     if (nextTab === "mcp") {
       fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-mcp-config"));
+    } else if (nextTab === "dsh") {
+      fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"));
     }
   };
 
@@ -297,7 +340,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
     const tabButton = target.closest<HTMLButtonElement>("[data-agent-install-tab]");
     if (tabButton) {
       const nextTab = tabButton.dataset.agentInstallTab;
-      if (nextTab === "skill" || nextTab === "mcp") {
+      if (nextTab === "skill" || nextTab === "mcp" || nextTab === "dsh") {
         activateTab(nextTab, false);
       }
       return;
@@ -309,7 +352,13 @@ export function openAgentBridgeInstallDialog(address: string): void {
       closeDialog(generation);
       return;
     }
-    if (action !== "copy" && action !== "copy-mcp" && action !== "copy-mcp-command") return;
+    if (
+      action !== "copy"
+      && action !== "copy-mcp"
+      && action !== "copy-mcp-command"
+      && action !== "copy-dsh-pkg"
+      && action !== "copy-dsh-prompt"
+    ) return;
     if (!isHtmlButton(actionEl)) return;
 
     const button = actionEl;
@@ -336,13 +385,29 @@ export function openAgentBridgeInstallDialog(address: string): void {
             successMessage: "已复制 MCP 配置",
             failMessage: "复制失败，已选中配置文本，请手动复制"
           }
-        : {
-            text: mcpConfig.installCommand,
-            field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-cmd"),
-            initialLabel: INITIAL_COPY_CMD_LABEL,
-            successMessage: "已复制前置安装命令",
-            failMessage: "复制失败，已选中安装命令，请手动复制"
-          };
+        : action === "copy-mcp-command"
+          ? {
+              text: mcpConfig.installCommand,
+              field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-cmd"),
+              initialLabel: INITIAL_COPY_CMD_LABEL,
+              successMessage: "已复制前置安装命令",
+              failMessage: "复制失败，已选中安装命令，请手动复制"
+            }
+          : action === "copy-dsh-pkg"
+            ? {
+                text: dshConfig.packageName,
+                field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-dsh-pkg"),
+                initialLabel: INITIAL_COPY_PKG_LABEL,
+                successMessage: "已复制 DSH 插件包名",
+                failMessage: "复制失败，已选中包名文本，请手动复制"
+              }
+            : {
+                text: dshConfig.installPrompt,
+                field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"),
+                initialLabel: INITIAL_COPY_LABEL,
+                successMessage: "已复制 DSH 安装指令",
+                failMessage: "复制失败，已选中指令文本，请手动复制"
+              };
 
     shell.host.querySelectorAll<HTMLButtonElement>(".agent-bridge-install-copy").forEach((btn) => {
       if (btn !== button) {

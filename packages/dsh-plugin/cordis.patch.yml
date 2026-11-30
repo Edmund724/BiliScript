@@ -1,0 +1,4 @@
+- insert:
+    - id: biliscript
+      name: '@edmund724/dsh-biliscript'
+      config: {}

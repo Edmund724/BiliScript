@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BiliScript 视频桥接",
+    "description": "通过本机 BiliScript 浏览器扩展直接读取 B 站与 YouTube 视频元信息、章节、字幕、热门评论和关键帧。输入 /biliscript 或直接在对话中提及视频链接/BV 号即可使用。插件注册 6 个只读工具（biliscript_status、biliscript_tabs、biliscript_fetch、biliscript_subtitles、biliscript_comments、biliscript_frame）与 /biliscript 技能，仅在本机 127.0.0.1:18492 通过双向握手令牌（~/.biliscript/agent-token 或 DSH 凭据 BILISCRIPT_AGENT_TOKEN）与扩展通信，不依赖额外安装 CLI。需在同一宿主机安装 BiliScript 扩展并在「设置 → 本地 Agent」开启连接；禁用插件后会移除工具、技能并释放本地监听端口。"
+  }
+}

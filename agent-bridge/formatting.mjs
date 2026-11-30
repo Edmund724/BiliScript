@@ -1,0 +1,460 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  FRAME_DEDUPE_TOLERANCE_SECONDS,
+  MAX_CLI_FRAMES,
+  MAX_MCP_FRAMES,
+  MCP_SUBTITLE_BUCKET_SECONDS,
+  MCP_SUBTITLE_INLINE_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_SECONDS,
+  MCP_SUBTITLE_RANGE_MAX_BYTES,
+  SUBTITLE_INLINE_MAX_BYTES
+} from "./constants.mjs";
+
+export function formatSubtitleClock(seconds, withHours = false) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const second = total % 60;
+  if (!withHours) {
+    return `${Math.floor(total / 60)}:${String(second).padStart(2, "0")}`;
+  }
+  const minute = Math.floor((total % 3600) / 60);
+  return `${Math.floor(total / 3600)}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
+}
+
+export function parseTimestampSeconds(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  }
+  const mmss = trimmed.match(/^(\d+):([0-5]\d(?:\.\d+)?)$/);
+  if (mmss) {
+    const seconds = Number(mmss[1]) * 60 + Number(mmss[2]);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  }
+  const hhmmss = trimmed.match(/^(\d+):([0-5]\d):([0-5]\d(?:\.\d+)?)$/);
+  if (hhmmss) {
+    const seconds = Number(hhmmss[1]) * 3600 + Number(hhmmss[2]) * 60 + Number(hhmmss[3]);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  }
+  return null;
+}
+
+export function expandFrameTargets(
+  times,
+  { spanSeconds = 0, dedupeToleranceSeconds = FRAME_DEDUPE_TOLERANCE_SECONDS } = {}
+) {
+  if (!Array.isArray(times) || times.length === 0) return [];
+  const span = Number(spanSeconds);
+  if (!Number.isFinite(span) || span < 0) return [];
+  const candidates = [];
+  for (const rawTime of times) {
+    const anchor = Number(rawTime);
+    if (!Number.isFinite(anchor) || anchor < 0) continue;
+    if (span === 0) {
+      candidates.push({ anchorTime: anchor, targetTime: anchor, isAnchor: true });
+    } else {
+      const before = Math.max(0, anchor - span);
+      const after = anchor + span;
+      candidates.push({ anchorTime: anchor, targetTime: before, isAnchor: before === anchor });
+      candidates.push({ anchorTime: anchor, targetTime: anchor, isAnchor: true });
+      candidates.push({ anchorTime: anchor, targetTime: after, isAnchor: after === anchor });
+    }
+  }
+  candidates.sort((left, right) => {
+    if (left.targetTime !== right.targetTime) return left.targetTime - right.targetTime;
+    if (left.isAnchor === right.isAnchor) return left.anchorTime - right.anchorTime;
+    return left.isAnchor ? -1 : 1;
+  });
+  const deduped = [];
+  for (const item of candidates) {
+    const previous = deduped[deduped.length - 1];
+    if (previous && Math.abs(item.targetTime - previous.targetTime) <= dedupeToleranceSeconds) {
+      if (!previous.isAnchor && item.isAnchor) {
+        deduped[deduped.length - 1] = item;
+      }
+      continue;
+    }
+    deduped.push(item);
+  }
+  return deduped.map(({ anchorTime, targetTime }) => ({ anchorTime, targetTime }));
+}
+
+function sliceUtf8ByBytes(text, maxBytes) {
+  if (maxBytes <= 0) return "";
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  let result = "";
+  let used = 0;
+  for (const ch of text) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (used + chBytes > maxBytes) break;
+    result += ch;
+    used += chBytes;
+  }
+  return result;
+}
+
+function summarizeOutlinePreview(items, maxChars = 80) {
+  const parts = [];
+  let length = 0;
+  for (const item of items) {
+    const content = item.content;
+    if (!content) continue;
+    const sep = parts.length ? 1 : 0;
+    if (length + sep + content.length > maxChars) {
+      const remaining = maxChars - length - sep;
+      if (remaining > 1) {
+        parts.push(`${Array.from(content).slice(0, remaining - 1).join("")}…`);
+      } else if (parts.length === 0) {
+        parts.push(`${Array.from(content).slice(0, Math.max(1, maxChars - 1)).join("")}…`);
+      }
+      break;
+    }
+    parts.push(content);
+    length += sep + content.length;
+  }
+  return parts.join(" ");
+}
+
+function normalizeSubtitleItems(items) {
+  const validItems = [];
+  let minFrom = Number.POSITIVE_INFINITY;
+  let maxTo = 0;
+  for (const item of items) {
+    const content = String(item?.content ?? "").replace(/[\r\n]+/g, " ").trim();
+    if (!content) continue;
+    const from = Number(item?.from) || 0;
+    const to = Number(item?.to) || from;
+    validItems.push({ from, to, content });
+    if (from < minFrom) minFrom = from;
+    if (to > maxTo) maxTo = to;
+    if (from > maxTo) maxTo = from;
+  }
+  return { validItems, minFrom, maxTo };
+}
+
+export function formatMcpSubtitlePayload(
+  result,
+  requestOptions = {},
+  {
+    maxInlineBytes = MCP_SUBTITLE_INLINE_MAX_BYTES,
+    maxRangeBytes = MCP_SUBTITLE_RANGE_MAX_BYTES,
+    previewSeconds = MCP_SUBTITLE_PREVIEW_SECONDS,
+    previewMaxBytes = MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+    bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS
+  } = {}
+) {
+  const subtitle = result?.subtitle;
+  if (!subtitle || !Array.isArray(subtitle.items)) return result;
+
+  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
+  const withHours = maxTo >= 3600;
+  const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+  const fullText = lines.join("\n");
+  const fullBytes = Buffer.byteLength(fullText, "utf8");
+  const hasRange = requestOptions?.from !== undefined || requestOptions?.to !== undefined;
+  const { items: _items, ...subtitleMeta } = subtitle;
+
+  if ((!hasRange && fullBytes <= maxInlineBytes) || (hasRange && fullBytes <= maxRangeBytes)) {
+    return {
+      ...result,
+      subtitle: {
+        ...subtitleMeta,
+        mode: "inline",
+        text: fullText,
+        count: validItems.length,
+        from: validItems.length ? minFrom : null,
+        to: validItems.length ? maxTo : null
+      }
+    };
+  }
+
+  if (hasRange) {
+    const selectedLines = [];
+    const selectedItems = [];
+    let usedBytes = 0;
+    let nextIndex = validItems.length;
+    for (let index = 0; index < validItems.length; index += 1) {
+      const line = lines[index];
+      const sepBytes = selectedLines.length > 0 ? 1 : 0;
+      const lineBytes = Buffer.byteLength(line, "utf8");
+      if (usedBytes + sepBytes + lineBytes > maxRangeBytes) {
+        if (selectedLines.length === 0) {
+          selectedLines.push(sliceUtf8ByBytes(line, maxRangeBytes));
+          selectedItems.push(validItems[index]);
+          nextIndex = index + 1;
+        } else {
+          nextIndex = index;
+        }
+        break;
+      }
+      selectedLines.push(line);
+      selectedItems.push(validItems[index]);
+      usedBytes += sepBytes + lineBytes;
+    }
+    const sliceFrom = selectedItems.length ? selectedItems[0].from : null;
+    const sliceTo = selectedItems.length
+      ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
+      : null;
+    const nextFrom = nextIndex < validItems.length ? validItems[nextIndex].from : null;
+    return {
+      ...result,
+      subtitle: {
+        ...subtitleMeta,
+        mode: "inline",
+        text: selectedLines.join("\n"),
+        count: selectedItems.length,
+        totalCount: validItems.length,
+        from: sliceFrom,
+        to: sliceTo,
+        truncated: true,
+        nextFrom,
+        hint: nextFrom !== null
+          ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请调用 biliscript_subtitles 并传入 from=${nextFrom} 继续读取剩余内容。`
+          : "当前区间字幕超过 48 KiB，已截断输出。"
+      }
+    };
+  }
+
+  const rawChapters = Array.isArray(result?.chapters) ? result.chapters : [];
+  let outlineSource = "buckets";
+  let outline = [];
+  if (rawChapters.length >= 2) {
+    outlineSource = "chapters";
+    const sortedChapters = rawChapters
+      .map((chapter) => ({
+        title: String(chapter?.title || "").trim(),
+        from: Math.max(0, Number(chapter?.from) || 0),
+        to: Number(chapter?.to)
+      }))
+      .sort((left, right) => left.from - right.from);
+    outline = sortedChapters.map((chapter, index) => {
+      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
+      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
+      const isLast = index === sortedChapters.length - 1;
+      const chapterItems = validItems.filter((item) => (
+        isLast
+          ? item.from >= chapter.from && item.from <= chapterTo
+          : item.from >= chapter.from && item.from < chapterTo
+      ));
+      return {
+        title: chapter.title,
+        from: chapter.from,
+        to: chapterTo,
+        count: chapterItems.length,
+        preview: summarizeOutlinePreview(chapterItems)
+      };
+    });
+  } else {
+    const buckets = new Map();
+    const upperBound = Math.max(maxTo, Number(result?.video?.duration) || 0);
+    for (const item of validItems) {
+      const bucketIdx = Math.floor(Math.max(0, item.from) / bucketSeconds);
+      let entry = buckets.get(bucketIdx);
+      if (!entry) {
+        entry = { items: [], maxEnd: item.to };
+        buckets.set(bucketIdx, entry);
+      }
+      entry.items.push(item);
+      if (item.to > entry.maxEnd) entry.maxEnd = item.to;
+      if (item.from > entry.maxEnd) entry.maxEnd = item.from;
+    }
+    outline = Array.from(buckets.entries())
+      .sort((left, right) => left[0] - right[0])
+      .map(([bucketIdx, entry]) => {
+        const bucketFrom = bucketIdx * bucketSeconds;
+        const candidateTo = Math.min(upperBound, (bucketIdx + 1) * bucketSeconds);
+        const bucketTo = candidateTo >= bucketFrom ? candidateTo : entry.maxEnd;
+        return {
+          from: bucketFrom,
+          to: bucketTo,
+          count: entry.items.length,
+          preview: summarizeOutlinePreview(entry.items)
+        };
+      });
+  }
+
+  const previewCutoff = minFrom > previewSeconds ? minFrom + previewSeconds : previewSeconds;
+  const previewLines = [];
+  let previewBytes = 0;
+  for (let index = 0; index < validItems.length; index += 1) {
+    if (validItems[index].from > previewCutoff) break;
+    const line = lines[index];
+    const sepBytes = previewLines.length > 0 ? 1 : 0;
+    const lineBytes = Buffer.byteLength(line, "utf8");
+    if (previewBytes + sepBytes + lineBytes > previewMaxBytes) {
+      if (previewLines.length === 0) {
+        previewLines.push(sliceUtf8ByBytes(line, previewMaxBytes));
+      }
+      break;
+    }
+    previewLines.push(line);
+    previewBytes += sepBytes + lineBytes;
+  }
+
+  return {
+    ...result,
+    subtitle: {
+      ...subtitleMeta,
+      mode: "windowed",
+      count: validItems.length,
+      from: validItems.length ? minFrom : null,
+      to: validItems.length ? maxTo : null,
+      totalBytes: fullBytes,
+      outlineSource,
+      outline,
+      previewText: previewLines.join("\n"),
+      hint: "字幕全文超过 24 KiB，已切换纯内存导览模式。请结合 outline 与 previewText 选定目标时间段，调用 biliscript_subtitles(from, to) 分段精读。"
+    }
+  };
+}
+
+export function validateFrameData(frame, index) {
+  const data = String(frame?.data || "");
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    throw new Error(`第 ${index + 1} 张截图不是有效 JPEG 数据`);
+  }
+  const targetTime = Number(frame.targetTime);
+  const currentTime = Number(frame.currentTime);
+  if (!Number.isFinite(targetTime) || !Number.isFinite(currentTime) || currentTime < 0) {
+    throw new Error(`第 ${index + 1} 张截图缺少有效时间信息`);
+  }
+  const rawAnchor = frame.anchorTime;
+  const anchorTime = rawAnchor !== undefined && Number.isFinite(Number(rawAnchor))
+    ? Number(rawAnchor)
+    : targetTime;
+  return { data, bytes, anchorTime, targetTime, currentTime };
+}
+
+export function selectClosestFrame(frames, target) {
+  let best = frames[0];
+  let bestDiff = Math.abs(best.currentTime - target);
+  let bestTargetDiff = Math.abs(best.targetTime - target);
+  for (let index = 1; index < frames.length; index += 1) {
+    const candidate = frames[index];
+    const diff = Math.abs(candidate.currentTime - target);
+    const targetDiff = Math.abs(candidate.targetTime - target);
+    if (diff < bestDiff || (diff === bestDiff && targetDiff < bestTargetDiff)) {
+      best = candidate;
+      bestDiff = diff;
+      bestTargetDiff = targetDiff;
+    }
+  }
+  return { ...best, anchorTime: target };
+}
+
+export function normalizeCapturedFrames(
+  result,
+  { requestedTimes = undefined, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}
+) {
+  const rawFrames = Array.isArray(result?.frames) ? result.frames : [];
+  if (!rawFrames.length) throw new Error("扩展未返回可用视频帧");
+  const validated = rawFrames.map((frame, index) => validateFrameData(frame, index));
+  let selected = validated;
+  if (Array.isArray(requestedTimes) && requestedTimes.length === 1 && spanSeconds === 0 && validated.length > 1) {
+    selected = [selectClosestFrame(validated, requestedTimes[0])];
+  } else if (Array.isArray(requestedTimes) && requestedTimes.length === 1 && spanSeconds > 0) {
+    selected = validated.map((frame) => ({
+      ...frame,
+      anchorTime: Number.isFinite(Number(frame.anchorTime)) ? frame.anchorTime : requestedTimes[0]
+    }));
+  }
+  return selected.slice(0, maxFrames);
+}
+
+export function writeFrameFiles(
+  result,
+  out,
+  { requestedTimes = undefined, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}
+) {
+  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const outputDirectory = out ? path.resolve(out) : mkdtempSync(path.join(tmpdir(), "biliscript-frames-"));
+  mkdirSync(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes(4).toString("hex")}`;
+  const bvid = String(result.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
+  const written = selected.map((frame, index) => {
+    const filePath = path.join(outputDirectory, `${bvid}-${batchId}-${index + 1}.jpg`);
+    writeFileSync(filePath, frame.bytes, { flag: "wx" });
+    return {
+      path: filePath,
+      anchorTime: frame.anchorTime,
+      targetTime: frame.targetTime,
+      currentTime: frame.currentTime
+    };
+  });
+  return { ...result, frames: written };
+}
+
+export function extractFramePayload(
+  result,
+  { requestedTimes = undefined, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}
+) {
+  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const metadata = {
+    ...(result?.site ? { site: result.site } : {}),
+    bvid: result?.bvid,
+    cid: result?.cid,
+    frames: selected.map((frame, index) => ({
+      index: index + 1,
+      anchorTime: frame.anchorTime,
+      targetTime: frame.targetTime,
+      currentTime: frame.currentTime
+    }))
+  };
+  return { metadata, frames: selected };
+}
+
+export function formatMcpFrameContent(
+  result,
+  { requestedTimes = undefined, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}
+) {
+  const { metadata, frames } = extractFramePayload(result, { requestedTimes, spanSeconds, maxFrames });
+  return [
+    { type: "text", text: JSON.stringify(metadata) },
+    ...frames.map((frame) => ({
+      type: "image",
+      data: frame.data,
+      mimeType: "image/jpeg"
+    }))
+  ];
+}
+
+export function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_INLINE_MAX_BYTES } = {}) {
+  const subtitle = result?.subtitle;
+  if (!subtitle || !Array.isArray(subtitle.items)) return result;
+  const itemsBytes = Buffer.byteLength(JSON.stringify(subtitle.items), "utf8");
+  if (!out && itemsBytes <= maxInlineBytes) return result;
+
+  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
+  const withHours = maxTo >= 3600;
+  const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+  const outputDirectory = out ? path.resolve(out) : mkdtempSync(path.join(tmpdir(), "biliscript-subtitles-"));
+  mkdirSync(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes(4).toString("hex")}`;
+  const bvid = String(result?.video?.bvid || result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
+  const page = Number(result?.video?.page);
+  const pagePart = Number.isInteger(page) && page > 0 ? `-p${page}` : "";
+  const filePath = path.join(outputDirectory, `${bvid}${pagePart}-${batchId}.txt`);
+  writeFileSync(filePath, lines.length ? `${lines.join("\n")}\n` : "", { encoding: "utf8", flag: "wx" });
+
+  const { items: _items, ...subtitleMeta } = subtitle;
+  return {
+    ...result,
+    subtitle: {
+      ...subtitleMeta,
+      path: filePath,
+      count: lines.length,
+      from: validItems.length ? minFrom : null,
+      to: validItems.length ? maxTo : null
+    }
+  };
+}

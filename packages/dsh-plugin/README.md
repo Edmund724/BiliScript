@@ -1,0 +1,46 @@
+# @edmund724/dsh-biliscript
+
+DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.com/Edmund724/BiliScript) browser extension. Read Bilibili and YouTube video metadata, chapters, subtitles, top comments, and keyframes directly inside DSH without installing an external CLI or MCP bridge.
+
+## Capabilities
+
+- **6 native read-only tools**:
+  - `biliscript_status`: Inspect local bridge and browser extension status.
+  - `biliscript_tabs`: List open Bilibili and YouTube video tabs across connected browsers.
+  - `biliscript_fetch`: Fetch video metadata, pages, chapters, subtitles (auto-windowed above 24 KiB), and top 20 comments in one round-trip.
+  - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor).
+  - `biliscript_comments`: Fetch top comments and highlighted replies for a video.
+  - `biliscript_frame`: Capture current playback frame or specific timestamps (`times` / `time`, optional `spanSeconds` 1–8) and return native DSH image attachments directly.
+- **`/biliscript` slash skill**: Registered at `runtime` priority (`userInvocable: true`, `modelInvocable: true`), overriding any legacy `~/.agents/skills/biliscript` CLI skill to prevent duplicate entries.
+- **Adaptive loopback bridge**: Listens in-process on `127.0.0.1:18492` while active (compatible with external BiliScript CLI/MCP clients), and automatically falls back to client mode when an external BiliScript Daemon already holds the port.
+
+## Setup
+
+1. Install the BiliScript browser extension (Chrome/Edge 120+ or Firefox 153+) on the same host machine.
+2. Install `@edmund724/dsh-biliscript` in DSH (**Plugins → Add plugin**).
+3. In the browser extension, open **Settings → Local Agent**, enable the connection, and pair the 64-character hex handshake token using either direction:
+   - Copy the auto-generated token from `~/.biliscript/agent-token` into the extension's **Handshake Token** field, **or**
+   - Copy the token from the extension and store it in DSH credentials as `BILISCRIPT_AGENT_TOKEN` (or credential record `biliscript:agent-token`).
+4. Click **Connect** in the extension, then run `/biliscript` or paste a Bilibili/YouTube video URL in DSH.
+
+## Configuration
+
+Optional settings in `cordis.patch.yml`:
+
+```yaml
+- id: biliscript
+  name: '@edmund724/dsh-biliscript'
+  config:
+    port: 18492
+    graceMs: 35000
+    maxFrames: 6
+    frameTimeoutMs: 95000
+    agentTokenPath: ""
+```
+
+## Privacy & Limitations
+
+- All extension-to-bridge traffic stays on loopback `127.0.0.1`; video content analyzed by the agent follows your DSH model route and privacy settings.
+- Plaintext handshake tokens are never returned to model tool outputs.
+- Bilibili supports background fetching and ASR transcription (when enabled in the extension); YouTube videos must be open in a browser tab.
+- Disabling the plugin removes all `biliscript_*` tools and the `/biliscript` skill, and releases the in-process loopback listener.

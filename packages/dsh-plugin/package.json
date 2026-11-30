@@ -1,0 +1,55 @@
+{
+  "name": "@edmund724/dsh-biliscript",
+  "version": "1.0.0",
+  "description": "Read Bilibili and YouTube video subtitles, top comments, and keyframes via the local BiliScript browser extension.",
+  "license": "MIT",
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Edmund724/BiliScript.git",
+    "directory": "packages/dsh-plugin"
+  },
+  "homepage": "https://github.com/Edmund724/BiliScript#readme",
+  "bugs": {
+    "url": "https://github.com/Edmund724/BiliScript/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "bilibili",
+    "youtube",
+    "subtitles",
+    "biliscript"
+  ],
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

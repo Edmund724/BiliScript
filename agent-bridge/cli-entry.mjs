@@ -1,0 +1,519 @@
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  agentTokenPath,
+  computeAgentClientProof,
+  computeAgentServerAck,
+  configuredPort,
+  ensureAgentToken,
+  ensureToken
+} from "./auth.mjs";
+import { executeFrameRequest, requestDaemon } from "./client.mjs";
+import {
+  DEFAULT_FRAME_TIMEOUT_MS,
+  FRAME_DEDUPE_TOLERANCE_SECONDS,
+  MAX_CLI_FRAMES,
+  MAX_FRAME_SPAN_SECONDS,
+  MAX_MCP_FRAMES,
+  MCP_SUBTITLE_BUCKET_SECONDS,
+  MCP_SUBTITLE_INLINE_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_SECONDS,
+  MCP_SUBTITLE_RANGE_MAX_BYTES,
+  SUBTITLE_INLINE_MAX_BYTES,
+  SUPPORTED_MCP_PROTOCOL_VERSIONS
+} from "./constants.mjs";
+import { startDaemon } from "./daemon.mjs";
+import {
+  applySubtitleSpillover,
+  expandFrameTargets,
+  formatMcpFrameContent,
+  formatMcpSubtitlePayload,
+  formatSubtitleClock,
+  parseTimestampSeconds,
+  writeFrameFiles
+} from "./formatting.mjs";
+import {
+  executeMcpToolCall,
+  isPlainObject,
+  MCP_TOOLS,
+  McpParamError
+} from "./tool-schema.mjs";
+import { connectWebSocket } from "./ws.mjs";
+
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+
+export {
+  SUBTITLE_INLINE_MAX_BYTES,
+  MCP_SUBTITLE_INLINE_MAX_BYTES,
+  MCP_SUBTITLE_RANGE_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_SECONDS,
+  MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+  MCP_SUBTITLE_BUCKET_SECONDS,
+  MAX_MCP_FRAMES,
+  MAX_CLI_FRAMES,
+  MAX_FRAME_SPAN_SECONDS,
+  FRAME_DEDUPE_TOLERANCE_SECONDS,
+  DEFAULT_FRAME_TIMEOUT_MS,
+  agentTokenPath,
+  computeAgentClientProof,
+  computeAgentServerAck,
+  ensureAgentToken,
+  connectWebSocket,
+  requestDaemon,
+  startDaemon,
+  writeFrameFiles,
+  formatSubtitleClock,
+  parseTimestampSeconds,
+  expandFrameTargets,
+  formatMcpSubtitlePayload,
+  formatMcpFrameContent,
+  MCP_TOOLS,
+  applySubtitleSpillover
+};
+
+function commandTimeout(command, options, { initialProbe = false } = {}) {
+  if (command === "status" && !options?.wait) return initialProbe ? 1000 : 8000;
+  return 0;
+}
+
+async function waitForDaemon(command, port, options) {
+  let lastError;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      return await requestDaemon(command, { port, options, timeoutMs: commandTimeout(command, options) });
+    } catch (error) {
+      if (error.remote) throw error;
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  throw lastError || new Error("本地 Bridge 启动失败");
+}
+
+async function runCommand(command, options, { port = configuredPort() } = {}) {
+  ensureToken(port);
+  try {
+    return await requestDaemon(command, {
+      port,
+      options,
+      timeoutMs: commandTimeout(command, options, { initialProbe: true })
+    });
+  } catch (error) {
+    if (error.remote) throw error;
+    const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(port) }
+    });
+    child.unref();
+    return waitForDaemon(command, port, options);
+  }
+}
+
+export function startMcpServer({
+  input = process.stdin,
+  output = process.stdout,
+  port = configuredPort(),
+  executeDaemon = (command, options) => runCommand(command, options, { port })
+} = {}) {
+  const writeMessage = (payload) => {
+    if (output.destroyed || output.writableEnded) return;
+    output.write(`${JSON.stringify(payload)}\n`);
+  };
+
+  const handleRequest = async (message) => {
+    const hasId = Object.prototype.hasOwnProperty.call(message, "id") && message.id !== undefined;
+    if (message.jsonrpc !== "2.0" || typeof message.method !== "string" || !message.method) {
+      if (hasId) {
+        writeMessage({ jsonrpc: "2.0", id: message.id, error: { code: -32600, message: "Invalid Request" } });
+      } else {
+        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+      }
+      return;
+    }
+
+    if (!hasId) {
+      return;
+    }
+
+    const { id, method, params } = message;
+    try {
+      if (method === "initialize") {
+        if (params !== undefined && !isPlainObject(params)) {
+          throw new McpParamError("initialize 参数必须是对象");
+        }
+        const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
+        const protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(requested)
+          ? requested
+          : SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+        writeMessage({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "biliscript", version: "1.0.0" },
+            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读；仅需补拉热评时调用 biliscript_comments）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
+          }
+        });
+        return;
+      }
+
+      if (method === "ping") {
+        writeMessage({ jsonrpc: "2.0", id, result: {} });
+        return;
+      }
+
+      if (method === "tools/list") {
+        writeMessage({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
+        return;
+      }
+
+      if (method === "tools/call") {
+        if (!isPlainObject(params) || typeof params.name !== "string" || !params.name) {
+          throw new McpParamError("tools/call 必须提供字符串类型的 name");
+        }
+        const result = await executeMcpToolCall(params.name, params.arguments, executeDaemon);
+        writeMessage({ jsonrpc: "2.0", id, result });
+        return;
+      }
+
+      writeMessage({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32601, message: `Method not found: ${method}` }
+      });
+    } catch (error) {
+      const code = error instanceof McpParamError ? error.code : -32603;
+      writeMessage({
+        jsonrpc: "2.0",
+        id,
+        error: { code, message: String(error?.message || "Internal error") }
+      });
+    }
+  };
+
+  return new Promise((resolve) => {
+    let buffer = "";
+    let inputEnded = false;
+    let resolved = false;
+    const inFlight = new Set();
+
+    const maybeFinish = () => {
+      if (!resolved && inputEnded && inFlight.size === 0) {
+        resolved = true;
+        resolve();
+      }
+    };
+
+    const dispatchLine = (rawLine) => {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      if (!line.trim()) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        return;
+      }
+      if (!isPlainObject(parsed)) {
+        writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+        return;
+      }
+      const task = handleRequest(parsed).finally(() => {
+        inFlight.delete(task);
+        maybeFinish();
+      });
+      inFlight.add(task);
+    };
+
+    const onData = (chunk) => {
+      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      while (true) {
+        const newlineIndex = buffer.indexOf("\n");
+        if (newlineIndex < 0) break;
+        const line = buffer.slice(0, newlineIndex);
+        buffer = buffer.slice(newlineIndex + 1);
+        dispatchLine(line);
+      }
+    };
+
+    const onEnd = () => {
+      if (buffer.trim()) {
+        const remaining = buffer;
+        buffer = "";
+        dispatchLine(remaining);
+      }
+      inputEnded = true;
+      maybeFinish();
+    };
+
+    if (typeof input.setEncoding === "function") input.setEncoding("utf8");
+    input.on("data", onData);
+    input.once("end", onEnd);
+    input.once("close", onEnd);
+  });
+}
+
+function parsePortValue(value) {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return port;
+}
+
+export function parseCliArgs(args) {
+  const command = args[0];
+  if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) return null;
+  if (command === "tabs") {
+    if (args.length === 1) return { command };
+    if (args.length === 3 && args[1] === "--port") {
+      const port = parsePortValue(args[2]);
+      if (port === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      return { command, port };
+    }
+    return null;
+  }
+  if (command === "status") {
+    let wait = false;
+    let port;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--wait") {
+        if (wait) return null;
+        wait = true;
+      } else if (flag === "--port") {
+        const value = args[index + 1];
+        if (!value || value.startsWith("--") || port !== undefined) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        port = parsedPort;
+        index += 1;
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      ...(wait ? { options: { wait: true } } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
+  }
+  const options = {};
+  const target = {};
+  const requestedTimes = [];
+  let hasTime = false;
+  let hasTimes = false;
+  let spanSeconds = 0;
+  let hasSpan = false;
+  let out;
+  let port;
+  const hasSubtitles = command === "subtitles" || command === "fetch";
+  for (let index = 1; index < args.length; index += 1) {
+    const flag = args[index];
+    const value = args[index + 1];
+    if (!value || value.startsWith("--")) {
+      if (flag === "--port") {
+        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      }
+      return null;
+    }
+    index += 1;
+    if (flag === "--port") {
+      if (port !== undefined) {
+        return { command, error: "--port 不能重复指定" };
+      }
+      const parsedPort = parsePortValue(value);
+      if (parsedPort === null) {
+        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+      }
+      port = parsedPort;
+    } else if (flag === "--tab") {
+      options.tabId = Number(value);
+      if (!Number.isInteger(options.tabId) || options.tabId <= 0) return null;
+      target.tabId = options.tabId;
+    } else if (flag === "--bvid" || flag === "--video") {
+      options.bvid = value;
+      target.bvid = value;
+    } else if (hasSubtitles && (flag === "--from" || flag === "--to")) {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < 0) return null;
+      options[flag.slice(2)] = number;
+    } else if (command === "frame" && flag === "--time") {
+      const parsedTime = parseTimestampSeconds(value);
+      if (parsedTime === null) {
+        return { command, error: `--time 参数无效：${value}（支持非负秒数或 mm:ss / hh:mm:ss）` };
+      }
+      hasTime = true;
+      requestedTimes.push(parsedTime);
+    } else if (command === "frame" && flag === "--times") {
+      const parts = value.split(",");
+      for (const part of parts) {
+        const parsedTime = parseTimestampSeconds(part);
+        if (parsedTime === null) {
+          return { command, error: `--times 参数无效：${value}（请使用逗号分隔的非负秒数或 mm:ss / hh:mm:ss）` };
+        }
+        requestedTimes.push(parsedTime);
+      }
+      hasTimes = true;
+    } else if (command === "frame" && flag === "--span") {
+      const trimmedSpan = value.trim();
+      const parsedSpan = trimmedSpan ? Number(trimmedSpan) : Number.NaN;
+      if (!Number.isFinite(parsedSpan) || parsedSpan < 0 || parsedSpan > MAX_FRAME_SPAN_SECONDS) {
+        return { command, error: `--span 必须是 0 到 ${MAX_FRAME_SPAN_SECONDS} 之间的有限数字` };
+      }
+      spanSeconds = parsedSpan;
+      hasSpan = true;
+    } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
+      out = value;
+    } else {
+      return null;
+    }
+  }
+  if (options.bvid !== undefined && options.tabId !== undefined) {
+    return { command, error: "--tab 与 --bvid/--video 不能同时传入" };
+  }
+  if (options.from !== undefined && options.to !== undefined && options.to < options.from) return null;
+  if (command === "frame") {
+    if (hasTimes && hasTime) {
+      return { command, error: "--times 与 --time 不能同时传入" };
+    }
+    if (hasSpan && requestedTimes.length === 0) {
+      return { command, error: "指定 --span 时必须同时提供 --times 或 --time" };
+    }
+    if (requestedTimes.length > 0) {
+      const expanded = expandFrameTargets(requestedTimes, { spanSeconds });
+      if (expanded.length > MAX_CLI_FRAMES) {
+        return {
+          command,
+          error: `单次 CLI 截帧上限为 ${MAX_CLI_FRAMES} 帧，当前参数展开去重后为 ${expanded.length} 帧，请减少时间点或减小 --span`
+        };
+      }
+      options.times = requestedTimes;
+      options.targetTime = requestedTimes[0];
+      options.spanSeconds = spanSeconds;
+    }
+    return {
+      command,
+      options,
+      frameRequest: {
+        target,
+        requestedTimes: requestedTimes.length > 0 ? requestedTimes : undefined,
+        spanSeconds
+      },
+      ...(out ? { out } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
+  }
+  return { command, options, ...(out ? { out } : {}), ...(port !== undefined ? { port } : {}) };
+}
+
+function parseMcpArgs(args) {
+  if (args[0] !== "mcp") return null;
+  if (args.length === 1) return { port: configuredPort() };
+  if (args.length === 3 && args[1] === "--port") {
+    const port = parsePortValue(args[2]);
+    if (port === null) return null;
+    return { port };
+  }
+  return null;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === "--daemon") {
+    try {
+      await startDaemon();
+    } catch (error) {
+      if (error.code !== "EADDRINUSE") {
+        console.error(JSON.stringify({ ok: false, error: error.message }));
+        process.exitCode = 1;
+      }
+    }
+    return;
+  }
+  if (args[0] === "mcp") {
+    let parsedMcp;
+    try {
+      parsedMcp = parseMcpArgs(args);
+    } catch (error) {
+      console.error(JSON.stringify({ ok: false, error: error.message }));
+      process.exitCode = 1;
+      return;
+    }
+    if (!parsedMcp) {
+      console.error(JSON.stringify({ ok: false, error: "用法：node biliscript.mjs mcp [--port <n>]" }));
+      process.exitCode = 1;
+      return;
+    }
+    await startMcpServer({ port: parsedMcp.port });
+    return;
+  }
+  const parsed = parseCliArgs(args);
+  if (!parsed || parsed.error) {
+    console.log(JSON.stringify({
+      ok: false,
+      ...(parsed?.command ? { command: parsed.command } : {}),
+      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
+    }));
+    process.exitCode = 1;
+    return;
+  }
+  const runOpts = parsed.port !== undefined ? { port: parsed.port } : undefined;
+  try {
+    let output;
+    if (parsed.command === "frame") {
+      const result = await executeFrameRequest(
+        (command, options) => runCommand(command, options, runOpts),
+        {
+          target: parsed.frameRequest.target,
+          daemonOptions: parsed.options,
+          requestedTimes: parsed.frameRequest.requestedTimes,
+          spanSeconds: parsed.frameRequest.spanSeconds,
+          maxFrames: MAX_CLI_FRAMES
+        }
+      );
+      try {
+        output = writeFrameFiles(result, parsed.out, {
+          requestedTimes: parsed.frameRequest.requestedTimes,
+          spanSeconds: parsed.frameRequest.spanSeconds,
+          maxFrames: MAX_CLI_FRAMES
+        });
+      } catch (error) {
+        error.remote = true;
+        throw error;
+      }
+    } else {
+      const result = await runCommand(parsed.command, parsed.options, runOpts);
+      output = result;
+      if (parsed.command === "subtitles" || parsed.command === "fetch") {
+        try {
+          output = applySubtitleSpillover(result, parsed.out);
+        } catch (error) {
+          error.remote = true;
+          throw error;
+        }
+      }
+    }
+    console.log(JSON.stringify(output));
+  } catch (error) {
+    console.log(JSON.stringify({
+      ok: false,
+      command: parsed.command,
+      bridgeOnline: error.remote === true,
+      ...(error.remote === true && error.extensionOnline !== false ? {} : { extensionOnline: false }),
+      error: error.message
+    }));
+    process.exitCode = 1;
+  }
+}
+
+const invokedAsScript = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+if (invokedAsScript) void main();

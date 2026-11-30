@@ -1,0 +1,37 @@
+export function createBiliScriptSkill({ maxFrames }) {
+  return {
+    name: "biliscript",
+    description: "通过本机 BiliScript 浏览器扩展读取 B 站与 YouTube 视频字幕、热门评论和关键帧，用于视频总结、问答、内容分析与多模态理解。用户要求分析 B 站或 YouTube 视频、BV 号、视频链接，或查看当前视频的字幕、评论、画面时使用。",
+    whenToUse: "用户提及 B 站/YouTube 视频、BV 号、视频链接、当前播放视频的字幕、热评或画面核验时调用。",
+    source: "runtime",
+    provider: "@edmund724/dsh-biliscript",
+    invocation: {
+      modelInvocable: true,
+      userInvocable: true
+    },
+    content: [
+      "# BiliScript 视频分析工作流",
+      "",
+      "直接调用已注册的原生 `biliscript_*` 工具，无需执行外部 CLI 或安装脚本。",
+      "",
+      "## 1. 确定目标视频",
+      "- 已知 B 站 BV 号/链接（含 `?p=` 分 P，支持未打开标签页直拉）或 YouTube 11 位 ID/链接（需已在浏览器打开）：直接进入第 2 步并传入 `video`。",
+      "- 分析当前活动视频标签页：直接进入第 2 步并省略 `video` 与 `tabId`。",
+      "- 需从多个已打开标签页中选择，或需要读取当前播放进度 `currentTime`：先调用 `biliscript_tabs`。",
+      "",
+      "## 2. 单趟拉取字幕与热评",
+      "- 调用 `biliscript_fetch` 一次获取视频元信息（`video`）、分 P（`pages`）、章节（`chapters`）、字幕（`subtitle`）与最多 20 条热评（`comments`）。",
+      "- 长字幕处理：未指定区间且全文超过 24 KiB 时，工具自动返回 `mode: \"windowed\"`（章节或 300 秒时间桶 `outline` + 开头 180 秒 `previewText`）。按目标时间段调用 `biliscript_subtitles({ from, to })` 分段精读；若单区间超 48 KiB 并返回 `nextFrom`，按 `from = nextFrom` 续读。",
+      "- 仅需单独补拉热评时调用 `biliscript_comments`。",
+      "- 以字幕与章节作为视频事实依据，以评论作为观众观点补充，并保留秒级时间锚点。",
+      "",
+      "## 3. 核验关键画面",
+      `- 依据字幕和章节确定精确秒数后，调用 \`biliscript_frame\`（支持 \`times\` / \`time\`，可传非负秒数或 \`mm:ss\` / \`hh:mm:ss\`；省略时间参数则截取当前播放帧）。默认每点精确截 1 帧（\`spanSeconds = 0\`），单次最多 ${maxFrames} 帧，工具直接返回原生图片供核验。`,
+      "- 仅在口播与画面切换时机不确定时再设置 `spanSeconds`（1–8 秒）展开前后邻域帧。",
+      "",
+      "## 4. 连接与故障处理",
+      "- 工具返回扩展离线或握手失败时，调用 `biliscript_status({ wait: true })` 并在需要时引导用户在浏览器扩展「设置 → 本地 Agent」开启连接、点击「去连接」，并核对本机握手令牌路径（严禁要求或回显明文令牌）。",
+      "- B 站视频无原生字幕时会自动使用扩展内配置的语音识别（ASR）转写；若提示 ASR 未启用，引导用户在扩展设置中开启并配置语音识别。"
+    ].join("\n")
+  };
+}

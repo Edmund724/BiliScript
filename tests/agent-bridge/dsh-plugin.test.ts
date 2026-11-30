@@ -1,0 +1,510 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  computeAgentClientProof,
+  computeAgentServerAck,
+  connectWebSocket,
+  startDaemon
+} from "../../skills/biliscript/scripts/biliscript.mjs";
+import * as dshPlugin from "../../packages/dsh-plugin/index.js";
+
+const SAMPLE_JPEG_BASE64 = "/9j/4AAQSkZJRgD/2Q==";
+const ALLOWED_DSH_SCHEMA_KEYS = new Set([
+  "type",
+  "oneOf",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "enum",
+  "const",
+  "description",
+  "title",
+  "default",
+  "examples"
+]);
+
+interface MockTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  output: {
+    schema: Record<string, unknown>;
+    render: (args: unknown, value: unknown) => Array<{ type: string; text?: string }>;
+  };
+  isConcurrencySafe?: (args: unknown) => boolean;
+  presentCall?: (args: unknown) => { card: string; title: string; kind?: string };
+  execute: (args: unknown, exec: Record<string, unknown>) => Promise<unknown>;
+  projectContent?: (exec: Record<string, unknown>, result: Record<string, unknown>) => unknown;
+}
+
+interface MockSkill {
+  name: string;
+  description: string;
+  source: string;
+  invocation: { modelInvocable: boolean; userInvocable: boolean };
+  content: string;
+}
+
+function assertSupportedDshSchema(node: unknown, path = "root"): void {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  const record = node as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    expect(ALLOWED_DSH_SCHEMA_KEYS.has(key), `${path}.${key}`).toBe(true);
+  }
+  if (record.properties && typeof record.properties === "object") {
+    for (const [prop, child] of Object.entries(record.properties as Record<string, unknown>)) {
+      assertSupportedDshSchema(child, `${path}.properties.${prop}`);
+    }
+  }
+  if (record.items) {
+    assertSupportedDshSchema(record.items, `${path}.items`);
+  }
+  if (Array.isArray(record.oneOf)) {
+    record.oneOf.forEach((branch, index) => assertSupportedDshSchema(branch, `${path}.oneOf[${index}]`));
+  }
+}
+
+function createMockHostContext({
+  credentialsRecord,
+  credentialsRefValue,
+  supportsImage = true,
+  mountAttachments = true
+}: {
+  credentialsRecord?: Record<string, unknown>;
+  credentialsRefValue?: string;
+  supportsImage?: boolean;
+  mountAttachments?: boolean;
+} = {}) {
+  const registeredTools = new Map<string, MockTool>();
+  const registeredSkills: MockSkill[] = [];
+  const effects: Array<() => unknown> = [];
+  const listeners = new Map<string, Array<(payload: unknown) => void>>();
+  const liveAgents: Array<{ ctx: Record<string, unknown> }> = [];
+  const savedImages = vi.fn(async (inputs: Array<{ data: Uint8Array; mediaType: string; name?: string }>) =>
+    inputs.map((item, idx) => ({
+      attachmentId: `att-${idx + 1}`,
+      mediaType: item.mediaType,
+      bytes: item.data.byteLength,
+      width: 640,
+      height: 360,
+      name: item.name
+    }))
+  );
+  const services: Record<string, unknown> = {
+    tools: {
+      register: (tool: MockTool) => {
+        registeredTools.set(tool.name, tool);
+        return () => registeredTools.delete(tool.name);
+      }
+    },
+    skills: {
+      register: (skill: MockSkill) => {
+        registeredSkills.push(skill);
+        return () => {
+          const idx = registeredSkills.indexOf(skill);
+          if (idx >= 0) registeredSkills.splice(idx, 1);
+        };
+      }
+    },
+    agents: {
+      list: () => [...liveAgents]
+    },
+    credentials: {
+      readRecord: async () => credentialsRecord,
+      resolve: async () => (credentialsRefValue ? { value: credentialsRefValue, source: "dsh-env" } : undefined)
+    },
+    llm: {
+      resolveModelInfo: async () => ({
+        inputModalities: supportsImage ? ["text", "image"] : ["text"]
+      })
+    },
+    ...(mountAttachments ? { attachments: { saveImages: savedImages } } : {})
+  };
+
+  const ctx = {
+    fiber: { uid: 1 },
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    tools: services.tools,
+    get: (key: string) => services[key],
+    on: vi.fn((event: string, listener: (payload: unknown) => void) => {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      return () => {
+        const idx = list.indexOf(listener);
+        if (idx >= 0) list.splice(idx, 1);
+      };
+    }),
+    effect: (fn: () => () => unknown) => {
+      const disposer = fn();
+      if (typeof disposer === "function") effects.push(disposer);
+      return disposer;
+    },
+    inject: (deps: string[], callback: (inner: Record<string, unknown>) => void) => {
+      if (deps.every((dep) => services[dep] !== undefined)) {
+        callback({ ...services, get: ctx.get, on: ctx.on, effect: ctx.effect });
+      }
+    },
+    emit: (event: string, payload: unknown) => {
+      for (const listener of listeners.get(event) ?? []) {
+        listener(payload);
+      }
+    },
+    disposeAll: async () => {
+      for (const disposer of effects.splice(0)) {
+        await disposer();
+      }
+    }
+  };
+
+  return { ctx, registeredTools, registeredSkills, savedImages, liveAgents };
+}
+
+async function connectMockExtension(
+  port: number,
+  agentToken: string,
+  handler: (command: string, options: Record<string, unknown> | undefined) => Record<string, unknown>
+) {
+  const peer = await connectWebSocket({
+    port,
+    protocol: "biliscript-extension-v1",
+    origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  });
+  const nonce = "9".repeat(64);
+  const ack = await new Promise<{ type: string; nonce: string; hmac: string }>((resolveAck, rejectAck) => {
+    peer.onMessage = (message: { type?: string; nonce?: string; hmac?: string }) => {
+      if (message?.type === "hello-ack") {
+        resolveAck(message as { type: string; nonce: string; hmac: string });
+      }
+    };
+    peer.onClose = () => rejectAck(new Error("handshake closed"));
+    peer.sendJSON({
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof: computeAgentClientProof(agentToken, nonce)
+    });
+  });
+  expect(ack.hmac).toBe(computeAgentServerAck(agentToken, nonce));
+  peer.onClose = null;
+  peer.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
+    if (message?.type !== "request" || !message.id || !message.command) return;
+    try {
+      const result = handler(message.command, message.options);
+      peer.sendJSON({ type: "response", id: message.id, ok: true, result });
+    } catch (error) {
+      peer.sendJSON({ type: "response", id: message.id, ok: false, error: String((error as Error)?.message || error) });
+    }
+  };
+  return peer;
+}
+
+describe("DSH plugin @edmund724/dsh-biliscript", () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+  const tempDirs: string[] = [];
+
+  function makeScratchDir(): string {
+    mkdirSync(join(process.cwd(), ".scratch"), { recursive: true });
+    const dir = mkdtempSync(join(process.cwd(), ".scratch", "dsh-plugin-test-"));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) {
+      await cleanup();
+    }
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("插件包清单、双语元数据、patch 与 36x36 SVG 图标均完整合规", () => {
+    const pkgDir = resolve("packages/dsh-plugin");
+    const manifest = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as {
+      name: string;
+      type: string;
+      dsh: { bundle: { patch: string } };
+      exports: Record<string, string>;
+      files: string[];
+      icon: string;
+    };
+    expect(manifest.name).toBe("@edmund724/dsh-biliscript");
+    expect(manifest.type).toBe("module");
+    expect(manifest.dsh.bundle.patch).toBe("./cordis.patch.yml");
+    expect(manifest.exports["."]).toEqual({ types: "./index.d.ts", default: "./index.js" });
+    expect(manifest.exports["./locale/*.json"]).toBe("./locale/*.json");
+    expect(manifest.exports["./icon"]).toBe("./icon.svg");
+    expect(manifest.files).toEqual(expect.arrayContaining(["index.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"]));
+
+    for (const rel of ["index.js", "cordis.patch.yml", "locale/en.json", "locale/zh.json", "icon.svg", "README.md"]) {
+      expect(existsSync(join(pkgDir, rel)), rel).toBe(true);
+    }
+
+    const en = JSON.parse(readFileSync(join(pkgDir, "locale/en.json"), "utf8")) as { meta: { title: string; description: string } };
+    const zh = JSON.parse(readFileSync(join(pkgDir, "locale/zh.json"), "utf8")) as { meta: { title: string; description: string } };
+    expect(en.meta.title).toBe("BiliScript video bridge");
+    expect(en.meta.description).toContain("/biliscript");
+    expect(zh.meta.title).toBe("BiliScript 视频桥接");
+    expect(zh.meta.description).toContain("/biliscript");
+
+    const svg = readFileSync(join(pkgDir, "icon.svg"), "utf8");
+    expect(svg).toContain('width="36"');
+    expect(svg).toContain('height="36"');
+    expect(svg).toContain('viewBox="0 0 36 36"');
+    expect(svg).not.toContain("<script");
+    expect(svg).not.toContain("<style");
+    expect(svg).not.toContain("<text");
+  });
+
+  it("embedded 模式下注册 6 个合规只读工具与 /biliscript 技能，完整打通字幕分段、评论与原生图片帧", async () => {
+    const port = 27000 + Math.floor(Math.random() * 500);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const secretToken = "b".repeat(64);
+    const { ctx, registeredTools, registeredSkills, savedImages } = createMockHostContext({
+      credentialsRefValue: secretToken
+    });
+
+    await dshPlugin.apply(ctx, { port, graceMs: 1000, maxFrames: 6, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    expect(Array.from(registeredTools.keys())).toEqual([
+      "biliscript_status",
+      "biliscript_tabs",
+      "biliscript_fetch",
+      "biliscript_subtitles",
+      "biliscript_comments",
+      "biliscript_frame"
+    ]);
+    for (const tool of registeredTools.values()) {
+      assertSupportedDshSchema(tool.parameters, `${tool.name}.parameters`);
+      assertSupportedDshSchema(tool.output.schema, `${tool.name}.output.schema`);
+      expect(tool.isConcurrencySafe?.({})).toBe(true);
+    }
+
+    expect(registeredSkills).toHaveLength(1);
+    expect(registeredSkills[0]).toMatchObject({
+      name: "biliscript",
+      source: "runtime",
+      invocation: { modelInvocable: true, userInvocable: true }
+    });
+    expect(registeredSkills[0].content).toContain("biliscript_fetch");
+    expect(registeredSkills[0].content).toContain("biliscript_frame");
+
+    const peer = await connectMockExtension(port, secretToken, (command) => {
+      if (command === "tabs") {
+        return {
+          tabs: [{ site: "bilibili", tabId: 7, bvid: "BV1dsh000001", title: "测试视频", currentTime: 12, duration: 600, subtitlesReady: true, active: true }]
+        };
+      }
+      if (command === "fetch") {
+        return {
+          video: { bvid: "BV1dsh000001", title: "测试视频", duration: 600 },
+          chapters: [],
+          subtitle: {
+            source: "native",
+            items: [{ from: 1, to: 4, content: "第一句字幕" }]
+          },
+          comments: [{ author: "用户A", content: "热评内容", likes: 99 }]
+        };
+      }
+      if (command === "subtitles") {
+        return {
+          video: { bvid: "BV1dsh000001", duration: 600 },
+          subtitle: {
+            source: "native",
+            items: [{ from: 10, to: 15, content: "区间字幕片段" }]
+          }
+        };
+      }
+      if (command === "comments") {
+        return {
+          video: { bvid: "BV1dsh000001" },
+          comments: [{ author: "用户B", content: "单独评论", likes: 42 }]
+        };
+      }
+      if (command === "frame") {
+        return {
+          site: "bilibili",
+          bvid: "BV1dsh000001",
+          cid: 12345,
+          frames: [{ data: SAMPLE_JPEG_BASE64, anchorTime: 12, targetTime: 12, currentTime: 12.04 }]
+        };
+      }
+      throw new Error(`unexpected ${command}`);
+    });
+    cleanups.push(() => peer.close());
+
+    const exec = {
+      signal: new AbortController().signal,
+      agent: { options: { provider: "deepseek", model: "vision-model" } }
+    };
+
+    const status = await registeredTools.get("biliscript_status")!.execute({}, exec) as Record<string, unknown>;
+    expect(status).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true, bridgeMode: "embedded", port });
+    expect(JSON.stringify(status)).not.toContain(secretToken);
+
+    const tabs = await registeredTools.get("biliscript_tabs")!.execute({}, exec) as { tabs: Array<{ bvid: string }> };
+    expect(tabs.tabs[0].bvid).toBe("BV1dsh000001");
+
+    const fetched = await registeredTools.get("biliscript_fetch")!.execute({ video: "BV1dsh000001" }, exec) as {
+      subtitle: { mode: string; text: string };
+      comments: Array<{ content: string }>;
+    };
+    expect(fetched.subtitle.mode).toBe("inline");
+    expect(fetched.subtitle.text).toContain("0:01 第一句字幕");
+    expect(fetched.comments[0].content).toBe("热评内容");
+
+    const sub = await registeredTools.get("biliscript_subtitles")!.execute({ video: "BV1dsh000001", from: 10, to: 20 }, exec) as {
+      subtitle: { text: string };
+    };
+    expect(sub.subtitle.text).toContain("0:10 区间字幕片段");
+
+    const comments = await registeredTools.get("biliscript_comments")!.execute({ video: "BV1dsh000001" }, exec) as {
+      comments: Array<{ content: string }>;
+    };
+    expect(comments.comments[0].content).toBe("单独评论");
+
+    const frameTool = registeredTools.get("biliscript_frame")!;
+    const frameMeta = await frameTool.execute({ video: "BV1dsh000001", time: "0:12" }, exec) as {
+      bvid: string;
+      frames: Array<{ currentTime: number }>;
+    };
+    expect(frameMeta.bvid).toBe("BV1dsh000001");
+    expect(frameMeta.frames).toHaveLength(1);
+    expect(savedImages).toHaveBeenCalledTimes(1);
+
+    const projected = frameTool.projectContent!(exec, { isError: false, value: frameMeta }) as Array<{ type: string; attachment?: { attachmentId: string } }>;
+    expect(projected).toHaveLength(2);
+    expect(projected[0].type).toBe("text");
+    expect(projected[1]).toMatchObject({ type: "image", attachment: { attachmentId: "att-1" } });
+
+    const textOnlyHost = createMockHostContext({ credentialsRefValue: secretToken, supportsImage: false });
+    const textOnlyPort = port + 1;
+    await dshPlugin.apply(textOnlyHost.ctx, { port: textOnlyPort, graceMs: 500, agentTokenPath: tokenFile });
+    cleanups.push(() => textOnlyHost.ctx.disposeAll());
+    const textOnlyPeer = await connectMockExtension(textOnlyPort, secretToken, () => ({
+      site: "bilibili",
+      bvid: "BV1dsh000002",
+      cid: 2,
+      frames: [{ data: SAMPLE_JPEG_BASE64, anchorTime: 5, targetTime: 5, currentTime: 5.01 }]
+    }));
+    cleanups.push(() => textOnlyPeer.close());
+    const degraded = await textOnlyHost.registeredTools.get("biliscript_frame")!.execute(
+      { video: "BV1dsh000002", time: 5 },
+      { signal: new AbortController().signal, agent: { options: { provider: "deepseek", model: "text-only" } } }
+    ) as { imageUnavailableReason?: string };
+    expect(degraded.imageUnavailableReason).toContain("未声明图像输入能力");
+  });
+
+  it("端口已被外部 Daemon 占用时自动回落 external 模式，外部 Daemon 退出后自动接管为 embedded 模式", async () => {
+    const port = 27600 + Math.floor(Math.random() * 500);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const secretToken = "c".repeat(64);
+    const externalServer = await startDaemon({
+      port,
+      agentToken: secretToken,
+      extensionGraceMs: 0
+    });
+    let externalClosed = false;
+    const closeExternal = () => new Promise<void>((res) => {
+      if (externalClosed) {
+        res();
+        return;
+      }
+      externalClosed = true;
+      externalServer.close(() => res());
+    });
+    cleanups.push(closeExternal);
+
+    const { ctx, registeredTools } = createMockHostContext({
+      credentialsRecord: { kind: "api-key", key: secretToken }
+    });
+    await dshPlugin.apply(ctx, { port, graceMs: 0, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    const exec = { signal: new AbortController().signal };
+    const statusExternal = await registeredTools.get("biliscript_status")!.execute({}, exec) as Record<string, unknown>;
+    expect(statusExternal).toMatchObject({ ok: true, bridgeOnline: true, bridgeMode: "external", port });
+
+    await closeExternal();
+
+    const statusTakeover = await registeredTools.get("biliscript_status")!.execute({}, exec) as Record<string, unknown>;
+    expect(statusTakeover).toMatchObject({ ok: true, bridgeOnline: true, bridgeMode: "embedded", port });
+  });
+
+  it("握手令牌不匹配或离线时仅返回配对路径指引，绝不泄露明文令牌", async () => {
+    const port = 28200 + Math.floor(Math.random() * 500);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const realSecret = "d".repeat(64);
+    const wrongSecret = "e".repeat(64);
+    const { ctx, registeredTools } = createMockHostContext({
+      credentialsRefValue: realSecret
+    });
+
+    await dshPlugin.apply(ctx, { port, graceMs: 0, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    await expect(connectMockExtension(port, wrongSecret, () => ({}))).rejects.toThrow();
+
+    const exec = { signal: new AbortController().signal };
+    const status = await registeredTools.get("biliscript_status")!.execute({}, exec) as Record<string, unknown>;
+    const serialized = JSON.stringify(status);
+    expect(status.extensionOnline).toBe(false);
+    expect(status.lastHandshakeFailure).toBe("token-mismatch");
+    expect(serialized).toContain("握手令牌不匹配");
+    expect(serialized).not.toContain(realSecret);
+    expect(serialized).not.toContain(wrongSecret);
+
+    await expect(registeredTools.get("biliscript_tabs")!.execute({}, exec)).rejects.toThrow(/握手令牌不匹配/);
+  });
+
+  it("在已有与新建 agent.ctx 上注册并随插件卸载清理 biliscript 技能以覆盖用户目录旧技能", async () => {
+    const port = 28800 + Math.floor(Math.random() * 500);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const secretToken = "f".repeat(64);
+    const { ctx, liveAgents } = createMockHostContext({ credentialsRefValue: secretToken });
+
+    const makeAgent = () => {
+      const agentSkills: MockSkill[] = [];
+      const agentCtx = {
+        get: (key: string) => (key === "skills" ? {
+          register: (skill: MockSkill) => {
+            agentSkills.push(skill);
+            return () => {
+              const idx = agentSkills.indexOf(skill);
+              if (idx >= 0) agentSkills.splice(idx, 1);
+            };
+          }
+        } : undefined),
+        effect: (fn: () => (() => void) | undefined) => fn() ?? (() => {})
+      };
+      return { agent: { ctx: agentCtx }, agentSkills };
+    };
+
+    const existing = makeAgent();
+    liveAgents.push(existing.agent);
+
+    await dshPlugin.apply(ctx, { port, graceMs: 0, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    expect(existing.agentSkills).toHaveLength(1);
+    expect(existing.agentSkills[0].name).toBe("biliscript");
+
+    const created = makeAgent();
+    ctx.emit("agent/created", { agent: created.agent, source: "startup" });
+    expect(created.agentSkills).toHaveLength(1);
+    expect(created.agentSkills[0].invocation).toEqual({ modelInvocable: true, userInvocable: true });
+
+    await ctx.disposeAll();
+    expect(existing.agentSkills).toHaveLength(0);
+    expect(created.agentSkills).toHaveLength(0);
+  });
+});

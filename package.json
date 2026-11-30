@@ -15,6 +15,7 @@
   "scripts": {
     "build": "node scripts/build.js",
     "build:firefox": "node scripts/build.js --target=firefox",
+    "build:agent-bridge": "node scripts/build-agent-bridge.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "dev": "node scripts/build.js --watch",
     "build:content": "node scripts/build-content.js",

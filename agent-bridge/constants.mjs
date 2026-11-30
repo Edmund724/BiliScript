@@ -1,0 +1,25 @@
+export const DEFAULT_PORT = 18492;
+export const HOST = "127.0.0.1";
+export const EXTENSION_PROTOCOL = "biliscript-extension-v1";
+export const AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
+export const EXTENSION_HANDSHAKE_TIMEOUT_MS = 5000;
+export const CLI_PROTOCOL_PREFIX = "biliscript-cli-v1.";
+export const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+export const SUBTITLE_INLINE_MAX_BYTES = 12 * 1024;
+export const MCP_SUBTITLE_INLINE_MAX_BYTES = 24 * 1024;
+export const MCP_SUBTITLE_RANGE_MAX_BYTES = 48 * 1024;
+export const MCP_SUBTITLE_PREVIEW_SECONDS = 180;
+export const MCP_SUBTITLE_PREVIEW_MAX_BYTES = 3 * 1024;
+export const MCP_SUBTITLE_BUCKET_SECONDS = 300;
+export const MAX_MCP_FRAMES = 6;
+export const MAX_CLI_FRAMES = 12;
+export const MAX_FRAME_SPAN_SECONDS = 8;
+export const FRAME_DEDUPE_TOLERANCE_SECONDS = 0.25;
+export const DEFAULT_FRAME_TIMEOUT_MS = 95000;
+export const SUPPORTED_MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+export const DEFAULT_IDLE_MS = 5 * 60 * 1000;
+export const DEFAULT_EXTENSION_GRACE_MS = 35 * 1000;
+export const EXTENSION_OFFLINE_ERROR = "扩展未连接，请在扩展的「设置 → 本地 Agent」开启连接或点击「去连接」";
+export const EXTENSION_ORIGIN_PATTERN =
+  /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "comments", "frame"];

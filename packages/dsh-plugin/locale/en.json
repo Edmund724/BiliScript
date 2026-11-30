@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BiliScript video bridge",
+    "description": "Read Bilibili and YouTube video metadata, chapters, subtitles, top comments, and keyframes directly from the local BiliScript browser extension. Trigger with /biliscript or share a Bilibili/YouTube link in chat. Registers six read-only tools (biliscript_status, biliscript_tabs, biliscript_fetch, biliscript_subtitles, biliscript_comments, biliscript_frame) and connects over loopback WebSocket 127.0.0.1:18492 using a shared handshake token (~/.biliscript/agent-token or DSH credential BILISCRIPT_AGENT_TOKEN). Requires the BiliScript browser extension on the same host with Settings > Local Agent enabled. Disabling removes the tools, /biliscript skill, and local bridge listener."
+  }
+}

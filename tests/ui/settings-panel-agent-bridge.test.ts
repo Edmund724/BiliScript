@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../helpers/settings-panel-bus.js";
-import { buildAgentBridgeInstallPrompt, buildAgentBridgeMcpConfig } from "../../extension/ui/agent-bridge-install-dialog.js";
+import {
+  buildAgentBridgeDshConfig,
+  buildAgentBridgeInstallPrompt,
+  buildAgentBridgeMcpConfig
+} from "../../extension/ui/agent-bridge-install-dialog.js";
 import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
@@ -404,8 +408,10 @@ describe("本地 Agent 设置", () => {
     const tablist = document.querySelector<HTMLElement>('.agent-bridge-install-dialog [role="tablist"]')!;
     const skillTab = document.querySelector<HTMLButtonElement>('[data-agent-install-tab="skill"]')!;
     const mcpTab = document.querySelector<HTMLButtonElement>('[data-agent-install-tab="mcp"]')!;
+    const dshTab = document.querySelector<HTMLButtonElement>('[data-agent-install-tab="dsh"]')!;
     const skillPanel = document.querySelector<HTMLElement>('[data-agent-install-panel="skill"]')!;
     const mcpPanel = document.querySelector<HTMLElement>('[data-agent-install-panel="mcp"]')!;
+    const dshPanel = document.querySelector<HTMLElement>('[data-agent-install-panel="dsh"]')!;
     const note = document.querySelector<HTMLElement>(".agent-bridge-install-note")!;
     const status = document.querySelector<HTMLElement>('.agent-bridge-install-dialog [role="status"]')!;
 
@@ -414,9 +420,12 @@ describe("本地 Agent 设置", () => {
     expect(skillTab.tabIndex).toBe(0);
     expect(mcpTab.getAttribute("aria-selected")).toBe("false");
     expect(mcpTab.tabIndex).toBe(-1);
+    expect(dshTab.getAttribute("aria-selected")).toBe("false");
+    expect(dshTab.tabIndex).toBe(-1);
     expect(skillPanel.hidden).toBe(false);
     expect(mcpPanel.hidden).toBe(true);
-    expect(note.textContent).toContain("仅需启用 Skill 或 MCP 其一");
+    expect(dshPanel.hidden).toBe(true);
+    expect(note.textContent).toContain("仅需启用 DSH 插件、Skill 或 MCP 其一");
     expect(document.querySelector(".agent-bridge-install-dialog .confirm-dialog-foot")).toBeNull();
 
     skillTab.focus();
@@ -427,6 +436,7 @@ describe("本地 Agent 设置", () => {
     expect(skillTab.tabIndex).toBe(-1);
     expect(skillPanel.hidden).toBe(true);
     expect(mcpPanel.hidden).toBe(false);
+    expect(dshPanel.hidden).toBe(true);
     expect(document.activeElement).toBe(mcpTab);
 
     const mcpTextarea = document.querySelector<HTMLTextAreaElement>(".agent-bridge-install-mcp-config")!;
@@ -445,9 +455,30 @@ describe("本地 Agent 设置", () => {
     expect(skillTab.getAttribute("aria-selected")).toBe("true");
     expect(skillPanel.hidden).toBe(false);
     expect(mcpPanel.hidden).toBe(true);
+    expect(dshPanel.hidden).toBe(true);
     expect(document.activeElement).toBe(skillTab);
 
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    expect(dshTab.getAttribute("aria-selected")).toBe("true");
+    expect(dshPanel.hidden).toBe(false);
+    expect(document.activeElement).toBe(dshTab);
+
+    const dshPkgInput = document.querySelector<HTMLInputElement>(".agent-bridge-install-dsh-pkg")!;
+    const dshPromptTextarea = document.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt")!;
+    expect(dshPkgInput.value).toBe("@edmund724/dsh-biliscript");
+    expect(dshPromptTextarea.value).toContain("19000");
+
+    const copyDshPkgBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-dsh-pkg"]')!;
+    copyDshPkgBtn.click();
+    await waitForFast(() => expect(clipboardWrite).toHaveBeenLastCalledWith("@edmund724/dsh-biliscript"));
+    expect(status.textContent).toContain("已复制 DSH 插件包名");
+
+    const copyDshPromptBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-dsh-prompt"]')!;
+    copyDshPromptBtn.click();
+    await waitForFast(() => expect(clipboardWrite).toHaveBeenLastCalledWith(dshPromptTextarea.value));
+    expect(status.textContent).toContain("已复制 DSH 安装指令");
+
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
     expect(mcpTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(mcpTab);
 
@@ -473,6 +504,10 @@ describe("本地 Agent 设置", () => {
     expect(mcpTextarea.selectionStart).toBe(0);
     expect(mcpTextarea.selectionEnd).toBe(mcpTextarea.value.length);
     expect(status.textContent).toContain("复制失败");
+
+    const dshDefault = buildAgentBridgeDshConfig("ws://127.0.0.1:18492");
+    expect(dshDefault.packageName).toBe("@edmund724/dsh-biliscript");
+    expect(dshDefault.installPrompt).not.toContain("port 设为");
 
     document.querySelector<HTMLButtonElement>(".agent-bridge-install-close")!.click();
   });

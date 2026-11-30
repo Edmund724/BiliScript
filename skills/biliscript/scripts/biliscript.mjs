@@ -1,60 +1,58 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs";
-import http from "node:http";
-import net from "node:net";
-import { homedir, tmpdir } from "node:os";
-import path from "node:path";
+import path3 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const DEFAULT_PORT = 18492;
-const HOST = "127.0.0.1";
-const EXTENSION_PROTOCOL = "biliscript-extension-v1";
-const AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
-const EXTENSION_HANDSHAKE_TIMEOUT_MS = 5000;
-const CLI_PROTOCOL_PREFIX = "biliscript-cli-v1.";
-const MAX_FRAME_BYTES = 16 * 1024 * 1024;
-export const SUBTITLE_INLINE_MAX_BYTES = 12 * 1024;
-export const MCP_SUBTITLE_INLINE_MAX_BYTES = 24 * 1024;
-export const MCP_SUBTITLE_RANGE_MAX_BYTES = 48 * 1024;
-export const MCP_SUBTITLE_PREVIEW_SECONDS = 180;
-export const MCP_SUBTITLE_PREVIEW_MAX_BYTES = 3 * 1024;
-export const MCP_SUBTITLE_BUCKET_SECONDS = 300;
-export const MAX_MCP_FRAMES = 6;
-export const MAX_CLI_FRAMES = 12;
-export const MAX_FRAME_SPAN_SECONDS = 8;
-export const FRAME_DEDUPE_TOLERANCE_SECONDS = 0.25;
-export const DEFAULT_FRAME_TIMEOUT_MS = 95000;
-const SUPPORTED_MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const DEFAULT_IDLE_MS = 5 * 60 * 1000;
-const DEFAULT_EXTENSION_GRACE_MS = 35 * 1000;
-const EXTENSION_OFFLINE_ERROR = "扩展未连接，请在扩展的「设置 → 本地 Agent」开启连接或点击「去连接」";
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+
+var DEFAULT_PORT = 18492;
+var HOST = "127.0.0.1";
+var EXTENSION_PROTOCOL = "biliscript-extension-v1";
+var AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
+var EXTENSION_HANDSHAKE_TIMEOUT_MS = 5e3;
+var CLI_PROTOCOL_PREFIX = "biliscript-cli-v1.";
+var MAX_FRAME_BYTES = 16 * 1024 * 1024;
+var SUBTITLE_INLINE_MAX_BYTES = 12 * 1024;
+var MCP_SUBTITLE_INLINE_MAX_BYTES = 24 * 1024;
+var MCP_SUBTITLE_RANGE_MAX_BYTES = 48 * 1024;
+var MCP_SUBTITLE_PREVIEW_SECONDS = 180;
+var MCP_SUBTITLE_PREVIEW_MAX_BYTES = 3 * 1024;
+var MCP_SUBTITLE_BUCKET_SECONDS = 300;
+var MAX_MCP_FRAMES = 6;
+var MAX_CLI_FRAMES = 12;
+var MAX_FRAME_SPAN_SECONDS = 8;
+var FRAME_DEDUPE_TOLERANCE_SECONDS = 0.25;
+var DEFAULT_FRAME_TIMEOUT_MS = 95e3;
+var SUPPORTED_MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+var DEFAULT_IDLE_MS = 5 * 60 * 1e3;
+var DEFAULT_EXTENSION_GRACE_MS = 35 * 1e3;
+var EXTENSION_OFFLINE_ERROR = "\u6269\u5C55\u672A\u8FDE\u63A5\uFF0C\u8BF7\u5728\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D";
+var EXTENSION_ORIGIN_PATTERN = /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "comments", "frame"];
 
 function configuredPort() {
   const port = Number(process.env.BILISCRIPT_BRIDGE_PORT || DEFAULT_PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("BILISCRIPT_BRIDGE_PORT 无效");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("BILISCRIPT_BRIDGE_PORT \u65E0\u6548");
   return port;
 }
-
 function configuredGraceMs() {
-  if (process.env.BILISCRIPT_BRIDGE_GRACE_MS === undefined) return DEFAULT_EXTENSION_GRACE_MS;
+  if (process.env.BILISCRIPT_BRIDGE_GRACE_MS === void 0) return DEFAULT_EXTENSION_GRACE_MS;
   const graceMs = Number(process.env.BILISCRIPT_BRIDGE_GRACE_MS);
-  if (!Number.isFinite(graceMs) || graceMs < 0) throw new Error("BILISCRIPT_BRIDGE_GRACE_MS 无效");
+  if (!Number.isFinite(graceMs) || graceMs < 0) throw new Error("BILISCRIPT_BRIDGE_GRACE_MS \u65E0\u6548");
   return graceMs;
 }
-
 function tokenPath(port) {
   return process.env.BILISCRIPT_BRIDGE_TOKEN_PATH || path.join(tmpdir(), `biliscript-bridge-${port}.token`);
 }
-
 function ensureToken(port) {
   const file = tokenPath(port);
   mkdirSync(path.dirname(file), { recursive: true });
   try {
-    const fd = openSync(file, "wx", 0o600);
+    const fd = openSync(file, "wx", 384);
     try {
       writeFileSync(fd, randomBytes(32).toString("hex"), "utf8");
     } finally {
@@ -64,38 +62,36 @@ function ensureToken(port) {
     if (error.code !== "EEXIST") throw error;
   }
   const token = readFileSync(file, "utf8").trim();
-  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("本地桥接凭据文件无效，请删除后重试");
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("\u672C\u5730\u6865\u63A5\u51ED\u636E\u6587\u4EF6\u65E0\u6548\uFF0C\u8BF7\u5220\u9664\u540E\u91CD\u8BD5");
   return token;
 }
-
 function tokensEqual(left, right) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-
-export function agentTokenPath() {
+function agentTokenPath(customPath) {
+  const trimmed = typeof customPath === "string" ? customPath.trim() : "";
+  if (trimmed) return path.resolve(trimmed);
   return process.env.BILISCRIPT_AGENT_TOKEN_PATH || path.join(homedir(), ".biliscript", "agent-token");
 }
-
-export function computeAgentClientProof(agentToken, nonce) {
+function computeAgentClientProof(agentToken, nonce) {
   return createHmac("sha256", agentToken).update(`${AGENT_CLIENT_PROOF_PREFIX}${nonce}`).digest("hex");
 }
-
-export function computeAgentServerAck(agentToken, nonce) {
+function computeAgentServerAck(agentToken, nonce) {
   return createHmac("sha256", agentToken).update(nonce).digest("hex");
 }
-
-export function ensureAgentToken({ quiet = false } = {}) {
+function ensureAgentToken({ quiet = false, tokenPath: customPath } = {}) {
   const envToken = String(process.env.BILISCRIPT_AGENT_TOKEN || "").trim();
   if (envToken) return envToken;
-  const file = agentTokenPath();
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const file = agentTokenPath(customPath);
+  mkdirSync(path.dirname(file), { recursive: true, mode: 448 });
   let created = false;
   try {
-    const fd = openSync(file, "wx", 0o600);
+    const fd = openSync(file, "wx", 384);
     try {
-      writeFileSync(fd, `${randomBytes(32).toString("hex")}\n`, "utf8");
+      writeFileSync(fd, `${randomBytes(32).toString("hex")}
+`, "utf8");
       created = true;
     } finally {
       closeSync(fd);
@@ -104,33 +100,40 @@ export function ensureAgentToken({ quiet = false } = {}) {
     if (error.code !== "EEXIST") throw error;
   }
   const token = readFileSync(file, "utf8").trim();
-  if (!token) throw new Error("本机 Agent 握手令牌文件为空，请删除后重试");
+  if (!token) throw new Error("\u672C\u673A Agent \u63E1\u624B\u4EE4\u724C\u6587\u4EF6\u4E3A\u7A7A\uFF0C\u8BF7\u5220\u9664\u540E\u91CD\u8BD5");
   if (created && !quiet) {
     process.stderr.write(
-      `[biliscript] 已自动生成本机 Agent 握手令牌并保存至 ${file}（权限 0600）。请将该令牌填入扩展的「设置 → 本地 Agent → 握手令牌」或通过 BILISCRIPT_AGENT_TOKEN 指定。\n`
+      `[biliscript] \u5DF2\u81EA\u52A8\u751F\u6210\u672C\u673A Agent \u63E1\u624B\u4EE4\u724C\u5E76\u4FDD\u5B58\u81F3 ${file}\uFF08\u6743\u9650 0600\uFF09\u3002\u8BF7\u5C06\u8BE5\u4EE4\u724C\u586B\u5165\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent \u2192 \u63E1\u624B\u4EE4\u724C\u300D\u6216\u901A\u8FC7 BILISCRIPT_AGENT_TOKEN \u6307\u5B9A\u3002
+`
     );
   }
   return token;
 }
 
+import { randomBytes as randomBytes5 } from "node:crypto";
+
+import { createHash as createHash2, randomBytes as randomBytes3 } from "node:crypto";
+import http from "node:http";
+
+import { createHash, randomBytes as randomBytes2 } from "node:crypto";
+import net from "node:net";
 function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
   const extended = body.length < 126 ? 0 : body.length <= 65535 ? 2 : 8;
   const header = Buffer.alloc(2 + extended + (masked ? 4 : 0));
-  header[0] = 0x80 | opcode;
-  header[1] = (masked ? 0x80 : 0) | (body.length < 126 ? body.length : extended === 2 ? 126 : 127);
+  header[0] = 128 | opcode;
+  header[1] = (masked ? 128 : 0) | (body.length < 126 ? body.length : extended === 2 ? 126 : 127);
   if (extended === 2) header.writeUInt16BE(body.length, 2);
   if (extended === 8) header.writeBigUInt64BE(BigInt(body.length), 2);
   if (!masked) return Buffer.concat([header, body]);
   const maskOffset = 2 + extended;
-  const mask = randomBytes(4);
+  const mask = randomBytes2(4);
   mask.copy(header, maskOffset);
   const encoded = Buffer.allocUnsafe(body.length);
   for (let index = 0; index < body.length; index += 1) encoded[index] = body[index] ^ mask[index % 4];
   return Buffer.concat([header, encoded]);
 }
-
-class WebSocketPeer {
+var WebSocketPeer = class {
   constructor(socket, { masked = false, initialData = Buffer.alloc(0) } = {}) {
     this.socket = socket;
     this.masked = masked;
@@ -144,48 +147,42 @@ class WebSocketPeer {
     socket.on("close", () => this.onClose?.());
     socket.on("error", () => socket.destroy());
   }
-
   sendFrame(opcode, payload) {
     if (!this.socket.destroyed && !this.socket.writableEnded) {
       this.socket.write(encodeFrame(opcode, payload, this.masked));
     }
   }
-
   sendJSON(value) {
-    this.sendFrame(0x1, Buffer.from(JSON.stringify(value)));
+    this.sendFrame(1, Buffer.from(JSON.stringify(value)));
   }
-
   ping() {
-    this.sendFrame(0x9);
+    this.sendFrame(9);
   }
-
   close() {
     if (this.socket.destroyed || this.socket.writableEnded) return;
-    this.socket.end(encodeFrame(0x8, Buffer.alloc(0), this.masked));
+    this.socket.end(encodeFrame(8, Buffer.alloc(0), this.masked));
   }
-
   fail() {
     this.socket.destroy();
   }
-
   consume(chunk) {
     this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : chunk;
-    while (this.readFrame()) {}
+    while (this.readFrame()) {
+    }
   }
-
   readFrame() {
     const buffer = this.buffer;
     if (buffer.length < 2) return false;
     const first = buffer[0];
     const second = buffer[1];
-    if ((first & 0x70) !== 0) {
+    if ((first & 112) !== 0) {
       this.fail();
       return false;
     }
-    const fin = (first & 0x80) !== 0;
-    const opcode = first & 0x0f;
-    const hasMask = (second & 0x80) !== 0;
-    let length = second & 0x7f;
+    const fin = (first & 128) !== 0;
+    const opcode = first & 15;
+    const hasMask = (second & 128) !== 0;
+    let length = second & 127;
     let offset = 2;
     if (length === 126) {
       if (buffer.length < 4) return false;
@@ -201,7 +198,7 @@ class WebSocketPeer {
       length = Number(wide);
       offset = 10;
     }
-    if (length > MAX_FRAME_BYTES || (opcode >= 0x8 && (!fin || length > 125))) {
+    if (length > MAX_FRAME_BYTES || opcode >= 8 && (!fin || length > 125)) {
       this.fail();
       return false;
     }
@@ -214,16 +211,15 @@ class WebSocketPeer {
       for (let index = 0; index < payload.length; index += 1) payload[index] ^= mask[index % 4];
     }
     this.buffer = buffer.subarray(offset + length);
-
-    if (opcode === 0x8) {
+    if (opcode === 8) {
       this.close();
       return false;
     }
-    if (opcode === 0x9) {
-      this.sendFrame(0xa, payload);
+    if (opcode === 9) {
+      this.sendFrame(10, payload);
       return true;
     }
-    if (opcode === 0xa) return true;
+    if (opcode === 10) return true;
     if (opcode === 0) {
       if (!this.fragmentOpcode) {
         this.fail();
@@ -241,11 +237,11 @@ class WebSocketPeer {
         this.fragments = [];
         this.fragmentOpcode = 0;
         this.fragmentBytes = 0;
-        if (completeOpcode === 0x1) this.emitText(complete);
+        if (completeOpcode === 1) this.emitText(complete);
       }
       return true;
     }
-    if (opcode !== 0x1 && opcode !== 0x2) {
+    if (opcode !== 1 && opcode !== 2) {
       this.fail();
       return false;
     }
@@ -259,10 +255,9 @@ class WebSocketPeer {
       this.fragmentBytes = payload.length;
       return true;
     }
-    if (opcode === 0x1) this.emitText(payload);
+    if (opcode === 1) this.emitText(payload);
     return true;
   }
-
   emitText(payload) {
     let message;
     try {
@@ -272,22 +267,33 @@ class WebSocketPeer {
     }
     this.onMessage?.(message);
   }
-}
-
-export function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs = 2000 }) {
+};
+function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs = 2e3, signal } = {}) {
   return new Promise((resolve, reject) => {
-    const key = randomBytes(16).toString("base64");
+    if (signal?.aborted) {
+      reject(signal.reason instanceof Error ? signal.reason : new Error("\u8FDE\u63A5\u5DF2\u53D6\u6D88"));
+      return;
+    }
+    const key = randomBytes2(16).toString("base64");
     const socket = net.connect(port, HOST);
     let buffer = Buffer.alloc(0);
     let settled = false;
+    const onAbort = () => {
+      socket.destroy();
+      finish(signal.reason instanceof Error ? signal.reason : new Error("\u8FDE\u63A5\u5DF2\u53D6\u6D88"));
+    };
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     const timer = setTimeout(() => {
       socket.destroy();
-      finish(new Error("连接本地 Bridge 超时"));
+      finish(new Error("\u8FDE\u63A5\u672C\u5730 Bridge \u8D85\u65F6"));
     }, timeoutMs);
     const finish = (error, peer) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
       socket.off("data", readHandshake);
       socket.off("error", onError);
       if (error) {
@@ -302,19 +308,19 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
       buffer = Buffer.concat([buffer, chunk]);
       const end = buffer.indexOf("\r\n\r\n");
       if (end < 0) {
-        if (buffer.length > 16384) finish(new Error("Bridge 握手响应过大"));
+        if (buffer.length > 16384) finish(new Error("Bridge \u63E1\u624B\u54CD\u5E94\u8FC7\u5927"));
         return;
       }
       const head = buffer.subarray(0, end).toString("latin1");
       const lines = head.split("\r\n");
       if (!lines[0].includes(" 101 ")) {
-        finish(new Error("本地 Bridge 拒绝连接，请关闭占用端口的其他程序后重试"));
+        finish(new Error("\u672C\u5730 Bridge \u62D2\u7EDD\u8FDE\u63A5\uFF0C\u8BF7\u5173\u95ED\u5360\u7528\u7AEF\u53E3\u7684\u5176\u4ED6\u7A0B\u5E8F\u540E\u91CD\u8BD5"));
         return;
       }
       const accept = lines.find((line) => line.toLowerCase().startsWith("sec-websocket-accept:"));
       const expected = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
       if (accept?.split(":", 2)[1].trim() !== expected) {
-        finish(new Error("本地 Bridge 握手校验失败"));
+        finish(new Error("\u672C\u5730 Bridge \u63E1\u624B\u6821\u9A8C\u5931\u8D25"));
         return;
       }
       const peer = new WebSocketPeer(socket, {
@@ -328,7 +334,7 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
     socket.on("data", readHandshake);
     socket.once("connect", () => {
       const headers = [
-        `GET / HTTP/1.1`,
+        "GET / HTTP/1.1",
         `Host: ${HOST}:${port}`,
         "Upgrade: websocket",
         "Connection: Upgrade",
@@ -337,18 +343,15 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
         `Sec-WebSocket-Protocol: ${protocol}`
       ];
       if (origin) headers.push(`Origin: ${origin}`);
-      socket.write(`${headers.join("\r\n")}\r\n\r\n`);
+      socket.write(`${headers.join("\r\n")}\r
+\r
+`);
     });
   });
 }
-
 function isLoopback(socket) {
   return socket.remoteAddress === HOST || socket.remoteAddress === "::1" || socket.remoteAddress === "::ffff:127.0.0.1";
 }
-
-const EXTENSION_ORIGIN_PATTERN =
-  /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-
 function selectRole(request, socket, token) {
   if (!isLoopback(socket) || request.headers.upgrade?.toLowerCase() !== "websocket") return null;
   const protocols = String(request.headers["sec-websocket-protocol"] || "").split(",").map((item) => item.trim());
@@ -363,40 +366,7 @@ function selectRole(request, socket, token) {
   return null;
 }
 
-export async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8000, options = false ? Object.create(null) : undefined } = {}) {
-  const token = ensureToken(port);
-  const peer = await connectWebSocket({
-    port,
-    protocol: `${CLI_PROTOCOL_PREFIX}${token}`,
-    timeoutMs: timeoutMs > 0 ? Math.min(timeoutMs, 2000) : 2000
-  });
-  return new Promise((resolve, reject) => {
-    const id = randomBytes(12).toString("hex");
-    const timer = timeoutMs > 0 ? setTimeout(() => {
-      peer.close();
-      reject(new Error("等待本地 Bridge 响应超时"));
-    }, timeoutMs) : null;
-    peer.onMessage = (message) => {
-      if (message?.type !== "response" || message.id !== id) return;
-      if (timer) clearTimeout(timer);
-      peer.close();
-      if (message.ok) {
-        resolve(message.result);
-      } else {
-        const error = new Error(String(message.error || "桥接命令执行失败"));
-        error.remote = true;
-        if (message.extensionOnline === false) error.extensionOnline = false;
-        reject(error);
-      }
-    };
-    peer.onClose = () => {
-      if (timer) clearTimeout(timer);
-      reject(new Error("本地 Bridge 连接已断开"));
-    };
-    peer.sendJSON({ type: "request", id, command, ...(options ? { options } : {}) });
-  });
-}
-
+var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 function daemonStatus(command, extensionOnline) {
   return {
     ok: true,
@@ -406,9 +376,6 @@ function daemonStatus(command, extensionOnline) {
     daemonPid: process.pid
   };
 }
-
-const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-
 function extractTargetBvid(value) {
   const input = String(value || "").trim();
   if (!input) return "";
@@ -434,78 +401,81 @@ function extractTargetBvid(value) {
   }
   return "";
 }
-
 function isNoActiveVideoTabError(error) {
   const message = String(error?.message || "");
-  return message.includes("当前活动标签页不是 B 站视频页") || message.includes("当前活动标签页不是支持的视频页");
+  return message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F B \u7AD9\u89C6\u9891\u9875") || message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F\u652F\u6301\u7684\u89C6\u9891\u9875");
 }
-
-export async function startDaemon({
+function createRemoteError(message, { extensionOnline } = {}) {
+  const error = new Error(message);
+  error.remote = true;
+  if (extensionOnline === false) error.extensionOnline = false;
+  return error;
+}
+async function createDaemon({
   port = configuredPort(),
   token = ensureToken(port),
-  agentToken = ensureAgentToken(),
+  agentToken,
+  resolveAgentToken,
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
-  extensionGraceMs = configuredGraceMs()
+  extensionGraceMs = configuredGraceMs(),
+  idleMs,
+  exitOnIdle = true,
+  onHandshakeFailure
 } = {}) {
-  const idleMs = Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
-  const graceMs = Number.isFinite(extensionGraceMs) && extensionGraceMs >= 0
-    ? extensionGraceMs
-    : DEFAULT_EXTENSION_GRACE_MS;
+  const resolvedIdleMs = idleMs !== void 0 ? Number(idleMs) : Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
+  const effectiveResolveAgentToken = typeof resolveAgentToken === "function" ? resolveAgentToken : () => agentToken !== void 0 ? agentToken : ensureAgentToken();
+  if (typeof resolveAgentToken !== "function" && agentToken === void 0) {
+    ensureAgentToken();
+  }
+  const graceMs = Number.isFinite(extensionGraceMs) && extensionGraceMs >= 0 ? extensionGraceMs : DEFAULT_EXTENSION_GRACE_MS;
   const graceDeadline = Date.now() + graceMs;
-  const extensions = new Set();
-  const tabRoutes = new Map();
-  const disconnectedTabIds = new Set();
-  let nextAliasTabId = 100000;
+  const extensions =  new Set();
+  const tabRoutes =  new Map();
+  const disconnectedTabIds =  new Set();
+  let nextAliasTabId = 1e5;
   let hasSeenExtension = false;
   let graceExpired = graceMs === 0;
   let graceTimer = null;
   let lastActivity = Date.now();
   let sequence = 0;
   let activeRequests = 0;
-  const clients = new Set();
+  let lastHandshakeFailure = null;
+  let closingPromise = null;
+  const clients =  new Set();
   const waitingRequests = [];
-  const server = http.createServer((request, response) => {
+  const server = http.createServer((_request, response) => {
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
   });
-
   const respondToCli = (client, id, payload) => {
     if (!clients.has(client)) return;
     client.sendJSON({ type: "response", id, ...payload });
   };
-
   const removeWaitingFor = (client) => {
     for (let index = waitingRequests.length - 1; index >= 0; index -= 1) {
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-
-  const requestTimeoutMs = (command) => (command === "tabs" ? 6000 : command === "frame" ? frameTimeoutMs : 0);
-
+  const requestTimeoutMs = (command) => command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
   const sendExtensionRequest = (session, command, options) => {
     if (!extensions.has(session)) {
-      const error = new Error("扩展连接已断开");
+      const error = new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00");
       error.extensionDisconnected = true;
       return Promise.reject(error);
     }
     return new Promise((resolve, reject) => {
-      const requestId = `${process.pid}-${++sequence}-${randomBytes(6).toString("hex")}`;
+      const requestId = `${process.pid}-${++sequence}-${randomBytes3(6).toString("hex")}`;
       const timeoutMs = requestTimeoutMs(command);
       const timer = timeoutMs > 0 ? setTimeout(() => {
         session.pending.delete(requestId);
         reject(new Error(
-          command === "tabs"
-            ? "等待扩展标签页快照超时"
-            : command === "frame"
-              ? `视频截帧超时（${frameTimeoutMs} 毫秒）`
-              : "等待扩展响应超时"
+          command === "tabs" ? "\u7B49\u5F85\u6269\u5C55\u6807\u7B7E\u9875\u5FEB\u7167\u8D85\u65F6" : command === "frame" ? `\u89C6\u9891\u622A\u5E27\u8D85\u65F6\uFF08${frameTimeoutMs} \u6BEB\u79D2\uFF09` : "\u7B49\u5F85\u6269\u5C55\u54CD\u5E94\u8D85\u65F6"
         ));
       }, timeoutMs) : null;
       session.pending.set(requestId, { resolve, reject, timer });
-      session.peer.sendJSON({ type: "request", id: requestId, command, ...(options ? { options } : {}) });
+      session.peer.sendJSON({ type: "request", id: requestId, command, ...options ? { options } : {} });
     });
   };
-
   const aggregateTabsWithSessions = async () => {
     const activeSessions = Array.from(extensions);
     if (activeSessions.length === 0) {
@@ -519,18 +489,15 @@ export async function startDaemon({
         result: await sendExtensionRequest(session, "tabs")
       }))
     );
-    const fulfilled = settled
-      .filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session))
-      .map((entry) => entry.value);
+    const fulfilled = settled.filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session)).map((entry) => entry.value);
     if (fulfilled.length === 0) {
       const rejected = settled.find((entry) => entry.status === "rejected");
       throw rejected ? rejected.reason : new Error(EXTENSION_OFFLINE_ERROR);
     }
-
     const entries = [];
     for (const { session, result } of fulfilled) {
       const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
-      const liveRawIds = new Set();
+      const liveRawIds =  new Set();
       for (const tab of rawTabs) {
         const rawTabId = Number(tab?.tabId);
         if (Number.isInteger(rawTabId) && rawTabId > 0) liveRawIds.add(rawTabId);
@@ -543,7 +510,6 @@ export async function startDaemon({
         }
       }
     }
-
     const deferred = [];
     for (const entry of entries) {
       if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
@@ -557,7 +523,6 @@ export async function startDaemon({
       tabRoutes.set(existingPublicId, { session: entry.session, rawTabId: entry.rawTabId });
       disconnectedTabIds.delete(existingPublicId);
     }
-
     for (const entry of entries) {
       if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
       if (entry.session.rawToPublic.has(entry.rawTabId)) continue;
@@ -569,7 +534,6 @@ export async function startDaemon({
         deferred.push(entry);
       }
     }
-
     for (const entry of deferred) {
       if (entry.session.rawToPublic.has(entry.rawTabId)) continue;
       while (tabRoutes.has(nextAliasTabId) || disconnectedTabIds.has(nextAliasTabId)) {
@@ -580,9 +544,8 @@ export async function startDaemon({
       tabRoutes.set(publicTabId, { session: entry.session, rawTabId: entry.rawTabId });
       disconnectedTabIds.delete(publicTabId);
     }
-
     const tabs = [];
-    const bySession = new Map();
+    const bySession =  new Map();
     for (const entry of entries) {
       const publicTabId = entry.session.rawToPublic.get(entry.rawTabId);
       const snapshot = publicTabId ? { ...entry.tab, tabId: publicTabId } : { ...entry.tab };
@@ -596,19 +559,17 @@ export async function startDaemon({
     }
     return { tabs, bySession };
   };
-
   const executeCommand = async (command, options) => {
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
     }
-
-    if (options?.tabId !== undefined) {
+    if (options?.tabId !== void 0) {
       const requestedTabId = Number(options.tabId);
       let route = tabRoutes.get(requestedTabId);
       if (!route) {
         if (disconnectedTabIds.has(requestedTabId)) {
-          throw new Error("目标标签页所在扩展实例已断开连接");
+          throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
         }
         if (extensions.size === 1) {
           const [onlySession] = extensions;
@@ -617,24 +578,21 @@ export async function startDaemon({
         await aggregateTabsWithSessions();
         route = tabRoutes.get(requestedTabId);
         if (!route) {
-          throw new Error(`未找到标签页 ${requestedTabId}，请先运行 tabs 查看当前在线标签页`);
+          throw new Error(`\u672A\u627E\u5230\u6807\u7B7E\u9875 ${requestedTabId}\uFF0C\u8BF7\u5148\u8FD0\u884C tabs \u67E5\u770B\u5F53\u524D\u5728\u7EBF\u6807\u7B7E\u9875`);
         }
       }
       if (!extensions.has(route.session)) {
-        throw new Error("目标标签页所在扩展实例已断开连接");
+        throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
       }
       return sendExtensionRequest(route.session, command, { ...options, tabId: route.rawTabId });
     }
-
     if (extensions.size === 1) {
       const [onlySession] = extensions;
       return sendExtensionRequest(onlySession, command, options);
     }
-
     const { bySession } = await aggregateTabsWithSessions();
     const onlineSessions = Array.from(extensions);
     const targetBvid = extractTargetBvid(options?.bvid);
-
     if (targetBvid) {
       const matchingActive = [];
       const matchingOther = [];
@@ -650,20 +608,19 @@ export async function startDaemon({
           nonMatching.push(session);
         }
       }
-      const candidates = [...matchingActive, ...matchingOther, ...nonMatching];
-      let lastError = null;
-      for (const session of candidates) {
+      const candidates2 = [...matchingActive, ...matchingOther, ...nonMatching];
+      let lastError2 = null;
+      for (const session of candidates2) {
         if (!extensions.has(session)) continue;
         try {
           return await sendExtensionRequest(session, command, options);
         } catch (error) {
-          lastError = error;
+          lastError2 = error;
           if (!error.extensionDisconnected) throw error;
         }
       }
-      throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
+      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
     }
-
     const withActiveTab = [];
     const withAnyTab = [];
     const withoutTabs = [];
@@ -690,60 +647,137 @@ export async function startDaemon({
     }
     throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
   };
-
-  const dispatchToExtension = (client, clientRequestId, command, options) => {
+  const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
-      respondToCli(client, clientRequestId, { ok: true, result: daemonStatus(command, extensions.size > 0) });
+      respond({ ok: true, result: daemonStatus(command, extensions.size > 0) });
       return;
     }
     activeRequests += 1;
-    void executeCommand(command, options)
-      .then((result) => {
-        lastActivity = Date.now();
-        respondToCli(client, clientRequestId, {
-          ok: true,
-          result: { ...daemonStatus(command, extensions.size > 0), ...result }
-        });
-      })
-      .catch((error) => {
-        lastActivity = Date.now();
-        const extensionOnline = error?.extensionOnline !== false && extensions.size > 0;
-        respondToCli(client, clientRequestId, {
-          ok: false,
-          error: String(error?.message || "扩展执行桥接命令失败"),
-          ...(extensionOnline ? {} : { extensionOnline: false })
-        });
-      })
-      .finally(() => {
-        activeRequests = Math.max(0, activeRequests - 1);
+    void executeCommand(command, options).then((result) => {
+      lastActivity = Date.now();
+      respond({
+        ok: true,
+        result: { ...daemonStatus(command, extensions.size > 0), ...result }
       });
+    }).catch((error) => {
+      lastActivity = Date.now();
+      const extensionOnline = error?.extensionOnline !== false && extensions.size > 0;
+      respond({
+        ok: false,
+        error: String(error?.message || "\u6269\u5C55\u6267\u884C\u6865\u63A5\u547D\u4EE4\u5931\u8D25"),
+        ...extensionOnline ? {} : { extensionOnline: false }
+      });
+    }).finally(() => {
+      activeRequests = Math.max(0, activeRequests - 1);
+    });
   };
-
+  const dispatchToExtension = (client, clientRequestId, command, options) => {
+    dispatchWithResponder((payload) => respondToCli(client, clientRequestId, payload), command, options);
+  };
   const flushWaitingRequests = () => {
     if (extensions.size === 0 || waitingRequests.length === 0) return;
     const queued = waitingRequests.splice(0, waitingRequests.length);
     lastActivity = Date.now();
     for (const item of queued) {
-      if (!clients.has(item.client)) continue;
-      dispatchToExtension(item.client, item.clientRequestId, item.command, item.options);
+      if (item.local) {
+        if (item.aborted) continue;
+        item.onDispatched?.();
+        dispatchWithResponder(item.respond, item.command, item.options);
+      } else if (clients.has(item.client)) {
+        dispatchToExtension(item.client, item.clientRequestId, item.command, item.options);
+      }
     }
   };
-
-  const failWaitingRequests = () => {
+  const failWaitingRequests = (message = EXTENSION_OFFLINE_ERROR) => {
     graceExpired = true;
     graceTimer = null;
     if (waitingRequests.length === 0) return;
     lastActivity = Date.now();
     const queued = waitingRequests.splice(0, waitingRequests.length);
     for (const item of queued) {
-      respondToCli(item.client, item.clientRequestId, {
-        ok: false,
-        error: EXTENSION_OFFLINE_ERROR,
-        extensionOnline: false
-      });
+      if (item.local) {
+        if (item.aborted) continue;
+        item.onDispatched?.();
+        item.respond({ ok: false, error: message, extensionOnline: false });
+      } else {
+        respondToCli(item.client, item.clientRequestId, {
+          ok: false,
+          error: message,
+          extensionOnline: false
+        });
+      }
     }
   };
-
+  const executeLocal = (command, options, { signal } = {}) => {
+    lastActivity = Date.now();
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+    }
+    if (command === "status" && !options?.wait) {
+      return Promise.resolve(daemonStatus(command, extensions.size > 0));
+    }
+    if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
+      return Promise.reject(createRemoteError("\u672A\u77E5\u547D\u4EE4"));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let waitingEntry = null;
+      const cleanupAbort = () => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+      };
+      const finish = (payload) => {
+        if (settled) return;
+        settled = true;
+        cleanupAbort();
+        if (payload.ok) {
+          resolve(payload.result);
+        } else {
+          reject(createRemoteError(String(payload.error || "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25"), {
+            extensionOnline: payload.extensionOnline
+          }));
+        }
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanupAbort();
+        if (waitingEntry) {
+          waitingEntry.aborted = true;
+          const idx = waitingRequests.indexOf(waitingEntry);
+          if (idx >= 0) waitingRequests.splice(idx, 1);
+        }
+        reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+      };
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      if (extensions.size === 0) {
+        const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
+        if (remainingGraceMs > 0) {
+          waitingEntry = {
+            local: true,
+            aborted: false,
+            command,
+            options,
+            respond: finish,
+            onDispatched: () => {
+              waitingEntry = null;
+            }
+          };
+          waitingRequests.push(waitingEntry);
+          if (!graceTimer) {
+            graceTimer = setTimeout(() => failWaitingRequests(EXTENSION_OFFLINE_ERROR), remainingGraceMs);
+          }
+          server.emit("waiting-for-extension", command);
+          return;
+        }
+        graceExpired = true;
+        finish({ ok: false, error: EXTENSION_OFFLINE_ERROR, extensionOnline: false });
+        return;
+      }
+      dispatchWithResponder(finish, command, options);
+    });
+  };
   server.on("upgrade", (request, socket, head) => {
     const role = selectRole(request, socket, token);
     if (!role) {
@@ -756,7 +790,7 @@ export async function startDaemon({
       socket.destroy();
       return;
     }
-    const accept = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    const accept = createHash2("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
     socket.write([
       "HTTP/1.1 101 Switching Protocols",
       "Upgrade: websocket",
@@ -766,40 +800,45 @@ export async function startDaemon({
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
-
     if (role.role === "extension") {
       const session = {
         peer,
         authenticated: false,
-        rawToPublic: new Map(),
-        pending: new Map()
+        authenticating: false,
+        closed: false,
+        rawToPublic:  new Map(),
+        pending:  new Map()
       };
       const handshakeTimer = setTimeout(() => {
-        if (!session.authenticated) peer.close();
+        if (!session.authenticated) {
+          lastHandshakeFailure = { reason: "timeout", at: Date.now() };
+          onHandshakeFailure?.(lastHandshakeFailure);
+          peer.close();
+        }
       }, EXTENSION_HANDSHAKE_TIMEOUT_MS);
       handshakeTimer.unref?.();
-
-      peer.onMessage = (message) => {
-        if (!session.authenticated) {
-          if (
-            message?.type !== "hello" ||
-            message.role !== "extension" ||
-            typeof message.nonce !== "string" ||
-            message.nonce.length < 16 ||
-            typeof message.clientProof !== "string"
-          ) {
+      const verifyHello = async (message) => {
+        try {
+          const currentAgentToken = String(await effectiveResolveAgentToken() || "").trim();
+          if (session.closed) return;
+          if (!currentAgentToken) {
+            lastHandshakeFailure = { reason: "missing-token", at: Date.now() };
+            onHandshakeFailure?.(lastHandshakeFailure);
             clearTimeout(handshakeTimer);
             peer.close();
             return;
           }
-          const expectedProof = computeAgentClientProof(agentToken, message.nonce);
+          const expectedProof = computeAgentClientProof(currentAgentToken, message.nonce);
           if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
+            lastHandshakeFailure = { reason: "token-mismatch", at: Date.now() };
+            onHandshakeFailure?.(lastHandshakeFailure);
             clearTimeout(handshakeTimer);
             peer.close();
             return;
           }
           clearTimeout(handshakeTimer);
           session.authenticated = true;
+          lastHandshakeFailure = null;
           hasSeenExtension = true;
           graceExpired = true;
           if (graceTimer) {
@@ -809,10 +848,29 @@ export async function startDaemon({
           peer.sendJSON({
             type: "hello-ack",
             nonce: message.nonce,
-            hmac: computeAgentServerAck(agentToken, message.nonce)
+            hmac: computeAgentServerAck(currentAgentToken, message.nonce)
           });
           extensions.add(session);
           flushWaitingRequests();
+        } catch {
+          lastHandshakeFailure = { reason: "token-resolve-error", at: Date.now() };
+          onHandshakeFailure?.(lastHandshakeFailure);
+          clearTimeout(handshakeTimer);
+          peer.close();
+        }
+      };
+      peer.onMessage = (message) => {
+        if (!session.authenticated) {
+          if (session.authenticating) return;
+          if (message?.type !== "hello" || message.role !== "extension" || typeof message.nonce !== "string" || message.nonce.length < 16 || typeof message.clientProof !== "string") {
+            lastHandshakeFailure = { reason: "invalid-hello", at: Date.now() };
+            onHandshakeFailure?.(lastHandshakeFailure);
+            clearTimeout(handshakeTimer);
+            peer.close();
+            return;
+          }
+          session.authenticating = true;
+          void verifyHello(message);
           return;
         }
         if (message?.type !== "response" || typeof message.id !== "string") return;
@@ -824,10 +882,11 @@ export async function startDaemon({
         if (message.ok) {
           pending.resolve(message.result || {});
         } else {
-          pending.reject(new Error(String(message.error || "扩展执行桥接命令失败")));
+          pending.reject(new Error(String(message.error || "\u6269\u5C55\u6267\u884C\u6865\u63A5\u547D\u4EE4\u5931\u8D25")));
         }
       };
       peer.onClose = () => {
+        session.closed = true;
         clearTimeout(handshakeTimer);
         if (!extensions.has(session)) return;
         extensions.delete(session);
@@ -839,7 +898,7 @@ export async function startDaemon({
         for (const [requestId, pending] of session.pending) {
           if (pending.timer) clearTimeout(pending.timer);
           session.pending.delete(requestId);
-          const error = new Error("扩展连接已断开");
+          const error = new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00");
           error.extensionDisconnected = true;
           pending.reject(error);
         }
@@ -848,7 +907,6 @@ export async function startDaemon({
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
       return;
     }
-
     clients.add(peer);
     peer.onClose = () => {
       clients.delete(peer);
@@ -862,21 +920,22 @@ export async function startDaemon({
         respondToCli(peer, message.id, { ok: true, result: daemonStatus(command, extensions.size > 0) });
         return;
       }
-      if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) {
-        respondToCli(peer, message.id, { ok: false, error: "未知命令" });
+      if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
+        respondToCli(peer, message.id, { ok: false, error: "\u672A\u77E5\u547D\u4EE4" });
         return;
       }
       if (extensions.size === 0) {
         const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
         if (remainingGraceMs > 0) {
           waitingRequests.push({
+            local: false,
             client: peer,
             clientRequestId: message.id,
             command,
             options: message.options
           });
           if (!graceTimer) {
-            graceTimer = setTimeout(failWaitingRequests, remainingGraceMs);
+            graceTimer = setTimeout(() => failWaitingRequests(EXTENSION_OFFLINE_ERROR), remainingGraceMs);
           }
           server.emit("waiting-for-extension", command);
           return;
@@ -893,126 +952,93 @@ export async function startDaemon({
     };
     if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
   });
-
   const heartbeat = setInterval(() => {
     for (const session of extensions) session.peer.ping();
-  }, 20000);
-  const idleCheckMs = Number.isFinite(idleMs) && idleMs > 0
-    ? Math.max(50, Math.min(1000, Math.floor(idleMs / 2)))
-    : 1000;
-  const idleTimer = setInterval(() => {
-    if (activeRequests > 0 || waitingRequests.length > 0 || Date.now() - lastActivity < idleMs) return;
-    clearInterval(heartbeat);
-    clearInterval(idleTimer);
-    if (graceTimer) {
-      clearTimeout(graceTimer);
-      graceTimer = null;
-    }
-    for (const client of clients) client.close();
-    for (const session of extensions) session.peer.close();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 500).unref();
-  }, idleCheckMs);
+  }, 2e4);
   heartbeat.unref();
-  idleTimer.unref();
-
-  server.on("close", () => {
+  let idleTimer = null;
+  if (exitOnIdle && Number.isFinite(resolvedIdleMs) && resolvedIdleMs > 0) {
+    const idleCheckMs = Math.max(50, Math.min(1e3, Math.floor(resolvedIdleMs / 2)));
+    idleTimer = setInterval(() => {
+      if (activeRequests > 0 || waitingRequests.length > 0 || Date.now() - lastActivity < resolvedIdleMs) return;
+      clearInterval(heartbeat);
+      clearInterval(idleTimer);
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+      for (const client of clients) client.close();
+      for (const session of extensions) session.peer.close();
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 500).unref();
+    }, idleCheckMs);
+    idleTimer.unref();
+  }
+  const cleanupTimersAndPending = () => {
     clearInterval(heartbeat);
-    clearInterval(idleTimer);
+    if (idleTimer) clearInterval(idleTimer);
     if (graceTimer) {
       clearTimeout(graceTimer);
       graceTimer = null;
     }
+    failWaitingRequests("\u672C\u5730 Bridge \u5DF2\u5173\u95ED");
     for (const session of extensions) {
-      for (const pending of session.pending.values()) {
+      for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
+        session.pending.delete(requestId);
+        pending.reject(new Error("\u672C\u5730 Bridge \u5DF2\u5173\u95ED"));
       }
       session.pending.clear();
     }
-  });
-
+  };
+  server.on("close", cleanupTimersAndPending);
+  const close = () => {
+    if (closingPromise) return closingPromise;
+    closingPromise = new Promise((resolve) => {
+      cleanupTimersAndPending();
+      for (const client of clients) client.close();
+      for (const session of extensions) session.peer.close();
+      if (!server.listening) {
+        resolve();
+        return;
+      }
+      server.close(() => resolve());
+    });
+    return closingPromise;
+  };
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, HOST, resolve);
   });
-  return server;
+  return {
+    server,
+    executeLocal,
+    getDiagnostics: () => ({
+      extensionCount: extensions.size,
+      lastHandshakeFailure
+    }),
+    close
+  };
+}
+async function startDaemon(options = {}) {
+  const handle = await createDaemon({ ...options, exitOnIdle: true });
+  return handle.server;
 }
 
-function commandTimeout(command, options, { initialProbe = false } = {}) {
-  if (command === "status" && !options?.wait) return initialProbe ? 1000 : 8000;
-  return 0;
-}
-
-async function waitForDaemon(command, port, options) {
-  let lastError;
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    try {
-      return await requestDaemon(command, { port, options, timeoutMs: commandTimeout(command, options) });
-    } catch (error) {
-      if (error.remote) throw error;
-      lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-  throw lastError || new Error("本地 Bridge 启动失败");
-}
-
-async function runCommand(command, options, { port = configuredPort() } = {}) {
-  ensureToken(port);
-  try {
-    return await requestDaemon(command, {
-      port,
-      options,
-      timeoutMs: commandTimeout(command, options, { initialProbe: true })
-    });
-  } catch (error) {
-    if (error.remote) throw error;
-    const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-      env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(port) }
-    });
-    child.unref();
-    return waitForDaemon(command, port, options);
-  }
-}
-
-export function writeFrameFiles(
-  result,
-  out,
-  { requestedTimes = false ? Object.create(null) : undefined, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}
-) {
-  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
-  const outputDirectory = out ? path.resolve(out) : mkdtempSync(path.join(tmpdir(), "biliscript-frames-"));
-  mkdirSync(outputDirectory, { recursive: true });
-  const batchId = `${Date.now()}-${randomBytes(4).toString("hex")}`;
-  const bvid = String(result.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
-  const written = selected.map((frame, index) => {
-    const bytes = Buffer.from(frame.data, "base64");
-    const filePath = path.join(outputDirectory, `${bvid}-${batchId}-${index + 1}.jpg`);
-    writeFileSync(filePath, bytes, { flag: "wx" });
-    return {
-      path: filePath,
-      anchorTime: frame.anchorTime,
-      targetTime: frame.targetTime,
-      currentTime: frame.currentTime
-    };
-  });
-  return { ...result, frames: written };
-}
-
-export function formatSubtitleClock(seconds, withHours = false) {
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { mkdirSync as mkdirSync2, mkdtempSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import path2 from "node:path";
+function formatSubtitleClock(seconds, withHours = false) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const second = total % 60;
   if (!withHours) {
     return `${Math.floor(total / 60)}:${String(second).padStart(2, "0")}`;
   }
-  const minute = Math.floor((total % 3600) / 60);
+  const minute = Math.floor(total % 3600 / 60);
   return `${Math.floor(total / 3600)}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
 }
-
-export function parseTimestampSeconds(value) {
+function parseTimestampSeconds(value) {
   if (typeof value === "number") {
     return Number.isFinite(value) && value >= 0 ? value : null;
   }
@@ -1035,11 +1061,7 @@ export function parseTimestampSeconds(value) {
   }
   return null;
 }
-
-export function expandFrameTargets(
-  times,
-  { spanSeconds = 0, dedupeToleranceSeconds = FRAME_DEDUPE_TOLERANCE_SECONDS } = {}
-) {
+function expandFrameTargets(times, { spanSeconds = 0, dedupeToleranceSeconds = FRAME_DEDUPE_TOLERANCE_SECONDS } = {}) {
   if (!Array.isArray(times) || times.length === 0) return [];
   const span = Number(spanSeconds);
   if (!Number.isFinite(span) || span < 0) return [];
@@ -1075,7 +1097,6 @@ export function expandFrameTargets(
   }
   return deduped.map(({ anchorTime, targetTime }) => ({ anchorTime, targetTime }));
 }
-
 function sliceUtf8ByBytes(text, maxBytes) {
   if (maxBytes <= 0) return "";
   if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
@@ -1089,7 +1110,6 @@ function sliceUtf8ByBytes(text, maxBytes) {
   }
   return result;
 }
-
 function summarizeOutlinePreview(items, maxChars = 80) {
   const parts = [];
   let length = 0;
@@ -1100,9 +1120,9 @@ function summarizeOutlinePreview(items, maxChars = 80) {
     if (length + sep + content.length > maxChars) {
       const remaining = maxChars - length - sep;
       if (remaining > 1) {
-        parts.push(`${Array.from(content).slice(0, remaining - 1).join("")}…`);
+        parts.push(`${Array.from(content).slice(0, remaining - 1).join("")}\u2026`);
       } else if (parts.length === 0) {
-        parts.push(`${Array.from(content).slice(0, Math.max(1, maxChars - 1)).join("")}…`);
+        parts.push(`${Array.from(content).slice(0, Math.max(1, maxChars - 1)).join("")}\u2026`);
       }
       break;
     }
@@ -1111,7 +1131,6 @@ function summarizeOutlinePreview(items, maxChars = 80) {
   }
   return parts.join(" ");
 }
-
 function normalizeSubtitleItems(items) {
   const validItems = [];
   let minFrom = Number.POSITIVE_INFINITY;
@@ -1128,30 +1147,23 @@ function normalizeSubtitleItems(items) {
   }
   return { validItems, minFrom, maxTo };
 }
-
-export function formatMcpSubtitlePayload(
-  result,
-  requestOptions = {},
-  {
-    maxInlineBytes = MCP_SUBTITLE_INLINE_MAX_BYTES,
-    maxRangeBytes = MCP_SUBTITLE_RANGE_MAX_BYTES,
-    previewSeconds = MCP_SUBTITLE_PREVIEW_SECONDS,
-    previewMaxBytes = MCP_SUBTITLE_PREVIEW_MAX_BYTES,
-    bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS
-  } = {}
-) {
+function formatMcpSubtitlePayload(result, requestOptions = {}, {
+  maxInlineBytes = MCP_SUBTITLE_INLINE_MAX_BYTES,
+  maxRangeBytes = MCP_SUBTITLE_RANGE_MAX_BYTES,
+  previewSeconds = MCP_SUBTITLE_PREVIEW_SECONDS,
+  previewMaxBytes = MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+  bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS
+} = {}) {
   const subtitle = result?.subtitle;
   if (!subtitle || !Array.isArray(subtitle.items)) return result;
-
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
   const withHours = maxTo >= 3600;
   const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
   const fullText = lines.join("\n");
   const fullBytes = Buffer.byteLength(fullText, "utf8");
-  const hasRange = requestOptions?.from !== undefined || requestOptions?.to !== undefined;
+  const hasRange = requestOptions?.from !== void 0 || requestOptions?.to !== void 0;
   const { items: _items, ...subtitleMeta } = subtitle;
-
-  if ((!hasRange && fullBytes <= maxInlineBytes) || (hasRange && fullBytes <= maxRangeBytes)) {
+  if (!hasRange && fullBytes <= maxInlineBytes || hasRange && fullBytes <= maxRangeBytes) {
     return {
       ...result,
       subtitle: {
@@ -1164,7 +1176,6 @@ export function formatMcpSubtitlePayload(
       }
     };
   }
-
   if (hasRange) {
     const selectedLines = [];
     const selectedItems = [];
@@ -1189,9 +1200,7 @@ export function formatMcpSubtitlePayload(
       usedBytes += sepBytes + lineBytes;
     }
     const sliceFrom = selectedItems.length ? selectedItems[0].from : null;
-    const sliceTo = selectedItems.length
-      ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
-      : null;
+    const sliceTo = selectedItems.length ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0) : null;
     const nextFrom = nextIndex < validItems.length ? validItems[nextIndex].from : null;
     return {
       ...result,
@@ -1205,34 +1214,25 @@ export function formatMcpSubtitlePayload(
         to: sliceTo,
         truncated: true,
         nextFrom,
-        hint: nextFrom !== null
-          ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请调用 biliscript_subtitles 并传入 from=${nextFrom} 继续读取剩余内容。`
-          : "当前区间字幕超过 48 KiB，已截断输出。"
+        hint: nextFrom !== null ? `\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u5728\u5B8C\u6574\u5B57\u5E55\u884C\u8FB9\u754C\u622A\u65AD\u3002\u8BF7\u8C03\u7528 biliscript_subtitles \u5E76\u4F20\u5165 from=${nextFrom} \u7EE7\u7EED\u8BFB\u53D6\u5269\u4F59\u5185\u5BB9\u3002` : "\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u622A\u65AD\u8F93\u51FA\u3002"
       }
     };
   }
-
   const rawChapters = Array.isArray(result?.chapters) ? result.chapters : [];
   let outlineSource = "buckets";
   let outline = [];
   if (rawChapters.length >= 2) {
     outlineSource = "chapters";
-    const sortedChapters = rawChapters
-      .map((chapter) => ({
-        title: String(chapter?.title || "").trim(),
-        from: Math.max(0, Number(chapter?.from) || 0),
-        to: Number(chapter?.to)
-      }))
-      .sort((left, right) => left.from - right.from);
+    const sortedChapters = rawChapters.map((chapter) => ({
+      title: String(chapter?.title || "").trim(),
+      from: Math.max(0, Number(chapter?.from) || 0),
+      to: Number(chapter?.to)
+    })).sort((left, right) => left.from - right.from);
     outline = sortedChapters.map((chapter, index) => {
       const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
       const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
       const isLast = index === sortedChapters.length - 1;
-      const chapterItems = validItems.filter((item) => (
-        isLast
-          ? item.from >= chapter.from && item.from <= chapterTo
-          : item.from >= chapter.from && item.from < chapterTo
-      ));
+      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < chapterTo);
       return {
         title: chapter.title,
         from: chapter.from,
@@ -1242,7 +1242,7 @@ export function formatMcpSubtitlePayload(
       };
     });
   } else {
-    const buckets = new Map();
+    const buckets =  new Map();
     const upperBound = Math.max(maxTo, Number(result?.video?.duration) || 0);
     for (const item of validItems) {
       const bucketIdx = Math.floor(Math.max(0, item.from) / bucketSeconds);
@@ -1255,21 +1255,18 @@ export function formatMcpSubtitlePayload(
       if (item.to > entry.maxEnd) entry.maxEnd = item.to;
       if (item.from > entry.maxEnd) entry.maxEnd = item.from;
     }
-    outline = Array.from(buckets.entries())
-      .sort((left, right) => left[0] - right[0])
-      .map(([bucketIdx, entry]) => {
-        const bucketFrom = bucketIdx * bucketSeconds;
-        const candidateTo = Math.min(upperBound, (bucketIdx + 1) * bucketSeconds);
-        const bucketTo = candidateTo >= bucketFrom ? candidateTo : entry.maxEnd;
-        return {
-          from: bucketFrom,
-          to: bucketTo,
-          count: entry.items.length,
-          preview: summarizeOutlinePreview(entry.items)
-        };
-      });
+    outline = Array.from(buckets.entries()).sort((left, right) => left[0] - right[0]).map(([bucketIdx, entry]) => {
+      const bucketFrom = bucketIdx * bucketSeconds;
+      const candidateTo = Math.min(upperBound, (bucketIdx + 1) * bucketSeconds);
+      const bucketTo = candidateTo >= bucketFrom ? candidateTo : entry.maxEnd;
+      return {
+        from: bucketFrom,
+        to: bucketTo,
+        count: entry.items.length,
+        preview: summarizeOutlinePreview(entry.items)
+      };
+    });
   }
-
   const previewCutoff = minFrom > previewSeconds ? minFrom + previewSeconds : previewSeconds;
   const previewLines = [];
   let previewBytes = 0;
@@ -1287,7 +1284,6 @@ export function formatMcpSubtitlePayload(
     previewLines.push(line);
     previewBytes += sepBytes + lineBytes;
   }
-
   return {
     ...result,
     subtitle: {
@@ -1300,29 +1296,25 @@ export function formatMcpSubtitlePayload(
       outlineSource,
       outline,
       previewText: previewLines.join("\n"),
-      hint: "字幕全文超过 24 KiB，已切换纯内存导览模式。请结合 outline 与 previewText 选定目标时间段，调用 biliscript_subtitles(from, to) 分段精读。"
+      hint: "\u5B57\u5E55\u5168\u6587\u8D85\u8FC7 24 KiB\uFF0C\u5DF2\u5207\u6362\u7EAF\u5185\u5B58\u5BFC\u89C8\u6A21\u5F0F\u3002\u8BF7\u7ED3\u5408 outline \u4E0E previewText \u9009\u5B9A\u76EE\u6807\u65F6\u95F4\u6BB5\uFF0C\u8C03\u7528 biliscript_subtitles(from, to) \u5206\u6BB5\u7CBE\u8BFB\u3002"
     }
   };
 }
-
 function validateFrameData(frame, index) {
   const data = String(frame?.data || "");
   const bytes = Buffer.from(data, "base64");
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    throw new Error(`第 ${index + 1} 张截图不是有效 JPEG 数据`);
+  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) {
+    throw new Error(`\u7B2C ${index + 1} \u5F20\u622A\u56FE\u4E0D\u662F\u6709\u6548 JPEG \u6570\u636E`);
   }
   const targetTime = Number(frame.targetTime);
   const currentTime = Number(frame.currentTime);
   if (!Number.isFinite(targetTime) || !Number.isFinite(currentTime) || currentTime < 0) {
-    throw new Error(`第 ${index + 1} 张截图缺少有效时间信息`);
+    throw new Error(`\u7B2C ${index + 1} \u5F20\u622A\u56FE\u7F3A\u5C11\u6709\u6548\u65F6\u95F4\u4FE1\u606F`);
   }
   const rawAnchor = frame.anchorTime;
-  const anchorTime = rawAnchor !== undefined && Number.isFinite(Number(rawAnchor))
-    ? Number(rawAnchor)
-    : targetTime;
-  return { data, anchorTime, targetTime, currentTime };
+  const anchorTime = rawAnchor !== void 0 && Number.isFinite(Number(rawAnchor)) ? Number(rawAnchor) : targetTime;
+  return { data, bytes, anchorTime, targetTime, currentTime };
 }
-
 function selectClosestFrame(frames, target) {
   let best = frames[0];
   let bestDiff = Math.abs(best.currentTime - target);
@@ -1331,7 +1323,7 @@ function selectClosestFrame(frames, target) {
     const candidate = frames[index];
     const diff = Math.abs(candidate.currentTime - target);
     const targetDiff = Math.abs(candidate.targetTime - target);
-    if (diff < bestDiff || (diff === bestDiff && targetDiff < bestTargetDiff)) {
+    if (diff < bestDiff || diff === bestDiff && targetDiff < bestTargetDiff) {
       best = candidate;
       bestDiff = diff;
       bestTargetDiff = targetDiff;
@@ -1339,34 +1331,9 @@ function selectClosestFrame(frames, target) {
   }
   return { ...best, anchorTime: target };
 }
-
-function isLegacyMultiPointResponse(frames, requestedTimes, spanSeconds) {
-  if (!Array.isArray(requestedTimes) || requestedTimes.length <= 1) return false;
-  if (frames.some((frame) => typeof frame?.anchorTime === "number" && Number.isFinite(frame.anchorTime))) {
-    return false;
-  }
-  const targetTolerance = Math.max(spanSeconds, 0.5);
-  const currentTolerance = Math.max(spanSeconds + 0.5, 2.5);
-  const hasUncoveredPoint = requestedTimes.slice(1).some((target) => !frames.some((frame) => (
-    Math.abs(Number(frame?.targetTime) - target) <= targetTolerance
-    || Math.abs(Number(frame?.currentTime) - target) <= currentTolerance
-  )));
-  if (hasUncoveredPoint) return true;
-  if (spanSeconds === 0 && frames.length > requestedTimes.length) {
-    const first = requestedTimes[0];
-    if (frames.every((frame) => Math.abs(Number(frame?.targetTime) - first) <= 2.5)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function normalizeCapturedFrames(
-  result,
-  { requestedTimes = false ? Object.create(null) : undefined, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}
-) {
+function normalizeCapturedFrames(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}) {
   const rawFrames = Array.isArray(result?.frames) ? result.frames : [];
-  if (!rawFrames.length) throw new Error("扩展未返回可用视频帧");
+  if (!rawFrames.length) throw new Error("\u6269\u5C55\u672A\u8FD4\u56DE\u53EF\u7528\u89C6\u9891\u5E27");
   const validated = rawFrames.map((frame, index) => validateFrameData(frame, index));
   let selected = validated;
   if (Array.isArray(requestedTimes) && requestedTimes.length === 1 && spanSeconds === 0 && validated.length > 1) {
@@ -1379,17 +1346,160 @@ function normalizeCapturedFrames(
   }
   return selected.slice(0, maxFrames);
 }
+function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}) {
+  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-frames-"));
+  mkdirSync2(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes4(4).toString("hex")}`;
+  const bvid = String(result.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
+  const written = selected.map((frame, index) => {
+    const filePath = path2.join(outputDirectory, `${bvid}-${batchId}-${index + 1}.jpg`);
+    writeFileSync2(filePath, frame.bytes, { flag: "wx" });
+    return {
+      path: filePath,
+      anchorTime: frame.anchorTime,
+      targetTime: frame.targetTime,
+      currentTime: frame.currentTime
+    };
+  });
+  return { ...result, frames: written };
+}
+function extractFramePayload(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}) {
+  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const metadata = {
+    ...result?.site ? { site: result.site } : {},
+    bvid: result?.bvid,
+    cid: result?.cid,
+    frames: selected.map((frame, index) => ({
+      index: index + 1,
+      anchorTime: frame.anchorTime,
+      targetTime: frame.targetTime,
+      currentTime: frame.currentTime
+    }))
+  };
+  return { metadata, frames: selected };
+}
+function formatMcpFrameContent(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}) {
+  const { metadata, frames } = extractFramePayload(result, { requestedTimes, spanSeconds, maxFrames });
+  return [
+    { type: "text", text: JSON.stringify(metadata) },
+    ...frames.map((frame) => ({
+      type: "image",
+      data: frame.data,
+      mimeType: "image/jpeg"
+    }))
+  ];
+}
+function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_INLINE_MAX_BYTES } = {}) {
+  const subtitle = result?.subtitle;
+  if (!subtitle || !Array.isArray(subtitle.items)) return result;
+  const itemsBytes = Buffer.byteLength(JSON.stringify(subtitle.items), "utf8");
+  if (!out && itemsBytes <= maxInlineBytes) return result;
+  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
+  const withHours = maxTo >= 3600;
+  const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+  const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-subtitles-"));
+  mkdirSync2(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes4(4).toString("hex")}`;
+  const bvid = String(result?.video?.bvid || result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
+  const page = Number(result?.video?.page);
+  const pagePart = Number.isInteger(page) && page > 0 ? `-p${page}` : "";
+  const filePath = path2.join(outputDirectory, `${bvid}${pagePart}-${batchId}.txt`);
+  writeFileSync2(filePath, lines.length ? `${lines.join("\n")}
+` : "", { encoding: "utf8", flag: "wx" });
+  const { items: _items, ...subtitleMeta } = subtitle;
+  return {
+    ...result,
+    subtitle: {
+      ...subtitleMeta,
+      path: filePath,
+      count: lines.length,
+      from: validItems.length ? minFrom : null,
+      to: validItems.length ? maxTo : null
+    }
+  };
+}
 
-async function executeFrameRequest(
-  executeDaemon,
-  { target = {}, daemonOptions, requestedTimes, spanSeconds = 0, maxFrames }
-) {
+async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0 } = {}) {
+  const token = ensureToken(port);
+  const peer = await connectWebSocket({
+    port,
+    protocol: `${CLI_PROTOCOL_PREFIX}${token}`,
+    timeoutMs: timeoutMs > 0 ? Math.min(timeoutMs, 2e3) : 2e3,
+    signal
+  });
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const id = randomBytes5(12).toString("hex");
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      peer.close();
+      reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+    };
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      peer.close();
+      reject(new Error("\u7B49\u5F85\u672C\u5730 Bridge \u54CD\u5E94\u8D85\u65F6"));
+    }, timeoutMs) : null;
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    peer.onMessage = (message) => {
+      if (message?.type !== "response" || message.id !== id) return;
+      if (settled) return;
+      settled = true;
+      cleanup();
+      peer.close();
+      if (message.ok) {
+        resolve(message.result);
+      } else {
+        const error = new Error(String(message.error || "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25"));
+        error.remote = true;
+        if (message.extensionOnline === false) error.extensionOnline = false;
+        reject(error);
+      }
+    };
+    peer.onClose = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("\u672C\u5730 Bridge \u8FDE\u63A5\u5DF2\u65AD\u5F00"));
+    };
+    peer.sendJSON({ type: "request", id, command, ...options ? { options } : {} });
+  });
+}
+function isLegacyMultiPointResponse(frames, requestedTimes, spanSeconds) {
+  if (!Array.isArray(requestedTimes) || requestedTimes.length <= 1) return false;
+  if (frames.some((frame) => typeof frame?.anchorTime === "number" && Number.isFinite(frame.anchorTime))) {
+    return false;
+  }
+  const targetTolerance = Math.max(spanSeconds, 0.5);
+  const currentTolerance = Math.max(spanSeconds + 0.5, 2.5);
+  const hasUncoveredPoint = requestedTimes.slice(1).some((target) => !frames.some((frame) => Math.abs(Number(frame?.targetTime) - target) <= targetTolerance || Math.abs(Number(frame?.currentTime) - target) <= currentTolerance));
+  if (hasUncoveredPoint) return true;
+  if (spanSeconds === 0 && frames.length > requestedTimes.length) {
+    const first = requestedTimes[0];
+    if (frames.every((frame) => Math.abs(Number(frame?.targetTime) - first) <= 2.5)) {
+      return true;
+    }
+  }
+  return false;
+}
+async function executeFrameRequest(executeDaemon, { target = {}, daemonOptions, requestedTimes, spanSeconds = 0, maxFrames }) {
   let result = await executeDaemon("frame", daemonOptions);
-  if (
-    requestedTimes
-    && requestedTimes.length > 1
-    && isLegacyMultiPointResponse(Array.isArray(result?.frames) ? result.frames : [], requestedTimes, spanSeconds)
-  ) {
+  if (requestedTimes && requestedTimes.length > 1 && isLegacyMultiPointResponse(Array.isArray(result?.frames) ? result.frames : [], requestedTimes, spanSeconds)) {
     let firstValidated;
     try {
       firstValidated = (Array.isArray(result?.frames) ? result.frames : []).map((frame, index) => validateFrameData(frame, index));
@@ -1432,55 +1542,27 @@ async function executeFrameRequest(
   return result;
 }
 
-export function formatMcpFrameContent(
-  result,
-  { requestedTimes = false ? Object.create(null) : undefined, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}
-) {
-  const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
-  const metadata = {
-    ...(result?.site ? { site: result.site } : {}),
-    bvid: result?.bvid,
-    cid: result?.cid,
-    frames: selected.map((frame, index) => ({
-      index: index + 1,
-      anchorTime: frame.anchorTime,
-      targetTime: frame.targetTime,
-      currentTime: frame.currentTime
-    }))
-  };
-  return [
-    { type: "text", text: JSON.stringify(metadata) },
-    ...selected.map((frame) => ({
-      type: "image",
-      data: frame.data,
-      mimeType: "image/jpeg"
-    }))
-  ];
-}
-
-class McpParamError extends Error {
+var McpParamError = class extends Error {
   constructor(message) {
     super(message);
     this.code = -32602;
   }
-}
-
-const READ_ONLY_MCP_ANNOTATIONS = {
+};
+var READ_ONLY_MCP_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   openWorldHint: false
 };
-
-export const MCP_TOOLS = [
+var MCP_TOOLS = [
   {
     name: "biliscript_status",
-    description: "检查本机 BiliScript Bridge Daemon 与浏览器扩展的连接状态。",
+    description: "\u68C0\u67E5\u672C\u673A BiliScript Bridge Daemon \u4E0E\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8FDE\u63A5\u72B6\u6001\u3002",
     inputSchema: {
       type: "object",
       properties: {
         wait: {
           type: "boolean",
-          description: "是否在冷启动宽限期内等待扩展重连（默认 false）。"
+          description: "\u662F\u5426\u5728\u51B7\u542F\u52A8\u5BBD\u9650\u671F\u5185\u7B49\u5F85\u6269\u5C55\u91CD\u8FDE\uFF08\u9ED8\u8BA4 false\uFF09\u3002"
         }
       },
       additionalProperties: false
@@ -1489,7 +1571,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_tabs",
-    description: "列出当前已连接浏览器中打开的 B 站与 YouTube 视频标签页（含 tabId、bvid、标题、当前播放进度与字幕就绪状态）。",
+    description: "\u5217\u51FA\u5F53\u524D\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u7684 B \u7AD9\u4E0E YouTube \u89C6\u9891\u6807\u7B7E\u9875\uFF08\u542B tabId\u3001bvid\u3001\u6807\u9898\u3001\u5F53\u524D\u64AD\u653E\u8FDB\u5EA6\u4E0E\u5B57\u5E55\u5C31\u7EEA\u72B6\u6001\uFF09\u3002",
     inputSchema: {
       type: "object",
       properties: {},
@@ -1499,28 +1581,28 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_fetch",
-    description: "单趟获取视频元信息、分 P、章节、字幕与最多 20 条热评。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读。",
+    description: "\u5355\u8D9F\u83B7\u53D6\u89C6\u9891\u5143\u4FE1\u606F\u3001\u5206 P\u3001\u7AE0\u8282\u3001\u5B57\u5E55\u4E0E\u6700\u591A 20 \u6761\u70ED\u8BC4\u3002\u672A\u6307\u5B9A\u533A\u95F4\u4E14\u5B57\u5E55\u4E0D\u8D85\u8FC7 24 KiB \u65F6\u76F4\u51FA\u5168\u6587\uFF1B\u8D85\u957F\u89C6\u9891\u81EA\u52A8\u8FD4\u56DE\u7AE0\u8282\u6216 300 \u79D2\u65F6\u95F4\u6876\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u5F15\u5BFC\u8C03\u7528 biliscript_subtitles \u5206\u6BB5\u7CBE\u8BFB\u3002",
     inputSchema: {
       type: "object",
       properties: {
         video: {
           type: "string",
-          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入）。"
+          description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         tabId: {
           type: "integer",
           minimum: 1,
-          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+          description: "\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875 ID\uFF08\u4E0D\u53EF\u4E0E video \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         from: {
           type: "number",
           minimum: 0,
-          description: "字幕起始秒数（非负）。"
+          description: "\u5B57\u5E55\u8D77\u59CB\u79D2\u6570\uFF08\u975E\u8D1F\uFF09\u3002"
         },
         to: {
           type: "number",
           minimum: 0,
-          description: "字幕结束秒数（非负且不小于 from）。"
+          description: "\u5B57\u5E55\u7ED3\u675F\u79D2\u6570\uFF08\u975E\u8D1F\u4E14\u4E0D\u5C0F\u4E8E from\uFF09\u3002"
         }
       },
       additionalProperties: false
@@ -1529,28 +1611,28 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_subtitles",
-    description: "拉取指定视频或时间区间的字幕。未指定区间时超过 24 KiB 自动返回目录与预览；显式传入 from/to 时单次最多内联 48 KiB，超出时在完整行边界截断并返回 nextFrom 续读游标。",
+    description: "\u62C9\u53D6\u6307\u5B9A\u89C6\u9891\u6216\u65F6\u95F4\u533A\u95F4\u7684\u5B57\u5E55\u3002\u672A\u6307\u5B9A\u533A\u95F4\u65F6\u8D85\u8FC7 24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\u4E0E\u9884\u89C8\uFF1B\u663E\u5F0F\u4F20\u5165 from/to \u65F6\u5355\u6B21\u6700\u591A\u5185\u8054 48 KiB\uFF0C\u8D85\u51FA\u65F6\u5728\u5B8C\u6574\u884C\u8FB9\u754C\u622A\u65AD\u5E76\u8FD4\u56DE nextFrom \u7EED\u8BFB\u6E38\u6807\u3002",
     inputSchema: {
       type: "object",
       properties: {
         video: {
           type: "string",
-          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入）。"
+          description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         tabId: {
           type: "integer",
           minimum: 1,
-          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+          description: "\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875 ID\uFF08\u4E0D\u53EF\u4E0E video \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         from: {
           type: "number",
           minimum: 0,
-          description: "字幕起始秒数（非负）。"
+          description: "\u5B57\u5E55\u8D77\u59CB\u79D2\u6570\uFF08\u975E\u8D1F\uFF09\u3002"
         },
         to: {
           type: "number",
           minimum: 0,
-          description: "字幕结束秒数（非负且不小于 from）。"
+          description: "\u5B57\u5E55\u7ED3\u675F\u79D2\u6570\uFF08\u975E\u8D1F\u4E14\u4E0D\u5C0F\u4E8E from\uFF09\u3002"
         }
       },
       additionalProperties: false
@@ -1559,18 +1641,18 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_comments",
-    description: "单独拉取指定视频或当前活动视频标签页的热门评论与高赞楼中楼（最多 20 条）。",
+    description: "\u5355\u72EC\u62C9\u53D6\u6307\u5B9A\u89C6\u9891\u6216\u5F53\u524D\u6D3B\u52A8\u89C6\u9891\u6807\u7B7E\u9875\u7684\u70ED\u95E8\u8BC4\u8BBA\u4E0E\u9AD8\u8D5E\u697C\u4E2D\u697C\uFF08\u6700\u591A 20 \u6761\uFF09\u3002",
     inputSchema: {
       type: "object",
       properties: {
         video: {
           type: "string",
-          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入）。"
+          description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         tabId: {
           type: "integer",
           minimum: 1,
-          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+          description: "\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875 ID\uFF08\u4E0D\u53EF\u4E0E video \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         }
       },
       additionalProperties: false
@@ -1579,18 +1661,18 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_frame",
-    description: "截取视频关键帧并返回原生 JPEG 图片与时间戳元数据。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 6 帧。",
+    description: "\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\u5E76\u8FD4\u56DE\u539F\u751F JPEG \u56FE\u7247\u4E0E\u65F6\u95F4\u6233\u5143\u6570\u636E\u3002\u7701\u7565 times/time \u65F6\u622A\u53D6\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u5F53\u524D\u64AD\u653E\u5E27\uFF1B\u4F20\u5165 times/time \u65F6\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u7CBE\u786E\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A\u8FD4\u56DE 6 \u5E27\u3002",
     inputSchema: {
       type: "object",
       properties: {
         video: {
           type: "string",
-          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入）。"
+          description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         tabId: {
           type: "integer",
           minimum: 1,
-          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+          description: "\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875 ID\uFF08\u4E0D\u53EF\u4E0E video \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         times: {
           type: "array",
@@ -1602,21 +1684,21 @@ export const MCP_TOOLS = [
               { type: "string" }
             ]
           },
-          description: "1 至 6 个目标时间点（非负秒数或 mm:ss / hh:mm:ss 字符串，不可与 time 同时传入）。"
+          description: "1 \u81F3 6 \u4E2A\u76EE\u6807\u65F6\u95F4\u70B9\uFF08\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss \u5B57\u7B26\u4E32\uFF0C\u4E0D\u53EF\u4E0E time \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         time: {
           oneOf: [
             { type: "number", minimum: 0 },
             { type: "string" }
           ],
-          description: "单个目标时间点的兼容别名（非负秒数或 mm:ss / hh:mm:ss 字符串，不可与 times 同时传入）。"
+          description: "\u5355\u4E2A\u76EE\u6807\u65F6\u95F4\u70B9\u7684\u517C\u5BB9\u522B\u540D\uFF08\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss \u5B57\u7B26\u4E32\uFF0C\u4E0D\u53EF\u4E0E times \u540C\u65F6\u4F20\u5165\uFF09\u3002"
         },
         spanSeconds: {
           type: "number",
           minimum: 0,
           maximum: MAX_FRAME_SPAN_SECONDS,
           default: 0,
-          description: "可选邻域跨度（0..8 秒，默认 0 每点截 1 帧；大于 0 时展开 [t-span, t, t+span]，去重后总帧数不得超过 6）。"
+          description: "\u53EF\u9009\u90BB\u57DF\u8DE8\u5EA6\uFF080..8 \u79D2\uFF0C\u9ED8\u8BA4 0 \u6BCF\u70B9\u622A 1 \u5E27\uFF1B\u5927\u4E8E 0 \u65F6\u5C55\u5F00 [t-span, t, t+span]\uFF0C\u53BB\u91CD\u540E\u603B\u5E27\u6570\u4E0D\u5F97\u8D85\u8FC7 6\uFF09\u3002"
         }
       },
       additionalProperties: false
@@ -1624,173 +1706,156 @@ export const MCP_TOOLS = [
     annotations: READ_ONLY_MCP_ANNOTATIONS
   }
 ];
-
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-
 function assertAllowedKeys(obj, allowedKeys, context) {
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
-      throw new McpParamError(`${context} 不支持未知参数：${key}`);
+      throw new McpParamError(`${context} \u4E0D\u652F\u6301\u672A\u77E5\u53C2\u6570\uFF1A${key}`);
     }
   }
 }
-
 function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
   const options = {};
-  if (args.video !== undefined) {
+  if (args.video !== void 0) {
     if (typeof args.video !== "string" || !args.video.trim()) {
-      throw new McpParamError("video 必须是非空字符串");
+      throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
     }
     options.bvid = args.video.trim();
   }
-  if (args.tabId !== undefined) {
+  if (args.tabId !== void 0) {
     if (typeof args.tabId !== "number" || !Number.isInteger(args.tabId) || args.tabId <= 0) {
-      throw new McpParamError("tabId 必须是正整数");
+      throw new McpParamError("tabId \u5FC5\u987B\u662F\u6B63\u6574\u6570");
     }
     options.tabId = args.tabId;
   }
-  if (options.bvid !== undefined && options.tabId !== undefined) {
-    throw new McpParamError("video 与 tabId 不能同时传入");
+  if (options.bvid !== void 0 && options.tabId !== void 0) {
+    throw new McpParamError("video \u4E0E tabId \u4E0D\u80FD\u540C\u65F6\u4F20\u5165");
   }
   if (allowRange) {
-    if (args.from !== undefined) {
+    if (args.from !== void 0) {
       if (typeof args.from !== "number" || !Number.isFinite(args.from) || args.from < 0) {
-        throw new McpParamError("from 必须是非负有限数字");
+        throw new McpParamError("from \u5FC5\u987B\u662F\u975E\u8D1F\u6709\u9650\u6570\u5B57");
       }
       options.from = args.from;
     }
-    if (args.to !== undefined) {
+    if (args.to !== void 0) {
       if (typeof args.to !== "number" || !Number.isFinite(args.to) || args.to < 0) {
-        throw new McpParamError("to 必须是非负有限数字");
+        throw new McpParamError("to \u5FC5\u987B\u662F\u975E\u8D1F\u6709\u9650\u6570\u5B57");
       }
       options.to = args.to;
     }
-    if (options.from !== undefined && options.to !== undefined && options.to < options.from) {
-      throw new McpParamError("to 不能小于 from");
+    if (options.from !== void 0 && options.to !== void 0 && options.to < options.from) {
+      throw new McpParamError("to \u4E0D\u80FD\u5C0F\u4E8E from");
     }
   }
   return options;
 }
-
-function parseMcpFrameArgs(args) {
-  assertAllowedKeys(args, new Set(["video", "tabId", "times", "time", "spanSeconds"]), "biliscript_frame");
+function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "MCP" } = {}) {
+  assertAllowedKeys(args,  new Set(["video", "tabId", "times", "time", "spanSeconds"]), "biliscript_frame");
   const target = parseTargetAndRangeArgs(args, { allowRange: false });
-  if (args.times !== undefined && args.time !== undefined) {
-    throw new McpParamError("times 与 time 不能同时传入");
+  if (args.times !== void 0 && args.time !== void 0) {
+    throw new McpParamError("times \u4E0E time \u4E0D\u80FD\u540C\u65F6\u4F20\u5165");
   }
   let spanSeconds = 0;
-  if (args.spanSeconds !== undefined) {
-    if (
-      typeof args.spanSeconds !== "number"
-      || !Number.isFinite(args.spanSeconds)
-      || args.spanSeconds < 0
-      || args.spanSeconds > MAX_FRAME_SPAN_SECONDS
-    ) {
-      throw new McpParamError(`spanSeconds 必须是 0 到 ${MAX_FRAME_SPAN_SECONDS} 之间的有限数字`);
+  if (args.spanSeconds !== void 0) {
+    if (typeof args.spanSeconds !== "number" || !Number.isFinite(args.spanSeconds) || args.spanSeconds < 0 || args.spanSeconds > MAX_FRAME_SPAN_SECONDS) {
+      throw new McpParamError(`spanSeconds \u5FC5\u987B\u662F 0 \u5230 ${MAX_FRAME_SPAN_SECONDS} \u4E4B\u95F4\u7684\u6709\u9650\u6570\u5B57`);
     }
     spanSeconds = args.spanSeconds;
   }
   let requestedTimes;
-  if (args.times !== undefined) {
-    if (!Array.isArray(args.times) || args.times.length < 1 || args.times.length > MAX_MCP_FRAMES) {
-      throw new McpParamError(`times 必须是包含 1 到 ${MAX_MCP_FRAMES} 个时间点的数组`);
+  if (args.times !== void 0) {
+    if (!Array.isArray(args.times) || args.times.length < 1 || args.times.length > maxFrames) {
+      throw new McpParamError(`times \u5FC5\u987B\u662F\u5305\u542B 1 \u5230 ${maxFrames} \u4E2A\u65F6\u95F4\u70B9\u7684\u6570\u7EC4`);
     }
     requestedTimes = args.times.map((item, index) => {
       const parsed = parseTimestampSeconds(item);
       if (parsed === null) {
-        throw new McpParamError(`times[${index}] 不是有效时间（支持非负秒数或 mm:ss / hh:mm:ss）`);
+        throw new McpParamError(`times[${index}] \u4E0D\u662F\u6709\u6548\u65F6\u95F4\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09`);
       }
       return parsed;
     });
-  } else if (args.time !== undefined) {
+  } else if (args.time !== void 0) {
     const parsed = parseTimestampSeconds(args.time);
     if (parsed === null) {
-      throw new McpParamError("time 不是有效时间（支持非负秒数或 mm:ss / hh:mm:ss）");
+      throw new McpParamError("time \u4E0D\u662F\u6709\u6548\u65F6\u95F4\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09");
     }
     requestedTimes = [parsed];
   } else if (spanSeconds > 0) {
-    throw new McpParamError("指定 spanSeconds 时必须同时提供 times 或 time");
+    throw new McpParamError("\u6307\u5B9A spanSeconds \u65F6\u5FC5\u987B\u540C\u65F6\u63D0\u4F9B times \u6216 time");
   }
-
   if (requestedTimes) {
     const expanded = expandFrameTargets(requestedTimes, { spanSeconds });
-    if (expanded.length > MAX_MCP_FRAMES) {
+    if (expanded.length > maxFrames) {
       throw new McpParamError(
-        `单次 MCP 截帧上限为 ${MAX_MCP_FRAMES} 帧，当前参数展开去重后为 ${expanded.length} 帧，请减少时间点或减小 spanSeconds`
+        `\u5355\u6B21 ${surfaceLabel} \u622A\u5E27\u4E0A\u9650\u4E3A ${maxFrames} \u5E27\uFF0C\u5F53\u524D\u53C2\u6570\u5C55\u5F00\u53BB\u91CD\u540E\u4E3A ${expanded.length} \u5E27\uFF0C\u8BF7\u51CF\u5C11\u65F6\u95F4\u70B9\u6216\u51CF\u5C0F spanSeconds`
       );
     }
   }
-
   const daemonOptions = {
     ...target,
-    ...(requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {})
+    ...requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {}
   };
   return {
     target,
     requestedTimes,
     spanSeconds,
-    daemonOptions: Object.keys(daemonOptions).length > 0 ? daemonOptions : undefined
+    daemonOptions: Object.keys(daemonOptions).length > 0 ? daemonOptions : void 0
   };
 }
-
 async function executeMcpToolCall(name, rawArgs, executeDaemon) {
-  const args = rawArgs === undefined ? {} : rawArgs;
+  const args = rawArgs === void 0 ? {} : rawArgs;
   if (!isPlainObject(args)) {
-    throw new McpParamError("tools/call 的 arguments 必须是 JSON 对象");
+    throw new McpParamError("tools/call \u7684 arguments \u5FC5\u987B\u662F JSON \u5BF9\u8C61");
   }
-
   if (name === "biliscript_status") {
-    assertAllowedKeys(args, new Set(["wait"]), name);
-    if (args.wait !== undefined && typeof args.wait !== "boolean") {
-      throw new McpParamError("wait 必须是布尔值");
+    assertAllowedKeys(args,  new Set(["wait"]), name);
+    if (args.wait !== void 0 && typeof args.wait !== "boolean") {
+      throw new McpParamError("wait \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
     }
-    const options = args.wait ? { wait: true } : undefined;
+    const options = args.wait ? { wait: true } : void 0;
     try {
       const result = await executeDaemon("status", options);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "状态检查失败") }] };
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u72B6\u6001\u68C0\u67E5\u5931\u8D25") }] };
     }
   }
-
   if (name === "biliscript_tabs") {
-    assertAllowedKeys(args, new Set(), name);
+    assertAllowedKeys(args,  new Set(), name);
     try {
-      const result = await executeDaemon("tabs", undefined);
+      const result = await executeDaemon("tabs", void 0);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取标签页失败") }] };
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u6807\u7B7E\u9875\u5931\u8D25") }] };
     }
   }
-
   if (name === "biliscript_fetch" || name === "biliscript_subtitles") {
-    assertAllowedKeys(args, new Set(["video", "tabId", "from", "to"]), name);
+    assertAllowedKeys(args,  new Set(["video", "tabId", "from", "to"]), name);
     const options = parseTargetAndRangeArgs(args, { allowRange: true });
     const daemonCommand = name === "biliscript_fetch" ? "fetch" : "subtitles";
     try {
-      const result = await executeDaemon(daemonCommand, Object.keys(options).length > 0 ? options : undefined);
+      const result = await executeDaemon(daemonCommand, Object.keys(options).length > 0 ? options : void 0);
       const formatted = formatMcpSubtitlePayload(result, options);
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取视频内容失败") }] };
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25") }] };
     }
   }
-
   if (name === "biliscript_comments") {
-    assertAllowedKeys(args, new Set(["video", "tabId"]), name);
+    assertAllowedKeys(args,  new Set(["video", "tabId"]), name);
     const options = parseTargetAndRangeArgs(args, { allowRange: false });
     try {
-      const result = await executeDaemon("comments", Object.keys(options).length > 0 ? options : undefined);
+      const result = await executeDaemon("comments", Object.keys(options).length > 0 ? options : void 0);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取热门评论失败") }] };
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u70ED\u95E8\u8BC4\u8BBA\u5931\u8D25") }] };
     }
   }
-
   if (name === "biliscript_frame") {
-    const parsed = parseMcpFrameArgs(args);
+    const parsed = parseFrameToolArgs(args, { maxFrames: MAX_MCP_FRAMES, surfaceLabel: "MCP" });
     try {
       const result = await executeFrameRequest(executeDaemon, {
         target: parsed.target,
@@ -1805,14 +1870,51 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       });
       return { content };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "截帧失败") }] };
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u622A\u5E27\u5931\u8D25") }] };
     }
   }
-
-  throw new McpParamError(`未知工具：${name}`);
+  throw new McpParamError(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`);
 }
 
-export function startMcpServer({
+var SCRIPT_PATH = fileURLToPath(import.meta.url);
+function commandTimeout(command, options, { initialProbe = false } = {}) {
+  if (command === "status" && !options?.wait) return initialProbe ? 1e3 : 8e3;
+  return 0;
+}
+async function waitForDaemon(command, port, options) {
+  let lastError;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      return await requestDaemon(command, { port, options, timeoutMs: commandTimeout(command, options) });
+    } catch (error) {
+      if (error.remote) throw error;
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  throw lastError || new Error("\u672C\u5730 Bridge \u542F\u52A8\u5931\u8D25");
+}
+async function runCommand(command, options, { port = configuredPort() } = {}) {
+  ensureToken(port);
+  try {
+    return await requestDaemon(command, {
+      port,
+      options,
+      timeoutMs: commandTimeout(command, options, { initialProbe: true })
+    });
+  } catch (error) {
+    if (error.remote) throw error;
+    const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(port) }
+    });
+    child.unref();
+    return waitForDaemon(command, port, options);
+  }
+}
+function startMcpServer({
   input = process.stdin,
   output = process.stdout,
   port = configuredPort(),
@@ -1820,11 +1922,11 @@ export function startMcpServer({
 } = {}) {
   const writeMessage = (payload) => {
     if (output.destroyed || output.writableEnded) return;
-    output.write(`${JSON.stringify(payload)}\n`);
+    output.write(`${JSON.stringify(payload)}
+`);
   };
-
   const handleRequest = async (message) => {
-    const hasId = Object.prototype.hasOwnProperty.call(message, "id") && message.id !== undefined;
+    const hasId = Object.prototype.hasOwnProperty.call(message, "id") && message.id !== void 0;
     if (message.jsonrpc !== "2.0" || typeof message.method !== "string" || !message.method) {
       if (hasId) {
         writeMessage({ jsonrpc: "2.0", id: message.id, error: { code: -32600, message: "Invalid Request" } });
@@ -1833,21 +1935,17 @@ export function startMcpServer({
       }
       return;
     }
-
     if (!hasId) {
       return;
     }
-
     const { id, method, params } = message;
     try {
       if (method === "initialize") {
-        if (params !== undefined && !isPlainObject(params)) {
-          throw new McpParamError("initialize 参数必须是对象");
+        if (params !== void 0 && !isPlainObject(params)) {
+          throw new McpParamError("initialize \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61");
         }
         const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
-        const protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(requested)
-          ? requested
-          : SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+        const protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
         writeMessage({
           jsonrpc: "2.0",
           id,
@@ -1855,31 +1953,27 @@ export function startMcpServer({
             protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "biliscript", version: "1.0.0" },
-            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读；仅需补拉热评时调用 biliscript_comments）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
+            instructions: "\u4F7F\u7528 BiliScript \u8BFB\u53D6\u672C\u673A\u6D4F\u89C8\u5668\u5DF2\u8FDE\u63A5\u6269\u5C55\u4E2D\u7684 B \u7AD9\u4E0E YouTube \u89C6\u9891\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u5B57\u5E55\u3001\u70ED\u8BC4\u548C\u89C6\u9891\u753B\u9762\u3002\u5EFA\u8BAE\u987A\u5E8F\uFF1A1) \u672A\u77E5\u76EE\u6807\u65F6\u5148\u8C03\u7528 biliscript_tabs\uFF1B2) \u7528 biliscript_fetch \u4E00\u6B21\u6027\u83B7\u53D6\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u70ED\u8BC4\u4E0E\u5B57\u5E55\uFF08\u8D85 24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u518D\u6309\u9700\u8C03\u7528 biliscript_subtitles(from, to) \u5206\u6BB5\u7CBE\u8BFB\uFF0C\u5355\u533A\u95F4\u8D85 48 KiB \u6309 nextFrom \u7EED\u8BFB\uFF1B\u4EC5\u9700\u8865\u62C9\u70ED\u8BC4\u65F6\u8C03\u7528 biliscript_comments\uFF09\uFF1B3) \u9700\u6838\u9A8C\u753B\u9762\u65F6\u8C03\u7528 biliscript_frame\uFF0C\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A 6 \u5E27\u3002"
           }
         });
         return;
       }
-
       if (method === "ping") {
         writeMessage({ jsonrpc: "2.0", id, result: {} });
         return;
       }
-
       if (method === "tools/list") {
         writeMessage({ jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } });
         return;
       }
-
       if (method === "tools/call") {
         if (!isPlainObject(params) || typeof params.name !== "string" || !params.name) {
-          throw new McpParamError("tools/call 必须提供字符串类型的 name");
+          throw new McpParamError("tools/call \u5FC5\u987B\u63D0\u4F9B\u5B57\u7B26\u4E32\u7C7B\u578B\u7684 name");
         }
         const result = await executeMcpToolCall(params.name, params.arguments, executeDaemon);
         writeMessage({ jsonrpc: "2.0", id, result });
         return;
       }
-
       writeMessage({
         jsonrpc: "2.0",
         id,
@@ -1894,20 +1988,17 @@ export function startMcpServer({
       });
     }
   };
-
   return new Promise((resolve) => {
     let buffer = "";
     let inputEnded = false;
     let resolved = false;
-    const inFlight = new Set();
-
+    const inFlight =  new Set();
     const maybeFinish = () => {
       if (!resolved && inputEnded && inFlight.size === 0) {
         resolved = true;
         resolve();
       }
     };
-
     const dispatchLine = (rawLine) => {
       const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
       if (!line.trim()) return;
@@ -1928,7 +2019,6 @@ export function startMcpServer({
       });
       inFlight.add(task);
     };
-
     const onData = (chunk) => {
       buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
       while (true) {
@@ -1939,7 +2029,6 @@ export function startMcpServer({
         dispatchLine(line);
       }
     };
-
     const onEnd = () => {
       if (buffer.trim()) {
         const remaining = buffer;
@@ -1949,80 +2038,33 @@ export function startMcpServer({
       inputEnded = true;
       maybeFinish();
     };
-
     if (typeof input.setEncoding === "function") input.setEncoding("utf8");
     input.on("data", onData);
     input.once("end", onEnd);
     input.once("close", onEnd);
   });
 }
-
-export function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_INLINE_MAX_BYTES } = {}) {
-  const subtitle = result?.subtitle;
-  if (!subtitle || !Array.isArray(subtitle.items)) return result;
-  const itemsBytes = Buffer.byteLength(JSON.stringify(subtitle.items), "utf8");
-  if (!out && itemsBytes <= maxInlineBytes) return result;
-
-  const validItems = [];
-  let minFrom = Number.POSITIVE_INFINITY;
-  let maxTo = 0;
-  for (const item of subtitle.items) {
-    const content = String(item?.content ?? "").replace(/[\r\n]+/g, " ").trim();
-    if (!content) continue;
-    const from = Number(item?.from) || 0;
-    const to = Number(item?.to) || from;
-    validItems.push({ from, to, content });
-    if (from < minFrom) minFrom = from;
-    if (to > maxTo) maxTo = to;
-    if (from > maxTo) maxTo = from;
-  }
-
-  const withHours = maxTo >= 3600;
-  const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
-  const outputDirectory = out ? path.resolve(out) : mkdtempSync(path.join(tmpdir(), "biliscript-subtitles-"));
-  mkdirSync(outputDirectory, { recursive: true });
-  const batchId = `${Date.now()}-${randomBytes(4).toString("hex")}`;
-  const bvid = String(result?.video?.bvid || result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
-  const page = Number(result?.video?.page);
-  const pagePart = Number.isInteger(page) && page > 0 ? `-p${page}` : "";
-  const filePath = path.join(outputDirectory, `${bvid}${pagePart}-${batchId}.txt`);
-  writeFileSync(filePath, lines.length ? `${lines.join("\n")}\n` : "", { encoding: "utf8", flag: "wx" });
-
-  const { items: _items, ...subtitleMeta } = subtitle;
-  return {
-    ...result,
-    subtitle: {
-      ...subtitleMeta,
-      path: filePath,
-      count: lines.length,
-      from: validItems.length ? minFrom : null,
-      to: validItems.length ? maxTo : null
-    }
-  };
-}
-
 function parsePortValue(value) {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   return port;
 }
-
-export function parseCliArgs(args) {
+function parseCliArgs(args) {
   const command = args[0];
   if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) return null;
   if (command === "tabs") {
     if (args.length === 1) return { command };
     if (args.length === 3 && args[1] === "--port") {
-      const port = parsePortValue(args[2]);
-      if (port === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-      return { command, port };
+      const port2 = parsePortValue(args[2]);
+      if (port2 === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+      return { command, port: port2 };
     }
     return null;
   }
   if (command === "status") {
     let wait = false;
-    let port;
+    let port2;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--wait") {
@@ -2030,14 +2072,14 @@ export function parseCliArgs(args) {
         wait = true;
       } else if (flag === "--port") {
         const value = args[index + 1];
-        if (!value || value.startsWith("--") || port !== undefined) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        if (!value || value.startsWith("--") || port2 !== void 0) {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
         }
         const parsedPort = parsePortValue(value);
         if (parsedPort === null) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
         }
-        port = parsedPort;
+        port2 = parsedPort;
         index += 1;
       } else {
         return null;
@@ -2045,8 +2087,8 @@ export function parseCliArgs(args) {
     }
     return {
       command,
-      ...(wait ? { options: { wait: true } } : {}),
-      ...(port !== undefined ? { port } : {})
+      ...wait ? { options: { wait: true } } : {},
+      ...port2 !== void 0 ? { port: port2 } : {}
     };
   }
   const options = {};
@@ -2064,18 +2106,18 @@ export function parseCliArgs(args) {
     const value = args[index + 1];
     if (!value || value.startsWith("--")) {
       if (flag === "--port") {
-        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
       }
       return null;
     }
     index += 1;
     if (flag === "--port") {
-      if (port !== undefined) {
-        return { command, error: "--port 不能重复指定" };
+      if (port !== void 0) {
+        return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
       }
       const parsedPort = parsePortValue(value);
       if (parsedPort === null) {
-        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
       }
       port = parsedPort;
     } else if (flag === "--tab") {
@@ -2092,7 +2134,7 @@ export function parseCliArgs(args) {
     } else if (command === "frame" && flag === "--time") {
       const parsedTime = parseTimestampSeconds(value);
       if (parsedTime === null) {
-        return { command, error: `--time 参数无效：${value}（支持非负秒数或 mm:ss / hh:mm:ss）` };
+        return { command, error: `--time \u53C2\u6570\u65E0\u6548\uFF1A${value}\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09` };
       }
       hasTime = true;
       requestedTimes.push(parsedTime);
@@ -2101,7 +2143,7 @@ export function parseCliArgs(args) {
       for (const part of parts) {
         const parsedTime = parseTimestampSeconds(part);
         if (parsedTime === null) {
-          return { command, error: `--times 参数无效：${value}（请使用逗号分隔的非负秒数或 mm:ss / hh:mm:ss）` };
+          return { command, error: `--times \u53C2\u6570\u65E0\u6548\uFF1A${value}\uFF08\u8BF7\u4F7F\u7528\u9017\u53F7\u5206\u9694\u7684\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09` };
         }
         requestedTimes.push(parsedTime);
       }
@@ -2110,7 +2152,7 @@ export function parseCliArgs(args) {
       const trimmedSpan = value.trim();
       const parsedSpan = trimmedSpan ? Number(trimmedSpan) : Number.NaN;
       if (!Number.isFinite(parsedSpan) || parsedSpan < 0 || parsedSpan > MAX_FRAME_SPAN_SECONDS) {
-        return { command, error: `--span 必须是 0 到 ${MAX_FRAME_SPAN_SECONDS} 之间的有限数字` };
+        return { command, error: `--span \u5FC5\u987B\u662F 0 \u5230 ${MAX_FRAME_SPAN_SECONDS} \u4E4B\u95F4\u7684\u6709\u9650\u6570\u5B57` };
       }
       spanSeconds = parsedSpan;
       hasSpan = true;
@@ -2120,23 +2162,23 @@ export function parseCliArgs(args) {
       return null;
     }
   }
-  if (options.bvid !== undefined && options.tabId !== undefined) {
-    return { command, error: "--tab 与 --bvid/--video 不能同时传入" };
+  if (options.bvid !== void 0 && options.tabId !== void 0) {
+    return { command, error: "--tab \u4E0E --bvid/--video \u4E0D\u80FD\u540C\u65F6\u4F20\u5165" };
   }
-  if (options.from !== undefined && options.to !== undefined && options.to < options.from) return null;
+  if (options.from !== void 0 && options.to !== void 0 && options.to < options.from) return null;
   if (command === "frame") {
     if (hasTimes && hasTime) {
-      return { command, error: "--times 与 --time 不能同时传入" };
+      return { command, error: "--times \u4E0E --time \u4E0D\u80FD\u540C\u65F6\u4F20\u5165" };
     }
     if (hasSpan && requestedTimes.length === 0) {
-      return { command, error: "指定 --span 时必须同时提供 --times 或 --time" };
+      return { command, error: "\u6307\u5B9A --span \u65F6\u5FC5\u987B\u540C\u65F6\u63D0\u4F9B --times \u6216 --time" };
     }
     if (requestedTimes.length > 0) {
       const expanded = expandFrameTargets(requestedTimes, { spanSeconds });
       if (expanded.length > MAX_CLI_FRAMES) {
         return {
           command,
-          error: `单次 CLI 截帧上限为 ${MAX_CLI_FRAMES} 帧，当前参数展开去重后为 ${expanded.length} 帧，请减少时间点或减小 --span`
+          error: `\u5355\u6B21 CLI \u622A\u5E27\u4E0A\u9650\u4E3A ${MAX_CLI_FRAMES} \u5E27\uFF0C\u5F53\u524D\u53C2\u6570\u5C55\u5F00\u53BB\u91CD\u540E\u4E3A ${expanded.length} \u5E27\uFF0C\u8BF7\u51CF\u5C11\u65F6\u95F4\u70B9\u6216\u51CF\u5C0F --span`
         };
       }
       options.times = requestedTimes;
@@ -2148,16 +2190,15 @@ export function parseCliArgs(args) {
       options,
       frameRequest: {
         target,
-        requestedTimes: requestedTimes.length > 0 ? requestedTimes : undefined,
+        requestedTimes: requestedTimes.length > 0 ? requestedTimes : void 0,
         spanSeconds
       },
-      ...(out ? { out } : {}),
-      ...(port !== undefined ? { port } : {})
+      ...out ? { out } : {},
+      ...port !== void 0 ? { port } : {}
     };
   }
-  return { command, options, ...(out ? { out } : {}), ...(port !== undefined ? { port } : {}) };
+  return { command, options, ...out ? { out } : {}, ...port !== void 0 ? { port } : {} };
 }
-
 function parseMcpArgs(args) {
   if (args[0] !== "mcp") return null;
   if (args.length === 1) return { port: configuredPort() };
@@ -2168,7 +2209,6 @@ function parseMcpArgs(args) {
   }
   return null;
 }
-
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === "--daemon") {
@@ -2192,7 +2232,7 @@ async function main() {
       return;
     }
     if (!parsedMcp) {
-      console.error(JSON.stringify({ ok: false, error: "用法：node biliscript.mjs mcp [--port <n>]" }));
+      console.error(JSON.stringify({ ok: false, error: "\u7528\u6CD5\uFF1Anode biliscript.mjs mcp [--port <n>]" }));
       process.exitCode = 1;
       return;
     }
@@ -2203,13 +2243,13 @@ async function main() {
   if (!parsed || parsed.error) {
     console.log(JSON.stringify({
       ok: false,
-      ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
+      ...parsed?.command ? { command: parsed.command } : {},
+      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
   }
-  const runOpts = parsed.port !== undefined ? { port: parsed.port } : undefined;
+  const runOpts = parsed.port !== void 0 ? { port: parsed.port } : void 0;
   try {
     let output;
     if (parsed.command === "frame") {
@@ -2251,12 +2291,41 @@ async function main() {
       ok: false,
       command: parsed.command,
       bridgeOnline: error.remote === true,
-      ...(error.remote === true && error.extensionOnline !== false ? {} : { extensionOnline: false }),
+      ...error.remote === true && error.extensionOnline !== false ? {} : { extensionOnline: false },
       error: error.message
     }));
     process.exitCode = 1;
   }
 }
-
-const invokedAsScript = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+var invokedAsScript = process.argv[1] && pathToFileURL(path3.resolve(process.argv[1])).href === import.meta.url;
 if (invokedAsScript) void main();
+export {
+  DEFAULT_FRAME_TIMEOUT_MS,
+  FRAME_DEDUPE_TOLERANCE_SECONDS,
+  MAX_CLI_FRAMES,
+  MAX_FRAME_SPAN_SECONDS,
+  MAX_MCP_FRAMES,
+  MCP_SUBTITLE_BUCKET_SECONDS,
+  MCP_SUBTITLE_INLINE_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_MAX_BYTES,
+  MCP_SUBTITLE_PREVIEW_SECONDS,
+  MCP_SUBTITLE_RANGE_MAX_BYTES,
+  MCP_TOOLS,
+  SUBTITLE_INLINE_MAX_BYTES,
+  agentTokenPath,
+  applySubtitleSpillover,
+  computeAgentClientProof,
+  computeAgentServerAck,
+  connectWebSocket,
+  ensureAgentToken,
+  expandFrameTargets,
+  formatMcpFrameContent,
+  formatMcpSubtitlePayload,
+  formatSubtitleClock,
+  parseCliArgs,
+  parseTimestampSeconds,
+  requestDaemon,
+  startDaemon,
+  startMcpServer,
+  writeFrameFiles
+};

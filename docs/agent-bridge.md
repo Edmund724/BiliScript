@@ -1,35 +1,56 @@
 # 本地 Agent 桥接指南
 
-BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论与多时间点关键帧读取能力，支持 **Skill + CLI**（面向编程 Agent）与 **MCP Server**（面向桌面对话客户端）两种接入方式。扩展与本地 Bridge 之间的数据仅经本机 `127.0.0.1` 传输，不经过任何第三方服务器；后续分析产生的数据传输遵循所用客户端或 Agent 自身的模型与隐私设置。
+BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论与多时间点关键帧读取能力，支持 **DSH 原生插件**（面向 DeepSeek Harness）、**Skill + CLI**（面向其他编程 Agent）与 **MCP Server**（面向桌面对话客户端）三种接入方式。扩展与本地 Bridge 之间的数据仅经本机 `127.0.0.1` 传输，且通过双向 HMAC-SHA256 握手令牌鉴权，不经过任何第三方服务器；后续分析产生的数据传输遵循所用客户端或 Agent 自身的模型与隐私设置。
 
 ## 前置要求
 
 - 已在 Chrome / Edge 120+ 或桌面端 Firefox 153+ 安装 BiliScript 扩展。
-- 宿主机已安装 **Node.js 22.20+**。
+- 宿主机已安装 **Node.js 22.20+**（DSH 原生插件直接复用 DSH 内置运行时，无需额外安装 CLI）。
 - Bridge 必须与浏览器运行在同一宿主机环境中（非容器、非沙箱、非 WSL）；若编程 Agent 运行在隔离沙箱内，需由用户在本机终端执行安装命令。
 
 ## 接入方式选型
 
-| 维度 | 方式 A：编程 Agent（Skill + CLI） | 方式 B：桌面对话客户端（MCP Server） |
-| :--- | :--- | :--- |
-| 适用客户端 | Kimi Code、DeepSeek Harness、Antigravity、Claude Code、Codex 等支持 Skill 与终端工具的编程 Agent | Claude Desktop、Cherry Studio、ChatWise 等支持标准 MCP `stdio` 的桌面对话客户端 |
-| 调用方式 | 按 Skill 工作流执行 `node <skill-dir>/scripts/biliscript.mjs <cmd>` | 在客户端注册 `node <skill-dir>/scripts/biliscript.mjs mcp`（零第三方依赖） |
-| 长字幕处理 | `subtitle.items` 超过 12 KiB 自动落盘 `.txt`，由 Agent 用本地文件工具分段精读 | 纯内存智能分段：≤ 24 KiB 直出全文；超长自动返回章节或 300 秒时间桶目录与开头 180 秒预览，按区间调用 `biliscript_subtitles` 单次最多内联 48 KiB 并返回 `nextFrom` 游标 |
-| 多时间点截帧 | `--times` / `--time` 单次上限 **12 帧**，落盘 JPEG 后调用读图工具查看 | `biliscript_frame` 的 `times` / `time` 单次上限 **6 帧**，直接返回原生 JPEG 图片（零临时文件） |
+| 维度 | 方式 A：DSH 原生插件（`@edmund724/dsh-biliscript`） | 方式 B：编程 Agent（Skill + CLI） | 方式 C：桌面对话客户端（MCP Server） |
+| :--- | :--- | :--- | :--- |
+| 适用客户端 | DeepSeek Harness（Desktop / Web / CLI） | Kimi Code、Claude Code、Codex 等支持 Skill 与终端工具的编程 Agent | Claude Desktop、Cherry Studio、ChatWise 等支持标准 MCP `stdio` 的桌面对话客户端 |
+| 调用方式 | 注册 6 个原生只读工具与 `/biliscript` 技能，内置自适应 Bridge（免装 CLI） | 按 Skill 工作流执行 `node <skill-dir>/scripts/biliscript.mjs <cmd>` | 在客户端注册 `node <skill-dir>/scripts/biliscript.mjs mcp`（零第三方依赖） |
+| 长字幕处理 | 纯内存智能分段（≤ 24 KiB 直出，超长返回目录与 180 秒预览，区间上限 48 KiB + `nextFrom` 游标） | `subtitle.items` 超过 12 KiB 自动落盘 `.txt`，由 Agent 用本地文件工具分段精读 | 同方式 A（纯内存 24 KiB / 48 KiB 分段 + `nextFrom` 游标） |
+| 多时间点截帧 | `biliscript_frame` 默认上限 **6 帧**（可配 1–12 帧），直接返回 DSH 原生图片附件（零临时文件） | `--times` / `--time` 单次上限 **12 帧**，落盘 JPEG 后调用读图工具查看 | `biliscript_frame` 的 `times` / `time` 单次上限 **6 帧**，直接返回原生 JPEG 图片（零临时文件） |
 
 > [!IMPORTANT]
-> **同一客户端请勿同时启用 Skill 与 MCP**：已加载 BiliScript Skill 的编程 Agent 直接使用内置 CLI 即可，无需在同一客户端重复配置 BiliScript MCP Server，以免重复加载工具定义导致上下文冗余或调度冲突。
+> **同一客户端请勿重复启用多种接入方式**：在 DeepSeek Harness 中安装 `@edmund724/dsh-biliscript` 后无需再配置 CLI 或 MCP（插件注册的 `runtime` 级 `/biliscript` 技能会自动覆盖用户目录旧版 `~/.agents/skills/biliscript`）。
 
 ## 启用与安装
 
-### 1. 开启扩展桥接开关
+### 1. 开启扩展桥接开关与握手令牌配对
 
 打开任意 B 站或 YouTube 视频页的文摘面板，进入「设置 → 本地 Agent 连接」，开启开关并点击「去连接」。
 
 - 桥接默认关闭，仅监听与连接 `ws://127.0.0.1:18492`（可在「连接地址」子页测试连通性、修改端口或恢复默认）。
-- 若本机尚未安装 Bridge，连接失败弹出的引导窗提供 **「编程 Agent（Skill）」** 与 **「桌面客户端（MCP）」** 双标签页，可按当前系统与端口一键复制安装指令或 `mcpServers` JSON 配置。
+- **双向握手令牌**：扩展与本地 Bridge 之间强制校验 64 位 hex 令牌。首次启动本地 Bridge 或 DSH 插件时会自动创建 `~/.biliscript/agent-token`（权限 `0600`）；将该令牌粘贴到扩展「设置 → 本地 Agent → 握手令牌」，或反向将扩展中的令牌配置到本机环境变量 `BILISCRIPT_AGENT_TOKEN`（DSH 用户亦可存至 DSH 凭据 `BILISCRIPT_AGENT_TOKEN` / `biliscript:agent-token`）。
+- 若本机尚未安装 Bridge，连接失败弹出的引导窗提供 **「Skill（CLI）」**、**「桌面端（MCP）」** 与 **「DSH 插件」** 三标签页，可按当前系统与端口一键复制安装指令、包名或 `mcpServers` JSON 配置。
 
-### 2. 运行宿主机一键安装脚本
+### 2. 方式 A：DeepSeek Harness 原生插件（无需安装 CLI）
+
+在 DeepSeek Harness 中打开 **插件 → 添加插件**，安装公开 npm 包 `@edmund724/dsh-biliscript`（本地开发时也可直接安装仓库内的 `packages/dsh-plugin` 目录）。
+
+- **自适应进程模型**：插件激活时优先在 DSH 进程内常驻监听 `127.0.0.1:18492`（完整兼容外部 CLI/MCP 接入，卸载时干净释放端口）；若端口已被外部 Bridge Daemon 占用，则自动切换为短连客户端复用已有连接，多客户端共存零端口冲突。
+- **配置项（可选）**：可在 DSH Profile 的 `cordis.patch.yml` 中覆盖以下字段：
+
+  ```yaml
+  - id: biliscript
+    name: '@edmund724/dsh-biliscript'
+    config:
+      port: 18492
+      graceMs: 35000
+      maxFrames: 6
+      frameTimeoutMs: 95000
+      agentTokenPath: ""
+  ```
+
+- 安装启用并完成握手令牌配对后，直接输入 `/biliscript` 或粘贴 B 站 / YouTube 视频链接即可开始分析。
+
+### 3. 方式 B / C：运行宿主机一键安装脚本（Skill + CLI / MCP）
 
 在宿主机终端执行对应系统的命令（两种接入方式均需执行此步骤以准备 `~/.agents/skills/biliscript/scripts/biliscript.mjs` 与本地 Bridge，无需 `npx` 或 `git clone`）：
 
@@ -61,9 +82,9 @@ curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/i
 
 **版本升级**：直接重新运行上方对应系统的一键安装命令即可，脚本会自动覆盖旧版 Skill / CLI、终止旧 Bridge 进程并拉起新版。
 
-### 3. 完成客户端接入
+### 4. 完成方式 B / C 客户端接入
 
-#### 方式 A：编程 Agent（Skill + CLI）
+#### 方式 B：编程 Agent（Skill + CLI）
 
 运行一键安装脚本后，支持 `~/.agents/skills` 目录的编程 Agent 可直接加载技能。如需安装至 Claude Code 等其他 Agent 的全局技能目录，可执行：
 
@@ -73,9 +94,9 @@ pnpm dlx skills add Edmund724/BiliScript -g -y
 
 安装后按 [skills/biliscript/SKILL.md](../skills/biliscript/SKILL.md) 中的说明调用即可。
 
-#### 方式 B：桌面对话客户端（MCP Server）
+#### 方式 C：桌面对话客户端（MCP Server）
 
-完成第 2 步安装后，将终端输出（或扩展引导弹窗「桌面客户端（MCP）」标签页生成）的 `mcpServers` JSON 粘贴到 Claude Desktop、Cherry Studio、ChatWise 等客户端的 MCP 配置文件中，并将路径中的 `<你的用户名>` 替换为本机实际主目录（或直接复用安装脚本输出的绝对路径）：
+完成第 3 步安装后，将终端输出（或扩展引导弹窗「桌面端（MCP）」标签页生成）的 `mcpServers` JSON 粘贴到 Claude Desktop、Cherry Studio、ChatWise 等客户端的 MCP 配置文件中，并将路径中的 `<你的用户名>` 替换为本机实际主目录（或直接复用安装脚本输出的绝对路径）：
 
 - **默认端口（`18492`）示例（macOS，Windows / Linux 替换为对应绝对路径）**
 
