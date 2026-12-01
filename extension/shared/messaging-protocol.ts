@@ -94,6 +94,13 @@ export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles" };
 export type AgentBridgeSubtitlesResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
   | { ok: false; error?: string };
+export type AgentBridgeTranscribeMessage = {
+  type: "agent-bridge-transcribe";
+  force?: boolean;
+};
+export type AgentBridgeTranscribeResponse =
+  | { ok: true; result: AgentBridgeContentSubtitlesResult }
+  | { ok: false; error?: string };
 export type AgentBridgeCommentsMessage = { type: "agent-bridge-comments" };
 export type AgentBridgeCommentsResponse =
   | { ok: true; result: AgentBridgeContentCommentsResult }
@@ -119,6 +126,7 @@ export type ContentScriptMessage =
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
+  | AgentBridgeTranscribeMessage
   | AgentBridgeCommentsMessage
   | AgentBridgeFrameMessage;
 
@@ -1492,6 +1500,7 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse
+  : M extends AgentBridgeTranscribeMessage ? AgentBridgeTranscribeResponse
   : M extends AgentBridgeCommentsMessage ? AgentBridgeCommentsResponse
   : M extends AgentBridgeFrameMessage ? AgentBridgeFrameResponse
   : M extends SubtitleCacheMessage ? SubtitleCacheOpResponse<M["op"]>

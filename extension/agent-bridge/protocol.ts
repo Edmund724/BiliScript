@@ -54,6 +54,7 @@ export interface AgentBridgeRequestOptions {
   bvid?: string;
   from?: number;
   to?: number;
+  force?: boolean;
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
@@ -99,6 +100,7 @@ export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
   bvid: string;
   cid: string;
+  trigger?: "auto" | "manual";
 }
 
 export interface AgentBridgeOffscreenAsrResponse {

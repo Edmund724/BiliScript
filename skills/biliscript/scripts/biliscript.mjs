@@ -32,7 +32,7 @@ var DEFAULT_IDLE_MS = 5 * 60 * 1e3;
 var DEFAULT_EXTENSION_GRACE_MS = 35 * 1e3;
 var EXTENSION_OFFLINE_ERROR = "\u6269\u5C55\u672A\u8FDE\u63A5\uFF0C\u8BF7\u5728\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D";
 var EXTENSION_ORIGIN_PATTERN = /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "comments", "frame"];
+var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"];
 
 function configuredPort() {
   const port = Number(process.env.BILISCRIPT_BRIDGE_PORT || DEFAULT_PORT);
@@ -1723,7 +1723,7 @@ function normalizeBridgeProvenance(result, { command } = {}) {
     site,
     video?.tags
   );
-  const commentsEnabled = command === "subtitles" ? false : hasCommentsFields || command === "fetch" || command === "comments";
+  const commentsEnabled = command === "subtitles" || command === "transcribe" ? false : hasCommentsFields || command === "fetch" || command === "comments";
   const commentsStatus = normalizeBridgeCommentsStatus(
     existing.commentsStatus ?? result?.commentsStatus,
     {
@@ -1890,6 +1890,11 @@ var READ_ONLY_MCP_ANNOTATIONS = {
   destructiveHint: false,
   openWorldHint: false
 };
+var TRANSCRIBE_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: true
+};
 var MCP_TOOLS = [
   {
     name: "biliscript_status",
@@ -1975,6 +1980,41 @@ var MCP_TOOLS = [
       additionalProperties: false
     },
     annotations: READ_ONLY_MCP_ANNOTATIONS
+  },
+  {
+    name: "biliscript_transcribe",
+    description: '\u8C03\u7528\u6269\u5C55\u5185\u914D\u7F6E\u7684\u8BED\u97F3\u8BC6\u522B\uFF08ASR\uFF09\u6A21\u578B\u5BF9\u89C6\u9891\u97F3\u8F68\u8FDB\u884C\u8F6C\u5199\u5E76\u8FD4\u56DE\u5B57\u5E55\u4E0E\u9876\u5C42\u8BC1\u636E\u6EAF\u6E90 provenance\uFF08subtitleSource: "offscreen_asr"\uFF09\u3002\u5373\u4F7F\u6269\u5C55\u5173\u95ED\u4E86\u300C\u65E0\u5B57\u5E55\u81EA\u52A8\u8BED\u97F3\u8F6C\u5199\u300D\u5F00\u5173\u4E5F\u53EF\u6309\u9700\u89E6\u53D1\uFF1B\u652F\u6301 B \u7AD9\uFF08\u542B\u540E\u53F0\u76F4\u62C9\uFF09\u4E0E\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u7684 YouTube\u3002\u9ED8\u8BA4\u4F18\u5148\u547D\u4E2D\u672C\u5730\u6709\u6548 ASR \u7F13\u5B58\uFF0C\u4F20\u5165 force=true \u65F6\u5FFD\u7565\u7F13\u5B58\u91CD\u65B0\u8F6C\u5199\uFF08\u8017\u65F6\u8F83\u957F\u4E14\u6D88\u8017 ASR \u914D\u989D\uFF0C\u5EFA\u8BAE\u5BA2\u6237\u7AEF\u5355\u6B21\u5DE5\u5177\u8C03\u7528\u8D85\u65F6 \u2265 180s\uFF09\u3002',
+    inputSchema: {
+      type: "object",
+      properties: {
+        video: {
+          type: "string",
+          description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF1B\u7701\u7565\u5219\u53D6\u5F53\u524D\u6D3B\u52A8\u89C6\u9891\u6807\u7B7E\u9875\uFF09\u3002"
+        },
+        tabId: {
+          type: "integer",
+          minimum: 1,
+          description: "\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875 ID\uFF08\u4E0D\u53EF\u4E0E video \u540C\u65F6\u4F20\u5165\uFF09\u3002"
+        },
+        from: {
+          type: "number",
+          minimum: 0,
+          description: "\u5B57\u5E55\u8D77\u59CB\u79D2\u6570\uFF08\u975E\u8D1F\uFF09\u3002"
+        },
+        to: {
+          type: "number",
+          minimum: 0,
+          description: "\u5B57\u5E55\u7ED3\u675F\u79D2\u6570\uFF08\u975E\u8D1F\u4E14\u4E0D\u5C0F\u4E8E from\uFF09\u3002"
+        },
+        force: {
+          type: "boolean",
+          default: false,
+          description: "\u662F\u5426\u5FFD\u7565\u672C\u5730 ASR \u7F13\u5B58\u5F3A\u5236\u91CD\u65B0\u8F6C\u5199\uFF08\u9ED8\u8BA4 false\uFF09\u3002"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: TRANSCRIBE_MCP_ANNOTATIONS
   },
   {
     name: "biliscript_comments",
@@ -2200,6 +2240,26 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25") }] };
     }
   }
+  if (name === "biliscript_transcribe") {
+    assertAllowedKeys(args,  new Set(["video", "tabId", "from", "to", "force"]), name);
+    const options = parseTargetAndRangeArgs(args, { allowRange: true });
+    if (args.force !== void 0) {
+      if (typeof args.force !== "boolean") {
+        throw new McpParamError("force \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+      }
+      if (args.force) {
+        options.force = true;
+      }
+    }
+    try {
+      const result = await executeDaemon("transcribe", Object.keys(options).length > 0 ? options : void 0);
+      const withProvenance = formatBridgeProvenancePayload(result, { command: "transcribe" });
+      const formatted = formatMcpSubtitlePayload(withProvenance, options);
+      return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u8BED\u97F3\u8F6C\u5199\u5931\u8D25") }] };
+    }
+  }
   if (name === "biliscript_comments") {
     assertAllowedKeys(args,  new Set(["video", "tabId"]), name);
     const options = parseTargetAndRangeArgs(args, { allowRange: false });
@@ -2313,7 +2373,7 @@ function startMcpServer({
             protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "biliscript", version: "1.0.0" },
-            instructions: "\u4F7F\u7528 BiliScript \u8BFB\u53D6\u672C\u673A\u6D4F\u89C8\u5668\u5DF2\u8FDE\u63A5\u6269\u5C55\u4E2D\u7684 B \u7AD9\u4E0E YouTube \u89C6\u9891\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u5B57\u5E55\u3001\u70ED\u8BC4\u548C\u89C6\u9891\u753B\u9762\u3002\u5EFA\u8BAE\u987A\u5E8F\uFF1A1) \u672A\u77E5\u76EE\u6807\u65F6\u5148\u8C03\u7528 biliscript_tabs\uFF1B2) \u7528 biliscript_fetch \u4E00\u6B21\u6027\u83B7\u53D6\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u70ED\u8BC4\u4E0E\u5B57\u5E55\uFF08\u8D85 24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u518D\u6309\u9700\u8C03\u7528 biliscript_subtitles(from, to) \u5206\u6BB5\u7CBE\u8BFB\uFF0C\u5355\u533A\u95F4\u8D85 48 KiB \u6309 nextFrom \u7EED\u8BFB\uFF1B\u4EC5\u9700\u8865\u62C9\u70ED\u8BC4\u65F6\u8C03\u7528 biliscript_comments\uFF09\uFF1B3) \u9700\u6838\u9A8C\u753B\u9762\u65F6\u8C03\u7528 biliscript_frame\uFF0C\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A 6 \u5E27\u3002"
+            instructions: "\u4F7F\u7528 BiliScript \u8BFB\u53D6\u672C\u673A\u6D4F\u89C8\u5668\u5DF2\u8FDE\u63A5\u6269\u5C55\u4E2D\u7684 B \u7AD9\u4E0E YouTube \u89C6\u9891\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u5B57\u5E55\u3001\u70ED\u8BC4\u548C\u89C6\u9891\u753B\u9762\u3002\u5EFA\u8BAE\u987A\u5E8F\uFF1A1) \u672A\u77E5\u76EE\u6807\u65F6\u5148\u8C03\u7528 biliscript_tabs\uFF1B2) \u7528 biliscript_fetch \u4E00\u6B21\u6027\u83B7\u53D6\u5143\u4FE1\u606F\u3001\u7AE0\u8282\u3001\u70ED\u8BC4\u4E0E\u5B57\u5E55\uFF08\u8D85 24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u518D\u6309\u9700\u8C03\u7528 biliscript_subtitles(from, to) \u5206\u6BB5\u7CBE\u8BFB\uFF0C\u5355\u533A\u95F4\u8D85 48 KiB \u6309 nextFrom \u7EED\u8BFB\uFF1B\u82E5\u65E0\u53EF\u7528\u5B57\u5E55\u4E14\u9700\u6309\u9700\u8C03\u7528\u6269\u5C55 ASR \u6A21\u578B\u8F6C\u5199\uFF0C\u8C03\u7528 biliscript_transcribe\uFF1B\u4EC5\u9700\u8865\u62C9\u70ED\u8BC4\u65F6\u8C03\u7528 biliscript_comments\uFF09\uFF1B3) \u9700\u6838\u9A8C\u753B\u9762\u65F6\u8C03\u7528 biliscript_frame\uFF0C\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A 6 \u5E27\u3002"
           }
         });
         return;
@@ -2412,7 +2472,7 @@ function parsePortValue(value) {
 }
 function parseCliArgs(args) {
   const command = args[0];
-  if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) return null;
+  if (!["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
   if (command === "tabs") {
     if (args.length === 1) return { command };
     if (args.length === 3 && args[1] === "--port") {
@@ -2462,9 +2522,16 @@ function parseCliArgs(args) {
   let hasDetail = false;
   let out;
   let port;
-  const hasSubtitles = command === "subtitles" || command === "fetch";
+  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
+  let hasForce = false;
   for (let index = 1; index < args.length; index += 1) {
     const flag = args[index];
+    if (command === "transcribe" && flag === "--force") {
+      if (hasForce) return null;
+      hasForce = true;
+      options.force = true;
+      continue;
+    }
     const value = args[index + 1];
     if (!value || value.startsWith("--")) {
       if (flag === "--port") {
@@ -2649,10 +2716,10 @@ async function main() {
     } else {
       const result = await runCommand(parsed.command, parsed.options, runOpts);
       output = result;
-      if (parsed.command === "fetch" || parsed.command === "subtitles" || parsed.command === "comments") {
+      if (parsed.command === "fetch" || parsed.command === "subtitles" || parsed.command === "transcribe" || parsed.command === "comments") {
         output = formatBridgeProvenancePayload(output, { command: parsed.command });
       }
-      if (parsed.command === "subtitles" || parsed.command === "fetch") {
+      if (parsed.command === "subtitles" || parsed.command === "fetch" || parsed.command === "transcribe") {
         try {
           output = applySubtitleSpillover(output, parsed.out);
         } catch (error) {

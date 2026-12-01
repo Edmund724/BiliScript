@@ -129,6 +129,7 @@ export type AsrFallbackOutcome = "skip" | "done" | "empty" | "error";
 export interface LoadAsrTrackOptions {
   runId: number;
   allowTranscribe?: boolean;
+  force?: boolean;
   sourceLabel?: string;
   fallbackBody?: SubtitleItem[];
 }
@@ -434,6 +435,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   async function loadAsrTrack({
     runId,
     allowTranscribe = true,
+    force = false,
     sourceLabel: requestedLabel,
     fallbackBody
   }: LoadAsrTrackOptions): Promise<AsrFallbackOutcome> {
@@ -476,13 +478,15 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ? getSubtitleCacheKey({ bvid, cid, site, identity: preferredIdentity })
         : undefined;
 
-      const cachedRecord = await findCachedAsrSubtitleTrack({
-        bvid,
-        cid,
-        site,
-        ...(preferredCacheKey !== undefined ? { preferredCacheKey } : {}),
-        ...(audioTrackId ? { audioTrackId } : {})
-      });
+      const cachedRecord = force
+        ? null
+        : await findCachedAsrSubtitleTrack({
+            bvid,
+            cid,
+            site,
+            ...(preferredCacheKey !== undefined ? { preferredCacheKey } : {}),
+            ...(audioTrackId ? { audioTrackId } : {})
+          });
       ensureRunActive(runId, state.clip.fetchRunId);
       if (cachedRecord && cachedRecord.body.length > 0) {
         const cachedCheck = validateSubtitleByDuration(cachedRecord.body, state.clip.videoDuration);
@@ -508,7 +512,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ensureRunActive(runId, state.clip.fetchRunId);
       }
 
-      if (Array.isArray(fallbackBody) && fallbackBody.length > 0) {
+      if (!force && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
         const fallbackCheck = validateSubtitleByDuration(fallbackBody, state.clip.videoDuration);
         if (fallbackCheck.ok) {
           seedAsrPseudoTrack(defaultLabel);

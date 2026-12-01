@@ -185,6 +185,21 @@ function handleAgentBridgeSubtitles(
   });
 }
 
+function handleAgentBridgeTranscribe(
+  message: Msg<"agent-bridge-transcribe">,
+  sendResponse: ContentScriptReply<"agent-bridge-transcribe">
+): boolean {
+  return runAgentBridgeMessage(sendResponse, async () => {
+    const { transcribeAgentBridgeSubtitles } = await import("../agent-bridge/content-subtitles.js");
+    return {
+      ok: true,
+      result: await transcribeAgentBridgeSubtitles({
+        ...(message.force ? { force: true } : {})
+      })
+    };
+  });
+}
+
 function handleAgentBridgeComments(
   _message: Msg<"agent-bridge-comments">,
   sendResponse: ContentScriptReply<"agent-bridge-comments">
@@ -213,6 +228,7 @@ const contentMessageHandlerTable = {
   "live-session-takeover": handleLiveSessionTakeover,
   "agent-bridge-snapshot": handleAgentBridgeSnapshot,
   "agent-bridge-subtitles": handleAgentBridgeSubtitles,
+  "agent-bridge-transcribe": handleAgentBridgeTranscribe,
   "agent-bridge-comments": handleAgentBridgeComments,
   "agent-bridge-frame": handleAgentBridgeFrame
 } satisfies { [K in ContentScriptMessageType]: ContentScriptHandler<K> };

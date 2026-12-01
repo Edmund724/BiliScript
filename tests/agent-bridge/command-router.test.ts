@@ -11,6 +11,7 @@ function createVideoServiceStub(overrides: Partial<AgentBridgeVideoService> = {}
     resolveVideoInfo: vi.fn(),
     completeContentSubtitles: vi.fn(),
     getSubtitles: vi.fn(),
+    transcribeVideo: vi.fn(),
     getComments: vi.fn(),
     getVideoBundle: vi.fn(),
     ...overrides
@@ -522,6 +523,88 @@ describe("Agent Bridge 命令路由", () => {
     await expect(router.execute("frame", { tabId: 8, detail: "ultra" })).rejects.toThrow(
       'detail 必须是 "low" 或 "high"'
     );
+  });
+
+  it("transcribe 命令在 B 站走 videoService.transcribeVideo，在 YouTube 走页内 agent-bridge-transcribe", async () => {
+    const ytTab = { id: 19, url: "https://www.youtube.com/watch?v=abc_def-123", title: "YT" } as chrome.tabs.Tab;
+    const transcribeVideo = vi.fn(async (query) => ({
+      video: {
+        site: "bilibili" as const,
+        bvid: query.bvid,
+        aid: "1",
+        cid: "100",
+        title: "B站",
+        author: "UP",
+        description: "",
+        uploadDate: "",
+        duration: 60,
+        page: 1,
+        pageCount: 1,
+        tags: [],
+        tagsStatus: "empty" as const
+      },
+      pages: [],
+      chapters: [],
+      subtitle: { source: "asr", trackId: "asr", language: "语音转写", items: [{ from: 1, to: 4, content: "B站转写" }] },
+      provenance: {
+        subtitleSource: "offscreen_asr" as const,
+        timestampsReliable: true,
+        tagsStatus: "empty" as const,
+        commentsStatus: "disabled" as const
+      }
+    }));
+    const sendTabMessage = vi.fn(async (_tabId: number, msg: AgentBridgeTabMessage) => {
+      if (msg.type === "agent-bridge-transcribe") {
+        return {
+          ok: true,
+          result: {
+            site: "youtube",
+            bvid: "abc_def-123",
+            cid: "yt",
+            pageIndex: 1,
+            chapters: [],
+            subtitle: {
+              source: "asr",
+              trackId: "asr",
+              language: "语音转写",
+              items: [{ from: 2, to: 5, content: "YT转写" }]
+            },
+            subtitleSource: "offscreen_asr"
+          }
+        };
+      }
+      return { ok: false };
+    }) as AgentBridgeHostAdapter["sendTabMessage"];
+
+    const router = createAgentBridgeCommandRouter({
+      host: createHostStub({
+        getTab: vi.fn(async () => ytTab),
+        sendTabMessage
+      }),
+      videoService: createVideoServiceStub({ transcribeVideo })
+    });
+
+    await router.execute("transcribe", { bvid: "BV1asr000001", force: true, from: 0, to: 30 });
+    expect(transcribeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        site: "bilibili",
+        bvid: "BV1asr000001",
+        force: true,
+        from: 0,
+        to: 30
+      })
+    );
+
+    const ytResult = (await router.execute("transcribe", { tabId: 19, force: true })) as {
+      subtitle: { items: Array<{ content: string }> };
+      provenance: { subtitleSource: string };
+    };
+    expect(sendTabMessage).toHaveBeenCalledWith(19, {
+      type: "agent-bridge-transcribe",
+      force: true
+    });
+    expect(ytResult.subtitle.items[0]?.content).toBe("YT转写");
+    expect(ytResult.provenance.subtitleSource).toBe("offscreen_asr");
   });
 
   it("拒绝非法命令、非法标签页 ID 与无效目标", async () => {

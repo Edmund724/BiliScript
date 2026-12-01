@@ -857,7 +857,10 @@ export function normalizeBridgeProvenance(result, { command } = {}) {
     video?.tags
   );
 
-  const commentsEnabled = command === "subtitles" ? false : hasCommentsFields || command === "fetch" || command === "comments";
+  const commentsEnabled =
+    command === "subtitles" || command === "transcribe"
+      ? false
+      : hasCommentsFields || command === "fetch" || command === "comments";
   const commentsStatus = normalizeBridgeCommentsStatus(
     existing.commentsStatus ?? result?.commentsStatus,
     {

@@ -166,7 +166,7 @@ export function startMcpServer({
             protocolVersion,
             capabilities: { tools: {} },
             serverInfo: { name: "biliscript", version: "1.0.0" },
-            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读；仅需补拉热评时调用 biliscript_comments）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
+            instructions: "使用 BiliScript 读取本机浏览器已连接扩展中的 B 站与 YouTube 视频元信息、章节、字幕、热评和视频画面。建议顺序：1) 未知目标时先调用 biliscript_tabs；2) 用 biliscript_fetch 一次性获取元信息、章节、热评与字幕（超 24 KiB 自动返回目录与开头 180 秒预览，再按需调用 biliscript_subtitles(from, to) 分段精读，单区间超 48 KiB 按 nextFrom 续读；若无可用字幕且需按需调用扩展 ASR 模型转写，调用 biliscript_transcribe；仅需补拉热评时调用 biliscript_comments）；3) 需核验画面时调用 biliscript_frame，默认 spanSeconds=0 每点截 1 帧，单次最多 6 帧。"
           }
         });
         return;
@@ -277,7 +277,7 @@ function parsePortValue(value) {
 
 export function parseCliArgs(args) {
   const command = args[0];
-  if (!["status", "tabs", "fetch", "subtitles", "comments", "frame"].includes(command)) return null;
+  if (!["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
   if (command === "tabs") {
     if (args.length === 1) return { command };
     if (args.length === 3 && args[1] === "--port") {
@@ -327,9 +327,16 @@ export function parseCliArgs(args) {
   let hasDetail = false;
   let out;
   let port;
-  const hasSubtitles = command === "subtitles" || command === "fetch";
+  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
+  let hasForce = false;
   for (let index = 1; index < args.length; index += 1) {
     const flag = args[index];
+    if (command === "transcribe" && flag === "--force") {
+      if (hasForce) return null;
+      hasForce = true;
+      options.force = true;
+      continue;
+    }
     const value = args[index + 1];
     if (!value || value.startsWith("--")) {
       if (flag === "--port") {
@@ -516,10 +523,15 @@ async function main() {
     } else {
       const result = await runCommand(parsed.command, parsed.options, runOpts);
       output = result;
-      if (parsed.command === "fetch" || parsed.command === "subtitles" || parsed.command === "comments") {
+      if (
+        parsed.command === "fetch" ||
+        parsed.command === "subtitles" ||
+        parsed.command === "transcribe" ||
+        parsed.command === "comments"
+      ) {
         output = formatBridgeProvenancePayload(output, { command: parsed.command });
       }
-      if (parsed.command === "subtitles" || parsed.command === "fetch") {
+      if (parsed.command === "subtitles" || parsed.command === "fetch" || parsed.command === "transcribe") {
         try {
           output = applySubtitleSpillover(output, parsed.out);
         } catch (error) {

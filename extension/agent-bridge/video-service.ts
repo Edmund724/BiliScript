@@ -55,6 +55,7 @@ export interface AgentBridgeSubtitleQuery {
   cid?: string;
   from?: number;
   to?: number;
+  force?: boolean;
 }
 
 interface ResolvedVideo {
@@ -81,7 +82,11 @@ const ASR_DISABLED_CLI_ERROR =
 export interface AgentBridgeVideoServiceDeps {
   transport?: JsonTransport;
   getAsrRuntime?: () => Promise<AsrRuntime>;
-  transcribe?: (bvid: string, cid: string) => Promise<AgentBridgeSubtitleItem[]>;
+  transcribe?: (
+    bvid: string,
+    cid: string,
+    options?: { trigger?: "auto" | "manual" }
+  ) => Promise<AgentBridgeSubtitleItem[]>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -109,13 +114,18 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
   };
 }
 
-async function defaultTranscribe(bvid: string, cid: string): Promise<AgentBridgeSubtitleItem[]> {
+async function defaultTranscribe(
+  bvid: string,
+  cid: string,
+  options?: { trigger?: "auto" | "manual" }
+): Promise<AgentBridgeSubtitleItem[]> {
   return withBiliMediaSessionRule("audio-xhr", async () => {
     const response = parseOffscreenAsrResponse(
       await chrome.runtime.sendMessage({
         type: "agent-bridge-offscreen-asr",
         bvid,
-        cid
+        cid,
+        ...(options?.trigger ? { trigger: options.trigger } : {})
       })
     );
     if (!response?.ok || !response.items) {
@@ -249,17 +259,26 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     return { track: loaded.track, chapters: bundle.chapters, items };
   }
 
-  async function loadAsrSubtitle(resolved: ResolvedVideo): Promise<{
+  async function loadAsrSubtitle(
+    resolved: ResolvedVideo,
+    options: { manual?: boolean; force?: boolean } = {}
+  ): Promise<{
     items: AgentBridgeSubtitleItem[];
     language: string;
     supportsTimestamps: boolean;
   }> {
+    const manual = options.manual === true;
+    const force = options.force === true;
     const runtime = await getAsrRuntime();
-    if (!runtime.enabled) {
+    if (!manual && !runtime.enabled) {
       throw new Error(ASR_DISABLED_CLI_ERROR);
     }
     if (!runtime.provider) {
-      throw new Error("该视频没有可用字幕，且未配置可用的语音识别平台。请在扩展设置中配置后重试。");
+      throw new Error(
+        manual
+          ? "未配置可用的语音识别平台。请在扩展设置中配置后重试。"
+          : "该视频没有可用字幕，且未配置可用的语音识别平台。请在扩展设置中配置后重试。"
+      );
     }
 
     const supportsTimestamps = runtime.provider.supportsTimestamps !== false;
@@ -272,19 +291,21 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       lang: runtime.language
     };
     const cacheKey = getSubtitleCacheKey({ site, bvid, cid, identity });
-    const cached = await loadSubtitleFromCache(cacheKey);
-    if (cached?.length) {
-      const items = normalizeItems(cached);
-      if (validateSubtitleByDuration(items, resolved.video.duration).ok) {
-        return { items, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
+    if (!force) {
+      const cached = await loadSubtitleFromCache(cacheKey);
+      if (cached?.length) {
+        const items = normalizeItems(cached);
+        if (validateSubtitleByDuration(items, resolved.video.duration).ok) {
+          return { items, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
+        }
+        await clearSubtitleCacheByKey(cacheKey);
       }
-      await clearSubtitleCacheByKey(cacheKey);
     }
 
     let task = activeAsr.get(cacheKey);
     if (!task) {
       task = (async () => {
-        const items = normalizeItems(await transcribe(bvid, cid));
+        const items = normalizeItems(await transcribe(bvid, cid, { trigger: manual ? "manual" : "auto" }));
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
         await persistAsrSubtitleToCache({ site, bvid, cid, identity, body: items });
         return items;
@@ -297,7 +318,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       return { items: await task, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
     } catch (error) {
       const reason = (error as { reason?: unknown }).reason;
-      if (reason === "asr-disabled") {
+      if (!manual && reason === "asr-disabled") {
         throw new Error(ASR_DISABLED_CLI_ERROR);
       }
       if (reason === "no-asr-config") {
@@ -399,6 +420,44 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         video: resolved.video,
         pages: resolved.meta.pages,
         chapters,
+        subtitle: {
+          ...subtitle,
+          items: filterSubtitleRange(subtitle.items, query.from, query.to)
+        },
+        provenance
+      };
+    },
+
+    async transcribeVideo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
+      validateSubtitleRange(query.from, query.to);
+      const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
+      const asr = await loadAsrSubtitle(resolved, {
+        manual: true,
+        force: query.force === true
+      });
+      const subtitle: AgentBridgeSubtitle = {
+        source: "asr",
+        trackId: "asr",
+        language: asr.language,
+        items: asr.items
+      };
+      const subtitleSource: EvidenceSubtitleSource = asr.items.length > 0 ? "offscreen_asr" : "none";
+      const provenance = createEvidenceProvenance({
+        site: "bilibili",
+        subtitleSource,
+        trackId: subtitle.trackId,
+        language: subtitle.language,
+        hasSubtitles: subtitle.items.length > 0,
+        items: subtitle.items,
+        ...(!asr.supportsTimestamps ? { timestampsReliable: false } : {}),
+        tags: resolved.video.tags,
+        tagsStatus: resolved.video.tagsStatus,
+        commentsEnabled: false
+      });
+      return {
+        video: resolved.video,
+        pages: resolved.meta.pages,
+        chapters: [],
         subtitle: {
           ...subtitle,
           items: filterSubtitleRange(subtitle.items, query.from, query.to)

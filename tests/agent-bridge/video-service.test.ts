@@ -488,4 +488,48 @@ describe("Agent Bridge 视频服务", () => {
       commentsStatus: "disabled"
     });
   });
+
+  it("transcribeVideo 绕过自动转写开关按需触发 manual ASR，且 force=true 跳过缓存重转写", async () => {
+    const transcribe = vi
+      .fn()
+      .mockResolvedValueOnce([{ from: 0, to: 5, content: "首次按需转写" }])
+      .mockResolvedValueOnce([{ from: 0, to: 5, content: "强制重转写" }]);
+    const service = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: vi.fn(async () => ({
+        enabled: false,
+        provider: {
+          id: "asr-manual",
+          presetId: "custom",
+          type: "openai-transcriptions",
+          name: "ASR",
+          baseUrl: "https://asr.example.com",
+          apiKey: "k",
+          model: "whisper",
+          supportsTimestamps: true,
+          enabled: true
+        },
+        language: "zh"
+      })),
+      transcribe
+    });
+
+    const first = await service.transcribeVideo({ bvid });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenLastCalledWith(bvid, "100", { trigger: "manual" });
+    expect(first.subtitle.items[0]?.content).toBe("首次按需转写");
+    expect(first.provenance.subtitleSource).toBe("offscreen_asr");
+
+    const cached = await service.transcribeVideo({ bvid });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(cached.subtitle.items[0]?.content).toBe("首次按需转写");
+
+    const forced = await service.transcribeVideo({ bvid, force: true });
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(forced.subtitle.items[0]?.content).toBe("强制重转写");
+  });
 });

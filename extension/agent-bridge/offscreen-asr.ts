@@ -148,12 +148,13 @@ function createLoopbackChunkHost(
 }
 
 export async function runAgentBridgeOffscreenAsr(
-  input: { bvid: string; cid: string },
+  input: { bvid: string; cid: string; trigger?: "auto" | "manual" },
   decode: (task: unknown, port: AsrDecodePort) => Promise<void>
 ): Promise<AgentBridgeSubtitleItem[]> {
   const items = await runAsrPipeline({
     bvid: input.bvid,
     cid: input.cid,
+    ...(input.trigger ? { trigger: input.trigger } : {}),
     chunkHost: createLoopbackChunkHost(decode)
   });
   return items.map((item) => ({

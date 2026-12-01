@@ -998,12 +998,14 @@ export interface LoadAsrSubtitleOptions {
   runId?: number;
   sourceLabel?: string;
   allowTranscribe?: boolean;
+  force?: boolean;
 }
 
 export async function loadAsrSubtitle({
   runId = state.clip.fetchRunId,
   sourceLabel = "",
-  allowTranscribe = true
+  allowTranscribe = true,
+  force = false
 }: LoadAsrSubtitleOptions = {}): Promise<void> {
   if (!getSiteCapabilities(state.clip.site).supportsAsr) {
     throw new Error("当前站点不支持语音转写字幕。");
@@ -1027,7 +1029,8 @@ export async function loadAsrSubtitle({
   const result = await asrFallback.loadAsrTrack({
     runId,
     sourceLabel,
-    allowTranscribe
+    allowTranscribe,
+    force
   });
   if (runId !== undefined) {
     ensureRunActive(runId, state.clip.fetchRunId);

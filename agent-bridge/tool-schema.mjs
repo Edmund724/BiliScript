@@ -22,6 +22,12 @@ export const READ_ONLY_MCP_ANNOTATIONS = {
   openWorldHint: false
 };
 
+export const TRANSCRIBE_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: true
+};
+
 export const MCP_TOOLS = [
   {
     name: "biliscript_status",
@@ -107,6 +113,41 @@ export const MCP_TOOLS = [
       additionalProperties: false
     },
     annotations: READ_ONLY_MCP_ANNOTATIONS
+  },
+  {
+    name: "biliscript_transcribe",
+    description: "调用扩展内配置的语音识别（ASR）模型对视频音轨进行转写并返回字幕与顶层证据溯源 provenance（subtitleSource: \"offscreen_asr\"）。即使扩展关闭了「无字幕自动语音转写」开关也可按需触发；支持 B 站（含后台直拉）与已打开标签页的 YouTube。默认优先命中本地有效 ASR 缓存，传入 force=true 时忽略缓存重新转写（耗时较长且消耗 ASR 配额，建议客户端单次工具调用超时 ≥ 180s）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        video: {
+          type: "string",
+          description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入；省略则取当前活动视频标签页）。"
+        },
+        tabId: {
+          type: "integer",
+          minimum: 1,
+          description: "目标视频标签页 ID（不可与 video 同时传入）。"
+        },
+        from: {
+          type: "number",
+          minimum: 0,
+          description: "字幕起始秒数（非负）。"
+        },
+        to: {
+          type: "number",
+          minimum: 0,
+          description: "字幕结束秒数（非负且不小于 from）。"
+        },
+        force: {
+          type: "boolean",
+          default: false,
+          description: "是否忽略本地 ASR 缓存强制重新转写（默认 false）。"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: TRANSCRIBE_MCP_ANNOTATIONS
   },
   {
     name: "biliscript_comments",
@@ -254,6 +295,37 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
           to: {
             type: "number",
             description: "字幕结束秒数（非负数字且不小于 from）。"
+          }
+        },
+        additionalProperties: false
+      }
+    },
+    {
+      name: "biliscript_transcribe",
+      description: "调用扩展内配置的语音识别（ASR）模型对视频音轨进行转写并返回字幕与顶层证据溯源 provenance（subtitleSource: \"offscreen_asr\"）。即使扩展关闭了「无字幕自动语音转写」开关也可按需触发；支持 B 站（含后台直拉）与已打开标签页的 YouTube。默认优先命中本地有效 ASR 缓存，传入 force=true 时忽略缓存重新转写（耗时较长且消耗 ASR 配额）。",
+      parameters: {
+        type: "object",
+        properties: {
+          video: {
+            type: "string",
+            description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入；省略则取当前活动视频标签页）。"
+          },
+          tabId: {
+            type: "integer",
+            description: "目标视频标签页正整数 ID（不可与 video 同时传入）。"
+          },
+          from: {
+            type: "number",
+            description: "字幕起始秒数（非负数字）。"
+          },
+          to: {
+            type: "number",
+            description: "字幕结束秒数（非负数字且不小于 from）。"
+          },
+          force: {
+            type: "boolean",
+            default: false,
+            description: "是否忽略本地 ASR 缓存强制重新转写（默认 false）。"
           }
         },
         additionalProperties: false
@@ -491,6 +563,27 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
       return { isError: true, content: [{ type: "text", text: String(error?.message || "获取视频内容失败") }] };
+    }
+  }
+
+  if (name === "biliscript_transcribe") {
+    assertAllowedKeys(args, new Set(["video", "tabId", "from", "to", "force"]), name);
+    const options = parseTargetAndRangeArgs(args, { allowRange: true });
+    if (args.force !== undefined) {
+      if (typeof args.force !== "boolean") {
+        throw new McpParamError("force 必须是布尔值");
+      }
+      if (args.force) {
+        options.force = true;
+      }
+    }
+    try {
+      const result = await executeDaemon("transcribe", Object.keys(options).length > 0 ? options : undefined);
+      const withProvenance = formatBridgeProvenancePayload(result, { command: "transcribe" });
+      const formatted = formatMcpSubtitlePayload(withProvenance, options);
+      return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: String(error?.message || "语音转写失败") }] };
     }
   }
 

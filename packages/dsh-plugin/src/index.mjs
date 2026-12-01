@@ -164,6 +164,8 @@ function buildCallTitle(toolName, args) {
       return `拉取视频字幕与热评（${target}）`;
     case "biliscript_subtitles":
       return `拉取视频字幕（${target}）`;
+    case "biliscript_transcribe":
+      return `语音转写视频字幕（${target}）`;
     case "biliscript_comments":
       return `拉取视频热评（${target}）`;
     case "biliscript_frame":
@@ -206,7 +208,10 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
   };
 
-  const makeTool = (toolName, { execute, output = jsonOutput, projectContent, timeoutMs }) => {
+  const makeTool = (
+    toolName,
+    { execute, output = jsonOutput, projectContent, timeoutMs, kind = "read", concurrencySafe = true }
+  ) => {
     const spec = specByName.get(toolName);
     return {
       name: spec.name,
@@ -214,10 +219,10 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       parameters: spec.parameters,
       output,
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-      isConcurrencySafe: () => true,
+      isConcurrencySafe: () => concurrencySafe,
       presentCall: (args) => ({
         card: "generic",
-        kind: "read",
+        kind,
         title: buildCallTitle(toolName, args)
       }),
       execute,
@@ -285,6 +290,33 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       );
       return formatMcpSubtitlePayload(
         formatBridgeProvenancePayload(result, { command: "subtitles" }),
+        options
+      );
+    })
+  });
+
+  const transcribeTool = makeTool("biliscript_transcribe", {
+    kind: "write",
+    concurrencySafe: false,
+    execute: (rawArgs, exec) => wrapExecution(async () => {
+      const args = assertArgsObject(rawArgs, "biliscript_transcribe");
+      assertAllowedKeys(args, new Set(["video", "tabId", "from", "to", "force"]), "biliscript_transcribe");
+      const options = parseTargetAndRangeArgs(args, { allowRange: true });
+      if (args.force !== undefined) {
+        if (typeof args.force !== "boolean") {
+          throw new Error("force 必须是布尔值");
+        }
+        if (args.force) {
+          options.force = true;
+        }
+      }
+      const result = await bridge.execute(
+        "transcribe",
+        Object.keys(options).length > 0 ? options : undefined,
+        exec?.signal
+      );
+      return formatMcpSubtitlePayload(
+        formatBridgeProvenancePayload(result, { command: "transcribe" }),
         options
       );
     })
@@ -361,7 +393,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
     }
   });
 
-  return [statusTool, tabsTool, fetchTool, subtitlesTool, commentsTool, frameTool];
+  return [statusTool, tabsTool, fetchTool, subtitlesTool, transcribeTool, commentsTool, frameTool];
 }
 
 export async function apply(ctx, rawConfig = {}) {

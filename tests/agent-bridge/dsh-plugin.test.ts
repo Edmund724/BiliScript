@@ -279,14 +279,18 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       "biliscript_tabs",
       "biliscript_fetch",
       "biliscript_subtitles",
+      "biliscript_transcribe",
       "biliscript_comments",
       "biliscript_frame"
     ]);
     for (const tool of registeredTools.values()) {
       assertSupportedDshSchema(tool.parameters, `${tool.name}.parameters`);
       assertSupportedDshSchema(tool.output.schema, `${tool.name}.output.schema`);
-      expect(tool.isConcurrencySafe?.({})).toBe(true);
+      expect(tool.isConcurrencySafe?.({})).toBe(tool.name !== "biliscript_transcribe");
     }
+    expect(registeredTools.get("biliscript_transcribe")?.presentCall?.({ video: "BV1dsh000001" })).toMatchObject({
+      kind: "write"
+    });
 
     expect(registeredSkills).toHaveLength(1);
     expect(registeredSkills[0]).toMatchObject({
@@ -320,6 +324,17 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
           subtitle: {
             source: "native",
             items: [{ from: 10, to: 15, content: "区间字幕片段" }]
+          }
+        };
+      }
+      if (command === "transcribe") {
+        return {
+          video: { bvid: "BV1dsh000001", duration: 600 },
+          subtitle: {
+            source: "asr",
+            trackId: "asr",
+            language: "语音转写",
+            items: [{ from: 1, to: 6, content: "按需语音转写内容" }]
           }
         };
       }
@@ -380,6 +395,18 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(sub.subtitle.text).toContain("0:10 区间字幕片段");
     expect(sub.provenance).toEqual({
       subtitleSource: "native_cc",
+      timestampsReliable: true,
+      tagsStatus: "empty",
+      commentsStatus: "disabled"
+    });
+
+    const transcribed = await registeredTools.get("biliscript_transcribe")!.execute({ video: "BV1dsh000001", force: true }, exec) as {
+      subtitle: { text: string };
+      provenance: Record<string, unknown>;
+    };
+    expect(transcribed.subtitle.text).toContain("0:01 按需语音转写内容");
+    expect(transcribed.provenance).toEqual({
+      subtitleSource: "offscreen_asr",
       timestampsReliable: true,
       tagsStatus: "empty",
       commentsStatus: "disabled"

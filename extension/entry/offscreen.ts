@@ -49,7 +49,8 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
     typeof value.bvid === "string" &&
-    typeof value.cid === "string"
+    typeof value.cid === "string" &&
+    (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual")
   );
 }
 
@@ -102,7 +103,11 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             import("../agent-bridge/offscreen-asr.js")
           ]);
           const items = await runAgentBridgeOffscreenAsr(
-            { bvid: message.bvid, cid: message.cid },
+            {
+              bvid: message.bvid,
+              cid: message.cid,
+              ...(message.trigger ? { trigger: message.trigger } : {})
+            },
             handlers.decode
           );
           sendResponse({ ok: true, items });

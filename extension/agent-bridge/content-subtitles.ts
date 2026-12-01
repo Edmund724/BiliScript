@@ -24,6 +24,7 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
+import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { normalizeSubtitleItems } from "../subtitle/signature.js";
 import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
 import type {
@@ -294,6 +295,26 @@ export async function getAgentBridgeSubtitles(
     throw noSubtitleError();
   }
   return waitForSubtitles(options.timeoutMs);
+}
+
+export async function transcribeAgentBridgeSubtitles(
+  options: { force?: boolean } = {}
+): Promise<AgentBridgeContentSubtitlesResult> {
+  if (!isCurrentClip()) {
+    const started = await kickSubtitleFetch((chain) => chain.refreshClip(), {
+      awaitVideoMetadata: true
+    });
+    if (!started) throw new Error("字幕抓取模块加载失败，请刷新视频标签页后重试");
+  }
+  const chain = await ensureSummarizeChain();
+  await chain.loadAsrSubtitle({
+    runId: state.clip.fetchRunId,
+    allowTranscribe: true,
+    ...(options.force ? { force: true } : {})
+  });
+  const completed = readReadySubtitles();
+  if (completed) return completed;
+  throw noSubtitleError();
 }
 
 export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeContentCommentsResult> {

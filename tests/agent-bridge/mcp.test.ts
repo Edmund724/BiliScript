@@ -323,15 +323,29 @@ describe("MCP stdio 协议栈端到端", () => {
       "biliscript_tabs",
       "biliscript_fetch",
       "biliscript_subtitles",
+      "biliscript_transcribe",
       "biliscript_comments",
       "biliscript_frame"
     ]);
     expect(tools.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);
-    expect(tools.every((tool) => (
+    const readOnlyTools = tools.filter((tool) => tool.name !== "biliscript_transcribe");
+    expect(readOnlyTools.every((tool) => (
       tool.annotations.readOnlyHint === true
       && tool.annotations.destructiveHint === false
       && tool.annotations.openWorldHint === false
     ))).toBe(true);
+    const transcribeTool = tools.find((tool) => tool.name === "biliscript_transcribe");
+    expect(transcribeTool?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: true
+    });
+
+    const invalidTranscribeForce = await client.request("tools/call", {
+      name: "biliscript_transcribe",
+      arguments: { video: "BV1test000000", force: "yes" }
+    });
+    expect(invalidTranscribeForce.error?.code).toBe(-32602);
 
     const unknownMethod = await client.request("resources/list");
     expect(unknownMethod.error?.code).toBe(-32601);

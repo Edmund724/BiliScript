@@ -68,6 +68,7 @@ export type AgentBridgeTabMessage = Extract<
     type:
       | "agent-bridge-snapshot"
       | "agent-bridge-subtitles"
+      | "agent-bridge-transcribe"
       | "agent-bridge-comments"
       | "agent-bridge-frame";
   }
@@ -104,7 +105,7 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
-type AgentBridgeCommand = "tabs" | "frame" | "fetch" | "subtitles" | "comments";
+type AgentBridgeCommand = "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments";
 type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "tabs" | "frame">;
 
 function parseBridgeCommand(command: unknown): AgentBridgeCommand {
@@ -113,6 +114,7 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "frame":
     case "fetch":
     case "subtitles":
+    case "transcribe":
     case "comments":
       return command;
     default:
@@ -277,6 +279,7 @@ function attachRequestOptions(
   const extra: BridgeQueryRangeOptions = {
     ...(options.from !== undefined ? { from: Number(options.from) } : {}),
     ...(options.to !== undefined ? { to: Number(options.to) } : {}),
+    ...(options.force !== undefined ? { force: options.force === true } : {}),
     ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
     ...(times !== undefined ? { times } : {}),
     ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {}),
@@ -761,13 +764,29 @@ export function createAgentBridgeCommandRouter(
           provenance
         };
       }
-      case "subtitles": {
+      case "subtitles":
+      case "transcribe": {
         validateSubtitleRange(target.from, target.to);
-        const content = await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
+        const content =
+          command === "transcribe"
+            ? await requestTabResult(
+                tabId,
+                {
+                  type: "agent-bridge-transcribe",
+                  ...(target.force ? { force: true } : {})
+                },
+                "页内语音转写失败"
+              )
+            : await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
         if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
         const provenance = createEvidenceProvenance({
           site: "youtube",
-          subtitleSource: content.subtitleSource ?? content.subtitle.source,
+          subtitleSource:
+            command === "transcribe"
+              ? content.subtitle.items.length > 0
+                ? "offscreen_asr"
+                : "none"
+              : content.subtitleSource ?? content.subtitle.source,
           trackId: content.subtitle.trackId,
           language: content.subtitle.language,
           hasSubtitles: content.subtitle.items.length > 0,
@@ -864,6 +883,7 @@ export function createAgentBridgeCommandRouter(
         return captureFrames(options);
       case "fetch":
       case "subtitles":
+      case "transcribe":
       case "comments": {
         const target = await resolveTarget(options);
         switch (target.site) {
@@ -889,6 +909,8 @@ export function createAgentBridgeCommandRouter(
                 }
                 return videoService.getSubtitles(target);
               }
+              case "transcribe":
+                return videoService.transcribeVideo(target);
               default: {
                 const _exhaustive: never = parsedCommand;
                 void _exhaustive;

@@ -19,6 +19,7 @@ export interface SummarizeChain {
     runId?: number;
     sourceLabel?: string;
     allowTranscribe?: boolean;
+    force?: boolean;
   }): Promise<void>;
   loadSecondarySubtitle(
     url: string,
