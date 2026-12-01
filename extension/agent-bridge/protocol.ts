@@ -49,6 +49,30 @@ export interface AgentBridgeTabsResult {
   tabs: AgentBridgeTabSnapshot[];
 }
 
+export type AgentBridgeAsrDiagnosticIssue =
+  | "no-provider"
+  | "missing-key"
+  | "permission-denied"
+  | "auto-fallback-disabled";
+
+export interface AgentBridgeAsrDiagnostics {
+  configured: boolean;
+  ready: boolean;
+  autoFallback: boolean;
+  providerCount: number;
+  providerName?: string;
+  providerType?: string;
+  model?: string;
+  hasApiKey: boolean;
+  hostPermissionGranted?: boolean;
+  issue?: AgentBridgeAsrDiagnosticIssue;
+  hint?: string;
+}
+
+export interface AgentBridgeStatusResult {
+  asr?: AgentBridgeAsrDiagnostics;
+}
+
 export interface AgentBridgeRequestOptions {
   tabId?: number;
   bvid?: string;

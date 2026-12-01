@@ -599,8 +599,9 @@ describe("桌面 Agent CLI 端到端", () => {
     expect(statusByPortFlag).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true, daemonPid });
     const tabsByPortFlag = await runCli("tabs", ["--port", String(port)], wrongPortEnv);
     expect(tabsByPortFlag).toMatchObject({ ok: true });
-    expect(extensionRequests).toHaveLength(5);
-    expect(extensionRequests[4]).toMatchObject({ command: "tabs" });
+    expect(extensionRequests).toHaveLength(6);
+    expect(extensionRequests[4]).toMatchObject({ command: "status" });
+    expect(extensionRequests[5]).toMatchObject({ command: "tabs" });
   });
 
   it("frame 兼容未升级旧扩展的三帧返回并在默认单帧模式收敛为最接近帧", async () => {

@@ -24,6 +24,12 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
    - 将扩展中的令牌存入 DSH 凭据 `BILISCRIPT_AGENT_TOKEN`（或凭据项 `biliscript:agent-token`）。
 4. 在扩展中点击 **连接**，随后在 DSH 中输入 `/biliscript` 或直接发送 B 站 / YouTube 视频链接、BV 号即可使用。
 
+## 无字幕语音转写（ASR）配置
+
+- **配置位置**：ASR API Key 需填写在 **浏览器扩展的「设置 → 语音识别」**（不是 DSH 凭据，也不是扩展的「AI 模型平台」）。
+- **生效步骤**：添加并勾选激活语音识别平台（推荐硅基流动免费模型），填入 API Key 后点击 **「测试」**（完成浏览器域名权限授权）并 **「保存」**。
+- **调用与自检**：扩展未开启自动转写时，也可在 DSH 中直接调用 `biliscript_transcribe` 按需转写；若仍无法转写，运行 `biliscript_status` 查看返回的脱敏 `asr` 诊断字段即可确认是否缺 Key、未激活平台或未授予域名权限。
+
 ## 可选配置
 
 可在 `cordis.patch.yml` 中按需覆写插件配置：

@@ -302,6 +302,20 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(registeredSkills[0].content).toContain("biliscript_frame");
 
     const peer = await connectMockExtension(port, secretToken, (command) => {
+      if (command === "status") {
+        return {
+          asr: {
+            configured: true,
+            ready: false,
+            autoFallback: false,
+            providerCount: 1,
+            providerName: "硅基流动",
+            hasApiKey: false,
+            issue: "missing-key",
+            hint: "请在浏览器扩展「设置 → 语音识别」填写 API Key"
+          }
+        };
+      }
       if (command === "tabs") {
         return {
           tabs: [{ site: "bilibili", tabId: 7, bvid: "BV1dsh000001", title: "测试视频", currentTime: 12, duration: 600, subtitlesReady: true, active: true }]
@@ -362,7 +376,19 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     };
 
     const status = await registeredTools.get("biliscript_status")!.execute({}, exec) as Record<string, unknown>;
-    expect(status).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true, bridgeMode: "embedded", port });
+    expect(status).toMatchObject({
+      ok: true,
+      bridgeOnline: true,
+      extensionOnline: true,
+      bridgeMode: "embedded",
+      port,
+      asr: {
+        configured: true,
+        ready: false,
+        hasApiKey: false,
+        issue: "missing-key"
+      }
+    });
     expect(JSON.stringify(status)).not.toContain(secretToken);
 
     const tabs = await registeredTools.get("biliscript_tabs")!.execute({}, exec) as { tabs: Array<{ bvid: string }> };

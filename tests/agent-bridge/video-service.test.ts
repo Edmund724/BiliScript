@@ -532,4 +532,49 @@ describe("Agent Bridge 视频服务", () => {
     expect(transcribe).toHaveBeenCalledTimes(2);
     expect(forced.subtitle.items[0]?.content).toBe("强制重转写");
   });
+
+  it("getAsrDiagnostics 输出脱敏诊断状态，且缺 Key 时 transcribeVideo 提前给出明确配置指引", async () => {
+    const missingKeyService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: vi.fn(async () => ({
+        enabled: true,
+        provider: {
+          id: "sf",
+          presetId: "siliconflow",
+          type: "openai-transcriptions",
+          name: "硅基流动",
+          baseUrl: "https://api.siliconflow.cn/v1/audio/transcriptions",
+          apiKey: "",
+          model: "XingChenAGI/XingChenASR-V3.2",
+          supportsTimestamps: true,
+          enabled: true
+        },
+        providerCount: 1,
+        hasApiKey: false,
+        hostPermissionGranted: true,
+        language: "zh"
+      })),
+      transcribe: vi.fn()
+    });
+
+    const diag = await missingKeyService.getAsrDiagnostics();
+    expect(diag).toMatchObject({
+      configured: true,
+      ready: false,
+      autoFallback: true,
+      providerCount: 1,
+      providerName: "硅基流动",
+      hasApiKey: false,
+      hostPermissionGranted: true,
+      issue: "missing-key"
+    });
+    expect(diag.hint).toContain("设置 → 语音识别");
+    expect("apiKey" in diag).toBe(false);
+
+    await expect(missingKeyService.transcribeVideo({ bvid })).rejects.toThrow("缺少 API Key");
+  });
 });

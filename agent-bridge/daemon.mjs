@@ -124,7 +124,22 @@ export async function createDaemon({
     }
   };
 
-  const requestTimeoutMs = (command) => (command === "tabs" ? 6000 : command === "frame" ? frameTimeoutMs : 0);
+  const requestTimeoutMs = (command) =>
+    command === "status" ? 1500 : command === "tabs" ? 6000 : command === "frame" ? frameTimeoutMs : 0;
+
+  const resolveStatusPayload = async () => {
+    const base = daemonStatus("status", extensions.size > 0);
+    const firstSession = extensions.values().next().value;
+    if (!firstSession) return base;
+    try {
+      const extStatus = await sendExtensionRequest(firstSession, "status", undefined);
+      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
+        return { ...base, asr: extStatus.asr };
+      }
+    } catch {
+    }
+    return base;
+  };
 
   const sendExtensionRequest = (session, command, options) => {
     if (!extensions.has(session)) {
@@ -337,7 +352,9 @@ export async function createDaemon({
 
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
-      respond({ ok: true, result: daemonStatus(command, extensions.size > 0) });
+      void resolveStatusPayload().then((result) => {
+        respond({ ok: true, result });
+      });
       return;
     }
     activeRequests += 1;
@@ -409,7 +426,7 @@ export async function createDaemon({
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
     }
     if (command === "status" && !options?.wait) {
-      return Promise.resolve(daemonStatus(command, extensions.size > 0));
+      return resolveStatusPayload();
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       return Promise.reject(createRemoteError("未知命令"));
@@ -623,7 +640,9 @@ export async function createDaemon({
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const command = String(message.command || "");
       if (command === "status" && !message.options?.wait) {
-        respondToCli(peer, message.id, { ok: true, result: daemonStatus(command, extensions.size > 0) });
+        void resolveStatusPayload().then((result) => {
+          respondToCli(peer, message.id, { ok: true, result });
+        });
         return;
       }
       if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {

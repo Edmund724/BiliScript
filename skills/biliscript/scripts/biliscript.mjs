@@ -456,7 +456,20 @@ async function createDaemon({
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-  const requestTimeoutMs = (command) => command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const resolveStatusPayload = async () => {
+    const base = daemonStatus("status", extensions.size > 0);
+    const firstSession = extensions.values().next().value;
+    if (!firstSession) return base;
+    try {
+      const extStatus = await sendExtensionRequest(firstSession, "status", void 0);
+      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
+        return { ...base, asr: extStatus.asr };
+      }
+    } catch {
+    }
+    return base;
+  };
   const sendExtensionRequest = (session, command, options) => {
     if (!extensions.has(session)) {
       const error = new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00");
@@ -649,7 +662,9 @@ async function createDaemon({
   };
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
-      respond({ ok: true, result: daemonStatus(command, extensions.size > 0) });
+      void resolveStatusPayload().then((result) => {
+        respond({ ok: true, result });
+      });
       return;
     }
     activeRequests += 1;
@@ -714,7 +729,7 @@ async function createDaemon({
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
     }
     if (command === "status" && !options?.wait) {
-      return Promise.resolve(daemonStatus(command, extensions.size > 0));
+      return resolveStatusPayload();
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       return Promise.reject(createRemoteError("\u672A\u77E5\u547D\u4EE4"));
@@ -917,7 +932,9 @@ async function createDaemon({
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const command = String(message.command || "");
       if (command === "status" && !message.options?.wait) {
-        respondToCli(peer, message.id, { ok: true, result: daemonStatus(command, extensions.size > 0) });
+        void resolveStatusPayload().then((result) => {
+          respondToCli(peer, message.id, { ok: true, result });
+        });
         return;
       }
       if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
@@ -1898,7 +1915,7 @@ var TRANSCRIBE_MCP_ANNOTATIONS = {
 var MCP_TOOLS = [
   {
     name: "biliscript_status",
-    description: "\u68C0\u67E5\u672C\u673A BiliScript Bridge Daemon \u4E0E\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8FDE\u63A5\u72B6\u6001\u3002",
+    description: "\u68C0\u67E5\u672C\u673A BiliScript Bridge Daemon \u4E0E\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8FDE\u63A5\u72B6\u6001\uFF0C\u5728\u7EBF\u65F6\u9644\u5E26\u8131\u654F\u7684\u6269\u5C55\u8BED\u97F3\u8BC6\u522B\uFF08ASR\uFF09\u914D\u7F6E\u8BCA\u65AD\uFF08\u662F\u5426\u5DF2\u914D\u7F6E\u5E73\u53F0\u3001\u662F\u5426\u7F3A Key\u3001\u57DF\u540D\u6388\u6743\u4E0E\u81EA\u52A8\u8F6C\u5199\u5F00\u5173\u72B6\u6001\uFF0C\u4E0D\u542B\u660E\u6587 Key\uFF09\u3002",
     inputSchema: {
       type: "object",
       properties: {

@@ -105,11 +105,12 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
-type AgentBridgeCommand = "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments";
-type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "tabs" | "frame">;
+type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments";
+type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame">;
 
 function parseBridgeCommand(command: unknown): AgentBridgeCommand {
   switch (command) {
+    case "status":
     case "tabs":
     case "frame":
     case "fetch":
@@ -877,6 +878,10 @@ export function createAgentBridgeCommandRouter(
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
     const parsedCommand = parseBridgeCommand(command);
     switch (parsedCommand) {
+      case "status":
+        return typeof videoService.getAsrDiagnostics === "function"
+          ? { asr: await videoService.getAsrDiagnostics() }
+          : {};
       case "tabs":
         return listTabs();
       case "frame":

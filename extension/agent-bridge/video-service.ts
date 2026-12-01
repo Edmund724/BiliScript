@@ -12,7 +12,10 @@ import {
 } from "../bilibili/video-api.js";
 import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
+import { resolveAiCredentialKey } from "../core/ai-credential-reference.js";
+import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
@@ -38,6 +41,7 @@ import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
 import { buildAsrSubtitleLabel } from "../subtitle/labels.js";
 import type { TrackIdentity } from "../subtitle/source-key.js";
 import type {
+  AgentBridgeAsrDiagnostics,
   AgentBridgeComment,
   AgentBridgeCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -68,6 +72,9 @@ interface ResolvedVideo {
 interface AsrRuntime {
   enabled: boolean;
   provider: AsrProvider | null;
+  providerCount?: number;
+  hasApiKey?: boolean;
+  hostPermissionGranted?: boolean;
   language: string;
 }
 
@@ -77,7 +84,18 @@ const ACCESS_BLOCKER_CLI_ERRORS: Record<BiliSubtitleAccessBlocker, string> = {
 };
 
 const ASR_DISABLED_CLI_ERROR =
-  "该视频没有可用字幕，且「无字幕时自动生成字幕」未开启。请在扩展设置中开启后重试。";
+  "该视频没有可用字幕，且扩展「无字幕自动语音转写」未开启。如需自动转写请在扩展设置中开启「语音识别 → 无字幕自动转写」，或直接调用 biliscript_transcribe（CLI: transcribe）按需转写。";
+
+function isLocalhostBaseUrl(baseUrl: unknown): boolean {
+  const raw = String(baseUrl || "").trim();
+  if (!raw) return false;
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
 
 export interface AgentBridgeVideoServiceDeps {
   transport?: JsonTransport;
@@ -146,10 +164,29 @@ async function defaultAsrRuntime(): Promise<AsrRuntime> {
     getSettingsSnapshot(),
     getProviderStore("asr")
   ]);
+  const enabledProviders = store.providers.filter((provider) => provider.enabled !== false);
   const activeId = resolveActiveAsrProviderId(store.providers, settings.activeAsrProviderId);
+  const provider = enabledProviders.find((item) => item.id === activeId) || null;
+  let savedKey = provider ? String(store.keys?.[provider.id] || "").trim() : "";
+  if (provider && isDeepSeekAsrProvider(provider)) {
+    const aiStore = await getProviderStore("ai");
+    savedKey = resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).key;
+  }
+  const hasApiKey = Boolean(savedKey || String(provider?.apiKey || "").trim());
+  let hostPermissionGranted: boolean | undefined;
+  if (provider?.baseUrl && typeof chrome !== "undefined" && typeof chrome.permissions?.contains === "function") {
+    try {
+      hostPermissionGranted = await hasHostPermission(provider.baseUrl);
+    } catch {
+      hostPermissionGranted = undefined;
+    }
+  }
   return {
     enabled: settings.asrAutoFallback === true,
-    provider: store.providers.find((provider) => provider.id === activeId && provider.enabled !== false) || null,
+    provider,
+    providerCount: enabledProviders.length,
+    hasApiKey,
+    ...(hostPermissionGranted !== undefined ? { hostPermissionGranted } : {}),
     language: String(settings.asrLanguage || "").trim() || "auto"
   };
 }
@@ -276,8 +313,25 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     if (!runtime.provider) {
       throw new Error(
         manual
-          ? "未配置可用的语音识别平台。请在扩展设置中配置后重试。"
-          : "该视频没有可用字幕，且未配置可用的语音识别平台。请在扩展设置中配置后重试。"
+          ? "未配置可用的语音识别平台。请在浏览器扩展「设置 → 语音识别」中添加并选中平台（如硅基流动），填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内，而非 DSH 或 AI 模型平台）。"
+          : "该视频没有可用字幕，且未配置可用的语音识别平台。请在浏览器扩展「设置 → 语音识别」中配置并选中平台后重试。"
+      );
+    }
+    const isExplicitlyMissingKey =
+      runtime.hasApiKey === false ||
+      (runtime.hasApiKey === undefined &&
+        typeof runtime.provider.apiKey === "string" &&
+        runtime.provider.apiKey.trim() === "");
+    if (isExplicitlyMissingKey && !isLocalhostBaseUrl(runtime.provider.baseUrl)) {
+      const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
+      throw new Error(
+        `当前激活的语音识别平台「${providerLabel}」缺少 API Key。请在浏览器扩展「设置 → 语音识别」中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内，而非 DSH 或 AI 模型平台）。`
+      );
+    }
+    if (runtime.hostPermissionGranted === false) {
+      const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
+      throw new Error(
+        `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。请在浏览器扩展「设置 → 语音识别」中打开该平台并点击「测试」或「保存」完成授权后重试。`
       );
     }
 
@@ -367,6 +421,68 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   }
 
   return {
+    async getAsrDiagnostics(): Promise<AgentBridgeAsrDiagnostics> {
+      const runtime = await getAsrRuntime();
+      const provider = runtime.provider;
+      const providerCount = runtime.providerCount ?? (provider ? 1 : 0);
+      const autoFallback = runtime.enabled === true;
+      if (!provider) {
+        return {
+          configured: false,
+          ready: false,
+          autoFallback,
+          providerCount,
+          hasApiKey: false,
+          issue: "no-provider",
+          hint: "未在浏览器扩展中配置或激活语音识别平台。请在浏览器扩展「设置 → 语音识别」添加平台（如硅基流动）、填写 API Key、点击「测试」并保存（ASR Key 需填在扩展内，而非 DSH 或 AI 模型平台）。"
+        };
+      }
+      const hasApiKey =
+        runtime.hasApiKey !== undefined ? runtime.hasApiKey : Boolean(String(provider.apiKey || "").trim());
+      const needsKey = !isLocalhostBaseUrl(provider.baseUrl);
+      const providerName = String(provider.name || provider.id || "").trim() || undefined;
+      const providerType = String(provider.type || "").trim() || undefined;
+      const model = String(provider.model || "").trim() || undefined;
+      const baseFields = {
+        configured: true,
+        autoFallback,
+        providerCount,
+        ...(providerName ? { providerName } : {}),
+        ...(providerType ? { providerType } : {}),
+        ...(model ? { model } : {}),
+        hasApiKey,
+        ...(runtime.hostPermissionGranted !== undefined ? { hostPermissionGranted: runtime.hostPermissionGranted } : {})
+      };
+      if (needsKey && !hasApiKey) {
+        return {
+          ...baseFields,
+          ready: false,
+          issue: "missing-key",
+          hint: `扩展中已选中语音识别平台「${providerName || "当前平台"}」，但尚未保存 API Key。请在浏览器扩展「设置 → 语音识别」中填写 Key 并点击「测试」保存（ASR Key 需填在扩展内，而非 DSH 或 AI 模型平台）。`
+        };
+      }
+      if (runtime.hostPermissionGranted === false) {
+        return {
+          ...baseFields,
+          ready: false,
+          issue: "permission-denied",
+          hint: `语音识别平台「${providerName || "当前平台"}」尚未授予浏览器域名访问权限。请在浏览器扩展「设置 → 语音识别」点击「测试」或「保存」触发授权弹窗并允许。`
+        };
+      }
+      if (!autoFallback) {
+        return {
+          ...baseFields,
+          ready: true,
+          issue: "auto-fallback-disabled",
+          hint: "语音识别平台已就绪，但扩展未开启「无字幕自动语音转写」：可直接调用 biliscript_transcribe（CLI: transcribe）按需转写，或在扩展「设置 → 语音识别」开启自动转写。"
+        };
+      }
+      return {
+        ...baseFields,
+        ready: true
+      };
+    },
+
     async resolveVideoInfo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeVideo> {
       return (await resolve(query.bvid, query.pageIndex, query.cid)).video;
     },

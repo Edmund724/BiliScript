@@ -80,6 +80,6 @@ node "<skill-dir>/scripts/biliscript.mjs" frame [--tab <id>|--bvid <ID/URL>|--vi
 
 - CLI 输出单行 JSON；`ok: false` 且进程非零退出表示失败，根据 `error` 与字段处理：
   - `extensionOnline: false`（超过 35 秒冷启动宽限后仍未连接）：引导用户在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。
-  - ASR 未启用或配置不可用：引导用户在扩展设置中开启「无字幕时自动生成字幕」并检查语音识别平台、模型与域名授权。
+  - ASR 未启用或配置不可用：先执行 `status` 检查扩展返回的脱敏 `asr` 诊断字段（`issue` / `hint`）；提醒用户 **ASR API Key 需配置在浏览器扩展「设置 → 语音识别」（非 AI 模型平台）**，勾选激活并点击「测试」完成域名授权后保存；若仅未开启自动转写开关，可直接改用 `transcribe` 按需转写。
   - 已打开标签页截帧失败：请用户刷新视频标签页后重试；未打开的 B 站视频改传 `--bvid <BV/URL> --times <t1,t2,...>`（或 `--time <sec>`）。
 - Bridge 仅在 `127.0.0.1` 上连接本机扩展。后续内容由 Agent 的模型分析时，遵循该 Agent 的隐私与数据设置。

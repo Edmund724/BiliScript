@@ -462,7 +462,20 @@ async function createDaemon({
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-  const requestTimeoutMs = (command) => command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const resolveStatusPayload = async () => {
+    const base = daemonStatus("status", extensions.size > 0);
+    const firstSession = extensions.values().next().value;
+    if (!firstSession) return base;
+    try {
+      const extStatus = await sendExtensionRequest(firstSession, "status", void 0);
+      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
+        return { ...base, asr: extStatus.asr };
+      }
+    } catch {
+    }
+    return base;
+  };
   const sendExtensionRequest = (session, command, options) => {
     if (!extensions.has(session)) {
       const error = new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00");
@@ -655,7 +668,9 @@ async function createDaemon({
   };
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
-      respond({ ok: true, result: daemonStatus(command, extensions.size > 0) });
+      void resolveStatusPayload().then((result) => {
+        respond({ ok: true, result });
+      });
       return;
     }
     activeRequests += 1;
@@ -720,7 +735,7 @@ async function createDaemon({
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
     }
     if (command === "status" && !options?.wait) {
-      return Promise.resolve(daemonStatus(command, extensions.size > 0));
+      return resolveStatusPayload();
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       return Promise.reject(createRemoteError("\u672A\u77E5\u547D\u4EE4"));
@@ -923,7 +938,9 @@ async function createDaemon({
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const command = String(message.command || "");
       if (command === "status" && !message.options?.wait) {
-        respondToCli(peer, message.id, { ok: true, result: daemonStatus(command, extensions.size > 0) });
+        void resolveStatusPayload().then((result) => {
+          respondToCli(peer, message.id, { ok: true, result });
+        });
         return;
       }
       if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
@@ -1931,7 +1948,7 @@ function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return [
     {
       name: "biliscript_status",
-      description: "\u68C0\u67E5\u672C\u673A BiliScript Bridge \u4E0E\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8FDE\u63A5\u72B6\u6001\uFF0C\u786E\u8BA4\u6269\u5C55\u662F\u5426\u5728\u7EBF\u4EE5\u53CA\u6392\u67E5\u63E1\u624B\u914D\u5BF9\u95EE\u9898\u3002",
+      description: "\u68C0\u67E5\u672C\u673A BiliScript Bridge \u4E0E\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u8FDE\u63A5\u72B6\u6001\uFF0C\u786E\u8BA4\u6269\u5C55\u662F\u5426\u5728\u7EBF\u3001\u6392\u67E5\u63E1\u624B\u914D\u5BF9\u95EE\u9898\uFF0C\u5E76\u5728\u5728\u7EBF\u65F6\u8FD4\u56DE\u8131\u654F\u7684\u6269\u5C55\u8BED\u97F3\u8BC6\u522B\uFF08ASR\uFF09\u914D\u7F6E\u8BCA\u65AD\uFF08\u4E0D\u542B\u660E\u6587 Key\uFF09\u3002",
       parameters: {
         type: "object",
         properties: {
@@ -2305,7 +2322,8 @@ function createBiliScriptSkill({ maxFrames }) {
       "",
       "## 4. \u8FDE\u63A5\u4E0E\u6545\u969C\u5904\u7406",
       "- \u5DE5\u5177\u8FD4\u56DE\u6269\u5C55\u79BB\u7EBF\u6216\u63E1\u624B\u5931\u8D25\u65F6\uFF0C\u8C03\u7528 `biliscript_status({ wait: true })` \u5E76\u5728\u9700\u8981\u65F6\u5F15\u5BFC\u7528\u6237\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u3001\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF0C\u5E76\u6838\u5BF9\u672C\u673A\u63E1\u624B\u4EE4\u724C\u8DEF\u5F84\uFF08\u4E25\u7981\u8981\u6C42\u6216\u56DE\u663E\u660E\u6587\u4EE4\u724C\uFF09\u3002",
-      "- \u65E0\u539F\u751F\u5B57\u5E55\u4E14\u6269\u5C55\u5F00\u542F\u4E86\u81EA\u52A8\u8F6C\u5199\u65F6 `biliscript_fetch` \u4F1A\u81EA\u52A8\u8F6C\u5199\uFF1B\u82E5\u672A\u5F00\u542F\u81EA\u52A8\u8F6C\u5199\u6216 YouTube \u9700\u624B\u52A8\u89E6\u53D1\uFF0C\u53EF\u76F4\u63A5\u8C03\u7528 `biliscript_transcribe`\uFF08\u4EC5\u9700\u6269\u5C55\u5DF2\u914D\u7F6E\u53EF\u7528\u8BED\u97F3\u8BC6\u522B\u5E73\u53F0\uFF09\uFF1B\u82E5\u63D0\u793A\u672A\u914D\u7F6E ASR \u5E73\u53F0\uFF0C\u5F15\u5BFC\u7528\u6237\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u8BED\u97F3\u8BC6\u522B\u300D\u4E2D\u914D\u7F6E\u540E\u91CD\u8BD5\u3002"
+      "- \u65E0\u539F\u751F\u5B57\u5E55\u4E14\u6269\u5C55\u5F00\u542F\u4E86\u81EA\u52A8\u8F6C\u5199\u65F6 `biliscript_fetch` \u4F1A\u81EA\u52A8\u8F6C\u5199\uFF1B\u82E5\u672A\u5F00\u542F\u81EA\u52A8\u8F6C\u5199\u6216 YouTube \u9700\u624B\u52A8\u89E6\u53D1\uFF0C\u53EF\u76F4\u63A5\u8C03\u7528 `biliscript_transcribe`\uFF08\u4EC5\u9700\u6269\u5C55\u5DF2\u914D\u7F6E\u53EF\u7528\u8BED\u97F3\u8BC6\u522B\u5E73\u53F0\uFF09\u3002",
+      "- \u5F53\u7528\u6237\u53CD\u9988\u300C\u65E0\u5B57\u5E55\u8F6C\u5199\u5931\u8D25 / \u586B\u4E86 API Key \u4ECD\u51FA\u4E0D\u6765\u300D\u65F6\uFF0C\u5148\u8C03\u7528 `biliscript_status` \u67E5\u770B\u8FD4\u56DE\u7684\u8131\u654F `asr` \u8BCA\u65AD\u5B57\u6BB5\uFF08`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`\uFF09\u7CBE\u51C6\u5B9A\u4F4D\u539F\u56E0\uFF0C\u5E76\u63D0\u9192\u7528\u6237\uFF1A**ASR API Key \u5FC5\u987B\u914D\u7F6E\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u8BED\u97F3\u8BC6\u522B\u300D\u4E2D\uFF08\u4E0D\u662F DSH \u51ED\u636E\uFF0C\u4E5F\u4E0D\u662F\u6269\u5C55\u7684\u300CAI \u6A21\u578B\u5E73\u53F0\u300D\uFF09**\uFF0C\u9009\u4E2D\u5E73\u53F0\u3001\u586B\u597D Key \u540E\u70B9\u51FB\u300C\u6D4B\u8BD5\u300D\u5B8C\u6210\u57DF\u540D\u6743\u9650\u6388\u6743\u5E76\u4FDD\u5B58\u3002"
     ].join("\n")
   };
 }

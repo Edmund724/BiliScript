@@ -31,7 +31,7 @@ export const TRANSCRIBE_MCP_ANNOTATIONS = {
 export const MCP_TOOLS = [
   {
     name: "biliscript_status",
-    description: "检查本机 BiliScript Bridge Daemon 与浏览器扩展的连接状态。",
+    description: "检查本机 BiliScript Bridge Daemon 与浏览器扩展的连接状态，在线时附带脱敏的扩展语音识别（ASR）配置诊断（是否已配置平台、是否缺 Key、域名授权与自动转写开关状态，不含明文 Key）。",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,7 +227,7 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return [
     {
       name: "biliscript_status",
-      description: "检查本机 BiliScript Bridge 与浏览器扩展的连接状态，确认扩展是否在线以及排查握手配对问题。",
+      description: "检查本机 BiliScript Bridge 与浏览器扩展的连接状态，确认扩展是否在线、排查握手配对问题，并在在线时返回脱敏的扩展语音识别（ASR）配置诊断（不含明文 Key）。",
       parameters: {
         type: "object",
         properties: {

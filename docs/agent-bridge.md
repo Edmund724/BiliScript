@@ -163,6 +163,16 @@ MCP Server 注册 7 个工具：6 个只读工具（`biliscript_status`、`bilis
 
 ## 常见问题与排障
 
+### 无字幕视频语音转写（ASR）如何配置？填了 API Key 仍转写失败怎么办？
+
+语音转写由浏览器扩展执行，**ASR API Key 必须配置在浏览器扩展内，而不是写在 DSH 凭据或 AI 对话模型平台里**：
+
+1. **在正确入口配置并测试**：打开任意视频页右侧文摘面板，进入 **「设置 → 语音识别」**（注意区分「AI 模型平台」），添加并选中语音识别平台（如硅基流动 + 免费模型 `XingChenAGI/XingChenASR-V3.2`），填入 API Key 后点击 **「测试」** 并 **「保存」**——点击测试/保存会同时触发浏览器域名访问权限弹窗，请务必点击「允许」。
+2. **用 `status` / `biliscript_status` 自检**：在 DSH、MCP 客户端或 CLI 中执行 `biliscript_status`（CLI 为 `status`），扩展在线时会返回脱敏的 `asr` 诊断字段（不含明文 Key），可直接定位是 `no-provider`（未添加或未选中激活平台）、`missing-key`（已选中平台但未保存 Key）、`permission-denied`（未授予浏览器域名权限）还是 `auto-fallback-disabled`（未开启自动转写，可直接调用 `biliscript_transcribe` 或在扩展内打开开关）。
+3. **检查代理与站点前提**：
+   - 若本机开启了代理软件且报错提示音轨下载/解码失败，按 [配置与排障指南](guide.md#开启代理软件时语音转写提示音轨下载或解码失败怎么办) 为直连流媒体放行系统 DNS；
+   - YouTube 视频转写需保持目标视频在浏览器标签页中处于打开状态。
+
 ### MCP 调用截帧或无字幕视频时客户端报超时（Timeout）
 
 Bridge 侧对多时间点截帧（`biliscript_frame`）默认超时为 **95 秒**（`DEFAULT_FRAME_TIMEOUT_MS = 95000`），对 `fetch` / `subtitles` 触发的无字幕 **Offscreen ASR** 转写则不设短超时上限；若客户端在约 60 秒时提前中断并报 `request timed out` / `tool call timed out`，通常是 MCP 客户端自身超时过低所致：

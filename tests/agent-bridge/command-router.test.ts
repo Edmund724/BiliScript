@@ -8,6 +8,14 @@ import type { AgentBridgeVideoService } from "../../extension/agent-bridge/video
 
 function createVideoServiceStub(overrides: Partial<AgentBridgeVideoService> = {}): AgentBridgeVideoService {
   return {
+    getAsrDiagnostics: vi.fn(async () => ({
+      configured: false,
+      ready: false,
+      autoFallback: false,
+      providerCount: 0,
+      hasApiKey: false,
+      issue: "no-provider" as const
+    })),
     resolveVideoInfo: vi.fn(),
     completeContentSubtitles: vi.fn(),
     getSubtitles: vi.fn(),
