@@ -1073,6 +1073,20 @@ body.onboarding-page {
   color: var(--biliscript-reader-muted);
 }
 
+.onboarding-asr-shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--biliscript-space-sm);
+  padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+  border-radius: var(--biliscript-radius-sm, 8px);
+  background: var(--biliscript-reader-surface-2);
+}
+
+.onboarding-asr-shortcut[hidden] {
+  display: none;
+}
+
 .cta-actions {
   display: flex;
   align-items: center;

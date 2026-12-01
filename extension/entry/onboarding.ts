@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
   DEEPSEEK_ASR_BASE_URL,
+  DEEPSEEK_ASR_PRESET_ID,
   PRESETS,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
@@ -40,6 +41,14 @@ import {
   setCustomSelectValue
 } from "../ui/custom-select.js";
 import { createModelCombobox, type ModelComboboxClasses } from "../ui/model-picker.js";
+import {
+  DEEPSEEK_ASR_ACTIVE_TEXT,
+  DEEPSEEK_ASR_PAID_HINT,
+  buildDeepSeekAsrQuickUpsert,
+  findDeepSeekAsrProvider,
+  isDeepSeekAsrActive,
+  isOfficialDeepSeekAiDraft
+} from "../ui/ai-credential-link.js";
 import { createProviderTransactions } from "../ui/provider-transaction.js";
 import type { ProviderRowItem } from "../ui/provider-row.js";
 import { initToggleSwitch, syncToggleSwitch } from "../ui/toggle-switch.js";
@@ -212,6 +221,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const aiApiKeyError = byId<HTMLElement>("aiApiKeyError");
   const aiApiKeyToggle = byId<HTMLButtonElement>("aiApiKeyToggle");
   const aiCredentialLink = byId<HTMLAnchorElement>("aiCredentialLink");
+  const aiDeepSeekAsrShortcut = byId<HTMLElement>("aiDeepSeekAsrShortcut");
+  const aiDeepSeekAsrHint = byId<HTMLElement>("aiDeepSeekAsrHint");
+  const aiDeepSeekAsrBtn = byId<HTMLButtonElement>("aiDeepSeekAsrBtn");
   const aiModelInput = byId<HTMLInputElement>("aiModelInput");
   const aiModelError = byId<HTMLElement>("aiModelError");
   const aiModelDropdownToggle = byId<HTMLButtonElement>("aiModelDropdownToggle");
@@ -374,6 +386,29 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     aiModelCombobox?.setOptions(models);
   }
 
+  function syncAiDeepSeekAsrShortcut(): void {
+    if (!aiDeepSeekAsrShortcut) return;
+    const presetId = aiPresetSelect?.value || DEFAULT_AI_PRESET_ID;
+    const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
+    const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
+    const eligible = isOfficialDeepSeekAiDraft({ presetId, baseUrl, protocol }, PRESETS);
+    aiDeepSeekAsrShortcut.hidden = !eligible;
+    if (!eligible) return;
+    const active = isDeepSeekAsrActive(asrProviders, currentSettings.activeAsrProviderId);
+    const existing = findDeepSeekAsrProvider(asrProviders);
+    if (aiDeepSeekAsrHint) {
+      aiDeepSeekAsrHint.textContent = active ? DEEPSEEK_ASR_ACTIVE_TEXT : DEEPSEEK_ASR_PAID_HINT;
+    }
+    if (aiDeepSeekAsrBtn) {
+      aiDeepSeekAsrBtn.disabled = active;
+      aiDeepSeekAsrBtn.textContent = active
+        ? "已配置并选用 DeepSeek 语音转写"
+        : existing
+          ? "选用 DeepSeek 语音转写"
+          : "一键配置并选用 DeepSeek 语音转写";
+    }
+  }
+
   function syncAiPresetMetadata(presetId: string, options: { updateBaseUrl?: boolean; updateProtocol?: boolean; updateModel?: boolean } = {}): void {
     const preset = resolveAiPreset(presetId);
     const protocol: AiProtocol = options.updateProtocol
@@ -409,6 +444,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (options.updateModel && aiModelInput && !aiModelEdited) {
       aiModelInput.value = SUGGESTED_AI_MODELS[preset.id]?.[0] ?? "";
     }
+    syncAiDeepSeekAsrShortcut();
   }
 
   function syncAsrPresetMetadata(presetId: string, options: { updateFields?: boolean } = {}): void {
@@ -589,6 +625,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     fallbackError: string;
     permissionUrls?: readonly string[];
     run: () => Promise<void>;
+    onFinally?: () => void;
   }): void {
     const urls = options.permissionUrls?.filter(Boolean) ?? [];
     const permissionPromise: Promise<{ ok: boolean; error?: string }> | null =
@@ -610,6 +647,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       })
       .finally(() => {
         if (options.button) options.button.disabled = false;
+        options.onFinally?.();
       });
   }
 
@@ -658,11 +696,83 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (!aiBaseUrlEdited && aiBaseUrlInput) {
       aiBaseUrlInput.value = presetBaseUrlForProtocol(preset, aiProtocolSelect.value);
     }
+    syncAiDeepSeekAsrShortcut();
   }, { signal });
 
   aiBaseUrlInput?.addEventListener("input", () => {
     aiBaseUrlEdited = true;
     setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
+    syncAiDeepSeekAsrShortcut();
+  }, { signal });
+
+  aiDeepSeekAsrBtn?.addEventListener("click", () => {
+    runGestureFormAction({
+      button: aiDeepSeekAsrBtn,
+      statusEl: aiStatus,
+      pendingMessage: "正在配置并选用 DeepSeek 语音转写…",
+      fallbackError: "配置 DeepSeek 语音转写失败",
+      permissionUrls: [DEEPSEEK_ASR_BASE_URL],
+      run: async () => {
+        const existing = findDeepSeekAsrProvider(asrProviders);
+        let providerId = String(existing?.id || "").trim();
+        if (!providerId) {
+          const saveRes = await providerTransactions.upsertProvider(
+            "asr",
+            { id: "", baseUrl: DEEPSEEK_ASR_BASE_URL, model: "" },
+            {
+              matchExisting: (list) => findDeepSeekAsrProvider(list) ?? undefined,
+              buildUpsert: (matched, id) => {
+                const normalized = normalizeAsrProvider({
+                  ...buildDeepSeekAsrQuickUpsert(matched),
+                  id
+                });
+                if (!normalized) {
+                  return { ok: false, error: "转写配置格式不合法" };
+                }
+                return {
+                  ok: true,
+                  upsert: { ...normalized, apiKey: "", hasSavedKey: false }
+                };
+              }
+            }
+          );
+          if (!saveRes.ok || !saveRes.providerId) {
+            setStatusLine(
+              aiStatus,
+              saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "配置 DeepSeek 语音转写失败"),
+              "error"
+            );
+            return;
+          }
+          providerId = saveRes.providerId;
+          asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
+        }
+        await sendRuntimeMessage({
+          type: "save-settings",
+          settings: { activeAsrProviderId: providerId }
+        });
+        currentSettings = { ...currentSettings, activeAsrProviderId: providerId };
+        editingAsrId = providerId;
+        editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
+        if (asrPresetSelect) {
+          setCustomSelectValue(asrPresetSelect, DEEPSEEK_ASR_PRESET_ID);
+          syncAsrPresetMetadata(DEEPSEEK_ASR_PRESET_ID, { updateFields: true });
+        }
+        renderReadiness(currentSettings, aiProviders, asrProviders);
+        syncAiDeepSeekAsrShortcut();
+        const hasSavedAiKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
+        setStatusLine(
+          aiStatus,
+          hasSavedAiKey
+            ? DEEPSEEK_ASR_ACTIVE_TEXT
+            : `${DEEPSEEK_ASR_ACTIVE_TEXT}，请点击「保存 AI 配置」使 DeepSeek API Key 生效`,
+          "success"
+        );
+      },
+      onFinally: () => {
+        syncAiDeepSeekAsrShortcut();
+      }
+    });
   }, { signal });
   aiApiKeyInput?.addEventListener("input", () => {
     setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
@@ -850,6 +960,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         }
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+        syncAiDeepSeekAsrShortcut();
         setStatusLine(aiStatus, `已保存 ${savedName}（${draft.model}），文摘面板可直接使用`, "success");
       }
     });
@@ -1030,6 +1141,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           asrApiKeyInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
         }
         renderReadiness(currentSettings, aiProviders, asrProviders);
+        syncAiDeepSeekAsrShortcut();
         setStatusLine(
           asrStatus,
           savedModel ? `已保存 ${savedName}（${savedModel}）` : `已保存 ${savedName}`,

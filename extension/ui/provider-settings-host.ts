@@ -3,12 +3,14 @@ import {
   AI_CREDENTIAL_REFERENCE_SPECS,
   annotateAiCredentialRows,
   queryAiCredentialKey,
+  resolveAiCredentialReference,
   type AiCredentialStatus
 } from "../core/ai-credential-reference.js";
 import type { Settings } from "../core/defaults.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
   ASR_PROVIDER_PRESETS,
+  DEEPSEEK_ASR_BASE_URL,
   PRESETS,
   SEARCH_PROVIDER_PRESETS,
   type AiProviderPreset,
@@ -24,7 +26,13 @@ import { normalizeSearchProviderOrder, providerOrderRank } from "../search/searc
 import { SEARCH_PROVIDER_ORDER_STORAGE } from "../search/search-provider-store.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
+  DEEPSEEK_ASR_ACTIVE_TEXT,
+  DEEPSEEK_ASR_PAID_HINT,
+  buildDeepSeekAsrQuickUpsert,
   enterAiCredentialEditor,
+  findDeepSeekAsrProvider,
+  isDeepSeekAsrActive,
+  isOfficialDeepSeekAiDraft,
   linkedCredentialFor,
   linkedCredentialTargetForDraft,
   resolveAiCredentialPlan,
@@ -212,6 +220,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   let credentialRequest = 0;
   let asrCredentialRequest = 0;
   let linkedCredentialInFlight = false;
+  let quickAsrSetupInFlight = false;
   let statusErrorMarked = false;
   let editorModule: EditorModule | null = null;
   let pendingAiConsumerSync: Promise<void> | null = null;
@@ -779,7 +788,22 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
               void enterLinkedCredentialEditor(target);
             });
           }
-        : null;
+        : request.kind === "ai"
+          ? (draft: EditorDraftView) => {
+              if (!isOfficialDeepSeekAiDraft(draft, presetsForKind("ai"))) return null;
+              if (isDeepSeekAsrActive(asrProviders, activeAsrId)) {
+                return { statusText: DEEPSEEK_ASR_ACTIVE_TEXT };
+              }
+              const existing = findDeepSeekAsrProvider(asrProviders);
+              return {
+                statusText: DEEPSEEK_ASR_PAID_HINT,
+                actionLabel: existing ? "选用 DeepSeek 语音转写" : "一键配置并选用 DeepSeek 语音转写",
+                onAction: () => {
+                  void quickConfigureDeepSeekAsr();
+                }
+              };
+            }
+          : null;
     const mountHost = options.getEditorMountHost?.() ?? undefined;
     try {
       const editor = editorModule || (await import("./provider-editor.js"));
@@ -815,6 +839,88 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     } catch (error) {
       request.setupSession?.onSessionEnd?.();
       reportStatus((error as Error)?.message || "编辑器加载失败", true);
+    }
+  }
+
+  async function quickConfigureDeepSeekAsr(): Promise<void> {
+    if (disposed || quickAsrSetupInFlight) return;
+    quickAsrSetupInFlight = true;
+    const permissionPromise = requestProviderOriginsViaBackground([DEEPSEEK_ASR_BASE_URL]);
+    const mountHost = options.getEditorMountHost?.() ?? null;
+    const actionButtons = Array.from(
+      (mountHost ?? getActiveReaderDocument()).querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
+    );
+    for (const btn of actionButtons) {
+      btn.disabled = true;
+    }
+    try {
+      const permission = await permissionPromise;
+      if (disposed) return;
+      if (!permission.ok) {
+        editorModule?.refreshProviderEditorLinkedCredential({
+          message: `未配置：${permission.error || "未取得 api.deepseek.com 域名权限"}`,
+          isError: true
+        });
+        return;
+      }
+      const latestAsr = await loadRows("asr");
+      if (disposed) return;
+      asrProviders = latestAsr;
+      let deepSeekAsr = findDeepSeekAsrProvider(latestAsr);
+      if (!deepSeekAsr) {
+        const result = await upsertProvider("asr", buildDeepSeekAsrQuickUpsert(null));
+        if (disposed) return;
+        if (!result.ok) {
+          editorModule?.refreshProviderEditorLinkedCredential({
+            message: result.permissionDenied
+              ? `未配置：${result.error || "未取得 api.deepseek.com 域名权限"}`
+              : result.error || "配置 DeepSeek 语音转写失败",
+            isError: true
+          });
+          return;
+        }
+        deepSeekAsr = findDeepSeekAsrProvider(asrProviders);
+        if (!deepSeekAsr) {
+          asrProviders = await loadRows("asr");
+          if (disposed) return;
+          deepSeekAsr = findDeepSeekAsrProvider(asrProviders);
+        }
+      }
+      const targetId = String(deepSeekAsr?.id || "").trim();
+      if (!targetId) {
+        editorModule?.refreshProviderEditorLinkedCredential({
+          message: "配置 DeepSeek 语音转写失败",
+          isError: true
+        });
+        return;
+      }
+      setStoredActiveId("asr", targetId);
+      await persistActiveRadioId("asr", targetId, "保存默认平台失败");
+      if (disposed) return;
+      if (asrNodes) {
+        renderAsrProviders(asrProviders, targetId);
+        await refreshDeepSeekAsrCredentialStatus();
+        if (disposed) return;
+      }
+      const hasSavedAiKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
+      editorModule?.refreshProviderEditorLinkedCredential({
+        message: hasSavedAiKey
+          ? DEEPSEEK_ASR_ACTIVE_TEXT
+          : `${DEEPSEEK_ASR_ACTIVE_TEXT}，请点击「保存」使 DeepSeek API Key 生效`,
+        isError: false
+      });
+    } catch (error) {
+      if (!disposed) {
+        editorModule?.refreshProviderEditorLinkedCredential({
+          message: (error as Error)?.message || "配置 DeepSeek 语音转写失败",
+          isError: true
+        });
+      }
+    } finally {
+      quickAsrSetupInFlight = false;
+      for (const btn of actionButtons) {
+        if (btn.isConnected) btn.disabled = false;
+      }
     }
   }
 

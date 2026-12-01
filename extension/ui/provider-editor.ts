@@ -90,6 +90,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
           ${blocks.apiKey}
           ${isAi
             ? `
+        ${linkedCredentialHtml(linkedCredential)}
         <div class="provider-editor-field provider-editor-catalog">
           <div class="provider-editor-catalog-head">
             <label class="provider-editor-label">模型</label>
@@ -496,6 +497,14 @@ export function closeProviderEditor(force = false): void {
 
 export function stashProviderEditorDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
   return activeSession?.stashDraft(kind) ?? null;
+}
+
+export function refreshProviderEditorLinkedCredential(status?: { message: string; isError?: boolean }): void {
+  if (!activeSession || !activeSession.isOpen()) return;
+  activeSession.syncLinkedCredentialDom();
+  if (status) {
+    activeSession.showStatus(status.message, status.isError === true);
+  }
 }
 
 export function isProviderEditorOpen(): boolean {

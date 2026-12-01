@@ -409,4 +409,41 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     ctrl.dispose();
   });
+
+  it("选择官方 DeepSeek AI 时展示按秒付费提示与一键配置按钮，点击后配置并选用 DeepSeek ASR", async () => {
+    const store = installOnboardingRuntimeMock();
+    const ctrl = await mountOnboardingPage(document);
+
+    const shortcut = document.getElementById("aiDeepSeekAsrShortcut") as HTMLElement;
+    const hint = document.getElementById("aiDeepSeekAsrHint") as HTMLElement;
+    const btn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
+    expect(shortcut.hidden).toBe(true);
+
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    aiPreset.value = "deepseek";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(shortcut.hidden).toBe(false);
+    expect(hint.textContent).toContain("按秒付费");
+    expect(hint.textContent).toContain("$0.116/小时");
+    expect(btn.disabled).toBe(false);
+
+    btn.click();
+    await waitForFast(() => {
+      expect(document.getElementById("aiStatus")?.textContent).toContain("已配置并选用 DeepSeek 语音转写");
+      expect(btn.disabled).toBe(true);
+    });
+    expect(store.getAsrProviders()).toHaveLength(1);
+    expect(store.getAsrProviders()[0]).toMatchObject({
+      presetId: "deepseek-asr",
+      type: "deepseek-asr",
+      supportsTimestamps: false
+    });
+    expect(store.getSettings().activeAsrProviderId).toBe(store.getAsrProviders()[0].id);
+    expect((document.getElementById("asrPresetSelect") as HTMLSelectElement).value).toBe("deepseek-asr");
+    expect(document.getElementById("aiStatus")?.textContent).toContain("按秒付费");
+    expect(document.getElementById("aiStatus")?.textContent).toContain("保存 AI 配置");
+
+    ctrl.dispose();
+  });
 });

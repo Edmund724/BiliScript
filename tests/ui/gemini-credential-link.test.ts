@@ -300,3 +300,64 @@ describe("往返：恢复伴看草稿与保存提示", () => {
     expect(host.querySelector("#biliscriptSettingsStatus")!.textContent).not.toContain("请继续保存伴看平台记录");
   });
 });
+
+describe("DeepSeek AI 编辑器一键配置并选用 DeepSeek 语音转写", () => {
+  it("仅官方 DeepSeek 地址显示付费提示与一键按钮，点击后创建并选用 deepseek-asr", async () => {
+    let asrProviders: Array<Record<string, unknown>> = [];
+    const { host, sent } = await mountPanel({
+      "ai-providers-list": () => ({ ok: true, providers: [] }),
+      "asr-providers-list": () => ({ ok: true, providers: asrProviders }),
+      "asr-providers-save": (message) => {
+        const incoming = (message as { providers?: Array<Record<string, unknown>> }).providers ?? [];
+        asrProviders = incoming.map((item, idx) => ({
+          ...item,
+          id: String(item.id || `asr_ds_${idx + 1}`),
+          hasSavedKey: false
+        }));
+        return { ok: true, providers: asrProviders };
+      }
+    });
+
+    click(host.querySelector<HTMLButtonElement>("#addAiProviderBtn"));
+    await waitForFast(() => expect(dialog()?.querySelector(".provider-editor-title")?.textContent).toBe("添加AI 平台"));
+
+    const editor = dialog()!;
+    const presetSelect = editor.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    presetSelect.value = "deepseek";
+    presetSelect.dispatchEvent(new Event("change"));
+
+    const linkedBar = editor.querySelector<HTMLElement>(".provider-editor-linked-credential")!;
+    expect(linkedBar.hidden).toBe(false);
+    expect(linkedBar.textContent).toContain("按秒付费");
+    expect(linkedBar.textContent).toContain("$0.116/小时");
+    const btn = linkedBar.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
+    expect(btn.textContent).toContain("一键配置并选用 DeepSeek 语音转写");
+
+    input(editor.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://proxy.example.com/v1");
+    expect(linkedBar.hidden).toBe(true);
+
+    input(editor.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.deepseek.com/anthropic");
+    expect(linkedBar.hidden).toBe(false);
+
+    click(editor.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn"));
+    await waitForFast(() => expect(sent.some((m) => m.type === "asr-providers-save")).toBe(true));
+    await waitForFast(() => {
+      expect(editor.querySelector(".provider-editor-linked-credential-btn")).toBeNull();
+      expect(editor.querySelector(".provider-editor-linked-credential")!.textContent).toContain("已配置并选用 DeepSeek 语音转写");
+    });
+
+    const asrSave = sent.find((m) => m.type === "asr-providers-save") as {
+      providers?: Array<{ presetId?: string; type?: string; supportsTimestamps?: boolean }>;
+    };
+    expect(asrSave?.providers?.[0]).toMatchObject({
+      presetId: "deepseek-asr",
+      type: "deepseek-asr",
+      supportsTimestamps: false
+    });
+    const activeSettingSave = sent.find(
+      (m) => m.type === "save-settings" && Boolean((m as { settings?: { activeAsrProviderId?: string } }).settings?.activeAsrProviderId)
+    ) as { settings?: { activeAsrProviderId?: string } } | undefined;
+    expect(activeSettingSave?.settings?.activeAsrProviderId).toBe(asrProviders[0]?.id);
+    expect(editor.querySelector(".provider-editor-status")!.textContent).toContain("请点击「保存」");
+  });
+});

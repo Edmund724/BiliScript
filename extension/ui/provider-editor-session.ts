@@ -661,7 +661,7 @@ export class ProviderEditorSession {
     if (options.voices) this.primeVoices();
   }
 
-  private syncLinkedCredentialDom(): void {
+  syncLinkedCredentialDom(): void {
     const container = this.getDialog()?.querySelector<HTMLElement>(".provider-editor-linked-credential");
     if (!container) return;
     const linked = this.currentLinkedCredential();

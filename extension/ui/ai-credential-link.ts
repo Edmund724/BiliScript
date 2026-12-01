@@ -1,11 +1,18 @@
 import {
   getAiCredentialSourceLabel,
   getAiCredentialStatusText,
+  isOfficialAiCredentialEndpoint,
   resolveAiCredentialReference,
   type AiCredentialReferenceTarget,
   type AiCredentialStatus
 } from "../core/ai-credential-reference.js";
-import { DEEPSEEK_ASR_PRESET_ID } from "../core/presets.js";
+import {
+  DEEPSEEK_ASR_BASE_URL,
+  DEEPSEEK_ASR_PRESET_ID,
+  PRESETS,
+  effectivePresetBaseUrl
+} from "../core/presets.js";
+import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import type {
   EditorDraftView,
   LinkedCredentialAction,
@@ -148,4 +155,51 @@ export async function enterAiCredentialEditor(
       : null
   });
   return editorModule;
+}
+
+export const DEEPSEEK_ASR_PAID_HINT =
+  "DeepSeek 语音转写按秒付费（$0.116/小时，时间轴按分段估算），与上方官方 Key 共用";
+
+export const DEEPSEEK_ASR_ACTIVE_TEXT =
+  "已配置并选用 DeepSeek 语音转写（按秒付费，$0.116/小时）";
+
+export function isOfficialDeepSeekAiDraft(
+  draft: Pick<EditorDraftView, "presetId" | "baseUrl" | "protocol">,
+  presets: readonly ProviderRowPreset[] = PRESETS
+): boolean {
+  if (String(draft?.presetId || "").trim() !== "deepseek") return false;
+  const preset = presets.find((item) => item.id === "deepseek") ?? PRESETS.find((item) => item.id === "deepseek") ?? null;
+  const effectiveUrl = effectivePresetBaseUrl(draft, preset);
+  return isOfficialAiCredentialEndpoint("deepseek-asr", effectiveUrl);
+}
+
+export function findDeepSeekAsrProvider<T extends { id?: string; presetId?: string; type?: string }>(
+  providers: readonly T[] | null | undefined
+): T | null {
+  const list = Array.isArray(providers) ? providers : [];
+  return list.find((item) => isDeepSeekAsrProvider(item)) ?? null;
+}
+
+export function isDeepSeekAsrActive(
+  providers: readonly { id?: string; presetId?: string; type?: string }[] | null | undefined,
+  activeAsrId: string | null | undefined
+): boolean {
+  const deepSeek = findDeepSeekAsrProvider(providers);
+  if (!deepSeek?.id) return false;
+  return resolveActiveAsrProviderId(providers, activeAsrId) === String(deepSeek.id).trim();
+}
+
+export function buildDeepSeekAsrQuickUpsert(existing?: ProviderRowItem | null): ProviderRowItem {
+  return {
+    id: String(existing?.id || "").trim(),
+    presetId: DEEPSEEK_ASR_PRESET_ID,
+    name: String(existing?.name || "DeepSeek").trim() || "DeepSeek",
+    type: "deepseek-asr",
+    baseUrl: DEEPSEEK_ASR_BASE_URL,
+    model: "",
+    supportsTimestamps: false,
+    enabled: true,
+    apiKey: "",
+    hasSavedKey: false
+  };
 }
