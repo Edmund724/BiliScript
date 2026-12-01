@@ -371,18 +371,17 @@ function extractErrorTextForAgenticCheck(error: unknown): { status: number | nul
   if (!error || typeof error !== "object") {
     return { status: null, text: "" };
   }
-  const record = error as { status?: unknown; message?: unknown; detail?: unknown; error?: unknown };
-  const rawStatus = Number(record.status);
+  const rawStatus = "status" in error ? Number(error.status) : NaN;
   const status = Number.isInteger(rawStatus) && rawStatus > 0 ? rawStatus : null;
   const parts: string[] = [];
-  if (typeof record.message === "string" && record.message) {
-    parts.push(record.message);
+  if ("message" in error && typeof error.message === "string" && error.message) {
+    parts.push(error.message);
   }
-  if (typeof record.detail === "string" && record.detail) {
-    parts.push(record.detail);
+  if ("detail" in error && typeof error.detail === "string" && error.detail) {
+    parts.push(error.detail);
   }
-  if (typeof record.error === "string" && record.error) {
-    parts.push(record.error);
+  if ("error" in error && typeof error.error === "string" && error.error) {
+    parts.push(error.error);
   }
   return { status, text: parts.join(" ") };
 }

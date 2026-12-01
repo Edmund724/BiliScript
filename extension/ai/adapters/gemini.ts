@@ -12,7 +12,6 @@ import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamVideoNavigationEvent, VideoNavigationPhase } from "../types.js";
-import type { CompatQuirk } from "../compat-vocab.js";
 
 export { parseToolArgs };
 
@@ -286,9 +285,8 @@ export function convertGeminiMessages(
       if (Array.isArray(msg.parts) && msg.parts.length > 0) {
         for (const rawPart of msg.parts) {
           if (!rawPart || typeof rawPart !== "object") continue;
-          const p = rawPart as Record<string, unknown>;
-          if (p.functionCall && typeof p.functionCall === "object") {
-            const rawFc = p.functionCall as Record<string, unknown>;
+          if ("functionCall" in rawPart && rawPart.functionCall && typeof rawPart.functionCall === "object") {
+            const rawFc = rawPart.functionCall;
             const fcName = String(rawFc.name || "");
             const fcId = typeof rawFc.id === "string" ? rawFc.id : undefined;
             const fcArgs = typeof rawFc.args === "object" && rawFc.args !== null ? rawFc.args : {};
@@ -299,20 +297,21 @@ export function convertGeminiMessages(
             if (isG3 && fcId) {
               fc.id = sanitizeGeminiCallId(fcId);
             }
-            const thoughtSignature = typeof p.thoughtSignature === "string" ? p.thoughtSignature : msg.thoughtSignature;
+            const thoughtSignature =
+              typeof rawPart.thoughtSignature === "string" ? rawPart.thoughtSignature : msg.thoughtSignature;
             parts.push({
               functionCall: fc,
               ...(isG3 && thoughtSignature ? { thoughtSignature } : {})
             });
             pendingCalls.push({ ...(fcId !== undefined ? { id: fcId } : {}), name: fcName, responded: false });
-          } else if (p.thoughtSignature) {
-            parts.push({ ...p });
-          } else if (typeof p.text === "string") {
-            if (p.text !== "") {
-              parts.push({ ...p });
+          } else if ("thoughtSignature" in rawPart && rawPart.thoughtSignature) {
+            parts.push({ ...rawPart });
+          } else if ("text" in rawPart && typeof rawPart.text === "string") {
+            if (rawPart.text !== "") {
+              parts.push({ ...rawPart });
             }
           } else {
-            parts.push({ ...p });
+            parts.push({ ...rawPart });
           }
         }
       } else {
@@ -328,17 +327,15 @@ export function convertGeminiMessages(
 
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
         for (const call of msg.tool_calls) {
-          if (parts.some((p) => p.functionCall && (p.functionCall as { id?: unknown }).id === call.id)) {
+          if (parts.some((p) => isPlainObject(p.functionCall) && p.functionCall.id === call.id)) {
             continue;
           }
           let args: Record<string, unknown> = {};
           try {
-            args = JSON.parse(call.function.arguments);
+            const parsedArgs: unknown = JSON.parse(call.function.arguments);
+            args = isPlainObject(parsedArgs) ? parsedArgs : { query: String(call.function.arguments) };
           } catch {
             args = { query: call.function.arguments };
-          }
-          if (!args || typeof args !== "object" || Array.isArray(args)) {
-            args = { query: String(call.function.arguments) };
           }
           const fc: Record<string, unknown> = {
             name: call.function.name,
@@ -411,15 +408,14 @@ export function convertGeminiMessages(
       if (Array.isArray(msg.parts) && msg.parts.length > 0) {
         for (const rawPart of msg.parts) {
           if (!rawPart || typeof rawPart !== "object") continue;
-          const p = rawPart as Record<string, unknown>;
-          if (p.thoughtSignature) {
-            parts.push({ ...p });
-          } else if (typeof p.text === "string") {
-            if (p.text !== "") {
-              parts.push({ ...p });
+          if ("thoughtSignature" in rawPart && rawPart.thoughtSignature) {
+            parts.push({ ...rawPart });
+          } else if ("text" in rawPart && typeof rawPart.text === "string") {
+            if (rawPart.text !== "") {
+              parts.push({ ...rawPart });
             }
           } else {
-            parts.push({ ...p });
+            parts.push({ ...rawPart });
           }
         }
       } else {
@@ -1063,7 +1059,7 @@ export const geminiAdapter: ProtocolAdapter = {
     thinkingProfiles: true,
     unsupported: {}
   },
-  consumes: [] as readonly CompatQuirk[],
+  consumes: [],
   endpoint(baseUrl: string, options?: { model?: string; stream?: boolean }): string {
     return buildGeminiEndpoint(baseUrl, options);
   },

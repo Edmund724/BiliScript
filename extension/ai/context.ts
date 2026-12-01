@@ -78,38 +78,76 @@ interface BuildMessagesInput {
   playbackCursorSeconds?: number;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function isChatToolCall(value: unknown): value is ChatToolCall {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  const fn = item.function as Record<string, unknown> | undefined;
+  if (!isPlainObject(value)) return false;
+  const fn = value.function;
   return (
-    typeof item.id === "string" &&
-    item.type === "function" &&
-    Boolean(fn && typeof fn === "object" && typeof fn.name === "string" && typeof fn.arguments === "string")
+    typeof value.id === "string" &&
+    value.type === "function" &&
+    isPlainObject(fn) &&
+    typeof fn.name === "string" &&
+    typeof fn.arguments === "string"
   );
 }
 
 function isThinkingBlock(value: unknown): value is ThinkingBlock {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  if (item.type === "thinking") {
-    return typeof item.thinking === "string" && typeof item.signature === "string";
+  if (!isPlainObject(value)) return false;
+  if (value.type === "thinking") {
+    return typeof value.thinking === "string" && typeof value.signature === "string";
   }
-  if (item.type === "redacted_thinking") {
-    return typeof item.data === "string";
+  if (value.type === "redacted_thinking") {
+    return typeof value.data === "string";
   }
   return false;
 }
 
 function isChatMessagePart(value: unknown): value is ChatMessagePart {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const item = value as Record<string, unknown>;
-  if (typeof item.text === "string") return true;
-  if (typeof item.thoughtSignature === "string") return true;
-  if (item.functionCall && typeof item.functionCall === "object") return true;
-  if (item.functionResponse && typeof item.functionResponse === "object") return true;
-  if (item.inlineData && typeof item.inlineData === "object") return true;
-  if (item.fileData && typeof item.fileData === "object") return true;
+  if (!isPlainObject(value)) return false;
+  if (typeof value.text === "string") {
+    return (
+      (value.thought === undefined || typeof value.thought === "boolean") &&
+      (value.thoughtSignature === undefined || typeof value.thoughtSignature === "string")
+    );
+  }
+  if (isPlainObject(value.functionCall)) {
+    const fc = value.functionCall;
+    return (
+      typeof fc.name === "string" &&
+      (fc.args === undefined || isPlainObject(fc.args)) &&
+      (fc.id === undefined || typeof fc.id === "string") &&
+      (value.thoughtSignature === undefined || typeof value.thoughtSignature === "string")
+    );
+  }
+  if (isPlainObject(value.functionResponse)) {
+    const fr = value.functionResponse;
+    return (
+      typeof fr.name === "string" &&
+      isPlainObject(fr.response) &&
+      (fr.id === undefined || typeof fr.id === "string")
+    );
+  }
+  if (isPlainObject(value.inlineData)) {
+    return typeof value.inlineData.mimeType === "string" && typeof value.inlineData.data === "string";
+  }
+  if (isPlainObject(value.fileData)) {
+    return (
+      typeof value.fileData.fileUri === "string" &&
+      (value.fileData.mimeType === undefined || typeof value.fileData.mimeType === "string") &&
+      (value.mediaProcessing === undefined ||
+        value.mediaProcessing === "STATIC" ||
+        value.mediaProcessing === "AGENTIC")
+    );
+  }
+  if (typeof value.thoughtSignature === "string") {
+    return (
+      (value.text === undefined || typeof value.text === "string") &&
+      (value.thought === undefined || typeof value.thought === "boolean")
+    );
+  }
   return false;
 }
 
@@ -146,8 +184,8 @@ function pickAssistantOptionalFields(
 }
 
 function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatMessage | null {
-  if (!raw || typeof raw !== "object") return null;
-  const item = raw as Record<string, unknown>;
+  if (!isPlainObject(raw)) return null;
+  const item = raw;
   const role = item.role;
 
   if (includeToolHistory) {
@@ -245,15 +283,15 @@ function formatNativeVideoChapters(chapters: unknown[], videoDuration?: unknown)
   }
   const durationNum = Number(videoDuration);
   const maxFrom = chapters.reduce((acc: number, item) => {
-    const from = Number((item as { from?: unknown } | null)?.from);
+    const from = item && typeof item === "object" && "from" in item ? Number(item.from) : NaN;
     return Number.isFinite(from) && from > acc ? from : acc;
   }, 0);
   const withHours = (Number.isFinite(durationNum) && durationNum >= 3600) || maxFrom >= 3600;
   const lines: string[] = [];
   for (const item of chapters) {
     if (!item || typeof item !== "object") continue;
-    const from = Number((item as { from?: unknown }).from);
-    const title = String((item as { title?: unknown }).title || "").trim();
+    const from = "from" in item ? Number(item.from) : NaN;
+    const title = "title" in item ? String(item.title || "").trim() : "";
     if (!Number.isFinite(from) || from < 0 || !title) continue;
     lines.push(`- \`${formatClock(from, { hours: withHours ? "always" : "never" })}\` ${title}`);
   }
@@ -311,11 +349,15 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
       ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
         buildCanonicalYoutubeWatchUrl(String(ctx.url || ""))
       : "";
-  const activeNativeVideo =
+  const activeNativeVideo: {
+    videoUrl: string;
+    mode: NativeVideoProcessingMode;
+    durationSeconds: number | undefined;
+  } | null =
     nativeVideo?.enabled === true && canonicalNativeVideoUrl
       ? {
           videoUrl: canonicalNativeVideoUrl,
-          mode: nativeVideo.mode ?? ("STATIC" as NativeVideoProcessingMode),
+          mode: nativeVideo.mode ?? "STATIC",
           durationSeconds: nativeVideo.durationSeconds
         }
       : null;

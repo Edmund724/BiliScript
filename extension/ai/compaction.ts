@@ -111,20 +111,26 @@ export function isSummaryAnchorValidForMessages(
   if (!anchor || typeof anchor !== "object" || Array.isArray(anchor)) {
     return false;
   }
-  const candidate = anchor as Partial<SummaryAnchorLike>;
-  if (typeof candidate.coveredMessageCount !== "number") {
+  if (!("coveredMessageCount" in anchor) || typeof anchor.coveredMessageCount !== "number") {
     return false;
   }
-  if (candidate.text !== undefined && typeof candidate.text !== "string") {
+  const text = "text" in anchor ? anchor.text : undefined;
+  if (text !== undefined && typeof text !== "string") {
     return false;
   }
-  if (candidate.summaryText !== undefined && typeof candidate.summaryText !== "string") {
+  const summaryText = "summaryText" in anchor ? anchor.summaryText : undefined;
+  if (summaryText !== undefined && typeof summaryText !== "string") {
     return false;
   }
-  if (!getSummaryAnchorText(candidate as SummaryAnchorLike)) {
+  const summaryCandidate: SummaryAnchorLike = {
+    coveredMessageCount: anchor.coveredMessageCount,
+    ...(text !== undefined ? { text } : {}),
+    ...(summaryText !== undefined ? { summaryText } : {})
+  };
+  if (!getSummaryAnchorText(summaryCandidate)) {
     return false;
   }
-  return isCompleteUserTurnBoundary(messages, candidate.coveredMessageCount);
+  return isCompleteUserTurnBoundary(messages, anchor.coveredMessageCount);
 }
 
 export function shouldInvalidateSummaryAnchor(

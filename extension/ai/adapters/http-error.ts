@@ -1,21 +1,24 @@
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function extractJsonMessage(trimmed: string): string {
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
     return "";
   }
   try {
-    const parsed = JSON.parse(trimmed) as {
-      error?: { message?: unknown } | string;
-      message?: unknown;
-      detail?: unknown;
-    };
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!isObjectRecord(parsed)) {
+      return "";
+    }
     const candidate =
-      typeof parsed?.error === "string"
+      typeof parsed.error === "string"
         ? parsed.error
-        : typeof parsed?.error?.message === "string"
+        : isObjectRecord(parsed.error) && typeof parsed.error.message === "string"
           ? parsed.error.message
-          : typeof parsed?.message === "string"
+          : typeof parsed.message === "string"
             ? parsed.message
-            : typeof parsed?.detail === "string"
+            : typeof parsed.detail === "string"
               ? parsed.detail
               : "";
     return candidate.trim().slice(0, 160);

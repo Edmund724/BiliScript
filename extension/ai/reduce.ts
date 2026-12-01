@@ -1,7 +1,7 @@
 import { REDUCE_GROUP_INPUT_CHARS, REDUCE_TRIGGER_CHARS } from "./budgeter.js";
 import { makeAbortedError } from "../shared/error-helpers.js";
 import { runMapBounded } from "./pool.js";
-import type { BudgetPlan } from "./types.js";
+import type { BudgetPlan, ChatMessage } from "./types.js";
 
 export const REDUCE_CONCURRENCY = 2;
 
@@ -68,7 +68,7 @@ ${material}`;
 
 interface RunPromptsInput {
   prompt?: string;
-  messages?: unknown[];
+  messages?: ChatMessage[];
 }
 
 interface ReduceSummariesInput {

@@ -29,6 +29,7 @@ import type { ChatPort, ChatTranscriptMode, ChatTurnKind } from "../chat/protoco
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isOverflowError } from "./output-budget.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
 import { resolveNativeVideoRun, type NativeVideoContextPayload } from "./youtube-native-video.js";
@@ -362,7 +363,7 @@ export async function runLadderChat(
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
         });
       } catch (e) {
-        if (!(e as { overflow?: boolean }).overflow) {
+        if (!isOverflowError(e)) {
           throw e;
         }
         pauseIdleTimeout?.();
@@ -474,7 +475,7 @@ export async function runLadderChat(
           ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
         });
       } catch (e) {
-        if (!(e as { overflow?: boolean }).overflow) {
+        if (!isOverflowError(e)) {
           throw e;
         }
         port.postMessage({ type: "error", error: "追问内容仍超出上下文预算，请换个更具体的问题重试" });

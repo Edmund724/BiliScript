@@ -125,12 +125,12 @@ export function validateCompatVocab({ quirks = COMPAT_QUIRKS, platforms = PLATFO
 
   for (const [quirk, spec] of Object.entries(quirks)) {
     for (const protocol of spec.protocols) {
-      if (!consumes[protocol]?.includes(quirk as CompatQuirk)) {
+      if (!consumes[protocol]?.some((item) => item === quirk)) {
         errors.push(`${quirk}: 词表声明适用协议 ${protocol}，但 ${protocol} adapter 未接纳`);
       }
     }
     for (const protocol of Object.keys(consumes) as AiProtocol[]) {
-      if (consumes[protocol].includes(quirk as CompatQuirk) && !spec.protocols.includes(protocol)) {
+      if (consumes[protocol].some((item) => item === quirk) && !spec.protocols.includes(protocol)) {
         errors.push(`${quirk}: ${protocol} adapter 接纳，但词表未声明适用该协议`);
       }
     }

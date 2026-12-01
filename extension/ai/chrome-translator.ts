@@ -601,7 +601,7 @@ export function createChromeTranslatorPool(
     instances.delete(key);
     instances.set(key, instance);
     while (instances.size > maxCachedPairs) {
-      const oldestKey = instances.keys().next().value as string | undefined;
+      const oldestKey = instances.keys().next().value;
       if (!oldestKey) {
         break;
       }
@@ -662,15 +662,8 @@ export function createChromeTranslatorPool(
           }
         };
 
-        const entry: PendingTranslatorCreation = {
-          promise: null as unknown as Promise<ChromeTranslatorInstance>,
-          controller,
-          waiters,
-          listeners
-        };
-        pending.set(key, entry);
-
-        entry.promise = (async (): Promise<ChromeTranslatorInstance> => {
+        let entry: PendingTranslatorCreation | null = null;
+        const promise = (async (): Promise<ChromeTranslatorInstance> => {
           const availability = await raceWithAbort(
             api.availability({ sourceLanguage, targetLanguage }),
             controller.signal
@@ -731,6 +724,13 @@ export function createChromeTranslatorPool(
           }
         });
 
+        entry = {
+          promise,
+          controller,
+          waiters,
+          listeners
+        };
+        pending.set(key, entry);
         inflight = entry;
       } else {
         inflight.waiters.add(waiterId);

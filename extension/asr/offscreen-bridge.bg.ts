@@ -12,7 +12,6 @@ import {
 import type {
   MessageSender,
   OffloadTaskResponse,
-  OffscreenRequestCloseMessage,
   OffscreenRequestCloseResponse
 } from "../shared/messaging-protocol.js";
 import {
@@ -38,7 +37,13 @@ function taskOwnerKey(sender: MessageSender): string {
 }
 
 function toErrorText(error: unknown): string {
-  return String((error as { message?: string } | null)?.message || error);
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && error.message) {
+    return String(error.message);
+  }
+  return String(error);
 }
 
 export async function reapAllSessionRules(): Promise<void> {
@@ -80,7 +85,8 @@ export async function handleAsrDecodeCleanup(
   sendResponse: (response: OffloadTaskResponse) => void
 ): Promise<void> {
   try {
-    const ruleId = Number((message as { ruleId?: number } | null)?.ruleId) || 0;
+    const ruleId =
+      typeof message === "object" && message !== null && "ruleId" in message ? Number(message.ruleId) || 0 : 0;
     if (ruleId > 0) {
       await releaseBiliMediaSessionRule(ruleId, taskOwnerKey(sender));
     }
@@ -99,9 +105,14 @@ export async function handleOffscreenRequestClose(
     sendResponse({ ok: false, error: OFFSCREEN_SENDER_REJECTION_MESSAGE });
     return;
   }
-  const request = message as Partial<OffscreenRequestCloseMessage> | null | undefined;
+  const onlyIfNoBilibiliTabs = Boolean(
+    typeof message === "object" &&
+      message !== null &&
+      "onlyIfNoBilibiliTabs" in message &&
+      message.onlyIfNoBilibiliTabs
+  );
   try {
-    if (request?.onlyIfNoBilibiliTabs && (await hasOpenSupportedTabs())) {
+    if (onlyIfNoBilibiliTabs && (await hasOpenSupportedTabs())) {
       sendResponse({ ok: true, closed: false });
       return;
     }

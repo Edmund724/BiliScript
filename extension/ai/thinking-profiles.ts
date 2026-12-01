@@ -322,11 +322,11 @@ export function clampThinkingLevel(preference: ThinkingLevelValue, available: re
   if (available.length === 0) {
     return "default";
   }
-  if (available.includes(preference as ThinkingLevel)) {
+  if (available.includes(preference)) {
     return preference;
   }
   const rank = (level: ThinkingLevel): number => AI_THINKING_LEVELS.indexOf(level);
-  const below = available.filter((level) => rank(level) <= rank(preference as ThinkingLevel));
+  const below = available.filter((level) => rank(level) <= rank(preference));
   const firstBelow = below[0];
   if (firstBelow !== undefined) {
     return below.reduce((best, level) => (rank(level) > rank(best) ? level : best), firstBelow);
@@ -397,10 +397,10 @@ function ruleFor({ presetId, baseUrl, model }: ResolveThinkingInput): ResolvedRu
   const provider = providerRuleFor(providerId);
   const upstreamId = providerId ? UPSTREAM_PROVIDER_BY_PRESET[providerId] : undefined;
 
-  if (upstreamId) {
+  if (providerId && upstreamId) {
     const fact = lookupThinkingFact(upstreamId, model);
     if (fact) {
-      return { rule: ruleFromUpstreamFact(fact, providerId!), reason: "model-vocabulary", source: "upstream" };
+      return { rule: ruleFromUpstreamFact(fact, providerId), reason: "model-vocabulary", source: "upstream" };
     }
   }
 

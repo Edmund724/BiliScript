@@ -52,21 +52,17 @@ export type YoutubeCacheEvictedError = Error & { code: typeof YOUTUBE_CACHE_EVIC
 export function createYoutubeCacheEvictedError(
   message = YOUTUBE_CACHE_EVICTED_MESSAGE
 ): YoutubeCacheEvictedError {
-  const error = new Error(message) as YoutubeCacheEvictedError;
-  error.code = YOUTUBE_CACHE_EVICTED;
-  return error;
+  return Object.assign(new Error(message), { code: YOUTUBE_CACHE_EVICTED } as const);
 }
 
 export function isYoutubeCacheEvictedError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
   }
-  const code = (error as { code?: unknown }).code;
-  if (code === YOUTUBE_CACHE_EVICTED) {
+  if ("code" in error && error.code === YOUTUBE_CACHE_EVICTED) {
     return true;
   }
-  const message = (error as { message?: unknown }).message;
-  return typeof message === "string" && message.includes(YOUTUBE_CACHE_EVICTED);
+  return "message" in error && typeof error.message === "string" && error.message.includes(YOUTUBE_CACHE_EVICTED);
 }
 
 function resolveQueryPageIndex(ref: AiContext): number {

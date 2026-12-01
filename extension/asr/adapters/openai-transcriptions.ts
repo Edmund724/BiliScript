@@ -1,6 +1,6 @@
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
-import type { AsrFailureKind, AsrFailureProviderLike } from "../failure-kind.js";
+import type { AsrFailureKind } from "../failure-kind.js";
 import type { TranscriptSegment, TranscriptWord, TranscriptionResult } from "../protocol.js";
 import { logWarn } from "../../shared/logging.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
@@ -31,13 +31,11 @@ function makeTranscriptionError(
   message: string,
   { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
 ): AsrTranscriptionError {
-  const error = new Error(message) as AsrTranscriptionError;
-  if (status !== undefined) {
-    error.status = status;
-  }
-  error.detail = detail;
-  error.kind = kind;
-  return error;
+  return Object.assign(new Error(message), {
+    ...(status !== undefined ? { status } : {}),
+    detail,
+    kind
+  });
 }
 
 function classifyPlatformFailure(
@@ -49,7 +47,7 @@ function classifyPlatformFailure(
     source: "platform",
     ...(status !== undefined ? { status } : {}),
     body,
-    provider: provider as AsrFailureProviderLike
+    provider
   });
 }
 
@@ -78,12 +76,14 @@ function normalizeSegments(segments: unknown): TranscriptSegment[] | undefined {
   if (!Array.isArray(segments) || segments.length === 0) {
     return undefined;
   }
-  const list = segments as Array<{ start?: unknown; end?: unknown; text?: unknown }>;
   const normalized: TranscriptSegment[] = [];
-  for (const seg of list) {
-    const start = Number(seg?.start);
-    const end = Number(seg?.end);
-    const text = String(seg?.text || "").trim();
+  for (const seg of segments) {
+    if (!seg || typeof seg !== "object") {
+      continue;
+    }
+    const start = "start" in seg ? Number(seg.start) : NaN;
+    const end = "end" in seg ? Number(seg.end) : NaN;
+    const text = "text" in seg ? String(seg.text || "").trim() : "";
     if (!Number.isFinite(start) || !Number.isFinite(end) || !text) {
       continue;
     }
@@ -96,12 +96,14 @@ function normalizeWords(words: unknown): TranscriptWord[] | undefined {
   if (!Array.isArray(words) || words.length === 0) {
     return undefined;
   }
-  const list = words as Array<{ word?: unknown; start?: unknown; end?: unknown }>;
   const normalized: TranscriptWord[] = [];
-  for (const item of list) {
-    const start = Number(item?.start);
-    const end = Number(item?.end);
-    const word = String(item?.word ?? "").trim();
+  for (const item of words) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const start = "start" in item ? Number(item.start) : NaN;
+    const end = "end" in item ? Number(item.end) : NaN;
+    const word = "word" in item ? String(item.word ?? "").trim() : "";
     if (!Number.isFinite(start) || !Number.isFinite(end) || !word) {
       continue;
     }
@@ -144,11 +146,11 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
       abortError.name = "AbortError";
       throw abortError;
     }
-    (error as AsrTranscriptionError).kind = classifyPlatformFailure(
-      provider,
-      undefined,
-      getErrorMessage(error)
-    );
+    if (typeof error === "object" && error !== null) {
+      Object.assign(error, {
+        kind: classifyPlatformFailure(provider, undefined, getErrorMessage(error))
+      });
+    }
     throw error;
   }
 
@@ -164,14 +166,16 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
   }
 
   try {
-    const data: { text?: unknown; segments?: unknown; words?: unknown } = await response.json();
-    const segments = normalizeSegments(data?.segments);
-    const words = normalizeWords(data?.words);
+    const data: unknown = await response.json();
+    const record = typeof data === "object" && data !== null ? data : null;
+    const segments = normalizeSegments(record && "segments" in record ? record.segments : undefined);
+    const words = normalizeWords(record && "words" in record ? record.words : undefined);
+    const rawText = record && "text" in record ? record.text : undefined;
     return {
       status: 0,
       detail: "",
       raw: "",
-      text: String(data?.text || "").trim(),
+      text: String(rawText || "").trim(),
       ...(segments !== undefined ? { segments } : {}),
       ...(words !== undefined ? { words } : {})
     };

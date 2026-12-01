@@ -14,6 +14,7 @@ import {
 import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isOverflowError } from "./output-budget.js";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
 import { formatClock } from "../shared/clock-text.js";
 import {
@@ -49,6 +50,20 @@ export interface ParsedHistoricalFrameArgs {
   detail: VideoFrameDetail;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readUnknownErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && error.message !== undefined && error.message !== null) {
+    return String(error.message);
+  }
+  return String(error);
+}
+
 export function parseCurrentFrameArgs(rawArguments: string): ParsedCurrentFrameArgs {
   const trimmed = String(rawArguments ?? "").trim();
   if (!trimmed) {
@@ -60,11 +75,10 @@ export function parseCurrentFrameArgs(rawArguments: string): ParsedCurrentFrameA
   } catch {
     throw new Error("当前帧截帧参数必须是合法 JSON 对象");
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new Error("当前帧截帧参数必须是合法 JSON 对象");
   }
-  const record = parsed as Record<string, unknown>;
-  return { detail: parseVideoFrameDetail(record.detail) };
+  return { detail: parseVideoFrameDetail(parsed.detail) };
 }
 
 export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistoricalFrameArgs {
@@ -74,10 +88,10 @@ export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistorical
   } catch {
     throw new Error("历史截帧参数必须是合法 JSON 对象");
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new Error("历史截帧参数必须是合法 JSON 对象");
   }
-  const record = parsed as Record<string, unknown>;
+  const record = parsed;
   const detail = parseVideoFrameDetail(record.detail);
   if (record.times !== undefined) {
     if (!Array.isArray(record.times) || record.times.length === 0) {
@@ -547,15 +561,16 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       if (isAbortedMarkerError(e) || signal?.aborted) {
         throw e;
       }
-      if ((e as { overflow?: boolean })?.overflow) {
+      if (isOverflowError(e)) {
         throw e;
       }
       if (isAgenticMediaProcessingUnsupportedError(e)) {
         throw e;
       }
-      const status = (e as { status?: unknown })?.status;
+      const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
+      const retryable = typeof e === "object" && e !== null && "retryable" in e ? Boolean(e.retryable) : false;
       if (
-        !(e as { retryable?: boolean })?.retryable &&
+        !retryable &&
         (status === 400 || status === 422)
       ) {
         if (activeNativeWebSearch) {
@@ -749,7 +764,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
               throw e;
             }
-            const reason = String((e as { message?: unknown })?.message ?? e);
+            const reason = readUnknownErrorMessage(e);
             toolContent = `截取视频画面失败：${reason}`;
             if (historicalStatusStarted && parsedHistorical) {
               const firstTargetTime = parsedHistorical.times[0];
@@ -789,7 +804,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
               throw e;
             }
-            const reason = String((e as { message?: unknown })?.message ?? e);
+            const reason = readUnknownErrorMessage(e);
             toolContent = serializeHotComments({
               comments: [],
               status: "fetch_failed",
@@ -843,11 +858,13 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
           throw e;
         }
-        const reason = String((e as { message?: unknown })?.message ?? e);
+        const reason = readUnknownErrorMessage(e);
         toolContent = `搜索失败：${reason}`;
         onToolStatus?.({ status: "failed", query, callId: call.id });
+        const isQuotaFailure =
+          typeof e === "object" && e !== null && "searchFailureClass" in e && e.searchFailureClass === "quota";
         onNotice?.(
-          (e as { searchFailureClass?: unknown })?.searchFailureClass === "quota"
+          isQuotaFailure
             ? reason
             : `联网搜索失败：${reason}`
         );

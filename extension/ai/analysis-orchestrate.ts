@@ -243,9 +243,7 @@ interface RunOverviewAnalysisDeps {
 const inflightOverviews = new Map<string, Promise<OverviewAnalysis>>();
 
 function makeOverviewCancelledError(): Error & { cancelled: true } {
-  const error = new Error("已取消") as Error & { cancelled: true };
-  error.cancelled = true;
-  return error;
+  return Object.assign(new Error("已取消"), { cancelled: true as const });
 }
 
 function makeEmptyAnalysisError(): Error {

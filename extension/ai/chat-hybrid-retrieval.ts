@@ -473,11 +473,11 @@ function formatChapterHeaderSummary(
   const hours = withHours ? "always" : "never";
   const range = `[${formatClock(from, { hours })}-${formatClock(to, { hours })}]`;
   const parts = [`- ${range} ${title}`];
-  const coreThesis = String((chapter as L1ChapterNode).coreThesis || "").trim();
+  const coreThesis = String(chapter.coreThesis || "").trim();
   if (coreThesis) {
     parts.push(`核心要点：${coreThesis}`);
   }
-  const entities = (chapter as L1ChapterNode).keyEntities;
+  const entities = chapter.keyEntities;
   if (Array.isArray(entities) && entities.length > 0) {
     parts.push(`关键词：${entities.slice(0, 5).join("、")}`);
   }
@@ -929,11 +929,11 @@ function resolveRangeFromRouterItem(
     return null;
   }
 
-  if (!rawItem || typeof rawItem !== "object") {
+  if (!isPlainObject(rawItem)) {
     return null;
   }
 
-  const obj = rawItem as Record<string, unknown>;
+  const obj = rawItem;
   const idxCandidate = obj.chapterIndex ?? obj.index ?? obj.chapter;
   if (typeof idxCandidate === "number" && Number.isInteger(idxCandidate)) {
     const ch = chapters.find((c) => c.chapterIndex === idxCandidate) ?? chapters[idxCandidate];
@@ -1016,11 +1016,11 @@ export function parseL1RouterOutput(
     return { ok: false, reason: "router-invalid-output" };
   }
 
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     return { ok: false, reason: "router-invalid-output" };
   }
 
-  const obj = parsed as Record<string, unknown>;
+  const obj = parsed;
   const modeToken = String(obj.mode ?? obj.action ?? obj.decision ?? obj.type ?? "").trim().toLowerCase();
   const explicitNoExpand = obj.needsExpand === false || obj.expand === false;
 
@@ -1442,9 +1442,14 @@ export interface LongVideoHybridResolution {
   usedLocalFallbackDirectory?: boolean;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function classifyRouterErrorReason(error: unknown): "router-timeout" | "router-rate-limited" | "router-error" {
-  const status = (error as { status?: unknown } | null)?.status;
-  const msg = String((error as { message?: unknown } | null)?.message ?? error ?? "");
+  const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+  const rawMessage = typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
+  const msg = String(rawMessage ?? error ?? "");
   if (status === 429 || /\b429\b|rate[- ]?limit|too many requests|限流|频控/i.test(msg)) {
     return "router-rate-limited";
   }

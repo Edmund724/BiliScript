@@ -4,6 +4,7 @@ import { providerFetchViaBackground } from "../core/provider-http.js";
 import { formatProbeConnectionError } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { logWarn } from "../shared/logging.js";
+import { isOverflowError } from "./output-budget.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -12,7 +13,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function formatProbeSeamError(error: unknown): string {
   if (isPlainObject(error) || error instanceof Error) {
     const status = "status" in error ? error.status : undefined;
-    const overflow = "overflow" in error ? Boolean(error.overflow) : false;
+    const overflow = isOverflowError(error);
     const cause = "cause" in error ? error.cause : undefined;
     const message = "message" in error ? String(error.message || "") : "";
     if (status != null || overflow) {

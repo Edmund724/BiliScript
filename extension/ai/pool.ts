@@ -1,11 +1,8 @@
 import { isAbortedMarkerError } from "../shared/error-helpers.js";
+import { isOverflowError } from "./output-budget.js";
 
 export const DEFAULT_MAP_CONCURRENCY = 3;
 export const MAX_MAP_RETRIES = 2;
-
-interface MarkedError extends Error {
-  overflow?: boolean;
-}
 
 interface RunMapBoundedOptions<T, R> {
   items: T[];
@@ -63,7 +60,7 @@ export async function runMapBounded<T, R>({
   let finished = false;
 
   return await new Promise((resolve, reject) => {
-    const settle = (error?: MarkedError | null) => {
+    const settle = (error?: unknown) => {
       if (finished) return;
       finished = true;
       if (error) reject(error);
@@ -83,25 +80,28 @@ export async function runMapBounded<T, R>({
     };
 
     const runItem = async (item: T, index: number) => {
-      let lastError: MarkedError | null = null;
-      let result: R | undefined;
+      let lastError: unknown = null;
       for (let attempt = 0; attempt <= MAX_MAP_RETRIES; attempt++) {
         try {
-          result = await worker(item, index);
-          break;
+          const result = await worker(item, index);
+          results[index] = result;
+          try {
+            if (!finished) onItemDone?.(result, index);
+          } catch (e) {
+            inFlight -= 1;
+            settle(e);
+            return;
+          }
+          inFlight -= 1;
+          pump();
+          return;
         } catch (e) {
-          const err = e as MarkedError;
-          if (isAbortedMarkerError(err)) {
+          if (isAbortedMarkerError(e) || isOverflowError(e)) {
             inFlight -= 1;
-            settle(err);
+            settle(e);
             return;
           }
-          if (err?.overflow) {
-            inFlight -= 1;
-            settle(err);
-            return;
-          }
-          lastError = err;
+          lastError = e;
           if (attempt >= MAX_MAP_RETRIES || signal?.aborted) {
             inFlight -= 1;
             settle(lastError);
@@ -109,16 +109,6 @@ export async function runMapBounded<T, R>({
           }
         }
       }
-      results[index] = result;
-      try {
-        if (!finished) onItemDone?.(result as R, index);
-      } catch (e) {
-        inFlight -= 1;
-        settle(e as MarkedError);
-        return;
-      }
-      inFlight -= 1;
-      pump();
     };
 
     pump();

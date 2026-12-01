@@ -32,25 +32,30 @@ export type NormalizedAsrProviderFields = Omit<AsrProvider, "id" | "apiKey" | "l
 
 export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProviderFields | null {
   if (!item || typeof item !== "object") return null;
-  const raw = item as Partial<AsrProvider>;
-  const type = String(raw.type || "").trim();
+  const type = "type" in item ? String(item.type || "").trim() : "";
   if (!ASR_PROVIDER_TYPES.has(type)) return null;
   const isDeepSeek = type === "deepseek-asr";
+  const rawPresetId = "presetId" in item ? item.presetId : undefined;
+  const rawName = "name" in item ? item.name : undefined;
+  const rawBaseUrl = "baseUrl" in item ? item.baseUrl : undefined;
+  const rawModel = "model" in item ? item.model : undefined;
+  const rawSupportsTimestamps = "supportsTimestamps" in item ? item.supportsTimestamps : undefined;
+  const rawEnabled = "enabled" in item ? item.enabled : undefined;
   return {
-    presetId: String(raw.presetId || (isDeepSeek ? DEEPSEEK_ASR_PRESET_ID : "custom")).trim(),
-    name: String(raw.name || (isDeepSeek ? "DeepSeek" : "自定义")).trim() || (isDeepSeek ? "DeepSeek" : "自定义"),
+    presetId: String(rawPresetId || (isDeepSeek ? DEEPSEEK_ASR_PRESET_ID : "custom")).trim(),
+    name: String(rawName || (isDeepSeek ? "DeepSeek" : "自定义")).trim() || (isDeepSeek ? "DeepSeek" : "自定义"),
     type,
-    baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(raw.baseUrl),
-    model: isDeepSeek ? "" : String(raw.model || "").trim(),
-    supportsTimestamps: isDeepSeek ? false : raw.supportsTimestamps !== false,
-    enabled: raw.enabled !== false
+    baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(rawBaseUrl),
+    model: isDeepSeek ? "" : String(rawModel || "").trim(),
+    supportsTimestamps: isDeepSeek ? false : rawSupportsTimestamps !== false,
+    enabled: rawEnabled !== false
   };
 }
 
 export function normalizeAsrProvider(item: unknown): AsrProvider | null {
   const fields = normalizeAsrProviderFields(item);
-  if (!fields) return null;
-  const id = String((item as Partial<AsrProvider>).id || "").trim();
+  if (!fields || !item || typeof item !== "object") return null;
+  const id = "id" in item ? String(item.id || "").trim() : "";
   if (!id) return null;
   return { id, ...fields };
 }

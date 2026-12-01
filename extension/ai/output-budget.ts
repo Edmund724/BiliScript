@@ -128,9 +128,11 @@ export function resolveEmptyTextRetryBudget({
 }
 
 export function makeOverflowError(message = "上下文超出模型限制"): OverflowError {
-  const error = new Error(message) as OverflowError;
-  error.overflow = true;
-  return error;
+  return Object.assign(new Error(message), { overflow: true as const });
+}
+
+export function isOverflowError(error: unknown): error is OverflowError {
+  return typeof error === "object" && error !== null && "overflow" in error && error.overflow === true;
 }
 
 function matchesOutputBudgetTooLarge(text: string): boolean {

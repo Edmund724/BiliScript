@@ -30,8 +30,10 @@ interface HttpError extends Error {
 }
 
 function makeHttpError(status: number, detail: string): HttpError {
-  const error = new Error(`HTTP ${status}${detail ? `: ${detail}` : ""}`) as HttpError;
-  error.status = status;
+  const error = Object.assign(new Error(`HTTP ${status}${detail ? `: ${detail}` : ""}`), {
+    status,
+    retryable: false
+  });
   error.retryable = isRetryableNetworkError(error);
   return error;
 }
@@ -41,10 +43,21 @@ interface NetworkError extends Error {
   retryable: boolean;
 }
 
+function readCauseText(cause: unknown): unknown {
+  if (cause instanceof Error && cause.message) {
+    return cause.message;
+  }
+  if (typeof cause === "object" && cause !== null && "message" in cause && cause.message) {
+    return cause.message;
+  }
+  return cause;
+}
+
 function makeNetworkError(cause: unknown): NetworkError {
-  const causeLike = cause as { message?: unknown } | undefined;
-  const error = new Error(`网络错误：${causeLike?.message || cause}`) as NetworkError;
-  error.cause = cause;
+  const error = Object.assign(new Error(`网络错误：${readCauseText(cause)}`), {
+    cause,
+    retryable: false
+  });
   error.retryable = isRetryableNetworkError(error);
   return error;
 }
@@ -299,7 +312,16 @@ export async function chatCompletion({
         if (isAbortedMarkerError(e) || signal?.aborted) {
           throw makeAbortedError();
         }
-        const error = e instanceof Error ? e : new Error(String((e as { message?: unknown })?.message ?? e));
+        const error =
+          e instanceof Error
+            ? e
+            : new Error(
+                String(
+                  typeof e === "object" && e !== null && "message" in e && e.message !== undefined && e.message !== null
+                    ? e.message
+                    : e
+                )
+              );
         if (isAgenticMediaProcessingUnsupportedError(error)) {
           throw error;
         }

@@ -20,12 +20,6 @@ interface DashData {
   audio?: DashAudioTrack[] | null;
 }
 
-interface PlayurlResponse {
-  code?: number;
-  message?: string;
-  data?: { dash?: DashData | null };
-}
-
 export interface AudioSource {
   url: string | undefined;
   backupUrls: string[];
@@ -90,13 +84,48 @@ export function buildPlayurlUrl(bvid: string, cid: string): string {
   );
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function parseDashData(value: unknown): DashData | null {
+  if (!isPlainObject(value) || !Array.isArray(value.audio)) {
+    return null;
+  }
+  const audio: DashAudioTrack[] = [];
+  for (const item of value.audio) {
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    const backupUrl = parseStringArray(item.backupUrl);
+    const backup_url = parseStringArray(item.backup_url);
+    audio.push({
+      ...(typeof item.baseUrl === "string" ? { baseUrl: item.baseUrl } : {}),
+      ...(typeof item.base_url === "string" ? { base_url: item.base_url } : {}),
+      ...(backupUrl !== undefined ? { backupUrl } : {}),
+      ...(backup_url !== undefined ? { backup_url } : {}),
+      ...(typeof item.bandwidth === "number" ? { bandwidth: item.bandwidth } : {})
+    });
+  }
+  return { audio };
+}
+
 export async function getSourceAudioUrl(
   { bvid, cid }: { bvid: string; cid: string },
   transport: JsonTransport = contentFetchJson
 ): Promise<AudioSource> {
-  const payload = (await transport(buildPlayurlUrl(bvid, cid))) as PlayurlResponse | null;
-  if (payload?.code !== 0) {
-    throw new Error(payload?.message || "无法获取音频流地址");
+  const payload: unknown = await transport(buildPlayurlUrl(bvid, cid));
+  if (!isPlainObject(payload) || payload.code !== 0) {
+    const message = isPlainObject(payload) && typeof payload.message === "string" ? payload.message : "";
+    throw new Error(message || "无法获取音频流地址");
   }
-  return selectAudioTrack(payload?.data?.dash);
+  const dash = isPlainObject(payload.data) ? parseDashData(payload.data.dash) : null;
+  return selectAudioTrack(dash);
 }

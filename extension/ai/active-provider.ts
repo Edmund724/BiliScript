@@ -2,7 +2,7 @@ import { NO_ACTIVE_MODEL_MESSAGE } from "../core/overview-setup-error.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
 import type { AiProvider } from "./types.js";
-import type { AiProtocol } from "./protocol-adapter.js";
+import { isAiProtocol } from "./protocol-vocab.js";
 
 export async function resolveActiveProvider(): Promise<AiProvider> {
   const resp = await sendRuntimeMessage({ type: "resolve-ai-provider" });
@@ -13,7 +13,8 @@ export async function resolveActiveProvider(): Promise<AiProvider> {
   if (!model) {
     throw new Error(NO_ACTIVE_MODEL_MESSAGE);
   }
-  const protocol = resp.provider?.protocol as AiProtocol | undefined;
+  const rawProtocol = resp.provider?.protocol;
+  const protocol = isAiProtocol(rawProtocol) ? rawProtocol : undefined;
   return {
     baseUrl: String(resp.provider?.baseUrl || "").trim(),
     apiKey: String(resp.apiKey || "").trim(),

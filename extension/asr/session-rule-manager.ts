@@ -73,7 +73,12 @@ export function createAsrSessionRuleManager(): AsrSessionRuleManager {
       await chrome.tabs.get(tabId);
       return true;
     } catch (error) {
-      const message = String((error as { message?: string } | null)?.message || error);
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : typeof error === "object" && error !== null && "message" in error && error.message
+            ? String(error.message)
+            : String(error);
       return !/no tab with id/i.test(message);
     }
   }

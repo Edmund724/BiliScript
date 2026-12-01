@@ -203,7 +203,8 @@ export function createFmp4AdtsStream(options: Fmp4AdtsStreamOptions = {}): Fmp4A
   };
 
   const drainHead = (): Uint8Array => {
-    const head = headParts.length === 1 ? headParts[0]! : concatByteArrays(headParts);
+    const firstHead = headParts[0];
+    const head = headParts.length === 1 && firstHead !== undefined ? firstHead : concatByteArrays(headParts);
     headParts = [];
     headBytes = 0;
     return head;

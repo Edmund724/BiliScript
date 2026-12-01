@@ -236,6 +236,10 @@ function buildKindMessage(
       return `${TIMEOUT_BODY}${suffix}`;
     case "other":
       return buildOtherMessage(rawDetail, allowSubtitleRetryAction);
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
   }
 }
 

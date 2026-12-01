@@ -93,8 +93,16 @@ export async function loadSegmentSummaries({
 export function lastAssistantContent(history: unknown = []): string {
   const list = Array.isArray(history) ? history : [];
   for (let i = list.length - 1; i >= 0; i--) {
-    const message = list[i] as { role?: unknown; content?: unknown };
-    if (message && message.role === "assistant" && typeof message.content === "string" && message.content.trim()) {
+    const message = list[i];
+    if (
+      message &&
+      typeof message === "object" &&
+      "role" in message &&
+      message.role === "assistant" &&
+      "content" in message &&
+      typeof message.content === "string" &&
+      message.content.trim()
+    ) {
       return message.content;
     }
   }

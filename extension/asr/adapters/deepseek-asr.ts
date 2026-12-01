@@ -1,6 +1,6 @@
 import type { AsrProvider } from "../asr-provider-store.js";
 import { classifyAsrFailure } from "../failure-kind.js";
-import type { AsrFailureKind, AsrFailureProviderLike } from "../failure-kind.js";
+import type { AsrFailureKind } from "../failure-kind.js";
 import type { TranscriptionResult } from "../protocol.js";
 import type { TranscribeArgs } from "./openai-transcriptions.js";
 import { DEEPSEEK_ASR_BASE_URL } from "../../core/presets.js";
@@ -13,13 +13,11 @@ function makeTranscriptionError(
   message: string,
   { status, detail, kind }: { status?: number; detail: string; kind: AsrFailureKind }
 ): AsrTranscriptionError {
-  const error = new Error(message) as AsrTranscriptionError;
-  if (status !== undefined) {
-    error.status = status;
-  }
-  error.detail = detail;
-  error.kind = kind;
-  return error;
+  return Object.assign(new Error(message), {
+    ...(status !== undefined ? { status } : {}),
+    detail,
+    kind
+  });
 }
 
 function classifyPlatformFailure(
@@ -31,7 +29,7 @@ function classifyPlatformFailure(
     source: "platform",
     ...(status !== undefined ? { status } : {}),
     body,
-    provider: provider as AsrFailureProviderLike
+    provider
   });
 }
 
@@ -84,11 +82,11 @@ export async function transcribe({
       abortError.name = "AbortError";
       throw abortError;
     }
-    (error as AsrTranscriptionError).kind = classifyPlatformFailure(
-      provider,
-      undefined,
-      getErrorMessage(error)
-    );
+    if (typeof error === "object" && error !== null) {
+      Object.assign(error, {
+        kind: classifyPlatformFailure(provider, undefined, getErrorMessage(error))
+      });
+    }
     throw error;
   }
 
@@ -110,9 +108,9 @@ export async function transcribe({
     });
   }
 
-  let data: { text?: unknown } | null = null;
+  let data: unknown = null;
   try {
-    data = (await response.json()) as { text?: unknown };
+    data = await response.json();
   } catch {
     throw makeTranscriptionError("响应体不是合法 JSON", {
       status: -1,
@@ -121,8 +119,9 @@ export async function transcribe({
     });
   }
 
+  const rawText = typeof data === "object" && data !== null && "text" in data ? data.text : undefined;
   onProgress?.();
   return {
-    text: String(data?.text || "").trim()
+    text: String(rawText || "").trim()
   };
 }

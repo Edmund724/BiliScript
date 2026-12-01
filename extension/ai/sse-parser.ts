@@ -1,15 +1,15 @@
 import type { ChatUsage, SseEvent } from "./types.js";
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function parseOpenAiUsage(raw: unknown): ChatUsage | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const usage = raw as {
-    prompt_tokens?: unknown;
-    completion_tokens?: unknown;
-    completion_tokens_details?: { reasoning_tokens?: unknown };
-  };
-  const inputTokens = toTokenCount(usage.prompt_tokens);
-  const outputTokens = toTokenCount(usage.completion_tokens);
-  const reasoningTokens = toTokenCount(usage.completion_tokens_details?.reasoning_tokens);
+  if (!isPlainObject(raw)) return undefined;
+  const inputTokens = toTokenCount(raw.prompt_tokens);
+  const outputTokens = toTokenCount(raw.completion_tokens);
+  const details = isPlainObject(raw.completion_tokens_details) ? raw.completion_tokens_details : undefined;
+  const reasoningTokens = toTokenCount(details?.reasoning_tokens);
   if (inputTokens == null && outputTokens == null && reasoningTokens == null) return undefined;
   return {
     ...(inputTokens != null ? { inputTokens } : {}),
@@ -36,15 +36,13 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
   }
 
   try {
-    const json = JSON.parse(trimmed) as {
-      choices?: Array<{
-        delta?: { reasoning_content?: unknown; content?: unknown; tool_calls?: unknown; annotations?: unknown };
-        finish_reason?: unknown;
-      }>;
-      usage?: unknown;
-    };
-    const choice = json?.choices?.[0];
-    const delta = choice?.delta || {};
+    const json: unknown = JSON.parse(trimmed);
+    if (!isPlainObject(json)) {
+      return [];
+    }
+    const rawChoice = Array.isArray(json.choices) ? json.choices[0] : undefined;
+    const choice = isPlainObject(rawChoice) ? rawChoice : undefined;
+    const delta = isPlainObject(choice?.delta) ? choice.delta : {};
     const events: OpenAiSseEvent[] = [];
 
     if (delta.reasoning_content) {
@@ -54,35 +52,30 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
       events.push({ type: "content", data: String(delta.content) });
     }
     if (Array.isArray(delta.annotations)) {
-      for (const annotation of delta.annotations as Array<{
-        type?: unknown;
-        url_citation?: { url?: unknown; title?: unknown };
-      }>) {
-        if (!annotation || typeof annotation !== "object") continue;
-        if (annotation.type === "url_citation" && annotation.url_citation && typeof annotation.url_citation.url === "string" && annotation.url_citation.url) {
+      for (const annotation of delta.annotations) {
+        if (!isPlainObject(annotation)) continue;
+        const urlCitation = isPlainObject(annotation.url_citation) ? annotation.url_citation : undefined;
+        if (annotation.type === "url_citation" && urlCitation && typeof urlCitation.url === "string" && urlCitation.url) {
           events.push({
             type: "url-citation",
-            url: annotation.url_citation.url,
-            title: typeof annotation.url_citation.title === "string" && annotation.url_citation.title ? annotation.url_citation.title : annotation.url_citation.url
+            url: urlCitation.url,
+            title: typeof urlCitation.title === "string" && urlCitation.title ? urlCitation.title : urlCitation.url
           });
         }
       }
     }
     if (Array.isArray(delta.tool_calls)) {
-      for (const fragment of delta.tool_calls as Array<{
-        index?: unknown;
-        id?: unknown;
-        function?: { name?: unknown; arguments?: unknown };
-      }>) {
-        if (!fragment || typeof fragment !== "object") continue;
+      for (const fragment of delta.tool_calls) {
+        if (!isPlainObject(fragment)) continue;
+        const fn = isPlainObject(fragment.function) ? fragment.function : undefined;
         events.push({
           type: "tool-call-fragment",
           index: Number(fragment.index ?? 0),
           ...(typeof fragment.id === "string" && fragment.id ? { id: fragment.id } : {}),
-          ...(typeof fragment.function?.name === "string" && fragment.function.name
-            ? { name: fragment.function.name }
+          ...(typeof fn?.name === "string" && fn.name
+            ? { name: fn.name }
             : {}),
-          argsFragment: typeof fragment.function?.arguments === "string" ? fragment.function.arguments : ""
+          argsFragment: typeof fn?.arguments === "string" ? fn.arguments : ""
         });
       }
     }

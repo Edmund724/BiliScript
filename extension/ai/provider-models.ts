@@ -75,6 +75,12 @@ export async function fetchProviderModels({
     if (error instanceof SyntaxError) {
       return { ok: false, error: "无法解析模型列表" };
     }
-    return { ok: false, error: (error as Error | undefined)?.message || String(error) };
+    const errorMessage =
+      error instanceof Error
+        ? error.message
+        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "";
+    return { ok: false, error: errorMessage || String(error) };
   }
 }

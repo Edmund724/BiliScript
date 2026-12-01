@@ -28,13 +28,22 @@ const ASR_RUN_RETRIES = 1;
 const ASR_RETRY_DELAY_MS = 2000;
 const ASR_RETRY_MAX_ELAPSED_MS = 60000;
 
-const KNOWN_ASR_SKIP_REASONS = new Set(["asr-disabled", "no-asr-config"]);
+function isAsrSkipError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "asr-skip";
+}
+
+function readErrorFailureKind(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "kind" in error ? error.kind : undefined;
+}
 
 function noSubtitleReasonFromAsrSkipError(error: unknown): NoSubtitleReason {
-  const reason = (error as { reason?: unknown }).reason;
-  return typeof reason === "string" && KNOWN_ASR_SKIP_REASONS.has(reason)
-    ? (reason as NoSubtitleReason)
-    : null;
+  if (typeof error !== "object" || error === null || !("reason" in error)) {
+    return null;
+  }
+  if (error.reason === "asr-disabled" || error.reason === "no-asr-config") {
+    return error.reason;
+  }
+  return null;
 }
 
 function classifyEmptyOutcome(outcome?: AsrAttemptOutcome | null): { reason: NoSubtitleReason; detail: string } {
@@ -369,7 +378,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         throw error;
       }
       if (isStale()) {
-        const phase = (error as { code?: string }).code === "asr-skip" ? "asr-done" : "asr-failed";
+        const phase = isAsrSkipError(error) ? "asr-done" : "asr-failed";
         logWarn("[BILISCRIPT] asr transcribe failed after video switch; terminal broadcast only", {
           bvid,
           cid,
@@ -379,18 +388,18 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus(phase);
         throw makeStaleRunError();
       }
-      if ((error as { code?: string }).code === "asr-skip") {
+      if (isAsrSkipError(error)) {
         broadcastSubtitleStatus("asr-done");
         setNoSubtitleReasonWithDetail(noSubtitleReasonFromAsrSkipError(error), "");
         return "skip";
       }
-      const failureError = error as { kind?: unknown };
-      const reason = reasonFromFailureKind(failureError.kind);
+      const failureKind = readErrorFailureKind(error);
+      const reason = reasonFromFailureKind(failureKind);
       logWarn("[BILISCRIPT] asr fallback failed", {
         bvid,
         cid,
         reason,
-        kind: failureError.kind,
+        kind: failureKind,
         message: getErrorMessage(error)
       });
       setNoSubtitleReasonWithDetail(reason, "");
@@ -513,7 +522,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         throw error;
       }
       if (isStale()) {
-        const phase = (error as { code?: string }).code === "asr-skip" ? "asr-done" : "asr-failed";
+        const phase = isAsrSkipError(error) ? "asr-done" : "asr-failed";
         logWarn("[BILISCRIPT] asr track load failed after video switch; terminal broadcast only", {
           bvid,
           cid,
@@ -523,17 +532,17 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus(phase);
         throw makeStaleRunError();
       }
-      if ((error as { code?: string }).code === "asr-skip") {
+      if (isAsrSkipError(error)) {
         broadcastSubtitleStatus("asr-done");
         return "skip";
       }
-      const failureError = error as { kind?: unknown };
-      const reason = reasonFromFailureKind(failureError.kind);
+      const failureKind = readErrorFailureKind(error);
+      const reason = reasonFromFailureKind(failureKind);
       logWarn("[BILISCRIPT] asr track load failed", {
         bvid,
         cid,
         reason,
-        kind: failureError.kind,
+        kind: failureKind,
         message: getErrorMessage(error)
       });
       broadcastSubtitleStatus("asr-failed");

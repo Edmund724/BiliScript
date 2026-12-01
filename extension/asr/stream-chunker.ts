@@ -31,7 +31,7 @@ export async function streamWavChunks(
     decodeRetries = 0,
     skipFailedSegments = false,
     isAbortError
-  }: StreamWavChunksOptions = {} as StreamWavChunksOptions
+  }: StreamWavChunksOptions
 ): Promise<StreamWavChunksResult> {
   const chunkSamples = Number(chunkSeconds) > 0 ? Math.round(Number(chunkSeconds) * sampleRate) : 0;
 

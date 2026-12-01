@@ -11,8 +11,18 @@ import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, Stream
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
-import { resolveEmptyTextRetryBudget } from "./output-budget.js";
+import { isOverflowError, resolveEmptyTextRetryBudget } from "./output-budget.js";
 import { isAbortedMarkerError } from "../shared/error-helpers.js";
+
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && error.message !== undefined && error.message !== null) {
+    return String(error.message);
+  }
+  return String(error);
+}
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 
@@ -47,7 +57,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   try {
     validateProviderBasics(provider);
   } catch (error) {
-    port.postMessage({ type: "error", error: (error as Error).message } satisfies ChatPortMessage);
+    port.postMessage({ type: "error", error: readErrorMessage(error) } satisfies ChatPortMessage);
     return;
   }
 
@@ -254,7 +264,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback(retryMaxTokens));
     }
   } catch (e) {
-    if ((e as { overflow?: boolean })?.overflow) {
+    if (isOverflowError(e)) {
       throw e;
     }
     if (isAbortedMarkerError(e) || signal?.aborted) {
@@ -263,7 +273,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       return;
     }
     flushTokens();
-    port.postMessage({ type: "error", error: String((e as { message?: unknown })?.message ?? e) } satisfies ChatPortMessage);
+    port.postMessage({ type: "error", error: readErrorMessage(e) } satisfies ChatPortMessage);
     return;
   }
 

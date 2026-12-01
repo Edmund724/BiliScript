@@ -209,7 +209,7 @@ export function createIndexTranslateRateLimiter(
 
   function release(): void {
     active = Math.max(0, active - 1);
-    const next = slotWaiters.values().next().value as (() => void) | undefined;
+    const next = slotWaiters.values().next().value;
     if (next) {
       next();
     }
@@ -282,13 +282,25 @@ export function createIndexTranslateRateLimiter(
 
 export const defaultIndexTranslateLimiter: IndexTranslateRateLimiter = createIndexTranslateRateLimiter();
 
+function readErrorField(error: unknown, key: "status" | "message" | "cause"): unknown {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  if (key === "status") {
+    return "status" in error ? error.status : undefined;
+  }
+  if (key === "message") {
+    return "message" in error ? error.message : undefined;
+  }
+  return "cause" in error ? error.cause : undefined;
+}
+
 export function getHttpStatusFromError(error: unknown): number | undefined {
-  const err = error as { status?: unknown; message?: unknown } | null | undefined;
-  const direct = Number(err?.status);
+  const direct = Number(readErrorField(error, "status"));
   if (Number.isFinite(direct) && direct > 0) {
     return direct;
   }
-  const msg = String(err?.message ?? error ?? "");
+  const msg = String(readErrorField(error, "message") ?? error ?? "");
   const match = /\bHTTP\s+(\d{3})\b/i.exec(msg);
   if (match) {
     const parsed = Number(match[1]);
@@ -301,7 +313,7 @@ export function isHttp429Error(error: unknown): boolean {
   if (getHttpStatusFromError(error) === 429) {
     return true;
   }
-  const message = String((error as { message?: unknown } | null | undefined)?.message ?? error ?? "");
+  const message = String(readErrorField(error, "message") ?? error ?? "");
   return /\b429\b|rate[\s_-]*limit|too many requests/i.test(message);
 }
 
@@ -316,7 +328,7 @@ export function isIndexTranslateRetryableError(error: unknown): boolean {
   if (isHttp429Error(error) || isRetryableNetworkError(error)) {
     return true;
   }
-  const message = String((error as { message?: unknown } | null | undefined)?.message ?? error ?? "").toLowerCase();
+  const message = String(readErrorField(error, "message") ?? error ?? "").toLowerCase();
   return (
     message.includes("代发通道已断开") ||
     message.includes("代发通道无人接管") ||
@@ -368,10 +380,8 @@ export function formatIndexTranslateError(error: unknown): Error {
     return error instanceof Error ? error : new Error("请求已中止");
   }
   const status = getHttpStatusFromError(error);
-  const originalMessage = String(
-    (error as { message?: unknown } | null | undefined)?.message ?? error ?? ""
-  ).trim();
-  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
+  const originalMessage = String(readErrorField(error, "message") ?? error ?? "").trim();
+  const cause = readErrorField(error, "cause");
 
   let formatted: Error & { status?: number; retryable?: boolean; cause?: unknown };
   if (status === 429 || isHttp429Error(error)) {

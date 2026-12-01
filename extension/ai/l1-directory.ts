@@ -66,9 +66,11 @@ export interface BuildL1VideoIndexInput {
 
 function resolveChapterFromSeconds(raw: L1ChapterInput | OutlineChapter | AnalysisChapter): number | null {
   const candidate =
-    (raw as { from?: unknown }).from !== undefined
-      ? Number((raw as { from?: unknown }).from)
-      : Number((raw as { seconds?: unknown }).seconds);
+    "from" in raw && raw.from !== undefined
+      ? Number(raw.from)
+      : "seconds" in raw
+        ? Number(raw.seconds)
+        : NaN;
   if (!Number.isFinite(candidate) || candidate < 0) {
     return null;
   }
@@ -208,18 +210,21 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
   const seenFrom = new Set<number>();
 
   for (const raw of rawChapters) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
     const from = resolveChapterFromSeconds(raw);
-    const title = String((raw as { title?: unknown })?.title ?? "").trim();
+    const title = String(raw.title ?? "").trim();
     if (from === null || !title || seenFrom.has(from)) {
       continue;
     }
     seenFrom.add(from);
-    const rawTo = Number((raw as { to?: unknown })?.to);
+    const rawTo = "to" in raw ? Number(raw.to) : NaN;
     const explicitTo = Number.isFinite(rawTo) && rawTo > from ? Math.floor(rawTo) : undefined;
-    const coreThesis = String(
-      (raw as L1ChapterInput).coreThesis ?? (raw as AnalysisChapter).summary ?? ""
-    ).trim();
-    const rawKeyEntities = (raw as L1ChapterInput).keyEntities;
+    const rawCoreThesis = "coreThesis" in raw ? raw.coreThesis : undefined;
+    const rawSummary = "summary" in raw ? raw.summary : undefined;
+    const coreThesis = String(rawCoreThesis ?? rawSummary ?? "").trim();
+    const rawKeyEntities = "keyEntities" in raw ? raw.keyEntities : undefined;
     const explicitEntities = Array.isArray(rawKeyEntities)
       ? rawKeyEntities
           .map((item) => String(item ?? "").trim())
@@ -227,13 +232,13 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
       : [];
     const keyEntities =
       explicitEntities.length > 0 ? [...new Set(explicitEntities)] : extractFallbackEntities(title, coreThesis);
-    const rawQuoteLineNumbers = (raw as L1ChapterInput).quoteLineNumbers;
+    const rawQuoteLineNumbers = "quoteLineNumbers" in raw ? raw.quoteLineNumbers : undefined;
     const explicitQuoteLines = Array.isArray(rawQuoteLineNumbers)
       ? rawQuoteLineNumbers
           .map((n) => Number(n))
           .filter((n) => Number.isInteger(n) && n >= 0)
       : [];
-    const missingSummary = (raw as AnalysisChapter).missingSummary === true ? true : undefined;
+    const missingSummary = "missingSummary" in raw && raw.missingSummary === true ? true : undefined;
 
     parsedChapters.push({
       from,
@@ -276,13 +281,18 @@ export function buildL1VideoIndex(input: BuildL1VideoIndexInput): L1VideoIndexCa
   const chapterQuoteSets = chapters.map((ch) => new Set<number>(ch.quoteLineNumbers));
 
   for (const rawQuote of rawQuotes) {
-    const fromNum = Number(rawQuote?.from);
-    const content = String((rawQuote as L1QuoteInput).content ?? (rawQuote as L1QuoteInput).quote ?? "").trim();
+    if (!rawQuote || typeof rawQuote !== "object") {
+      continue;
+    }
+    const fromNum = Number(rawQuote.from);
+    const rawContent = "content" in rawQuote ? rawQuote.content : undefined;
+    const rawQuoteText = "quote" in rawQuote ? rawQuote.quote : undefined;
+    const content = String(rawContent ?? rawQuoteText ?? "").trim();
     if (!Number.isFinite(fromNum) || fromNum < 0 || !content) {
       continue;
     }
     const from = Math.floor(fromNum);
-    const explicitLine = Number((rawQuote as L1QuoteInput).lineNumber);
+    const explicitLine = "lineNumber" in rawQuote ? Number(rawQuote.lineNumber) : NaN;
     const lineNumber =
       Number.isInteger(explicitLine) && explicitLine >= 0
         ? explicitLine

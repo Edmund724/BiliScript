@@ -1,4 +1,5 @@
 import { makeAbortedError, isAbortedMarkerError } from "../shared/error-helpers.js";
+import { isOverflowError } from "./output-budget.js";
 import { formatSegmentHeading, formatSegmentItem } from "./subtitle-prompt.js";
 import { buildBudgetPlan, FINAL_OUTPUT_CHARS, SEGMENT_SUMMARY_CHARS, SEGMENT_INPUT_CHARS, REDUCE_GROUP_INPUT_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
@@ -9,7 +10,6 @@ import type {
   AiContext,
   BudgetPlan,
   BudgetPlanSegment,
-  ChatMessage,
   ProviderRequest,
   SubtitleBodyItem
 } from "./types.js";
@@ -272,10 +272,10 @@ export async function orchestrateMapReduce({
           summaries: materialSummaries,
           title: String(ctx.title || "未知"),
           groupInputChars: resolvedPlan.reduceGroupInputChars,
-          runPrompts: async ({ prompt, messages }: { prompt?: string; messages?: unknown[] }) => {
+          runPrompts: async ({ prompt, messages }) => {
             const text = await chatCompletionImpl({
               provider,
-              messages: (messages as ChatMessage[] | undefined) || [
+              messages: messages || [
                 { role: "system", content: NOTE_EDITOR_SYSTEM_PROMPT },
                 { role: "user", content: prompt || "" }
               ],
@@ -341,7 +341,7 @@ export async function orchestrateMapReduce({
     if (isAbortedMarkerError(e) || signal?.aborted) {
       return abortReturn();
     }
-    if (!(e as { overflow?: boolean })?.overflow) {
+    if (!isOverflowError(e)) {
       throw e;
     }
     post({ type: "notice", data: OVERFLOW_RETRY_NOTICE });
@@ -351,7 +351,7 @@ export async function orchestrateMapReduce({
       if (isAbortedMarkerError(e2) || signal?.aborted) {
         return abortReturn();
       }
-      if ((e2 as { overflow?: boolean })?.overflow) {
+      if (isOverflowError(e2)) {
         throw new Error(OVERFLOW_STILL_MESSAGE);
       }
       throw e2;
