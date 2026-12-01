@@ -89,7 +89,7 @@
 ### 图片输入、工具循环、拆除会话、上下文装载、发送闸与历史回放
 
 - **图片输入**：剪贴板粘贴图片挂于 `ChatMessage.images`（WebP q0.9、长边 `<= 1568px`、单条 `<= 4` 张、单张 `<= 1MB`），仅由发送受理时的 `takeInputImages` 消费；上下文跟随带 `preserveInput` 不误清草稿（`extension/chat/image-compress.ts`、`extension/chat/chat-input-images.ts`、`extension/chat/image-support.ts`）。
-- **工具循环**：`runToolLoop` 统一承载联网搜索、热评拉取与当前帧 / `targetTime` 历史三帧（前后各 2s，独立隐藏 `<video>` 45s 总超时，20s 空闲自动清理 `video = null`）（`extension/ai/tool-loop.ts`、`extension/chat/historical-video-frame.ts`、`extension/entry/offscreen-chat-port.ts`）。
+- **工具循环**：`runToolLoop` 统一承载联网搜索、热评拉取与当前帧 / 历史帧抽取（默认单帧 `spanSeconds = 0`，可选 `spanSeconds` 展开邻域并以 `0.25s` 中心优先去重，独立隐藏 `<video>` 45s 总超时，20s 空闲自动清理 `video = null`）（`extension/ai/tool-loop.ts`、`extension/shared/video-frame-detail.ts`、`extension/chat/historical-video-frame.ts`、`extension/entry/offscreen-chat-port.ts`）。
 - **拆除会话 / 上下文装载 / 发送闸 / 历史回放**：严格遵循 [ADR-0013](../adr/0013-chat-turn-dag-and-dual-context.md) 单向等待 DAG（`settled <- switch`、`replay <- sendGate`、`replay` 零等待）；`loadContextState` 在同一模块按固定优先级判定 `no-tab -> skip-unchanged -> error -> apply-pinned -> blocked-streaming -> apply-live`；`createSendGate` 收口发送前上下文就绪与取消；`createConversationReplay` 以世代号 + 50ms 帧预算分片回放。
 
 - 代码锚点：`extension/chat/context-load.ts`、`extension/chat/send-gate.ts`、`extension/chat/replay.ts`、`extension/chat/chat-runtime.ts`、`extension/chat/protocol.ts`、`extension/core/context-assembly.ts`

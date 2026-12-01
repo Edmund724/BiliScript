@@ -44,6 +44,7 @@
 - **带框图标开关**：有边框纯图标选中开关（`.chat-web-search-pill`），两静止态字形一致，靠描边/底色与切换动效表达状态。
 - **复制键**与**重置键**：复制图标与旋转重置图标统一由 `extension/ui/reading-icons.ts` 单源导出（`READING_COPY_ICON` / `READING_RESET_ICON`）。
 - **待解释意图**：用户从字幕或选区解释卡发起、等待 AI 对话受理的一次解释请求，受理前可取消，受理后清除（`extension/reader/explain-intent.ts`）。
+- **原生看片**（文档亦称「原生看视频」）：面向 YouTube 公开视频与官方 Gemini 原生端点的直传视频上下文开关，概览与对话两处开关条共用 `createNativeVideoStateStore`（页面单例 `nativeVideoState`）与三态同步 `syncNativeVideoToggleBar`（`extension/reader/native-video-state.ts`、`extension/ai/youtube-native-video.ts`）。
 
 ### 用户高亮批注（`note_highlights`）
 

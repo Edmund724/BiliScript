@@ -46,9 +46,9 @@
 
 ### 音频分片与片级失败摘要
 
-长音频按固定时长切出的上传单元（默认 60 秒/片，16 kHz WAV；YouTube SABR 音轨经离屏分段推流解码），与 AI 总结的「分段小结」互不相干。片级失败摘要包含 `kind / status / detail`（wire 形态为 `failedKind / failedStatus / failedDetail`），`kind` 是唯一存在判据；面向用户的病因与补救文案由单源模块组装。
+长音频按固定时长切出的上传单元（默认 60 秒/片，16 kHz WAV；YouTube SABR 音轨经离屏分段推流解码），与 AI 总结的「分段小结」互不相干。片级失败摘要包含 `kind / status / detail`（wire 形态为 `failedKind / failedStatus / failedDetail`），`kind` 是唯一存在判据；ASR 端口消息解析与会话收集由无环境依赖核心统一承载，面向用户的病因与补救文案由单源模块组装。
 
-- 代码锚点：`extension/asr/chunker.ts`、`extension/asr/stream-chunker.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
+- 代码锚点：`extension/asr/chunker.ts`、`extension/asr/stream-chunker.ts`、`extension/asr/protocol.ts`、`extension/asr/port-session.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
 - _Avoid_: 与「分段小结」混称、把片级失败与管线整体失败混为一谈
 
 ## 扩展源 IndexedDB v4 与缓存宿主
