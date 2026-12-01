@@ -4,11 +4,12 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 
 ## Capabilities
 
-- **6 native read-only tools**:
+- **7 native tools (6 read-only + 1 on-demand ASR transcription)**:
   - `biliscript_status`: Inspect local bridge and browser extension status.
   - `biliscript_tabs`: List open Bilibili and YouTube video tabs across connected browsers.
   - `biliscript_fetch`: Fetch video metadata (including Bilibili real upload tags), pages, chapters, subtitles (auto-windowed above 24 KiB), ranked top comments (UP-pinned + high-signal prioritized and isolated in `<untrusted_community_context>`), and top-level `provenance` in one round-trip.
   - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor) along with `provenance`.
+  - `biliscript_transcribe`: Run the extension's configured ASR model on demand (bypasses the auto-ASR toggle; supports Bilibili background fetch and open YouTube tabs; reuses local ASR cache unless `force: true`) and returns subtitles with `provenance.subtitleSource: "offscreen_asr"`.
   - `biliscript_comments`: Fetch UP-pinned and ranked top comments with tri-state `commentsStatus`, `<untrusted_community_context>` isolation, and `provenance`.
   - `biliscript_frame`: Capture current playback frame or specific timestamps (`times` / `time`, optional `spanSeconds` 1–8, optional `detail`: `"low"` / `"high"`) and return native DSH image attachments with frame `provenance` (`detail`, `sourceResolution`, `outputResolution`, and `qualityWarning: "source_below_720p"` when `"high"` is requested on a sub-720p source).
 - **`/biliscript` slash skill**: Registered at `runtime` priority (`userInvocable: true`, `modelInvocable: true`), overriding any legacy `~/.agents/skills/biliscript` CLI skill to prevent duplicate entries.

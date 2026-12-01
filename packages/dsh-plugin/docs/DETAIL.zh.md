@@ -4,11 +4,12 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 
 ## 核心能力
 
-- **6 个原生只读工具**：
+- **7 个原生工具（6 个只读 + 1 个按需语音转写）**：
   - `biliscript_status`：检查本机桥接服务与浏览器扩展的连接状态。
   - `biliscript_tabs`：列出已连接浏览器中打开的 B 站与 YouTube 视频标签页。
   - `biliscript_fetch`：单次获取视频元信息（含 B 站真实投稿标签）、分 P、章节、字幕（超过 24 KiB 自动返回目录与开头预览）、重排热评（提取 UP 主置顶与高信号评论并包裹于 `<untrusted_community_context>`）以及顶层证据溯源（`provenance`）。
   - `biliscript_subtitles`：读取完整字幕或指定 `[from, to]` 时间区间（单次上限 48 KiB，支持 `nextFrom` 分段续读）并返回 `provenance`。
+  - `biliscript_transcribe`：按需调用扩展内配置的语音识别（ASR）模型对视频音轨转写（无需提前开启自动转写开关，支持 B 站后台直拉与已打开标签页的 YouTube，默认复用有效 ASR 缓存，传 `force: true` 可强制重转写），返回字幕与 `provenance.subtitleSource: "offscreen_asr"`。
   - `biliscript_comments`：拉取 UP 主置顶、高信号重排热评与高赞楼中楼，附带三态 `commentsStatus`、`<untrusted_community_context>` 不可信边界隔离与 `provenance`。
   - `biliscript_frame`：截取当前播放画面或指定时间戳关键帧（支持 `times` / `time`、`spanSeconds` 1–8 秒邻域展开与 `detail: "low" | "high"` 清晰度档位），直接返回 DSH 原生图片附件与画面溯源 `provenance`（含源/输出分辨率及低清 `< 720p` 告警）。
 - **`/biliscript` 斜杠技能**：以 `runtime` 优先级注册（支持用户主动输入或模型自动触发），自动覆盖旧版 `~/.agents/skills/biliscript` CLI 技能，避免重复条目。
