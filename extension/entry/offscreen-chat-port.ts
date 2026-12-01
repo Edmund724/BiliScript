@@ -10,7 +10,7 @@ import {
   HOST_PERMISSION_HINT
 } from "../core/host-permissions.js";
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
-import { isOfficialGeminiNativeEndpoint } from "../ai/youtube-native-video.js";
+import { resolveNativeVideoRun } from "../ai/youtube-native-video.js";
 import {
   createNativeOnlyWebSearchRuntime,
   resolveWebSearchRuntime,
@@ -631,15 +631,20 @@ export function attachOffscreenChatPort(
         chatContext?.site ?? (chatContext?.url ? detectSiteFromUrl(chatContext.url) : undefined)
       );
       const chatCaps = getSiteCapabilities(chatSite);
-      const isNativeVideoActive =
-        isNativeVideoRequested &&
-        chatSite === "youtube" &&
-        isOfficialGeminiNativeEndpoint(provider);
-      if (isNativeVideoRequested && !isNativeVideoActive) {
-        safePostMessage(ackedPort, { type: "error", error: "原生看片仅支持官方 Gemini 接口" });
+      const nativeVideoRun = resolveNativeVideoRun({
+        purpose: "chat",
+        site: chatSite,
+        provider,
+        ...(msg.nativeVideo !== undefined ? { nativeVideo: msg.nativeVideo } : {}),
+        contextUrl: chatContext?.url,
+        durationSeconds: chatContext?.videoDuration
+      });
+      if (nativeVideoRun.status === "rejected") {
+        safePostMessage(ackedPort, { type: "error", error: nativeVideoRun.error });
         clearActiveRequestState(generation);
         return;
       }
+      const isNativeVideoActive = nativeVideoRun.status === "active";
 
       await runLadderChat(
         {

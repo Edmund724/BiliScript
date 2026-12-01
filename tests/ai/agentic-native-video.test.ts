@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES,
   YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
-  getSessionAgenticUnsupportedModels,
   isAgenticMediaProcessingUnsupportedError,
-  markSessionAgenticVideoModelUnsupported,
-  normalizeGeminiVideoModelKey,
   resetSessionAgenticUnsupportedModels,
-  resolveNativeVideoProcessingPlan,
-  supportsGeminiAgenticVideoModel
+  resolveNativeVideoRun
 } from "../../extension/ai/youtube-native-video.js";
 import { drainGeminiSseStream, parseGeminiResponse } from "../../extension/ai/adapters/gemini.js";
 import { streamChat } from "../../extension/ai/client.js";
@@ -52,94 +47,103 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Gemini Agentic native video model & duration routing", () => {
-  it("normalizes Gemini model keys and matches Agentic model prefixes case-insensitively", () => {
-    expect(GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES).toEqual([
-      "gemini-4-",
-      "gemini-3.8-flash",
+describe("Gemini Agentic native video model & duration routing via resolveNativeVideoRun", () => {
+  const resolveChatPlan = (
+    model: string,
+    durationSeconds?: number,
+    agenticUnsupportedModels?: Set<string>
+  ) => {
+    const run = resolveNativeVideoRun({
+      purpose: "chat",
+      site: "youtube",
+      provider: { ...OFFICIAL_AGENTIC_PROVIDER, model },
+      nativeVideo: {
+        enabled: true,
+        videoUrl: CANONICAL_URL,
+        ...(durationSeconds !== undefined ? { durationSeconds } : {})
+      },
+      ...(agenticUnsupportedModels !== undefined ? { agenticUnsupportedModels } : {})
+    });
+    expect(run.status).toBe("active");
+    return run.status === "active" ? run : null;
+  };
+
+  it("matches Agentic model prefixes case-insensitively with optional models/ prefix", () => {
+    for (const model of [
+      "  MODELS/Gemini-4-Flash  ",
+      "GEMINI-3.8-FLASH-PREVIEW",
       "gemini-3.6-flash",
-      "gemini-3.5-flash-lite"
-    ]);
-    expect(normalizeGeminiVideoModelKey("  MODELS/Gemini-4-Flash  ")).toBe("gemini-4-flash");
-    expect(normalizeGeminiVideoModelKey(null)).toBe("");
+      "gemini-3.5-flash-lite",
+      "models/gemini-3.5-flash-lite-preview"
+    ]) {
+      expect(resolveChatPlan(model, 600)?.plan, model).toEqual({ mode: "AGENTIC" });
+    }
 
-    expect(supportsGeminiAgenticVideoModel("models/gemini-4-flash")).toBe(true);
-    expect(supportsGeminiAgenticVideoModel("GEMINI-3.8-FLASH-PREVIEW")).toBe(true);
-    expect(supportsGeminiAgenticVideoModel("gemini-3.6-flash")).toBe(true);
-    expect(supportsGeminiAgenticVideoModel("gemini-3.5-flash-lite")).toBe(true);
-    expect(supportsGeminiAgenticVideoModel("models/gemini-3.5-flash-lite-preview")).toBe(true);
-
-    expect(supportsGeminiAgenticVideoModel("gemini-2.5-flash")).toBe(false);
-    expect(supportsGeminiAgenticVideoModel("gemini-3.5-pro")).toBe(false);
-    expect(supportsGeminiAgenticVideoModel("gemini-2.0-flash")).toBe(false);
-    expect(supportsGeminiAgenticVideoModel("")).toBe(false);
+    for (const model of ["gemini-2.5-flash", "gemini-3.5-pro", "gemini-2.0-flash", ""]) {
+      expect(resolveChatPlan(model, 600)?.plan, model).toEqual({
+        mode: "STATIC",
+        mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+      });
+    }
   });
 
-  it("enforces duration boundaries, overview STATIC rule, and session blocklist", () => {
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "overview",
-        durationSeconds: 1200,
-        model: "gemini-4-flash"
-      })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
+  it("enforces duration boundaries, overview STATIC rule, and blocklist fallback invariants", () => {
+    const overviewRun = resolveNativeVideoRun({
+      purpose: "overview",
+      site: "youtube",
+      provider: { ...OFFICIAL_AGENTIC_PROVIDER, model: "gemini-4-flash" },
+      nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, durationSeconds: 1200 }
+    });
+    expect(overviewRun.status).toBe("active");
+    if (overviewRun.status === "active") {
+      expect(overviewRun.plan).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
+    }
+
+    expect(resolveChatPlan("gemini-4-flash")?.plan).toEqual({
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    });
+    expect(resolveChatPlan("gemini-4-flash", 300)?.plan).toEqual({
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    });
+    expect(resolveChatPlan("models/gemini-4-flash", 301)?.plan).toEqual({ mode: "AGENTIC" });
+    expect(resolveChatPlan("gemini-3.6-flash", 3600)?.plan).toEqual({ mode: "AGENTIC" });
 
     expect(
-      resolveNativeVideoProcessingPlan({
+      resolveNativeVideoRun({
         purpose: "chat",
-        model: "gemini-4-flash"
+        site: "youtube",
+        provider: { ...OFFICIAL_AGENTIC_PROVIDER, model: "gemini-3.6-flash" },
+        nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, durationSeconds: 3601 }
       })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
-
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 300,
-        model: "gemini-4-flash"
-      })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
-
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 301,
-        model: "models/gemini-4-flash"
-      })
-    ).toEqual({ mode: "AGENTIC" });
-
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 3600,
-        model: "gemini-3.6-flash"
-      })
-    ).toEqual({ mode: "AGENTIC" });
-
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 3601,
-        model: "gemini-3.6-flash"
-      })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
-
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 1200,
-        model: "gemini-2.5-flash"
-      })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
+    ).toEqual({ status: "rejected", error: "视频超过 60 分钟上限，请使用字幕 + 混合召回" });
 
     const blocklist = new Set(["gemini-3.6-flash"]);
-    expect(
-      resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        durationSeconds: 1200,
-        model: "models/Gemini-3.6-Flash",
-        agenticUnsupportedModels: blocklist
-      })
-    ).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
+    expect(resolveChatPlan("models/Gemini-3.6-Flash", 1200, blocklist)?.plan).toEqual({
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    });
+
+    const active = resolveChatPlan("models/Gemini-4-Flash", 1200);
+    expect(active?.plan).toEqual({ mode: "AGENTIC" });
+    expect(active?.fallbackToStaticOnError(new Error("Request timed out"))).toBeNull();
+    const fallback = active?.fallbackToStaticOnError(
+      Object.assign(new Error("HTTP 400: INVALID_ARGUMENT media_processing AGENTIC"), { status: 400 })
+    );
+    expect(fallback).toEqual({
+      enabled: true,
+      videoUrl: CANONICAL_URL,
+      durationSeconds: 1200,
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    });
+    expect(active?.plan).toEqual({ mode: "STATIC", mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION });
+    expect(active?.fallbackToStaticOnError(Object.assign(new Error("HTTP 400: AGENTIC"), { status: 400 }))).toBeNull();
+    expect(resolveChatPlan("gemini-4-flash", 1200)?.plan).toEqual({
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    });
   });
 });
 
@@ -267,7 +271,6 @@ describe("Runtime 400 AGENTIC fallback and session memory", () => {
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(getSessionAgenticUnsupportedModels().has("gemini-3.6-flash")).toBe(true);
 
     const firstAttempt = capturedBodies[0] as {
       generationConfig?: { mediaResolution?: string };
@@ -378,11 +381,6 @@ describe("Runtime 400 AGENTIC fallback and session memory", () => {
     expect(resetIdx).toBeGreaterThan(navIdx);
     expect(tokenIdx).toBeGreaterThan(resetIdx);
     expect(posted[resetIdx]).toEqual({ type: "stream-reset", generation: 1 });
-  });
-
-  it("marks normalized model keys in session memory helper", () => {
-    expect(markSessionAgenticVideoModelUnsupported("models/Gemini-4-Flash")).toBe("gemini-4-flash");
-    expect(getSessionAgenticUnsupportedModels().has("gemini-4-flash")).toBe(true);
   });
 });
 

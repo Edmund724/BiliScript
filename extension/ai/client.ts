@@ -4,15 +4,8 @@ import { chatCompletion, validateProviderBasics, type ChatCompletionResult } fro
 import { runToolLoop, type FetchHotCommentsFn, type ToolStatusPayload, type ToolLoopSearchOutcome } from "./tool-loop.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
-  buildCanonicalYoutubeWatchUrl,
-  getSessionAgenticUnsupportedModels,
-  isAgenticMediaProcessingUnsupportedError,
-  isOfficialGeminiNativeEndpoint,
-  normalizeGeminiVideoModelKey,
-  resolveNativeVideoProcessingPlan,
-  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
-  type NativeVideoContextPayload,
-  type NativeVideoProcessingPlan
+  resolveNativeVideoRun,
+  type NativeVideoContextPayload
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, StreamChatEvent } from "./types.js";
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
@@ -60,62 +53,31 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
 
   const site = normalizeSiteId(context?.site ?? (context?.url ? detectSiteFromUrl(context.url) : undefined));
   const capabilities = getSiteCapabilities(site);
-  if (nativeVideo?.enabled === true && (site !== "youtube" || !isOfficialGeminiNativeEndpoint(provider))) {
-    port.postMessage({ type: "error", error: "原生看片仅支持官方 Gemini 接口" } satisfies ChatPortMessage);
+  const nativeVideoRun = resolveNativeVideoRun({
+    purpose: "chat",
+    site,
+    provider,
+    ...(nativeVideo !== undefined ? { nativeVideo } : {}),
+    contextUrl: context?.url,
+    durationSeconds: context?.videoDuration,
+    ...(agenticUnsupportedModels !== undefined ? { agenticUnsupportedModels } : {})
+  });
+  if (nativeVideoRun.status === "rejected") {
+    port.postMessage({ type: "error", error: nativeVideoRun.error } satisfies ChatPortMessage);
     return;
   }
-  const canonicalNativeVideoUrl =
-    nativeVideo?.enabled === true
-      ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
-        buildCanonicalYoutubeWatchUrl(String(context?.url || ""))
-      : "";
-  const rawDuration = Number(nativeVideo?.durationSeconds ?? context?.videoDuration);
-  const resolvedDurationSeconds = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
-  const unsupportedModels = agenticUnsupportedModels ?? getSessionAgenticUnsupportedModels();
-  const effectiveNativeVideoBase =
-    nativeVideo?.enabled === true &&
-    canonicalNativeVideoUrl &&
-    site === "youtube" &&
-    isOfficialGeminiNativeEndpoint(provider)
-      ? {
-          videoUrl: canonicalNativeVideoUrl,
-          ...(resolvedDurationSeconds !== undefined ? { durationSeconds: resolvedDurationSeconds } : {})
-        }
-      : null;
-
-  let currentNativeVideoPlan: NativeVideoProcessingPlan | null = effectiveNativeVideoBase
-    ? resolveNativeVideoProcessingPlan({
-        purpose: "chat",
-        ...(effectiveNativeVideoBase.durationSeconds !== undefined
-          ? { durationSeconds: effectiveNativeVideoBase.durationSeconds }
-          : {}),
-        model: provider.model,
-        agenticUnsupportedModels: unsupportedModels
-      })
-    : null;
+  const activeNativeVideo = nativeVideoRun.status === "active" ? nativeVideoRun : null;
 
   const effectiveCaptureFrame =
-    !effectiveNativeVideoBase && capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
+    !activeNativeVideo && capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
   const effectiveIncludeHistoricalFrameTool =
-    !effectiveNativeVideoBase && capabilities.supportsHistoricalFrameCapture;
+    !activeNativeVideo && capabilities.supportsHistoricalFrameCapture;
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
 
-  const buildTurnMessages = (plan: NativeVideoProcessingPlan | null) => {
-    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
-      effectiveNativeVideoBase && plan
-        ? {
-            enabled: true,
-            videoUrl: effectiveNativeVideoBase.videoUrl,
-            ...(effectiveNativeVideoBase.durationSeconds !== undefined
-              ? { durationSeconds: effectiveNativeVideoBase.durationSeconds }
-              : {}),
-            mode: plan.mode,
-            ...(plan.mediaResolution !== undefined ? { mediaResolution: plan.mediaResolution } : {})
-          }
-        : undefined;
+  const buildTurnMessages = (nativePayload: NativeVideoContextPayload | undefined) => {
     return buildMessages({
       ...(context !== undefined ? { context } : {}),
-      ...(effectiveNativeVideo ? { nativeVideo: effectiveNativeVideo } : {}),
+      ...(nativePayload ? { nativeVideo: nativePayload } : {}),
       ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
       ...(userPrompt !== undefined ? { userPrompt } : {}),
       ...(history !== undefined ? { history } : {}),
@@ -150,7 +112,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
     emittedAnyStreamEvent = false;
     port.postMessage({
       type: "stream-reset",
-      ...(hasToolLoop || effectiveNativeVideoBase ? { generation: toolGeneration } : {})
+      ...(hasToolLoop || activeNativeVideo ? { generation: toolGeneration } : {})
     } satisfies ChatPortMessage);
   };
 
@@ -200,10 +162,13 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       }
     };
 
-    const runTurn = (plan: NativeVideoProcessingPlan | null, maxTokens?: number): Promise<ChatCompletionResult> => {
-      const messages = buildTurnMessages(plan);
-      const effectiveMediaResolution = plan?.mediaResolution;
-      const nativeRetries = effectiveNativeVideoBase ? { retries: 0 } : {};
+    const runTurn = (
+      nativePayload: NativeVideoContextPayload | undefined,
+      maxTokens?: number
+    ): Promise<ChatCompletionResult> => {
+      const messages = buildTurnMessages(nativePayload);
+      const effectiveMediaResolution = nativePayload?.mediaResolution;
+      const nativeRetries = activeNativeVideo ? { retries: 0 } : {};
       return hasToolLoop
         ? runToolLoop({
             requestProfile: {
@@ -257,28 +222,19 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
           });
     };
 
+    let currentNativePayload = activeNativeVideo?.payload;
     const runTurnWithAgenticFallback = async (maxTokens?: number): Promise<ChatCompletionResult> => {
       try {
-        return await runTurn(currentNativeVideoPlan, maxTokens);
+        return await runTurn(currentNativePayload, maxTokens);
       } catch (err) {
-        if (
-          effectiveNativeVideoBase &&
-          currentNativeVideoPlan?.mode === "AGENTIC" &&
-          isAgenticMediaProcessingUnsupportedError(err)
-        ) {
-          const modelKey = normalizeGeminiVideoModelKey(provider.model);
-          if (modelKey) {
-            unsupportedModels.add(modelKey);
-          }
-          currentNativeVideoPlan = {
-            mode: "STATIC",
-            mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
-          };
+        const fallbackPayload = activeNativeVideo?.fallbackToStaticOnError(err) ?? null;
+        if (fallbackPayload) {
+          currentNativePayload = fallbackPayload;
           if (emittedAnyStreamEvent) {
             emitStreamReset();
             emittedNoText = true;
           }
-          return await runTurn(currentNativeVideoPlan, maxTokens);
+          return await runTurn(currentNativePayload, maxTokens);
         }
         throw err;
       }

@@ -41,11 +41,8 @@ import {
   type BuiltAnalysisPrompt
 } from "./analysis-prompts.js";
 import {
-  YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS,
-  buildCanonicalYoutubeWatchUrl,
   buildYoutubeNativeVideoPart,
-  isOfficialGeminiNativeEndpoint,
-  resolveNativeVideoProcessingPlan,
+  resolveNativeVideoRun,
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
 import { resolveChapterPlan, flagMissingChapterSummaries, type ChapterPlan } from "./chapter-plan.js";
@@ -687,25 +684,21 @@ async function executeOverviewRun({
       : Number(ctx.nativeVideo?.durationSeconds) > 0
         ? Number(ctx.nativeVideo?.durationSeconds)
         : 0;
-  const nativeVideoRequested = ctx.nativeVideo?.enabled === true;
-  const nativeVideoOfficial = site === "youtube" && isOfficialGeminiNativeEndpoint(provider);
-  const nativeVideoUrl = nativeVideoRequested
-    ? buildCanonicalYoutubeWatchUrl(ctx.nativeVideo?.videoUrl || "") ||
-      buildCanonicalYoutubeWatchUrl(ctx.url || "")
-    : "";
-
-  if (nativeVideoRequested && !nativeVideoOfficial) {
-    throw new Error("原生看片仅支持官方 Gemini 接口");
+  const nativeVideoRun = resolveNativeVideoRun({
+    purpose: "overview",
+    site,
+    provider,
+    ...(ctx.nativeVideo !== undefined ? { nativeVideo: ctx.nativeVideo } : {}),
+    contextUrl: ctx.url,
+    durationSeconds: effectiveDuration
+  });
+  if (nativeVideoRun.status === "rejected") {
+    throw new Error(nativeVideoRun.error);
   }
 
-  if (nativeVideoRequested && nativeVideoOfficial) {
-    if (!nativeVideoUrl) {
-      throw new Error("暂未获取到当前 YouTube 视频地址");
-    }
-    if (effectiveDuration > YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS) {
-      throw new Error("视频超过 60 分钟上限，请使用字幕 + 混合召回");
-    }
-    const localChapters = buildLocalOutlineChapters(chapterSource, effectiveDuration || ctx.videoDuration, normalizedItems);
+  if (nativeVideoRun.status === "active") {
+    const resolvedDuration = nativeVideoRun.payload.durationSeconds ?? effectiveDuration;
+    const localChapters = buildLocalOutlineChapters(chapterSource, resolvedDuration || ctx.videoDuration, normalizedItems);
     if (!hasAnyOverviewAiSection(sections)) {
       return {
         summary: "",
@@ -717,7 +710,7 @@ async function executeOverviewRun({
     const l0Lines = normalizedItems.length > 0 ? normalizeL0SubtitleLines(normalizedItems) : [];
     const chapterPlan = resolveChapterPlan({
       chapterSource,
-      context: effectiveDuration > 0 ? { ...ctx, videoDuration: effectiveDuration } : ctx,
+      context: resolvedDuration > 0 ? { ...ctx, videoDuration: resolvedDuration } : ctx,
       body
     });
 
@@ -730,7 +723,7 @@ async function executeOverviewRun({
 
     const built = buildNativeVideoAnalysisPrompt({
       ...chapterPlan.promptVars,
-      videoDuration: effectiveDuration
+      videoDuration: resolvedDuration
     });
     const systemPrompt = appendOverviewSectionsDirective(
       getNativeVideoOverviewSystemPrompt({
@@ -739,15 +732,9 @@ async function executeOverviewRun({
       }),
       sections
     );
-    const nativePlan = resolveNativeVideoProcessingPlan({
-      purpose: "overview",
-      durationSeconds: effectiveDuration,
-      model: provider.model
-    });
-    const nativeMode = nativePlan.mode;
-    const mediaResolution = nativePlan.mediaResolution;
+    const { mode: nativeMode, mediaResolution } = nativeVideoRun.plan;
     const userParts: ChatMessagePart[] = [
-      buildYoutubeNativeVideoPart(nativeVideoUrl, nativeMode),
+      buildYoutubeNativeVideoPart(nativeVideoRun.payload.videoUrl, nativeMode),
       { text: built.prompt }
     ];
     const tokenProgress = buildTokenProgressReporter(onProgress);

@@ -1,5 +1,6 @@
 import { isYoutubeVideoId } from "../shared/brand.js";
 import {
+  detectSiteFromUrl,
   extractYoutubeVideoId,
   isEncodedYoutubeStorageBvid,
   normalizeSiteId,
@@ -11,7 +12,11 @@ export const YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS = 3600;
 export const YOUTUBE_NATIVE_VIDEO_AGENTIC_THRESHOLD_SECONDS = 300;
 export const YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION = "MEDIA_RESOLUTION_LOW" as const;
 
-export const GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES = [
+const NATIVE_VIDEO_OFFICIAL_ONLY_ERROR = "原生看片仅支持官方 Gemini 接口";
+const NATIVE_VIDEO_MISSING_URL_ERROR = "暂未获取到当前 YouTube 视频地址";
+const NATIVE_VIDEO_DURATION_EXCEEDED_ERROR = "视频超过 60 分钟上限，请使用字幕 + 混合召回";
+
+const GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES = [
   "gemini-4-",
   "gemini-3.8-flash",
   "gemini-3.6-flash",
@@ -148,7 +153,7 @@ export function evaluateYoutubeNativeVideoEligibility(input: {
       visible: true,
       eligible: false,
       reasonCode: "duration-exceeded",
-      reasonText: "视频超过 60 分钟上限，请使用字幕 + 混合召回"
+      reasonText: NATIVE_VIDEO_DURATION_EXCEEDED_ERROR
     };
   }
 
@@ -160,7 +165,7 @@ export function evaluateYoutubeNativeVideoEligibility(input: {
       visible: true,
       eligible: false,
       reasonCode: "missing-video-id",
-      reasonText: "暂未获取到当前 YouTube 视频地址"
+      reasonText: NATIVE_VIDEO_MISSING_URL_ERROR
     };
   }
 
@@ -184,7 +189,7 @@ export function buildYoutubeNativeVideoPart(
 
 const sessionAgenticUnsupportedModels = new Set<string>();
 
-export function normalizeGeminiVideoModelKey(model: unknown): string {
+function normalizeGeminiVideoModelKey(model: unknown): string {
   if (typeof model !== "string") {
     return "";
   }
@@ -195,7 +200,7 @@ export function normalizeGeminiVideoModelKey(model: unknown): string {
   return lowered.replace(/^models\//, "").trim();
 }
 
-export function supportsGeminiAgenticVideoModel(model: unknown): boolean {
+function supportsGeminiAgenticVideoModel(model: unknown): boolean {
   const key = normalizeGeminiVideoModelKey(model);
   if (!key) {
     return false;
@@ -203,23 +208,11 @@ export function supportsGeminiAgenticVideoModel(model: unknown): boolean {
   return GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-export function getSessionAgenticUnsupportedModels(): Set<string> {
-  return sessionAgenticUnsupportedModels;
-}
-
-export function markSessionAgenticVideoModelUnsupported(model: unknown): string {
-  const key = normalizeGeminiVideoModelKey(model);
-  if (key) {
-    sessionAgenticUnsupportedModels.add(key);
-  }
-  return key;
-}
-
 export function resetSessionAgenticUnsupportedModels(): void {
   sessionAgenticUnsupportedModels.clear();
 }
 
-export function resolveNativeVideoProcessingPlan(input: {
+function resolveNativeVideoProcessingPlan(input: {
   purpose: "overview" | "chat";
   durationSeconds?: number;
   model?: unknown;
@@ -249,6 +242,103 @@ export function resolveNativeVideoProcessingPlan(input: {
   return {
     mode: "STATIC",
     mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+  };
+}
+
+function pickPositiveDuration(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return numeric;
+    }
+  }
+  return undefined;
+}
+
+export interface ResolveNativeVideoRunInput {
+  purpose: "overview" | "chat";
+  site?: SiteId;
+  provider?: { protocol?: unknown; baseUrl?: unknown; model?: unknown } | null;
+  nativeVideo?: NativeVideoContextPayload | null;
+  contextUrl?: unknown;
+  durationSeconds?: unknown;
+  agenticUnsupportedModels?: Set<string> | null;
+}
+
+export type ResolvedNativeVideoRun =
+  | { status: "inactive" }
+  | { status: "rejected"; error: string }
+  | {
+      status: "active";
+      readonly payload: NativeVideoContextPayload;
+      readonly plan: NativeVideoProcessingPlan;
+      fallbackToStaticOnError(error: unknown): NativeVideoContextPayload | null;
+    };
+
+export function resolveNativeVideoRun(input: ResolveNativeVideoRunInput): ResolvedNativeVideoRun {
+  if (input.nativeVideo?.enabled !== true) {
+    return { status: "inactive" };
+  }
+
+  const contextUrl = typeof input.contextUrl === "string" ? input.contextUrl : "";
+  const resolvedSite = normalizeSiteId(input.site ?? (contextUrl ? detectSiteFromUrl(contextUrl) : undefined));
+  if (resolvedSite !== "youtube" || !isOfficialGeminiNativeEndpoint(input.provider)) {
+    return { status: "rejected", error: NATIVE_VIDEO_OFFICIAL_ONLY_ERROR };
+  }
+
+  const videoUrl =
+    buildCanonicalYoutubeWatchUrl(input.nativeVideo.videoUrl) ||
+    buildCanonicalYoutubeWatchUrl(contextUrl);
+  if (!videoUrl) {
+    return { status: "rejected", error: NATIVE_VIDEO_MISSING_URL_ERROR };
+  }
+
+  const durationSeconds = pickPositiveDuration(input.nativeVideo.durationSeconds, input.durationSeconds);
+  if (durationSeconds !== undefined && durationSeconds > YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS) {
+    return { status: "rejected", error: NATIVE_VIDEO_DURATION_EXCEEDED_ERROR };
+  }
+
+  const unsupportedModels = input.agenticUnsupportedModels ?? sessionAgenticUnsupportedModels;
+  let currentPlan = resolveNativeVideoProcessingPlan({
+    purpose: input.purpose,
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    model: input.provider?.model,
+    agenticUnsupportedModels: unsupportedModels
+  });
+
+  const buildPayload = (plan: NativeVideoProcessingPlan): NativeVideoContextPayload => ({
+    enabled: true,
+    videoUrl,
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    mode: plan.mode,
+    ...(plan.mediaResolution !== undefined ? { mediaResolution: plan.mediaResolution } : {})
+  });
+
+  let currentPayload = buildPayload(currentPlan);
+
+  return {
+    status: "active",
+    get payload() {
+      return currentPayload;
+    },
+    get plan() {
+      return currentPlan;
+    },
+    fallbackToStaticOnError(error: unknown): NativeVideoContextPayload | null {
+      if (currentPlan.mode !== "AGENTIC" || !isAgenticMediaProcessingUnsupportedError(error)) {
+        return null;
+      }
+      const modelKey = normalizeGeminiVideoModelKey(input.provider?.model);
+      if (modelKey) {
+        unsupportedModels.add(modelKey);
+      }
+      currentPlan = {
+        mode: "STATIC",
+        mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+      };
+      currentPayload = buildPayload(currentPlan);
+      return currentPayload;
+    }
   };
 }
 

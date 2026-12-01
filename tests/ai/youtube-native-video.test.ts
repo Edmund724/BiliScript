@@ -8,7 +8,8 @@ import {
   buildCanonicalYoutubeWatchUrl,
   buildYoutubeNativeVideoPart,
   evaluateYoutubeNativeVideoEligibility,
-  isOfficialGeminiNativeEndpoint
+  isOfficialGeminiNativeEndpoint,
+  resolveNativeVideoRun
 } from "../../extension/ai/youtube-native-video.js";
 import { buildGeminiRequestBody } from "../../extension/ai/adapters/gemini.js";
 import type { ChatCompletionInput } from "../../extension/ai/completion.js";
@@ -228,6 +229,90 @@ describe("evaluateYoutubeNativeVideoEligibility", () => {
       videoUrl: CANONICAL_URL,
       durationSeconds: 3600
     });
+  });
+});
+
+describe("resolveNativeVideoRun 统一运行时准入与规范化", () => {
+  it("未启用原生看片时返回 inactive", () => {
+    expect(
+      resolveNativeVideoRun({
+        purpose: "chat",
+        site: "youtube",
+        provider: OFFICIAL_GEMINI_PROVIDER
+      })
+    ).toEqual({ status: "inactive" });
+
+    expect(
+      resolveNativeVideoRun({
+        purpose: "overview",
+        site: "youtube",
+        provider: OFFICIAL_GEMINI_PROVIDER,
+        nativeVideo: { enabled: false, videoUrl: CANONICAL_URL }
+      })
+    ).toEqual({ status: "inactive" });
+  });
+
+  it("非 YouTube、非官方 Gemini、缺少地址或超过 60 分钟时返回统一拒绝文案", () => {
+    expect(
+      resolveNativeVideoRun({
+        purpose: "chat",
+        site: "bilibili",
+        provider: OFFICIAL_GEMINI_PROVIDER,
+        nativeVideo: { enabled: true, videoUrl: CANONICAL_URL }
+      })
+    ).toEqual({ status: "rejected", error: "原生看片仅支持官方 Gemini 接口" });
+
+    expect(
+      resolveNativeVideoRun({
+        purpose: "overview",
+        site: "youtube",
+        provider: { protocol: "gemini", baseUrl: "https://proxy.example.com/v1beta", model: "gemini-2.5-flash" },
+        nativeVideo: { enabled: true, videoUrl: CANONICAL_URL }
+      })
+    ).toEqual({ status: "rejected", error: "原生看片仅支持官方 Gemini 接口" });
+
+    expect(
+      resolveNativeVideoRun({
+        purpose: "overview",
+        site: "youtube",
+        provider: OFFICIAL_GEMINI_PROVIDER,
+        nativeVideo: { enabled: true, videoUrl: "" },
+        contextUrl: ""
+      })
+    ).toEqual({ status: "rejected", error: "暂未获取到当前 YouTube 视频地址" });
+
+    expect(
+      resolveNativeVideoRun({
+        purpose: "overview",
+        site: "youtube",
+        provider: OFFICIAL_GEMINI_PROVIDER,
+        nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, durationSeconds: 3601 }
+      })
+    ).toEqual({ status: "rejected", error: "视频超过 60 分钟上限，请使用字幕 + 混合召回" });
+  });
+
+  it("规范化视频地址与时长（回退到 contextUrl 与 durationSeconds），并为 overview 固定 STATIC 计划", () => {
+    const run = resolveNativeVideoRun({
+      purpose: "overview",
+      provider: { ...OFFICIAL_GEMINI_PROVIDER, model: "gemini-4-flash" },
+      nativeVideo: { enabled: true, videoUrl: "" },
+      contextUrl: `${CANONICAL_URL}&t=42s&list=PL123`,
+      durationSeconds: 1200
+    });
+    expect(run.status).toBe("active");
+    if (run.status === "active") {
+      expect(run.plan).toEqual({
+        mode: "STATIC",
+        mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+      });
+      expect(run.payload).toEqual({
+        enabled: true,
+        videoUrl: CANONICAL_URL,
+        durationSeconds: 1200,
+        mode: "STATIC",
+        mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+      });
+    }
   });
 });
 

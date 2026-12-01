@@ -2,10 +2,7 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
-import {
-  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
-  type NativeVideoContextPayload
-} from "../ai/youtube-native-video.js";
+import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 import {
@@ -909,13 +906,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const rawNativeVideo =
         !branch?.contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
       const nativeVideo: NativeVideoContextPayload | undefined =
-        rawNativeVideo?.enabled && rawNativeVideo.videoUrl
-          ? {
-              ...rawNativeVideo,
-              mode: rawNativeVideo.mode ?? "STATIC",
-              mediaResolution: rawNativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
-            }
-          : undefined;
+        rawNativeVideo?.enabled && rawNativeVideo.videoUrl ? rawNativeVideo : undefined;
       const wasNativeVideoTurn = Boolean(nativeVideo);
       activeTurnWasNativeVideo = wasNativeVideoTurn;
       if (wasNativeVideoTurn) {

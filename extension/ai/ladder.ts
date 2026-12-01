@@ -31,13 +31,7 @@ import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
-import {
-  buildCanonicalYoutubeWatchUrl,
-  getSessionAgenticUnsupportedModels,
-  isOfficialGeminiNativeEndpoint,
-  resolveNativeVideoProcessingPlan,
-  type NativeVideoContextPayload
-} from "./youtube-native-video.js";
+import { resolveNativeVideoRun, type NativeVideoContextPayload } from "./youtube-native-video.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type {
@@ -285,50 +279,30 @@ export async function runLadderChat(
     const rawHistory = Array.isArray(msg.history) ? msg.history : [];
     const userPrompt = msg.prompt || "";
 
-    const requestedNativeVideo = msg.nativeVideo?.enabled === true ? msg.nativeVideo : undefined;
-    if (requestedNativeVideo && (site !== "youtube" || !isOfficialGeminiNativeEndpoint(provider))) {
-      port.postMessage({ type: "error", error: "原生看片仅支持官方 Gemini 接口" });
+    const nativeVideoRun = resolveNativeVideoRun({
+      purpose: "chat",
+      site,
+      provider,
+      ...(msg.nativeVideo !== undefined ? { nativeVideo: msg.nativeVideo } : {}),
+      contextUrl: msg.context?.url,
+      durationSeconds: msg.context?.videoDuration,
+      ...(deps.agenticUnsupportedModels !== undefined
+        ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
+        : {})
+    });
+    if (nativeVideoRun.status === "rejected") {
+      port.postMessage({ type: "error", error: nativeVideoRun.error });
       return {};
     }
-    const canonicalNativeVideoUrl = requestedNativeVideo
-      ? buildCanonicalYoutubeWatchUrl(requestedNativeVideo.videoUrl) ||
-        buildCanonicalYoutubeWatchUrl(String(msg.context?.url || ""))
-      : "";
-    const rawNativeDuration = Number(requestedNativeVideo?.durationSeconds ?? msg.context?.videoDuration);
-    const resolvedNativeDuration =
-      Number.isFinite(rawNativeDuration) && rawNativeDuration > 0 ? rawNativeDuration : undefined;
-    const agenticUnsupportedModels = deps.agenticUnsupportedModels ?? getSessionAgenticUnsupportedModels();
-    const nativeVideoPlan =
-      requestedNativeVideo &&
-      canonicalNativeVideoUrl &&
-      site === "youtube" &&
-      isOfficialGeminiNativeEndpoint(provider)
-        ? resolveNativeVideoProcessingPlan({
-            purpose: "chat",
-            ...(resolvedNativeDuration !== undefined ? { durationSeconds: resolvedNativeDuration } : {}),
-            model: provider.model,
-            agenticUnsupportedModels
-          })
-        : null;
-    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
-      nativeVideoPlan && canonicalNativeVideoUrl
-        ? {
-            enabled: true,
-            videoUrl: canonicalNativeVideoUrl,
-            ...(resolvedNativeDuration !== undefined ? { durationSeconds: resolvedNativeDuration } : {}),
-            mode: nativeVideoPlan.mode,
-            ...(nativeVideoPlan.mediaResolution !== undefined
-              ? { mediaResolution: nativeVideoPlan.mediaResolution }
-              : {})
-          }
-        : undefined;
 
-    if (effectiveNativeVideo) {
+    if (nativeVideoRun.status === "active") {
       await streamChat({
         provider,
         context: msg.context || {},
-        nativeVideo: effectiveNativeVideo,
-        agenticUnsupportedModels,
+        nativeVideo: nativeVideoRun.payload,
+        ...(deps.agenticUnsupportedModels !== undefined
+          ? { agenticUnsupportedModels: deps.agenticUnsupportedModels }
+          : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         userPrompt,
         history: rawHistory,
