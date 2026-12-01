@@ -35,7 +35,7 @@
 | 平台 | 状态 | 支持协议（默认加粗） | 能力边界与说明 |
 | :--- | :--- | :--- | :--- |
 | **DeepSeek** | `verified` | **Anthropic** / OpenAI | 支持思考强度调节与官方端点原生联网搜索；纯文本模型不支持图片输入（以目录「图片」徽标为准） |
-| **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看片（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
+| **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看视频（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
 | **阿里通义千问（Qwen）** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉与上下文能力随所选具体模型而异 |
 | **智谱 GLM** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉能力仅限 GLM-V / 新版多模态模型 |
 | **月之暗面 Kimi** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；联网搜索需搭配内置免 Key 第三方搜索链 |
