@@ -6,6 +6,7 @@ import {
   YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
   type NativeVideoContextPayload
 } from "../ai/youtube-native-video.js";
+import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 import {
   isCompleteUserTurnBoundary,
@@ -123,6 +124,7 @@ export interface CreateChatRuntimeDeps {
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
+  onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
   getTimestampNavDeps: () => TimestampNavDeps;
   connectPort: () => Promise<ChatPort> | ChatPort;
@@ -704,11 +706,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return;
     }
     pendingRetryDraft = { images: images.map((img) => ({ ...img })) };
-    void sendTurnInternal(prompt).then((verdict) => {
-      if (verdict !== "accepted" && pendingRetryDraft) {
-        pendingRetryDraft = null;
-      }
-    });
+    messageArea.setRegenerationDisabled(true);
+    void sendTurnInternal(prompt)
+      .then((verdict) => {
+        if (verdict !== "accepted" && pendingRetryDraft) {
+          pendingRetryDraft = null;
+        }
+      })
+      .finally(() => {
+        if (!isTurnActive()) {
+          messageArea.setRegenerationDisabled(false);
+        }
+      });
+  }
+
+  function retryFailedTurnWithSubtitle(prompt: string, images: ImagePart[]): void {
+    if (isTurnActive()) {
+      return;
+    }
+    deps.onDisableNativeVideo?.();
+    retryFailedTurn(prompt, images);
   }
 
   async function runAcceptance(text: string): Promise<SendVerdict> {
@@ -814,6 +831,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       activePreserveInputDraft = preserveInputDraft;
       activeTurnProviderId = providerId;
       activeTurnKind = branch ? "user" : (sendOptions?.turnKind ?? "user");
+      activeTurnWasNativeVideo = false;
       activeExpectedClipSignature = branch ? "" : String(sendOptions?.expectedClipSignature || "");
       pendingToolMessages = [];
       turnTruncatedNotice = "";
@@ -992,6 +1010,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnProviderId = "";
     activeTurnKind = "user";
     activeTurnTranscriptMode = undefined;
+    activeTurnWasNativeVideo = false;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
     activeToolGeneration = 0;
@@ -1267,13 +1286,21 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const wasNativeVideoTurn = activeTurnWasNativeVideo;
     const errorText = String(error ?? "");
     const isSetupError = classifyOverviewSetupError(errorText) !== null;
+    const isNativeVideoRuntimeFailure = wasNativeVideoTurn && !isSetupError;
     endStream(streamTurn, (turn) => {
-      const message = `${error}${imageUnsupportedErrorHint(error, activeUserImages)}`;
+      const rawMessage = `${error}${imageUnsupportedErrorHint(error, activeUserImages)}`;
+      const displayMessage = isNativeVideoRuntimeFailure
+        ? formatNativeVideoRuntimeError(error)
+        : `错误：${rawMessage}`;
       const onRetry = isNewTurn && !isSetupError
         ? () => retryFailedTurn(failedPrompt, failedImages)
         : undefined;
-      turn.fail(`错误：${message}`, {
+      const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
+        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages)
+        : undefined;
+      turn.fail(displayMessage, {
         ...(onRetry ? { onRetry } : {}),
+        ...(onRetryWithSubtitle ? { onRetryWithSubtitle } : {}),
         ...(opts?.searchStatus ? { searchStatus: opts.searchStatus } : {})
       });
       if (wasNativeVideoTurn && turn.node) {
@@ -1297,7 +1324,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       if (activeBranch) {
         const prefix = activeBranch.kind === "regenerate" ? "重新生成失败" : "继续生成失败";
-        deps.ui.messagesNotice.show(`${prefix}：${message}`, 4000);
+        const branchNotice = isNativeVideoRuntimeFailure
+          ? displayMessage
+          : `${prefix}：${rawMessage}`;
+        deps.ui.messagesNotice.show(branchNotice, 4000);
       }
     });
   }

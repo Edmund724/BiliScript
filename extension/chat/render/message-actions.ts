@@ -91,6 +91,11 @@ export interface MessageActionsDeps {
   thoughtChain: ThoughtChainController;
 }
 
+export interface RetryActionBarOptions {
+  onRetry?: () => void;
+  onRetryWithSubtitle?: () => void;
+}
+
 export interface MessageActionsController {
   appendUserMessageNode: (
     text: string,
@@ -104,7 +109,7 @@ export interface MessageActionsController {
     messageId?: string
   ) => HTMLDivElement;
   createActionBar: (node: HTMLDivElement, opts?: CreateActionBarOptions) => HTMLDivElement;
-  createRetryActionBar: (onRetry: () => void) => HTMLDivElement;
+  createRetryActionBar: (options: (() => void) | RetryActionBarOptions) => HTMLDivElement;
   renderAssistantMessage: (
     node: HTMLDivElement | null,
     raw: unknown,
@@ -298,18 +303,36 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     return actions;
   }
 
-  function createRetryActionBar(onRetry: () => void): HTMLDivElement {
+  function createRetryActionBar(options: (() => void) | RetryActionBarOptions): HTMLDivElement {
+    const resolved: RetryActionBarOptions =
+      typeof options === "function" ? { onRetry: options } : options;
     const doc = resolveNodeDocument(deps.messages);
     const actions = doc.createElement("div");
     actions.className = "chat-msg-actions";
-    const retryBtn = createActionButton("chat-msg-retry-btn", "重试", READING_RESET_ICON, doc);
-    retryBtn.disabled = Boolean(deps.isRegenerationDisabled?.());
-    retryBtn.addEventListener("click", () => {
-      if (!deps.isRegenerationDisabled?.()) {
-        onRetry();
-      }
-    });
-    actions.appendChild(retryBtn);
+    if (resolved.onRetryWithSubtitle) {
+      const retrySubtitleBtn = doc.createElement("button");
+      retrySubtitleBtn.type = "button";
+      retrySubtitleBtn.className = "chat-msg-retry-subtitle-btn";
+      retrySubtitleBtn.dataset.action = "retry-with-subtitle";
+      retrySubtitleBtn.textContent = "改用字幕重试";
+      retrySubtitleBtn.disabled = Boolean(deps.isRegenerationDisabled?.());
+      retrySubtitleBtn.addEventListener("click", () => {
+        if (!deps.isRegenerationDisabled?.()) {
+          resolved.onRetryWithSubtitle?.();
+        }
+      });
+      actions.appendChild(retrySubtitleBtn);
+    }
+    if (resolved.onRetry) {
+      const retryBtn = createActionButton("chat-msg-retry-btn", "重试", READING_RESET_ICON, doc);
+      retryBtn.disabled = Boolean(deps.isRegenerationDisabled?.());
+      retryBtn.addEventListener("click", () => {
+        if (!deps.isRegenerationDisabled?.()) {
+          resolved.onRetry?.();
+        }
+      });
+      actions.appendChild(retryBtn);
+    }
     return actions;
   }
 

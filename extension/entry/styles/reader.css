@@ -1673,6 +1673,14 @@
     color: var(--biliscript-reader-text);
   }
 
+  .biliscript-reading-ov-strip-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
   .biliscript-reading-ov-track {
     height: 4px;
     background: var(--biliscript-reader-track, rgba(var(--biliscript-primitive-color-black-rgb), 0.06));

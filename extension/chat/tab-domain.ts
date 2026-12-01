@@ -114,6 +114,7 @@ export interface CreateChatTabDomainDeps {
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   isNativeVideoActive?: () => boolean;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
+  onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
   connectPort: () => Promise<ChatPort> | ChatPort;
   getSpeechVolume?: () => number | undefined;
@@ -409,6 +410,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
     ...(deps.getNativeVideoPayload !== undefined ? { getNativeVideoPayload: deps.getNativeVideoPayload } : {}),
+    ...(deps.onDisableNativeVideo !== undefined ? { onDisableNativeVideo: deps.onDisableNativeVideo } : {}),
     ...(deps.getPlaybackCursorSeconds !== undefined ? { getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds } : {}),
     getTimestampNavDeps,
     connectPort: deps.connectPort,

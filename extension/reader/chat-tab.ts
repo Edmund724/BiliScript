@@ -487,6 +487,9 @@ const chatDomain = createChatTabDomain({
   canUseVideoFrameTool: () => imageSupportGate.supportsImages(),
   isNativeVideoActive: isChatNativeVideoActive,
   getNativeVideoPayload: getChatNativeVideoPayload,
+  onDisableNativeVideo: () => {
+    nativeVideoState.setEnabled(false);
+  },
   getPlaybackCursorSeconds: () => {
     const video =
       state.clip.site === "youtube"

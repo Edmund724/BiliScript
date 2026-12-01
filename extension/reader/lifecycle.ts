@@ -141,6 +141,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   getClip: () => state.clip,
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
   nativeVideo: nativeVideoState,
+  ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
   isReadingViewOpen: () => state.reader.readingViewOpen,
   resolveProvider: () => resolveActiveProvider(),
   loadAnalysis: () => import("../ai/analysis.js"),

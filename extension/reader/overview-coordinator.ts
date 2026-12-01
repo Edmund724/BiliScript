@@ -21,12 +21,18 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
+import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { AiContext, AiProvider, ChapterItem, HotComment } from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
-import type { SubtitleBodyItem } from "../core/state.js";
-import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
-import { getErrorMessage, isAbortedMarkerError, isCancelledError } from "../shared/error-helpers.js";
+import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
+import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import {
+  getErrorMessage,
+  isAbortedMarkerError,
+  isAbortNamedError,
+  isCancelledError
+} from "../shared/error-helpers.js";
 import type { NativeVideoStateSnapshot } from "./native-video-state.js";
 import {
   renderReadingOverview,
@@ -49,6 +55,7 @@ interface ReaderOverviewSnapshotBase {
   readonly autoGenerate?: boolean;
   readonly sections?: OverviewAiSections;
   readonly nativeVideo?: NativeVideoStateSnapshot;
+  readonly nativeVideoFailed?: boolean;
 }
 
 export type ReaderOverviewSnapshot =
@@ -59,6 +66,9 @@ export type ReaderOverviewSnapshot =
   | (ReaderOverviewSnapshotBase & {
       readonly phase: "empty";
       readonly analysis: null;
+      readonly switchedFromNativeVideo?: boolean;
+      readonly subtitleFetchState?: SubtitleFetchState;
+      readonly noSubtitleReason?: NoSubtitleReason;
     })
   | (ReaderOverviewSnapshotBase & {
       readonly phase: "generating";
@@ -78,6 +88,7 @@ export type ReaderOverviewSnapshot =
       readonly phase: "error";
       readonly analysis: OverviewAnalysis | null;
       readonly errorText: string;
+      readonly nativeVideoFailed?: boolean;
     })
   | (ReaderOverviewSnapshotBase & {
       readonly phase: "cancelled";
@@ -87,6 +98,7 @@ export type ReaderOverviewSnapshot =
 
 export interface ReaderOverviewCoordinator {
   trigger(options?: { forceRefresh?: boolean; manual?: boolean }): Promise<void>;
+  retryWithSubtitle(): Promise<void>;
   cancel(): void;
   subscribe(listener: () => void): () => void;
   reset(): void;
@@ -117,6 +129,8 @@ interface OverviewClipSource {
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
   subtitleBody: SubtitleBodyItem[];
+  subtitleFetchState?: SubtitleFetchState;
+  noSubtitleReason?: NoSubtitleReason;
   chapters: ChapterItem[];
 }
 
@@ -124,6 +138,7 @@ export interface NativeVideoCoordinatorPort {
   getState(): NativeVideoStateSnapshot;
   isActive(): boolean;
   getActivePayload(): NativeVideoContextPayload | null;
+  setEnabled(next: boolean): boolean;
   toggle(): boolean;
 }
 
@@ -131,6 +146,7 @@ export interface CreateOverviewCoordinatorDeps {
   getClip(): OverviewClipSource;
   getOverviewConfig?(): OverviewGenerationConfig;
   nativeVideo?: NativeVideoCoordinatorPort;
+  ensureSubtitleFetch?: () => Promise<void> | void;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   loadAnalysis(): Promise<typeof import("../ai/analysis.js")>;
@@ -158,6 +174,7 @@ type ReaderOverviewInternalState =
       analysis: null;
       aiChapters: boolean;
       generatedFor: "";
+      switchedFromNativeVideo?: boolean;
     }
   | {
       phase: "generating";
@@ -184,6 +201,7 @@ type ReaderOverviewInternalState =
       analysis: OverviewAnalysis | null;
       aiChapters: boolean;
       errorText: string;
+      nativeVideoFailed?: boolean;
       generatedFor: string;
     }
   | {
@@ -225,7 +243,9 @@ export function createOverviewCoordinator(
     return JSON.stringify({
       phase: overview.phase,
       analysis: overview.analysis,
-      errorText: overview.phase === "error" || overview.phase === "cancelled" ? overview.errorText : ""
+      errorText: overview.phase === "error" || overview.phase === "cancelled" ? overview.errorText : "",
+      nativeVideoFailed: overview.phase === "error" ? Boolean(overview.nativeVideoFailed) : false,
+      switchedFromNativeVideo: overview.phase === "empty" ? Boolean(overview.switchedFromNativeVideo) : false
     });
   }
 
@@ -377,10 +397,23 @@ export function createOverviewCoordinator(
     }
   }
 
-  function clearOverviewProduct(phase: "empty" | "idle"): void {
+  function clearOverviewProduct(
+    phase: "empty" | "idle",
+    opts?: { switchedFromNativeVideo?: boolean }
+  ): void {
     stopWaitTicker();
+    if (phase === "empty") {
+      overview = {
+        phase: "empty",
+        analysis: null,
+        aiChapters: overview.aiChapters,
+        generatedFor: "",
+        ...(opts?.switchedFromNativeVideo ? { switchedFromNativeVideo: true } : {})
+      };
+      return;
+    }
     overview = {
-      phase,
+      phase: "idle",
       analysis: null,
       aiChapters: overview.aiChapters,
       generatedFor: ""
@@ -398,8 +431,8 @@ export function createOverviewCoordinator(
     };
   }
 
-  function markEmptyPhase(): void {
-    clearOverviewProduct("empty");
+  function markEmptyPhase(opts?: { switchedFromNativeVideo?: boolean }): void {
+    clearOverviewProduct("empty", opts);
   }
 
   function dropOverviewProduct(): void {
@@ -413,6 +446,14 @@ export function createOverviewCoordinator(
       overview.analysis?.source === "native-media" &&
       Boolean(overview.generatedFor) &&
       overview.generatedFor === currentOverviewKey();
+    if (overview.phase === "error" && overview.nativeVideoFailed && !nativeActive) {
+      if (hasSubtitles) {
+        dropOverviewProduct();
+      } else {
+        markEmptyPhase();
+      }
+      return;
+    }
     if (!hasSubtitles && !nativeActive && !hasNativeResult) {
       if (overview.phase !== "empty") {
         markEmptyPhase();
@@ -627,13 +668,15 @@ export function createOverviewCoordinator(
     slot: ReaderOverviewInflightAbort,
     sections: OverviewAiSections
   ): Promise<void> {
+    const context = buildOverviewContext();
+    const wasNativeVideoRun = Boolean(context.nativeVideo?.enabled);
     try {
       const { runOverviewAnalysis } = await deps.loadAnalysis();
       const provider = await deps.resolveProvider();
       const analysis = await runOverviewAnalysis(
         {
           provider,
-          context: buildOverviewContext(),
+          context,
           forceRefresh,
           sections,
           thinkingLevel: "off",
@@ -672,7 +715,7 @@ export function createOverviewCoordinator(
       if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
         return;
       }
-      if (isCancelledError(error) || isAbortedMarkerError(error)) {
+      if (isCancelledError(error) || isAbortedMarkerError(error) || isAbortNamedError(error)) {
         if (cancelRequested || isCancelledError(error)) {
           clearOverviewToCancelled(
             isCancelledError(error) && !cancelRequested ? "费用确认已取消，未生成全片概览" : ""
@@ -687,16 +730,59 @@ export function createOverviewCoordinator(
         return;
       }
       stopWaitTicker();
+      const rawErrorText = getErrorMessage(error, "概览生成失败");
+      const isSetupError = classifyOverviewSetupError(rawErrorText) !== null;
+      const nativeVideoFailed = wasNativeVideoRun && !isSetupError;
       overview = {
         phase: "error",
         analysis: overview.analysis,
         aiChapters: overview.aiChapters,
-        errorText: getErrorMessage(error, "概览生成失败"),
+        errorText: nativeVideoFailed ? formatNativeVideoRuntimeError(error) : rawErrorText,
+        ...(nativeVideoFailed ? { nativeVideoFailed: true } : {}),
         generatedFor: overview.generatedFor
       };
       renderIfOpen();
       notifyOverviewChanged();
     }
+  }
+
+  async function retryOverviewWithSubtitle(): Promise<void> {
+    if (overview.phase === "generating") {
+      return;
+    }
+    deps.nativeVideo?.setEnabled(false);
+    if (overview.phase === "error" && overview.nativeVideoFailed) {
+      dropOverviewProduct();
+    }
+    if (getClipBody().length > 0) {
+      await triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+      return;
+    }
+    const fetchState = deps.getClip().subtitleFetchState;
+    if (fetchState === "loading" || fetchState === "idle") {
+      pendingManualOverview = true;
+      markEmptyPhase({ switchedFromNativeVideo: true });
+      renderIfOpen();
+      notifyOverviewChanged();
+      if (fetchState === "idle" && deps.ensureSubtitleFetch) {
+        await deps.ensureSubtitleFetch();
+        if (getClipBody().length > 0 && overview.phase === "empty") {
+          await triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+          return;
+        }
+        const afterFetchState = deps.getClip().subtitleFetchState;
+        if (afterFetchState === "empty" || afterFetchState === "error") {
+          pendingManualOverview = false;
+        }
+        renderIfOpen();
+        notifyOverviewChanged();
+      }
+      return;
+    }
+    pendingManualOverview = false;
+    markEmptyPhase({ switchedFromNativeVideo: true });
+    renderIfOpen();
+    notifyOverviewChanged();
   }
 
   function resetReaderOverviewState(): void {
@@ -719,6 +805,7 @@ export function createOverviewCoordinator(
 
   function getReaderOverviewSnapshot(): ReaderOverviewSnapshot {
     syncOverviewPhaseToClip();
+    const clip = deps.getClip();
     const config = currentOverviewConfig();
     const nativeVideo = deps.nativeVideo?.getState();
     const base = {
@@ -732,7 +819,14 @@ export function createOverviewCoordinator(
       case "idle":
         return { ...base, phase: "idle", analysis: null };
       case "empty":
-        return { ...base, phase: "empty", analysis: null };
+        return {
+          ...base,
+          phase: "empty",
+          analysis: null,
+          ...(overview.switchedFromNativeVideo ? { switchedFromNativeVideo: true } : {}),
+          ...(clip.subtitleFetchState !== undefined ? { subtitleFetchState: clip.subtitleFetchState } : {}),
+          ...(clip.noSubtitleReason !== undefined ? { noSubtitleReason: clip.noSubtitleReason } : {})
+        };
       case "generating":
         return {
           ...base,
@@ -750,7 +844,8 @@ export function createOverviewCoordinator(
           ...base,
           phase: "error",
           analysis: overview.analysis,
-          errorText: overview.errorText
+          errorText: overview.errorText,
+          ...(overview.nativeVideoFailed ? { nativeVideoFailed: true } : {})
         };
       case "cancelled":
         return {
@@ -778,6 +873,9 @@ export function createOverviewCoordinator(
     retry: () => {
       void triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
     },
+    retryWithSubtitle: () => {
+      void retryOverviewWithSubtitle();
+    },
     cancel: () => {
       cancelReaderOverview();
     },
@@ -804,8 +902,12 @@ export function createOverviewCoordinator(
         return;
       }
       const nextEnabled = deps.nativeVideo.toggle();
+      if (overview.phase === "error" && overview.nativeVideoFailed) {
+        dropOverviewProduct();
+      }
       syncOverviewPhaseToClip();
       renderIfOpen();
+      notifyOverviewChanged();
       if (nextEnabled) {
         const alreadyShowingNative =
           (overview.phase === "ready" || overview.phase === "partial") &&
@@ -820,6 +922,7 @@ export function createOverviewCoordinator(
 
   return {
     trigger: triggerReaderOverviewGeneration,
+    retryWithSubtitle: retryOverviewWithSubtitle,
     cancel: cancelReaderOverview,
     subscribe: subscribeOverviewChanges,
     reset: resetReaderOverviewState,

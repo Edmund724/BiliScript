@@ -64,7 +64,14 @@ export interface ChatAssistantTurn {
   reset: () => void;
   discard: () => void;
   finish: (opts?: { raw?: unknown; thinking?: string; stopped?: boolean; userPrompt?: string; sources?: ChatSearchSource[]; historyIndex?: number }) => string;
-  fail: (text: string, opts?: { onRetry?: () => void; searchStatus?: "failed" | "cancelled" }) => void;
+  fail: (
+    text: string,
+    opts?: {
+      onRetry?: () => void;
+      onRetryWithSubtitle?: () => void;
+      searchStatus?: "failed" | "cancelled";
+    }
+  ) => void;
   stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
   markTruncated: (text: string) => void;
   applySearchStatus: (msg: ChatToolStatusEvent) => void;
@@ -240,7 +247,14 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       return text;
     }
 
-    function fail(text: string, failOpts?: { onRetry?: () => void; searchStatus?: "failed" | "cancelled" }): void {
+    function fail(
+      text: string,
+      failOpts?: {
+        onRetry?: () => void;
+        onRetryWithSubtitle?: () => void;
+        searchStatus?: "failed" | "cancelled";
+      }
+    ): void {
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
       thoughtChain.settleTools(node, failOpts?.searchStatus ?? "failed");
@@ -251,8 +265,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         node.appendChild(keptChainRoot);
       }
       messageActions.appendBadge(node, "chat-msg-error", text);
-      if (failOpts?.onRetry) {
-        node.appendChild(messageActions.createRetryActionBar(failOpts.onRetry));
+      if (failOpts?.onRetry || failOpts?.onRetryWithSubtitle) {
+        node.appendChild(
+          messageActions.createRetryActionBar({
+            ...(failOpts.onRetry ? { onRetry: failOpts.onRetry } : {}),
+            ...(failOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: failOpts.onRetryWithSubtitle } : {})
+          })
+        );
       }
     }
 
@@ -354,9 +373,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     beginInPlaceTurn: inPlaceTurn.beginInPlaceTurn,
     setRegenerationDisabled(disabled) {
-      deps.messages.querySelectorAll<HTMLButtonElement>(".chat-msg-regenerate-btn, .chat-msg-continue-btn, .chat-msg-retry-btn").forEach((button) => {
-        button.disabled = disabled;
-      });
+      deps.messages
+        .querySelectorAll<HTMLButtonElement>(
+          ".chat-msg-regenerate-btn, .chat-msg-continue-btn, .chat-msg-retry-btn, .chat-msg-retry-subtitle-btn"
+        )
+        .forEach((button) => {
+          button.disabled = disabled;
+        });
     },
     clearUncommittedFailedTurns() {
       deps.messages.querySelectorAll('[data-uncommitted-failed-turn="1"]').forEach((el) => el.remove());

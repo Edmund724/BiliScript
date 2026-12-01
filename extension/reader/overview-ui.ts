@@ -38,6 +38,7 @@ import type { ReaderOverviewSnapshot } from "./overview-coordinator.js";
 export interface OverviewUiActions {
   generate?: () => void;
   retry: () => void;
+  retryWithSubtitle?: () => void;
   cancel: () => void;
   setup: (errorClass: OverviewSetupErrorClass) => void;
   openTranscribeSettings: () => void;
@@ -335,6 +336,9 @@ function buildIdleStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "
 
 function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "empty" }>): string {
   const autoGenerate = snapshot.autoGenerate !== false;
+  const fetchState = snapshot.subtitleFetchState ?? state.clip.subtitleFetchState;
+  const noSubtitleReason =
+    snapshot.noSubtitleReason !== undefined ? snapshot.noSubtitleReason : state.clip.noSubtitleReason;
   if (isReaderTranscribing()) {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
@@ -342,7 +346,7 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       </div>
     `;
   }
-  if (state.clip.subtitleFetchState === "loading") {
+  if (fetchState === "loading") {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
         <div class="biliscript-reading-placeholder-title">${autoGenerate ? "字幕抓取中，就绪后自动生成概览" : "字幕抓取中，就绪后可手动生成概览"}</div>
@@ -353,23 +357,38 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
   let copy = "视频概览需基于字幕生成。";
   let manualAsrAction = "";
   let settingsAction = "";
-  if (state.clip.noSubtitleReason) {
-    const reason = state.clip.noSubtitleReason;
-    const notice = getAsrFailureNotice(reason);
-    title = notice.cause || title;
-    copy = notice.remedyText || copy;
+  if (snapshot.switchedFromNativeVideo && fetchState === "error") {
+    title = "已切换回字幕模式，当前视频字幕抓取失败";
+    copy = "请在「字幕」页重新抓取字幕，或在设置页配置语音转写平台自动生成字幕。";
+    settingsAction = `
+      <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
+  } else if (noSubtitleReason) {
+    const notice = getAsrFailureNotice(noSubtitleReason);
+    if (snapshot.switchedFromNativeVideo) {
+      title = "已切换回字幕模式，当前视频暂无可用字幕";
+      copy = [notice.cause, notice.remedyText].filter(Boolean).join(" ") || copy;
+    } else {
+      title = notice.cause || title;
+      copy = notice.remedyText || copy;
+    }
     if (
-      reason === "youtube-no-subtitles" ||
-      reason === "youtube-captions-unavailable" ||
-      reason === "asr-disabled"
+      noSubtitleReason === "youtube-no-subtitles" ||
+      noSubtitleReason === "youtube-captions-unavailable" ||
+      noSubtitleReason === "asr-disabled"
     ) {
       manualAsrAction = `
         <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="manual-asr">使用语音转写</button>`;
     }
-    if (requiresAsrSetup(reason)) {
+    if (requiresAsrSetup(noSubtitleReason)) {
       settingsAction = `
         <button type="button" class="biliscript-reading-mini-btn${manualAsrAction ? "" : " is-primary"}" data-overview-action="open-transcribe-settings">前往设置</button>`;
     }
+  } else if (snapshot.switchedFromNativeVideo) {
+    const notice = getAsrFailureNotice(null);
+    title = "已切换回字幕模式，当前视频暂无可用字幕";
+    copy = notice.remedyText || copy;
+    settingsAction = `
+      <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="open-transcribe-settings">前往设置</button>`;
   }
   const actionsHtml = manualAsrAction || settingsAction
     ? `<div class="biliscript-reading-empty-actions">${manualAsrAction}${settingsAction}</div>`
@@ -431,13 +450,29 @@ function buildPartialStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "p
 
 function buildErrorStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "error" }>): string {
   const errorClass = classifyOverviewSetupError(snapshot.errorText);
-  const actionButton = errorClass
-    ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="setup" data-setup-class="${errorClass}">去设置</button>`
-    : `<button type="button" class="biliscript-reading-mini-btn" data-overview-action="retry">重试</button>`;
+  if (errorClass) {
+    return `
+      <div class="biliscript-reading-ov-strip is-error" role="alert">
+        <span class="biliscript-reading-ov-strip-text">概览生成失败：${escapeHtml(snapshot.errorText || "未知错误")}</span>
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="setup" data-setup-class="${errorClass}">去设置</button>
+      </div>
+    `;
+  }
+  if (snapshot.nativeVideoFailed) {
+    return `
+      <div class="biliscript-reading-ov-strip is-error" role="alert">
+        <span class="biliscript-reading-ov-strip-text">${escapeHtml(snapshot.errorText || "原生看片失败，请重试")}</span>
+        <div class="biliscript-reading-ov-strip-actions">
+          <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="retry-with-subtitle">改用字幕重试</button>
+          <button type="button" class="biliscript-reading-mini-btn" data-overview-action="retry">重试</button>
+        </div>
+      </div>
+    `;
+  }
   return `
     <div class="biliscript-reading-ov-strip is-error" role="alert">
       <span class="biliscript-reading-ov-strip-text">概览生成失败：${escapeHtml(snapshot.errorText || "未知错误")}</span>
-      ${actionButton}
+      <button type="button" class="biliscript-reading-mini-btn" data-overview-action="retry">重试</button>
     </div>
   `;
 }
@@ -596,6 +631,10 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     }
     if (action === "retry-failed" || action === "retry" || action === "refresh") {
       currentActions?.retry();
+      return;
+    }
+    if (action === "retry-with-subtitle") {
+      currentActions?.retryWithSubtitle?.();
       return;
     }
     if (action === "export-note") {
