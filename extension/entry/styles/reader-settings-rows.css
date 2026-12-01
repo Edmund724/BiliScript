@@ -501,6 +501,17 @@
     line-height: 1.5;
   }
 
+  .agent-bridge-install-timeout-hint {
+    margin: 0;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.5;
+  }
+
+  .agent-bridge-install-timeout-hint code {
+    font-family: var(--biliscript-reader-font-mono);
+  }
+
   .biliscript-note-template-textarea {
     font-family: var(--biliscript-reader-font-mono);
     font-size: var(--biliscript-font-size-sm);

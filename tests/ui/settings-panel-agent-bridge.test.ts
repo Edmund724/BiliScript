@@ -445,6 +445,13 @@ describe("本地 Agent 设置", () => {
     expect(parsedMcp.mcpServers.biliscript.args.at(-1)).toBe("mcp");
     expect(parsedMcp.mcpServers.biliscript.env).toEqual({ BILISCRIPT_BRIDGE_PORT: "19000" });
 
+    const timeoutHint = mcpPanel.querySelector<HTMLElement>(".agent-bridge-install-timeout-hint")!;
+    expect(timeoutHint).not.toBeNull();
+    expect(timeoutHint.textContent).toContain("tool_timeout_sec");
+    expect(timeoutHint.textContent).toContain("startup_timeout_sec");
+    expect(timeoutHint.textContent).toContain("180s");
+    expect(timeoutHint.textContent).toContain("95s");
+
     const copyMcpBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-mcp"]')!;
     copyMcpBtn.click();
     await waitForFast(() => expect(clipboardWrite).toHaveBeenCalledWith(mcpTextarea.value));

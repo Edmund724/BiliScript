@@ -133,6 +133,23 @@ pnpm dlx skills add Edmund724/BiliScript -g -y
   }
   ```
 
+- **长耗时工具调用超时配置（Codex 等支持超时项的 MCP 客户端）**
+
+  多数 MCP 客户端默认的单次工具调用超时仅为 60 秒，不足以覆盖多时间点截帧（Bridge 默认超时 **95 秒**）或无字幕视频触发扩展 **Offscreen ASR** 语音转写（例如 60 分钟视频约需 68–170 秒）。建议将单次工具调用超时调高至 **≥ 180 秒**（常处理超长无字幕视频时可设为 `300` 秒）。以 Codex（`~/.codex/config.toml`）为例：
+
+  ```toml
+  [mcp_servers.biliscript]
+  command = "node"
+  args = ["/Users/<你的用户名>/.agents/skills/biliscript/scripts/biliscript.mjs", "mcp"]
+  startup_timeout_sec = 30
+  tool_timeout_sec = 180
+  ```
+
+  > [!NOTE]
+  > **区分启动超时与单次工具调用超时**：
+  > - `startup_timeout_sec`（启动超时，一般 15–30 秒即可）：仅限制拉起 `biliscript.mjs mcp` 子进程并完成 MCP `initialize` 握手的等待时间；**调大此项不会延长工具执行时限**。
+  > - `tool_timeout_sec`（单次工具调用超时，建议 **`≥ 180` 秒**）：限制单次 `tools/call`（如 `biliscript_frame`、`biliscript_fetch`、`biliscript_subtitles`）等待返回的时长。Windows 下使用自定义端口时可追加 `env = { BILISCRIPT_BRIDGE_PORT = "19000" }`；Cherry Studio、ChatWise 等其他客户端若提供单服务超时选项，同样调整「工具调用超时」而非启动超时。
+
 MCP Server 注册 6 个只读工具：`biliscript_status`、`biliscript_tabs`、`biliscript_fetch`、`biliscript_subtitles`、`biliscript_comments` 与 `biliscript_frame`。保存配置并重启客户端即可开始对话。
 
 ## 使用方式与连接特性
@@ -143,6 +160,18 @@ MCP Server 注册 6 个只读工具：`biliscript_status`、`biliscript_tabs`、
 - **双站多时间点精确截帧**：B 站（含未打开标签页后台直拉）与**已打开标签页的 YouTube** 均支持指定历史时间点截帧，省略时间参数时截取当前播放帧。CLI（`--times` / `--time`，单次上限 12 帧落盘 JPEG）与 MCP（`biliscript_frame` 的 `times` / `time`，单次上限 6 帧原生图片返回）统一默认每点精确采样 **1 帧**（`spanSeconds = 0`），仅在需要核对切屏前后画面时显式附加可选 `--span` / `spanSeconds`（1–8 秒）邻域展开。
 - **无字幕自动转写**：B 站目标视频无原生字幕时，自动复用你在扩展设置中配置的语音识别（ASR）平台进行转写。
 - **按需连接、5 分钟空闲自退与多实例路由**：本地 Bridge Daemon 空闲 5 分钟后自动退出；MCP 进程空闲期间不持有 Daemon 长连接，每次工具调用按需短连复用（多客户端窗口并发零端口冲突）。CLI、MCP 与扩展均支持 35 秒冷启动宽限等待与断线指数退避重连，支持多个浏览器实例同时在线并按标签页、BV 号或 YouTube 视频 ID 自动路由。
+
+## 常见问题与排障
+
+### MCP 调用截帧或无字幕视频时客户端报超时（Timeout）
+
+Bridge 侧对多时间点截帧（`biliscript_frame`）默认超时为 **95 秒**（`DEFAULT_FRAME_TIMEOUT_MS = 95000`），对 `fetch` / `subtitles` 触发的无字幕 **Offscreen ASR** 转写则不设短超时上限；若客户端在约 60 秒时提前中断并报 `request timed out` / `tool call timed out`，通常是 MCP 客户端自身超时过低所致：
+
+1. **优先调大单次工具调用超时**：在客户端配置中将单次工具调用超时（如 Codex 的 `tool_timeout_sec`）设为 **≥ 180 秒**（处理 1 小时以上无字幕视频时建议设为 `300` 秒），保存后重启客户端。
+2. **确认没有误改启动超时**：`startup_timeout_sec` 仅作用于子进程拉起与 MCP 握手，无法解决工具执行过程中的超时；两项需分开配置。
+3. **按链路缩短单次耗时**：
+   - 多时间点截帧超时时，减少单次 `times` 时间点数量，并避免非必要时附加 `spanSeconds` 邻域展开（DSH 插件用户也可在 `cordis.patch.yml` 调高 `frameTimeoutMs`）。
+   - 无字幕转写耗时过长时，检查扩展「设置 → 语音识别」是否已选用实测较快的免费模型与正常网络环境（详见 [配置与排障指南](guide.md)）。
 
 ## 卸载与清理
 

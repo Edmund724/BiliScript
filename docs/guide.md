@@ -15,21 +15,52 @@
 2. 确认接口协议（**OpenAI 兼容 / Anthropic / Gemini 原生**，切换协议时预设 Base URL 会自动联动）。
 3. 粘贴 API Key，点击模型名右侧箭头拉取可用模型（内置目录会自动标注上下文窗口及「思考」「图片」能力徽标），点击「测试」验证通过后自动保存。
 
-- **内置平台预设（14 家）**：DeepSeek、阿里通义千问（Qwen）、智谱 GLM、月之暗面 Kimi、MiniMax、Mimo、Opencode Go、OpenRouter、阶跃星辰（Stepfun）、ModelScope、AMD Radeon Cloud（免费）、SenseNova 商汤（免费）、Ollama（本地）、Google Gemini。
-- **免费方案（ModelScope）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)）。每日签到赠送的免费积分即可满足日常总结与对话。
 - **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`Default` / `Off` / `Minimal` 至 `Max`），扩展会自动转换为目标平台对应的请求参数。
+- **免费方案（ModelScope）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)）。每日签到赠送的免费积分即可满足日常总结与对话。
+
+### 兼容性状态词表
+
+本文档中的 AI 模型平台与语音识别（ASR）支持清单统一采用以下 4 级状态词表，区分「已实测推荐」与「仅协议跑通」：
+
+| 状态 | 含义 | 使用建议 |
+| :--- | :--- | :--- |
+| `verified` | **已实测稳定推荐**：核心链路（流式输出、工具调用、思考控制或句级时间戳）经实测验证 | 日常首选，优先推荐 |
+| `compatible` | **接口/协议已通，未做全量质量基准**：协议与内置目录已适配，具体稳定性与能力以目标模型为准 | 可正常接入，按模型目录徽标选型 |
+| `limited` | **仅部分能力可用**：存在明确能力或配额边界（如不支持视觉、无原生联网、无句级时间戳或免费额度受限） | 适合特定场景，需注意对应能力限制 |
+| `experimental` | **实验性支持**：强依赖本地部署环境、自定义端点或上游实现差异 | 仅建议进阶用户按需自测 |
+
+### 平台兼容性清单（14 家内置预设 + 自定义）
+
+| 平台 | 状态 | 支持协议（默认加粗） | 能力边界与说明 |
+| :--- | :--- | :--- | :--- |
+| **DeepSeek** | `verified` | **Anthropic** / OpenAI | 支持思考强度调节与官方端点原生联网搜索；纯文本模型不支持图片输入（以目录「图片」徽标为准） |
+| **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看片（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
+| **阿里通义千问（Qwen）** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉与上下文能力随所选具体模型而异 |
+| **智谱 GLM** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉能力仅限 GLM-V / 新版多模态模型 |
+| **月之暗面 Kimi** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；联网搜索需搭配内置免 Key 第三方搜索链 |
+| **MiniMax** | `compatible` | **Anthropic** / OpenAI | 已适配内置目录与思考模式；M2 系列仅文本，M3 系列支持视觉 |
+| **Mimo** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关，未做全量质量基准 |
+| **Opencode Go** | `compatible` | **OpenAI** / Anthropic | 已适配会话头与目录，能力随上游路由模型而异 |
+| **OpenRouter** | `compatible` | **OpenAI** / Anthropic | 多厂商聚合网关；思考参数、视觉与工具调用稳定性取决于上游路由模型 |
+| **阶跃星辰（Stepfun）** | `compatible` | **OpenAI** / Anthropic | 已适配 Anthropic `output_config.effort` 思考参数，未做全量质量基准 |
+| **ModelScope** | `limited` | **OpenAI** / Anthropic | 每日签到免费积分；内置目录模型以纯文本为主（不支持视觉），无原生联网且受每日积分上限约束 |
+| **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道仅支持 `output_config.effort`，无原生联网且可用模型与限流随平台波动 |
+| **SenseNova 商汤（免费）** | `limited` | **OpenAI** / Anthropic | 免费通道；无原生联网，模型范围与限流受平台策略约束 |
+| **Ollama（本地）** | `experimental` | **OpenAI** / Anthropic | 本地免 Key 部署；无内置上游目录元数据，工具调用、视觉与思考参数高度依赖本地模型与 Ollama 版本 |
+| **自定义端点** | `experimental` | OpenAI / Anthropic / Gemini 原生 | 直连兼容端点；无内置目录元数据（仅已知官方域名可识别原生能力），流式工具调用与视觉行为以服务端为准 |
 
 ## 语音识别（无字幕视频转写）
 
-前往 [硅基流动官网](https://siliconflow.cn/) 创建 API Key 并填入语音识别设置，或接入本地兼容 Whisper 接口的服务。以下为 60 分钟音频（5 分钟/片、10 并发）下的硅基流动模型实测对比：
+前往 [硅基流动官网](https://siliconflow.cn/) 创建 API Key 并填入语音识别设置，或接入本地兼容 Whisper 接口的服务。以下为 60 分钟音频（5 分钟/片、10 并发）下的硅基流动模型实测对比（状态含义同上方兼容性状态词表）：
 
-| 模型名称 | 计费 | 时间戳与特性 | 60 分钟音频实测耗时 |
-| :--- | :--- | :--- | :--- |
-| **`XingChenAGI/XingChenASR-V3.2`** | 免费 | **首选推荐**，带句级时间戳 | 约 68 秒（RTF 0.019） |
-| `XingChenAGI/XingChenASR-Diarize-V3.0` | 免费 | 带句级时间戳与说话人区分 | 约 108 秒 |
-| `XingChenAGI/XingChenASR-V3.2-Ultra` | 免费 | 带句级时间戳 | 约 169 秒 |
-| `FunAudioLLM/SenseVoiceSmall` | 免费 | 无句级时间戳，仅按 5 分钟分片粗定位 | — |
-| `Qwen/Qwen3-ASR-1.7B` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） | — |
+| 模型名称 | 状态 | 计费 | 时间戳与特性 | 60 分钟音频实测耗时 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`XingChenAGI/XingChenASR-V3.2`** | `verified` | 免费 | **首选推荐**，带句级时间戳 | 约 68 秒（RTF 0.019） |
+| `XingChenAGI/XingChenASR-Diarize-V3.0` | `verified` | 免费 | 带句级时间戳与说话人区分 | 约 108 秒 |
+| `XingChenAGI/XingChenASR-V3.2-Ultra` | `verified` | 免费 | 带句级时间戳 | 约 169 秒 |
+| `FunAudioLLM/SenseVoiceSmall` | `limited` | 免费 | 无句级时间戳，仅按 5 分钟分片粗定位 | — |
+| `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)），未做 60 分钟基准 | — |
+| 本地 Whisper 服务（`openai-transcriptions`） | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 | — |
 
 ## 联网搜索（免 Key 开箱即用）
 

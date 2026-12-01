@@ -30,6 +30,7 @@ const COPIED_LABEL = "已复制";
 const COPY_FAILED_LABEL = "请手动复制";
 const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到这里点击「去连接」。";
 const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
+const MCP_TIMEOUT_HINT_HTML = "多点截帧（默认 95s）或无字幕转写耗时较长，建议将客户端单次工具调用超时（如 Codex 的 <code>tool_timeout_sec</code>，非 <code>startup_timeout_sec</code>）设为 ≥ 180s。";
 const DSH_DESCRIPTION = "在 DeepSeek Harness 直接安装原生插件（无需安装 CLI），配对握手令牌后点击「去连接」。";
 const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp", "dsh"];
 
@@ -239,6 +240,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
             <textarea class="agent-bridge-install-mcp-config" readonly aria-label="BiliScript MCP 配置 JSON">${escapeHtml(mcpConfig.configJson)}</textarea>
             <button type="button" class="agent-bridge-install-copy" data-agent-install-action="copy-mcp" data-initial-label="${INITIAL_COPY_MCP_LABEL}">${INITIAL_COPY_MCP_LABEL}</button>
           </div>
+          <p class="agent-bridge-install-timeout-hint">${MCP_TIMEOUT_HINT_HTML}</p>
         </div>
       </div>
       <div class="agent-bridge-install-panel" id="agentBridgePanelDsh" role="tabpanel" aria-labelledby="agentBridgeTabDsh" data-agent-install-panel="dsh" hidden>
