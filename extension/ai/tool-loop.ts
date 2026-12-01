@@ -265,6 +265,7 @@ export interface ToolLoopRequestProfile
     | "signal"
     | "thinkingLevel"
     | "maxTokens"
+    | "mediaResolution"
     | "retries"
     | "onEvent"
     | "onRetry"

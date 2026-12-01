@@ -2,6 +2,7 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
@@ -111,6 +112,8 @@ export interface CreateChatTabDomainDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  isNativeVideoActive?: () => boolean;
+  getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   getPlaybackCursorSeconds?: () => number | undefined;
   connectPort: () => Promise<ChatPort> | ChatPort;
   getSpeechVolume?: () => number | undefined;
@@ -133,6 +136,7 @@ export interface ChatTabDomain {
   isStreaming: () => boolean;
   cancelSubtitleWait: () => void;
   isNoSubtitleBlocked: () => boolean;
+  clearNoSubtitleBlock: () => void;
   stopSpeech: () => void;
   closeImageViewer: (opts?: { restoreFocus?: boolean }) => void;
   setAutoScroll: (autoScroll: boolean) => void;
@@ -385,6 +389,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     clip: () => deps.clip() as ClipState,
     startSubtitleFetch: deps.startSubtitleFetch,
     subscribeStatusPhase: deps.subscribeStatusPhase,
+    ...(deps.isNativeVideoActive !== undefined ? { isNativeVideoActive: deps.isNativeVideoActive } : {}),
     ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
     ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {})
   });
@@ -403,6 +408,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
+    ...(deps.getNativeVideoPayload !== undefined ? { getNativeVideoPayload: deps.getNativeVideoPayload } : {}),
     ...(deps.getPlaybackCursorSeconds !== undefined ? { getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds } : {}),
     getTimestampNavDeps,
     connectPort: deps.connectPort,
@@ -459,6 +465,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     isStreaming: runtime.isStreaming,
     cancelSubtitleWait: sendGate.cancel,
     isNoSubtitleBlocked: sendGate.isNoSubtitleBlocked,
+    clearNoSubtitleBlock: sendGate.clearNoSubtitleBlock,
     stopSpeech: runtime.stopSpeech,
     closeImageViewer: runtime.closeImageViewer,
     setAutoScroll: runtime.setAutoScroll,

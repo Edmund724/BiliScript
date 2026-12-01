@@ -651,6 +651,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         .map((p) => ({
           id: String(p.id || ""),
           ...(typeof p.name === "string" ? { name: p.name } : {}),
+          ...(typeof p.protocol === "string" ? { protocol: p.protocol } : {}),
           ...(p.model !== undefined ? { model: p.model } : {}),
           models: normalizeProviderModels(p),
           ...(typeof p.baseUrl === "string" ? { baseUrl: p.baseUrl } : {}),

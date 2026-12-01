@@ -234,6 +234,17 @@ export function syncNativeVideoEligibilityFromClip(
   return eligibility;
 }
 
+export function syncNativeVideoEligibilityForProvider(
+  clip: NativeVideoClipLike,
+  provider: NativeVideoProviderLike | null,
+  store: NativeVideoStateStore = nativeVideoState
+): NativeVideoEligibility {
+  refreshSeq += 1;
+  cachedProvider = provider;
+  providerResolvedOnce = true;
+  return syncNativeVideoEligibilityFromClip(clip, provider, store);
+}
+
 export function hasResolvedNativeVideoProvider(): boolean {
   return providerResolvedOnce;
 }
@@ -241,16 +252,21 @@ export function hasResolvedNativeVideoProvider(): boolean {
 export async function refreshNativeVideoEligibility(
   getClip: () => NativeVideoClipLike,
   options: {
+    providerId?: string;
     resolveProvider?: () => Promise<NativeVideoProviderLike | null>;
     store?: NativeVideoStateStore;
   } = {}
 ): Promise<NativeVideoEligibility> {
   const seq = ++refreshSeq;
+  const providerId = typeof options.providerId === "string" ? options.providerId.trim() : "";
   const resolveProvider =
     options.resolveProvider ??
     (async (): Promise<NativeVideoProviderLike | null> => {
       try {
-        const resp = await sendRuntimeMessage({ type: "resolve-ai-provider" });
+        const resp = await sendRuntimeMessage({
+          type: "resolve-ai-provider",
+          ...(providerId ? { providerId } : {})
+        });
         if (!resp?.ok || !resp.provider) {
           return null;
         }

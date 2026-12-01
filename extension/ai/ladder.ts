@@ -30,6 +30,12 @@ import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import {
+  buildCanonicalYoutubeWatchUrl,
+  isOfficialGeminiNativeEndpoint,
+  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
+  type NativeVideoContextPayload
+} from "./youtube-native-video.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import type {
@@ -54,6 +60,7 @@ export interface ChatMsg {
   thinkingLevel?: ThinkingLevelInput;
   turnKind?: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
+  nativeVideo?: NativeVideoContextPayload;
   images?: unknown;
   [key: string]: unknown;
 }
@@ -266,11 +273,6 @@ export async function runLadderChat(
     const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
     const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
 
-    const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
-    const plan = buildBudgetPlan({
-      body: rawBody,
-      chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
-    });
     const userImages = normalizeImageParts(msg.images);
     const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
     const playbackCursorSeconds =
@@ -279,6 +281,54 @@ export async function runLadderChat(
         : undefined;
     const rawHistory = Array.isArray(msg.history) ? msg.history : [];
     const userPrompt = msg.prompt || "";
+
+    const requestedNativeVideo = msg.nativeVideo?.enabled === true ? msg.nativeVideo : undefined;
+    const canonicalNativeVideoUrl = requestedNativeVideo
+      ? buildCanonicalYoutubeWatchUrl(requestedNativeVideo.videoUrl) ||
+        buildCanonicalYoutubeWatchUrl(String(msg.context?.url || ""))
+      : "";
+    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
+      requestedNativeVideo &&
+      canonicalNativeVideoUrl &&
+      site === "youtube" &&
+      isOfficialGeminiNativeEndpoint(provider)
+        ? {
+            enabled: true,
+            videoUrl: canonicalNativeVideoUrl,
+            ...(requestedNativeVideo.durationSeconds !== undefined
+              ? { durationSeconds: requestedNativeVideo.durationSeconds }
+              : {}),
+            mode: requestedNativeVideo.mode ?? "STATIC",
+            mediaResolution:
+              requestedNativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+          }
+        : undefined;
+
+    if (effectiveNativeVideo) {
+      await streamChat({
+        provider,
+        context: msg.context || {},
+        nativeVideo: effectiveNativeVideo,
+        ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+        userPrompt,
+        history: rawHistory,
+        ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
+        ...(userImages !== undefined ? { userImages } : {}),
+        ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
+        port,
+        ...(signal !== undefined ? { signal } : {}),
+        ...(onActivity !== undefined ? { onActivity } : {}),
+        ...(webSearch !== undefined ? { webSearch } : {}),
+        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+      });
+      return {};
+    }
+
+    const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
+    const plan = buildBudgetPlan({
+      body: rawBody,
+      chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
+    });
 
     const isFirstTurn = rawHistory.length === 0;
     const explicitTranscriptMode: ChatTranscriptMode | undefined =

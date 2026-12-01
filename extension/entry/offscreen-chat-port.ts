@@ -9,6 +9,7 @@ import {
   HOST_PERMISSION_HINT
 } from "../core/host-permissions.js";
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
+import { isOfficialGeminiNativeEndpoint } from "../ai/youtube-native-video.js";
 import {
   createNativeOnlyWebSearchRuntime,
   resolveWebSearchRuntime,
@@ -70,6 +71,23 @@ function isCapturedVideoFrame(value: unknown): value is CapturedVideoFrame {
   );
 }
 
+function isNativeVideoContextPayload(value: unknown): boolean {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.enabled === "boolean" &&
+    typeof value.videoUrl === "string" &&
+    (value.durationSeconds === undefined ||
+      (typeof value.durationSeconds === "number" && Number.isFinite(value.durationSeconds))) &&
+    (value.mode === undefined || value.mode === "STATIC" || value.mode === "AGENTIC") &&
+    (value.mediaResolution === undefined ||
+      value.mediaResolution === "MEDIA_RESOLUTION_LOW" ||
+      value.mediaResolution === "MEDIA_RESOLUTION_MEDIUM" ||
+      value.mediaResolution === "MEDIA_RESOLUTION_HIGH")
+  );
+}
+
 function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenChatMessage {
   return (
     raw.action === "chat" &&
@@ -77,7 +95,8 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.model === undefined || typeof raw.model === "string") &&
     (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
     (raw.webSearchEnabled === undefined || typeof raw.webSearchEnabled === "boolean") &&
-    (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean")
+    (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean") &&
+    (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
   );
 }
 
@@ -170,7 +189,8 @@ async function defaultPatchSummaryAnchorViaBackground(
 function withCachedContextKey<T extends ChatPortMessage>(
   port: PostMessagePort,
   contextKey: string,
-  getTranscriptMode?: () => ChatTranscriptMode | undefined
+  getTranscriptMode?: () => ChatTranscriptMode | undefined,
+  includeCachedContextKey = true
 ) {
   return {
     postMessage: (data: T): void => {
@@ -178,7 +198,7 @@ function withCachedContextKey<T extends ChatPortMessage>(
         data.type === "done" || data.type === "stopped" ? getTranscriptMode?.() : undefined;
       safePostMessage(port, {
         ...data,
-        cachedContextKey: contextKey,
+        ...(includeCachedContextKey && contextKey ? { cachedContextKey: contextKey } : {}),
         ...(transcriptMode ? { transcriptMode } : {})
       } as T);
     }
@@ -493,16 +513,22 @@ export function attachOffscreenChatPort(
       }
     }
 
-    const settled = deps.subtitleSlot.settle(msg);
-    if (!settled.ok) {
-      safePostMessage(port, { type: "error", error: settled.error, code: settled.code });
-      return;
+    const isNativeVideoRequested = Boolean(msg.nativeVideo?.enabled && msg.nativeVideo.videoUrl);
+    let settledContextKey = String(msg.contextKey || "");
+    if (!isNativeVideoRequested) {
+      const settled = deps.subtitleSlot.settle(msg);
+      if (!settled.ok) {
+        safePostMessage(port, { type: "error", error: settled.error, code: settled.code });
+        return;
+      }
+      settledContextKey = settled.contextKey;
     }
     let resolvedTranscriptMode: ChatTranscriptMode | undefined;
     const ackedPort = withCachedContextKey<ChatPortMessage>(
       port,
-      settled.contextKey,
-      () => resolvedTranscriptMode
+      settledContextKey,
+      () => resolvedTranscriptMode,
+      !isNativeVideoRequested
     );
 
     abortActiveRequest();
@@ -575,10 +601,21 @@ export function attachOffscreenChatPort(
         chatContext?.site ?? (chatContext?.url ? detectSiteFromUrl(chatContext.url) : undefined)
       );
       const chatCaps = getSiteCapabilities(chatSite);
+      const isNativeVideoActive =
+        isNativeVideoRequested &&
+        chatSite === "youtube" &&
+        isOfficialGeminiNativeEndpoint(provider);
+      let effectiveMsg: OffscreenChatMessage = msg;
+      if (isNativeVideoRequested && !isNativeVideoActive) {
+        const sanitized = { ...msg };
+        delete sanitized.nativeVideo;
+        effectiveMsg = sanitized;
+        deps.subtitleSlot.settle(effectiveMsg);
+      }
 
       await runLadderChat(
         {
-          msg,
+          msg: effectiveMsg,
           provider: {
             ...provider,
             apiKey,
@@ -588,7 +625,7 @@ export function attachOffscreenChatPort(
           port: ackedPort,
           signal: requestController.signal,
           ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
-          ...(msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
+          ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
             ? { captureCurrentVideoFrame: (request?: HistoricalFrameRequestSpec | number) => requestVideoFrame(ackedPort, generation, request) }
             : {}),
           ...(chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()

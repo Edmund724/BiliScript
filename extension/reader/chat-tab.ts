@@ -71,6 +71,13 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import { seekReadingTarget } from "./sync.js";
+import { isOfficialGeminiNativeEndpoint } from "../ai/youtube-native-video.js";
+import {
+  nativeVideoState,
+  refreshNativeVideoEligibility,
+  syncNativeVideoEligibilityForProvider
+} from "./native-video-state.js";
+import { syncChatNativeVideoBar } from "./chat-native-video-ui.js";
 
 export {
   ensureFullscreenOverlay,
@@ -143,6 +150,10 @@ function collectChatTabElements() {
     input: requireChatElement(ids.readingChatInput, "textarea"),
     imageStrip: activeById(ids.readingChatImageStrip),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
+    nativeVideoBar: activeById(ids.readingChatNativeVideoBar),
+    nativeVideoToggle: activeById<HTMLButtonElement>(ids.readingChatNativeVideoToggle),
+    nativeVideoReason: activeById(ids.readingChatNativeVideoReason),
+    nativeVideoNotice: activeById(ids.readingChatNativeVideoNotice),
     asrNotice: activeById(ids.readingChatAsrNotice),
     liveStatus: activeById(ids.readingChatLiveStatus),
     intentCard: activeById(ids.readingChatIntent),
@@ -154,6 +165,75 @@ function collectChatTabElements() {
 }
 
 const els = collectChatTabElements();
+
+function getNativeVideoBarElements() {
+  return {
+    bar: els.nativeVideoBar,
+    toggle: els.nativeVideoToggle,
+    reason: els.nativeVideoReason,
+    notice: els.nativeVideoNotice
+  };
+}
+
+function getSelectedChatProviderForNativeVideo(): {
+  providerId: string;
+  provider: { protocol?: string; baseUrl?: string } | null;
+} {
+  const providerId = parseModelOptionValue(modelPanel.getSelectedValue()).providerId;
+  if (!providerId) {
+    return { providerId: "", provider: null };
+  }
+  const matched = chatSessionState.providers.find((item) => item.id === providerId);
+  if (matched && typeof matched.protocol === "string" && matched.protocol.trim()) {
+    return {
+      providerId,
+      provider: {
+        protocol: matched.protocol,
+        ...(typeof matched.baseUrl === "string" ? { baseUrl: matched.baseUrl } : {})
+      }
+    };
+  }
+  return { providerId, provider: null };
+}
+
+function isChatNativeVideoProviderAllowed(): boolean {
+  const { provider } = getSelectedChatProviderForNativeVideo();
+  if (!provider) {
+    return true;
+  }
+  return isOfficialGeminiNativeEndpoint(provider);
+}
+
+function isChatNativeVideoActive(): boolean {
+  return nativeVideoState.isActive() && isChatNativeVideoProviderAllowed();
+}
+
+function getChatNativeVideoPayload() {
+  return isChatNativeVideoProviderAllowed() ? nativeVideoState.getActivePayload() : null;
+}
+
+function syncChatNativeVideoUi(): void {
+  const snapshot = nativeVideoState.getState();
+  syncChatNativeVideoBar(
+    getNativeVideoBarElements(),
+    isChatNativeVideoProviderAllowed() ? snapshot : { ...snapshot, enabled: false, eligibility: { visible: false } }
+  );
+}
+
+function refreshChatNativeVideoEligibility(): void {
+  const { providerId, provider } = getSelectedChatProviderForNativeVideo();
+  if (provider) {
+    syncNativeVideoEligibilityForProvider(state.clip, provider);
+    syncChatNativeVideoUi();
+    return;
+  }
+  void refreshNativeVideoEligibility(
+    () => state.clip,
+    providerId ? { providerId } : {}
+  ).finally(() => {
+    syncChatNativeVideoUi();
+  });
+}
 
 let initialized = false;
 let eventsBound = false;
@@ -405,6 +485,8 @@ const chatDomain = createChatTabDomain({
     return images;
   },
   canUseVideoFrameTool: () => imageSupportGate.supportsImages(),
+  isNativeVideoActive: isChatNativeVideoActive,
+  getNativeVideoPayload: getChatNativeVideoPayload,
   getPlaybackCursorSeconds: () => {
     const video =
       state.clip.site === "youtube"
@@ -509,6 +591,9 @@ const modelPanel = createReaderChatModelPanel({
   webSearchPill: els.webSearchPill,
   storage: chrome.storage.local,
   hidePanel: () => popovers.hideModelPanel(),
+  onSelect: () => {
+    refreshChatNativeVideoEligibility();
+  },
   openSettings: () => {
     const { errorClass, providerId } = modelPanel.resolveSetupTarget();
     setupFlow.beginSetup(errorClass, { providerId });
@@ -532,6 +617,13 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
+  scope.track(nativeVideoState.subscribe(() => {
+    syncChatNativeVideoUi();
+    if (isChatNativeVideoActive()) {
+      chatDomain.clearNoSubtitleBlock();
+    }
+  }));
+  syncChatNativeVideoUi();
 
   let clipSignature = computeCurrentClipSignature();
   scope.track(contentEventBus.on("host:url-change", () => {
@@ -725,6 +817,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   }
   chatDomain.renderInitialState();
   noteBar.refresh();
+  refreshChatNativeVideoEligibility();
   initialized = true;
   if (consumeIntent) {
     await explainIntentController.consumeIfPending();
@@ -757,6 +850,7 @@ async function restoreChatSession(): Promise<void> {
   }
   chatDomain.renderInitialState();
   noteBar.refresh();
+  refreshChatNativeVideoEligibility();
 }
 
 export async function ensureChatTabActivated({ consumeIntent = true }: { consumeIntent?: boolean } = {}): Promise<void> {
@@ -776,6 +870,8 @@ export async function ensureChatTabActivated({ consumeIntent = true }: { consume
     sessionClosed = false;
     activateSessionTriggers();
     await restoreChatSession();
+  } else {
+    refreshChatNativeVideoEligibility();
   }
   if (consumeIntent && !sessionClosed) {
     await explainIntentController.consumeIfPending();
@@ -928,6 +1024,10 @@ function bindEvents(): void {
     popovers.hideMoreMenu();
     void chatDomain.startNewConversation();
   });
+  els.nativeVideoToggle?.addEventListener("click", () => {
+    nativeVideoState.toggle();
+  });
+  syncChatNativeVideoUi();
   els.historyBtn?.addEventListener("click", (event) => {
     noteBar.closeMenu();
     chatDomain.stopSpeech();
@@ -1003,6 +1103,7 @@ function isConversationViewActive(): boolean {
 async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
   const previousProviderId = String(modelPanel.getSelectedValue() || "").trim();
   await modelPanel.reload(previousProviderId ? { preferredProviderId: previousProviderId } : {});
+  refreshChatNativeVideoEligibility();
   lists.renderHistoryList();
   noteBar.refresh();
   if (isConversationViewActive() || setupFlow.isViewHeld()) {

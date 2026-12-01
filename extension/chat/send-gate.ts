@@ -105,12 +105,14 @@ export interface CreateSendGateDeps {
   clip: () => ClipState;
   startSubtitleFetch: (options?: StartSubtitleFetchOptions) => Promise<boolean>;
   subscribeStatusPhase: (listener: (phase: string) => void) => () => void;
+  isNativeVideoActive?: () => boolean;
   pollIntervalMs?: number;
 }
 
 export interface SendGate {
   ensureContextForSend: () => Promise<GateOutcome>;
   isNoSubtitleBlocked: () => boolean;
+  clearNoSubtitleBlock: () => void;
   kickSubtitleWait: () => void;
   cancel: () => void;
   bindStatusBus: () => void;
@@ -461,10 +463,29 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     })();
   }
 
+  function clearNoSubtitleBlock(): void {
+    if (!noSubtitleBlocked) {
+      return;
+    }
+    noSubtitleBlocked = false;
+    deps.inputNotice.clear();
+  }
+
   async function ensureContextForSend(): Promise<GateOutcome> {
     noSubtitleBlocked = false;
     if (isPinnedContextStrict(chatSessionState.currentConversationMeta)) {
       await deps.loadContextState({ forceRefresh: false, silent: true, preserveInput: true }).catch(() => null);
+      const pinnedKey = String(chatSessionState.currentConversationMeta?.contextKey || "").trim();
+      const liveKey = String(chatSessionState.liveContextKey || "").trim();
+      const sameLiveVideo = Boolean(pinnedKey && liveKey && pinnedKey === liveKey);
+      if (sameLiveVideo && deps.isNativeVideoActive?.() === true) {
+        await deps.hydratePinned({ preserveInput: true }).catch(() => false);
+        if (chatSessionState.contextData) {
+          deps.inputNotice.clear();
+          await deps.replayInFlight();
+          return { pass: true };
+        }
+      }
       if (!(await deps.hydratePinned({ preserveInput: true }))) {
         if (isPinnedYoutubeCacheEvicted(chatSessionState.currentConversationMeta)) {
           showYoutubeCacheEvictedNotice();
@@ -480,6 +501,14 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     if (!ok || !chatSessionState.contextData) {
       showReadFailedNotice();
       return { pass: false, kind: "read-failed" };
+    }
+    const currentKey = String(chatSessionState.currentContextKey || "").trim();
+    const liveKey = String(chatSessionState.liveContextKey || "").trim();
+    const sameLiveVideo = !liveKey || !currentKey || currentKey === liveKey;
+    if (sameLiveVideo && deps.isNativeVideoActive?.() === true) {
+      deps.inputNotice.clear();
+      await deps.replayInFlight();
+      return { pass: true };
     }
     if (!(await startSubtitleFetchIfNeeded())) {
       showReadFailedNotice();
@@ -520,6 +549,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   return {
     ensureContextForSend,
     isNoSubtitleBlocked: () => noSubtitleBlocked,
+    clearNoSubtitleBlock,
     kickSubtitleWait,
     cancel: () => {
       retryGeneration += 1;

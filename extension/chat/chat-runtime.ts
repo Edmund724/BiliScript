@@ -2,6 +2,10 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import {
+  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
+  type NativeVideoContextPayload
+} from "../ai/youtube-native-video.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 import {
   isCompleteUserTurnBoundary,
@@ -85,7 +89,12 @@ export interface ChatRuntimeUi {
   removeSuggestions: () => void;
   showSetupBlockedState: () => void;
   autosizeInput: () => void;
-  onTurnFailedRestoreDraft?: (draft: { text: string; images: ImagePart[]; isSetupError: boolean }) => void;
+  onTurnFailedRestoreDraft?: (draft: {
+    text: string;
+    images: ImagePart[];
+    isSetupError: boolean;
+    wasNativeVideoTurn?: boolean;
+  }) => void;
   onSetupRequired?: (errorClass: OverviewSetupErrorClass, providerId: string) => void;
 }
 
@@ -97,6 +106,7 @@ export interface CommittedChatTurnInfo {
   capturedFrames: NoteKeyframeCandidate[];
   turnKind: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
+  wasNativeVideoTurn?: boolean;
   expectedClipSignature: string;
 }
 
@@ -112,6 +122,7 @@ export interface CreateChatRuntimeDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   getPlaybackCursorSeconds?: () => number | undefined;
   getTimestampNavDeps: () => TimestampNavDeps;
   connectPort: () => Promise<ChatPort> | ChatPort;
@@ -155,6 +166,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeTurnProviderId = "";
   let activeTurnKind: ChatTurnKind = "user";
   let activeTurnTranscriptMode: ChatTranscriptMode | undefined = undefined;
+  let activeTurnWasNativeVideo = false;
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
   let activeUserImages: ImagePart[] = [];
@@ -852,22 +864,42 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
       };
       const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
-      if (subtitleCount > 0) {
-        activeTurn?.setSubtitleContextCount?.(subtitleCount);
-      }
       const contextKey = branch?.contextKey || String(chatSessionState.currentContextKey || "").trim();
       activeUserContextKey = contextKey;
-      if (contextKey && lastAckedContextKey === contextKey) {
-        delete context.subtitleBody;
-      }
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
+      const rawNativeVideo =
+        !branch?.contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
+      const nativeVideo: NativeVideoContextPayload | undefined =
+        rawNativeVideo?.enabled && rawNativeVideo.videoUrl
+          ? {
+              ...rawNativeVideo,
+              mode: rawNativeVideo.mode ?? "STATIC",
+              mediaResolution: rawNativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+            }
+          : undefined;
+      const wasNativeVideoTurn = Boolean(nativeVideo);
+      activeTurnWasNativeVideo = wasNativeVideoTurn;
+      if (wasNativeVideoTurn) {
+        delete context.subtitleBody;
+      } else {
+        if (subtitleCount > 0) {
+          activeTurn?.setSubtitleContextCount?.(subtitleCount);
+        }
+        if (contextKey && lastAckedContextKey === contextKey) {
+          delete context.subtitleBody;
+        }
+      }
       const rawPlaybackCursor = !branch?.contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
           ? rawPlaybackCursor
           : undefined;
-      const videoFrameToolEnabled = !branch?.contextMismatched && sameLiveVideo && await deps.canUseVideoFrameTool?.() === true;
+      const videoFrameToolEnabled =
+        !wasNativeVideoTurn &&
+        !branch?.contextMismatched &&
+        sameLiveVideo &&
+        await deps.canUseVideoFrameTool?.() === true;
       if (epoch !== acceptanceEpoch) {
         try { port.disconnect(); } catch {}
         if (activePort === port) {
@@ -913,6 +945,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,
         ...(videoFrameToolEnabled ? { videoFrameToolEnabled: true } : {}),
+        ...(nativeVideo ? { nativeVideo } : {}),
         ...(interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         context,
@@ -1139,6 +1172,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         capturedFrames: boundFrames,
         turnKind: activeTurnKind,
         ...(activeTurnTranscriptMode ? { transcriptMode: activeTurnTranscriptMode } : {}),
+        ...(activeTurnWasNativeVideo ? { wasNativeVideoTurn: true } : {}),
         expectedClipSignature: activeExpectedClipSignature
       });
       return true;
@@ -1230,6 +1264,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedImages = activeUserImages.map((img) => ({ ...img }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
+    const wasNativeVideoTurn = activeTurnWasNativeVideo;
     const errorText = String(error ?? "");
     const isSetupError = classifyOverviewSetupError(errorText) !== null;
     endStream(streamTurn, (turn) => {
@@ -1241,6 +1276,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(onRetry ? { onRetry } : {}),
         ...(opts?.searchStatus ? { searchStatus: opts.searchStatus } : {})
       });
+      if (wasNativeVideoTurn && turn.node) {
+        turn.node.dataset.nativeVideoTurn = "1";
+      }
       if (isNewTurn) {
         if (failedUserNode) {
           failedUserNode.dataset.uncommittedFailedTurn = "1";
@@ -1252,7 +1290,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.onTurnFailedRestoreDraft?.({
             text: failedPrompt,
             images: failedImages,
-            isSetupError
+            isSetupError,
+            ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {})
           });
         }
       }
@@ -1381,6 +1420,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnProviderId = "";
     activeTurnKind = "user";
     activeTurnTranscriptMode = undefined;
+    activeTurnWasNativeVideo = false;
     lastResolvedTranscriptMode = null;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();

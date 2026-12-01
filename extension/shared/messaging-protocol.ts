@@ -7,6 +7,7 @@ import type {
   SearchProviderType
 } from "../core/presets.js";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
+import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
@@ -906,6 +907,7 @@ export type OffscreenChatMessage = Pick<
   summaryAnchor?: ConversationSummaryAnchor | null;
   webSearchEnabled?: boolean;
   videoFrameToolEnabled?: boolean;
+  nativeVideo?: NativeVideoContextPayload;
   interactionAnchor?: {
     kind: "explain-selection";
     from: number;

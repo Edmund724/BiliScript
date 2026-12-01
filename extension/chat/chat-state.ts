@@ -24,6 +24,7 @@ export type ChatSessionContextSnapshot = AiContext;
 export interface ChatSessionProvider {
   id: string;
   name?: string;
+  protocol?: string;
   model?: string;
   models?: string[];
   baseUrl?: string;

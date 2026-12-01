@@ -3,6 +3,12 @@ import type { SummaryAnchorLike } from "./compaction.js";
 import { chatCompletion, validateProviderBasics, type ChatCompletionResult } from "./completion.js";
 import { runToolLoop, type FetchHotCommentsFn, type ToolStatusPayload, type ToolLoopSearchOutcome } from "./tool-loop.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import {
+  buildCanonicalYoutubeWatchUrl,
+  isOfficialGeminiNativeEndpoint,
+  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
+  type NativeVideoContextPayload
+} from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, StreamChatEvent } from "./types.js";
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
@@ -15,6 +21,8 @@ export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 interface StreamChatInput {
   provider: AiProvider;
   context?: AiContext | null;
+  nativeVideo?: NativeVideoContextPayload | null;
+  playbackCursorSeconds?: number;
   userPrompt?: string;
   history?: unknown[];
   summaryAnchor?: SummaryAnchorLike | null;
@@ -34,7 +42,7 @@ interface StreamChatInput {
   fetchHotComments?: FetchHotCommentsFn;
 }
 
-export async function streamChat({ provider, context, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   try {
@@ -46,11 +54,35 @@ export async function streamChat({ provider, context, userPrompt, history, summa
 
   const site = normalizeSiteId(context?.site ?? (context?.url ? detectSiteFromUrl(context.url) : undefined));
   const capabilities = getSiteCapabilities(site);
-  const effectiveCaptureFrame = capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
+  const canonicalNativeVideoUrl =
+    nativeVideo?.enabled === true
+      ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
+        buildCanonicalYoutubeWatchUrl(String(context?.url || ""))
+      : "";
+  const effectiveNativeVideo: NativeVideoContextPayload | null =
+    nativeVideo?.enabled === true &&
+    canonicalNativeVideoUrl &&
+    site === "youtube" &&
+    isOfficialGeminiNativeEndpoint(provider)
+      ? {
+          enabled: true,
+          videoUrl: canonicalNativeVideoUrl,
+          ...(nativeVideo.durationSeconds !== undefined ? { durationSeconds: nativeVideo.durationSeconds } : {}),
+          mode: nativeVideo.mode ?? "STATIC",
+          mediaResolution: nativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+        }
+      : null;
+  const effectiveCaptureFrame =
+    !effectiveNativeVideo && capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
+  const effectiveIncludeHistoricalFrameTool =
+    !effectiveNativeVideo && capabilities.supportsHistoricalFrameCapture;
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+  const effectiveMediaResolution = effectiveNativeVideo?.mediaResolution;
 
   const messages = buildMessages({
     ...(context !== undefined ? { context } : {}),
+    ...(effectiveNativeVideo ? { nativeVideo: effectiveNativeVideo } : {}),
+    ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
     ...(userPrompt !== undefined ? { userPrompt } : {}),
     ...(history !== undefined ? { history } : {}),
     ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
@@ -122,10 +154,11 @@ export async function streamChat({ provider, context, userPrompt, history, summa
             ...(signal !== undefined ? { signal } : {}),
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
+            ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
             includeWebSearchTool: Boolean(webSearch),
             hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
             ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
-            includeHistoricalFrameTool: capabilities.supportsHistoricalFrameCapture,
+            includeHistoricalFrameTool: effectiveIncludeHistoricalFrameTool,
             ...streamCallbacks
           },
           messages: messages.slice(),
@@ -157,6 +190,7 @@ export async function streamChat({ provider, context, userPrompt, history, summa
           ...(signal !== undefined ? { signal } : {}),
           ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
           ...(maxTokens !== undefined ? { maxTokens } : {}),
+          ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
           ...streamCallbacks
         });
 

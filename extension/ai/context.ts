@@ -9,7 +9,14 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
   getDefaultAiSystemPrompt
 } from "../core/default-prompts.js";
+import { formatClock } from "../shared/clock-text.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  buildCanonicalYoutubeWatchUrl,
+  buildYoutubeNativeVideoPart,
+  type NativeVideoContextPayload,
+  type NativeVideoProcessingMode
+} from "./youtube-native-video.js";
 import {
   buildSummaryAnchorTurnPair,
   foldHistoricalToolResults,
@@ -62,6 +69,8 @@ interface BuildMessagesInput {
   systemPrompt?: unknown;
   includeToolHistory?: boolean;
   images?: ImagePart[];
+  nativeVideo?: NativeVideoContextPayload | null;
+  playbackCursorSeconds?: number;
 }
 
 function isChatToolCall(value: unknown): value is ChatToolCall {
@@ -225,12 +234,86 @@ export function formatDynamicTurnUserContent(input: {
   return blocks.join("\n\n");
 }
 
-export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images }: BuildMessagesInput = {}): ChatMessage[] {
+function formatNativeVideoChapters(chapters: unknown[], videoDuration?: unknown): string {
+  if (!Array.isArray(chapters) || chapters.length === 0) {
+    return "";
+  }
+  const durationNum = Number(videoDuration);
+  const maxFrom = chapters.reduce((acc: number, item) => {
+    const from = Number((item as { from?: unknown } | null)?.from);
+    return Number.isFinite(from) && from > acc ? from : acc;
+  }, 0);
+  const withHours = (Number.isFinite(durationNum) && durationNum >= 3600) || maxFrom >= 3600;
+  const lines: string[] = [];
+  for (const item of chapters) {
+    if (!item || typeof item !== "object") continue;
+    const from = Number((item as { from?: unknown }).from);
+    const title = String((item as { title?: unknown }).title || "").trim();
+    if (!Number.isFinite(from) || from < 0 || !title) continue;
+    lines.push(`- \`${formatClock(from, { hours: withHours ? "always" : "never" })}\` ${title}`);
+  }
+  return lines.join("\n");
+}
+
+export function attachNativeVideoToFirstUserMessage(
+  messages: ChatMessage[],
+  videoUrl: string,
+  mode: NativeVideoProcessingMode = "STATIC"
+): ChatMessage[] {
+  const firstUserIndex = messages.findIndex((m) => m.role === "user");
+  if (firstUserIndex < 0) {
+    return messages;
+  }
+  const target = messages[firstUserIndex];
+  if (!target || target.role !== "user") {
+    return messages;
+  }
+  const videoPart = buildYoutubeNativeVideoPart(videoUrl, mode);
+  const nextParts: ChatMessagePart[] = [videoPart];
+  if (Array.isArray(target.parts) && target.parts.length > 0) {
+    for (const part of target.parts) {
+      if ("fileData" in part) {
+        continue;
+      }
+      nextParts.push(part);
+    }
+  } else if (target.thoughtSignature) {
+    nextParts.push({
+      text: target.content,
+      thoughtSignature: target.thoughtSignature
+    });
+  } else if (target.content !== "") {
+    nextParts.push({ text: target.content });
+  }
+  const updated: UserChatMessage = {
+    ...target,
+    parts: nextParts
+  };
+  const next = messages.slice();
+  next[firstUserIndex] = updated;
+  return next;
+}
+
+export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
   const site = resolveContextSite(ctx);
   const sections: string[] = [];
 
   sections.push(resolveAiSystemPrompt(systemPrompt, site));
+
+  const canonicalNativeVideoUrl =
+    nativeVideo?.enabled === true
+      ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
+        buildCanonicalYoutubeWatchUrl(String(ctx.url || ""))
+      : "";
+  const activeNativeVideo =
+    nativeVideo?.enabled === true && canonicalNativeVideoUrl
+      ? {
+          videoUrl: canonicalNativeVideoUrl,
+          mode: nativeVideo.mode ?? ("STATIC" as NativeVideoProcessingMode),
+          durationSeconds: nativeVideo.durationSeconds
+        }
+      : null;
 
   sections.push(
     `当前用户正在看一个视频，标题：「${ctx.title || "未知"}」`,
@@ -240,25 +323,54 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
   const staticDirectory = String(ctx.staticDirectoryMarkdown || "").trim();
   const compressedSummary = String(ctx.compressedSummaryMarkdown || "").trim();
   const hybridRetrieval = String(ctx.hybridRetrievalMarkdown || "").trim();
-  const fullSubtitleText =
-    !staticDirectory && !compressedSummary
-      ? buildSubtitlePrompt({
-          ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
-          ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
-          ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
-          ...(ctx.includeTimestampInBody !== undefined ? { includeTimestampInBody: ctx.includeTimestampInBody } : {})
-        })
-      : "";
-  if (staticDirectory) {
-    sections.push(`以下是本视频的静态章节目录（按需召回的原始字幕片段将随每轮提问附在用户消息中）：\n\n${staticDirectory}`);
-  } else if (compressedSummary) {
-    sections.push(`以下是本视频此前的整理成果（分段小结与成稿笔记，非逐字字幕）：\n\n${compressedSummary}`);
-  } else if (fullSubtitleText) {
-    sections.push(`以下是视频的字幕全文：\n\n${fullSubtitleText}`);
-  } else if (hybridRetrieval) {
-    sections.push("本视频为长视频，按需召回的原始字幕片段将随每轮提问附在用户消息中。");
+
+  if (activeNativeVideo) {
+    const rawDuration = Number(activeNativeVideo.durationSeconds ?? ctx.videoDuration);
+    const metaLines: string[] = [];
+    if (Number.isFinite(rawDuration) && rawDuration > 0) {
+      metaLines.push(`视频时长：${formatClock(Math.floor(rawDuration), { hours: "auto" })}`);
+    }
+    if (
+      typeof playbackCursorSeconds === "number" &&
+      Number.isFinite(playbackCursorSeconds) &&
+      playbackCursorSeconds >= 0
+    ) {
+      metaLines.push(`当前播放时刻：${formatClock(Math.floor(playbackCursorSeconds), { hours: "auto" })}`);
+    }
+    if (metaLines.length > 0) {
+      sections.push(metaLines.join(" | "));
+    }
+    const chaptersText = formatNativeVideoChapters(
+      Array.isArray(ctx.chapters) ? ctx.chapters : [],
+      activeNativeVideo.durationSeconds ?? ctx.videoDuration
+    );
+    if (chaptersText) {
+      sections.push(`以下是视频的官方章节目录：\n\n${chaptersText}`);
+    }
+    sections.push(
+      "已通过首条用户消息向你提供当前 YouTube 整片原始音画内容（原生看片模式）。请直接结合视频画面、音频与用户提问作答，提及具体片段时尽量给出准确时间戳（如 `[M:SS]` 或 `[H:MM:SS]`），不要编造视频中不存在的画面、原话或时间点。"
+    );
   } else {
-    sections.push("（暂无字幕）");
+    const fullSubtitleText =
+      !staticDirectory && !compressedSummary
+        ? buildSubtitlePrompt({
+            ...(ctx.subtitleBody !== undefined ? { body: ctx.subtitleBody } : {}),
+            ...(ctx.chapters !== undefined ? { chapters: ctx.chapters } : {}),
+            ...(ctx.videoDuration !== undefined ? { videoDuration: ctx.videoDuration } : {}),
+            ...(ctx.includeTimestampInBody !== undefined ? { includeTimestampInBody: ctx.includeTimestampInBody } : {})
+          })
+        : "";
+    if (staticDirectory) {
+      sections.push(`以下是本视频的静态章节目录（按需召回的原始字幕片段将随每轮提问附在用户消息中）：\n\n${staticDirectory}`);
+    } else if (compressedSummary) {
+      sections.push(`以下是本视频此前的整理成果（分段小结与成稿笔记，非逐字字幕）：\n\n${compressedSummary}`);
+    } else if (fullSubtitleText) {
+      sections.push(`以下是视频的字幕全文：\n\n${fullSubtitleText}`);
+    } else if (hybridRetrieval) {
+      sections.push("本视频为长视频，按需召回的原始字幕片段将随每轮提问附在用户消息中。");
+    } else {
+      sections.push("（暂无字幕）");
+    }
   }
 
   const rawHistory = Array.isArray(history)
@@ -281,11 +393,13 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
 
   const userMessage: ChatMessage = {
     role: "user",
-    content: formatDynamicTurnUserContent({
-      hybridRetrievalMarkdown: hybridRetrieval,
-      frameContextNote: String(ctx.frameContextNote || ""),
-      userPrompt: String(userPrompt || "")
-    })
+    content: activeNativeVideo
+      ? String(userPrompt || "").trim()
+      : formatDynamicTurnUserContent({
+          hybridRetrievalMarkdown: hybridRetrieval,
+          frameContextNote: String(ctx.frameContextNote || ""),
+          userPrompt: String(userPrompt || "")
+        })
   };
   if (images?.length) {
     userMessage.images = images;
@@ -296,5 +410,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
     ...historyMessages,
     userMessage
   ];
-  return messages;
+  return activeNativeVideo
+    ? attachNativeVideoToFirstUserMessage(messages, activeNativeVideo.videoUrl, activeNativeVideo.mode)
+    : messages;
 }
