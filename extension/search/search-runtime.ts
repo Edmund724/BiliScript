@@ -75,7 +75,7 @@ async function writeSearchCache(input: {
   });
 }
 
-export function createNativeOnlyWebSearchRuntime(
+function createNativeOnlyWebSearchRuntime(
   fallbackNotice = SEARCH_NOT_CONFIGURED_NOTICE,
   maxToolCalls = 5
 ): WebSearchRuntime {
