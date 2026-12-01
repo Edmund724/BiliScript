@@ -2,19 +2,13 @@ import { hasHostPermission } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "../core/validators.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
-  AGENT_BRIDGE_NONCE_BYTES,
-  computeAgentBridgeClientProof,
-  computeAgentBridgePairingClientProof,
-  createAgentBridgePairingKeyPair,
-  decryptAgentBridgePairedToken,
-  deriveAgentBridgePairingKeys,
-  generateAgentBridgeHex,
+  createAgentBridgeHelloSession,
+  createAgentBridgePairingSession,
   getStoredAgentBridgeToken,
-  isValidAgentBridgePublicKeyHex,
   normalizeAgentBridgePairingCode,
   setAgentBridgeToken,
-  verifyAgentBridgeHelloAck,
-  verifyAgentBridgePairingServerProof
+  type AgentBridgeHelloSession,
+  type AgentBridgePairingChallengeStep
 } from "./auth.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
 import {
@@ -58,6 +52,25 @@ interface WireRequest {
   id: string;
   command?: unknown;
   options?: unknown;
+}
+
+interface AuthenticatedBridgeSocketOptions {
+  url: string;
+  token: string | null;
+  timeoutMs?: number;
+  keepAlive: boolean;
+  onAuthenticated?: () => void;
+  onRequest?: (request: WireRequest, reply: (payload: unknown) => void) => void;
+  onClose?: (result: AgentBridgeConnectResult, wasAuthenticated: boolean) => void;
+}
+
+interface AuthenticatedBridgeSession {
+  readonly url: string;
+  readonly token: string | null;
+  readonly ready: Promise<AgentBridgeConnectResult>;
+  isAuthenticated: () => boolean;
+  isClosed: () => boolean;
+  dispose: () => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,6 +121,25 @@ function defaultHasBridgePermission(url: string): Promise<boolean> {
   return hasHostPermission(url);
 }
 
+function tryCreateBridgeSocket(url: string): WebSocket | null {
+  try {
+    return new WebSocket(url, AGENT_BRIDGE_PROTOCOL);
+  } catch {
+    return null;
+  }
+}
+
+function detachAndCloseSocket(socket: WebSocket): void {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.onerror = null;
+  try {
+    socket.close();
+  } catch {
+  }
+}
+
 function mapPairErrorMessage(reason: AgentBridgePairErrorReason, attemptsLeft?: number): string {
   if (reason === "invalid-code") {
     if (typeof attemptsLeft === "number" && attemptsLeft > 0) {
@@ -130,6 +162,312 @@ function mapPairErrorMessage(reason: AgentBridgePairErrorReason, attemptsLeft?: 
   return "无法连接本地 Bridge，请确认服务已启动";
 }
 
+function pairFailure(reason: AgentBridgePairErrorReason, attemptsLeft?: number): AgentBridgePairResult {
+  return {
+    connected: false,
+    reason,
+    ...(attemptsLeft !== undefined ? { attemptsLeft } : {}),
+    error: mapPairErrorMessage(reason, attemptsLeft)
+  };
+}
+
+function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOptions): AuthenticatedBridgeSession {
+  const { url, token, timeoutMs = CONNECTION_TIMEOUT_MS, keepAlive, onAuthenticated, onRequest, onClose } = options;
+  const active = tryCreateBridgeSocket(url);
+  if (!active) {
+    return {
+      url,
+      token,
+      ready: Promise.resolve({ connected: false }),
+      isAuthenticated: () => false,
+      isClosed: () => true,
+      dispose: () => {}
+    };
+  }
+
+  let closed = false;
+  let disposed = false;
+  let authenticated = false;
+  let opened = false;
+  let receivedMessage = false;
+  let verifyingAck = false;
+  let helloSession: AgentBridgeHelloSession | null = null;
+  let readySettled = false;
+  let settleReady!: (result: AgentBridgeConnectResult) => void;
+  const ready = new Promise<AgentBridgeConnectResult>((resolve) => {
+    settleReady = resolve;
+  });
+
+  const resolveReady = (result: AgentBridgeConnectResult): void => {
+    if (readySettled) return;
+    readySettled = true;
+    settleReady(result);
+  };
+
+  let timeout: ReturnType<typeof setTimeout> | null = setTimeout(
+    () => closeWithResult({ connected: false }),
+    timeoutMs
+  );
+
+  const clearTimer = (): void => {
+    if (!timeout) return;
+    clearTimeout(timeout);
+    timeout = null;
+  };
+
+  const sendJson = (payload: unknown): void => {
+    if (!closed && active.readyState === WebSocket.OPEN) {
+      active.send(JSON.stringify(payload));
+    }
+  };
+
+  const closeWithResult = (result: AgentBridgeConnectResult): void => {
+    if (closed) return;
+    closed = true;
+    const wasAuthenticated = authenticated;
+    authenticated = false;
+    clearTimer();
+    detachAndCloseSocket(active);
+    if (!disposed) {
+      onClose?.(result, wasAuthenticated);
+      resolveReady(result);
+      return;
+    }
+    resolveReady({ connected: false });
+  };
+
+  const startHandshake = (): void => {
+    if (closed || opened) return;
+    opened = true;
+    if (!token) {
+      try {
+        sendJson({ type: "pair-probe", role: "extension", version: 1 });
+      } catch {
+        closeWithResult({ connected: false });
+      }
+      return;
+    }
+    void (async () => {
+      try {
+        const nextHello = await createAgentBridgeHelloSession(token);
+        if (closed || active.readyState !== WebSocket.OPEN) return;
+        helloSession = nextHello;
+        sendJson(nextHello.helloMessage);
+      } catch {
+        closeWithResult({ connected: false });
+      }
+    })();
+  };
+
+  active.onopen = startHandshake;
+  active.onmessage = (event) => {
+    if (closed) return;
+    receivedMessage = true;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(event.data));
+    } catch {
+      if (!authenticated) closeWithResult({ connected: false });
+      return;
+    }
+
+    if (!authenticated) {
+      if (verifyingAck) {
+        closeWithResult({ connected: false });
+        return;
+      }
+      if (isWireAuthRequired(parsed)) {
+        closeWithResult({
+          connected: false,
+          needsPairing: true,
+          pairingWindowOpen: parsed.pairingWindowOpen === true
+        });
+        return;
+      }
+      if (!token || !helloSession || !isWireHelloAck(parsed)) {
+        closeWithResult({ connected: false });
+        return;
+      }
+      const pendingHello = helloSession;
+      verifyingAck = true;
+      void (async () => {
+        const verified = await pendingHello.verifyAck(parsed.nonce, parsed.hmac);
+        if (closed) return;
+        verifyingAck = false;
+        if (!verified) {
+          closeWithResult({ connected: false });
+          return;
+        }
+        clearTimer();
+        authenticated = true;
+        if (!keepAlive) {
+          closed = true;
+          detachAndCloseSocket(active);
+          resolveReady({ connected: true });
+          return;
+        }
+        onAuthenticated?.();
+        resolveReady({ connected: true });
+      })();
+      return;
+    }
+
+    if (!isWireRequest(parsed)) return;
+    onRequest?.(parsed, (payload) => {
+      if (!closed && authenticated) {
+        sendJson(payload);
+      }
+    });
+  };
+  active.onclose = () => {
+    if (closed) return;
+    const outdated = opened && !receivedMessage && !authenticated;
+    closeWithResult(outdated ? { connected: false, bridgeOutdated: true } : { connected: false });
+  };
+  active.onerror = () => {
+    if (closed) return;
+    closeWithResult({ connected: false });
+  };
+
+  if (active.readyState === WebSocket.OPEN) {
+    startHandshake();
+  } else if (active.readyState === WebSocket.CLOSED) {
+    closeWithResult({ connected: false });
+  }
+
+  return {
+    url,
+    token,
+    ready,
+    isAuthenticated: () => !closed && authenticated && active.readyState === WebSocket.OPEN,
+    isClosed: () => closed || active.readyState === WebSocket.CLOSED,
+    dispose: () => {
+      disposed = true;
+      closeWithResult({ connected: false });
+    }
+  };
+}
+
+async function runBridgePairingSession(
+  url: string,
+  code: string,
+  saveToken: (token: string) => Promise<string>,
+  timeoutMs = PAIRING_TIMEOUT_MS
+): Promise<AgentBridgePairResult> {
+  let pairingCrypto;
+  try {
+    pairingCrypto = await createAgentBridgePairingSession(code);
+  } catch {
+    return pairFailure("verification-failed");
+  }
+
+  const active = tryCreateBridgeSocket(url);
+  if (!active) {
+    return pairFailure("unreachable");
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let opened = false;
+    let processing = false;
+    let challengeStep: AgentBridgePairingChallengeStep | null = null;
+
+    const finish = (result: AgentBridgePairResult): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      detachAndCloseSocket(active);
+      resolve(result);
+    };
+
+    const timeout = setTimeout(() => finish(pairFailure("unreachable")), timeoutMs);
+
+    const startPairing = (): void => {
+      if (settled || opened || active.readyState !== WebSocket.OPEN) return;
+      opened = true;
+      try {
+        active.send(JSON.stringify(pairingCrypto.startMessage));
+      } catch {
+        finish(pairFailure("unreachable"));
+      }
+    };
+
+    active.onopen = startPairing;
+    active.onmessage = (event) => {
+      if (settled) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String(event.data));
+      } catch {
+        finish(pairFailure("verification-failed"));
+        return;
+      }
+
+      if (isWirePairError(parsed)) {
+        const reason: AgentBridgePairErrorReason =
+          parsed.reason === "invalid-code" ||
+          parsed.reason === "expired" ||
+          parsed.reason === "no-active-pairing"
+            ? parsed.reason
+            : "verification-failed";
+        const attemptsLeft = typeof parsed.attemptsLeft === "number" ? parsed.attemptsLeft : undefined;
+        finish(pairFailure(reason, attemptsLeft));
+        return;
+      }
+
+      if (processing) {
+        finish(pairFailure("verification-failed"));
+        return;
+      }
+
+      if (!challengeStep) {
+        if (!isWirePairChallenge(parsed)) {
+          finish(pairFailure("verification-failed"));
+          return;
+        }
+        processing = true;
+        void (async () => {
+          try {
+            const step = await pairingCrypto.acceptChallenge(parsed.serverPub, parsed.serverNonce);
+            if (settled || active.readyState !== WebSocket.OPEN) return;
+            challengeStep = step;
+            processing = false;
+            active.send(JSON.stringify(step.verifyMessage));
+          } catch {
+            finish(pairFailure("verification-failed"));
+          }
+        })();
+        return;
+      }
+
+      if (!isWirePairComplete(parsed)) {
+        finish(pairFailure("verification-failed"));
+        return;
+      }
+      const pendingStep = challengeStep;
+      processing = true;
+      void (async () => {
+        try {
+          const token = await pendingStep.complete(parsed.serverProof, parsed.iv, parsed.ciphertext);
+          if (settled) return;
+          await saveToken(token);
+          finish({ connected: true });
+        } catch {
+          finish(pairFailure("verification-failed"));
+        }
+      })();
+    };
+    active.onclose = () => finish(pairFailure("unreachable"));
+    active.onerror = () => finish(pairFailure("unreachable"));
+
+    if (active.readyState === WebSocket.OPEN) {
+      startPairing();
+    } else if (active.readyState === WebSocket.CLOSED) {
+      finish(pairFailure("unreachable"));
+    }
+  });
+}
+
 export async function probeAgentBridgeConnection(
   rawUrl: unknown,
   deps: TestAgentBridgeConnectionDeps = {}
@@ -141,96 +479,12 @@ export async function probeAgentBridgeConnection(
     return { connected: false };
   }
   const token = await (deps.getToken ?? getStoredAgentBridgeToken)();
-
-  let active: WebSocket;
-  try {
-    active = new WebSocket(url, AGENT_BRIDGE_PROTOCOL);
-  } catch {
-    return { connected: false };
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let opened = false;
-    let receivedMessage = false;
-    let nonce = "";
-    const finish = (result: AgentBridgeConnectResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      active.onopen = null;
-      active.onmessage = null;
-      active.onclose = null;
-      active.onerror = null;
-      try {
-        active.close();
-      } catch {
-      }
-      resolve(result);
-    };
-    const timeout = setTimeout(() => finish({ connected: false }), CONNECTION_TIMEOUT_MS);
-
-    const startHandshake = (): void => {
-      opened = true;
-      void (async () => {
-        try {
-          if (!token) {
-            if (settled || active.readyState !== WebSocket.OPEN) return;
-            active.send(JSON.stringify({ type: "pair-probe", role: "extension", version: 1 }));
-            return;
-          }
-          nonce = generateAgentBridgeHex(AGENT_BRIDGE_NONCE_BYTES);
-          const clientProof = await computeAgentBridgeClientProof(token, nonce);
-          if (settled || active.readyState !== WebSocket.OPEN) return;
-          active.send(
-            JSON.stringify({
-              type: "hello",
-              role: "extension",
-              version: 1,
-              nonce,
-              clientProof
-            })
-          );
-        } catch {
-          finish({ connected: false });
-        }
-      })();
-    };
-
-    active.onopen = startHandshake;
-    active.onmessage = (event) => {
-      receivedMessage = true;
-      void (async () => {
-        if (settled) return;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(String(event.data));
-        } catch {
-          finish({ connected: false });
-          return;
-        }
-        if (isWireAuthRequired(parsed)) {
-          finish({
-            connected: false,
-            needsPairing: true,
-            pairingWindowOpen: parsed.pairingWindowOpen === true
-          });
-          return;
-        }
-        if (!token || !isWireHelloAck(parsed) || !nonce || parsed.nonce !== nonce) {
-          finish({ connected: false });
-          return;
-        }
-        const verified = await verifyAgentBridgeHelloAck(token, nonce, parsed.hmac);
-        finish({ connected: verified });
-      })();
-    };
-    active.onclose = () =>
-      finish(opened && !receivedMessage ? { connected: false, bridgeOutdated: true } : { connected: false });
-    active.onerror = () => finish({ connected: false });
-    if (active.readyState === WebSocket.OPEN) startHandshake();
-    if (active.readyState === WebSocket.CLOSED) finish({ connected: false });
-  });
+  return connectAuthenticatedBridgeSocket({
+    url,
+    token,
+    timeoutMs: CONNECTION_TIMEOUT_MS,
+    keepAlive: false
+  }).ready;
 }
 
 export async function testAgentBridgeConnection(
@@ -264,200 +518,10 @@ export async function pairAgentBridge(
   }
   const checkPermission = deps.hasPermission ?? defaultHasBridgePermission;
   if (!(await checkPermission(url))) {
-    return {
-      connected: false,
-      reason: "permission-denied",
-      error: mapPairErrorMessage("permission-denied")
-    };
+    return pairFailure("permission-denied");
   }
-
-  let keyPair: { privateKey: CryptoKey; publicKeyHex: string };
-  try {
-    keyPair = await createAgentBridgePairingKeyPair();
-  } catch {
-    return {
-      connected: false,
-      reason: "verification-failed",
-      error: mapPairErrorMessage("verification-failed")
-    };
-  }
-  const clientNonce = generateAgentBridgeHex(AGENT_BRIDGE_NONCE_BYTES);
-
-  let active: WebSocket;
-  try {
-    active = new WebSocket(url, AGENT_BRIDGE_PROTOCOL);
-  } catch {
-    return {
-      connected: false,
-      reason: "unreachable",
-      error: mapPairErrorMessage("unreachable")
-    };
-  }
-
   const saveToken = deps.saveToken ?? setAgentBridgeToken;
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let stage: "challenge" | "complete" = "challenge";
-    let derivedKeys: { macKey: Uint8Array<ArrayBuffer>; encKey: Uint8Array<ArrayBuffer> } | null = null;
-    let serverNonce = "";
-
-    const finish = (result: AgentBridgePairResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      active.onopen = null;
-      active.onmessage = null;
-      active.onclose = null;
-      active.onerror = null;
-      try {
-        active.close();
-      } catch {
-      }
-      resolve(result);
-    };
-    const timeout = setTimeout(
-      () => finish({ connected: false, reason: "unreachable", error: mapPairErrorMessage("unreachable") }),
-      PAIRING_TIMEOUT_MS
-    );
-
-    const startPairing = (): void => {
-      if (settled || active.readyState !== WebSocket.OPEN) return;
-      try {
-        active.send(
-          JSON.stringify({
-            type: "pair-start",
-            role: "extension",
-            version: 1,
-            clientPub: keyPair.publicKeyHex,
-            clientNonce
-          })
-        );
-      } catch {
-        finish({ connected: false, reason: "unreachable", error: mapPairErrorMessage("unreachable") });
-      }
-    };
-
-    active.onopen = startPairing;
-    active.onmessage = (event) => {
-      void (async () => {
-        if (settled) return;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(String(event.data));
-        } catch {
-          finish({
-            connected: false,
-            reason: "verification-failed",
-            error: mapPairErrorMessage("verification-failed")
-          });
-          return;
-        }
-        if (isWirePairError(parsed)) {
-          const reason: AgentBridgePairErrorReason =
-            parsed.reason === "invalid-code" ||
-            parsed.reason === "expired" ||
-            parsed.reason === "no-active-pairing"
-              ? parsed.reason
-              : "verification-failed";
-          const attemptsLeft = typeof parsed.attemptsLeft === "number" ? parsed.attemptsLeft : undefined;
-          finish({
-            connected: false,
-            reason,
-            ...(attemptsLeft !== undefined ? { attemptsLeft } : {}),
-            error: mapPairErrorMessage(reason, attemptsLeft)
-          });
-          return;
-        }
-        if (stage === "challenge") {
-          if (
-            !isWirePairChallenge(parsed) ||
-            !isValidAgentBridgePublicKeyHex(parsed.serverPub) ||
-            parsed.serverNonce.length < 16
-          ) {
-            finish({
-              connected: false,
-              reason: "verification-failed",
-              error: mapPairErrorMessage("verification-failed")
-            });
-            return;
-          }
-          try {
-            serverNonce = parsed.serverNonce;
-            derivedKeys = await deriveAgentBridgePairingKeys(
-              keyPair.privateKey,
-              parsed.serverPub,
-              clientNonce,
-              serverNonce,
-              code
-            );
-            const clientProof = await computeAgentBridgePairingClientProof(
-              derivedKeys.macKey,
-              clientNonce,
-              serverNonce
-            );
-            if (settled || active.readyState !== WebSocket.OPEN) return;
-            stage = "complete";
-            active.send(JSON.stringify({ type: "pair-verify", clientProof }));
-          } catch {
-            finish({
-              connected: false,
-              reason: "verification-failed",
-              error: mapPairErrorMessage("verification-failed")
-            });
-          }
-          return;
-        }
-        if (!isWirePairComplete(parsed) || !derivedKeys) {
-          finish({
-            connected: false,
-            reason: "verification-failed",
-            error: mapPairErrorMessage("verification-failed")
-          });
-          return;
-        }
-        const verified = await verifyAgentBridgePairingServerProof(
-          derivedKeys.macKey,
-          clientNonce,
-          serverNonce,
-          parsed.serverProof
-        );
-        if (!verified) {
-          finish({
-            connected: false,
-            reason: "verification-failed",
-            error: mapPairErrorMessage("verification-failed")
-          });
-          return;
-        }
-        try {
-          const token = await decryptAgentBridgePairedToken(
-            derivedKeys.encKey,
-            parsed.iv,
-            parsed.ciphertext,
-            clientNonce,
-            serverNonce
-          );
-          await saveToken(token);
-          finish({ connected: true });
-        } catch {
-          finish({
-            connected: false,
-            reason: "verification-failed",
-            error: mapPairErrorMessage("verification-failed")
-          });
-        }
-      })();
-    };
-    active.onclose = () =>
-      finish({ connected: false, reason: "unreachable", error: mapPairErrorMessage("unreachable") });
-    active.onerror = () =>
-      finish({ connected: false, reason: "unreachable", error: mapPairErrorMessage("unreachable") });
-    if (active.readyState === WebSocket.OPEN) startPairing();
-    if (active.readyState === WebSocket.CLOSED) {
-      finish({ connected: false, reason: "unreachable", error: mapPairErrorMessage("unreachable") });
-    }
-  });
+  return runBridgePairingSession(url, code, saveToken, PAIRING_TIMEOUT_MS);
 }
 
 export function createAgentBridge({
@@ -468,74 +532,54 @@ export function createAgentBridge({
   hasPermission = defaultHasBridgePermission,
   router = createAgentBridgeCommandRouter()
 }: AgentBridgeDeps) {
-  let socket: WebSocket | null = null;
-  let socketUrl = "";
-  let socketToken = "";
-  let authenticated = false;
+  let session: AuthenticatedBridgeSession | null = null;
   let needsPairing = false;
   let pairingWindowOpen = false;
-  let pendingNonce = "";
-  let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
-  let handshakeWaiters: Array<(result: AgentBridgeConnectResult) => void> = [];
   let reconnectEnabled = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = 0;
   let alarmEnsured = false;
-  let syncTask: Promise<void> | null = null;
-  let syncRequested = false;
-  let syncResetRequested = false;
-  let explicitConnectCount = 0;
 
-  const send = (message: unknown): void => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-  };
-
-  const clearHandshakeTimer = (): void => {
-    if (handshakeTimer) clearTimeout(handshakeTimer);
-    handshakeTimer = null;
-  };
-
-  const settleHandshake = (result: AgentBridgeConnectResult): void => {
-    clearHandshakeTimer();
-    if (handshakeWaiters.length === 0) return;
-    const waiters = handshakeWaiters;
-    handshakeWaiters = [];
-    for (const resolve of waiters) {
-      resolve(result);
-    }
-  };
+  let coordinatorQueue: Promise<void> = Promise.resolve();
+  let activeCoordinatorOps = 0;
+  let pendingSync: { resetBackoff: boolean; waiters: Array<() => void> } | null = null;
 
   const clearReconnectTimer = (): void => {
-    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (!reconnectTimer) return;
+    clearTimeout(reconnectTimer);
     reconnectTimer = null;
   };
 
-  const closeSocket = (): void => {
-    const active = socket;
-    socket = null;
-    socketUrl = "";
-    socketToken = "";
-    authenticated = false;
-    pendingNonce = "";
-    settleHandshake({ connected: false });
-    if (active) {
-      active.onclose = null;
-      active.onerror = null;
-      active.onmessage = null;
-      active.onopen = null;
-      try {
-        active.close();
-      } catch {
-      }
-    }
+  const ensureAlarm = (): void => {
+    if (alarmEnsured) return;
+    alarmEnsured = true;
+    void Promise.resolve(chrome.alarms?.create(AGENT_BRIDGE_ALARM, { periodInMinutes: 0.5 })).catch(() => {});
   };
 
-  const stop = (): void => {
+  const closeSession = (): void => {
+    const active = session;
+    session = null;
+    active?.dispose();
+  };
+
+  const stopConnection = (): void => {
     clearReconnectTimer();
     reconnectAttempt = 0;
     alarmEnsured = false;
-    closeSocket();
+    closeSession();
     void Promise.resolve(chrome.alarms?.clear(AGENT_BRIDGE_ALARM)).catch(() => {});
+  };
+
+  const cancelPendingSync = (): void => {
+    if (!pendingSync) return;
+    const waiters = pendingSync.waiters;
+    pendingSync = null;
+    for (const resolve of waiters) resolve();
+  };
+
+  const stop = (): void => {
+    cancelPendingSync();
+    stopConnection();
   };
 
   const scheduleReconnect = (): void => {
@@ -549,300 +593,207 @@ export function createAgentBridge({
     }, delay);
   };
 
-  const openSocket = (url: string, token: string): void => {
-    const active = new WebSocket(url, AGENT_BRIDGE_PROTOCOL);
-    socket = active;
-    socketUrl = url;
-    socketToken = token;
-    authenticated = false;
-    pendingNonce = "";
-    let opened = false;
-    let receivedMessage = false;
-    clearHandshakeTimer();
-
-    const failActive = (result: AgentBridgeConnectResult = { connected: false }): void => {
-      if (socket !== active) return;
-      authenticated = false;
-      pendingNonce = "";
-      settleHandshake(result);
-      try {
-        active.close();
-      } catch {
-      }
-    };
-
-    const startHandshake = (): void => {
-      if (socket !== active) return;
-      opened = true;
-      clearHandshakeTimer();
-      handshakeTimer = setTimeout(() => {
-        if (socket === active && !authenticated) {
-          failActive();
-        }
-      }, CONNECTION_TIMEOUT_MS);
-      void (async () => {
-        try {
-          const nonce = generateAgentBridgeHex(AGENT_BRIDGE_NONCE_BYTES);
-          const clientProof = await computeAgentBridgeClientProof(token, nonce);
-          if (socket !== active || active.readyState !== WebSocket.OPEN) return;
-          pendingNonce = nonce;
-          send({
-            type: "hello",
-            role: "extension",
-            version: 1,
-            nonce,
-            clientProof
-          });
-        } catch {
-          failActive();
-        }
-      })();
-    };
-
-    active.onopen = startHandshake;
-    active.onmessage = (event) => {
-      if (socket !== active) return;
-      receivedMessage = true;
-      void (async () => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(String(event.data));
-        } catch {
-          if (!authenticated) failActive();
-          return;
-        }
-        if (!authenticated) {
-          if (isWireAuthRequired(parsed)) {
-            needsPairing = true;
-            pairingWindowOpen = parsed.pairingWindowOpen === true;
-            clearReconnectTimer();
-            failActive({
-              connected: false,
-              needsPairing: true,
-              pairingWindowOpen
-            });
-            return;
-          }
-          if (!isWireHelloAck(parsed) || !pendingNonce || parsed.nonce !== pendingNonce) {
-            failActive();
-            return;
-          }
-          const verified = await verifyAgentBridgeHelloAck(token, pendingNonce, parsed.hmac);
-          if (socket !== active) return;
-          if (!verified) {
-            failActive();
-            return;
-          }
-          authenticated = true;
-          needsPairing = false;
-          pairingWindowOpen = false;
-          reconnectAttempt = 0;
-          settleHandshake({ connected: true });
-          return;
-        }
-        if (!isWireRequest(parsed)) return;
-        try {
-          const result = await router.execute(parsed.command, parsed.options);
-          if (socket === active && authenticated) {
-            send({ type: "response", id: parsed.id, ok: true, result });
-          }
-        } catch (error) {
-          if (socket === active && authenticated) {
-            send({ type: "response", id: parsed.id, ok: false, error: getErrorMessage(error) });
-          }
-        }
-      })();
-    };
-    active.onclose = () => {
-      if (socket !== active) return;
-      const outdated = opened && !receivedMessage && !authenticated;
-      socket = null;
-      socketUrl = "";
-      socketToken = "";
-      authenticated = false;
-      pendingNonce = "";
-      settleHandshake(outdated ? { connected: false, bridgeOutdated: true } : { connected: false });
-      scheduleReconnect();
-    };
-    active.onerror = () => {
-      if (socket === active) failActive();
-    };
-    if (active.readyState === WebSocket.OPEN) {
-      startHandshake();
-    }
-  };
-
-  const waitForAuthenticated = (active: WebSocket): Promise<AgentBridgeConnectResult> => {
-    if (socket !== active) return Promise.resolve({ connected: false });
-    if (authenticated && active.readyState === WebSocket.OPEN) return Promise.resolve({ connected: true });
-    if (active.readyState === WebSocket.CLOSED || active.readyState === WebSocket.CLOSING) {
-      return Promise.resolve({ connected: false });
-    }
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (result: AgentBridgeConnectResult): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        const idx = handshakeWaiters.indexOf(done);
-        if (idx >= 0) handshakeWaiters.splice(idx, 1);
-        resolve(result);
-      };
-      const timeout = setTimeout(() => {
-        if (socket === active && !authenticated) {
+  const openPersistentSession = (url: string, token: string): boolean => {
+    let created!: AuthenticatedBridgeSession;
+    created = connectAuthenticatedBridgeSocket({
+      url,
+      token,
+      timeoutMs: CONNECTION_TIMEOUT_MS,
+      keepAlive: true,
+      onAuthenticated: () => {
+        if (session !== created) return;
+        needsPairing = false;
+        pairingWindowOpen = false;
+        reconnectAttempt = 0;
+      },
+      onRequest: (request, reply) => {
+        if (session !== created) return;
+        void (async () => {
           try {
-            active.close();
-          } catch {
+            const result = await router.execute(request.command, request.options);
+            if (session === created) {
+              reply({ type: "response", id: request.id, ok: true, result });
+            }
+          } catch (error) {
+            if (session === created) {
+              reply({ type: "response", id: request.id, ok: false, error: getErrorMessage(error) });
+            }
           }
-        }
-        done({ connected: false });
-      }, CONNECTION_TIMEOUT_MS);
-      handshakeWaiters.push(done);
-    });
-  };
-
-  const runSync = (resetBackoff: boolean): Promise<void> => {
-    if (syncTask) {
-      syncRequested = true;
-      if (resetBackoff) syncResetRequested = true;
-      return syncTask;
-    }
-    let pendingReset = resetBackoff;
-    syncTask = (async () => {
-      do {
-        const shouldReset = pendingReset || syncResetRequested;
-        pendingReset = false;
-        syncRequested = false;
-        syncResetRequested = false;
-        const config = await getConfig();
-        const enabled = config.enabled;
-        const url = normalizeAgentBridgeUrl(config.url);
-        reconnectEnabled = enabled;
-        if (!enabled) {
-          if (explicitConnectCount > 0) {
-            continue;
-          }
-          needsPairing = false;
-          pairingWindowOpen = false;
-          stop();
-          continue;
-        }
-        if (!(await hasPermission(url))) {
-          reconnectEnabled = false;
-          stop();
-          continue;
-        }
-        const token = await getToken();
-        if (!token) {
+        })();
+      },
+      onClose: (result) => {
+        if (session !== created) return;
+        session = null;
+        if (result.needsPairing) {
           needsPairing = true;
+          pairingWindowOpen = result.pairingWindowOpen === true;
           clearReconnectTimer();
-          closeSocket();
-          continue;
+          return;
         }
-        if (shouldReset) {
-          needsPairing = false;
-          pairingWindowOpen = false;
-          clearReconnectTimer();
-          reconnectAttempt = 0;
-        } else if (needsPairing) {
-          continue;
-        }
-        if (!alarmEnsured) {
-          alarmEnsured = true;
-          void Promise.resolve(chrome.alarms?.create(AGENT_BRIDGE_ALARM, { periodInMinutes: 0.5 })).catch(() => {});
-        }
-        if (socket && (socketUrl !== url || socketToken !== token)) {
-          clearReconnectTimer();
-          reconnectAttempt = 0;
-          closeSocket();
-        }
-        if (socket?.readyState === WebSocket.CLOSED) {
-          socket = null;
-          socketUrl = "";
-          socketToken = "";
-          authenticated = false;
-          pendingNonce = "";
-        }
-        if (!socket) {
-          try {
-            openSocket(url, token);
-          } catch {
-            scheduleReconnect();
-          }
-        }
-      } while (syncRequested);
-    })().finally(() => {
-      syncTask = null;
+        scheduleReconnect();
+      }
     });
-    return syncTask;
+    if (created.isClosed()) {
+      return false;
+    }
+    session = created;
+    return true;
   };
 
-  const sync = (): Promise<void> => runSync(true);
-
-  const connect = async (): Promise<AgentBridgeConnectResult> => {
-    explicitConnectCount += 1;
-    try {
-      if (syncTask) await syncTask;
+  const reconcileConnection = async (
+    mode: "sync" | "connect",
+    resetBackoff: boolean
+  ): Promise<AgentBridgeConnectResult> => {
+    const isConnect = mode === "connect";
+    if (isConnect) {
       clearReconnectTimer();
       reconnectAttempt = 0;
       needsPairing = false;
       pairingWindowOpen = false;
-      const config = await getConfig();
-      const enabled = config.enabled;
-      const url = normalizeAgentBridgeUrl(config.url);
-      reconnectEnabled = enabled;
-      if (!(await hasPermission(url))) {
-        reconnectEnabled = false;
-        stop();
+    }
+
+    const config = await getConfig();
+    const enabled = config.enabled;
+    const url = normalizeAgentBridgeUrl(config.url);
+    reconnectEnabled = enabled;
+
+    if (!enabled && !isConnect) {
+      needsPairing = false;
+      pairingWindowOpen = false;
+      stopConnection();
+      return { connected: false };
+    }
+
+    if (!(await hasPermission(url))) {
+      reconnectEnabled = false;
+      stopConnection();
+      return { connected: false };
+    }
+
+    const token = await getToken();
+    if (!token) {
+      closeSession();
+      if (!isConnect) {
+        needsPairing = true;
+        clearReconnectTimer();
+        return { connected: false, needsPairing: true, pairingWindowOpen };
+      }
+      const probed = await connectAuthenticatedBridgeSocket({
+        url,
+        token: null,
+        timeoutMs: CONNECTION_TIMEOUT_MS,
+        keepAlive: false
+      }).ready;
+      if (probed.needsPairing) {
+        needsPairing = true;
+        pairingWindowOpen = probed.pairingWindowOpen === true;
+      }
+      if (!enabled) stopConnection();
+      return probed;
+    }
+
+    if (!isConnect) {
+      if (resetBackoff) {
+        needsPairing = false;
+        pairingWindowOpen = false;
+        clearReconnectTimer();
+        reconnectAttempt = 0;
+      } else if (needsPairing) {
+        return { connected: false, needsPairing: true, pairingWindowOpen };
+      }
+      ensureAlarm();
+    }
+
+    if (session && (session.url !== url || session.token !== token)) {
+      clearReconnectTimer();
+      reconnectAttempt = 0;
+      closeSession();
+    }
+    if (session?.isClosed()) {
+      session = null;
+    }
+
+    if (!session) {
+      const opened = openPersistentSession(url, token);
+      if (!opened) {
+        if (!isConnect) scheduleReconnect();
         return { connected: false };
       }
-      const token = await getToken();
-      if (!token) {
-        closeSocket();
-        const probed = await probeAgentBridgeConnection(url, {
-          getToken: async () => null,
-          hasPermission
-        });
-        if (probed.needsPairing) {
-          needsPairing = true;
-          pairingWindowOpen = probed.pairingWindowOpen === true;
-        }
-        if (!enabled) stop();
-        return probed;
+    }
+
+    if (!isConnect) {
+      return { connected: session?.isAuthenticated() === true };
+    }
+
+    const active = session;
+    const result = active ? await active.ready : { connected: false };
+    if (result.connected) {
+      ensureAlarm();
+    } else if (!(await getConfig()).enabled) {
+      stopConnection();
+    }
+    return result;
+  };
+
+  const drainPendingSync = async (): Promise<void> => {
+    while (pendingSync) {
+      const next = pendingSync;
+      pendingSync = null;
+      try {
+        await reconcileConnection("sync", next.resetBackoff);
+      } finally {
+        for (const resolve of next.waiters) resolve();
       }
-      if (socket && (socketUrl !== url || socketToken !== token)) closeSocket();
-      if (socket?.readyState === WebSocket.CLOSED) {
-        socket = null;
-        socketUrl = "";
-        socketToken = "";
-        authenticated = false;
-        pendingNonce = "";
-      }
-      if (!socket) {
-        try {
-          openSocket(url, token);
-        } catch {
-          return { connected: false };
-        }
-      }
-      const active = socket;
-      const result = active ? await waitForAuthenticated(active) : { connected: false };
-      if (result.connected && !alarmEnsured) {
-        alarmEnsured = true;
-        void Promise.resolve(chrome.alarms?.create(AGENT_BRIDGE_ALARM, { periodInMinutes: 0.5 })).catch(() => {});
-      }
-      if (!result.connected && !(await getConfig()).enabled) {
-        stop();
-      }
-      return result;
-    } finally {
-      explicitConnectCount -= 1;
     }
   };
 
-  const pair = async (rawCode: unknown, customUrl?: unknown): Promise<AgentBridgePairResult> => {
-    explicitConnectCount += 1;
-    try {
+  const enqueueExclusive = <T>(task: () => Promise<T>): Promise<T> => {
+    activeCoordinatorOps += 1;
+    const run = coordinatorQueue.then(async () => {
+      try {
+        return await task();
+      } finally {
+        activeCoordinatorOps -= 1;
+        if (activeCoordinatorOps === 0 && pendingSync) {
+          activeCoordinatorOps += 1;
+          try {
+            await drainPendingSync();
+          } finally {
+            activeCoordinatorOps -= 1;
+          }
+        }
+      }
+    });
+    coordinatorQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  };
+
+  const runSync = (resetBackoff: boolean): Promise<void> => {
+    if (activeCoordinatorOps > 0) {
+      return new Promise((resolve) => {
+        if (!pendingSync) {
+          pendingSync = { resetBackoff, waiters: [resolve] };
+        } else {
+          pendingSync.resetBackoff ||= resetBackoff;
+          pendingSync.waiters.push(resolve);
+        }
+      });
+    }
+    return enqueueExclusive(async () => {
+      await reconcileConnection("sync", resetBackoff);
+    });
+  };
+
+  const sync = (): Promise<void> => runSync(true);
+
+  const connect = (): Promise<AgentBridgeConnectResult> =>
+    enqueueExclusive(() => reconcileConnection("connect", true));
+
+  const pair = (rawCode: unknown, customUrl?: unknown): Promise<AgentBridgePairResult> =>
+    enqueueExclusive(async () => {
       const config = await getConfig();
       const url = customUrl !== undefined ? parseAgentBridgeUrl(customUrl) : normalizeAgentBridgeUrl(config.url);
       if (!url) {
@@ -866,7 +817,7 @@ export function createAgentBridge({
         } catch {
         }
       }
-      const connectResult = await connect();
+      const connectResult = await reconcileConnection("connect", true);
       if (!connectResult.connected) {
         return {
           connected: false,
@@ -875,16 +826,13 @@ export function createAgentBridge({
         };
       }
       return { connected: true };
-    } finally {
-      explicitConnectCount -= 1;
-    }
-  };
+    });
 
   return {
     sync,
     stop,
     getStatus: () => ({
-      connected: socket?.readyState === WebSocket.OPEN && authenticated,
+      connected: session?.isAuthenticated() === true,
       ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
     }),
     connect,

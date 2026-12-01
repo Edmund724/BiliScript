@@ -1,19 +1,49 @@
 export const AGENT_BRIDGE_TOKEN_STORAGE_KEY = "agentBridgeToken" as const;
 export const AGENT_BRIDGE_ORIGIN_PATTERN = "ws://127.0.0.1/*" as const;
 export const AGENT_BRIDGE_CLIENT_PROOF_PREFIX = "biliscript-client:" as const;
-export const AGENT_BRIDGE_PAIRING_HKDF_INFO_PREFIX = "biliscript-pair-v1:" as const;
-export const AGENT_BRIDGE_PAIRING_CLIENT_PROOF_PREFIX = "pair-client:" as const;
-export const AGENT_BRIDGE_PAIRING_SERVER_PROOF_PREFIX = "pair-server:" as const;
-export const AGENT_BRIDGE_PAIRING_TOKEN_AAD_PREFIX = "biliscript-pair-token:" as const;
-export const AGENT_BRIDGE_PAIRING_CODE_DIGITS = 4;
-export const AGENT_BRIDGE_TOKEN_BYTES = 32;
-export const AGENT_BRIDGE_NONCE_BYTES = 32;
+
+const AGENT_BRIDGE_PAIRING_HKDF_INFO_PREFIX = "biliscript-pair-v1:" as const;
+const AGENT_BRIDGE_PAIRING_CLIENT_PROOF_PREFIX = "pair-client:" as const;
+const AGENT_BRIDGE_PAIRING_SERVER_PROOF_PREFIX = "pair-server:" as const;
+const AGENT_BRIDGE_PAIRING_TOKEN_AAD_PREFIX = "biliscript-pair-token:" as const;
+const AGENT_BRIDGE_TOKEN_BYTES = 32;
+const AGENT_BRIDGE_NONCE_BYTES = 32;
 
 const HEX_64_RE = /^[a-f0-9]{64}$/;
 const HEX_64_CI_RE = /^[a-f0-9]{64}$/i;
 const PAIRING_CODE_RE = /^\d{4}$/;
 const ECDH_RAW_PUBLIC_HEX_RE = /^04[a-f0-9]{128}$/i;
 const HEX_EVEN_RE = /^[a-f0-9]+$/i;
+
+export interface AgentBridgeHelloSession {
+  readonly helloMessage: {
+    type: "hello";
+    role: "extension";
+    version: 1;
+    nonce: string;
+    clientProof: string;
+  };
+  verifyAck: (nonce: string, hmacHex: unknown) => Promise<boolean>;
+}
+
+export interface AgentBridgePairingChallengeStep {
+  readonly verifyMessage: {
+    type: "pair-verify";
+    clientProof: string;
+  };
+  complete: (serverProof: string, ivHex: string, ciphertextHex: string) => Promise<string>;
+}
+
+export interface AgentBridgePairingSession {
+  readonly startMessage: {
+    type: "pair-start";
+    role: "extension";
+    version: 1;
+    clientPub: string;
+    clientNonce: string;
+  };
+  acceptChallenge: (serverPub: string, serverNonce: string) => Promise<AgentBridgePairingChallengeStep>;
+}
 
 function bytesToHex(bytes: Uint8Array): string {
   let out = "";
@@ -35,11 +65,11 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
   return out;
 }
 
-export function isValidAgentBridgeToken(value: unknown): value is string {
+function isValidAgentBridgeToken(value: unknown): value is string {
   return typeof value === "string" && HEX_64_RE.test(value);
 }
 
-export function normalizeAgentBridgeTokenInput(value: unknown): string | null {
+function normalizeAgentBridgeTokenInput(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim().toLowerCase();
   return HEX_64_RE.test(trimmed) ? trimmed : null;
@@ -51,17 +81,17 @@ export function normalizeAgentBridgePairingCode(value: unknown): string | null {
   return PAIRING_CODE_RE.test(digits) ? digits : null;
 }
 
-export function isValidAgentBridgePublicKeyHex(value: unknown): value is string {
+function isValidAgentBridgePublicKeyHex(value: unknown): value is string {
   return typeof value === "string" && ECDH_RAW_PUBLIC_HEX_RE.test(value);
 }
 
-export function generateAgentBridgeHex(byteLength = AGENT_BRIDGE_TOKEN_BYTES): string {
+function generateAgentBridgeHex(byteLength = AGENT_BRIDGE_TOKEN_BYTES): string {
   const bytes = new Uint8Array(byteLength);
   crypto.getRandomValues(bytes);
   return bytesToHex(bytes);
 }
 
-export function constantTimeEqualHex(left: string, right: string): boolean {
+function constantTimeEqualHex(left: string, right: string): boolean {
   if (left.length !== right.length || left.length === 0) {
     return false;
   }
@@ -85,7 +115,7 @@ async function computeHmacHexWithKeyBytes(keyBytes: Uint8Array<ArrayBuffer>, mes
   return bytesToHex(new Uint8Array(signature));
 }
 
-export async function computeAgentBridgeHmacHex(token: string, message: string): Promise<string> {
+async function computeAgentBridgeHmacHex(token: string, message: string): Promise<string> {
   const encoded = new TextEncoder().encode(token);
   const buffer = new ArrayBuffer(encoded.byteLength);
   const keyBytes = new Uint8Array(buffer);
@@ -101,11 +131,7 @@ export function computeAgentBridgeServerAck(token: string, nonce: string): Promi
   return computeAgentBridgeHmacHex(token, nonce);
 }
 
-export async function verifyAgentBridgeHelloAck(
-  token: string,
-  nonce: string,
-  hmacHex: unknown
-): Promise<boolean> {
+async function verifyAgentBridgeHelloAck(token: string, nonce: string, hmacHex: unknown): Promise<boolean> {
   if (!token || !nonce || typeof hmacHex !== "string" || !HEX_64_CI_RE.test(hmacHex)) {
     return false;
   }
@@ -117,33 +143,31 @@ export async function verifyAgentBridgeHelloAck(
   }
 }
 
-export async function createAgentBridgePairingKeyPair(): Promise<{
-  privateKey: CryptoKey;
-  publicKeyHex: string;
-}> {
-  const keyPair = await crypto.subtle.generateKey(
-    { name: "ECDH", namedCurve: "P-256" },
-    true,
-    ["deriveBits"]
-  );
-  const rawPub = await crypto.subtle.exportKey("raw", keyPair.publicKey);
+export async function createAgentBridgeHelloSession(token: string): Promise<AgentBridgeHelloSession> {
+  const nonce = generateAgentBridgeHex(AGENT_BRIDGE_NONCE_BYTES);
+  const clientProof = await computeAgentBridgeClientProof(token, nonce);
   return {
-    privateKey: keyPair.privateKey,
-    publicKeyHex: bytesToHex(new Uint8Array(rawPub))
+    helloMessage: {
+      type: "hello",
+      role: "extension",
+      version: 1,
+      nonce,
+      clientProof
+    },
+    verifyAck: async (ackNonce: string, hmacHex: unknown) => {
+      if (ackNonce !== nonce) return false;
+      return verifyAgentBridgeHelloAck(token, nonce, hmacHex);
+    }
   };
 }
 
-export async function deriveAgentBridgePairingKeys(
+async function derivePairingKeys(
   privateKey: CryptoKey,
   serverPublicKeyHex: string,
   clientNonce: string,
   serverNonce: string,
-  pairCode: string
+  normalizedCode: string
 ): Promise<{ macKey: Uint8Array<ArrayBuffer>; encKey: Uint8Array<ArrayBuffer> }> {
-  const normalizedCode = normalizeAgentBridgePairingCode(pairCode);
-  if (!normalizedCode) {
-    throw new Error("配对码无效");
-  }
   const serverPubBytes = hexToBytes(serverPublicKeyHex);
   if (!serverPubBytes || !isValidAgentBridgePublicKeyHex(serverPublicKeyHex)) {
     throw new Error("服务端配对公钥无效");
@@ -182,18 +206,7 @@ export async function deriveAgentBridgePairingKeys(
   return { macKey, encKey };
 }
 
-export function computeAgentBridgePairingClientProof(
-  macKey: Uint8Array<ArrayBuffer>,
-  clientNonce: string,
-  serverNonce: string
-): Promise<string> {
-  return computeHmacHexWithKeyBytes(
-    macKey,
-    `${AGENT_BRIDGE_PAIRING_CLIENT_PROOF_PREFIX}${clientNonce}:${serverNonce}`
-  );
-}
-
-export async function verifyAgentBridgePairingServerProof(
+async function verifyPairingServerProof(
   macKey: Uint8Array<ArrayBuffer>,
   clientNonce: string,
   serverNonce: string,
@@ -213,7 +226,7 @@ export async function verifyAgentBridgePairingServerProof(
   }
 }
 
-export async function decryptAgentBridgePairedToken(
+async function decryptPairedToken(
   encKey: Uint8Array<ArrayBuffer>,
   ivHex: string,
   ciphertextHex: string,
@@ -237,6 +250,60 @@ export async function decryptAgentBridgePairedToken(
     throw new Error("配对返回的凭据格式无效");
   }
   return token;
+}
+
+export async function createAgentBridgePairingSession(code: string): Promise<AgentBridgePairingSession> {
+  const normalizedCode = normalizeAgentBridgePairingCode(code);
+  if (!normalizedCode) {
+    throw new Error("配对码无效");
+  }
+  const keyPair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" },
+    true,
+    ["deriveBits"]
+  );
+  const rawPub = await crypto.subtle.exportKey("raw", keyPair.publicKey);
+  const clientPub = bytesToHex(new Uint8Array(rawPub));
+  const clientNonce = generateAgentBridgeHex(AGENT_BRIDGE_NONCE_BYTES);
+
+  return {
+    startMessage: {
+      type: "pair-start",
+      role: "extension",
+      version: 1,
+      clientPub,
+      clientNonce
+    },
+    acceptChallenge: async (serverPub: string, serverNonce: string) => {
+      if (serverNonce.length < 16) {
+        throw new Error("服务端配对随机数无效");
+      }
+      const { macKey, encKey } = await derivePairingKeys(
+        keyPair.privateKey,
+        serverPub,
+        clientNonce,
+        serverNonce,
+        normalizedCode
+      );
+      const clientProof = await computeHmacHexWithKeyBytes(
+        macKey,
+        `${AGENT_BRIDGE_PAIRING_CLIENT_PROOF_PREFIX}${clientNonce}:${serverNonce}`
+      );
+      return {
+        verifyMessage: {
+          type: "pair-verify",
+          clientProof
+        },
+        complete: async (serverProof: string, ivHex: string, ciphertextHex: string) => {
+          const verified = await verifyPairingServerProof(macKey, clientNonce, serverNonce, serverProof);
+          if (!verified) {
+            throw new Error("服务端配对校验失败");
+          }
+          return decryptPairedToken(encKey, ivHex, ciphertextHex, clientNonce, serverNonce);
+        }
+      };
+    }
+  };
 }
 
 export async function getStoredAgentBridgeToken(
@@ -266,12 +333,4 @@ export async function setAgentBridgeToken(
     await storage.set({ [AGENT_BRIDGE_TOKEN_STORAGE_KEY]: normalized });
   }
   return normalized;
-}
-
-export async function clearAgentBridgeToken(
-  storage: Pick<chrome.storage.StorageArea, "remove"> | undefined = globalThis.chrome?.storage?.local
-): Promise<void> {
-  if (storage && typeof storage.remove === "function") {
-    await storage.remove([AGENT_BRIDGE_TOKEN_STORAGE_KEY]);
-  }
 }

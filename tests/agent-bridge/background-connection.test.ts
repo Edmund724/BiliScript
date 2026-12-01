@@ -14,6 +14,7 @@ import {
 import {
   createAgentBridge as createRawAgentBridge,
   pairAgentBridge,
+  probeAgentBridgeConnection,
   testAgentBridgeConnection
 } from "../../extension/agent-bridge/background.js";
 import { AGENT_BRIDGE_ALARM } from "../../extension/agent-bridge/protocol.js";
@@ -526,5 +527,164 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     expect(await pairing).toEqual({ connected: true });
     expect(storedToken).toBe(serverToken);
     expect(bridge.getStatus().connected).toBe(true);
+  });
+
+  it("probeAgentBridgeConnection 统一返回配对需求、旧版 Bridge 与握手超时结果并清理临时连接", async () => {
+    const probeUnpaired = probeAgentBridgeConnection("ws://127.0.0.1:19030", {
+      getToken: async () => null,
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    FakeWebSocket.instances[0].open();
+    await vi.waitFor(() => expect(FakeWebSocket.instances[0].sent).toHaveLength(1));
+    expect(JSON.parse(FakeWebSocket.instances[0].sent[0])).toEqual({
+      type: "pair-probe",
+      role: "extension",
+      version: 1
+    });
+    FakeWebSocket.instances[0].receive(
+      JSON.stringify({ type: "auth-required", reason: "unpaired", pairingWindowOpen: true })
+    );
+    expect(await probeUnpaired).toEqual({
+      connected: false,
+      needsPairing: true,
+      pairingWindowOpen: true
+    });
+    expect(FakeWebSocket.instances[0].readyState).toBe(FakeWebSocket.CLOSED);
+
+    const probeStaleToken = probeAgentBridgeConnection("ws://127.0.0.1:19031", {
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    FakeWebSocket.instances[1].open();
+    await vi.waitFor(() => expect(FakeWebSocket.instances[1].sent).toHaveLength(1));
+    FakeWebSocket.instances[1].receive(
+      JSON.stringify({ type: "auth-required", reason: "invalid-token", pairingWindowOpen: false })
+    );
+    expect(await probeStaleToken).toEqual({
+      connected: false,
+      needsPairing: true,
+      pairingWindowOpen: false
+    });
+    expect(FakeWebSocket.instances[1].readyState).toBe(FakeWebSocket.CLOSED);
+
+    const probeOutdated = probeAgentBridgeConnection("ws://127.0.0.1:19032", {
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(3));
+    FakeWebSocket.instances[2].open();
+    await vi.waitFor(() => expect(FakeWebSocket.instances[2].sent).toHaveLength(1));
+    FakeWebSocket.instances[2].close();
+    expect(await probeOutdated).toEqual({
+      connected: false,
+      bridgeOutdated: true
+    });
+
+    vi.useFakeTimers();
+    try {
+      const probeTimeout = probeAgentBridgeConnection("ws://127.0.0.1:19033", {
+        hasPermission: async () => true
+      });
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(4));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await probeTimeout).toEqual({ connected: false });
+      expect(FakeWebSocket.instances[3].readyState).toBe(FakeWebSocket.CLOSED);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("持久连接持有过期凭据收到 auth-required 后标记需配对并停止后台退避重连", async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = createAgentBridge({
+        getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19034" }),
+        hasPermission: async () => true
+      });
+      const connecting = bridge.connect();
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+      const ws = FakeWebSocket.instances[0];
+      ws.open();
+      await vi.waitFor(() => expect(ws.sent).toHaveLength(1));
+      ws.receive(JSON.stringify({ type: "auth-required", reason: "invalid-token", pairingWindowOpen: true }));
+
+      expect(await connecting).toEqual({
+        connected: false,
+        needsPairing: true,
+        pairingWindowOpen: true
+      });
+      expect(bridge.getStatus()).toEqual({
+        connected: false,
+        needsPairing: true,
+        pairingWindowOpen: true
+      });
+      expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pairAgentBridge 透传配对码错误、窗口过期、权限拒绝与超时结果", async () => {
+    expect(await pairAgentBridge("ws://127.0.0.1:19035", "12", { hasPermission: async () => true })).toEqual({
+      connected: false,
+      reason: "invalid-code",
+      error: "请输入 4 位数字配对码"
+    });
+    expect(await pairAgentBridge("ws://127.0.0.1:19035", "1234", { hasPermission: async () => false })).toEqual({
+      connected: false,
+      reason: "permission-denied",
+      error: "尚未授予本地连接权限"
+    });
+    expect(FakeWebSocket.instances).toHaveLength(0);
+
+    const invalidCodePair = pairAgentBridge("ws://127.0.0.1:19035", "1234", {
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    FakeWebSocket.instances[0].open();
+    await vi.waitFor(() => expect(FakeWebSocket.instances[0].sent).toHaveLength(1));
+    FakeWebSocket.instances[0].receive(
+      JSON.stringify({ type: "pair-error", reason: "invalid-code", attemptsLeft: 2 })
+    );
+    expect(await invalidCodePair).toEqual({
+      connected: false,
+      reason: "invalid-code",
+      attemptsLeft: 2,
+      error: "配对码不正确，还剩 2 次机会"
+    });
+    expect(FakeWebSocket.instances[0].readyState).toBe(FakeWebSocket.CLOSED);
+
+    const expiredPair = pairAgentBridge("ws://127.0.0.1:19035", "1234", {
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    FakeWebSocket.instances[1].open();
+    await vi.waitFor(() => expect(FakeWebSocket.instances[1].sent).toHaveLength(1));
+    FakeWebSocket.instances[1].receive(JSON.stringify({ type: "pair-error", reason: "expired" }));
+    expect(await expiredPair).toEqual({
+      connected: false,
+      reason: "expired",
+      error: "配对码已过期，请在客户端或终端重新获取"
+    });
+
+    vi.useFakeTimers();
+    try {
+      const timedOutPair = pairAgentBridge("ws://127.0.0.1:19035", "1234", {
+        hasPermission: async () => true
+      });
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(3));
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(await timedOutPair).toEqual({
+        connected: false,
+        reason: "unreachable",
+        error: "无法连接本地 Bridge，请确认服务已启动"
+      });
+      expect(FakeWebSocket.instances[2].readyState).toBe(FakeWebSocket.CLOSED);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
