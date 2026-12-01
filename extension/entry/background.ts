@@ -165,6 +165,9 @@ const agentBridge = createAgentBridge({
   getConfig: async () => {
     const settings = await getSettingsSnapshot();
     return { enabled: settings.enableAgentBridge === true, url: settings.agentBridgeUrl };
+  },
+  onPaired: async () => {
+    await saveSettingsWithInvalidate({ enableAgentBridge: true });
   }
 });
 

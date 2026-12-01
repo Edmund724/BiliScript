@@ -212,6 +212,10 @@ export function bindAgentBridgeSettings(
           promptPairing(response.pairingWindowOpen === true);
           return;
         }
+        if (response?.ok === true && response.bridgeOutdated === true) {
+          setStatus("检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或更新后重试", true);
+          return;
+        }
         openAgentBridgeInstallDialog(savedUrl);
         return;
       }
@@ -252,6 +256,10 @@ export function bindAgentBridgeSettings(
       }
       if (response?.ok === true && response.needsPairing === true) {
         setAddressStatus("已发现本地 Bridge，请点击「去连接」输入 4 位配对码", false);
+        return;
+      }
+      if (response?.ok === true && response.bridgeOutdated === true) {
+        setAddressStatus("检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或更新后重试", true);
         return;
       }
       setAddressStatus(

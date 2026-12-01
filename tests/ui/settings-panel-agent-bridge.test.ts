@@ -649,6 +649,26 @@ describe("本地 Agent 设置", () => {
     });
   });
 
+  it("连上旧版 Bridge 或 DSH 插件时直接提示重启或更新，不弹安装引导", async () => {
+    const { host } = await mountPanel({
+      "agent-bridge-connect": () => ({ ok: true, connected: false, bridgeOutdated: true }),
+      "agent-bridge-test": () => ({ ok: true, connected: false, bridgeOutdated: true })
+    });
+
+    host.querySelector<HTMLButtonElement>("#agentBridgeConnectBtn")!.click();
+    await waitForFast(() => {
+      expect(host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!.textContent).toContain("旧版 Bridge");
+    });
+    expect(document.querySelector(".agent-bridge-install-dialog")).toBeNull();
+    expect(document.querySelector(".agent-bridge-pair-dialog")).toBeNull();
+
+    host.querySelector<HTMLButtonElement>("#agentBridgeAddressBtn")!.click();
+    host.querySelector<HTMLButtonElement>("#agentBridgeTestBtn")!.click();
+    await waitForFast(() => {
+      expect(host.querySelector<HTMLElement>("#agentBridgeAddressStatus")!.textContent).toContain("旧版 Bridge");
+    });
+  });
+
   it("实时伴看设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
     let granted = false;
     const { host, sent } = await mountPanel({

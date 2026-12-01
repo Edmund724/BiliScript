@@ -145,11 +145,11 @@ export type AgentBridgeStatusResponse =
   | { ok: false; error?: string };
 export type AgentBridgeConnectMessage = { type: "agent-bridge-connect" };
 export type AgentBridgeConnectResponse =
-  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
+  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean; bridgeOutdated?: boolean }
   | { ok: false; error?: string };
 export type AgentBridgeTestMessage = { type: "agent-bridge-test"; url?: unknown };
 export type AgentBridgeTestResponse =
-  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
+  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean; bridgeOutdated?: boolean }
   | { ok: false; error?: string };
 export type AgentBridgePairMessage = { type: "agent-bridge-pair"; code?: string; url?: unknown };
 export type AgentBridgePairResponse =

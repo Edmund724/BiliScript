@@ -62,6 +62,7 @@ export interface AgentBridgeConnectResult {
   connected: boolean;
   needsPairing?: boolean;
   pairingWindowOpen?: boolean;
+  bridgeOutdated?: boolean;
 }
 
 export type AgentBridgePairErrorReason =

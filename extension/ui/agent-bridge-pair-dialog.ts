@@ -72,8 +72,8 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
         />
         <p class="biliscript-set-status agent-bridge-pair-status" role="status" aria-live="polite"></p>
         <div class="agent-bridge-pair-actions">
-          <button type="button" class="biliscript-agent-bridge-secondary" data-agent-pair-action="close">取消</button>
-          <button type="submit" class="biliscript-agent-bridge-primary agent-bridge-pair-submit">确认配对</button>
+          <button type="button" class="confirm-dialog-cancel" data-agent-pair-action="close">取消</button>
+          <button type="submit" class="confirm-dialog-confirm agent-bridge-pair-submit">确认配对</button>
         </div>
       </form>
     </section>`,

@@ -554,15 +554,34 @@
   }
 
   .agent-bridge-pair-status {
-    min-height: 1.4em;
     margin: 0;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.4;
+  }
+
+  .agent-bridge-pair-status:empty {
+    display: none;
   }
 
   .agent-bridge-pair-actions {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
     gap: var(--biliscript-space-sm);
-    margin-top: var(--biliscript-space-xs);
+    margin-top: var(--biliscript-space-sm);
+  }
+
+  .agent-bridge-pair-dialog .confirm-dialog-cancel:disabled,
+  .agent-bridge-pair-dialog .confirm-dialog-confirm:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .agent-bridge-pair-dialog .confirm-dialog-cancel:focus-visible,
+  .agent-bridge-pair-dialog .confirm-dialog-confirm:focus-visible,
+  .agent-bridge-pair-input:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
   }
 
   .biliscript-note-template-textarea {

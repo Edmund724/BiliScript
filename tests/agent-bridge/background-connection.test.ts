@@ -425,21 +425,39 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
       needsPairing: true,
       pairingWindowOpen: true
     });
+
+    const outdatedProbe = bridge.connect();
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    const outdatedWs = FakeWebSocket.instances[1];
+    outdatedWs.open();
+    await vi.waitFor(() => expect(outdatedWs.sent).toHaveLength(1));
+    outdatedWs.close();
+    expect(await outdatedProbe).toEqual({
+      connected: false,
+      bridgeOutdated: true
+    });
   });
 
   it("4 位配对码通过 ECDH 加密交换持久化凭据并立刻建连，伪造 serverProof 时拒绝保存凭据", async () => {
     const serverToken = "c".repeat(64);
     let storedToken: string | null = null;
+    const config = { enabled: false, url: "ws://127.0.0.1:19021" };
+    let bridgeRef: ReturnType<typeof createAgentBridge> | null = null;
     const saveToken = vi.fn(async (token: string) => {
       storedToken = token;
+      void bridgeRef?.sync();
       return token;
     });
     const bridge = createAgentBridge({
-      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19021" }),
+      getConfig: async () => config,
       getToken: async () => storedToken,
       saveToken,
+      onPaired: async () => {
+        config.enabled = true;
+      },
       hasPermission: async () => true
     });
+    bridgeRef = bridge;
 
     const fromHex = (hex: string): Uint8Array => {
       const out = new Uint8Array(hex.length / 2);
