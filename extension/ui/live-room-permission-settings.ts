@@ -82,7 +82,13 @@ export function bindLiveRoomPermissionSettings(
       }
     } catch (error) {
       if (!disposed) {
-        setStatus((error as Error).message || "更新直播间权限失败", true);
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+              ? error.message
+              : "更新直播间权限失败";
+        setStatus(message, true);
       }
     } finally {
       if (!disposed) {

@@ -9,6 +9,16 @@ import type { ModelPickerFetchResult } from "./model-picker.js";
 import type { ProviderEditorKind, ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 
+function readErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export interface PlatformProbeIo {
   readonly preflightOrigin: boolean;
   readonly fetchModels?: (params: {
@@ -113,7 +123,7 @@ export async function saveSession(session: ProviderEditorSession): Promise<void>
       fail: (error) => {
         session.saveInFlight = false;
         session.setBusy(false);
-        session.showStatus(`保存失败：${(error as Error).message || "未知错误"}`, true);
+        session.showStatus(`保存失败：${readErrorMessage(error, "未知错误")}`, true);
       }
     }
   );
@@ -151,7 +161,7 @@ export async function deleteSessionProvider(session: ProviderEditorSession): Pro
       fail: (error) => {
         session.deleteInFlight = false;
         session.setBusy(false);
-        session.showStatus(`删除失败：${(error as Error).message || "未知错误"}`, true);
+        session.showStatus(`删除失败：${readErrorMessage(error, "未知错误")}`, true);
       }
     }
   );
@@ -206,7 +216,8 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   const onFail = (error: unknown): void => {
     session.testInFlight = false;
     session.setBusy(false);
-    session.showStatus(probeIo.formatFailure((error as Error)?.message), true);
+    const errMsg = readErrorMessage(error, "");
+    session.showStatus(probeIo.formatFailure(errMsg || undefined), true);
   };
   if (probeIo.preflightOrigin) {
     await session.runWithOriginPreflight(

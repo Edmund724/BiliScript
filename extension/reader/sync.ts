@@ -1,6 +1,6 @@
 import { state } from "../core/state.js";
 import { activeById, getActiveReaderWindow, isReaderDetached } from "../shared/active-host.js";
-import { requireActiveById } from "../shared/cross-doc.js";
+import { isElementNode, requireActiveById } from "../shared/cross-doc.js";
 import { findActiveSubtitleIndex, findActiveChapterIndex } from "../subtitle/core.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import {
@@ -252,7 +252,10 @@ function scrollReadingSubtitleItemIntoView(node: HTMLElement) {
 
 export function seekReadingTarget(
   seconds: number | string,
-  { resumePlayback = false, scrollBehavior = "auto" as "auto" | "smooth" } = {}
+  {
+    resumePlayback = false,
+    scrollBehavior = "auto"
+  }: { resumePlayback?: boolean; scrollBehavior?: "auto" | "smooth" } = {}
 ) {
   const video = bindReadingViewVideo();
   if (!video) {
@@ -288,7 +291,7 @@ export function markSubtitlePointerDownSelection(hasSelection?: boolean) {
 export function onReadingSubtitleClick(event: MouseEvent) {
   const hadSelection = hadSelectionOnPointerDown;
   hadSelectionOnPointerDown = false;
-  const target = closestSubtitleItem(event.target as Element | null);
+  const target = closestSubtitleItem(isElementNode(event.target) ? event.target : null);
   if (!target) {
     return;
   }

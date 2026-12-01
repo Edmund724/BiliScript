@@ -51,7 +51,9 @@ export function normalizePromptList(value: unknown, maxChars = 0): string[] {
 export function buildQuickPromptExcerpt(body: unknown, maxChars = QUICK_PROMPT_EXCERPT_CHARS): string {
   const items = Array.isArray(body) ? body : [];
   const text = items
-    .map((item) => String((item as { content?: unknown } | null)?.content ?? "").trim())
+    .map((item) =>
+      typeof item === "object" && item !== null && "content" in item ? String(item.content ?? "").trim() : ""
+    )
     .filter(Boolean)
     .join("");
   const budget = Math.floor(Number(maxChars));
@@ -120,7 +122,7 @@ function extractJsonArray(raw: string): unknown[] | null {
   }
   for (const candidate of candidates) {
     try {
-      const value = JSON.parse(candidate);
+      const value: unknown = JSON.parse(candidate);
       if (Array.isArray(value)) {
         return value;
       }

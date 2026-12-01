@@ -31,8 +31,21 @@ export interface ChatLiveStatus {
 }
 
 type LiveStatusAction = "cancel" | "restore" | "retry" | "settings" | "stop";
+type LiveStatusViewState = LiveChatState | "reconnecting";
 
-const ACTIONS: Record<string, LiveStatusAction[]> = {
+const LIVE_STATUS_ACTIONS: Record<LiveStatusAction, true> = {
+  cancel: true,
+  restore: true,
+  retry: true,
+  settings: true,
+  stop: true
+};
+
+function isLiveStatusAction(value: string | undefined): value is LiveStatusAction {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(LIVE_STATUS_ACTIONS, value);
+}
+
+const ACTIONS: Record<LiveStatusViewState, readonly LiveStatusAction[]> = {
   idle: [],
   connecting: ["cancel"],
   connected: ["restore", "stop"],
@@ -59,14 +72,28 @@ export function createChatLiveStatus(deps: ChatLiveStatusDeps): ChatLiveStatus {
   });
 
   root?.querySelectorAll<HTMLButtonElement>("[data-live-status-action]").forEach((button) => {
-    const action = button.dataset.liveStatusAction as LiveStatusAction;
+    const action = button.dataset.liveStatusAction;
+    if (!isLiveStatusAction(action)) return;
     buttons.set(action, button);
     button.addEventListener("click", () => {
-      if (action === "retry") deps.onRetry();
-      else if (action === "stop" || action === "cancel") deps.onStop();
-      else if (action === "restore") deps.onRestore();
-      else if (action === "settings") {
-        deps.onOpenSettings(resolveLiveFailureActions(currentFailureKind, currentError).settingsTarget);
+      switch (action) {
+        case "retry":
+          deps.onRetry();
+          break;
+        case "stop":
+        case "cancel":
+          deps.onStop();
+          break;
+        case "restore":
+          deps.onRestore();
+          break;
+        case "settings":
+          deps.onOpenSettings(resolveLiveFailureActions(currentFailureKind, currentError).settingsTarget);
+          break;
+        default: {
+          const _exhaustive: never = action;
+          void _exhaustive;
+        }
       }
     });
   });

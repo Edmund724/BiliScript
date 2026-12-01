@@ -140,7 +140,13 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
       } catch (error) {
         if (state.generation !== generation) return;
         setBusy(false);
-        setStatus((error as Error).message || "配对失败，请重试", true);
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+              ? error.message
+              : "配对失败，请重试";
+        setStatus(message, true);
         input?.focus();
         input?.select();
       }

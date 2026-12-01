@@ -243,7 +243,8 @@ export function createSubtitleScrollFollowMachine(
     if (
       !result ||
       (typeof result !== "object" && typeof result !== "function") ||
-      typeof (result as PromiseLike<unknown>).then !== "function"
+      !("then" in result) ||
+      typeof result.then !== "function"
     ) {
       return;
     }

@@ -349,7 +349,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       const payload = await resolveAiConversationRef(contextRef, "page");
       response = { ok: true, payload };
     } catch (error: unknown) {
-      response = { ok: false, error: (error as Error)?.message || String(error || "") };
+      response = { ok: false, error: readErrorMessage(error) };
     }
     if (!response.ok || !response.payload) {
       return false;
@@ -748,7 +748,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       contextRef
     ).catch((error: unknown) => ({
       ok: false,
-      error: (error as Error)?.message || String(error || ""),
+      error: readErrorMessage(error),
       ...(isYoutubeCacheEvictedError(error) ? { code: YOUTUBE_CACHE_EVICTED } : {})
     }));
     if (isStaleHydrate()) {
@@ -800,7 +800,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     } catch (error: unknown) {
       return {
         ok: false,
-        error: (error as Error)?.message || String(error || ""),
+        error: readErrorMessage(error),
         ...(isYoutubeCacheEvictedError(error) ? { code: YOUTUBE_CACHE_EVICTED } : {})
       };
     }
@@ -875,12 +875,24 @@ export interface ApplyConversationSyncSignalOptions {
   onCurrentUpdated?: () => void;
 }
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return String(error || "");
+}
+
 function isStorageAreaLike(value: unknown): value is StorageArea {
   return Boolean(
     value &&
       typeof value === "object" &&
-      typeof (value as { get?: unknown }).get === "function" &&
-      typeof (value as { set?: unknown }).set === "function"
+      "get" in value &&
+      typeof value.get === "function" &&
+      "set" in value &&
+      typeof value.set === "function"
   );
 }
 

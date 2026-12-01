@@ -1033,7 +1033,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
     for (const source of sources) {
       const index = chain.sources.length + 1;
-      const marked = opts.paid ? ({ ...source, paid: true } as ChatSearchSource) : source;
+      const marked: ChatSearchSource = opts.paid ? { ...source, paid: true } : source;
       chain.sources.push(marked);
       const row = doc.createElement("button");
       row.type = "button";
@@ -1307,7 +1307,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       return;
     }
 
-    if (kind === "web_search") {
+    if (msg.tool === "web_search" || msg.tool === undefined) {
       const matched = findSearchSubCall(chain, msg.callId);
       if (!matched || matched.subCall.status !== "searching") {
         return;
@@ -1315,20 +1315,19 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const { step, subCall } = matched;
       if (msg.status === "failed" || msg.status === "cancelled") {
         subCall.status = msg.status;
-      } else {
-        const searchMsg = msg as Extract<ChatToolStatusEvent, { status: "done"; tool?: "web_search" }>;
+      } else if (msg.status === "done") {
         subCall.status = "done";
-        subCall.platform = String(searchMsg.platform || "").trim();
+        subCall.platform = String(msg.platform || "").trim();
         subCall.resultCount =
-          typeof searchMsg.resultCount === "number"
-            ? searchMsg.resultCount
-            : Array.isArray(searchMsg.sources)
-              ? searchMsg.sources.length
+          typeof msg.resultCount === "number"
+            ? msg.resultCount
+            : Array.isArray(msg.sources)
+              ? msg.sources.length
               : 0;
-        if (Array.isArray(searchMsg.sources) && (searchMsg.sources.length || searchMsg.paidFallbackNotice)) {
-          appendStepSources(chain, step, searchMsg.sources, {
-            ...(searchMsg.paid !== undefined ? { paid: searchMsg.paid } : {}),
-            ...(searchMsg.paidFallbackNotice !== undefined ? { notice: searchMsg.paidFallbackNotice } : {})
+        if (Array.isArray(msg.sources) && (msg.sources.length || msg.paidFallbackNotice)) {
+          appendStepSources(chain, step, msg.sources, {
+            ...(msg.paid !== undefined ? { paid: msg.paid } : {}),
+            ...(msg.paidFallbackNotice !== undefined ? { notice: msg.paidFallbackNotice } : {})
           });
         }
       }

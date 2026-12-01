@@ -7,6 +7,16 @@ import { openAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
 import { closeAgentBridgePairDialog, openAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";
 import { syncToggleSwitch } from "./toggle-switch.js";
 
+function readErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export interface AgentBridgeSettingsElements {
   enableAgentBridge: HTMLInputElement;
   agentBridgeConnectBtn: HTMLButtonElement;
@@ -183,7 +193,7 @@ export function bindAgentBridgeSettings(
         setStatus("已断开本地 Agent");
       } catch (error) {
         if (disposed) return;
-        setStatus((error as Error).message || "断开失败", true);
+        setStatus(readErrorMessage(error, "断开失败"), true);
       } finally {
         if (!disposed) {
           pending = null;
@@ -295,7 +305,7 @@ export function bindAgentBridgeSettings(
       void refresh();
     } catch (error) {
       if (disposed) return;
-      setAddressStatus((error as Error).message || "保存失败", true);
+      setAddressStatus(readErrorMessage(error, "保存失败"), true);
     } finally {
       if (!disposed) {
         setAddressBusy(false);

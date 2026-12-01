@@ -98,10 +98,11 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
   }
 
   function refresh(): void {
-    if (!isPresent()) {
+    const current = node;
+    if (!current || !current.isConnected) {
       return;
     }
-    renderInto(node!, resolveSuggestionsForCurrentView());
+    renderInto(current, resolveSuggestionsForCurrentView());
   }
 
   function clear(): void {

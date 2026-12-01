@@ -2,6 +2,7 @@ import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { state } from "../core/state.js";
 import { CUSTOM_PANEL_WIDTH_MIN } from "../core/validators.js";
 import { isReaderDetached } from "../shared/active-host.js";
+import { isElementNode } from "../shared/cross-doc.js";
 import { logWarn } from "../shared/logging.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { DisposableContext } from "../shared/typed-event-bus.js";
@@ -196,11 +197,9 @@ export function bindPanelResizeHandle(
     if (event.button !== 0 || session) {
       return;
     }
-    const target = event.target as Element | null;
-    const handle =
-      typeof target?.closest === "function"
-        ? (target.closest(`#${ids.readingResizeHandle}`) as HTMLElement | null)
-        : null;
+    const handle = isElementNode(event.target)
+      ? event.target.closest<HTMLElement>(`#${ids.readingResizeHandle}`)
+      : null;
     if (!handle) {
       return;
     }

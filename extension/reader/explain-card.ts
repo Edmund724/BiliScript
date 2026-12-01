@@ -1,6 +1,6 @@
 import { state } from "../core/state.js";
 import { activeById } from "../shared/active-host.js";
-import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
@@ -108,7 +108,11 @@ function ensureCardShell(root: HTMLElement): HTMLElement {
       <div class="biliscript-reading-explain-card-content"></div>
     </section>
   `;
-  return root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog")!;
+  const dialog = root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog");
+  if (!dialog) {
+    throw new Error("Missing explain card dialog");
+  }
+  return dialog;
 }
 
 function renderCard(): void {
@@ -442,7 +446,9 @@ export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): vo
 }
 
 export function onReaderExplainCardClick(event: MouseEvent): void {
-  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-explain-card-action]");
+  const target = isElementNode(event.target)
+    ? event.target.closest<HTMLElement>("[data-explain-card-action]")
+    : null;
   if (!target) {
     return;
   }

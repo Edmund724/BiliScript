@@ -573,7 +573,7 @@ export function createSearchableOptionList(config: SearchableOptionListConfig): 
       active !== config.dropdown &&
       config.dropdown.contains(active) &&
       !active.classList.contains("custom-select-option") &&
-      !config.getOptions().includes(active as HTMLLIElement);
+      !config.getOptions().some((opt) => opt === active);
 
     if (e.key === "Escape") {
       if (isNested) return;
@@ -740,6 +740,8 @@ export function initCustomSelect(
   wrapperClass = "custom-select-wrapper",
   options: CustomSelectOptions = {}
 ): void {
+  const parent = select.parentElement;
+  if (!parent) return;
   if (select.dataset.customSelectInitialized === "1") return;
   select.dataset.customSelectInitialized = "1";
 
@@ -820,7 +822,7 @@ export function initCustomSelect(
     }
   };
 
-  select.parentElement!.insertBefore(wrapper, select);
+  parent.insertBefore(wrapper, select);
   wrapper.appendChild(select);
   select.style.display = "none";
   wrapper.appendChild(trigger);
@@ -1025,7 +1027,7 @@ export function initCustomSelect(
 
   dropdown.addEventListener("click", (e) => {
     if (trigger.disabled) return;
-    const option = (e.target as HTMLElement).closest<HTMLElement>(".custom-select-option");
+    const option = isElementNode(e.target) ? e.target.closest<HTMLElement>(".custom-select-option") : null;
     if (!option) return;
     e.stopPropagation();
     chooseOption(option);

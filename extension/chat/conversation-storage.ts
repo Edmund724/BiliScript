@@ -124,12 +124,13 @@ export function isPersistedImageRef(value: unknown): value is PersistedImageRef 
   if (!value || typeof value !== "object") {
     return false;
   }
-  const part = value as { mime?: unknown; idbRef?: unknown };
   return (
-    typeof part.mime === "string" &&
-    Boolean(part.mime.trim()) &&
-    typeof part.idbRef === "string" &&
-    Boolean(part.idbRef.trim())
+    "mime" in value &&
+    typeof value.mime === "string" &&
+    Boolean(value.mime.trim()) &&
+    "idbRef" in value &&
+    typeof value.idbRef === "string" &&
+    Boolean(value.idbRef.trim())
   );
 }
 
@@ -137,12 +138,13 @@ export function isInlineImagePart(value: unknown): value is ImagePart {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const part = value as { mime?: unknown; data?: unknown };
   return (
-    typeof part.mime === "string" &&
-    Boolean(part.mime.trim()) &&
-    typeof part.data === "string" &&
-    Boolean(part.data)
+    "mime" in value &&
+    typeof value.mime === "string" &&
+    Boolean(value.mime.trim()) &&
+    "data" in value &&
+    typeof value.data === "string" &&
+    Boolean(value.data)
   );
 }
 
@@ -245,12 +247,12 @@ async function hydrateRawConversations(
     if (!item || typeof item !== "object" || isLiveTextToolHistoryEntry(item)) {
       continue;
     }
-    const messages = (item as { messages?: unknown }).messages;
+    const messages = "messages" in item ? item.messages : undefined;
     if (!Array.isArray(messages)) {
       continue;
     }
     for (const msg of messages) {
-      const images = (msg as { images?: unknown } | null)?.images;
+      const images = typeof msg === "object" && msg !== null && "images" in msg ? msg.images : undefined;
       if (!Array.isArray(images)) {
         continue;
       }
@@ -322,22 +324,22 @@ async function hydrateRawConversations(
     if (!item || typeof item !== "object" || isLiveTextToolHistoryEntry(item)) {
       return item;
     }
-    const obj = item as { messages?: unknown; [key: string]: unknown };
-    if (!Array.isArray(obj.messages)) {
+    const rawMessages = "messages" in item ? item.messages : undefined;
+    if (!Array.isArray(rawMessages)) {
       return item;
     }
     let convChanged = false;
-    const nextMessages = obj.messages.map((msg) => {
+    const nextMessages = rawMessages.map((msg) => {
       if (!msg || typeof msg !== "object") {
         return msg;
       }
-      const msgObj = msg as { images?: unknown; [key: string]: unknown };
-      if (!Array.isArray(msgObj.images)) {
+      const rawImages = "images" in msg ? msg.images : undefined;
+      if (!Array.isArray(rawImages)) {
         return msg;
       }
       let msgHasRef = false;
       const hydratedImages: ImagePart[] = [];
-      for (const entry of msgObj.images) {
+      for (const entry of rawImages) {
         if (isPersistedImageRef(entry)) {
           msgHasRef = true;
           const refId = entry.idbRef.trim();
@@ -356,7 +358,7 @@ async function hydrateRawConversations(
         return msg;
       }
       convChanged = true;
-      const nextMsg = { ...msgObj };
+      const nextMsg: Record<string, unknown> = { ...msg };
       if (hydratedImages.length > 0) {
         nextMsg.images = hydratedImages;
       } else {
@@ -364,7 +366,7 @@ async function hydrateRawConversations(
       }
       return nextMsg;
     });
-    return convChanged ? { ...obj, messages: nextMessages } : item;
+    return convChanged ? { ...item, messages: nextMessages } : item;
   });
 
   return {
@@ -572,7 +574,7 @@ async function migrateLegacyLocalHistoryIfNeeded(
   if (!storage?.get) {
     return;
   }
-  const data = await storage.get([HISTORY_STORAGE_KEY]).catch(() => ({} as Record<string, unknown>));
+  const data = await storage.get([HISTORY_STORAGE_KEY]).catch((): Record<string, unknown> => ({}));
   const rawLegacy = data?.[HISTORY_STORAGE_KEY];
   if (!Array.isArray(rawLegacy) || rawLegacy.length === 0) {
     return;

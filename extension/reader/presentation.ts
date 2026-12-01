@@ -12,8 +12,7 @@ import {
   normalizeChatLineHeight,
   normalizeChatParagraphSpacing,
   normalizeChatInputGlow,
-  normalizeReduceTransparency,
-  type ReaderThemeMode
+  normalizeReduceTransparency
 } from "../core/validators.js";
 import {
   applyPrePaintReaderTheme,
@@ -40,7 +39,7 @@ export function hydrateReaderStateFromSettings(settings: Partial<Settings> = sta
 }
 
 export function syncReaderExternalTheme(): boolean {
-  const mode = (state.reader.readingThemeMode || "bilibili") as ReaderThemeMode;
+  const mode = state.reader.readingThemeMode || "bilibili";
   if (mode !== "bilibili" && mode !== "system") {
     return false;
   }

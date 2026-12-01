@@ -1,4 +1,4 @@
-import { buildContextKey, type AiContext } from "../ai/conversation.js";
+import { buildContextKey } from "../ai/conversation.js";
 import {
   applyContextSnapshot,
   applyLiveContextSnapshot,
@@ -38,13 +38,27 @@ export interface ContextLoad {
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
 }
 
+function readErrorMessage(error: unknown): string | undefined {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return undefined;
+}
+
+function isUnchangedPayload(payload: unknown): payload is { unchanged: true } {
+  return typeof payload === "object" && payload !== null && "unchanged" in payload && payload.unchanged === true;
+}
+
 export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
   async function loadContextState({ forceRefresh = false, silent = false, preserveInput = false }: LoadContextStateOptions = {}): Promise<boolean> {
     const hasPinnedConversation = isPinnedContextStrict(chatSessionState.currentConversationMeta);
     const isLiveActive = Boolean(deps.isLiveActive?.());
     const outcome = await deps
       .fetchContext({ forceRefresh, ifSignature: String(chatSessionState.liveContextData?.signature || "") })
-      .catch((error: unknown) => ({ kind: "error", error: (error as Error)?.message }) as ContextFetchOutcome);
+      .catch((error: unknown): ContextFetchOutcome => ({ kind: "error", error: readErrorMessage(error) }));
 
     if (outcome.kind === "no-tab") {
       resetLiveContext();
@@ -59,10 +73,6 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
 
     noteLiveTabUrl(outcome.tabUrl || "");
 
-    if (outcome.kind === "payload" && (outcome.payload as { unchanged?: unknown } | null)?.unchanged === true) {
-      return true;
-    }
-
     if (outcome.kind !== "payload" || !outcome.payload) {
       const rawError = outcome.kind === "error" ? outcome.error : undefined;
       const message = typeof rawError === "string" && rawError ? rawError : CONTEXT_READ_FAILED_MESSAGE;
@@ -76,7 +86,12 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
       return false;
     }
 
-    const payload = outcome.payload as ChatSessionContextSnapshot;
+    const rawPayload = outcome.payload;
+    if (isUnchangedPayload(rawPayload)) {
+      return true;
+    }
+
+    const payload: ChatSessionContextSnapshot = rawPayload;
     applyLiveContextSnapshot(payload);
 
     if (hasPinnedConversation && !isLiveActive) {
@@ -91,7 +106,7 @@ export function createContextLoad(deps: CreateContextLoadDeps): ContextLoad {
 
     if (isLiveActive) {
       const oldKey = chatSessionState.currentContextKey;
-      const nextKey = buildContextKey(payload as AiContext);
+      const nextKey = buildContextKey(payload);
       const isVideoSwitch = Boolean(oldKey && nextKey && nextKey !== oldKey);
 
       if (isVideoSwitch) {

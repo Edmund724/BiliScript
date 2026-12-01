@@ -6,7 +6,7 @@ export const READER_ACTIVE_TAB_KEY = "readerActiveScriptTab";
 const READER_SCRIPT_TABS: readonly ReaderScriptTab[] = ["subtitle", "overview", "chat"];
 
 export function isReaderScriptTab(value: unknown): value is ReaderScriptTab {
-  return READER_SCRIPT_TABS.indexOf(value as ReaderScriptTab) !== -1;
+  return typeof value === "string" && READER_SCRIPT_TABS.some((tab) => tab === value);
 }
 
 export function normalizeReaderScriptTab(value: unknown): ReaderScriptTab {
@@ -27,8 +27,12 @@ export async function loadReaderScriptTab(): Promise<ReaderScriptTab> {
     return "subtitle";
   }
   try {
-    const stored = (await area.get(READER_ACTIVE_TAB_KEY)) as Record<string, unknown> | undefined;
-    return normalizeReaderScriptTab(stored?.[READER_ACTIVE_TAB_KEY]);
+    const stored: unknown = await area.get(READER_ACTIVE_TAB_KEY);
+    const raw =
+      typeof stored === "object" && stored !== null && READER_ACTIVE_TAB_KEY in stored
+        ? stored[READER_ACTIVE_TAB_KEY]
+        : undefined;
+    return normalizeReaderScriptTab(raw);
   } catch (error) {
     logWarn("[BILISCRIPT] reader active tab load failed", error);
     return "subtitle";

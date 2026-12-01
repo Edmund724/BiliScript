@@ -435,7 +435,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
         }
         if (isNoSubtitleEmpty(readiness)) {
           noSubtitleBlocked = true;
-          showNoSubtitleNotice(chatSessionState.contextData?.noSubtitleReason as NoSubtitleReason);
+          showNoSubtitleNotice(chatSessionState.contextData?.noSubtitleReason);
           return;
         }
         if (isSubtitleFetchFailed(readiness)) {
@@ -533,7 +533,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     });
     if (isNoSubtitleEmpty(finalReadiness)) {
       noSubtitleBlocked = true;
-      showNoSubtitleNotice(chatSessionState.contextData.noSubtitleReason as NoSubtitleReason);
+      showNoSubtitleNotice(chatSessionState.contextData.noSubtitleReason);
       return { pass: false, kind: "no-subtitle" };
     }
     if (isSubtitleFetchFailed(finalReadiness)) {

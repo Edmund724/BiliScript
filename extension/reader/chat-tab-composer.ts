@@ -53,8 +53,13 @@ export interface ReaderChatComposer {
 }
 
 export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderChatComposer {
-  const input = deps.els?.input ?? deps.input!;
-  const sendBtn = deps.els?.sendBtn ?? deps.sendBtn!;
+  const rawInput = deps.els?.input ?? deps.input;
+  const rawSendBtn = deps.els?.sendBtn ?? deps.sendBtn;
+  if (!rawInput || !rawSendBtn) {
+    throw new Error("Missing chat composer controls");
+  }
+  const input: HTMLTextAreaElement = rawInput;
+  const sendBtn: HTMLButtonElement = rawSendBtn;
   const { chatRuntime, onPasteImage } = deps;
   const inputCard = input.closest(".chat-input-card");
   const waitCard = inputCard?.querySelector<HTMLElement>(".chat-subtitle-wait") ?? null;

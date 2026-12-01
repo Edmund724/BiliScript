@@ -1,5 +1,6 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { activeById } from "../shared/active-host.js";
+import { isElementNode } from "../shared/cross-doc.js";
 import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
@@ -198,7 +199,7 @@ function runLinkedCredentialAction(session: ProviderEditorSession): void {
     finish();
     return;
   }
-  if (result && typeof (result as Promise<void>).then === "function") {
+  if (result && (typeof result === "object" || typeof result === "function") && "then" in result && typeof result.then === "function") {
     void Promise.resolve(result).then(
       () => {
         finish();
@@ -220,7 +221,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
 
   session.host.addEventListener("click", (event) => {
     event.stopPropagation();
-    const target = event.target as HTMLElement;
+    if (!isElementNode(event.target)) return;
+    const target = event.target;
     const action = target.closest<HTMLElement>("[data-provider-editor-action]")?.dataset.providerEditorAction;
     if (action === "close") session.requestClose(false);
     else if (action === "save") {
@@ -373,7 +375,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
   }
 
   dialog.querySelector<HTMLElement>(".provider-editor-model-list")?.addEventListener("input", (event) => {
-    const target = event.target as HTMLElement;
+    if (!isElementNode(event.target)) return;
+    const target = event.target;
     if (!target.classList.contains("provider-editor-model-id")) return;
     const list = target.closest<HTMLElement>(".provider-editor-model-list");
     if (!list) return;

@@ -89,6 +89,14 @@ function pickPageIndexFromOid(pages: PageItem[], oid: string | number, options: 
   return 0;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
+}
+
 function readCurrentPageFromPageState(pages: PageItem[], fallbackCid: string | number = "", options: PageContextOptions = {}) {
   const safePages = Array.isArray(pages) ? pages : [];
   const { ctx = {} } = options;
@@ -103,19 +111,20 @@ function readCurrentPageFromPageState(pages: PageItem[], fallbackCid: string | n
   }
 
   const globalWin = typeof window !== "undefined" ? window : undefined;
-  const rootState = (readCrossOriginSafely(
-    () => ctx.__INITIAL_STATE__ || globalWin?.__INITIAL_STATE__
-  ) || {}) as Record<string, unknown>;
-  const playerState = readCrossOriginSafely(
-    () =>
-      rootState?.player ||
-      ctx.__PLAYER_STATE__ ||
-      ctx.__BILI_PLAYER__ ||
-      globalWin?.__PLAYER_STATE__ ||
-      globalWin?.__BILI_PLAYER__
-  ) as Record<string, unknown> | undefined;
+  const rootState =
+    asRecord(readCrossOriginSafely(() => ctx.__INITIAL_STATE__ || globalWin?.__INITIAL_STATE__)) ?? {};
+  const playerState = asRecord(
+    readCrossOriginSafely(
+      () =>
+        rootState.player ||
+        ctx.__PLAYER_STATE__ ||
+        ctx.__BILI_PLAYER__ ||
+        globalWin?.__PLAYER_STATE__ ||
+        globalWin?.__BILI_PLAYER__
+    )
+  );
   if (playerState) {
-    const playerData = playerState.data as Record<string, unknown> | undefined;
+    const playerData = asRecord(playerState.data);
     const candidates = [
       playerState.page,
       playerState.pageIndex,
@@ -131,9 +140,9 @@ function readCurrentPageFromPageState(pages: PageItem[], fallbackCid: string | n
     }
   }
 
-  const videoData = (rootState?.videoData || rootState?.playletInfo) as Record<string, unknown> | undefined;
+  const videoData = asRecord(rootState.videoData || rootState.playletInfo);
   if (videoData) {
-    const videoInnerData = videoData.data as Record<string, unknown> | undefined;
+    const videoInnerData = asRecord(videoData.data);
     const pageFromVideoData = Number(
       videoData.page || videoData.pageIndex || videoData.currentPage || videoInnerData?.page || "0"
     );

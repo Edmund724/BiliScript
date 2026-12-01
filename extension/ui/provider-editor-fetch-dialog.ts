@@ -1,4 +1,4 @@
-import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
@@ -106,7 +106,13 @@ export class FetchModelsController {
         },
         fail: (error) => {
           this.inFlight = false;
-          this.renderError((error as Error | undefined)?.message || "拉取失败");
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+                ? error.message
+                : "拉取失败";
+          this.renderError(message);
         }
       }
     );
@@ -228,8 +234,8 @@ export class FetchModelsController {
 
   private wireSubviewEvents(subview: HTMLElement): void {
     const searchInput = subview.querySelector<HTMLInputElement>(".provider-editor-fetch-search");
-    searchInput?.addEventListener("input", (event) => {
-      this.renderItems(String((event.target as HTMLInputElement).value || ""));
+    searchInput?.addEventListener("input", () => {
+      this.renderItems(String(searchInput.value || ""));
     });
     searchInput?.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -255,10 +261,12 @@ export class FetchModelsController {
 
     const list = subview.querySelector<HTMLElement>(".provider-editor-fetch-list");
     list?.addEventListener("keydown", (event) => {
-      const target = event.target as HTMLElement;
-      if (!target.classList.contains("provider-editor-fetch-check")) return;
+      if (!isTagElement(event.target, "input") || !event.target.classList.contains("provider-editor-fetch-check")) {
+        return;
+      }
+      const target = event.target;
       const checks = Array.from(list.querySelectorAll<HTMLInputElement>(".provider-editor-fetch-check"));
-      const index = checks.indexOf(target as HTMLInputElement);
+      const index = checks.indexOf(target);
       if (index < 0) return;
       if (event.key === "ArrowDown") {
         const next = checks[index + 1];
@@ -274,18 +282,18 @@ export class FetchModelsController {
           checks[index - 1]?.focus({ preventScroll: true });
         }
       } else if (event.key === "Enter") {
-        const check = target as HTMLInputElement;
-        if (!check.disabled) {
+        if (!target.disabled) {
           event.preventDefault();
-          check.checked = !check.checked;
-          this.setSelected(check.value, check.checked);
+          target.checked = !target.checked;
+          this.setSelected(target.value, target.checked);
           this.syncSelectionState();
         }
       }
     });
 
     subview.addEventListener("click", (event) => {
-      const target = event.target as HTMLElement;
+      if (!isElementNode(event.target)) return;
+      const target = event.target;
       const all = target.closest<HTMLInputElement>(".provider-editor-fetch-all");
       if (all) {
         this.getDialog()

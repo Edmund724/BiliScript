@@ -325,7 +325,7 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
       } else {
         const resolveHost = () =>
           deps.tooltipContainer ||
-          (button.closest(".chat-messages") as HTMLElement | null) ||
+          button.closest<HTMLElement>(".chat-messages") ||
           getActiveReaderDocument().body;
         const triggerShow = () => {
           const preview = deps.getSubtitlePreview?.(seconds);
@@ -346,7 +346,7 @@ export function linkifyAssistantTimestamps(root: Node | null | undefined, deps: 
         if (deps.getSubtitlePreview) {
           const host =
             deps.tooltipContainer ||
-            (button.closest(".chat-messages") as HTMLElement | null) ||
+            button.closest<HTMLElement>(".chat-messages") ||
             getActiveReaderDocument().body;
           hideTimestampTooltip(host, true);
         }
@@ -391,6 +391,12 @@ async function jumpToAssistantTimestamp(
       throw new Error("视频时间跳转失败");
     }
   } catch (error) {
-    deps.notice?.(`时间跳转失败：${(error as Error)?.message || error}`, 2600);
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+          ? error.message
+          : String(error);
+    deps.notice?.(`时间跳转失败：${message}`, 2600);
   }
 }

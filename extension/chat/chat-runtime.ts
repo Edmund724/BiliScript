@@ -49,6 +49,16 @@ export type SendVerdict = "accepted" | "blocked" | "ignored";
 
 export type { ChatTurnKind, ChatTranscriptMode };
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return String(error);
+}
+
 export const TURN_SETTLE_FALLBACK_MS = 4000;
 
 export interface SendTurnOptions {
@@ -443,7 +453,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               port.postMessage({
                 action: "video-frame-result",
                 requestId: msg.requestId,
-                error: String((error as Error)?.message || error)
+                error: readErrorMessage(error)
               });
             } catch {}
           } finally {
@@ -992,7 +1002,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       logError("[chat-runtime] runAcceptance 失败：", err);
       const streamTurn = activeTurn;
       if (streamTurn) {
-        showAssistantError(streamTurn, (err as Error)?.message || String(err));
+        showAssistantError(streamTurn, readErrorMessage(err));
       } else {
         resetStreamState();
         setStreamingUiState(false);

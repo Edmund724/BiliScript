@@ -49,15 +49,18 @@ function salvageTopLevelObjects(content: string): string[] {
   return objects;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function normalizeSourceEntry(entry: unknown): ChatSearchSource | null {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+  if (!isPlainRecord(entry)) {
     return null;
   }
-  const record = entry as { title?: unknown; url?: unknown; snippet?: unknown };
   return {
-    title: String(record.title ?? ""),
-    url: String(record.url ?? ""),
-    snippet: String(record.snippet ?? "")
+    title: String(entry.title ?? ""),
+    url: String(entry.url ?? ""),
+    snippet: String(entry.snippet ?? "")
   };
 }
 
@@ -67,7 +70,7 @@ export function parseToolSourceArray(content: unknown): ChatSearchSource[] {
     return [];
   }
   try {
-    const parsed = JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
     if (!Array.isArray(parsed)) {
       return [];
     }
@@ -77,7 +80,8 @@ export function parseToolSourceArray(content: unknown): ChatSearchSource[] {
   return salvageTopLevelObjects(text)
     .map((objectText) => {
       try {
-        return normalizeSourceEntry(JSON.parse(objectText));
+        const parsedObj: unknown = JSON.parse(objectText);
+        return normalizeSourceEntry(parsedObj);
       } catch {
         return null;
       }
@@ -87,9 +91,9 @@ export function parseToolSourceArray(content: unknown): ChatSearchSource[] {
 
 function parseJsonObject(argumentsText: unknown): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(String(argumentsText || "{}"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(String(argumentsText || "{}"));
+    if (isPlainRecord(parsed)) {
+      return parsed;
     }
   } catch {
   }

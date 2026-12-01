@@ -45,6 +45,61 @@ export interface ChatSpeechController {
   stop(): void;
 }
 
+function isChatSpeechVoice(value: unknown): value is ChatSpeechVoice {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const hasValidName = !("voiceName" in value) || value.voiceName === undefined || typeof value.voiceName === "string";
+  const hasValidLang = !("lang" in value) || value.lang === undefined || typeof value.lang === "string";
+  const hasValidRemote = !("remote" in value) || value.remote === undefined || typeof value.remote === "boolean";
+  return hasValidName && hasValidLang && hasValidRemote;
+}
+
+function parseChatSpeechEvent(value: unknown): ChatSpeechEvent | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const type = "type" in value ? value.type : undefined;
+  if (typeof type !== "string") {
+    return null;
+  }
+  const errorMessage = "errorMessage" in value && typeof value.errorMessage === "string" ? value.errorMessage : undefined;
+  return errorMessage !== undefined ? { type, errorMessage } : { type };
+}
+
+function parseChatSpeechPortMessage(value: unknown): ChatSpeechPortMessage | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const type = "type" in value ? value.type : undefined;
+  const requestId = "requestId" in value ? value.requestId : undefined;
+  if (typeof requestId !== "number") {
+    return null;
+  }
+  if (type === "voices") {
+    const voices = "voices" in value && Array.isArray(value.voices) ? value.voices.filter(isChatSpeechVoice) : null;
+    if (!voices) {
+      return null;
+    }
+    return { type: "voices", requestId, voices };
+  }
+  if (type === "error") {
+    const message = "message" in value && typeof value.message === "string" ? value.message : undefined;
+    if (message === undefined) {
+      return null;
+    }
+    return { type: "error", requestId, message };
+  }
+  if (type === "event") {
+    const event = "event" in value ? parseChatSpeechEvent(value.event) : null;
+    if (!event) {
+      return null;
+    }
+    return { type: "event", requestId, event };
+  }
+  return null;
+}
+
 function createChromeSpeechEngine(): ChatSpeechEngine {
   let port: chrome.runtime.Port | null = null;
   let nextRequestId = 1;
@@ -104,30 +159,42 @@ function createChromeSpeechEngine(): ChatSpeechEngine {
     const connected = chrome.runtime.connect({ name: CHAT_SPEECH_PORT_NAME });
     port = connected;
     connected.onMessage.addListener((value: unknown) => {
-      const message = value as ChatSpeechPortMessage;
-      if (message.type === "voices") {
-        const pending = voiceRequests.get(message.requestId);
-        voiceRequests.delete(message.requestId);
-        pending?.resolve(message.voices);
+      const message = parseChatSpeechPortMessage(value);
+      if (!message) {
         return;
       }
-      if (message.type === "error") {
-        const pending = voiceRequests.get(message.requestId);
-        if (pending) {
+      switch (message.type) {
+        case "voices": {
+          const pending = voiceRequests.get(message.requestId);
           voiceRequests.delete(message.requestId);
-          pending.reject(new Error(message.message));
+          pending?.resolve(message.voices);
           return;
         }
-        const listener = eventListeners.get(message.requestId);
-        eventListeners.delete(message.requestId);
-        listener?.({ type: "error", errorMessage: message.message });
-        return;
+        case "error": {
+          const pending = voiceRequests.get(message.requestId);
+          if (pending) {
+            voiceRequests.delete(message.requestId);
+            pending.reject(new Error(message.message));
+            return;
+          }
+          const listener = eventListeners.get(message.requestId);
+          eventListeners.delete(message.requestId);
+          listener?.({ type: "error", errorMessage: message.message });
+          return;
+        }
+        case "event": {
+          const listener = eventListeners.get(message.requestId);
+          if (["end", "error", "interrupted", "cancelled"].includes(message.event.type)) {
+            eventListeners.delete(message.requestId);
+          }
+          listener?.(message.event);
+          return;
+        }
+        default: {
+          const _exhaustive: never = message;
+          void _exhaustive;
+        }
       }
-      const listener = eventListeners.get(message.requestId);
-      if (["end", "error", "interrupted", "cancelled"].includes(message.event.type)) {
-        eventListeners.delete(message.requestId);
-      }
-      listener?.(message.event);
     });
     connected.onDisconnect.addListener(() => {
       const reason = consumeRuntimeLastError() || "Speech port disconnected";
@@ -196,7 +263,10 @@ interface WebSpeechTurnAdapter {
 }
 
 function normalizeWebSpeechErrorEvent(event: unknown): ChatSpeechEvent {
-  const code = String((event as { error?: string })?.error || "");
+  const code =
+    typeof event === "object" && event !== null && "error" in event
+      ? String(event.error || "")
+      : "";
   if (code === "interrupted") {
     return { type: "interrupted" };
   }

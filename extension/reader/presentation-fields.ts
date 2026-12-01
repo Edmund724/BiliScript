@@ -150,11 +150,14 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
 export type AttrFlag = "clearOnClose" | "clearOnGuard" | "watchedByGuard";
 export type AttrTarget = "html" | "body" | "readingView";
 
+const ATTR_TARGETS: readonly AttrTarget[] = ["html", "body", "readingView"];
+
 export function collectAttrsByTarget(flag?: AttrFlag): Record<AttrTarget, string[]> {
   const result: Record<AttrTarget, string[]> = { html: [], body: [], readingView: [] };
   for (const field of READER_PRESENTATION_FIELDS) {
-    for (const target of ["html", "body", "readingView"] as AttrTarget[]) {
-      if (!field.targets[target]) {
+    for (const target of ATTR_TARGETS) {
+      const attr = field.targets[target];
+      if (!attr) {
         continue;
       }
       if (flag) {
@@ -165,7 +168,7 @@ export function collectAttrsByTarget(flag?: AttrFlag): Record<AttrTarget, string
           continue;
         }
       }
-      result[target].push(field.targets[target]!);
+      result[target].push(attr);
     }
   }
   return result;

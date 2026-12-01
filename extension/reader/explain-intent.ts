@@ -1,4 +1,5 @@
 import { formatClock } from "../shared/clock-text.js";
+import { isElementNode } from "../shared/cross-doc.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
 
 const ACTIVE_TURN_INTENT_NOTICE = "当前对话正在生成，待本轮结束后可继续追问或发送。";
@@ -161,8 +162,9 @@ export function createExplainIntentController({
   }
 
   card?.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement | null;
-    const actionBtn = target?.closest<HTMLElement>("[data-chat-intent-action]");
+    const actionBtn = isElementNode(event.target)
+      ? event.target.closest<HTMLElement>("[data-chat-intent-action]")
+      : null;
     if (!actionBtn) {
       return;
     }

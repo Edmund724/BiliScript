@@ -83,9 +83,9 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     return state;
   }
 
-  function ensureContainers(node: HTMLDivElement, state: TokenStreamState): void {
+  function ensureContainers(node: HTMLDivElement, state: TokenStreamState): MarkdownStreamSession {
     if (state.stableEl && state.tailEl && state.session) {
-      return;
+      return state.session;
     }
     const doc = resolveNodeDocument(node);
     const stableEl = doc.createElement("div");
@@ -96,10 +96,12 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
     node.appendChild(tailEl);
     state.stableEl = stableEl;
     state.tailEl = tailEl;
-    state.session = createMarkdownStreamSession(stableEl, tailEl, {
+    const session = createMarkdownStreamSession(stableEl, tailEl, {
       ...CHAT_MARKDOWN_OPTIONS,
       renderMarkdown: renderMarkdownStripped
     });
+    state.session = session;
+    return session;
   }
 
   function getRaw(node: HTMLElement): string {
@@ -137,14 +139,14 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
       delta = state.pending.join("");
     }
     let deadline = performance.now() + STREAM_FRAME_BUDGET_MS;
-    ensureContainers(node, state);
+    const session = ensureContainers(node, state);
     deps.onBodyStart(node);
     if (deps.isSmoothStream()) {
       state.charQueue = state.charQueue.slice(smoothStep);
     } else {
       state.pending.length = 0;
     }
-    const sessionRes = state.session!.flush(delta, {
+    const sessionRes = session.flush(delta, {
       cursor: state.cursor,
       shouldYield: () => performance.now() >= deadline,
       yieldToMain: async () => {
@@ -220,8 +222,8 @@ export function createTokenStreamController(deps: TokenStreamDeps): TokenStreamC
   function flushSyncInitial(node: HTMLDivElement, initialRaw: string): void {
     const state = getState(node);
     state.cursor = createStreamCursor(resolveNodeDocument(node));
-    ensureContainers(node, state);
-    state.session!.flush(initialRaw, { cursor: state.cursor });
+    const session = ensureContainers(node, state);
+    session.flush(initialRaw, { cursor: state.cursor });
   }
 
   function resetStreamPreservingCursor(node: HTMLElement): void {

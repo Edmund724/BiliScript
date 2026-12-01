@@ -164,7 +164,8 @@ function assertExactCoverage(
   if (missing.length > 0) {
     throw new Error(`[BILISCRIPT] ${kind}缺少方法：${missing.join(", ")}`);
   }
-  const unknown = Object.keys(impls).filter((name) => !expected.includes(name as ReaderSeamMethod));
+  const expectedSet = new Set<string>(expected);
+  const unknown = Object.keys(impls).filter((name) => !expectedSet.has(name));
   if (unknown.length > 0) {
     throw new Error(`[BILISCRIPT] ${kind}含未知方法：${unknown.join(", ")}（方法集见 READER_SEAM_METHODS）`);
   }

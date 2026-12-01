@@ -1,4 +1,6 @@
 import {
+  isHtmlElement,
+  isTagElement,
   resolveNodeDocument,
   resolveNodeWindow,
   writeActiveClipboardText,
@@ -617,10 +619,13 @@ export function createThinkStripCursor(): ThinkStripCursor {
           }
         }
         if (openIdx >= 0) {
-          openTag = q.slice(openIdx).match(/^<think\b[^>]*>/i)![0];
-          const afterTag = q.slice(openIdx + openTag.length);
-          const bp = afterTag.match(PARTIAL_THINK_TAG);
-          blockTail = bp ? bp[0] : "";
+          const openMatch = q.slice(openIdx).match(/^<think\b[^>]*>/i);
+          if (openMatch) {
+            openTag = openMatch[0];
+            const afterTag = q.slice(openIdx + openTag.length);
+            const bp = afterTag.match(PARTIAL_THINK_TAG);
+            blockTail = bp ? bp[0] : "";
+          }
         }
 
         const pieces = resolved.split("\n");
@@ -855,8 +860,8 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
           if (!last) {
             return null;
           }
-          if (last.tagName === "TABLE") {
-            return last as HTMLTableElement;
+          if (isTagElement(last, "table")) {
+            return last;
           }
           if (last.classList.contains(TABLE_SHELL_CLASS)) {
             return last.querySelector("table");
@@ -882,7 +887,7 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
           }
 
           container.appendChild(child);
-          activeTable = child as HTMLTableElement;
+          activeTable = isTagElement(child, "table") ? child : null;
           activeList = null;
           activeListType = "";
           newNodes.push(child);
@@ -928,10 +933,10 @@ export function createMarkdownCommitCursor(): MarkdownCommitCursor {
           const existingList =
             activeList && activeList.parentElement === container && activeListType === type && activeListTaskFlavor === taskFlavor
               ? activeList
-              : (container.lastElementChild &&
+              : (isHtmlElement(container.lastElementChild) &&
                  container.lastElementChild.tagName.toUpperCase() === tag &&
                  (type !== "ul" || container.lastElementChild.classList.contains("contains-task-list") === taskFlavor)
-                  ? (container.lastElementChild as HTMLElement)
+                  ? container.lastElementChild
                   : null);
 
           if (existingList) {

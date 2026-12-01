@@ -16,6 +16,7 @@ import {
   normalizeVideoCacheMaxMb,
   normalizeWebSearchMaxToolCalls
 } from "../../core/validators.js";
+import { isTagElement } from "../../shared/cross-doc.js";
 import { formatCacheLimitMb } from "./data-retention-settings.js";
 import {
   CHAT_DISPLAY_SLIDER_SPECS,
@@ -90,10 +91,9 @@ function resolveSelectedModelLabel(selectEl: HTMLSelectElement): string {
   if (!rawValue) return "";
   const selectedOption = selectEl.options[selectEl.selectedIndex];
   const parent = selectedOption?.parentElement;
-  const providerLabel =
-    parent && parent.tagName.toUpperCase() === "OPTGROUP"
-      ? String((parent as HTMLOptGroupElement).label || "").trim()
-      : "";
+  const providerLabel = isTagElement(parent, "optgroup")
+    ? String(parent.label || "").trim()
+    : "";
   const parsedModel = parseModelOptionValue(rawValue).model;
   if (providerLabel && parsedModel) {
     return formatProviderModelLabel(providerLabel, parsedModel);

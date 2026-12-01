@@ -2,7 +2,9 @@ import { state } from "../core/state.js";
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
 import {
+  isElementNode,
   isNode,
+  isTextNode,
   requireActiveById,
   resolveNodeDocument,
   resolveNodeWindow,
@@ -149,12 +151,22 @@ export function unbindReadingExplainEvents(): void {
   cleanupExplainHostBindings = null;
 }
 
+const SELECTION_TOOLBAR_LABELS: Record<SelectionToolbarAction, string> = {
+  highlight: "高亮存笔记",
+  explain: "AI 解释",
+  "quote-card": "生成金句卡",
+  "copy-timestamp": "复制带时间戳"
+};
+
+function isSelectionToolbarAction(value: string | undefined): value is SelectionToolbarAction {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(SELECTION_TOOLBAR_LABELS, value);
+}
+
 export function bindReadingExplainEvents(): void {
   unbindReadingExplainEvents();
 
   const readingExplainPop = requireActiveById(ids.readingExplainPop);
-  const popContainer =
-    (readingExplainPop.parentElement as HTMLElement | null) ?? requireActiveById(ids.readingScriptPanel);
+  const popContainer = readingExplainPop.parentElement ?? requireActiveById(ids.readingScriptPanel);
   const subtitleList = requireActiveById(ids.readingSubtitleList);
   const overviewBody = activeById(ids.readingOverviewBody);
 
@@ -180,16 +192,10 @@ export function bindReadingExplainEvents(): void {
   };
 
   const resetActionButtonLabels = () => {
-    const labels: Record<SelectionToolbarAction, string> = {
-      highlight: "高亮存笔记",
-      explain: "AI 解释",
-      "quote-card": "生成金句卡",
-      "copy-timestamp": "复制带时间戳"
-    };
     readingExplainPop.querySelectorAll<HTMLButtonElement>("[data-selection-action]").forEach((btn) => {
-      const action = btn.dataset.selectionAction as SelectionToolbarAction | undefined;
-      if (action && labels[action]) {
-        btn.textContent = labels[action];
+      const action = btn.dataset.selectionAction;
+      if (isSelectionToolbarAction(action)) {
+        btn.textContent = SELECTION_TOOLBAR_LABELS[action];
       }
       btn.classList.remove("is-feedback");
     });
@@ -332,7 +338,7 @@ export function bindReadingExplainEvents(): void {
     if (!node) {
       return null;
     }
-    return node.nodeType === 3 ? node.parentElement : (node as Element);
+    return isTextNode(node) ? node.parentElement : isElementNode(node) ? node : null;
   };
 
   const resolveSubtitleSelection = (
@@ -557,16 +563,18 @@ export function bindReadingExplainEvents(): void {
   };
 
   readingExplainPop.addEventListener("click", (event) => {
-    const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>(
-      "[data-selection-action], .biliscript-reading-explain-btn"
-    );
+    const btn = isElementNode(event.target)
+      ? event.target.closest<HTMLButtonElement>(
+          "[data-selection-action], .biliscript-reading-explain-btn"
+        )
+      : null;
     if (!btn) {
       return;
     }
-    const action = (btn.dataset.selectionAction ||
-      (btn.classList.contains("biliscript-reading-explain-btn") ? "explain" : "")) as
-      | SelectionToolbarAction
-      | "";
+    const rawAction =
+      btn.dataset.selectionAction ||
+      (btn.classList.contains("biliscript-reading-explain-btn") ? "explain" : "");
+    const action: SelectionToolbarAction | "" = isSelectionToolbarAction(rawAction) ? rawAction : "";
     const snapshot = pendingSelection;
     if (!action || !snapshot) {
       hideExplainPop();

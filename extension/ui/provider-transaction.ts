@@ -3,6 +3,16 @@ import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
 import type { ProviderRowItem } from "./provider-row.js";
 
+function readErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export interface ProviderTransactionFamily {
   list(): Promise<{ ok?: boolean; providers?: ProviderRowItem[]; error?: string }>;
   save(providers: ProviderRowItem[]): Promise<{ ok?: boolean; providers?: ProviderRowItem[]; error?: string }>;
@@ -132,7 +142,7 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
       deps.rerender?.(kind, providers);
       return { ok: true, providerId, providers };
     } catch (error) {
-      return { ok: false, error: (error as Error).message || "保存失败" };
+      return { ok: false, error: readErrorMessage(error, "保存失败") };
     }
   }
 
@@ -167,7 +177,7 @@ export function createProviderTransactions(deps: ProviderTransactionsDeps): Prov
       }
       return { ok: true, rerendered: providers !== null, originRevokeFailed };
     } catch (error) {
-      return { ok: false, error: (error as Error).message || "删除失败" };
+      return { ok: false, error: readErrorMessage(error, "删除失败") };
     }
   }
 

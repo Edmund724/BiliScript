@@ -1,4 +1,4 @@
-import { resolveCreationDocument } from "../shared/cross-doc.js";
+import { isHtmlElement, resolveCreationDocument } from "../shared/cross-doc.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
@@ -138,14 +138,24 @@ export function buildActiveRadioTail({ classPrefix, title, settingsKey }: Active
         const resp = await sendRuntimeMessage({ type: "save-settings", settings: { [settingsKey]: providerId } });
         if (requestSeqByList.get(listNode) !== reqId) return;
         if (!resp?.ok) {
-          throw new Error((resp as { error?: string } | undefined)?.error || "保存选用平台失败");
+          const respError =
+            resp && typeof resp === "object" && "error" in resp && typeof resp.error === "string"
+              ? resp.error
+              : "";
+          throw new Error(respError || "保存选用平台失败");
         }
         setActive(listNode, providerId);
         onActiveChange(providerId, { pending: false, rolledBack: false });
       } catch (error) {
         if (requestSeqByList.get(listNode) !== reqId) return;
         setActive(listNode, prevActiveId);
-        onError((error as Error)?.message || "保存选用平台失败");
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+              ? error.message
+              : "保存选用平台失败";
+        onError(message);
         onActiveChange(prevActiveId, { pending: false, rolledBack: true });
       }
     });
@@ -154,7 +164,7 @@ export function buildActiveRadioTail({ classPrefix, title, settingsKey }: Active
   function setActive(listNode: HTMLElement, activeId: string): void {
     const target = String(activeId || "");
     listNode.querySelectorAll<HTMLInputElement>(`.${radioClass}`).forEach((radio) => {
-      const row = radio.closest(`.${rowClass}`) as HTMLElement | null;
+      const row = radio.closest<HTMLElement>(`.${rowClass}`);
       radio.checked = Boolean(row && row.dataset.providerId === target);
     });
     lastActiveByList.set(listNode, getActiveId(listNode));
@@ -162,7 +172,7 @@ export function buildActiveRadioTail({ classPrefix, title, settingsKey }: Active
 
   function getActiveId(listNode: HTMLElement): string {
     const checked = listNode.querySelector<HTMLInputElement>(`.${radioClass}:checked`);
-    const row = checked?.closest(`.${rowClass}`) as HTMLElement | null;
+    const row = checked?.closest<HTMLElement>(`.${rowClass}`);
     return row?.dataset.providerId || "";
   }
 
@@ -211,7 +221,7 @@ export function createProviderRow({
   function updateEmptyState(listNode: HTMLElement, emptyNode: HTMLElement): void {
     const virtualId = virtualRow?.id;
     const hasRows = Array.from(listNode.children).some(
-      (child) => (child as HTMLElement).dataset?.["providerId"] !== virtualId
+      (child) => (isHtmlElement(child) ? child.dataset["providerId"] : undefined) !== virtualId
     );
     emptyNode.hidden = hasRows;
   }
@@ -330,7 +340,13 @@ export function createProviderRow({
             updateEmptyState(listNode, emptyNode);
           }
         } catch (error) {
-          onError((error as Error)?.message || "删除平台失败");
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+                ? error.message
+                : "删除平台失败";
+          onError(message);
         } finally {
           deleting = false;
           if (row.isConnected) {

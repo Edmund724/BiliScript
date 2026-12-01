@@ -1,6 +1,7 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
 import {
   dispatchCrossDocEvent,
+  isElementNode,
   resolveNodeDocument,
   resolveNodeWindow,
   safeRemoveListener,
@@ -94,16 +95,20 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
   let optionLis: HTMLLIElement[] = [];
   let countLi: HTMLLIElement | null = null;
 
-  const ownedDismissal = config.dismissal
-    ? null
-    : createOutsideClickDismissal({
-        wrapperSelector: classes.wrapperSelector,
-        openDropdownSelector: classes.openDropdownSelector,
-        triggerSelector: classes.triggerSelector,
-        closeAll: () => close(false),
-        closeOnEscape: () => close(true)
-      });
-  const dismissal = config.dismissal ?? ownedDismissal!;
+  let ownedDismissal: OutsideClickDismissalController | null = null;
+  let dismissal: OutsideClickDismissalController;
+  if (config.dismissal) {
+    dismissal = config.dismissal;
+  } else {
+    ownedDismissal = createOutsideClickDismissal({
+      wrapperSelector: classes.wrapperSelector,
+      openDropdownSelector: classes.openDropdownSelector,
+      triggerSelector: classes.triggerSelector,
+      closeAll: () => close(false),
+      closeOnEscape: () => close(true)
+    });
+    dismissal = ownedDismissal;
+  }
   dismissal.observeDropdown(dropdown);
 
   function close(refocusToggle = false): void {
@@ -284,7 +289,7 @@ export function createModelCombobox(config: ModelComboboxConfig): ModelCombobox 
   }
 
   const onDropdownClick = (e: MouseEvent): void => {
-    const option = (e.target as HTMLElement | null)?.closest<HTMLElement>(optionSelector);
+    const option = isElementNode(e.target) ? e.target.closest<HTMLElement>(optionSelector) : null;
     if (!option || !option.dataset.model) return;
     e.stopPropagation();
     chooseOption(option);
@@ -466,7 +471,12 @@ export function wireModelPicker(
       }
     } catch (error) {
       if (isStale()) return;
-      const message = (error as Error)?.message;
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+            ? error.message
+            : "";
       try {
         combobox.renderMessage(
           message && message.includes("port closed") ? "连接中断，请重试" : (message || "拉取失败"),

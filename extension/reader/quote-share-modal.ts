@@ -6,6 +6,7 @@ import {
 } from "../shared/active-host.js";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import {
+  isElementNode,
   isHtmlButton,
   isHtmlElement,
   prefersActiveReducedMotion,
@@ -583,12 +584,16 @@ function setupMotionAndParallax(host: HTMLElement): void {
   });
 }
 
+function isQuotePatternId(value: string | undefined): value is QuotePatternId {
+  return typeof value === "string" && QUOTE_CARD_PATTERNS.some((item) => item.id === value);
+}
+
 function bindModalEvents(host: HTMLElement): void {
   host.addEventListener("click", async (event) => {
     event.stopPropagation();
-    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-      "[data-action], [data-preset], [data-pattern]"
-    );
+    const target = isElementNode(event.target)
+      ? event.target.closest<HTMLElement>("[data-action], [data-preset], [data-pattern]")
+      : null;
     if (!target) {
       return;
     }
@@ -614,8 +619,8 @@ function bindModalEvents(host: HTMLElement): void {
       setActiveQuoteCardPreset(preset);
       return;
     }
-    const pattern = target.dataset.pattern as QuotePatternId | undefined;
-    if (pattern) {
+    const pattern = target.dataset.pattern;
+    if (isQuotePatternId(pattern)) {
       setActiveQuoteCardPattern(pattern);
       return;
     }

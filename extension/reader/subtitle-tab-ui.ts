@@ -1,6 +1,8 @@
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import {
   isEditableTarget,
+  isElementNode,
+  isHtmlButton,
   isHtmlElement,
   requireActiveById,
   resolveNodeDocument,
@@ -711,8 +713,7 @@ function projectSecondaryLoad(outcome: SecondaryEnsureOutcome): void {
 }
 
 function handleBilingualSwitchClick(event: Event): void {
-  const toggle = event.currentTarget as HTMLButtonElement | null;
-  if (toggle?.disabled) {
+  if (isHtmlButton(event.currentTarget) && event.currentTarget.disabled) {
     return;
   }
   const outcome = toggleBilingualSubtitles();
@@ -765,7 +766,7 @@ function handleSecondaryRetryClick(): void {
 }
 
 function handleAiRefineClick(event: Event): void {
-  const button = event.currentTarget as HTMLButtonElement | null;
+  const button = isHtmlButton(event.currentTarget) ? event.currentTarget : null;
   if (!button || button.disabled) {
     return;
   }
@@ -1043,9 +1044,9 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   const unbindHostListeners = () => {
     safeRemoveListener(boundShortcutDoc, "keydown", onDocumentSearchShortcut);
-    safeRemoveListener(boundReleaseWin, "pointerup", onScrollPointerRelease, { passive: true } as EventListenerOptions);
-    safeRemoveListener(boundReleaseWin, "pointercancel", onScrollPointerRelease, { passive: true } as EventListenerOptions);
-    safeRemoveListener(boundReleaseWin, "blur", onScrollPointerRelease, { passive: true } as EventListenerOptions);
+    safeRemoveListener(boundReleaseWin, "pointerup", onScrollPointerRelease);
+    safeRemoveListener(boundReleaseWin, "pointercancel", onScrollPointerRelease);
+    safeRemoveListener(boundReleaseWin, "blur", onScrollPointerRelease);
     boundShortcutDoc = null;
     boundReleaseWin = null;
   };
@@ -1081,7 +1082,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   let retryFetchInFlight = false;
   let manualAsrInFlight = false;
   subtitleList.addEventListener("click", (event) => {
-    const actionNode = (event.target as Element | null)?.closest?.("[data-subtitle-action]");
+    const actionNode = isElementNode(event.target) ? event.target.closest("[data-subtitle-action]") : null;
     if (isHtmlElement(actionNode)) {
       const action = actionNode.dataset.subtitleAction;
       if (action === "asr-setup") {

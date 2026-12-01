@@ -203,7 +203,13 @@ export async function runModelTest(session: ProviderEditorSession, row: HTMLElem
       },
       fail: (error) => {
         if (button) button.disabled = false;
-        fail(`失败：${(error as Error | undefined)?.message || "未知错误"}`);
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+              ? error.message
+              : "未知错误";
+        fail(`失败：${message}`);
       }
     }
   );

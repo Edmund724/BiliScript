@@ -61,6 +61,23 @@ import {
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./settings-panel-html.js";
 import { queryElementByIdIn } from "./settings/elements.js";
 
+function readErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
+function readResponseError(response: unknown, fallback: string): string {
+  if (typeof response === "object" && response !== null && "error" in response && typeof response.error === "string" && response.error) {
+    return response.error;
+  }
+  return fallback;
+}
+
 type EditorModule = typeof import("./provider-editor.js");
 type ActiveRadioFamilyKind = "live" | "asr";
 type MutationResult = Awaited<ReturnType<ReturnType<typeof createProviderTransactions>["upsertProvider"]>>;
@@ -368,11 +385,11 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     })
       .then((response) => {
         if (!disposed && !response?.ok) {
-          reportStatus((response as { error?: string } | undefined)?.error || fallbackError, true);
+          reportStatus(readResponseError(response, fallbackError), true);
         }
       })
       .catch((error) => {
-        reportStatus((error as Error)?.message || fallbackError, true);
+        reportStatus(readErrorMessage(error, fallbackError), true);
       })
       .finally(() => {
         if (pendingActiveRadioPersist === task) {
@@ -554,7 +571,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     const checked = searchNodes?.listNode.querySelector<HTMLInputElement>(
       ".search-provider-active-radio:checked"
     );
-    const row = checked?.closest(".search-provider-row") as HTMLElement | null;
+    const row = checked?.closest<HTMLElement>(".search-provider-row") ?? null;
     if (!row || isSmartSearchActive(row.dataset.providerId || "")) return null;
     return row;
   }
@@ -626,10 +643,10 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         settings: { activeSearchProviderId: "" }
       });
       if (!resp?.ok) {
-        throw new Error((resp as { error?: string } | undefined)?.error || "清除默认搜索平台失败");
+        throw new Error(readResponseError(resp, "清除默认搜索平台失败"));
       }
     } catch (error) {
-      reportStatus((error as Error)?.message || "清除默认搜索平台失败", true);
+      reportStatus(readErrorMessage(error, "清除默认搜索平台失败"), true);
     }
   }
 
@@ -805,15 +822,16 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       aiProvidersLoaded = true;
       if (disposed || sessionGeneration !== generation) return;
     }
-    const resolveLinkedCredential =
-      request.kind === "live" || request.kind === "search" || request.kind === "asr"
-        ? (draft: EditorDraftView) => {
-            const target = linkedCredentialTargetForDraft(request.kind as "live" | "search" | "asr", draft);
-            if (!target) return null;
-            return linkedCredentialFor(target, resolveAiCredentialPlan(target, aiProviders), (ctx) =>
-              enterLinkedCredentialEditor(target, ctx)
-            );
-          }
+    const linkedKind =
+      request.kind === "live" || request.kind === "search" || request.kind === "asr" ? request.kind : null;
+    const resolveLinkedCredential = linkedKind
+      ? (draft: EditorDraftView) => {
+          const target = linkedCredentialTargetForDraft(linkedKind, draft);
+          if (!target) return null;
+          return linkedCredentialFor(target, resolveAiCredentialPlan(target, aiProviders), (ctx) =>
+            enterLinkedCredentialEditor(target, ctx)
+          );
+        }
         : request.kind === "ai"
           ? (draft: EditorDraftView) => {
               if (!isOfficialDeepSeekAiDraft(draft, presetsForKind("ai"))) return null;
@@ -862,7 +880,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       });
     } catch (error) {
       request.setupSession?.onSessionEnd?.();
-      reportStatus((error as Error)?.message || "编辑器加载失败", true);
+      reportStatus(readErrorMessage(error, "编辑器加载失败"), true);
     }
   }
 
@@ -930,7 +948,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     } catch (error) {
       if (!disposed) {
         ctx.refreshLinkedCredential({
-          message: (error as Error)?.message || "配置 DeepSeek 语音转写失败",
+          message: readErrorMessage(error, "配置 DeepSeek 语音转写失败"),
           isError: true
         });
       }
@@ -1074,7 +1092,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
           searchProviderOrder = prevOrder;
           syncResetSearchOrderButton();
           restoreSearchRowDomOrder(prevOrder);
-          reportStatus((error as Error)?.message || "保存搜索顺序失败", true);
+          reportStatus(readErrorMessage(error, "保存搜索顺序失败"), true);
         }
       }
     });
@@ -1085,7 +1103,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         rerenderSearchProviders(await loadRows("search"));
         reportStatus("已恢复默认搜索顺序");
       } catch (error) {
-        reportStatus((error as Error)?.message || "恢复默认搜索顺序失败", true);
+        reportStatus(readErrorMessage(error, "恢复默认搜索顺序失败"), true);
       }
     });
     searchNodes.addButton.addEventListener("click", () => void openEditor({ kind: "search", providerId: "" }));
@@ -1143,7 +1161,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     } catch (error) {
       if (!disposed) {
         reportStatus(
-          (error as Error)?.message || (onlyLive ? "伴看平台加载失败" : "平台加载失败"),
+          readErrorMessage(error, onlyLive ? "伴看平台加载失败" : "平台加载失败"),
           true
         );
       }

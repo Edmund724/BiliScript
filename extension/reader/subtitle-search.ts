@@ -206,7 +206,7 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     if (!node) {
       return;
     }
-    const mark = node.querySelectorAll(`mark.${SEARCH_HIT_MARK_CLASS}`)[match.ordinal] as HTMLElement | undefined;
+    const mark = node.querySelectorAll<HTMLElement>(`mark.${SEARCH_HIT_MARK_CLASS}`)[match.ordinal];
     if (mark) {
       mark.classList.add(SEARCH_CURRENT_CLASS);
       currentActiveMarkNode = mark;

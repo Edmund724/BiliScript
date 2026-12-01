@@ -57,8 +57,8 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
   const commitOrder = (ids: string[]): void => {
     try {
       const pending: unknown = onCommit(ids);
-      if (typeof (pending as Promise<void> | null | undefined)?.catch === "function") {
-        void (pending as Promise<void>).catch(() => {});
+      if (pending && (typeof pending === "object" || typeof pending === "function") && "catch" in pending && typeof pending.catch === "function") {
+        void Promise.resolve(pending).catch(() => {});
       }
     } catch {}
   };

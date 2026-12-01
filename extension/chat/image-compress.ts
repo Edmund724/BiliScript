@@ -102,13 +102,23 @@ const defaultEnv: ImageCompressEnv = {
   }
 };
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return String(error);
+}
+
 export function createImageCompressor(env: ImageCompressEnv = defaultEnv): ImageCompressor {
   async function compress(blob: Blob): Promise<CompressedImage> {
     let decoded: ImageDecodeResult;
     try {
       decoded = await env.decode(blob);
     } catch (error) {
-      throw new ImageRejectError("decode-failed", `图片解码失败：${String((error as Error)?.message || error)}`);
+      throw new ImageRejectError("decode-failed", `图片解码失败：${readErrorMessage(error)}`);
     }
     const size = fitImageSize(decoded.width, decoded.height);
     let encoded: Blob;
@@ -120,7 +130,7 @@ export function createImageCompressor(env: ImageCompressEnv = defaultEnv): Image
         quality: IMAGE_WEBP_QUALITY
       });
     } catch (error) {
-      throw new ImageRejectError("encode-failed", `图片编码失败：${String((error as Error)?.message || error)}`);
+      throw new ImageRejectError("encode-failed", `图片编码失败：${readErrorMessage(error)}`);
     }
     if (encoded.size > IMAGE_MAX_BYTES) {
       throw new ImageRejectError("single-too-large", `压缩后仍有 ${encoded.size} 字节`);

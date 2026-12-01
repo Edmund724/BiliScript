@@ -2,6 +2,7 @@ import { state } from "../core/state.js";
 import { activeById, getActiveReaderWindow } from "../shared/active-host.js";
 import {
   isElementNode,
+  isHtmlButton,
   requireActiveById,
   resolveNodeWindow,
   writeActiveClipboardText,
@@ -67,9 +68,11 @@ export function onReadingOverviewKeyDown(event: KeyboardEvent): void {
   if (event.key !== "Enter" && event.key !== " ") {
     return;
   }
-  const actionTarget = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-    "[data-overview-action='share-quote'], [data-overview-action='copy-quote']"
-  );
+  const actionTarget = isElementNode(event.target)
+    ? event.target.closest<HTMLElement>(
+        "[data-overview-action='share-quote'], [data-overview-action='copy-quote']"
+      )
+    : null;
   if (!actionTarget) {
     return;
   }
@@ -650,8 +653,13 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
             allowTranscribe: true
           })
         )
-        .catch((error) => {
-          const msg = String((error as Error)?.message || error || "");
+        .catch((error: unknown) => {
+          const msg =
+            error instanceof Error && error.message
+              ? error.message
+              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+                ? error.message
+                : String(error || "");
           if (msg.includes("未配置语音转写服务")) {
             currentActions?.openTranscribeSettings();
           }
@@ -682,9 +690,11 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     return;
   }
 
-  const seekTarget = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-    ".biliscript-reading-ov-chapter, .biliscript-reading-ov-quote"
-  );
+  const seekTarget = isElementNode(event.target)
+    ? event.target.closest<HTMLElement>(
+        ".biliscript-reading-ov-chapter, .biliscript-reading-ov-quote"
+      )
+    : null;
   if (!seekTarget) {
     return;
   }
@@ -699,8 +709,10 @@ async function exportOverviewNote(button: HTMLElement): Promise<void> {
     return;
   }
   button.dataset.exporting = "1";
-  const btn = button as HTMLButtonElement;
-  btn.disabled = true;
+  const btn = isHtmlButton(button) ? button : null;
+  if (btn) {
+    btn.disabled = true;
+  }
   button.classList.add("is-loading");
   button.setAttribute("aria-busy", "true");
   const visual = getNoteExportActionVisual(state.settings?.noteExportTarget);
@@ -726,7 +738,9 @@ async function exportOverviewNote(button: HTMLElement): Promise<void> {
     });
   } finally {
     delete button.dataset.exporting;
-    btn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+    }
     button.classList.remove("is-loading");
     button.removeAttribute("aria-busy");
   }

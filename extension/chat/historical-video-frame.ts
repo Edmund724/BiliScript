@@ -422,11 +422,15 @@ export function createHistoricalVideoFrameSession(
       targets: ExpandedFrameTarget[];
     }
 
+    interface OpenMediaBuffer extends ActiveMediaBuffer {
+      sourceBuffer: SourceBuffer;
+    }
+
     const activeSlot: { current: ActiveMediaBuffer | null } = { current: null };
     let knownDuration: number | undefined;
     const allFrames: HistoricalVideoFrameSnapshot[] = [];
 
-    const openMediaBuffer = async (mimeType: string): Promise<ActiveMediaBuffer> => {
+    const openMediaBuffer = async (mimeType: string): Promise<OpenMediaBuffer> => {
       const mediaSource = options.createMediaSource
         ? options.createMediaSource()
         : new MediaSource();
@@ -463,8 +467,18 @@ export function createHistoricalVideoFrameSession(
       openerDoc.body.appendChild(media);
       await sourceOpen;
       if (signal.aborted) throw abortError();
-      buffer.sourceBuffer = mediaSource.addSourceBuffer(mimeType);
-      return buffer;
+      const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+      buffer.sourceBuffer = sourceBuffer;
+      const opened: OpenMediaBuffer = {
+        media: buffer.media,
+        mediaSource: buffer.mediaSource,
+        sourceBuffer,
+        objectUrl: buffer.objectUrl,
+        mimeType: buffer.mimeType,
+        targets: buffer.targets
+      };
+      activeSlot.current = opened;
+      return opened;
     };
 
     const flushActiveBuffer = async (): Promise<void> => {
@@ -536,12 +550,17 @@ export function createHistoricalVideoFrameSession(
           await flushActiveBuffer();
         }
         let targetBuffer = activeSlot.current;
-        if (!targetBuffer) {
-          targetBuffer = await openMediaBuffer(payload.mimeType);
-          await appendBufferAsync(targetBuffer.sourceBuffer!, payload.initSegment, signal);
+        let sourceBuffer: SourceBuffer;
+        if (!targetBuffer || !targetBuffer.sourceBuffer) {
+          const opened = await openMediaBuffer(payload.mimeType);
+          targetBuffer = opened;
+          sourceBuffer = opened.sourceBuffer;
+          await appendBufferAsync(sourceBuffer, payload.initSegment, signal);
+        } else {
+          sourceBuffer = targetBuffer.sourceBuffer;
         }
         for (const seg of payload.mediaSegments) {
-          await appendBufferAsync(targetBuffer.sourceBuffer!, seg, signal);
+          await appendBufferAsync(sourceBuffer, seg, signal);
         }
         targetBuffer.targets.push(...cluster.targets);
       }

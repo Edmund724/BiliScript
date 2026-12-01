@@ -1,4 +1,5 @@
 import { activeById } from "../shared/active-host.js";
+import { isElementNode } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
@@ -104,7 +105,9 @@ export function confirmDialogWithResult(options: ConfirmDialogOptions): Promise<
   state.shell = shell;
 
   shell.host.addEventListener("click", (event) => {
-    const action = (event.target as HTMLElement).closest<HTMLElement>("[data-confirm-dialog-action]")?.dataset.confirmDialogAction;
+    const action = isElementNode(event.target)
+      ? event.target.closest<HTMLElement>("[data-confirm-dialog-action]")?.dataset.confirmDialogAction
+      : undefined;
     if (action === "confirm") {
       settle(generation, "confirmed");
     } else if (action === "cancel") {

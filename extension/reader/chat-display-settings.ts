@@ -131,7 +131,7 @@ function commitNormalizedPatch(
   patch: ChatDisplaySettingsPatch,
   typographyChanged: boolean
 ): void {
-  state.patchSettings(patch as Partial<Settings>);
+  state.patchSettings({ ...patch });
   if (typographyChanged) {
     applyReadingViewTypography();
   }
@@ -159,9 +159,14 @@ export function persistChatDisplaySettings(
   return sendRuntimeMessage({
     type: "save-settings",
     settings: patch
-  }).catch((error) => ({
+  }).catch((error: unknown) => ({
     ok: false as const,
-    error: (error as Error).message || "保存失败"
+    error:
+      error instanceof Error && error.message
+        ? error.message
+        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+          ? error.message
+          : "保存失败"
   }));
 }
 
@@ -219,32 +224,35 @@ export function bindChatDisplaySliders(
   slots: ChatDisplaySliderSlots,
   options: BindChatDisplaySlidersOptions = {}
 ): ChatDisplaySlidersController {
-  const controllers = {} as Record<ChatDisplaySettingKey, ResettableRangeSlider>;
+  const controllers = new Map<ChatDisplaySettingKey, ResettableRangeSlider>();
 
   for (const key of CHAT_DISPLAY_SETTING_KEYS) {
     const spec = CHAT_DISPLAY_SLIDER_SPECS[key];
     const slot = slots[key];
-    controllers[key] = bindResettableRangeSlider({
-      input: slot.input,
-      badge: slot.badge,
-      resetBtn: slot.resetBtn,
-      defaultValue: spec.defaultValue,
-      normalize: spec.normalize,
-      format: spec.format,
-      initialValue: state.settings?.[key],
-      onPreview: (val) => {
-        const patch: ChatDisplaySettingsPatch = { [key]: val };
-        applyChatDisplaySettings(patch);
-        options.onPreview?.(patch);
-      },
-      onCommit: (val) => {
-        const patch: ChatDisplaySettingsPatch = { [key]: val };
-        if (options.onCommit) {
-          return options.onCommit(patch);
+    controllers.set(
+      key,
+      bindResettableRangeSlider({
+        input: slot.input,
+        badge: slot.badge,
+        resetBtn: slot.resetBtn,
+        defaultValue: spec.defaultValue,
+        normalize: spec.normalize,
+        format: spec.format,
+        initialValue: state.settings?.[key],
+        onPreview: (val) => {
+          const patch: ChatDisplaySettingsPatch = { [key]: val };
+          applyChatDisplaySettings(patch);
+          options.onPreview?.(patch);
+        },
+        onCommit: (val) => {
+          const patch: ChatDisplaySettingsPatch = { [key]: val };
+          if (options.onCommit) {
+            return options.onCommit(patch);
+          }
+          return persistChatDisplaySettings(patch).then(() => undefined);
         }
-        return persistChatDisplaySettings(patch).then(() => undefined);
-      }
-    });
+      })
+    );
   }
 
   function syncVisibility(): void {
@@ -258,14 +266,14 @@ export function bindChatDisplaySliders(
 
   function syncFromState(source: Partial<Settings> | ChatDisplaySettingsPatch = state.settings): void {
     for (const key of CHAT_DISPLAY_SETTING_KEYS) {
-      controllers[key].setValue(source?.[key]);
+      controllers.get(key)?.setValue(source?.[key]);
     }
   }
 
   function syncPatch(patch: ChatDisplaySettingsPatch): void {
     for (const key of CHAT_DISPLAY_SETTING_KEYS) {
       if (key in patch) {
-        controllers[key].setValue(patch[key]);
+        controllers.get(key)?.setValue(patch[key]);
       }
     }
   }

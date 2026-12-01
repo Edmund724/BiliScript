@@ -5,7 +5,7 @@ import {
   buildConversationTitleDisplay
 } from "../ai/conversation.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
-import { isElementNode } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlButton } from "../shared/cross-doc.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readConversationById } from "../chat/conversation-storage.js";
@@ -206,8 +206,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       renderHistoryList();
       focusHistoryOpen(id);
     };
-    const isPromiseLike = (v: unknown): v is Promise<unknown> =>
-      Boolean(v && typeof (v as { then?: unknown }).then === "function");
+    const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>
+      Boolean(v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function");
     const settling = deps.settleTurn?.();
     if (settling) {
       renderHistoryList();
@@ -296,10 +296,10 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         }
       });
     });
-    historyList.querySelectorAll(".chat-history-remove").forEach((button) => {
+    historyList.querySelectorAll<HTMLElement>(".chat-history-remove").forEach((button) => {
       button.addEventListener("click", (event) => {
         event.stopPropagation();
-        const id = parseConversationId((button as HTMLElement).dataset.id);
+        const id = parseConversationId(button.dataset.id);
         if (id) {
           void deleteConversation(id);
         }
@@ -312,7 +312,9 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       if (!record) return;
       window.clearTimeout(record.timer);
       pendingDeletion = null;
-      (event.currentTarget as HTMLButtonElement).disabled = true;
+      if (isHtmlButton(event.currentTarget)) {
+        event.currentTarget.disabled = true;
+      }
       clearOpenLiveHistoryState();
       await record.undo();
       renderHistoryList();

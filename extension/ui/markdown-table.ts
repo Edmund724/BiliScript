@@ -204,8 +204,11 @@ export function enhanceMarkdownTables(root: ParentNode): void {
       continue;
     }
     let shell: HTMLElement;
-    if (table.parentElement?.classList.contains(TABLE_SCROLL_CLASS)) {
-      shell = table.parentElement.parentElement!;
+    const existingShell = table.parentElement?.classList.contains(TABLE_SCROLL_CLASS)
+      ? table.parentElement.parentElement
+      : null;
+    if (existingShell) {
+      shell = existingShell;
     } else {
       const doc = table.ownerDocument;
       shell = doc.createElement("div");
