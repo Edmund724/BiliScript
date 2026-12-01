@@ -28,11 +28,11 @@ BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论�
 
 - 桥接默认关闭，仅监听与连接 `ws://127.0.0.1:18492`（可在「连接地址」子页测试连通性、修改端口或恢复默认）。
 - **双向握手令牌**：扩展与本地 Bridge 之间强制校验 64 位 hex 令牌。首次启动本地 Bridge 或 DSH 插件时会自动创建 `~/.biliscript/agent-token`（权限 `0600`）；将该令牌粘贴到扩展「设置 → 本地 Agent → 握手令牌」，或反向将扩展中的令牌配置到本机环境变量 `BILISCRIPT_AGENT_TOKEN`（DSH 用户亦可存至 DSH 凭据 `BILISCRIPT_AGENT_TOKEN` / `biliscript:agent-token`）。
-- 若本机尚未安装 Bridge，连接失败弹出的引导窗提供 **「Skill（CLI）」**、**「桌面端（MCP）」** 与 **「DSH 插件」** 三标签页，可按当前系统与端口一键复制安装指令、包名或 `mcpServers` JSON 配置。
+- 若本机尚未安装 Bridge，连接失败弹出的引导窗提供 **「Skill（CLI）」**、**「桌面端（MCP）」** 与 **「DSH 插件」** 三标签页，可按当前系统与端口一键复制安装指令、GitHub 安装地址或 `mcpServers` JSON 配置。
 
 ### 2. 方式 A：DeepSeek Harness 原生插件（无需安装 CLI）
 
-在 DeepSeek Harness 中打开 **插件 → 添加插件**，安装公开 npm 包 `@edmund724/dsh-biliscript`（本地开发时也可直接安装仓库内的 `packages/dsh-plugin` 目录）。
+在 DeepSeek Harness 中打开 **插件 → 添加插件**，填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（若客户端不支持 `#path:` 子目录语法，可下载仓库中的 `packages/dsh-plugin` 目录按本地插件安装）。
 
 - **自适应进程模型**：插件激活时优先在 DSH 进程内常驻监听 `127.0.0.1:18492`（完整兼容外部 CLI/MCP 接入，卸载时干净释放端口）；若端口已被外部 Bridge Daemon 占用，则自动切换为短连客户端复用已有连接，多客户端共存零端口冲突。
 - **配置项（可选）**：可在 DSH Profile 的 `cordis.patch.yml` 中覆盖以下字段：

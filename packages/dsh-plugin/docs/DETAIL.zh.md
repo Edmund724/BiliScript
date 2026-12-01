@@ -17,7 +17,7 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 ## 快速上手
 
 1. 在同一宿主机安装 BiliScript 浏览器扩展（Chrome / Edge 120+ 或 Firefox 153+）。
-2. 在 DSH **插件 → 添加插件** 中安装 `@edmund724/dsh-biliscript` 并启用。
+2. 在 DSH **插件 → 添加插件** 中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 并启用（若不支持 `#path:` 子目录语法，可下载仓库内 `packages/dsh-plugin` 目录按本地插件安装）。
 3. 在浏览器扩展中打开 **设置 → 本地 Agent**，开启连接并任选其一完成 64 位十六进制握手令牌配对：
    - 将本机自动生成的 `~/.biliscript/agent-token` 内容填入扩展的 **握手令牌** 输入框；或
    - 将扩展中的令牌存入 DSH 凭据 `BILISCRIPT_AGENT_TOKEN`（或凭据项 `biliscript:agent-token`）。

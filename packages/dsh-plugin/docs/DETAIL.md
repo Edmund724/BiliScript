@@ -17,7 +17,7 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 ## Setup
 
 1. Install the BiliScript browser extension (Chrome/Edge 120+ or Firefox 153+) on the same host machine.
-2. Install `@edmund724/dsh-biliscript` in DSH (**Plugins → Add plugin**).
+2. In DSH (**Plugins → Add plugin**), install from GitHub using `github:Edmund724/BiliScript#path:/packages/dsh-plugin` (or download the `packages/dsh-plugin` directory and install it locally).
 3. In the browser extension, open **Settings → Local Agent**, enable the connection, and pair the 64-character hex handshake token using either direction:
    - Copy the auto-generated token from `~/.biliscript/agent-token` into the extension's **Handshake Token** field, **or**
    - Copy the token from the extension and store it in DSH credentials as `BILISCRIPT_AGENT_TOKEN` (or credential record `biliscript:agent-token`).
