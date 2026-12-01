@@ -11,33 +11,32 @@ import {
   normalizeLiveInterpretTargetLang
 } from "../core/validators.js";
 import type { SubtitleTrack } from "../bilibili/gateway.js";
-import {
-  LIVE_INTERPRET_TARGET_LANG_OPTIONS,
-  type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-preferences.js";
+import type { LiveInterpretTargetLang } from "../live/interpret-subtitle-preferences.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
+import {
+  buildBilingualVideoKey,
+  formatYoutubeOfficialFallbackNotice,
+  resolveBilingualPlan,
+  resolveMainTrackSourceLan,
+  resolveNativeSecondaryPartner,
+  type BilingualAiRefineAction,
+  type BilingualPlan,
+  type BilingualTranslationOption,
+  type NativeSecondaryPartnerMissReason,
+  type NativeSecondaryPartnerResolution
+} from "../subtitle/bilingual-policy.js";
 import { resolveSubtitleLangLabel } from "../subtitle/labels.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
-  canUseNativeBilingualPair,
-  classifySubtitleTrack,
   findManualForeignTrackForAiRefine,
-  findSecondaryTrackByPreferredLang,
-  findTrackByPreferredLang,
   findTrackByRef,
-  getAvailableTargetLangOptions,
-  getLangFamily,
-  isAsrSubtitleTrack,
-  isLoadableNativeTrack,
   isMainSubtitleTrack,
   isSameLangFamily,
   parseInterpretTargetLang,
   resolveTargetLang,
   resolveTrackTarget,
-  resolveYoutubeOfficialSecondaryTarget,
   resolveYoutubeTlangSourceTrack,
-  type SubtitleTrackOriginLike,
   type SubtitleTrackRef,
   type SubtitleTrackTarget,
   type YoutubeOfficialSecondaryResolution
@@ -50,20 +49,15 @@ import {
 } from "../subtitle/youtube-tlang.js";
 import { notifyReaderPresenter, persistReaderSettingsThroughSeam } from "./reader-bus.js";
 
-export type BilingualSecondaryMode = "native" | "translation";
+export type { BilingualAiRefineAction, BilingualTranslationOption };
 
-export interface BilingualAiRefineAction {
-  kind: "foreign-refine" | "manual-refine" | "exit-refine";
-  label: string;
-}
+export type BilingualSecondaryMode = "native" | "translation";
 
 export interface BilingualSecondaryAction {
   kind: "retry" | "start" | "fill";
   label: string;
   disabled: boolean;
 }
-
-export type BilingualTranslationOption = (typeof LIVE_INTERPRET_TARGET_LANG_OPTIONS)[number];
 
 export interface BilingualPickerView {
   mode: BilingualSecondaryMode;
@@ -82,7 +76,7 @@ export interface BilingualPickerView {
 
 export type SecondaryTarget = SubtitleTrackTarget;
 
-export type SecondaryTargetMissReason = "no-preference" | "no-track" | "main-track";
+export type SecondaryTargetMissReason = NativeSecondaryPartnerMissReason;
 
 export type SecondaryEnsureSkipReason = SecondaryTargetMissReason | "bilingual-off" | "slot-busy";
 
@@ -123,34 +117,10 @@ const SECONDARY_MISSING_PREFIX = "本视频没有";
 const SECONDARY_MISSING_SUFFIX = "轨";
 const SECONDARY_RETRY_TEXT = "加载失败 · 重试";
 
-type SecondaryTargetResolution =
-  | { kind: "target"; target: SecondaryTarget }
-  | { kind: "none"; reason: SecondaryTargetMissReason };
-
 type TranslationEnsureMode = "cache-only" | "translate";
 
 function currentTracks(): SubtitleTrack[] {
   return state.clip.subtitles || [];
-}
-
-function hasAsrPseudoTrack(
-  tracks: ReadonlyArray<SubtitleTrackOriginLike | null | undefined> | null | undefined
-): boolean {
-  return (tracks || []).some((track) => isAsrSubtitleTrack(track));
-}
-
-function isCurrentMainTrackAsr(
-  tracks: ReadonlyArray<{ id?: string; lan?: string; subtitleUrl?: string; source?: string; origin?: string }> | null | undefined = state.clip.subtitles
-): boolean {
-  const selectedId = String(state.clip.selectedSubtitleId || "").trim();
-  const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
-  if (!selectedId && !selectedUrl) {
-    return false;
-  }
-  const current = findTrackByRef(tracks, { id: selectedId, url: selectedUrl });
-  return current
-    ? isAsrSubtitleTrack(current)
-    : isAsrSubtitleTrack({ id: selectedId, subtitleUrl: selectedUrl });
 }
 
 function isCurrentMainTrackYoutubeTlang(): boolean {
@@ -164,25 +134,12 @@ function isCurrentMainTrackYoutubeTlang(): boolean {
 function resolveCurrentMainTrackLan(
   tracks: ReadonlyArray<SubtitleTrack> = currentTracks()
 ): string {
-  const selectedId = String(state.clip.selectedSubtitleId || "").trim();
-  const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
-  const current =
-    findTrackByRef(tracks, { id: selectedId, url: selectedUrl }) ??
-    resolveYoutubeTlangSourceTrack(tracks, selectedId, selectedUrl) ??
-    tracks[0] ??
-    null;
-  if (!current) {
-    return "";
-  }
-  if (classifySubtitleTrack(current) === "asr") {
-    const asrLang = String(state.settings?.asrLanguage || "auto").trim().toLowerCase();
-    return asrLang === "zh" || asrLang === "en" ? `asr-${asrLang}` : "auto";
-  }
-  return String(current.lan || "");
-}
-
-function isBilingualSwitchDisabled(tracks: SubtitleTrack[]): boolean {
-  return tracks.filter(isLoadableNativeTrack).length === 0 && !hasAsrPseudoTrack(tracks);
+  return resolveMainTrackSourceLan({
+    tracks,
+    selectedSubtitleId: state.clip.selectedSubtitleId,
+    selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
+    asrLanguage: state.settings?.asrLanguage
+  });
 }
 
 let loadToken = 0;
@@ -192,50 +149,48 @@ function isSecondarySubtitleLoadInFlight(): boolean {
   return inFlightLoads.size > 0;
 }
 
-function resolveSecondaryTarget(ref?: SubtitleTrackRef): SecondaryTargetResolution {
+function resolveCurrentBilingualPlan(options?: {
+  tracks?: SubtitleTrack[];
+  targetLangOverride?: LiveInterpretTargetLang;
+}): BilingualPlan {
+  const tracks = options?.tracks ?? currentTracks();
+  const sourceLan = resolveCurrentMainTrackLan(tracks);
+  const targetLang =
+    options?.targetLangOverride ?? resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
+  const translationLanguages =
+    state.clip.site === "youtube" ? getYoutubeTranslationLanguages(state.clip.bvid) : undefined;
+  return resolveBilingualPlan({
+    site: state.clip.site,
+    bvid: state.clip.bvid,
+    cid: state.clip.cid,
+    tracks,
+    selectedSubtitleId: state.clip.selectedSubtitleId,
+    selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
+    asrLanguage: state.settings?.asrLanguage,
+    configuredTargetLang: state.settings.liveInterpretTargetLang,
+    ...(options?.targetLangOverride !== undefined
+      ? { targetLangOverride: options.targetLangOverride }
+      : {}),
+    secondarySubtitleLang: state.settings.secondarySubtitleLang,
+    defaultSecondarySubtitleLang: DEFAULT_SETTINGS.secondarySubtitleLang,
+    fallbackToDifferentFamily: false,
+    aiRefineActive: isAiRefineOverrideActive(),
+    youtubeFallbackDisabled: youtubeOfficialFallbackKeys.has(buildYoutubeFallbackKey(targetLang)),
+    ...(translationLanguages !== undefined ? { translationLanguages } : {})
+  });
+}
+
+function resolveSecondaryTarget(ref?: SubtitleTrackRef): NativeSecondaryPartnerResolution {
   const tracks = currentTracks();
-  const mainId = state.clip.selectedSubtitleId;
-  const mainTrack = mainId
-    ? tracks.find((item) => String(item?.id || "") === String(mainId)) ?? null
-    : null;
   if (ref) {
-    const track = findTrackByRef(tracks, ref);
-    if (
-      isMainSubtitleTrack(track ?? ref, mainId) ||
-      (mainTrack && isSameLangFamily((track ?? ref)?.lan ?? ref.lang, mainTrack.lan))
-    ) {
-      return { kind: "none", reason: "main-track" };
-    }
-    if (!track && !String(ref.url || "")) {
-      return { kind: "none", reason: "no-track" };
-    }
-    return { kind: "target", target: resolveTrackTarget(track ?? ref) };
+    return resolveNativeSecondaryPartner({
+      tracks,
+      mainTrackId: state.clip.selectedSubtitleId,
+      explicitRef: ref
+    });
   }
-
-  if (!canUseNativeBilingualPair(tracks, state.clip.site)) {
-    return { kind: "none", reason: "no-track" };
-  }
-
-  const pick = String(state.settings.secondarySubtitleLang || "").trim();
-  if (!pick) {
-    return { kind: "none", reason: "no-preference" };
-  }
-  const track = findSecondaryTrackByPreferredLang(tracks, pick, mainId);
-  if (track) {
-    return { kind: "target", target: resolveTrackTarget(track) };
-  }
-  if (
-    mainTrack &&
-    pick === DEFAULT_SETTINGS.secondarySubtitleLang &&
-    isSameLangFamily(pick, mainTrack.lan) &&
-    getLangFamily(mainTrack.lan) !== "zh"
-  ) {
-    const zhPartner = findSecondaryTrackByPreferredLang(tracks, "zh-CN", mainId);
-    if (zhPartner) {
-      return { kind: "target", target: resolveTrackTarget(zhPartner) };
-    }
-  }
-  return { kind: "none", reason: findTrackByPreferredLang(tracks, pick) ? "main-track" : "no-track" };
+  const plan = resolveCurrentBilingualPlan({ tracks });
+  return plan.kind === "native-pair" ? plan.partner : { kind: "none", reason: "no-track" };
 }
 
 function startNativeSecondaryLoad(target: SecondaryTarget, forceRefresh: boolean): SecondaryEnsureOutcome {
@@ -319,11 +274,11 @@ let aiRefineVideoKey = "";
 const youtubeOfficialFallbackKeys = new Set<string>();
 
 function currentVideoKey(): string {
-  return `${state.clip.site}|${state.clip.bvid}|${state.clip.cid}`;
+  return buildBilingualVideoKey(state.clip.site, state.clip.bvid, state.clip.cid);
 }
 
 function currentContextKey(): string {
-  return `${state.clip.site}|${state.clip.bvid}|${state.clip.cid}|${clipState.fetchRunId}|${state.clip.selectedSubtitleId}`;
+  return `${currentVideoKey()}|${clipState.fetchRunId}|${state.clip.selectedSubtitleId}`;
 }
 
 function buildYoutubeFallbackKey(targetLang: string): string {
@@ -356,52 +311,15 @@ function setAiRefineOverride(enabled: boolean): void {
   aiRefineVideoKey = enabled ? currentVideoKey() : "";
 }
 
-function resolveYoutubeOfficialCandidate(
-  tracks: SubtitleTrack[] = currentTracks(),
-  targetLangOverride?: LiveInterpretTargetLang
-): YoutubeOfficialSecondaryResolution | null {
-  if (state.clip.site !== "youtube") {
-    return null;
-  }
-  const loadable = tracks.filter(isLoadableNativeTrack);
-  if (loadable.length === 0) {
-    return null;
-  }
-  const selectedId = String(state.clip.selectedSubtitleId || "").trim();
-  const selectedUrl = String(state.clip.selectedSubtitleUrl || "").trim();
-  const mainTrack =
-    findTrackByRef(tracks, { id: selectedId, url: selectedUrl }) ??
-    resolveYoutubeTlangSourceTrack(tracks, selectedId, selectedUrl) ??
-    loadable[0] ??
-    null;
-  if (!mainTrack || isAsrSubtitleTrack(mainTrack)) {
-    return null;
-  }
-  const lang = targetLangOverride ?? resolveTranslationLang(mainTrack.lan);
-  const translationLanguages = getYoutubeTranslationLanguages(state.clip.bvid);
-  return resolveYoutubeOfficialSecondaryTarget({
-    tracks: loadable,
-    mainTrack,
-    targetLang: lang,
-    ...(translationLanguages !== undefined ? { translationLanguages } : {})
-  });
-}
-
 function resolveActiveYoutubeOfficial(
   tracks: SubtitleTrack[] = currentTracks(),
   targetLangOverride?: LiveInterpretTargetLang
 ): YoutubeOfficialSecondaryResolution | null {
-  if (isAiRefineOverrideActive()) {
-    return null;
-  }
-  const candidate = resolveYoutubeOfficialCandidate(tracks, targetLangOverride);
-  if (!candidate) {
-    return null;
-  }
-  if (youtubeOfficialFallbackKeys.has(buildYoutubeFallbackKey(candidate.targetLang))) {
-    return null;
-  }
-  return candidate;
+  const plan = resolveCurrentBilingualPlan({
+    tracks,
+    ...(targetLangOverride !== undefined ? { targetLangOverride } : {})
+  });
+  return plan.kind === "youtube-official" ? plan.official : null;
 }
 
 function startYoutubeOfficialSecondaryLoad(
@@ -465,10 +383,7 @@ function startYoutubeOfficialSecondaryLoad(
           clipState.clearSecondarySubtitle();
           notifyReaderPresenter({
             kind: "notice",
-            text:
-              official.kind === "tlang"
-                ? "YouTube 自动翻译暂不可用，已切换扩展 AI 翻译"
-                : "YouTube 官方副字幕加载失败，已切换扩展 AI 翻译"
+            text: formatYoutubeOfficialFallbackNotice(official.kind)
           });
           fallbackStarted = true;
           void ensureTranslation("translate");
@@ -516,24 +431,9 @@ function ensureYoutubeOfficialSecondary(options?: {
 }
 
 function isTranslationSecondaryScenario(
-  tracks: ReadonlyArray<{ id?: string; lan?: string; subtitleUrl?: string; source?: string; origin?: string; kind?: string; site?: string }> | null | undefined = state.clip.subtitles
+  tracks: SubtitleTrack[] = currentTracks()
 ): boolean {
-  const list = tracks || [];
-  const loadableNative = list.filter(isLoadableNativeTrack);
-  if (state.clip.site === "youtube" && (loadableNative.length > 0 || hasAsrPseudoTrack(list))) {
-    return true;
-  }
-  const canPairNative = canUseNativeBilingualPair(list, state.clip.site);
-  if (isAiRefineOverrideActive() && (loadableNative.length > 0 || hasAsrPseudoTrack(list))) {
-    return true;
-  }
-  if (
-    hasAsrPseudoTrack(list) &&
-    (loadableNative.length === 0 || !canPairNative || isCurrentMainTrackAsr(list))
-  ) {
-    return true;
-  }
-  return loadableNative.length > 0 && !canPairNative;
+  return resolveCurrentBilingualPlan({ tracks }).isTranslationScenario;
 }
 
 function resolveTranslationLang(
@@ -655,73 +555,37 @@ async function activateAiTranslationRefineInternal(options?: {
   return ensureTranslation("translate");
 }
 
-function resolveAiRefineAction(tracks: SubtitleTrack[]): BilingualAiRefineAction | null {
-  if (isCurrentMainTrackAsr(tracks)) {
-    return null;
-  }
-  if (state.clip.site === "youtube") {
-    const candidate = resolveYoutubeOfficialCandidate(tracks);
-    if (!candidate) {
-      return null;
-    }
-    if (isAiRefineOverrideActive()) {
-      return {
-        kind: "exit-refine",
-        label: candidate.kind === "tlang" ? "返回 YouTube 自动翻译" : "返回原生副字幕"
-      };
-    }
-    if (findManualForeignTrackForAiRefine(tracks)) {
-      return { kind: "foreign-refine", label: "基于原版外语轨 AI 精翻" };
-    }
-    return { kind: "manual-refine", label: "改用 AI 重新精翻" };
-  }
-  if (!canUseNativeBilingualPair(tracks, state.clip.site)) {
-    return null;
-  }
-  if (isAiRefineOverrideActive()) {
-    return { kind: "exit-refine", label: "返回原生副字幕" };
-  }
-  if (findManualForeignTrackForAiRefine(tracks)) {
-    return { kind: "foreign-refine", label: "基于原版外语轨 AI 精翻" };
-  }
-  return { kind: "manual-refine", label: "改用 AI 重新精翻" };
-}
-
 export function resolveBilingualPickerView(): BilingualPickerView {
   syncTranslationContext();
-  const tracks = currentTracks();
+  const plan = resolveCurrentBilingualPlan();
   const bilingual = state.settings.bilingualSubtitles === true;
-  const switchDisabled = isBilingualSwitchDisabled(tracks);
-  const translationScenario = isTranslationSecondaryScenario(tracks);
-  const aiRefineAction = resolveAiRefineAction(tracks);
+  const switchDisabled = !plan.hasLoadableTracks;
+  const aiRefineAction = plan.aiRefineAction;
   const slotState: SecondarySubtitleState = state.clip.secondarySubtitle.state;
 
-  if (translationScenario) {
-    const sourceLan = resolveCurrentMainTrackLan(tracks);
-    const lang = resolveTranslationLang(sourceLan);
-    const translationOptions = getAvailableTargetLangOptions(sourceLan);
-    const youtubeOfficial = resolveActiveYoutubeOfficial(tracks, lang);
-    if (youtubeOfficial) {
-      const busy = isSecondarySubtitleLoadInFlight() || slotState === "loading";
-      const action: BilingualSecondaryAction | null =
-        !busy && slotState === "error"
-          ? { kind: "retry", label: SECONDARY_RETRY_TEXT, disabled: false }
-          : null;
-      return {
-        mode: "translation",
-        bilingual,
-        switchDisabled,
-        heading: youtubeOfficial.kind === "native" ? SUB_HEAD_TEXT_TRACK : SUB_HEAD_TEXT_TRANSLATION,
-        note: "",
-        footerNote: "",
-        selectedValue: lang,
-        selectDisabled: busy,
-        busy,
-        action,
-        aiRefineAction,
-        translationOptions
-      };
-    }
+  if (plan.kind === "youtube-official") {
+    const busy = isSecondarySubtitleLoadInFlight() || slotState === "loading";
+    const action: BilingualSecondaryAction | null =
+      !busy && slotState === "error"
+        ? { kind: "retry", label: SECONDARY_RETRY_TEXT, disabled: false }
+        : null;
+    return {
+      mode: "translation",
+      bilingual,
+      switchDisabled,
+      heading: plan.official.kind === "native" ? SUB_HEAD_TEXT_TRACK : SUB_HEAD_TEXT_TRANSLATION,
+      note: "",
+      footerNote: "",
+      selectedValue: plan.targetLang,
+      selectDisabled: busy,
+      busy,
+      action,
+      aiRefineAction,
+      translationOptions: plan.availableTargetLangOptions
+    };
+  }
+
+  if (plan.kind === "ai-translation") {
     const inFlight = activeAbort !== null;
     const hasBody = (state.clip.subtitleBody || []).length > 0;
     let note = "";
@@ -747,16 +611,16 @@ export function resolveBilingualPickerView(): BilingualPickerView {
       heading: SUB_HEAD_TEXT_TRANSLATION,
       note,
       footerNote: "",
-      selectedValue: lang,
+      selectedValue: plan.targetLang,
       selectDisabled: false,
       busy: inFlight,
       action,
       aiRefineAction,
-      translationOptions
+      translationOptions: plan.availableTargetLangOptions
     };
   }
 
-  const resolution = resolveSecondaryTarget();
+  const resolution = plan.partner;
   const busy = isSecondarySubtitleLoadInFlight() || slotState === "loading";
   let note = "";
   let footerNote = "";

@@ -289,16 +289,18 @@ describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN
     });
 
     const controller = createInterpretSessionController({
-      getVideoElement: () => video,
-      setSubtitle,
-      resolveTranslateProvider: resolveProviderSpy,
-      loadNativeSecondaryTrack: async (target) => {
-        mockRuntime.loadedSecondaryCalls.push(target);
-        await acceptSecondarySubtitle({
-          body: ZH_MANUAL_SHIFTED_BODY,
-          subtitleId: target.id,
-          subtitleUrl: target.url
-        });
+      video: { getElement: () => video },
+      overlay: { setSubtitle, clear: vi.fn() },
+      media: {
+        resolveTranslateProvider: resolveProviderSpy,
+        loadNativeSecondaryTrack: async (target) => {
+          mockRuntime.loadedSecondaryCalls.push(target);
+          await acceptSecondarySubtitle({
+            body: ZH_MANUAL_SHIFTED_BODY,
+            subtitleId: target.id,
+            subtitleUrl: target.url
+          });
+        }
       }
     });
 
@@ -313,7 +315,8 @@ describe("4. 矩阵场景 3（场景 A）：同时有人工 en-US + 人工 zh-CN
     expect(secondaryContentFor(EN_BODY[1])).toBe("欢迎来到 GPU 架构课，下面来看线程束调度。");
     expect(setSubtitle).toHaveBeenLastCalledWith(
       "Let us inspect warp scheduling.",
-      "欢迎来到 GPU 架构课，下面来看线程束调度。"
+      "欢迎来到 GPU 架构课，下面来看线程束调度。",
+      expect.any(Number)
     );
     await controller.stop();
   });
@@ -356,22 +359,24 @@ describe("5. 矩阵场景 4（场景 C）：同时有人工 en-US + 机器 ai-zh
     const setSubtitle = vi.fn();
 
     const controller = createInterpretSessionController({
-      getVideoElement: () => video,
-      getAiRefineMode: () => "foreign-refine",
-      setSubtitle,
-      loadNativePrimaryTrack: async (target) => {
-        mockRuntime.loadedPrimaryCalls.push(target);
-        await acceptSubtitle({
-          body: EN_BODY,
-          selectedSubtitleId: target.id,
-          selectedSubtitleUrl: target.url,
-          selectedSubtitleLang: target.lang,
-          skipHotComments: true
-        });
+      video: { getElement: () => video },
+      overlay: { setSubtitle, clear: vi.fn() },
+      storage: { saveSettings: vi.fn() },
+      media: {
+        loadNativePrimaryTrack: async (target) => {
+          mockRuntime.loadedPrimaryCalls.push(target);
+          await acceptSubtitle({
+            body: EN_BODY,
+            selectedSubtitleId: target.id,
+            selectedSubtitleUrl: target.url,
+            selectedSubtitleLang: target.lang,
+            skipHotComments: true
+          });
+        }
       }
     });
 
-    const ok = await controller.start();
+    const ok = await controller.applyMode({ kind: "ai-refine", refineMode: "foreign-refine" });
     expect(ok).toBe(true);
     expect(mockRuntime.loadedPrimaryCalls).toEqual([
       { id: EN_CC_TRACK.id, url: EN_CC_TRACK.subtitleUrl, lang: EN_CC_TRACK.lanDoc, origin: "bilibili" }

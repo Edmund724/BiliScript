@@ -20,22 +20,23 @@ import {
 } from "../subtitle/cache.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
+  buildBilingualVideoKey,
+  formatYoutubeOfficialFallbackNotice,
+  resolveBilingualPlan,
+  resolveMainTrackSourceLan,
+  resolveNativeSecondaryPartner
+} from "../subtitle/bilingual-policy.js";
+import {
   canUseNativeBilingualPair,
-  classifySubtitleTrack,
   createAsrPseudoTrack,
   findManualForeignTrackForAiRefine,
-  findSecondaryTrackByPreferredLang,
   findTrackByRef,
-  getLangFamily,
   isAsrSubtitleTrack,
   isLoadableNativeTrack,
   isPlatformAutoTrack,
-  isSameLangFamily,
   resolveTargetLang,
   resolveTrackTarget,
-  resolveYoutubeOfficialSecondaryTarget,
-  upsertAsrPseudoTrack,
-  type YoutubeOfficialSecondaryResolution
+  upsertAsrPseudoTrack
 } from "../subtitle/selection.js";
 import {
   TRANSLATION_CHUNK_SEC,
@@ -159,19 +160,6 @@ export interface InterpretSessionControllerPorts {
   media?: InterpretMediaPort;
 }
 
-interface LegacyInterpretSessionControllerDeps {
-  getVideoElement?: () => HTMLVideoElement | null;
-  getAiRefineMode?: () => InterpretAiRefineMode;
-  setSubtitle?: (original: string, translation: string) => void;
-  clearSubtitles?: () => void;
-  runAsr?: (args: RunAsrPipelineArgs) => Promise<unknown>;
-  translateTrack?: typeof translateSubtitleTrack;
-  resolveTranslateProvider?: typeof resolveSubtitleTranslateProvider;
-  loadAsrProviders?: () => Promise<readonly AsrProviderListEntry[]>;
-  loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
-  loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
-}
-
 export interface InterpretSessionController {
   applyMode(intent: InterpretModeIntent): Promise<boolean>;
   getSnapshot(): InterpretSessionSnapshot;
@@ -185,12 +173,6 @@ export interface InterpretSessionController {
 
 export const CHUNK_DURATION_SEC = TRANSLATION_CHUNK_SEC;
 export { PAUSE_TIMEOUT_MS };
-
-function isInterpretPortsInput(
-  input: InterpretSessionControllerPorts | LegacyInterpretSessionControllerDeps
-): input is InterpretSessionControllerPorts {
-  return "video" in input || "overlay" in input || "storage" in input || "media" in input;
-}
 
 function readErrorMessage(error: unknown): string {
   if (error instanceof Error) {
@@ -208,48 +190,35 @@ function readErrorMessage(error: unknown): string {
 }
 
 export function createInterpretSessionController(
-  input: InterpretSessionControllerPorts | LegacyInterpretSessionControllerDeps = {}
+  ports: InterpretSessionControllerPorts = {}
 ): InterpretSessionController {
-  const ports: InterpretSessionControllerPorts | undefined = isInterpretPortsInput(input)
-    ? input
-    : undefined;
-  const legacy: LegacyInterpretSessionControllerDeps | undefined = isInterpretPortsInput(input)
-    ? undefined
-    : input;
-  const getVideoElement = ports?.video?.getElement ?? legacy?.getVideoElement ?? getRuntimeVideoElement;
-  const overlay = ports?.overlay;
-  const legacySetSubtitle = legacy?.setSubtitle;
+  const getVideoElement = ports.video?.getElement ?? getRuntimeVideoElement;
+  const overlay = ports.overlay;
   const setSubtitle: (original: string, translation: string, expectedGeneration?: number) => void =
-    overlay?.setSubtitle ??
-    (legacySetSubtitle ? (orig, trans) => legacySetSubtitle(orig, trans) : () => {});
-  const clearSubtitles = overlay?.clear ?? legacy?.clearSubtitles ?? (() => {});
+    overlay?.setSubtitle ?? (() => {});
+  const clearSubtitles = overlay?.clear ?? (() => {});
   const clearSubtitlesOnSeek = overlay?.clearForSeek ?? clearSubtitles;
   const showNotice = overlay?.showNotice ?? (() => {});
   const syncAppearance = overlay?.syncAppearance ?? (() => {});
 
-  const loadCache = ports?.storage?.loadCache ?? loadSubtitleFromCache;
-  const saveCache = ports?.storage?.saveCache ?? saveSubtitleToCache;
-  const clearTranslatedCache = ports?.storage?.clearTranslatedCache ?? clearTranslatedSubtitleCache;
+  const loadCache = ports.storage?.loadCache ?? loadSubtitleFromCache;
+  const saveCache = ports.storage?.saveCache ?? saveSubtitleToCache;
+  const clearTranslatedCache = ports.storage?.clearTranslatedCache ?? clearTranslatedSubtitleCache;
   const saveSettings =
-    ports?.storage?.saveSettings ??
+    ports.storage?.saveSettings ??
     ((patch: InterpretSettingsPatch) =>
       sendRuntimeMessage({ type: "save-settings", settings: patch }).catch(() => null));
-  const hasCustomLoadCache = Boolean(ports?.storage?.loadCache);
-  const hasCustomSaveCache = Boolean(ports?.storage?.saveCache);
+  const hasCustomLoadCache = Boolean(ports.storage?.loadCache);
+  const hasCustomSaveCache = Boolean(ports.storage?.saveCache);
 
-  const customRunAsr = ports?.media?.runAsr ?? legacy?.runAsr;
-  const customTranslateTrack = ports?.media?.translateTrack ?? legacy?.translateTrack;
+  const customRunAsr = ports.media?.runAsr;
+  const customTranslateTrack = ports.media?.translateTrack;
   const resolveTranslateProvider =
-    ports?.media?.resolveTranslateProvider ??
-    legacy?.resolveTranslateProvider ??
-    resolveSubtitleTranslateProvider;
-  const loadAsrProviders = ports?.media?.loadAsrProviders ?? legacy?.loadAsrProviders;
-  const hasCustomLoadNativePrimary = Boolean(
-    ports?.media?.loadNativePrimaryTrack ?? legacy?.loadNativePrimaryTrack
-  );
+    ports.media?.resolveTranslateProvider ?? resolveSubtitleTranslateProvider;
+  const loadAsrProviders = ports.media?.loadAsrProviders;
+  const hasCustomLoadNativePrimary = Boolean(ports.media?.loadNativePrimaryTrack);
   const loadNativePrimaryTrack =
-    ports?.media?.loadNativePrimaryTrack ??
-    legacy?.loadNativePrimaryTrack ??
+    ports.media?.loadNativePrimaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
       const isYoutube = state.clip.site === "youtube";
@@ -263,13 +232,11 @@ export function createInterpretSessionController(
       );
     });
   const loadNativeSecondaryTrack =
-    ports?.media?.loadNativeSecondaryTrack ??
-    legacy?.loadNativeSecondaryTrack ??
+    ports.media?.loadNativeSecondaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
       await chain.loadSecondarySubtitle(target.url, target.lang, clipState.fetchRunId, target.id);
     });
-  const externalAiRefineMode = legacy?.getAiRefineMode;
 
   let stateVal: InterpretSessionState = "idle";
   let generation = 0;
@@ -304,13 +271,10 @@ export function createInterpretSessionController(
   let lastOverlayTranslation: string | null = null;
 
   function currentVideoKey(): string {
-    return `${state.clip.bvid}|${state.clip.cid}`;
+    return buildBilingualVideoKey(state.clip.site, state.clip.bvid, state.clip.cid);
   }
 
   function getAiRefineMode(): InterpretAiRefineMode {
-    if (externalAiRefineMode) {
-      return externalAiRefineMode();
-    }
     const key = currentVideoKey();
     if (aiRefineVideoKey !== key) {
       aiRefineVideoKey = key;
@@ -355,22 +319,12 @@ export function createInterpretSessionController(
   }
 
   function resolveCurrentSourceLan(): string {
-    const tracks = state.clip.subtitles || [];
-    const current =
-      findTrackByRef(tracks, {
-        id: state.clip.selectedSubtitleId,
-        url: state.clip.selectedSubtitleUrl
-      }) ??
-      tracks[0] ??
-      null;
-    if (!current) {
-      return "";
-    }
-    if (classifySubtitleTrack(current) === "asr") {
-      const asrLang = String(state.settings?.asrLanguage || "auto").trim().toLowerCase();
-      return asrLang === "zh" || asrLang === "en" ? `asr-${asrLang}` : "";
-    }
-    return String(current.lan || "");
+    return resolveMainTrackSourceLan({
+      tracks: state.clip.subtitles,
+      selectedSubtitleId: state.clip.selectedSubtitleId,
+      selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
+      asrLanguage: state.settings?.asrLanguage
+    });
   }
 
   function resolveCurrentTargetLang(): LiveInterpretTargetLang {
@@ -381,32 +335,31 @@ export function createInterpretSessionController(
     );
   }
 
-  function resolveCurrentYoutubeOfficialTarget(
-    targetLangOverride?: LiveInterpretTargetLang
-  ): YoutubeOfficialSecondaryResolution | null {
-    if (state.clip.site !== "youtube") {
-      return null;
-    }
-    const nativeTracks = currentNativeTracks();
-    if (nativeTracks.length === 0) {
-      return null;
-    }
-    const tracks = state.clip.subtitles || [];
-    const current =
-      findTrackByRef(tracks, {
-        id: state.clip.selectedSubtitleId,
-        url: state.clip.selectedSubtitleUrl
-      }) ??
-      nativeTracks[0] ??
-      null;
-    if (!current || isAsrSubtitleTrack(current)) {
-      return null;
-    }
-    const translationLanguages = getYoutubeTranslationLanguages(state.clip.bvid);
-    return resolveYoutubeOfficialSecondaryTarget({
-      tracks: nativeTracks,
-      mainTrack: current,
-      targetLang: targetLangOverride ?? resolveCurrentTargetLang(),
+  function resolveCurrentBilingualPlan(options?: {
+    mainTrack?: ReturnType<typeof currentNativeTracks>[number] | null;
+    targetLangOverride?: LiveInterpretTargetLang;
+    aiRefineActive?: boolean;
+  }) {
+    const translationLanguages =
+      state.clip.site === "youtube" ? getYoutubeTranslationLanguages(state.clip.bvid) : undefined;
+    return resolveBilingualPlan({
+      site: state.clip.site,
+      bvid: state.clip.bvid,
+      cid: state.clip.cid,
+      tracks: state.clip.subtitles,
+      selectedSubtitleId: state.clip.selectedSubtitleId,
+      selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
+      ...(options?.mainTrack !== undefined ? { mainTrack: options.mainTrack } : {}),
+      asrLanguage: state.settings?.asrLanguage,
+      configuredTargetLang: state.settings?.liveInterpretTargetLang || "zh",
+      ...(options?.targetLangOverride !== undefined
+        ? { targetLangOverride: options.targetLangOverride }
+        : {}),
+      secondarySubtitleLang:
+        state.settings?.secondarySubtitleLang || DEFAULT_SETTINGS.secondarySubtitleLang,
+      preferredNativeSecondaryId,
+      fallbackToDifferentFamily: true,
+      aiRefineActive: options?.aiRefineActive ?? getAiRefineMode() !== "off",
       ...(translationLanguages !== undefined ? { translationLanguages } : {})
     });
   }
@@ -414,20 +367,21 @@ export function createInterpretSessionController(
   function getSnapshot(): InterpretSessionSnapshot {
     const nativeTracks = currentNativeTracks();
     const isYoutube = state.clip.site === "youtube";
-    const youtubeOfficial = isYoutube ? resolveCurrentYoutubeOfficialTarget() : null;
+    const plan = resolveCurrentBilingualPlan();
+    const youtubeOfficial = isYoutube ? plan.youtubeOfficialCandidate : null;
     return {
       state: stateVal,
       sessionKind: stateVal === "idle" ? "idle" : activeSessionKind,
       availability,
       aiRefineMode: getAiRefineMode(),
       generation,
-      sourceLan: resolveCurrentSourceLan(),
-      targetLang: resolveCurrentTargetLang(),
+      sourceLan: plan.sourceLan,
+      targetLang: normalizeLiveInterpretTargetLang(plan.targetLang),
       displayMode: normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode),
-      nativePairAvailable: !isYoutube && canUseNativeBilingualPair(nativeTracks, state.clip.site),
+      nativePairAvailable: !isYoutube && plan.canNativePair,
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
       youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
-      foreignRefineAvailable: Boolean(findManualForeignTrackForAiRefine(nativeTracks)),
+      foreignRefineAvailable: Boolean(plan.foreignRefineTrack),
       hasNativeTracks: nativeTracks.length > 0,
       activeNativePrimaryId: stateVal === "idle" ? "" : preferredNativePrimaryId,
       activeNativeSecondaryId: stateVal === "idle" ? "" : preferredNativeSecondaryId,
@@ -492,16 +446,17 @@ export function createInterpretSessionController(
     if (requestedMode === "native-single" && nativeTracks.length > 0) {
       return true;
     }
+    const plan = resolveCurrentBilingualPlan();
     if (getAiRefineMode() !== "off") {
       return false;
     }
     if (state.clip.site === "youtube") {
-      return resolveCurrentYoutubeOfficialTarget() !== null;
+      return plan.kind === "youtube-official";
     }
     if (requestedMode === "translate") {
       return false;
     }
-    return canUseNativeBilingualPair(nativeTracks, state.clip.site);
+    return plan.canNativePair;
   }
 
   function hasPrimaryReadyInMemoryOrCache(): boolean {
@@ -1049,35 +1004,16 @@ export function createInterpretSessionController(
         const pick = String(
           state.settings?.secondarySubtitleLang || DEFAULT_SETTINGS.secondarySubtitleLang
         ).trim();
-        let partnerTrack =
-          (preferredNativeSecondaryId
-            ? findNativeTrackById(nativeTracks, preferredNativeSecondaryId)
-            : null) ?? null;
-        if (partnerTrack && resolveTrackTarget(partnerTrack, nativeTracks).id === mainTarget.id) {
-          partnerTrack = null;
-        }
-        if (!partnerTrack) {
-          partnerTrack = findSecondaryTrackByPreferredLang(nativeTracks, pick, mainTarget.id);
-        }
-        if (
-          !partnerTrack &&
-          isSameLangFamily(pick, mainRef.lan) &&
-          getLangFamily(mainRef.lan) !== "zh"
-        ) {
-          partnerTrack = findSecondaryTrackByPreferredLang(nativeTracks, "zh-CN", mainTarget.id);
-        }
-        if (!partnerTrack) {
-          partnerTrack =
-            nativeTracks.find(
-              (item) =>
-                String(item.id || "") !== mainTarget.id &&
-                !isSameLangFamily(item.lan, mainRef.lan)
-            ) ??
-            nativeTracks.find((item) => resolveTrackTarget(item, nativeTracks).id !== mainTarget.id) ??
-            null;
-        }
-        if (partnerTrack) {
-          const secondaryTarget = resolveTrackTarget(partnerTrack, nativeTracks);
+        const partnerResolution = resolveNativeSecondaryPartner({
+          tracks: nativeTracks,
+          mainTrack: mainRef,
+          mainTrackId: mainTarget.id,
+          preferredTrackId: preferredNativeSecondaryId,
+          preferredLang: pick,
+          fallbackToDifferentFamily: true
+        });
+        if (partnerResolution.kind === "target") {
+          const secondaryTarget = partnerResolution.target;
           preferredNativeSecondaryId = secondaryTarget.id;
           if (
             state.clip.secondarySubtitle.state !== "ready" ||
@@ -1145,13 +1081,13 @@ export function createInterpretSessionController(
         primaryCacheKey = "";
 
         if (state.clip.site === "youtube" && refineMode === "off") {
-          const translationLanguages = getYoutubeTranslationLanguages(bvid);
-          const official = resolveYoutubeOfficialSecondaryTarget({
-            tracks: nativeTracks,
+          const officialPlan = resolveCurrentBilingualPlan({
             mainTrack: sourceTrack,
-            targetLang,
-            ...(translationLanguages !== undefined ? { translationLanguages } : {})
+            targetLangOverride: targetLang,
+            aiRefineActive: false
           });
+          const official =
+            officialPlan.kind === "youtube-official" ? officialPlan.official : null;
           if (official) {
             let officialReady =
               state.clip.secondarySubtitle.state === "ready" &&
@@ -1181,12 +1117,7 @@ export function createInterpretSessionController(
               if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
               return true;
             }
-            showNotice(
-              official.kind === "tlang"
-                ? "YouTube 自动翻译暂不可用，已切换扩展 AI 翻译"
-                : "YouTube 官方副字幕加载失败，已切换扩展 AI 翻译",
-              3500
-            );
+            showNotice(formatYoutubeOfficialFallbackNotice(official.kind), 3500);
           }
         }
 

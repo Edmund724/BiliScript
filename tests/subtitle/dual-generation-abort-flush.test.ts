@@ -14,6 +14,7 @@ import {
 import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
 import {
   createInterpretSessionController,
+  type InterpretMediaPort,
   type InterpretSessionController
 } from "../../extension/live/interpret-session-controller.js";
 import type { TranslateSubtitleTrackResult } from "../../extension/ai/subtitle-translate.js";
@@ -56,12 +57,8 @@ function createDeferredPromise<T = void>() {
   return { promise, resolve, reject };
 }
 
-type ControllerDeps = Extract<
-  NonNullable<Parameters<typeof createInterpretSessionController>[0]>,
-  { runAsr?: unknown }
->;
-type RunAsrArgs = Parameters<NonNullable<ControllerDeps["runAsr"]>>[0];
-type TranslateTrackArgs = Parameters<NonNullable<ControllerDeps["translateTrack"]>>[0];
+type RunAsrArgs = Parameters<NonNullable<InterpretMediaPort["runAsr"]>>[0];
+type TranslateTrackArgs = Parameters<NonNullable<InterpretMediaPort["translateTrack"]>>[0];
 
 interface SessionCaptureBag {
   asrSignal?: AbortSignal | null | undefined;
@@ -121,47 +118,48 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     const video = createVideoStub(1);
 
     controller = createInterpretSessionController({
-      getVideoElement: () => video,
-      setSubtitle,
-      clearSubtitles,
-      resolveTranslateProvider: async () => ({
-        provider: {
-          id: "builtin",
-          name: "Index-Translate",
+      video: { getElement: () => video },
+      overlay: { setSubtitle, clear: clearSubtitles },
+      media: {
+        resolveTranslateProvider: async () => ({
+          provider: {
+            id: "builtin",
+            name: "Index-Translate",
+            baseUrl: "https://index-translate.bilibili.com/v1",
+            models: ["Index-Translate-35B-A3B"],
+            hasSavedKey: false,
+            enabled: true
+          },
+          apiKey: "",
           baseUrl: "https://index-translate.bilibili.com/v1",
-          models: ["Index-Translate-35B-A3B"],
-          hasSavedKey: false,
-          enabled: true
+          model: "Index-Translate-35B-A3B",
+          presetId: "bilibili-index-translate",
+          isFallback: false
+        }),
+        loadAsrProviders: async () => [{ id: "asr-1", enabled: true, hasSavedKey: true, model: "whisper-1" }],
+        runAsr: async ({ signal, onChunkResult }) => {
+          capture.asrSignal = signal;
+          capture.onChunkResult = onChunkResult;
+          capture.offscreenHostPromise = offscreenHost({
+            sourceMode: "url",
+            audioUrl: "https://cdn.example.com/audio.m4s",
+            ...(signal !== undefined ? { signal } : {})
+          });
+          await capture.offscreenHostPromise.catch(() => {});
         },
-        apiKey: "",
-        baseUrl: "https://index-translate.bilibili.com/v1",
-        model: "Index-Translate-35B-A3B",
-        presetId: "bilibili-index-translate",
-        isFallback: false
-      }),
-      loadAsrProviders: async () => [{ id: "asr-1", enabled: true, hasSavedKey: true, model: "whisper-1" }],
-      runAsr: async ({ signal, onChunkResult }) => {
-        capture.asrSignal = signal;
-        capture.onChunkResult = onChunkResult;
-        capture.offscreenHostPromise = offscreenHost({
-          sourceMode: "url",
-          audioUrl: "https://cdn.example.com/audio.m4s",
-          ...(signal !== undefined ? { signal } : {})
-        });
-        await capture.offscreenHostPromise.catch(() => {});
-      },
-      translateTrack: async ({ signal, onCueReady }) => {
-        capture.translateSignal = signal;
-        capture.onCueReady = onCueReady;
-        onCueReady?.({
-          startIndex: 0,
-          endIndex: 0,
-          from: 0,
-          to: 5,
-          text: "First ASR sentence",
-          translation: "第一句流式译文"
-        });
-        return pendingTranslate.promise;
+        translateTrack: async ({ signal, onCueReady }) => {
+          capture.translateSignal = signal;
+          capture.onCueReady = onCueReady;
+          onCueReady?.({
+            startIndex: 0,
+            endIndex: 0,
+            from: 0,
+            to: 5,
+            text: "First ASR sentence",
+            translation: "第一句流式译文"
+          });
+          return pendingTranslate.promise;
+        }
       }
     });
     chrome.storage.sync.get = vi.fn(async () => ({ activeAsrProviderId: "asr-1", asrLanguage: "en" })) as unknown as typeof chrome.storage.sync.get;
@@ -183,7 +181,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     await vi.advanceTimersByTimeAsync(200);
 
     expect(capture.onCueReady).toBeDefined();
-    expect(setSubtitle).toHaveBeenCalledWith("", "第一句流式译文");
+    expect(setSubtitle).toHaveBeenCalledWith("", "第一句流式译文", expect.any(Number));
 
     const pageBeforeFlush = await idbStore.getPageRecord("BV1switch001", "101");
     expect(pageBeforeFlush?.translatedTracks ?? {}).toEqual({});
@@ -202,7 +200,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     expect(portSpy.disconnect).toHaveBeenCalledTimes(1);
     expect(cleanupSpy).toHaveBeenCalledWith(77);
     expect(clearSubtitles).toHaveBeenCalled();
-    expect(setSubtitle).toHaveBeenLastCalledWith("", "");
+    expect(setSubtitle).toHaveBeenLastCalledWith("", "", expect.any(Number));
     expect(controller.getState()).toBe("idle");
 
     const expectedSig = buildTranslationSignature({
@@ -270,37 +268,38 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     const video = createVideoStub(1);
 
     controller = createInterpretSessionController({
-      getVideoElement: () => video,
-      getAiRefineMode: () => "manual-refine",
-      setSubtitle,
-      clearSubtitles,
-      resolveTranslateProvider: async () => ({
-        provider: {
-          id: "builtin",
-          name: "Index-Translate",
+      video: { getElement: () => video },
+      overlay: { setSubtitle, clear: clearSubtitles },
+      storage: { saveSettings: vi.fn() },
+      media: {
+        resolveTranslateProvider: async () => ({
+          provider: {
+            id: "builtin",
+            name: "Index-Translate",
+            baseUrl: "https://index-translate.bilibili.com/v1",
+            models: ["Index-Translate-35B-A3B"],
+            hasSavedKey: false,
+            enabled: true
+          },
+          apiKey: "",
           baseUrl: "https://index-translate.bilibili.com/v1",
-          models: ["Index-Translate-35B-A3B"],
-          hasSavedKey: false,
-          enabled: true
-        },
-        apiKey: "",
-        baseUrl: "https://index-translate.bilibili.com/v1",
-        model: "Index-Translate-35B-A3B",
-        presetId: "bilibili-index-translate",
-        isFallback: false
-      }),
-      translateTrack: async ({ signal, onCueReady }) => {
-        capture.translateSignal = signal;
-        capture.onCueReady = onCueReady;
-        onCueReady?.({
-          startIndex: 0,
-          endIndex: 0,
-          from: 0,
-          to: 4,
-          text: "English line one.",
-          translation: "英文第一句精翻"
-        });
-        return pendingEnTranslate.promise;
+          model: "Index-Translate-35B-A3B",
+          presetId: "bilibili-index-translate",
+          isFallback: false
+        }),
+        translateTrack: async ({ signal, onCueReady }) => {
+          capture.translateSignal = signal;
+          capture.onCueReady = onCueReady;
+          onCueReady?.({
+            startIndex: 0,
+            endIndex: 0,
+            from: 0,
+            to: 4,
+            text: "English line one.",
+            translation: "英文第一句精翻"
+          });
+          return pendingEnTranslate.promise;
+        }
       }
     });
 
@@ -309,12 +308,12 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
       processingVersion: clipState.processingVersion
     };
 
-    const started = await controller.start();
+    const started = await controller.applyMode({ kind: "ai-refine", refineMode: "manual-refine" });
     expect(started).toBe(true);
     await vi.advanceTimersByTimeAsync(150);
 
     expect(capture.onCueReady).toBeDefined();
-    expect(setSubtitle).toHaveBeenCalledWith("English line one.", "英文第一句精翻");
+    expect(setSubtitle).toHaveBeenCalledWith("English line one.", "英文第一句精翻", expect.any(Number));
 
     setSubtitle.mockClear();
     clearSubtitles.mockClear();
@@ -325,7 +324,7 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     expect(clipState.processingVersion).toBe(versionsBefore.processingVersion + 1);
     expect(capture.translateSignal?.aborted).toBe(true);
     expect(clearSubtitles).toHaveBeenCalled();
-    expect(setSubtitle).toHaveBeenLastCalledWith("", "");
+    expect(setSubtitle).toHaveBeenLastCalledWith("", "", expect.any(Number));
     expect(clipState.selectedSubtitleId).toBe("cc-ja");
     expect(clipState.subtitleBody).toEqual(jaBody);
 
