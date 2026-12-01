@@ -339,7 +339,8 @@ const HOST_PERMISSION_SW_IMPORTERS: Record<string, string> = {
   "core/provider-http.ts": "SW 代发接收端（handleProviderHttpRequest）",
   "core/host-permission-handlers.ts": "SW host 权限消息族处理器（check-provider-origin / request-provider-origins）",
   "live/live-session-tracker.ts": "SW 侧 Live 会话准备（liveSessionTracker.prepareFor 双 origin 权限预检）",
-  "agent-bridge/background.ts": "SW 侧本地 Agent Bridge 权限预检（ws://127.0.0.1/* 按需权限门控）"
+  "agent-bridge/background.ts": "SW 侧本地 Agent Bridge 权限预检（ws://127.0.0.1/* 按需权限门控）",
+  "agent-bridge/video-service.ts": "SW 侧本地 Agent ASR 诊断与按需转写域名权限预检"
 };
 
 describe("语境守卫：hasHostPermission 只准在 SW 语境界面原样调用", () => {

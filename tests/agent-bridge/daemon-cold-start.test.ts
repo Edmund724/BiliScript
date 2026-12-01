@@ -159,7 +159,7 @@ describe("Agent Bridge Daemon 冷启动宽限重连", () => {
     expect(subtitles).toMatchObject({ ok: true, command: "subtitles", subtitle: { items: [{ content: "宽限重连成功" }] } });
     expect(comments).toMatchObject({ ok: true, command: "comments", comments: [{ message: "热评" }] });
     expect(frame).toMatchObject({ ok: true, command: "frame", bvid: "BV1grace000001" });
-    expect(received.map((item) => item.command)).toEqual(["tabs", "subtitles", "comments", "frame"]);
+    expect(received.map((item) => item.command)).toEqual(["status", "tabs", "subtitles", "comments", "frame"]);
   });
 
   it("超过宽限窗口仍无扩展接入时返回明确错误与指引；宽限过期及断线后不再挂起", async () => {
