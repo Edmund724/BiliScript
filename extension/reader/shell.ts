@@ -336,7 +336,7 @@ async function finalizeRedockToOpener(
     !isReaderDetached() &&
     !getOpenerDocument()
       .getElementById(ids.readingView)
-      ?.querySelector('[data-panel-modal-host="1"]')
+      ?.querySelector('[data-panel-modal-host="1"]:not([data-biliscript-closing="1"])')
   ) {
     reader.focusReadingView();
   }

@@ -23,8 +23,8 @@ import {
 } from "./provider-editor-projection.js";
 import { modelRowHtml, refreshModelCatalogMeta, showCatalogError } from "./provider-editor-model-rows.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
+import type { PanelModalShell } from "./focus-scope.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
-import { animateTriggerExit } from "./trigger-motion.js";
 
 export type ProviderEditorKind = "ai" | "asr" | "search" | "live";
 
@@ -200,8 +200,6 @@ export function linkedCredentialInnerHtml(linkedCredential: LinkedCredentialActi
 
 export class ProviderEditorSession {
   readonly kind: ProviderEditorKind;
-  readonly host: HTMLElement;
-  readonly trigger: Element | null;
   readonly presets: readonly ProviderRowPreset[];
   readonly onSave: ProviderEditorSave;
   readonly onDelete: ProviderEditorDelete | null;
@@ -225,6 +223,7 @@ export class ProviderEditorSession {
 
   private readonly onDisposeSelf: () => void;
   private readonly cleanups: Array<() => void> = [];
+  private shell: PanelModalShell | null = null;
   private closed = false;
   private voices: LiveVoice[] = [];
   private voicesLoaded = false;
@@ -234,15 +233,11 @@ export class ProviderEditorSession {
 
   constructor(
     options: ProviderEditorOpenOptions,
-    host: HTMLElement,
-    trigger: Element | null,
     onDisposeSelf: () => void
   ) {
     this.options = options;
     this.onDisposeSelf = onDisposeSelf;
     this.kind = options.kind;
-    this.host = host;
-    this.trigger = trigger;
     this.presets = options.presets;
     this.onSave = options.onSave;
     this.onDelete = options.onDelete || null;
@@ -258,6 +253,21 @@ export class ProviderEditorSession {
     this.resolveLinkedCredential = options.resolveLinkedCredential ?? null;
     this.setupContextBanner = options.setupContextBanner?.trim() || null;
     this.baselineDraft = cloneDraft(options.baselineDraft ?? this.draft);
+  }
+
+  isMounted(): boolean {
+    return this.shell !== null;
+  }
+
+  get host(): HTMLElement {
+    if (!this.shell) {
+      throw new Error("ProviderEditorSession shell not attached");
+    }
+    return this.shell.host;
+  }
+
+  attachShell(shell: PanelModalShell): void {
+    this.shell = shell;
   }
 
   registerCleanup(cleanup: () => void): void {
@@ -277,7 +287,7 @@ export class ProviderEditorSession {
   }
 
   getDialog(): HTMLElement | null {
-    return this.host.querySelector<HTMLElement>(".provider-editor-dialog");
+    return this.shell?.dialog ?? this.shell?.host.querySelector<HTMLElement>(".provider-editor-dialog") ?? null;
   }
 
   stashDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
@@ -315,7 +325,10 @@ export class ProviderEditorSession {
       this.validationStatusActive = false;
       this.reconfirmStatusActive = false;
       this.resetValidation();
-      this.removeHost();
+      try {
+        this.shell?.dispose(true);
+      } catch {}
+      this.shell = null;
       if (this.onSessionEnd) {
         try {
           this.onSessionEnd();
@@ -599,31 +612,6 @@ export class ProviderEditorSession {
       voiceId: String(this.draft.voiceId || "").trim(),
       protocol: normalizeProtocolValue(this.draft.protocol)
     });
-  }
-
-  private removeHost(): void {
-    try {
-      const dialog = this.host.querySelector<HTMLElement>(".provider-editor-dialog");
-      const mask = this.host.querySelector<HTMLElement>(".provider-editor-mask");
-      if (dialog) {
-        animateTriggerExit({
-          target: dialog,
-          host: this.host,
-          mask,
-          trigger: this.trigger,
-          fallbackOrigin: "top right",
-          toScale: 0.94,
-          durationMs: 140,
-          onFinish: () => {
-            try {
-              this.host.remove();
-            } catch {}
-          }
-        });
-      } else {
-        this.host.remove();
-      }
-    } catch {}
   }
 
   private async confirmDiscardChanges(): Promise<void> {

@@ -1,12 +1,13 @@
 import { state } from "../core/state.js";
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
-import { isHtmlElement, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+import { activeById } from "../shared/active-host.js";
+import { isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import { resolveWebSearchOptIn } from "../search/opt-in-notice.js";
@@ -68,41 +69,14 @@ export interface ReaderExplainCardPayload {
   index: number;
 }
 
-const CARD_FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-let returnFocusEl: HTMLElement | null = null;
+let pendingReturnFocus: HTMLElement | null = null;
+let cardFocusScope: FocusScope | null = null;
 let pendingInitialFocus = false;
 let pendingCardEnterAnimation = false;
 let cardTriggerRect: DOMRect | null = null;
 
-function isElementFocusable(element: HTMLElement | null | undefined): element is HTMLElement {
-  if (!element || !element.isConnected) {
-    return false;
-  }
-  if (
-    element.hidden ||
-    element.closest("[hidden]") ||
-    element.closest('[aria-hidden="true"]') ||
-    element.closest("[inert]")
-  ) {
-    return false;
-  }
-  if ((element as HTMLButtonElement).disabled) {
-    return false;
-  }
-  const view = element.ownerDocument.defaultView;
-  if (view) {
-    const style = view.getComputedStyle(element);
-    if (style.display === "none" || style.visibility === "hidden") {
-      return false;
-    }
-  }
-  return true;
-}
-
-function getDialogFocusables(dialog: HTMLElement): HTMLElement[] {
-  return Array.from(dialog.querySelectorAll<HTMLElement>(CARD_FOCUSABLE_SELECTOR)).filter(isElementFocusable);
+function isCardFocusActive(): boolean {
+  return !state.reader.readingSettingsExpanded && !hasReaderSettingsOverlayOpen();
 }
 
 function focusExplainDialog(): void {
@@ -119,12 +93,33 @@ function getClipBody(): { from: number; content: string }[] {
   return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
 }
 
+function ensureCardShell(root: HTMLElement): HTMLElement {
+  const existing = root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog");
+  if (existing && cardFocusScope) {
+    return existing;
+  }
+  root.innerHTML = `
+    <div class="biliscript-reading-explain-card-mask" data-explain-card-action="close"></div>
+    <section class="biliscript-reading-explain-card-dialog" role="dialog" aria-modal="true" aria-label="解释" tabindex="-1">
+      <header class="biliscript-reading-explain-card-head">
+        <span class="biliscript-reading-explain-card-title">解释</span>
+        <button type="button" class="biliscript-reading-explain-card-close" data-explain-card-action="close" title="关闭" aria-label="关闭解释">${renderUiIcon("close", { size: 16 })}</button>
+      </header>
+      <div class="biliscript-reading-explain-card-quote"></div>
+      <div class="biliscript-reading-explain-card-content"></div>
+    </section>
+  `;
+  return root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog")!;
+}
+
 function renderCard(): void {
   const root = getCardRoot();
   if (!root) {
     return;
   }
   if (!card.open) {
+    cardFocusScope?.dispose(false);
+    cardFocusScope = null;
     root.hidden = true;
     root.innerHTML = "";
     return;
@@ -169,131 +164,79 @@ function renderCard(): void {
     ? `<div class="biliscript-reading-explain-card-notice">${escapeHtml(card.notice)}</div>`
     : "";
   const showAskChat = card.phase === "ready" || (card.phase === "error" && !setupClass);
-  const footerHtml = showAskChat
-    ? `
-      <footer class="biliscript-reading-explain-card-foot">
-        <button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="ask-chat">去对话追问</button>
-      </footer>
-    `
-    : "";
 
-  root.innerHTML = `
-    <div class="biliscript-reading-explain-card-mask" data-explain-card-action="close"></div>
-    <section class="biliscript-reading-explain-card-dialog" role="dialog" aria-modal="true" aria-label="解释" tabindex="-1">
-      <header class="biliscript-reading-explain-card-head">
-        <span class="biliscript-reading-explain-card-title">解释</span>
-        <button type="button" class="biliscript-reading-explain-card-close" data-explain-card-action="close" title="关闭" aria-label="关闭解释">${renderUiIcon("close", { size: 16 })}</button>
-      </header>
-      <div class="biliscript-reading-explain-card-quote">${escapeHtml(card.selection)}</div>
-      <div class="biliscript-reading-explain-card-content">${bodyHtml}${noticeHtml}</div>
-      ${footerHtml}
-    </section>
-  `;
-
-  hydrateMarkdownContent(root);
-
-  const dialogForMotion = root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog");
-  if (dialogForMotion) {
-    if (pendingCardEnterAnimation) {
-      pendingCardEnterAnimation = false;
-      animateTriggerEnter({
-        target: dialogForMotion,
-        mask: root.querySelector<HTMLElement>(".biliscript-reading-explain-card-mask"),
-        trigger: cardTriggerRect,
-        fallbackOrigin: "bottom center",
-        fromScale: 0.92,
-        durationMs: 190
-      });
-    } else {
-      applyElementTriggerOrigin(dialogForMotion, cardTriggerRect, "bottom center");
+  const dialog = ensureCardShell(root);
+  const quoteEl = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-quote");
+  if (quoteEl) {
+    quoteEl.textContent = card.selection;
+  }
+  const contentEl = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-content");
+  if (contentEl) {
+    contentEl.innerHTML = `${bodyHtml}${noticeHtml}`;
+    hydrateMarkdownContent(contentEl);
+  }
+  const existingFooter = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-foot");
+  if (showAskChat) {
+    if (!existingFooter) {
+      const footer = resolveNodeDocument(dialog).createElement("footer");
+      footer.className = "biliscript-reading-explain-card-foot";
+      footer.innerHTML = `<button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="ask-chat">去对话追问</button>`;
+      dialog.appendChild(footer);
     }
+  } else {
+    existingFooter?.remove();
   }
 
-  const overlayBlocked = state.reader.readingSettingsExpanded || hasReaderSettingsOverlayOpen();
+  if (pendingCardEnterAnimation) {
+    pendingCardEnterAnimation = false;
+    animateTriggerEnter({
+      target: dialog,
+      mask: root.querySelector<HTMLElement>(".biliscript-reading-explain-card-mask"),
+      trigger: cardTriggerRect,
+      fallbackOrigin: "bottom center",
+      fromScale: 0.92,
+      durationMs: 190
+    });
+  } else {
+    applyElementTriggerOrigin(dialog, cardTriggerRect, "bottom center");
+  }
+
+  const overlayBlocked = !isCardFocusActive();
+  if (!cardFocusScope) {
+    const returnFocus = pendingReturnFocus;
+    pendingReturnFocus = null;
+    cardFocusScope = createFocusScope(dialog, {
+      initialFocus: dialog,
+      returnFocus,
+      fallbackReturnFocus: () =>
+        card.index >= 0 ? findSubtitleItem(activeById(ids.readingSubtitleList), card.index) : null,
+      isActive: isCardFocusActive,
+      onEscape: () => closeReaderExplainCard()
+    });
+    if (!overlayBlocked) {
+      pendingInitialFocus = false;
+    }
+    return;
+  }
+
   if (!overlayBlocked) {
     if (pendingInitialFocus) {
       pendingInitialFocus = false;
       focusExplainDialog();
     } else if (wasFocusInsideCard) {
-      const dialog = root.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog");
-      const matching = activeAction
-        ? dialog?.querySelector<HTMLElement>(`[data-explain-card-action="${activeAction}"]:not([disabled])`) ?? null
-        : null;
-      if (matching && isElementFocusable(matching)) {
-        matching.focus?.({ preventScroll: true });
-      } else {
-        focusExplainDialog();
+      const currentActive = resolveNodeDocument(root).activeElement;
+      if (!isHtmlElement(currentActive) || !dialog.contains(currentActive)) {
+        const matching = activeAction
+          ? dialog.querySelector<HTMLElement>(`[data-explain-card-action="${activeAction}"]:not([disabled])`) ?? null
+          : null;
+        if (matching) {
+          matching.focus?.({ preventScroll: true });
+        } else {
+          focusExplainDialog();
+        }
       }
     }
   }
-}
-
-function onCardKeyDown(event: KeyboardEvent): void {
-  if (!card.open) {
-    return;
-  }
-  if (state.reader.readingSettingsExpanded || hasReaderSettingsOverlayOpen()) {
-    return;
-  }
-  if (event.key === "Escape") {
-    event.stopPropagation();
-    closeReaderExplainCard();
-    return;
-  }
-  if (event.key !== "Tab") {
-    return;
-  }
-  const root = getCardRoot();
-  const dialog = root?.querySelector<HTMLElement>(".biliscript-reading-explain-card-dialog");
-  if (!dialog) {
-    return;
-  }
-  const focusables = getDialogFocusables(dialog);
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  if (!first || !last) {
-    event.preventDefault();
-    dialog.focus?.({ preventScroll: true });
-    return;
-  }
-  const active = resolveNodeDocument(dialog).activeElement;
-  if (event.shiftKey) {
-    if (active === first || active === dialog || !dialog.contains(active)) {
-      event.preventDefault();
-      last.focus?.({ preventScroll: true });
-    }
-    return;
-  }
-  if (active === last || active === dialog || !dialog.contains(active)) {
-    event.preventDefault();
-    first.focus?.({ preventScroll: true });
-  }
-}
-
-let boundKeyDownDoc: Document | null = null;
-let stopCardHostWatch: (() => void) | null = null;
-
-function bindCardEsc(): void {
-  unbindCardEsc();
-  const doc = resolveNodeDocument(getCardRoot());
-  boundKeyDownDoc = doc;
-  doc.addEventListener("keydown", onCardKeyDown, true);
-  stopCardHostWatch = onActiveHostChange((ctx) => {
-    if (!card.open) {
-      unbindCardEsc();
-      return;
-    }
-    safeRemoveListener(boundKeyDownDoc, "keydown", onCardKeyDown, true);
-    boundKeyDownDoc = ctx.doc;
-    ctx.doc.addEventListener("keydown", onCardKeyDown, true);
-  });
-}
-
-function unbindCardEsc(): void {
-  stopCardHostWatch?.();
-  stopCardHostWatch = null;
-  safeRemoveListener(boundKeyDownDoc, "keydown", onCardKeyDown, true);
-  boundKeyDownDoc = null;
 }
 
 function startExplainRequest(): void {
@@ -439,7 +382,7 @@ export function openReaderExplainCard(payload: ReaderExplainCardPayload): void {
     const doc = resolveNodeDocument(root ?? pop ?? subtitleList);
     const active = isHtmlElement(doc.activeElement) ? doc.activeElement : null;
     const fromCardOrPop = Boolean(active && ((root && root.contains(active)) || (pop && pop.contains(active))));
-    returnFocusEl =
+    pendingReturnFocus =
       active && active.isConnected && !fromCardOrPop && active !== doc.body && active !== doc.documentElement
         ? active
         : fallbackItem;
@@ -454,7 +397,6 @@ export function openReaderExplainCard(payload: ReaderExplainCardPayload): void {
   card.line = line || selection;
   card.from = Number(payload?.from) || 0;
   card.index = nextIndex;
-  bindCardEsc();
   startExplainRequest();
 }
 
@@ -463,12 +405,11 @@ export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): vo
     return;
   }
   const shouldRestoreFocus = options?.restoreFocus !== false;
-  const savedIndex = card.index;
-  const targetToRestore = shouldRestoreFocus ? returnFocusEl : null;
-  returnFocusEl = null;
+  pendingReturnFocus = null;
   pendingInitialFocus = false;
   invalidateReaderSetupFlows("explain");
-  unbindCardEsc();
+  const scope = cardFocusScope;
+  cardFocusScope = null;
   card.controller?.abort();
   card.controller = null;
   card.runId += 1;
@@ -501,17 +442,7 @@ export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): vo
   } else {
     renderCard();
   }
-  if (shouldRestoreFocus && !state.reader.readingSettingsExpanded && !hasReaderSettingsOverlayOpen()) {
-    const subtitleList = activeById(ids.readingSubtitleList);
-    const fallbackItem = savedIndex >= 0 ? findSubtitleItem(subtitleList, savedIndex) : null;
-    const candidate =
-      targetToRestore && isElementFocusable(targetToRestore)
-        ? targetToRestore
-        : fallbackItem && isElementFocusable(fallbackItem)
-          ? fallbackItem
-          : null;
-    candidate?.focus?.({ preventScroll: true });
-  }
+  scope?.dispose(shouldRestoreFocus);
 }
 
 export function onReaderExplainCardClick(event: MouseEvent): void {

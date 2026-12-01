@@ -672,6 +672,10 @@ describe("解释卡片焦点管理（M3 Stage 2 P0）", () => {
     const outsideInput = document.createElement("input");
     document.body.appendChild(outsideInput);
     outsideInput.focus();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    state.reader.setSettingsExpanded(true);
+    outsideInput.focus();
     expect(document.activeElement).toBe(outsideInput);
 
     resolveExplain("解释已完成。");
@@ -679,6 +683,7 @@ describe("解释卡片焦点管理（M3 Stage 2 P0）", () => {
       expect(explainCard().querySelector(".biliscript-reading-explain-card-answer")?.textContent).toContain("解释已完成。")
     );
     expect(document.activeElement).toBe(outsideInput);
+    state.reader.setSettingsExpanded(false);
 
     const closeBtn = explainCard().querySelector<HTMLButtonElement>(
       "button.biliscript-reading-explain-card-close"

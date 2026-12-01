@@ -3,7 +3,6 @@ import {
   getActiveReaderDocument,
   getActiveReaderWindow,
   getOpenerDocument,
-  onActiveHostChange,
 } from "../shared/active-host.js";
 import { registerDetachedDocumentCleanup } from "./detached-window.js";
 import {
@@ -12,7 +11,6 @@ import {
   prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
-  safeRemoveListener,
   scheduleActiveAnimationFrame,
   type ActiveAnimationFrameHandle,
 } from "../shared/cross-doc.js";
@@ -42,13 +40,7 @@ import {
   downloadQuoteCardBlob
 } from "./quote-share-export.js";
 import { ids } from "./state.js";
-import { createFocusScope, isolateHostSiblings, type FocusScope } from "../ui/focus-scope.js";
-import {
-  animateTriggerEnter,
-  animateTriggerExit,
-  cancelTriggerAnimations,
-  cancelTriggerExit
-} from "../ui/trigger-motion.js";
+import { mountPanelModalShell, type PanelModalShell } from "../ui/focus-scope.js";
 
 export interface OpenQuoteShareModalOptions {
   content: string;
@@ -73,17 +65,13 @@ interface QuoteShareModalState {
   activePreset: string;
   activePattern: QuotePatternId;
   host: HTMLElement | null;
-  triggerEl: HTMLElement | null;
+  shell: PanelModalShell | null;
   spring: Spring2DInstance | null;
   resizeObserver: ResizeObserver | null;
   lastCardWidth: number;
   lastCardHeight: number;
   copying: boolean;
   downloading: boolean;
-  focusScope: FocusScope | null;
-  restoreSiblings: (() => void) | null;
-  boundKeyDownDoc: Document | null;
-  stopHostWatch: (() => void) | null;
   stopDocCleanup: (() => void) | null;
   sessionEpoch: number;
   feedbackTimers: Set<ReturnType<typeof setTimeout>>;
@@ -95,17 +83,13 @@ const state: QuoteShareModalState = {
   activePreset: "mist-deep-sea",
   activePattern: "none",
   host: null,
-  triggerEl: null,
+  shell: null,
   spring: null,
   resizeObserver: null,
   lastCardWidth: 0,
   lastCardHeight: 0,
   copying: false,
   downloading: false,
-  focusScope: null,
-  restoreSiblings: null,
-  boundKeyDownDoc: null,
-  stopHostWatch: null,
   stopDocCleanup: null,
   sessionEpoch: 0,
   feedbackTimers: new Set()
@@ -349,82 +333,52 @@ export function openQuoteShareModal(options: OpenQuoteShareModalOptions): void {
   }
 
   const container = activeById(ids.readingView) || activeDoc.body;
-  const hostDoc = resolveNodeDocument(container);
-  const host = hostDoc.createElement("div");
-  host.className = "biliscript-quote-share-host";
-  host.innerHTML = buildModalHtml();
+  const shell = mountPanelModalShell({
+    hostClassName: "biliscript-quote-share-host",
+    html: buildModalHtml(),
+    dialogSelector: ".biliscript-quote-share-dialog",
+    maskSelector: ".biliscript-quote-share-mask",
+    mountHost: container,
+    returnFocus: triggerEl,
+    isolateSiblings: container.id === ids.readingView,
+    closeOnOutsideClick: false,
+    closeOnSettingsHidden: false,
+    skipDetachedExitAnimation: true,
+    enterMotion: { scale: 0.93, durationMs: 200 },
+    exitMotion: { scale: 0.94, durationMs: 140 },
+    resolveInitialFocus: (_host, dialog) =>
+      dialog.querySelector<HTMLElement>("[data-action='copy-image']") ??
+      dialog.querySelector<HTMLElement>(".biliscript-quote-share-close") ??
+      dialog,
+    onRequestDismiss: () => {
+      closeQuoteShareModal();
+    },
+    onForceDismiss: () => {
+      closeQuoteShareModal({ restoreFocus: false });
+    }
+  });
+  const host = shell.host;
+  state.shell = shell;
+  state.host = host;
 
   bindModalEvents(host);
   setupMotionAndParallax(host);
-
-  container.querySelectorAll<HTMLElement>('.biliscript-quote-share-host[data-biliscript-closing="1"]').forEach((el) => {
-    cancelTriggerExit(el);
-  });
-  container.appendChild(host);
-  state.host = host;
-  state.triggerEl = triggerEl;
-
-  if (container.id === ids.readingView) {
-    state.restoreSiblings = isolateHostSiblings(host);
-  }
-  const dialog = host.querySelector<HTMLElement>(".biliscript-quote-share-dialog");
-  const initialFocus =
-    dialog?.querySelector<HTMLElement>("[data-action='copy-image']") ??
-    dialog?.querySelector<HTMLElement>(".biliscript-quote-share-close") ??
-    dialog;
-  if (dialog) {
-    animateTriggerEnter({
-      target: dialog,
-      mask: host.querySelector<HTMLElement>(".biliscript-quote-share-mask"),
-      trigger: triggerEl,
-      fallbackOrigin: "top right",
-      fromScale: 0.93,
-      durationMs: 200
-    });
-    state.focusScope = createFocusScope(dialog, {
-      initialFocus,
-      returnFocus: triggerEl
-    });
-  }
-
   fitQuoteCardText(host);
   observeCardResize(host);
 
-  state.boundKeyDownDoc = hostDoc;
-  hostDoc.addEventListener("keydown", onDocumentKeyDown, true);
   state.stopDocCleanup?.();
   state.stopDocCleanup = registerDetachedDocumentCleanup((targetDoc) => {
     if (!state.open) {
       return;
     }
-    if (state.boundKeyDownDoc === targetDoc || state.host?.ownerDocument === targetDoc) {
+    if (state.host?.ownerDocument === targetDoc) {
       closeQuoteShareModal({ restoreFocus: false });
     }
-  });
-  state.stopHostWatch?.();
-  state.stopHostWatch = onActiveHostChange((ctx) => {
-    if (!state.open) {
-      return;
-    }
-    safeRemoveListener(state.boundKeyDownDoc, "keydown", onDocumentKeyDown, true);
-    state.boundKeyDownDoc = null;
-    let sameHost = false;
-    try {
-      sameHost = Boolean(state.host?.isConnected && state.host.ownerDocument === ctx.doc);
-    } catch {
-      sameHost = false;
-    }
-    if (sameHost) {
-      state.boundKeyDownDoc = ctx.doc;
-      ctx.doc.addEventListener("keydown", onDocumentKeyDown, true);
-      return;
-    }
-    closeQuoteShareModal({ restoreFocus: false });
   });
 }
 
 export function closeQuoteShareModal(options?: { restoreFocus?: boolean }): void {
-  if (!state.open && !state.host) {
+  if (!state.open && !state.shell && !state.host) {
     return;
   }
   state.open = false;
@@ -450,62 +404,12 @@ export function closeQuoteShareModal(options?: { restoreFocus?: boolean }): void
   state.lastCardWidth = 0;
   state.lastCardHeight = 0;
 
-  try {
-    state.restoreSiblings?.();
-  } catch {
-  }
-  state.restoreSiblings = null;
-
-  state.stopHostWatch?.();
-  state.stopHostWatch = null;
   state.stopDocCleanup?.();
   state.stopDocCleanup = null;
-  safeRemoveListener(state.boundKeyDownDoc, "keydown", onDocumentKeyDown, true);
-  state.boundKeyDownDoc = null;
-  const closingHost = state.host;
-  const closingTrigger = state.triggerEl;
+  const closingShell = state.shell;
+  state.shell = null;
   state.host = null;
-  state.triggerEl = null;
-
-  const scope = state.focusScope;
-  state.focusScope = null;
-  try {
-    scope?.dispose(options?.restoreFocus !== false);
-  } catch {
-  }
-
-  if (closingHost) {
-    try {
-      const isDetachedHost = closingHost.ownerDocument !== getOpenerDocument();
-      const rawDialog = closingHost.querySelector<HTMLElement>(".biliscript-quote-share-dialog");
-      const rawMask = closingHost.querySelector<HTMLElement>(".biliscript-quote-share-mask");
-      const dialog = isDetachedHost ? null : rawDialog;
-      const mask = isDetachedHost ? null : rawMask;
-      if (dialog) {
-        animateTriggerExit({
-          target: dialog,
-          host: closingHost,
-          mask,
-          trigger: closingTrigger,
-          fallbackOrigin: "top right",
-          toScale: 0.94,
-          durationMs: 140,
-          onFinish: () => {
-            try {
-              closingHost.remove();
-            } catch {
-            }
-          }
-        });
-      } else {
-        cancelTriggerAnimations(rawDialog);
-        cancelTriggerAnimations(rawMask);
-        cancelTriggerExit(closingHost);
-        closingHost.remove();
-      }
-    } catch {
-    }
-  }
+  closingShell?.dispose(options?.restoreFocus !== false);
 }
 
 let quoteTextMeasurer: QuoteCardTextMeasurer | null | undefined;
@@ -635,15 +539,6 @@ function observeCardResize(host: HTMLElement): void {
     fitQuoteCardText(state.host);
   });
   state.resizeObserver.observe(card);
-}
-
-function onDocumentKeyDown(event: KeyboardEvent): void {
-  if (!state.open || event.key !== "Escape") {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-  closeQuoteShareModal();
 }
 
 function setupMotionAndParallax(host: HTMLElement): void {

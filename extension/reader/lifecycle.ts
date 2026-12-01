@@ -684,7 +684,7 @@ export function closeReadingView() {
       chatHistoryList.textContent = "";
     }
     readingView
-      .querySelectorAll<HTMLElement>('[data-panel-modal-host="1"], .biliscript-quote-share-host')
+      .querySelectorAll<HTMLElement>('[data-panel-modal-host="1"]')
       .forEach((node) => node.remove());
   }
   readerPanelScope?.dispose();

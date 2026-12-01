@@ -179,9 +179,12 @@ export function openReaderSettingsMode(): void {
 }
 
 export function hasReaderSettingsOverlayOpen(): boolean {
-  return hasReaderSettingsDropdownOpen() || getActiveReaderDocument().querySelector(
-    '.provider-editor-host:not([data-biliscript-closing="1"]), [data-panel-modal-host="1"]:not([data-biliscript-closing="1"]), .confirm-dialog-host:not([data-biliscript-closing="1"])'
-  ) !== null;
+  return (
+    hasReaderSettingsDropdownOpen() ||
+    getActiveReaderDocument().querySelector(
+      '[data-panel-modal-host="1"]:not([data-biliscript-closing="1"])'
+    ) !== null
+  );
 }
 
 export function closeReaderSettingsMode({ restoreFocus = true }: { restoreFocus?: boolean } = {}): void {

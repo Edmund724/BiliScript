@@ -275,4 +275,80 @@ describe("ui 核心浮层、弹窗、主题与设置面板的独立宿主迁移"
     expect(providerEditorMod.isProviderEditorOpen()).toBe(false);
     expect(onSessionEnd).toHaveBeenCalledTimes(1);
   });
+
+  it("mountPanelModalShell 支持 closeOnOutsideClick/closeOnSettingsHidden=false、skipDetachedExitAnimation 与 focusin 回收", async () => {
+    realm = createDetachedRealm();
+
+    const readingView = realm.doc.createElement("div");
+    readingView.id = ids.readingView;
+    const settingsPanel = realm.doc.createElement("div");
+    settingsPanel.id = ids.readingSettingsPanel;
+    settingsPanel.hidden = false;
+    const outsideInput = realm.doc.createElement("input");
+    readingView.appendChild(settingsPanel);
+    realm.doc.body.append(readingView, outsideInput);
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+    const onRequestDismiss = vi.fn();
+    const onForceDismiss = vi.fn();
+    const shell = focusScopeMod.mountPanelModalShell({
+      hostClassName: "custom-modal-host",
+      dialogSelector: ".custom-dialog",
+      maskSelector: ".custom-mask",
+      mountHost: readingView,
+      closeOnOutsideClick: false,
+      closeOnSettingsHidden: false,
+      skipDetachedExitAnimation: true,
+      html: `<div class="custom-mask"></div><section class="custom-dialog" tabindex="-1"><button type="button" class="ok-btn">OK</button></section>`,
+      resolveInitialFocus: (_host, dialog) => dialog.querySelector<HTMLElement>(".ok-btn"),
+      onRequestDismiss,
+      onForceDismiss,
+    });
+
+    expect(shell.host.dataset.panelModalHost).toBe("1");
+    expect(realm.doc.activeElement).toBe(shell.host.querySelector(".ok-btn"));
+
+    const outsideClick = new (realm.win as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    });
+    realm.doc.body.dispatchEvent(outsideClick);
+    expect(onRequestDismiss).not.toHaveBeenCalled();
+
+    settingsPanel.hidden = true;
+    await Promise.resolve();
+    expect(onForceDismiss).not.toHaveBeenCalled();
+
+    outsideInput.focus();
+    expect(shell.dialog?.contains(realm.doc.activeElement)).toBe(true);
+
+    shell.dispose(false);
+    expect(readingView.querySelector(".custom-modal-host")).toBeNull();
+  });
+
+  it("provider-editor 与 quote-share-modal 统一打标 data-panel-modal-host=1，独立窗口归位不抢焦且闭壳强删一并覆盖", async () => {
+    const readingView = document.createElement("div");
+    readingView.id = ids.readingView;
+    document.body.appendChild(readingView);
+
+    const { hasReaderSettingsOverlayOpen } = await import("../../extension/reader/settings-mode.js");
+    const { openQuoteShareModal, closeQuoteShareModal } = await import("../../extension/reader/quote-share-modal.js");
+
+    providerEditorMod.openProviderEditor({
+      kind: "asr",
+      presets: ASR_PROVIDER_PRESETS,
+      mountHost: readingView,
+      onSave: async () => ({ ok: true }),
+    });
+    const editorHost = readingView.querySelector<HTMLElement>(".provider-editor-host")!;
+    expect(editorHost.dataset.panelModalHost).toBe("1");
+    expect(hasReaderSettingsOverlayOpen()).toBe(true);
+    providerEditorMod.closeProviderEditor(true);
+
+    openQuoteShareModal({ content: "统一模态宿主标记验证" });
+    const quoteHost = readingView.querySelector<HTMLElement>(".biliscript-quote-share-host")!;
+    expect(quoteHost.dataset.panelModalHost).toBe("1");
+    expect(hasReaderSettingsOverlayOpen()).toBe(true);
+    closeQuoteShareModal({ restoreFocus: false });
+  });
 });

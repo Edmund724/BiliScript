@@ -1,6 +1,5 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
-import { isNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+import { activeById } from "../shared/active-host.js";
 import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
@@ -9,7 +8,7 @@ import { hasReaderSettingsDropdownOpen } from "../reader/settings-dropdown-open.
 
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
 import { initCustomSelect } from "./custom-select.js";
-import { createFocusScope, isolateHostSiblings, observeSettingsPanelHidden, type FocusScope } from "./focus-scope.js";
+import { mountPanelModalShell } from "./focus-scope.js";
 import { wireModelPicker } from "./model-picker.js";
 import {
   PLATFORM_PROBE_IO,
@@ -40,7 +39,7 @@ import {
 } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import { initToggleSwitch } from "./toggle-switch.js";
-import { animateTriggerEnter, cancelTriggerExit, resolveTriggerElement } from "./trigger-motion.js";
+import { resolveTriggerElement } from "./trigger-motion.js";
 
 export type {
   EditorDraft,
@@ -346,12 +345,37 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
   }
 }
 
-function mountSession(session: ProviderEditorSession): void {
+function mountSession(
+  session: ProviderEditorSession,
+  mountHost: HTMLElement,
+  trigger: Element | null
+): void {
   const family = PROVIDER_FAMILY_ROWS[session.kind];
   const fetchDialog = new FetchModelsController(session);
 
-  session.host.innerHTML = buildDialogHtml(session);
-  const restoreSiblings = isolateHostSiblings(session.host);
+  const shell = mountPanelModalShell({
+    hostClassName: "provider-editor-host",
+    html: buildDialogHtml(session),
+    dialogSelector: ".provider-editor-dialog",
+    maskSelector: ".provider-editor-mask",
+    mountHost,
+    trigger,
+    isTopLayer: () => session.isOpen() && !isConfirmDialogOpen() && !hasReaderSettingsDropdownOpen(),
+    isFocusActive: () => !isConfirmDialogOpen() && (!session.isMounted() || !fetchDialog.isOpen()),
+    enterMotion: { scale: 0.94, durationMs: 200 },
+    exitMotion: { scale: 0.94, durationMs: 140 },
+    onRequestDismiss: (reason) => {
+      if (reason === "escape" && fetchDialog.isOpen()) {
+        fetchDialog.close();
+        return;
+      }
+      session.requestClose(false);
+    },
+    onForceDismiss: () => {
+      session.dispose();
+    }
+  });
+  session.attachShell(shell);
 
   session.renderProjection();
   wireDialog(session, fetchDialog);
@@ -360,93 +384,18 @@ function mountSession(session: ProviderEditorSession): void {
     session.showStatus(session.options.initialStatus.message, session.options.initialStatus.isError === true);
   }
 
-  const dialog = session.getDialog();
-  let focusScope: FocusScope | null = null;
-  if (dialog) {
-    animateTriggerEnter({
-      target: dialog,
-      mask: session.host.querySelector<HTMLElement>(".provider-editor-mask"),
-      trigger: session.trigger,
-      fallbackOrigin: "top right",
-      fromScale: 0.94,
-      durationMs: 200
-    });
-    focusScope = createFocusScope(dialog, {
-      initialFocus: dialog,
-      isActive: () => !isConfirmDialogOpen() && !fetchDialog.isOpen()
-    });
-  }
-
   session.registerCleanup(() => {
     try {
       fetchDialog.close(false);
-    } catch {}
-    try {
-      restoreSiblings();
-    } catch {}
-    try {
-      focusScope?.dispose();
     } catch {}
   });
 
   session.primeVoices();
 
-  let boundDoc: Document | null = null;
-  const onDocumentClickCapture = (event: MouseEvent): void => {
-    if (!session.isOpen()) return;
-    if (isConfirmDialogOpen() || hasReaderSettingsDropdownOpen()) return;
-    const view = session.host.parentElement || activeById(ids.readingView);
-    if (view && isNode(event.target) && view.contains(event.target)) return;
-    event.stopPropagation();
-    session.requestClose(false);
-  };
-  const onDocumentKeyDownCapture = (event: KeyboardEvent): void => {
-    if (!session.isOpen() || event.key !== "Escape") return;
-    if (isConfirmDialogOpen() || hasReaderSettingsDropdownOpen()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (fetchDialog.isOpen()) {
-      fetchDialog.close();
-      return;
-    }
-    session.requestClose(false);
-  };
-  const bindCaptureListeners = (doc: Document): void => {
-    boundDoc = doc;
-    boundDoc.addEventListener("click", onDocumentClickCapture, true);
-    boundDoc.addEventListener("keydown", onDocumentKeyDownCapture, true);
-  };
-  const unbindCaptureListeners = (): void => {
-    safeRemoveListener(boundDoc, "click", onDocumentClickCapture, true);
-    safeRemoveListener(boundDoc, "keydown", onDocumentKeyDownCapture, true);
-    boundDoc = null;
-  };
-  bindCaptureListeners(resolveNodeDocument(session.host));
-  session.registerCleanup(unbindCaptureListeners);
-
-  const stopHostWatch = onActiveHostChange((ctx) => {
-    if (!session.isOpen()) return;
-    unbindCaptureListeners();
-    let sameHost = false;
-    try {
-      sameHost = Boolean(session.host.isConnected && session.host.ownerDocument === ctx.doc);
-    } catch {
-      sameHost = false;
-    }
-    if (sameHost) {
-      bindCaptureListeners(ctx.doc);
-      return;
-    }
-    session.dispose();
-  });
-  session.registerCleanup(stopHostWatch);
-
-  const stopObservingSettingsHidden = observeSettingsPanelHidden(() => session.dispose());
-  session.registerCleanup(stopObservingSettingsHidden);
-
   if (family.editor.modelSource === "catalog") {
     primeModelCatalogMeta(session);
   }
+  const dialog = session.getDialog();
   if (dialog && session.options.initialFocusField === "apiKey") {
     dialog.querySelector<HTMLElement>(".provider-editor-apikey")?.focus({ preventScroll: true });
   } else if (dialog && session.options.initialFocusField === "models") {
@@ -458,36 +407,22 @@ function mountSession(session: ProviderEditorSession): void {
   }
 }
 
-function ensureHost(mountHost?: HTMLElement): HTMLElement | null {
-  const view = mountHost || activeById(ids.readingView);
-  if (!view) {
-    return null;
-  }
-  view.querySelectorAll<HTMLElement>('.provider-editor-host[data-biliscript-closing="1"]').forEach((el) => {
-    cancelTriggerExit(el);
-  });
-  const host = resolveNodeDocument(view).createElement("div");
-  host.className = "provider-editor-host";
-  view.appendChild(host);
-  return host;
-}
-
 let activeSession: ProviderEditorSession | null = null;
 
 export function openProviderEditor(options: ProviderEditorOpenOptions): void {
-  const trigger = resolveTriggerElement();
-  activeSession?.dispose();
-  const host = ensureHost(options.mountHost);
-  if (!host) {
+  const mountHost = options.mountHost || activeById(ids.readingView);
+  if (!mountHost) {
     return;
   }
-  const session = new ProviderEditorSession(options, host, trigger, () => {
+  const trigger = resolveTriggerElement();
+  activeSession?.dispose();
+  const session = new ProviderEditorSession(options, () => {
     if (activeSession === session) {
       activeSession = null;
     }
   });
   activeSession = session;
-  mountSession(session);
+  mountSession(session, mountHost, trigger);
 }
 
 export function closeProviderEditor(force = false): void {

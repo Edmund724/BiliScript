@@ -1,4 +1,4 @@
-import { activeById, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
 import {
   isHtmlElement,
   isNode,
@@ -10,6 +10,7 @@ import { ids } from "../shared/dom-ids.js";
 import {
   animateTriggerEnter,
   animateTriggerExit,
+  cancelTriggerAnimations,
   cancelTriggerExit,
   resolveTriggerElement
 } from "./trigger-motion.js";
@@ -26,7 +27,9 @@ const FOCUSABLE_SELECTOR = [
 export interface FocusScopeOptions {
   initialFocus?: HTMLElement | null;
   returnFocus?: HTMLElement | null;
+  fallbackReturnFocus?: () => HTMLElement | null;
   isActive?: () => boolean;
+  onEscape?: () => void;
 }
 
 export interface FocusScope {
@@ -93,22 +96,38 @@ export function createFocusScope(container: HTMLElement, options: FocusScopeOpti
   const returnTarget = captureReturnTarget(options.returnFocus, container);
   let disposed = false;
 
+  const tryFocus = (target: HTMLElement | null | undefined): boolean => {
+    try {
+      if (!target || !target.isConnected || !isVisible(target)) return false;
+      if ("disabled" in target && Boolean((target as HTMLButtonElement).disabled)) {
+        return false;
+      }
+      const targetWin = resolveNodeWindow(target);
+      if (!targetWin || targetWin.closed) return false;
+      target.focus({ preventScroll: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const restore = (): void => {
     if (!isActive()) return;
-    try {
-      if (!returnTarget || !returnTarget.isConnected || !isVisible(returnTarget)) return;
-      if ("disabled" in returnTarget && Boolean((returnTarget as HTMLButtonElement).disabled)) {
-        return;
-      }
-      const targetWin = resolveNodeWindow(returnTarget);
-      if (!targetWin || targetWin.closed) return;
-      returnTarget.focus({ preventScroll: true });
-    } catch {
+    if (tryFocus(returnTarget)) return;
+    if (options.fallbackReturnFocus) {
+      tryFocus(options.fallbackReturnFocus());
     }
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!isActive() || event.key !== "Tab") return;
+    if (!isActive()) return;
+    if (event.key === "Escape" && options.onEscape) {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onEscape();
+      return;
+    }
+    if (event.key !== "Tab") return;
     const items = focusableWithin(container);
     const first = items[0];
     const last = items[items.length - 1];
@@ -157,7 +176,9 @@ export function createFocusScope(container: HTMLElement, options: FocusScopeOpti
       bindToDoc(ctx.doc);
     }
   });
-  (options.initialFocus ?? container).focus({ preventScroll: true });
+  if (isActive()) {
+    (options.initialFocus ?? container).focus({ preventScroll: true });
+  }
 
   return {
     dispose(restoreFocus = true): void {
@@ -174,15 +195,30 @@ export function createFocusScope(container: HTMLElement, options: FocusScopeOpti
 
 export type PanelModalDismissReason = "escape" | "outside-click";
 
+export interface PanelModalMotionOverride {
+  fallbackOrigin?: string;
+  scale?: number;
+  durationMs?: number;
+}
+
 export interface PanelModalShellOptions {
   hostClassName: string;
   html: string;
   dialogSelector: string;
   maskSelector?: string;
   mountHost?: HTMLElement | null;
+  trigger?: Element | null;
   initialFocusSelector?: string;
+  resolveInitialFocus?: (host: HTMLElement, dialog: HTMLElement) => HTMLElement | null;
   returnFocus?: HTMLElement | null;
   isTopLayer?: () => boolean;
+  isFocusActive?: () => boolean;
+  closeOnOutsideClick?: boolean;
+  closeOnSettingsHidden?: boolean;
+  isolateSiblings?: boolean;
+  skipDetachedExitAnimation?: boolean;
+  enterMotion?: PanelModalMotionOverride;
+  exitMotion?: PanelModalMotionOverride;
   onRequestDismiss: (reason: PanelModalDismissReason) => void;
   onForceDismiss: () => void;
 }
@@ -226,7 +262,8 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
   if (!mountHost) {
     throw new Error("Panel modal mount host not found");
   }
-  const trigger = resolveTriggerElement(options.returnFocus);
+  const trigger =
+    options.trigger !== undefined ? options.trigger : resolveTriggerElement(options.returnFocus);
   mountHost.querySelectorAll<HTMLElement>('[data-panel-modal-host="1"][data-biliscript-closing="1"]').forEach((el) => {
     if (el.querySelector(options.dialogSelector)) {
       cancelTriggerExit(el);
@@ -238,8 +275,12 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
   host.innerHTML = options.html;
   mountHost.appendChild(host);
 
-  const restoreSiblings = isolateHostSiblings(host);
+  const shouldIsolate = options.isolateSiblings !== false;
+  const restoreSiblings = shouldIsolate ? isolateHostSiblings(host) : () => {};
   const isTopLayer = options.isTopLayer ?? (() => true);
+  const isFocusActive = options.isFocusActive ?? isTopLayer;
+  const closeOnOutsideClick = options.closeOnOutsideClick !== false;
+  const closeOnSettingsHidden = options.closeOnSettingsHidden !== false;
   let disposed = false;
 
   host.addEventListener("click", (event) => {
@@ -270,13 +311,14 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
   const mask = host.querySelector<HTMLElement>(options.maskSelector ?? ".confirm-dialog-mask");
   const dialog = host.querySelector<HTMLElement>(options.dialogSelector);
   const initialFocus =
+    (dialog && options.resolveInitialFocus ? options.resolveInitialFocus(host, dialog) : null) ??
     (options.initialFocusSelector ? host.querySelector<HTMLElement>(options.initialFocusSelector) : null) ??
     dialog;
   const focusScope = dialog
     ? createFocusScope(dialog, {
         initialFocus,
         ...(options.returnFocus !== undefined ? { returnFocus: options.returnFocus } : {}),
-        isActive: isTopLayer
+        isActive: isFocusActive
       })
     : null;
 
@@ -285,20 +327,24 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
       target: dialog,
       mask,
       trigger,
-      fallbackOrigin: "top right",
-      fromScale: 0.93,
-      durationMs: 190
+      fallbackOrigin: options.enterMotion?.fallbackOrigin ?? "top right",
+      fromScale: options.enterMotion?.scale ?? 0.93,
+      durationMs: options.enterMotion?.durationMs ?? 190
     });
   }
 
   let boundDoc = resolveNodeDocument(host);
   const bindToDoc = (doc: Document): void => {
     boundDoc = doc;
-    boundDoc.addEventListener("click", onDocumentClickCapture, true);
+    if (closeOnOutsideClick) {
+      boundDoc.addEventListener("click", onDocumentClickCapture, true);
+    }
     boundDoc.addEventListener("keydown", onDocumentKeyDownCapture, true);
   };
   const unbindFromDoc = (): void => {
-    safeRemoveListener(boundDoc, "click", onDocumentClickCapture, true);
+    if (closeOnOutsideClick) {
+      safeRemoveListener(boundDoc, "click", onDocumentClickCapture, true);
+    }
     safeRemoveListener(boundDoc, "keydown", onDocumentKeyDownCapture, true);
   };
 
@@ -318,11 +364,23 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
     }
     options.onForceDismiss();
   });
-  const stopObservingHidden = observeSettingsPanelHidden(() => {
-    if (!disposed) {
-      options.onForceDismiss();
+  const stopObservingHidden = closeOnSettingsHidden
+    ? observeSettingsPanelHidden(() => {
+        if (!disposed) {
+          options.onForceDismiss();
+        }
+      })
+    : () => {};
+
+  const removeHostImmediately = (): void => {
+    try {
+      cancelTriggerAnimations(dialog);
+      cancelTriggerAnimations(mask);
+      cancelTriggerExit(host);
+      host.remove();
+    } catch {
     }
-  });
+  };
 
   return {
     host,
@@ -341,27 +399,36 @@ export function mountPanelModalShell(options: PanelModalShellOptions): PanelModa
         focusScope?.dispose(restoreFocus);
       } catch {
       }
-      if (dialog) {
-        animateTriggerExit({
-          target: dialog,
-          host,
-          mask,
-          trigger,
-          fallbackOrigin: "top right",
-          toScale: 0.94,
-          durationMs: 130,
-          onFinish: () => {
-            try {
-              host.remove();
-            } catch {
-            }
-          }
-        });
-      } else {
+      let skipExit = false;
+      if (options.skipDetachedExitAnimation) {
         try {
-          host.remove();
+          skipExit = host.ownerDocument !== getOpenerDocument();
         } catch {
+          skipExit = true;
         }
+      }
+      if (dialog && !skipExit) {
+        try {
+          animateTriggerExit({
+            target: dialog,
+            host,
+            mask,
+            trigger,
+            fallbackOrigin: options.exitMotion?.fallbackOrigin ?? "top right",
+            toScale: options.exitMotion?.scale ?? 0.94,
+            durationMs: options.exitMotion?.durationMs ?? 130,
+            onFinish: () => {
+              try {
+                host.remove();
+              } catch {
+              }
+            }
+          });
+        } catch {
+          removeHostImmediately();
+        }
+      } else {
+        removeHostImmediately();
       }
     }
   };
