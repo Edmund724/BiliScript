@@ -903,12 +903,14 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         if (disposed) return;
       }
       const hasSavedAiKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
-      editorModule?.refreshProviderEditorLinkedCredential({
-        message: hasSavedAiKey
-          ? DEEPSEEK_ASR_ACTIVE_TEXT
-          : `${DEEPSEEK_ASR_ACTIVE_TEXT}，请点击「保存」使 DeepSeek API Key 生效`,
-        isError: false
-      });
+      editorModule?.refreshProviderEditorLinkedCredential(
+        hasSavedAiKey
+          ? undefined
+          : {
+              message: "请点击「保存」使 DeepSeek API Key 生效",
+              isError: false
+            }
+      );
     } catch (error) {
       if (!disposed) {
         editorModule?.refreshProviderEditorLinkedCredential({

@@ -504,6 +504,8 @@ export function refreshProviderEditorLinkedCredential(status?: { message: string
   activeSession.syncLinkedCredentialDom();
   if (status) {
     activeSession.showStatus(status.message, status.isError === true);
+  } else {
+    activeSession.clearStatus();
   }
 }
 

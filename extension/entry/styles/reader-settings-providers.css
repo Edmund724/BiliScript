@@ -258,10 +258,6 @@
     flex-wrap: wrap;
     gap: var(--biliscript-space-sm);
     min-width: 0;
-    padding: var(--biliscript-space-md) var(--biliscript-space-sm);
-    border-radius: var(--biliscript-radius-xs);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-    background: var(--biliscript-reader-surface-2);
   }
 
   .provider-editor-linked-credential[hidden],

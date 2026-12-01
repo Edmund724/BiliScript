@@ -358,6 +358,6 @@ describe("DeepSeek AI 编辑器一键配置并选用 DeepSeek 语音转写", () 
       (m) => m.type === "save-settings" && Boolean((m as { settings?: { activeAsrProviderId?: string } }).settings?.activeAsrProviderId)
     ) as { settings?: { activeAsrProviderId?: string } } | undefined;
     expect(activeSettingSave?.settings?.activeAsrProviderId).toBe(asrProviders[0]?.id);
-    expect(editor.querySelector(".provider-editor-status")!.textContent).toContain("请点击「保存」");
+    expect(editor.querySelector(".provider-editor-status")!.textContent).toBe("请点击「保存」使 DeepSeek API Key 生效");
   });
 });

@@ -430,7 +430,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     btn.click();
     await waitForFast(() => {
-      expect(document.getElementById("aiStatus")?.textContent).toContain("已配置并选用 DeepSeek 语音转写");
+      expect(hint.textContent).toContain("已配置并选用 DeepSeek 语音转写");
       expect(btn.disabled).toBe(true);
     });
     expect(store.getAsrProviders()).toHaveLength(1);
@@ -441,8 +441,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     });
     expect(store.getSettings().activeAsrProviderId).toBe(store.getAsrProviders()[0].id);
     expect((document.getElementById("asrPresetSelect") as HTMLSelectElement).value).toBe("deepseek-asr");
-    expect(document.getElementById("aiStatus")?.textContent).toContain("按秒付费");
-    expect(document.getElementById("aiStatus")?.textContent).toContain("保存 AI 配置");
+    expect(document.getElementById("aiStatus")?.textContent).toBe("请点击「保存 AI 配置」使 DeepSeek API Key 生效");
 
     ctrl.dispose();
   });

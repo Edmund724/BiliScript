@@ -761,13 +761,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAiDeepSeekAsrShortcut();
         const hasSavedAiKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
-        setStatusLine(
-          aiStatus,
-          hasSavedAiKey
-            ? DEEPSEEK_ASR_ACTIVE_TEXT
-            : `${DEEPSEEK_ASR_ACTIVE_TEXT}，请点击「保存 AI 配置」使 DeepSeek API Key 生效`,
-          "success"
-        );
+        if (hasSavedAiKey) {
+          setStatusLine(aiStatus, "");
+        } else {
+          setStatusLine(aiStatus, "请点击「保存 AI 配置」使 DeepSeek API Key 生效", "success");
+        }
       },
       onFinally: () => {
         syncAiDeepSeekAsrShortcut();
