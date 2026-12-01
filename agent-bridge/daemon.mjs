@@ -3,10 +3,18 @@ import http from "node:http";
 import {
   computeAgentClientProof,
   computeAgentServerAck,
+  computePairingClientProof,
+  computePairingServerProof,
   configuredGraceMs,
   configuredPort,
+  createPairingKeyPair,
+  derivePairingKeys,
+  encryptPairedAgentToken,
   ensureAgentToken,
   ensureToken,
+  formatPairingCode,
+  generatePairingCode,
+  isValidEcdhPublicKeyHex,
   tokensEqual
 } from "./auth.mjs";
 import {
@@ -16,7 +24,10 @@ import {
   DEFAULT_IDLE_MS,
   EXTENSION_HANDSHAKE_TIMEOUT_MS,
   EXTENSION_OFFLINE_ERROR,
-  HOST
+  HOST,
+  PAIRING_MAX_ATTEMPTS,
+  PAIRING_STEP_TIMEOUT_MS,
+  PAIRING_WINDOW_TTL_MS
 } from "./constants.mjs";
 import { selectRole, WebSocketPeer } from "./ws.mjs";
 
@@ -77,6 +88,7 @@ export async function createDaemon({
   resolveAgentToken,
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
   extensionGraceMs = configuredGraceMs(),
+  pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
   onHandshakeFailure
@@ -84,6 +96,9 @@ export async function createDaemon({
   const resolvedIdleMs = idleMs !== undefined
     ? Number(idleMs)
     : Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
+  const resolvedPairingTtlMs = Number.isFinite(pairingTtlMs) && pairingTtlMs > 0
+    ? pairingTtlMs
+    : PAIRING_WINDOW_TTL_MS;
   const effectiveResolveAgentToken = typeof resolveAgentToken === "function"
     ? resolveAgentToken
     : () => (agentToken !== undefined ? agentToken : ensureAgentToken());
@@ -105,9 +120,44 @@ export async function createDaemon({
   let sequence = 0;
   let activeRequests = 0;
   let lastHandshakeFailure = null;
+  let activePairing = null;
   let closingPromise = null;
   const clients = new Set();
   const waitingRequests = [];
+
+  const getActivePairing = () => {
+    if (!activePairing) return null;
+    if (Date.now() >= activePairing.expiresAt || activePairing.attemptsLeft <= 0) {
+      activePairing = null;
+      return null;
+    }
+    return activePairing;
+  };
+
+  const startPairing = ({ force = false } = {}) => {
+    lastActivity = Date.now();
+    const existing = getActivePairing();
+    const record = !force && existing
+      ? existing
+      : (activePairing = {
+          code: generatePairingCode(),
+          expiresAt: Date.now() + resolvedPairingTtlMs,
+          attemptsLeft: PAIRING_MAX_ATTEMPTS
+        });
+    const ttlMs = Math.max(0, record.expiresAt - Date.now());
+    return {
+      ok: true,
+      command: "pair",
+      bridgeOnline: true,
+      extensionOnline: extensions.size > 0,
+      daemonPid: process.pid,
+      pairingCode: record.code,
+      formattedCode: formatPairingCode(record.code),
+      expiresAt: record.expiresAt,
+      ttlMs,
+      attemptsLeft: record.attemptsLeft
+    };
+  };
   const server = http.createServer((_request, response) => {
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
@@ -425,6 +475,9 @@ export async function createDaemon({
     if (signal?.aborted) {
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
     }
+    if (command === "pair") {
+      return Promise.resolve(startPairing({ force: options?.force === true }));
+    }
     if (command === "status" && !options?.wait) {
       return resolveStatusPayload();
     }
@@ -519,39 +572,70 @@ export async function createDaemon({
         peer,
         authenticated: false,
         authenticating: false,
+        pairing: null,
         closed: false,
         rawToPublic: new Map(),
         pending: new Map()
       };
-      const handshakeTimer = setTimeout(() => {
-        if (!session.authenticated) {
-          lastHandshakeFailure = { reason: "timeout", at: Date.now() };
-          onHandshakeFailure?.(lastHandshakeFailure);
-          peer.close();
+      let handshakeTimer = null;
+      const resetHandshakeTimer = (timeoutMs) => {
+        if (handshakeTimer) clearTimeout(handshakeTimer);
+        handshakeTimer = setTimeout(() => {
+          if (!session.authenticated) {
+            lastHandshakeFailure = { reason: "timeout", at: Date.now() };
+            onHandshakeFailure?.(lastHandshakeFailure);
+            peer.close();
+          }
+        }, timeoutMs);
+        handshakeTimer.unref?.();
+      };
+      const clearHandshakeTimer = () => {
+        if (handshakeTimer) {
+          clearTimeout(handshakeTimer);
+          handshakeTimer = null;
         }
-      }, EXTENSION_HANDSHAKE_TIMEOUT_MS);
-      handshakeTimer.unref?.();
+      };
+      resetHandshakeTimer(EXTENSION_HANDSHAKE_TIMEOUT_MS);
+
+      const failAuthAndClose = (reason, { sendAuthRequired = false } = {}) => {
+        lastHandshakeFailure = { reason, at: Date.now() };
+        onHandshakeFailure?.(lastHandshakeFailure);
+        clearHandshakeTimer();
+        if (sendAuthRequired) {
+          peer.sendJSON({
+            type: "auth-required",
+            reason,
+            pairingWindowOpen: Boolean(getActivePairing())
+          });
+        }
+        peer.close();
+      };
+
+      const failPairingAndClose = (reason, attemptsLeft = 0) => {
+        session.pairing = null;
+        clearHandshakeTimer();
+        peer.sendJSON({
+          type: "pair-error",
+          reason,
+          attemptsLeft
+        });
+        peer.close();
+      };
 
       const verifyHello = async (message) => {
         try {
           const currentAgentToken = String((await effectiveResolveAgentToken()) || "").trim();
           if (session.closed) return;
           if (!currentAgentToken) {
-            lastHandshakeFailure = { reason: "missing-token", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+            failAuthAndClose("missing-token");
             return;
           }
           const expectedProof = computeAgentClientProof(currentAgentToken, message.nonce);
           if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
-            lastHandshakeFailure = { reason: "token-mismatch", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+            failAuthAndClose("token-mismatch", { sendAuthRequired: true });
             return;
           }
-          clearTimeout(handshakeTimer);
+          clearHandshakeTimer();
           session.authenticated = true;
           lastHandshakeFailure = null;
           hasSeenExtension = true;
@@ -568,27 +652,143 @@ export async function createDaemon({
           extensions.add(session);
           flushWaitingRequests();
         } catch {
-          lastHandshakeFailure = { reason: "token-resolve-error", at: Date.now() };
-          onHandshakeFailure?.(lastHandshakeFailure);
-          clearTimeout(handshakeTimer);
+          failAuthAndClose("token-resolve-error");
+        }
+      };
+
+      const handlePairStart = (message) => {
+        const hadExpired = Boolean(activePairing && Date.now() >= activePairing.expiresAt);
+        const currentPairing = getActivePairing();
+        if (!currentPairing) {
+          failPairingAndClose(hadExpired ? "expired" : "no-active-pairing", 0);
+          return;
+        }
+        if (
+          message.role !== "extension" ||
+          !isValidEcdhPublicKeyHex(message.clientPub) ||
+          typeof message.clientNonce !== "string" ||
+          message.clientNonce.length < 16 ||
+          message.clientNonce.length > 128
+        ) {
+          failPairingAndClose("invalid-request", currentPairing.attemptsLeft);
+          return;
+        }
+        let serverKeyPair;
+        let sharedSecret;
+        try {
+          serverKeyPair = createPairingKeyPair();
+          sharedSecret = serverKeyPair.ecdh.computeSecret(Buffer.from(message.clientPub, "hex"));
+        } catch {
+          failPairingAndClose("invalid-request", currentPairing.attemptsLeft);
+          return;
+        }
+        const serverNonce = randomBytes(32).toString("hex");
+        session.pairing = {
+          pairRef: currentPairing,
+          clientNonce: message.clientNonce,
+          serverNonce,
+          sharedSecret,
+          verifying: false
+        };
+        resetHandshakeTimer(PAIRING_STEP_TIMEOUT_MS);
+        peer.sendJSON({
+          type: "pair-challenge",
+          serverPub: serverKeyPair.publicKeyHex,
+          serverNonce
+        });
+      };
+
+      const handlePairVerify = async (message) => {
+        const state = session.pairing;
+        if (!state || state.verifying) return;
+        state.verifying = true;
+        const currentPairing = getActivePairing();
+        if (!currentPairing || currentPairing !== state.pairRef) {
+          failPairingAndClose("expired", 0);
+          return;
+        }
+        if (typeof message.clientProof !== "string" || !/^[a-f0-9]{64}$/i.test(message.clientProof)) {
+          currentPairing.attemptsLeft -= 1;
+          const remaining = Math.max(0, currentPairing.attemptsLeft);
+          if (remaining === 0) activePairing = null;
+          failPairingAndClose("invalid-code", remaining);
+          return;
+        }
+        const { macKey, encKey } = derivePairingKeys(
+          state.sharedSecret,
+          state.clientNonce,
+          state.serverNonce,
+          currentPairing.code
+        );
+        const expectedProof = computePairingClientProof(macKey, state.clientNonce, state.serverNonce);
+        if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
+          currentPairing.attemptsLeft -= 1;
+          const remaining = Math.max(0, currentPairing.attemptsLeft);
+          if (remaining === 0) activePairing = null;
+          failPairingAndClose("invalid-code", remaining);
+          return;
+        }
+        try {
+          const currentAgentToken = String((await effectiveResolveAgentToken()) || "").trim();
+          if (session.closed) return;
+          if (!currentAgentToken) {
+            failPairingAndClose("token-resolve-error", 0);
+            return;
+          }
+          if (activePairing === currentPairing) {
+            activePairing = null;
+          }
+          session.pairing = null;
+          clearHandshakeTimer();
+          lastHandshakeFailure = null;
+          const { iv, ciphertext } = encryptPairedAgentToken(
+            encKey,
+            currentAgentToken,
+            state.clientNonce,
+            state.serverNonce
+          );
+          const serverProof = computePairingServerProof(macKey, state.clientNonce, state.serverNonce);
+          peer.sendJSON({
+            type: "pair-complete",
+            serverProof,
+            iv,
+            ciphertext
+          });
           peer.close();
+        } catch {
+          failPairingAndClose("token-resolve-error", 0);
         }
       };
 
       peer.onMessage = (message) => {
         if (!session.authenticated) {
           if (session.authenticating) return;
+          if (message?.type === "pair-probe" && message.role === "extension") {
+            failAuthAndClose("unpaired", { sendAuthRequired: true });
+            return;
+          }
+          if (message?.type === "pair-start") {
+            if (session.pairing) return;
+            handlePairStart(message);
+            return;
+          }
+          if (message?.type === "pair-verify") {
+            if (!session.pairing) {
+              failPairingAndClose("invalid-request", 0);
+              return;
+            }
+            void handlePairVerify(message);
+            return;
+          }
           if (
+            session.pairing ||
             message?.type !== "hello" ||
             message.role !== "extension" ||
             typeof message.nonce !== "string" ||
             message.nonce.length < 16 ||
             typeof message.clientProof !== "string"
           ) {
-            lastHandshakeFailure = { reason: "invalid-hello", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+            failAuthAndClose("invalid-hello");
             return;
           }
           session.authenticating = true;
@@ -609,7 +809,8 @@ export async function createDaemon({
       };
       peer.onClose = () => {
         session.closed = true;
-        clearTimeout(handshakeTimer);
+        session.pairing = null;
+        clearHandshakeTimer();
         if (!extensions.has(session)) return;
         extensions.delete(session);
         for (const [publicTabId, entry] of tabRoutes) {
@@ -639,6 +840,13 @@ export async function createDaemon({
       lastActivity = Date.now();
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const command = String(message.command || "");
+      if (command === "pair") {
+        respondToCli(peer, message.id, {
+          ok: true,
+          result: startPairing({ force: message.options?.force === true })
+        });
+        return;
+      }
       if (command === "status" && !message.options?.wait) {
         void resolveStatusPayload().then((result) => {
           respondToCli(peer, message.id, { ok: true, result });
@@ -745,9 +953,11 @@ export async function createDaemon({
   return {
     server,
     executeLocal,
+    startPairing,
     getDiagnostics: () => ({
       extensionCount: extensions.size,
-      lastHandshakeFailure
+      lastHandshakeFailure,
+      pairingWindowOpen: Boolean(getActivePairing())
     }),
     close
   };

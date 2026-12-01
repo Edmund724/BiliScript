@@ -33,12 +33,7 @@ import {
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "../shared/logging.js";
-import { createAgentBridge, testAgentBridgeConnection } from "../agent-bridge/background.js";
-import {
-  getOrCreateAgentBridgeToken,
-  regenerateAgentBridgeToken,
-  setAgentBridgeToken
-} from "../agent-bridge/auth.js";
+import { createAgentBridge, probeAgentBridgeConnection } from "../agent-bridge/background.js";
 import { AGENT_BRIDGE_ALARM, AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/protocol.js";
 import {
   attachLiveRoomPermissionListeners,
@@ -179,43 +174,21 @@ function handleAgentBridgeStatus(_message: Msg<"agent-bridge-status">, _sender: 
 
 function handleAgentBridgeConnect(_message: Msg<"agent-bridge-connect">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-connect">): void {
   withOkResponse(
-    (async () => ({ ok: true, connected: await agentBridge.connect() }))(),
+    (async () => ({ ok: true, ...(await agentBridge.connect()) }))(),
     sendResponse
   );
 }
 
 function handleAgentBridgeTest(message: Msg<"agent-bridge-test">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-test">): void {
   withOkResponse(
-    (async () => ({ ok: true, connected: await testAgentBridgeConnection(message.url) }))(),
+    (async () => ({ ok: true, ...(await probeAgentBridgeConnection(message.url)) }))(),
     sendResponse
   );
 }
 
-function handleAgentBridgeTokenGet(_message: Msg<"agent-bridge-token-get">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-get">): void {
+function handleAgentBridgePair(message: Msg<"agent-bridge-pair">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-pair">): void {
   withOkResponse(
-    (async () => ({ ok: true, token: await getOrCreateAgentBridgeToken() }))(),
-    sendResponse
-  );
-}
-
-function handleAgentBridgeTokenReset(_message: Msg<"agent-bridge-token-reset">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-reset">): void {
-  withOkResponse(
-    (async () => {
-      const token = await regenerateAgentBridgeToken();
-      await agentBridge.sync();
-      return { ok: true, token };
-    })(),
-    sendResponse
-  );
-}
-
-function handleAgentBridgeTokenSet(message: Msg<"agent-bridge-token-set">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-token-set">): void {
-  withOkResponse(
-    (async () => {
-      const token = await setAgentBridgeToken(message.token);
-      await agentBridge.sync();
-      return { ok: true, token };
-    })(),
+    (async () => ({ ok: true, ...(await agentBridge.pair(message.code, message.url)) }))(),
     sendResponse
   );
 }
@@ -588,9 +561,7 @@ const messageHandlerTable = {
   "agent-bridge-status": handleAgentBridgeStatus,
   "agent-bridge-connect": handleAgentBridgeConnect,
   "agent-bridge-test": handleAgentBridgeTest,
-  "agent-bridge-token-get": handleAgentBridgeTokenGet,
-  "agent-bridge-token-reset": handleAgentBridgeTokenReset,
-  "agent-bridge-token-set": handleAgentBridgeTokenSet,
+  "agent-bridge-pair": handleAgentBridgePair,
   "request-provider-origins": hostPermissionHandlers.requestProviderOrigins,
   "check-provider-origin": hostPermissionHandlers.checkProviderOrigin,
   "revoke-provider-origin": hostPermissionHandlers.revokeProviderOrigin,

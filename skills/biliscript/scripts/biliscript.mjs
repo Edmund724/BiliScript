@@ -4,7 +4,16 @@ import { spawn } from "node:child_process";
 import path3 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createECDH,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  randomInt,
+  timingSafeEqual
+} from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -13,7 +22,15 @@ var DEFAULT_PORT = 18492;
 var HOST = "127.0.0.1";
 var EXTENSION_PROTOCOL = "biliscript-extension-v1";
 var AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
+var PAIRING_HKDF_INFO_PREFIX = "biliscript-pair-v1:";
+var PAIRING_CLIENT_PROOF_PREFIX = "pair-client:";
+var PAIRING_SERVER_PROOF_PREFIX = "pair-server:";
+var PAIRING_TOKEN_AAD_PREFIX = "biliscript-pair-token:";
+var PAIRING_CODE_DIGITS = 4;
+var PAIRING_WINDOW_TTL_MS = 120 * 1e3;
+var PAIRING_MAX_ATTEMPTS = 3;
 var EXTENSION_HANDSHAKE_TIMEOUT_MS = 5e3;
+var PAIRING_STEP_TIMEOUT_MS = 15e3;
 var CLI_PROTOCOL_PREFIX = "biliscript-cli-v1.";
 var MAX_FRAME_BYTES = 16 * 1024 * 1024;
 var SUBTITLE_INLINE_MAX_BYTES = 12 * 1024;
@@ -103,11 +120,79 @@ function ensureAgentToken({ quiet = false, tokenPath: customPath } = {}) {
   if (!token) throw new Error("\u672C\u673A Agent \u63E1\u624B\u4EE4\u724C\u6587\u4EF6\u4E3A\u7A7A\uFF0C\u8BF7\u5220\u9664\u540E\u91CD\u8BD5");
   if (created && !quiet) {
     process.stderr.write(
-      `[biliscript] \u5DF2\u81EA\u52A8\u751F\u6210\u672C\u673A Agent \u63E1\u624B\u4EE4\u724C\u5E76\u4FDD\u5B58\u81F3 ${file}\uFF08\u6743\u9650 0600\uFF09\u3002\u8BF7\u5C06\u8BE5\u4EE4\u724C\u586B\u5165\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent \u2192 \u63E1\u624B\u4EE4\u724C\u300D\u6216\u901A\u8FC7 BILISCRIPT_AGENT_TOKEN \u6307\u5B9A\u3002
+      `[biliscript] \u5DF2\u81EA\u52A8\u521D\u59CB\u5316\u672C\u673A\u6865\u63A5\u51ED\u636E\uFF08${file}\uFF0C\u6743\u9650 0600\uFF09\u3002\u5982\u9700\u914D\u5BF9\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u8BF7\u8FD0\u884C pair \u547D\u4EE4\u6216\u5728\u5BA2\u6237\u7AEF\u89E6\u53D1\u8FDE\u63A5\u83B7\u53D6 4 \u4F4D\u914D\u5BF9\u7801\u3002
 `
     );
   }
   return token;
+}
+var ECDH_RAW_PUBLIC_HEX_RE = /^04[a-f0-9]{128}$/i;
+var PAIRING_CODE_RE = /^\d{4}$/;
+function normalizePairingCode(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const digits = String(value).replace(/[\s-]+/g, "");
+  return PAIRING_CODE_RE.test(digits) ? digits : null;
+}
+function formatPairingCode(code) {
+  const normalized = normalizePairingCode(code);
+  return normalized || "";
+}
+function generatePairingCode() {
+  return String(randomInt(0, 10 ** PAIRING_CODE_DIGITS)).padStart(PAIRING_CODE_DIGITS, "0");
+}
+function isValidEcdhPublicKeyHex(value) {
+  return typeof value === "string" && ECDH_RAW_PUBLIC_HEX_RE.test(value);
+}
+function createPairingKeyPair() {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  return {
+    ecdh,
+    publicKeyHex: ecdh.getPublicKey("hex")
+  };
+}
+function derivePairingKeys(sharedSecret, clientNonce, serverNonce, pairCode) {
+  const normalizedCode = normalizePairingCode(pairCode);
+  if (!normalizedCode) throw new Error("\u914D\u5BF9\u7801\u65E0\u6548");
+  const salt = Buffer.from(`${clientNonce}:${serverNonce}`, "utf8");
+  const info = Buffer.from(`${PAIRING_HKDF_INFO_PREFIX}${normalizedCode}`, "utf8");
+  const derived = Buffer.from(hkdfSync("sha256", sharedSecret, salt, info, 64));
+  return {
+    macKey: derived.subarray(0, 32),
+    encKey: derived.subarray(32, 64)
+  };
+}
+function computePairingClientProof(macKey, clientNonce, serverNonce) {
+  return createHmac("sha256", macKey).update(`${PAIRING_CLIENT_PROOF_PREFIX}${clientNonce}:${serverNonce}`).digest("hex");
+}
+function computePairingServerProof(macKey, clientNonce, serverNonce) {
+  return createHmac("sha256", macKey).update(`${PAIRING_SERVER_PROOF_PREFIX}${clientNonce}:${serverNonce}`).digest("hex");
+}
+function encryptPairedAgentToken(encKey, agentToken, clientNonce, serverNonce) {
+  const iv = randomBytes(12);
+  const aad = Buffer.from(`${PAIRING_TOKEN_AAD_PREFIX}${clientNonce}:${serverNonce}`, "utf8");
+  const cipher = createCipheriv("aes-256-gcm", encKey, iv);
+  cipher.setAAD(aad);
+  const encrypted = Buffer.concat([cipher.update(Buffer.from(agentToken, "utf8")), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return {
+    iv: iv.toString("hex"),
+    ciphertext: Buffer.concat([encrypted, authTag]).toString("hex")
+  };
+}
+function decryptPairedAgentToken(encKey, ivHex, ciphertextHex, clientNonce, serverNonce) {
+  const iv = Buffer.from(ivHex, "hex");
+  const combined = Buffer.from(ciphertextHex, "hex");
+  if (iv.length !== 12 || combined.length < 17) {
+    throw new Error("\u914D\u5BF9\u5BC6\u6587\u683C\u5F0F\u65E0\u6548");
+  }
+  const encrypted = combined.subarray(0, combined.length - 16);
+  const authTag = combined.subarray(combined.length - 16);
+  const aad = Buffer.from(`${PAIRING_TOKEN_AAD_PREFIX}${clientNonce}:${serverNonce}`, "utf8");
+  const decipher = createDecipheriv("aes-256-gcm", encKey, iv);
+  decipher.setAAD(aad);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
 
 import { randomBytes as randomBytes5 } from "node:crypto";
@@ -418,11 +503,13 @@ async function createDaemon({
   resolveAgentToken,
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
   extensionGraceMs = configuredGraceMs(),
+  pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
   onHandshakeFailure
 } = {}) {
   const resolvedIdleMs = idleMs !== void 0 ? Number(idleMs) : Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
+  const resolvedPairingTtlMs = Number.isFinite(pairingTtlMs) && pairingTtlMs > 0 ? pairingTtlMs : PAIRING_WINDOW_TTL_MS;
   const effectiveResolveAgentToken = typeof resolveAgentToken === "function" ? resolveAgentToken : () => agentToken !== void 0 ? agentToken : ensureAgentToken();
   if (typeof resolveAgentToken !== "function" && agentToken === void 0) {
     ensureAgentToken();
@@ -440,9 +527,40 @@ async function createDaemon({
   let sequence = 0;
   let activeRequests = 0;
   let lastHandshakeFailure = null;
+  let activePairing = null;
   let closingPromise = null;
   const clients =  new Set();
   const waitingRequests = [];
+  const getActivePairing = () => {
+    if (!activePairing) return null;
+    if (Date.now() >= activePairing.expiresAt || activePairing.attemptsLeft <= 0) {
+      activePairing = null;
+      return null;
+    }
+    return activePairing;
+  };
+  const startPairing = ({ force = false } = {}) => {
+    lastActivity = Date.now();
+    const existing = getActivePairing();
+    const record = !force && existing ? existing : activePairing = {
+      code: generatePairingCode(),
+      expiresAt: Date.now() + resolvedPairingTtlMs,
+      attemptsLeft: PAIRING_MAX_ATTEMPTS
+    };
+    const ttlMs = Math.max(0, record.expiresAt - Date.now());
+    return {
+      ok: true,
+      command: "pair",
+      bridgeOnline: true,
+      extensionOnline: extensions.size > 0,
+      daemonPid: process.pid,
+      pairingCode: record.code,
+      formattedCode: formatPairingCode(record.code),
+      expiresAt: record.expiresAt,
+      ttlMs,
+      attemptsLeft: record.attemptsLeft
+    };
+  };
   const server = http.createServer((_request, response) => {
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
@@ -728,6 +846,9 @@ async function createDaemon({
     if (signal?.aborted) {
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
     }
+    if (command === "pair") {
+      return Promise.resolve(startPairing({ force: options?.force === true }));
+    }
     if (command === "status" && !options?.wait) {
       return resolveStatusPayload();
     }
@@ -820,38 +941,67 @@ async function createDaemon({
         peer,
         authenticated: false,
         authenticating: false,
+        pairing: null,
         closed: false,
         rawToPublic:  new Map(),
         pending:  new Map()
       };
-      const handshakeTimer = setTimeout(() => {
-        if (!session.authenticated) {
-          lastHandshakeFailure = { reason: "timeout", at: Date.now() };
-          onHandshakeFailure?.(lastHandshakeFailure);
-          peer.close();
+      let handshakeTimer = null;
+      const resetHandshakeTimer = (timeoutMs) => {
+        if (handshakeTimer) clearTimeout(handshakeTimer);
+        handshakeTimer = setTimeout(() => {
+          if (!session.authenticated) {
+            lastHandshakeFailure = { reason: "timeout", at: Date.now() };
+            onHandshakeFailure?.(lastHandshakeFailure);
+            peer.close();
+          }
+        }, timeoutMs);
+        handshakeTimer.unref?.();
+      };
+      const clearHandshakeTimer = () => {
+        if (handshakeTimer) {
+          clearTimeout(handshakeTimer);
+          handshakeTimer = null;
         }
-      }, EXTENSION_HANDSHAKE_TIMEOUT_MS);
-      handshakeTimer.unref?.();
+      };
+      resetHandshakeTimer(EXTENSION_HANDSHAKE_TIMEOUT_MS);
+      const failAuthAndClose = (reason, { sendAuthRequired = false } = {}) => {
+        lastHandshakeFailure = { reason, at: Date.now() };
+        onHandshakeFailure?.(lastHandshakeFailure);
+        clearHandshakeTimer();
+        if (sendAuthRequired) {
+          peer.sendJSON({
+            type: "auth-required",
+            reason,
+            pairingWindowOpen: Boolean(getActivePairing())
+          });
+        }
+        peer.close();
+      };
+      const failPairingAndClose = (reason, attemptsLeft = 0) => {
+        session.pairing = null;
+        clearHandshakeTimer();
+        peer.sendJSON({
+          type: "pair-error",
+          reason,
+          attemptsLeft
+        });
+        peer.close();
+      };
       const verifyHello = async (message) => {
         try {
           const currentAgentToken = String(await effectiveResolveAgentToken() || "").trim();
           if (session.closed) return;
           if (!currentAgentToken) {
-            lastHandshakeFailure = { reason: "missing-token", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+            failAuthAndClose("missing-token");
             return;
           }
           const expectedProof = computeAgentClientProof(currentAgentToken, message.nonce);
           if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
-            lastHandshakeFailure = { reason: "token-mismatch", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+            failAuthAndClose("token-mismatch", { sendAuthRequired: true });
             return;
           }
-          clearTimeout(handshakeTimer);
+          clearHandshakeTimer();
           session.authenticated = true;
           lastHandshakeFailure = null;
           hasSeenExtension = true;
@@ -868,20 +1018,127 @@ async function createDaemon({
           extensions.add(session);
           flushWaitingRequests();
         } catch {
-          lastHandshakeFailure = { reason: "token-resolve-error", at: Date.now() };
-          onHandshakeFailure?.(lastHandshakeFailure);
-          clearTimeout(handshakeTimer);
+          failAuthAndClose("token-resolve-error");
+        }
+      };
+      const handlePairStart = (message) => {
+        const hadExpired = Boolean(activePairing && Date.now() >= activePairing.expiresAt);
+        const currentPairing = getActivePairing();
+        if (!currentPairing) {
+          failPairingAndClose(hadExpired ? "expired" : "no-active-pairing", 0);
+          return;
+        }
+        if (message.role !== "extension" || !isValidEcdhPublicKeyHex(message.clientPub) || typeof message.clientNonce !== "string" || message.clientNonce.length < 16 || message.clientNonce.length > 128) {
+          failPairingAndClose("invalid-request", currentPairing.attemptsLeft);
+          return;
+        }
+        let serverKeyPair;
+        let sharedSecret;
+        try {
+          serverKeyPair = createPairingKeyPair();
+          sharedSecret = serverKeyPair.ecdh.computeSecret(Buffer.from(message.clientPub, "hex"));
+        } catch {
+          failPairingAndClose("invalid-request", currentPairing.attemptsLeft);
+          return;
+        }
+        const serverNonce = randomBytes3(32).toString("hex");
+        session.pairing = {
+          pairRef: currentPairing,
+          clientNonce: message.clientNonce,
+          serverNonce,
+          sharedSecret,
+          verifying: false
+        };
+        resetHandshakeTimer(PAIRING_STEP_TIMEOUT_MS);
+        peer.sendJSON({
+          type: "pair-challenge",
+          serverPub: serverKeyPair.publicKeyHex,
+          serverNonce
+        });
+      };
+      const handlePairVerify = async (message) => {
+        const state = session.pairing;
+        if (!state || state.verifying) return;
+        state.verifying = true;
+        const currentPairing = getActivePairing();
+        if (!currentPairing || currentPairing !== state.pairRef) {
+          failPairingAndClose("expired", 0);
+          return;
+        }
+        if (typeof message.clientProof !== "string" || !/^[a-f0-9]{64}$/i.test(message.clientProof)) {
+          currentPairing.attemptsLeft -= 1;
+          const remaining = Math.max(0, currentPairing.attemptsLeft);
+          if (remaining === 0) activePairing = null;
+          failPairingAndClose("invalid-code", remaining);
+          return;
+        }
+        const { macKey, encKey } = derivePairingKeys(
+          state.sharedSecret,
+          state.clientNonce,
+          state.serverNonce,
+          currentPairing.code
+        );
+        const expectedProof = computePairingClientProof(macKey, state.clientNonce, state.serverNonce);
+        if (!tokensEqual(message.clientProof.toLowerCase(), expectedProof)) {
+          currentPairing.attemptsLeft -= 1;
+          const remaining = Math.max(0, currentPairing.attemptsLeft);
+          if (remaining === 0) activePairing = null;
+          failPairingAndClose("invalid-code", remaining);
+          return;
+        }
+        try {
+          const currentAgentToken = String(await effectiveResolveAgentToken() || "").trim();
+          if (session.closed) return;
+          if (!currentAgentToken) {
+            failPairingAndClose("token-resolve-error", 0);
+            return;
+          }
+          if (activePairing === currentPairing) {
+            activePairing = null;
+          }
+          session.pairing = null;
+          clearHandshakeTimer();
+          lastHandshakeFailure = null;
+          const { iv, ciphertext } = encryptPairedAgentToken(
+            encKey,
+            currentAgentToken,
+            state.clientNonce,
+            state.serverNonce
+          );
+          const serverProof = computePairingServerProof(macKey, state.clientNonce, state.serverNonce);
+          peer.sendJSON({
+            type: "pair-complete",
+            serverProof,
+            iv,
+            ciphertext
+          });
           peer.close();
+        } catch {
+          failPairingAndClose("token-resolve-error", 0);
         }
       };
       peer.onMessage = (message) => {
         if (!session.authenticated) {
           if (session.authenticating) return;
-          if (message?.type !== "hello" || message.role !== "extension" || typeof message.nonce !== "string" || message.nonce.length < 16 || typeof message.clientProof !== "string") {
-            lastHandshakeFailure = { reason: "invalid-hello", at: Date.now() };
-            onHandshakeFailure?.(lastHandshakeFailure);
-            clearTimeout(handshakeTimer);
-            peer.close();
+          if (message?.type === "pair-probe" && message.role === "extension") {
+            failAuthAndClose("unpaired", { sendAuthRequired: true });
+            return;
+          }
+          if (message?.type === "pair-start") {
+            if (session.pairing) return;
+            handlePairStart(message);
+            return;
+          }
+          if (message?.type === "pair-verify") {
+            if (!session.pairing) {
+              failPairingAndClose("invalid-request", 0);
+              return;
+            }
+            void handlePairVerify(message);
+            return;
+          }
+          if (session.pairing || message?.type !== "hello" || message.role !== "extension" || typeof message.nonce !== "string" || message.nonce.length < 16 || typeof message.clientProof !== "string") {
+            failAuthAndClose("invalid-hello");
             return;
           }
           session.authenticating = true;
@@ -902,7 +1159,8 @@ async function createDaemon({
       };
       peer.onClose = () => {
         session.closed = true;
-        clearTimeout(handshakeTimer);
+        session.pairing = null;
+        clearHandshakeTimer();
         if (!extensions.has(session)) return;
         extensions.delete(session);
         for (const [publicTabId, entry] of tabRoutes) {
@@ -931,6 +1189,13 @@ async function createDaemon({
       lastActivity = Date.now();
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const command = String(message.command || "");
+      if (command === "pair") {
+        respondToCli(peer, message.id, {
+          ok: true,
+          result: startPairing({ force: message.options?.force === true })
+        });
+        return;
+      }
       if (command === "status" && !message.options?.wait) {
         void resolveStatusPayload().then((result) => {
           respondToCli(peer, message.id, { ok: true, result });
@@ -1030,9 +1295,11 @@ async function createDaemon({
   return {
     server,
     executeLocal,
+    startPairing,
     getDiagnostics: () => ({
       extensionCount: extensions.size,
-      lastHandshakeFailure
+      lastHandshakeFailure,
+      pairingWindowOpen: Boolean(getActivePairing())
     }),
     close
   };
@@ -2216,6 +2483,20 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
     daemonOptions: Object.keys(daemonOptions).length > 0 ? daemonOptions : void 0
   };
 }
+async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {
+  const baseMessage = String(error?.message || fallback);
+  if (error?.extensionOnline !== false) return baseMessage;
+  try {
+    const pair = await executeDaemon("pair", void 0);
+    const code = pair?.formattedCode || pair?.pairingCode;
+    if (typeof code === "string" && code.trim()) {
+      return `${baseMessage}
+\u9996\u6B21\u914D\u5BF9\u6216\u91CD\u65B0\u914D\u5BF9\uFF1A\u8BF7\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent \u8FDE\u63A5\u300D\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF0C\u8F93\u5165\u914D\u5BF9\u7801 ${code.trim()}\uFF082 \u5206\u949F\u5185\u6709\u6548\uFF09\u3002`;
+    }
+  } catch {
+  }
+  return baseMessage;
+}
 async function executeMcpToolCall(name, rawArgs, executeDaemon) {
   const args = rawArgs === void 0 ? {} : rawArgs;
   if (!isPlainObject(args)) {
@@ -2229,9 +2510,32 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
     const options = args.wait ? { wait: true } : void 0;
     try {
       const result = await executeDaemon("status", options);
+      if (result && result.extensionOnline === false) {
+        try {
+          const pair = await executeDaemon("pair", void 0);
+          const code = pair?.formattedCode || pair?.pairingCode;
+          if (typeof code === "string" && code.trim()) {
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  ...result,
+                  pairingCode: pair.pairingCode,
+                  formattedCode: code.trim(),
+                  hint: `\u8BF7\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent \u8FDE\u63A5\u300D\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF0C\u8F93\u5165\u914D\u5BF9\u7801 ${code.trim()}\uFF082 \u5206\u949F\u5185\u6709\u6548\uFF09\u3002`
+                })
+              }]
+            };
+          }
+        } catch {
+        }
+      }
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u72B6\u6001\u68C0\u67E5\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u72B6\u6001\u68C0\u67E5\u5931\u8D25") }]
+      };
     }
   }
   if (name === "biliscript_tabs") {
@@ -2240,7 +2544,10 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       const result = await executeDaemon("tabs", void 0);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u6807\u7B7E\u9875\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u83B7\u53D6\u6807\u7B7E\u9875\u5931\u8D25") }]
+      };
     }
   }
   if (name === "biliscript_fetch" || name === "biliscript_subtitles") {
@@ -2254,7 +2561,10 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       const formatted = name === "biliscript_fetch" ? formatBridgeCommentsPayload(subtitleFormatted) : subtitleFormatted;
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25") }]
+      };
     }
   }
   if (name === "biliscript_transcribe") {
@@ -2274,7 +2584,10 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       const formatted = formatMcpSubtitlePayload(withProvenance, options);
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u8BED\u97F3\u8F6C\u5199\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u8BED\u97F3\u8F6C\u5199\u5931\u8D25") }]
+      };
     }
   }
   if (name === "biliscript_comments") {
@@ -2287,7 +2600,10 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       );
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u83B7\u53D6\u70ED\u95E8\u8BC4\u8BBA\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u83B7\u53D6\u70ED\u95E8\u8BC4\u8BBA\u5931\u8D25") }]
+      };
     }
   }
   if (name === "biliscript_frame") {
@@ -2307,7 +2623,10 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       });
       return { content };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "\u622A\u5E27\u5931\u8D25") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "\u622A\u5E27\u5931\u8D25") }]
+      };
     }
   }
   throw new McpParamError(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`);
@@ -2315,7 +2634,7 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
 
 var SCRIPT_PATH = fileURLToPath(import.meta.url);
 function commandTimeout(command, options, { initialProbe = false } = {}) {
-  if (command === "status" && !options?.wait) return initialProbe ? 1e3 : 8e3;
+  if (command === "pair" || command === "status" && !options?.wait) return initialProbe ? 1e3 : 8e3;
   return 0;
 }
 async function waitForDaemon(command, port, options) {
@@ -2489,7 +2808,36 @@ function parsePortValue(value) {
 }
 function parseCliArgs(args) {
   const command = args[0];
-  if (!["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (command === "pair") {
+    let force = false;
+    let port2;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--force") {
+        if (force) return null;
+        force = true;
+      } else if (flag === "--port") {
+        const value = args[index + 1];
+        if (!value || value.startsWith("--") || port2 !== void 0) {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        }
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        }
+        port2 = parsedPort;
+        index += 1;
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      ...force ? { options: { force: true } } : {},
+      ...port2 !== void 0 ? { port: port2 } : {}
+    };
+  }
   if (command === "tabs") {
     if (args.length === 1) return { command };
     if (args.length === 3 && args[1] === "--port") {
@@ -2700,7 +3048,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...parsed?.command ? { command: parsed.command } : {},
-      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
@@ -2779,17 +3127,25 @@ export {
   applySubtitleSpillover,
   computeAgentClientProof,
   computeAgentServerAck,
+  computePairingClientProof,
+  computePairingServerProof,
   connectWebSocket,
+  createPairingKeyPair,
+  decryptPairedAgentToken,
+  derivePairingKeys,
+  encryptPairedAgentToken,
   ensureAgentToken,
   expandFrameTargets,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatMcpFrameContent,
   formatMcpSubtitlePayload,
+  formatPairingCode,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
   normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
+  normalizePairingCode,
   parseCliArgs,
   parseTimestampSeconds,
   requestDaemon,

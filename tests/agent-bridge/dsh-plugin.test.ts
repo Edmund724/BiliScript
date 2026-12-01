@@ -534,7 +534,7 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(statusTakeover).toMatchObject({ ok: true, bridgeOnline: true, bridgeMode: "embedded", port });
   });
 
-  it("握手令牌不匹配或离线时仅返回配对路径指引，绝不泄露明文令牌", async () => {
+  it("握手凭据不匹配或离线时自动生成 4 位配对码指引，绝不泄露明文令牌", async () => {
     const port = 28200 + Math.floor(Math.random() * 500);
     const scratch = makeScratchDir();
     const tokenFile = join(scratch, "agent-token");
@@ -554,11 +554,12 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     const serialized = JSON.stringify(status);
     expect(status.extensionOnline).toBe(false);
     expect(status.lastHandshakeFailure).toBe("token-mismatch");
-    expect(serialized).toContain("握手令牌不匹配");
+    expect(String(status.pairingCode)).toMatch(/^\d{4}$/);
+    expect(serialized).toContain("4 位配对码");
     expect(serialized).not.toContain(realSecret);
     expect(serialized).not.toContain(wrongSecret);
 
-    await expect(registeredTools.get("biliscript_tabs")!.execute({}, exec)).rejects.toThrow(/握手令牌不匹配/);
+    await expect(registeredTools.get("biliscript_tabs")!.execute({}, exec)).rejects.toThrow(/4 位配对码/);
   });
 
   it("在已有与新建 agent.ctx 上注册并随插件卸载清理 biliscript 技能以覆盖用户目录旧技能", async () => {

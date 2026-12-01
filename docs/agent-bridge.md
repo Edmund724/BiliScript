@@ -1,6 +1,6 @@
 # 本地 Agent 桥接指南
 
-BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论与多时间点关键帧读取能力，支持 **DSH 原生插件**（面向 DeepSeek Harness）、**Skill + CLI**（面向其他编程 Agent）与 **MCP Server**（面向桌面对话客户端）三种接入方式。扩展与本地 Bridge 之间的数据仅经本机 `127.0.0.1` 传输，且通过双向 HMAC-SHA256 握手令牌鉴权，不经过任何第三方服务器；后续分析产生的数据传输遵循所用客户端或 Agent 自身的模型与隐私设置。
+BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论与多时间点关键帧读取能力，支持 **DSH 原生插件**（面向 DeepSeek Harness）、**Skill + CLI**（面向其他编程 Agent）与 **MCP Server**（面向桌面对话客户端）三种接入方式。扩展与本地 Bridge 之间的数据仅经本机 `127.0.0.1` 传输，首次通过 4 位一次性配对码（ECDH P-256 密钥交换）完成配对，后续自动使用双向 HMAC-SHA256 凭据鉴权，不经过任何第三方服务器；后续分析产生的数据传输遵循所用客户端或 Agent 自身的模型与隐私设置。
 
 ## 前置要求
 
@@ -22,12 +22,12 @@ BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论�
 
 ## 启用与安装
 
-### 1. 开启扩展桥接开关与握手令牌配对
+### 1. 开启扩展桥接并完成首次 4 位码配对
 
 打开任意 B 站或 YouTube 视频页的文摘面板，进入「设置 → 本地 Agent 连接」，开启开关并点击「去连接」。
 
 - 桥接默认关闭，仅监听与连接 `ws://127.0.0.1:18492`（可在「连接地址」子页测试连通性、修改端口或恢复默认）。
-- **双向握手令牌**：扩展与本地 Bridge 之间强制校验 64 位 hex 令牌。首次启动本地 Bridge 或 DSH 插件时会自动创建 `~/.biliscript/agent-token`（权限 `0600`）；将该令牌粘贴到扩展「设置 → 本地 Agent → 握手令牌」，或反向将扩展中的令牌配置到本机环境变量 `BILISCRIPT_AGENT_TOKEN`（DSH 用户亦可存至 DSH 凭据 `BILISCRIPT_AGENT_TOKEN` / `biliscript:agent-token`）。
+- **4 位一次性配对码**：首次连接（或重装扩展）时，安装脚本、`biliscript pair` 命令，以及 DSH 插件 / MCP 工具在检测到未配对时都会自动生成一个 4 位数字配对码（2 分钟内有效，连续输错 3 次自动作废）。在扩展点击「去连接」输入该 4 位配对码后，双方通过 ECDH P-256 协商会话密钥并安全同步本机持久化凭据（默认位于 `~/.biliscript/agent-token`，权限 `0600`），此后永久免配对自动重连。
 - 若本机尚未安装 Bridge，连接失败弹出的引导窗提供 **「Skill（CLI）」**、**「桌面端（MCP）」** 与 **「DSH 插件」** 三标签页，可按当前系统与端口一键复制安装指令、GitHub 安装地址或 `mcpServers` JSON 配置。
 
 ### 2. 方式 A：DeepSeek Harness 原生插件（无需安装 CLI）
@@ -48,7 +48,7 @@ BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论�
       agentTokenPath: ""
   ```
 
-- 安装启用并完成握手令牌配对后，直接输入 `/biliscript` 或粘贴 B 站 / YouTube 视频链接即可开始分析。
+- 安装启用后直接输入 `/biliscript` 或粘贴 B 站 / YouTube 视频链接即可；首次未配对时工具会自动返回 4 位配对码，在扩展点击「去连接」输入后即可使用。
 
 ### 3. 方式 B / C：运行宿主机一键安装脚本（Skill + CLI / MCP）
 

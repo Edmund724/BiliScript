@@ -33,6 +33,7 @@ import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFramesResult,
+  AgentBridgePairErrorReason,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
@@ -140,25 +141,20 @@ export type SaveSettingsMessage = { type: "save-settings"; settings?: unknown };
 export type SaveSettingsResponse = { ok: true } | { ok: false; error?: string };
 export type AgentBridgeStatusMessage = { type: "agent-bridge-status" };
 export type AgentBridgeStatusResponse =
-  | { ok: true; connected: boolean }
+  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
   | { ok: false; error?: string };
 export type AgentBridgeConnectMessage = { type: "agent-bridge-connect" };
 export type AgentBridgeConnectResponse =
-  | { ok: true; connected: boolean }
+  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
   | { ok: false; error?: string };
 export type AgentBridgeTestMessage = { type: "agent-bridge-test"; url?: unknown };
 export type AgentBridgeTestResponse =
-  | { ok: true; connected: boolean }
+  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
   | { ok: false; error?: string };
-export type AgentBridgeTokenGetMessage = { type: "agent-bridge-token-get" };
-export type AgentBridgeTokenResetMessage = { type: "agent-bridge-token-reset" };
-export type AgentBridgeTokenSetMessage = { type: "agent-bridge-token-set"; token?: string };
-export type AgentBridgeTokenResponse =
-  | { ok: true; token: string }
+export type AgentBridgePairMessage = { type: "agent-bridge-pair"; code?: string; url?: unknown };
+export type AgentBridgePairResponse =
+  | { ok: true; connected: boolean; reason?: AgentBridgePairErrorReason; attemptsLeft?: number; error?: string }
   | { ok: false; error?: string };
-export type AgentBridgeTokenGetResponse = AgentBridgeTokenResponse;
-export type AgentBridgeTokenResetResponse = AgentBridgeTokenResponse;
-export type AgentBridgeTokenSetResponse = AgentBridgeTokenResponse;
 export type RequestProviderOriginsMessage = {
   type: "request-provider-origins";
   baseUrls?: unknown;
@@ -848,9 +844,7 @@ export type BackgroundMessage =
   | AgentBridgeStatusMessage
   | AgentBridgeConnectMessage
   | AgentBridgeTestMessage
-  | AgentBridgeTokenGetMessage
-  | AgentBridgeTokenResetMessage
-  | AgentBridgeTokenSetMessage
+  | AgentBridgePairMessage
   | RequestProviderOriginsMessage
   | CheckProviderOriginMessage
   | RevokeProviderOriginMessage
@@ -1154,15 +1148,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     reply: "async",
     shape: hasOptUrl
   }),
-  "agent-bridge-token-get": registerBackgroundMessage<AgentBridgeTokenGetMessage, AgentBridgeTokenGetResponse>({
-    reply: "async"
-  }),
-  "agent-bridge-token-reset": registerBackgroundMessage<AgentBridgeTokenResetMessage, AgentBridgeTokenResetResponse>({
-    reply: "async"
-  }),
-  "agent-bridge-token-set": registerBackgroundMessage<AgentBridgeTokenSetMessage, AgentBridgeTokenSetResponse>({
+  "agent-bridge-pair": registerBackgroundMessage<AgentBridgePairMessage, AgentBridgePairResponse>({
     reply: "async",
-    shape: (message) => isOptStr(message.token)
+    shape: (message) => isOptStr(message.code) && hasOptUrl(message)
   }),
   "request-provider-origins": registerBackgroundMessage<
     RequestProviderOriginsMessage,

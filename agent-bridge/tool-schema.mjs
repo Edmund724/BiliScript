@@ -519,6 +519,20 @@ export function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLa
   };
 }
 
+async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {
+  const baseMessage = String(error?.message || fallback);
+  if (error?.extensionOnline !== false) return baseMessage;
+  try {
+    const pair = await executeDaemon("pair", undefined);
+    const code = pair?.formattedCode || pair?.pairingCode;
+    if (typeof code === "string" && code.trim()) {
+      return `${baseMessage}\n首次配对或重新配对：请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`;
+    }
+  } catch {
+  }
+  return baseMessage;
+}
+
 export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
   const args = rawArgs === undefined ? {} : rawArgs;
   if (!isPlainObject(args)) {
@@ -533,9 +547,32 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
     const options = args.wait ? { wait: true } : undefined;
     try {
       const result = await executeDaemon("status", options);
+      if (result && result.extensionOnline === false) {
+        try {
+          const pair = await executeDaemon("pair", undefined);
+          const code = pair?.formattedCode || pair?.pairingCode;
+          if (typeof code === "string" && code.trim()) {
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  ...result,
+                  pairingCode: pair.pairingCode,
+                  formattedCode: code.trim(),
+                  hint: `请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`
+                })
+              }]
+            };
+          }
+        } catch {
+        }
+      }
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "状态检查失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "状态检查失败") }]
+      };
     }
   }
 
@@ -545,7 +582,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       const result = await executeDaemon("tabs", undefined);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取标签页失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "获取标签页失败") }]
+      };
     }
   }
 
@@ -562,7 +602,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
         : subtitleFormatted;
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取视频内容失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "获取视频内容失败") }]
+      };
     }
   }
 
@@ -583,7 +626,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       const formatted = formatMcpSubtitlePayload(withProvenance, options);
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "语音转写失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "语音转写失败") }]
+      };
     }
   }
 
@@ -597,7 +643,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       );
       return { content: [{ type: "text", text: JSON.stringify(formatted) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "获取热门评论失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "获取热门评论失败") }]
+      };
     }
   }
 
@@ -618,7 +667,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       });
       return { content };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: String(error?.message || "截帧失败") }] };
+      return {
+        isError: true,
+        content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, "截帧失败") }]
+      };
     }
   }
 

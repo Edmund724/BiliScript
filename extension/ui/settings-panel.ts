@@ -24,6 +24,7 @@ import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
 import { ensureReaderSettingsStyles, whenReaderSettingsStylesReady } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { closeAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
+import { closeAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";
 import {
   bindAgentBridgeSettings,
   type AgentBridgeSettingsController,
@@ -529,6 +530,7 @@ export function disposeReaderSettingsPanel(): void {
   navigator.dispose();
   teardownMountedHost();
   closeAgentBridgeInstallDialog();
+  closeAgentBridgePairDialog();
   renderSettingsPromise = null;
   renderSettingsHost = null;
 }

@@ -524,6 +524,47 @@
     font-family: var(--biliscript-reader-font-mono);
   }
 
+  .agent-bridge-pair-dialog {
+    width: min(360px, calc(100% - 24px));
+    padding: var(--biliscript-space-lg);
+  }
+
+  .agent-bridge-pair-dialog h2 {
+    margin: 0;
+    padding-right: var(--biliscript-space-3xl);
+    font-size: var(--biliscript-font-size-lg);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .agent-bridge-pair-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .agent-bridge-pair-input {
+    width: 100%;
+    text-align: center;
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-xl);
+    font-weight: 700;
+    letter-spacing: 0.45em;
+    padding-left: calc(var(--biliscript-space-md) + 0.45em);
+  }
+
+  .agent-bridge-pair-status {
+    min-height: 1.4em;
+    margin: 0;
+  }
+
+  .agent-bridge-pair-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--biliscript-space-sm);
+    margin-top: var(--biliscript-space-xs);
+  }
+
   .biliscript-note-template-textarea {
     font-family: var(--biliscript-reader-font-mono);
     font-size: var(--biliscript-font-size-sm);

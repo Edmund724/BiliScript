@@ -5,9 +5,17 @@ import {
   agentTokenPath,
   computeAgentClientProof,
   computeAgentServerAck,
+  computePairingClientProof,
+  computePairingServerProof,
   configuredPort,
+  createPairingKeyPair,
+  decryptPairedAgentToken,
+  derivePairingKeys,
+  encryptPairedAgentToken,
   ensureAgentToken,
-  ensureToken
+  ensureToken,
+  formatPairingCode,
+  normalizePairingCode
 } from "./auth.mjs";
 import { executeFrameRequest, requestDaemon } from "./client.mjs";
 import {
@@ -64,7 +72,15 @@ export {
   agentTokenPath,
   computeAgentClientProof,
   computeAgentServerAck,
+  computePairingClientProof,
+  computePairingServerProof,
+  createPairingKeyPair,
+  decryptPairedAgentToken,
+  derivePairingKeys,
+  encryptPairedAgentToken,
   ensureAgentToken,
+  formatPairingCode,
+  normalizePairingCode,
   connectWebSocket,
   requestDaemon,
   startDaemon,
@@ -84,7 +100,7 @@ export {
 };
 
 function commandTimeout(command, options, { initialProbe = false } = {}) {
-  if (command === "status" && !options?.wait) return initialProbe ? 1000 : 8000;
+  if (command === "pair" || (command === "status" && !options?.wait)) return initialProbe ? 1000 : 8000;
   return 0;
 }
 
@@ -277,7 +293,36 @@ function parsePortValue(value) {
 
 export function parseCliArgs(args) {
   const command = args[0];
-  if (!["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (command === "pair") {
+    let force = false;
+    let port;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--force") {
+        if (force) return null;
+        force = true;
+      } else if (flag === "--port") {
+        const value = args[index + 1];
+        if (!value || value.startsWith("--") || port !== undefined) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        port = parsedPort;
+        index += 1;
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      ...(force ? { options: { force: true } } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
+  }
   if (command === "tabs") {
     if (args.length === 1) return { command };
     if (args.length === 3 && args[1] === "--port") {
@@ -490,7 +535,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;

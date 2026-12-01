@@ -32,7 +32,7 @@ export function createBiliScriptSkill({ maxFrames }) {
       "- 仅在口播与画面切换时机不确定时再设置 `spanSeconds`（1–8 秒）展开前后邻域帧。",
       "",
       "## 4. 连接与故障处理",
-      "- 工具返回扩展离线或握手失败时，调用 `biliscript_status({ wait: true })` 并在需要时引导用户在浏览器扩展「设置 → 本地 Agent」开启连接、点击「去连接」，并核对本机握手令牌路径（严禁要求或回显明文令牌）。",
+      "- 工具返回扩展离线或未配对时，调用 `biliscript_status` 获取 4 位一次性配对码并告知用户：在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」输入该 4 位配对码即可完成连接（2 分钟内有效，严禁要求或回显任何明文令牌）。",
       "- 无原生字幕且扩展开启了自动转写时 `biliscript_fetch` 会自动转写；若未开启自动转写或 YouTube 需手动触发，可直接调用 `biliscript_transcribe`（仅需扩展已配置可用语音识别平台）。",
       "- 当用户反馈「无字幕转写失败 / 填了 API Key 仍出不来」时，先调用 `biliscript_status` 查看返回的脱敏 `asr` 诊断字段（`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`）精准定位原因，并提醒用户：**ASR API Key 必须配置在浏览器扩展的「设置 → 语音识别」中（不是 DSH 凭据，也不是扩展的「AI 模型平台」）**，选中平台、填好 Key 后点击「测试」完成域名权限授权并保存。"
     ].join("\n")

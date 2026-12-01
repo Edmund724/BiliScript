@@ -49,6 +49,41 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   export function computeAgentClientProof(agentToken: string, nonce: string): string;
   export function computeAgentServerAck(agentToken: string, nonce: string): string;
   export function ensureAgentToken(options?: { quiet?: boolean }): string;
+  export function normalizePairingCode(value: unknown): string | null;
+  export function formatPairingCode(value: unknown): string;
+  export function createPairingKeyPair(): {
+    ecdh: { computeSecret(otherPublicKey: Uint8Array): Uint8Array };
+    publicKeyHex: string;
+  };
+  export function derivePairingKeys(
+    sharedSecret: Uint8Array,
+    clientNonce: string,
+    serverNonce: string,
+    pairCode: string
+  ): { macKey: Uint8Array; encKey: Uint8Array };
+  export function computePairingClientProof(
+    macKey: Uint8Array,
+    clientNonce: string,
+    serverNonce: string
+  ): string;
+  export function computePairingServerProof(
+    macKey: Uint8Array,
+    clientNonce: string,
+    serverNonce: string
+  ): string;
+  export function encryptPairedAgentToken(
+    encKey: Uint8Array,
+    agentToken: string,
+    clientNonce: string,
+    serverNonce: string
+  ): { iv: string; ciphertext: string };
+  export function decryptPairedAgentToken(
+    encKey: Uint8Array,
+    ivHex: string,
+    ciphertextHex: string,
+    clientNonce: string,
+    serverNonce: string
+  ): string;
 
   export function startDaemon(options?: {
     port?: number;
@@ -56,6 +91,7 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     agentToken?: string;
     frameTimeoutMs?: number;
     extensionGraceMs?: number;
+    pairingTtlMs?: number;
   }): Promise<http.Server>;
 
   export function formatSubtitleClock(seconds: number, withHours?: boolean): string;

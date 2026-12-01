@@ -31,7 +31,7 @@ const COPY_FAILED_LABEL = "请手动复制";
 const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到这里点击「去连接」。";
 const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
 const MCP_TIMEOUT_HINT_HTML = "多点截帧（默认 95s）或无字幕转写耗时较长，建议将客户端单次工具调用超时（如 Codex 的 <code>tool_timeout_sec</code>，非 <code>startup_timeout_sec</code>）设为 ≥ 180s。";
-const DSH_DESCRIPTION = "在 DeepSeek Harness 从 GitHub 安装原生插件（免装 CLI），配对握手令牌后点击「去连接」。";
+const DSH_DESCRIPTION = "在 DeepSeek Harness 从 GitHub 安装原生插件（免装 CLI），按提示输入 4 位配对码即可连接。";
 const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp", "dsh"];
 
 function readUserAgentPlatform(nav: Navigator): string {
@@ -143,7 +143,7 @@ export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig
     : `\n并将插件配置中的 port 设为 ${port}。`;
   return {
     installSource: DSH_PLUGIN_SOURCE,
-    installPrompt: `请帮我从 GitHub 安装并启用 BiliScript 的 DeepSeek Harness 原生插件（无需安装外部 CLI）：\n${DSH_PLUGIN_SOURCE}\n若当前环境不支持 #path: 子目录语法，请下载仓库中的 packages/dsh-plugin 目录按本地插件安装。${portHint}\n安装完成后提示我核对本机握手令牌（~/.biliscript/agent-token 或 DSH 凭据 BILISCRIPT_AGENT_TOKEN）与扩展「设置 → 本地 Agent → 握手令牌」一致，再回扩展点击「去连接」。`
+    installPrompt: `请帮我从 GitHub 安装并启用 BiliScript 的 DeepSeek Harness 原生插件（无需安装外部 CLI）：\n${DSH_PLUGIN_SOURCE}\n若当前环境不支持 #path: 子目录语法，请下载仓库中的 packages/dsh-plugin 目录按本地插件安装。${portHint}\n安装完成后调用一次 biliscript_status 获取 4 位配对码，并提示我回扩展「设置 → 本地 Agent 连接」点击「去连接」输入该配对码完成连接。`
   };
 }
 

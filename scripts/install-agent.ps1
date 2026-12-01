@@ -162,7 +162,22 @@ try {
     if ($status.extensionOnline -eq $true) {
         Write-Host "本地 Agent 已就绪，扩展连接正常。"
     } else {
-        Write-Host "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」。"
+        $pairCode = ""
+        try {
+            $pairText = (& $node.Source $cli pair 2>$null | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and $pairText) {
+                $pairData = $pairText | ConvertFrom-Json
+                if ($pairData.pairingCode) {
+                    $pairCode = [string]$pairData.pairingCode
+                }
+            }
+        } catch {
+        }
+        if ($pairCode) {
+            Write-Host "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」并输入 4 位配对码：$pairCode（2 分钟内有效）。"
+        } else {
+            Write-Host "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」。"
+        }
     }
 
     $bridgePort = [Environment]::GetEnvironmentVariable("BILISCRIPT_BRIDGE_PORT", "Process")

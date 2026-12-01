@@ -6,7 +6,14 @@ import {
   computeAgentBridgeServerAck
 } from "../../extension/agent-bridge/auth.js";
 import {
+  computePairingServerProof,
+  createPairingKeyPair,
+  derivePairingKeys,
+  encryptPairedAgentToken
+} from "../../skills/biliscript/scripts/biliscript.mjs";
+import {
   createAgentBridge as createRawAgentBridge,
+  pairAgentBridge,
   testAgentBridgeConnection
 } from "../../extension/agent-bridge/background.js";
 import { AGENT_BRIDGE_ALARM } from "../../extension/agent-bridge/protocol.js";
@@ -108,7 +115,7 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
 
     const connecting = bridge.connect();
     await openAndAuthenticate(FakeWebSocket.instances[0]);
-    expect(await connecting).toBe(true);
+    expect(await connecting).toEqual({ connected: true });
     expect(bridge.getStatus().connected).toBe(true);
   });
 
@@ -123,7 +130,7 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     await bridge.sync();
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(alarms.create).not.toHaveBeenCalled();
-    expect(await bridge.connect()).toBe(false);
+    expect(await bridge.connect()).toEqual({ connected: false });
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(await testAgentBridgeConnection("ws://127.0.0.1:18492", { hasPermission: async () => false })).toBe(false);
     expect(FakeWebSocket.instances).toHaveLength(0);
@@ -158,7 +165,7 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     const forgedHmac = await computeAgentBridgeServerAck("f".repeat(64), hello.nonce);
     second.receive(JSON.stringify({ type: "hello-ack", nonce: hello.nonce, hmac: forgedHmac }));
 
-    expect(await connecting).toBe(false);
+    expect(await connecting).toEqual({ connected: false });
     expect(second.readyState).toBe(FakeWebSocket.CLOSED);
     expect(execute).not.toHaveBeenCalled();
     expect(bridge.getStatus().connected).toBe(false);
@@ -262,7 +269,7 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
       await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
       FakeWebSocket.instances[0].close();
 
-      expect(await connecting).toBe(false);
+      expect(await connecting).toEqual({ connected: false });
       await vi.advanceTimersByTimeAsync(5000);
       expect(FakeWebSocket.instances).toHaveLength(1);
     } finally {
@@ -392,5 +399,114 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     expect(execute).toHaveBeenNthCalledWith(2, "bad", undefined);
     expect(JSON.parse(ws.sent[1])).toEqual({ type: "response", id: "req-1", ok: true, result: { tabs: [] } });
     expect(JSON.parse(ws.sent[2])).toEqual({ type: "response", id: "req-2", ok: false, error: "命令执行失败" });
+  });
+
+  it("未配对时后台同步不静默轮询；主动连接收到 auth-required 后返回 needsPairing", async () => {
+    const bridge = createAgentBridge({
+      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19020" }),
+      getToken: async () => null,
+      hasPermission: async () => true
+    });
+
+    await bridge.sync();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(bridge.getStatus()).toMatchObject({ connected: false, needsPairing: true });
+
+    const connecting = bridge.connect();
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const probeWs = FakeWebSocket.instances[0];
+    probeWs.open();
+    await vi.waitFor(() => expect(probeWs.sent).toHaveLength(1));
+    expect(JSON.parse(probeWs.sent[0])).toEqual({ type: "pair-probe", role: "extension", version: 1 });
+    probeWs.receive(JSON.stringify({ type: "auth-required", reason: "unpaired", pairingWindowOpen: true }));
+
+    expect(await connecting).toEqual({
+      connected: false,
+      needsPairing: true,
+      pairingWindowOpen: true
+    });
+  });
+
+  it("4 位配对码通过 ECDH 加密交换持久化凭据并立刻建连，伪造 serverProof 时拒绝保存凭据", async () => {
+    const serverToken = "c".repeat(64);
+    let storedToken: string | null = null;
+    const saveToken = vi.fn(async (token: string) => {
+      storedToken = token;
+      return token;
+    });
+    const bridge = createAgentBridge({
+      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19021" }),
+      getToken: async () => storedToken,
+      saveToken,
+      hasPermission: async () => true
+    });
+
+    const fromHex = (hex: string): Uint8Array => {
+      const out = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < out.length; i += 1) {
+        out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    };
+
+    const forgedPair = pairAgentBridge("ws://127.0.0.1:19021", "4829", {
+      saveToken,
+      hasPermission: async () => true
+    });
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const forgedWs = FakeWebSocket.instances[0];
+    forgedWs.open();
+    await vi.waitFor(() => expect(forgedWs.sent).toHaveLength(1));
+    const forgedStart = JSON.parse(forgedWs.sent[0]) as { clientPub: string; clientNonce: string };
+    const forgedServerKeys = createPairingKeyPair();
+    const forgedServerNonce = "1".repeat(64);
+    const forgedShared = forgedServerKeys.ecdh.computeSecret(fromHex(forgedStart.clientPub));
+    const { encKey: forgedEncKey } = derivePairingKeys(forgedShared, forgedStart.clientNonce, forgedServerNonce, "4829");
+    forgedWs.receive(JSON.stringify({
+      type: "pair-challenge",
+      serverPub: forgedServerKeys.publicKeyHex,
+      serverNonce: forgedServerNonce
+    }));
+    await vi.waitFor(() => expect(forgedWs.sent).toHaveLength(2));
+    const forgedEncrypted = encryptPairedAgentToken(forgedEncKey, serverToken, forgedStart.clientNonce, forgedServerNonce);
+    forgedWs.receive(JSON.stringify({
+      type: "pair-complete",
+      serverProof: "0".repeat(64),
+      iv: forgedEncrypted.iv,
+      ciphertext: forgedEncrypted.ciphertext
+    }));
+    expect(await forgedPair).toMatchObject({ connected: false, reason: "verification-failed" });
+    expect(saveToken).not.toHaveBeenCalled();
+
+    const pairing = bridge.pair("4829");
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    const pairWs = FakeWebSocket.instances[1];
+    pairWs.open();
+    await vi.waitFor(() => expect(pairWs.sent).toHaveLength(1));
+    const pairStart = JSON.parse(pairWs.sent[0]) as { clientPub: string; clientNonce: string };
+    const serverKeys = createPairingKeyPair();
+    const serverNonce = "2".repeat(64);
+    const shared = serverKeys.ecdh.computeSecret(fromHex(pairStart.clientPub));
+    const { macKey, encKey } = derivePairingKeys(shared, pairStart.clientNonce, serverNonce, "4829");
+    pairWs.receive(JSON.stringify({
+      type: "pair-challenge",
+      serverPub: serverKeys.publicKeyHex,
+      serverNonce
+    }));
+    await vi.waitFor(() => expect(pairWs.sent).toHaveLength(2));
+    const encrypted = encryptPairedAgentToken(encKey, serverToken, pairStart.clientNonce, serverNonce);
+    const serverProof = computePairingServerProof(macKey, pairStart.clientNonce, serverNonce);
+    pairWs.receive(JSON.stringify({
+      type: "pair-complete",
+      serverProof,
+      iv: encrypted.iv,
+      ciphertext: encrypted.ciphertext
+    }));
+
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(3));
+    await openAndAuthenticate(FakeWebSocket.instances[2], serverToken);
+    expect(await pairing).toEqual({ connected: true });
+    expect(storedToken).toBe(serverToken);
+    expect(bridge.getStatus().connected).toBe(true);
   });
 });

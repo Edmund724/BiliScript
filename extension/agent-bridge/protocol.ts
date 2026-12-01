@@ -33,6 +33,52 @@ export interface AgentBridgeWireHelloAck {
   hmac: string;
 }
 
+export interface AgentBridgeWireAuthRequired {
+  type: "auth-required";
+  reason?: string;
+  pairingWindowOpen?: boolean;
+}
+
+export interface AgentBridgeWirePairChallenge {
+  type: "pair-challenge";
+  serverPub: string;
+  serverNonce: string;
+}
+
+export interface AgentBridgeWirePairComplete {
+  type: "pair-complete";
+  serverProof: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface AgentBridgeWirePairError {
+  type: "pair-error";
+  reason?: string;
+  attemptsLeft?: number;
+}
+
+export interface AgentBridgeConnectResult {
+  connected: boolean;
+  needsPairing?: boolean;
+  pairingWindowOpen?: boolean;
+}
+
+export type AgentBridgePairErrorReason =
+  | "invalid-code"
+  | "no-active-pairing"
+  | "expired"
+  | "permission-denied"
+  | "unreachable"
+  | "verification-failed";
+
+export interface AgentBridgePairResult {
+  connected: boolean;
+  reason?: AgentBridgePairErrorReason;
+  attemptsLeft?: number;
+  error?: string;
+}
+
 export interface AgentBridgeTabSnapshot {
   site?: SiteId;
   tabId: number;

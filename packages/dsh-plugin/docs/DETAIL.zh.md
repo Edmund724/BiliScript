@@ -19,10 +19,8 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 
 1. 在同一宿主机安装 BiliScript 浏览器扩展（Chrome / Edge 120+ 或 Firefox 153+）。
 2. 在 DSH **插件 → 添加插件** 中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 并启用（若不支持 `#path:` 子目录语法，可下载仓库内 `packages/dsh-plugin` 目录按本地插件安装）。
-3. 在浏览器扩展中打开 **设置 → 本地 Agent**，开启连接并任选其一完成 64 位十六进制握手令牌配对：
-   - 将本机自动生成的 `~/.biliscript/agent-token` 内容填入扩展的 **握手令牌** 输入框；或
-   - 将扩展中的令牌存入 DSH 凭据 `BILISCRIPT_AGENT_TOKEN`（或凭据项 `biliscript:agent-token`）。
-4. 在扩展中点击 **连接**，随后在 DSH 中输入 `/biliscript` 或直接发送 B 站 / YouTube 视频链接、BV 号即可使用。
+3. 在 DSH 中输入 `/biliscript` 或调用 `biliscript_status` 获取 4 位一次性配对码（2 分钟内有效，输错 3 次作废）。
+4. 在浏览器扩展中打开 **设置 → 本地 Agent 连接**，点击 **去连接** 并输入该 4 位配对码完成配对，此后自动连接免重复操作。
 
 ## 无字幕语音转写（ASR）配置
 
@@ -48,6 +46,6 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 ## 隐私与限制
 
 - 扩展与桥接之间的全部通信仅在本机回环地址 `127.0.0.1` 上进行；送入模型分析的视频内容遵循当前 DSH 模型路由与隐私设置。
-- 握手令牌明文不会返回到任何模型工具输出中。
+- 本机持久化桥接凭据明文不会返回到任何模型工具输出中；首次配对采用 ECDH P-256 + 4 位一次性配对码防离线爆破握手。
 - B 站支持后台读取及语音转写（需在扩展中启用）；YouTube 视频需在浏览器标签页中打开后读取。
 - 禁用插件后会自动移除全部 `biliscript_*` 工具与 `/biliscript` 技能，并释放本机监听端口。

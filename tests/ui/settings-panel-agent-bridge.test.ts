@@ -584,33 +584,69 @@ describe("本地 Agent 设置", () => {
     expect(sent.some((message) => message.type === "save-settings")).toBe(false);
   });
 
-  it("握手令牌区块支持查看、复制与重置，且重置后同步刷新状态", async () => {
-    const initialToken = "1".repeat(64);
-    const resetToken = "2".repeat(64);
+  it("不展示握手令牌输入框；检测到未配对时弹出 4 位配对码弹窗并完成配对", async () => {
+    let attempts = 0;
     const { host, sent } = await mountPanel({
-      "agent-bridge-token-get": () => ({ ok: true, token: initialToken }),
-      "agent-bridge-token-reset": () => ({ ok: true, token: resetToken })
+      "agent-bridge-connect": () => ({
+        ok: true,
+        connected: false,
+        needsPairing: true,
+        pairingWindowOpen: true
+      }),
+      "agent-bridge-pair": (message) => {
+        attempts += 1;
+        if (message.code !== "4829") {
+          return { ok: true, connected: false, reason: "invalid-code", attemptsLeft: 2, error: "配对码不正确，还剩 2 次机会" };
+        }
+        return { ok: true, connected: true };
+      },
+      "agent-bridge-test": () => ({
+        ok: true,
+        connected: false,
+        needsPairing: true,
+        pairingWindowOpen: false
+      })
     });
 
-    const tokenInput = host.querySelector<HTMLInputElement>("#agentBridgeToken")!;
-    const toggleBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenToggleBtn")!;
-    const copyBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenCopyBtn")!;
-    const resetBtn = host.querySelector<HTMLButtonElement>("#agentBridgeTokenResetBtn")!;
+    expect(host.querySelector("#agentBridgeToken")).toBeNull();
 
-    await waitForFast(() => expect(tokenInput.value).toBe(initialToken));
-    expect(tokenInput.type).toBe("password");
-    expect(toggleBtn.textContent).toBe("查看");
+    const connectBtn = host.querySelector<HTMLButtonElement>("#agentBridgeConnectBtn")!;
+    const toggle = host.querySelector<HTMLInputElement>("#enableAgentBridge")!;
+    connectBtn.click();
 
-    toggleBtn.click();
-    expect(tokenInput.type).toBe("text");
-    expect(toggleBtn.textContent).toBe("隐藏");
+    await waitForFast(() => {
+      expect(document.querySelector(".agent-bridge-pair-dialog")).not.toBeNull();
+    });
+    const input = document.querySelector<HTMLInputElement>(".agent-bridge-pair-input")!;
+    const form = document.querySelector<HTMLFormElement>(".agent-bridge-pair-form")!;
+    const status = document.querySelector<HTMLElement>(".agent-bridge-pair-status")!;
 
-    copyBtn.click();
-    await waitForFast(() => expect(clipboardWrite).toHaveBeenCalledWith(initialToken));
+    input.value = "12a34";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(input.value).toBe("1234");
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-    resetBtn.click();
-    await waitForFast(() => expect(tokenInput.value).toBe(resetToken));
-    expect(sent).toContainEqual({ type: "agent-bridge-token-reset" });
+    await waitForFast(() => expect(status.textContent).toBe("配对码不正确，还剩 2 次机会"));
+    expect(document.querySelector(".agent-bridge-pair-dialog")).not.toBeNull();
+
+    input.value = "4829";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await waitForFast(() => {
+      expect(document.querySelector(".agent-bridge-pair-dialog")).toBeNull();
+      expect(toggle.checked).toBe(true);
+      expect(connectBtn.textContent).toBe("断开");
+    });
+    expect(attempts).toBe(2);
+    expect(sent).toContainEqual({ type: "agent-bridge-pair", code: "4829" });
+    expect(sent).toContainEqual({ type: "save-settings", settings: { enableAgentBridge: true } });
+
+    host.querySelector<HTMLButtonElement>("#agentBridgeAddressBtn")!.click();
+    host.querySelector<HTMLButtonElement>("#agentBridgeTestBtn")!.click();
+    await waitForFast(() => {
+      expect(host.querySelector<HTMLElement>("#agentBridgeAddressStatus")!.textContent).toContain("4 位配对码");
+    });
   });
 
   it("实时伴看设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {

@@ -45,7 +45,7 @@ try {
       graceMs: z.number().min(0).default(DEFAULT_EXTENSION_GRACE_MS).description("冷启动等待浏览器扩展重连的宽限时间（毫秒，默认 35000）。"),
       maxFrames: z.number().step(1).min(1).max(MAX_CLI_FRAMES).default(MAX_MCP_FRAMES).description("单次 biliscript_frame 允许返回的最大帧数（1–12，默认 6）。"),
       frameTimeoutMs: z.number().min(1000).default(DEFAULT_FRAME_TIMEOUT_MS).description("单次截帧等待超时时间（毫秒，默认 95000）。"),
-      agentTokenPath: z.string().default("").description("可选自定义本机握手令牌文件路径；留空默认使用 ~/.biliscript/agent-token。")
+      agentTokenPath: z.string().default("").description("可选自定义本机桥接凭据文件路径；留空默认使用 ~/.biliscript/agent-token。")
     });
   }
 } catch {
@@ -103,22 +103,22 @@ async function resolveAgentTokenFromContext(ctx, config) {
   return { token: fileToken, source: "file", tokenPath: filePath, secrets };
 }
 
-function buildPairingHint(config, diagnostics, tokenSource) {
-  const filePath = resolveDefaultAgentTokenPath(config.agentTokenPath || undefined);
+function buildPairingHint(config, diagnostics, pairing) {
+  const code = pairing?.formattedCode || pairing?.pairingCode;
   const failureReason = diagnostics?.lastHandshakeFailure?.reason;
-  if (failureReason === "token-mismatch") {
-    return `检测到浏览器扩展握手令牌不匹配。请核对扩展「设置 → 本地 Agent → 握手令牌」与本机令牌文件 ${filePath}（或 DSH 凭据 ${PLUGIN_CREDENTIAL_REF} / ${PLUGIN_CREDENTIAL_KEY}）一致后重试。`;
+  if (typeof code === "string" && code.trim()) {
+    const prefix = failureReason === "token-mismatch"
+      ? "检测到浏览器扩展配对凭据已过期或不一致。"
+      : "";
+    return `${prefix}请在浏览器扩展「设置 → 本地 Agent 连接」确认端口为 ${config.port}，点击「去连接」并输入 4 位配对码 ${code.trim()}（2 分钟内有效）。`;
   }
-  if (tokenSource === "file") {
-    return `请在浏览器扩展「设置 → 本地 Agent」开启连接、确认端口为 ${config.port}，并将本机令牌文件 ${filePath} 中的 64 位令牌填入扩展「握手令牌」（或把扩展令牌保存至 DSH 凭据 ${PLUGIN_CREDENTIAL_REF}）后点击「去连接」。`;
-  }
-  return `请在浏览器扩展「设置 → 本地 Agent」开启连接、确认端口为 ${config.port}，并确保扩展握手令牌与当前 DSH 凭据（${PLUGIN_CREDENTIAL_REF} / ${PLUGIN_CREDENTIAL_KEY}）一致后点击「去连接」。`;
+  return `请在浏览器扩展「设置 → 本地 Agent 连接」确认端口为 ${config.port}，点击「去连接」并按提示输入 4 位配对码完成配对。`;
 }
 
-function formatSafeError(error, knownSecrets, config, diagnostics, tokenSource) {
+function formatSafeError(error, knownSecrets, config, diagnostics, pairing) {
   const baseMessage = redactSecretText(error?.message || "BiliScript 工具调用失败", knownSecrets);
   if (error?.extensionOnline === false || baseMessage.includes(EXTENSION_OFFLINE_ERROR)) {
-    return `${baseMessage}\n${buildPairingHint(config, diagnostics, tokenSource)}`;
+    return `${baseMessage}\n${buildPairingHint(config, diagnostics, pairing)}`;
   }
   return baseMessage;
 }
@@ -188,16 +188,28 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
   const specByName = new Map(specs.map((spec) => [spec.name, spec]));
   const frameProjections = new WeakMap();
 
+  const tryOpenPairing = async () => {
+    try {
+      return await bridge.execute("pair", undefined);
+    } catch {
+      return null;
+    }
+  };
+
   const wrapExecution = async (fn) => {
     try {
       return await fn();
     } catch (error) {
+      const needsPairHint =
+        error?.extensionOnline === false ||
+        String(error?.message || "").includes(EXTENSION_OFFLINE_ERROR);
+      const pairing = needsPairHint ? await tryOpenPairing() : null;
       const safe = formatSafeError(
         error,
         getKnownSecrets(),
         config,
         bridge.getDiagnostics(),
-        getTokenSource()
+        pairing
       );
       throw new Error(safe);
     }
@@ -242,6 +254,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       const diagnostics = bridge.getDiagnostics();
       const tokenSource = getTokenSource();
       const tokenFilePath = resolveDefaultAgentTokenPath(config.agentTokenPath || undefined);
+      const pairing = !result.extensionOnline ? await tryOpenPairing() : null;
       return {
         ...result,
         port: config.port,
@@ -249,7 +262,8 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         tokenSource,
         ...(tokenSource === "file" ? { agentTokenPath: tokenFilePath } : {}),
         ...(diagnostics.lastHandshakeFailure ? { lastHandshakeFailure: diagnostics.lastHandshakeFailure.reason } : {}),
-        ...(!result.extensionOnline ? { hint: buildPairingHint(config, diagnostics, tokenSource) } : {})
+        ...(pairing?.pairingCode ? { pairingCode: pairing.pairingCode, pairingExpiresAt: pairing.expiresAt } : {}),
+        ...(!result.extensionOnline ? { hint: buildPairingHint(config, diagnostics, pairing) } : {})
       };
     })
   });

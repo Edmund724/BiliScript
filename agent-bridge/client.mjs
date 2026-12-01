@@ -144,7 +144,7 @@ export async function executeFrameRequest(
 }
 
 function externalCommandTimeout(command, options) {
-  if (command === "status" && !options?.wait) return 2500;
+  if (command === "pair" || (command === "status" && !options?.wait)) return 2500;
   return 0;
 }
 

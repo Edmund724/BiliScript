@@ -9,12 +9,19 @@ import {
   applySubtitleSpillover,
   computeAgentClientProof,
   computeAgentServerAck,
+  computePairingClientProof,
+  computePairingServerProof,
   connectWebSocket,
+  createPairingKeyPair,
+  decryptPairedAgentToken,
+  derivePairingKeys,
   ensureAgentToken,
   expandFrameTargets,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
-  formatSubtitleClock
+  formatSubtitleClock,
+  requestDaemon,
+  startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
 import { formatClock } from "../../extension/shared/clock-text.js";
 import { buildTxt } from "../../extension/notes/render.js";
@@ -986,5 +993,112 @@ describe("桌面 Agent CLI 端到端", () => {
       sourceResolution: { width: 640, height: 360 },
       outputResolution: { width: 640, height: 360 }
     });
+  });
+
+  it("4 位一次性配对码完整走通 ECDH 密钥交换、防 3 次暴力破解、防重放并建连", async () => {
+    const pairPort = 18900 + Math.floor(Math.random() * 800);
+    const pairSecret = "9".repeat(64);
+    const pairScratch = mkdtempSync(join(tmpdir(), "biliscript-pair-"));
+    const prevTokenPath = process.env.BILISCRIPT_BRIDGE_TOKEN_PATH;
+    process.env.BILISCRIPT_BRIDGE_TOKEN_PATH = join(pairScratch, "bridge.token");
+
+    const pairServer = await startDaemon({
+      port: pairPort,
+      agentToken: pairSecret,
+      extensionGraceMs: 0
+    });
+
+    const fromHex = (hex: string): Uint8Array => {
+      const out = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < out.length; i += 1) {
+        out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    };
+
+    const attemptPair = async (code: string) => {
+      const peer = await connectWebSocket({
+        port: pairPort,
+        protocol: "biliscript-extension-v1",
+        origin: `chrome-extension://${"a".repeat(32)}`
+      });
+      const clientKeys = createPairingKeyPair();
+      const clientNonce = "a".repeat(64);
+      return await new Promise<Record<string, unknown>>((resolve, reject) => {
+        let keys: { macKey: Uint8Array; encKey: Uint8Array } | null = null;
+        let serverNonce = "";
+        peer.onMessage = (message) => {
+          if (message.type === "pair-error") {
+            peer.close();
+            resolve(message);
+            return;
+          }
+          if (message.type === "pair-challenge") {
+            serverNonce = String(message.serverNonce || "");
+            const shared = clientKeys.ecdh.computeSecret(fromHex(String(message.serverPub || "")));
+            keys = derivePairingKeys(shared, clientNonce, serverNonce, code);
+            peer.sendJSON({
+              type: "pair-verify",
+              clientProof: computePairingClientProof(keys.macKey, clientNonce, serverNonce)
+            });
+            return;
+          }
+          if (message.type === "pair-complete" && keys) {
+            const expectedServerProof = computePairingServerProof(keys.macKey, clientNonce, serverNonce);
+            expect(message.serverProof).toBe(expectedServerProof);
+            const decrypted = decryptPairedAgentToken(
+              keys.encKey,
+              String(message.iv || ""),
+              String(message.ciphertext || ""),
+              clientNonce,
+              serverNonce
+            );
+            peer.close();
+            resolve({ type: "pair-complete", token: decrypted });
+          }
+        };
+        peer.onClose = () => reject(new Error("unexpected close"));
+        peer.sendJSON({
+          type: "pair-start",
+          role: "extension",
+          version: 1,
+          clientPub: clientKeys.publicKeyHex,
+          clientNonce
+        });
+      });
+    };
+
+    try {
+      expect(await attemptPair("0000")).toMatchObject({ type: "pair-error", reason: "no-active-pairing" });
+
+      const opened = await requestDaemon("pair", { port: pairPort });
+      const code = String(opened.pairingCode || "");
+      expect(code).toMatch(/^\d{4}$/);
+      const reused = await requestDaemon("pair", { port: pairPort });
+      expect(reused.pairingCode).toBe(code);
+
+      const wrongCode = code === "0000" ? "1111" : "0000";
+      expect(await attemptPair(wrongCode)).toMatchObject({ type: "pair-error", reason: "invalid-code", attemptsLeft: 2 });
+      expect(await attemptPair(wrongCode)).toMatchObject({ type: "pair-error", reason: "invalid-code", attemptsLeft: 1 });
+      expect(await attemptPair(wrongCode)).toMatchObject({ type: "pair-error", reason: "invalid-code", attemptsLeft: 0 });
+      expect(await attemptPair(code)).toMatchObject({ type: "pair-error", reason: "no-active-pairing" });
+
+      const reopened = await requestDaemon("pair", { port: pairPort, options: { force: true } });
+      const nextCode = String(reopened.pairingCode || "");
+      expect(nextCode).toMatch(/^\d{4}$/);
+
+      const paired = await attemptPair(nextCode);
+      expect(paired).toEqual({ type: "pair-complete", token: pairSecret });
+
+      expect(await attemptPair(nextCode)).toMatchObject({ type: "pair-error", reason: "no-active-pairing" });
+    } finally {
+      await new Promise<void>((resolve) => pairServer.close(() => resolve()));
+      if (prevTokenPath === undefined) {
+        delete process.env.BILISCRIPT_BRIDGE_TOKEN_PATH;
+      } else {
+        process.env.BILISCRIPT_BRIDGE_TOKEN_PATH = prevTokenPath;
+      }
+      rmSync(pairScratch, { recursive: true, force: true });
+    }
   });
 });

@@ -13,9 +13,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "agent-bridge-status": "async",
   "agent-bridge-connect": "async",
   "agent-bridge-test": "async",
-  "agent-bridge-token-get": "async",
-  "agent-bridge-token-reset": "async",
-  "agent-bridge-token-set": "async",
+  "agent-bridge-pair": "async",
   "check-provider-origin": "async",
   "check-optional-permission": "async",
   "revoke-provider-origin": "async",
@@ -68,8 +66,8 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
 };
 
 const SHAPE_REGISTERED_TYPES = [
+  "agent-bridge-pair",
   "agent-bridge-test",
-  "agent-bridge-token-set",
   "ai-providers-delete",
   "ai-providers-save",
   "asr-providers-delete",

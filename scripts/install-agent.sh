@@ -332,7 +332,21 @@ EXT_ONLINE=$("$NODE_BIN" -e '
 if [ "$EXT_ONLINE" = "true" ]; then
   printf '%s\n' "本地 Agent 已就绪，扩展连接正常。"
 else
-  printf '%s\n' "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」。"
+  PAIR_CODE=""
+  PAIR_OUT=$("$NODE_BIN" "$CLI" pair 2>/dev/null || true)
+  if [ -n "$PAIR_OUT" ]; then
+    PAIR_CODE=$("$NODE_BIN" -e '
+      try {
+        const data = JSON.parse(process.argv[1]);
+        if (typeof data.pairingCode === "string" && data.pairingCode) process.stdout.write(data.pairingCode);
+      } catch {}
+    ' "$PAIR_OUT" 2>/dev/null || true)
+  fi
+  if [ -n "$PAIR_CODE" ]; then
+    printf '%s\n' "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」并输入 4 位配对码：${PAIR_CODE}（2 分钟内有效）。"
+  else
+    printf '%s\n' "Bridge 已启动。请回到 BiliScript 扩展的「设置 → 本地 Agent」，点击「去连接」。"
+  fi
 fi
 
 MCP_CONFIG=$("$NODE_BIN" -e '

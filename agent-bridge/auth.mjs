@@ -1,11 +1,25 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createECDH,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  randomInt,
+  timingSafeEqual
+} from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import {
   AGENT_CLIENT_PROOF_PREFIX,
   DEFAULT_EXTENSION_GRACE_MS,
-  DEFAULT_PORT
+  DEFAULT_PORT,
+  PAIRING_CLIENT_PROOF_PREFIX,
+  PAIRING_CODE_DIGITS,
+  PAIRING_HKDF_INFO_PREFIX,
+  PAIRING_SERVER_PROOF_PREFIX,
+  PAIRING_TOKEN_AAD_PREFIX
 } from "./constants.mjs";
 
 export function configuredPort() {
@@ -84,10 +98,93 @@ export function ensureAgentToken({ quiet = false, tokenPath: customPath } = {}) 
   if (!token) throw new Error("本机 Agent 握手令牌文件为空，请删除后重试");
   if (created && !quiet) {
     process.stderr.write(
-      `[biliscript] 已自动生成本机 Agent 握手令牌并保存至 ${file}（权限 0600）。请将该令牌填入扩展的「设置 → 本地 Agent → 握手令牌」或通过 BILISCRIPT_AGENT_TOKEN 指定。\n`
+      `[biliscript] 已自动初始化本机桥接凭据（${file}，权限 0600）。如需配对浏览器扩展，请运行 pair 命令或在客户端触发连接获取 4 位配对码。\n`
     );
   }
   return token;
+}
+
+const ECDH_RAW_PUBLIC_HEX_RE = /^04[a-f0-9]{128}$/i;
+const PAIRING_CODE_RE = /^\d{4}$/;
+
+export function normalizePairingCode(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const digits = String(value).replace(/[\s-]+/g, "");
+  return PAIRING_CODE_RE.test(digits) ? digits : null;
+}
+
+export function formatPairingCode(code) {
+  const normalized = normalizePairingCode(code);
+  return normalized || "";
+}
+
+export function generatePairingCode() {
+  return String(randomInt(0, 10 ** PAIRING_CODE_DIGITS)).padStart(PAIRING_CODE_DIGITS, "0");
+}
+
+export function isValidEcdhPublicKeyHex(value) {
+  return typeof value === "string" && ECDH_RAW_PUBLIC_HEX_RE.test(value);
+}
+
+export function createPairingKeyPair() {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  return {
+    ecdh,
+    publicKeyHex: ecdh.getPublicKey("hex")
+  };
+}
+
+export function derivePairingKeys(sharedSecret, clientNonce, serverNonce, pairCode) {
+  const normalizedCode = normalizePairingCode(pairCode);
+  if (!normalizedCode) throw new Error("配对码无效");
+  const salt = Buffer.from(`${clientNonce}:${serverNonce}`, "utf8");
+  const info = Buffer.from(`${PAIRING_HKDF_INFO_PREFIX}${normalizedCode}`, "utf8");
+  const derived = Buffer.from(hkdfSync("sha256", sharedSecret, salt, info, 64));
+  return {
+    macKey: derived.subarray(0, 32),
+    encKey: derived.subarray(32, 64)
+  };
+}
+
+export function computePairingClientProof(macKey, clientNonce, serverNonce) {
+  return createHmac("sha256", macKey)
+    .update(`${PAIRING_CLIENT_PROOF_PREFIX}${clientNonce}:${serverNonce}`)
+    .digest("hex");
+}
+
+export function computePairingServerProof(macKey, clientNonce, serverNonce) {
+  return createHmac("sha256", macKey)
+    .update(`${PAIRING_SERVER_PROOF_PREFIX}${clientNonce}:${serverNonce}`)
+    .digest("hex");
+}
+
+export function encryptPairedAgentToken(encKey, agentToken, clientNonce, serverNonce) {
+  const iv = randomBytes(12);
+  const aad = Buffer.from(`${PAIRING_TOKEN_AAD_PREFIX}${clientNonce}:${serverNonce}`, "utf8");
+  const cipher = createCipheriv("aes-256-gcm", encKey, iv);
+  cipher.setAAD(aad);
+  const encrypted = Buffer.concat([cipher.update(Buffer.from(agentToken, "utf8")), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return {
+    iv: iv.toString("hex"),
+    ciphertext: Buffer.concat([encrypted, authTag]).toString("hex")
+  };
+}
+
+export function decryptPairedAgentToken(encKey, ivHex, ciphertextHex, clientNonce, serverNonce) {
+  const iv = Buffer.from(ivHex, "hex");
+  const combined = Buffer.from(ciphertextHex, "hex");
+  if (iv.length !== 12 || combined.length < 17) {
+    throw new Error("配对密文格式无效");
+  }
+  const encrypted = combined.subarray(0, combined.length - 16);
+  const authTag = combined.subarray(combined.length - 16);
+  const aad = Buffer.from(`${PAIRING_TOKEN_AAD_PREFIX}${clientNonce}:${serverNonce}`, "utf8");
+  const decipher = createDecipheriv("aes-256-gcm", encKey, iv);
+  decipher.setAAD(aad);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
 
 export function redactSecretText(text, secrets) {
