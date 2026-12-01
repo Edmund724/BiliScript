@@ -22,6 +22,7 @@ import { state } from "../../core/state.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   buildModelOptionValue,
+  formatProviderModelLabel,
   normalizeProviderModels,
   parseModelOptionValue,
   resolveCatalogModel
@@ -74,7 +75,8 @@ function renderGroupedModelOptionsHtml(
         const optionsHtml = group.models
           .map((model) => {
             const val = buildModelOptionValue(group.providerId, model);
-            return `<option value="${escapeHtml(val)}">${escapeHtml(model)}</option>`;
+            const optionLabel = formatProviderModelLabel(group.label, model);
+            return `<option value="${escapeHtml(val)}">${escapeHtml(optionLabel)}</option>`;
           })
           .join("");
         return `<optgroup label="${escapeHtml(group.label)}">${optionsHtml}</optgroup>`;

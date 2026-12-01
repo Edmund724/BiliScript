@@ -89,17 +89,21 @@ function resolveSelectedModelLabel(selectEl: HTMLSelectElement): string {
   const rawValue = selectEl.value;
   if (!rawValue) return "";
   const selectedOption = selectEl.options[selectEl.selectedIndex];
-  const optionText = selectedOption?.textContent?.trim() || "";
-  const modelText =
-    optionText && optionText !== "暂无可用模型"
-      ? optionText
-      : parseModelOptionValue(rawValue).model;
-  if (!modelText) return "";
   const parent = selectedOption?.parentElement;
   const providerLabel =
     parent && parent.tagName.toUpperCase() === "OPTGROUP"
       ? String((parent as HTMLOptGroupElement).label || "").trim()
       : "";
+  const parsedModel = parseModelOptionValue(rawValue).model;
+  if (providerLabel && parsedModel) {
+    return formatProviderModelLabel(providerLabel, parsedModel);
+  }
+  const optionText = selectedOption?.textContent?.trim() || "";
+  const modelText =
+    optionText && optionText !== "暂无可用模型"
+      ? optionText
+      : parsedModel;
+  if (!modelText) return "";
   return formatProviderModelLabel(providerLabel, modelText);
 }
 

@@ -213,4 +213,68 @@ describe("设置面板独立模型选择器（无默认按钮/提示）", () => 
       expect(defaultModelSelect(host).value).toBe(`p2${String.fromCharCode(1)}Qwen3-8B`);
     });
   });
+
+  it("模型下拉触发器与选项显示「平台名·模型名」，聚合平台剥离 org 前缀且落盘与摘要无重复前缀", async () => {
+    aiProvidersReply = {
+      ok: true,
+      providers: [
+        { id: "p-ms", name: "ModelScope", enabled: true, hasSavedKey: true, models: ["deepseek-ai/DeepSeek-V4.1-Flash-1017"] },
+        { id: "p-gm", name: "Gemini", enabled: true, hasSavedKey: true, models: ["gemini-4-hydrogen"] },
+        { id: "p-ds", name: "DeepSeek", enabled: true, hasSavedKey: true, models: ["deepseek-flash"] }
+      ]
+    };
+    settingsReply = {
+      defaultModel: "p-ms",
+      defaultAiModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      subtitleTranslateProviderId: "p-ms",
+      subtitleTranslateModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    };
+    const sent: BusMessage[] = [];
+    saveSettingsHook = (msg) => {
+      sent.push(msg);
+      settingsReply = { ...settingsReply, ...(msg.settings as Record<string, unknown>) };
+      return { ok: true };
+    };
+    installBus();
+    const host = await mountPanel();
+
+    await waitForFast(() => {
+      expect(defaultModelSelect(host).value).toBe(`p-ms${String.fromCharCode(1)}deepseek-ai/DeepSeek-V4.1-Flash-1017`);
+    });
+
+    const expectedLabels = [
+      "ModelScope·DeepSeek-V4.1-Flash-1017",
+      "Gemini·gemini-4-hydrogen",
+      "DeepSeek·deepseek-flash"
+    ];
+
+    const defaultWrapper = defaultModelSelect(host).closest(".custom-select-wrapper")!;
+    expect(defaultWrapper.querySelector(".custom-select-value")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
+    expect(
+      Array.from(defaultWrapper.querySelectorAll(".custom-select-option")).map((el) => el.textContent)
+    ).toEqual(expectedLabels);
+
+    const subWrapper = subtitleModelSelect(host).closest(".custom-select-wrapper")!;
+    expect(subWrapper.querySelector(".custom-select-value")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
+    expect(
+      Array.from(subWrapper.querySelectorAll(".custom-select-option")).map((el) => el.textContent)
+    ).toEqual(expectedLabels);
+
+    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
+    expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Flash-1017");
+
+    defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[1]?.click();
+    await waitForFast(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.settings).toEqual({ defaultModel: "p-gm", defaultAiModel: "gemini-4-hydrogen" });
+    expect(defaultWrapper.querySelector(".custom-select-value")?.textContent).toBe("Gemini·gemini-4-hydrogen");
+    expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("Gemini·gemini-4-hydrogen");
+
+    defaultWrapper.querySelectorAll<HTMLElement>(".custom-select-option")[0]?.click();
+    await waitForFast(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.settings).toEqual({ defaultModel: "p-ms", defaultAiModel: "deepseek-ai/DeepSeek-V4.1-Flash-1017" });
+  });
 });
