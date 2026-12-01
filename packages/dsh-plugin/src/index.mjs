@@ -324,7 +324,8 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       const { metadata, frames } = extractFramePayload(result, {
         requestedTimes: parsed.requestedTimes,
         spanSeconds: parsed.spanSeconds,
-        maxFrames: config.maxFrames
+        maxFrames: config.maxFrames,
+        detail: parsed.detail
       });
       const bvidLabel = String(result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
       let projected = null;

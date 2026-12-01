@@ -1049,4 +1049,37 @@ describe("YouTube 离屏 MSE/SABR 多时间点聚类与漂移守卫", () => {
       revokeObjectUrlSpy.mockRestore();
     }
   });
+
+  it("历史截帧透传 detail=high 并在源视频高度低于 720p 时附带 source_below_720p 且不放大原图", async () => {
+    const media = makeVideo(120);
+    const { canvas } = makeCanvas();
+    const transport = vi.fn(async () => ({
+      code: 0,
+      data: { durl: [{ url: "https://upos.example.com/v.mp4" }] }
+    }));
+
+    const pending = captureHistoricalVideoFrame(
+      { bvid: "BV1detail0001", cid: "1001", times: [20], detail: "high" },
+      {
+        transport,
+        createVideo: () => media.video,
+        createCanvas: () => canvas
+      }
+    );
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+    media.metadataReady();
+    media.canPlay();
+    const frames = await pending;
+
+    expect(frames).toHaveLength(1);
+    expect(canvas.width).toBe(640);
+    expect(canvas.height).toBe(360);
+    expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.9);
+    expect(frames[0]).toMatchObject({
+      detail: "high",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 },
+      qualityWarning: "source_below_720p"
+    });
+  });
 });

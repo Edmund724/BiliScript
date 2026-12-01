@@ -901,7 +901,7 @@ describe("YouTube 当前帧独占截帧门控与热评禁用（tool-loop / clien
         expect.objectContaining({
           role: "tool",
           tool_call_id: "ok_curr_1",
-          content: "已截取视频在 0:15 的画面。"
+          content: '已截取视频在 0:15 的画面。\n画面元数据：{"detail":"low"}'
         })
       ])
     );

@@ -405,9 +405,11 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     const frameTool = registeredTools.get("biliscript_frame")!;
     const frameMeta = await frameTool.execute({ video: "BV1dsh000001", time: "0:12" }, exec) as {
       bvid: string;
+      provenance?: Record<string, unknown>;
       frames: Array<{ currentTime: number }>;
     };
     expect(frameMeta.bvid).toBe("BV1dsh000001");
+    expect(frameMeta.provenance).toEqual({ detail: "low" });
     expect(frameMeta.frames).toHaveLength(1);
     expect(savedImages).toHaveBeenCalledTimes(1);
 
@@ -415,6 +417,14 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(projected).toHaveLength(2);
     expect(projected[0].type).toBe("text");
     expect(projected[1]).toMatchObject({ type: "image", attachment: { attachmentId: "att-1" } });
+
+    const highFrameMeta = await frameTool.execute({ video: "BV1dsh000001", time: "0:12", detail: "high" }, exec) as {
+      provenance?: Record<string, unknown>;
+    };
+    expect(highFrameMeta.provenance).toEqual({ detail: "high" });
+    await expect(
+      frameTool.execute({ video: "BV1dsh000001", time: "0:12", detail: "ultra" }, exec)
+    ).rejects.toThrow('detail 必须是 "low" 或 "high"');
 
     const textOnlyHost = createMockHostContext({ credentialsRefValue: secretToken, supportsImage: false });
     const textOnlyPort = port + 1;

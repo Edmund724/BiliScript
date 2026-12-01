@@ -230,4 +230,65 @@ describe("Agent Bridge 视频帧编码", () => {
       clipState.setSite("bilibili");
     }
   });
+
+  it("detail 透传到当前帧与历史帧并返回顶层 provenance，低清源配 high 时附带 source_below_720p", async () => {
+    captureCurrent.mockResolvedValueOnce({
+      jpegBytes: new Uint8Array([255, 216, 255, 217]),
+      currentTime: 22,
+      detail: "high",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 },
+      qualityWarning: "source_below_720p"
+    });
+    const currentHigh = await captureAgentBridgeFrames({
+      bvid: "BV1detail0000",
+      cid: "100",
+      detail: "high"
+    });
+    expect(captureCurrent).toHaveBeenCalledWith({
+      getVideo: expect.any(Function),
+      detail: "high"
+    });
+    expect(currentHigh.provenance).toEqual({
+      detail: "high",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 },
+      qualityWarning: "source_below_720p"
+    });
+
+    captureHistorical.mockResolvedValueOnce([
+      {
+        jpegBytes: new Uint8Array([255, 216, 255, 217]),
+        anchorTime: 30,
+        targetTime: 30,
+        currentTime: 30.05,
+        detail: "high",
+        sourceResolution: { width: 1920, height: 1080 },
+        outputResolution: { width: 1920, height: 1080 }
+      }
+    ]);
+    const histHigh = await captureAgentBridgeFrames({
+      bvid: "BV1detail0000",
+      cid: "100",
+      times: [30],
+      detail: "high"
+    });
+    expect(captureHistorical).toHaveBeenLastCalledWith(
+      { times: [30], spanSeconds: 0, detail: "high" },
+      { timeoutMs: 45_000, signal: expect.any(AbortSignal) }
+    );
+    expect(histHigh.provenance).toEqual({
+      detail: "high",
+      sourceResolution: { width: 1920, height: 1080 },
+      outputResolution: { width: 1920, height: 1080 }
+    });
+
+    await expect(
+      captureAgentBridgeFrames({
+        bvid: "BV1detail0000",
+        cid: "100",
+        detail: "ultra" as "high"
+      })
+    ).rejects.toThrow('detail 必须是 "low" 或 "high"');
+  });
 });

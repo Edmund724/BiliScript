@@ -2,6 +2,12 @@ import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
 import type { SiteId } from "../shared/site.js";
 import type { HotCommentsStatus, VideoTagsStatus } from "../shared/video-dto.js";
+import type {
+  VideoFrameDetail,
+  VideoFrameProvenance,
+  VideoFrameQualityWarning,
+  VideoFrameResolution
+} from "../shared/video-frame-detail.js";
 export {
   AGENT_BRIDGE_CLIENT_PROOF_PREFIX,
   AGENT_BRIDGE_ORIGIN_PATTERN,
@@ -51,6 +57,7 @@ export interface AgentBridgeRequestOptions {
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface AgentBridgeFrame {
@@ -58,6 +65,10 @@ export interface AgentBridgeFrame {
   anchorTime?: number;
   targetTime: number;
   currentTime: number;
+  detail?: VideoFrameDetail;
+  sourceResolution?: VideoFrameResolution;
+  outputResolution?: VideoFrameResolution;
+  qualityWarning?: VideoFrameQualityWarning;
 }
 
 export interface AgentBridgeFramesResult {
@@ -65,6 +76,7 @@ export interface AgentBridgeFramesResult {
   bvid: string;
   cid: string;
   frames: AgentBridgeFrame[];
+  provenance?: VideoFrameProvenance;
 }
 
 export interface AgentBridgeOffscreenFrameMessage {
@@ -74,6 +86,7 @@ export interface AgentBridgeOffscreenFrameMessage {
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface AgentBridgeOffscreenFrameResponse {

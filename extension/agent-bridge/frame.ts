@@ -17,6 +17,11 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import {
+  buildVideoFrameProvenance,
+  parseVideoFrameDetail,
+  type VideoFrameDetail
+} from "../shared/video-frame-detail.js";
+import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   type AgentBridgeFrame,
   type AgentBridgeFramesResult
@@ -30,6 +35,7 @@ export interface AgentBridgeFrameInput {
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface AgentBridgeFrameOptions {
@@ -90,6 +96,7 @@ function resolveHistoricalSpecAndTimeout(
   input: AgentBridgeFrameInput,
   explicitTimeoutMs?: number
 ): { spec: HistoricalFrameRequestSpec | null; timeoutMs: number } {
+  const explicitDetail = input.detail !== undefined ? parseVideoFrameDetail(input.detail) : undefined;
   if (input.times === undefined && input.targetTime === undefined) {
     return { spec: null, timeoutMs: explicitTimeoutMs ?? FRAME_TIMEOUT_MS };
   }
@@ -105,7 +112,8 @@ function resolveHistoricalSpecAndTimeout(
   const spanSeconds = input.spanSeconds === undefined ? 0 : Number(input.spanSeconds);
   const spec: HistoricalFrameRequestSpec = {
     times: rawTimes,
-    spanSeconds
+    spanSeconds,
+    ...(explicitDetail !== undefined ? { detail: explicitDetail } : {})
   };
   const { targets } = expandAndDedupeFrameTargets(spec);
   if (targets.length > MAX_BRIDGE_FRAMES_PER_REQUEST) {
@@ -142,14 +150,22 @@ async function captureQueued(
   const ref = parseFrameVideoRef(site, input);
   const resolvedSite: SiteId = ref ? ref.site : site;
   const pair = ref ? toLegacyVideoStoragePair(ref) : { bvid: input.bvid, cid: input.cid };
+  const explicitDetail = input.detail !== undefined ? parseVideoFrameDetail(input.detail) : undefined;
   let frames: AgentBridgeFrame[];
   if (spec === null) {
-    const frame = await capturePageVideoFrame({ getVideo: () => getSiteRuntimeVideoElement() });
+    const frame = await capturePageVideoFrame({
+      getVideo: () => getSiteRuntimeVideoElement(),
+      ...(explicitDetail !== undefined ? { detail: explicitDetail } : {})
+    });
     frames = [{
       data: encodeBase64Bytes(frame.jpegBytes),
       anchorTime: frame.currentTime,
       targetTime: frame.currentTime,
-      currentTime: frame.currentTime
+      currentTime: frame.currentTime,
+      ...(frame.detail !== undefined ? { detail: frame.detail } : {}),
+      ...(frame.sourceResolution !== undefined ? { sourceResolution: frame.sourceResolution } : {}),
+      ...(frame.outputResolution !== undefined ? { outputResolution: frame.outputResolution } : {}),
+      ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
     }];
   } else {
     const key = inputKey(site, input);
@@ -169,11 +185,16 @@ async function captureQueued(
       data: encodeBase64Bytes(frame.jpegBytes),
       anchorTime: frame.anchorTime ?? frame.targetTime,
       targetTime: frame.targetTime,
-      currentTime: frame.currentTime
+      currentTime: frame.currentTime,
+      ...(frame.detail !== undefined ? { detail: frame.detail } : {}),
+      ...(frame.sourceResolution !== undefined ? { sourceResolution: frame.sourceResolution } : {}),
+      ...(frame.outputResolution !== undefined ? { outputResolution: frame.outputResolution } : {}),
+      ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
     }));
   }
   if (!frames.length) throw new Error("目标时间点附近没有截取到可用画面");
-  return { site: resolvedSite, bvid: pair.bvid, cid: pair.cid, frames };
+  const provenance = buildVideoFrameProvenance(frames, explicitDetail ?? "low");
+  return { site: resolvedSite, bvid: pair.bvid, cid: pair.cid, frames, provenance };
 }
 
 async function captureWithTimeout(request: QueuedFrameRequest): Promise<AgentBridgeFramesResult> {

@@ -130,7 +130,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "biliscript_frame",
-    description: "截取视频关键帧并返回原生 JPEG 图片与时间戳元数据。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 6 帧。",
+    description: "截取视频关键帧并返回原生 JPEG 图片、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 6 帧；默认 detail=\"low\" 省 token，需辨认小字、代码或表格细节时传 detail=\"high\"。",
     inputSchema: {
       type: "object",
       properties: {
@@ -168,6 +168,12 @@ export const MCP_TOOLS = [
           maximum: MAX_FRAME_SPAN_SECONDS,
           default: 0,
           description: "可选邻域跨度（0..8 秒，默认 0 每点截 1 帧；大于 0 时展开 [t-span, t, t+span]，去重后总帧数不得超过 6）。"
+        },
+        detail: {
+          type: "string",
+          enum: ["low", "high"],
+          default: "low",
+          description: "可选画面清晰度档位：\"low\"（默认，长边上限 960px，省 token）或 \"high\"（长边上限 1920px、高质量 JPEG，不放大低清原图；若源视频高度低于 720px，会在 provenance 中附带 qualityWarning: \"source_below_720p\"）。"
         }
       },
       additionalProperties: false
@@ -273,7 +279,7 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
     },
     {
       name: "biliscript_frame",
-      description: `截取视频关键帧并返回原生图片与时间戳元数据。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 ${maxFrames} 帧。`,
+      description: `截取视频关键帧并返回原生图片、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 ${maxFrames} 帧；默认 detail="low" 省 token，需辨认小字、代码或表格细节时传 detail="high"。`,
       parameters: {
         type: "object",
         properties: {
@@ -306,6 +312,12 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
             type: "number",
             default: 0,
             description: `可选邻域跨度（0..${MAX_FRAME_SPAN_SECONDS} 秒，默认 0 每点截 1 帧；大于 0 时展开 [t-span, t, t+span]，去重后总帧数不得超过 ${maxFrames}）。`
+          },
+          detail: {
+            type: "string",
+            enum: ["low", "high"],
+            default: "low",
+            description: "可选画面清晰度档位：\"low\"（默认，长边上限 960px，省 token）或 \"high\"（长边上限 1920px、高质量 JPEG，不放大低清原图；若源视频高度低于 720px，会在 provenance 中附带 qualityWarning: \"source_below_720p\"）。"
           }
         },
         additionalProperties: false
@@ -364,10 +376,19 @@ export function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
 }
 
 export function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "MCP" } = {}) {
-  assertAllowedKeys(args, new Set(["video", "tabId", "times", "time", "spanSeconds"]), "biliscript_frame");
+  assertAllowedKeys(args, new Set(["video", "tabId", "times", "time", "spanSeconds", "detail"]), "biliscript_frame");
   const target = parseTargetAndRangeArgs(args, { allowRange: false });
   if (args.times !== undefined && args.time !== undefined) {
     throw new McpParamError("times 与 time 不能同时传入");
+  }
+  let detail = "low";
+  let hasExplicitDetail = false;
+  if (args.detail !== undefined) {
+    if (args.detail !== "low" && args.detail !== "high") {
+      throw new McpParamError('detail 必须是 "low" 或 "high"');
+    }
+    detail = args.detail;
+    hasExplicitDetail = true;
   }
   let spanSeconds = 0;
   if (args.spanSeconds !== undefined) {
@@ -414,12 +435,14 @@ export function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLa
 
   const daemonOptions = {
     ...target,
-    ...(requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {})
+    ...(requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {}),
+    ...(hasExplicitDetail ? { detail } : {})
   };
   return {
     target,
     requestedTimes,
     spanSeconds,
+    detail,
     daemonOptions: Object.keys(daemonOptions).length > 0 ? daemonOptions : undefined
   };
 }
@@ -497,7 +520,8 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       });
       const content = formatMcpFrameContent(result, {
         requestedTimes: parsed.requestedTimes,
-        spanSeconds: parsed.spanSeconds
+        spanSeconds: parsed.spanSeconds,
+        detail: parsed.detail
       });
       return { content };
     } catch (error) {

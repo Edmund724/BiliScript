@@ -17,8 +17,17 @@ import {
   SEARCH_NOT_CONFIGURED_NOTICE,
   type WebSearchRuntimeResolution
 } from "../search/search-runtime.js";
-import type { CapturedVideoFrame, ConversationSummaryAnchor, ImagePart } from "../ai/types.js";
-import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
+import type {
+  CapturedVideoFrame,
+  ConversationSummaryAnchor,
+  ImagePart,
+  VideoFrameCaptureRequest
+} from "../ai/types.js";
+import {
+  isVideoFrameDetail,
+  isVideoFrameQualityWarning,
+  normalizeVideoFrameResolution
+} from "../shared/video-frame-detail.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
   OffscreenChatMessage,
@@ -122,11 +131,21 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
           ? raw.frames
           : undefined;
       const image = isImagePart(raw.image) ? raw.image : undefined;
+      const detail = isVideoFrameDetail(raw.detail) ? raw.detail : undefined;
+      const sourceResolution = normalizeVideoFrameResolution(raw.sourceResolution);
+      const outputResolution = normalizeVideoFrameResolution(raw.outputResolution);
+      const qualityWarning = isVideoFrameQualityWarning(raw.qualityWarning)
+        ? raw.qualityWarning
+        : undefined;
       const result: OffscreenVideoFrameResultMessage = {
         action: "video-frame-result",
         requestId: raw.requestId,
         ...(image ? { image } : {}),
         ...(typeof raw.currentTime === "number" ? { currentTime: raw.currentTime } : {}),
+        ...(detail ? { detail } : {}),
+        ...(sourceResolution ? { sourceResolution } : {}),
+        ...(outputResolution ? { outputResolution } : {}),
+        ...(qualityWarning ? { qualityWarning } : {}),
         ...(frames ? { frames } : {}),
         ...(typeof raw.error === "string" ? { error: raw.error } : {})
       };
@@ -296,7 +315,7 @@ export function attachOffscreenChatPort(
   function requestVideoFrame(
     targetPort: PostMessagePort,
     generation: number,
-    request?: HistoricalFrameRequestSpec | number
+    request?: VideoFrameCaptureRequest
   ): Promise<CapturedVideoFrame | CapturedVideoFrame[]> {
     return new Promise((resolve, reject) => {
       if (generation !== activeGeneration || activeAbortController?.signal.aborted || pendingVideoFrame) {
@@ -309,14 +328,17 @@ export function attachOffscreenChatPort(
         const requestFields =
           typeof request === "number"
             ? { targetTime: request }
-            : request !== undefined
+            : request !== undefined && "times" in request
               ? {
                   ...(request.times.length > 0 ? { targetTime: request.times[0] } : {}),
                   times: [...request.times],
                   ...(request.spanSeconds !== undefined ? { spanSeconds: request.spanSeconds } : {}),
-                  ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {})
+                  ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {}),
+                  ...(request.detail !== undefined ? { detail: request.detail } : {})
                 }
-              : {};
+              : request !== undefined && request.detail !== undefined
+                ? { detail: request.detail }
+                : {};
         targetPort.postMessage({
           type: "video-frame-request",
           requestId,
@@ -499,7 +521,14 @@ export function attachOffscreenChatPort(
             typeof msg.currentTime === "number" &&
             Number.isFinite(msg.currentTime)
           ) {
-            pending.resolve({ image: msg.image, currentTime: msg.currentTime });
+            pending.resolve({
+              image: msg.image,
+              currentTime: msg.currentTime,
+              ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
+              ...(msg.sourceResolution !== undefined ? { sourceResolution: msg.sourceResolution } : {}),
+              ...(msg.outputResolution !== undefined ? { outputResolution: msg.outputResolution } : {}),
+              ...(msg.qualityWarning !== undefined ? { qualityWarning: msg.qualityWarning } : {})
+            });
           } else {
             pending.reject(new Error("截图回执缺少图片或播放时间"));
           }
@@ -625,7 +654,7 @@ export function attachOffscreenChatPort(
           signal: requestController.signal,
           ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
           ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
-            ? { captureCurrentVideoFrame: (request?: HistoricalFrameRequestSpec | number) => requestVideoFrame(ackedPort, generation, request) }
+            ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => requestVideoFrame(ackedPort, generation, request) }
             : {}),
           ...(chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
             ? { fetchHotComments: () => fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20) }

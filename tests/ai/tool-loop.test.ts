@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  CAPTURE_CURRENT_VIDEO_FRAME_TOOL,
   CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL,
   MAX_CAPTURED_FRAMES_PER_TURN,
   MAX_FRAME_TOOL_CALLS_PER_TURN,
+  parseCurrentFrameArgs,
   parseHistoricalFrameArgs,
   runToolLoop,
   webSearchTool,
@@ -13,8 +15,7 @@ import {
   type ToolLoopRequestProfile,
   type ToolStatusPayload
 } from "../../extension/ai/tool-loop.js";
-import type { HistoricalFrameRequestSpec } from "../../extension/chat/historical-video-frame.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "../../extension/ai/types.js";
 import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
 import {
   executeSearchChain,
@@ -612,7 +613,11 @@ describe("当前视频截帧工具", () => {
       "capture_video_frame_at_time"
     ]);
     expect(capture.calls[1].messages).toEqual(expect.arrayContaining([
-      expect.objectContaining({ role: "tool", tool_call_id: "frame_1", content: "已截取视频在 2:31 的画面。" }),
+      expect.objectContaining({
+        role: "tool",
+        tool_call_id: "frame_1",
+        content: '已截取视频在 2:31 的画面。\n画面元数据：{"detail":"low"}'
+      }),
       expect.objectContaining({
         role: "user",
         content: [
@@ -627,12 +632,28 @@ describe("当前视频截帧工具", () => {
     expect(capture.toolTurns[0].some((message) => message.role === "user" && Boolean(message.images?.length))).toBe(false);
   });
 
-  it("历史帧工具声明 times(1..6) 与 spanSeconds(0..8) 且 parseHistoricalFrameArgs 兼容新旧参数", () => {
+  it("当前帧与历史帧工具静态声明 detail(low|high) 且参数解析默认 low 并拦截非法值", () => {
+    const currentSchema = CAPTURE_CURRENT_VIDEO_FRAME_TOOL.function.parameters as {
+      properties?: {
+        detail?: { type?: string; enum?: string[] };
+      };
+    };
+    expect(currentSchema.properties?.detail).toMatchObject({
+      type: "string",
+      enum: ["low", "high"]
+    });
+    expect(parseCurrentFrameArgs("")).toEqual({ detail: "low" });
+    expect(parseCurrentFrameArgs("{}")).toEqual({ detail: "low" });
+    expect(parseCurrentFrameArgs('{"detail":"low"}')).toEqual({ detail: "low" });
+    expect(parseCurrentFrameArgs('{"detail":"high"}')).toEqual({ detail: "high" });
+    expect(() => parseCurrentFrameArgs('{"detail":"ultra"}')).toThrow('detail 必须是 "low" 或 "high"');
+
     const schema = CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL.function.parameters as {
       required?: string[];
       properties?: {
         times?: { type?: string; minItems?: number; maxItems?: number; items?: { type?: string; minimum?: number } };
         spanSeconds?: { type?: string; minimum?: number; maximum?: number };
+        detail?: { type?: string; enum?: string[] };
       };
     };
     expect(schema.required).toEqual(["times"]);
@@ -647,23 +668,36 @@ describe("当前视频截帧工具", () => {
       minimum: 0,
       maximum: 8
     });
+    expect(schema.properties?.detail).toMatchObject({
+      type: "string",
+      enum: ["low", "high"]
+    });
     expect(MAX_CAPTURED_FRAMES_PER_TURN).toBe(6);
     expect(MAX_FRAME_TOOL_CALLS_PER_TURN).toBe(2);
 
     expect(parseHistoricalFrameArgs('{"times":[42,185,610]}')).toEqual({
       times: [42, 185, 610],
-      spanSeconds: 0
+      spanSeconds: 0,
+      detail: "low"
     });
-    expect(parseHistoricalFrameArgs('{"times":[90],"spanSeconds":2}')).toEqual({
+    expect(parseHistoricalFrameArgs('{"times":[90],"spanSeconds":2,"detail":"high"}')).toEqual({
       times: [90],
-      spanSeconds: 2
+      spanSeconds: 2,
+      detail: "high"
     });
     expect(parseHistoricalFrameArgs('{"targetTime":90}')).toEqual({
       times: [90],
-      spanSeconds: 0
+      spanSeconds: 0,
+      detail: "low"
+    });
+    expect(parseHistoricalFrameArgs('{"targetTime":90,"detail":"high"}')).toEqual({
+      times: [90],
+      spanSeconds: 0,
+      detail: "high"
     });
     expect(() => parseHistoricalFrameArgs('{"times":[]}')).toThrow();
     expect(() => parseHistoricalFrameArgs('{"times":[10],"spanSeconds":9}')).toThrow();
+    expect(() => parseHistoricalFrameArgs('{"times":[10],"detail":"medium"}')).toThrow('detail 必须是 "low" 或 "high"');
     expect(() => parseHistoricalFrameArgs('{"targetTime":-1}')).toThrow("targetTime 必须是大于或等于 0 的有限秒数");
   });
 
@@ -680,9 +714,9 @@ describe("当前视频截帧工具", () => {
       }),
       sseData({}, "tool_calls")
     ]]);
-    const captureCurrentVideoFrame = vi.fn(async (req?: HistoricalFrameRequestSpec | number) => {
-      const spec = typeof req === "number" ? { times: [req] } : req!;
-      return spec.times.map((t, idx) => ({
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      const times = typeof req === "number" ? [req] : req && "times" in req ? req.times : [];
+      return times.map((t, idx) => ({
         image: { mime: "image/jpeg", data: ["Rk9S", "Q0VO", "QUZU"][idx] },
         currentTime: t + 0.5,
         targetTime: t,
@@ -704,7 +738,7 @@ describe("当前视频截帧工具", () => {
     expect(followup.at(-2)).toEqual(expect.objectContaining({
       role: "tool",
       tool_call_id: "history_multi",
-      content: "已截取目标时间点 0:42、3:05、10:10 共 3 张画面，实际时间依次为 0:42、3:05、10:10。"
+      content: '已截取目标时间点 0:42、3:05、10:10 共 3 张画面，实际时间依次为 0:42、3:05、10:10。\n画面元数据：{"detail":"low"}'
     }));
     const frameMessages = followup.filter((m) => m.role === "user" && Array.isArray(m.content));
     expect(frameMessages).toHaveLength(1);
@@ -742,8 +776,8 @@ describe("当前视频截帧工具", () => {
       sseData({ tool_calls: [{ index: 0, id: "history_1", type: "function", function: { name: "capture_video_frame_at_time", arguments: '{"targetTime":90}' } }] }),
       sseData({}, "tool_calls")
     ]]);
-    const captureCurrentVideoFrame = vi.fn(async (req?: HistoricalFrameRequestSpec | number) => {
-      const targetTime = typeof req === "number" ? req : req?.times[0];
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      const targetTime = typeof req === "number" ? req : req && "times" in req ? req.times[0] : undefined;
       return {
         image: { mime: "image/jpeg", data: "SElTVE9SWQ==" },
         currentTime: targetTime === 90 ? 88.25 : 0,
@@ -770,7 +804,7 @@ describe("当前视频截帧工具", () => {
       expect.objectContaining({
         role: "tool",
         tool_call_id: "history_1",
-        content: "已截取目标时间点 1:30 共 1 张画面，实际时间依次为 1:28。"
+        content: '已截取目标时间点 1:30 共 1 张画面，实际时间依次为 1:28。\n画面元数据：{"detail":"low"}'
       }),
       expect.objectContaining({
         role: "user",
@@ -802,7 +836,7 @@ describe("当前视频截帧工具", () => {
     const followup = capture.calls[1].messages;
     expect(followup.at(-2)).toEqual(expect.objectContaining({
       role: "tool",
-      content: "目标时间点 1:28、1:30、1:32 仅成功截取 2 张画面，实际时间依次为 1:28、1:32；其余 1 张截取失败。"
+      content: '目标时间点 1:28、1:30、1:32 仅成功截取 2 张画面，实际时间依次为 1:28、1:32；其余 1 张截取失败。\n画面元数据：{"detail":"low"}'
     }));
     const frameMsg = followup.at(-1)!;
     expect(frameMsg.role).toBe("user");
@@ -854,8 +888,13 @@ describe("当前视频截帧工具", () => {
         sseData({}, "tool_calls")
       ]
     ]);
-    const captureCurrentVideoFrame = vi.fn(async (req?: HistoricalFrameRequestSpec | number) => {
-      const spec = typeof req === "number" ? { times: [req], maxFrames: 6 } : req!;
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      const spec =
+        typeof req === "number"
+          ? { times: [req], maxFrames: 6 }
+          : req && "times" in req
+            ? req
+            : { times: [], maxFrames: 6 };
       const limit = spec.maxFrames ?? spec.times.length;
       return spec.times.slice(0, limit).map((t) => ({
         image: { mime: "image/jpeg", data: `RlJBTUU=${t}` },
@@ -912,8 +951,8 @@ describe("当前视频截帧工具", () => {
         sseData({}, "tool_calls")
       ]
     ]);
-    const captureCurrentVideoFrame = vi.fn(async (req?: HistoricalFrameRequestSpec | number) => {
-      if (req === undefined) {
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      if (req === undefined || (typeof req === "object" && !("times" in req))) {
         return { image: { mime: "image/jpeg", data: "Q1VSUg==" }, currentTime: 5 };
       }
       const spec = typeof req === "number" ? { times: [req], maxFrames: 6 } : req;
@@ -976,6 +1015,121 @@ describe("当前视频截帧工具", () => {
       })
     ]));
     expect(JSON.stringify(capture.calls[1].messages)).not.toContain("image_url");
+  });
+
+  it("detail=high 透传至当前帧与历史帧，回执返回真实分辨率并在源高低于 720p 时触发 source_below_720p", async () => {
+    capture = makeCapture();
+    useCaptureRounds([
+      [
+        sseData({
+          tool_calls: [{
+            index: 0,
+            id: "curr_high_lowsrc",
+            type: "function",
+            function: { name: "capture_current_video_frame", arguments: '{"detail":"high"}' }
+          }]
+        }),
+        sseData({}, "tool_calls")
+      ],
+      [
+        sseData({
+          tool_calls: [{
+            index: 0,
+            id: "hist_high_1080",
+            type: "function",
+            function: { name: "capture_video_frame_at_time", arguments: '{"times":[30,60],"detail":"high"}' }
+          }]
+        }),
+        sseData({}, "tool_calls")
+      ]
+    ]);
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      if (req && typeof req === "object" && !("times" in req)) {
+        return {
+          image: { mime: "image/jpeg", data: "TE9XU1JD" },
+          currentTime: 12,
+          detail: req.detail ?? "low",
+          sourceResolution: { width: 640, height: 360 },
+          outputResolution: { width: 640, height: 360 },
+          qualityWarning: "source_below_720p" as const
+        };
+      }
+      const spec = req as { times: number[]; detail?: "low" | "high" };
+      return spec.times.map((t) => ({
+        image: { mime: "image/jpeg", data: `SElHSA==${t}` },
+        currentTime: t,
+        targetTime: t,
+        anchorTime: t,
+        detail: spec.detail ?? "low",
+        sourceResolution: { width: 1920, height: 1080 },
+        outputResolution: { width: 1920, height: 1080 }
+      }));
+    });
+
+    await runToolLoop(makeInput({
+      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      captureCurrentVideoFrame
+    }));
+
+    expect(captureCurrentVideoFrame).toHaveBeenNthCalledWith(1, { detail: "high" });
+    expect(captureCurrentVideoFrame).toHaveBeenNthCalledWith(2, {
+      times: [30, 60],
+      spanSeconds: 0,
+      maxFrames: 5,
+      detail: "high"
+    });
+    expect(JSON.stringify(capture.calls[1].tools)).toBe(JSON.stringify(capture.calls[0].tools));
+    expect(JSON.stringify(capture.calls[2].tools)).toBe(JSON.stringify(capture.calls[0].tools));
+
+    const firstTool = capture.calls[1].messages.find((m) => m.role === "tool" && m.tool_call_id === "curr_high_lowsrc")!;
+    expect(firstTool.content).toContain('"detail":"high"');
+    expect(firstTool.content).toContain('"sourceResolution":{"width":640,"height":360}');
+    expect(firstTool.content).toContain('"outputResolution":{"width":640,"height":360}');
+    expect(firstTool.content).toContain('"qualityWarning":"source_below_720p"');
+    expect(firstTool.content).toContain("请勿强行臆测模糊小字");
+
+    const secondTool = capture.calls[2].messages.find((m) => m.role === "tool" && m.tool_call_id === "hist_high_1080")!;
+    expect(secondTool.content).toContain('"detail":"high"');
+    expect(secondTool.content).toContain('"sourceResolution":{"width":1920,"height":1080}');
+    expect(secondTool.content).toContain('"outputResolution":{"width":1920,"height":1080}');
+    expect(secondTool.content).not.toContain("source_below_720p");
+  });
+
+  it("源视频低于 720p 但 detail=low 时不误报 qualityWarning，非法 detail 被拒绝且不耗配额", async () => {
+    capture = makeCapture();
+    useCaptureRounds([
+      [
+        sseData({
+          tool_calls: [
+            { index: 0, id: "curr_bad_detail", type: "function", function: { name: "capture_current_video_frame", arguments: '{"detail":"ultra"}' } },
+            { index: 1, id: "curr_low_360p", type: "function", function: { name: "capture_current_video_frame", arguments: "{}" } }
+          ]
+        }),
+        sseData({}, "tool_calls")
+      ]
+    ]);
+    const captureCurrentVideoFrame = vi.fn(async () => ({
+      image: { mime: "image/jpeg", data: "MzYwcA==" },
+      currentTime: 25,
+      detail: "low" as const,
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 }
+    }));
+
+    await runToolLoop(makeInput({
+      requestProfile: { fetchImpl: capture.fetchImpl, includeWebSearchTool: false },
+      captureCurrentVideoFrame
+    }));
+
+    expect(captureCurrentVideoFrame).toHaveBeenCalledTimes(1);
+    const badTool = capture.calls[1].messages.find((m) => m.role === "tool" && m.tool_call_id === "curr_bad_detail")!;
+    expect(badTool.content).toContain('detail 必须是 "low" 或 "high"');
+
+    const lowTool = capture.calls[1].messages.find((m) => m.role === "tool" && m.tool_call_id === "curr_low_360p")!;
+    expect(lowTool.content).toContain('"detail":"low"');
+    expect(lowTool.content).toContain('"sourceResolution":{"width":640,"height":360}');
+    expect(lowTool.content).toContain('"outputResolution":{"width":640,"height":360}');
+    expect(lowTool.content).not.toContain("qualityWarning");
   });
 
   it("历史帧全部失败时不追加图片，回填文字降级并继续回答", async () => {

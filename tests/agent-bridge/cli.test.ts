@@ -564,18 +564,43 @@ describe("桌面 Agent CLI 端到端", () => {
     expect(timesAndTime.body).toMatchObject({ ok: false, command: "frame" });
     expect(String(timesAndTime.body.error)).toContain("不能同时传入");
 
+    const invalidDetail = await runCliFailure("frame", ["--bvid", "BV1test000000", "--time", "10", "--detail", "ultra"]);
+    expect(invalidDetail.code).not.toBe(0);
+    expect(invalidDetail.body).toMatchObject({ ok: false, command: "frame" });
+    expect(String(invalidDetail.body.error)).toContain("--detail");
+
+    const outHigh = join(scratch, "frames-high");
+    const highFrame = await runCli("frame", [
+      "--bvid",
+      "BV1test000000",
+      "--time",
+      "10",
+      "--detail",
+      "high",
+      "--out",
+      outHigh
+    ]);
+    expect(highFrame).toMatchObject({
+      bvid: "BV1test000000",
+      provenance: { detail: "high" }
+    });
+    expect(extensionRequests.at(-1)).toMatchObject({
+      command: "frame",
+      options: { bvid: "BV1test000000", times: [10], targetTime: 10, spanSeconds: 0, detail: "high" }
+    });
+
     const invalidPort = await runCliFailure("status", ["--port", "99999"]);
     expect(invalidPort.code).not.toBe(0);
     expect(invalidPort.body).toMatchObject({ ok: false, command: "status" });
-    expect(extensionRequests).toHaveLength(3);
+    expect(extensionRequests).toHaveLength(4);
 
     const wrongPortEnv = { ...env, BILISCRIPT_BRIDGE_PORT: "1" };
     const statusByPortFlag = await runCli("status", ["--port", String(port)], wrongPortEnv);
     expect(statusByPortFlag).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: true, daemonPid });
     const tabsByPortFlag = await runCli("tabs", ["--port", String(port)], wrongPortEnv);
     expect(tabsByPortFlag).toMatchObject({ ok: true });
-    expect(extensionRequests).toHaveLength(4);
-    expect(extensionRequests[3]).toMatchObject({ command: "tabs" });
+    expect(extensionRequests).toHaveLength(5);
+    expect(extensionRequests[4]).toMatchObject({ command: "tabs" });
   });
 
   it("frame 兼容未升级旧扩展的三帧返回并在默认单帧模式收敛为最接近帧", async () => {
@@ -914,6 +939,51 @@ describe("桌面 Agent CLI 端到端", () => {
       tagsStatus: "empty",
       commentsStatus: "disabled",
       frameSource: "offscreen"
+    });
+
+    const lowSrcHighDetail = formatBridgeProvenancePayload(
+      {
+        site: "bilibili",
+        bvid: "BV1frame00001",
+        cid: "1001",
+        frames: [
+          {
+            targetTime: 10,
+            currentTime: 10,
+            detail: "high",
+            sourceResolution: { width: 640, height: 360 },
+            outputResolution: { width: 640, height: 360 }
+          }
+        ]
+      },
+      { command: "frame" }
+    );
+    expect(lowSrcHighDetail.provenance).toEqual({
+      detail: "high",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 },
+      qualityWarning: "source_below_720p"
+    });
+
+    const lowSrcLowDetail = formatBridgeProvenancePayload(
+      {
+        site: "bilibili",
+        bvid: "BV1frame00001",
+        cid: "1001",
+        provenance: {
+          detail: "low",
+          sourceResolution: { width: 640, height: 360 },
+          outputResolution: { width: 640, height: 360 },
+          qualityWarning: "source_below_720p"
+        },
+        frames: []
+      },
+      { command: "frame" }
+    );
+    expect(lowSrcLowDetail.provenance).toEqual({
+      detail: "low",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 }
     });
   });
 });

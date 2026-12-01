@@ -24,11 +24,10 @@ import { buildL1VideoIndex } from "../../extension/ai/l1-directory.js";
 import * as l0Bm25 from "../../extension/ai/l0-bm25.js";
 import { clearL0Bm25Cache, normalizeL0SubtitleLines } from "../../extension/ai/l0-bm25.js";
 import { MAX_TURN_IMAGES, runLadderChat, type RunLadderChatDeps } from "../../extension/ai/ladder.js";
-import type { HistoricalFrameRequestSpec } from "../../extension/chat/historical-video-frame.js";
 import { createExplainIntentController, setPendingExplainIntent } from "../../extension/reader/explain-intent.js";
 import type { L0ContextWindow, L1VideoIndexCacheRecord } from "../../extension/ai/long-video-hybrid-types.js";
 import type { ChatCompletionInput } from "../../extension/ai/completion.js";
-import type { ChatMessage } from "../../extension/ai/types.js";
+import type { ChatMessage, VideoFrameCaptureRequest } from "../../extension/ai/types.js";
 
 function buildLongVideoFixture() {
   const rawBody: Array<{ from: number; to: number; content: string }> = [];
@@ -485,8 +484,8 @@ describe("runLadderChat 联动关键帧采样、思考强度与联网搜索", ()
     const routeSpy = vi.fn(async () =>
       JSON.stringify({ mode: "expand", ranges: [{ from: "0:00", to: "15:00" }], terms: ["板书", "FlashAttention"] })
     );
-    const captureCurrentVideoFrame = vi.fn(async (req?: HistoricalFrameRequestSpec | number) => {
-      const targetTime = typeof req === "number" ? req : req?.times[0] ?? 540;
+    const captureCurrentVideoFrame = vi.fn(async (req?: VideoFrameCaptureRequest) => {
+      const targetTime = typeof req === "number" ? req : req && "times" in req ? req.times[0] ?? 540 : 540;
       return [{ image: { mime: "image/jpeg", data: "ZnJhbWUx" }, currentTime: targetTime, targetTime, anchorTime: targetTime }];
     });
     const webSearch = {
@@ -699,8 +698,8 @@ describe("KV 前缀缓存锁死与动态检索块后置（#28）", () => {
           provider: { id: "p1", baseUrl: "https://api.example.com/v1", model: "qwen-plus", apiKey: "sk" },
           port: { postMessage: () => {} },
           signal: new AbortController().signal,
-          captureCurrentVideoFrame: async (req?: HistoricalFrameRequestSpec | number) => {
-            const targetTime = typeof req === "number" ? req : req?.times[0] ?? 1260;
+          captureCurrentVideoFrame: async (req?: VideoFrameCaptureRequest) => {
+            const targetTime = typeof req === "number" ? req : req && "times" in req ? req.times[0] ?? 1260 : 1260;
             return [{ image: { mime: "image/jpeg", data: "ZnJhbWU=" }, currentTime: targetTime }];
           }
         },

@@ -11,6 +11,7 @@ import type {
   StreamTokenEvent
 } from "../ai/types.js";
 import type { ChatSearchSource } from "./search-sources.js";
+import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 
 export const OFFSCREEN_CHAT_PORT_NAME = "offscreen-chat" as const;
 
@@ -124,6 +125,7 @@ export interface ChatVideoFrameRequestEvent {
   times?: number[];
   spanSeconds?: number;
   maxFrames?: number;
+  detail?: VideoFrameDetail;
 }
 export interface ChatVideoFrameCancelEvent {
   type: "video-frame-cancel";

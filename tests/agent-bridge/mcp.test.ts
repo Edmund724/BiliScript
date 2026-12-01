@@ -270,6 +270,7 @@ describe("MCP 辅助纯函数与默认超时", () => {
       site: "bilibili",
       bvid: "BV1legacy0000",
       cid: "999",
+      provenance: { detail: "low" },
       frames: [{ index: 1, anchorTime: 30, targetTime: 30, currentTime: 30.04 }]
     });
     expect(content[1]).toEqual({
@@ -669,6 +670,7 @@ describe("MCP stdio 协议栈端到端", () => {
       site: "youtube",
       bvid: "BV1frame00000",
       cid: "yt-1",
+      provenance: { detail: "low" },
       frames: [{ index: 1, anchorTime: 45.2, targetTime: 45.2, currentTime: 45.2 }]
     });
     expect(currentContent[1]).toEqual({ type: "image", data: VALID_JPEG_BASE64, mimeType: "image/jpeg" });
@@ -683,6 +685,7 @@ describe("MCP stdio 协议栈端到端", () => {
       site: "bilibili",
       bvid: "BV1multi00000",
       cid: "302",
+      provenance: { detail: "low" },
       frames: [
         { index: 1, anchorTime: 15, targetTime: 15, currentTime: 15.03 },
         { index: 2, anchorTime: 125, targetTime: 125, currentTime: 125.03 },
@@ -735,6 +738,97 @@ describe("MCP stdio 协议栈端到端", () => {
       { index: 1, anchorTime: 20, targetTime: 20, currentTime: 20.02 },
       { index: 2, anchorTime: 80, targetTime: 80, currentTime: 80.02 }
     ]);
+
+    const invalidDetailResp = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { video: "BV1detail0000", time: 10, detail: "ultra" }
+    });
+    expect(invalidDetailResp.error).toMatchObject({ code: -32602 });
+
+    extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
+      if (message.type !== "request" || message.command !== "frame") return;
+      receivedRequests.push({
+        ...(message.command !== undefined ? { command: message.command } : {}),
+        ...(message.options !== undefined ? { options: message.options } : {})
+      });
+      const bvid = String(message.options?.bvid || "BV1detail0000");
+      const detail = message.options?.detail === "high" ? "high" : "low";
+      const isLowSource = bvid === "BV1sd360p0000";
+      const sourceResolution = isLowSource ? { width: 640, height: 360 } : { width: 1920, height: 1080 };
+      const outputResolution =
+        isLowSource
+          ? { width: 640, height: 360 }
+          : detail === "high"
+            ? { width: 1920, height: 1080 }
+            : { width: 960, height: 540 };
+      const rawTimes = (message.options?.times as number[] | undefined) ?? [30];
+      extension.sendJSON({
+        type: "response",
+        id: message.id,
+        ok: true,
+        result: {
+          site: "bilibili",
+          bvid,
+          cid: "501",
+          provenance: {
+            detail,
+            sourceResolution,
+            outputResolution,
+            ...(detail === "high" && isLowSource ? { qualityWarning: "source_below_720p" } : {})
+          },
+          frames: rawTimes.map((time) => ({
+            data: VALID_JPEG_BASE64,
+            anchorTime: time,
+            targetTime: time,
+            currentTime: time + 0.01,
+            detail,
+            sourceResolution,
+            outputResolution,
+            ...(detail === "high" && isLowSource ? { qualityWarning: "source_below_720p" } : {})
+          }))
+        }
+      });
+    };
+
+    const highHdResp = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { video: "BV1hd10800000", times: [10, 40], detail: "high" }
+    });
+    const highHdText = (highHdResp.result?.content as Array<{ text?: string }>)[0].text as string;
+    const highHdMeta = JSON.parse(highHdText);
+    expect(highHdMeta.provenance).toEqual({
+      detail: "high",
+      sourceResolution: { width: 1920, height: 1080 },
+      outputResolution: { width: 1920, height: 1080 }
+    });
+    expect(receivedRequests.at(-1)?.options).toMatchObject({
+      bvid: "BV1hd10800000",
+      times: [10, 40],
+      detail: "high"
+    });
+
+    const highLowSrcResp = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { video: "BV1sd360p0000", time: 20, detail: "high" }
+    });
+    const highLowSrcMeta = JSON.parse((highLowSrcResp.result?.content as Array<{ text?: string }>)[0].text as string);
+    expect(highLowSrcMeta.provenance).toEqual({
+      detail: "high",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 },
+      qualityWarning: "source_below_720p"
+    });
+
+    const lowLowSrcResp = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { video: "BV1sd360p0000", time: 20 }
+    });
+    const lowLowSrcMeta = JSON.parse((lowLowSrcResp.result?.content as Array<{ text?: string }>)[0].text as string);
+    expect(lowLowSrcMeta.provenance).toEqual({
+      detail: "low",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 }
+    });
 
     const exitCode = await client.close();
     expect(exitCode).toBe(0);

@@ -1300,6 +1300,24 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
     }
   };
 }
+function normalizeFrameResolution(value) {
+  if (!isPlainRecord(value)) return void 0;
+  const width = Number(value.width);
+  const height = Number(value.height);
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+    return void 0;
+  }
+  return {
+    width: Math.max(1, Math.round(width)),
+    height: Math.max(1, Math.round(height))
+  };
+}
+function normalizeFrameDetail(value) {
+  return value === "high" ? "high" : value === "low" ? "low" : void 0;
+}
+function normalizeFrameQualityWarning(value) {
+  return value === "source_below_720p" ? "source_below_720p" : void 0;
+}
 function validateFrameData(frame, index) {
   const data = String(frame?.data || "");
   const bytes = Buffer.from(data, "base64");
@@ -1313,7 +1331,72 @@ function validateFrameData(frame, index) {
   }
   const rawAnchor = frame.anchorTime;
   const anchorTime = rawAnchor !== void 0 && Number.isFinite(Number(rawAnchor)) ? Number(rawAnchor) : targetTime;
-  return { data, bytes, anchorTime, targetTime, currentTime };
+  const detail = normalizeFrameDetail(frame.detail);
+  const sourceResolution = normalizeFrameResolution(frame.sourceResolution);
+  const outputResolution = normalizeFrameResolution(frame.outputResolution);
+  const qualityWarning = normalizeFrameQualityWarning(frame.qualityWarning);
+  return {
+    data,
+    bytes,
+    anchorTime,
+    targetTime,
+    currentTime,
+    ...detail ? { detail } : {},
+    ...sourceResolution ? { sourceResolution } : {},
+    ...outputResolution ? { outputResolution } : {},
+    ...qualityWarning ? { qualityWarning } : {}
+  };
+}
+function normalizeBridgeFrameProvenance(result, { selectedFrames = void 0, requestedDetail = void 0 } = {}) {
+  const rawExisting = isPlainRecord(result?.provenance) ? result.provenance : {};
+  const existing = { ...rawExisting };
+  const rawWarning = normalizeFrameQualityWarning(existing.qualityWarning);
+  delete existing.qualityWarning;
+  const frames = Array.isArray(selectedFrames) ? selectedFrames : Array.isArray(result?.frames) ? result.frames : [];
+  let frameDetail;
+  let sourceResolution;
+  let outputResolution;
+  let hasLowSource = false;
+  let hasAnySource = false;
+  let hasExplicitFrameWarning = false;
+  for (const frame of frames) {
+    if (!frameDetail) {
+      frameDetail = normalizeFrameDetail(frame?.detail);
+    }
+    const frameSource = normalizeFrameResolution(frame?.sourceResolution);
+    if (frameSource) {
+      hasAnySource = true;
+      if (!sourceResolution) sourceResolution = frameSource;
+      if (frameSource.height < 720) hasLowSource = true;
+    } else if (normalizeFrameQualityWarning(frame?.qualityWarning)) {
+      hasExplicitFrameWarning = true;
+    }
+    if (!outputResolution) {
+      outputResolution = normalizeFrameResolution(frame?.outputResolution);
+    }
+  }
+  const existingSource = normalizeFrameResolution(existing.sourceResolution);
+  if (existingSource) {
+    if (!sourceResolution) sourceResolution = existingSource;
+    if (!hasAnySource) {
+      hasAnySource = true;
+      if (existingSource.height < 720) hasLowSource = true;
+    }
+  }
+  if (!outputResolution) {
+    outputResolution = normalizeFrameResolution(existing.outputResolution);
+  }
+  const detail = normalizeFrameDetail(existing.detail) ?? frameDetail ?? normalizeFrameDetail(requestedDetail) ?? "low";
+  const qualityWarning = detail === "high" && (hasLowSource || !hasAnySource && (rawWarning === "source_below_720p" || hasExplicitFrameWarning)) ? "source_below_720p" : void 0;
+  delete existing.sourceResolution;
+  delete existing.outputResolution;
+  return {
+    ...existing,
+    detail,
+    ...sourceResolution ? { sourceResolution } : {},
+    ...outputResolution ? { outputResolution } : {},
+    ...qualityWarning ? { qualityWarning } : {}
+  };
 }
 function selectClosestFrame(frames, target) {
   let best = frames[0];
@@ -1346,8 +1429,12 @@ function normalizeCapturedFrames(result, { requestedTimes = void 0, spanSeconds 
   }
   return selected.slice(0, maxFrames);
 }
-function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES } = {}) {
+function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_CLI_FRAMES, detail = void 0 } = {}) {
   const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const provenance = normalizeBridgeFrameProvenance(result, {
+    selectedFrames: selected,
+    requestedDetail: detail
+  });
   const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-frames-"));
   mkdirSync2(outputDirectory, { recursive: true });
   const batchId = `${Date.now()}-${randomBytes4(4).toString("hex")}`;
@@ -1359,28 +1446,41 @@ function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0
       path: filePath,
       anchorTime: frame.anchorTime,
       targetTime: frame.targetTime,
-      currentTime: frame.currentTime
+      currentTime: frame.currentTime,
+      ...frame.detail ? { detail: frame.detail } : {},
+      ...frame.sourceResolution ? { sourceResolution: frame.sourceResolution } : {},
+      ...frame.outputResolution ? { outputResolution: frame.outputResolution } : {},
+      ...frame.qualityWarning ? { qualityWarning: frame.qualityWarning } : {}
     };
   });
-  return { ...result, frames: written };
+  return { ...result, frames: written, provenance };
 }
-function extractFramePayload(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}) {
+function extractFramePayload(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES, detail = void 0 } = {}) {
   const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
+  const provenance = normalizeBridgeFrameProvenance(result, {
+    selectedFrames: selected,
+    requestedDetail: detail
+  });
   const metadata = {
     ...result?.site ? { site: result.site } : {},
     bvid: result?.bvid,
     cid: result?.cid,
+    provenance,
     frames: selected.map((frame, index) => ({
       index: index + 1,
       anchorTime: frame.anchorTime,
       targetTime: frame.targetTime,
-      currentTime: frame.currentTime
+      currentTime: frame.currentTime,
+      ...frame.detail ? { detail: frame.detail } : {},
+      ...frame.sourceResolution ? { sourceResolution: frame.sourceResolution } : {},
+      ...frame.outputResolution ? { outputResolution: frame.outputResolution } : {},
+      ...frame.qualityWarning ? { qualityWarning: frame.qualityWarning } : {}
     }))
   };
   return { metadata, frames: selected };
 }
-function formatMcpFrameContent(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES } = {}) {
-  const { metadata, frames } = extractFramePayload(result, { requestedTimes, spanSeconds, maxFrames });
+function formatMcpFrameContent(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES, detail = void 0 } = {}) {
+  const { metadata, frames } = extractFramePayload(result, { requestedTimes, spanSeconds, maxFrames, detail });
   return [
     { type: "text", text: JSON.stringify(metadata) },
     ...frames.map((frame) => ({
@@ -1644,6 +1744,12 @@ function formatBridgeProvenancePayload(result, { command } = {}) {
   if (!isPlainRecord(result)) {
     return result;
   }
+  if (command === "frame") {
+    return {
+      ...result,
+      provenance: normalizeBridgeFrameProvenance(result)
+    };
+  }
   return {
     ...result,
     provenance: normalizeBridgeProvenance(result, { command })
@@ -1751,7 +1857,8 @@ async function executeFrameRequest(executeDaemon, { target = {}, daemonOptions, 
         ...target,
         times: [targetTime],
         targetTime,
-        spanSeconds
+        spanSeconds,
+        ...daemonOptions?.detail !== void 0 ? { detail: daemonOptions.detail } : {}
       });
       let pointFrames;
       try {
@@ -1891,7 +1998,7 @@ var MCP_TOOLS = [
   },
   {
     name: "biliscript_frame",
-    description: "\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\u5E76\u8FD4\u56DE\u539F\u751F JPEG \u56FE\u7247\u4E0E\u65F6\u95F4\u6233\u5143\u6570\u636E\u3002\u7701\u7565 times/time \u65F6\u622A\u53D6\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u5F53\u524D\u64AD\u653E\u5E27\uFF1B\u4F20\u5165 times/time \u65F6\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u7CBE\u786E\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A\u8FD4\u56DE 6 \u5E27\u3002",
+    description: '\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\u5E76\u8FD4\u56DE\u539F\u751F JPEG \u56FE\u7247\u3001\u65F6\u95F4\u6233\u5143\u6570\u636E\u4E0E\u753B\u9762\u6EAF\u6E90 provenance\uFF08detail / sourceResolution / outputResolution / \u6309\u9700 qualityWarning\uFF09\u3002\u7701\u7565 times/time \u65F6\u622A\u53D6\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u5F53\u524D\u64AD\u653E\u5E27\uFF1B\u4F20\u5165 times/time \u65F6\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u7CBE\u786E\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A\u8FD4\u56DE 6 \u5E27\uFF1B\u9ED8\u8BA4 detail="low" \u7701 token\uFF0C\u9700\u8FA8\u8BA4\u5C0F\u5B57\u3001\u4EE3\u7801\u6216\u8868\u683C\u7EC6\u8282\u65F6\u4F20 detail="high"\u3002',
     inputSchema: {
       type: "object",
       properties: {
@@ -1929,6 +2036,12 @@ var MCP_TOOLS = [
           maximum: MAX_FRAME_SPAN_SECONDS,
           default: 0,
           description: "\u53EF\u9009\u90BB\u57DF\u8DE8\u5EA6\uFF080..8 \u79D2\uFF0C\u9ED8\u8BA4 0 \u6BCF\u70B9\u622A 1 \u5E27\uFF1B\u5927\u4E8E 0 \u65F6\u5C55\u5F00 [t-span, t, t+span]\uFF0C\u53BB\u91CD\u540E\u603B\u5E27\u6570\u4E0D\u5F97\u8D85\u8FC7 6\uFF09\u3002"
+        },
+        detail: {
+          type: "string",
+          enum: ["low", "high"],
+          default: "low",
+          description: '\u53EF\u9009\u753B\u9762\u6E05\u6670\u5EA6\u6863\u4F4D\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C\u957F\u8FB9\u4E0A\u9650 960px\uFF0C\u7701 token\uFF09\u6216 "high"\uFF08\u957F\u8FB9\u4E0A\u9650 1920px\u3001\u9AD8\u8D28\u91CF JPEG\uFF0C\u4E0D\u653E\u5927\u4F4E\u6E05\u539F\u56FE\uFF1B\u82E5\u6E90\u89C6\u9891\u9AD8\u5EA6\u4F4E\u4E8E 720px\uFF0C\u4F1A\u5728 provenance \u4E2D\u9644\u5E26 qualityWarning: "source_below_720p"\uFF09\u3002'
         }
       },
       additionalProperties: false
@@ -1983,10 +2096,19 @@ function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
   return options;
 }
 function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "MCP" } = {}) {
-  assertAllowedKeys(args,  new Set(["video", "tabId", "times", "time", "spanSeconds"]), "biliscript_frame");
+  assertAllowedKeys(args,  new Set(["video", "tabId", "times", "time", "spanSeconds", "detail"]), "biliscript_frame");
   const target = parseTargetAndRangeArgs(args, { allowRange: false });
   if (args.times !== void 0 && args.time !== void 0) {
     throw new McpParamError("times \u4E0E time \u4E0D\u80FD\u540C\u65F6\u4F20\u5165");
+  }
+  let detail = "low";
+  let hasExplicitDetail = false;
+  if (args.detail !== void 0) {
+    if (args.detail !== "low" && args.detail !== "high") {
+      throw new McpParamError('detail \u5FC5\u987B\u662F "low" \u6216 "high"');
+    }
+    detail = args.detail;
+    hasExplicitDetail = true;
   }
   let spanSeconds = 0;
   if (args.spanSeconds !== void 0) {
@@ -2026,12 +2148,14 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
   }
   const daemonOptions = {
     ...target,
-    ...requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {}
+    ...requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {},
+    ...hasExplicitDetail ? { detail } : {}
   };
   return {
     target,
     requestedTimes,
     spanSeconds,
+    detail,
     daemonOptions: Object.keys(daemonOptions).length > 0 ? daemonOptions : void 0
   };
 }
@@ -2101,7 +2225,8 @@ async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       });
       const content = formatMcpFrameContent(result, {
         requestedTimes: parsed.requestedTimes,
-        spanSeconds: parsed.spanSeconds
+        spanSeconds: parsed.spanSeconds,
+        detail: parsed.detail
       });
       return { content };
     } catch (error) {
@@ -2333,6 +2458,8 @@ function parseCliArgs(args) {
   let hasTimes = false;
   let spanSeconds = 0;
   let hasSpan = false;
+  let detail = "low";
+  let hasDetail = false;
   let out;
   let port;
   const hasSubtitles = command === "subtitles" || command === "fetch";
@@ -2391,6 +2518,12 @@ function parseCliArgs(args) {
       }
       spanSeconds = parsedSpan;
       hasSpan = true;
+    } else if (command === "frame" && flag === "--detail") {
+      if (value !== "low" && value !== "high") {
+        return { command, error: `--detail \u5FC5\u987B\u662F low \u6216 high\uFF08\u6536\u5230\uFF1A${value}\uFF09` };
+      }
+      detail = value;
+      hasDetail = true;
     } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
       out = value;
     } else {
@@ -2420,13 +2553,17 @@ function parseCliArgs(args) {
       options.targetTime = requestedTimes[0];
       options.spanSeconds = spanSeconds;
     }
+    if (hasDetail) {
+      options.detail = detail;
+    }
     return {
       command,
       options,
       frameRequest: {
         target,
         requestedTimes: requestedTimes.length > 0 ? requestedTimes : void 0,
-        spanSeconds
+        spanSeconds,
+        detail
       },
       ...out ? { out } : {},
       ...port !== void 0 ? { port } : {}
@@ -2479,7 +2616,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...parsed?.command ? { command: parsed.command } : {},
-      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
@@ -2502,7 +2639,8 @@ async function main() {
         output = writeFrameFiles(result, parsed.out, {
           requestedTimes: parsed.frameRequest.requestedTimes,
           spanSeconds: parsed.frameRequest.spanSeconds,
-          maxFrames: MAX_CLI_FRAMES
+          maxFrames: MAX_CLI_FRAMES,
+          detail: parsed.frameRequest.detail
         });
       } catch (error) {
         error.remote = true;
@@ -2566,6 +2704,7 @@ export {
   formatMcpSubtitlePayload,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
+  normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
   parseCliArgs,
   parseTimestampSeconds,

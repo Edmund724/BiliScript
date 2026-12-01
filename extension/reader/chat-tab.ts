@@ -70,6 +70,7 @@ import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
+import type { VideoFrameCaptureRequest } from "../ai/types.js";
 import { seekReadingTarget } from "./sync.js";
 import {
   nativeVideoState,
@@ -493,12 +494,20 @@ const chatDomain = createChatTabDomain({
       ? currentTime
       : undefined;
   },
-  captureCurrentVideoFrame: async (request?: HistoricalFrameRequestSpec | number, signal?: AbortSignal) => {
-    if (request === undefined) {
-      const frame = await capturePageVideoFrame({ getVideo: getSiteRuntimeVideoElement });
+  captureCurrentVideoFrame: async (request?: VideoFrameCaptureRequest, signal?: AbortSignal) => {
+    if (request === undefined || (typeof request === "object" && !("times" in request))) {
+      const detail = typeof request === "object" ? request.detail : undefined;
+      const frame = await capturePageVideoFrame({
+        getVideo: getSiteRuntimeVideoElement,
+        ...(detail !== undefined ? { detail } : {})
+      });
       return {
         image: { mime: "image/jpeg", data: encodeBase64Bytes(frame.jpegBytes) },
-        currentTime: frame.currentTime
+        currentTime: frame.currentTime,
+        detail: frame.detail,
+        sourceResolution: frame.sourceResolution,
+        outputResolution: frame.outputResolution,
+        ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
       };
     }
     if (!getSiteCapabilities(state.clip.site).supportsHistoricalFrameCapture) {
@@ -513,7 +522,8 @@ const chatDomain = createChatTabDomain({
         cid: state.clip.cid,
         times: spec.times,
         ...(spec.spanSeconds !== undefined ? { spanSeconds: spec.spanSeconds } : {}),
-        ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {})
+        ...(spec.maxFrames !== undefined ? { maxFrames: spec.maxFrames } : {}),
+        ...(spec.detail !== undefined ? { detail: spec.detail } : {})
       },
       signal !== undefined ? { signal } : {}
     );
@@ -521,7 +531,11 @@ const chatDomain = createChatTabDomain({
       image: { mime: "image/jpeg", data: encodeBase64Bytes(frame.jpegBytes) },
       currentTime: frame.currentTime,
       ...(frame.targetTime !== undefined ? { targetTime: frame.targetTime } : {}),
-      ...(frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {})
+      ...(frame.anchorTime !== undefined ? { anchorTime: frame.anchorTime } : {}),
+      detail: frame.detail,
+      sourceResolution: frame.sourceResolution,
+      outputResolution: frame.outputResolution,
+      ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
     }));
   },
   getSpeechVolume: () => CHAT_DISPLAY_SLIDER_SPECS.speechVoiceVolume.normalize(state.settings?.speechVoiceVolume) / 100,

@@ -23,6 +23,12 @@ import {
   wrapUntrustedCommunityContext
 } from "../shared/community-context.js";
 import { formatCommentsToolProvenanceLine } from "../shared/provenance.js";
+import {
+  buildVideoFrameProvenance,
+  formatVideoFrameToolProvenanceLine,
+  parseVideoFrameDetail,
+  type VideoFrameDetail
+} from "../shared/video-frame-detail.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
@@ -32,14 +38,37 @@ export const MAX_FRAME_TOOL_CALLS_PER_TURN = 2;
 export const MAX_HISTORICAL_SPAN_SECONDS = 8;
 const FRAME_DEDUP_EPSILON_SEC = 0.25;
 
+export interface ParsedCurrentFrameArgs {
+  detail: VideoFrameDetail;
+}
+
 export interface ParsedHistoricalFrameArgs {
   times: number[];
   spanSeconds: number;
+  detail: VideoFrameDetail;
 }
 
 interface PlannedFrameTarget {
   anchorTime: number;
   targetTime: number;
+}
+
+export function parseCurrentFrameArgs(rawArguments: string): ParsedCurrentFrameArgs {
+  const trimmed = String(rawArguments ?? "").trim();
+  if (!trimmed) {
+    return { detail: "low" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error("当前帧截帧参数必须是合法 JSON 对象");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("当前帧截帧参数必须是合法 JSON 对象");
+  }
+  const record = parsed as Record<string, unknown>;
+  return { detail: parseVideoFrameDetail(record.detail) };
 }
 
 export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistoricalFrameArgs {
@@ -53,6 +82,7 @@ export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistorical
     throw new Error("历史截帧参数必须是合法 JSON 对象");
   }
   const record = parsed as Record<string, unknown>;
+  const detail = parseVideoFrameDetail(record.detail);
   if (record.times !== undefined) {
     if (!Array.isArray(record.times) || record.times.length === 0) {
       throw new Error("times 必须是非空的时间点数组");
@@ -73,14 +103,14 @@ export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistorical
     ) {
       throw new Error(`spanSeconds 必须是 0 到 ${MAX_HISTORICAL_SPAN_SECONDS} 之间的有限秒数`);
     }
-    return { times, spanSeconds };
+    return { times, spanSeconds, detail };
   }
   if (record.targetTime !== undefined) {
     const targetTime = record.targetTime;
     if (typeof targetTime !== "number" || !Number.isFinite(targetTime) || targetTime < 0) {
       throw new Error("targetTime 必须是大于或等于 0 的有限秒数");
     }
-    return { times: [targetTime], spanSeconds: 0 };
+    return { times: [targetTime], spanSeconds: 0, detail };
   }
   throw new Error("times 必须是非空的时间点数组");
 }
@@ -142,13 +172,26 @@ function formatHistoricalStatusQuery(times: readonly number[], spanSeconds: numb
   return formatted.join("、");
 }
 
+const VIDEO_FRAME_DETAIL_SCHEMA_PROPERTY = {
+  type: "string",
+  enum: ["low", "high"],
+  description:
+    '可选清晰度档位：默认 "low"（长边上限 960px，适合粗看场景与省 token）；需辨认小字、代码、公式或表格细节时传 "high"（放宽至长边上限 1920px 且不放大低清原图）。'
+};
+
 export const CAPTURE_CURRENT_VIDEO_FRAME_TOOL_NAME = "capture_current_video_frame";
 export const CAPTURE_CURRENT_VIDEO_FRAME_TOOL: ChatToolDefinition = {
   type: "function",
   function: {
     name: CAPTURE_CURRENT_VIDEO_FRAME_TOOL_NAME,
-    description: "截取当前视频播放位置的一帧画面。只有当回答必须依赖当前可见画面、图表、代码或操作界面时调用；不要用于回顾其他时间点。与历史截帧工具共享每轮最多 2 次调用、总计 6 帧预算。",
-    parameters: { type: "object", properties: {} }
+    description:
+      '截取当前视频播放位置的一帧画面。只有当回答必须依赖当前可见画面、图表、代码或操作界面时调用；不要用于回顾其他时间点。默认 detail="low" 省 token；需辨认小字、代码或图表细节时传 detail="high"。与历史截帧工具共享每轮最多 2 次调用、总计 6 帧预算。',
+    parameters: {
+      type: "object",
+      properties: {
+        detail: VIDEO_FRAME_DETAIL_SCHEMA_PROPERTY
+      }
+    }
   }
 };
 
@@ -157,7 +200,8 @@ export const CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL: ChatToolDefinition = {
   type: "function",
   function: {
     name: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
-    description: "当字幕不足以回答一个或多个历史时间点的问题，且当时的画面、图表、代码或操作界面可能有帮助时，按时间点数组 times（1 到 6 个非负秒数）自主截取对应画面。默认 spanSeconds 为 0（每个时间点精确截取 1 帧）；仅当需要查看动作变化或口播滞后区间时设置 spanSeconds（0 到 8 秒），为每个时间点补充 [t-s, t, t+s]。times 必须来自字幕或用户问题，不要猜测。不会改变用户播放器。与当前帧工具共享每轮最多 2 次调用、总计 6 帧预算。",
+    description:
+      '当字幕不足以回答一个或多个历史时间点的问题，且当时的画面、图表、代码或操作界面可能有帮助时，按时间点数组 times（1 到 6 个非负秒数）自主截取对应画面。默认 spanSeconds 为 0（每个时间点精确截取 1 帧）；仅当需要查看动作变化或口播滞后区间时设置 spanSeconds（0 到 8 秒），为每个时间点补充 [t-s, t, t+s]。默认 detail="low" 省 token；需辨认小字、代码或图表细节时传 detail="high"。times 必须来自字幕或用户问题，不要猜测。不会改变用户播放器。与当前帧工具共享每轮最多 2 次调用、总计 6 帧预算。',
     parameters: {
       type: "object",
       properties: {
@@ -173,7 +217,8 @@ export const CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL: ChatToolDefinition = {
           minimum: 0,
           maximum: MAX_HISTORICAL_SPAN_SECONDS,
           description: "可选邻域跨度（单位：秒，范围 0 到 8，默认 0）；设为正数时额外截取前后偏移帧"
-        }
+        },
+        detail: VIDEO_FRAME_DETAIL_SCHEMA_PROPERTY
       },
       required: ["times"]
     }
@@ -623,6 +668,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           toolContent = `本轮视频截图帧数已达上限（${MAX_CAPTURED_FRAMES_PER_TURN} 帧），请基于已有画面作答。`;
         } else {
           let historicalStatusStarted = false;
+          let parsedCurrent: ParsedCurrentFrameArgs | undefined;
           let parsedHistorical: ParsedHistoricalFrameArgs | undefined;
           let historicalQuery = "";
           try {
@@ -642,18 +688,24 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 targetTimes: [...parsedHistorical.times],
                 ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
               });
+            } else {
+              parsedCurrent = parseCurrentFrameArgs(call.function.arguments);
             }
             frameCallsUsed += 1;
+            const requestedDetail: VideoFrameDetail = parsedHistorical?.detail ?? parsedCurrent?.detail ?? "low";
             const requestSpec: HistoricalFrameRequestSpec | undefined = parsedHistorical
               ? {
                   times: parsedHistorical.times,
                   spanSeconds: parsedHistorical.spanSeconds,
-                  maxFrames: remainingFrames
+                  maxFrames: remainingFrames,
+                  ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
                 }
               : undefined;
             const captureResult = isHistoricalFrame
               ? await captureCurrentVideoFrame(requestSpec)
-              : await captureCurrentVideoFrame();
+              : requestedDetail !== "low"
+                ? await captureCurrentVideoFrame({ detail: requestedDetail })
+                : await captureCurrentVideoFrame();
             const frameLimit = isHistoricalFrame ? remainingFrames : 1;
             const frames = (Array.isArray(captureResult) ? captureResult : [captureResult]).slice(0, frameLimit);
             if (!frames.length) {
@@ -661,6 +713,12 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             }
             framesUsed += frames.length;
             const actualClocks = frames.map((frame) => formatClock(frame.currentTime, { hours: "auto" }));
+            const provenance = buildVideoFrameProvenance(frames, requestedDetail);
+            const provenanceLine = formatVideoFrameToolProvenanceLine(provenance);
+            const lowQualityNotice =
+              provenance.qualityWarning === "source_below_720p"
+                ? "注意：当前视频源高度低于 720px（source_below_720p），画面源清晰度不足，请勿强行臆测模糊小字。"
+                : "";
             if (isHistoricalFrame && parsedHistorical && planned) {
               const historicalTimes = parsedHistorical.times;
               const firstTargetTime = historicalTimes[0];
@@ -678,7 +736,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 truncatedTargetClocks.length > 0
                   ? `受本轮最多 ${MAX_CAPTURED_FRAMES_PER_TURN} 帧配额限制，未截取以下时间点：${truncatedTargetClocks.join("、")}。`
                   : "";
-              toolContent = truncationNotice ? `${baseSummary}${truncationNotice}` : baseSummary;
+              const summaryText = truncationNotice ? `${baseSummary}${truncationNotice}` : baseSummary;
+              toolContent = `${summaryText}\n${provenanceLine}`;
               onToolStatus?.({
                 status: "done",
                 tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
@@ -712,7 +771,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 content: [
                   `以下是 ${call.function.name} 工具截取的 ${frames.length} 张视频画面（按时间顺序排列）：`,
                   ...itemLines,
-                  "请结合画面回答用户的问题，不要将实际截图时间误述为目标时间点。"
+                  "请结合画面回答用户的问题，不要将实际截图时间误述为目标时间点。",
+                  ...(lowQualityNotice ? [lowQualityNotice] : [])
                 ].join("\n"),
                 images: frames.map((frame) => frame.image)
               });
@@ -722,10 +782,13 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
                 throw new Error("目标时间点均未截取成功");
               }
               const firstClock = actualClocks[0] ?? formatClock(firstFrame.currentTime, { hours: "auto" });
-              toolContent = `已截取视频在 ${firstClock} 的画面。`;
+              toolContent = `已截取视频在 ${firstClock} 的画面。\n${provenanceLine}`;
               frameMessages.push({
                 role: "user",
-                content: `以下是 ${call.function.name} 工具在 ${firstClock} 截取的视频画面，请结合画面回答用户的问题。`,
+                content: [
+                  `以下是 ${call.function.name} 工具在 ${firstClock} 截取的视频画面，请结合画面回答用户的问题。`,
+                  ...(lowQualityNotice ? [lowQualityNotice] : [])
+                ].join("\n"),
                 images: [firstFrame.image]
               });
             }

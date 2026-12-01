@@ -91,7 +91,93 @@ describe("capturePageVideoFrame", () => {
     expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 960, 540);
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.72);
     expect(result.currentTime).toBe(151);
+    expect(result.detail).toBe("low");
+    expect(result.sourceResolution).toEqual({ width: 1920, height: 1080 });
+    expect(result.outputResolution).toEqual({ width: 960, height: 540 });
+    expect(result.qualityWarning).toBeUndefined();
     expect(Array.from(result.jpegBytes)).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+  });
+
+  it("detail=high 放宽长边至 1920px、JPEG 质量 0.9 且绝不放大低清原图", async () => {
+    const captureWithSize = async (videoWidth: number, videoHeight: number, detail?: "low" | "high") => {
+      const video = {
+        readyState: 4,
+        videoWidth,
+        videoHeight,
+        currentTime: 30
+      } as HTMLVideoElement;
+      const drawImage = vi.fn();
+      const toBlob = vi.fn((callback: BlobCallback, mime?: string, _quality?: number) => {
+        callback(
+          new Blob(
+            [new Uint8Array([0xff, 0xd8, 0xff, 0xd9])],
+            mime !== undefined ? { type: mime } : {}
+          )
+        );
+      });
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage }),
+        toBlob
+      } as unknown as HTMLCanvasElement;
+
+      const snapshot = await capturePageVideoFrame({
+        getVideo: () => video,
+        createCanvas: () => canvas,
+        ...(detail !== undefined ? { detail } : {})
+      });
+      return { snapshot, canvas, drawImage, toBlob };
+    };
+
+    const uhdHigh = await captureWithSize(3840, 2160, "high");
+    expect(uhdHigh.canvas.width).toBe(1920);
+    expect(uhdHigh.canvas.height).toBe(1080);
+    expect(uhdHigh.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.9);
+    expect(uhdHigh.snapshot).toMatchObject({
+      detail: "high",
+      sourceResolution: { width: 3840, height: 2160 },
+      outputResolution: { width: 1920, height: 1080 }
+    });
+    expect(uhdHigh.snapshot.qualityWarning).toBeUndefined();
+
+    const fhdHigh = await captureWithSize(1920, 1080, "high");
+    expect(fhdHigh.snapshot).toMatchObject({
+      detail: "high",
+      sourceResolution: { width: 1920, height: 1080 },
+      outputResolution: { width: 1920, height: 1080 }
+    });
+    expect(fhdHigh.snapshot.qualityWarning).toBeUndefined();
+
+    const hd720High = await captureWithSize(1280, 720, "high");
+    expect(hd720High.snapshot).toMatchObject({
+      detail: "high",
+      sourceResolution: { width: 1280, height: 720 },
+      outputResolution: { width: 1280, height: 720 }
+    });
+    expect(hd720High.snapshot.qualityWarning).toBeUndefined();
+
+    const sd480High = await captureWithSize(854, 480, "high");
+    expect(sd480High.canvas.width).toBe(854);
+    expect(sd480High.canvas.height).toBe(480);
+    expect(sd480High.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.9);
+    expect(sd480High.snapshot).toMatchObject({
+      detail: "high",
+      sourceResolution: { width: 854, height: 480 },
+      outputResolution: { width: 854, height: 480 },
+      qualityWarning: "source_below_720p"
+    });
+
+    const sd360Low = await captureWithSize(640, 360, "low");
+    expect(sd360Low.canvas.width).toBe(640);
+    expect(sd360Low.canvas.height).toBe(360);
+    expect(sd360Low.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.72);
+    expect(sd360Low.snapshot).toMatchObject({
+      detail: "low",
+      sourceResolution: { width: 640, height: 360 },
+      outputResolution: { width: 640, height: 360 }
+    });
+    expect(sd360Low.snapshot.qualityWarning).toBeUndefined();
   });
 
   it("没有可用视频画面时 reject", async () => {

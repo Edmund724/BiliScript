@@ -83,6 +83,7 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
       requestedTimes?: readonly number[];
       spanSeconds?: number;
       maxFrames?: number;
+      detail?: "low" | "high";
     }
   ): [
     { type: "text"; text: string },
@@ -111,6 +112,21 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     tagsStatus: "present" | "empty" | "fetch_failed" | "unsupported";
     commentsStatus: "present" | "empty" | "fetch_failed" | "disabled" | "unsupported";
   }
+
+  export interface BridgeFrameProvenance {
+    detail: "low" | "high";
+    sourceResolution?: { width: number; height: number };
+    outputResolution?: { width: number; height: number };
+    qualityWarning?: "source_below_720p";
+  }
+
+  export function normalizeBridgeFrameProvenance(
+    result: Record<string, unknown>,
+    options?: {
+      selectedFrames?: readonly Record<string, unknown>[];
+      requestedDetail?: "low" | "high";
+    }
+  ): BridgeFrameProvenance;
 
   export function normalizeBridgeProvenance(
     result: Record<string, unknown>,

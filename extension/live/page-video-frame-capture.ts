@@ -1,11 +1,20 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import {
+  VIDEO_FRAME_LOW_JPEG_QUALITY,
+  VIDEO_FRAME_LOW_MAX_EDGE,
+  getVideoFrameEncodeProfile,
+  getVideoFrameQualityWarning,
+  type VideoFrameDetail,
+  type VideoFrameQualityWarning,
+  type VideoFrameResolution
+} from "../shared/video-frame-detail.js";
+import {
   MOSS_STANDARD_VIDEO_CONFIG,
   type MossVideoCaptureConfig
 } from "./moss-video-config.js";
 
-export const MOSS_VIDEO_FRAME_MAX_EDGE = 960;
-export const MOSS_VIDEO_JPEG_QUALITY = 0.72;
+export const MOSS_VIDEO_FRAME_MAX_EDGE = VIDEO_FRAME_LOW_MAX_EDGE;
+export const MOSS_VIDEO_JPEG_QUALITY = VIDEO_FRAME_LOW_JPEG_QUALITY;
 export const MIN_LIVE_VIDEO_CAPTURE_INTERVAL_MS = 1000;
 export const DEFAULT_VIDEO_SEEK_CAPTURE_DEBOUNCE_MS = 200;
 
@@ -29,10 +38,16 @@ export interface PageVideoFrameCaptureSession {
 export interface PageVideoFrameSnapshot {
   jpegBytes: Uint8Array<ArrayBuffer>;
   currentTime: number;
+  detail: VideoFrameDetail;
+  sourceResolution: VideoFrameResolution;
+  outputResolution: VideoFrameResolution;
+  qualityWarning?: VideoFrameQualityWarning;
 }
 
 export async function capturePageVideoFrame(
-  options: Pick<PageVideoFrameCaptureOptions, "getVideo" | "createCanvas"> = {}
+  options: Pick<PageVideoFrameCaptureOptions, "getVideo" | "createCanvas"> & {
+    detail?: VideoFrameDetail;
+  } = {}
 ): Promise<PageVideoFrameSnapshot> {
   const video = (options.getVideo || getRuntimeVideoElement)();
   if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
@@ -43,13 +58,23 @@ export async function capturePageVideoFrame(
   if (!canvas || !context) {
     throw new Error("无法创建截图画布");
   }
-  const { width, height } = getVideoFrameSize(video.videoWidth, video.videoHeight);
+  const profile = getVideoFrameEncodeProfile(options.detail);
+  const sourceResolution: VideoFrameResolution = {
+    width: Math.max(1, Math.round(video.videoWidth)),
+    height: Math.max(1, Math.round(video.videoHeight))
+  };
+  const outputResolution = getVideoFrameSize(
+    sourceResolution.width,
+    sourceResolution.height,
+    profile.maxEdge
+  );
+  const { width, height } = outputResolution;
   const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
   canvas.width = width;
   canvas.height = height;
   context.drawImage(video, 0, 0, width, height);
   const blob = await new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(resolve, "image/jpeg", MOSS_VIDEO_JPEG_QUALITY);
+    canvas.toBlob(resolve, "image/jpeg", profile.jpegQuality);
   });
   if (!blob) {
     throw new Error("视频画面编码失败");
@@ -58,7 +83,15 @@ export async function capturePageVideoFrame(
   if (!jpegBytes.byteLength) {
     throw new Error("视频画面编码为空");
   }
-  return { jpegBytes, currentTime };
+  const qualityWarning = getVideoFrameQualityWarning(profile.detail, sourceResolution);
+  return {
+    jpegBytes,
+    currentTime,
+    detail: profile.detail,
+    sourceResolution,
+    outputResolution,
+    ...(qualityWarning ? { qualityWarning } : {})
+  };
 }
 
 function getVideoSource(video: HTMLVideoElement): string {

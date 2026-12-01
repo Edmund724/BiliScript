@@ -2,6 +2,11 @@ import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { SiteId } from "../shared/site.js";
+import type {
+  VideoFrameDetail,
+  VideoFrameQualityWarning,
+  VideoFrameResolution
+} from "../shared/video-frame-detail.js";
 import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
 import type {
   ChapterItem,
@@ -55,10 +60,23 @@ export interface CapturedVideoFrame {
   currentTime: number;
   targetTime?: number;
   anchorTime?: number;
+  detail?: VideoFrameDetail;
+  sourceResolution?: VideoFrameResolution;
+  outputResolution?: VideoFrameResolution;
+  qualityWarning?: VideoFrameQualityWarning;
 }
 
+export interface CurrentVideoFrameRequestSpec {
+  detail?: VideoFrameDetail;
+}
+
+export type VideoFrameCaptureRequest =
+  | HistoricalFrameRequestSpec
+  | CurrentVideoFrameRequestSpec
+  | number;
+
 export type CaptureCurrentVideoFrame = (
-  request?: HistoricalFrameRequestSpec | number,
+  request?: VideoFrameCaptureRequest,
   signal?: AbortSignal
 ) => Promise<CapturedVideoFrame | CapturedVideoFrame[]>;
 

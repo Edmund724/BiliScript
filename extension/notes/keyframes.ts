@@ -62,7 +62,7 @@ export interface NoteKeyframeHistoricalSession {
   capture(
     targetTime: number,
     options?: { timeoutMs?: number; signal?: AbortSignal }
-  ): Promise<readonly HistoricalVideoFrameSnapshot[]>;
+  ): Promise<readonly Pick<HistoricalVideoFrameSnapshot, "jpegBytes" | "currentTime" | "targetTime">[]>;
   close(): void;
 }
 
@@ -302,7 +302,7 @@ function formatEmbeddedKeyframe(
 }
 
 function snapshotToCandidate(
-  snapshot: HistoricalVideoFrameSnapshot
+  snapshot: Pick<HistoricalVideoFrameSnapshot, "jpegBytes" | "currentTime" | "targetTime">
 ): NoteKeyframeCandidate | null {
   if (!snapshot?.jpegBytes || snapshot.jpegBytes.length === 0) {
     return null;

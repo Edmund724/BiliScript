@@ -9,6 +9,14 @@ import {
 } from "../shared/brand.js";
 import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
 import { createEvidenceProvenance } from "../shared/provenance.js";
+import {
+  buildVideoFrameProvenance,
+  isVideoFrameDetail,
+  isVideoFrameQualityWarning,
+  isVideoFrameResolution,
+  parseVideoFrameDetail,
+  type VideoFrameDetail
+} from "../shared/video-frame-detail.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
@@ -73,6 +81,7 @@ export interface AgentBridgeOffscreenFrameInput {
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface AgentBridgeHostAdapter {
@@ -270,7 +279,8 @@ function attachRequestOptions(
     ...(options.to !== undefined ? { to: Number(options.to) } : {}),
     ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
     ...(times !== undefined ? { times } : {}),
-    ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {})
+    ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {}),
+    ...(options.detail !== undefined ? { detail: parseVideoFrameDetail(options.detail) } : {})
   };
   switch (target.site) {
     case "youtube":
@@ -372,7 +382,11 @@ function isAgentBridgeFrame(value: unknown): value is AgentBridgeFramesResult["f
     typeof value.data === "string" &&
     typeof value.targetTime === "number" &&
     typeof value.currentTime === "number" &&
-    (value.anchorTime === undefined || typeof value.anchorTime === "number")
+    (value.anchorTime === undefined || typeof value.anchorTime === "number") &&
+    (value.detail === undefined || isVideoFrameDetail(value.detail)) &&
+    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
+    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
+    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
   );
 }
 
@@ -382,7 +396,8 @@ function isAgentBridgeFramesResult(value: unknown): value is AgentBridgeFramesRe
     typeof value.bvid === "string" &&
     typeof value.cid === "string" &&
     Array.isArray(value.frames) &&
-    value.frames.every(isAgentBridgeFrame)
+    value.frames.every(isAgentBridgeFrame) &&
+    (value.provenance === undefined || isRecord(value.provenance))
   );
 }
 
@@ -615,6 +630,21 @@ export function createAgentBridgeCommandRouter(
 
   const captureFrames = async (options: unknown): Promise<AgentBridgeFramesResult> => {
     const target = await resolveTarget(options);
+    const explicitDetail = target.detail !== undefined ? parseVideoFrameDetail(target.detail) : undefined;
+    const detailField = explicitDetail !== undefined ? { detail: explicitDetail } : {};
+    const finalizeFrameResult = (result: AgentBridgeFramesResult): AgentBridgeFramesResult => {
+      const normalized = buildVideoFrameProvenance(
+        [
+          ...(result.provenance ? [result.provenance] : []),
+          ...result.frames
+        ],
+        explicitDetail ?? "low"
+      );
+      return {
+        ...result,
+        provenance: normalized
+      };
+    };
     const historical = normalizeHistoricalFrameRequest(target);
     if (!historical) {
       if (!target.tabId) {
@@ -635,11 +665,11 @@ export function createAgentBridgeCommandRouter(
       }
       const result = await requestTabResult(
         target.tabId,
-        { type: "agent-bridge-frame", bvid: framePair.bvid, cid: framePair.cid },
+        { type: "agent-bridge-frame", bvid: framePair.bvid, cid: framePair.cid, ...detailField },
         "页内视频截帧失败"
       );
       if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试当前帧截取");
-      return result;
+      return finalizeFrameResult(result);
     }
 
     switch (target.site) {
@@ -656,12 +686,13 @@ export function createAgentBridgeCommandRouter(
             cid: pair.cid,
             targetTime: historical.targetTime,
             times: historical.times,
-            spanSeconds: historical.spanSeconds
+            spanSeconds: historical.spanSeconds,
+            ...detailField
           },
           "页内视频截帧失败"
         );
         if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试历史截帧");
-        return result;
+        return finalizeFrameResult(result);
       }
       case "bilibili": {
         const cid = target.cid || (await videoService.resolveVideoInfo(target)).cid;
@@ -670,7 +701,8 @@ export function createAgentBridgeCommandRouter(
           cid,
           targetTime: historical.targetTime,
           times: historical.times,
-          spanSeconds: historical.spanSeconds
+          spanSeconds: historical.spanSeconds,
+          ...detailField
         };
         let contextTabId = target.tabId;
         if (!contextTabId) {
@@ -683,9 +715,9 @@ export function createAgentBridgeCommandRouter(
             { type: "agent-bridge-frame", ...input },
             "页内视频截帧失败"
           );
-          if (result) return result;
+          if (result) return finalizeFrameResult(result);
         }
-        return host.captureOffscreenFrames(input);
+        return finalizeFrameResult(await host.captureOffscreenFrames(input));
       }
       default: {
         const _exhaustive: never = target;

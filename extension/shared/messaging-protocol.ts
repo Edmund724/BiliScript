@@ -36,6 +36,11 @@ import type {
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
+import type {
+  VideoFrameDetail,
+  VideoFrameQualityWarning,
+  VideoFrameResolution
+} from "./video-frame-detail.js";
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -100,6 +105,7 @@ export type AgentBridgeFrameMessage = {
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
+  detail?: VideoFrameDetail;
 };
 export type AgentBridgeFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }
@@ -944,6 +950,10 @@ export type OffscreenVideoFrameResultMessage = {
   requestId: string;
   image?: ImagePart;
   currentTime?: number;
+  detail?: VideoFrameDetail;
+  sourceResolution?: VideoFrameResolution;
+  outputResolution?: VideoFrameResolution;
+  qualityWarning?: VideoFrameQualityWarning;
   frames?: CapturedVideoFrame[];
   error?: string;
 };

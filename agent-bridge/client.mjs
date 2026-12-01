@@ -121,7 +121,8 @@ export async function executeFrameRequest(
         ...target,
         times: [targetTime],
         targetTime,
-        spanSeconds
+        spanSeconds,
+        ...(daemonOptions?.detail !== undefined ? { detail: daemonOptions.detail } : {})
       });
       let pointFrames;
       try {

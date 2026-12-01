@@ -34,6 +34,7 @@ import {
   formatMcpSubtitlePayload,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
+  normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
   parseTimestampSeconds,
   writeFrameFiles
@@ -74,6 +75,7 @@ export {
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatUntrustedCommunityContext,
+  normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
   formatMcpSubtitlePayload,
   formatMcpFrameContent,
@@ -321,6 +323,8 @@ export function parseCliArgs(args) {
   let hasTimes = false;
   let spanSeconds = 0;
   let hasSpan = false;
+  let detail = "low";
+  let hasDetail = false;
   let out;
   let port;
   const hasSubtitles = command === "subtitles" || command === "fetch";
@@ -379,6 +383,12 @@ export function parseCliArgs(args) {
       }
       spanSeconds = parsedSpan;
       hasSpan = true;
+    } else if (command === "frame" && flag === "--detail") {
+      if (value !== "low" && value !== "high") {
+        return { command, error: `--detail 必须是 low 或 high（收到：${value}）` };
+      }
+      detail = value;
+      hasDetail = true;
     } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
       out = value;
     } else {
@@ -408,13 +418,17 @@ export function parseCliArgs(args) {
       options.targetTime = requestedTimes[0];
       options.spanSeconds = spanSeconds;
     }
+    if (hasDetail) {
+      options.detail = detail;
+    }
     return {
       command,
       options,
       frameRequest: {
         target,
         requestedTimes: requestedTimes.length > 0 ? requestedTimes : undefined,
-        spanSeconds
+        spanSeconds,
+        detail
       },
       ...(out ? { out } : {}),
       ...(port !== undefined ? { port } : {})
@@ -469,7 +483,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "用法：node biliscript.mjs <status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
@@ -492,7 +506,8 @@ async function main() {
         output = writeFrameFiles(result, parsed.out, {
           requestedTimes: parsed.frameRequest.requestedTimes,
           spanSeconds: parsed.frameRequest.spanSeconds,
-          maxFrames: MAX_CLI_FRAMES
+          maxFrames: MAX_CLI_FRAMES,
+          detail: parsed.frameRequest.detail
         });
       } catch (error) {
         error.remote = true;

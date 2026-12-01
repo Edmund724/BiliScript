@@ -503,6 +503,25 @@ describe("Agent Bridge 命令路由", () => {
     await expect(router.execute("frame", { tabId: 8, times: [10], spanSeconds: -1 })).rejects.toThrow(
       "--span 必须是大于或等于 0 的有限秒数"
     );
+
+    const highResult = (await router.execute("frame", {
+      tabId: 8,
+      times: [10, 50],
+      detail: "high"
+    })) as { provenance?: Record<string, unknown> };
+    expect(sendTabMessage).toHaveBeenCalledWith(8, {
+      type: "agent-bridge-frame",
+      bvid: "BV1tab000000",
+      cid: "888",
+      targetTime: 10,
+      times: [10, 50],
+      spanSeconds: 0,
+      detail: "high"
+    });
+    expect(highResult.provenance).toEqual({ detail: "high" });
+    await expect(router.execute("frame", { tabId: 8, detail: "ultra" })).rejects.toThrow(
+      'detail 必须是 "low" 或 "high"'
+    );
   });
 
   it("拒绝非法命令、非法标签页 ID 与无效目标", async () => {

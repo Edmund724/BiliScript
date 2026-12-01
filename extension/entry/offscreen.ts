@@ -38,6 +38,9 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   ) {
     return false;
   }
+  if (value.detail !== undefined && value.detail !== "low" && value.detail !== "high") {
+    return false;
+  }
   return true;
 }
 
@@ -77,7 +80,8 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               cid: message.cid,
               ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
               ...(message.times !== undefined ? { times: message.times } : {}),
-              ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {})
+              ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
+              ...(message.detail !== undefined ? { detail: message.detail } : {})
             })
           });
         } catch (error) {

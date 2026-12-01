@@ -404,9 +404,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               ? {
                   times: msg.times,
                   ...(msg.spanSeconds !== undefined ? { spanSeconds: msg.spanSeconds } : {}),
-                  ...(msg.maxFrames !== undefined ? { maxFrames: msg.maxFrames } : {})
+                  ...(msg.maxFrames !== undefined ? { maxFrames: msg.maxFrames } : {}),
+                  ...(msg.detail !== undefined ? { detail: msg.detail } : {})
                 }
-              : msg.targetTime;
+              : msg.targetTime !== undefined
+                ? msg.detail !== undefined
+                  ? { times: [msg.targetTime], detail: msg.detail }
+                  : msg.targetTime
+                : msg.detail !== undefined
+                  ? { detail: msg.detail }
+                  : undefined;
             const captureResult = await deps.captureCurrentVideoFrame(captureRequest, controller.signal);
             if (controller.signal.aborted || pendingVideoFrames.get(msg.requestId) !== controller) return;
             const capturedCandidates = capturedVideoFramesToCandidates(captureResult);
@@ -418,7 +425,20 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               requestId: msg.requestId,
               ...(Array.isArray(captureResult)
                 ? { frames: captureResult }
-                : { image: captureResult.image, currentTime: captureResult.currentTime })
+                : {
+                    image: captureResult.image,
+                    currentTime: captureResult.currentTime,
+                    ...(captureResult.detail !== undefined ? { detail: captureResult.detail } : {}),
+                    ...(captureResult.sourceResolution !== undefined
+                      ? { sourceResolution: captureResult.sourceResolution }
+                      : {}),
+                    ...(captureResult.outputResolution !== undefined
+                      ? { outputResolution: captureResult.outputResolution }
+                      : {}),
+                    ...(captureResult.qualityWarning !== undefined
+                      ? { qualityWarning: captureResult.qualityWarning }
+                      : {})
+                  })
             });
           } catch (error) {
             if (controller.signal.aborted) return;

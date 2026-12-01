@@ -4,6 +4,7 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "../shared/brand.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
+import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 import {
   capturePageVideoFrame,
   type PageVideoFrameCaptureOptions,
@@ -50,6 +51,7 @@ export interface HistoricalFrameRequestSpec {
   times: readonly number[];
   spanSeconds?: number;
   maxFrames?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface ExpandedFrameTarget {
@@ -84,6 +86,7 @@ export interface HistoricalVideoFrameInput extends HistoricalVideoFrameSessionIn
   times?: readonly number[];
   spanSeconds?: number;
   maxFrames?: number;
+  detail?: VideoFrameDetail;
 }
 
 export interface HistoricalVideoFrameOptions {
@@ -249,7 +252,8 @@ function normalizeCaptureSpec(request: number | HistoricalFrameRequestSpec): His
   return {
     times: request.times,
     spanSeconds: request.spanSeconds ?? 0,
-    ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {})
+    ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {}),
+    ...(request.detail !== undefined ? { detail: request.detail } : {})
   };
 }
 
@@ -379,7 +383,8 @@ async function captureExpandedTargets(
   targets: readonly ExpandedFrameTarget[],
   timeoutMs: number,
   signal: AbortSignal,
-  createCanvas?: PageVideoFrameCaptureOptions["createCanvas"]
+  createCanvas?: PageVideoFrameCaptureOptions["createCanvas"],
+  detail?: VideoFrameDetail
 ): Promise<HistoricalVideoFrameSnapshot[]> {
   const frames: HistoricalVideoFrameSnapshot[] = [];
   for (const target of targets) {
@@ -396,7 +401,8 @@ async function captureExpandedTargets(
       frames.push({
         ...(await capturePageVideoFrame({
           getVideo: () => media,
-          ...(createCanvas !== undefined ? { createCanvas } : {})
+          ...(createCanvas !== undefined ? { createCanvas } : {}),
+          ...(detail !== undefined ? { detail } : {})
         })),
         anchorTime: target.anchorTime,
         targetTime: target.targetTime
@@ -582,7 +588,8 @@ export function createHistoricalVideoFrameSession(
           seekTargets,
           timeoutMs,
           signal,
-          options.createCanvas
+          options.createCanvas,
+          spec.detail
         );
         allFrames.push(...captured);
       } finally {
@@ -669,7 +676,7 @@ export function createHistoricalVideoFrameSession(
     const media = video;
     const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : undefined;
     const { targets } = expandAndDedupeFrameTargets(spec, duration);
-    return await captureExpandedTargets(media, targets, timeoutMs, signal, options.createCanvas);
+    return await captureExpandedTargets(media, targets, timeoutMs, signal, options.createCanvas, spec.detail);
   };
 
   const capture = async (
@@ -730,7 +737,7 @@ export function createHistoricalVideoFrameSession(
 }
 
 export async function captureHistoricalVideoFrame(
-  { site, bvid, cid, videoRef, targetTime, times, spanSeconds, maxFrames }: HistoricalVideoFrameInput,
+  { site, bvid, cid, videoRef, targetTime, times, spanSeconds, maxFrames, detail }: HistoricalVideoFrameInput,
   options: HistoricalVideoFrameOptions = {}
 ): Promise<HistoricalVideoFrameSnapshot[]> {
   const session = createHistoricalVideoFrameSession(
@@ -745,7 +752,8 @@ export async function captureHistoricalVideoFrame(
   const request: HistoricalFrameRequestSpec = {
     times: times !== undefined ? times : targetTime !== undefined ? [targetTime] : [],
     spanSeconds: spanSeconds ?? 0,
-    ...(maxFrames !== undefined ? { maxFrames } : {})
+    ...(maxFrames !== undefined ? { maxFrames } : {}),
+    ...(detail !== undefined ? { detail } : {})
   };
   try {
     return await session.capture(request, options);
