@@ -40,7 +40,7 @@ const PAGES = [
     out: "docs/agent-bridge.html",
     topLabel: "Agent 桥接",
     navTitle: "本地 Agent 桥接指南",
-    description: "通过本机 WebSocket 桥接供编程 Agent 读取 B 站视频字幕、热评与关键帧。"
+    description: "通过本机 WebSocket 桥接支持 DSH 原生插件、Skill + CLI 与 MCP 客户端读取 B 站与 YouTube 视频字幕、热评与关键帧。"
   },
   {
     src: "docs/development.md",

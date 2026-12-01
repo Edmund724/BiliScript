@@ -9,10 +9,11 @@ git clone https://github.com/Edmund724/BiliScript.git
 cd BiliScript
 pnpm install
 
-pnpm run dev            # 监听模式，修改源码持续重建 Chromium 产物到 dist/
-pnpm run build          # 单次构建 Chromium 产物到 dist/（含 sourcemap）
-pnpm build:firefox      # 单次构建桌面端 Firefox 153+ 产物到 dist-firefox/（含 sourcemap）
-pnpm run build:release  # 生成 Chromium / Firefox / Source 三份发布压缩包到 release/（不含 sourcemap）
+pnpm run dev                # 监听模式，修改源码持续重建 Chromium 产物到 dist/
+pnpm run build              # 单次构建 Chromium 产物到 dist/（含 sourcemap）
+pnpm build:firefox          # 单次构建桌面端 Firefox 153+ 产物到 dist-firefox/（含 sourcemap）
+pnpm run build:agent-bridge # 构建本地 Agent CLI（skills/biliscript）与 DSH 原生插件（packages/dsh-plugin）
+pnpm run build:release      # 生成 Chromium / Firefox / Source 三份发布压缩包到 release/（不含 sourcemap）
 ```
 
 日常开发调试：
@@ -63,6 +64,7 @@ extension/
 └── icons/                 # 扩展图标资源
 ```
 
+- **本地 Agent 与插件目录**：宿主机桥接源码位于 `agent-bridge/`，打包产出 Skill + CLI（`skills/biliscript/`）与 DeepSeek Harness 原生插件（`packages/dsh-plugin/`，公开 npm 包 `@edmund724/dsh-biliscript`）。
 - **构建产物边界**：`extension/entry/content-resident.iife.js` 与 `extension/entry/chunks/` 由构建脚本自动生成，请勿手动编辑。
 - **运行时依赖**：生产依赖仅包含 `katex`（LaTeX 公式排版）与按需懒加载的 `mermaid`（流程图与时序图渲染），不影响常驻包体积。
 
