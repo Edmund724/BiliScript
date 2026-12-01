@@ -72,13 +72,7 @@ import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
 import { seekReadingTarget } from "./sync.js";
-import {
-  nativeVideoState,
-  refreshNativeVideoEligibility,
-  setChatProviderOverride,
-  syncChatNativeVideoEligibility
-} from "./native-video-state.js";
-import { syncChatNativeVideoBar } from "./chat-native-video-ui.js";
+import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
 
 export {
   ensureFullscreenOverlay,
@@ -198,35 +192,29 @@ function getSelectedChatProviderForNativeVideo(): {
 }
 
 function isChatNativeVideoActive(): boolean {
-  return nativeVideoState.isChatActive();
+  return nativeVideoState.isActive("chat");
 }
 
 function getChatNativeVideoPayload() {
-  return nativeVideoState.getChatActivePayload();
+  return nativeVideoState.getActivePayload("chat");
 }
 
 function syncChatNativeVideoUi(): void {
-  syncChatNativeVideoBar(getNativeVideoBarElements(), nativeVideoState.getState());
+  syncNativeVideoToggleBar(getNativeVideoBarElements(), nativeVideoState.getState(), "chat");
 }
 
 function refreshChatNativeVideoEligibility(): void {
   const { providerId, provider } = getSelectedChatProviderForNativeVideo();
   if (!providerId) {
-    setChatProviderOverride(null, state.clip);
-    void refreshNativeVideoEligibility(() => state.clip).finally(() => {
-      syncChatNativeVideoUi();
-    });
-    syncChatNativeVideoUi();
+    nativeVideoState.setChatProvider(null, state.clip);
+    void nativeVideoState.refresh(() => state.clip);
     return;
   }
   if (provider) {
-    syncChatNativeVideoEligibility(state.clip, provider);
-    syncChatNativeVideoUi();
+    nativeVideoState.setChatProvider(provider, state.clip);
     return;
   }
-  void refreshNativeVideoEligibility(() => state.clip, { providerId }).finally(() => {
-    syncChatNativeVideoUi();
-  });
+  void nativeVideoState.refresh(() => state.clip, { providerId });
 }
 
 let initialized = false;

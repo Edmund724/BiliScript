@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
 import type { AiProvider, ImagePart } from "../../extension/ai/types.js";
-import { evaluateYoutubeNativeVideoEligibility } from "../../extension/ai/youtube-native-video.js";
 import { MISSING_PROVIDER_KEY_MESSAGE } from "../../extension/core/overview-setup-error.js";
 import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../extension/core/state.js";
 import { createChatRuntime, type ChatPort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
@@ -10,9 +9,12 @@ import {
   resetChatSessionStateForTests
 } from "../../extension/chat/chat-state.js";
 import { createSendGate } from "../../extension/chat/send-gate.js";
-import { syncChatNativeVideoBar } from "../../extension/reader/chat-native-video-ui.js";
 import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
-import { createNativeVideoStateStore, type NativeVideoStateStore } from "../../extension/reader/native-video-state.js";
+import {
+  createNativeVideoStateStore,
+  syncNativeVideoToggleBar,
+  type NativeVideoStateStore
+} from "../../extension/reader/native-video-state.js";
 import { createOverviewCoordinator } from "../../extension/reader/overview-coordinator.js";
 import {
   buildOverviewTabBodyHtml,
@@ -45,14 +47,13 @@ const SAMPLE_IMAGE: ImagePart = {
 
 function createEligibleNativeStore(): NativeVideoStateStore {
   const store = createNativeVideoStateStore();
-  store.updateEligibility(
-    evaluateYoutubeNativeVideoEligibility({
-      site: "youtube",
-      provider: OFFICIAL_GEMINI_PROVIDER,
-      meta: { videoId: VALID_VIDEO_ID, durationSeconds: 240 }
-    }),
-    `youtube:${VALID_VIDEO_ID}`
-  );
+  store.setProvider(OFFICIAL_GEMINI_PROVIDER, {
+    site: "youtube",
+    bvid: `yt~${VALID_VIDEO_ID}`,
+    currentUrl: CANONICAL_URL,
+    currentClipSignature: `youtube:${VALID_VIDEO_ID}`,
+    videoDuration: 240
+  });
   store.setEnabled(true);
   return store;
 }
@@ -138,7 +139,7 @@ describe("overview native video runtime error interruption and retry-with-subtit
     };
     const syncBars = () => {
       syncOverviewNativeVideoBar(nativeStore.getState());
-      syncChatNativeVideoBar(chatBarEls, nativeStore.getState());
+      syncNativeVideoToggleBar(chatBarEls, nativeStore.getState(), "chat");
     };
     nativeStore.subscribe(syncBars);
     syncBars();
@@ -465,7 +466,7 @@ describe("AI chat native video runtime error interruption and retry-with-subtitl
     };
     const syncBars = () => {
       syncOverviewNativeVideoBar(nativeStore.getState());
-      syncChatNativeVideoBar(chatBarEls, nativeStore.getState());
+      syncNativeVideoToggleBar(chatBarEls, nativeStore.getState(), "chat");
     };
     nativeStore.subscribe(syncBars);
     syncBars();
@@ -736,7 +737,7 @@ describe("AI chat native video runtime error interruption and retry-with-subtitl
       getInputImages: () => [],
       takeInputImages: () => [],
       canUseVideoFrameTool: async () => true,
-      getNativeVideoPayload: () => nativeStore.getChatActivePayload(),
+      getNativeVideoPayload: () => nativeStore.getActivePayload("chat"),
       onDisableNativeVideo: () => {
         nativeStore.setEnabled(false);
       },

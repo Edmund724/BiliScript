@@ -32,7 +32,11 @@ import { withReader } from "../ui/reader-gate.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
-import type { NativeVideoStateSnapshot } from "./native-video-state.js";
+import {
+  NATIVE_VIDEO_ACTIVE_NOTICE,
+  syncNativeVideoToggleBar,
+  type NativeVideoStateSnapshot
+} from "./native-video-state.js";
 import type { ReaderOverviewSnapshot } from "./overview-coordinator.js";
 
 export interface OverviewUiActions {
@@ -119,36 +123,7 @@ export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapsho
     toggle = bar.querySelector<HTMLButtonElement>(`#${ids.readingOverviewNativeVideoToggle}`);
     reason = bar.querySelector<HTMLElement>(`#${ids.readingOverviewNativeVideoReason}`);
   }
-  if (!toggle) {
-    return;
-  }
-
-  bar.hidden = false;
-  if (!eligibility.eligible) {
-    toggle.disabled = true;
-    toggle.setAttribute("aria-disabled", "true");
-    toggle.setAttribute("aria-pressed", "false");
-    toggle.classList.remove("is-active");
-    toggle.classList.add("is-disabled");
-    toggle.title = eligibility.reasonText;
-    if (reason) {
-      reason.hidden = false;
-      reason.textContent = eligibility.reasonText;
-    }
-    return;
-  }
-
-  const enabled = Boolean(nativeVideo?.enabled);
-  toggle.disabled = false;
-  toggle.setAttribute("aria-disabled", "false");
-  toggle.setAttribute("aria-pressed", enabled ? "true" : "false");
-  toggle.classList.remove("is-disabled");
-  toggle.classList.toggle("is-active", enabled);
-  toggle.title = enabled ? "关闭原生看片" : "开启原生看片";
-  if (reason) {
-    reason.hidden = true;
-    reason.textContent = "";
-  }
+  syncNativeVideoToggleBar({ bar, toggle, reason }, nativeVideo, "overview");
 }
 
 export function buildOverviewTabBodyHtml(): string {
@@ -225,7 +200,7 @@ function buildNativeVideoActiveNoticeHtml(snapshot: ReaderOverviewSnapshot): str
   if (!native?.enabled || !native.eligibility.visible || !native.eligibility.eligible) {
     return "";
   }
-  return '<div class="biliscript-reading-ov-strip is-native-video" role="note"><span class="biliscript-reading-ov-strip-text">已开启原生看片：Token 消耗较高，仅公开视频可用</span></div>';
+  return `<div class="biliscript-reading-ov-strip is-native-video" role="note"><span class="biliscript-reading-ov-strip-text">${NATIVE_VIDEO_ACTIVE_NOTICE}</span></div>`;
 }
 
 function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {

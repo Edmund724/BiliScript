@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
 import type { AiProvider } from "../../extension/ai/types.js";
-import { evaluateYoutubeNativeVideoEligibility } from "../../extension/ai/youtube-native-video.js";
-import { createNativeVideoStateStore } from "../../extension/reader/native-video-state.js";
+import {
+  createNativeVideoStateStore,
+  type NativeVideoClipLike,
+  type NativeVideoProviderLike
+} from "../../extension/reader/native-video-state.js";
 import { createOverviewCoordinator } from "../../extension/reader/overview-coordinator.js";
 import {
   buildOverviewTabBodyHtml,
@@ -20,8 +23,34 @@ const OFFICIAL_GEMINI_PROVIDER = {
   model: "gemini-2.5-flash"
 } as AiProvider;
 
+const OPENAI_PROVIDER = {
+  protocol: "openai" as const,
+  baseUrl: "https://api.openai.com/v1",
+  apiKey: "sk-key",
+  model: "gpt-4o"
+} as AiProvider;
+
 const VALID_VIDEO_ID = "dQw4w9WgXcQ";
 const CANONICAL_URL = `https://www.youtube.com/watch?v=${VALID_VIDEO_ID}`;
+
+function createYoutubeClip(overrides: Partial<NativeVideoClipLike> = {}): NativeVideoClipLike {
+  return {
+    site: "youtube",
+    bvid: `yt~${VALID_VIDEO_ID}`,
+    currentUrl: CANONICAL_URL,
+    currentClipSignature: `youtube:${VALID_VIDEO_ID}`,
+    videoDuration: 240,
+    ...overrides
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 describe("native-video-state single-video store", () => {
   let chromeHost: ChromeHost;
@@ -48,12 +77,7 @@ describe("native-video-state single-video store", () => {
     expect(store.setEnabled(true)).toBe(false);
     expect(store.isActive()).toBe(false);
 
-    const eligible = evaluateYoutubeNativeVideoEligibility({
-      site: "youtube",
-      provider: OFFICIAL_GEMINI_PROVIDER,
-      meta: { videoId: VALID_VIDEO_ID, durationSeconds: 240 }
-    });
-    store.updateEligibility(eligible, "youtube:dQw4w9WgXcQ");
+    store.setProvider(OFFICIAL_GEMINI_PROVIDER, createYoutubeClip({ videoDuration: 240 }));
 
     expect(store.setEnabled(true)).toBe(true);
     expect(store.isActive()).toBe(true);
@@ -79,27 +103,106 @@ describe("native-video-state single-video store", () => {
 
   it("deactivates immediately when eligibility turns hidden or ineligible", () => {
     const store = createNativeVideoStateStore();
-    store.updateEligibility(
-      evaluateYoutubeNativeVideoEligibility({
-        site: "youtube",
-        provider: OFFICIAL_GEMINI_PROVIDER,
-        meta: { videoId: VALID_VIDEO_ID, durationSeconds: 600 }
-      }),
-      "youtube:dQw4w9WgXcQ"
-    );
+    store.setProvider(OFFICIAL_GEMINI_PROVIDER, createYoutubeClip({ videoDuration: 600 }));
     expect(store.setEnabled(true)).toBe(true);
     expect(store.isActive()).toBe(true);
 
-    store.updateEligibility(
-      evaluateYoutubeNativeVideoEligibility({
-        site: "youtube",
-        provider: OFFICIAL_GEMINI_PROVIDER,
-        meta: { videoId: VALID_VIDEO_ID, durationSeconds: 3601 }
-      }),
-      "youtube:dQw4w9WgXcQ"
-    );
+    store.syncClip(createYoutubeClip({ videoDuration: 3601 }));
     expect(store.getState().enabled).toBe(false);
     expect(store.isActive()).toBe(false);
+  });
+
+  it("resolves provider once via syncClip ensureProvider and isolates provider cache per store instance", async () => {
+    const resolveA = vi.fn(async (): Promise<NativeVideoProviderLike | null> => OFFICIAL_GEMINI_PROVIDER);
+    const resolveB = vi.fn(async (): Promise<NativeVideoProviderLike | null> => OPENAI_PROVIDER);
+    const storeA = createNativeVideoStateStore({ resolveProvider: resolveA });
+    const storeB = createNativeVideoStateStore({ resolveProvider: resolveB });
+    const clip = createYoutubeClip({ videoDuration: 300 });
+
+    storeA.syncClip(() => clip, { ensureProvider: true });
+    await vi.waitFor(() => {
+      expect(storeA.getState().eligibility.visible).toBe(true);
+    });
+    expect(resolveA).toHaveBeenCalledTimes(1);
+
+    storeA.syncClip(() => createYoutubeClip({ videoDuration: 420 }), { ensureProvider: true });
+    expect(resolveA).toHaveBeenCalledTimes(1);
+    expect(storeA.getState().eligibility).toMatchObject({ visible: true, eligible: true, durationSeconds: 420 });
+
+    await storeB.refresh(() => clip);
+    expect(resolveB).toHaveBeenCalledTimes(1);
+    expect(storeB.getState().eligibility).toEqual({ visible: false });
+    expect(storeA.getState().eligibility).toMatchObject({ visible: true, eligible: true });
+  });
+
+  it("cancels stale async refreshes across overlapping default, chat-scoped, and clip-switch races", async () => {
+    const defaultSlow = createDeferred<NativeVideoProviderLike | null>();
+    const defaultFast = createDeferred<NativeVideoProviderLike | null>();
+    const chatSlow = createDeferred<NativeVideoProviderLike | null>();
+    const chatFast = createDeferred<NativeVideoProviderLike | null>();
+    const preSwitchInflight = createDeferred<NativeVideoProviderLike | null>();
+
+    const defaultQueue = [defaultSlow.promise, defaultFast.promise, preSwitchInflight.promise];
+    const chatQueue = [chatSlow.promise, chatFast.promise];
+
+    const store = createNativeVideoStateStore({
+      resolveProvider: (opts) => {
+        if (opts?.providerId) {
+          return chatQueue.shift() ?? Promise.resolve(null);
+        }
+        return defaultQueue.shift() ?? Promise.resolve(null);
+      }
+    });
+
+    const clip = createYoutubeClip({ videoDuration: 240 });
+    const pDefaultSlow = store.refresh(() => clip);
+    const pDefaultFast = store.refresh(() => clip);
+
+    defaultFast.resolve(OFFICIAL_GEMINI_PROVIDER);
+    await pDefaultFast;
+    expect(store.getState().eligibility).toMatchObject({ visible: true, eligible: true });
+
+    defaultSlow.resolve(OPENAI_PROVIDER);
+    await pDefaultSlow;
+    expect(store.getState().eligibility).toMatchObject({ visible: true, eligible: true });
+
+    const pChatSlow = store.refresh(() => clip, { providerId: "chat_slow" });
+    const pChatFast = store.refresh(() => clip, { providerId: "chat_fast" });
+
+    chatFast.resolve(OPENAI_PROVIDER);
+    await pChatFast;
+    expect(store.getState().chatEligibility).toEqual({ visible: false });
+    expect(store.getState().eligibility).toMatchObject({ visible: true, eligible: true });
+
+    chatSlow.resolve(OFFICIAL_GEMINI_PROVIDER);
+    await pChatSlow;
+    expect(store.getState().chatEligibility).toEqual({ visible: false });
+
+    const pPreSwitch = store.refresh(() => clip);
+    store.resetForClipSwitch("youtube:OTHERVID999");
+    preSwitchInflight.resolve(OFFICIAL_GEMINI_PROVIDER);
+    await pPreSwitch;
+
+    expect(store.getState()).toEqual({
+      enabled: false,
+      eligibility: { visible: false },
+      chatEligibility: { visible: false },
+      clipSignature: "youtube:OTHERVID999"
+    });
+
+    const nextClip = createYoutubeClip({
+      bvid: "yt~OTHERVID999",
+      currentUrl: "https://www.youtube.com/watch?v=OTHERVID999",
+      currentClipSignature: "youtube:OTHERVID999",
+      videoDuration: 180
+    });
+    store.syncClip(nextClip);
+    expect(store.getState().eligibility).toMatchObject({
+      visible: true,
+      eligible: true,
+      videoUrl: "https://www.youtube.com/watch?v=OTHERVID999"
+    });
+    expect(store.getState().chatEligibility).toEqual({ visible: false });
   });
 });
 
@@ -183,14 +286,7 @@ describe("overview coordinator and UI native video integration", () => {
 
   it("bypasses empty subtitle gate when toggled on, shows active notice, and renders native-media source badge", async () => {
     const nativeVideoStore = createNativeVideoStateStore();
-    nativeVideoStore.updateEligibility(
-      evaluateYoutubeNativeVideoEligibility({
-        site: "youtube",
-        provider: OFFICIAL_GEMINI_PROVIDER,
-        meta: { videoId: VALID_VIDEO_ID, durationSeconds: 200 }
-      }),
-      `youtube:${VALID_VIDEO_ID}`
-    );
+    nativeVideoStore.setProvider(OFFICIAL_GEMINI_PROVIDER, createYoutubeClip({ videoDuration: 200 }));
 
     const nativeResult: OverviewAnalysis = {
       summary: "无字幕视频的原生音画概览。",
@@ -272,14 +368,7 @@ describe("overview coordinator and UI native video integration", () => {
 
   it("aborts retryWithSubtitle cleanly when the active video switches while ensureSubtitleFetch is in flight", async () => {
     const nativeVideoStore = createNativeVideoStateStore();
-    nativeVideoStore.updateEligibility(
-      evaluateYoutubeNativeVideoEligibility({
-        site: "youtube",
-        provider: OFFICIAL_GEMINI_PROVIDER,
-        meta: { videoId: VALID_VIDEO_ID, durationSeconds: 200 }
-      }),
-      `youtube:${VALID_VIDEO_ID}`
-    );
+    nativeVideoStore.setProvider(OFFICIAL_GEMINI_PROVIDER, createYoutubeClip({ videoDuration: 200 }));
     nativeVideoStore.setEnabled(true);
 
     let currentClip = {
