@@ -7,10 +7,10 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 - **6 native read-only tools**:
   - `biliscript_status`: Inspect local bridge and browser extension status.
   - `biliscript_tabs`: List open Bilibili and YouTube video tabs across connected browsers.
-  - `biliscript_fetch`: Fetch video metadata, pages, chapters, subtitles (auto-windowed above 24 KiB), and top 20 comments in one round-trip.
-  - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor).
-  - `biliscript_comments`: Fetch top comments and highlighted replies for a video.
-  - `biliscript_frame`: Capture current playback frame or specific timestamps (`times` / `time`, optional `spanSeconds` 1–8) and return native DSH image attachments directly.
+  - `biliscript_fetch`: Fetch video metadata (including Bilibili real upload tags), pages, chapters, subtitles (auto-windowed above 24 KiB), ranked top comments (UP-pinned + high-signal prioritized and isolated in `<untrusted_community_context>`), and top-level `provenance` in one round-trip.
+  - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor) along with `provenance`.
+  - `biliscript_comments`: Fetch UP-pinned and ranked top comments with tri-state `commentsStatus`, `<untrusted_community_context>` isolation, and `provenance`.
+  - `biliscript_frame`: Capture current playback frame or specific timestamps (`times` / `time`, optional `spanSeconds` 1–8, optional `detail`: `"low"` / `"high"`) and return native DSH image attachments with frame `provenance` (`detail`, `sourceResolution`, `outputResolution`, and `qualityWarning: "source_below_720p"` when `"high"` is requested on a sub-720p source).
 - **`/biliscript` slash skill**: Registered at `runtime` priority (`userInvocable: true`, `modelInvocable: true`), overriding any legacy `~/.agents/skills/biliscript` CLI skill to prevent duplicate entries.
 - **Adaptive loopback bridge**: Listens in-process on `127.0.0.1:18492` while active (compatible with external BiliScript CLI/MCP clients), and automatically falls back to client mode when an external BiliScript Daemon already holds the port.
 
