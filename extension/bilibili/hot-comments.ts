@@ -6,6 +6,7 @@ import {
   subReplyMessages,
   subReplyRootIds,
   type HotComment,
+  type HotCommentsResult,
   type SubReplyInput
 } from "./bili-api-shared.js";
 import type { JsonTransport } from "./gateway-core.js";
@@ -42,7 +43,7 @@ export async function fetchHotCommentsJson(
   { includeHighLikedReplies = false }: { includeHighLikedReplies?: boolean } = {}
 ): Promise<HotComment[]> {
   const safeAid = Number(aid || 0) || 0;
-  const safeCount = Math.max(0, Number(count) || 0);
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
   if (!safeAid || !safeCount) {
     return [];
   }
@@ -57,4 +58,33 @@ export async function fetchHotCommentsJson(
   }
   const subReplies = await fetchSubReplyInputs(transport, safeAid, payload, includeHighLikedReplies);
   return mergeHotCommentsFromPayload(payload, safeCount, subReplies);
+}
+
+export async function fetchHotCommentsResultJson(
+  transport: JsonTransport,
+  aid: number | string,
+  count = 20,
+  options: { includeHighLikedReplies?: boolean } = {}
+): Promise<HotCommentsResult> {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  if (!safeCount) {
+    return { comments: [], status: "empty" };
+  }
+  const safeAid = Number(aid || 0) || 0;
+  if (!safeAid) {
+    return { comments: [], status: "fetch_failed", error: "无法获取视频 aid" };
+  }
+  try {
+    const comments = await fetchHotCommentsJson(transport, safeAid, safeCount, options);
+    return {
+      comments,
+      status: comments.length > 0 ? "present" : "empty"
+    };
+  } catch (error) {
+    return {
+      comments: [],
+      status: "fetch_failed",
+      error: getErrorMessage(error)
+    };
+  }
 }

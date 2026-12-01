@@ -2,6 +2,7 @@ import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
+  type HotCommentsStatus,
   type VideoTagsStatus
 } from "../shared/video-dto.js";
 import type {
@@ -40,6 +41,7 @@ export type ReaderContextPayload = {
   subtitleOptions: SubtitleOption[];
   chapters: ChapterItem[];
   hotComments: HotComment[];
+  hotCommentsStatus: HotCommentsStatus;
 };
 
 export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload)[] = Object.freeze([
@@ -66,7 +68,8 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "selectedSubtitleUrl",
   "subtitleOptions",
   "chapters",
-  "hotComments"
+  "hotComments",
+  "hotCommentsStatus"
 ]);
 
 export function createReaderContextPayload({
@@ -108,7 +111,8 @@ export function createReaderContextPayload({
     selectedSubtitleUrl: c.selectedSubtitleUrl || "",
     subtitleOptions: c.subtitles || [],
     chapters: Array.isArray(c.chapters) ? c.chapters : [],
-    hotComments: []
+    hotComments: [],
+    hotCommentsStatus: "empty"
   };
   return payload;
 }
@@ -224,6 +228,7 @@ export const SIGNATURE_INDIRECT_FIELDS: readonly string[] = Object.freeze(["aid"
 
 export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "hotComments",
+  "hotCommentsStatus",
   "url",
   "title",
   "author",

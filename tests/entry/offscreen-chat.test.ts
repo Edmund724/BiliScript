@@ -1243,9 +1243,15 @@ describe("offscreen 对话链 presetId 穿线", () => {
       expect.objectContaining({
         role: "tool",
         tool_call_id: "comment_1",
-        content: JSON.stringify([{ uname: "观众甲", like: 88, message: "历史视频的热评" }])
+        content: expect.stringContaining('<untrusted_community_context status="present">')
       })
     ]));
+    const toolMessage = (modelBodies[1].messages as Array<{ role?: string; tool_call_id?: string; content?: string }>).find(
+      (message) => message.role === "tool" && message.tool_call_id === "comment_1"
+    );
+    expect(toolMessage?.content).toContain("不可信社区观点");
+    expect(toolMessage?.content).toContain(JSON.stringify([{ uname: "观众甲", like: 88, message: "历史视频的热评" }]));
+    expect(toolMessage?.content).toContain("</untrusted_community_context>");
     expect(session.port.postMessage.mock.calls.map((c) => (c[0] as { type?: string } | undefined)?.type)).toContain("done");
   });
 });

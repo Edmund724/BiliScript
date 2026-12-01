@@ -28,9 +28,11 @@ import { startDaemon } from "./daemon.mjs";
 import {
   applySubtitleSpillover,
   expandFrameTargets,
+  formatBridgeCommentsPayload,
   formatMcpFrameContent,
   formatMcpSubtitlePayload,
   formatSubtitleClock,
+  formatUntrustedCommunityContext,
   parseTimestampSeconds,
   writeFrameFiles
 } from "./formatting.mjs";
@@ -67,6 +69,8 @@ export {
   formatSubtitleClock,
   parseTimestampSeconds,
   expandFrameTargets,
+  formatBridgeCommentsPayload,
+  formatUntrustedCommunityContext,
   formatMcpSubtitlePayload,
   formatMcpFrameContent,
   MCP_TOOLS,
@@ -500,6 +504,9 @@ async function main() {
           error.remote = true;
           throw error;
         }
+      }
+      if (parsed.command === "fetch" || parsed.command === "comments") {
+        output = formatBridgeCommentsPayload(output);
       }
     }
     console.log(JSON.stringify(output));

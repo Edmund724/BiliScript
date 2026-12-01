@@ -53,6 +53,7 @@ function resetCoreState(): void {
   state.clip.clearSecondarySubtitle();
   state.clip.setChapters([]);
   state.clip.setHotComments([]);
+  state.clip.setHotCommentsStatus("empty");
   state.clip.setHotCommentsNotice("");
   state.clip.setMarkdown("");
   state.clip.setSrt("");

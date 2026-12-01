@@ -162,6 +162,7 @@ export async function commitNoSubtitle({ noSubtitleReason, runId }: CommitNoSubt
   }
   slot.clearToEmpty(noSubtitleReason);
   clipState.setHotComments([]);
+  clipState.setHotCommentsStatus("empty");
   invalidateDerived();
   const message = buildNoSubtitleStatusMessage();
   notifyReaderPresenter({ kind: "subtitle-ready" });

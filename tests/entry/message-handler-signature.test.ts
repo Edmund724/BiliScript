@@ -139,7 +139,8 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "selectedSubtitleUrl",
   "subtitleOptions",
   "chapters",
-  "hotComments"
+  "hotComments",
+  "hotCommentsStatus"
 ];
 
 const FULL_CLIP: Partial<ClipState> = {
@@ -198,7 +199,8 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   selectedSubtitleUrl: "https://subtitle/9",
   subtitleOptions: FULL_CLIP.subtitles!,
   chapters: FULL_CLIP.chapters!,
-  hotComments: []
+  hotComments: [],
+  hotCommentsStatus: "empty"
 };
 
 function buildPayload() {
@@ -249,6 +251,7 @@ describe("context-payload 形状快照与签名三分类对账", () => {
     const base = computeContextStateSignature(makeFullPayload());
     const mutations: Record<string, unknown> = {
       hotComments: [{ uname: "评论者", like: 1, message: "热评内容" }],
+      hotCommentsStatus: "present",
       url: "https://www.bilibili.com/video/BV1map/?p=3&t=9",
       title: "被站点改写的标题 - 哔哩哔哩",
       author: "另一位UP主",
@@ -360,7 +363,8 @@ describe("createReaderContextPayload 组装映射", () => {
       selectedSubtitleUrl: "",
       subtitleOptions: [],
       chapters: [],
-      hotComments: []
+      hotComments: [],
+      hotCommentsStatus: "empty"
     };
     for (const field of EXPECTED_PAYLOAD_FIELDS) {
       expect(payload[field], `字段 ${field} 的缺省值`).toEqual(expected[field]);

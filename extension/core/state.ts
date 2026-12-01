@@ -5,6 +5,7 @@ import { detectActiveSite, type SiteId } from "../shared/site.js";
 import type {
   ChapterItem,
   HotComment,
+  HotCommentsStatus,
   NoSubtitleReason,
   SubtitleBodyItem,
   SubtitleFetchState,
@@ -19,6 +20,7 @@ export type { SiteId } from "../shared/site.js";
 export type {
   ChapterItem,
   HotComment,
+  HotCommentsStatus,
   NoSubtitleReason,
   SubtitleBodyItem,
   SubtitleFetchState,
@@ -157,6 +159,7 @@ type ClipBusinessState = {
   secondarySubtitle: SecondarySubtitle;
   chapters: ChapterItem[];
   hotComments: HotComment[];
+  hotCommentsStatus: HotCommentsStatus;
   hotCommentsNotice: string;
   markdown: string;
   srt: string;
@@ -202,6 +205,7 @@ type ClipSetters = {
   clearSecondarySubtitle(): void;
   setChapters(value: ChapterItem[]): void;
   setHotComments(value: HotComment[]): void;
+  setHotCommentsStatus(value: HotCommentsStatus): void;
   setHotCommentsNotice(value: string): void;
   setMarkdown(value: string): void;
   setSrt(value: string): void;
@@ -249,6 +253,7 @@ const localClipState = bindAutoSetters(
     secondarySubtitle: emptySecondarySubtitle(),
     chapters: [] as ChapterItem[],
     hotComments: [] as HotComment[],
+    hotCommentsStatus: "empty" as HotCommentsStatus,
     hotCommentsNotice: "",
     markdown: "",
     srt: "",

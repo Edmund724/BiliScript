@@ -69,6 +69,33 @@ export interface HotComment {
   like: number;
   message: string;
   subMessages?: string[];
+  pinned?: boolean;
+  highSignal?: boolean;
+}
+
+export type HotCommentsStatus = "present" | "empty" | "fetch_failed";
+
+export interface HotCommentsResult {
+  comments: HotComment[];
+  status: HotCommentsStatus;
+  error?: string;
+}
+
+export function normalizeHotCommentsStatus(
+  status: unknown,
+  comments: readonly unknown[] = [],
+  error?: unknown
+): HotCommentsStatus {
+  if (status === "fetch_failed") {
+    return "fetch_failed";
+  }
+  if (typeof error === "string" && error.trim()) {
+    return "fetch_failed";
+  }
+  if (status === "present" || status === "empty") {
+    return comments.length > 0 ? "present" : "empty";
+  }
+  return comments.length > 0 ? "present" : "empty";
 }
 
 export type VideoTagsStatus = "present" | "empty" | "fetch_failed" | "unsupported";

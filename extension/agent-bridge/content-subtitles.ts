@@ -6,7 +6,12 @@ import {
   extractYoutubeVideoId,
   type SiteId
 } from "../shared/site.js";
-import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
+import {
+  normalizeHotCommentsStatus,
+  normalizeVideoTags,
+  normalizeVideoTagsStatus,
+  type HotComment
+} from "../shared/video-dto.js";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
@@ -16,7 +21,7 @@ import {
 } from "../shared/video-ref.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { normalizeSubtitleItems } from "../subtitle/signature.js";
-import { fetchYoutubeHotComments, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
+import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtube/gateway.js";
 import type {
   AgentBridgeComment,
   AgentBridgeContentCommentsResult,
@@ -167,7 +172,7 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
 }
 
 function normalizeBridgeComments(
-  comments: Array<{ uname: string; like: number; message: string; subMessages?: string[] }>
+  comments: HotComment[]
 ): AgentBridgeComment[] {
   return comments.map((item) => ({
     uname: String(item.uname || ""),
@@ -175,7 +180,9 @@ function normalizeBridgeComments(
     message: String(item.message || ""),
     ...(Array.isArray(item.subMessages) && item.subMessages.length
       ? { subMessages: item.subMessages.map((sub) => String(sub || "")) }
-      : {})
+      : {}),
+    ...(item.pinned === true ? { pinned: true } : {}),
+    ...(item.highSignal === true ? { highSignal: true } : {})
   }));
 }
 
@@ -275,12 +282,23 @@ export async function getAgentBridgeSubtitles(
 export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeContentCommentsResult> {
   const site = resolveActiveSite();
   switch (site) {
-    case "bilibili":
+    case "bilibili": {
+      const comments = normalizeBridgeComments(state.clip.hotComments);
+      const commentsStatus = normalizeHotCommentsStatus(
+        state.clip.hotCommentsStatus,
+        comments,
+        state.clip.hotCommentsNotice
+      );
       return {
         site: "bilibili",
         video: buildClipVideoSnapshot(),
-        comments: normalizeBridgeComments(state.clip.hotComments)
+        comments,
+        commentsStatus,
+        ...(commentsStatus === "fetch_failed" && state.clip.hotCommentsNotice
+          ? { commentsError: state.clip.hotCommentsNotice }
+          : {})
       };
+    }
     case "youtube": {
       const ytRef =
         createYoutubeVideoRef(extractYoutubeVideoId(location.href)) ??
@@ -317,18 +335,23 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
       }
 
       if (isCurrentClip() && state.clip.hotComments.length > 0) {
+        const comments = normalizeBridgeComments(state.clip.hotComments.slice(0, Math.max(0, limit)));
         return {
           site: "youtube",
           video,
-          comments: normalizeBridgeComments(state.clip.hotComments.slice(0, Math.max(0, limit)))
+          comments,
+          commentsStatus: comments.length > 0 ? "present" : "empty"
         };
       }
 
-      const comments = await fetchYoutubeHotComments(limit, { videoId, snapshot });
+      const outcome = await fetchYoutubeHotCommentsResult(limit, { videoId, snapshot });
+      const comments = normalizeBridgeComments(outcome.comments);
       return {
         site: "youtube",
         video,
-        comments: normalizeBridgeComments(comments)
+        comments,
+        commentsStatus: normalizeHotCommentsStatus(outcome.status, comments, outcome.error),
+        ...(outcome.error ? { commentsError: outcome.error } : {})
       };
     }
     default: {

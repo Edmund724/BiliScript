@@ -104,7 +104,8 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     expect(commentResult).toMatchObject({
       site: "youtube",
       video: { site: "youtube", bvid: ytId, cid: "yt", title: "YT Video" },
-      comments: [{ uname: "alice", like: 12, message: "nice" }]
+      comments: [{ uname: "alice", like: 12, message: "nice" }],
+      commentsStatus: "present"
     });
   });
 });

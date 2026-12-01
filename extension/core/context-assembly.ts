@@ -10,6 +10,10 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import {
+  normalizeHotCommentsStatus,
+  type HotCommentsResult
+} from "../shared/video-dto.js";
+import {
   createReaderContextPayload,
   computeContextStateSignature
 } from "./context-payload.js";
@@ -30,22 +34,53 @@ export interface ContextFetchOptions {
 
 export type ContextFetch = (opts: ContextFetchOptions) => Promise<ContextFetchOutcome>;
 
+export type ContextFetchHotCommentsResult = HotComment[] | HotCommentsResult;
+
 export interface InProcessContextFetchDeps {
   clip?: () => Partial<ClipState>;
   settings?: () => Partial<Settings>;
   url?: () => string;
-  fetchHotComments?: () => Promise<HotComment[]>;
+  fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
   verifyPageIdentity?: boolean;
 }
 
-async function defaultFetchHotCommentsForRef(ref: VideoRef): Promise<HotComment[]> {
+function normalizeFetchedHotComments(
+  raw: ContextFetchHotCommentsResult
+): HotCommentsResult {
+  if (Array.isArray(raw)) {
+    return {
+      comments: raw,
+      status: raw.length > 0 ? "present" : "empty"
+    };
+  }
+  const comments = Array.isArray(raw?.comments) ? raw.comments : [];
+  const status = normalizeHotCommentsStatus(raw?.status, comments, raw?.error);
+  return {
+    comments,
+    status,
+    ...(typeof raw?.error === "string" && raw.error.trim() ? { error: raw.error.trim() } : {})
+  };
+}
+
+async function defaultFetchHotCommentsForRef(ref: VideoRef): Promise<HotCommentsResult> {
   switch (ref.site) {
     case "youtube": {
       const ytGateway = await import("../youtube/gateway.js");
-      return (await ytGateway.fetchYoutubeHotCommentsWithLedger(ref.videoId)).comments;
+      const outcome = await ytGateway.fetchYoutubeHotCommentsWithLedger(ref.videoId);
+      return {
+        comments: outcome.comments,
+        status: outcome.status,
+        ...(outcome.note ? { error: outcome.note } : {})
+      };
     }
-    case "bilibili":
-      return (await fetchHotCommentsWithLedger()).comments;
+    case "bilibili": {
+      const outcome = await fetchHotCommentsWithLedger();
+      return {
+        comments: outcome.comments,
+        status: outcome.status,
+        ...(outcome.note ? { error: outcome.note } : {})
+      };
+    }
     default: {
       const _exhaustive: never = ref;
       return _exhaustive;
@@ -53,7 +88,7 @@ async function defaultFetchHotCommentsForRef(ref: VideoRef): Promise<HotComment[
   }
 }
 
-async function defaultFetchHotComments(site: SiteId, bvid: string, cid: string): Promise<HotComment[]> {
+async function defaultFetchHotComments(site: SiteId, bvid: string, cid: string): Promise<HotCommentsResult> {
   const ref = fromLegacyVideoStoragePair({ site, bvid, cid });
   if (ref) {
     return defaultFetchHotCommentsForRef(ref);
@@ -61,10 +96,21 @@ async function defaultFetchHotComments(site: SiteId, bvid: string, cid: string):
   switch (site) {
     case "youtube": {
       const ytGateway = await import("../youtube/gateway.js");
-      return (await ytGateway.fetchYoutubeHotCommentsWithLedger(bvid)).comments;
+      const outcome = await ytGateway.fetchYoutubeHotCommentsWithLedger(bvid);
+      return {
+        comments: outcome.comments,
+        status: outcome.status,
+        ...(outcome.note ? { error: outcome.note } : {})
+      };
     }
-    case "bilibili":
-      return (await fetchHotCommentsWithLedger()).comments;
+    case "bilibili": {
+      const outcome = await fetchHotCommentsWithLedger();
+      return {
+        comments: outcome.comments,
+        status: outcome.status,
+        ...(outcome.note ? { error: outcome.note } : {})
+      };
+    }
     default: {
       const _exhaustive: never = site;
       return _exhaustive;
@@ -122,15 +168,22 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
     if (!forceRefresh && ifSignature && ifSignature === signature) {
       return { kind: "payload", tabUrl, payload: { unchanged: true } };
     }
-    const hotComments = getSiteCapabilities(payload.site).supportsHotComments
+    const hotCommentsOutcome: HotCommentsResult = getSiteCapabilities(payload.site).supportsHotComments
       ? customFetchHotComments
-        ? await customFetchHotComments()
+        ? normalizeFetchedHotComments(await customFetchHotComments())
         : await defaultFetchHotComments(payload.site, payload.bvid, payload.cid)
-      : [];
+      : { comments: [], status: "empty" };
     return {
       kind: "payload",
       tabUrl,
-      payload: { ...payload, url: tabUrl, hotComments, isVideoContext: true, signature }
+      payload: {
+        ...payload,
+        url: tabUrl,
+        hotComments: hotCommentsOutcome.comments,
+        hotCommentsStatus: hotCommentsOutcome.status,
+        isVideoContext: true,
+        signature
+      }
     };
   };
 }
@@ -184,7 +237,7 @@ export interface InProcessPinnedContextResolverDeps {
   clip?: () => Partial<ClipState>;
   settings?: () => Partial<Settings>;
   url?: () => string;
-  fetchHotComments?: () => Promise<HotComment[]>;
+  fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
   resolveNetwork: (contextRef: unknown) => Promise<Record<string, unknown>>;
 }
 

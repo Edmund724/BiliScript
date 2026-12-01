@@ -38,7 +38,12 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
       "第二条",
       "第三条"
     ]);
-    expect(comments[0]).toEqual({ uname: "硅谷101", like: 520, message: "00:00 开场\n05:12 正题" });
+    expect(comments[0]).toEqual({
+      uname: "硅谷101",
+      like: 520,
+      message: "00:00 开场\n05:12 正题",
+      pinned: true
+    });
   });
 
   it("data.top.upper 为单条对象（top_replies 为空）：也收，且排在普通评论之前", () => {
@@ -52,6 +57,37 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
       "第二条",
       "第三条"
     ]);
+    expect(comments[0].pinned).toBe(true);
+  });
+
+  it("data.upper.top 与直接 data.top 置顶对象均兼容提取并标记 pinned", () => {
+    const fromUpperTop = mergeHotCommentsFromPayload({
+      code: 0,
+      data: {
+        replies: normalReplies,
+        upper: { mid: 1001, top: { rpid: 7001, member: { uname: "UP甲" }, like: 8, content: { message: "来自 upper.top 的置顶" } } }
+      }
+    });
+    expect(fromUpperTop[0]).toEqual({
+      uname: "UP甲",
+      like: 8,
+      message: "来自 upper.top 的置顶",
+      pinned: true
+    });
+
+    const fromDirectTop = mergeHotCommentsFromPayload({
+      code: 0,
+      data: {
+        replies: normalReplies,
+        top: { rpid: 7002, member: { uname: "UP乙" }, like: 9, content: { message: "直接挂在 data.top 的置顶" } }
+      }
+    });
+    expect(fromDirectTop[0]).toEqual({
+      uname: "UP乙",
+      like: 9,
+      message: "直接挂在 data.top 的置顶",
+      pinned: true
+    });
   });
 
   it("data.top.upper 与 top_replies 同时存在不同置顶时均收且置于 replies 前", () => {
@@ -61,6 +97,7 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
     );
 
     expect(comments.map((item) => item.message)).toEqual(["UP 置顶", "第一条", "第二条", "第三条"]);
+    expect(comments[0].pinned).toBe(true);
   });
 
   it("replies 与 top_replies 含同 rpid：只留一条（置顶来源前置，保留置顶那份）", () => {
@@ -70,8 +107,36 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
     );
 
     expect(comments).toHaveLength(4);
-    expect(comments[0]).toEqual({ uname: "硅谷101", like: 520, message: "00:00 开场\n05:12 正题" });
+    expect(comments[0]).toEqual({
+      uname: "硅谷101",
+      like: 520,
+      message: "00:00 开场\n05:12 正题",
+      pinned: true
+    });
     expect(comments.filter((item) => item.message === "replies 里的同一置顶条")).toEqual([]);
+  });
+
+  it("缺省 rpid 时按归一化文本兜底去重", () => {
+    const comments = mergeHotCommentsFromPayload({
+      code: 0,
+      data: {
+        top: { upper: { member: { uname: "UP主" }, like: 99, content: { message: "  源码   仓库地址  " } } },
+        replies: [
+          { rpid: 501, member: { uname: "UP主" }, like: 99, content: { message: "源码 仓库地址" } },
+          { rpid: 502, member: { uname: "观众甲" }, like: 10, content: { message: "普通评论" } }
+        ]
+      }
+    });
+
+    expect(comments).toHaveLength(2);
+    expect(comments[0]).toEqual({
+      uname: "UP主",
+      like: 99,
+      message: "源码   仓库地址",
+      pinned: true,
+      highSignal: true
+    });
+    expect(comments[1]).toEqual({ uname: "观众甲", like: 10, message: "普通评论" });
   });
 
   it("top.upper 与 top_replies 同 rpid：只留一条", () => {
@@ -83,10 +148,62 @@ describe("mergeHotCommentsFromPayload：置顶评论合并", () => {
     expect(comments.filter((item) => item.message === "00:00 开场\n05:12 正题")).toHaveLength(1);
   });
 
-  it("超 limit：按既有 normalizeHotComments 规则裁剪，置顶条保留在首位", () => {
-    const comments = mergeHotCommentsFromPayload(mainPayload(), 2);
+  it("置顶评论不占用热评配额：1 条置顶 + 20 条热评完整保留 21 条", () => {
+    const twentyReplies = Array.from({ length: 22 }, (_, index) => ({
+      rpid: 1000 + index,
+      member: { uname: `观众${index + 1}` },
+      like: 100 - index,
+      content: { message: `热评第 ${index + 1} 条` }
+    }));
+    const comments = mergeHotCommentsFromPayload(
+      mainPayload({ top: { upper: pinnedReply }, top_replies: [pinnedReply], replies: [pinnedReply, ...twentyReplies] }),
+      20
+    );
 
-    expect(comments.map((item) => item.message)).toEqual(["00:00 开场\n05:12 正题", "第一条"]);
+    expect(comments).toHaveLength(21);
+    expect(comments[0]).toMatchObject({ uname: "硅谷101", pinned: true });
+    expect(comments.slice(1)).toHaveLength(20);
+    expect(comments.slice(1).every((item) => item.pinned === undefined)).toBe(true);
+  });
+
+  it("排序遵循「置顶 → Top 3 高赞 → 高信号关键词命中 → 其余按点赞降序」且保留完整热评池", () => {
+    const replies = [
+      { rpid: 1, member: { uname: "低赞普通" }, like: 5, content: { message: "哈哈哈太逗了" } },
+      { rpid: 2, member: { uname: "高赞二" }, like: 800, content: { message: "讲得非常清晰" } },
+      { rpid: 3, member: { uname: "勘误低赞" }, like: 15, content: { message: "勘误：第 3 分钟参数写反了" } },
+      { rpid: 4, member: { uname: "高赞一" }, like: 1200, content: { message: "三连支持" } },
+      { rpid: 5, member: { uname: "源码中赞" }, like: 45, content: { message: "源码和仓库链接在这里 https://github.com/org/repo" } },
+      { rpid: 6, member: { uname: "高赞三" }, like: 500, content: { message: "实测有效，感谢分享" } },
+      { rpid: 7, member: { uname: "中赞普通" }, like: 300, content: { message: "前排围观" } },
+      { rpid: 8, member: { uname: "报错低赞" }, like: 28, content: { message: "注意：新版本更新后这里会报错" } }
+    ];
+    const comments = mergeHotCommentsFromPayload(
+      mainPayload({
+        top: { upper: { rpid: 99, member: { uname: "UP主" }, like: 2, content: { message: "置顶公告" } } },
+        top_replies: [],
+        replies
+      }),
+      20
+    );
+
+    expect(comments.map((item) => item.uname)).toEqual([
+      "UP主",
+      "高赞一",
+      "高赞二",
+      "高赞三",
+      "源码中赞",
+      "报错低赞",
+      "勘误低赞",
+      "中赞普通",
+      "低赞普通"
+    ]);
+    expect(comments[0].pinned).toBe(true);
+    expect(comments[3].highSignal).toBe(true);
+    expect(comments[4].highSignal).toBe(true);
+    expect(comments[5].highSignal).toBe(true);
+    expect(comments[6].highSignal).toBe(true);
+    expect(comments[7].highSignal).toBeUndefined();
+    expect(comments[8].highSignal).toBeUndefined();
   });
 
   it("字段缺失/类型不对：不抛错，返回空列表", () => {

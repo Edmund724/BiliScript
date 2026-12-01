@@ -328,8 +328,9 @@ export function ensureDerivedContent(): void {
 
 export async function refreshHotComments({ refreshComments = false } = {}): Promise<void> {
   if (!getSiteCapabilities(state.clip.site).supportsHotComments) {
-    if (state.clip.hotComments.length > 0 || state.clip.hotCommentsNotice) {
+    if (state.clip.hotComments.length > 0 || state.clip.hotCommentsNotice || state.clip.hotCommentsStatus !== "empty") {
       clipState.setHotComments([]);
+      clipState.setHotCommentsStatus("empty");
       clipState.setHotCommentsNotice("");
       notifyReaderPresenter({ kind: "rerender" });
     }
@@ -346,10 +347,12 @@ export async function refreshHotComments({ refreshComments = false } = {}): Prom
             ).fetchYoutubeHotComments(20, { videoId: state.clip.bvid })
           : await fetchHotComments(20);
       clipState.setHotComments(comments);
+      clipState.setHotCommentsStatus(comments.length > 0 ? "present" : "empty");
       clipState.setHotCommentsNotice("");
       notifyReaderPresenter({ kind: "rerender" });
     } catch (error) {
       clipState.setHotComments([]);
+      clipState.setHotCommentsStatus("fetch_failed");
       logWarn("[BILISCRIPT] failed to fetch hot comments", error);
       clipState.setHotCommentsNotice(
         `热评没拿到（${getErrorMessage(error)}）：本次概览没有评论目录。`

@@ -177,7 +177,61 @@ describe("Agent Bridge 视频服务", () => {
     });
     const result = await service.getComments({ bvid });
     expect(result.comments).toHaveLength(20);
+    expect(result.commentsStatus).toBe("present");
     expect(result.video).toMatchObject({ bvid, aid: "123" });
+  });
+
+  it("comments 区分 empty 与 fetch_failed 且置顶不占 20 条热评配额", async () => {
+    const replies = Array.from({ length: 20 }, (_, index) => ({
+      rpid: 1000 + index,
+      member: { uname: `观众${index + 1}` },
+      like: 20 - index,
+      content: { message: `普通评论${index + 1}` }
+    }));
+    const pinnedService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("view")) return metaPayload();
+        if (url.includes("reply/main")) {
+          return {
+            code: 0,
+            data: {
+              top: { upper: { rpid: 9999, member: { uname: "UP主" }, like: 5, content: { message: "置顶源码链接 https://example.com" } } },
+              replies
+            }
+          };
+        }
+        if (url.includes("reply/reply")) return { code: 0, data: { replies: [] } };
+        throw new Error(`unexpected ${url}`);
+      })
+    });
+    const pinnedRes = await pinnedService.getComments({ bvid });
+    expect(pinnedRes.commentsStatus).toBe("present");
+    expect(pinnedRes.comments).toHaveLength(21);
+    expect(pinnedRes.comments[0]).toMatchObject({ uname: "UP主", pinned: true, highSignal: true });
+
+    const emptyService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("view")) return metaPayload();
+        if (url.includes("reply/main")) return { code: 0, data: { replies: [] } };
+        throw new Error(`unexpected ${url}`);
+      })
+    });
+    const emptyRes = await emptyService.getComments({ bvid });
+    expect(emptyRes.comments).toEqual([]);
+    expect(emptyRes.commentsStatus).toBe("empty");
+    expect(emptyRes.commentsError).toBeUndefined();
+
+    const failedService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("view")) return metaPayload();
+        if (url.includes("reply/main")) return { code: -352, message: "风控" };
+        throw new Error(`unexpected ${url}`);
+      })
+    });
+    const failedRes = await failedService.getComments({ bvid });
+    expect(failedRes.comments).toEqual([]);
+    expect(failedRes.commentsStatus).toBe("fetch_failed");
+    expect(failedRes.commentsError).toContain("-352");
   });
 
   it("getVideoBundle 单趟合并拉取元信息、分P、章节、过滤后字幕与前 20 条热评（含高赞楼中楼）", async () => {
@@ -243,6 +297,7 @@ describe("Agent Bridge 视频服务", () => {
       items: [{ from: 10, to: 15, content: "中段" }]
     });
     expect(result.comments).toHaveLength(20);
+    expect(result.commentsStatus).toBe("present");
     expect(result.comments[0]).toMatchObject({
       uname: "用户1",
       message: "热评1",
@@ -294,6 +349,7 @@ describe("Agent Bridge 视频服务", () => {
     expect(result.chapters).toEqual([{ title: "页内章节", from: 0, to: 30, source: "bilibili" }]);
     expect(result.subtitle.items).toEqual([{ from: 12, to: 16, content: "命中" }]);
     expect(result.comments).toEqual([]);
+    expect(result.commentsStatus).toBe("fetch_failed");
     expect(result.commentsError).toContain("-404");
   });
 });

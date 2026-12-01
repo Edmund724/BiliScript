@@ -78,7 +78,8 @@ describe("Agent Bridge 命令路由", () => {
         pages: [{ cid: "100", page: 1, part: "P1", duration: 60 }],
         chapters: content?.chapters || [],
         subtitle: content?.subtitle || { source: "bilibili", trackId: "t1", language: "中文", items: [] },
-        comments: [{ uname: "用户", like: 5, message: "热评" }]
+        comments: [{ uname: "用户", like: 5, message: "热评" }],
+        commentsStatus: "present" as const
       };
     });
     const completeContentSubtitles = vi.fn(async (_query, content) => ({
@@ -274,7 +275,8 @@ describe("Agent Bridge 命令路由", () => {
       pages: [],
       chapters: [{ title: "Intro", source: "youtube" }],
       subtitle: { source: "youtube", items: [{ from: 10, to: 15, content: "second" }] },
-      comments: [{ uname: "viewer", like: 42, message: "great video" }]
+      comments: [{ uname: "viewer", like: 42, message: "great video" }],
+      commentsStatus: "present"
     });
     expect(JSON.stringify(fetchResult)).not.toContain("yt~");
     expect(getVideoBundle).not.toHaveBeenCalled();
@@ -287,7 +289,8 @@ describe("Agent Bridge 命令路由", () => {
     const commentsResult = await router.execute("comments", { tabId: 12 });
     expect(commentsResult).toMatchObject({
       video: { site: "youtube", bvid: ytId },
-      comments: [{ uname: "viewer", like: 42 }]
+      comments: [{ uname: "viewer", like: 42 }],
+      commentsStatus: "present"
     });
 
     failComments = true;
@@ -295,6 +298,7 @@ describe("Agent Bridge 命令路由", () => {
     expect(fetchFallback).toMatchObject({
       video: { site: "youtube", bvid: ytId },
       comments: [],
+      commentsStatus: "fetch_failed",
       commentsError: "评论区已关闭"
     });
 

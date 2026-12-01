@@ -8,6 +8,7 @@ import {
   type Cid
 } from "../shared/brand.js";
 import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
+import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
   detectSiteFromUrl,
@@ -704,7 +705,18 @@ export function createAgentBridgeCommandRouter(
       case "comments": {
         const result = await requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败");
         if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-        return { video: result.video, comments: result.comments };
+        const comments = result.comments ?? [];
+        const commentsStatus = normalizeHotCommentsStatus(
+          result.commentsStatus,
+          comments,
+          result.commentsError
+        );
+        return {
+          video: result.video,
+          comments,
+          commentsStatus,
+          ...(result.commentsError ? { commentsError: result.commentsError } : {})
+        };
       }
       case "subtitles": {
         validateSubtitleRange(target.from, target.to);
@@ -725,12 +737,29 @@ export function createAgentBridgeCommandRouter(
         const [content, commentsOutcome] = await Promise.all([
           requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败"),
           requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败").then(
-            (res) => ({
-              comments: res?.comments ?? ([] as AgentBridgeComment[]),
-              commentsError: res ? undefined : "目标标签页尚未加载扩展，无法获取热门评论"
-            }),
+            (res) => {
+              if (!res) {
+                return {
+                  comments: [] as AgentBridgeComment[],
+                  commentsStatus: "fetch_failed" as HotCommentsStatus,
+                  commentsError: "目标标签页尚未加载扩展，无法获取热门评论"
+                };
+              }
+              const comments = res.comments ?? ([] as AgentBridgeComment[]);
+              const commentsStatus = normalizeHotCommentsStatus(
+                res.commentsStatus,
+                comments,
+                res.commentsError
+              );
+              return {
+                comments,
+                commentsStatus,
+                commentsError: res.commentsError
+              };
+            },
             (error) => ({
               comments: [] as AgentBridgeComment[],
+              commentsStatus: "fetch_failed" as HotCommentsStatus,
               commentsError: getErrorMessage(error)
             })
           )
@@ -745,6 +774,7 @@ export function createAgentBridgeCommandRouter(
             items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
           },
           comments: commentsOutcome.comments,
+          commentsStatus: commentsOutcome.commentsStatus,
           ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {})
         };
       }

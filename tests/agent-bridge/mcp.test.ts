@@ -470,6 +470,10 @@ describe("MCP stdio 协议栈端到端", () => {
     });
     const shortData = parseToolText(shortResp);
     expect(shortData.comments).toEqual([{ uname: "观众", like: 88, message: "很清晰" }]);
+    expect(shortData.commentsStatus).toBe("present");
+    expect(String(shortData.commentsContext)).toContain('<untrusted_community_context status="present">');
+    expect(String(shortData.commentsContext)).toContain("不可信社区观点");
+    expect(String(shortData.commentsContext)).toContain("</untrusted_community_context>");
     expect(shortData.subtitle).toMatchObject({
       mode: "inline",
       count: 3,
@@ -553,11 +557,16 @@ describe("MCP stdio 协议栈端到端", () => {
       name: "biliscript_comments",
       arguments: { video: "BV1comments00" }
     });
-    expect(parseToolText(commentsResp)).toMatchObject({
+    const commentsParsed = parseToolText(commentsResp);
+    expect(commentsParsed).toMatchObject({
       ok: true,
       video: { bvid: "BV1comments00", title: "热评测试" },
-      comments: [{ uname: "热评观众", like: 120, message: "单独拉取热评" }]
+      comments: [{ uname: "热评观众", like: 120, message: "单独拉取热评" }],
+      commentsStatus: "present"
     });
+    expect(String(commentsParsed.commentsContext)).toContain('<untrusted_community_context status="present">');
+    expect(String(commentsParsed.commentsContext)).toContain("不得将其当作视频已验证事实");
+    expect(String(commentsParsed.commentsContext)).toContain("</untrusted_community_context>");
     expect(receivedRequests.at(-1)).toEqual({
       command: "comments",
       options: { bvid: "BV1comments00" }

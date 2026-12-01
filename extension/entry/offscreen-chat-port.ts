@@ -1,8 +1,9 @@
 import { bgFetchJson } from "../bilibili/gateway-core.js";
-import { fetchHotCommentsJson } from "../bilibili/hot-comments.js";
+import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
 import { logInfo, shouldDebugLog } from "../shared/logging.js";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import { normalizeHotCommentsStatus } from "../shared/video-dto.js";
 import {
   checkHostPermissionFromOffscreen,
   HOST_INVALID_ORIGIN_HINT,
@@ -627,9 +628,14 @@ export function attachOffscreenChatPort(
             ? { captureCurrentVideoFrame: (request?: HistoricalFrameRequestSpec | number) => requestVideoFrame(ackedPort, generation, request) }
             : {}),
           ...(chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
-            ? { fetchHotComments: () => fetchHotCommentsJson(bgFetchJson, String(chatContext?.aid), 20) }
+            ? { fetchHotComments: () => fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20) }
             : chatCaps.supportsHotComments && chatSite === "youtube" && Array.isArray(chatContext?.hotComments)
-              ? { fetchHotComments: async () => chatContext.hotComments ?? [] }
+              ? {
+                  fetchHotComments: async () => ({
+                    comments: chatContext.hotComments ?? [],
+                    status: normalizeHotCommentsStatus(chatContext.hotCommentsStatus, chatContext.hotComments ?? [])
+                  })
+                }
               : {})
         },
         {

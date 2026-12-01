@@ -1,8 +1,12 @@
 import { toReadableText } from "../shared/error-helpers.js";
 import { hasOutlineTimestampLine } from "../shared/chapter-outline.js";
-import type { HotComment } from "../shared/video-dto.js";
+import {
+  normalizeCommentDedupeText,
+  rankHotComments
+} from "../shared/community-context.js";
+import type { HotComment, HotCommentsResult, HotCommentsStatus } from "../shared/video-dto.js";
 
-export type { HotComment } from "../shared/video-dto.js";
+export type { HotComment, HotCommentsResult, HotCommentsStatus } from "../shared/video-dto.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -14,6 +18,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 export function normalizeHotComments(comments: unknown, limit = 20): HotComment[] {
   if (!Array.isArray(comments)) {
+    return [];
+  }
+  const safeLimit = Math.max(0, Math.floor(Number(limit) || 0));
+  if (!safeLimit) {
     return [];
   }
 
@@ -33,10 +41,16 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
       if (subMessages.length) {
         normalized.subMessages = subMessages;
       }
+      if (item?.pinned === true) {
+        normalized.pinned = true;
+      }
+      if (item?.highSignal === true) {
+        normalized.highSignal = true;
+      }
       return normalized;
     })
     .filter((item) => item.message)
-    .slice(0, limit);
+    .slice(0, safeLimit);
 }
 
 function toReplyList(value: unknown): Record<string, unknown>[] {
@@ -57,34 +71,70 @@ function replyRpidKey(item: Record<string, unknown>): string | null {
   return null;
 }
 
-function mergedReplyItems(payload: unknown): Record<string, unknown>[] {
-  const data = asRecord(asRecord(payload)?.data);
-  const top = asRecord(data?.top);
-
-  const merged: Record<string, unknown>[] = [
-    ...toReplyList(top?.upper),
-    ...toReplyList(data?.top_replies),
-    ...toReplyList(data?.replies)
-  ];
-
-  const seenRpid = new Set<string>();
-  const picked: Record<string, unknown>[] = [];
-  for (const item of merged) {
-    const key = replyRpidKey(item);
-    if (key !== null) {
-      if (seenRpid.has(key)) {
-        continue;
-      }
-      seenRpid.add(key);
-    }
-    picked.push(item);
-  }
-  return picked;
-}
-
 function replyContentMessage(item: Record<string, unknown>): string {
   const content = asRecord(item.content);
   return String(content?.message || "").trim();
+}
+
+function extractPartitionedReplyItems(payload: unknown): {
+  pinned: Record<string, unknown>[];
+  replies: Record<string, unknown>[];
+} {
+  const data = asRecord(asRecord(payload)?.data);
+  const top = asRecord(data?.top);
+  const upper = asRecord(data?.upper);
+  const directTop = top && replyContentMessage(top) ? [top] : [];
+
+  const rawPinned: Record<string, unknown>[] = [
+    ...toReplyList(top?.upper),
+    ...toReplyList(upper?.top),
+    ...directTop,
+    ...toReplyList(data?.top_replies)
+  ];
+  const rawReplies = toReplyList(data?.replies);
+
+  const seenRpid = new Set<string>();
+  const seenTextAll = new Set<string>();
+  const seenTextNoRpid = new Set<string>();
+
+  const collectDeduped = (
+    items: Record<string, unknown>[],
+    target: Record<string, unknown>[]
+  ): void => {
+    for (const item of items) {
+      const message = replyContentMessage(item);
+      const normText = normalizeCommentDedupeText(message);
+      if (!normText) {
+        continue;
+      }
+      const key = replyRpidKey(item);
+      if (key !== null) {
+        if (seenRpid.has(key) || seenTextNoRpid.has(normText)) {
+          continue;
+        }
+        seenRpid.add(key);
+        seenTextAll.add(normText);
+      } else {
+        if (seenTextAll.has(normText)) {
+          continue;
+        }
+        seenTextAll.add(normText);
+        seenTextNoRpid.add(normText);
+      }
+      target.push(item);
+    }
+  };
+
+  const pinned: Record<string, unknown>[] = [];
+  const replies: Record<string, unknown>[] = [];
+  collectDeduped(rawPinned, pinned);
+  collectDeduped(rawReplies, replies);
+  return { pinned, replies };
+}
+
+function mergedReplyItems(payload: unknown): Record<string, unknown>[] {
+  const { pinned, replies } = extractPartitionedReplyItems(payload);
+  return [...pinned, ...replies];
 }
 
 export function subReplyRootIds(payload: unknown): (number | string)[] {
@@ -120,6 +170,11 @@ export function mergeHotCommentsFromPayload(
   limit = 20,
   subReplies: SubReplyInput[] = []
 ): HotComment[] {
+  const safeLimit = Math.max(0, Math.floor(Number(limit) || 0));
+  if (!safeLimit) {
+    return [];
+  }
+
   const subByKey = new Map<string, string[]>();
   for (const sub of subReplies) {
     const messages = (Array.isArray(sub?.messages) ? sub.messages : [])
@@ -130,20 +185,22 @@ export function mergeHotCommentsFromPayload(
     }
   }
 
-  return normalizeHotComments(
-    mergedReplyItems(payload).map((item) => {
-      const key = replyRpidKey(item);
-      const subMessages = key !== null ? subByKey.get(key) : undefined;
-      const member = asRecord(item.member);
-      return {
-        uname: member?.uname || "匿名",
-        like: item.like || 0,
-        message: replyContentMessage(item),
-        ...(subMessages ? { subMessages } : {})
-      };
-    }),
-    limit
-  );
+  const toRawComment = (item: Record<string, unknown>) => {
+    const key = replyRpidKey(item);
+    const subMessages = key !== null ? subByKey.get(key) : undefined;
+    const member = asRecord(item.member);
+    return {
+      uname: member?.uname || "匿名",
+      like: item.like || 0,
+      message: replyContentMessage(item),
+      ...(subMessages ? { subMessages } : {})
+    };
+  };
+
+  const { pinned, replies } = extractPartitionedReplyItems(payload);
+  const pinnedComments = normalizeHotComments(pinned.map(toRawComment), pinned.length);
+  const hotReplies = normalizeHotComments(replies.map(toRawComment), safeLimit);
+  return rankHotComments(pinnedComments, hotReplies);
 }
 
 export interface SubtitleInfoRequest {

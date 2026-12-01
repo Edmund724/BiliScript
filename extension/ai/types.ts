@@ -6,6 +6,8 @@ import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./you
 import type {
   ChapterItem,
   HotComment,
+  HotCommentsResult,
+  HotCommentsStatus,
   NoSubtitleReason,
   SubtitleBodyItem,
   SubtitleFetchState,
@@ -17,6 +19,8 @@ import type {
 export type {
   ChapterItem,
   HotComment,
+  HotCommentsResult,
+  HotCommentsStatus,
   NoSubtitleReason,
   SubtitleBodyItem,
   SubtitleFetchState,
@@ -157,6 +161,7 @@ export interface AiContext {
   subtitleBody?: SubtitleBodyItem[];
   subtitleOptions?: SubtitleOption[];
   hotComments?: HotComment[];
+  hotCommentsStatus?: HotCommentsStatus;
   isVideoContext?: boolean;
   signature?: string;
   compressedSummaryMarkdown?: string;

@@ -10,12 +10,16 @@ import {
   type VideoMeta,
   type VideoPage
 } from "../bilibili/video-api.js";
-import { fetchHotCommentsJson } from "../bilibili/hot-comments.js";
+import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
+import {
+  normalizeVideoTags,
+  normalizeVideoTagsStatus,
+  type HotCommentsStatus
+} from "../shared/video-dto.js";
 import { createBiliVideoRef, type BiliVideoRef } from "../shared/video-ref.js";
 import {
   buildDirectSubtitleCacheKey as getSubtitleCacheKey,
@@ -364,9 +368,14 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
     async getComments(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeCommentsResult> {
       const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
+      const outcome = await fetchHotCommentsResultJson(transport, resolved.video.aid, 20, {
+        includeHighLikedReplies: true
+      });
       return {
         video: resolved.video,
-        comments: await fetchHotCommentsJson(transport, resolved.video.aid, 20, { includeHighLikedReplies: true })
+        comments: outcome.comments,
+        commentsStatus: outcome.status,
+        ...(outcome.error ? { commentsError: outcome.error } : {})
       };
     },
 
@@ -379,11 +388,23 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       const contentTask = loadContentSubtitles ? loadContentSubtitles() : Promise.resolve(null);
       const commentsTask = metaTask.then(
         (meta) =>
-          fetchHotCommentsJson(transport, meta.aid, 20, { includeHighLikedReplies: true }).then(
-            (comments) => ({ comments, commentsError: undefined as string | undefined }),
-            (error) => ({ comments: [] as AgentBridgeComment[], commentsError: getErrorMessage(error) })
+          fetchHotCommentsResultJson(transport, meta.aid, 20, { includeHighLikedReplies: true }).then(
+            (outcome) => ({
+              comments: outcome.comments as AgentBridgeComment[],
+              commentsStatus: outcome.status as HotCommentsStatus,
+              commentsError: outcome.error as string | undefined
+            }),
+            (error) => ({
+              comments: [] as AgentBridgeComment[],
+              commentsStatus: "fetch_failed" as HotCommentsStatus,
+              commentsError: getErrorMessage(error)
+            })
           ),
-        () => ({ comments: [] as AgentBridgeComment[], commentsError: undefined as string | undefined })
+        () => ({
+          comments: [] as AgentBridgeComment[],
+          commentsStatus: "fetch_failed" as HotCommentsStatus,
+          commentsError: undefined as string | undefined
+        })
       );
 
       const [meta, content] = await Promise.all([metaTask, contentTask]);
@@ -391,7 +412,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         ? resolveVideo(query.bvid, meta, content.pageIndex, content.cid)
         : resolveVideo(query.bvid, meta, query.pageIndex, query.cid);
 
-      const [{ chapters, subtitle }, { comments, commentsError }] = await Promise.all([
+      const [{ chapters, subtitle }, { comments, commentsStatus, commentsError }] = await Promise.all([
         content
           ? Promise.resolve({ chapters: content.chapters, subtitle: content.subtitle })
           : loadSubtitleForResolved(resolved),
@@ -407,6 +428,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           items: filterSubtitleRange(subtitle.items, query.from, query.to)
         },
         comments,
+        commentsStatus,
         ...(commentsError ? { commentsError } : {})
       };
     }

@@ -210,6 +210,7 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   slot.clearAllForVideoSwitch({ keepFetchState });
   clipState.setChapters([]);
   clipState.setHotComments([]);
+  clipState.setHotCommentsStatus("empty");
   clipState.setHotCommentsNotice("");
   invalidateDerived();
   clearTurnCapturedFrameCache();

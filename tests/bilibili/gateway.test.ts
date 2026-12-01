@@ -466,7 +466,7 @@ describe("fetchHotCommentsWithLedger：热评编排单源", () => {
     return { ledger, deps };
   }
 
-  it("有 aid：fetchHotComments(20) 拉取 + 落账 comments + 返回 {comments}（无 note）", async () => {
+  it("有 aid：fetchHotComments(20) 拉取 + 落账 comments + 返回 {comments, status}（无 note）", async () => {
     const comments = [{ uname: "u", like: 0, message: "m" }];
     const { ledger, deps } = makeDeps({ comments });
 
@@ -474,31 +474,42 @@ describe("fetchHotCommentsWithLedger：热评编排单源", () => {
 
     expect(deps.fetchHotComments).toHaveBeenCalledWith(20);
     expect(ledger.setHotComments).toHaveBeenCalledWith(comments);
-    expect(outcome).toEqual({ comments });
+    expect(outcome).toEqual({ comments, status: "present" });
   });
 
-  it("无 aid：不拉取，落账清空 + 空列表 + note「无法获取视频 aid」", async () => {
+  it("有 aid 且无评论：落账清空 + 返回 status=empty（无 note）", async () => {
+    const { ledger, deps } = makeDeps({ comments: [] });
+
+    const outcome = await fetchHotCommentsWithLedger(deps);
+
+    expect(ledger.setHotComments).toHaveBeenCalledWith([]);
+    expect(outcome).toEqual({ comments: [], status: "empty" });
+  });
+
+  it("无 aid：不拉取，落账清空 + 空列表 + status=fetch_failed + note「无法获取视频 aid」", async () => {
     const { ledger, deps } = makeDeps({ aid: 0 });
 
     const outcome = await fetchHotCommentsWithLedger(deps);
 
     expect(deps.fetchHotComments).not.toHaveBeenCalled();
     expect(ledger.setHotComments).toHaveBeenCalledWith([]);
-    expect(outcome).toEqual({ comments: [], note: "无法获取视频 aid" });
+    expect(outcome).toEqual({ comments: [], status: "fetch_failed", note: "无法获取视频 aid" });
   });
 
-  it("拉取失败：落账清空 + 空列表 + note 带错误 message（不抛错）", async () => {
+  it("拉取失败：落账清空 + 空列表 + status=fetch_failed + note 带错误 message（不抛错）", async () => {
     const { ledger, deps } = makeDeps({ fetchError: new Error("网络错误") });
 
     const outcome = await fetchHotCommentsWithLedger(deps);
 
     expect(ledger.setHotComments).toHaveBeenCalledWith([]);
     expect(outcome.comments).toEqual([]);
+    expect(outcome.status).toBe("fetch_failed");
     expect(outcome.note).toContain("网络错误");
   });
 
   it("缺省 deps：落账接线到 core/state 的 clipState", async () => {
     const spy = vi.spyOn(clipState, "setHotComments").mockImplementation(() => {});
+    const statusSpy = vi.spyOn(clipState, "setHotCommentsStatus").mockImplementation(() => {});
     try {
       const comments = [{ uname: "u", like: 0, message: "m" }];
       const outcome = await fetchHotCommentsWithLedger({
@@ -506,9 +517,11 @@ describe("fetchHotCommentsWithLedger：热评编排单源", () => {
         fetchHotComments: async () => comments
       });
       expect(spy).toHaveBeenCalledWith(comments);
-      expect(outcome).toEqual({ comments });
+      expect(statusSpy).toHaveBeenCalledWith("present");
+      expect(outcome).toEqual({ comments, status: "present" });
     } finally {
       spy.mockRestore();
+      statusSpy.mockRestore();
     }
   });
 });

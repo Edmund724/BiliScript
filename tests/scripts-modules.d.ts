@@ -94,6 +94,16 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     out?: string,
     options?: { maxInlineBytes?: number }
   ): Record<string, unknown>;
+
+  export function formatUntrustedCommunityContext(options?: {
+    comments?: unknown[];
+    commentsStatus?: string;
+    commentsError?: string;
+  }): string;
+
+  export function formatBridgeCommentsPayload(
+    result: Record<string, unknown>
+  ): Record<string, unknown>;
 }
 
 declare module "*/scripts/models-dev-upstream-providers.mjs" {

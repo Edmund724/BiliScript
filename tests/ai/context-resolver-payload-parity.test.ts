@@ -158,10 +158,16 @@ describe("AiContext 装配链单源：两路径对拍", () => {
 
     const snapshot = (outcome as { payload: ChatSessionContextSnapshot }).payload;
     expect(snapshot.hotComments).toEqual(HOT_COMMENTS);
+    expect(snapshot.hotCommentsStatus).toBe("present");
     expect(snapshot.isVideoContext).toBe(true);
     expect(snapshot.signature).toBe(computeContextStateSignature(readerPayload()));
-    const { hotComments: _hot, signature: _signature, ...snapshotRest } = snapshot;
-    const { hotComments: _networkHot, ...networkRest } = network;
+    const {
+      hotComments: _hot,
+      hotCommentsStatus: _hotStatus,
+      signature: _signature,
+      ...snapshotRest
+    } = snapshot;
+    const { hotComments: _networkHot, hotCommentsStatus: _networkHotStatus, ...networkRest } = network;
     expect(snapshotRest).toEqual(networkRest);
   });
 

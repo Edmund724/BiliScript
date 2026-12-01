@@ -356,10 +356,15 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     const fetched = await registeredTools.get("biliscript_fetch")!.execute({ video: "BV1dsh000001" }, exec) as {
       subtitle: { mode: string; text: string };
       comments: Array<{ content: string }>;
+      commentsStatus: string;
+      commentsContext: string;
     };
     expect(fetched.subtitle.mode).toBe("inline");
     expect(fetched.subtitle.text).toContain("0:01 第一句字幕");
     expect(fetched.comments[0].content).toBe("热评内容");
+    expect(fetched.commentsStatus).toBe("present");
+    expect(fetched.commentsContext).toContain('<untrusted_community_context status="present">');
+    expect(fetched.commentsContext).toContain("不可信社区观点");
 
     const sub = await registeredTools.get("biliscript_subtitles")!.execute({ video: "BV1dsh000001", from: 10, to: 20 }, exec) as {
       subtitle: { text: string };
@@ -368,8 +373,13 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
 
     const comments = await registeredTools.get("biliscript_comments")!.execute({ video: "BV1dsh000001" }, exec) as {
       comments: Array<{ content: string }>;
+      commentsStatus: string;
+      commentsContext: string;
     };
     expect(comments.comments[0].content).toBe("单独评论");
+    expect(comments.commentsStatus).toBe("present");
+    expect(comments.commentsContext).toContain('<untrusted_community_context status="present">');
+    expect(comments.commentsContext).toContain("</untrusted_community_context>");
 
     const frameTool = registeredTools.get("biliscript_frame")!;
     const frameMeta = await frameTool.execute({ video: "BV1dsh000001", time: "0:12" }, exec) as {

@@ -1,7 +1,14 @@
 import { clipState } from "../core/state.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
-import type { Chapter, HotComment, SubtitleBodyItem, SubtitleTrack } from "../shared/video-dto.js";
+import type {
+  Chapter,
+  HotComment,
+  HotCommentsResult,
+  HotCommentsStatus,
+  SubtitleBodyItem,
+  SubtitleTrack
+} from "../shared/video-dto.js";
 import { fetchYoutubeHotCommentsFromNext } from "./hot-comments.js";
 import {
   captureYoutubeTimedtextPot,
@@ -230,6 +237,73 @@ export async function fetchYoutubeSubtitleBody({
   }
 }
 
+export async function fetchYoutubeHotCommentsResult(
+  count = 20,
+  options: { videoId?: string; snapshot?: YoutubeVideoMetaSnapshot | null } = {}
+): Promise<HotCommentsResult> {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  if (!safeCount) {
+    return { comments: [], status: "empty" };
+  }
+
+  const cleanVideoId = String(options.videoId || "").trim() || extractYoutubeVideoId();
+  let resolvedSnapshot: YoutubeVideoMetaSnapshot | null = options.snapshot ?? null;
+  let snapshotError: string | undefined;
+  if (!resolvedSnapshot) {
+    const cached = getCachedYoutubeSnapshot(cleanVideoId);
+    if (cached && (cached.commentsContinuation || cached.commentsDisabled)) {
+      resolvedSnapshot = cached;
+    } else if (cleanVideoId) {
+      try {
+        const fresh = await readYoutubePageSnapshot({ expectedVideoId: cleanVideoId });
+        if (fresh.videoId) {
+          snapshotCacheByVideoId.set(fresh.videoId, fresh);
+          setYoutubeTranslationLanguages(fresh.videoId, fresh.translationLanguages);
+        }
+        resolvedSnapshot = fresh;
+      } catch (error) {
+        snapshotError = getErrorMessage(error);
+        resolvedSnapshot = cached;
+      }
+    } else {
+      resolvedSnapshot = cached;
+    }
+  }
+
+  if (!resolvedSnapshot) {
+    return snapshotError
+      ? { comments: [], status: "fetch_failed", error: snapshotError }
+      : { comments: [], status: "empty" };
+  }
+
+  if (
+    resolvedSnapshot.commentsDisabled ||
+    !resolvedSnapshot.commentsContinuation ||
+    !resolvedSnapshot.innertubeContext
+  ) {
+    return { comments: [], status: "empty" };
+  }
+
+  try {
+    const comments = await fetchYoutubeHotCommentsFromNext({
+      innertubeContext: resolvedSnapshot.innertubeContext,
+      innertubeApiKey: resolvedSnapshot.innertubeApiKey,
+      commentsContinuation: resolvedSnapshot.commentsContinuation,
+      limit: safeCount
+    });
+    return {
+      comments,
+      status: comments.length > 0 ? "present" : "empty"
+    };
+  } catch (error) {
+    return {
+      comments: [],
+      status: "fetch_failed",
+      error: getErrorMessage(error)
+    };
+  }
+}
+
 export async function fetchYoutubeHotComments(
   count = 20,
   options: { videoId?: string; snapshot?: YoutubeVideoMetaSnapshot | null } = {}
@@ -280,13 +354,13 @@ export async function fetchYoutubeHotComments(
 
 export async function fetchYoutubeHotCommentsWithLedger(
   videoId = ""
-): Promise<{ comments: HotComment[]; note?: string }> {
-  try {
-    const comments = await fetchYoutubeHotComments(20, { videoId });
-    clipState.setHotComments(comments);
-    return { comments };
-  } catch (error) {
-    clipState.setHotComments([]);
-    return { comments: [], note: getErrorMessage(error) };
-  }
+): Promise<{ comments: HotComment[]; status: HotCommentsStatus; note?: string }> {
+  const outcome = await fetchYoutubeHotCommentsResult(20, { videoId });
+  clipState.setHotComments(outcome.comments);
+  clipState.setHotCommentsStatus(outcome.status);
+  return {
+    comments: outcome.comments,
+    status: outcome.status,
+    ...(outcome.error ? { note: outcome.error } : {})
+  };
 }

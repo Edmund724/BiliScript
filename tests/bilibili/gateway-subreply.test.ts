@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { fetchHotCommentsJson } from "../../extension/bilibili/gateway.js";
+import { fetchHotCommentsJson, fetchHotCommentsResultJson } from "../../extension/bilibili/gateway.js";
 
 const REAL_MAIN = JSON.parse(
   readFileSync(join(process.cwd(), "tests/fixtures/bilibili/bv1q9he6seyx-reply-main.json"), "utf8")
@@ -81,7 +81,8 @@ describe("fetchHotCommentsJson：楼中楼续篇补抓", () => {
       uname: "硅谷101",
       like: 520,
       message: "00:00 开场\n05:12 正题\n10:00 深入",
-      subMessages: ["25:00 核心原则\n30:00 尾声"]
+      subMessages: ["25:00 核心原则\n30:00 尾声"],
+      pinned: true
     });
   });
 
@@ -131,7 +132,8 @@ describe("fetchHotCommentsJson：楼中楼续篇补抓", () => {
     expect(comments[0]).toEqual({
       uname: "硅谷101",
       like: 520,
-      message: "00:00 开场\n05:12 正题\n10:00 深入"
+      message: "00:00 开场\n05:12 正题\n10:00 深入",
+      pinned: true
     });
     expect(comments).toHaveLength(2);
   });
@@ -244,5 +246,32 @@ describe("fetchHotCommentsJson：拉不到必须出声，不静默折成空评�
     ]);
 
     await expect(fetchHotCommentsJson(transport, 123, 20)).resolves.toEqual([]);
+  });
+
+  it("fetchHotCommentsResultJson 返回显式三态（present / empty / fetch_failed）", async () => {
+    const presentTransport = fakeTransport([
+      [mainMatch, mainPayload()],
+      [subMatch, subReplyPayload()]
+    ]);
+    const present = await fetchHotCommentsResultJson(presentTransport, 123, 20);
+    expect(present.status).toBe("present");
+    expect(present.error).toBeUndefined();
+    expect(present.comments[0]).toMatchObject({ uname: "硅谷101", pinned: true });
+
+    const emptyTransport = fakeTransport([
+      [mainMatch, { code: 0, data: { replies: [], top: null, top_replies: [], upper: { mid: 1 } } }]
+    ]);
+    const empty = await fetchHotCommentsResultJson(emptyTransport, 123, 20);
+    expect(empty).toEqual({ comments: [], status: "empty" });
+
+    const failedTransport = fakeTransport([[mainMatch, { code: -352, message: "-352" }]]);
+    const failed = await fetchHotCommentsResultJson(failedTransport, 123, 20);
+    expect(failed.status).toBe("fetch_failed");
+    expect(failed.comments).toEqual([]);
+    expect(failed.error).toContain("-352");
+
+    const missingAid = await fetchHotCommentsResultJson(emptyTransport, 0, 20);
+    expect(missingAid.status).toBe("fetch_failed");
+    expect(missingAid.error).toContain("aid");
   });
 });

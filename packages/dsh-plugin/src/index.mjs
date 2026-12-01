@@ -12,7 +12,11 @@ import {
   MAX_CLI_FRAMES,
   MAX_MCP_FRAMES
 } from "../../../agent-bridge/constants.mjs";
-import { extractFramePayload, formatMcpSubtitlePayload } from "../../../agent-bridge/formatting.mjs";
+import {
+  extractFramePayload,
+  formatBridgeCommentsPayload,
+  formatMcpSubtitlePayload
+} from "../../../agent-bridge/formatting.mjs";
 import {
   assertAllowedKeys,
   buildDshToolSpecs,
@@ -262,7 +266,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         Object.keys(options).length > 0 ? options : undefined,
         exec?.signal
       );
-      return formatMcpSubtitlePayload(result, options);
+      return formatBridgeCommentsPayload(formatMcpSubtitlePayload(result, options));
     })
   });
 
@@ -285,11 +289,12 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       const args = assertArgsObject(rawArgs, "biliscript_comments");
       assertAllowedKeys(args, new Set(["video", "tabId"]), "biliscript_comments");
       const options = parseTargetAndRangeArgs(args, { allowRange: false });
-      return bridge.execute(
+      const result = await bridge.execute(
         "comments",
         Object.keys(options).length > 0 ? options : undefined,
         exec?.signal
       );
+      return formatBridgeCommentsPayload(result);
     })
   });
 

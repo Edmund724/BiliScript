@@ -6,7 +6,8 @@ import { resolveChapterSource } from "../../extension/shared/chapter-outline.js"
 import { refreshHotComments } from "../../extension/subtitle/core.js";
 import {
   clearYoutubeGatewayCacheForTests,
-  fetchYoutubeHotComments
+  fetchYoutubeHotComments,
+  fetchYoutubeHotCommentsResult
 } from "../../extension/youtube/gateway.js";
 import {
   fetchYoutubeHotCommentsFromNext,
@@ -325,7 +326,31 @@ describe("YouTube 热门评论解析与抓取", () => {
 
     expect(biliSpy).not.toHaveBeenCalled();
     expect(state.clip.hotComments).toHaveLength(2);
+    expect(state.clip.hotCommentsStatus).toBe("present");
     expect(state.clip.hotComments[0].uname).toBe("@creator");
     expect(state.clip.hotCommentsNotice).toBe("");
+  });
+
+  it("fetchYoutubeHotCommentsResult 返回显式三态（present / empty / fetch_failed）", async () => {
+    setYoutubeMainWorldReaderForTests(async () => makeSnapshot());
+    setYoutubeSameOriginFetchForTests(async () => makeJsonResponse(MODERN_NEXT_PAYLOAD));
+    const present = await fetchYoutubeHotCommentsResult(20, { videoId: "dQw4w9WgXcQ" });
+    expect(present.status).toBe("present");
+    expect(present.comments).toHaveLength(2);
+
+    clearYoutubeGatewayCacheForTests();
+    setYoutubeMainWorldReaderForTests(async () =>
+      makeSnapshot({ commentsContinuation: "", commentsDisabled: true })
+    );
+    const empty = await fetchYoutubeHotCommentsResult(20, { videoId: "dQw4w9WgXcQ" });
+    expect(empty).toEqual({ comments: [], status: "empty" });
+
+    clearYoutubeGatewayCacheForTests();
+    setYoutubeMainWorldReaderForTests(async () => makeSnapshot());
+    setYoutubeSameOriginFetchForTests(async () => makeJsonResponse({}, 429));
+    const failed = await fetchYoutubeHotCommentsResult(20, { videoId: "dQw4w9WgXcQ" });
+    expect(failed.status).toBe("fetch_failed");
+    expect(failed.comments).toEqual([]);
+    expect(failed.error).toContain("HTTP 429");
   });
 });
