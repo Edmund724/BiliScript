@@ -8,33 +8,21 @@ import {
   ASR_STREAM_CHUNK_ACTION,
   ASR_STREAM_END_ACTION,
   ASR_STREAM_ERROR_ACTION,
-  ASR_MSG_PROGRESS,
-  ASR_MSG_CHUNK_RESULT,
-  ASR_MSG_DONE,
-  ASR_MSG_ERROR,
-  ASR_MSG_STREAM_READY,
-  ASR_MSG_STREAM_ACK,
   ASR_TASK_PREPARE,
   ASR_TASK_CLEANUP,
   ASR_PROBE_ACTION,
   ASR_MSG_PROBE_RESULT,
   ASR_PROBE_TIMEOUT_MS,
-  isAsrFailureKind,
-  parseAsrChunkResult,
-  readAsrFailureSummary,
-  projectAsrFailureSummary
+  isAsrFailureKind
 } from "./protocol.js";
+import { ASR_ABORTED_MESSAGE, runAsrPortSession } from "./port-session.js";
+import type { AsrChunkRecord, AsrPortSessionResult, AsrPortSessionSink } from "./port-session.js";
 import type { AsrFailureKind } from "./failure-kind.js";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
-import type {
-  AsrChunkResult,
-  AsrTriggerMode,
-  AsrPortMessage,
-  AsrProbeResultMessage,
-  AsrFailureFields
-} from "./protocol.js";
+import type { AsrTriggerMode, AsrProbeResultMessage } from "./protocol.js";
 
 export type { AsrChunkResult } from "./protocol.js";
+export type { AsrChunkRecord } from "./port-session.js";
 
 export type AsrProbeResult = { ok: true } | { ok: false; error: string };
 
@@ -45,14 +33,6 @@ export type PushedAudioSegment =
 export type AudioStreamSource = (ctx: {
   signal: AbortSignal;
 }) => AsyncIterable<PushedAudioSegment>;
-
-export interface AsrChunkRecord {
-  index: number;
-  startSec: number;
-  durationSec: number;
-  overlapLeadSec?: number;
-  result: AsrChunkResult | null;
-}
 
 interface OffscreenChunkHostBaseArgs {
   trigger?: AsrTriggerMode;
@@ -79,12 +59,7 @@ export type OffscreenChunkHostArgs =
   | OffscreenChunkHostUrlArgs
   | OffscreenChunkHostStreamArgs;
 
-export interface OffscreenChunkHostResult extends AsrFailureFields {
-  results: AsrChunkRecord[];
-  totalChunks: number;
-  skippedSegments: number;
-  failedChunks: number;
-}
+export type OffscreenChunkHostResult = AsrPortSessionResult;
 
 export type OffscreenChunkHost = (args: OffscreenChunkHostArgs) => Promise<OffscreenChunkHostResult>;
 
@@ -98,48 +73,6 @@ const MAX_STREAM_INFLIGHT_CHUNKS = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
-  if (!isRecord(raw) || typeof raw.type !== "string") return null;
-  switch (raw.type) {
-    case ASR_MSG_STREAM_READY:
-      return { type: ASR_MSG_STREAM_READY };
-    case ASR_MSG_STREAM_ACK:
-      return { type: ASR_MSG_STREAM_ACK, seq: Number(raw.seq) || 0 };
-    case ASR_MSG_PROGRESS:
-      return { type: ASR_MSG_PROGRESS, text: String(raw.text || "") };
-    case ASR_MSG_CHUNK_RESULT: {
-      const hasOverlap =
-        raw.overlapLeadSec !== undefined && Number.isFinite(Number(raw.overlapLeadSec));
-      return {
-        type: ASR_MSG_CHUNK_RESULT,
-        index: Number(raw.index) || 0,
-        startSec: Number(raw.startSec) || 0,
-        durationSec: Number(raw.durationSec) || 0,
-        ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(raw.overlapLeadSec)) } : {}),
-        result: parseAsrChunkResult(raw.result)
-      };
-    }
-    case ASR_MSG_DONE:
-      return {
-        type: ASR_MSG_DONE,
-        totalChunks: Number(raw.totalChunks) || 0,
-        skippedSegments: Number(raw.skippedSegments) || 0,
-        failedChunks: Number(raw.failedChunks) || 0,
-        ...projectAsrFailureSummary(readAsrFailureSummary(raw))
-      };
-    case ASR_MSG_ERROR:
-      return {
-        type: ASR_MSG_ERROR,
-        error: typeof raw.error === "string" && raw.error ? raw.error : "音频转写失败",
-        ...(typeof raw.code === "string" && raw.code ? { code: raw.code } : {}),
-        ...(typeof raw.reason === "string" && raw.reason ? { reason: raw.reason } : {}),
-        ...(isAsrFailureKind(raw.kind) ? { kind: raw.kind } : {})
-      };
-    default:
-      return null;
-  }
 }
 
 function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null {
@@ -156,6 +89,86 @@ function parseAsrProbeResultMessage(raw: unknown): AsrProbeResultMessage | null 
     ...(typeof raw.error === "string" ? { error: raw.error } : {}),
     ...(isAsrFailureKind(raw.kind) ? { kind: raw.kind } : {}),
     ...(raw.status !== undefined && Number.isFinite(status) ? { status } : {})
+  };
+}
+
+function createStreamPusher(streamSource: AudioStreamSource) {
+  const abortController = new AbortController();
+  let sentSeq = 0;
+  let ackedSeq = 0;
+  let ackWaiter: (() => void) | null = null;
+  let started = false;
+
+  const wakeAck = (): void => {
+    const fn = ackWaiter;
+    ackWaiter = null;
+    fn?.();
+  };
+
+  return {
+    onAck(seq: number): void {
+      if (seq > ackedSeq) {
+        ackedSeq = seq;
+      }
+      wakeAck();
+    },
+    abort(): void {
+      abortController.abort();
+      wakeAck();
+    },
+    start(port: chrome.runtime.Port, sink: AsrPortSessionSink): void {
+      if (started || sink.isSettled()) return;
+      started = true;
+      void (async () => {
+        try {
+          const iterable = streamSource({ signal: abortController.signal });
+          for await (const seg of iterable) {
+            if (sink.isSettled() || abortController.signal.aborted) {
+              return;
+            }
+            if (seg.kind === "init") {
+              port.postMessage({
+                action: ASR_STREAM_INIT_ACTION,
+                dataBase64: bytesToBase64(seg.bytes)
+              });
+              continue;
+            }
+            while (!sink.isSettled() && sentSeq - ackedSeq >= MAX_STREAM_INFLIGHT_CHUNKS) {
+              await new Promise<void>((r) => {
+                ackWaiter = r;
+              });
+            }
+            if (sink.isSettled() || abortController.signal.aborted) {
+              return;
+            }
+            sentSeq += 1;
+            port.postMessage({
+              action: ASR_STREAM_CHUNK_ACTION,
+              seq: sentSeq,
+              dataBase64: bytesToBase64(seg.bytes)
+            });
+          }
+          if (!sink.isSettled() && !abortController.signal.aborted) {
+            port.postMessage({ action: ASR_STREAM_END_ACTION });
+          }
+        } catch (error) {
+          if (sink.isSettled() || abortController.signal.aborted) {
+            return;
+          }
+          const rawKind = isRecord(error) ? error.kind : undefined;
+          const errKind: AsrFailureKind | undefined = isAsrFailureKind(rawKind) ? rawKind : undefined;
+          try {
+            port.postMessage({
+              action: ASR_STREAM_ERROR_ACTION,
+              error: getErrorMessage(error),
+              ...(errKind ? { kind: errKind } : {})
+            });
+          } catch {
+            sink.fail(error instanceof Error ? error : new Error(getErrorMessage(error)));
+          }
+        }
+      })();
+    }
   };
 }
 
@@ -176,226 +189,82 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
   ): Promise<OffscreenChunkHostResult> {
     const { trigger, onProgress, onChunkResult, signal } = args;
     if (signal?.aborted) {
-      throw new Error("ASR 任务已中止");
+      throw new Error(ASR_ABORTED_MESSAGE);
     }
     const prepared = args.sourceMode === "stream" ? await prepareStream() : await prepare();
     if (!prepared?.ok) {
       throw new Error(prepared?.error || "音频解码服务启动失败");
     }
     const sessionRuleId = args.sourceMode === "stream" ? 0 : Number(prepared.ruleId) || 0;
+    let cleanedUp = false;
+    const cleanup = (): void => {
+      if (cleanedUp || sessionRuleId <= 0) return;
+      cleanedUp = true;
+      cleanupTask(sessionRuleId).catch(() => {});
+    };
 
-    return new Promise((resolve, reject) => {
-      const results: AsrChunkRecord[] = [];
-      let done = false;
-      let totalChunks = 0;
-      let skippedSegments = 0;
-      let failedChunks = 0;
-      const activeSource =
-        args.sourceMode === "stream"
-          ? {
-              sourceMode: "stream" as const,
-              streamSource: args.streamSource,
-              abortController: new AbortController()
-            }
-          : {
-              sourceMode: "url" as const,
-              audioUrl: args.audioUrl,
-              backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : []
-            };
-      let sentSeq = 0;
-      let ackedSeq = 0;
-      let ackWaiter: (() => void) | null = null;
-      let streamStarted = false;
+    const streamPusher = args.sourceMode === "stream" ? createStreamPusher(args.streamSource) : null;
+    let onStreamReady: (() => void) | undefined;
 
-      const wakeAck = (): void => {
-        const fn = ackWaiter;
-        ackWaiter = null;
-        fn?.();
-      };
-
-      const cleanup = (): void => {
-        if (sessionRuleId > 0) {
-          cleanupTask(sessionRuleId).catch(() => {});
-        }
-      };
-      const finish = <V>(callback: (value: V) => void, value: V): void => {
-        if (done) return;
-        done = true;
-        if (activeSource.sourceMode === "stream") {
-          activeSource.abortController.abort();
-        }
-        wakeAck();
-        try {
-          port.disconnect();
-        } catch {
-        }
-        cleanup();
-        callback(value);
-      };
-
-      if (signal) {
-        signal.addEventListener("abort", () => {
-          finish(reject, new Error("ASR 任务已中止"));
-        }, { once: true });
-      }
-
-      const startStreamProducer = (): void => {
-        if (activeSource.sourceMode !== "stream" || streamStarted || done) return;
-        streamStarted = true;
-        const { streamSource, abortController } = activeSource;
-        void (async () => {
-          try {
-            const iterable = streamSource({ signal: abortController.signal });
-            for await (const seg of iterable) {
-              if (done || abortController.signal.aborted) {
-                return;
+    try {
+      return await runAsrPortSession(
+        {
+          ...(onProgress !== undefined ? { onProgress } : {}),
+          ...(onChunkResult !== undefined ? { onChunkResult } : {}),
+          ...(signal !== undefined ? { signal } : {}),
+          ...(streamPusher
+            ? {
+                onStreamReady: () => onStreamReady?.(),
+                onStreamAck: (seq) => streamPusher.onAck(seq)
               }
-              if (seg.kind === "init") {
-                port.postMessage({
-                  action: ASR_STREAM_INIT_ACTION,
-                  dataBase64: bytesToBase64(seg.bytes)
-                });
-                continue;
-              }
-              while (!done && sentSeq - ackedSeq >= MAX_STREAM_INFLIGHT_CHUNKS) {
-                await new Promise<void>((r) => {
-                  ackWaiter = r;
-                });
-              }
-              if (done || abortController.signal.aborted) {
-                return;
-              }
-              sentSeq += 1;
-              port.postMessage({
-                action: ASR_STREAM_CHUNK_ACTION,
-                seq: sentSeq,
-                dataBase64: bytesToBase64(seg.bytes)
-              });
-            }
-            if (!done && !abortController.signal.aborted) {
-              port.postMessage({ action: ASR_STREAM_END_ACTION });
-            }
-          } catch (error) {
-            if (done || abortController.signal.aborted) {
-              return;
-            }
-            const rawKind = isRecord(error) ? error.kind : undefined;
-            const errKind: AsrFailureKind | undefined = isAsrFailureKind(rawKind) ? rawKind : undefined;
-            try {
-              port.postMessage({
-                action: ASR_STREAM_ERROR_ACTION,
-                error: getErrorMessage(error),
-                ...(errKind ? { kind: errKind } : {})
-              });
-            } catch {
-              finish(reject, error instanceof Error ? error : new Error(getErrorMessage(error)));
-            }
+            : {})
+        },
+        (sink) => {
+          const port = chrome.runtime.connect({ name: ASR_DECODE_PORT_NAME });
+          if (streamPusher) {
+            onStreamReady = () => streamPusher.start(port, sink);
           }
-        })();
-      };
 
-      const port = chrome.runtime.connect({ name: ASR_DECODE_PORT_NAME });
-      port.onMessage.addListener((rawMsg: unknown) => {
-        if (done) return;
-        const msg = parseAsrPortMessage(rawMsg);
-        if (!msg) return;
-        switch (msg.type) {
-          case ASR_MSG_STREAM_READY:
-            startStreamProducer();
-            break;
-          case ASR_MSG_STREAM_ACK:
-            if (msg.seq > ackedSeq) {
-              ackedSeq = msg.seq;
-            }
-            wakeAck();
-            break;
-          case ASR_MSG_PROGRESS:
-            try {
-              onProgress?.(msg.text);
-            } catch {
-            }
-            break;
-          case ASR_MSG_CHUNK_RESULT: {
-            const record: AsrChunkRecord = {
-              index: msg.index,
-              startSec: msg.startSec,
-              durationSec: msg.durationSec,
-              ...(msg.overlapLeadSec !== undefined ? { overlapLeadSec: msg.overlapLeadSec } : {}),
-              result: msg.result
-            };
-            results.push(record);
-            try {
-              onChunkResult?.(record);
-            } catch {
-            }
-            break;
-          }
-          case ASR_MSG_DONE:
-            totalChunks = msg.totalChunks || results.length;
-            skippedSegments = msg.skippedSegments;
-            failedChunks = msg.failedChunks;
-            results.sort((a, b) => a.index - b.index);
-            finish(resolve, {
-              results,
-              totalChunks,
-              skippedSegments,
-              failedChunks,
-              ...projectAsrFailureSummary(readAsrFailureSummary(msg))
+          port.onMessage.addListener((rawMsg: unknown) => {
+            sink.handleMessage(rawMsg);
+          });
+          port.onDisconnect.addListener(() => {
+            consumeRuntimeLastError();
+            sink.fail(new Error("音频解码中断：后台连接已断开"));
+          });
+
+          if (args.sourceMode === "stream") {
+            port.postMessage({
+              action: ASR_DECODE_ACTION,
+              task: {
+                sourceMode: "stream",
+                ...(trigger ? { trigger } : {})
+              }
             });
-            break;
-          case ASR_MSG_ERROR: {
-            const error: Error & { code?: string; reason?: string; kind?: AsrFailureKind } = new Error(msg.error);
-            if (msg.code) {
-              error.code = msg.code;
-            }
-            if (msg.reason) {
-              error.reason = msg.reason;
-            }
-            if (msg.kind) {
-              error.kind = msg.kind;
-            }
-            finish(reject, error);
-            break;
+          } else {
+            port.postMessage({
+              action: ASR_DECODE_ACTION,
+              task: {
+                audioUrl: String(args.audioUrl || "").trim(),
+                backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : [],
+                ...(trigger ? { trigger } : {})
+              }
+            });
           }
-          default: {
-            const _exhaustive: never = msg;
-            void _exhaustive;
-          }
-        }
-      });
-      port.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
-        if (!done) {
-          finish(reject, new Error("音频解码中断：后台连接已断开"));
-        }
-      });
 
-      switch (activeSource.sourceMode) {
-        case "stream":
-          port.postMessage({
-            action: ASR_DECODE_ACTION,
-            task: {
-              sourceMode: "stream",
-              ...(trigger ? { trigger } : {})
+          return () => {
+            streamPusher?.abort();
+            try {
+              port.disconnect();
+            } catch {
             }
-          });
-          break;
-        case "url":
-          port.postMessage({
-            action: ASR_DECODE_ACTION,
-            task: {
-              audioUrl: String(activeSource.audioUrl || "").trim(),
-              backupUrls: activeSource.backupUrls,
-              ...(trigger ? { trigger } : {})
-            }
-          });
-          break;
-        default: {
-          const _exhaustive: never = activeSource;
-          void _exhaustive;
+            cleanup();
+          };
         }
-      }
-    });
+      );
+    } finally {
+      cleanup();
+    }
   };
 }
 

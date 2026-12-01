@@ -207,6 +207,50 @@ export type AsrPortMessage =
   | AsrDoneMessage
   | AsrErrorMessage;
 
+export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
+  if (!isPlainObject(raw) || typeof raw.type !== "string") {
+    return null;
+  }
+  switch (raw.type) {
+    case ASR_MSG_STREAM_READY:
+      return { type: ASR_MSG_STREAM_READY };
+    case ASR_MSG_STREAM_ACK:
+      return { type: ASR_MSG_STREAM_ACK, seq: Number(raw.seq) || 0 };
+    case ASR_MSG_PROGRESS:
+      return { type: ASR_MSG_PROGRESS, text: String(raw.text || "") };
+    case ASR_MSG_CHUNK_RESULT: {
+      const hasOverlap =
+        raw.overlapLeadSec !== undefined && Number.isFinite(Number(raw.overlapLeadSec));
+      return {
+        type: ASR_MSG_CHUNK_RESULT,
+        index: Number(raw.index) || 0,
+        startSec: Number(raw.startSec) || 0,
+        durationSec: Number(raw.durationSec) || 0,
+        ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(raw.overlapLeadSec)) } : {}),
+        result: parseAsrChunkResult(raw.result)
+      };
+    }
+    case ASR_MSG_DONE:
+      return {
+        type: ASR_MSG_DONE,
+        totalChunks: Number(raw.totalChunks) || 0,
+        skippedSegments: Number(raw.skippedSegments) || 0,
+        failedChunks: Number(raw.failedChunks) || 0,
+        ...projectAsrFailureSummary(readAsrFailureSummary(raw))
+      };
+    case ASR_MSG_ERROR:
+      return {
+        type: ASR_MSG_ERROR,
+        error: typeof raw.error === "string" && raw.error ? raw.error : "音频转写失败",
+        ...(typeof raw.code === "string" && raw.code ? { code: raw.code } : {}),
+        ...(typeof raw.reason === "string" && raw.reason ? { reason: raw.reason } : {}),
+        ...(isAsrFailureKind(raw.kind) ? { kind: raw.kind } : {})
+      };
+    default:
+      return null;
+  }
+}
+
 export const ASR_PROBE_ACTION = "asr-probe" as const;
 
 export const ASR_MSG_PROBE_RESULT = "probe-result" as const;

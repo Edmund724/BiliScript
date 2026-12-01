@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { projectAsrFailureSummary, readAsrFailureSummary } from "../../extension/asr/protocol.js";
+import {
+  parseAsrPortMessage,
+  projectAsrFailureSummary,
+  readAsrFailureSummary
+} from "../../extension/asr/protocol.js";
 
 describe("readAsrFailureSummary：类别是唯一存在判据", () => {
   it("类别缺失 / 非字符串 / 空串 → 整条摘要缺席", () => {
@@ -141,5 +145,80 @@ describe("对拍：offscreen 侧与页面侧产出同一 wire 形状", () => {
     expect("failedKind" in page).toBe(false);
     expect("failedStatus" in page).toBe(false);
     expect("failedDetail" in page).toBe(false);
+  });
+});
+
+describe("parseAsrPortMessage：跨通道 wire 消息解析单源", () => {
+  it("非法原文或未知消息类型 → null", () => {
+    expect(parseAsrPortMessage(null)).toBeNull();
+    expect(parseAsrPortMessage("done")).toBeNull();
+    expect(parseAsrPortMessage({})).toBeNull();
+    expect(parseAsrPortMessage({ type: "unknown-msg" })).toBeNull();
+  });
+
+  it("流控与进度消息按协议规范化字段类型", () => {
+    expect(parseAsrPortMessage({ type: "stream-ready" })).toEqual({ type: "stream-ready" });
+    expect(parseAsrPortMessage({ type: "stream-ack", seq: "3" })).toEqual({ type: "stream-ack", seq: 3 });
+    expect(parseAsrPortMessage({ type: "progress", text: "识别中" })).toEqual({
+      type: "progress",
+      text: "识别中"
+    });
+  });
+
+  it("chunk-result：overlapLeadSec 缺席时不写键，负数钳位到 0", () => {
+    const plain = parseAsrPortMessage({
+      type: "chunk-result",
+      index: 0,
+      startSec: 0,
+      durationSec: 60,
+      result: { text: "第一片" }
+    });
+    expect(plain).toEqual({
+      type: "chunk-result",
+      index: 0,
+      startSec: 0,
+      durationSec: 60,
+      result: { text: "第一片" }
+    });
+    expect("overlapLeadSec" in (plain as object)).toBe(false);
+
+    expect(
+      parseAsrPortMessage({
+        type: "chunk-result",
+        index: 1,
+        startSec: 58.5,
+        durationSec: 60,
+        overlapLeadSec: -2,
+        result: { text: "第二片" }
+      })
+    ).toMatchObject({ overlapLeadSec: 0 });
+  });
+
+  it("done 与 error：保留有效失败字段，缺席或未知 kind 不泄漏多余键", () => {
+    expect(
+      parseAsrPortMessage({
+        type: "done",
+        totalChunks: 2,
+        skippedSegments: 1,
+        failedChunks: 1,
+        failedKind: "asr-quota",
+        failedStatus: 402,
+        failedDetail: "余额不足"
+      })
+    ).toEqual({
+      type: "done",
+      totalChunks: 2,
+      skippedSegments: 1,
+      failedChunks: 1,
+      failedKind: "asr-quota",
+      failedStatus: 402,
+      failedDetail: "余额不足"
+    });
+
+    const fallbackErr = parseAsrPortMessage({ type: "error", error: "", kind: "invalid-kind" });
+    expect(fallbackErr).toEqual({ type: "error", error: "音频转写失败" });
+    expect("code" in (fallbackErr as object)).toBe(false);
+    expect("reason" in (fallbackErr as object)).toBe(false);
+    expect("kind" in (fallbackErr as object)).toBe(false);
   });
 });
