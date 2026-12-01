@@ -38,9 +38,11 @@ export function isDomExceptionNamed(error: unknown, names: readonly string[]): b
       typeof window.DOMException === "function" &&
       error instanceof window.DOMException) ||
     (typeof activeWin?.DOMException === "function" && error instanceof activeWin.DOMException) ||
-    (error as { constructor?: { name?: unknown } }).constructor?.name === "DOMException" ||
+    ("constructor" in error &&
+      typeof error.constructor === "function" &&
+      error.constructor.name === "DOMException") ||
     isDomTag;
-  return isDomException && names.includes((error as DOMException).name);
+  return isDomException && "name" in error && typeof error.name === "string" && names.includes(error.name);
 }
 
 export function trySetPointerCapture(target: Element, pointerId: number | undefined): void {

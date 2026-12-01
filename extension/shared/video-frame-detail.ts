@@ -95,14 +95,15 @@ export function isVideoFrameResolution(value: unknown): value is VideoFrameResol
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
-  const record = value as Record<string, unknown>;
   return (
-    typeof record.width === "number" &&
-    Number.isFinite(record.width) &&
-    record.width > 0 &&
-    typeof record.height === "number" &&
-    Number.isFinite(record.height) &&
-    record.height > 0
+    "width" in value &&
+    typeof value.width === "number" &&
+    Number.isFinite(value.width) &&
+    value.width > 0 &&
+    "height" in value &&
+    typeof value.height === "number" &&
+    Number.isFinite(value.height) &&
+    value.height > 0
   );
 }
 

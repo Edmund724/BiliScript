@@ -113,7 +113,7 @@ export function normalizeVideoTags(raw: unknown, maxTags = MAX_VIDEO_TAGS): stri
       typeof item === "string"
         ? item
         : item && typeof item === "object" && "tag_name" in item
-          ? (item as { tag_name?: unknown }).tag_name
+          ? item.tag_name
           : "";
     if (typeof rawName !== "string") {
       continue;

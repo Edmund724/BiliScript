@@ -27,7 +27,8 @@ export function isNode(value: unknown): value is Node {
   return (
     typeof value === "object" &&
     value !== null &&
-    typeof (value as Node).nodeType === "number"
+    "nodeType" in value &&
+    typeof value.nodeType === "number"
   );
 }
 
@@ -36,7 +37,7 @@ export function isElementNode(value: unknown): value is Element {
 }
 
 export function isHtmlElement(value: unknown): value is HTMLElement {
-  return isElementNode(value) && typeof (value as HTMLElement).style !== "undefined";
+  return isElementNode(value) && "style" in value && typeof value.style !== "undefined";
 }
 
 export function isTextNode(value: unknown): value is Text {
@@ -89,11 +90,13 @@ export function isBlobLike(value: unknown): value is Blob {
   if (typeof activeWin?.Blob === "function" && value instanceof activeWin.Blob) {
     return true;
   }
-  const candidate = value as Partial<Blob>;
   return (
-    typeof candidate.size === "number" &&
-    typeof candidate.type === "string" &&
-    typeof candidate.arrayBuffer === "function"
+    "size" in value &&
+    typeof value.size === "number" &&
+    "type" in value &&
+    typeof value.type === "string" &&
+    "arrayBuffer" in value &&
+    typeof value.arrayBuffer === "function"
   );
 }
 
@@ -209,18 +212,20 @@ export function writeActiveClipboardText(
   const primaryClipboard = primaryWin?.navigator?.clipboard;
   const fallbackClipboard =
     openerWin !== primaryWin ? openerWin?.navigator?.clipboard : undefined;
-  const hasFallback =
-    Boolean(fallbackClipboard) && typeof fallbackClipboard?.writeText === "function";
+  const validFallback =
+    fallbackClipboard && typeof fallbackClipboard.writeText === "function"
+      ? fallbackClipboard
+      : null;
 
   if (primaryClipboard && typeof primaryClipboard.writeText === "function") {
     try {
       const attempt = Promise.resolve(primaryClipboard.writeText(text));
-      if (!hasFallback) {
+      if (!validFallback) {
         return attempt;
       }
       return attempt.catch((primaryError) => {
         try {
-          return Promise.resolve(fallbackClipboard!.writeText(text)).catch(() => {
+          return Promise.resolve(validFallback.writeText(text)).catch(() => {
             throw primaryError;
           });
         } catch {
@@ -228,9 +233,9 @@ export function writeActiveClipboardText(
         }
       });
     } catch (error) {
-      if (hasFallback) {
+      if (validFallback) {
         try {
-          return Promise.resolve(fallbackClipboard!.writeText(text));
+          return Promise.resolve(validFallback.writeText(text));
         } catch {
           return Promise.reject(error);
         }
@@ -238,9 +243,9 @@ export function writeActiveClipboardText(
       return Promise.reject(error);
     }
   }
-  if (hasFallback) {
+  if (validFallback) {
     try {
-      return Promise.resolve(fallbackClipboard!.writeText(text));
+      return Promise.resolve(validFallback.writeText(text));
     } catch (error) {
       return Promise.reject(error);
     }
@@ -392,6 +397,7 @@ export function scheduleMigratingFrame(
         rafId = null;
       }
       if (rafId !== null) {
+        const activeRafId = rafId;
         if (!settled && token === attemptId) {
           let cancelledAttempt = false;
           cancelCurrent = () => {
@@ -401,13 +407,13 @@ export function scheduleMigratingFrame(
             cancelledAttempt = true;
             try {
               if (typeof targetWin.cancelAnimationFrame === "function") {
-                targetWin.cancelAnimationFrame(rafId!);
+                targetWin.cancelAnimationFrame(activeRafId);
                 return;
               }
             } catch {
             }
             try {
-              cancelAnimationFrame(rafId!);
+              cancelAnimationFrame(activeRafId);
             } catch {
             }
           };
@@ -416,18 +422,17 @@ export function scheduleMigratingFrame(
       }
     }
 
-    let timerId: ReturnType<typeof setTimeout> | number;
-    let usedWinTimer = false;
+    let winTimerId: number | null = null;
+    let globalTimerId: ReturnType<typeof setTimeout> | null = null;
     const runFallback = () => onFire(currentTimestamp());
     try {
       if (isLiveWindow(targetWin) && typeof targetWin.setTimeout === "function") {
-        timerId = targetWin.setTimeout(runFallback, fallbackMs);
-        usedWinTimer = true;
+        winTimerId = targetWin.setTimeout(runFallback, fallbackMs);
       } else {
-        timerId = setTimeout(runFallback, fallbackMs);
+        globalTimerId = setTimeout(runFallback, fallbackMs);
       }
     } catch {
-      timerId = setTimeout(runFallback, fallbackMs);
+      globalTimerId = setTimeout(runFallback, fallbackMs);
     }
 
     if (!settled && token === attemptId) {
@@ -437,15 +442,19 @@ export function scheduleMigratingFrame(
           return;
         }
         cancelledAttempt = true;
-        if (usedWinTimer && targetWin) {
+        if (winTimerId !== null && targetWin) {
           try {
-            targetWin.clearTimeout(timerId as number);
+            targetWin.clearTimeout(winTimerId);
             return;
           } catch {
           }
         }
         try {
-          clearTimeout(timerId);
+          if (globalTimerId !== null) {
+            clearTimeout(globalTimerId);
+          } else if (winTimerId !== null) {
+            clearTimeout(winTimerId);
+          }
         } catch {
         }
       };

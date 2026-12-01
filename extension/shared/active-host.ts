@@ -20,14 +20,16 @@ interface ActiveHostSlot {
   modeSwitchHandler: DetachedModeSwitchHandler | null;
 }
 
+declare global {
+  var __BILISCRIPT_ACTIVE_HOST__: ActiveHostSlot | undefined;
+}
+
 function readActiveHostSlot(): ActiveHostSlot | undefined {
-  const host = globalThis as unknown as Record<string, ActiveHostSlot | undefined>;
-  return host[ACTIVE_HOST_SLOT_KEY];
+  return globalThis[ACTIVE_HOST_SLOT_KEY];
 }
 
 function ensureActiveHostSlot(): ActiveHostSlot {
-  const host = globalThis as unknown as Record<string, ActiveHostSlot | undefined>;
-  return (host[ACTIVE_HOST_SLOT_KEY] ??= {
+  return (globalThis[ACTIVE_HOST_SLOT_KEY] ??= {
     doc: null,
     win: null,
     seq: 0,

@@ -6,6 +6,7 @@ declare namespace chrome {
 
     interface Manifest {
       version: string;
+      host_permissions?: string[];
     }
 
     interface MessageSender {

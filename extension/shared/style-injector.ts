@@ -48,9 +48,12 @@ interface StyleInjectorSlots {
 const STYLE_SLOT_KEY = "__BILISCRIPT_STYLE_INJECTOR__";
 const STYLE_IPC_TIMEOUT_MS = 4000;
 
+declare global {
+  var __BILISCRIPT_STYLE_INJECTOR__: StyleInjectorSlots | undefined;
+}
+
 function styleSlots(): StyleInjectorSlots {
-  const host = globalThis as unknown as Record<string, StyleInjectorSlots | undefined>;
-  return (host[STYLE_SLOT_KEY] ??= {
+  return (globalThis[STYLE_SLOT_KEY] ??= {
     mounted: new Set(),
     localMounted: new Set(),
     inflight: new Map(),

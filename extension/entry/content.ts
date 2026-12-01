@@ -166,9 +166,9 @@ function init(): void {
           "enablePlayerLiveQuickAction"
         ]);
         quickActionStartupDecided = true;
-        const raw = (data as { enablePlayerAiQuickAction?: unknown })?.enablePlayerAiQuickAction;
+        const raw = data?.enablePlayerAiQuickAction;
         const enabled = raw === undefined ? DEFAULT_SETTINGS.enablePlayerAiQuickAction : Boolean(raw);
-        const rawLive = (data as { enablePlayerLiveQuickAction?: unknown })?.enablePlayerLiveQuickAction;
+        const rawLive = data?.enablePlayerLiveQuickAction;
         const liveEnabled =
           rawLive === undefined ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction : Boolean(rawLive);
         state.patchSettings({

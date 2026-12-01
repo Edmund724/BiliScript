@@ -34,9 +34,9 @@ type LifecycleOpKind = "ensure" | "close";
 
 interface QueuedLifecycleOp {
   kind: LifecycleOpKind;
-  promise: Promise<unknown>;
-  run: () => Promise<unknown>;
-  resolve: (value: unknown) => void;
+  promise: Promise<boolean>;
+  run: () => Promise<boolean>;
+  resolve: (value: boolean) => void;
   reject: (reason: unknown) => void;
 }
 
@@ -264,19 +264,22 @@ async function performCloseOffscreenDocument(): Promise<void> {
 }
 
 function drainLifecycleQueue(): void {
-  if (activeLifecycleOp !== null || lifecycleQueue.length === 0) {
+  if (activeLifecycleOp !== null) {
     return;
   }
-  const next = lifecycleQueue.shift()!;
+  const next = lifecycleQueue.shift();
+  if (!next) {
+    return;
+  }
   if (queuedEnsureEntry === next) {
     queuedEnsureEntry = null;
   }
   activeLifecycleOp = next.kind;
   if (next.kind === "ensure") {
-    activeEnsurePromise = next.promise as Promise<boolean>;
+    activeEnsurePromise = next.promise;
   }
 
-  let taskPromise: Promise<unknown>;
+  let taskPromise: Promise<boolean>;
   try {
     taskPromise = Promise.resolve(next.run());
   } catch (error) {
@@ -299,16 +302,16 @@ function drainLifecycleQueue(): void {
   });
 }
 
-function startActiveLifecycleOp<T>(kind: LifecycleOpKind, run: () => Promise<T>): Promise<T> {
+function startActiveLifecycleOp(kind: LifecycleOpKind, run: () => Promise<boolean>): Promise<boolean> {
   activeLifecycleOp = kind;
-  let taskPromise: Promise<T>;
+  let taskPromise: Promise<boolean>;
   try {
     taskPromise = Promise.resolve(run());
   } catch (error) {
     taskPromise = Promise.reject(error);
   }
 
-  const tracked = new Promise<T>((resolve, reject) => {
+  const tracked = new Promise<boolean>((resolve, reject) => {
     void taskPromise.then(resolve, reject).finally(() => {
       activeLifecycleOp = null;
       if (activeEnsurePromise === tracked) {
@@ -319,24 +322,24 @@ function startActiveLifecycleOp<T>(kind: LifecycleOpKind, run: () => Promise<T>)
   });
 
   if (kind === "ensure") {
-    activeEnsurePromise = tracked as Promise<boolean>;
+    activeEnsurePromise = tracked;
   }
   return tracked;
 }
 
-function enqueueLifecycleOp<T>(kind: LifecycleOpKind, run: () => Promise<T>): QueuedLifecycleOp {
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res as (value: unknown) => void;
-    reject = rej;
+function enqueueLifecycleOp(kind: LifecycleOpKind, run: () => Promise<boolean>): QueuedLifecycleOp {
+  let resolveFn: ((value: boolean) => void) | null = null;
+  let rejectFn: ((reason: unknown) => void) | null = null;
+  const promise = new Promise<boolean>((res, rej) => {
+    resolveFn = res;
+    rejectFn = rej;
   });
   const entry: QueuedLifecycleOp = {
     kind,
     promise,
     run,
-    resolve,
-    reject
+    resolve: (value) => resolveFn?.(value),
+    reject: (reason) => rejectFn?.(reason)
   };
   lifecycleQueue.push(entry);
   return entry;
@@ -353,14 +356,14 @@ export function ensureOffscreenDocument(): Promise<boolean> {
     queuedEnsureEntry !== null &&
     lifecycleQueue[lifecycleQueue.length - 1] === queuedEnsureEntry
   ) {
-    return queuedEnsureEntry.promise as Promise<boolean>;
+    return queuedEnsureEntry.promise;
   }
   if (activeLifecycleOp === null) {
     return startActiveLifecycleOp("ensure", performEnsureOffscreenDocument);
   }
   const entry = enqueueLifecycleOp("ensure", performEnsureOffscreenDocument);
   queuedEnsureEntry = entry;
-  return entry.promise as Promise<boolean>;
+  return entry.promise;
 }
 
 export function tryCloseOffscreenDocument(): Promise<boolean> {
@@ -384,7 +387,7 @@ export function tryCloseOffscreenDocument(): Promise<boolean> {
     cancelInflightIframe(new Error("Offscreen iframe closed before load completed."));
   }
 
-  return entry.promise as Promise<boolean>;
+  return entry.promise;
 }
 
 export async function closeOffscreenDocument(): Promise<void> {

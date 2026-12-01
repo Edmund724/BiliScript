@@ -97,29 +97,39 @@ const FUNCTION_KEY_RE = /^F([1-9]|1[0-2])$/;
 
 const SHORTCUT_RECORDING_SLOT = "__BILISCRIPT_SHORTCUT_RECORDING__";
 
+declare global {
+  var __BILISCRIPT_SHORTCUT_RECORDING__: boolean | undefined;
+}
+
 export function isShortcutRecordingActive(): boolean {
-  return Boolean((globalThis as Record<string, unknown>)[SHORTCUT_RECORDING_SLOT]);
+  return Boolean(globalThis[SHORTCUT_RECORDING_SLOT]);
 }
 
 export function setShortcutRecordingActive(active: boolean): void {
-  (globalThis as Record<string, unknown>)[SHORTCUT_RECORDING_SLOT] = active;
+  globalThis[SHORTCUT_RECORDING_SLOT] = active;
 }
 
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-  const el = target as {
-    tagName?: unknown;
-    isContentEditable?: unknown;
-    getAttribute?: (name: string) => string | null;
-    closest?: (selector: string) => Element | null;
-  } | null;
-  if (!el || typeof el !== "object") return false;
-  const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
-  if (el.isContentEditable === true || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+  if (!target || typeof target !== "object") return false;
+  const tag = "tagName" in target && typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";
+  if (
+    ("isContentEditable" in target && target.isContentEditable === true) ||
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT"
+  ) {
     return true;
   }
-  const ce = el.getAttribute?.("contenteditable");
+  const ce =
+    "getAttribute" in target && typeof target.getAttribute === "function"
+      ? target.getAttribute("contenteditable")
+      : null;
   if (ce === "" || ce === "true" || ce === "plaintext-only") return true;
-  return Boolean(el.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"));
+  return Boolean(
+    "closest" in target &&
+      typeof target.closest === "function" &&
+      target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")
+  );
 }
 
 export interface ParsedShortcutCombo {

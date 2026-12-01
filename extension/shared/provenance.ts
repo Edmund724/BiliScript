@@ -113,12 +113,12 @@ export interface StaticProvenanceContextLike {
   hybridRetrievalMarkdown?: unknown;
 }
 
-const CANONICAL_SUBTITLE_SOURCES = new Set<EvidenceSubtitleSource>([
+const CANONICAL_SUBTITLE_SOURCES: ReadonlySet<string> = new Set<string>([
   "native_cc",
   "ai_subtitle",
   "offscreen_asr",
   "none"
-]);
+] satisfies readonly EvidenceSubtitleSource[]);
 
 const AI_LANGUAGE_LABEL_PATTERN =
   /(?:（\s*B\s*站\s*AI\s*）|（\s*YouTube\s*自动\s*）|[（(]\s*(?:auto[- ]?generated|自动生成|自動生成)\s*[）)]|\bAI\s*字幕)/i;
@@ -128,7 +128,7 @@ function normalizeLowerString(value: unknown): string {
 }
 
 export function isEvidenceSubtitleSource(value: unknown): value is EvidenceSubtitleSource {
-  return typeof value === "string" && CANONICAL_SUBTITLE_SOURCES.has(value as EvidenceSubtitleSource);
+  return typeof value === "string" && CANONICAL_SUBTITLE_SOURCES.has(value);
 }
 
 export function findSelectedSubtitleTrack<T extends { id?: string; subtitleUrl?: string }>(

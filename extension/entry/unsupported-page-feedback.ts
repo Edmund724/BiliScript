@@ -49,14 +49,18 @@ export async function showUnsupportedPageToast(tabId: number): Promise<void> {
   });
 }
 
+interface UnsupportedPageToastSlot {
+  el: HTMLElement;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+declare global {
+  var __BILISCRIPT_UNSUPPORTED_PAGE_TOAST__: UnsupportedPageToastSlot | undefined;
+}
+
 export function renderUnsupportedPageToast(message: string, durationMs: number): void {
-  interface ToastSlot {
-    el: HTMLElement;
-    timer: ReturnType<typeof setTimeout>;
-  }
   const TOAST_SLOT_KEY = "__BILISCRIPT_UNSUPPORTED_PAGE_TOAST__";
-  const host = globalThis as unknown as Record<string, ToastSlot | undefined>;
-  const previous = host[TOAST_SLOT_KEY];
+  const previous = globalThis[TOAST_SLOT_KEY];
   if (previous) {
     clearTimeout(previous.timer);
     if (previous.el.isConnected) {
@@ -88,7 +92,7 @@ export function renderUnsupportedPageToast(message: string, durationMs: number):
     "pointer-events:none"
   ].join(";");
   (document.body || document.documentElement).appendChild(el);
-  host[TOAST_SLOT_KEY] = {
+  globalThis[TOAST_SLOT_KEY] = {
     el,
     timer: setTimeout(() => el.remove(), durationMs)
   };

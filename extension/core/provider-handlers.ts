@@ -79,8 +79,9 @@ export function createProviderMessageHandlers<E>({
   }
 
   function get(message: unknown, _sender: unknown, sendResponse: (response: ProviderKeyResponse) => void): MessageReplyDecision {
-    const msg = message as ProviderHandlersMessage;
-    const providerId = String(msg.providerId || "").trim();
+    const rawProviderId =
+      message && typeof message === "object" && "providerId" in message ? message.providerId : undefined;
+    const providerId = String(rawProviderId || "").trim();
     if (!providerId) {
       sendResponse({ ok: false, error: "缺少 providerId" });
       return "answered";
@@ -97,19 +98,23 @@ export function createProviderMessageHandlers<E>({
   }
 
   function save(message: unknown, _sender: unknown, sendResponse: (response: ProviderProvidersResponse<E>) => void): void {
-    const msg = message as ProviderHandlersMessage;
+    const providers =
+      message && typeof message === "object" && "providers" in message && Array.isArray(message.providers)
+        ? message.providers
+        : [];
     withOkResponse(
-      (async () => ({ ok: true, providers: await saveProviders(msg.providers || []) }))(),
+      (async () => ({ ok: true, providers: await saveProviders(providers) }))(),
       sendResponse
     );
   }
 
   function remove(message: unknown, _sender: unknown, sendResponse: (response: ProviderProvidersResponse<E>) => void): void {
-    const msg = message as ProviderHandlersMessage;
+    const rawProviderId =
+      message && typeof message === "object" && "providerId" in message ? message.providerId : undefined;
     withOkResponse(
       (async () => ({
         ok: true,
-        providers: await deleteProvider(String(msg.providerId || ""))
+        providers: await deleteProvider(String(rawProviderId || ""))
       }))(),
       sendResponse
     );
@@ -186,8 +191,7 @@ export function createAsrRuntimeConfigHandler({
           asrAutoFallback: settings.asrAutoFallback === true
         };
       })(),
-      sendResponse,
-      (error) => (error as Error)?.message || String(error)
+      sendResponse
     );
   };
 }
@@ -221,7 +225,9 @@ export function createAiResolvedProviderHandler({
   ): void {
     withOkResponse(
       (async () => {
-        const requestedId = String((message as { providerId?: unknown })?.providerId || "").trim();
+        const rawRequestedId =
+          message && typeof message === "object" && "providerId" in message ? message.providerId : undefined;
+        const requestedId = String(rawRequestedId || "").trim();
         const providers = (await loadProviders()) || [];
         const enabled = providers.filter(
           (item) =>
@@ -262,8 +268,7 @@ export function createAiResolvedProviderHandler({
           ...(isFallback ? { isFallback: true } : {})
         };
       })(),
-      sendResponse,
-      (error) => (error as Error)?.message || String(error)
+      sendResponse
     );
   };
 }
@@ -320,8 +325,7 @@ export function createSubtitleTranslateProviderHandler({
           ...(isFallback ? { isFallback: true } : {})
         };
       })(),
-      sendResponse,
-      (error) => (error as Error)?.message || String(error)
+      sendResponse
     );
   };
 }
@@ -360,7 +364,7 @@ export function createSubtitleTranslateSiliconFlowKeyHandlers({
       _sender: unknown,
       sendResponse: (response: SubtitleTranslateSiliconFlowKeyResponse) => void
     ): void {
-      withOkResponse(readStatus(), sendResponse, (error) => (error as Error)?.message || String(error));
+      withOkResponse(readStatus(), sendResponse);
     },
     save(
       message: SubtitleTranslateSiliconFlowKeySaveMessage,
@@ -373,8 +377,7 @@ export function createSubtitleTranslateSiliconFlowKeyHandlers({
           await saveOwnKey(normalized);
           return readStatus();
         })(),
-        sendResponse,
-        (error) => (error as Error)?.message || String(error)
+        sendResponse
       );
     }
   };

@@ -38,18 +38,19 @@ export function parseDetachedWindowBounds(raw: unknown): DetachedWindowBounds | 
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
-  const candidate = raw as { width?: unknown; height?: unknown };
   if (
-    typeof candidate.width !== "number" ||
-    !Number.isFinite(candidate.width) ||
-    candidate.width <= 0 ||
-    typeof candidate.height !== "number" ||
-    !Number.isFinite(candidate.height) ||
-    candidate.height <= 0
+    !("width" in raw) ||
+    typeof raw.width !== "number" ||
+    !Number.isFinite(raw.width) ||
+    raw.width <= 0 ||
+    !("height" in raw) ||
+    typeof raw.height !== "number" ||
+    !Number.isFinite(raw.height) ||
+    raw.height <= 0
   ) {
     return null;
   }
-  return clampDetachedWindowBounds({ width: candidate.width, height: candidate.height });
+  return clampDetachedWindowBounds({ width: raw.width, height: raw.height });
 }
 
 export function resolveInitialDetachedWindowBounds(
@@ -88,9 +89,7 @@ export async function loadDetachedWindowBounds(timeoutMs = 5000): Promise<Detach
     if (!stored || typeof stored !== "object") {
       return null;
     }
-    return parseDetachedWindowBounds(
-      (stored as Record<string, unknown>)[DETACHED_WINDOW_BOUNDS_KEY]
-    );
+    return parseDetachedWindowBounds(stored[DETACHED_WINDOW_BOUNDS_KEY]);
   } catch {
     return null;
   }

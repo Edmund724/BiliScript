@@ -6,7 +6,7 @@ export function getSiteRuntimeVideoElement(
   doc: Document | null = typeof document === "undefined" ? null : document
 ): HTMLVideoElement | null {
   if (state.clip.site === "youtube") {
-    const readingVideoEl = state.reader.readingVideoEl as HTMLVideoElement | null | undefined;
+    const readingVideoEl = state.reader.readingVideoEl;
     if (readingVideoEl?.isConnected) {
       return readingVideoEl;
     }

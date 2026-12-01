@@ -221,7 +221,7 @@ const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freez
 ]);
 
 export const SIGNATURE_PARTICIPATING_FIELDS: readonly string[] = Object.freeze(
-  SIGNATURE_FIELD_PROJECTIONS.map(([name]) => name as string)
+  SIGNATURE_FIELD_PROJECTIONS.map(([name]) => name)
 );
 
 export const SIGNATURE_INDIRECT_FIELDS: readonly string[] = Object.freeze(["aid"]);

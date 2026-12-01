@@ -363,14 +363,18 @@ export function normalizeSettings(merged: Record<string, unknown>): Settings {
   return normalized as Settings;
 }
 
+function isKnownSettingKey(key: string): key is KnownSettingKey {
+  return SETTINGS_STORAGE_KEYS.has(key);
+}
+
 export function normalizeSettingsPatch(settings: unknown): Partial<KnownSettings> {
-  const payload = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
+  const entries = settings && typeof settings === "object" ? Object.entries(settings) : [];
   const normalized: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined || !SETTINGS_STORAGE_KEYS.has(key)) {
+  for (const [key, value] of entries) {
+    if (value === undefined || !isKnownSettingKey(key)) {
       continue;
     }
-    const schema = SETTINGS_SCHEMA[key as KnownSettingKey];
+    const schema = SETTINGS_SCHEMA[key];
     normalized[key] = schema.kind === "passthrough" ? value : schema.normalize(value);
   }
   applySubtitleTranslateModelNormalization(normalized);
@@ -382,9 +386,9 @@ export async function getMergedSettings(timeoutMs = 5000): Promise<Settings> {
     chrome.storage.sync.get(DEFAULT_SETTINGS),
     timeoutMs,
     new Error("storage timeout")
-  ).catch(() => ({}));
+  ).catch((): Record<string, unknown> => ({}));
 
-  return normalizeSettings({ ...DEFAULT_SETTINGS, ...(syncSettings as Record<string, unknown>) });
+  return normalizeSettings({ ...DEFAULT_SETTINGS, ...syncSettings });
 }
 
 export async function saveSettings(settings: unknown): Promise<void> {

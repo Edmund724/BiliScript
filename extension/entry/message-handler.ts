@@ -243,10 +243,10 @@ const contentMessageHandlers = new Map<
 );
 
 export function dispatchContentScriptMessage(rawMessage: unknown, sendResponse: SendResponse): boolean {
-  if (!rawMessage || typeof rawMessage !== "object") {
+  if (!rawMessage || typeof rawMessage !== "object" || !("type" in rawMessage)) {
     return false;
   }
-  const messageType = (rawMessage as { type?: unknown }).type;
+  const messageType = rawMessage.type;
   const handler = typeof messageType === "string" ? contentMessageHandlers.get(messageType) : undefined;
   if (!handler) {
     return false;

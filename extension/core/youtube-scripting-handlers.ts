@@ -841,8 +841,7 @@ export function createYoutubeScriptingHandlers(
         }
         return { ok: true, snapshot };
       })(),
-      sendResponse,
-      (error) => (error as Error | undefined)?.message || String(error)
+      sendResponse
     );
     return "hold";
   }
@@ -872,23 +871,32 @@ export function createYoutubeScriptingHandlers(
           func: captureYoutubeTimedtextPotInMainWorld,
           args: [expectedVideoId, languageCode, kind]
         });
-        const payload = results?.[0]?.result as
-          | { observedTimedtextUrls?: string[]; skippedReason?: string }
-          | null
-          | undefined;
-        const observedTimedtextUrls = Array.isArray(payload?.observedTimedtextUrls)
-          ? payload.observedTimedtextUrls.filter(
-              (u): u is string => typeof u === "string" && u.trim().length > 0
-            )
+        const rawPayload = results?.[0]?.result;
+        const payloadObj =
+          rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload)
+            ? rawPayload
+            : null;
+        const rawUrls =
+          payloadObj && "observedTimedtextUrls" in payloadObj
+            ? payloadObj.observedTimedtextUrls
+            : undefined;
+        const observedTimedtextUrls = Array.isArray(rawUrls)
+          ? rawUrls.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
           : [];
+        const skippedReason =
+          payloadObj &&
+          "skippedReason" in payloadObj &&
+          typeof payloadObj.skippedReason === "string" &&
+          payloadObj.skippedReason
+            ? payloadObj.skippedReason
+            : undefined;
         return {
           ok: true,
           observedTimedtextUrls,
-          ...(payload?.skippedReason ? { skippedReason: payload.skippedReason } : {})
+          ...(skippedReason ? { skippedReason } : {})
         };
       })(),
-      sendResponse,
-      (error) => (error as Error | undefined)?.message || String(error)
+      sendResponse
     );
     return "hold";
   }
@@ -913,8 +921,7 @@ export function createYoutubeScriptingHandlers(
         });
         return { ok: true };
       })(),
-      sendResponse,
-      (error) => (error as Error | undefined)?.message || String(error)
+      sendResponse
     );
     return "hold";
   }

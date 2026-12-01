@@ -26,9 +26,7 @@ export function normalizeOptionalApiPermission(input: unknown): OptionalApiPermi
     return null;
   }
   const normalized = input.trim();
-  return ALLOWED_OPTIONAL_API_PERMISSIONS.includes(normalized as OptionalApiPermission)
-    ? (normalized as OptionalApiPermission)
-    : null;
+  return ALLOWED_OPTIONAL_API_PERMISSIONS.find((permission) => permission === normalized) ?? null;
 }
 
 export function collectOptionalApiPermissions(input: unknown): OptionalApiPermission[] {
@@ -43,12 +41,19 @@ export function collectOptionalApiPermissions(input: unknown): OptionalApiPermis
   return collected;
 }
 
+function readErrorDetail(error: unknown): unknown {
+  if (error && typeof error === "object" && "message" in error && error.message) {
+    return error.message;
+  }
+  return error;
+}
+
 export function formatPermissionRequestError(error: unknown): string {
-  return `申请域名权限失败：${(error as Error | undefined)?.message || error}`;
+  return `申请域名权限失败：${readErrorDetail(error)}`;
 }
 
 export function formatOptionalPermissionRequestError(error: unknown): string {
-  return `申请可选权限失败：${(error as Error | undefined)?.message || error}`;
+  return `申请可选权限失败：${readErrorDetail(error)}`;
 }
 
 export function optionalPermissionDeniedErrorMessage(permissions: readonly string[]): string {
@@ -328,7 +333,7 @@ interface RevokeDependencies {
 
 function readManifestHostPermissions(): readonly string[] {
   try {
-    const manifest = globalThis.chrome?.runtime?.getManifest?.() as { host_permissions?: unknown } | undefined;
+    const manifest = globalThis.chrome?.runtime?.getManifest?.();
     return Array.isArray(manifest?.host_permissions)
       ? manifest.host_permissions.filter((item): item is string => typeof item === "string")
       : [];
@@ -384,16 +389,19 @@ export async function revokeOriginPermission(
 
 function resolveOrphanPattern(deleted: ProviderLike, providers: unknown): string | null {
   const deletedId = String(deleted?.id || "");
-  const survivors = (Array.isArray(providers) ? providers : []).filter(
-    (provider) => String((provider as ProviderLike)?.id || "") !== deletedId
-  );
+  const survivors = (Array.isArray(providers) ? providers : []).filter((provider) => {
+    const id = provider && typeof provider === "object" && "id" in provider ? provider.id : undefined;
+    return String(id || "") !== deletedId;
+  });
   const pattern = toPermissionMatchPattern(deleted?.baseUrl);
   if (!pattern) {
     return null;
   }
-  const stillUsed = survivors.some(
-    (provider) => toPermissionMatchPattern((provider as ProviderLike)?.baseUrl) === pattern
-  );
+  const stillUsed = survivors.some((provider) => {
+    const baseUrl =
+      provider && typeof provider === "object" && "baseUrl" in provider ? provider.baseUrl : undefined;
+    return toPermissionMatchPattern(baseUrl) === pattern;
+  });
   return stillUsed ? null : pattern;
 }
 

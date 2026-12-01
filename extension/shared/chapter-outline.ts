@@ -45,10 +45,11 @@ export function hotCommentsText(hotComments: unknown): string {
   if (!Array.isArray(hotComments)) return "";
   return hotComments
     .map((item) => {
-      const message = String((item as { message?: unknown })?.message ?? "");
-      const subs = (item as { subMessages?: unknown })?.subMessages;
+      if (!item || typeof item !== "object") return "";
+      const message = "message" in item ? String(item.message ?? "") : "";
+      const subs = "subMessages" in item ? item.subMessages : undefined;
       const subText = Array.isArray(subs)
-        ? subs.map((sub) => String((sub as unknown) ?? "")).filter(Boolean).join("\n")
+        ? subs.map((sub) => String(sub ?? "")).filter(Boolean).join("\n")
         : "";
       return subText ? `${message}\n${subText}` : message;
     })
@@ -59,13 +60,16 @@ export function hotCommentsText(hotComments: unknown): string {
 export function manuscriptChapterOutline(chapters: unknown): OutlineChapter[] {
   const list = (Array.isArray(chapters) ? chapters : [])
     .map((raw) => {
-      const item = raw as { from?: unknown; to?: unknown; title?: unknown };
-      const seconds = Math.floor(Number(item?.from));
-      const to = Math.floor(Number(item?.to));
+      const obj = raw && typeof raw === "object" ? raw : null;
+      const rawFrom = obj && "from" in obj ? obj.from : undefined;
+      const rawTo = obj && "to" in obj ? obj.to : undefined;
+      const rawTitle = obj && "title" in obj ? obj.title : undefined;
+      const seconds = Math.floor(Number(rawFrom));
+      const to = Math.floor(Number(rawTo));
       return {
         seconds,
         to: Number.isFinite(to) && to > seconds ? to : undefined,
-        title: typeof item?.title === "string" ? item.title.trim().slice(0, 300) : ""
+        title: typeof rawTitle === "string" ? rawTitle.trim().slice(0, 300) : ""
       };
     })
     .filter((item) => Number.isFinite(item.seconds) && item.seconds >= 0 && item.title)

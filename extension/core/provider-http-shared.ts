@@ -58,7 +58,13 @@ export function isRequestAborted(signal?: AbortSignal | null): boolean {
 }
 
 export function errorText(error: unknown): string {
-  return (error as Error | undefined)?.message || String(error);
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (error && typeof error === "object" && "message" in error && error.message) {
+    return String(error.message);
+  }
+  return String(error);
 }
 
 export function normalizeResponseStatus(status: unknown): number {

@@ -643,7 +643,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       : options.run();
     void task
       .catch((error) => {
-        setStatusLine(options.statusEl, (error as Error).message || options.fallbackError, "error");
+        const msg =
+          error instanceof Error
+            ? error.message
+            : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+              ? error.message
+              : "";
+        setStatusLine(options.statusEl, msg || options.fallbackError, "error");
       })
       .finally(() => {
         if (options.button) options.button.disabled = false;
@@ -1194,7 +1200,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         renderReadiness(currentSettings, aiProviders, asrProviders);
         setStatusLine(searchStatus, "已取消授权，联网搜索保持关闭");
       } catch (error) {
-        setStatusLine(searchStatus, (error as Error).message || "更新联网搜索状态失败", "error");
+        const msg =
+          error instanceof Error
+            ? error.message
+            : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+              ? error.message
+              : "";
+        setStatusLine(searchStatus, msg || "更新联网搜索状态失败", "error");
       } finally {
         searchBusy = false;
       }

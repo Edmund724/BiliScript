@@ -5,7 +5,11 @@ interface DebugGateSlot {
 
 const DEBUG_GATE_SLOT_KEY = "__BILISCRIPT_LOG_GATE__";
 
-const sharedGateSlot = ((globalThis as unknown as Record<string, DebugGateSlot | undefined>)[DEBUG_GATE_SLOT_KEY] ??= {
+declare global {
+  var __BILISCRIPT_LOG_GATE__: DebugGateSlot | undefined;
+}
+
+const sharedGateSlot = (globalThis[DEBUG_GATE_SLOT_KEY] ??= {
   gate: () => false
 });
 

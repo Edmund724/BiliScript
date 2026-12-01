@@ -64,8 +64,13 @@ function normalizeAiProvider(item: unknown): AiProvider | null {
     requiresKey: raw.requiresKey !== false,
     enabled: raw.enabled !== false
   };
-  if (typeof raw.protocol === "string" && (AI_PROTOCOLS as readonly string[]).includes(raw.protocol)) {
-    normalized.protocol = raw.protocol as AiProtocol;
+  const rawProtocol = raw.protocol;
+  const matchedProtocol =
+    typeof rawProtocol === "string"
+      ? AI_PROTOCOLS.find((candidate) => candidate === rawProtocol)
+      : undefined;
+  if (matchedProtocol) {
+    normalized.protocol = matchedProtocol;
   }
   return normalized;
 }
@@ -75,7 +80,7 @@ function normalizeLocalModelsMap(raw: unknown): AiProviderModelsLocalMap {
     return {};
   }
   const out: AiProviderModelsLocalMap = {};
-  for (const [providerId, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [providerId, value] of Object.entries(raw)) {
     const id = String(providerId || "").trim();
     if (!id) continue;
     const models = normalizeModelsField(value);
@@ -219,7 +224,8 @@ export const aiProviderStore: ProviderStore<AiProvider> = {
       const normalized = normalizeAiProvider(raw);
       if (!normalized) continue;
       nextList.push(normalized);
-      const incomingKey = String((raw as { apiKey?: unknown }).apiKey || "").trim();
+      const incomingKey =
+        raw && typeof raw === "object" && "apiKey" in raw ? String(raw.apiKey || "").trim() : "";
       if (incomingKey) {
         keys[normalized.id] = incomingKey;
       }

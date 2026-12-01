@@ -158,16 +158,19 @@ const NULL_REASON_ENTRY: CopyEntry = {
 
 const UNKNOWN_ENTRY = COPY_TABLE["asr-unknown"];
 
+function isNonNullReason(reason: unknown): reason is NonNullReason {
+  return typeof reason === "string" && Object.hasOwn(COPY_TABLE, reason);
+}
+
 function lookupCopyEntry(reason: unknown): CopyEntry | null {
-  if (typeof reason !== "string" || !Object.hasOwn(COPY_TABLE, reason)) {
-    return null;
-  }
-  return COPY_TABLE[reason as NonNullReason];
+  return isNonNullReason(reason) ? COPY_TABLE[reason] : null;
 }
 
 export function reasonFromFailureKind(kind: unknown): NoSubtitleReason {
-  const entry = lookupCopyEntry(kind);
-  return entry?.isAsrFailureKind ? (kind as NoSubtitleReason) : "asr-unknown";
+  if (!isNonNullReason(kind)) {
+    return "asr-unknown";
+  }
+  return COPY_TABLE[kind].isAsrFailureKind ? kind : "asr-unknown";
 }
 
 function normalizeDetailText(value: unknown): string {

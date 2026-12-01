@@ -1,3 +1,5 @@
+import { errorText } from "./provider-http-shared.js";
+
 export type ProviderKeys = Record<string, string>;
 
 export interface ProviderBase {
@@ -77,7 +79,8 @@ export function createProviderStore<T extends ProviderBase>({
       const normalized = normalizeProvider(raw);
       if (!normalized) continue;
       nextList.push(normalized);
-      const incomingKey = String((raw as { apiKey?: unknown }).apiKey || "").trim();
+      const incomingKey =
+        raw && typeof raw === "object" && "apiKey" in raw ? String(raw.apiKey || "").trim() : "";
       if (incomingKey) {
         keys[normalized.id] = incomingKey;
       }
@@ -105,7 +108,7 @@ export function createProviderStore<T extends ProviderBase>({
 }
 
 export function formatProbeConnectionError(error: unknown): string {
-  return `无法连接：${(error as Error | undefined)?.message || error}`;
+  return `无法连接：${errorText(error)}`;
 }
 
 export async function formatProbeHttpError(response: { status: number; text: () => Promise<string> }): Promise<string> {
@@ -117,18 +120,24 @@ export async function formatProbeHttpError(response: { status: number; text: () 
   const trimmed = raw.trim();
   if (trimmed) {
     try {
-      const parsed = JSON.parse(trimmed) as {
-        error?: { message?: unknown } | string;
-        message?: unknown;
-      };
-      const candidate =
-        typeof parsed?.error === "string"
-          ? parsed.error
-          : typeof parsed?.error?.message === "string"
-            ? parsed.error.message
-            : typeof parsed?.message === "string"
-              ? parsed.message
-              : "";
+      const parsed: unknown = JSON.parse(trimmed);
+      let candidate = "";
+      if (parsed && typeof parsed === "object") {
+        const rawError = "error" in parsed ? parsed.error : undefined;
+        const rawMessage = "message" in parsed ? parsed.message : undefined;
+        if (typeof rawError === "string") {
+          candidate = rawError;
+        } else if (
+          rawError &&
+          typeof rawError === "object" &&
+          "message" in rawError &&
+          typeof rawError.message === "string"
+        ) {
+          candidate = rawError.message;
+        } else if (typeof rawMessage === "string") {
+          candidate = rawMessage;
+        }
+      }
       if (candidate.trim()) {
         return `HTTP ${status}: ${candidate.trim().slice(0, 200)}`;
       }

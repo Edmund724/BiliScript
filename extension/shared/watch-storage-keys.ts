@@ -32,9 +32,12 @@ function subscriptionMatches(
   return keys.some((key) => Object.prototype.hasOwnProperty.call(changes, key));
 }
 
+declare global {
+  var __BILISCRIPT_WATCH_STORAGE_KEYS__: WatchStorageKeysSlot | undefined;
+}
+
 function getWatchStorageKeysSlot(): WatchStorageKeysSlot {
-  const host = globalThis as unknown as Record<string, WatchStorageKeysSlot | undefined>;
-  let slot = host[WATCH_STORAGE_KEYS_SLOT_KEY];
+  let slot = globalThis[WATCH_STORAGE_KEYS_SLOT_KEY];
   if (!slot) {
     const subscriptions = new Set<StorageKeySubscription>();
     const dispatchListener: StorageOnChangeHandler = (changes, areaName) => {
@@ -50,7 +53,7 @@ function getWatchStorageKeysSlot(): WatchStorageKeysSlot {
       registeredHost: null,
       dispatchListener
     };
-    host[WATCH_STORAGE_KEYS_SLOT_KEY] = slot;
+    globalThis[WATCH_STORAGE_KEYS_SLOT_KEY] = slot;
   }
   return slot;
 }

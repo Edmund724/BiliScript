@@ -42,19 +42,19 @@ type ContentMessageDispatcher = (rawMessage: unknown, sendResponse: SendResponse
 
 const DISPATCHER_SLOT_KEY = "__BILISCRIPT_CONTENT_SCRIPT_DISPATCHER__";
 
-function dispatcherHost(): Record<string, ContentMessageDispatcher | null | undefined> {
-  return globalThis as unknown as Record<string, ContentMessageDispatcher | null | undefined>;
+declare global {
+  var __BILISCRIPT_CONTENT_SCRIPT_DISPATCHER__: ContentMessageDispatcher | null | undefined;
 }
 
 export function registerContentScriptDispatcher(dispatcher: ContentMessageDispatcher): void {
-  dispatcherHost()[DISPATCHER_SLOT_KEY] = dispatcher;
+  globalThis[DISPATCHER_SLOT_KEY] = dispatcher;
 }
 
 export function dispatchContentScriptMessage<M extends ContentScriptMessage>(
   message: M,
   sendResponse: (response?: ResponseOf<M>) => void
 ): boolean {
-  const dispatcher = dispatcherHost()[DISPATCHER_SLOT_KEY];
+  const dispatcher = globalThis[DISPATCHER_SLOT_KEY];
   return dispatcher ? dispatcher(message, sendResponse as SendResponse) : false;
 }
 

@@ -14,7 +14,7 @@ function findCanonicalIndexTranslateModel(trimmed: string): IndexTranslateModelI
 }
 
 export function isIndexTranslateModelId(value: unknown): value is IndexTranslateModelId {
-  return typeof value === "string" && (INDEX_TRANSLATE_MODELS as readonly string[]).includes(value);
+  return typeof value === "string" && INDEX_TRANSLATE_MODELS.some((model) => model === value);
 }
 
 export function normalizeIndexTranslateModel(model?: unknown): IndexTranslateModelId {
@@ -103,14 +103,13 @@ export function parseSubtitleGlossary(
       if (!item || typeof item !== "object") {
         continue;
       }
-      const rec = item as { source?: unknown; target?: unknown; note?: unknown };
-      upsertGlossaryEntry(deduped, rec.source, rec.target, rec.note);
+      upsertGlossaryEntry(deduped, item.source, item.target, item.note);
     }
     return [...deduped.values()];
   }
 
   if (typeof input === "object") {
-    for (const [source, target] of Object.entries(input as Record<string, unknown>)) {
+    for (const [source, target] of Object.entries(input)) {
       upsertGlossaryEntry(deduped, source, target);
     }
   }

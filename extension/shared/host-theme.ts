@@ -267,17 +267,20 @@ export function readThemeSnapshot(): ThemeSnapshot | null {
     }
     const raw = window.localStorage.getItem(THEME_SNAPSHOT_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ThemeSnapshot> | null;
+    const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
+    const rawMode = "mode" in parsed ? parsed.mode : undefined;
+    const rawPalette = "palette" in parsed ? parsed.palette : undefined;
+    const rawResolved = "resolved" in parsed ? parsed.resolved : undefined;
     const mode: ReaderThemeMode =
-      parsed.mode === "bilibili" ||
-      parsed.mode === "system" ||
-      parsed.mode === "light" ||
-      parsed.mode === "dark"
-        ? parsed.mode
+      rawMode === "bilibili" ||
+      rawMode === "system" ||
+      rawMode === "light" ||
+      rawMode === "dark"
+        ? rawMode
         : "bilibili";
-    const palette = parsed.palette === "editorial" ? "editorial" : "flyme";
-    const resolved: ResolvedReaderTheme = parsed.resolved === "dark" ? "dark" : "light";
+    const palette = rawPalette === "editorial" ? "editorial" : "flyme";
+    const resolved: ResolvedReaderTheme = rawResolved === "dark" ? "dark" : "light";
     return { mode, palette, resolved };
   } catch {
     return null;

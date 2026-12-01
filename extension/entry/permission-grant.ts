@@ -10,7 +10,8 @@ import {
   type OptionalApiPermission,
   type PermissionGrantParams
 } from "../core/host-permissions.js";
-import { normalizeReaderPalette } from "../core/validators.js";
+import { normalizeReaderPalette, normalizeReaderTheme } from "../core/validators.js";
+import { isHtmlButton } from "../shared/cross-doc.js";
 import {
   resolveEffectiveTheme,
   resolveReaderThemeMode,
@@ -40,7 +41,15 @@ async function readStoredAppearance(): Promise<Partial<Settings>> {
     try {
       const stored = await syncStorage.get(["readerTheme", "readerThemeUserSet", "readerPalette"]);
       if (stored && typeof stored === "object") {
-        return stored as Partial<Settings>;
+        return {
+          ...(stored.readerTheme !== undefined ? { readerTheme: normalizeReaderTheme(stored.readerTheme) } : {}),
+          ...(typeof stored.readerThemeUserSet === "boolean"
+            ? { readerThemeUserSet: stored.readerThemeUserSet }
+            : {}),
+          ...(stored.readerPalette !== undefined
+            ? { readerPalette: normalizeReaderPalette(stored.readerPalette) }
+            : {})
+        };
       }
     } catch {
     }
@@ -118,8 +127,10 @@ export function initPermissionGrantPage(search = globalThis.location?.search ?? 
   const titleEl = document.getElementById("permissionGrantTitle");
   const reasonEl = document.querySelector(".grant-reason");
   const originsList = document.getElementById("permissionGrantOrigins");
-  const allowBtn = document.getElementById("permissionGrantAllowBtn") as HTMLButtonElement | null;
-  const cancelBtn = document.getElementById("permissionGrantCancelBtn") as HTMLButtonElement | null;
+  const allowNode = document.getElementById("permissionGrantAllowBtn");
+  const cancelNode = document.getElementById("permissionGrantCancelBtn");
+  const allowBtn = isHtmlButton(allowNode) ? allowNode : null;
+  const cancelBtn = isHtmlButton(cancelNode) ? cancelNode : null;
   const statusEl = document.getElementById("permissionGrantStatus");
   if (!originsList || !allowBtn || !cancelBtn) {
     return;

@@ -196,8 +196,12 @@ export function createDisposableContext(parentSignal?: AbortSignal): DisposableC
       controller.abort();
     }
     while (cleanups.length > 0) {
+      const cleanup = cleanups.pop();
+      if (!cleanup) {
+        continue;
+      }
       try {
-        cleanups.pop()!();
+        cleanup();
       } catch {
       }
     }

@@ -52,7 +52,8 @@ function measureSubtitleBody(body: unknown): { chars: number; bytes: number } {
   let chars = 0;
   let bytes = 0;
   for (const item of body) {
-    const contentLength = String((item as { content?: unknown } | null)?.content ?? "").length;
+    const contentLength =
+      item && typeof item === "object" && "content" in item ? String(item.content ?? "").length : 0;
     chars += contentLength;
     bytes += SUBTITLE_ITEM_OVERHEAD_BYTES + contentLength * 2;
   }

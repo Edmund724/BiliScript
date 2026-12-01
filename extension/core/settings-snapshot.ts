@@ -17,7 +17,9 @@ import { SEARCH_HEALTH_KEY, readSearchHealth, type SearchHealthMap } from "../se
 import { withTimeout } from "../shared/error-helpers.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 
-export type ProviderFamily = "ai" | "asr" | "search" | "live";
+const PROVIDER_FAMILIES = ["ai", "asr", "search", "live"] as const;
+
+export type ProviderFamily = (typeof PROVIDER_FAMILIES)[number];
 
 interface ProviderFamilyMap {
   ai: AiProvider;
@@ -59,8 +61,6 @@ export const PROVIDER_FAMILY_STORAGE_KEYS: Record<ProviderFamily, readonly strin
   live: keyFace(PROVIDER_FAMILY_KEY_PAIRS.live)
 };
 
-const PROVIDER_FAMILIES = Object.keys(PROVIDER_FAMILY_STORAGE_KEYS) as ProviderFamily[];
-
 const SETTINGS_DOMAIN_KEYS: ReadonlySet<string> = new Set(Object.keys(DEFAULT_SETTINGS));
 
 export type SnapshotDomain = ProviderFamily | "settings" | "searchOrder" | "searchHealth";
@@ -96,26 +96,46 @@ const SNAPSHOT_AREA_BY_KEY: ReadonlyMap<string, "sync" | "local"> = new Map(
   SNAPSHOT_STORAGE_KEYS.map(({ key, area }) => [key, area] as const)
 );
 
-interface FamilyStoreReader {
-  loadProviders: () => Promise<Array<ProviderBase & { hasSavedKey: boolean }>>;
+type FamilyStoreReader<T extends ProviderBase> = {
+  loadProviders: () => Promise<Array<T & { hasSavedKey: boolean }>>;
   loadKeys: () => Promise<ProviderKeys>;
+};
+
+interface FamilyCacheSlot<T extends ProviderBase> {
+  get(): Promise<ProviderStoreSnapshot<T>>;
+  invalidate(): void;
 }
 
-const FAMILY_STORES: Record<ProviderFamily, FamilyStoreReader> = {
-  ai: aiProviderStore,
-  asr: asrProviderStore,
-  search: searchProviderStore,
-  live: liveProviderStore
-};
+function createFamilyCacheSlot<T extends ProviderBase>(
+  store: FamilyStoreReader<T>
+): FamilyCacheSlot<T> {
+  let cached: Promise<ProviderStoreSnapshot<T>> | null = null;
+  return {
+    get() {
+      if (cached) return cached;
+      const read = Promise.all([store.loadProviders(), store.loadKeys()]).then(
+        ([providers, keys]) => ({ providers, keys })
+      );
+      read.catch(() => {
+        if (cached === read) cached = null;
+      });
+      cached = read;
+      return read;
+    },
+    invalidate() {
+      cached = null;
+    }
+  };
+}
 
 let settingsCache: Promise<Settings> | null = null;
-const familyCaches: Record<ProviderFamily, Promise<ProviderStoreSnapshot> | null> = {
-  ai: null,
-  asr: null,
-  search: null,
-  live: null
+const familyCacheSlots: { [F in ProviderFamily]: FamilyCacheSlot<ProviderFamilyMap[F]> } = {
+  ai: createFamilyCacheSlot(aiProviderStore),
+  asr: createFamilyCacheSlot(asrProviderStore),
+  search: createFamilyCacheSlot(searchProviderStore),
+  live: createFamilyCacheSlot(liveProviderStore)
 };
-let searchOrderCache: Promise<unknown> | null = null;
+let searchOrderCache: Promise<Record<string, unknown> | undefined> | null = null;
 let searchHealthCache: Promise<SearchHealthMap> | null = null;
 
 export function getSettingsSnapshot(): Promise<Settings> {
@@ -126,17 +146,7 @@ export function getSettingsSnapshot(): Promise<Settings> {
 export function getProviderStore<F extends ProviderFamily>(
   family: F
 ): Promise<ProviderStoreSnapshot<ProviderFamilyMap[F]>> {
-  const cached = familyCaches[family];
-  if (cached) return cached as Promise<ProviderStoreSnapshot<ProviderFamilyMap[F]>>;
-  const store = FAMILY_STORES[family];
-  const read = Promise.all([store.loadProviders(), store.loadKeys()]).then(
-    ([providers, keys]) => ({ providers, keys })
-  );
-  read.catch(() => {
-    if (familyCaches[family] === read) familyCaches[family] = null;
-  });
-  familyCaches[family] = read;
-  return read as Promise<ProviderStoreSnapshot<ProviderFamilyMap[F]>>;
+  return familyCacheSlots[family].get();
 }
 
 export async function getSearchProviderOrder(): Promise<string[]> {
@@ -146,7 +156,7 @@ export async function getSearchProviderOrder(): Promise<string[]> {
       5000,
       new Error("storage timeout")
     ).catch(() => undefined);
-    const stored = (await searchOrderCache) as Record<string, unknown> | undefined;
+    const stored = await searchOrderCache;
     const { providers } = await getProviderStore("search");
     return normalizeSearchProviderOrder(
       stored?.[SEARCH_PROVIDER_ORDER_STORAGE],
@@ -180,9 +190,9 @@ export function invalidate(storageKeys: readonly string[]): void {
     } else if (domain === "searchHealth") {
       searchHealthCache = null;
     } else if (domain) {
-      familyCaches[domain] = null;
+      familyCacheSlots[domain].invalidate();
       if (domain === "ai") {
-        familyCaches.search = null;
+        familyCacheSlots.search.invalidate();
       }
     }
   }

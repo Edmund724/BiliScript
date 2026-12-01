@@ -10,7 +10,7 @@ export function registerDebugLogGate(): void {
   const loadInitialDebugGate = async () => {
     try {
       const data = await chrome.storage.sync.get("enableDebugLogs");
-      enabled = Boolean((data as { enableDebugLogs?: unknown })?.enableDebugLogs);
+      enabled = Boolean(data?.enableDebugLogs);
     } catch {
     }
   };

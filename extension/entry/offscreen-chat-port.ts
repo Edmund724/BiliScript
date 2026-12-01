@@ -24,6 +24,7 @@ import type {
 import {
   isVideoFrameDetail,
   isVideoFrameQualityWarning,
+  isVideoFrameResolution,
   normalizeVideoFrameResolution
 } from "../shared/video-frame-detail.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
@@ -75,7 +76,13 @@ function isCapturedVideoFrame(value: unknown): value is CapturedVideoFrame {
     isRecord(value) &&
     isImagePart(value.image) &&
     typeof value.currentTime === "number" &&
-    Number.isFinite(value.currentTime)
+    Number.isFinite(value.currentTime) &&
+    (value.targetTime === undefined || (typeof value.targetTime === "number" && Number.isFinite(value.targetTime))) &&
+    (value.anchorTime === undefined || (typeof value.anchorTime === "number" && Number.isFinite(value.anchorTime))) &&
+    (value.detail === undefined || isVideoFrameDetail(value.detail)) &&
+    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
+    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
+    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
   );
 }
 
@@ -99,11 +106,17 @@ function isNativeVideoContextPayload(value: unknown): boolean {
 function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenChatMessage {
   return (
     raw.action === "chat" &&
+    (raw.context === undefined || isRecord(raw.context)) &&
+    (raw.history === undefined || Array.isArray(raw.history)) &&
+    (raw.prompt === undefined || typeof raw.prompt === "string") &&
     (raw.providerId === undefined || typeof raw.providerId === "string") &&
     (raw.model === undefined || typeof raw.model === "string") &&
     (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
     (raw.webSearchEnabled === undefined || typeof raw.webSearchEnabled === "boolean") &&
     (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean") &&
+    (raw.playbackCursorSeconds === undefined ||
+      (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
+    (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
   );
 }
@@ -218,7 +231,7 @@ function withCachedContextKey<T extends ChatPortMessage>(
         ...data,
         ...(includeCachedContextKey && contextKey ? { cachedContextKey: contextKey } : {}),
         ...(transcriptMode ? { transcriptMode } : {})
-      } as T);
+      });
     }
   };
 }

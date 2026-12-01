@@ -43,15 +43,11 @@ const DISPATCH_ACK_TIMEOUT_MS = 2000;
 const DISPATCH_MAX_ATTEMPTS = 2;
 
 function makeUnclaimedPortError(): Error & { dispatchUnclaimed: true } {
-  const error = new Error(DISPATCH_UNCLAIMED_MESSAGE) as Error & { dispatchUnclaimed: true };
-  error.dispatchUnclaimed = true;
-  return error;
+  return Object.assign(new Error(DISPATCH_UNCLAIMED_MESSAGE), { dispatchUnclaimed: true as const });
 }
 
 function makeDisconnectedPortError(): Error & { portDisconnected: true } {
-  const error = new Error(PORT_DISCONNECTED_MESSAGE) as Error & { portDisconnected: true };
-  error.portDisconnected = true;
-  return error;
+  return Object.assign(new Error(PORT_DISCONNECTED_MESSAGE), { portDisconnected: true as const });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,8 +78,23 @@ function parsePortReply(raw: unknown): OffscreenProviderHttpPortReply {
   return { ok: true, status };
 }
 
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    isRecord(value) &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === "string")
+  );
+}
+
 function isProviderHttpPortMessage(raw: unknown): raw is OffscreenProviderHttpPortMessage {
-  return isRecord(raw) && raw.action === "provider-http";
+  return (
+    isRecord(raw) &&
+    raw.action === "provider-http" &&
+    (raw.url === undefined || typeof raw.url === "string") &&
+    (raw.method === undefined || typeof raw.method === "string") &&
+    (raw.body === undefined || typeof raw.body === "string") &&
+    (raw.headers === undefined || isStringRecord(raw.headers))
+  );
 }
 
 async function providerFetchViaOffscreenImpl(

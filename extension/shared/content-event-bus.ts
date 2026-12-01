@@ -37,16 +37,19 @@ interface ContentEventBusSlot {
 
 const CONTENT_EVENT_BUS_SLOT_KEY = "__BILISCRIPT_EVENT_BUS__";
 
+declare global {
+  var __BILISCRIPT_EVENT_BUS__: ContentEventBusSlot | undefined;
+}
+
 function getContentEventBusSlot(): ContentEventBusSlot {
-  const host = globalThis as unknown as Record<string, ContentEventBusSlot | undefined>;
-  let slot = host[CONTENT_EVENT_BUS_SLOT_KEY];
+  let slot = globalThis[CONTENT_EVENT_BUS_SLOT_KEY];
   if (!slot) {
     slot = {
       bus: createTypedEventBus<ContentEventMap>(),
       lastSubtitleStatusPhase: "",
       clipScope: createDisposableContext()
     };
-    host[CONTENT_EVENT_BUS_SLOT_KEY] = slot;
+    globalThis[CONTENT_EVENT_BUS_SLOT_KEY] = slot;
   }
   return slot;
 }

@@ -53,14 +53,20 @@ export function startUrlWatcher(): void {
   if (!urlWatcherHistoryPatched) {
     const originalPushState = history.pushState;
     const originalReplaceState = history.replaceState;
-    history.pushState = function pushState(this: History, ...args: unknown[]): unknown {
-      const result = originalPushState.apply(this, args as Parameters<typeof history.pushState>);
+    history.pushState = function pushState(
+      this: History,
+      ...args: Parameters<typeof history.pushState>
+    ): void {
+      const result = originalPushState.apply(this, args);
       lastObservedHref = location.href;
       emitUrlChange();
       return result;
     };
-    history.replaceState = function replaceState(this: History, ...args: unknown[]): unknown {
-      const result = originalReplaceState.apply(this, args as Parameters<typeof history.replaceState>);
+    history.replaceState = function replaceState(
+      this: History,
+      ...args: Parameters<typeof history.replaceState>
+    ): void {
+      const result = originalReplaceState.apply(this, args);
       lastObservedHref = location.href;
       emitUrlChange();
       return result;

@@ -114,7 +114,7 @@ const {
   probeOnce: async (tabId: number) => {
     const probe = await chrome.scripting.executeScript({
       target: { tabId },
-      func: () => (globalThis as Record<string, unknown>).__BILISCRIPT_CONTENT_SCRIPT_LOADED__ || ""
+      func: () => globalThis.__BILISCRIPT_CONTENT_SCRIPT_LOADED__ || ""
     });
     return String(probe?.[0]?.result || "");
   },
@@ -151,7 +151,7 @@ const {
 
 const saveSettingsWithInvalidate = invalidatingWrite(
   saveSettings,
-  (payload) => Object.keys((payload || {}) as object)
+  (payload) => (payload && typeof payload === "object" ? Object.keys(payload) : [])
 );
 
 type Msg<T extends BackgroundMessageType> = Extract<BackgroundMessage, { type: T }>;
@@ -283,7 +283,13 @@ function handlePlayerAiQuickAction(message: Msg<"player-ai-quick-action">, sende
         settings: await getSettingsSnapshot()
       }))(),
     sendResponse,
-    (error) => (error as Error).message || "打开 AI 对话失败"
+    (error) => {
+      if (error instanceof Error && error.message) return error.message;
+      if (error && typeof error === "object" && "message" in error && typeof error.message === "string" && error.message) {
+        return error.message;
+      }
+      return "打开 AI 对话失败";
+    }
   );
   return "hold";
 }
@@ -302,7 +308,14 @@ function handleFetchJson(message: Msg<"fetch-json">, _sender: MessageSender, sen
   withOkResponse(
     (async () => ({ ok: true, data: await bgFetchJson(url) }))(),
     sendResponse,
-    (error) => (error instanceof SyntaxError ? "Invalid JSON response" : (error as Error).message)
+    (error) => {
+      if (error instanceof SyntaxError) return "Invalid JSON response";
+      if (error instanceof Error) return error.message;
+      if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+        return error.message;
+      }
+      return String(error);
+    }
   );
   return "hold";
 }
@@ -357,11 +370,7 @@ function handleAiPresetsList(_message: Msg<"ai-presets-list">, _sender: MessageS
 
 function handleProviderHttp(message: Msg<"provider-http">, _sender: MessageSender, sendResponse: Reply<"provider-http">): void {
   const { type: _type, ...req } = message;
-  withOkResponse(
-    handleProviderHttpRequest(req),
-    sendResponse,
-    (error) => (error as Error | undefined)?.message || String(error)
-  );
+  withOkResponse(handleProviderHttpRequest(req), sendResponse);
 }
 
 const handleResolveSearchProvider = createResolveSearchProviderHandler({

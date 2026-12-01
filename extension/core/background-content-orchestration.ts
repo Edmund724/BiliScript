@@ -25,7 +25,7 @@ function getErrorMessageText(error: unknown): string {
     return error;
   }
   if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message?: unknown }).message ?? "");
+    return String(error.message ?? "");
   }
   return "";
 }
@@ -219,7 +219,8 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     try {
       await injectAssets(tabId);
     } catch (error) {
-      const message = String((error as Error)?.message || "");
+      const message =
+        error && typeof error === "object" && "message" in error ? String(error.message || "") : "";
       if (!message.includes(DUPLICATE_CLASSIC_INJECTION_SENTINEL)) {
         throw error;
       }

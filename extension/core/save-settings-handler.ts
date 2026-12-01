@@ -26,7 +26,10 @@ export function createSaveSettingsHandler({
   ): void {
     withOkResponse(
       (async () => {
-        const payload = (message as { settings?: unknown } | null | undefined)?.settings || {};
+        const payload =
+          message && typeof message === "object" && "settings" in message && message.settings
+            ? message.settings
+            : {};
         const searchOptOut = isSearchOptOut(
           (await getSettingsSnapshot()).webSearchEnabled === true,
           payload
