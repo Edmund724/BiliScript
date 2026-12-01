@@ -283,6 +283,10 @@ function showDetachedNotice(readingView: HTMLElement | null, text: string): void
   }, DETACHED_NOTICE_DURATION_MS);
 }
 
+function syncReaderDetachedMode(mode: DetachedWindowMode | null): void {
+  state.reader.setDetachedMode(mode);
+}
+
 function reclaimDetachedReadingViewToOpener(
   options: { closeWindow?: boolean; blurFocus?: boolean } = {}
 ): HTMLElement | null {
@@ -292,7 +296,8 @@ function reclaimDetachedReadingViewToOpener(
     readingView,
     rootId: ids.root,
     closeWindow: options.closeWindow ?? false,
-    blurFocus: options.blurFocus ?? false
+    blurFocus: options.blurFocus ?? false,
+    onDetachedModeChange: syncReaderDetachedMode
   });
   if (result.blurredFocus) {
     pendingDetachedExitFocusRestore = true;
@@ -408,7 +413,8 @@ async function restoreSelfHealBeforeEntry(
   if (!isReaderViewOpen() || isReaderShellIntact()) {
     return;
   }
-  const wasDetached = pendingDetachedExternalClose || hasDetachedHostState();
+  const wasDetached =
+    pendingDetachedExternalClose || hasDetachedHostState(state.reader.readingDetached);
   pendingDetachedExternalClose = false;
   if (wasDetached) {
     reclaimDetachedReadingViewToOpener({ closeWindow: true, blurFocus: true });
@@ -627,6 +633,7 @@ export function detachReaderShell(): Promise<boolean> {
     closeScriptHost();
     mountViewInDetachedHost(readingView, opened, {
       title: resolveDetachedWindowTitle(),
+      onDetachedModeChange: syncReaderDetachedMode,
       onMounted: () => presentation.applyReadingViewPresentation()
     });
     restoreScrollPositions(scrollSnapshot, opened.window);
@@ -637,7 +644,7 @@ export function detachReaderShell(): Promise<boolean> {
 
 export function redockReaderShell(): Promise<boolean> {
   return shellTransactionQueue.enqueue(async () => {
-    const wasDetached = hasDetachedHostState();
+    const wasDetached = hasDetachedHostState(state.reader.readingDetached);
     if (pendingDetachedExternalClose || !isReaderViewOpen()) {
       return false;
     }
@@ -645,7 +652,11 @@ export function redockReaderShell(): Promise<boolean> {
       return true;
     }
     const presentation = await import("./presentation.js");
-    if (pendingDetachedExternalClose || !isReaderViewOpen() || !hasDetachedHostState()) {
+    if (
+      pendingDetachedExternalClose ||
+      !isReaderViewOpen() ||
+      !hasDetachedHostState(state.reader.readingDetached)
+    ) {
       return false;
     }
     const readingViewBefore = findReadingViewAcrossHosts();
@@ -726,6 +737,7 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
         migratedView = mountViewInDetachedHost(readingView, next, {
           title: resolveDetachedWindowTitle(),
           previousDocument: previousDoc,
+          onDetachedModeChange: syncReaderDetachedMode,
           onMounted: () => presentation.applyReadingViewPresentation()
         });
       }
@@ -750,6 +762,7 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
           {
             title: resolveDetachedWindowTitle(),
             previousDocument: failedDoc,
+            onDetachedModeChange: syncReaderDetachedMode,
             onMounted: () => presentation.applyReadingViewPresentation()
           }
         );
@@ -772,7 +785,8 @@ export function exitReaderShell(): Promise<void> {
     if (getReaderShellState() !== "closed") {
       transitionReaderShell("exiting");
     }
-    const wasDetached = pendingDetachedExternalClose || hasDetachedHostState();
+    const wasDetached =
+    pendingDetachedExternalClose || hasDetachedHostState(state.reader.readingDetached);
     pendingDetachedExternalClose = false;
     clearDetachedNotice();
     if (wasDetached) {

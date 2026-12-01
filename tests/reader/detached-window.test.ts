@@ -968,17 +968,18 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       cleanedDocs.push(doc);
     });
     const onMounted = vi.fn();
+    const syncMode = (mode: "pip" | "popup" | null) => state.reader.setDetachedMode(mode);
     try {
       const mounted1 = mod.mountViewInDetachedHost(
         view,
         { window: win1 as unknown as Window, document: win1.document, actualMode: "pip" },
-        { title: "视频一 - 文摘", onMounted }
+        { title: "视频一 - 文摘", onDetachedModeChange: syncMode, onMounted }
       );
       expect(mounted1.ownerDocument).toBe(win1.document);
       expect(mounted1.getAttribute("data-biliscript-detached")).toBe("1");
       expect(win1.document.title).toBe("视频一 - 文摘");
       expect(win1.document.documentElement.getAttribute("data-biliscript-detached")).toBe("1");
-      expect(mod.hasDetachedHostState()).toBe(true);
+      expect(mod.hasDetachedHostState(state.reader.readingDetached)).toBe(true);
       expect(state.reader.readingDetachedMode).toBe("pip");
       expect(getActiveReaderDocument()).toBe(win1.document);
       expect(mod.isOpenerRealmWrapperPinnedForTests(mounted1)).toBe(true);
@@ -988,7 +989,12 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       const mounted2 = mod.mountViewInDetachedHost(
         mounted1,
         { window: win2 as unknown as Window, document: win2.document, actualMode: "popup" },
-        { title: "视频一 - 文摘", previousDocument: win1.document, onMounted }
+        {
+          title: "视频一 - 文摘",
+          previousDocument: win1.document,
+          onDetachedModeChange: syncMode,
+          onMounted
+        }
       );
       expect(mounted2.ownerDocument).toBe(win2.document);
       expect(win2.document.title).toBe("视频一 - 文摘");
@@ -1000,14 +1006,15 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       const teardown = mod.teardownDetachedViewHost({
         readingView: mounted2,
         rootId: "biliscript-root",
-        closeWindow: true
+        closeWindow: true,
+        onDetachedModeChange: syncMode
       });
       expect(teardown.readingView).toBe(mounted2);
       expect(root.contains(mounted2)).toBe(true);
       expect(mounted2.getAttribute("data-biliscript-detached")).toBeNull();
       expect(cleanedDocs).toEqual([win1.document, win2.document]);
       expect(mod.isOpenerRealmWrapperPinnedForTests(mounted2)).toBe(false);
-      expect(mod.hasDetachedHostState()).toBe(false);
+      expect(mod.hasDetachedHostState(state.reader.readingDetached)).toBe(false);
       expect(isReaderDetached()).toBe(false);
       expect(state.reader.readingDetached).toBe(false);
       expect(win1.closed).toBe(true);

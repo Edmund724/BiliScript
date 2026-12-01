@@ -624,7 +624,8 @@ export function closeReadingView() {
   const teardown = teardownDetachedViewHost({
     readingView,
     rootId: ids.root,
-    closeWindow: true
+    closeWindow: true,
+    onDetachedModeChange: (mode) => state.reader.setDetachedMode(mode)
   });
   readingView = teardown.readingView;
   transitionReaderShell("closed");

@@ -1,6 +1,5 @@
 import { type DetachedWindowMode } from "../core/defaults.js";
 import { clampDetachedWindowBounds, type DetachedWindowBounds } from "../core/detached-bounds-store.js";
-import { state } from "../core/state.js";
 import {
   getActiveReaderDocument,
   getOpenerDocument,
@@ -626,6 +625,7 @@ export function blurActiveFocusInside(container: HTMLElement | null): boolean {
 export interface MountViewInDetachedHostOptions {
   title: string;
   previousDocument?: Document | null;
+  onDetachedModeChange?: (mode: DetachedWindowMode) => void;
   onMounted?: () => void;
 }
 
@@ -646,7 +646,7 @@ export function mountViewInDetachedHost(
   const mountedView = safeAdoptNode(target.document, view);
   (target.document.body ?? target.document.documentElement).appendChild(mountedView);
   mountedDetachedDoc = target.document;
-  state.reader.setDetachedMode(target.actualMode);
+  opts.onDetachedModeChange?.(target.actualMode);
   setActiveReaderHost(target.document, target.window);
   if (
     opts.previousDocument &&
@@ -667,6 +667,7 @@ export interface TeardownDetachedViewHostOptions {
   closeWindow: boolean;
   blurFocus?: boolean;
   detachedDoc?: Document | null;
+  onDetachedModeChange?: (mode: null) => void;
 }
 
 export interface TeardownDetachedViewHostResult {
@@ -711,7 +712,7 @@ export function teardownDetachedViewHost(
       root.appendChild(reclaimed);
     }
   }
-  state.reader.setDetachedMode(null);
+  opts.onDetachedModeChange?.(null);
   if (opts.closeWindow) {
     closeDetachedWindowHost(true);
   }
@@ -719,10 +720,10 @@ export function teardownDetachedViewHost(
   return { readingView: reclaimed, blurredFocus };
 }
 
-export function hasDetachedHostState(): boolean {
+export function hasDetachedHostState(readingDetached = false): boolean {
   return (
     isReaderDetached() ||
-    state.reader.readingDetached ||
+    readingDetached ||
     activeInstance !== null ||
     mountedDetachedDoc !== null
   );

@@ -596,11 +596,12 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
     return;
   }
 
-  if (hasDetachedHostState()) {
+  if (hasDetachedHostState(state.reader.readingDetached)) {
     teardownDetachedViewHost({
       readingView: null,
       rootId: ids.root,
-      closeWindow: true
+      closeWindow: true,
+      onDetachedModeChange: (mode) => state.reader.setDetachedMode(mode)
     });
   }
 
