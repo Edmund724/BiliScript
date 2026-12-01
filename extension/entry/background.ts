@@ -63,6 +63,7 @@ import { handleProviderHttpRequest } from "../core/provider-http.js";
 import {
   createProviderMessageHandlers,
   createAsrRuntimeConfigHandler,
+  enrichAsrProvidersWithAiCredential,
   createAiResolvedProviderHandler,
   createSubtitleTranslateProviderHandler,
   createSubtitleTranslateSiliconFlowKeyHandlers,
@@ -435,10 +436,26 @@ function handleAsrPresetsList(_message: Msg<"asr-presets-list">, _sender: Messag
   sendResponse({ ok: true, presets: ASR_PROVIDER_PRESETS.slice() });
 }
 
+async function withAsrAiCredentialState(
+  providers: AsrProviderListEntry[]
+): Promise<AsrProviderListEntry[]> {
+  if (!providers.some((item) => item.type === "deepseek-asr" || item.presetId === "deepseek-asr")) {
+    return providers;
+  }
+  const aiStore = await getProviderStoreSnapshot("ai");
+  return enrichAsrProvidersWithAiCredential(providers, aiStore);
+}
+
 const asrProviderHandlers = createProviderMessageHandlers<AsrProviderListEntry>({
-  loadProviders: asrProviderStore.loadProviders,
-  saveProviders: invalidatingWrite(asrProviderStore.saveProviders, PROVIDER_FAMILY_STORAGE_KEYS.asr),
-  deleteProvider: invalidatingWrite(asrProviderStore.deleteProvider, PROVIDER_FAMILY_STORAGE_KEYS.asr),
+  loadProviders: async () => withAsrAiCredentialState(await asrProviderStore.loadProviders()),
+  saveProviders: async (items) =>
+    withAsrAiCredentialState(
+      await invalidatingWrite(asrProviderStore.saveProviders, PROVIDER_FAMILY_STORAGE_KEYS.asr)(items)
+    ),
+  deleteProvider: async (providerId) =>
+    withAsrAiCredentialState(
+      await invalidatingWrite(asrProviderStore.deleteProvider, PROVIDER_FAMILY_STORAGE_KEYS.asr)(providerId)
+    ),
   loadKeys: asrProviderStore.loadKeys
 });
 
@@ -464,7 +481,8 @@ const handleGetAsrRuntimeConfig = createAsrRuntimeConfigHandler({
   getAsrProviderKey: async (providerId) => {
     const { keys } = await getProviderStoreSnapshot("asr");
     return String(keys[providerId] || "").trim();
-  }
+  },
+  getAiStore: () => getProviderStoreSnapshot("ai")
 });
 
 const resolveVideoCacheMaxBytes = async (): Promise<number> => {

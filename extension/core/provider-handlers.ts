@@ -1,5 +1,6 @@
 import { errorText } from "./provider-http-shared.js";
-import { resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { resolveAiCredentialKey } from "./ai-credential-reference.js";
+import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
 import type {
   AsrProviderListEntry,
@@ -123,16 +124,36 @@ export interface AsrRuntimeConfigSettings {
   asrAutoFallback?: boolean;
 }
 
+export interface AsrAiCredentialStoreSnapshot {
+  providers: readonly ProviderListEntry[];
+  keys: Record<string, string>;
+}
+
+export function enrichAsrProvidersWithAiCredential(
+  providers: readonly AsrProviderListEntry[],
+  aiStore: AsrAiCredentialStoreSnapshot | null | undefined
+): AsrProviderListEntry[] {
+  if (!aiStore || providers.length === 0 || !providers.some((item) => isDeepSeekAsrProvider(item))) {
+    return providers.slice();
+  }
+  const hasOfficialKey = resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).status === "ok";
+  return providers.map((item) =>
+    isDeepSeekAsrProvider(item) ? { ...item, hasSavedKey: hasOfficialKey } : item
+  );
+}
+
 export interface AsrRuntimeConfigHandlerDeps {
   getMergedSettings: () => Promise<AsrRuntimeConfigSettings>;
   loadProviders: () => Promise<AsrProviderListEntry[]>;
   getAsrProviderKey: (providerId: string) => Promise<string>;
+  getAiStore?: () => Promise<AsrAiCredentialStoreSnapshot>;
 }
 
 export function createAsrRuntimeConfigHandler({
   getMergedSettings,
   loadProviders,
-  getAsrProviderKey
+  getAsrProviderKey,
+  getAiStore
 }: AsrRuntimeConfigHandlerDeps) {
   return function handleGetAsrRuntimeConfig(
     _message: unknown,
@@ -142,9 +163,20 @@ export function createAsrRuntimeConfigHandler({
     withOkResponse(
       (async () => {
         const settings = await getMergedSettings();
-        const providers = await loadProviders();
+        const rawProviders = await loadProviders();
+        const needsAiStore = Boolean(getAiStore && rawProviders.some((item) => isDeepSeekAsrProvider(item)));
+        const aiStore = needsAiStore && getAiStore ? await getAiStore() : null;
+        const providers = enrichAsrProvidersWithAiCredential(rawProviders, aiStore);
         const activeId = resolveActiveAsrProviderId(providers, settings.activeAsrProviderId);
-        const activeKey = activeId ? await getAsrProviderKey(activeId) : "";
+        const activeProvider = providers.find((item) => String(item.id || "").trim() === activeId) ?? null;
+        let activeKey = "";
+        if (activeProvider && isDeepSeekAsrProvider(activeProvider)) {
+          activeKey = aiStore
+            ? resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys).key
+            : "";
+        } else if (activeId) {
+          activeKey = await getAsrProviderKey(activeId);
+        }
         return {
           ok: true,
           providers,

@@ -1,3 +1,4 @@
+import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import { isNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import { logWarn } from "../shared/logging.js";
@@ -115,6 +116,7 @@ function buildDialogHtml(session: ProviderEditorSession): string {
         ${blocks.voice}
         ${blocks.liveGeminiNativeSearch}
         ${linkedCredentialHtml(linkedCredential)}
+        ${blocks.presetNote}
         <div class="provider-editor-testrow">
           <button type="button" class="provider-editor-test" data-provider-editor-action="test">测试</button>
         </div>`}
@@ -193,7 +195,11 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
             current.name = "";
           }
         } else {
-          if (!currentBaseUrl || (previous && currentBaseUrl === String(previous.baseUrl || ""))) {
+          if (
+            !currentBaseUrl ||
+            usesAiCredentialReference(session.kind, next.id) ||
+            (previous && currentBaseUrl === String(previous.baseUrl || ""))
+          ) {
             current.baseUrl = next.baseUrl || "";
           }
           if (family.editor.modelSource === "input") {
@@ -488,7 +494,7 @@ export function closeProviderEditor(force = false): void {
   activeSession.requestClose(force);
 }
 
-export function stashProviderEditorDraft(kind: "live" | "search"): ProviderEditorDraftStash | null {
+export function stashProviderEditorDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
   return activeSession?.stashDraft(kind) ?? null;
 }
 

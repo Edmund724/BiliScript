@@ -182,4 +182,38 @@ describe("声明式规格、UI 字段显隐与行状态文案注入", () => {
       }
     ]);
   });
+
+  it("DeepSeek ASR：兼容 OpenAI 与 Anthropic 官方地址，拒绝中转代理并正确注解 ASR 列表行", () => {
+    const officialAnthropicDs = {
+      id: "p_ds",
+      presetId: "deepseek",
+      name: "DeepSeek",
+      protocol: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      enabled: true,
+      hasSavedKey: true
+    };
+    expect(usesAiCredentialReference("asr", "deepseek-asr")).toBe(true);
+    expect(usesAiCredentialReference("asr", "siliconflow-sensevoice")).toBe(false);
+    expect(resolveAiCredentialReference("deepseek-asr", [officialAnthropicDs]).status).toBe("ok");
+    expect(
+      resolveAiCredentialKey("deepseek-asr", [officialAnthropicDs], { p_ds: "  ds-key  " })
+    ).toEqual({ key: "ds-key", status: "ok" });
+    expect(
+      resolveAiCredentialReference("deepseek-asr", [
+        { ...officialAnthropicDs, baseUrl: "https://relay.example.com/v1" }
+      ]).status
+    ).toBe("unofficial");
+    expect(
+      annotateAiCredentialRows("asr", [{ id: "asr_ds", presetId: "deepseek-asr" }], [officialAnthropicDs])
+    ).toEqual([
+      {
+        id: "asr_ds",
+        presetId: "deepseek-asr",
+        statusNote: "已复用 AI 平台 Key",
+        credentialStatus: "ok",
+        credentialSource: "DeepSeek"
+      }
+    ]);
+  });
 });

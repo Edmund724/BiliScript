@@ -58,7 +58,7 @@ const CONFIG_MODEL_MARKERS = ["model does not exist", "20012", "模型不存在"
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"];
 
-const RATELIMIT_HOST_MARKERS = ["siliconflow"];
+const RATELIMIT_HOST_MARKERS = ["siliconflow", "deepseek"];
 
 function normalizeBody(body: unknown): string {
   return typeof body === "string" ? body.toLowerCase() : "";
@@ -174,6 +174,7 @@ export function classifyAsrFailure(input: AsrFailureInput): AsrFailureKind {
       return "asr-auth";
     case 404:
       return "no-asr-config";
+    case 413:
     case 415:
       return "asr-media";
     case 400:

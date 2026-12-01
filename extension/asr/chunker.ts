@@ -177,6 +177,9 @@ export function buildChunkPlan(providerType: string): ChunkPlan {
   if (providerType === "openai-transcriptions") {
     return { chunkSeconds: 60 };
   }
+  if (providerType === "deepseek-asr") {
+    return { chunkSeconds: 25 };
+  }
   return { chunkSeconds: 0 };
 }
 

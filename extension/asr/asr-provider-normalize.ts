@@ -1,8 +1,19 @@
-import { normalizeBaseUrl } from "../core/presets.js";
+import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, normalizeBaseUrl } from "../core/presets.js";
 
 const ASR_PROVIDER_TYPES = new Set([
-  "openai-transcriptions"
+  "openai-transcriptions",
+  "deepseek-asr"
 ]);
+
+export function isDeepSeekAsrProvider(
+  provider: { type?: unknown; presetId?: unknown; id?: unknown } | null | undefined
+): boolean {
+  return (
+    provider?.type === "deepseek-asr" ||
+    provider?.presetId === DEEPSEEK_ASR_PRESET_ID ||
+    provider?.id === DEEPSEEK_ASR_PRESET_ID
+  );
+}
 
 export interface AsrProvider {
   id: string;
@@ -24,13 +35,14 @@ export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProvider
   const raw = item as Partial<AsrProvider>;
   const type = String(raw.type || "").trim();
   if (!ASR_PROVIDER_TYPES.has(type)) return null;
+  const isDeepSeek = type === "deepseek-asr";
   return {
-    presetId: String(raw.presetId || "custom").trim(),
-    name: String(raw.name || "自定义").trim() || "自定义",
+    presetId: String(raw.presetId || (isDeepSeek ? DEEPSEEK_ASR_PRESET_ID : "custom")).trim(),
+    name: String(raw.name || (isDeepSeek ? "DeepSeek" : "自定义")).trim() || (isDeepSeek ? "DeepSeek" : "自定义"),
     type,
-    baseUrl: normalizeBaseUrl(raw.baseUrl),
-    model: String(raw.model || "").trim(),
-    supportsTimestamps: raw.supportsTimestamps !== false,
+    baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : normalizeBaseUrl(raw.baseUrl),
+    model: isDeepSeek ? "" : String(raw.model || "").trim(),
+    supportsTimestamps: isDeepSeek ? false : raw.supportsTimestamps !== false,
     enabled: raw.enabled !== false
   };
 }

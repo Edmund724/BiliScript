@@ -1,4 +1,10 @@
-import { DEFAULT_SEARCH_PROVIDER_PRESET, type SearchProviderPreset } from "../core/presets.js";
+import {
+  DEEPSEEK_ASR_BASE_URL,
+  DEEPSEEK_ASR_PRESET_ID,
+  DEFAULT_SEARCH_PROVIDER_PRESET,
+  type AsrProviderPreset,
+  type SearchProviderPreset
+} from "../core/presets.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
@@ -112,7 +118,12 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   idPrefix: "asr_",
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
-  displayModel: (item, preset) => String(item.model ?? preset?.model ?? ""),
+  displayModel: (item, preset) => {
+    if (preset?.id === DEEPSEEK_ASR_PRESET_ID || item.type === "deepseek-asr") {
+      return String(item.statusNote || "");
+    }
+    return String(item.model ?? preset?.model ?? "");
+  },
   activeRadio: {
     classPrefix: "asr",
     title: "选用该平台自动生成字幕",
@@ -128,18 +139,24 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     usesProtocol: false,
     supportsPlatformTest: true,
     resolvePermissionOrigins: defaultPermissionOrigins,
-    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => ({
-      upsert: {
-        id,
-        presetId: preset?.id || "custom",
-        name,
-        type: preset?.type || "openai-transcriptions",
-        baseUrl,
-        model,
-        apiKey,
-        hasSavedKey
-      }
-    })
+    serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
+      const isDeepSeek = preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID;
+      return {
+        upsert: {
+          id,
+          presetId: preset?.id || "custom",
+          name: name || preset?.name || "自定义",
+          type: preset?.type || "openai-transcriptions",
+          baseUrl: isDeepSeek ? DEEPSEEK_ASR_BASE_URL : baseUrl,
+          model: isDeepSeek ? "" : model,
+          supportsTimestamps: isDeepSeek
+            ? false
+            : (preset as AsrProviderPreset | null)?.supportsTimestamps !== false,
+          apiKey: isDeepSeek ? "" : apiKey,
+          hasSavedKey
+        }
+      };
+    }
   }
 };
 

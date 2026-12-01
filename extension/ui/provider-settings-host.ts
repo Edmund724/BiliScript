@@ -1,5 +1,6 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
 import {
+  AI_CREDENTIAL_REFERENCE_SPECS,
   annotateAiCredentialRows,
   queryAiCredentialKey,
   type AiCredentialStatus
@@ -16,7 +17,7 @@ import {
 import { getSettings } from "../core/runtime.js";
 import { isSmartSearchActive } from "../core/search-mode.js";
 import { state } from "../core/state.js";
-import { resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "../search/search-order.js";
@@ -207,7 +208,9 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   let searchProviderOrder: string[] = [];
 
   let geminiCredentialStatus: AiCredentialStatus | null = null;
+  let deepSeekAsrCredentialStatus: AiCredentialStatus | null = null;
   let credentialRequest = 0;
+  let asrCredentialRequest = 0;
   let linkedCredentialInFlight = false;
   let statusErrorMarked = false;
   let editorModule: EditorModule | null = null;
@@ -396,10 +399,18 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         ? String(rawActiveId || "").trim()
         : familyRows.asr.getActiveId?.(asrNodes.listNode) || activeAsrId;
     const nextActiveId = resolveActiveAsrProviderId(providers, prevActiveId);
-    familyRows.asr.render(asrNodes.listNode, asrNodes.emptyNode, providers, {
-      presets: asrPresets,
-      activeId: nextActiveId
-    });
+    const statusOverrides = deepSeekAsrCredentialStatus
+      ? { "deepseek-asr": deepSeekAsrCredentialStatus }
+      : {};
+    familyRows.asr.render(
+      asrNodes.listNode,
+      asrNodes.emptyNode,
+      annotateAiCredentialRows("asr", providers, aiProviders, PRESETS, statusOverrides),
+      {
+        presets: asrPresets,
+        activeId: nextActiveId
+      }
+    );
     activeAsrId = nextActiveId;
     if (nextActiveId !== prevActiveId) {
       void persistActiveRadioId("asr", nextActiveId, "保存默认平台失败");
@@ -422,6 +433,23 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     if (disposed || sessionGeneration !== generation || request !== credentialRequest) return;
     geminiCredentialStatus = status;
     renderLiveProviders();
+  }
+
+  async function refreshDeepSeekAsrCredentialStatus(): Promise<void> {
+    if (disposed || !asrNodes) return;
+    const sessionGeneration = generation;
+    const hasDeepSeekAsr = asrProviders.some((provider) => isDeepSeekAsrProvider(provider));
+    if (!hasDeepSeekAsr) {
+      asrCredentialRequest += 1;
+      deepSeekAsrCredentialStatus = null;
+      renderAsrProviders(asrProviders);
+      return;
+    }
+    const request = ++asrCredentialRequest;
+    const { status } = await queryAiCredentialKey("deepseek-asr");
+    if (disposed || sessionGeneration !== generation || request !== asrCredentialRequest) return;
+    deepSeekAsrCredentialStatus = status;
+    renderAsrProviders(asrProviders);
   }
 
   async function loadSearchProviderOrder(providers: ProviderRowItem[]): Promise<string[]> {
@@ -581,8 +609,9 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     optionsArg: { refreshSettingsForAi?: boolean } = {}
   ): Promise<void> {
     const sessionGeneration = generation;
-    const [nextLive, nextSearch, settings] = await Promise.all([
+    const [nextLive, nextAsr, nextSearch, settings] = await Promise.all([
       hasFamily("live") ? loadRows("live") : Promise.resolve<ProviderRowItem[] | null>(null),
+      hasFamily("asr") ? loadRows("asr") : Promise.resolve<ProviderRowItem[] | null>(null),
       hasFamily("search") ? loadRows("search") : Promise.resolve<ProviderRowItem[] | null>(null),
       optionsArg.refreshSettingsForAi && hasFamily("ai") ? getSettings() : Promise.resolve<Partial<Settings> | null>(null)
     ]);
@@ -593,6 +622,10 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     if (nextLive !== null) {
       liveProviders = nextLive;
       await refreshGeminiCredentialStatus();
+    }
+    if (nextAsr !== null && !disposed && sessionGeneration === generation) {
+      asrProviders = nextAsr;
+      await refreshDeepSeekAsrCredentialStatus();
     }
     if (nextSearch !== null && !disposed && sessionGeneration === generation) {
       renderSearchProvidersSync(nextSearch, aiSnapshot);
@@ -639,6 +672,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         await pendingAiConsumerSync;
       } else if (kind === "live") {
         await refreshGeminiCredentialStatus();
+      } else if (kind === "asr") {
+        await refreshDeepSeekAsrCredentialStatus();
       }
       if (pendingActiveRadioPersist) {
         await pendingActiveRadioPersist;
@@ -672,6 +707,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
           await refreshGeminiCredentialStatus();
         } else if (kind === "asr") {
           renderAsrProviders(asrProviders.filter((provider) => provider.id !== target.id));
+          await refreshDeepSeekAsrCredentialStatus();
         } else if (kind === "search") {
           searchProviders = searchProviders.filter((item) => String(item?.id || "") !== target.id);
           rerenderSearchProviders(searchProviders, aiProvidersLoaded ? aiProviders : undefined);
@@ -680,6 +716,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
         await pendingAiConsumerSync;
       } else if (kind === "live") {
         await refreshGeminiCredentialStatus();
+      } else if (kind === "asr") {
+        await refreshDeepSeekAsrCredentialStatus();
       }
       if (pendingActiveRadioPersist) {
         await pendingActiveRadioPersist;
@@ -727,15 +765,15 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       reportStatus("未找到要编辑的平台记录，可能已被删除", true);
       return;
     }
-    if ((request.kind === "live" || request.kind === "search") && !aiProvidersLoaded) {
+    if ((request.kind === "live" || request.kind === "search" || request.kind === "asr") && !aiProvidersLoaded) {
       aiProviders = await loadRows("ai");
       aiProvidersLoaded = true;
       if (disposed || sessionGeneration !== generation) return;
     }
     const resolveLinkedCredential =
-      request.kind === "live" || request.kind === "search"
+      request.kind === "live" || request.kind === "search" || request.kind === "asr"
         ? (draft: EditorDraftView) => {
-            const target = linkedCredentialTargetForDraft(request.kind as "live" | "search", draft);
+            const target = linkedCredentialTargetForDraft(request.kind as "live" | "search" | "asr", draft);
             if (!target) return null;
             return linkedCredentialFor(target, resolveAiCredentialPlan(target, aiProviders), () => {
               void enterLinkedCredentialEditor(target);
@@ -782,7 +820,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   async function enterLinkedCredentialEditor(target: AiCredentialLinkTarget): Promise<void> {
     if (disposed || linkedCredentialInFlight) return;
-    const kind: "live" = "live";
+    const kind = AI_CREDENTIAL_REFERENCE_SPECS[target].consumerKind;
     const stash = editorModule?.stashProviderEditorDraft(kind) ?? null;
     if (!stash) return;
     linkedCredentialInFlight = true;
@@ -820,7 +858,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   }
 
   async function restoreConsumerEditor(
-    kind: "live" | "search",
+    kind: "live" | "search" | "asr",
     stash: ProviderEditorDraftStash,
     hint: string | null
   ): Promise<void> {
@@ -836,6 +874,10 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     if (kind === "live") {
       liveProviders = consumerProviders;
       await refreshGeminiCredentialStatus();
+      if (disposed || sessionGeneration !== generation) return;
+    } else if (kind === "asr") {
+      asrProviders = consumerProviders;
+      await refreshDeepSeekAsrCredentialStatus();
       if (disposed || sessionGeneration !== generation) return;
     } else {
       renderSearchProvidersSync(consumerProviders, latestAiProviders);
@@ -955,7 +997,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
           : getSettings();
       const [settings, nextAi, nextLive, nextAsr, nextSearch] = await Promise.all([
         settingsPromise,
-        hasFamily("ai") || hasFamily("live") || hasFamily("search") ? loadRows("ai") : Promise.resolve<ProviderRowItem[]>([]),
+        hasFamily("ai") || hasFamily("live") || hasFamily("asr") || hasFamily("search") ? loadRows("ai") : Promise.resolve<ProviderRowItem[]>([]),
         hasFamily("live") ? loadRows("live") : Promise.resolve<ProviderRowItem[]>([]),
         hasFamily("asr") ? loadRows("asr") : Promise.resolve<ProviderRowItem[]>([]),
         hasFamily("search") ? loadRows("search") : Promise.resolve<ProviderRowItem[]>([]),
@@ -963,7 +1005,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       ]);
       if (disposed || sessionGeneration !== generation) return;
 
-      if (hasFamily("ai") || hasFamily("live") || hasFamily("search")) {
+      if (hasFamily("ai") || hasFamily("live") || hasFamily("asr") || hasFamily("search")) {
         aiProviders = nextAi;
         aiProvidersLoaded = true;
       }
@@ -980,6 +1022,8 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
       if (hasFamily("asr")) {
         activeAsrId = typeof settings.activeAsrProviderId === "string" ? settings.activeAsrProviderId.trim() : "";
         renderAsrProviders(nextAsr, activeAsrId);
+        await refreshDeepSeekAsrCredentialStatus();
+        if (disposed || sessionGeneration !== generation) return;
       }
       if (hasFamily("search")) {
         activeSearchProviderId =
@@ -1005,6 +1049,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     disposed = true;
     generation += 1;
     credentialRequest += 1;
+    asrCredentialRequest += 1;
     closeConfirmDialog();
     editorModule?.closeProviderEditor(true);
     editorModule = null;

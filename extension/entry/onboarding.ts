@@ -1,6 +1,12 @@
+import {
+  getAiCredentialStatusText,
+  resolveAiCredentialReference,
+  usesAiCredentialReference
+} from "../core/ai-credential-reference.js";
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
+  DEEPSEEK_ASR_BASE_URL,
   PRESETS,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
@@ -218,6 +224,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrForm = byId<HTMLFormElement>("onboardingAsrForm");
   const asrReadyBadge = byId<HTMLElement>("asrReadyBadge");
   const asrPresetSelect = byId<HTMLSelectElement>("asrPresetSelect");
+  const asrLinkedHint = byId<HTMLElement>("asrLinkedHint");
   const asrModelInput = byId<HTMLInputElement>("asrModelInput");
   const asrModelError = byId<HTMLElement>("asrModelError");
   const asrBaseUrlInput = byId<HTMLInputElement>("asrBaseUrlInput");
@@ -406,9 +413,29 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   function syncAsrPresetMetadata(presetId: string, options: { updateFields?: boolean } = {}): void {
     const preset = resolveAsrPreset(presetId);
+    const usesLinkedAiKey = usesAiCredentialReference("asr", preset.id);
     if (options.updateFields) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
+    }
+    const modelGroup = asrModelInput?.closest<HTMLElement>(".field-group");
+    if (modelGroup) modelGroup.hidden = usesLinkedAiKey;
+    const baseUrlGroup = asrBaseUrlInput?.closest<HTMLElement>(".field-group");
+    if (baseUrlGroup) baseUrlGroup.hidden = usesLinkedAiKey;
+    const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
+    if (apiKeyGroup) apiKeyGroup.hidden = usesLinkedAiKey;
+    if (asrLinkedHint) {
+      if (usesLinkedAiKey) {
+        const cred = resolveAiCredentialReference("deepseek-asr", aiProviders);
+        asrLinkedHint.hidden = false;
+        asrLinkedHint.textContent =
+          cred.status === "ok"
+            ? "已复用上方 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+            : `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在上方 AI 模型卡片配置官方 DeepSeek。`;
+      } else {
+        asrLinkedHint.hidden = true;
+        asrLinkedHint.textContent = "";
+      }
     }
     if (asrCredentialLink) {
       asrCredentialLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;
@@ -444,7 +471,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const activeAsrId = resolveActiveAsrProviderId(asrList, settings.activeAsrProviderId);
     const activeAsr = asrList.find((p) => p.id === activeAsrId) ?? asrList[0] ?? null;
     const asrPreset = activeAsr ? resolveAsrPreset(activeAsr.presetId) : null;
-    const asrReady = Boolean(activeAsr && (asrPreset?.requiresKey === false || activeAsr.hasSavedKey));
+    const asrReady = Boolean(
+      activeAsr &&
+        (usesAiCredentialReference("asr", activeAsr.presetId)
+          ? resolveAiCredentialReference("deepseek-asr", aiList).status === "ok"
+          : asrPreset?.requiresKey === false || activeAsr.hasSavedKey)
+    );
     if (asrReadyBadge) {
       asrReadyBadge.dataset.ready = asrReady ? "true" : "false";
       asrReadyBadge.textContent = asrReady && activeAsr
@@ -817,6 +849,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           aiApiKeyInput.placeholder = editingAiHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
         }
         renderReadiness(currentSettings, aiProviders, asrProviders);
+        syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
         setStatusLine(aiStatus, `已保存 ${savedName}（${draft.model}），文摘面板可直接使用`, "success");
       }
     });
@@ -853,6 +886,21 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     apiKey: string;
   } {
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+    if (usesAiCredentialReference("asr", preset.id)) {
+      if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
+      if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
+      if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+      const cred = resolveAiCredentialReference("deepseek-asr", aiProviders);
+      if (cred.status !== "ok") {
+        setStatusLine(
+          asrStatus,
+          `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在上方 AI 模型卡片配置官方 DeepSeek`,
+          "error"
+        );
+        return { ok: false, preset, baseUrl: DEEPSEEK_ASR_BASE_URL, model: "", apiKey: "" };
+      }
+      return { ok: true, preset, baseUrl: DEEPSEEK_ASR_BASE_URL, model: "", apiKey: "" };
+    }
     const baseUrl = normalizeBaseUrl(asrBaseUrlInput?.value);
     const model = String(asrModelInput?.value || "").trim();
     const apiKey = String(asrApiKeyInput?.value || "").trim();
@@ -982,7 +1030,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           asrApiKeyInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
         }
         renderReadiness(currentSettings, aiProviders, asrProviders);
-        setStatusLine(asrStatus, `已保存 ${savedName}（${savedModel}）`, "success");
+        setStatusLine(
+          asrStatus,
+          savedModel ? `已保存 ${savedName}（${savedModel}）` : `已保存 ${savedName}`,
+          "success"
+        );
       }
     });
   }, { signal });

@@ -12,6 +12,9 @@ export interface AsrProviderPreset {
   requiresKey?: boolean;
 }
 
+export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
+export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
+
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
     id: "siliconflow-sensevoice",
@@ -21,6 +24,16 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     model: "XingChenAGI/XingChenASR-V3.2",
     supportsTimestamps: true,
     note: "推荐免费模型 XingChenAGI/XingChenASR-V3.2，需先填写硅基流动 API Key，点右侧箭头可拉取可选模型。英文视频请在插件页顶部切换为 English 后刷新。"
+  },
+  {
+    id: DEEPSEEK_ASR_PRESET_ID,
+    name: "DeepSeek",
+    type: "deepseek-asr",
+    baseUrl: DEEPSEEK_ASR_BASE_URL,
+    model: "",
+    supportsTimestamps: false,
+    requiresKey: false,
+    note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
   },
   {
     id: "local-whisper",

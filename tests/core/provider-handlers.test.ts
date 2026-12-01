@@ -227,6 +227,69 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
     expect(deps.getAsrProviderKey).not.toHaveBeenCalled();
   });
 
+  it("激活平台为 DeepSeek ASR 时从 AI 官方凭据解析 activeKey 与 hasSavedKey", async () => {
+    const deps = makeRuntimeDeps({
+      getMergedSettings: vi.fn(async () => ({
+        activeAsrProviderId: "asr_ds",
+        asrLanguage: "auto",
+        asrAutoFallback: true
+      })),
+      loadProviders: vi.fn(async () => [
+        {
+          id: "asr_ds",
+          presetId: "deepseek-asr",
+          type: "deepseek-asr",
+          name: "DeepSeek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "",
+          supportsTimestamps: false,
+          enabled: true,
+          hasSavedKey: false
+        }
+      ]),
+      getAiStore: vi.fn(async () => ({
+        providers: [
+          {
+            id: "p_ds",
+            presetId: "deepseek",
+            name: "DeepSeek",
+            baseUrl: "https://api.deepseek.com/anthropic",
+            protocol: "anthropic",
+            models: ["deepseek-chat"],
+            enabled: true,
+            hasSavedKey: true
+          }
+        ],
+        keys: { p_ds: "sk-ds-official" }
+      }))
+    });
+    const handler = createAsrRuntimeConfigHandler(deps);
+    const { sendResponse, response } = makeChannel();
+
+    handler({}, {}, sendResponse);
+    expect(await response).toEqual({
+      ok: true,
+      providers: [
+        {
+          id: "asr_ds",
+          presetId: "deepseek-asr",
+          type: "deepseek-asr",
+          name: "DeepSeek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "",
+          supportsTimestamps: false,
+          enabled: true,
+          hasSavedKey: true
+        }
+      ],
+      activeAsrProviderId: "asr_ds",
+      activeKey: "sk-ds-official",
+      asrLanguage: "auto",
+      asrAutoFallback: true
+    });
+    expect(deps.getAsrProviderKey).not.toHaveBeenCalled();
+  });
+
   it("列表非空但 activeAsrProviderId 为空或悬空时自动回退到首项并读取对应 Key", async () => {
     const deps = makeRuntimeDeps({
       getMergedSettings: vi.fn(async () => ({

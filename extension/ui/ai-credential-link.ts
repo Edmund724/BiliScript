@@ -5,6 +5,7 @@ import {
   type AiCredentialReferenceTarget,
   type AiCredentialStatus
 } from "../core/ai-credential-reference.js";
+import { DEEPSEEK_ASR_PRESET_ID } from "../core/presets.js";
 import type {
   EditorDraftView,
   LinkedCredentialAction,
@@ -35,6 +36,16 @@ const AI_CREDENTIAL_LINK_PROFILES: Readonly<
       unofficial: "新建独立官方记录"
     },
     showSource: false
+  },
+  "deepseek-asr": {
+    consumerLabel: "语音转写平台",
+    aiPresetId: "deepseek",
+    actionLabels: {
+      "no-record": "配置官方 DeepSeek Key",
+      "no-key": "填写 AI Key",
+      unofficial: "新建独立官方记录"
+    },
+    showSource: false
   }
 };
 
@@ -44,11 +55,12 @@ export interface AiCredentialPlan {
 }
 
 export function linkedCredentialTargetForDraft(
-  kind: "live" | "search",
+  kind: "live" | "search" | "asr",
   draft: Pick<EditorDraftView, "presetId">
 ): AiCredentialLinkTarget | null {
   const presetId = String(draft?.presetId || "").trim();
   if (kind === "live" && presetId === "gemini-live") return "gemini-live";
+  if (kind === "asr" && presetId === DEEPSEEK_ASR_PRESET_ID) return "deepseek-asr";
   return null;
 }
 

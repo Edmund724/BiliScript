@@ -26,6 +26,7 @@ export interface ProviderRowItem {
   protocol?: string;
   liveGeminiNativeSearch?: boolean;
   voiceId?: string;
+  supportsTimestamps?: boolean;
 }
 
 export interface ProviderRowPreset {
@@ -35,6 +36,8 @@ export interface ProviderRowPreset {
   model?: string;
   type?: string;
   requiresKey?: boolean;
+  supportsTimestamps?: boolean;
+  note?: string;
   access?: SearchProviderAccess;
   protocol?: string;
   protocolBaseUrls?: Record<string, string>;

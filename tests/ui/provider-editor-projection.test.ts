@@ -196,6 +196,56 @@ describe("字段投影：经对外接口观测初始渲染与联动重投影", (
     expect(apiKeyInput.required).toBe(false);
   });
 
+  it("DeepSeek ASR 预设：隐藏地址/Key/模型输入框、展示预设说明且可直接保存", async () => {
+    mountView();
+    const saved: Array<Record<string, unknown>> = [];
+    openProviderEditor({
+      kind: "asr",
+      presetId: "deepseek-asr",
+      presets: [
+        ...ASR_PRESETS,
+        {
+          id: "deepseek-asr",
+          name: "DeepSeek",
+          type: "deepseek-asr",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "",
+          requiresKey: false,
+          note: "复用 AI 平台官方 DeepSeek Key，按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+        }
+      ],
+      onSave: async (_kind, upsert) => {
+        saved.push(upsert as Record<string, unknown>);
+        return { ok: true };
+      }
+    });
+
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    const baseUrlField = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!.closest<HTMLElement>(".provider-editor-field")!;
+    const apiKeyField = dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!.closest<HTMLElement>(".provider-editor-field")!;
+    const modelField = dialog.querySelector<HTMLInputElement>(".provider-editor-model")!.closest<HTMLElement>(".provider-editor-field")!;
+    const noteNode = dialog.querySelector<HTMLElement>(".provider-editor-preset-note")!;
+
+    expect(baseUrlField.hidden).toBe(true);
+    expect(apiKeyField.hidden).toBe(true);
+    expect(modelField.hidden).toBe(true);
+    expect(noteNode.hidden).toBe(false);
+    expect(noteNode.textContent).toContain("按秒计费");
+
+    fireClick(dialog.querySelector(".provider-editor-save"));
+    await flushMicrotasks();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      presetId: "deepseek-asr",
+      type: "deepseek-asr",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "",
+      supportsTimestamps: false,
+      apiKey: ""
+    });
+  });
+
   it("批量从「获取可用模型」确认添加：一次事务写入全部新模型并清错、隐藏空态", async () => {
     mountView();
     installMessageBus();

@@ -162,4 +162,74 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
       error: 'HTTP 401: {"code":30014,"message":"Token is invalid."}'
     });
   });
+
+  it("DeepSeek ASR：无须模型名，复用 AI 平台官方 DeepSeek Key 发起探针", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        sendMessage: vi.fn((msg: { type?: string }, cb?: (resp: unknown) => void) => {
+          const reply =
+            msg.type === "ai-providers-list"
+              ? {
+                  ok: true,
+                  providers: [
+                    {
+                      id: "p_ds",
+                      presetId: "deepseek",
+                      name: "DeepSeek",
+                      baseUrl: "https://api.deepseek.com/anthropic",
+                      protocol: "anthropic",
+                      enabled: true,
+                      hasSavedKey: true
+                    }
+                  ]
+                }
+              : msg.type === "get-ai-provider-key"
+                ? { ok: true, apiKey: "sk-ds-shared" }
+                : { ok: false };
+          cb?.(reply);
+          return Promise.resolve(reply);
+        })
+      }
+    });
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      presetId: "deepseek-asr",
+      type: "deepseek-asr",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: ""
+    });
+    expect(resp).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenCalledWith({
+      type: "deepseek-asr",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "",
+      apiKey: "sk-ds-shared",
+      language: "auto"
+    });
+  });
+
+  it("DeepSeek ASR 缺少官方 AI Key 时直接返回可读状态文案，不连探针端口", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        sendMessage: vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
+          const reply = { ok: true, providers: [] };
+          cb?.(reply);
+          return Promise.resolve(reply);
+        })
+      }
+    });
+    const { testAsrConnection } = await loadModule();
+    const resp = await testAsrConnection({
+      presetId: "deepseek-asr",
+      type: "deepseek-asr",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: ""
+    });
+    expect(resp).toEqual({ ok: false, error: "尚未配置官方 DeepSeek AI Key" });
+    expect(probeClient.probeAsrProviderViaOffscreen).not.toHaveBeenCalled();
+  });
 });

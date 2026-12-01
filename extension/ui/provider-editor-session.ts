@@ -280,7 +280,7 @@ export class ProviderEditorSession {
     return this.host.querySelector<HTMLElement>(".provider-editor-dialog");
   }
 
-  stashDraft(kind: "live" | "search"): ProviderEditorDraftStash | null {
+  stashDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
     if (this.closed || this.kind !== kind) return null;
     return {
       editingId: this.editingId,

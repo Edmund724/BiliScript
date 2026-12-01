@@ -31,6 +31,7 @@ import { classifyAsrFailure } from "../asr/failure-kind.js";
 import { streamWavChunks } from "../asr/stream-chunker.js";
 import { createTranscriptionEngine } from "../asr/engine.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
+import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
 import {
   isFragmentedMp4,
   createAdtsExtractor,
@@ -77,11 +78,12 @@ function summarizeFailure(error: unknown, provider: AsrProvider | null): AsrFail
 }
 
 const ASR_ADAPTERS = {
-  "openai-transcriptions": { adapter: transcribeOpenAi, concurrency: ASR_CONCURRENCY }
+  "openai-transcriptions": { adapter: transcribeOpenAi, concurrency: ASR_CONCURRENCY },
+  "deepseek-asr": { adapter: transcribeDeepSeek, concurrency: ASR_CONCURRENCY }
 };
 
 function getAsrAdapter(type: string) {
-  if (type === "openai-transcriptions") {
+  if (type === "openai-transcriptions" || type === "deepseek-asr") {
     return ASR_ADAPTERS[type];
   }
   return undefined;
@@ -97,14 +99,15 @@ export interface AsrRuntimeConfig {
 
 function parseAsrProviderEntry(raw: unknown): AsrProvider | null {
   if (!isRecord(raw) || typeof raw.id !== "string") return null;
+  const type = readStringField(raw, "type") ?? "";
   return {
     id: raw.id,
     presetId: readStringField(raw, "presetId") ?? "",
     name: readStringField(raw, "name") ?? "",
-    type: readStringField(raw, "type") ?? "",
+    type,
     baseUrl: readStringField(raw, "baseUrl") ?? "",
     model: readStringField(raw, "model") ?? "",
-    supportsTimestamps: raw.supportsTimestamps !== false,
+    supportsTimestamps: type === "deepseek-asr" ? false : raw.supportsTimestamps !== false,
     enabled: raw.enabled !== false,
     ...(typeof raw.apiKey === "string" ? { apiKey: raw.apiKey } : {}),
     ...(typeof raw.language === "string" ? { language: raw.language } : {})
@@ -273,18 +276,18 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
         return;
       }
       const model = String(task.model || "").trim();
-      if (!model) {
+      if (type !== "deepseek-asr" && !model) {
         reply({ ok: false, error: "请填写模型名" });
         return;
       }
       const provider: AsrProvider = {
         id: ASR_PROBE_PROVIDER_ID,
-        presetId: "probe",
+        presetId: type === "deepseek-asr" ? "deepseek-asr" : "probe",
         name: "probe",
         type,
         baseUrl,
-        model,
-        supportsTimestamps: true,
+        model: type === "deepseek-asr" ? "" : model,
+        supportsTimestamps: type !== "deepseek-asr",
         enabled: true,
         apiKey: String(task.apiKey || "").trim(),
         language: String(task.language || "auto")

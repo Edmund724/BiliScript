@@ -1,4 +1,5 @@
 import {
+  DEEPSEEK_ASR_PRESET_ID,
   PRESETS,
   effectivePresetBaseUrl,
   type AiProviderPreset
@@ -14,7 +15,7 @@ export type AiCredentialPresetLike = Pick<
   "id" | "name" | "baseUrl" | "protocol" | "protocolBaseUrls"
 >;
 
-export type AiCredentialReferenceTarget = "gemini-live";
+export type AiCredentialReferenceTarget = "gemini-live" | "deepseek-asr";
 
 export type AiCredentialStatus = "ok" | "no-record" | "unofficial" | "no-key";
 
@@ -40,7 +41,7 @@ export interface AiCredentialKeyResolution {
 
 export interface AiCredentialReferenceSpec {
   readonly target: AiCredentialReferenceTarget;
-  readonly consumerKind: "search" | "live";
+  readonly consumerKind: "search" | "live" | "asr";
   readonly consumerPresetId: string;
   readonly aiPresetId: string;
   readonly officialHost: string;
@@ -61,6 +62,19 @@ export const AI_CREDENTIAL_REFERENCE_SPECS: Readonly<
       "no-record": "尚未配置官方 Gemini AI Key",
       "no-key": "官方 Gemini AI Key 缺失或引用已失效",
       unofficial: "AI 平台配置的并非 Gemini 官方接口地址"
+    }
+  },
+  "deepseek-asr": {
+    target: "deepseek-asr",
+    consumerKind: "asr",
+    consumerPresetId: DEEPSEEK_ASR_PRESET_ID,
+    aiPresetId: "deepseek",
+    officialHost: "api.deepseek.com",
+    rowStatusText: {
+      ok: "已复用 AI 平台 Key",
+      "no-record": "尚未配置官方 DeepSeek AI Key",
+      "no-key": "官方 DeepSeek AI Key 缺失或引用已失效",
+      unofficial: "AI 平台配置的并非 DeepSeek 官方接口地址"
     }
   }
 };

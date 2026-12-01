@@ -1,6 +1,6 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { presetBaseUrlForProtocol } from "../core/presets.js";
+import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, presetBaseUrlForProtocol } from "../core/presets.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { buildModelPickerField } from "./model-picker.js";
 import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
@@ -31,6 +31,10 @@ export function isMossLivePreset(preset: { id?: string; type?: string } | null |
   return preset?.type === "moss-live" || preset?.id === "moss-live";
 }
 
+export function isDeepSeekAsrPreset(preset: { id?: string; type?: string } | null | undefined): boolean {
+  return preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID;
+}
+
 export interface ProjectionContext {
   kind: ProviderEditorKind;
   presets: readonly ProviderRowPreset[];
@@ -57,6 +61,7 @@ export type ProjectionFieldKey =
   | "model"
   | "voice"
   | "protocolNotes"
+  | "presetNote"
   | "catalogEmpty"
   | "liveGeminiNativeSearch";
 
@@ -80,8 +85,14 @@ function scopeOf(draft: EditorDraftView, ctx: ProjectionContext): ProjectionScop
   return { ctx, family: family.editor, preset: family.resolvePreset(ctx.presets, draft.presetId) };
 }
 
-function fieldBlock(label: string, control: string, controlId?: string, errorId?: string): string {
-  return `<div class="provider-editor-field">
+function fieldBlock(
+  label: string,
+  control: string,
+  controlId?: string,
+  errorId?: string,
+  hidden = false
+): string {
+  return `<div class="provider-editor-field"${hidden ? " hidden" : ""}>
           <label class="provider-editor-label"${controlId ? ` for="${controlId}"` : ""}>${label}</label>
           ${control}
           ${errorId ? `<p class="provider-editor-field-error" id="${errorId}" hidden></p>` : ""}
@@ -177,18 +188,28 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   baseUrl: {
     input: { draftKey: "baseUrl", selector: ".provider-editor-baseurl" },
-    project: (_scope, draft) => ({ value: draft.baseUrl }),
+    project: (scope, draft) => {
+      if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
+        return { value: DEEPSEEK_ASR_BASE_URL, hidden: true, required: false };
+      }
+      return { value: draft.baseUrl, hidden: false, required: true };
+    },
     html: (projection) =>
       fieldBlock(
         "API 地址",
-        `<input class="provider-editor-baseurl" id="provider-editor-baseurl" type="text" required pattern="https?://.+" placeholder="如 https://api.openai.com/v1" value="${inputValue(projection)}" />`,
+        `<input class="provider-editor-baseurl" id="provider-editor-baseurl" type="text"${projection.required === false ? "" : " required"} pattern="https?://.+" placeholder="如 https://api.openai.com/v1" value="${inputValue(projection)}" />`,
         "provider-editor-baseurl",
-        "provider-editor-error-baseurl"
+        "provider-editor-error-baseurl",
+        projection.hidden === true
       ),
     apply: (dialog, projection) => {
       const input = dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl");
+      if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
+      input.required = projection.required !== false;
       const nextValue = projection.value ?? "";
-      if (input && input.value !== nextValue) input.value = nextValue;
+      if (input.value !== nextValue) input.value = nextValue;
     }
   },
 
@@ -229,7 +250,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   model: {
     input: { draftKey: "model", selector: ".provider-editor-model" },
-    project: (scope, draft) => (scope.family.modelSource === "input" ? { value: draft.model, required: true } : {}),
+    project: (scope, draft) => {
+      if (scope.family.modelSource !== "input") return {};
+      if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
+        return { value: "", hidden: true, required: false };
+      }
+      return { value: draft.model, hidden: false, required: true };
+    },
     html: (projection) =>
       fieldBlock(
         "模型",
@@ -240,11 +267,14 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
           value: projection.value ?? ""
         }),
         "provider-editor-model",
-        "provider-editor-error-model"
+        "provider-editor-error-model",
+        projection.hidden === true
       ),
     apply: (dialog, projection) => {
       const input = dialog.querySelector<HTMLInputElement>(".provider-editor-model");
       if (!input) return;
+      const field = input.closest<HTMLElement>(".provider-editor-field");
+      if (field) field.hidden = projection.hidden === true;
       input.value = projection.value ?? "";
       input.required = projection.required === true;
     }
@@ -260,6 +290,24 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       `<p class="provider-editor-protocol-notes" ${projection.hidden ? "hidden" : ""}>${escapeHtml(projection.text ?? "")}</p>`,
     apply: (dialog, projection) => {
       const node = dialog.querySelector<HTMLElement>(".provider-editor-protocol-notes");
+      if (!node) return;
+      node.hidden = projection.hidden === true;
+      node.textContent = projection.text ?? "";
+    }
+  },
+
+  presetNote: {
+    project: (scope) => {
+      if (scope.ctx.kind !== "asr" || !isDeepSeekAsrPreset(scope.preset)) {
+        return { hidden: true, text: "" };
+      }
+      const text = String(scope.preset?.note || "").trim();
+      return { hidden: !text, text };
+    },
+    html: (projection) =>
+      `<p class="provider-editor-protocol-notes provider-editor-preset-note" ${projection.hidden ? "hidden" : ""}>${escapeHtml(projection.text ?? "")}</p>`,
+    apply: (dialog, projection) => {
+      const node = dialog.querySelector<HTMLElement>(".provider-editor-preset-note");
       if (!node) return;
       node.hidden = projection.hidden === true;
       node.textContent = projection.text ?? "";
@@ -392,6 +440,8 @@ export function issueForEditorField(
   const family = PROVIDER_FAMILY_ROWS[ctx.kind];
   const preset = family.resolvePreset(ctx.presets, draft.presetId);
   if (field === "baseUrl") {
+    const projection = projectEditorFields(draft, ctx).baseUrl;
+    if (projection.hidden) return null;
     const baseUrl = draft.baseUrl.trim();
     if (!baseUrl) return { field, message: "请填写 API 地址" };
     if (!HTTP_URL_RE.test(baseUrl)) return { field, message: "API 地址需以 http:// 或 https:// 开头" };
@@ -416,6 +466,8 @@ export function issueForEditorField(
   }
   if (field === "model") {
     if (family.editor.modelSource !== "input") return null;
+    const projection = projectEditorFields(draft, ctx).model;
+    if (projection.hidden) return null;
     if (!draft.model.trim()) return { field, message: "请填写模型名" };
     return null;
   }

@@ -1,5 +1,6 @@
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
+import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../core/presets.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
@@ -160,17 +161,20 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   const family = PROVIDER_FAMILY_ROWS[session.kind];
   const probeIo = PLATFORM_PROBE_IO[session.kind];
   if (!family.editor.supportsPlatformTest || !probeIo) return;
-  const baseUrl = session.draft.baseUrl.trim();
-  const model = session.draft.model.trim();
+  const preset = family.resolvePreset(session.presets, session.draft.presetId);
+  const isDeepSeekAsr =
+    session.kind === "asr" &&
+    (preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID);
+  const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : session.draft.baseUrl.trim();
+  const model = isDeepSeekAsr ? "" : session.draft.model.trim();
   if (!baseUrl) {
     session.showStatus("请填写 API 地址", true);
     return;
   }
-  if (family.editor.modelSource === "input" && !model) {
+  if (family.editor.modelSource === "input" && !isDeepSeekAsr && !model) {
     session.showStatus("请填写模型名", true);
     return;
   }
-  const preset = family.resolvePreset(session.presets, session.draft.presetId);
   const apiKey = session.draft.apiKey.trim();
   const reconfirm = session.resolveKeyReconfirm();
   const requiresKey = family.editor.isKeyRequired(preset);
