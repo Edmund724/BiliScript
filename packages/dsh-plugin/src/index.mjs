@@ -3,7 +3,7 @@ import {
   ensureAgentToken,
   redactSecretText
 } from "../../../agent-bridge/auth.mjs";
-import { createAdaptiveBridgeClient, executeFrameRequest } from "../../../agent-bridge/client.mjs";
+import { createAdaptiveBridgeClient } from "../../../agent-bridge/client.mjs";
 import {
   DEFAULT_EXTENSION_GRACE_MS,
   DEFAULT_FRAME_TIMEOUT_MS,
@@ -12,19 +12,7 @@ import {
   MAX_CLI_FRAMES,
   MAX_MCP_FRAMES
 } from "../../../agent-bridge/constants.mjs";
-import {
-  extractFramePayload,
-  formatBridgeCommentsPayload,
-  formatBridgeProvenancePayload,
-  formatMcpSubtitlePayload
-} from "../../../agent-bridge/formatting.mjs";
-import {
-  assertAllowedKeys,
-  buildDshToolSpecs,
-  isPlainObject,
-  parseFrameToolArgs,
-  parseTargetAndRangeArgs
-} from "../../../agent-bridge/tool-schema.mjs";
+import { buildDshToolSpecs, executeBridgeTool } from "../../../agent-bridge/tool-schema.mjs";
 import {
   normalizePluginConfig,
   PLUGIN_CREDENTIAL_KEY,
@@ -175,18 +163,10 @@ function buildCallTitle(toolName, args) {
   }
 }
 
-function assertArgsObject(rawArgs, toolName) {
-  const args = rawArgs === undefined ? {} : rawArgs;
-  if (!isPlainObject(args)) {
-    throw new Error(`${toolName} 参数必须是对象`);
-  }
-  return args;
-}
-
 export function createPluginTools(ctx, config, bridge, getKnownSecrets, getTokenSource) {
   const specs = buildDshToolSpecs({ maxFrames: config.maxFrames });
-  const specByName = new Map(specs.map((spec) => [spec.name, spec]));
   const frameProjections = new WeakMap();
+  const transport = (command, options, signal) => bridge.execute(command, options, signal);
 
   const tryOpenPairing = async () => {
     try {
@@ -220,194 +200,93 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
   };
 
-  const makeTool = (
-    toolName,
-    { execute, output = jsonOutput, projectContent, timeoutMs, kind = "read", concurrencySafe = true }
-  ) => {
-    const spec = specByName.get(toolName);
+  const runTool = (toolName, rawArgs, exec) => executeBridgeTool(toolName, rawArgs, transport, {
+    maxFrames: config.maxFrames,
+    surfaceLabel: "DSH",
+    signal: exec?.signal
+  });
+
+  const executeStatus = async (rawArgs, exec) => {
+    const result = await runTool("biliscript_status", rawArgs, exec);
+    const diagnostics = bridge.getDiagnostics();
+    const tokenSource = getTokenSource();
+    const tokenFilePath = resolveDefaultAgentTokenPath(config.agentTokenPath || undefined);
+    const pairing = !result.extensionOnline ? await tryOpenPairing() : null;
+    return {
+      ...result,
+      port: config.port,
+      bridgeMode: diagnostics.mode,
+      tokenSource,
+      ...(tokenSource === "file" ? { agentTokenPath: tokenFilePath } : {}),
+      ...(diagnostics.lastHandshakeFailure ? { lastHandshakeFailure: diagnostics.lastHandshakeFailure.reason } : {}),
+      ...(pairing?.pairingCode ? { pairingCode: pairing.pairingCode, pairingExpiresAt: pairing.expiresAt } : {}),
+      ...(!result.extensionOnline ? { hint: buildPairingHint(config, diagnostics, pairing) } : {})
+    };
+  };
+
+  const executeFrame = async (rawArgs, exec) => {
+    const { metadata, frames } = await runTool("biliscript_frame", rawArgs, exec);
+    const bvidLabel = String(metadata?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
+    let projected = null;
+    let imageNotice;
+    try {
+      const attachments = await resolveImageAdmission(ctx, exec);
+      const refs = await attachments.saveImages(
+        frames.map((frame, index) => ({
+          data: new Uint8Array(frame.bytes),
+          mediaType: "image/jpeg",
+          name: `${bvidLabel}-frame-${index + 1}.jpg`
+        }))
+      );
+      projected = [
+        { type: "text", text: JSON.stringify(metadata) },
+        ...refs.map((attachment) => ({ type: "image", attachment }))
+      ];
+    } catch (error) {
+      imageNotice = redactSecretText(error?.message || "无法挂载原生图片附件", getKnownSecrets());
+    }
+    const value = imageNotice ? { ...metadata, imageUnavailableReason: imageNotice } : metadata;
+    if (projected && exec) {
+      frameProjections.set(exec, projected);
+    }
+    return value;
+  };
+
+  return specs.map((spec) => {
+    const isTranscribe = spec.name === "biliscript_transcribe";
+    const isFrame = spec.name === "biliscript_frame";
+    const executeBody = spec.name === "biliscript_status"
+      ? executeStatus
+      : isFrame
+        ? executeFrame
+        : (rawArgs, exec) => runTool(spec.name, rawArgs, exec);
+
     return {
       name: spec.name,
       description: spec.description,
       parameters: spec.parameters,
-      output,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-      isConcurrencySafe: () => concurrencySafe,
+      output: jsonOutput,
+      ...(isFrame ? { timeoutMs: config.frameTimeoutMs + 5000 } : {}),
+      isConcurrencySafe: () => !isTranscribe,
       presentCall: (args) => ({
         card: "generic",
-        kind,
-        title: buildCallTitle(toolName, args)
+        kind: isTranscribe ? "write" : "read",
+        title: buildCallTitle(spec.name, args)
       }),
-      execute,
-      ...(projectContent ? { projectContent } : {})
+      execute: (rawArgs, exec) => wrapExecution(() => executeBody(rawArgs, exec)),
+      ...(isFrame
+        ? {
+            projectContent: (exec, result) => {
+              const projected = frameProjections.get(exec);
+              if (projected === undefined) return undefined;
+              frameProjections.delete(exec);
+              if (result?.isError) return undefined;
+              return projected;
+            }
+          }
+        : {})
     };
-  };
-
-  const statusTool = makeTool("biliscript_status", {
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_status");
-      assertAllowedKeys(args, new Set(["wait"]), "biliscript_status");
-      if (args.wait !== undefined && typeof args.wait !== "boolean") {
-        throw new Error("wait 必须是布尔值");
-      }
-      const options = args.wait ? { wait: true } : undefined;
-      const result = await bridge.execute("status", options, exec?.signal);
-      const diagnostics = bridge.getDiagnostics();
-      const tokenSource = getTokenSource();
-      const tokenFilePath = resolveDefaultAgentTokenPath(config.agentTokenPath || undefined);
-      const pairing = !result.extensionOnline ? await tryOpenPairing() : null;
-      return {
-        ...result,
-        port: config.port,
-        bridgeMode: diagnostics.mode,
-        tokenSource,
-        ...(tokenSource === "file" ? { agentTokenPath: tokenFilePath } : {}),
-        ...(diagnostics.lastHandshakeFailure ? { lastHandshakeFailure: diagnostics.lastHandshakeFailure.reason } : {}),
-        ...(pairing?.pairingCode ? { pairingCode: pairing.pairingCode, pairingExpiresAt: pairing.expiresAt } : {}),
-        ...(!result.extensionOnline ? { hint: buildPairingHint(config, diagnostics, pairing) } : {})
-      };
-    })
   });
-
-  const tabsTool = makeTool("biliscript_tabs", {
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_tabs");
-      assertAllowedKeys(args, new Set(), "biliscript_tabs");
-      return bridge.execute("tabs", undefined, exec?.signal);
-    })
-  });
-
-  const fetchTool = makeTool("biliscript_fetch", {
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_fetch");
-      assertAllowedKeys(args, new Set(["video", "tabId", "from", "to"]), "biliscript_fetch");
-      const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      const result = await bridge.execute(
-        "fetch",
-        Object.keys(options).length > 0 ? options : undefined,
-        exec?.signal
-      );
-      return formatBridgeCommentsPayload(
-        formatMcpSubtitlePayload(formatBridgeProvenancePayload(result, { command: "fetch" }), options)
-      );
-    })
-  });
-
-  const subtitlesTool = makeTool("biliscript_subtitles", {
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_subtitles");
-      assertAllowedKeys(args, new Set(["video", "tabId", "from", "to"]), "biliscript_subtitles");
-      const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      const result = await bridge.execute(
-        "subtitles",
-        Object.keys(options).length > 0 ? options : undefined,
-        exec?.signal
-      );
-      return formatMcpSubtitlePayload(
-        formatBridgeProvenancePayload(result, { command: "subtitles" }),
-        options
-      );
-    })
-  });
-
-  const transcribeTool = makeTool("biliscript_transcribe", {
-    kind: "write",
-    concurrencySafe: false,
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_transcribe");
-      assertAllowedKeys(args, new Set(["video", "tabId", "from", "to", "force"]), "biliscript_transcribe");
-      const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      if (args.force !== undefined) {
-        if (typeof args.force !== "boolean") {
-          throw new Error("force 必须是布尔值");
-        }
-        if (args.force) {
-          options.force = true;
-        }
-      }
-      const result = await bridge.execute(
-        "transcribe",
-        Object.keys(options).length > 0 ? options : undefined,
-        exec?.signal
-      );
-      return formatMcpSubtitlePayload(
-        formatBridgeProvenancePayload(result, { command: "transcribe" }),
-        options
-      );
-    })
-  });
-
-  const commentsTool = makeTool("biliscript_comments", {
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_comments");
-      assertAllowedKeys(args, new Set(["video", "tabId"]), "biliscript_comments");
-      const options = parseTargetAndRangeArgs(args, { allowRange: false });
-      const result = await bridge.execute(
-        "comments",
-        Object.keys(options).length > 0 ? options : undefined,
-        exec?.signal
-      );
-      return formatBridgeCommentsPayload(
-        formatBridgeProvenancePayload(result, { command: "comments" })
-      );
-    })
-  });
-
-  const frameTool = makeTool("biliscript_frame", {
-    timeoutMs: config.frameTimeoutMs + 5000,
-    execute: (rawArgs, exec) => wrapExecution(async () => {
-      const args = assertArgsObject(rawArgs, "biliscript_frame");
-      const parsed = parseFrameToolArgs(args, { maxFrames: config.maxFrames, surfaceLabel: "DSH" });
-      const result = await executeFrameRequest(
-        (command, options) => bridge.execute(command, options, exec?.signal),
-        {
-          target: parsed.target,
-          daemonOptions: parsed.daemonOptions,
-          requestedTimes: parsed.requestedTimes,
-          spanSeconds: parsed.spanSeconds,
-          maxFrames: config.maxFrames
-        }
-      );
-      const { metadata, frames } = extractFramePayload(result, {
-        requestedTimes: parsed.requestedTimes,
-        spanSeconds: parsed.spanSeconds,
-        maxFrames: config.maxFrames,
-        detail: parsed.detail
-      });
-      const bvidLabel = String(result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
-      let projected = null;
-      let imageNotice;
-      try {
-        const attachments = await resolveImageAdmission(ctx, exec);
-        const refs = await attachments.saveImages(
-          frames.map((frame, index) => ({
-            data: new Uint8Array(frame.bytes),
-            mediaType: "image/jpeg",
-            name: `${bvidLabel}-frame-${index + 1}.jpg`
-          }))
-        );
-        projected = [
-          { type: "text", text: JSON.stringify(metadata) },
-          ...refs.map((attachment) => ({ type: "image", attachment }))
-        ];
-      } catch (error) {
-        imageNotice = redactSecretText(error?.message || "无法挂载原生图片附件", getKnownSecrets());
-      }
-      const value = imageNotice ? { ...metadata, imageUnavailableReason: imageNotice } : metadata;
-      if (projected && exec) {
-        frameProjections.set(exec, projected);
-      }
-      return value;
-    }),
-    projectContent: (exec, result) => {
-      const projected = frameProjections.get(exec);
-      if (projected === undefined) return undefined;
-      frameProjections.delete(exec);
-      if (result?.isError) return undefined;
-      return projected;
-    }
-  });
-
-  return [statusTool, tabsTool, fetchTool, subtitlesTool, transcribeTool, commentsTool, frameTool];
 }
 
 export async function apply(ctx, rawConfig = {}) {

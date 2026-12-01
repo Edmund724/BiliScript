@@ -262,7 +262,7 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(svg).not.toContain("<text");
   });
 
-  it("embedded 模式下注册 6 个合规只读工具与 /biliscript 技能，完整打通字幕分段、评论与原生图片帧", async () => {
+  it("embedded 模式下注册 7 个合规工具与 /biliscript 技能，完整打通字幕分段、评论、转写与原生图片帧", async () => {
     const port = 27000 + Math.floor(Math.random() * 500);
     const scratch = makeScratchDir();
     const tokenFile = join(scratch, "agent-token");
@@ -301,7 +301,9 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(registeredSkills[0].content).toContain("biliscript_fetch");
     expect(registeredSkills[0].content).toContain("biliscript_frame");
 
-    const peer = await connectMockExtension(port, secretToken, (command) => {
+    const receivedCalls: Array<{ command: string; options: Record<string, unknown> | undefined }> = [];
+    const peer = await connectMockExtension(port, secretToken, (command, options) => {
+      receivedCalls.push({ command, options });
       if (command === "status") {
         return {
           asr: {
@@ -436,6 +438,10 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       timestampsReliable: true,
       tagsStatus: "empty",
       commentsStatus: "disabled"
+    });
+    expect(receivedCalls.at(-1)).toEqual({
+      command: "transcribe",
+      options: { bvid: "BV1dsh000001", force: true }
     });
 
     const comments = await registeredTools.get("biliscript_comments")!.execute({ video: "BV1dsh000001" }, exec) as {
@@ -603,5 +609,36 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     await ctx.disposeAll();
     expect(existing.agentSkills).toHaveLength(0);
     expect(created.agentSkills).toHaveLength(0);
+  });
+
+  it("DSH 工具统一校验参数边界并按 maxFrames 投影 Schema 与截帧上限", async () => {
+    const port = 29400 + Math.floor(Math.random() * 400);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const secretToken = "a".repeat(64);
+    const { ctx, registeredTools } = createMockHostContext({
+      credentialsRefValue: secretToken
+    });
+
+    await dshPlugin.apply(ctx, { port, graceMs: 0, maxFrames: 2, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    const frameTool = registeredTools.get("biliscript_frame")!;
+    assertSupportedDshSchema(frameTool.parameters, "biliscript_frame.parameters");
+    expect(frameTool.description).toContain("最多返回 2 帧");
+    const frameProps = frameTool.parameters.properties as Record<string, { description?: string }>;
+    expect(frameProps.times.description).toContain("1 至 2 个目标时间点");
+    expect(frameProps.spanSeconds.description).toContain("不得超过 2");
+
+    const exec = { signal: new AbortController().signal };
+    await expect(registeredTools.get("biliscript_status")!.execute("bad", exec)).rejects.toThrow("biliscript_status 参数必须是对象");
+    await expect(registeredTools.get("biliscript_status")!.execute({ wait: "yes" }, exec)).rejects.toThrow("wait 必须是布尔值");
+    await expect(registeredTools.get("biliscript_tabs")!.execute({ extra: 1 }, exec)).rejects.toThrow("biliscript_tabs 不支持未知参数：extra");
+    await expect(registeredTools.get("biliscript_fetch")!.execute({ video: "BV1x", tabId: 1 }, exec)).rejects.toThrow("video 与 tabId 不能同时传入");
+    await expect(registeredTools.get("biliscript_subtitles")!.execute({ from: 30, to: 10 }, exec)).rejects.toThrow("to 不能小于 from");
+    await expect(registeredTools.get("biliscript_transcribe")!.execute({ force: "yes" }, exec)).rejects.toThrow("force 必须是布尔值");
+    await expect(registeredTools.get("biliscript_comments")!.execute({ from: 0 }, exec)).rejects.toThrow("biliscript_comments 不支持未知参数：from");
+    await expect(frameTool.execute({ times: [10, 20, 30] }, exec)).rejects.toThrow("times 必须是包含 1 到 2 个时间点的数组");
+    await expect(frameTool.execute({ times: [10], spanSeconds: 2 }, exec)).rejects.toThrow("单次 DSH 截帧上限为 2 帧");
   });
 });

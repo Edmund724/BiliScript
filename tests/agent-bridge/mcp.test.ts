@@ -288,7 +288,7 @@ describe("MCP stdio 协议栈端到端", () => {
   let extension: Awaited<ReturnType<typeof connectWebSocket>>;
   const receivedRequests: Array<{ command?: string; options?: Record<string, unknown> }> = [];
 
-  it("initialize 多版本协商、通知零回包、ping、tools/list 6 工具与 JSON-RPC 错误码", async () => {
+  it("initialize 多版本协商、通知零回包、ping、tools/list 7 工具与 JSON-RPC 错误码", async () => {
     client = new McpStdioClient(["--port", String(port)], env);
 
     const initLatest = await client.request("initialize", { protocolVersion: "2025-06-18" });
@@ -315,7 +315,10 @@ describe("MCP stdio 协议栈端到端", () => {
     const toolsList = await client.request("tools/list");
     const tools = toolsList.result?.tools as Array<{
       name: string;
-      inputSchema: { additionalProperties?: boolean };
+      inputSchema: {
+        additionalProperties?: boolean;
+        properties?: Record<string, Record<string, unknown>>;
+      };
       annotations: Record<string, unknown>;
     }>;
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -340,12 +343,37 @@ describe("MCP stdio 协议栈端到端", () => {
       destructiveHint: false,
       openWorldHint: true
     });
+    const fetchSchema = tools.find((tool) => tool.name === "biliscript_fetch")?.inputSchema.properties;
+    expect(fetchSchema?.tabId).toMatchObject({ type: "integer", minimum: 1 });
+    expect(fetchSchema?.from).toMatchObject({ type: "number", minimum: 0 });
+    expect(fetchSchema?.to).toMatchObject({ type: "number", minimum: 0 });
+    const frameSchema = tools.find((tool) => tool.name === "biliscript_frame")?.inputSchema.properties;
+    expect(frameSchema?.times).toMatchObject({ type: "array", minItems: 1, maxItems: 6 });
+    expect(frameSchema?.spanSeconds).toMatchObject({ type: "number", minimum: 0, maximum: 8, default: 0 });
+
+    const invalidArgsType = await client.request("tools/call", {
+      name: "biliscript_status",
+      arguments: "not-an-object"
+    });
+    expect(invalidArgsType.error?.code).toBe(-32602);
+
+    const invalidStatusWait = await client.request("tools/call", {
+      name: "biliscript_status",
+      arguments: { wait: "yes" }
+    });
+    expect(invalidStatusWait.error?.code).toBe(-32602);
 
     const invalidTranscribeForce = await client.request("tools/call", {
       name: "biliscript_transcribe",
       arguments: { video: "BV1test000000", force: "yes" }
     });
     expect(invalidTranscribeForce.error?.code).toBe(-32602);
+
+    const invalidRangeOrder = await client.request("tools/call", {
+      name: "biliscript_subtitles",
+      arguments: { video: "BV1test000000", from: 120, to: 60 }
+    });
+    expect(invalidRangeOrder.error?.code).toBe(-32602);
 
     const unknownMethod = await client.request("resources/list");
     expect(unknownMethod.error?.code).toBe(-32601);
@@ -383,6 +411,18 @@ describe("MCP stdio 协议栈端到端", () => {
     });
     expect(badClockArgs.error?.code).toBe(-32602);
 
+    const frameTimeConflict = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { times: [10], time: 10 }
+    });
+    expect(frameTimeConflict.error?.code).toBe(-32602);
+
+    const spanWithoutTime = await client.request("tools/call", {
+      name: "biliscript_frame",
+      arguments: { spanSeconds: 2 }
+    });
+    expect(spanWithoutTime.error?.code).toBe(-32602);
+
     const tooManyFrames = await client.request("tools/call", {
       name: "biliscript_frame",
       arguments: { times: [10, 30, 60], spanSeconds: 2 }
@@ -395,6 +435,8 @@ describe("MCP stdio 协议栈端到端", () => {
     });
     const statusPayload = parseToolText(offlineStatus);
     expect(statusPayload).toMatchObject({ ok: true, bridgeOnline: true, extensionOnline: false });
+    expect(String(statusPayload.pairingCode || "")).toMatch(/^\d{4}$/);
+    expect(String(statusPayload.hint || "")).toContain("配对码");
     spawnedPids.add(Number(statusPayload.daemonPid));
 
     const offlineTabs = await client.request("tools/call", {
@@ -403,6 +445,7 @@ describe("MCP stdio 协议栈端到端", () => {
     });
     expect(offlineTabs.result?.isError).toBe(true);
     expect((offlineTabs.result?.content as Array<{ text: string }>)[0].text).toContain("扩展未连接");
+    expect((offlineTabs.result?.content as Array<{ text: string }>)[0].text).toContain("配对码");
 
     const pingAfterError = await client.request("ping");
     expect(pingAfterError.result).toEqual({});
@@ -447,6 +490,34 @@ describe("MCP stdio 协议栈端到端", () => {
       const bvid = String(message.options?.bvid || "");
       const from = Number(message.options?.from ?? 0);
       const to = Number(message.options?.to ?? Number.POSITIVE_INFINITY);
+      if (message.command === "tabs") {
+        extension.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: true,
+          result: {
+            tabs: [{ site: "bilibili", tabId: 9, bvid: "BV1short00000", title: "MCP 标签页测试", currentTime: 5, duration: 120, subtitlesReady: true, active: true }]
+          }
+        });
+        return;
+      }
+      if (message.command === "transcribe") {
+        extension.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: true,
+          result: {
+            video: { bvid: bvid || "BV1asr000000", title: "语音转写测试", duration: 120 },
+            subtitle: {
+              source: "asr",
+              trackId: "asr",
+              language: "语音转写",
+              items: [{ from: 2, to: 8, content: "按需转写字幕" }]
+            }
+          }
+        });
+        return;
+      }
       if (message.command === "comments") {
         extension.sendJSON({
           type: "response",
@@ -604,6 +675,37 @@ describe("MCP stdio 协议栈端到端", () => {
     expect(receivedRequests.at(-1)).toEqual({
       command: "comments",
       options: { bvid: "BV1comments00" }
+    });
+
+    const tabsResp = await client.request("tools/call", {
+      name: "biliscript_tabs",
+      arguments: {}
+    });
+    expect(parseToolText(tabsResp)).toMatchObject({
+      tabs: [{ tabId: 9, bvid: "BV1short00000" }]
+    });
+
+    const transcribeResp = await client.request("tools/call", {
+      name: "biliscript_transcribe",
+      arguments: { video: "BV1asr000000", force: true }
+    });
+    const transcribeParsed = parseToolText(transcribeResp);
+    expect(transcribeParsed).toMatchObject({
+      subtitle: {
+        mode: "inline",
+        text: "0:02 按需转写字幕",
+        count: 1
+      },
+      provenance: {
+        subtitleSource: "offscreen_asr",
+        timestampsReliable: true,
+        tagsStatus: "empty",
+        commentsStatus: "disabled"
+      }
+    });
+    expect(receivedRequests.at(-1)).toEqual({
+      command: "transcribe",
+      options: { bvid: "BV1asr000000", force: true }
     });
   });
 
