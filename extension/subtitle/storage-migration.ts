@@ -1,5 +1,6 @@
 import {
   CACHE_FAMILIES,
+  LRU_INDEX_ENTRY_PREFIX,
   LRU_MANIFEST_STORAGE_KEY,
   buildLruIndexEntryKey,
   listStorageKeysByPrefix,
@@ -21,7 +22,6 @@ export const STORAGE_TO_IDB_MIGRATION_DONE_KEY = "biliscript_idb_v2_migration_do
 export const DEFAULT_MIGRATION_BATCH_SIZE = 20;
 
 const LEGACY_RAW_PREFIX = "biliscript_lvs_raw_";
-const LRU_INDEX_ENTRY_PREFIX = "biliscript_cache_lru_index:";
 
 export interface LegacyStorageMigrationOptions {
   store?: SubtitleIdbStore;
