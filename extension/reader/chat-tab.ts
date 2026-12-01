@@ -71,11 +71,11 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import { seekReadingTarget } from "./sync.js";
-import { isOfficialGeminiNativeEndpoint } from "../ai/youtube-native-video.js";
 import {
   nativeVideoState,
   refreshNativeVideoEligibility,
-  syncNativeVideoEligibilityForProvider
+  setChatProviderOverride,
+  syncChatNativeVideoEligibility
 } from "./native-video-state.js";
 import { syncChatNativeVideoBar } from "./chat-native-video-ui.js";
 
@@ -196,41 +196,34 @@ function getSelectedChatProviderForNativeVideo(): {
   return { providerId, provider: null };
 }
 
-function isChatNativeVideoProviderAllowed(): boolean {
-  const { provider } = getSelectedChatProviderForNativeVideo();
-  if (!provider) {
-    return true;
-  }
-  return isOfficialGeminiNativeEndpoint(provider);
-}
-
 function isChatNativeVideoActive(): boolean {
-  return nativeVideoState.isActive() && isChatNativeVideoProviderAllowed();
+  return nativeVideoState.isChatActive();
 }
 
 function getChatNativeVideoPayload() {
-  return isChatNativeVideoProviderAllowed() ? nativeVideoState.getActivePayload() : null;
+  return nativeVideoState.getChatActivePayload();
 }
 
 function syncChatNativeVideoUi(): void {
-  const snapshot = nativeVideoState.getState();
-  syncChatNativeVideoBar(
-    getNativeVideoBarElements(),
-    isChatNativeVideoProviderAllowed() ? snapshot : { ...snapshot, enabled: false, eligibility: { visible: false } }
-  );
+  syncChatNativeVideoBar(getNativeVideoBarElements(), nativeVideoState.getState());
 }
 
 function refreshChatNativeVideoEligibility(): void {
   const { providerId, provider } = getSelectedChatProviderForNativeVideo();
-  if (provider) {
-    syncNativeVideoEligibilityForProvider(state.clip, provider);
+  if (!providerId) {
+    setChatProviderOverride(null, state.clip);
+    void refreshNativeVideoEligibility(() => state.clip).finally(() => {
+      syncChatNativeVideoUi();
+    });
     syncChatNativeVideoUi();
     return;
   }
-  void refreshNativeVideoEligibility(
-    () => state.clip,
-    providerId ? { providerId } : {}
-  ).finally(() => {
+  if (provider) {
+    syncChatNativeVideoEligibility(state.clip, provider);
+    syncChatNativeVideoUi();
+    return;
+  }
+  void refreshNativeVideoEligibility(() => state.clip, { providerId }).finally(() => {
     syncChatNativeVideoUi();
   });
 }
@@ -1028,7 +1021,7 @@ function bindEvents(): void {
     void chatDomain.startNewConversation();
   });
   els.nativeVideoToggle?.addEventListener("click", () => {
-    nativeVideoState.toggle();
+    nativeVideoState.toggle("chat");
   });
   syncChatNativeVideoUi();
   els.historyBtn?.addEventListener("click", (event) => {

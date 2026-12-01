@@ -693,6 +693,10 @@ async function executeOverviewRun({
       buildCanonicalYoutubeWatchUrl(ctx.url || "")
     : "";
 
+  if (nativeVideoRequested && !nativeVideoOfficial) {
+    throw new Error("原生看片仅支持官方 Gemini 接口");
+  }
+
   if (nativeVideoRequested && nativeVideoOfficial) {
     if (!nativeVideoUrl) {
       throw new Error("暂未获取到当前 YouTube 视频地址");
@@ -754,7 +758,7 @@ async function executeOverviewRun({
       ...(mediaResolution !== undefined ? { mediaResolution } : {}),
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(signal !== undefined ? { signal } : {}),
-      retries: 2,
+      retries: 0,
       chatCompletionImpl,
       ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {})
     });
@@ -787,9 +791,6 @@ async function executeOverviewRun({
   }
 
   if (normalizedItems.length === 0) {
-    if (nativeVideoRequested) {
-      throw new Error("原生看片仅支持官方 Gemini 接口");
-    }
     throw new Error("没有可用的字幕");
   }
   const localChapters = buildLocalOutlineChapters(chapterSource, ctx.videoDuration, normalizedItems);

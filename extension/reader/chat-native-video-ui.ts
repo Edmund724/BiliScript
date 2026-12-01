@@ -17,7 +17,7 @@ export function syncChatNativeVideoBar(
   if (!bar || !toggle) {
     return;
   }
-  const eligibility = nativeVideo?.eligibility;
+  const eligibility = nativeVideo?.chatEligibility ?? nativeVideo?.eligibility;
   if (!eligibility || !eligibility.visible) {
     bar.hidden = true;
     toggle.disabled = false;

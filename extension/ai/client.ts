@@ -60,6 +60,10 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
 
   const site = normalizeSiteId(context?.site ?? (context?.url ? detectSiteFromUrl(context.url) : undefined));
   const capabilities = getSiteCapabilities(site);
+  if (nativeVideo?.enabled === true && (site !== "youtube" || !isOfficialGeminiNativeEndpoint(provider))) {
+    port.postMessage({ type: "error", error: "原生看片仅支持官方 Gemini 接口" } satisfies ChatPortMessage);
+    return;
+  }
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true
       ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
@@ -199,11 +203,13 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
     const runTurn = (plan: NativeVideoProcessingPlan | null, maxTokens?: number): Promise<ChatCompletionResult> => {
       const messages = buildTurnMessages(plan);
       const effectiveMediaResolution = plan?.mediaResolution;
+      const nativeRetries = effectiveNativeVideoBase ? { retries: 0 } : {};
       return hasToolLoop
         ? runToolLoop({
             requestProfile: {
               provider,
               stream: true,
+              ...nativeRetries,
               ...(signal !== undefined ? { signal } : {}),
               ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
               ...(maxTokens !== undefined ? { maxTokens } : {}),
@@ -242,6 +248,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             provider,
             messages,
             stream: true,
+            ...nativeRetries,
             ...(signal !== undefined ? { signal } : {}),
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),

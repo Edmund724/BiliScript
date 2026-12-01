@@ -90,25 +90,36 @@ export function syncOverviewExportButton(options: { visible?: boolean; target?: 
   syncNoteExportIconButton(button, options.target ?? state.settings?.noteExportTarget);
 }
 
+function buildOverviewNativeVideoBarContentHtml(): string {
+  return `
+                <button id="${ids.readingOverviewNativeVideoToggle}" type="button" class="biliscript-reading-ov-native-toggle" data-overview-action="toggle-native-video" aria-pressed="false">
+                  <span class="biliscript-reading-ov-native-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
+                  <span class="biliscript-reading-ov-native-toggle-label">原生看片</span>
+                </button>
+                <span id="${ids.readingOverviewNativeVideoReason}" class="biliscript-reading-ov-native-reason" hidden></span>
+  `;
+}
+
 export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapshot): void {
   const bar = activeById<HTMLElement>(ids.readingOverviewNativeVideoBar);
-  const toggle = activeById<HTMLButtonElement>(ids.readingOverviewNativeVideoToggle);
-  const reason = activeById<HTMLElement>(ids.readingOverviewNativeVideoReason);
-  if (!bar || !toggle) {
+  if (!bar) {
     return;
   }
   const eligibility = nativeVideo?.eligibility;
   if (!eligibility || !eligibility.visible) {
     bar.hidden = true;
-    toggle.disabled = false;
-    toggle.setAttribute("aria-disabled", "false");
-    toggle.setAttribute("aria-pressed", "false");
-    toggle.classList.remove("is-active", "is-disabled");
-    toggle.removeAttribute("title");
-    if (reason) {
-      reason.hidden = true;
-      reason.textContent = "";
-    }
+    bar.innerHTML = "";
+    return;
+  }
+
+  let toggle = bar.querySelector<HTMLButtonElement>(`#${ids.readingOverviewNativeVideoToggle}`);
+  let reason = bar.querySelector<HTMLElement>(`#${ids.readingOverviewNativeVideoReason}`);
+  if (!toggle || !reason) {
+    bar.innerHTML = buildOverviewNativeVideoBarContentHtml();
+    toggle = bar.querySelector<HTMLButtonElement>(`#${ids.readingOverviewNativeVideoToggle}`);
+    reason = bar.querySelector<HTMLElement>(`#${ids.readingOverviewNativeVideoReason}`);
+  }
+  if (!toggle) {
     return;
   }
 
@@ -142,13 +153,7 @@ export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapsho
 
 export function buildOverviewTabBodyHtml(): string {
   return `
-              <div id="${ids.readingOverviewNativeVideoBar}" class="biliscript-reading-ov-toolbar" hidden>
-                <button id="${ids.readingOverviewNativeVideoToggle}" type="button" class="biliscript-reading-ov-native-toggle" data-overview-action="toggle-native-video" aria-pressed="false">
-                  <span class="biliscript-reading-ov-native-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
-                  <span class="biliscript-reading-ov-native-toggle-label">原生看片</span>
-                </button>
-                <span id="${ids.readingOverviewNativeVideoReason}" class="biliscript-reading-ov-native-reason" hidden></span>
-              </div>
+              <div id="${ids.readingOverviewNativeVideoBar}" class="biliscript-reading-ov-toolbar" hidden></div>
               <div id="${ids.readingOverviewBody}" class="biliscript-reading-overview">
                 <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
                   <div class="biliscript-reading-placeholder-title">概览还未生成</div>
@@ -172,8 +177,14 @@ export function bindReadingOverviewEvents(): void {
   exportBtn?.addEventListener("click", (event) => {
     withReader("overview export click", (reader) => reader.onReadingOverviewClick(event));
   });
-  const nativeVideoToggle = activeById<HTMLButtonElement>(ids.readingOverviewNativeVideoToggle);
-  nativeVideoToggle?.addEventListener("click", (event) => {
+  const nativeVideoBar = activeById<HTMLElement>(ids.readingOverviewNativeVideoBar);
+  nativeVideoBar?.addEventListener("click", (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest('[data-overview-action="toggle-native-video"]')
+      : null;
+    if (!target) {
+      return;
+    }
     withReader("overview native video toggle", (reader) => reader.onReadingOverviewClick(event));
   });
 }

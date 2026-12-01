@@ -332,6 +332,7 @@ describe("native video overview orchestration and cache reuse", () => {
     );
 
     expect(fakeCompletion).toHaveBeenCalledTimes(1);
+    expect(calls[0]?.retries).toBe(0);
     expect(calls[0]?.mediaResolution).toBe("MEDIA_RESOLUTION_LOW");
     const userMsg = calls[0]?.messages.find((m) => m.role === "user");
     expect(userMsg?.role).toBe("user");
@@ -427,5 +428,42 @@ describe("native video overview orchestration and cache reuse", () => {
     const reloaded = await analysisMod.loadCachedOverviewAnalysis(baseCtx);
     expect(reloaded?.source).toBe("native-media");
     expect(reloaded?.summary).toBe("原生音画覆盖后的概览。");
+  });
+
+  it("throws explicitly instead of falling back to subtitles when native video is requested on a non-official endpoint", async () => {
+    const fakeCompletion = vi.fn(async () => ({ done: true as const, finishReason: "stop" }));
+
+    await expect(
+      analysisMod.runOverviewAnalysis(
+        {
+          provider: {
+            protocol: "gemini",
+            baseUrl: "https://proxy.example.com/v1beta",
+            apiKey: "proxy-key",
+            model: "gemini-2.5-flash"
+          },
+          context: {
+            site: "youtube",
+            bvid: `yt~${VALID_VIDEO_ID}`,
+            cid: "yt",
+            url: CANONICAL_URL,
+            title: "有字幕视频",
+            videoDuration: 120,
+            subtitleBody: [{ from: 0, to: 15, content: "字幕不应被穿透发送" }],
+            nativeVideo: {
+              enabled: true,
+              videoUrl: CANONICAL_URL,
+              durationSeconds: 120,
+              mode: "STATIC",
+              mediaResolution: "MEDIA_RESOLUTION_LOW"
+            }
+          },
+          thinkingLevel: "off"
+        },
+        { chatCompletion: fakeCompletion }
+      )
+    ).rejects.toThrow("原生看片仅支持官方 Gemini 接口");
+
+    expect(fakeCompletion).not.toHaveBeenCalled();
   });
 });

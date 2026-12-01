@@ -825,7 +825,7 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("非溢出 HTTP 500 → 重试 2 次（kind=http），耗尽后抛带 status 的错误；401 同样重试（对齐旧 client 现状）", async () => {
+  it("非溢出 HTTP 500 → 重试 2 次（kind=http），耗尽后抛带 status 的错误；非 retryable 4xx（401/403/404）立即抛错不重试", async () => {
     const fetchMock = vi.fn(async () => textResponse("boom", false, 500));
     const retries: RetryInfo[] = [];
 
@@ -855,7 +855,31 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
     }).catch((e) => e);
     expect(error401.status).toBe(401);
     expect(error401.retryable).toBe(false);
-    expect(unauthorized).toHaveBeenCalledTimes(3);
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+
+    const forbidden = vi.fn(async () => textResponse("Forbidden", false, 403));
+    const error403 = await chatCompletion({
+      provider: PROVIDER,
+      messages: [],
+      stream: true,
+      retryDelayMs: 0,
+      fetchImpl: forbidden
+    }).catch((e) => e);
+    expect(error403.status).toBe(403);
+    expect(error403.retryable).toBe(false);
+    expect(forbidden).toHaveBeenCalledTimes(1);
+
+    const notFound = vi.fn(async () => textResponse("Not Found", false, 404));
+    const error404 = await chatCompletion({
+      provider: PROVIDER,
+      messages: [],
+      stream: true,
+      retryDelayMs: 0,
+      fetchImpl: notFound
+    }).catch((e) => e);
+    expect(error404.status).toBe(404);
+    expect(error404.retryable).toBe(false);
+    expect(notFound).toHaveBeenCalledTimes(1);
   });
 
   it("流式第 2 次 attempt 成功 → 正常完成（前置失败 1 次）", async () => {

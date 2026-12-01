@@ -138,8 +138,8 @@ export interface NativeVideoCoordinatorPort {
   getState(): NativeVideoStateSnapshot;
   isActive(): boolean;
   getActivePayload(): NativeVideoContextPayload | null;
-  setEnabled(next: boolean): boolean;
-  toggle(): boolean;
+  setEnabled(next: boolean, scope?: "overview" | "chat"): boolean;
+  toggle(scope?: "overview" | "chat"): boolean;
 }
 
 export interface CreateOverviewCoordinatorDeps {
@@ -343,6 +343,11 @@ export function createOverviewCoordinator(
       }
     }
     return { bvid, cid, site };
+  }
+
+  function currentClipIdentityKey(): string {
+    const { bvid, cid } = resolveOverviewStoragePair(deps.getClip());
+    return `${bvid}|${cid}`;
   }
 
   function currentOverviewKey(): string {
@@ -765,7 +770,12 @@ export function createOverviewCoordinator(
       renderIfOpen();
       notifyOverviewChanged();
       if (fetchState === "idle" && deps.ensureSubtitleFetch) {
+        const startEpoch = taskEpoch;
+        const startClipKey = currentClipIdentityKey();
         await deps.ensureSubtitleFetch();
+        if (startEpoch !== taskEpoch || currentClipIdentityKey() !== startClipKey) {
+          return;
+        }
         if (getClipBody().length > 0 && overview.phase === "empty") {
           await triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
           return;
@@ -786,6 +796,7 @@ export function createOverviewCoordinator(
   }
 
   function resetReaderOverviewState(): void {
+    taskEpoch += 1;
     stopWaitTicker();
     cancelRequested = false;
     pendingManualOverview = false;
@@ -901,7 +912,7 @@ export function createOverviewCoordinator(
       if (!deps.nativeVideo) {
         return;
       }
-      const nextEnabled = deps.nativeVideo.toggle();
+      const nextEnabled = deps.nativeVideo.toggle("overview");
       if (overview.phase === "error" && overview.nativeVideoFailed) {
         dropOverviewProduct();
       }

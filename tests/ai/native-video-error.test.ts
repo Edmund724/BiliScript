@@ -104,4 +104,22 @@ describe("classifyNativeVideoRuntimeError", () => {
     expect(info.message).toBe("原生看片失败：模型服务返回异常。可点击「改用字幕重试」。");
     expect(info.rawDetail).toBeUndefined();
   });
+
+  it.each<[string, unknown, NativeVideoRuntimeErrorKind]>([
+    ["inaccessible", { status: 403, message: "PERMISSION_DENIED" }, "inaccessible"],
+    ["daily-limit", "Free tier 8 hours per day limit reached", "daily-limit"],
+    ["rate-limit", { status: 429, message: "RESOURCE_EXHAUSTED" }, "rate-limit"],
+    ["timeout", { status: 504, message: "DEADLINE_EXCEEDED" }, "timeout"],
+    ["other", new Error("HTTP 500: Internal Server Error"), "other"]
+  ])(
+    "uses manual toggle-off guidance for %s when allowSubtitleRetryAction is false",
+    (_label, input, expectedKind) => {
+      const info = classifyNativeVideoRuntimeError(input, { allowSubtitleRetryAction: false });
+      const formatted = formatNativeVideoRuntimeError(input, { allowSubtitleRetryAction: false });
+      expect(info.kind).toBe(expectedKind);
+      expect(formatted).toBe(info.message);
+      expect(formatted.endsWith("请关闭原生看片开关后重试。")).toBe(true);
+      expect(formatted).not.toContain("改用字幕重试");
+    }
+  );
 });

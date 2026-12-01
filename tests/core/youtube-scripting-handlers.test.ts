@@ -260,6 +260,8 @@ describe("youtube-scripting-handlers MAIN 世界脚本桥接", () => {
         publishDate: "2009-10-25",
         isLiveContent: false,
         isLiveNow: false,
+        isPrivate: false,
+        isUnlisted: false,
         captionTracks: [
           {
             baseUrl: "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
@@ -413,6 +415,8 @@ describe("youtube-scripting-handlers MAIN 世界脚本桥接", () => {
           publishDate: "",
           isLiveContent: false,
           isLiveNow: false,
+          isPrivate: false,
+          isUnlisted: false,
           captionTracks: [],
           chapters: [],
           innertubeContext: null,
@@ -422,6 +426,56 @@ describe("youtube-scripting-handlers MAIN 世界脚本桥接", () => {
           commentsDisabled: false,
           observedTimedtextUrls: []
         }
+      });
+
+      perfSpy.mockRestore();
+    });
+
+    it("采集私享、不公开列出标记以及 playabilityStatus / playabilityReason", async () => {
+      const watchUrl = "https://www.youtube.com/watch?v=PRIV1234567";
+      setCrossOriginLocation(watchUrl);
+
+      const win = window as unknown as Record<string, unknown>;
+      win.ytInitialPlayerResponse = {
+        videoDetails: {
+          videoId: "PRIV1234567",
+          title: "Restricted Video",
+          author: "Channel",
+          lengthSeconds: "120",
+          isPrivate: true
+        },
+        microformat: {
+          playerMicroformatRenderer: {
+            isUnlisted: true
+          }
+        },
+        playabilityStatus: {
+          status: "LOGIN_REQUIRED",
+          reason: "Sign in to confirm your age"
+        }
+      };
+
+      const perfSpy = vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const handlers = createYoutubeScriptingHandlers({
+        scripting: { executeScript: createFakeExecuteScript() }
+      });
+
+      const sendResponse = vi.fn();
+      handlers.pageSnapshot(
+        { type: "youtube-page-snapshot" },
+        { tab: { id: 31, url: watchUrl } },
+        sendResponse
+      );
+      await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledTimes(1));
+
+      const response = sendResponse.mock.calls[0][0] as { ok: boolean; snapshot: Record<string, unknown> };
+      expect(response.ok).toBe(true);
+      expect(response.snapshot).toMatchObject({
+        videoId: "PRIV1234567",
+        isPrivate: true,
+        isUnlisted: true,
+        playabilityStatus: "LOGIN_REQUIRED",
+        playabilityReason: "Sign in to confirm your age"
       });
 
       perfSpy.mockRestore();

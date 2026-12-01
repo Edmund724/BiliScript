@@ -1290,7 +1290,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     endStream(streamTurn, (turn) => {
       const rawMessage = `${error}${imageUnsupportedErrorHint(error, activeUserImages)}`;
       const displayMessage = isNativeVideoRuntimeFailure
-        ? formatNativeVideoRuntimeError(error)
+        ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
       const onRetry = isNewTurn && !isSetupError
         ? () => retryFailedTurn(failedPrompt, failedImages)

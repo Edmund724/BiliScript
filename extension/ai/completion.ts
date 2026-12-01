@@ -292,10 +292,7 @@ export async function chatCompletion({
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);
-      if (
-        (nativeWebSearch && !error.retryable && response.status >= 400 && response.status < 500) ||
-        isAgenticMediaProcessingUnsupportedError(error)
-      ) {
+      if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) {
         throw error;
       }
       if (attempt >= maxRetries) {

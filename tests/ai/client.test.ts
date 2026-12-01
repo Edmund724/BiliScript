@@ -123,8 +123,8 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("非溢出 HTTP 错误：重试 notice ×2 后 post error，正常返回（不抛）", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => textResponse("Unauthorized", false, 401)));
+  it("非溢出可重试 HTTP 错误（500）：重试 notice ×2 后 post error，正常返回（不抛）；401 立即 post error 不重试", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => textResponse("Server Error", false, 500)));
     const port = makePort();
 
     const result = await runStreamChatWithFakeTimers({
@@ -138,11 +138,25 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     expect(result).toBeUndefined();
     const errors = port.messages.filter((m) => m.type === "error");
     expect(errors).toHaveLength(1);
-    expect(errors[0].error).toBe("HTTP 401: [openai] Unauthorized");
+    expect(errors[0].error).toBe("HTTP 500: [openai] Server Error");
     const notices = port.messages.filter((m) => m.type === "notice");
     expect(notices).toHaveLength(2);
-    expect(notices[0].data).toBe("HTTP 401: [openai] Unauthorized，正在重试...");
+    expect(notices[0].data).toBe("HTTP 500: [openai] Server Error，正在重试...");
     expect(port.messages.some((m) => m.type === "done")).toBe(false);
+
+    vi.stubGlobal("fetch", vi.fn(async () => textResponse("Unauthorized", false, 401)));
+    const port401 = makePort();
+    await runStreamChatWithFakeTimers({
+      provider: PROVIDER,
+      context: { title: "t", subtitleBody: [] },
+      userPrompt: "总结",
+      history: [],
+      port: port401
+    });
+    expect(port401.messages.filter((m) => m.type === "notice")).toHaveLength(0);
+    expect(port401.messages.filter((m) => m.type === "error")).toEqual([
+      { type: "error", error: "HTTP 401: [openai] Unauthorized" }
+    ]);
   });
 
   it("网络错误：重试 notice（连接中断文案）后 post error", async () => {

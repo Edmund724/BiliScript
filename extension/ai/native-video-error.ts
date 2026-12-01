@@ -11,20 +11,30 @@ export interface NativeVideoRuntimeErrorInfo {
   rawDetail?: string;
 }
 
-const INACCESSIBLE_MESSAGE =
-  "原生看片失败：当前视频无法被 Gemini 访问（可能为私享、不公开列出、会员专属、年龄或地区受限）。可点击「改用字幕重试」。";
+export interface FormatNativeVideoRuntimeErrorOptions {
+  allowSubtitleRetryAction?: boolean;
+}
 
-const DAILY_LIMIT_MESSAGE =
-  "原生看片失败：已达到 Gemini 每日视频处理额度上限（免费层上限 8 小时/天）。可点击「改用字幕重试」。";
+const SUBTITLE_RETRY_SUFFIX = "可点击「改用字幕重试」。";
+const MANUAL_TOGGLE_OFF_SUFFIX = "请关闭原生看片开关后重试。";
+
+const INACCESSIBLE_BODY =
+  "原生看片失败：当前视频无法被 Gemini 访问（可能为私享、不公开列出、会员专属、年龄或地区受限）。";
+
+const DAILY_LIMIT_BODY =
+  "原生看片失败：已达到 Gemini 每日视频处理额度上限（免费层上限 8 小时/天）。";
 
 const RATE_LIMIT_MESSAGE =
   "原生看片失败：Gemini 接口请求受限或触发限流（429），请稍后再试或点击「改用字幕重试」。";
 
-const TIMEOUT_MESSAGE =
-  "原生看片失败：长视频处理超时，已中断本次请求。可点击「改用字幕重试」。";
+const RATE_LIMIT_MANUAL_MESSAGE =
+  "原生看片失败：Gemini 接口请求受限或触发限流（429），请稍后再试。请关闭原生看片开关后重试。";
 
-const FALLBACK_OTHER_MESSAGE =
-  "原生看片失败：模型服务返回异常。可点击「改用字幕重试」。";
+const TIMEOUT_BODY =
+  "原生看片失败：长视频处理超时，已中断本次请求。";
+
+const FALLBACK_OTHER_BODY =
+  "原生看片失败：模型服务返回异常。";
 
 const MAX_DETAIL_CHARS = 180;
 
@@ -194,44 +204,88 @@ function isTimeoutError(status: number | null, text: string): boolean {
   return /\bDEADLINE_EXCEEDED\b|\btimeout\b|\btimed\s*out\b|空闲超时|请求超时|超时/i.test(text);
 }
 
-function buildOtherMessage(rawText: string): string {
+function buildOtherMessage(rawText: string, allowSubtitleRetryAction: boolean): string {
+  const suffix = allowSubtitleRetryAction ? SUBTITLE_RETRY_SUFFIX : MANUAL_TOGGLE_OFF_SUFFIX;
   const cleaned = rawText
     .replace(NATIVE_ERROR_PREFIX_RE, "")
     .replace(RETRY_SUFFIX_RE, "")
     .replace(/[。.]+\s*$/, "")
     .trim();
   if (!cleaned) {
-    return FALLBACK_OTHER_MESSAGE;
+    return `${FALLBACK_OTHER_BODY}${suffix}`;
   }
   const truncated =
     cleaned.length > MAX_DETAIL_CHARS ? `${cleaned.slice(0, MAX_DETAIL_CHARS).trimEnd()}…` : cleaned;
-  return `原生看片失败：${truncated}。可点击「改用字幕重试」。`;
+  return `原生看片失败：${truncated}。${suffix}`;
 }
 
-export function classifyNativeVideoRuntimeError(error: unknown): NativeVideoRuntimeErrorInfo {
+function buildKindMessage(
+  kind: NativeVideoRuntimeErrorKind,
+  rawDetail: string,
+  allowSubtitleRetryAction: boolean
+): string {
+  const suffix = allowSubtitleRetryAction ? SUBTITLE_RETRY_SUFFIX : MANUAL_TOGGLE_OFF_SUFFIX;
+  switch (kind) {
+    case "daily-limit":
+      return `${DAILY_LIMIT_BODY}${suffix}`;
+    case "inaccessible":
+      return `${INACCESSIBLE_BODY}${suffix}`;
+    case "rate-limit":
+      return allowSubtitleRetryAction ? RATE_LIMIT_MESSAGE : RATE_LIMIT_MANUAL_MESSAGE;
+    case "timeout":
+      return `${TIMEOUT_BODY}${suffix}`;
+    case "other":
+      return buildOtherMessage(rawDetail, allowSubtitleRetryAction);
+  }
+}
+
+export function classifyNativeVideoRuntimeError(
+  error: unknown,
+  options?: FormatNativeVideoRuntimeErrorOptions
+): NativeVideoRuntimeErrorInfo {
+  const allowSubtitleRetryAction = options?.allowSubtitleRetryAction ?? true;
   const rawDetail = extractRawText(error);
   const status = extractHttpStatus(error, rawDetail);
   const detailField = rawDetail ? { rawDetail } : {};
 
   if (isDailyLimitError(status, rawDetail)) {
-    return { kind: "daily-limit", message: DAILY_LIMIT_MESSAGE, ...detailField };
+    return {
+      kind: "daily-limit",
+      message: buildKindMessage("daily-limit", rawDetail, allowSubtitleRetryAction),
+      ...detailField
+    };
   }
   if (isInaccessibleError(status, rawDetail)) {
-    return { kind: "inaccessible", message: INACCESSIBLE_MESSAGE, ...detailField };
+    return {
+      kind: "inaccessible",
+      message: buildKindMessage("inaccessible", rawDetail, allowSubtitleRetryAction),
+      ...detailField
+    };
   }
   if (isRateLimitError(status, rawDetail)) {
-    return { kind: "rate-limit", message: RATE_LIMIT_MESSAGE, ...detailField };
+    return {
+      kind: "rate-limit",
+      message: buildKindMessage("rate-limit", rawDetail, allowSubtitleRetryAction),
+      ...detailField
+    };
   }
   if (isTimeoutError(status, rawDetail)) {
-    return { kind: "timeout", message: TIMEOUT_MESSAGE, ...detailField };
+    return {
+      kind: "timeout",
+      message: buildKindMessage("timeout", rawDetail, allowSubtitleRetryAction),
+      ...detailField
+    };
   }
   return {
     kind: "other",
-    message: buildOtherMessage(rawDetail),
+    message: buildKindMessage("other", rawDetail, allowSubtitleRetryAction),
     ...detailField
   };
 }
 
-export function formatNativeVideoRuntimeError(error: unknown): string {
-  return classifyNativeVideoRuntimeError(error).message;
+export function formatNativeVideoRuntimeError(
+  error: unknown,
+  options?: FormatNativeVideoRuntimeErrorOptions
+): string {
+  return classifyNativeVideoRuntimeError(error, options).message;
 }

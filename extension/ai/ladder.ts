@@ -285,6 +285,10 @@ export async function runLadderChat(
     const userPrompt = msg.prompt || "";
 
     const requestedNativeVideo = msg.nativeVideo?.enabled === true ? msg.nativeVideo : undefined;
+    if (requestedNativeVideo && (site !== "youtube" || !isOfficialGeminiNativeEndpoint(provider))) {
+      port.postMessage({ type: "error", error: "原生看片仅支持官方 Gemini 接口" });
+      return {};
+    }
     const canonicalNativeVideoUrl = requestedNativeVideo
       ? buildCanonicalYoutubeWatchUrl(requestedNativeVideo.videoUrl) ||
         buildCanonicalYoutubeWatchUrl(String(msg.context?.url || ""))

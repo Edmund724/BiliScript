@@ -9,7 +9,7 @@
 | [0001](0001-background-no-runtime-lazy.md) | background 禁运行时惰性加载与 300KB 静态图守卫 | 后台 `splitting: false`，体积靠 minify 与静态拆链；`BACKGROUND_JS_MAX_KB = 300`；动态 `import()` 仅限页面环境 |
 | [0002](0002-state-bag-write-discipline.md) | 状态袋维持页面单例与 `Readonly` 写门禁 | `core/state` 与 `chat-state` 不按目录拆碎散字段、不改构造注入（DI），写门禁由 `tsc` 兜底 |
 | [0003](0003-light-dom-script-panel.md) | Light DOM 右栏文摘面板、几何降级链与宿主碰撞边界 | 不迁 Shadow DOM、不搬宿主节点；右栏锚点三级降级；防宿主 `[hidden] !important` 与控制栏 `createOverflowCheck` 塌陷；壳层/按需样式边界与浮层挂载隔离 |
-| [0004](0004-content-two-round-build-and-reader-gate.md) | Content 经典脚本粗粒度分组、ISOLATED 注册表与懒域宽类型门面 | 全经典 IIFE 交付、`g-shared` 跨宿交集与后台白名单 `executeScript`；45KB 常驻 / 300KB 后台 / 4.65MB(4.35MB) 运行时预算；共享可变态挂 `globalThis` 槽；`ReaderDomain` 维持宽类型双通道 |
+| [0004](0004-content-two-round-build-and-reader-gate.md) | Content 经典脚本粗粒度分组、ISOLATED 注册表与懒域宽类型门面 | 全经典 IIFE 交付、`g-shared` 跨宿交集与后台白名单 `executeScript`；45KB 常驻 / 300KB 后台 / 4.8MB(4.35MB) 运行时预算；共享可变态挂 `globalThis` 槽；`ReaderDomain` 维持宽类型双通道 |
 | [0005](0005-provider-http-dual-relay.md) | 跨上下文 AI 请求双代发通道与宿主权限代查 | 禁页面源直发；SW 15s 短代发 vs Offscreen 流式分块长代发（配 2s 活性确认）；权限统一经后台真门预检 |
 | [0006](0006-output-budget-wide-default-retreat-learned-cap.md) | 输出上限宽默认、平台拒收退回与会话内学习上限 | 三层单源预算；仅 `anthropic` 声明默认 `32768`；超限 400 无感退回 `8192` 并按会话内存记忆 |
 | [0007](0007-upstream-model-facts-snapshot.md) | 上游模型事实以 `models.dev` 构建期快照为源 | UI 目录与思考值集共用构建期零依赖快照；不嵌入第三方 LLM SDK 运行时；`protocol` 不参与目录查表 |

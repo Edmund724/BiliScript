@@ -13,9 +13,12 @@ import {
   type SiteId
 } from "../shared/site.js";
 
+export type NativeVideoScope = "overview" | "chat";
+
 export interface NativeVideoStateSnapshot {
   readonly enabled: boolean;
   readonly eligibility: NativeVideoEligibility;
+  readonly chatEligibility: NativeVideoEligibility;
   readonly clipSignature: string;
 }
 
@@ -41,9 +44,12 @@ export interface NativeVideoStateStore {
   getState(): NativeVideoStateSnapshot;
   isActive(): boolean;
   getActivePayload(): NativeVideoContextPayload | null;
-  setEnabled(next: boolean): boolean;
-  toggle(): boolean;
+  isChatActive(): boolean;
+  getChatActivePayload(): NativeVideoContextPayload | null;
+  setEnabled(next: boolean, scope?: NativeVideoScope): boolean;
+  toggle(scope?: NativeVideoScope): boolean;
   updateEligibility(eligibility: NativeVideoEligibility, clipSignature?: string): void;
+  updateChatEligibility(eligibility: NativeVideoEligibility | null, clipSignature?: string): void;
   resetForClipSwitch(newClipSignature?: string): void;
   subscribe(listener: (state: NativeVideoStateSnapshot) => void): () => void;
 }
@@ -67,10 +73,31 @@ function isSameEligibility(a: NativeVideoEligibility, b: NativeVideoEligibility)
   return false;
 }
 
+function isEligibilityActionable(eligibility: NativeVideoEligibility): boolean {
+  return Boolean(eligibility.visible && eligibility.eligible);
+}
+
+function buildPayloadFromEligibility(eligibility: NativeVideoEligibility): NativeVideoContextPayload | null {
+  if (!eligibility.visible || !eligibility.eligible) {
+    return null;
+  }
+  return {
+    enabled: true,
+    videoUrl: eligibility.videoUrl,
+    ...(eligibility.durationSeconds !== undefined
+      ? { durationSeconds: eligibility.durationSeconds }
+      : {}),
+    mode: "STATIC",
+    mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+  };
+}
+
 export function createNativeVideoStateStore(): NativeVideoStateStore {
+  let hasChatOverride = false;
   let snapshot: NativeVideoStateSnapshot = {
     enabled: false,
     eligibility: { visible: false },
+    chatEligibility: { visible: false },
     clipSignature: ""
   };
   const listeners = new Set<(state: NativeVideoStateSnapshot) => void>();
@@ -86,28 +113,35 @@ export function createNativeVideoStateStore(): NativeVideoStateStore {
   }
 
   function isActive(): boolean {
-    return Boolean(snapshot.enabled && snapshot.eligibility.visible && snapshot.eligibility.eligible);
+    return Boolean(snapshot.enabled && isEligibilityActionable(snapshot.eligibility));
   }
 
   function getActivePayload(): NativeVideoContextPayload | null {
-    if (!snapshot.enabled || !snapshot.eligibility.visible || !snapshot.eligibility.eligible) {
-      return null;
-    }
-    return {
-      enabled: true,
-      videoUrl: snapshot.eligibility.videoUrl,
-      ...(snapshot.eligibility.durationSeconds !== undefined
-        ? { durationSeconds: snapshot.eligibility.durationSeconds }
-        : {}),
-      mode: "STATIC",
-      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
-    };
+    return snapshot.enabled ? buildPayloadFromEligibility(snapshot.eligibility) : null;
   }
 
-  function setEnabled(next: boolean): boolean {
+  function isChatActive(): boolean {
+    return Boolean(snapshot.enabled && isEligibilityActionable(snapshot.chatEligibility));
+  }
+
+  function getChatActivePayload(): NativeVideoContextPayload | null {
+    return snapshot.enabled ? buildPayloadFromEligibility(snapshot.chatEligibility) : null;
+  }
+
+  function canEnableForScope(scope?: NativeVideoScope): boolean {
+    if (scope === "overview") {
+      return isEligibilityActionable(snapshot.eligibility);
+    }
+    if (scope === "chat") {
+      return isEligibilityActionable(snapshot.chatEligibility);
+    }
+    return isEligibilityActionable(snapshot.eligibility) || isEligibilityActionable(snapshot.chatEligibility);
+  }
+
+  function setEnabled(next: boolean, scope?: NativeVideoScope): boolean {
     const target = Boolean(next);
-    if (target && (!snapshot.eligibility.visible || !snapshot.eligibility.eligible)) {
-      if (snapshot.enabled) {
+    if (target && !canEnableForScope(scope)) {
+      if (snapshot.enabled && !canEnableForScope()) {
         snapshot = { ...snapshot, enabled: false };
         emit();
       }
@@ -121,25 +155,64 @@ export function createNativeVideoStateStore(): NativeVideoStateStore {
     return snapshot.enabled;
   }
 
-  function toggle(): boolean {
-    return setEnabled(!snapshot.enabled);
+  function toggle(scope?: NativeVideoScope): boolean {
+    return setEnabled(!snapshot.enabled, scope);
   }
 
   function updateEligibility(eligibility: NativeVideoEligibility, clipSignature?: string): void {
     const nextSignature = clipSignature !== undefined ? String(clipSignature) : snapshot.clipSignature;
     const clipChanged = clipSignature !== undefined && nextSignature !== snapshot.clipSignature;
-    const canKeepEnabled = !clipChanged && eligibility.visible && eligibility.eligible;
+    if (clipChanged) {
+      hasChatOverride = false;
+    }
+    const nextChatEligibility = hasChatOverride ? snapshot.chatEligibility : eligibility;
+    const canKeepEnabled =
+      !clipChanged &&
+      (isEligibilityActionable(eligibility) || isEligibilityActionable(nextChatEligibility));
     const nextEnabled = canKeepEnabled ? snapshot.enabled : false;
     if (
       snapshot.enabled === nextEnabled &&
       snapshot.clipSignature === nextSignature &&
-      isSameEligibility(snapshot.eligibility, eligibility)
+      isSameEligibility(snapshot.eligibility, eligibility) &&
+      isSameEligibility(snapshot.chatEligibility, nextChatEligibility)
     ) {
       return;
     }
     snapshot = {
       enabled: nextEnabled,
       eligibility,
+      chatEligibility: nextChatEligibility,
+      clipSignature: nextSignature
+    };
+    emit();
+  }
+
+  function updateChatEligibility(eligibility: NativeVideoEligibility | null, clipSignature?: string): void {
+    const nextSignature = clipSignature !== undefined ? String(clipSignature) : snapshot.clipSignature;
+    const clipChanged = clipSignature !== undefined && nextSignature !== snapshot.clipSignature;
+    let nextChatEligibility: NativeVideoEligibility;
+    if (eligibility === null) {
+      hasChatOverride = false;
+      nextChatEligibility = snapshot.eligibility;
+    } else {
+      hasChatOverride = true;
+      nextChatEligibility = eligibility;
+    }
+    const canKeepEnabled =
+      !clipChanged &&
+      (isEligibilityActionable(snapshot.eligibility) || isEligibilityActionable(nextChatEligibility));
+    const nextEnabled = canKeepEnabled ? snapshot.enabled : false;
+    if (
+      snapshot.enabled === nextEnabled &&
+      snapshot.clipSignature === nextSignature &&
+      isSameEligibility(snapshot.chatEligibility, nextChatEligibility)
+    ) {
+      return;
+    }
+    snapshot = {
+      enabled: nextEnabled,
+      eligibility: snapshot.eligibility,
+      chatEligibility: nextChatEligibility,
       clipSignature: nextSignature
     };
     emit();
@@ -148,16 +221,19 @@ export function createNativeVideoStateStore(): NativeVideoStateStore {
   function resetForClipSwitch(newClipSignature = ""): void {
     const nextSignature = String(newClipSignature);
     const nextEligibility: NativeVideoEligibility = { visible: false };
+    hasChatOverride = false;
     if (
       !snapshot.enabled &&
       snapshot.clipSignature === nextSignature &&
-      isSameEligibility(snapshot.eligibility, nextEligibility)
+      isSameEligibility(snapshot.eligibility, nextEligibility) &&
+      isSameEligibility(snapshot.chatEligibility, nextEligibility)
     ) {
       return;
     }
     snapshot = {
       enabled: false,
       eligibility: nextEligibility,
+      chatEligibility: nextEligibility,
       clipSignature: nextSignature
     };
     emit();
@@ -177,9 +253,12 @@ export function createNativeVideoStateStore(): NativeVideoStateStore {
     getState: () => snapshot,
     isActive,
     getActivePayload,
+    isChatActive,
+    getChatActivePayload,
     setEnabled,
     toggle,
     updateEligibility,
+    updateChatEligibility,
     resetForClipSwitch,
     subscribe
   };
@@ -190,6 +269,9 @@ export const nativeVideoState: NativeVideoStateStore = createNativeVideoStateSto
 let cachedProvider: NativeVideoProviderLike | null = null;
 let providerResolvedOnce = false;
 let refreshSeq = 0;
+let hasChatProviderOverride = false;
+let cachedChatProvider: NativeVideoProviderLike | null = null;
+let chatRefreshSeq = 0;
 
 export function buildYoutubeMetaFromClip(
   clip: NativeVideoClipLike,
@@ -218,19 +300,30 @@ export function buildYoutubeMetaFromClip(
   };
 }
 
+function evaluateClipEligibility(
+  clip: NativeVideoClipLike,
+  provider: NativeVideoProviderLike | null
+): NativeVideoEligibility {
+  const meta = buildYoutubeMetaFromClip(clip);
+  return evaluateYoutubeNativeVideoEligibility({
+    ...(meta.site !== undefined ? { site: meta.site } : {}),
+    provider,
+    meta
+  });
+}
+
 export function syncNativeVideoEligibilityFromClip(
   clip: NativeVideoClipLike,
   provider: NativeVideoProviderLike | null = cachedProvider,
   store: NativeVideoStateStore = nativeVideoState
 ): NativeVideoEligibility {
-  const meta = buildYoutubeMetaFromClip(clip);
-  const eligibility = evaluateYoutubeNativeVideoEligibility({
-    ...(meta.site !== undefined ? { site: meta.site } : {}),
-    provider,
-    meta
-  });
+  const eligibility = evaluateClipEligibility(clip, provider);
   const clipSignature = String(clip.currentClipSignature || "");
   store.updateEligibility(eligibility, clipSignature);
+  if (store === nativeVideoState && hasChatProviderOverride) {
+    const chatEligibility = evaluateClipEligibility(clip, cachedChatProvider);
+    store.updateChatEligibility(chatEligibility, clipSignature);
+  }
   return eligibility;
 }
 
@@ -239,10 +332,55 @@ export function syncNativeVideoEligibilityForProvider(
   provider: NativeVideoProviderLike | null,
   store: NativeVideoStateStore = nativeVideoState
 ): NativeVideoEligibility {
-  refreshSeq += 1;
-  cachedProvider = provider;
-  providerResolvedOnce = true;
+  if (store === nativeVideoState) {
+    refreshSeq += 1;
+    cachedProvider = provider;
+    providerResolvedOnce = true;
+  }
   return syncNativeVideoEligibilityFromClip(clip, provider, store);
+}
+
+export function syncChatNativeVideoEligibility(
+  clip: NativeVideoClipLike,
+  provider: NativeVideoProviderLike | null,
+  store: NativeVideoStateStore = nativeVideoState
+): NativeVideoEligibility {
+  if (store === nativeVideoState) {
+    chatRefreshSeq += 1;
+    hasChatProviderOverride = true;
+    cachedChatProvider = provider;
+  }
+  const chatEligibility = evaluateClipEligibility(clip, provider);
+  const clipSignature = String(clip.currentClipSignature || "");
+  store.updateChatEligibility(chatEligibility, clipSignature);
+  return chatEligibility;
+}
+
+export function setChatProviderOverride(
+  provider: NativeVideoProviderLike | null,
+  clip?: NativeVideoClipLike,
+  store: NativeVideoStateStore = nativeVideoState
+): NativeVideoEligibility {
+  if (provider === null) {
+    if (store === nativeVideoState) {
+      chatRefreshSeq += 1;
+      hasChatProviderOverride = false;
+      cachedChatProvider = null;
+    }
+    store.updateChatEligibility(null, clip ? String(clip.currentClipSignature || "") : undefined);
+    return store.getState().chatEligibility;
+  }
+  if (store === nativeVideoState) {
+    chatRefreshSeq += 1;
+    hasChatProviderOverride = true;
+    cachedChatProvider = provider;
+  }
+  if (!clip) {
+    return store.getState().chatEligibility;
+  }
+  const chatEligibility = evaluateClipEligibility(clip, provider);
+  store.updateChatEligibility(chatEligibility, String(clip.currentClipSignature || ""));
+  return chatEligibility;
 }
 
 export function hasResolvedNativeVideoProvider(): boolean {
@@ -257,8 +395,10 @@ export async function refreshNativeVideoEligibility(
     store?: NativeVideoStateStore;
   } = {}
 ): Promise<NativeVideoEligibility> {
-  const seq = ++refreshSeq;
+  const store = options.store ?? nativeVideoState;
   const providerId = typeof options.providerId === "string" ? options.providerId.trim() : "";
+  const isChatScoped = Boolean(providerId);
+  const seq = isChatScoped ? ++chatRefreshSeq : ++refreshSeq;
   const resolveProvider =
     options.resolveProvider ??
     (async (): Promise<NativeVideoProviderLike | null> => {
@@ -280,10 +420,18 @@ export async function refreshNativeVideoEligibility(
     });
 
   const provider = await resolveProvider();
-  if (seq !== refreshSeq) {
-    return (options.store ?? nativeVideoState).getState().eligibility;
+  if (isChatScoped) {
+    if (seq !== chatRefreshSeq) {
+      return store.getState().chatEligibility;
+    }
+    return syncChatNativeVideoEligibility(getClip(), provider, store);
   }
-  cachedProvider = provider;
-  providerResolvedOnce = true;
-  return syncNativeVideoEligibilityFromClip(getClip(), provider, options.store ?? nativeVideoState);
+  if (seq !== refreshSeq) {
+    return store.getState().eligibility;
+  }
+  if (store === nativeVideoState) {
+    cachedProvider = provider;
+    providerResolvedOnce = true;
+  }
+  return syncNativeVideoEligibilityFromClip(getClip(), provider, store);
 }

@@ -486,9 +486,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       const status = (e as { status?: unknown })?.status;
       if (
         !(e as { retryable?: boolean })?.retryable &&
-        typeof status === "number" &&
-        status >= 400 &&
-        status < 500
+        (status === 400 || status === 422)
       ) {
         if (activeNativeWebSearch) {
           if (canUseFunctionSearch) {

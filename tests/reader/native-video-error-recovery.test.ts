@@ -691,4 +691,75 @@ describe("AI chat native video runtime error interruption and retry-with-subtitl
       expect(retrySubtitleBtn!.disabled).toBe(false);
     });
   });
+
+  it("shows manual toggle-off guidance instead of retry button copy when branch regeneration fails in native video mode", async () => {
+    const nativeStore = createEligibleNativeStore();
+    chatSessionStateForTests.contextData = {
+      site: "youtube",
+      bvid: `yt~${VALID_VIDEO_ID}`,
+      cid: "yt",
+      url: CANONICAL_URL,
+      title: "原生看片重生成测试",
+      subtitleBody: SAMPLE_SUBTITLES,
+      subtitleFetchState: "ready"
+    };
+    chatSessionStateForTests.currentContextKey = `video:youtube:${VALID_VIDEO_ID}`;
+    chatSessionStateForTests.liveContextKey = `video:youtube:${VALID_VIDEO_ID}`;
+    const { connectPort } = createScriptedChatPortFactory([
+      { kind: "done", reply: "首轮回答。" },
+      { kind: "error", error: "HTTP 403 PERMISSION_DENIED: Video is private" }
+    ]);
+    const messagesEl = document.getElementById("test-messages") as HTMLElement;
+    const inputEl = document.getElementById("test-input") as HTMLTextAreaElement;
+    const showMessagesNotice = vi.fn();
+
+    const runtime = createChatRuntime({
+      messages: messagesEl,
+      input: inputEl,
+      store: {
+        isCurrent: () => true,
+        persistCurrent: vi.fn(async () => {})
+      },
+      ui: {
+        setStreamingUiState: vi.fn(),
+        messagesNotice: { show: showMessagesNotice, clear: vi.fn() },
+        inputNotice: { show: vi.fn(), clear: vi.fn() },
+        hideHistoryPopover: vi.fn(),
+        removeCenteredState: vi.fn(),
+        removeSuggestions: vi.fn(),
+        showSetupBlockedState: vi.fn(),
+        autosizeInput: vi.fn()
+      },
+      ensureCurrentContextForSend: async () => ({ pass: true }),
+      getProviderId: () => "gemini_official",
+      getSelectedModel: () => "gemini-2.5-flash",
+      getInputImages: () => [],
+      takeInputImages: () => [],
+      canUseVideoFrameTool: async () => true,
+      getNativeVideoPayload: () => nativeStore.getChatActivePayload(),
+      onDisableNativeVideo: () => {
+        nativeStore.setEnabled(false);
+      },
+      getTimestampNavDeps: () => ({
+        seek: () => null,
+        getSubtitlePreview: () => null
+      }),
+      connectPort,
+      smoothStream: false
+    });
+
+    await runtime.sendTurn("第一轮提问");
+    await runtime.settleTurn();
+
+    const regenBtn = messagesEl.querySelector<HTMLButtonElement>(".chat-msg-regenerate-btn");
+    expect(regenBtn).not.toBeNull();
+    regenBtn!.click();
+    await vi.waitFor(() => {
+      expect(showMessagesNotice).toHaveBeenCalledTimes(1);
+    });
+
+    const noticeText = String(showMessagesNotice.mock.calls[0]?.[0] ?? "");
+    expect(noticeText).toContain("请关闭原生看片开关后重试。");
+    expect(noticeText).not.toContain("改用字幕重试");
+  });
 });

@@ -205,20 +205,47 @@ describe("runToolLoop 工具调用循环", () => {
     expect(capture.calls[1].tools).toEqual([expect.anything()]);
   });
 
-  it("平台不支持 tools（不可重试 4xx）：notice + 摘除 tools 无联网重发一次", async () => {
+  it("平台不支持 tools（不可重试 400）：notice + 摘除 tools 无联网重发一次", async () => {
     capture = makeCapture();
     capture.fetchImpl.mockImplementation(async (_url, init) => {
       capture.calls.push(JSON.parse(init!.body as string));
-      return capture.calls.length <= 3
+      return capture.calls.length === 1
         ? new Response('{"error":"tools not supported"}', { status: 400 })
         : sseResponse(FINAL_ROUND_CHUNKS);
     });
     await runToolLoop(makeInput({ requestProfile: { fetchImpl: capture.fetchImpl }, executeSearch: async () => ({ results: [], platform: "Tavily" }) }));
 
     expect(capture.notices).toContain("当前平台不支持工具调用，本轮未联网");
-    expect(capture.calls.length).toBe(4);
-    expect(capture.calls[3].tools).toBeUndefined();
-    expect(capture.calls[3].messages).toEqual([{ role: "user", content: "hi" }]);
+    expect(capture.calls.length).toBe(2);
+    expect(capture.calls[1].tools).toBeUndefined();
+    expect(capture.calls[1].messages).toEqual([{ role: "user", content: "hi" }]);
+  });
+
+  it.each([401, 403, 404])("权限或资源不可访问 HTTP %i：直接抛出原始错误，不弹降级 notice、不摘除工具重发", async (status) => {
+    capture = makeCapture();
+    capture.fetchImpl.mockImplementation(async (_url, init) => {
+      capture.calls.push(JSON.parse(init!.body as string));
+      return new Response(`{"error":"http_${status}"}`, { status });
+    });
+
+    await expect(
+      runToolLoop(makeInput({
+        requestProfile: {
+          fetchImpl: capture.fetchImpl,
+          provider: {
+            protocol: "gemini",
+            baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+            apiKey: "gm-key",
+            model: "gemini-2.5-flash"
+          },
+          includeWebSearchTool: true,
+          hasThirdPartyWebSearch: false
+        }
+      }))
+    ).rejects.toMatchObject({ status });
+
+    expect(capture.calls).toHaveLength(1);
+    expect(capture.notices).toEqual([]);
   });
 
   it("轮内多条 tool call：逐条搜索计数，注入截 8 条（短 snippet）", async () => {
@@ -1364,7 +1391,7 @@ describe("热门评论工具的平台降级", () => {
     capture = makeCapture();
     capture.fetchImpl.mockImplementation(async (_url, init) => {
       capture.calls.push(JSON.parse(init!.body as string));
-      return capture.calls.length <= 3
+      return capture.calls.length === 1
         ? new Response('{"error":"tools not supported"}', { status: 400 })
         : sseResponse(FINAL_ROUND_CHUNKS);
     });
@@ -1375,7 +1402,8 @@ describe("热门评论工具的平台降级", () => {
     }));
 
     expect(capture.notices).toContain("当前平台不支持工具调用，本轮未获取评论");
-    expect(capture.calls[3].tools).toBeUndefined();
+    expect(capture.calls).toHaveLength(2);
+    expect(capture.calls[1].tools).toBeUndefined();
   });
 });
 

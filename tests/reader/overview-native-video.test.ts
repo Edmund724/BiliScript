@@ -122,14 +122,20 @@ describe("overview coordinator and UI native video integration", () => {
       nativeVideo: {
         enabled: false,
         eligibility: { visible: false },
+        chatEligibility: { visible: false },
         clipSignature: "bilibili:BV1"
       }
     });
     const bar = document.getElementById(ids.readingOverviewNativeVideoBar) as HTMLElement;
-    const toggle = document.getElementById(ids.readingOverviewNativeVideoToggle) as HTMLButtonElement;
-    const reason = document.getElementById(ids.readingOverviewNativeVideoReason) as HTMLElement;
     expect(bar.hidden).toBe(true);
+    expect(document.getElementById(ids.readingOverviewNativeVideoToggle)).toBeNull();
 
+    const overLimitEligibility = {
+      visible: true as const,
+      eligible: false as const,
+      reasonCode: "duration-exceeded" as const,
+      reasonText: "视频超过 60 分钟上限，请使用字幕 + 混合召回"
+    };
     renderReadingOverview({
       phase: "empty",
       analysis: null,
@@ -137,21 +143,25 @@ describe("overview coordinator and UI native video integration", () => {
       generatedFor: "",
       nativeVideo: {
         enabled: false,
-        eligibility: {
-          visible: true,
-          eligible: false,
-          reasonCode: "duration-exceeded",
-          reasonText: "视频超过 60 分钟上限，请使用字幕 + 混合召回"
-        },
+        eligibility: overLimitEligibility,
+        chatEligibility: overLimitEligibility,
         clipSignature: "youtube:long"
       }
     });
+    const toggle = document.getElementById(ids.readingOverviewNativeVideoToggle) as HTMLButtonElement;
+    const reason = document.getElementById(ids.readingOverviewNativeVideoReason) as HTMLElement;
     expect(bar.hidden).toBe(false);
     expect(toggle.disabled).toBe(true);
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
     expect(reason.hidden).toBe(false);
     expect(reason.textContent).toContain("60 分钟上限");
 
+    const eligible = {
+      visible: true as const,
+      eligible: true as const,
+      videoUrl: CANONICAL_URL,
+      durationSeconds: 300
+    };
     renderReadingOverview({
       phase: "empty",
       analysis: null,
@@ -159,12 +169,8 @@ describe("overview coordinator and UI native video integration", () => {
       generatedFor: "",
       nativeVideo: {
         enabled: false,
-        eligibility: {
-          visible: true,
-          eligible: true,
-          videoUrl: CANONICAL_URL,
-          durationSeconds: 300
-        },
+        eligibility: eligible,
+        chatEligibility: eligible,
         clipSignature: "youtube:ok"
       }
     });
@@ -262,5 +268,84 @@ describe("overview coordinator and UI native video integration", () => {
     const badge = document.querySelector('[data-overview-source="native-media"]');
     expect(badge?.classList.contains("biliscript-reading-ov-badge")).toBe(true);
     expect(badge?.textContent).toBe("原生音画");
+  });
+
+  it("aborts retryWithSubtitle cleanly when the active video switches while ensureSubtitleFetch is in flight", async () => {
+    const nativeVideoStore = createNativeVideoStateStore();
+    nativeVideoStore.updateEligibility(
+      evaluateYoutubeNativeVideoEligibility({
+        site: "youtube",
+        provider: OFFICIAL_GEMINI_PROVIDER,
+        meta: { videoId: VALID_VIDEO_ID, durationSeconds: 200 }
+      }),
+      `youtube:${VALID_VIDEO_ID}`
+    );
+    nativeVideoStore.setEnabled(true);
+
+    let currentClip = {
+      site: "youtube" as const,
+      currentUrl: CANONICAL_URL,
+      bvid: `yt~${VALID_VIDEO_ID}`,
+      cid: "yt",
+      aid: "",
+      title: "旧视频",
+      author: "Creator",
+      description: "",
+      hotComments: [],
+      videoDuration: 200,
+      selectedSubtitleLang: "",
+      selectedSubtitleId: "",
+      selectedSubtitleUrl: "",
+      subtitleBody: [] as Array<{ from: number; to: number; content: string }>,
+      subtitleFetchState: "idle" as const,
+      chapters: []
+    };
+
+    let resolveSubtitleFetch!: () => void;
+    const ensureSubtitleFetch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSubtitleFetch = resolve;
+        })
+    );
+    const runOverviewAnalysis = vi.fn(async () => ({
+      summary: "不应该触发",
+      chapters: [],
+      quotes: []
+    }));
+
+    const coordinator = createOverviewCoordinator({
+      getClip: () => currentClip,
+      nativeVideo: nativeVideoStore,
+      ensureSubtitleFetch,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => OFFICIAL_GEMINI_PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: vi.fn(async () => null)
+        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 1_000,
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval
+    });
+
+    const retryPromise = coordinator.retryWithSubtitle();
+    expect(ensureSubtitleFetch).toHaveBeenCalledTimes(1);
+
+    currentClip = {
+      ...currentClip,
+      bvid: "yt~OTHERVID999",
+      currentUrl: "https://www.youtube.com/watch?v=OTHERVID999",
+      title: "新视频",
+      subtitleBody: [{ from: 0, to: 10, content: "新视频字幕" }]
+    };
+    coordinator.reset();
+    resolveSubtitleFetch();
+    await retryPromise;
+
+    expect(runOverviewAnalysis).not.toHaveBeenCalled();
   });
 });

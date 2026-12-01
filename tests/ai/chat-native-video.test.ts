@@ -46,10 +46,10 @@ function createSseResponse(text: string): Response {
   });
 }
 
-function stubOffscreenChromeHost(): void {
+function stubOffscreenChromeHost(provider: AiProvider = OFFICIAL_GEMINI_PROVIDER): void {
   const resolveResp = (msg: { type?: string }) =>
     msg?.type === "resolve-ai-provider"
-      ? { ok: true, provider: OFFICIAL_GEMINI_PROVIDER, apiKey: "gm-key" }
+      ? { ok: true, provider, apiKey: provider.apiKey }
       : msg?.type === "check-host-permission"
         ? { ok: true, granted: true, status: "granted" }
         : { ok: true };
@@ -332,15 +332,9 @@ describe("YouTube AI chat native video ladder, tool filtering, and fallback guar
     expect(body.systemInstruction?.parts[0]?.text).not.toContain("SECRET_SUBTITLE_LINE_ONE");
   });
 
-  it("blocks native video payload when actual resolved provider is not an official Gemini endpoint", async () => {
-    const capturedBodies: Array<Record<string, unknown>> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        capturedBodies.push(JSON.parse(String(init?.body || "{}")) as Record<string, unknown>);
-        return createSseResponse("代理回退文本回答。");
-      })
-    );
+  it("rejects native video explicitly when actual resolved provider is not an official Gemini endpoint without falling back to subtitles", async () => {
+    const fetchSpy = vi.fn(async () => createSseResponse("不应被调用"));
+    vi.stubGlobal("fetch", fetchSpy);
 
     const posted: ChatPortMessage[] = [];
     await streamChat({
@@ -361,15 +355,82 @@ describe("YouTube AI chat native video ladder, tool filtering, and fallback guar
       port: { postMessage: (data) => posted.push(data) }
     });
 
-    expect(capturedBodies).toHaveLength(1);
-    const body = capturedBodies[0] as {
-      generationConfig?: { mediaResolution?: string };
-      contents?: Array<{ parts: Array<Record<string, unknown>> }>;
-      systemInstruction?: { parts: Array<{ text: string }> };
-    };
-    expect(body.generationConfig?.mediaResolution).toBeUndefined();
-    expect(body.contents?.[0]?.parts.some((p) => "fileData" in p)).toBe(false);
-    expect(body.systemInstruction?.parts[0]?.text).toContain("SECRET_SUBTITLE_LINE_ONE");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(posted).toEqual([
+      { type: "error", error: "原生看片仅支持官方 Gemini 接口" }
+    ]);
+  });
+
+  it("rejects native video in offscreen chat port when resolved provider is non-official without invoking ladder", async () => {
+    const listeners: Array<(raw: unknown) => void> = [];
+    const sentEvents: Array<Record<string, unknown>> = [];
+    const mockPort = {
+      name: "offscreen-chat",
+      postMessage: vi.fn((data: unknown) => {
+        sentEvents.push(data as Record<string, unknown>);
+      }),
+      disconnect: vi.fn(),
+      onMessage: { addListener: (fn: (raw: unknown) => void) => listeners.push(fn) },
+      onDisconnect: { addListener: vi.fn() }
+    } as unknown as chrome.runtime.Port;
+
+    stubOffscreenChromeHost(PROXY_GEMINI_PROVIDER);
+    const loadLadder = vi.fn(async () => vi.fn(async () => ({})));
+    attachOffscreenChatPort(mockPort, {
+      subtitleSlot: createSubtitleBodySlot(),
+      loadLadder
+    });
+
+    listeners[0]?.({
+      action: "chat",
+      contextKey: `youtube:${VALID_VIDEO_ID}`,
+      context: { site: "youtube", url: CANONICAL_URL, title: "代理拦截", subtitleBody: SAMPLE_SUBTITLES },
+      nativeVideo: { enabled: true, videoUrl: CANONICAL_URL, mode: "STATIC", mediaResolution: "MEDIA_RESOLUTION_LOW" },
+      prompt: "直接看片",
+      history: []
+    });
+
+    await vi.waitFor(() => {
+      expect(sentEvents).toEqual([
+        { type: "error", error: "原生看片仅支持官方 Gemini 接口" }
+      ]);
+    });
+    const ladderRunner = await loadLadder.mock.results[0]?.value;
+    expect(ladderRunner).not.toHaveBeenCalled();
+  });
+
+  it("aborts immediately with retries=0 on native video 403/429 errors without emitting retry notices", async () => {
+    const fetchSpy = vi.fn(async () =>
+      new Response(JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const posted: ChatPortMessage[] = [];
+    await streamChat({
+      provider: OFFICIAL_GEMINI_PROVIDER,
+      context: {
+        site: "youtube",
+        url: CANONICAL_URL,
+        title: "限流即停测试",
+        subtitleBody: SAMPLE_SUBTITLES
+      },
+      nativeVideo: {
+        enabled: true,
+        videoUrl: CANONICAL_URL,
+        durationSeconds: 180,
+        mode: "STATIC",
+        mediaResolution: "MEDIA_RESOLUTION_LOW"
+      },
+      userPrompt: "总结画面",
+      port: { postMessage: (data) => posted.push(data) }
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(posted.some((ev) => ev.type === "notice")).toBe(false);
+    expect(posted.some((ev) => ev.type === "error")).toBe(true);
   });
 
   it("handles mid-conversation toggle on/off without polluting subtitleSlot or losing subtitles", async () => {

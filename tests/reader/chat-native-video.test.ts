@@ -3,6 +3,7 @@ import { evaluateYoutubeNativeVideoEligibility } from "../../extension/ai/youtub
 import type { AiProvider, ImagePart } from "../../extension/ai/types.js";
 import {
   createNativeVideoStateStore,
+  syncChatNativeVideoEligibility,
   syncNativeVideoEligibilityForProvider
 } from "../../extension/reader/native-video-state.js";
 import {
@@ -92,8 +93,10 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
   it("synchronizes toggle state across overview and chat, enforces visibility/disabled rules, and resets on video switch", () => {
     const store = createNativeVideoStateStore();
     const overviewBar = document.getElementById(ids.readingOverviewNativeVideoBar) as HTMLElement;
-    const overviewToggle = document.getElementById(ids.readingOverviewNativeVideoToggle) as HTMLButtonElement;
-    const overviewReason = document.getElementById(ids.readingOverviewNativeVideoReason) as HTMLElement;
+    const getOverviewToggle = () =>
+      document.getElementById(ids.readingOverviewNativeVideoToggle) as HTMLButtonElement | null;
+    const getOverviewReason = () =>
+      document.getElementById(ids.readingOverviewNativeVideoReason) as HTMLElement | null;
 
     const chatBar = document.getElementById(ids.readingChatNativeVideoBar) as HTMLElement;
     const chatToggle = document.getElementById(ids.readingChatNativeVideoToggle) as HTMLButtonElement;
@@ -109,8 +112,12 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
       );
     };
     store.subscribe(syncBoth);
-    overviewToggle.addEventListener("click", () => store.toggle());
-    chatToggle.addEventListener("click", () => store.toggle());
+    overviewBar.addEventListener("click", (event) => {
+      if ((event.target as Element | null)?.closest('[data-overview-action="toggle-native-video"]')) {
+        store.toggle("overview");
+      }
+    });
+    chatToggle.addEventListener("click", () => store.toggle("chat"));
 
     store.updateEligibility(
       evaluateYoutubeNativeVideoEligibility({
@@ -121,6 +128,7 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
       `youtube:${VALID_VIDEO_ID}`
     );
     expect(overviewBar.hidden).toBe(true);
+    expect(getOverviewToggle()).toBeNull();
     expect(chatBar.hidden).toBe(true);
 
     store.updateEligibility(
@@ -133,9 +141,9 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
     );
     expect(overviewBar.hidden).toBe(false);
     expect(chatBar.hidden).toBe(false);
-    expect(overviewToggle.disabled).toBe(true);
+    expect(getOverviewToggle()?.disabled).toBe(true);
     expect(chatToggle.disabled).toBe(true);
-    expect(overviewReason.hidden).toBe(false);
+    expect(getOverviewReason()?.hidden).toBe(false);
     expect(chatReason.hidden).toBe(false);
     expect(chatReason.textContent).toContain("60 分钟上限");
     expect(chatNotice.hidden).toBe(true);
@@ -148,22 +156,24 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
       }),
       `youtube:${VALID_VIDEO_ID}`
     );
-    expect(overviewToggle.disabled).toBe(false);
+    expect(getOverviewToggle()?.disabled).toBe(false);
     expect(chatToggle.disabled).toBe(false);
     expect(chatToggle.getAttribute("aria-pressed")).toBe("false");
     expect(chatReason.hidden).toBe(true);
     expect(chatNotice.hidden).toBe(true);
 
-    overviewToggle.click();
+    getOverviewToggle()!.click();
     expect(store.isActive()).toBe(true);
-    expect(overviewToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(store.isChatActive()).toBe(true);
+    expect(getOverviewToggle()?.getAttribute("aria-pressed")).toBe("true");
     expect(chatToggle.getAttribute("aria-pressed")).toBe("true");
     expect(chatNotice.hidden).toBe(false);
     expect(chatNotice.textContent).toBe(CHAT_NATIVE_VIDEO_ACTIVE_NOTICE);
 
     chatToggle.click();
     expect(store.isActive()).toBe(false);
-    expect(overviewToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(store.isChatActive()).toBe(false);
+    expect(getOverviewToggle()?.getAttribute("aria-pressed")).toBe("false");
     expect(chatToggle.getAttribute("aria-pressed")).toBe("false");
     expect(chatNotice.hidden).toBe(true);
 
@@ -172,10 +182,11 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
     store.resetForClipSwitch("youtube:otherVideo11");
     expect(store.getState().enabled).toBe(false);
     expect(overviewBar.hidden).toBe(true);
+    expect(getOverviewToggle()).toBeNull();
     expect(chatBar.hidden).toBe(true);
   });
 
-  it("hides and deactivates native video immediately when chat switches to non-Gemini provider", () => {
+  it("hides and deactivates native video immediately when default provider switches to non-Gemini", () => {
     const store = createNativeVideoStateStore();
     const chatBar = document.getElementById(ids.readingChatNativeVideoBar) as HTMLElement;
     const chatToggle = document.getElementById(ids.readingChatNativeVideoToggle) as HTMLButtonElement;
@@ -202,8 +213,58 @@ describe("overview and AI chat shared nativeVideoState UI sync", () => {
 
     syncNativeVideoEligibilityForProvider(clip, OPENAI_PROVIDER, store);
     expect(store.isActive()).toBe(false);
+    expect(store.isChatActive()).toBe(false);
     expect(store.getActivePayload()).toBeNull();
     expect(chatBar.hidden).toBe(true);
+  });
+
+  it("decouples overview default provider eligibility from chat local provider override in both directions", () => {
+    const store = createNativeVideoStateStore();
+    const overviewBar = document.getElementById(ids.readingOverviewNativeVideoBar) as HTMLElement;
+    const chatBar = document.getElementById(ids.readingChatNativeVideoBar) as HTMLElement;
+    const chatToggle = document.getElementById(ids.readingChatNativeVideoToggle) as HTMLButtonElement;
+    const chatReason = document.getElementById(ids.readingChatNativeVideoReason) as HTMLElement;
+    const chatNotice = document.getElementById(ids.readingChatNativeVideoNotice) as HTMLElement;
+    const syncBoth = (snap = store.getState()) => {
+      syncOverviewNativeVideoBar(snap);
+      syncChatNativeVideoBar(
+        { bar: chatBar, toggle: chatToggle, reason: chatReason, notice: chatNotice },
+        snap
+      );
+    };
+    store.subscribe(syncBoth);
+
+    const clip = {
+      site: "youtube" as const,
+      bvid: `yt~${VALID_VIDEO_ID}`,
+      currentUrl: CANONICAL_URL,
+      currentClipSignature: `youtube:${VALID_VIDEO_ID}`,
+      videoDuration: 240
+    };
+
+    syncNativeVideoEligibilityForProvider(clip, OPENAI_PROVIDER, store);
+    syncChatNativeVideoEligibility(clip, OFFICIAL_GEMINI_PROVIDER, store);
+    expect(overviewBar.hidden).toBe(true);
+    expect(document.getElementById(ids.readingOverviewNativeVideoToggle)).toBeNull();
+    expect(chatBar.hidden).toBe(false);
+    expect(chatToggle.disabled).toBe(false);
+    expect(store.toggle("overview")).toBe(false);
+    expect(store.toggle("chat")).toBe(true);
+    expect(store.isChatActive()).toBe(true);
+    expect(store.getChatActivePayload()?.videoUrl).toBe(CANONICAL_URL);
+    expect(store.isActive()).toBe(false);
+    expect(store.getActivePayload()).toBeNull();
+    expect(chatNotice.hidden).toBe(false);
+
+    syncNativeVideoEligibilityForProvider(clip, OFFICIAL_GEMINI_PROVIDER, store);
+    syncChatNativeVideoEligibility(clip, OPENAI_PROVIDER, store);
+    expect(overviewBar.hidden).toBe(false);
+    expect(document.getElementById(ids.readingOverviewNativeVideoToggle)).not.toBeNull();
+    expect(chatBar.hidden).toBe(true);
+    expect(store.isChatActive()).toBe(false);
+    expect(store.getChatActivePayload()).toBeNull();
+    expect(store.isActive()).toBe(true);
+    expect(store.getActivePayload()?.videoUrl).toBe(CANONICAL_URL);
   });
 });
 

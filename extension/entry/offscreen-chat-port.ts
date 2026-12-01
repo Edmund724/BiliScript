@@ -605,17 +605,15 @@ export function attachOffscreenChatPort(
         isNativeVideoRequested &&
         chatSite === "youtube" &&
         isOfficialGeminiNativeEndpoint(provider);
-      let effectiveMsg: OffscreenChatMessage = msg;
       if (isNativeVideoRequested && !isNativeVideoActive) {
-        const sanitized = { ...msg };
-        delete sanitized.nativeVideo;
-        effectiveMsg = sanitized;
-        deps.subtitleSlot.settle(effectiveMsg);
+        safePostMessage(ackedPort, { type: "error", error: "原生看片仅支持官方 Gemini 接口" });
+        clearActiveRequestState(generation);
+        return;
       }
 
       await runLadderChat(
         {
-          msg: effectiveMsg,
+          msg,
           provider: {
             ...provider,
             apiKey,
