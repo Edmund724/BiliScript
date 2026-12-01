@@ -2,11 +2,23 @@ import { sleep } from "../shared/utils.js";
 import { logWarn } from "../shared/logging.js";
 import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
 import { isToastEligibleHostPage } from "../shared/site.js";
+import { DEFAULT_SHORTCUTS } from "../shared/shortcuts.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "./default-prompts.js";
+import { normalizePlayerAiQuickPrompt } from "./validators.js";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
   RECEIVING_END_MISSING_SENTINEL
 } from "../shared/content-error-sentinels.js";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
+
+const READER_TRIGGER_FAILED_TEXT = "阅读模式触发失败，请刷新浏览器网页重试";
+
+const COMMAND_SPECS: Readonly<
+  Record<string, { mode: "toggle" | "overview"; actionKey: "toggleReader" | "generateOverview" }>
+> = {
+  "toggle-reader": { mode: "toggle", actionKey: "toggleReader" },
+  "generate-overview": { mode: "overview", actionKey: "generateOverview" }
+};
 
 function getErrorMessageText(error: unknown): string {
   if (typeof error === "string") {
@@ -77,13 +89,45 @@ export interface ReaderEntryFeedbackAdapter {
   logWarnAlways?: (message: string, detail?: unknown) => void;
 }
 
+export type ReaderTriggerMode = "enter" | "toggle" | "overview";
+
+export interface TriggerReaderInTabOptions {
+  tabId: number;
+  mode: ReaderTriggerMode;
+  readerUrl?: string;
+  chat?: Extract<ContentScriptMessage, { type: "reader-enter" }>["chat"];
+  retries?: number;
+  delayMs?: number;
+}
+
 export interface ReaderEntryTriggerOptions {
-  mode: "enter" | "toggle" | "overview";
+  mode: ReaderTriggerMode;
   tabId: number;
   url?: string;
 }
 
 export type ReaderEntryTriggerOutcome = "triggered" | "trigger-failed" | "unsupported";
+
+export interface CommandTabRef {
+  id?: number;
+  url?: string;
+}
+
+export interface CommandSettingsSnapshot {
+  shortcuts?: Partial<Record<"toggleReader" | "generateOverview", string>>;
+}
+
+export interface QuickActionSettings {
+  enablePlayerAiQuickAction?: boolean;
+  playerAiActionMode?: string;
+  playerAiQuickPrompt?: string;
+}
+
+export interface TriggerQuickActionOptions {
+  tabId: number;
+  settings: QuickActionSettings;
+  readerUrl?: string;
+}
 
 export interface BackgroundContentOrchestratorDeps {
   probeOnce: (tabId: number) => Promise<string>;
@@ -94,6 +138,9 @@ export interface BackgroundContentOrchestratorDeps {
   canInject: (tabId: number) => boolean;
   expectedVersion: string;
   entryFeedback?: ReaderEntryFeedbackAdapter;
+  getCommandSettings?: () => Promise<CommandSettingsSnapshot | null>;
+  getCommands?: () => Promise<Array<{ name?: string; shortcut?: string }>>;
+  queryActiveTab?: () => Promise<CommandTabRef | undefined>;
   logWarn?: (message: string, detail?: unknown) => void;
   delay?: (ms: number) => Promise<void>;
   probeAttempts?: number;
@@ -110,23 +157,15 @@ export interface BackgroundContentOrchestrator {
   ensureReaderContentReady: (tabId: number) => Promise<void>;
   probeContentScriptVersion: (tabId: number) => Promise<string>;
   injectReaderContent: (tabId: number) => Promise<void>;
-  triggerReaderModeInTab: (
-    tabId: number,
-    readerUrl?: string,
-    chat?: Extract<ContentScriptMessage, { type: "reader-enter" }>["chat"],
-    retries?: number,
-    delayMs?: number,
-    overview?: Extract<ContentScriptMessage, { type: "reader-enter" }>["overview"]
-  ) => Promise<boolean>;
-  triggerReaderModeToggleInTab: (
-    tabId: number,
-    readerUrl?: string,
-    retries?: number,
-    delayMs?: number
-  ) => Promise<boolean>;
+  triggerReaderInTab: (options: TriggerReaderInTabOptions) => Promise<boolean>;
   triggerReaderEntryInTab: (
     options: ReaderEntryTriggerOptions
   ) => Promise<ReaderEntryTriggerOutcome>;
+  handleCommand: (
+    command: string,
+    commandTab?: CommandTabRef
+  ) => Promise<ReaderEntryTriggerOutcome | "ignored">;
+  triggerQuickAction: (options: TriggerQuickActionOptions) => Promise<{ ok: true }>;
 }
 
 export function createBackgroundContentOrchestrator(deps: BackgroundContentOrchestratorDeps): BackgroundContentOrchestrator {
@@ -139,6 +178,9 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     canInject,
     expectedVersion,
     entryFeedback,
+    getCommandSettings,
+    getCommands,
+    queryActiveTab,
     logWarn: depsLogWarn = logWarn,
     delay = sleep,
     probeAttempts = 3,
@@ -260,42 +302,32 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     return false;
   }
 
-  async function triggerReaderModeInTab(
-    tabId: number,
+  async function triggerReaderInTab({
+    tabId,
+    mode,
     readerUrl = "",
-    chat?: Extract<ContentScriptMessage, { type: "reader-enter" }>["chat"],
+    chat,
     retries = triggerRetries,
-    delayMs = triggerRetryDelayMs,
-    overview?: Extract<ContentScriptMessage, { type: "reader-enter" }>["overview"]
-  ): Promise<boolean> {
+    delayMs = triggerRetryDelayMs
+  }: TriggerReaderInTabOptions): Promise<boolean> {
+    if (mode === "toggle") {
+      return triggerReaderMessageWithRecovery(
+        tabId,
+        { type: "reader-toggle", readerUrl },
+        retries,
+        delayMs
+      );
+    }
     const payload: Extract<ContentScriptMessage, { type: "reader-enter" }> = {
       type: "reader-enter",
       readerUrl
     };
-    if (chat) {
+    if (mode === "overview") {
+      payload.overview = { manual: true };
+    } else if (chat) {
       payload.chat = chat;
     }
-    if (overview) {
-      payload.overview = overview;
-    }
     return triggerReaderMessageWithRecovery(tabId, payload, retries, delayMs);
-  }
-
-  async function triggerReaderModeToggleInTab(
-    tabId: number,
-    readerUrl = "",
-    retries = triggerRetries,
-    delayMs = triggerRetryDelayMs
-  ): Promise<boolean> {
-    return triggerReaderMessageWithRecovery(
-      tabId,
-      {
-        type: "reader-toggle",
-        readerUrl
-      },
-      retries,
-      delayMs
-    );
   }
 
   async function triggerReaderEntryInTab({
@@ -311,12 +343,7 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
       let triggerError: unknown = null;
       const readerUrl = buildReaderModeUrl(url || "");
       try {
-        triggered =
-          mode === "toggle"
-            ? await triggerReaderModeToggleInTab(tabId, readerUrl)
-            : mode === "overview"
-              ? await triggerReaderModeInTab(tabId, readerUrl, undefined, undefined, undefined, { manual: true })
-              : await triggerReaderModeInTab(tabId, readerUrl);
+        triggered = await triggerReaderInTab({ tabId, mode, readerUrl });
       } catch (error) {
         triggerError = error;
       }
@@ -354,12 +381,84 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     return "unsupported";
   }
 
+  async function handleCommand(
+    command: string,
+    commandTab?: CommandTabRef
+  ): Promise<ReaderEntryTriggerOutcome | "ignored"> {
+    const spec = COMMAND_SPECS[command];
+    if (!spec) {
+      return "ignored";
+    }
+    const defaultCombo = DEFAULT_SHORTCUTS[spec.actionKey];
+    const settings = getCommandSettings
+      ? await getCommandSettings().catch(() => null)
+      : null;
+    const configured = settings?.shortcuts?.[spec.actionKey];
+    if (configured === "") {
+      return "ignored";
+    }
+    if (configured && configured !== defaultCombo) {
+      const cmds = getCommands ? await getCommands().catch(() => []) : [];
+      const current = (cmds.find((item) => item.name === command)?.shortcut || "").replace(
+        /^(?:Ctrl|Command)\+/i,
+        "Mod+"
+      );
+      if (current.toLowerCase() !== configured.toLowerCase()) {
+        return "ignored";
+      }
+    }
+    let targetTab = commandTab;
+    if (!targetTab?.id || !targetTab?.url) {
+      const queried = queryActiveTab ? await queryActiveTab().catch(() => undefined) : undefined;
+      targetTab = queried ?? targetTab;
+    }
+    return triggerReaderEntryInTab({
+      mode: spec.mode,
+      tabId: targetTab?.id ?? 0,
+      ...(targetTab?.url !== undefined ? { url: targetTab.url } : {})
+    });
+  }
+
+  async function triggerQuickAction({
+    tabId,
+    settings,
+    readerUrl = ""
+  }: TriggerQuickActionOptions): Promise<{ ok: true }> {
+    if (!settings.enablePlayerAiQuickAction) {
+      throw new Error("AI 按钮未开启");
+    }
+    let url = readerUrl;
+    if (url) {
+      if (!isSupportedPage(url)) {
+        throw new Error("当前网页不是受支持的视频页");
+      }
+      url = buildReaderModeUrl(url);
+    }
+    const triggered =
+      settings.playerAiActionMode === "overview"
+        ? await triggerReaderInTab({ tabId, mode: "overview", readerUrl: url })
+        : await triggerReaderInTab({
+            tabId,
+            mode: "enter",
+            readerUrl: url,
+            chat:
+              settings.playerAiActionMode === "note"
+                ? { mode: "note", turnKind: "video-note" }
+                : { prompt: normalizePlayerAiQuickPrompt(settings.playerAiQuickPrompt || DEFAULT_PLAYER_AI_QUICK_PROMPT) }
+          });
+    if (!triggered) {
+      throw new Error(READER_TRIGGER_FAILED_TEXT);
+    }
+    return { ok: true };
+  }
+
   return {
     ensureReaderContentReady,
     probeContentScriptVersion,
     injectReaderContent,
-    triggerReaderModeInTab,
-    triggerReaderModeToggleInTab,
-    triggerReaderEntryInTab
+    triggerReaderInTab,
+    triggerReaderEntryInTab,
+    handleCommand,
+    triggerQuickAction
   };
 }

@@ -39,17 +39,9 @@ describe("manifest commands 声明", () => {
   });
 });
 
-describe("SW 端 chrome.commands.onCommand → reader-toggle", () => {
+describe("SW 端 chrome.commands.onCommand 接线冒烟", () => {
   let onCommandListener: (command: string, tab?: chrome.tabs.Tab) => void;
   const onCommandAddListener = vi.fn();
-  const tabsQuery = vi.fn(async () => [{ id: 12, url: VIDEO_URL }]);
-  const setBadgeText = vi.fn(async () => {});
-  const setTitle = vi.fn(async () => {});
-  const syncStorageGet = vi.fn(async () => ({}));
-  const commandsGetAll = vi.fn(async () => [
-    { name: "toggle-reader", shortcut: "Alt+B" },
-    { name: "generate-overview", shortcut: "Alt+G" }
-  ]);
 
   beforeAll(async () => {
     setupEnvironment();
@@ -67,25 +59,28 @@ describe("SW 端 chrome.commands.onCommand → reader-toggle", () => {
       tabs: {
         ...globalThis.chrome.tabs,
         onUpdated: { addListener: vi.fn() },
-        query: tabsQuery
+        query: vi.fn(async () => [{ id: 12, url: VIDEO_URL }])
       },
       action: {
         ...globalThis.chrome.action,
         onClicked: { addListener: vi.fn() },
-        setBadgeText,
+        setBadgeText: vi.fn(async () => {}),
         setBadgeBackgroundColor: vi.fn(async () => {}),
-        setTitle
+        setTitle: vi.fn(async () => {})
       },
       commands: {
         ...globalThis.chrome.commands,
         onCommand: { addListener: onCommandAddListener },
-        getAll: commandsGetAll
+        getAll: vi.fn(async () => [
+          { name: "toggle-reader", shortcut: "Alt+B" },
+          { name: "generate-overview", shortcut: "Alt+G" }
+        ])
       },
       scripting: { executeScript: vi.fn(async () => []) },
       storage: {
         ...globalThis.chrome.storage,
         local: { get: vi.fn(async () => ({})), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
-        sync: { get: syncStorageGet, set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
+        sync: { get: vi.fn(async () => ({})), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
@@ -97,100 +92,16 @@ describe("SW 端 chrome.commands.onCommand → reader-toggle", () => {
     vi.unstubAllGlobals();
   });
 
-  beforeEach(async () => {
-    const { invalidate } = await import("../../extension/core/settings-snapshot.js");
-    invalidate(["shortcuts"]);
+  beforeEach(() => {
     vi.mocked(sendMessageToTab).mockClear();
     vi.mocked(sendMessageToTab).mockImplementation(async () => ({ ok: true }));
-    tabsQuery.mockClear();
-    setBadgeText.mockClear();
-    setTitle.mockClear();
-    syncStorageGet.mockReset();
-    syncStorageGet.mockResolvedValue({});
-    commandsGetAll.mockReset();
-    commandsGetAll.mockResolvedValue([
-      { name: "toggle-reader", shortcut: "Alt+B" },
-      { name: "generate-overview", shortcut: "Alt+G" }
-    ]);
   });
 
-  it("按下 toggle-reader 且当前页为 B 站视频页时向该标签页派发 reader-toggle", async () => {
-    onCommandListener("toggle-reader", { id: 12, url: VIDEO_URL });
+  it("background.ts 将 onCommand 接到 orchestrator.handleCommand 并派发 reader-toggle", async () => {
+    onCommandListener("toggle-reader", { id: 12, url: VIDEO_URL } as chrome.tabs.Tab);
 
     await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
     expect(sendMessageToTab).toHaveBeenCalledWith(12, {
-      type: "reader-toggle",
-      readerUrl: VIDEO_READER_URL
-    });
-  });
-
-  it("按下 toggle-reader 且当前页为 YouTube watch 页时向该标签页派发 reader-toggle", async () => {
-    onCommandListener("toggle-reader", {
-      id: 13,
-      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s"
-    });
-
-    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
-    expect(sendMessageToTab).toHaveBeenCalledWith(13, {
-      type: "reader-toggle",
-      readerUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&biliscript_reader=1"
-    });
-  });
-
-  it("回调未传 tab 时回退查询 currentWindow 活动标签页", async () => {
-    onCommandListener("toggle-reader");
-
-    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
-    expect(tabsQuery).toHaveBeenCalledWith({ active: true, currentWindow: true });
-    expect(sendMessageToTab).toHaveBeenCalledWith(12, {
-      type: "reader-toggle",
-      readerUrl: VIDEO_READER_URL
-    });
-  });
-
-  it("按下 generate-overview 且当前页为 B 站视频页时派发 reader-enter(overview.manual=true)", async () => {
-    onCommandListener("generate-overview", { id: 14, url: VIDEO_URL });
-
-    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
-    expect(sendMessageToTab).toHaveBeenCalledWith(14, {
-      type: "reader-enter",
-      readerUrl: VIDEO_READER_URL,
-      overview: { manual: true }
-    });
-  });
-
-  it("非支持页不派发 reader-toggle，非目标 command 直接忽略", async () => {
-    onCommandListener("other-command", { id: 12, url: VIDEO_URL });
-    onCommandListener("toggle-reader", { id: 15, url: "https://example.com/page" });
-
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendMessageToTab).not.toHaveBeenCalled();
-    expect(setBadgeText).toHaveBeenCalled();
-  });
-
-  it("用户在设置中清空或改绑 toggle-reader 时忽略浏览器旧默认命令，浏览器绑定一致时仍放行", async () => {
-    const { invalidate } = await import("../../extension/core/settings-snapshot.js");
-
-    syncStorageGet.mockResolvedValue({ shortcuts: { toggleReader: "" } });
-    invalidate(["shortcuts"]);
-    onCommandListener("toggle-reader", { id: 16, url: VIDEO_URL });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendMessageToTab).not.toHaveBeenCalled();
-
-    syncStorageGet.mockResolvedValue({ shortcuts: { toggleReader: "Alt+S" } });
-    invalidate(["shortcuts"]);
-    onCommandListener("toggle-reader", { id: 17, url: VIDEO_URL });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(sendMessageToTab).not.toHaveBeenCalled();
-
-    commandsGetAll.mockResolvedValue([
-      { name: "toggle-reader", shortcut: "Alt+S" },
-      { name: "generate-overview", shortcut: "Alt+G" }
-    ]);
-    invalidate(["shortcuts"]);
-    onCommandListener("toggle-reader", { id: 18, url: VIDEO_URL });
-    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
-    expect(sendMessageToTab).toHaveBeenCalledWith(18, {
       type: "reader-toggle",
       readerUrl: VIDEO_READER_URL
     });

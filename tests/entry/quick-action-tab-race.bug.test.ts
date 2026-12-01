@@ -31,14 +31,11 @@ vi.mock("../../extension/bilibili/reader-url.js", async (importOriginal) => {
   };
 });
 
-describe("background 半边：点 AI 键只发一条带 chat 负载的 reader-enter", () => {
+describe("background 半边：player-ai-quick-action 接线冒烟", () => {
   let onMessageListener: (message: unknown, sender: MessageSender, sendResponse: SendResponse) => boolean | void;
-
-  let syncData: Record<string, unknown> = {};
 
   beforeAll(async () => {
     setupEnvironment();
-    syncData = {};
     vi.stubGlobal("chrome", {
       ...globalThis.chrome,
       runtime: {
@@ -54,13 +51,7 @@ describe("background 半边：点 AI 键只发一条带 chat 负载的 reader-en
       storage: {
         ...globalThis.chrome.storage,
         local: { get: vi.fn(async () => ({})), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
-        sync: {
-          get: vi.fn(async () => ({ ...syncData })),
-          set: vi.fn(async (patch: Record<string, unknown>) => {
-            Object.assign(syncData, patch);
-          }),
-          remove: vi.fn(async () => {})
-        },
+        sync: { get: vi.fn(async () => ({})), set: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
         onChanged: { addListener: vi.fn(), removeListener: vi.fn() }
       }
     });
@@ -77,7 +68,7 @@ describe("background 半边：点 AI 键只发一条带 chat 负载的 reader-en
     vi.mocked(sendMessageToTab).mockImplementation(async () => ({ ok: true }));
   });
 
-  it("成功路径：单条 { type: reader-enter, chat: { prompt } }，无二次直发", async () => {
+  it("接线成功路径：通过 orchestrator.triggerQuickAction 发单条带 chat 负载的 reader-enter", async () => {
     const sendResponse = vi.fn();
     const keepOpen = onMessageListener({ type: "player-ai-quick-action", tabId: 7 }, { tab: { id: 7 } }, sendResponse);
 
@@ -92,84 +83,16 @@ describe("background 半边：点 AI 键只发一条带 chat 负载的 reader-en
     });
   });
 
-  it("重试耗尽：回固定失败文案，全程没有第二条消息", async () => {
-    vi.useFakeTimers();
-    try {
-      vi.mocked(sendMessageToTab).mockImplementation(async () => ({ ok: false }));
-      const sendResponse = vi.fn();
-      onMessageListener({ type: "player-ai-quick-action", tabId: 7 }, { tab: { id: 7 } }, sendResponse);
-
-      await vi.advanceTimersByTimeAsync(60_000);
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        ok: false,
-        error: "阅读模式触发失败，请刷新浏览器网页重试"
-      });
-      expect(sendMessageToTab).toHaveBeenCalledTimes(12);
-      expect(sendMessageToTab).toHaveBeenCalledWith(7, {
-        type: "reader-enter",
-        readerUrl: "",
-        chat: { prompt: DEFAULT_PLAYER_AI_QUICK_PROMPT }
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("playerAiActionMode=note：派发 { mode: note, turnKind: video-note } 而不写死 prompt", async () => {
-    const saveResponse = vi.fn();
-    onMessageListener(
-      { type: "save-settings", settings: { playerAiActionMode: "note" } },
-      { tab: { id: 7 } },
-      saveResponse
-    );
-    await vi.waitFor(() => expect(saveResponse).toHaveBeenCalledWith({ ok: true }));
-
+  it("请求目标与发送者标签页不一致时同步拒收且不触达 tab", () => {
     const sendResponse = vi.fn();
-    onMessageListener({ type: "player-ai-quick-action", tabId: 7 }, { tab: { id: 7 } }, sendResponse);
+    const keepOpen = onMessageListener({ type: "player-ai-quick-action", tabId: 8 }, { tab: { id: 7 } }, sendResponse);
 
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    expect(sendMessageToTab).toHaveBeenCalledWith(7, {
-      type: "reader-enter",
-      readerUrl: "",
-      chat: { mode: "note", turnKind: "video-note" }
+    expect(keepOpen).toBe(false);
+    expect(sendResponse).toHaveBeenCalledWith({
+      ok: false,
+      error: "请求目标与发送者标签页不一致，已拒绝。"
     });
-
-    const resetResponse = vi.fn();
-    onMessageListener(
-      { type: "save-settings", settings: { playerAiActionMode: "summary" } },
-      { tab: { id: 7 } },
-      resetResponse
-    );
-    await vi.waitFor(() => expect(resetResponse).toHaveBeenCalledWith({ ok: true }));
-  });
-
-  it("playerAiActionMode=overview：派发 { overview: { manual: true } } 触发单次概览", async () => {
-    const saveResponse = vi.fn();
-    onMessageListener(
-      { type: "save-settings", settings: { playerAiActionMode: "overview" } },
-      { tab: { id: 7 } },
-      saveResponse
-    );
-    await vi.waitFor(() => expect(saveResponse).toHaveBeenCalledWith({ ok: true }));
-
-    const sendResponse = vi.fn();
-    onMessageListener({ type: "player-ai-quick-action", tabId: 7 }, { tab: { id: 7 } }, sendResponse);
-
-    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    expect(sendMessageToTab).toHaveBeenCalledWith(7, {
-      type: "reader-enter",
-      readerUrl: "",
-      overview: { manual: true }
-    });
-
-    const resetResponse = vi.fn();
-    onMessageListener(
-      { type: "save-settings", settings: { playerAiActionMode: "summary" } },
-      { tab: { id: 7 } },
-      resetResponse
-    );
-    await vi.waitFor(() => expect(resetResponse).toHaveBeenCalledWith({ ok: true }));
+    expect(sendMessageToTab).not.toHaveBeenCalled();
   });
 });
 
@@ -331,7 +254,7 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
     m.dispatch({ type: "reader-enter", readerUrl: "" }, sendResponse);
 
     await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith({ ok: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
 
     expect(m.ensureReaderChatTab).not.toHaveBeenCalled();
     expectTabActive(m.ids, "Chat", false);

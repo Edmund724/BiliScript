@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createBackgroundContentOrchestrator,
-  type BackgroundContentOrchestratorDeps
+  type BackgroundContentOrchestratorDeps,
+  type CommandSettingsSnapshot
 } from "../../extension/core/background-content-orchestration.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../../extension/core/default-prompts.js";
 import { sleep } from "../../extension/shared/utils.js";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
@@ -13,6 +15,7 @@ import {
 const TAB_ID = 7;
 const EXPECTED_VERSION = "2.0.0";
 const STALE_VERSION = "0.9.0";
+const VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
 const READER_URL = "https://www.bilibili.com/video/BV1test000000/?biliscript_reader=1";
 
 function makeHarness(overrides = {}) {
@@ -32,6 +35,12 @@ function makeHarness(overrides = {}) {
     canInject: vi.fn(() => true),
     expectedVersion: EXPECTED_VERSION,
     entryFeedback,
+    getCommandSettings: vi.fn<() => Promise<CommandSettingsSnapshot | null>>(async () => ({})),
+    getCommands: vi.fn(async () => [
+      { name: "toggle-reader", shortcut: "Alt+B" },
+      { name: "generate-overview", shortcut: "Alt+G" }
+    ]),
+    queryActiveTab: vi.fn(async () => ({ id: 12, url: VIDEO_URL })),
     logWarn: vi.fn(),
     ...overrides
   };
@@ -112,20 +121,18 @@ describe("ensureReaderContentReady", () => {
     );
   });
 
-  it("探针终端标签页错误（已关闭标签页 / 权限拒绝 / 受限 frame）：首轮快速失败透传，不重试", async () => {
-    for (const msg of [
-      "No tab with id: 7.",
-      'Cannot access contents of url "https://www.bilibili.com/". Extension manifest must request permission.',
-      "Frame with ID 0 is showing error page."
-    ]) {
-      const { orch, deps } = makeSpyDelayHarness();
-      const terminalError = new Error(msg);
-      deps.probeOnce.mockRejectedValue(terminalError);
+  it.each([
+    "No tab with id: 7.",
+    'Cannot access contents of url "https://www.bilibili.com/". Extension manifest must request permission.',
+    "Frame with ID 0 is showing error page."
+  ])("探针终端标签页错误（%s）：首轮快速失败透传，不重试", async (msg) => {
+    const { orch, deps } = makeSpyDelayHarness();
+    const terminalError = new Error(msg);
+    deps.probeOnce.mockRejectedValue(terminalError);
 
-      await expect(orch.probeContentScriptVersion(TAB_ID)).rejects.toBe(terminalError);
-      expect(deps.probeOnce).toHaveBeenCalledTimes(1);
-      expect(msSeq({ deps })).toEqual([]);
-    }
+    await expect(orch.probeContentScriptVersion(TAB_ID)).rejects.toBe(terminalError);
+    expect(deps.probeOnce).toHaveBeenCalledTimes(1);
+    expect(msSeq({ deps })).toEqual([]);
   });
 
   it("版本偏斜：注入后第 2 轮轮询成功（探针空版本按 3×100ms 内部重试）", async () => {
@@ -260,11 +267,13 @@ describe("ensureReaderContentReady", () => {
   });
 });
 
-describe("triggerReaderModeInTab", () => {
-  it("首发即 ok：返回 true，消息契约正确，零兜底零延时", async () => {
+describe("triggerReaderInTab", () => {
+  it("mode=enter 首发即 ok：返回 true，消息契约正确，零兜底零延时", async () => {
     const { orch, deps } = makeHarness();
 
-    await expect(orch.triggerReaderModeInTab(TAB_ID, READER_URL)).resolves.toBe(true);
+    await expect(
+      orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL })
+    ).resolves.toBe(true);
 
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
     expect(deps.sendMessageToTab).toHaveBeenCalledWith(TAB_ID, {
@@ -275,10 +284,17 @@ describe("triggerReaderModeInTab", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("带 chat 负载：单条 reader-enter 透传 chat（进入事务内激活对话 tab）", async () => {
+  it("mode=enter 带 chat 负载：单条 reader-enter 透传 chat", async () => {
     const { orch, deps } = makeHarness();
 
-    await expect(orch.triggerReaderModeInTab(TAB_ID, READER_URL, { prompt: "总结" })).resolves.toBe(true);
+    await expect(
+      orch.triggerReaderInTab({
+        tabId: TAB_ID,
+        mode: "enter",
+        readerUrl: READER_URL,
+        chat: { prompt: "总结" }
+      })
+    ).resolves.toBe(true);
 
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
     expect(deps.sendMessageToTab).toHaveBeenCalledWith(TAB_ID, {
@@ -288,13 +304,27 @@ describe("triggerReaderModeInTab", () => {
     });
   });
 
-  it("Receiving end 错误 → 兜底 ensureReaderContentReady → 下一轮成功", async () => {
+  it("mode=overview：单条 reader-enter 附带 overview.manual=true", async () => {
+    const { orch, deps } = makeHarness();
+
+    await expect(
+      orch.triggerReaderInTab({ tabId: TAB_ID, mode: "overview", readerUrl: READER_URL })
+    ).resolves.toBe(true);
+
+    expect(deps.sendMessageToTab).toHaveBeenCalledWith(TAB_ID, {
+      type: "reader-enter",
+      readerUrl: READER_URL,
+      overview: { manual: true }
+    });
+  });
+
+  it("mode=enter Receiving end 错误 → 兜底 ensureReaderContentReady → 下一轮成功", async () => {
     const { orch, deps } = makeSpyDelayHarness();
     deps.sendMessageToTab
       .mockRejectedValueOnce(new Error(RECEIVING_END_MISSING_SENTINEL))
       .mockResolvedValueOnce({ ok: true });
 
-    const promise = orch.triggerReaderModeInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL });
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(promise).resolves.toBe(true);
 
@@ -310,7 +340,7 @@ describe("triggerReaderModeInTab", () => {
       .mockResolvedValueOnce({ ok: false })
       .mockResolvedValueOnce({ ok: true });
 
-    const promise = orch.triggerReaderModeInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL });
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(promise).resolves.toBe(true);
 
@@ -325,7 +355,7 @@ describe("triggerReaderModeInTab", () => {
       new Error("The message port closed before a response was received.")
     );
 
-    const promise = orch.triggerReaderModeInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL });
     await vi.advanceTimersByTimeAsync(60_000);
     await expect(promise).resolves.toBe(false);
 
@@ -341,7 +371,9 @@ describe("triggerReaderModeInTab", () => {
     const fatalError = new Error("No tab with id: 7.");
     deps.sendMessageToTab.mockRejectedValue(fatalError);
 
-    await expect(orch.triggerReaderModeInTab(TAB_ID, READER_URL)).rejects.toBe(fatalError);
+    await expect(
+      orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL })
+    ).rejects.toBe(fatalError);
 
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
     expect(deps.canInject).not.toHaveBeenCalled();
@@ -355,7 +387,7 @@ describe("triggerReaderModeInTab", () => {
     });
     deps.sendMessageToTab.mockRejectedValue(new Error(RECEIVING_END_MISSING_SENTINEL));
 
-    const promise = orch.triggerReaderModeInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL });
     const assertion = expect(promise).rejects.toThrow(
       "扩展脚本未能和当前页面同步，请刷新浏览器网页重试"
     );
@@ -365,16 +397,14 @@ describe("triggerReaderModeInTab", () => {
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
     expect(deps.canInject).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("triggerReaderModeToggleInTab", () => {
-  it("Receiving end 兜底成功后下一轮 reader-toggle 返回 true，零 logWarn", async () => {
+  it("mode=toggle：Receiving end 兜底成功后下一轮 reader-toggle 返回 true，零 logWarn", async () => {
     const { orch, deps } = makeSpyDelayHarness();
     deps.sendMessageToTab
       .mockRejectedValueOnce(new Error(RECEIVING_END_MISSING_SENTINEL))
       .mockResolvedValueOnce({ ok: true });
 
-    const promise = orch.triggerReaderModeToggleInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "toggle", readerUrl: READER_URL });
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(promise).resolves.toBe(true);
 
@@ -386,40 +416,36 @@ describe("triggerReaderModeToggleInTab", () => {
     expect(deps.logWarn).not.toHaveBeenCalled();
   });
 
-  it("Receiving end 兜底 ensureReaderContentReady 抛终端错误：停止重试并透传", async () => {
+  it("mode=toggle：Receiving end 兜底抛终端错误时停止重试并透传；非瞬时异常记 logWarn 透传", async () => {
     const { orch, deps } = makeHarness({
       probeOnce: vi.fn(async () => STALE_VERSION),
       waitForTabComplete: vi.fn(async () => false)
     });
     deps.sendMessageToTab.mockRejectedValue(new Error(RECEIVING_END_MISSING_SENTINEL));
 
-    const promise = orch.triggerReaderModeToggleInTab(TAB_ID, READER_URL);
+    const promise = orch.triggerReaderInTab({ tabId: TAB_ID, mode: "toggle", readerUrl: READER_URL });
     const assertion = expect(promise).rejects.toThrow(
       "扩展更新后页面未及时恢复，请刷新浏览器网页重试"
     );
     await vi.advanceTimersByTimeAsync(60_000);
     await assertion;
-
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
     expect(deps.reloadTab).toHaveBeenCalledTimes(1);
-  });
 
-  it("非瞬时消息异常：记 logWarn 并立即透传，不重试", async () => {
-    const { orch, deps } = makeSpyDelayHarness();
+    const fatalHarness = makeSpyDelayHarness();
     const fatalError = new Error("Cannot access contents of url");
-    deps.sendMessageToTab.mockRejectedValue(fatalError);
-
-    await expect(orch.triggerReaderModeToggleInTab(TAB_ID, READER_URL)).rejects.toBe(fatalError);
-
-    expect(deps.sendMessageToTab).toHaveBeenCalledTimes(1);
-    expect(deps.logWarn).toHaveBeenCalledWith("[BILISCRIPT] reader-toggle message failed", fatalError);
-    expect(msSeq({ deps })).toEqual([]);
+    fatalHarness.deps.sendMessageToTab.mockRejectedValue(fatalError);
+    await expect(
+      fatalHarness.orch.triggerReaderInTab({ tabId: TAB_ID, mode: "toggle", readerUrl: READER_URL })
+    ).rejects.toBe(fatalError);
+    expect(fatalHarness.deps.logWarn).toHaveBeenCalledWith(
+      "[BILISCRIPT] reader-toggle message failed",
+      fatalError
+    );
   });
 });
 
 describe("triggerReaderEntryInTab", () => {
-  const VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
-
   it("受支持页 enter 触发成功：派发 reader-enter 并清理非支持页反馈", async () => {
     const { orch, deps, entryFeedback } = makeHarness();
 
@@ -489,5 +515,178 @@ describe("triggerReaderEntryInTab", () => {
       "[BILISCRIPT] unsupported-page toast injection failed",
       injectError
     );
+  });
+});
+
+describe("handleCommand", () => {
+  it("toggle-reader 在 B 站与 YouTube 视频页派发 reader-toggle，generate-overview 派发 overview.manual=true", async () => {
+    const { orch, deps } = makeHarness();
+
+    await expect(
+      orch.handleCommand("toggle-reader", {
+        id: 12,
+        url: "https://www.bilibili.com/video/BV1cmd000001/?p=1&spm_id_from=333.1"
+      })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(12, {
+      type: "reader-toggle",
+      readerUrl: "https://www.bilibili.com/video/BV1cmd000001/?p=1&biliscript_reader=1"
+    });
+
+    await expect(
+      orch.handleCommand("toggle-reader", {
+        id: 13,
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s"
+      })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(13, {
+      type: "reader-toggle",
+      readerUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&biliscript_reader=1"
+    });
+
+    await expect(
+      orch.handleCommand("generate-overview", { id: 14, url: VIDEO_URL })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(14, {
+      type: "reader-enter",
+      readerUrl: READER_URL,
+      overview: { manual: true }
+    });
+  });
+
+  it("未传 tab 或缺 url 时回退 queryActiveTab，未知命令直接忽略，非支持页走 unsupported 反馈", async () => {
+    const { orch, deps, entryFeedback } = makeHarness();
+
+    await expect(orch.handleCommand("toggle-reader")).resolves.toBe("triggered");
+    expect(deps.queryActiveTab).toHaveBeenCalledTimes(1);
+    expect(deps.sendMessageToTab).toHaveBeenCalledWith(12, {
+      type: "reader-toggle",
+      readerUrl: READER_URL
+    });
+
+    deps.sendMessageToTab.mockClear();
+    await expect(orch.handleCommand("other-command", { id: 12, url: VIDEO_URL })).resolves.toBe("ignored");
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+
+    await expect(
+      orch.handleCommand("toggle-reader", { id: 15, url: "https://example.com/page" })
+    ).resolves.toBe("unsupported");
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+    expect(entryFeedback.applyUnsupportedPageFeedback).toHaveBeenCalledWith(15);
+  });
+
+  it("清空快捷键或改绑后浏览器仍停留在旧默认键时忽略；浏览器绑定一致（含 Ctrl/Command 归一化为 Mod）时放行", async () => {
+    const { orch, deps } = makeHarness();
+
+    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "" } });
+    await expect(orch.handleCommand("toggle-reader", { id: 16, url: VIDEO_URL })).resolves.toBe("ignored");
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+
+    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "Alt+S" } });
+    await expect(orch.handleCommand("toggle-reader", { id: 17, url: VIDEO_URL })).resolves.toBe("ignored");
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+
+    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "Mod+Shift+B" } });
+    deps.getCommands.mockResolvedValueOnce([{ name: "toggle-reader", shortcut: "Command+Shift+B" }]);
+    await expect(orch.handleCommand("toggle-reader", { id: 18, url: VIDEO_URL })).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenCalledWith(18, {
+      type: "reader-toggle",
+      readerUrl: READER_URL
+    });
+  });
+
+  it("读取命令设置异常时回退默认放行", async () => {
+    const { orch, deps } = makeHarness();
+    deps.getCommandSettings.mockRejectedValueOnce(new Error("storage unavailable"));
+
+    await expect(orch.handleCommand("toggle-reader", { id: 19, url: VIDEO_URL })).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenCalledWith(19, {
+      type: "reader-toggle",
+      readerUrl: READER_URL
+    });
+  });
+});
+
+describe("triggerQuickAction", () => {
+  it("summary 模式派发规范化 prompt（默认与自定义）；note 与 overview 模式各自派发对应负载", async () => {
+    const { orch, deps } = makeHarness();
+
+    await expect(
+      orch.triggerQuickAction({
+        tabId: TAB_ID,
+        settings: { enablePlayerAiQuickAction: true, playerAiActionMode: "summary" }
+      })
+    ).resolves.toEqual({ ok: true });
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(TAB_ID, {
+      type: "reader-enter",
+      readerUrl: "",
+      chat: { prompt: DEFAULT_PLAYER_AI_QUICK_PROMPT }
+    });
+
+    await expect(
+      orch.triggerQuickAction({
+        tabId: TAB_ID,
+        settings: { enablePlayerAiQuickAction: true, playerAiActionMode: "note" }
+      })
+    ).resolves.toEqual({ ok: true });
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(TAB_ID, {
+      type: "reader-enter",
+      readerUrl: "",
+      chat: { mode: "note", turnKind: "video-note" }
+    });
+
+    await expect(
+      orch.triggerQuickAction({
+        tabId: TAB_ID,
+        settings: { enablePlayerAiQuickAction: true, playerAiActionMode: "overview" },
+        readerUrl: VIDEO_URL
+      })
+    ).resolves.toEqual({ ok: true });
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(TAB_ID, {
+      type: "reader-enter",
+      readerUrl: READER_URL,
+      overview: { manual: true }
+    });
+  });
+
+  it("未开启 AI 按钮或非支持 readerUrl 时拒绝并不发消息", async () => {
+    const { orch, deps } = makeHarness();
+
+    await expect(
+      orch.triggerQuickAction({
+        tabId: TAB_ID,
+        settings: { enablePlayerAiQuickAction: false }
+      })
+    ).rejects.toThrow("AI 按钮未开启");
+
+    await expect(
+      orch.triggerQuickAction({
+        tabId: TAB_ID,
+        settings: { enablePlayerAiQuickAction: true },
+        readerUrl: "https://example.com/"
+      })
+    ).rejects.toThrow("当前网页不是受支持的视频页");
+
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+  });
+
+  it("重试耗尽时抛固定失败文案且仅发单条 reader-enter 消息", async () => {
+    const { orch, deps } = makeSpyDelayHarness();
+    deps.sendMessageToTab.mockResolvedValue({ ok: false });
+
+    const promise = orch.triggerQuickAction({
+      tabId: TAB_ID,
+      settings: { enablePlayerAiQuickAction: true, playerAiActionMode: "summary" }
+    });
+    const assertion = expect(promise).rejects.toThrow("阅读模式触发失败，请刷新浏览器网页重试");
+    await vi.advanceTimersByTimeAsync(60_000);
+    await assertion;
+
+    expect(deps.sendMessageToTab).toHaveBeenCalledTimes(12);
+    expect(deps.sendMessageToTab).toHaveBeenCalledWith(TAB_ID, {
+      type: "reader-enter",
+      readerUrl: "",
+      chat: { prompt: DEFAULT_PLAYER_AI_QUICK_PROMPT }
+    });
   });
 });

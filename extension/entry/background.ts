@@ -1,8 +1,7 @@
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "../core/default-prompts.js";
 import { PRESETS, ASR_PROVIDER_PRESETS } from "../core/presets.js";
-import { normalizeChatHistoryMaxCount, normalizePlayerAiQuickPrompt, videoCacheMaxMbToBytes } from "../core/validators.js";
-import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
+import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "../core/validators.js";
+import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { openOnboardingPage, runOnInstalled } from "./on-installed.js";
 import { sendMessageToTab, waitForTabComplete } from "../shared/tab-utils.js";
 import {
@@ -108,8 +107,9 @@ const EXPECTED_CONTENT_SCRIPT_VERSION = chrome.runtime.getManifest().version || 
 const {
   probeContentScriptVersion,
   injectReaderContent,
-  triggerReaderModeInTab,
-  triggerReaderEntryInTab
+  triggerReaderEntryInTab,
+  handleCommand,
+  triggerQuickAction
 } = createBackgroundContentOrchestrator({
   probeOnce: async (tabId: number) => {
     const probe = await chrome.scripting.executeScript({
@@ -129,6 +129,9 @@ const {
   sendMessageToTab,
   canInject: (tabId: number) => Boolean(chrome.scripting) && Boolean(tabId),
   expectedVersion: EXPECTED_CONTENT_SCRIPT_VERSION,
+  getCommandSettings: getSettingsSnapshot,
+  getCommands: async () => (await chrome.commands?.getAll?.()) ?? [],
+  queryActiveTab: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))?.[0],
   entryFeedback: {
     clearUnsupportedPageFeedback,
     applyUnsupportedPageFeedback,
@@ -260,42 +263,6 @@ function handleEnsureOffscreenChat(_message: Msg<"ensure-offscreen-chat">, _send
   );
 }
 
-const readerTriggerFailedText = "阅读模式触发失败，请刷新浏览器网页重试";
-
-async function triggerReaderChatInTab(
-  tabId: number,
-  options: {
-    requireQuickActionEnabled: boolean;
-    readerUrl: string;
-  }
-): Promise<{ ok: true }> {
-  const settings = await getSettingsSnapshot();
-  if (options.requireQuickActionEnabled && !settings.enablePlayerAiQuickAction) {
-    throw new Error("AI 按钮未开启");
-  }
-  let url = options.readerUrl;
-  if (url) {
-    if (!isSupportedPage(url)) {
-      throw new Error("当前网页不是受支持的视频页");
-    }
-    url = buildReaderModeUrl(url);
-  }
-  const triggered =
-    settings.playerAiActionMode === "overview"
-      ? await triggerReaderModeInTab(tabId, url, undefined, undefined, undefined, { manual: true })
-      : await triggerReaderModeInTab(
-          tabId,
-          url,
-          settings.playerAiActionMode === "note"
-            ? { mode: "note" as const, turnKind: "video-note" as const }
-            : { prompt: normalizePlayerAiQuickPrompt(settings.playerAiQuickPrompt || DEFAULT_PLAYER_AI_QUICK_PROMPT) }
-        );
-  if (!triggered) {
-    throw new Error(readerTriggerFailedText);
-  }
-  return { ok: true };
-}
-
 function handlePlayerAiQuickAction(message: Msg<"player-ai-quick-action">, sender: MessageSender, sendResponse: Reply<"player-ai-quick-action">): MessageReplyDecision {
   const senderTabId = Number(sender.tab?.id) || 0;
   const requestedTabId = Number(message.tabId) || 0;
@@ -310,10 +277,11 @@ function handlePlayerAiQuickAction(message: Msg<"player-ai-quick-action">, sende
   }
 
   withOkResponse(
-    triggerReaderChatInTab(tabId, {
-      requireQuickActionEnabled: true,
-      readerUrl: ""
-    }),
+    (async () =>
+      triggerQuickAction({
+        tabId,
+        settings: await getSettingsSnapshot()
+      }))(),
     sendResponse,
     (error) => (error as Error).message || "打开 AI 对话失败"
   );
@@ -664,42 +632,8 @@ chrome.action.onClicked.addListener(async (tab) => {
   });
 });
 
-const TOGGLE_READER_COMMAND = "toggle-reader";
-const GENERATE_OVERVIEW_COMMAND = "generate-overview";
-
 chrome.commands.onCommand.addListener(async (command, commandTab) => {
-  const mode =
-    command === TOGGLE_READER_COMMAND
-      ? "toggle"
-      : command === GENERATE_OVERVIEW_COMMAND
-        ? "overview"
-        : null;
-  if (!mode) {
-    return;
-  }
-  const actionKey = mode === "toggle" ? "toggleReader" : "generateOverview";
-  const defaultCombo = mode === "toggle" ? "Alt+B" : "Alt+G";
-  const configured = (await getSettingsSnapshot().catch(() => null))?.shortcuts?.[actionKey];
-  if (configured === "") {
-    return;
-  }
-  if (configured && configured !== defaultCombo) {
-    const cmds = await chrome.commands?.getAll?.().catch(() => []);
-    const current = (cmds?.find((item) => item.name === command)?.shortcut || "").replace(/^(?:Ctrl|Command)\+/i, "Mod+");
-    if (current.toLowerCase() !== configured.toLowerCase()) {
-      return;
-    }
-  }
-  let targetTab = commandTab;
-  if (!targetTab?.id || !targetTab?.url) {
-    const queried = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
-    targetTab = queried?.[0] ?? targetTab;
-  }
-  await triggerReaderEntryInTab({
-    mode,
-    tabId: targetTab?.id ?? 0,
-    ...(targetTab?.url !== undefined ? { url: targetTab.url } : {})
-  });
+  await handleCommand(command, commandTab);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
