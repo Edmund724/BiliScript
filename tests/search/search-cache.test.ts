@@ -9,7 +9,6 @@ import {
   putSearchCacheEntry,
   searchCacheKey
 } from "../../extension/search/search-cache.js";
-import { searchCacheClient } from "../../extension/search/search-cache-client.js";
 
 const RESULT = { title: "t", url: "https://example.com", snippet: "s" };
 
@@ -177,76 +176,5 @@ describe("search-cache 叶容错与 clear（§5：缓存绝不影响回答）", 
 
     await expect(getSearchCacheEntry("q")).resolves.toBeNull();
     expect(localFixture[SEARCH_CACHE_KEY]).toBeUndefined();
-  });
-});
-
-describe("search-cache-client 发送方 proxy（§5 容错口径 / §10 第 35、36 行）", () => {
-  function stubRuntime(reply: (message: { op?: string; query?: string }) => unknown) {
-    const sendMessage = vi.fn((message: { op?: string; query?: string }) =>
-      Promise.resolve(reply(message))
-    );
-    vi.stubGlobal("chrome", { runtime: { sendMessage } });
-    return sendMessage;
-  }
-
-  it("命中 → 回 {results, platform}；消息形状 {type:'search-cache', op:'get', query}", async () => {
-    const entry = { results: [RESULT], platform: "Firecrawl" };
-    const sendMessage = stubRuntime(() => ({ ok: true, hit: true, entry }));
-
-    await expect(searchCacheClient.get("bilibili ai")).resolves.toEqual(entry);
-    expect(sendMessage).toHaveBeenCalledWith({ type: "search-cache", op: "get", query: "bilibili ai" });
-  });
-
-  it("未命中 / 无回包 / ok:false / 条目形状非法 → null（按未命中继续）", async () => {
-    for (const reply of [
-      { ok: true, hit: false },
-      undefined,
-      { ok: false, error: "boom" },
-      { ok: true, hit: true, entry: { results: "junk", platform: "x" } },
-      { ok: true, hit: true }
-    ]) {
-      stubRuntime(() => reply);
-      await expect(searchCacheClient.get("q")).resolves.toBeNull();
-    }
-  });
-
-  it("读失败（messaging 抛错）→ 按未命中", async () => {
-    vi.stubGlobal("chrome", {
-      runtime: {
-        sendMessage: vi.fn(() => {
-          throw new Error("Could not establish connection");
-        })
-      }
-    });
-
-    await expect(searchCacheClient.get("q")).resolves.toBeNull();
-  });
-
-  it("1000ms 无回包 → 软超时按未命中（不挂住回答）", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(() => new Promise(() => {})) } });
-
-    const pending = searchCacheClient.get("q");
-    await vi.advanceTimersByTimeAsync(1000);
-
-    await expect(pending).resolves.toBeNull();
-  });
-
-  it("put 发 put 消息；写失败静默 no-op（不抛）", async () => {
-    const sendMessage = stubRuntime(() => ({ ok: true }));
-
-    await expect(
-      searchCacheClient.put({ query: "q", results: [RESULT], platform: "Firecrawl" })
-    ).resolves.toBeUndefined();
-    expect(sendMessage).toHaveBeenCalledWith({
-      type: "search-cache",
-      op: "put",
-      query: "q",
-      results: [RESULT],
-      platform: "Firecrawl"
-    });
-
-    vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(() => Promise.reject(new Error("no receiver"))) } });
-    await expect(searchCacheClient.put({ query: "q", results: [], platform: "x" })).resolves.toBeUndefined();
   });
 });

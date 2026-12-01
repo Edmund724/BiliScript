@@ -3,10 +3,9 @@ import { makeAbortError } from "../core/provider-http-shared.js";
 import type { Brand } from "../shared/brand.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
 import { type SearchMode } from "../core/search-mode.js";
-import type { SearchChainCandidate } from "../shared/messaging-protocol.js";
+import type { SearchChainCandidate, SearchHealthMessage } from "../shared/messaging-protocol.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "./search-executor.js";
-import { recordSearchAttempt } from "./search-health-client.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 
@@ -297,6 +296,20 @@ function createSearchChainError(
     failures: failures.slice(),
     ...(allPermissionDenied ? { permissionDenied: true } : {})
   });
+}
+
+function recordSearchAttempt(presetId: string, ok: boolean, latencyMs: number): void {
+  try {
+    const pending = chrome.runtime.sendMessage({
+      type: "search-health",
+      op: "record",
+      presetId,
+      ok,
+      latencyMs
+    } satisfies SearchHealthMessage) as Promise<unknown> | undefined;
+    void pending?.catch(() => {});
+  } catch {
+  }
 }
 
 function defaultChainExecute(deps: ExecuteSearchChainDeps) {

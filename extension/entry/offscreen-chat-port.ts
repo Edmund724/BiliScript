@@ -9,13 +9,10 @@ import {
   HOST_INVALID_ORIGIN_HINT,
   HOST_PERMISSION_HINT
 } from "../core/host-permissions.js";
-import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import { resolveNativeVideoRun } from "../ai/youtube-native-video.js";
 import {
-  createNativeOnlyWebSearchRuntime,
   resolveWebSearchRuntime,
-  SEARCH_NOT_CONFIGURED_NOTICE,
-  type WebSearchRuntimeResolution
+  SEARCH_NOT_CONFIGURED_NOTICE
 } from "../search/search-runtime.js";
 import type {
   AiProvider,
@@ -627,15 +624,14 @@ export function attachOffscreenChatPort(
 
     try {
       const webSearchRequested = msg.webSearchEnabled === true;
-      const [resolved, runLadderChat, searchResolution] = await Promise.all([
+      const [resolved, runLadderChat] = await Promise.all([
         resolveAuthorizedAiProvider({
           ...(msg.providerId !== undefined ? { providerId: msg.providerId } : {}),
           ...(msg.model ? { model: msg.model } : {}),
           ...(msg.conversationId ? { sessionId: msg.conversationId } : {}),
           isStillCurrent: () => turn.isCurrent()
         }),
-        deps.loadLadder(),
-        webSearchRequested ? resolveWebSearchRuntime(turn.signal) : Promise.resolve(undefined)
+        deps.loadLadder()
       ]);
       if (!turn.isCurrent()) {
         return;
@@ -647,21 +643,14 @@ export function attachOffscreenChatPort(
         return;
       }
 
-      const { provider, apiKey } = resolved;
-      const searchRuntime: WebSearchRuntimeResolution["runtime"] = searchResolution?.runtime;
-      const nativeWebSearchAvailable =
-        webSearchRequested &&
-        canAttemptNativeWebSearch({
-          protocol: provider.protocol,
-          baseUrl: provider.baseUrl,
-          model: provider.model,
-          apiKey
-        });
-      const effectiveWebSearch =
-        searchRuntime ??
-        (nativeWebSearchAvailable
-          ? createNativeOnlyWebSearchRuntime(searchResolution?.notice ?? SEARCH_NOT_CONFIGURED_NOTICE)
-          : undefined);
+      const { provider } = resolved;
+      const searchResolution = webSearchRequested
+        ? await resolveWebSearchRuntime({ signal: turn.signal, provider })
+        : undefined;
+      if (!turn.isCurrent()) {
+        return;
+      }
+      const effectiveWebSearch = searchResolution?.runtime;
       if (webSearchRequested && !effectiveWebSearch) {
         ackedPort.postMessage({
           type: "notice",

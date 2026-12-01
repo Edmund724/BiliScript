@@ -96,6 +96,7 @@ function healthMessages(): SearchHealthMessage[] {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -331,6 +332,128 @@ describe("resolveWebSearchRuntime 联网搜索运行时解析", () => {
       runtime: stubRuntime(chainWithoutMaxToolCalls)
     });
     await expect(resolveWebSearchRuntime()).resolves.toMatchObject({ runtime: { maxToolCalls: 5 } });
+  });
+
+  it("缓存读异常 / 非法回包 / 写失败均静默按未命中容错，不阻断搜索链", async () => {
+    const badCacheReplies: unknown[] = [
+      undefined,
+      { ok: false, error: "boom" },
+      { ok: true, hit: true, entry: { results: "junk", platform: "x" } },
+      { ok: true, hit: true }
+    ];
+    for (const badReply of badCacheReplies) {
+      vi.stubGlobal("chrome", {
+        runtime: stubRuntime(
+          CHAIN_OK,
+          [{ ok: true, status: 200, body: JSON.stringify({ results: [{ title: "t", url: "u", content: "c" }] }) }],
+          badReply as SearchCacheResponse
+        )
+      });
+      const runtime = ((await resolveWebSearchRuntime()).runtime)!;
+      const outcome = await runtime.executeSearch("q");
+      expect(outcome.platform).toBe("Tavily");
+    }
+
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        sendMessage: vi.fn((msg: { type?: string; op?: string }, callback?: (resp: unknown) => void) => {
+          if (msg?.type === "resolve-search-provider") {
+            return Promise.resolve(CHAIN_OK);
+          }
+          if (msg?.type === "search-cache") {
+            if (msg.op === "get") {
+              throw new Error("Could not establish connection");
+            }
+            return Promise.reject(new Error("no receiver"));
+          }
+          if (msg?.type === "search-health") {
+            return Promise.resolve({ ok: true });
+          }
+          const payload = { ok: true, status: 200, body: JSON.stringify({ results: [{ title: "t", url: "u", content: "c" }] }) };
+          if (typeof callback === "function") {
+            callback(payload);
+            return undefined;
+          }
+          return Promise.resolve(payload);
+        })
+      }
+    });
+    const runtime = ((await resolveWebSearchRuntime()).runtime)!;
+    const outcome = await runtime.executeSearch("q");
+    expect(outcome.platform).toBe("Tavily");
+  });
+
+  it("缓存读 1000ms 无回包 → 软超时按未命中继续跑搜索链，不挂住回答", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        sendMessage: vi.fn((msg: { type?: string; op?: string }, callback?: (resp: unknown) => void) => {
+          if (msg?.type === "resolve-search-provider") {
+            return Promise.resolve(CHAIN_OK);
+          }
+          if (msg?.type === "search-cache" && msg.op === "get") {
+            return new Promise(() => {});
+          }
+          if (msg?.type === "search-cache" || msg?.type === "search-health") {
+            return Promise.resolve({ ok: true });
+          }
+          const payload = { ok: true, status: 200, body: JSON.stringify({ results: [{ title: "t", url: "u", content: "c" }] }) };
+          if (typeof callback === "function") {
+            callback(payload);
+            return undefined;
+          }
+          return Promise.resolve(payload);
+        })
+      }
+    });
+
+    const runtime = ((await resolveWebSearchRuntime()).runtime)!;
+    const pending = runtime.executeSearch("q");
+    await vi.advanceTimersByTimeAsync(1000);
+    const outcome = await pending;
+    expect(outcome.platform).toBe("Tavily");
+    expect(outcome.results[0]).toEqual({ title: "t", url: "u", snippet: "c" });
+  });
+
+  it("传入支持原生搜索的 provider 且第三方链为空/冷却/失败 → 直接返回 nativeOnly 运行时并携带对应 fallbackNotice", async () => {
+    const geminiProvider = {
+      protocol: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "gemini-2.5-flash",
+      apiKey: "gm-key"
+    };
+
+    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chain: [] }) });
+    const unconfigured = await resolveWebSearchRuntime({ provider: geminiProvider });
+    expect(unconfigured.notice).toBeUndefined();
+    expect(unconfigured.runtime?.nativeOnly).toBe(true);
+    expect(unconfigured.runtime?.fallbackNotice).toBe(SEARCH_NOT_CONFIGURED_NOTICE);
+    await expect(unconfigured.runtime!.executeSearch("q")).rejects.toThrow(SEARCH_NOT_CONFIGURED_NOTICE);
+
+    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chainEmptyReason: "cooldown" }) });
+    const cooldown = await resolveWebSearchRuntime({ provider: geminiProvider });
+    expect(cooldown.runtime?.nativeOnly).toBe(true);
+    expect(cooldown.runtime?.fallbackNotice).toBe(SEARCH_COOLDOWN_NOTICE);
+
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: vi.fn(async () => { throw new Error("SW unavailable"); }) }
+    });
+    const ipcFailed = await resolveWebSearchRuntime({ provider: geminiProvider });
+    expect(ipcFailed.runtime?.nativeOnly).toBe(true);
+    expect(ipcFailed.runtime?.fallbackNotice).toBe(SEARCH_NOT_CONFIGURED_NOTICE);
+
+    vi.stubGlobal("chrome", { runtime: stubRuntime({ ok: true, chain: [] }) });
+    const unsupported = await resolveWebSearchRuntime({
+      provider: { protocol: "openai", baseUrl: "https://proxy.example.com/v1", model: "gpt-4o", apiKey: "k" }
+    });
+    expect(unsupported).toEqual({ notice: SEARCH_NOT_CONFIGURED_NOTICE });
+
+    vi.stubGlobal("chrome", { runtime: stubRuntime(CHAIN_OK) });
+    const withThirdParty = await resolveWebSearchRuntime({ provider: geminiProvider });
+    expect(withThirdParty.runtime?.nativeOnly).toBeUndefined();
+    expect(withThirdParty.runtime?.maxToolCalls).toBe(3);
   });
 });
 
