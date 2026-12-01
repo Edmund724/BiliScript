@@ -3,7 +3,7 @@ import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "../shared/logging.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { getSiteCapabilities } from "../shared/site.js";
+import { getSiteCapabilities, type SiteId } from "../shared/site.js";
 import { createDisposableContext } from "../shared/typed-event-bus.js";
 import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
 import { DEFAULT_SETTINGS, type KnownSettings } from "../core/defaults.js";
@@ -14,10 +14,11 @@ import { acceptSubtitle } from "../subtitle/commit.js";
 import {
   clearTranslatedSubtitleCache,
   flushSubtitleCache,
-  getSubtitleCacheKey,
   loadSubtitleFromCache,
+  persistAsrSubtitleToCache,
   saveSubtitleToCache
 } from "../subtitle/cache.js";
+import type { TrackIdentity } from "../subtitle/source-key.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import {
   buildBilingualVideoKey,
@@ -54,6 +55,7 @@ import {
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
+import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
 import { buildAsrSubtitleLabel, resolveSubtitleTrackLabel } from "../subtitle/labels.js";
 import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
@@ -149,6 +151,7 @@ export interface InterpretMediaPort {
   translateTrack?: typeof translateSubtitleTrack;
   resolveTranslateProvider?: typeof resolveSubtitleTranslateProvider;
   loadAsrProviders?: () => Promise<readonly AsrProviderListEntry[]>;
+  probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
   loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
   loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
 }
@@ -210,12 +213,14 @@ export function createInterpretSessionController(
       sendRuntimeMessage({ type: "save-settings", settings: patch }).catch(() => null));
   const hasCustomLoadCache = Boolean(ports.storage?.loadCache);
   const hasCustomSaveCache = Boolean(ports.storage?.saveCache);
+  const hasCustomClearTranslatedCache = Boolean(ports.storage?.clearTranslatedCache);
 
   const customRunAsr = ports.media?.runAsr;
   const customTranslateTrack = ports.media?.translateTrack;
   const resolveTranslateProvider =
     ports.media?.resolveTranslateProvider ?? resolveSubtitleTranslateProvider;
   const loadAsrProviders = ports.media?.loadAsrProviders;
+  const probeYoutubeAudioTrack = ports.media?.probeYoutubeAudioTrack;
   const hasCustomLoadNativePrimary = Boolean(ports.media?.loadNativePrimaryTrack);
   const loadNativePrimaryTrack =
     ports.media?.loadNativePrimaryTrack ??
@@ -245,6 +250,7 @@ export function createInterpretSessionController(
   let sessionAcquisitionVersion = clipState.acquisitionVersion;
   let sessionProcessingVersion = clipState.processingVersion;
   let activeClipSignature = "";
+  let activeSite: SiteId = "bilibili";
   let activeBvid = "";
   let activeCid = "";
   let boundVideo: HTMLVideoElement | null = null;
@@ -258,6 +264,7 @@ export function createInterpretSessionController(
   const isAsrDoneChunk = new Set<number>();
   let activeTrackSession: TranslatedTrackSession | null = null;
   let primaryCacheKey = "";
+  let primaryAsrIdentity: TrackIdentity | null = null;
   let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
   let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
   let preferredNativePrimaryId = "";
@@ -689,12 +696,41 @@ export function createInterpretSessionController(
     if (isSessionStale(currentGeneration)) {
       return;
     }
-    if (primaryCacheKey) {
-      const saveResult = await saveCache(primaryCacheKey, sortedPrimary);
-      if (saveResult?.ok !== false && needsTranslatedCacheInvalidation && activeBvid && activeCid) {
-        needsTranslatedCacheInvalidation = false;
-        await clearTranslatedCache({ bvid: activeBvid, cid: activeCid });
+    if (!primaryCacheKey) {
+      return;
+    }
+    if (
+      !hasCustomSaveCache &&
+      !hasCustomClearTranslatedCache &&
+      primaryAsrIdentity &&
+      activeBvid &&
+      activeCid
+    ) {
+      if (needsTranslatedCacheInvalidation) {
+        const saveResult = await persistAsrSubtitleToCache({
+          bvid: activeBvid,
+          cid: activeCid,
+          site: activeSite,
+          identity: primaryAsrIdentity,
+          body: sortedPrimary
+        });
+        if (saveResult?.ok !== false) {
+          needsTranslatedCacheInvalidation = false;
+        }
+        return;
       }
+      await saveCache(primaryCacheKey, sortedPrimary);
+      return;
+    }
+    const saveResult = await saveCache(primaryCacheKey, sortedPrimary);
+    if (saveResult?.ok !== false && needsTranslatedCacheInvalidation && activeBvid && activeCid) {
+      needsTranslatedCacheInvalidation = false;
+      await clearTranslatedCache({
+        bvid: activeBvid,
+        cid: activeCid,
+        site: activeSite,
+        sourceTrackKey: "asr"
+      });
     }
   }
 
@@ -885,6 +921,7 @@ export function createInterpretSessionController(
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
     primaryCacheKey = "";
+    primaryAsrIdentity = null;
     activeSessionKind = "asr";
     lastTranslatingNoticeAt = -Infinity;
     needsTranslatedCacheInvalidation = false;
@@ -934,8 +971,10 @@ export function createInterpretSessionController(
       }
 
       activeClipSignature = computeCurrentClipSignature();
+      const site = state.clip.site;
       const bvid = state.clip.bvid;
       const cid = state.clip.cid;
+      activeSite = site;
       activeBvid = bvid;
       activeCid = cid;
 
@@ -1171,22 +1210,19 @@ export function createInterpretSessionController(
       activeSessionKind = "asr";
       const targetLang = resolveCurrentTargetLang();
 
-      const { activeId, activeProvider: activeAsr, asrLanguage } = await resolveActiveAsrRuntimeState(
-        loadAsrProviders !== undefined ? { loadProviders: loadAsrProviders } : {}
-      );
-      if (isSessionStale(currentGeneration)) return false;
-      activeAsrLabel = buildAsrSubtitleLabel(asrLanguage);
-
-      primaryCacheKey = getSubtitleCacheKey({
+      const asrTarget = await prepareSiteAsrTarget({
+        site,
         bvid,
         cid,
-        identity: {
-          kind: "asr",
-          providerId: activeId,
-          model: activeAsr?.model,
-          lang: asrLanguage
+        deps: {
+          ...(loadAsrProviders !== undefined ? { loadProviders: loadAsrProviders } : {}),
+          ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
         }
       });
+      if (isSessionStale(currentGeneration)) return false;
+      activeAsrLabel = asrTarget.sourceLabel;
+      primaryAsrIdentity = asrTarget.identity;
+      primaryCacheKey = asrTarget.cacheKey;
 
       activeProviderRes = await resolveTranslateProvider();
       if (isSessionStale(currentGeneration)) return false;
@@ -1267,6 +1303,7 @@ export function createInterpretSessionController(
       void runAsr({
         bvid,
         cid,
+        site,
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
         onChunkResult: async (record, items, snapshot) => {
           if (isSessionStale(currentGeneration) || acquisitionAbortController?.signal.aborted) {

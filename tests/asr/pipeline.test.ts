@@ -1388,4 +1388,106 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
       logging.registerDebugGate(() => false);
     }
   });
+
+  it("YouTube 站点：runAsrPipeline 未传 streamSource 时通过 resolveStreamSource 自动装配流源，不请求 B 站音频接口", async () => {
+    const fakeStreamSource = vi.fn(async function* () {});
+    const resolveStreamSource = vi.fn(async () => fakeStreamSource);
+    const sourceTransport = vi.fn(async () => {
+      throw new Error("YouTube ASR 严禁调用 B 站 getSourceAudioUrl");
+    });
+    const chunkHost = vi.fn<OffscreenChunkHost>(async (args) => {
+      expect(args.sourceMode).toBe("stream");
+      if (args.sourceMode === "stream") {
+        expect(args.streamSource).toBe(fakeStreamSource);
+      }
+      return {
+        results: [
+          {
+            index: 0,
+            startSec: 0,
+            durationSec: 12,
+            result: { text: "Hello YouTube ASR.", segments: [{ start: 0, end: 4, text: "Hello YouTube ASR." }] }
+          }
+        ],
+        totalChunks: 1,
+        skippedSegments: 0,
+        failedChunks: 0
+      };
+    });
+
+    const body = await pipeline.runAsrPipeline({
+      bvid: "dQw4w9WgXcQ",
+      cid: "yt",
+      site: "youtube",
+      resolveStreamSource,
+      sourceTransport,
+      chunkHost
+    });
+
+    expect(resolveStreamSource).toHaveBeenCalledWith(
+      expect.objectContaining({ site: "youtube", bvid: "dQw4w9WgXcQ" })
+    );
+    expect(sourceTransport).not.toHaveBeenCalled();
+    expect(body).toEqual([{ from: 0, to: 4, content: "Hello YouTube ASR." }]);
+
+    await expect(
+      pipeline.runAsrPipeline({
+        bvid: "dQw4w9WgXcQ",
+        cid: "yt",
+        site: "youtube",
+        resolveStreamSource: async () => undefined,
+        chunkHost
+      })
+    ).rejects.toThrow("YouTube 语音转写需要页内音频流采集源");
+  });
+
+  it("prepareSiteAsrTarget 统一装配双站 ASR 身份与 YouTube audioTrackId 缓存键，探针失败优雅降级", async () => {
+    const { prepareSiteAsrTarget } = await import("../../extension/asr/site-session.js");
+    const probeYoutubeAudioTrack = vi.fn(async () => ({ audioTrackId: "en.4" }));
+
+    const ytTarget = await prepareSiteAsrTarget({
+      site: "youtube",
+      bvid: "ytTarget001",
+      cid: "yt",
+      deps: {
+        getSettings: async () => ({ activeAsrProviderId: "p1", asrLanguage: "en" }),
+        loadProviders: async () => [{ id: "p1", model: "whisper-1", enabled: true, hasSavedKey: true }],
+        probeYoutubeAudioTrack
+      }
+    });
+
+    expect(probeYoutubeAudioTrack).toHaveBeenCalledWith("ytTarget001");
+    expect(ytTarget.audioTrackId).toBe("en.4");
+    expect(ytTarget.identity).toEqual({
+      kind: "asr",
+      providerId: "p1",
+      model: "whisper-1",
+      lang: "en",
+      audioTrackId: "en.4"
+    });
+    expect(ytTarget.cacheKey).toContain("yt~ytTarget001");
+    expect(ytTarget.cacheKey).toContain(":track~en.4");
+
+    const degradedTarget = await prepareSiteAsrTarget({
+      site: "youtube",
+      bvid: "ytTarget002",
+      cid: "yt",
+      deps: {
+        getSettings: async () => ({ activeAsrProviderId: "p1", asrLanguage: "auto" }),
+        loadProviders: async () => [{ id: "p1", model: "whisper-1", enabled: true, hasSavedKey: true }],
+        probeYoutubeAudioTrack: async () => {
+          throw new Error("probe timeout");
+        }
+      }
+    });
+    expect(degradedTarget.audioTrackId).toBe("");
+    expect(degradedTarget.identity).toEqual({
+      kind: "asr",
+      providerId: "p1",
+      model: "whisper-1",
+      lang: "auto"
+    });
+    expect(degradedTarget.cacheKey).toContain("yt~ytTarget002");
+    expect(degradedTarget.cacheKey).not.toContain(":track~");
+  });
 });

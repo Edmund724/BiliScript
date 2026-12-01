@@ -7,7 +7,12 @@ import { acceptSecondarySubtitle, acceptSubtitle } from "../../extension/subtitl
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,
-  createSubtitleIdbStore
+  createSubtitleIdbStore,
+  getSubtitleCacheKey,
+  loadSubtitleFromCache,
+  loadTranslatedSubtitleTrack,
+  saveSubtitleToCache,
+  saveTranslatedSubtitleTrack
 } from "../../extension/subtitle/cache.js";
 import {
   createInterpretSessionController,
@@ -16,7 +21,7 @@ import {
   type InterpretStoragePort
 } from "../../extension/live/interpret-session-controller.js";
 import type { SubtitleBodyItem } from "../../extension/core/state.js";
-import type { RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
+import { runAsrPipeline, type RunAsrPipelineArgs } from "../../extension/asr/pipeline.js";
 import type {
   TranslateSubtitleTrackResult,
   translateSubtitleTrack
@@ -57,8 +62,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     translateTrack?: InterpretMediaPort["translateTrack"];
     loadCache?: (key: string) => Promise<SubtitleBodyItem[] | null>;
     saveCache?: InterpretStoragePort["saveCache"];
-    clearTranslatedCache?: (args: { bvid: string; cid: string }) => Promise<string[]>;
+    clearTranslatedCache?: InterpretStoragePort["clearTranslatedCache"];
     resolveTranslateProvider?: InterpretMediaPort["resolveTranslateProvider"];
+    probeYoutubeAudioTrack?: InterpretMediaPort["probeYoutubeAudioTrack"];
     loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
     loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
     currentTime?: number;
@@ -162,6 +168,9 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         translateTrack,
         resolveTranslateProvider,
         loadAsrProviders,
+        ...(overrides.probeYoutubeAudioTrack !== undefined
+          ? { probeYoutubeAudioTrack: overrides.probeYoutubeAudioTrack }
+          : {}),
         ...(overrides.loadNativePrimaryTrack !== undefined ? { loadNativePrimaryTrack: overrides.loadNativePrimaryTrack } : {}),
         ...(overrides.loadNativeSecondaryTrack !== undefined ? { loadNativeSecondaryTrack: overrides.loadNativeSecondaryTrack } : {})
       }
@@ -634,7 +643,12 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       ]);
       expect(saveCache).toHaveBeenCalledTimes(2);
       expect(clearTranslatedCache).toHaveBeenCalledTimes(1);
-      expect(clearTranslatedCache).toHaveBeenCalledWith({ bvid: "BV1test000000", cid: "123456" });
+      expect(clearTranslatedCache).toHaveBeenCalledWith({
+        bvid: "BV1test000000",
+        cid: "123456",
+        site: "bilibili",
+        sourceTrackKey: "asr"
+      });
       expect(callOrder).toEqual(["saveCache", "clearTranslatedCache", "saveCache"]);
 
       await chunkCb!(
@@ -1207,6 +1221,193 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       expect(showNotice).not.toHaveBeenCalled();
       expect(translateItems).not.toHaveBeenCalled();
       expect(setSubtitle).toHaveBeenCalledWith("跳转后的中文字幕", "", expect.any(Number));
+    });
+
+    it("YouTube 无字幕实时翻译：透传 site 与 audioTrackId 缓存键、自动装配 SABR streamSource，且仅清理旧 ASR 变体与 ASR 译文", async () => {
+      const idbStore = createSubtitleIdbStore({ indexedDB: null });
+      configureSubtitleCacheStoreForTests(idbStore);
+      vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
+        (message: unknown, callback?: (res: unknown) => void) => {
+          const msg = message as { type?: string } | null;
+          if (msg?.type === "get-settings") {
+            callback?.({
+              ok: true,
+              settings: { activeAsrProviderId: "mock-asr", asrLanguage: "auto" }
+            });
+            return undefined;
+          }
+          callback?.({ ok: true });
+          return undefined;
+        }
+      );
+
+      clipState.setSite("youtube");
+      clipState.setBvid("ytNoSubAsr1");
+      clipState.setCid("yt");
+      clipState.setSubtitles([]);
+      clipState.setSubtitleBody([]);
+      clipState.setSubtitleFetchState("idle");
+
+      const staleYoutubeAsrKey = getSubtitleCacheKey({
+        site: "youtube",
+        bvid: "ytNoSubAsr1",
+        cid: "yt",
+        identity: {
+          kind: "asr",
+          providerId: "old-asr",
+          model: "whisper-old",
+          lang: "auto",
+          audioTrackId: "en.4"
+        }
+      });
+      await saveSubtitleToCache(staleYoutubeAsrKey, [{ from: 0, to: 5, content: "Stale YT ASR" }]);
+      await saveTranslatedSubtitleTrack({
+        site: "youtube",
+        bvid: "ytNoSubAsr1",
+        cid: "yt",
+        sourceTrackKey: "asr",
+        targetLang: "zh-CN",
+        translationSig: "old-asr-sig",
+        mode: "boundary-v3",
+        items: [{ from: 0, to: 5, content: "旧 ASR 译文" }]
+      });
+      await saveTranslatedSubtitleTrack({
+        site: "youtube",
+        bvid: "ytNoSubAsr1",
+        cid: "yt",
+        sourceTrackKey: "id_yt-cc-.en",
+        targetLang: "zh-CN",
+        translationSig: "cc-sig",
+        mode: "boundary-v3",
+        items: [{ from: 0, to: 5, content: "原生 CC 译文应保留" }]
+      });
+
+      const fakeStreamSource = vi.fn(async function* () {});
+      const resolveStreamSource = vi.fn(async () => fakeStreamSource);
+      const sourceTransport = vi.fn(async () => {
+        throw new Error("YouTube 实时翻译严禁请求 B 站 playurl");
+      });
+      const probeYoutubeAudioTrack = vi.fn(async () => ({ audioTrackId: "en.4" }));
+
+      const video = document.createElement("video");
+      Object.defineProperty(video, "currentTime", { value: 2, writable: true, configurable: true });
+      const setSubtitle = vi.fn();
+
+      const controller = createInterpretSessionController({
+        video: { getElement: () => video },
+        overlay: { setSubtitle, clear: vi.fn() },
+        storage: { saveSettings: vi.fn() },
+        media: {
+          resolveTranslateProvider: vi.fn(async () => ({
+            provider: {
+              id: "test-ai",
+              name: "Test AI",
+              baseUrl: "https://api.test",
+              models: ["m1"],
+              enabled: true,
+              hasSavedKey: true
+            },
+            apiKey: "sk-test",
+            baseUrl: "https://api.test",
+            model: "m1",
+            presetId: "custom",
+            isFallback: false
+          })),
+          loadAsrProviders: vi.fn(async () => [
+            { id: "mock-asr", name: "Mock ASR", enabled: true, hasSavedKey: true, model: "whisper-1" }
+          ]),
+          probeYoutubeAudioTrack,
+          runAsr: (args) =>
+            runAsrPipeline({
+              ...args,
+              resolveStreamSource,
+              sourceTransport,
+              chunkHost: async ({ sourceMode, streamSource, onChunkResult }) => {
+                expect(args.site).toBe("youtube");
+                expect(sourceMode).toBe("stream");
+                expect(streamSource).toBe(fakeStreamSource);
+                const rec0 = {
+                  index: 0,
+                  startSec: 0,
+                  durationSec: 60,
+                  result: {
+                    text: "Hello YouTube live ASR",
+                    segments: [{ start: 0, end: 8, text: "Hello YouTube live ASR" }]
+                  }
+                };
+                onChunkResult?.(rec0);
+                return { results: [rec0], totalChunks: 1, skippedSegments: 0, failedChunks: 0 };
+              }
+            }),
+          translateTrack: vi.fn<typeof translateSubtitleTrack>(async ({ items }) =>
+            asTrackResult(
+              items.map((it) => ({ ...it, content: `译: ${it.content}` })),
+              items
+            )
+          )
+        }
+      });
+
+      try {
+        expect(
+          await controller.applyMode({ kind: "translate", displayMode: "bilingual", targetLang: "zh" })
+        ).toBe(true);
+
+        await vi.waitFor(() =>
+          expect(setSubtitle).toHaveBeenCalledWith(
+            "Hello YouTube live ASR",
+            "译: Hello YouTube live ASR",
+            expect.any(Number)
+          )
+        );
+        await controller.flush();
+
+        expect(probeYoutubeAudioTrack).toHaveBeenCalledWith("ytNoSubAsr1");
+        expect(resolveStreamSource).toHaveBeenCalledWith(
+          expect.objectContaining({ site: "youtube", bvid: "ytNoSubAsr1" })
+        );
+        expect(sourceTransport).not.toHaveBeenCalled();
+
+        const expectedPrimaryKey = getSubtitleCacheKey({
+          site: "youtube",
+          bvid: "ytNoSubAsr1",
+          cid: "yt",
+          identity: {
+            kind: "asr",
+            providerId: "mock-asr",
+            model: "whisper-1",
+            lang: "auto",
+            audioTrackId: "en.4"
+          }
+        });
+        await expect(loadSubtitleFromCache(expectedPrimaryKey)).resolves.toEqual([
+          { from: 0, to: 8, content: "Hello YouTube live ASR" }
+        ]);
+        await expect(loadSubtitleFromCache(staleYoutubeAsrKey)).resolves.toBeNull();
+
+        await expect(
+          loadTranslatedSubtitleTrack({
+            site: "youtube",
+            bvid: "ytNoSubAsr1",
+            cid: "yt",
+            sourceTrackKey: "asr",
+            targetLang: "zh-CN",
+            translationSig: "old-asr-sig"
+          })
+        ).resolves.toBeNull();
+        await expect(
+          loadTranslatedSubtitleTrack({
+            site: "youtube",
+            bvid: "ytNoSubAsr1",
+            cid: "yt",
+            sourceTrackKey: "id_yt-cc-.en",
+            targetLang: "zh-CN",
+            translationSig: "cc-sig"
+          })
+        ).resolves.toEqual([{ from: 0, to: 5, content: "原生 CC 译文应保留" }]);
+      } finally {
+        controller.dispose();
+      }
     });
   });
 });

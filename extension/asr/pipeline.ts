@@ -7,6 +7,10 @@ import type {
   AsrChunkRecord,
   AsrChunkResult
 } from "./offscreen-bridge.page.js";
+import {
+  resolveSiteAsrAudioStreamSource,
+  type SiteAsrStreamSourceResolver
+} from "./site-session.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
@@ -975,6 +979,7 @@ export interface RunAsrPipelineArgs {
   site?: SiteId;
   trigger?: AsrTriggerMode;
   streamSource?: AudioStreamSource;
+  resolveStreamSource?: SiteAsrStreamSourceResolver;
   chunkHost?: OffscreenChunkHost;
   sourceTransport?: JsonTransport;
   onEmptyDiagnostic?: (diagText: string) => void;
@@ -993,6 +998,7 @@ export async function runAsrPipeline({
   site,
   trigger,
   streamSource,
+  resolveStreamSource,
   onProgress,
   chunkHost,
   sourceTransport,
@@ -1022,14 +1028,23 @@ export async function runAsrPipeline({
   };
 
   let hostResult;
-  if (isYoutube || typeof streamSource === "function") {
-    if (typeof streamSource !== "function") {
+  let effectiveStreamSource = streamSource;
+  if (isYoutube && typeof effectiveStreamSource !== "function") {
+    const resolver = resolveStreamSource ?? resolveSiteAsrAudioStreamSource;
+    effectiveStreamSource = await resolver({
+      site,
+      bvid,
+      ...(onProgress !== undefined ? { onProgress } : {})
+    });
+  }
+  if (isYoutube || typeof effectiveStreamSource === "function") {
+    if (typeof effectiveStreamSource !== "function") {
       throw new Error("YouTube 语音转写需要页内音频流采集源");
     }
     onProgress?.("无字幕轨，正在采集音频流…");
     hostResult = await host({
       sourceMode: "stream",
-      streamSource,
+      streamSource: effectiveStreamSource,
       ...(trigger !== undefined ? { trigger } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
       ...(signal !== undefined ? { signal } : {}),

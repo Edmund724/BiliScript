@@ -3,13 +3,12 @@ import { logInfo, logWarn } from "../shared/logging.js";
 import { state, clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "../core/asr-failure-notice.js";
-import { resolveActiveAsrProviderId } from "./asr-provider-normalize.js";
 import { readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
 import type { AudioStreamSource } from "./offscreen-bridge.page.js";
+import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
 import type { SiteId } from "../shared/site.js";
 import {
-  getSubtitleCacheKey,
   loadSubtitleFromCache,
   findCachedAsrSubtitleTrack,
   clearSubtitleCacheByKey,
@@ -110,11 +109,7 @@ export interface CreateAsrFallbackDeps {
   commitNoSubtitle: (args: CommitNoSubtitleArgs) => Promise<unknown>;
   runAsrPipeline: (args: AsrPipelineArgs) => Promise<SubtitleItem[]>;
   broadcastSubtitleStatus: (status: string) => void;
-  probeYoutubeAudioTrack?: (videoId: string) => Promise<{ audioTrackId: string } | null>;
-  createYoutubeAudioStreamSource?: (options: {
-    videoId: string;
-    onProgress?: (message: string) => void;
-  }) => AudioStreamSource;
+  probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
   sleepFor?: (ms: number) => Promise<void>;
 }
 
@@ -151,23 +146,10 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runAsrPipeline,
     broadcastSubtitleStatus,
     probeYoutubeAudioTrack,
-    createYoutubeAudioStreamSource,
     sleepFor = sleep
   } = deps;
 
   const activeAsrTranscribes = new Map<string, ActiveAsrTranscribe>();
-
-  async function resolveYoutubeAudioTrackId(site: SiteId, videoId: string): Promise<string> {
-    if (site !== "youtube" || typeof probeYoutubeAudioTrack !== "function" || !videoId) {
-      return "";
-    }
-    try {
-      const probed = await probeYoutubeAudioTrack(videoId);
-      return String(probed?.audioTrackId || "").trim();
-    } catch {
-      return "";
-    }
-  }
 
   async function runOrJoinAsrTranscribe({
     runId,
@@ -225,16 +207,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           setStatus(msg);
         }
       };
-      const streamSource =
-        site === "youtube" && typeof createYoutubeAudioStreamSource === "function"
-          ? createYoutubeAudioStreamSource({ videoId: bvid, onProgress })
-          : undefined;
       const rawBody = await runAsrPipeline({
         bvid,
         cid,
         site,
         trigger,
-        ...(streamSource ? { streamSource } : {}),
         onProgress,
         onEmptyDiagnostic: (diagText) => {
           emptyDiag = diagText;
@@ -327,37 +304,28 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         return "skip";
       }
 
-      const providers = await loadProviders();
-      const providerList = Array.isArray(providers) ? providers : [];
-      const activeId = resolveActiveAsrProviderId(providerList, settings.activeAsrProviderId);
-      const activeProvider = providerList.find((p) => p.id === activeId);
-      if (!activeProvider) {
-        setNoSubtitleReasonWithDetail("no-asr-config", "");
-        return "skip";
-      }
-      const language = String(settings.asrLanguage || "").trim() || "auto";
-      const sourceLabel = buildAsrSubtitleLabel(language);
-      const model = String(activeProvider.model || "").trim();
       const site = state.clip.site;
       bvid = state.clip.bvid;
       cid = state.clip.cid;
       const videoKey = `${bvid}|${cid}`;
       isStale = () => `${state.clip.bvid}|${state.clip.cid}` !== videoKey;
-      const audioTrackId = await resolveYoutubeAudioTrackId(site, bvid);
-      ensureRunActive(runId, state.clip.fetchRunId);
-      const identity: TrackIdentity = {
-        kind: "asr",
-        providerId: activeId,
-        model,
-        lang: language,
-        ...(audioTrackId ? { audioTrackId } : {})
-      };
-      const cacheKey = getSubtitleCacheKey({
+
+      const target = await prepareSiteAsrTarget({
+        site,
         bvid,
         cid,
-        site,
-        identity
+        deps: {
+          getSettings: async () => settings,
+          loadProviders,
+          ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
+        }
       });
+      ensureRunActive(runId, state.clip.fetchRunId);
+      if (!target.runtime.activeProvider || !target.identity || !target.cacheKey) {
+        setNoSubtitleReasonWithDetail("no-asr-config", "");
+        return "skip";
+      }
+      const { identity, cacheKey, sourceLabel } = target;
 
       const cachedBody = await loadSubtitleFromCache(cacheKey);
       ensureRunActive(runId, state.clip.fetchRunId);
@@ -448,35 +416,31 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       const settings = state.settings || (await getSettings());
       ensureRunActive(runId, state.clip.fetchRunId);
 
-      const providers = await loadProviders().catch(() => []);
-      ensureRunActive(runId, state.clip.fetchRunId);
-      const providerList = Array.isArray(providers) ? providers : [];
-      const activeId = resolveActiveAsrProviderId(providerList, settings.activeAsrProviderId);
-      const activeProvider = providerList.find((p) => p.id === activeId) ?? null;
-
-      const language = String(settings.asrLanguage || "").trim() || "auto";
-      const defaultLabel = String(requestedLabel || "").trim() || buildAsrSubtitleLabel(language);
-      const model = String(activeProvider?.model || "").trim();
       const site = state.clip.site;
       bvid = state.clip.bvid;
       cid = state.clip.cid;
       const videoKey = `${bvid}|${cid}`;
       isStale = () => `${state.clip.bvid}|${state.clip.cid}` !== videoKey;
-      const audioTrackId = await resolveYoutubeAudioTrackId(site, bvid);
+
+      const target = await prepareSiteAsrTarget({
+        site,
+        bvid,
+        cid,
+        probeWithoutProvider: true,
+        deps: {
+          getSettings: async () => settings,
+          loadProviders: () => loadProviders().catch(() => []),
+          ...(probeYoutubeAudioTrack !== undefined ? { probeYoutubeAudioTrack } : {})
+        }
+      });
       ensureRunActive(runId, state.clip.fetchRunId);
 
-      const preferredIdentity: TrackIdentity | null = activeProvider
-        ? {
-            kind: "asr",
-            providerId: activeId,
-            model,
-            lang: language,
-            ...(audioTrackId ? { audioTrackId } : {})
-          }
-        : null;
-      const preferredCacheKey = preferredIdentity
-        ? getSubtitleCacheKey({ bvid, cid, site, identity: preferredIdentity })
-        : undefined;
+      const activeProvider = target.runtime.activeProvider;
+      const language = target.runtime.asrLanguage;
+      const defaultLabel = String(requestedLabel || "").trim() || target.sourceLabel;
+      const audioTrackId = target.audioTrackId;
+      const preferredIdentity = target.identity;
+      const preferredCacheKey = target.cacheKey || undefined;
 
       const cachedRecord = force
         ? null
