@@ -1,4 +1,5 @@
 import { concatByteArrays, concatBytes } from "../shared/bytes.js";
+import { ASR_DOWNLOAD_LIMIT_MESSAGE } from "./protocol.js";
 
 export interface AudioSpecificConfig {
   profile: number;
@@ -19,6 +20,20 @@ export interface AdtsExtractor {
   flush(): Uint8Array[];
   readonly frameCount: number;
 }
+
+export interface Fmp4AdtsStreamOptions {
+  maxBytes?: number;
+  moofsPerSegment?: number;
+  requireFmp4Header?: boolean;
+  headProbeBytes?: number;
+}
+
+export interface Fmp4AdtsStream {
+  push(bytes: Uint8Array | ArrayBuffer): Uint8Array[];
+  flush(): Uint8Array[];
+}
+
+const DEFAULT_HEAD_PROBE_BYTES = 1 << 22;
 
 export function isFragmentedMp4(bytes: Uint8Array | ArrayBuffer): boolean {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -149,6 +164,92 @@ export function createAdtsExtractor(config: AdtsExtractorConfig = {}): AdtsExtra
     },
     get frameCount(): number {
       return frames;
+    }
+  };
+}
+
+export function createFmp4AdtsStream(options: Fmp4AdtsStreamOptions = {}): Fmp4AdtsStream {
+  const maxBytes =
+    options.maxBytes !== undefined && Number.isFinite(options.maxBytes)
+      ? options.maxBytes
+      : undefined;
+  const requireFmp4Header = options.requireFmp4Header !== false;
+  const headProbeBytes =
+    options.headProbeBytes !== undefined &&
+    Number.isFinite(options.headProbeBytes) &&
+    options.headProbeBytes >= 0
+      ? Math.floor(options.headProbeBytes)
+      : requireFmp4Header
+        ? DEFAULT_HEAD_PROBE_BYTES
+        : 0;
+  const moofsPerSegment = options.moofsPerSegment;
+
+  let totalBytes = 0;
+  let headParts: Uint8Array[] = [];
+  let headBytes = 0;
+  let extractor: AdtsExtractor | null = null;
+
+  const initExtractor = (head: Uint8Array): AdtsExtractor => {
+    if (requireFmp4Header && !isFragmentedMp4(head)) {
+      throw new Error("音频解码失败：仅支持 fMP4 音轨");
+    }
+    const asc = parseAudioSpecificConfig(head) || {};
+    const defaultSampleSize = parseTrexDefaultSampleSize(head);
+    return createAdtsExtractor({
+      ...asc,
+      defaultSampleSize,
+      ...(moofsPerSegment !== undefined ? { moofsPerSegment } : {})
+    });
+  };
+
+  const drainHead = (): Uint8Array => {
+    const head = headParts.length === 1 ? headParts[0]! : concatByteArrays(headParts);
+    headParts = [];
+    headBytes = 0;
+    return head;
+  };
+
+  return {
+    push(bytes: Uint8Array | ArrayBuffer): Uint8Array[] {
+      const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      if (u8.length === 0) {
+        return [];
+      }
+      totalBytes += u8.length;
+      if (maxBytes !== undefined && totalBytes > maxBytes) {
+        throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
+      }
+      if (extractor) {
+        return extractor.push(u8);
+      }
+      headParts.push(u8);
+      headBytes += u8.length;
+      if (headBytes < headProbeBytes) {
+        return [];
+      }
+      const head = drainHead();
+      extractor = initExtractor(head);
+      return extractor.push(head);
+    },
+    flush(): Uint8Array[] {
+      if (!extractor) {
+        if (headBytes === 0) {
+          throw new Error("音频解码失败：未收到有效的 fMP4 音轨数据");
+        }
+        const head = drainHead();
+        extractor = initExtractor(head);
+        const pushed = extractor.push(head);
+        const flushed = extractor.flush();
+        if (extractor.frameCount === 0) {
+          throw new Error("音频解码失败：无法从 fMP4 提取音帧");
+        }
+        return pushed.length > 0 ? [...pushed, ...flushed] : flushed;
+      }
+      const flushed = extractor.flush();
+      if (extractor.frameCount === 0) {
+        throw new Error("音频解码失败：无法从 fMP4 提取音帧");
+      }
+      return flushed;
     }
   };
 }

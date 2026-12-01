@@ -205,11 +205,11 @@ chrome.runtime.onConnect.addListener((port) => {
     port.onMessage.addListener((rawMsg) => {
       if (!isRecord(rawMsg)) return;
       if (rawMsg.action === ASR_PROBE_ACTION) {
-        dispatchAsrProbeTask(rawMsg.task || {}, port);
+        dispatchAsrTask("probe", rawMsg.task || {}, port);
         return;
       }
       if (rawMsg.action !== ASR_DECODE_ACTION) return;
-      dispatchAsrDecodeTask(rawMsg.task || {}, port);
+      dispatchAsrTask("decode", rawMsg.task || {}, port);
     });
     return;
   }
@@ -260,37 +260,39 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-async function dispatchAsrDecodeTask(task: unknown, port: chrome.runtime.Port) {
+async function dispatchAsrTask(
+  kind: "decode" | "probe",
+  task: unknown,
+  port: chrome.runtime.Port
+) {
   let handlers;
   try {
     handlers = await asrHandlerLoader.load();
   } catch (error) {
-    logWarn("[BILISCRIPT] offscreen-asr.js load failed", { error: getErrorMessage(error) });
-    safePostMessage(port, {
-      type: ASR_MSG_ERROR,
-      error: "ASR 模块加载失败：" + getErrorMessage(error)
-    });
+    const errorMessage = getErrorMessage(error);
+    logWarn(
+      kind === "probe"
+        ? "[BILISCRIPT] offscreen-asr.js load failed (probe)"
+        : "[BILISCRIPT] offscreen-asr.js load failed",
+      { error: errorMessage }
+    );
+    safePostMessage(
+      port,
+      kind === "probe"
+        ? {
+            type: ASR_MSG_PROBE_RESULT,
+            ok: false,
+            error: "ASR 模块加载失败：" + errorMessage
+          }
+        : {
+            type: ASR_MSG_ERROR,
+            error: "ASR 模块加载失败：" + errorMessage
+          }
+    );
     lifetime.noteAsrTerminal(port);
     return;
   }
-  handlers.decode(task, port);
-}
-
-async function dispatchAsrProbeTask(task: unknown, port: chrome.runtime.Port) {
-  let handlers;
-  try {
-    handlers = await asrHandlerLoader.load();
-  } catch (error) {
-    logWarn("[BILISCRIPT] offscreen-asr.js load failed (probe)", { error: getErrorMessage(error) });
-    safePostMessage(port, {
-      type: ASR_MSG_PROBE_RESULT,
-      ok: false,
-      error: "ASR 模块加载失败：" + getErrorMessage(error)
-    });
-    lifetime.noteAsrTerminal(port);
-    return;
-  }
-  handlers.probe(task, port);
+  handlers[kind](task, port);
 }
 
 async function requestSelfClose(request: OffscreenCloseRequest): Promise<void> {

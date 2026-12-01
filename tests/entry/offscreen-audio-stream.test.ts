@@ -115,6 +115,36 @@ function writeU32(arr: Uint8Array, p: number, value: number): void {
   arr[p + 3] = value & 0xff;
 }
 
+function makeBox(type: string, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + payload.length);
+  writeU32(out, 0, out.length);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  out.set(payload, 8);
+  return out;
+}
+
+function buildTrexDefaultSampleSizeFmp4(sampleSize: number, sampleCount: number): Uint8Array {
+  const ftyp = makeBox("ftyp", new Uint8Array(12));
+  const trex = new Uint8Array(24);
+  writeU32(trex, 4, 1);
+  writeU32(trex, 16, sampleSize);
+  const moov = makeBox("moov", makeBox("mvex", makeBox("trex", trex)));
+  const trun = new Uint8Array(8 + sampleCount * 4);
+  writeU32(trun, 0, 0x000100);
+  writeU32(trun, 4, sampleCount);
+  for (let i = 0; i < sampleCount; i += 1) {
+    writeU32(trun, 8 + i * 4, 1024);
+  }
+  const moof = makeBox("moof", makeBox("traf", makeBox("trun", trun)));
+  const mdat = makeBox("mdat", new Uint8Array(sampleSize * sampleCount).fill(0x31));
+  const full = new Uint8Array(ftyp.length + moov.length + moof.length + mdat.length);
+  full.set(ftyp, 0);
+  full.set(moov, ftyp.length);
+  full.set(moof, ftyp.length + moov.length);
+  full.set(mdat, ftyp.length + moov.length + moof.length);
+  return full;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -228,6 +258,16 @@ describe("streamAudioSegments", () => {
     const pcm = new Uint8Array(1000).fill(0x55);
     stubFetch({ getResponses: [() => okStreamResponse([pcm.subarray(0, 400), pcm.subarray(400)])] });
     await expect(collect(streamAudioSegments(["u"], () => false))).rejects.toThrow(/fMP4/);
+  });
+
+  it("arrayBuffer 回落与 trex defaultSampleSize：trun 无逐帧长度也能提取 ADTS", async () => {
+    const full = buildTrexDefaultSampleSizeFmp4(20, 2);
+    stubFetch({
+      getResponses: [() => ({ ok: true, body: null, arrayBuffer: async () => full.buffer })]
+    });
+    const items = await collect(streamAudioSegments(["u"], () => false));
+    expect(items).toHaveLength(1);
+    expect(items[0].segment.byteLength).toBe((20 + 7) * 2);
   });
 });
 

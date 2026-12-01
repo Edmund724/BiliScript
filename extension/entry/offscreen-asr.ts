@@ -32,24 +32,23 @@ import { streamWavChunks } from "../asr/stream-chunker.js";
 import { createTranscriptionEngine } from "../asr/engine.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";
-import {
-  isFragmentedMp4,
-  createAdtsExtractor,
-  parseAudioSpecificConfig,
-  parseTrexDefaultSampleSize
-} from "../asr/adts.js";
+import { createFmp4AdtsStream } from "../asr/adts.js";
 import {
   checkHostPermissionFromOffscreen,
   HOST_INVALID_ORIGIN_HINT,
   HOST_PERMISSION_HINT
 } from "../core/host-permissions.js";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
-import { base64ToBytes, concatBytes } from "../shared/bytes.js";
+import { base64ToBytes } from "../shared/bytes.js";
 import { getErrorMessage, isRetryableNetworkError, withTimeout } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
 import { logWarn } from "../shared/logging.js";
 import { extractMediaHost } from "../bilibili/media-cdn.js";
-import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
+import {
+  normalizeAsrProvider,
+  resolveActiveAsrProviderId,
+  type AsrProvider
+} from "../asr/asr-provider-normalize.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const HEAD_PROBE_TIMEOUT_MS = 5000;
@@ -57,11 +56,6 @@ const MAX_DOWNLOAD_FAILURE_REASONS = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readStringField(obj: Record<string, unknown>, key: string): string | undefined {
-  const value = obj[key];
-  return typeof value === "string" ? value : undefined;
 }
 
 function summarizeFailure(error: unknown, provider: AsrProvider | null): AsrFailureSummary {
@@ -100,23 +94,6 @@ export interface AsrRuntimeConfig {
   asrLanguage?: string;
 }
 
-function parseAsrProviderEntry(raw: unknown): AsrProvider | null {
-  if (!isRecord(raw) || typeof raw.id !== "string") return null;
-  const type = readStringField(raw, "type") ?? "";
-  return {
-    id: raw.id,
-    presetId: readStringField(raw, "presetId") ?? "",
-    name: readStringField(raw, "name") ?? "",
-    type,
-    baseUrl: readStringField(raw, "baseUrl") ?? "",
-    model: readStringField(raw, "model") ?? "",
-    supportsTimestamps: type === "deepseek-asr" ? false : raw.supportsTimestamps !== false,
-    enabled: raw.enabled !== false,
-    ...(typeof raw.apiKey === "string" ? { apiKey: raw.apiKey } : {}),
-    ...(typeof raw.language === "string" ? { language: raw.language } : {})
-  };
-}
-
 function parseAsrRuntimeConfigResponse(
   raw: unknown
 ): { ok: true; config: AsrRuntimeConfig } | { ok: false; error?: string } {
@@ -126,7 +103,7 @@ function parseAsrRuntimeConfigResponse(
   }
   const providers: AsrProvider[] | undefined = Array.isArray(raw.providers)
     ? raw.providers
-        .map((item) => parseAsrProviderEntry(item))
+        .map((item) => normalizeAsrProvider(item))
         .filter((item): item is AsrProvider => item !== null)
     : undefined;
   return {
@@ -626,8 +603,12 @@ export async function* streamPushedAudioSegments(
   port.onDisconnect.addListener(onDisconnect);
   safePostMessage(port, { type: ASR_MSG_STREAM_READY });
 
-  let totalBytes = 0;
-  let extractor: ReturnType<typeof createAdtsExtractor> | null = null;
+  const stream = createFmp4AdtsStream({
+    maxBytes: downloadCapBytes,
+    moofsPerSegment: STREAM_MOOFS_PER_SEGMENT,
+    requireFmp4Header: false,
+    headProbeBytes: 0
+  });
 
   try {
     while (true) {
@@ -648,62 +629,21 @@ export async function* streamPushedAudioSegments(
           throw err;
         }
         case "end": {
-          if (!extractor) {
-            throw new Error("音频解码失败：未收到有效的 fMP4 音轨数据");
-          }
-          for (const seg of extractor.flush()) {
+          for (const seg of stream.flush()) {
             if (isAborted()) return;
             yield { segment: seg };
-          }
-          if (extractor.frameCount === 0) {
-            throw new Error("音频解码失败：无法从 fMP4 提取音帧");
           }
           return;
         }
-        case "init": {
-          if (item.bytes.length === 0) {
-            continue;
-          }
-          totalBytes += item.bytes.length;
-          if (totalBytes > downloadCapBytes) {
-            throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
-          }
-          const asc = parseAudioSpecificConfig(item.bytes) || {};
-          const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
-          extractor = createAdtsExtractor({
-            ...asc,
-            defaultSampleSize,
-            moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
-          });
-          for (const seg of extractor.push(item.bytes)) {
-            if (isAborted()) return;
-            yield { segment: seg };
-          }
-          break;
-        }
+        case "init":
         case "chunk": {
-          if (item.bytes.length === 0) {
-            safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
-            continue;
-          }
-          totalBytes += item.bytes.length;
-          if (totalBytes > downloadCapBytes) {
-            throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
-          }
-          if (!extractor) {
-            const asc = parseAudioSpecificConfig(item.bytes) || {};
-            const defaultSampleSize = parseTrexDefaultSampleSize(item.bytes);
-            extractor = createAdtsExtractor({
-              ...asc,
-              defaultSampleSize,
-              moofsPerSegment: STREAM_MOOFS_PER_SEGMENT
-            });
-          }
-          for (const seg of extractor.push(item.bytes)) {
+          for (const seg of stream.push(item.bytes)) {
             if (isAborted()) return;
             yield { segment: seg };
           }
-          safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
+          if (item.kind === "chunk") {
+            safePostMessage(port, { type: ASR_MSG_STREAM_ACK, seq: item.seq });
+          }
           break;
         }
         default: {
@@ -745,11 +685,9 @@ export async function* streamAudioSegments(
   isAborted: () => boolean,
   { downloadCapBytes = ASR_MAX_CUMULATIVE_DOWNLOAD_BYTES }: { downloadCapBytes?: number } = {}
 ): AsyncGenerator<StreamAudioYield, void, unknown> {
-  const HEAD_PROBE_LIMIT = 1 << 22;
   let headDone = false;
   let totalBytes = 0;
   const failures: string[] = [];
-  const overDownloadCap = (): boolean => totalBytes > downloadCapBytes;
   const recordFailure = (url: string, detail: string): void => {
     if (failures.length < MAX_DOWNLOAD_FAILURE_REASONS) {
       failures.push(formatDownloadAttemptFailure(url, detail));
@@ -773,6 +711,10 @@ export async function* streamAudioSegments(
       recordFailure(url, Number.isFinite(status) && status > 0 ? `HTTP ${status}` : "HTTP error");
       continue;
     }
+    const stream = createFmp4AdtsStream({
+      maxBytes: Math.max(0, downloadCapBytes - totalBytes),
+      requireFmp4Header: true
+    });
     const body = response.body;
     if (!(body && typeof body.getReader === "function")) {
       let raw: Uint8Array;
@@ -787,37 +729,20 @@ export async function* streamAudioSegments(
         continue;
       }
       totalBytes += raw.length;
-      if (overDownloadCap()) {
-        throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
+      for (const seg of stream.push(raw)) {
+        if (isAborted()) return;
+        yield { segment: seg };
       }
-      if (isFragmentedMp4(raw)) {
-        const extractor = createAdtsExtractor(parseAudioSpecificConfig(raw) || {});
-        for (const seg of extractor.push(raw)) yield { segment: seg };
-        for (const seg of extractor.flush()) yield { segment: seg };
-        if (extractor.frameCount === 0) {
-          throw new Error("音频解码失败：无法从 fMP4 提取音帧");
-        }
-      } else {
-        throw new Error("音频解码失败：仅支持 fMP4 音轨");
+      for (const seg of stream.flush()) {
+        if (isAborted()) return;
+        yield { segment: seg };
       }
       return;
     }
     const reader = body.getReader();
     let yieldedAny = false;
+    let receivedBytes = 0;
     try {
-      type AdtsExtractor = ReturnType<typeof createAdtsExtractor>;
-      type Fmp4StreamState =
-        | { kind: "probing"; head: Uint8Array | null }
-        | { kind: "streaming"; extractor: AdtsExtractor };
-
-      const initExtractor = (headBytes: Uint8Array): AdtsExtractor => {
-        if (!isFragmentedMp4(headBytes)) {
-          throw new Error("音频解码失败：仅支持 fMP4 音轨");
-        }
-        return createAdtsExtractor(parseAudioSpecificConfig(headBytes) || {});
-      };
-
-      let state: Fmp4StreamState = { kind: "probing", head: null };
       while (true) {
         if (isAborted()) {
           return;
@@ -825,49 +750,22 @@ export async function* streamAudioSegments(
         const { done, value } = await reader.read();
         if (done) break;
         if (!(value && value.length > 0)) continue;
+        receivedBytes += value.length;
         totalBytes += value.length;
-        if (overDownloadCap()) {
-          throw new Error(ASR_DOWNLOAD_LIMIT_MESSAGE);
-        }
-        if (state.kind === "probing") {
-          const nextHead: Uint8Array = state.head ? concatBytes(state.head, value) : value;
-          if (nextHead.length >= HEAD_PROBE_LIMIT) {
-            const extractor = initExtractor(nextHead);
-            state = { kind: "streaming", extractor };
-            for (const seg of extractor.push(nextHead)) {
-              yieldedAny = true;
-              yield { segment: seg };
-            }
-          } else {
-            state = { kind: "probing", head: nextHead };
-          }
-        } else {
-          for (const seg of state.extractor.push(value)) {
-            yieldedAny = true;
-            yield { segment: seg };
-          }
-        }
-      }
-      let extractor: AdtsExtractor;
-      if (state.kind === "probing") {
-        if (!state.head) {
-          recordFailure(url, "空响应");
-          continue;
-        }
-        extractor = initExtractor(state.head);
-        for (const seg of extractor.push(state.head)) {
+        for (const seg of stream.push(value)) {
+          if (isAborted()) return;
           yieldedAny = true;
           yield { segment: seg };
         }
-      } else {
-        extractor = state.extractor;
       }
-      for (const seg of extractor.flush()) {
+      if (receivedBytes === 0) {
+        recordFailure(url, "空响应");
+        continue;
+      }
+      for (const seg of stream.flush()) {
+        if (isAborted()) return;
         yieldedAny = true;
         yield { segment: seg };
-      }
-      if (extractor.frameCount === 0) {
-        throw new Error("音频解码失败：无法从 fMP4 提取音帧");
       }
       return;
     } catch (error) {
