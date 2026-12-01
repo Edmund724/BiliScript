@@ -1,10 +1,12 @@
 import { formatLocalDate } from "../shared/utils.js";
 import { getErrorMessage, toReadableText } from "../shared/error-helpers.js";
 import { logInfo, logWarn } from "../shared/logging.js";
-import type {
-  Chapter,
-  SubtitleTrack,
-  SubtitleTrackOrigin
+import {
+  normalizeVideoTags,
+  type Chapter,
+  type SubtitleTrack,
+  type SubtitleTrackOrigin,
+  type VideoTagsStatus
 } from "../shared/video-dto.js";
 import type { JsonTransport } from "./gateway-core.js";
 import {
@@ -56,7 +58,20 @@ export interface VideoMeta {
   defaultCid: string;
   defaultDuration: number;
   pages: VideoPage[];
+  tags: string[];
+  tagsStatus: VideoTagsStatus;
   upowerBlocked?: boolean;
+}
+
+export const VIDEO_TAGS_TIMEOUT_MS = 2500;
+
+export interface VideoTagsResult {
+  tags: string[];
+  tagsStatus: Exclude<VideoTagsStatus, "unsupported">;
+}
+
+export interface FetchVideoMetaOptions {
+  tagsTimeoutMs?: number;
 }
 
 export function resolveVideoPageFromMeta(
@@ -143,14 +158,131 @@ function isLoginRequiredPayload(data: Record<string, unknown> | null | undefined
   return data.login_mid === 0 || data.login_mid === "0";
 }
 
-export async function fetchVideoMeta(transport: JsonTransport, bvid: string): Promise<VideoMeta> {
-  const url = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
-  logInfo("[BILISCRIPT] fetch video meta", { url, bvid });
-  const payload = asRecord(await transport(url));
-  if (payload?.code !== 0) {
-    throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
+export async function fetchVideoTags(
+  transport: JsonTransport,
+  bvid: string,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<VideoTagsResult> {
+  const url = `https://api.bilibili.com/x/tag/archive/tags?bvid=${encodeURIComponent(bvid)}`;
+  logInfo("[BILISCRIPT] fetch video tags", { url, bvid });
+  const rawTimeoutMs = Number(options.timeoutMs);
+  const timeoutMs = Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0 ? rawTimeoutMs : VIDEO_TAGS_TIMEOUT_MS;
+  if (options.signal?.aborted) {
+    return { tags: [], tagsStatus: "fetch_failed" };
   }
 
+  let requestPromise: Promise<unknown>;
+  try {
+    requestPromise = Promise.resolve(transport(url));
+  } catch (error) {
+    logWarn("[BILISCRIPT] fetch video tags failed", { bvid, error: getErrorMessage(error) });
+    return { tags: [], tagsStatus: "fetch_failed" };
+  }
+
+  type RequestOutcome =
+    | { ok: true; payload: unknown }
+    | { ok: false; error: unknown }
+    | { ok: false; timedOut: true };
+
+  const settledRequest: Promise<RequestOutcome> = requestPromise.then(
+    (payload) => ({ ok: true as const, payload }),
+    (error) => ({ ok: false as const, error })
+  );
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let onAbort: (() => void) | null = null;
+  const timeoutPromise = new Promise<RequestOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({ ok: false, timedOut: true });
+    }, timeoutMs);
+    if (options.signal) {
+      onAbort = () => {
+        resolve({ ok: false, timedOut: true });
+      };
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+
+  let outcome: RequestOutcome;
+  try {
+    outcome = await Promise.race([settledRequest, timeoutPromise]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+    if (options.signal && onAbort) {
+      options.signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  if (!outcome.ok) {
+    if ("timedOut" in outcome) {
+      if (!options.signal?.aborted) {
+        logWarn("[BILISCRIPT] fetch video tags timed out", { bvid, timeoutMs });
+      }
+      return { tags: [], tagsStatus: "fetch_failed" };
+    }
+    logWarn("[BILISCRIPT] fetch video tags failed", { bvid, error: getErrorMessage(outcome.error) });
+    return { tags: [], tagsStatus: "fetch_failed" };
+  }
+
+  const payload = asRecord(outcome.payload);
+  if (payload?.code !== 0) {
+    logWarn("[BILISCRIPT] fetch video tags returned error code", {
+      bvid,
+      code: payload?.code,
+      message: payload?.message
+    });
+    return { tags: [], tagsStatus: "fetch_failed" };
+  }
+
+  if (payload.data === null || payload.data === undefined) {
+    return { tags: [], tagsStatus: "empty" };
+  }
+  if (!Array.isArray(payload.data)) {
+    logWarn("[BILISCRIPT] fetch video tags returned invalid data", { bvid });
+    return { tags: [], tagsStatus: "fetch_failed" };
+  }
+
+  const tags = normalizeVideoTags(payload.data);
+  return {
+    tags,
+    tagsStatus: tags.length > 0 ? "present" : "empty"
+  };
+}
+
+export async function fetchVideoMeta(
+  transport: JsonTransport,
+  bvid: string,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  const url = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
+  logInfo("[BILISCRIPT] fetch video meta", { url, bvid });
+  const tagsAbort = new AbortController();
+  let viewPromise: Promise<unknown>;
+  try {
+    viewPromise = Promise.resolve(transport(url));
+  } catch (error) {
+    tagsAbort.abort();
+    throw error;
+  }
+  const tagsPromise = fetchVideoTags(transport, bvid, {
+    ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
+    signal: tagsAbort.signal
+  });
+
+  let payload: Record<string, unknown> | null;
+  try {
+    payload = asRecord(await viewPromise);
+    if (payload?.code !== 0) {
+      throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
+    }
+  } catch (error) {
+    tagsAbort.abort();
+    throw error;
+  }
+
+  const tagsResult = await tagsPromise;
   const data = asRecord(payload.data) ?? {};
   const owner = asRecord(data.owner);
   const pubdate = Number(data.pubdate || 0);
@@ -174,6 +306,8 @@ export async function fetchVideoMeta(transport: JsonTransport, bvid: string): Pr
         duration: Number(record?.duration || 0) || 0
       };
     }),
+    tags: tagsResult.tags,
+    tagsStatus: tagsResult.tagsStatus,
     ...(upowerBlocked ? { upowerBlocked: true } : {})
   };
 }
@@ -181,7 +315,8 @@ export async function fetchVideoMeta(transport: JsonTransport, bvid: string): Pr
 export type {
   Chapter,
   SubtitleTrack,
-  SubtitleTrackOrigin
+  SubtitleTrackOrigin,
+  VideoTagsStatus
 } from "../shared/video-dto.js";
 
 export interface SubtitleBundleResult {

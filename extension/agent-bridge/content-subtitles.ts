@@ -6,6 +6,7 @@ import {
   extractYoutubeVideoId,
   type SiteId
 } from "../shared/site.js";
+import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
@@ -81,6 +82,8 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
   const ref = parseCurrentClipVideoRef();
   const duration = Number(state.clip.videoDuration);
   const safeDuration = Number.isFinite(duration) && duration >= 0 ? duration : 0;
+  const biliTags = normalizeVideoTags(state.clip.tags);
+  const biliTagsStatus = normalizeVideoTagsStatus(state.clip.tagsStatus, "bilibili", biliTags);
   if (ref) {
     const pair = toLegacyVideoStoragePair(ref);
     switch (ref.site) {
@@ -96,7 +99,9 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
           uploadDate: state.clip.uploadDate,
           duration: safeDuration,
           page: 1,
-          pageCount: 1
+          pageCount: 1,
+          tags: [],
+          tagsStatus: "unsupported"
         };
       case "bilibili":
         return {
@@ -110,7 +115,9 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
           uploadDate: state.clip.uploadDate,
           duration: safeDuration,
           page: state.clip.pageIndex,
-          pageCount: state.clip.pageCount
+          pageCount: state.clip.pageCount,
+          tags: biliTags,
+          tagsStatus: biliTagsStatus
         };
       default: {
         const _exhaustive: never = ref;
@@ -132,7 +139,9 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
         uploadDate: state.clip.uploadDate,
         duration: safeDuration,
         page: 1,
-        pageCount: 1
+        pageCount: 1,
+        tags: [],
+        tagsStatus: "unsupported"
       };
     case "bilibili":
       return {
@@ -146,7 +155,9 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
         uploadDate: state.clip.uploadDate,
         duration: safeDuration,
         page: state.clip.pageIndex,
-        pageCount: state.clip.pageCount
+        pageCount: state.clip.pageCount,
+        tags: biliTags,
+        tagsStatus: biliTagsStatus
       };
     default: {
       const _exhaustive: never = site;
@@ -299,7 +310,9 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
           uploadDate: bundle.meta.publishDate || "",
           duration: Number.isFinite(bundle.meta.duration) && bundle.meta.duration >= 0 ? bundle.meta.duration : 0,
           page: 1,
-          pageCount: 1
+          pageCount: 1,
+          tags: [],
+          tagsStatus: "unsupported"
         };
       }
 

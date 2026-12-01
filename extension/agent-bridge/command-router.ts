@@ -231,7 +231,9 @@ function resolveYoutubeVideo(
       aid: "",
       cid: resolvedPair.cid,
       page: 1,
-      pageCount: 1
+      pageCount: 1,
+      tags: [],
+      tagsStatus: "unsupported"
     };
   }
   return {
@@ -245,7 +247,9 @@ function resolveYoutubeVideo(
     uploadDate: "",
     duration: 0,
     page: 1,
-    pageCount: 1
+    pageCount: 1,
+    tags: [],
+    tagsStatus: "unsupported"
   };
 }
 

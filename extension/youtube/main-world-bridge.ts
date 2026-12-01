@@ -6,7 +6,7 @@ import type {
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
 import { sleep } from "../shared/utils.js";
-import type { Chapter } from "../shared/video-dto.js";
+import type { Chapter, VideoTagsStatus } from "../shared/video-dto.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
 
 export type {
@@ -39,6 +39,8 @@ export interface YoutubeVideoMetaSnapshot {
   commentsContinuation: string;
   commentsDisabled: boolean;
   observedTimedtextUrls: string[];
+  tags: string[];
+  tagsStatus: Extract<VideoTagsStatus, "unsupported">;
 }
 
 export type YoutubeMainWorldReader = (
@@ -231,7 +233,9 @@ export function normalizeYoutubePageSnapshot(
     modernTranscriptParams: String(raw.modernTranscriptParams || "").trim(),
     commentsContinuation: String(raw.commentsContinuation || "").trim(),
     commentsDisabled: Boolean(raw.commentsDisabled),
-    observedTimedtextUrls
+    observedTimedtextUrls,
+    tags: [],
+    tagsStatus: "unsupported"
   };
 }
 

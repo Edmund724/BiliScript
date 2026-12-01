@@ -226,6 +226,50 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
     });
     expect(biliDefault[0].content).toContain("B 站视频");
     expect(biliDefault[0].content).toContain("UP 主");
+    expect(biliDefault[0].content).not.toContain("投稿标签：");
+
+    const biliWithTagsTurn1 = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "Rust 异步运行时",
+        author: "技术 UP",
+        uploadDate: "2026-05-01",
+        tags: ["  Rust  ", "rust", "Tokio", "异步\n编程"],
+        tagsStatus: "present"
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "先总结"
+    });
+    const biliWithTagsTurn2 = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "Rust 异步运行时",
+        author: "技术 UP",
+        uploadDate: "2026-05-01",
+        tags: ["  Rust  ", "rust", "Tokio", "异步\n编程"],
+        tagsStatus: "present"
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      history: [
+        { role: "user", content: "先总结" },
+        { role: "assistant", content: "这是总结。" }
+      ],
+      userPrompt: "展开讲 Tokio"
+    });
+    expect(biliWithTagsTurn1[0].content).toContain("投稿标签：Rust、Tokio、异步 编程");
+    expect(biliWithTagsTurn2[0].content).toBe(biliWithTagsTurn1[0].content);
+
+    const ytIgnoredTags = buildMessages({
+      context: {
+        site: "youtube",
+        title: "YT Video",
+        tags: ["ShouldNotLeak"],
+        tagsStatus: "unsupported"
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(ytIgnoredTags[0].content).not.toContain("投稿标签：");
   });
 });
 

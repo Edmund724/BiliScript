@@ -232,7 +232,7 @@ describe("fetchSubtitleBundle：主备源回退三形态", () => {
 });
 
 describe("fetchVideoMeta：字段映射", () => {
-  it("code=0：aid/标题/作者/描述/cid/duration 映射，pages 逐项归一", async () => {
+  it("code=0：并行拉取主信息与投稿标签，映射 aid/标题/作者/描述/cid/duration/pages/tags", async () => {
     const transport = fakeTransport([
       [
         "x/web-interface/view",
@@ -252,13 +252,27 @@ describe("fetchVideoMeta：字段映射", () => {
             ]
           }
         }
+      ],
+      [
+        "x/tag/archive/tags",
+        {
+          code: 0,
+          data: [
+            { tag_id: 1, tag_name: "  TypeScript  " },
+            { tag_id: 2, tag_name: "typescript" },
+            { tag_id: 3, tag_name: "前端\n  工程化" },
+            { tag_id: 4, tag_name: "   " },
+            { tag_id: 5, tag_name: "Vitest" }
+          ]
+        }
       ]
     ]);
 
     const meta = await fetchVideoMeta(transport, "BV1abcDEFghi");
 
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledTimes(2);
     expect(transport.calls[0]).toBe("https://api.bilibili.com/x/web-interface/view?bvid=BV1abcDEFghi");
+    expect(transport.calls[1]).toBe("https://api.bilibili.com/x/tag/archive/tags?bvid=BV1abcDEFghi");
     expect(meta.aid).toBe("999");
     expect(meta.title).toBe("  测试标题  ");
     expect(meta.author).toBe("UP主");
@@ -271,6 +285,99 @@ describe("fetchVideoMeta：字段映射", () => {
       { cid: "111", page: 1, part: "第一P", duration: 100 },
       { cid: "222", page: 2, part: "第二P", duration: 221 }
     ]);
+    expect(meta.tags).toEqual(["TypeScript", "前端 工程化", "Vitest"]);
+    expect(meta.tagsStatus).toBe("present");
+  });
+
+  it("投稿标签：真正并行发起、空标签与超 15 个截断语义准确", async () => {
+    let resolveView!: (value: unknown) => void;
+    let resolveTags!: (value: unknown) => void;
+    const parallelCalls: string[] = [];
+    const parallelTransport = vi.fn((url: string) => {
+      parallelCalls.push(url);
+      if (url.includes("x/web-interface/view")) {
+        return new Promise((resolve) => {
+          resolveView = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveTags = resolve;
+      });
+    });
+
+    const pendingMeta = fetchVideoMeta(parallelTransport, "BV1parallel");
+    expect(parallelCalls).toEqual([
+      "https://api.bilibili.com/x/web-interface/view?bvid=BV1parallel",
+      "https://api.bilibili.com/x/tag/archive/tags?bvid=BV1parallel"
+    ]);
+    resolveView({ code: 0, data: { aid: 10, title: "并行测试" } });
+    resolveTags({
+      code: 0,
+      data: [
+        { tag_name: "   " },
+        ...Array.from({ length: 18 }, (_, index) => ({ tag_name: ` 标签 ${index + 1} ` })),
+        { tag_name: "标签 1" }
+      ]
+    });
+    const truncatedMeta = await pendingMeta;
+    expect(truncatedMeta.tagsStatus).toBe("present");
+    expect(truncatedMeta.tags).toHaveLength(15);
+    expect(truncatedMeta.tags[0]).toBe("标签 1");
+    expect(truncatedMeta.tags[14]).toBe("标签 15");
+
+    const emptyArrayTransport = fakeTransport([
+      ["x/web-interface/view", { code: 0, data: { aid: 11 } }],
+      ["x/tag/archive/tags", { code: 0, data: [{ tag_name: "  " }] }]
+    ]);
+    const emptyArrayMeta = await fetchVideoMeta(emptyArrayTransport, "BV1empty1");
+    expect(emptyArrayMeta.tags).toEqual([]);
+    expect(emptyArrayMeta.tagsStatus).toBe("empty");
+
+    const nullDataTransport = fakeTransport([
+      ["x/web-interface/view", { code: 0, data: { aid: 12 } }],
+      ["x/tag/archive/tags", { code: 0, data: null }]
+    ]);
+    const nullDataMeta = await fetchVideoMeta(nullDataTransport, "BV1empty2");
+    expect(nullDataMeta.tags).toEqual([]);
+    expect(nullDataMeta.tagsStatus).toBe("empty");
+  });
+
+  it("投稿标签接口风控/异常/独立短超时时降级为 fetch_failed，不阻塞主信息返回", async () => {
+    const riskTransport = fakeTransport([
+      ["x/web-interface/view", { code: 0, data: { aid: 21, title: "主信息正常" } }],
+      ["x/tag/archive/tags", { code: -412, message: "风控拦截" }]
+    ]);
+    const riskMeta = await fetchVideoMeta(riskTransport, "BV1risk");
+    expect(riskMeta.title).toBe("主信息正常");
+    expect(riskMeta.tags).toEqual([]);
+    expect(riskMeta.tagsStatus).toBe("fetch_failed");
+
+    const throwTransport = fakeTransport([
+      ["x/web-interface/view", { code: 0, data: { aid: 22, title: "网络异常兜底" } }],
+      ["x/tag/archive/tags", () => Promise.reject(new Error("network down"))]
+    ]);
+    const throwMeta = await fetchVideoMeta(throwTransport, "BV1throw");
+    expect(throwMeta.title).toBe("网络异常兜底");
+    expect(throwMeta.tags).toEqual([]);
+    expect(throwMeta.tagsStatus).toBe("fetch_failed");
+
+    vi.useFakeTimers();
+    try {
+      const slowTransport = vi.fn((url: string) => {
+        if (url.includes("x/web-interface/view")) {
+          return Promise.resolve({ code: 0, data: { aid: 23, title: "超时兜底" } });
+        }
+        return new Promise(() => {});
+      });
+      const pending = fetchVideoMeta(slowTransport, "BV1slow", { tagsTimeoutMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      const timedOutMeta = await pending;
+      expect(timedOutMeta.title).toBe("超时兜底");
+      expect(timedOutMeta.tags).toEqual([]);
+      expect(timedOutMeta.tagsStatus).toBe("fetch_failed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("pubdate 缺失/为 0：uploadDate 落空串", async () => {

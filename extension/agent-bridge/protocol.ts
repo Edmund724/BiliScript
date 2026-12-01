@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { SiteId } from "../shared/site.js";
+import type { VideoTagsStatus } from "../shared/video-dto.js";
 export {
   AGENT_BRIDGE_CLIENT_PROOF_PREFIX,
   AGENT_BRIDGE_ORIGIN_PATTERN,
@@ -111,6 +112,8 @@ export interface AgentBridgeVideo {
   duration: number;
   page: number;
   pageCount: number;
+  tags: string[];
+  tagsStatus: VideoTagsStatus;
 }
 
 export interface AgentBridgePage {

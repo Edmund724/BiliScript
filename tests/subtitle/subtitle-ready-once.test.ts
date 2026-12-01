@@ -58,7 +58,9 @@ describe("字幕就绪通知全程恰一次（链级防回焊锁）", () => {
       description: "",
       pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
       defaultCid: "101",
-      defaultDuration: 300
+      defaultDuration: 300,
+      tags: [],
+      tagsStatus: "empty"
     });
     vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({
       tracks: [

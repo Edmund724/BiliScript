@@ -10,7 +10,8 @@ import type {
   SubtitleFetchState,
   SubtitleOption,
   SubtitleTrack,
-  SubtitleTrackOrigin
+  SubtitleTrackOrigin,
+  VideoTagsStatus
 } from "../shared/video-dto.js";
 
 export type { SiteId } from "../shared/site.js";
@@ -23,7 +24,8 @@ export type {
   SubtitleFetchState,
   SubtitleOption,
   SubtitleTrack,
-  SubtitleTrackOrigin
+  SubtitleTrackOrigin,
+  VideoTagsStatus
 } from "../shared/video-dto.js";
 
 export type SecondarySubtitleState = "idle" | "loading" | "ready" | "error";
@@ -137,6 +139,8 @@ type ClipBusinessState = {
   title: string;
   author: string;
   uploadDate: string;
+  tags: string[];
+  tagsStatus: VideoTagsStatus;
   youtubeIsLiveNow: boolean;
   youtubeIsPrivate: boolean;
   youtubeIsUnlisted: boolean;
@@ -177,6 +181,8 @@ type ClipSetters = {
   setTitle(value: string): void;
   setAuthor(value: string): void;
   setUploadDate(value: string): void;
+  setTags(value: string[]): void;
+  setTagsStatus(value: VideoTagsStatus): void;
   setYoutubeIsLiveNow(value: boolean): void;
   setYoutubeIsPrivate(value: boolean): void;
   setYoutubeIsUnlisted(value: boolean): void;
@@ -225,6 +231,8 @@ const localClipState = bindAutoSetters(
     title: "",
     author: "",
     uploadDate: "",
+    tags: [] as string[],
+    tagsStatus: (detectActiveSite() === "youtube" ? "unsupported" : "empty") as VideoTagsStatus,
     youtubeIsLiveNow: false,
     youtubeIsPrivate: false,
     youtubeIsUnlisted: false,

@@ -61,6 +61,7 @@ import {
   contentFetchJson
 } from "../bilibili/gateway.js";
 import type { SubtitleTrack, VideoMeta } from "../bilibili/gateway.js";
+import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
 import {
   resolveBiliSubtitleAccessBlocker,
   type BiliSubtitleAccessBlocker
@@ -182,7 +183,8 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
       });
     }
   }
-  clipState.setSite(detectActiveSite());
+  const activeSite = detectActiveSite();
+  clipState.setSite(activeSite);
   clipState.setBvid("");
   clipState.setAid("");
   clipState.setCid("");
@@ -195,6 +197,8 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setTitle("");
   clipState.setAuthor("");
   clipState.setUploadDate("");
+  clipState.setTags([]);
+  clipState.setTagsStatus(activeSite === "youtube" ? "unsupported" : "empty");
   if (!keepFetchState) {
     clipState.setYoutubeIsLiveNow(false);
     clipState.setYoutubeIsPrivate(false);
@@ -400,6 +404,8 @@ async function refreshYoutubeClip({
   clipState.setAuthor(ytBundle.meta.author || readVideoAuthor());
   clipState.setUploadDate(ytBundle.meta.publishDate || readUploadDate());
   clipState.setDescription(ytBundle.meta.description || readVideoDescription());
+  clipState.setTags([]);
+  clipState.setTagsStatus("unsupported");
   clipState.setCurrentClipSignature(computeCurrentClipSignature());
 
   const snapshotDuration = Number(ytBundle.meta.duration || 0);
@@ -664,6 +670,9 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
   clipState.setAuthor(meta.author || readVideoAuthor());
   clipState.setUploadDate(meta.uploadDate || readUploadDate());
   clipState.setDescription(meta.description || readVideoDescription());
+  const normalizedTags = normalizeVideoTags(meta.tags);
+  clipState.setTags(normalizedTags);
+  clipState.setTagsStatus(normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", normalizedTags));
   clipState.setPageCount(Array.isArray(meta.pages) ? meta.pages.length : 0);
   clipState.setCurrentClipSignature(computeCurrentClipSignature());
 

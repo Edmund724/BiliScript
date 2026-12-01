@@ -74,7 +74,9 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
       uploadDate: "2026-01-01",
       defaultCid: "101",
       defaultDuration: 300,
-      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }]
+      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
+      tags: [],
+      tagsStatus: "empty"
     });
     vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({ tracks: [], chapters: [] });
 

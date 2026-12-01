@@ -193,6 +193,16 @@ describe("Agent Bridge 视频服务", () => {
         viewCalls += 1;
         return metaPayload();
       }
+      if (url.includes("x/tag/archive/tags")) {
+        return {
+          code: 0,
+          data: [
+            { tag_name: "  TypeScript " },
+            { tag_name: "typescript" },
+            { tag_name: "MCP" }
+          ]
+        };
+      }
       if (url.includes("x/player/wbi/v2")) return playerPayload();
       if (url.includes("i0.hdslb.com")) {
         return {
@@ -215,7 +225,15 @@ describe("Agent Bridge 视频服务", () => {
     const result = await service.getVideoBundle({ bvid, pageIndex: 2, from: 8, to: 18 });
 
     expect(viewCalls).toBe(1);
-    expect(result.video).toMatchObject({ bvid, cid: "200", page: 2, pageCount: 2, duration: 90 });
+    expect(result.video).toMatchObject({
+      bvid,
+      cid: "200",
+      page: 2,
+      pageCount: 2,
+      duration: 90,
+      tags: ["TypeScript", "MCP"],
+      tagsStatus: "present"
+    });
     expect(result.pages).toHaveLength(2);
     expect(result.chapters).toEqual([{ title: "章节", from: 0, to: 30, source: "player-view-points" }]);
     expect(result.subtitle).toMatchObject({
@@ -266,7 +284,13 @@ describe("Agent Bridge 视频服务", () => {
     );
 
     expect(viewCalls).toBe(1);
-    expect(result.video).toMatchObject({ bvid, cid: "200", page: 2 });
+    expect(result.video).toMatchObject({
+      bvid,
+      cid: "200",
+      page: 2,
+      tags: [],
+      tagsStatus: "fetch_failed"
+    });
     expect(result.chapters).toEqual([{ title: "页内章节", from: 0, to: 30, source: "bilibili" }]);
     expect(result.subtitle.items).toEqual([{ from: 12, to: 16, content: "命中" }]);
     expect(result.comments).toEqual([]);

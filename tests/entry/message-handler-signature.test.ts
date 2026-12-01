@@ -121,6 +121,8 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "title",
   "author",
   "uploadDate",
+  "tags",
+  "tagsStatus",
   "bvid",
   "cid",
   "aid",
@@ -145,6 +147,8 @@ const FULL_CLIP: Partial<ClipState> = {
   title: "映射测试视频",
   author: "某位UP主",
   uploadDate: "2026-01-02",
+  tags: ["TypeScript", "工程化"],
+  tagsStatus: "present",
   bvid: "BV1map",
   cid: "201",
   aid: "99",
@@ -176,6 +180,8 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   title: "映射测试视频",
   author: "某位UP主",
   uploadDate: "2026-01-02",
+  tags: ["TypeScript", "工程化"],
+  tagsStatus: "present",
   bvid: "BV1map",
   cid: "201",
   aid: "99",
@@ -247,6 +253,8 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       title: "被站点改写的标题 - 哔哩哔哩",
       author: "另一位UP主",
       uploadDate: "2020-06-01",
+      tags: ["另一标签"],
+      tagsStatus: "fetch_failed",
       pageCount: 77,
       pageTitle: "另一话标题",
       videoDuration: 12345,
@@ -334,6 +342,8 @@ describe("createReaderContextPayload 组装映射", () => {
       title: "",
       author: "",
       uploadDate: "",
+      tags: [],
+      tagsStatus: "empty",
       bvid: "",
       cid: "",
       aid: "",
@@ -355,6 +365,17 @@ describe("createReaderContextPayload 组装映射", () => {
     for (const field of EXPECTED_PAYLOAD_FIELDS) {
       expect(payload[field], `字段 ${field} 的缺省值`).toEqual(expected[field]);
     }
+
+    const ytPayload = createReaderContextPayload({
+      clip: {
+        site: "youtube",
+        tags: ["ShouldBeIgnored"],
+        tagsStatus: "present"
+      },
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    });
+    expect(ytPayload.tags).toEqual([]);
+    expect(ytPayload.tagsStatus).toBe("unsupported");
   });
 
   it("归一化分支：pageIndex/pageCount/videoDuration 的 Number 归一与缺省回退", () => {

@@ -455,6 +455,8 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
         title,
         author,
         uploadDate,
+        ...(videoMeta.tags !== undefined ? { tags: videoMeta.tags } : {}),
+        ...(videoMeta.tagsStatus !== undefined ? { tagsStatus: videoMeta.tagsStatus } : {}),
         url,
         pageIndex,
         pageCount: resolvedPage.pageCount,

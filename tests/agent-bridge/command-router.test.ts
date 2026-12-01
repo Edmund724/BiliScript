@@ -71,7 +71,9 @@ describe("Agent Bridge 命令路由", () => {
           uploadDate: "",
           duration: 60,
           page: 1,
-          pageCount: 1
+          pageCount: 1,
+          tags: [],
+          tagsStatus: "empty" as const
         },
         pages: [{ cid: "100", page: 1, part: "P1", duration: 60 }],
         chapters: content?.chapters || [],
@@ -90,7 +92,9 @@ describe("Agent Bridge 命令路由", () => {
         uploadDate: "",
         duration: 60,
         page: 1,
-        pageCount: 1
+        pageCount: 1,
+        tags: [],
+        tagsStatus: "empty" as const
       },
       pages: [],
       chapters: content.chapters,
@@ -266,7 +270,7 @@ describe("Agent Bridge 命令路由", () => {
 
     const fetchResult = await router.execute("fetch", { bvid: `https://youtu.be/${ytId}`, from: 8, to: 20 });
     expect(fetchResult).toMatchObject({
-      video: { site: "youtube", bvid: ytId, cid: "yt", title: "YT Demo" },
+      video: { site: "youtube", bvid: ytId, cid: "yt", title: "YT Demo", tags: [], tagsStatus: "unsupported" },
       pages: [],
       chapters: [{ title: "Intro", source: "youtube" }],
       subtitle: { source: "youtube", items: [{ from: 10, to: 15, content: "second" }] },
@@ -349,7 +353,9 @@ describe("Agent Bridge 命令路由", () => {
       uploadDate: "",
       duration: 60,
       page: 1,
-      pageCount: 1
+      pageCount: 1,
+      tags: [],
+      tagsStatus: "empty" as const
     }));
 
     const router = createAgentBridgeCommandRouter({

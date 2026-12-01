@@ -9,9 +9,11 @@ import { fetchSubtitleBodyJson } from "./video-api.js";
 export { fetchHotCommentsJson } from "./hot-comments.js";
 export {
   fetchVideoMeta,
+  fetchVideoTags,
   fetchSubtitleBundle,
   fetchSubtitleBodyJson,
-  resolveVideoPageFromMeta
+  resolveVideoPageFromMeta,
+  VIDEO_TAGS_TIMEOUT_MS
 } from "./video-api.js";
 export type {
   VideoPage,
@@ -19,6 +21,9 @@ export type {
   VideoMetaLike,
   ResolvedVideoPage,
   VideoMeta,
+  VideoTagsResult,
+  FetchVideoMetaOptions,
+  VideoTagsStatus,
   SubtitleTrackOrigin,
   SubtitleTrack,
   Chapter

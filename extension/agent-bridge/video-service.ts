@@ -15,6 +15,7 @@ import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
+import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
 import { createBiliVideoRef, type BiliVideoRef } from "../shared/video-ref.js";
 import {
   buildDirectSubtitleCacheKey as getSubtitleCacheKey,
@@ -157,6 +158,8 @@ function resolveVideo(bvid: string, meta: VideoMeta, pageIndex = 1, cid = ""): R
         part: resolved.pageTitle,
         duration: resolved.duration
       };
+  const tags = normalizeVideoTags(meta.tags);
+  const tagsStatus = normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", tags);
   return {
     ref,
     meta,
@@ -171,7 +174,9 @@ function resolveVideo(bvid: string, meta: VideoMeta, pageIndex = 1, cid = ""): R
       uploadDate: meta.uploadDate,
       duration: resolved.duration,
       page: resolved.pageIndex,
-      pageCount: resolved.pageCount
+      pageCount: resolved.pageCount,
+      tags,
+      tagsStatus
     }
   };
 }

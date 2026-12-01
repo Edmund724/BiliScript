@@ -229,6 +229,8 @@ describe("充电专属视频（upowerBlocked）：无字幕时跳过 ASR 直接�
       defaultCid: "101",
       defaultDuration: 300,
       pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
+      tags: [],
+      tagsStatus: "empty",
       upowerBlocked: true
     });
     vi.mocked(fetchBundleMock).mockResolvedValue({
@@ -261,7 +263,9 @@ describe("未登录 B 站（loginRequired）：无字幕时优先提示登录，
       uploadDate: "2026-01-01",
       defaultCid: "101",
       defaultDuration: 300,
-      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }]
+      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
+      tags: [],
+      tagsStatus: "empty"
     });
     vi.mocked(fetchBundleMock).mockResolvedValue({
       tracks: [],
@@ -290,7 +294,9 @@ describe("未登录 B 站（loginRequired）：无字幕时优先提示登录，
       uploadDate: "2026-01-01",
       defaultCid: "101",
       defaultDuration: 300,
-      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }]
+      pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
+      tags: [],
+      tagsStatus: "empty"
     });
     vi.mocked(fetchBundleMock).mockResolvedValue({
       tracks: [

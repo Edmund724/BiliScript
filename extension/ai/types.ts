@@ -10,7 +10,8 @@ import type {
   SubtitleBodyItem,
   SubtitleFetchState,
   SubtitleOption,
-  SubtitleTrack
+  SubtitleTrack,
+  VideoTagsStatus
 } from "../shared/video-dto.js";
 
 export type {
@@ -20,7 +21,8 @@ export type {
   SubtitleBodyItem,
   SubtitleFetchState,
   SubtitleOption,
-  SubtitleTrack
+  SubtitleTrack,
+  VideoTagsStatus
 } from "../shared/video-dto.js";
 
 export type ChatMessageRole = "user" | "assistant" | "system" | "tool";
@@ -133,6 +135,8 @@ export interface AiContext {
   url?: string;
   author?: string;
   uploadDate?: string;
+  tags?: string[];
+  tagsStatus?: VideoTagsStatus;
   description?: string;
   videoDescription?: string;
   bvid?: string;

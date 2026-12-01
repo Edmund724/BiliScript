@@ -9,7 +9,9 @@ const { VIDEO_FACTS } = vi.hoisted(() => ({
       aid: "42",
       defaultCid: "101",
       defaultDuration: 600,
-      pages: [{ cid: "101", page: 1, part: "第一话", duration: 600 }]
+      pages: [{ cid: "101", page: 1, part: "第一话", duration: 600 }],
+      tags: ["Vitest", "TypeScript"],
+      tagsStatus: "present" as const
     },
     tracks: [
       { id: "sub-1", subtitleUrl: "https://s.example.com/1.json", lan: "zh-CN", lanDoc: "中文" },
@@ -73,6 +75,8 @@ const CLIP_FACTS: Partial<ClipState> = {
   title: VIDEO_FACTS.meta.title,
   author: VIDEO_FACTS.meta.author,
   uploadDate: VIDEO_FACTS.meta.uploadDate,
+  tags: VIDEO_FACTS.meta.tags,
+  tagsStatus: VIDEO_FACTS.meta.tagsStatus,
   bvid: "BV1parity0000",
   cid: "101",
   aid: "42",

@@ -1,4 +1,9 @@
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  normalizeVideoTags,
+  normalizeVideoTagsStatus,
+  type VideoTagsStatus
+} from "../shared/video-dto.js";
 import type {
   ClipState,
   ChapterItem,
@@ -16,6 +21,8 @@ export type ReaderContextPayload = {
   title: string;
   author: string;
   uploadDate: string;
+  tags: string[];
+  tagsStatus: VideoTagsStatus;
   bvid: string;
   cid: string;
   aid: string;
@@ -41,6 +48,8 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "title",
   "author",
   "uploadDate",
+  "tags",
+  "tagsStatus",
   "bvid",
   "cid",
   "aid",
@@ -73,12 +82,16 @@ export function createReaderContextPayload({
   const rawSite = typeof c.site === "string" && c.site.trim() ? c.site : detectSiteFromUrl(url);
   const site = normalizeSiteId(rawSite);
   const body = c.subtitleBody || [];
+  const tags = site === "youtube" ? [] : normalizeVideoTags(c.tags);
+  const tagsStatus = normalizeVideoTagsStatus(c.tagsStatus, site, tags);
   const payload: ReaderContextPayload = {
     site,
     url,
     title: c.title || "",
     author: c.author || "",
     uploadDate: c.uploadDate || "",
+    tags,
+    tagsStatus,
     bvid: c.bvid || "",
     cid: c.cid || "",
     aid: c.aid || "",
@@ -108,6 +121,8 @@ export interface FetchedContextFacts {
   title: string;
   author: string;
   uploadDate: string;
+  tags?: string[];
+  tagsStatus?: VideoTagsStatus;
   url: string | undefined;
   pageIndex: number;
   pageCount: number;
@@ -130,6 +145,8 @@ export function createFetchedContextPayload({
   title,
   author,
   uploadDate,
+  tags,
+  tagsStatus,
   url,
   pageIndex,
   pageCount,
@@ -147,11 +164,15 @@ export function createFetchedContextPayload({
   const resolvedSite = normalizeSiteId(
     typeof site === "string" && site.trim() ? site : detectSiteFromUrl(url)
   );
+  const resolvedTags = resolvedSite === "youtube" ? [] : normalizeVideoTags(tags);
+  const resolvedTagsStatus = normalizeVideoTagsStatus(tagsStatus, resolvedSite, resolvedTags);
   const merged: Partial<ClipState> = {
     site: resolvedSite,
     title,
     author,
     uploadDate,
+    tags: resolvedTags,
+    tagsStatus: resolvedTagsStatus,
     bvid,
     cid,
     aid,
@@ -207,6 +228,8 @@ export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "title",
   "author",
   "uploadDate",
+  "tags",
+  "tagsStatus",
   "pageCount",
   "pageTitle",
   "videoDuration",

@@ -70,3 +70,57 @@ export interface HotComment {
   message: string;
   subMessages?: string[];
 }
+
+export type VideoTagsStatus = "present" | "empty" | "fetch_failed" | "unsupported";
+
+export const MAX_VIDEO_TAGS = 15;
+
+export function normalizeVideoTags(raw: unknown, maxTags = MAX_VIDEO_TAGS): string[] {
+  if (!Array.isArray(raw) || maxTags <= 0) {
+    return [];
+  }
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const rawName =
+      typeof item === "string"
+        ? item
+        : item && typeof item === "object" && "tag_name" in item
+          ? (item as { tag_name?: unknown }).tag_name
+          : "";
+    if (typeof rawName !== "string") {
+      continue;
+    }
+    const cleaned = rawName.replace(/\s+/g, " ").trim();
+    if (!cleaned) {
+      continue;
+    }
+    const dedupeKey = cleaned.toLowerCase();
+    if (seen.has(dedupeKey)) {
+      continue;
+    }
+    seen.add(dedupeKey);
+    result.push(cleaned);
+    if (result.length >= maxTags) {
+      break;
+    }
+  }
+  return result;
+}
+
+export function normalizeVideoTagsStatus(
+  status: unknown,
+  site: SiteId = "bilibili",
+  tags: readonly string[] = []
+): VideoTagsStatus {
+  if (site === "youtube") {
+    return "unsupported";
+  }
+  if (status === "fetch_failed") {
+    return "fetch_failed";
+  }
+  if (status === "present" || status === "empty") {
+    return tags.length > 0 ? "present" : "empty";
+  }
+  return tags.length > 0 ? "present" : "empty";
+}

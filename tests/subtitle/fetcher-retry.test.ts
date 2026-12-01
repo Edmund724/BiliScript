@@ -49,7 +49,9 @@ async function importEpoch() {
     uploadDate: "2026-01-01",
     defaultCid: "101",
     defaultDuration: 300,
-    pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }]
+    pages: [{ cid: "101", page: 1, part: "P1", duration: 300 }],
+    tags: [],
+    tagsStatus: "empty"
   });
 }
 
