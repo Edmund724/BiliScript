@@ -11,6 +11,7 @@ import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
 import { createEvidenceProvenance } from "../shared/provenance.js";
 import {
   buildVideoFrameProvenance,
+  expandAndDedupeFrameTargets,
   isVideoFrameDetail,
   isVideoFrameQualityWarning,
   isVideoFrameResolution,
@@ -298,38 +299,6 @@ function attachRequestOptions(
   }
 }
 
-const FRAME_DEDUP_EPSILON_SEC = 0.25;
-
-function countExpandedDedupedFrames(times: readonly number[], spanSeconds: number): number {
-  const expanded: Array<{ targetTime: number; isCenter: boolean }> = [];
-  for (const anchorTime of times) {
-    if (spanSeconds > 0) {
-      expanded.push({ targetTime: Math.max(0, anchorTime - spanSeconds), isCenter: false });
-      expanded.push({ targetTime: anchorTime, isCenter: true });
-      expanded.push({ targetTime: anchorTime + spanSeconds, isCenter: false });
-    } else {
-      expanded.push({ targetTime: anchorTime, isCenter: true });
-    }
-  }
-  expanded.sort((a, b) => {
-    if (a.targetTime !== b.targetTime) return a.targetTime - b.targetTime;
-    if (a.isCenter !== b.isCenter) return a.isCenter ? -1 : 1;
-    return 0;
-  });
-  const deduped: Array<{ targetTime: number; isCenter: boolean }> = [];
-  for (const item of expanded) {
-    const last = deduped[deduped.length - 1];
-    if (last && item.targetTime - last.targetTime < FRAME_DEDUP_EPSILON_SEC) {
-      if (!last.isCenter && item.isCenter) {
-        deduped[deduped.length - 1] = item;
-      }
-      continue;
-    }
-    deduped.push(item);
-  }
-  return deduped.length;
-}
-
 function normalizeHistoricalFrameRequest(
   target: ResolvedTarget
 ): { times: number[]; targetTime: number; spanSeconds: number } | null {
@@ -359,7 +328,7 @@ function normalizeHistoricalFrameRequest(
   if (!Number.isFinite(spanSeconds) || spanSeconds < 0) {
     throw new Error("--span 必须是大于或等于 0 的有限秒数");
   }
-  const totalFrames = countExpandedDedupedFrames(times, spanSeconds);
+  const totalFrames = expandAndDedupeFrameTargets({ times, spanSeconds }).targets.length;
   if (totalFrames > MAX_BRIDGE_FRAMES_PER_REQUEST) {
     throw new Error(
       `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${totalFrames} 帧），请分批请求或减小 spanSeconds`

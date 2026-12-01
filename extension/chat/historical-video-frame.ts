@@ -5,7 +5,14 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "../shared/brand.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
-import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
+import {
+  dedupeFrameTargets,
+  expandAndDedupeFrameTargets,
+  type ExpandedFrameTarget,
+  type FrameTargetCandidate,
+  type HistoricalFrameRequestSpec,
+  type VideoFrameDetail
+} from "../shared/video-frame-detail.js";
 import {
   capturePageVideoFrame,
   type PageVideoFrameCaptureOptions,
@@ -30,7 +37,6 @@ function buildHistoricalPlayurlUrl(bvid: string, cid: string): string {
 const MEDIA_TIMEOUT_MS = 45000;
 const PER_CANDIDATE_MEDIA_TIMEOUT_MS = 15_000;
 export const IDLE_VIDEO_DISPOSE_MS = 20_000;
-export const DEDUP_EPSILON_SEC = 0.25;
 export const YT_PRE_PAD_MS = 600;
 export const YT_POST_PAD_MS = 600;
 export const YT_MAX_CLUSTER_GAP_MS = 10_000;
@@ -53,22 +59,7 @@ interface PlayurlResponse {
   };
 }
 
-export interface HistoricalFrameRequestSpec {
-  times: readonly number[];
-  spanSeconds?: number;
-  maxFrames?: number;
-  detail?: VideoFrameDetail;
-}
-
-export interface ExpandedFrameTarget {
-  anchorTime: number;
-  targetTime: number;
-}
-
-export interface ExpandFrameTargetsResult {
-  targets: ExpandedFrameTarget[];
-  truncatedTargets: ExpandedFrameTarget[];
-}
+export type { ExpandedFrameTarget, HistoricalFrameRequestSpec } from "../shared/video-frame-detail.js";
 
 export interface YoutubeCaptureCluster {
   startMs: number;
@@ -108,80 +99,6 @@ export interface HistoricalVideoFrameOptions {
 export interface HistoricalVideoFrameSnapshot extends PageVideoFrameSnapshot {
   anchorTime?: number;
   targetTime: number;
-}
-
-interface InternalExpandedTarget extends ExpandedFrameTarget {
-  isCenter: boolean;
-}
-
-function dedupeInternalTargets(items: InternalExpandedTarget[]): ExpandedFrameTarget[] {
-  const sorted = items.slice().sort((a, b) => {
-    if (a.targetTime !== b.targetTime) return a.targetTime - b.targetTime;
-    if (a.isCenter !== b.isCenter) return a.isCenter ? -1 : 1;
-    return a.anchorTime - b.anchorTime;
-  });
-  const deduped: InternalExpandedTarget[] = [];
-  for (const item of sorted) {
-    const last = deduped[deduped.length - 1];
-    if (last && item.targetTime - last.targetTime < DEDUP_EPSILON_SEC) {
-      if (!last.isCenter && item.isCenter) {
-        deduped[deduped.length - 1] = item;
-      }
-      continue;
-    }
-    deduped.push(item);
-  }
-  return deduped.map(({ anchorTime, targetTime }) => ({ anchorTime, targetTime }));
-}
-
-export function expandAndDedupeFrameTargets(
-  spec: HistoricalFrameRequestSpec,
-  duration?: number
-): ExpandFrameTargetsResult {
-  if (!spec || !Array.isArray(spec.times) || spec.times.length === 0) {
-    throw new Error("目标时间点列表不能为空");
-  }
-  const spanSeconds = spec.spanSeconds === undefined ? 0 : spec.spanSeconds;
-  if (typeof spanSeconds !== "number" || !Number.isFinite(spanSeconds) || spanSeconds < 0) {
-    throw new Error("邻域跨度必须是大于或等于 0 的有限秒数");
-  }
-  if (
-    spec.maxFrames !== undefined &&
-    (typeof spec.maxFrames !== "number" || !Number.isFinite(spec.maxFrames) || spec.maxFrames < 0)
-  ) {
-    throw new Error("最大帧数上限必须是大于或等于 0 的有限数字");
-  }
-  const hasDuration = typeof duration === "number" && Number.isFinite(duration) && duration > 0;
-  const maxTime = hasDuration ? duration : Number.POSITIVE_INFINITY;
-  const expanded: InternalExpandedTarget[] = [];
-  for (const anchorTime of spec.times) {
-    if (typeof anchorTime !== "number" || !Number.isFinite(anchorTime) || anchorTime < 0) {
-      throw new Error("目标时间点必须是大于或等于 0 的有限秒数");
-    }
-    if (hasDuration && anchorTime > duration) {
-      throw new Error(`目标时间点 ${anchorTime} 秒超出视频时长 ${duration.toFixed(1)} 秒`);
-    }
-    if (spanSeconds > 0) {
-      const before = Math.min(maxTime, Math.max(0, anchorTime - spanSeconds));
-      const after = Math.min(maxTime, Math.max(0, anchorTime + spanSeconds));
-      expanded.push({ anchorTime, targetTime: before, isCenter: false });
-      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
-      expanded.push({ anchorTime, targetTime: after, isCenter: false });
-    } else {
-      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
-    }
-  }
-  const deduped = dedupeInternalTargets(expanded);
-  if (spec.maxFrames !== undefined) {
-    const limit = Math.floor(spec.maxFrames);
-    if (deduped.length > limit) {
-      return {
-        targets: deduped.slice(0, limit),
-        truncatedTargets: deduped.slice(limit)
-      };
-    }
-  }
-  return { targets: deduped, truncatedTargets: [] };
 }
 
 export function clusterYoutubeFrameWindows(
@@ -270,15 +187,13 @@ function clampClusterTargetsToDuration(
   if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
     return targets.slice();
   }
-  const internal: InternalExpandedTarget[] = targets.map((target) => {
-    const isCenter = Math.abs(target.targetTime - target.anchorTime) < 1e-9;
-    return {
+  return dedupeFrameTargets(
+    targets.map((target) => ({
       anchorTime: target.anchorTime,
       targetTime: Math.min(duration, Math.max(0, target.targetTime)),
-      isCenter
-    };
-  });
-  return dedupeInternalTargets(internal);
+      isCenter: Math.abs(target.targetTime - target.anchorTime) < 1e-9
+    }))
+  );
 }
 
 function abortError(): DOMException {
@@ -572,7 +487,7 @@ export function createHistoricalVideoFrameSession(
             ? current.media.duration
             : knownDuration;
         const durationClamped = clampClusterTargetsToDuration(current.targets, duration);
-        const rawSeekTargets: InternalExpandedTarget[] = [];
+        const rawSeekTargets: FrameTargetCandidate[] = [];
         for (const target of durationClamped) {
           const clampedTime = clampTargetToBufferedWithDriftGuard(
             current.media,
@@ -588,7 +503,7 @@ export function createHistoricalVideoFrameSession(
             isCenter: Math.abs(target.targetTime - target.anchorTime) < 1e-9
           });
         }
-        const seekTargets = dedupeInternalTargets(rawSeekTargets);
+        const seekTargets = dedupeFrameTargets(rawSeekTargets);
         const captured = await captureExpandedTargets(
           current.media,
           seekTargets,

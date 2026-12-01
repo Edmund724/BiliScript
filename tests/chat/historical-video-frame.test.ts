@@ -8,8 +8,7 @@ import {
   captureHistoricalVideoFrame,
   clampTargetToBufferedWithDriftGuard,
   clusterYoutubeFrameWindows,
-  createHistoricalVideoFrameSession,
-  expandAndDedupeFrameTargets
+  createHistoricalVideoFrameSession
 } from "../../extension/chat/historical-video-frame.js";
 import { contentEventBus } from "../../extension/shared/content-event-bus.js";
 
@@ -118,67 +117,7 @@ function makeBufferedRanges(ranges: Array<[number, number]>): TimeRanges {
   };
 }
 
-describe("多时间点展开去重与 YouTube 窗口聚类纯函数", () => {
-  it("expandAndDedupeFrameTargets 默认单帧收敛、支持邻域展开、0.25s 中心优先去重与 maxFrames 软裁剪", () => {
-    expect(expandAndDedupeFrameTargets({ times: [40] })).toEqual({
-      targets: [{ anchorTime: 40, targetTime: 40 }],
-      truncatedTargets: []
-    });
-
-    expect(expandAndDedupeFrameTargets({ times: [40], spanSeconds: 2 })).toEqual({
-      targets: [
-        { anchorTime: 40, targetTime: 38 },
-        { anchorTime: 40, targetTime: 40 },
-        { anchorTime: 40, targetTime: 42 }
-      ],
-      truncatedTargets: []
-    });
-
-    expect(expandAndDedupeFrameTargets({ times: [0], spanSeconds: 2 }, 120)).toEqual({
-      targets: [
-        { anchorTime: 0, targetTime: 0 },
-        { anchorTime: 0, targetTime: 2 }
-      ],
-      truncatedTargets: []
-    });
-
-    expect(expandAndDedupeFrameTargets({ times: [0.1], spanSeconds: 2 }, 120)).toEqual({
-      targets: [
-        { anchorTime: 0.1, targetTime: 0.1 },
-        { anchorTime: 0.1, targetTime: 2.1 }
-      ],
-      truncatedTargets: []
-    });
-
-    expect(expandAndDedupeFrameTargets({ times: [10, 12], spanSeconds: 2 }, 120)).toEqual({
-      targets: [
-        { anchorTime: 10, targetTime: 8 },
-        { anchorTime: 10, targetTime: 10 },
-        { anchorTime: 12, targetTime: 12 },
-        { anchorTime: 12, targetTime: 14 }
-      ],
-      truncatedTargets: []
-    });
-
-    expect(expandAndDedupeFrameTargets({ times: [90, 15, 45, 120], maxFrames: 2 })).toEqual({
-      targets: [
-        { anchorTime: 15, targetTime: 15 },
-        { anchorTime: 45, targetTime: 45 }
-      ],
-      truncatedTargets: [
-        { anchorTime: 90, targetTime: 90 },
-        { anchorTime: 120, targetTime: 120 }
-      ]
-    });
-
-    expect(() => expandAndDedupeFrameTargets({ times: [] })).toThrow("目标时间点列表不能为空");
-    expect(() => expandAndDedupeFrameTargets({ times: [-1] })).toThrow("大于或等于 0 的有限秒数");
-    expect(() => expandAndDedupeFrameTargets({ times: [10], spanSeconds: -1 })).toThrow("邻域跨度");
-    expect(() => expandAndDedupeFrameTargets({ times: [10, 130] }, 120)).toThrow(
-      "目标时间点 130 秒超出视频时长 120.0 秒"
-    );
-  });
-
+describe("YouTube 窗口聚类与缓冲漂移守卫纯函数", () => {
   it("clusterYoutubeFrameWindows 按 <=10s 间隔与 <=20s 总跨度双阈值聚类，超 6 簇抛出可读错误", () => {
     const merged = clusterYoutubeFrameWindows([
       { anchorTime: 118, targetTime: 118 },

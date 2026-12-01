@@ -1,8 +1,6 @@
 import {
   clusterYoutubeFrameWindows,
   createHistoricalVideoFrameSession,
-  expandAndDedupeFrameTargets,
-  type HistoricalFrameRequestSpec,
   type HistoricalVideoFrameSession
 } from "../chat/historical-video-frame.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
@@ -18,7 +16,9 @@ import {
 } from "../shared/video-ref.js";
 import {
   buildVideoFrameProvenance,
+  expandAndDedupeFrameTargets,
   parseVideoFrameDetail,
+  type HistoricalFrameRequestSpec,
   type VideoFrameDetail
 } from "../shared/video-frame-detail.js";
 import {

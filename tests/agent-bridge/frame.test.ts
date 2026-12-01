@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { HistoricalFrameRequestSpec } from "../../extension/chat/historical-video-frame.js";
+import {
+  expandAndDedupeFrameTargets,
+  type HistoricalFrameRequestSpec
+} from "../../extension/shared/video-frame-detail.js";
 
 const { captureCurrent, captureHistorical, closeHistorical, createHistorical } = vi.hoisted(() => ({
   captureCurrent: vi.fn(),
@@ -19,7 +22,6 @@ vi.mock("../../extension/chat/historical-video-frame.js", async (importOriginal)
   };
 });
 
-import { expandAndDedupeFrameTargets } from "../../extension/chat/historical-video-frame.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   captureAgentBridgeFrames,

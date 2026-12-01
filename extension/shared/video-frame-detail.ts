@@ -9,6 +9,28 @@ export const VIDEO_FRAME_LOW_JPEG_QUALITY = 0.72;
 export const VIDEO_FRAME_HIGH_MAX_EDGE = 1920;
 export const VIDEO_FRAME_HIGH_JPEG_QUALITY = 0.9;
 export const VIDEO_FRAME_HIGH_DETAIL_MIN_SOURCE_HEIGHT = 720;
+export const DEDUP_EPSILON_SEC = 0.25;
+
+export interface HistoricalFrameRequestSpec {
+  times: readonly number[];
+  spanSeconds?: number;
+  maxFrames?: number;
+  detail?: VideoFrameDetail;
+}
+
+export interface ExpandedFrameTarget {
+  anchorTime: number;
+  targetTime: number;
+}
+
+export interface FrameTargetCandidate extends ExpandedFrameTarget {
+  isCenter?: boolean;
+}
+
+export interface ExpandFrameTargetsResult {
+  targets: ExpandedFrameTarget[];
+  truncatedTargets: ExpandedFrameTarget[];
+}
 
 export interface VideoFrameResolution {
   width: number;
@@ -165,4 +187,79 @@ export function formatVideoFrameToolProvenanceLine(provenance: VideoFrameProvena
     return `画面元数据：${payload}\n注意：当前视频源高度低于 720px（source_below_720p），画面源清晰度不足，请勿强行臆测模糊小字。`;
   }
   return `画面元数据：${payload}`;
+}
+
+export function dedupeFrameTargets(items: readonly FrameTargetCandidate[]): ExpandedFrameTarget[] {
+  const normalized = items.map((item) => ({
+    anchorTime: item.anchorTime,
+    targetTime: item.targetTime,
+    isCenter: item.isCenter ?? Math.abs(item.targetTime - item.anchorTime) < 1e-9
+  }));
+  normalized.sort((a, b) => {
+    if (a.targetTime !== b.targetTime) return a.targetTime - b.targetTime;
+    if (a.isCenter !== b.isCenter) return a.isCenter ? -1 : 1;
+    return a.anchorTime - b.anchorTime;
+  });
+  const deduped: Array<ExpandedFrameTarget & { isCenter: boolean }> = [];
+  for (const item of normalized) {
+    const last = deduped[deduped.length - 1];
+    if (last && item.targetTime - last.targetTime < DEDUP_EPSILON_SEC) {
+      if (!last.isCenter && item.isCenter) {
+        deduped[deduped.length - 1] = item;
+      }
+      continue;
+    }
+    deduped.push(item);
+  }
+  return deduped.map(({ anchorTime, targetTime }) => ({ anchorTime, targetTime }));
+}
+
+export function expandAndDedupeFrameTargets(
+  spec: HistoricalFrameRequestSpec,
+  duration?: number
+): ExpandFrameTargetsResult {
+  if (!spec || !Array.isArray(spec.times) || spec.times.length === 0) {
+    throw new Error("目标时间点列表不能为空");
+  }
+  const spanSeconds = spec.spanSeconds === undefined ? 0 : spec.spanSeconds;
+  if (typeof spanSeconds !== "number" || !Number.isFinite(spanSeconds) || spanSeconds < 0) {
+    throw new Error("邻域跨度必须是大于或等于 0 的有限秒数");
+  }
+  if (
+    spec.maxFrames !== undefined &&
+    (typeof spec.maxFrames !== "number" || !Number.isFinite(spec.maxFrames) || spec.maxFrames < 0)
+  ) {
+    throw new Error("最大帧数上限必须是大于或等于 0 的有限数字");
+  }
+  const hasDuration = typeof duration === "number" && Number.isFinite(duration) && duration > 0;
+  const maxTime = hasDuration ? duration : Number.POSITIVE_INFINITY;
+  const expanded: FrameTargetCandidate[] = [];
+  for (const anchorTime of spec.times) {
+    if (typeof anchorTime !== "number" || !Number.isFinite(anchorTime) || anchorTime < 0) {
+      throw new Error("目标时间点必须是大于或等于 0 的有限秒数");
+    }
+    if (hasDuration && anchorTime > duration) {
+      throw new Error(`目标时间点 ${anchorTime} 秒超出视频时长 ${duration.toFixed(1)} 秒`);
+    }
+    if (spanSeconds > 0) {
+      const before = Math.min(maxTime, Math.max(0, anchorTime - spanSeconds));
+      const after = Math.min(maxTime, Math.max(0, anchorTime + spanSeconds));
+      expanded.push({ anchorTime, targetTime: before, isCenter: false });
+      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
+      expanded.push({ anchorTime, targetTime: after, isCenter: false });
+    } else {
+      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
+    }
+  }
+  const deduped = dedupeFrameTargets(expanded);
+  if (spec.maxFrames !== undefined) {
+    const limit = Math.floor(spec.maxFrames);
+    if (deduped.length > limit) {
+      return {
+        targets: deduped.slice(0, limit),
+        truncatedTargets: deduped.slice(limit)
+      };
+    }
+  }
+  return { targets: deduped, truncatedTargets: [] };
 }

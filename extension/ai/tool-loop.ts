@@ -11,7 +11,6 @@ import {
   executeDeepSeekNativeSearch,
   resolveNativeWebSearchPlan
 } from "./native-web-search.js";
-import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
@@ -25,8 +24,11 @@ import {
 import { formatCommentsToolProvenanceLine } from "../shared/provenance.js";
 import {
   buildVideoFrameProvenance,
+  expandAndDedupeFrameTargets,
   formatVideoFrameToolProvenanceLine,
   parseVideoFrameDetail,
+  type ExpandFrameTargetsResult,
+  type HistoricalFrameRequestSpec,
   type VideoFrameDetail
 } from "../shared/video-frame-detail.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
@@ -36,7 +38,6 @@ import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/sea
 export const MAX_CAPTURED_FRAMES_PER_TURN = 6;
 export const MAX_FRAME_TOOL_CALLS_PER_TURN = 2;
 export const MAX_HISTORICAL_SPAN_SECONDS = 8;
-const FRAME_DEDUP_EPSILON_SEC = 0.25;
 
 export interface ParsedCurrentFrameArgs {
   detail: VideoFrameDetail;
@@ -46,11 +47,6 @@ export interface ParsedHistoricalFrameArgs {
   times: number[];
   spanSeconds: number;
   detail: VideoFrameDetail;
-}
-
-interface PlannedFrameTarget {
-  anchorTime: number;
-  targetTime: number;
 }
 
 export function parseCurrentFrameArgs(rawArguments: string): ParsedCurrentFrameArgs {
@@ -113,48 +109,6 @@ export function parseHistoricalFrameArgs(rawArguments: string): ParsedHistorical
     return { times: [targetTime], spanSeconds: 0, detail };
   }
   throw new Error("times 必须是非空的时间点数组");
-}
-
-function planHistoricalTargets(
-  times: readonly number[],
-  spanSeconds: number,
-  maxFrames: number
-): { targets: PlannedFrameTarget[]; truncatedTargets: PlannedFrameTarget[] } {
-  const expanded: Array<PlannedFrameTarget & { isCenter: boolean }> = [];
-  for (const anchorTime of times) {
-    if (spanSeconds > 0) {
-      expanded.push({ anchorTime, targetTime: Math.max(0, anchorTime - spanSeconds), isCenter: false });
-      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
-      expanded.push({ anchorTime, targetTime: anchorTime + spanSeconds, isCenter: false });
-    } else {
-      expanded.push({ anchorTime, targetTime: anchorTime, isCenter: true });
-    }
-  }
-  expanded.sort((a, b) => {
-    if (a.targetTime !== b.targetTime) return a.targetTime - b.targetTime;
-    if (a.isCenter !== b.isCenter) return a.isCenter ? -1 : 1;
-    return a.anchorTime - b.anchorTime;
-  });
-  const deduped: Array<PlannedFrameTarget & { isCenter: boolean }> = [];
-  for (const item of expanded) {
-    const last = deduped[deduped.length - 1];
-    if (last && item.targetTime - last.targetTime < FRAME_DEDUP_EPSILON_SEC) {
-      if (!last.isCenter && item.isCenter) {
-        deduped[deduped.length - 1] = item;
-      }
-      continue;
-    }
-    deduped.push(item);
-  }
-  const allTargets = deduped.map(({ anchorTime, targetTime }) => ({ anchorTime, targetTime }));
-  const limit = Math.max(0, Math.floor(maxFrames));
-  if (allTargets.length > limit) {
-    return {
-      targets: allTargets.slice(0, limit),
-      truncatedTargets: allTargets.slice(limit)
-    };
-  }
-  return { targets: allTargets, truncatedTargets: [] };
 }
 
 function formatSecondsText(seconds: number): string {
@@ -672,10 +626,17 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           let parsedHistorical: ParsedHistoricalFrameArgs | undefined;
           let historicalQuery = "";
           try {
-            let planned: { targets: PlannedFrameTarget[]; truncatedTargets: PlannedFrameTarget[] } | undefined;
+            let planned: ExpandFrameTargetsResult | undefined;
+            let requestSpec: HistoricalFrameRequestSpec | undefined;
             if (isHistoricalFrame) {
               parsedHistorical = parseHistoricalFrameArgs(call.function.arguments);
-              planned = planHistoricalTargets(parsedHistorical.times, parsedHistorical.spanSeconds, remainingFrames);
+              requestSpec = {
+                times: parsedHistorical.times,
+                spanSeconds: parsedHistorical.spanSeconds,
+                maxFrames: remainingFrames,
+                ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
+              };
+              planned = expandAndDedupeFrameTargets(requestSpec);
               historicalQuery = formatHistoricalStatusQuery(parsedHistorical.times, parsedHistorical.spanSeconds);
               historicalStatusStarted = true;
               const firstTargetTime = parsedHistorical.times[0];
@@ -693,14 +654,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
             }
             frameCallsUsed += 1;
             const requestedDetail: VideoFrameDetail = parsedHistorical?.detail ?? parsedCurrent?.detail ?? "low";
-            const requestSpec: HistoricalFrameRequestSpec | undefined = parsedHistorical
-              ? {
-                  times: parsedHistorical.times,
-                  spanSeconds: parsedHistorical.spanSeconds,
-                  maxFrames: remainingFrames,
-                  ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
-                }
-              : undefined;
             const captureResult = isHistoricalFrame
               ? await captureCurrentVideoFrame(requestSpec)
               : requestedDetail !== "low"
