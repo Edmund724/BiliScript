@@ -13,12 +13,12 @@
 
 ## 核心能力
 
-- **字幕与双语翻译**：逐句时间戳跳播、自动跟随滚动与回位胶囊、搜索与导出（Markdown / SRT / WebVTT / TXT），支持 B 站与 YouTube 字幕采集、播放器双语字幕叠层与原生风格菜单、内置免 Key `Index-Translate` 字幕翻译、硅基流动（默认复用 ASR Key）与自定义 LLM 语境流式翻译、双站无字幕语音转写。
-- **章节概览、金句与视频笔记**：支持 AI 概览总开关、自动/按需手动生成与模块筛选（长视频状态卡接力与章节索引固化），精选金句支持一键复制或导出高清分享图；内置站点感知视频笔记生成与模板化导出（支持关键帧抽帧 WebP 内嵌与可选 `downloads` 子目录自动落盘），以及命令面板与全量快捷键自定义。
-- **多模态 AI 对话**：支持意图感知分流与语境滑窗 BM25 + RRF 混合召回长视频问答、多轮滚动摘要、多视频页并发总结、划词悬浮胶囊解释、粘贴图片与关键帧采样，内置思考强度调节、思维链状态与溯源时间戳、免 Key 联网搜索及语音朗读。
+- **字幕、双语翻译与播放器增强**：逐句时间戳跳播、自动跟随滚动与回位胶囊、搜索与导出（Markdown / SRT / WebVTT / TXT），支持 B 站与 YouTube 字幕采集、B 站增强播放器字幕面板与增强倍速面板（最高 8x 且跨标签页记忆）、播放器双语字幕叠层；支持内置免 Key `Index-Translate`、Chrome 浏览器内置本地翻译、硅基流动（默认复用 ASR Key）与自定义 AI 平台流式翻译，以及硅基流动 / DeepSeek / 本地 Whisper 双站无字幕语音转写。
+- **章节概览、金句与视频笔记**：支持 AI 概览总开关、自动/按需手动生成与模块筛选（长视频状态卡接力与章节索引固化），YouTube 公开视频接入 Google Gemini 官方接口时可直接原生看片生成概览；精选金句支持一键复制或导出高清分享图；内置站点感知视频笔记生成与模板化导出（支持关键帧抽帧 WebP 内嵌与可选 `downloads` 子目录自动落盘），以及命令面板与全量快捷键自定义。
+- **多模态 AI 对话**：支持 YouTube 公开视频 Gemini 原生看片对话（报错可一键改用字幕重试）、长视频 Agentic 导航问答与多轮滚动摘要、多视频页并发总结、划词悬浮胶囊解释、粘贴图片与多时间点清晰度档位截帧；内置思考强度调节、按轮次折叠思维链、证据溯源时间戳、四家官方原生联网搜索优先（免 Key 第三方搜索兜底）及语音朗读。
 - **独立阅读窗口与页面适配**：支持将文摘面板弹出为**置顶画中画**或**普通窗口**（保留视频跳转与在途流式对话），支持拖动左边缘调整面板宽度与吸附复位；覆盖 B 站常规视频页、`/list/*` 播单页、`/festival/*` 活动专题页及 YouTube 视频页。
-- **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
-- **本地 Agent 桥接**：通过本机 WebSocket 支持 **DSH 原生插件**（DeepSeek Harness，从 GitHub 子目录 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站或 YouTube 视频的字幕、热评与多时间点关键帧，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
+- **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、播放器控制栏入口开关、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
+- **本地 Agent 桥接**：通过本机 WebSocket 与 4 位配对码安全配对，支持 **DSH 原生插件**（DeepSeek Harness，从 GitHub 子目录 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站或 YouTube 视频的字幕、热评与多时间点关键帧并按需触发语音转写，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
 
 | 字幕精读与检索 | 金句分享卡片 |
 | :---: | :---: |
@@ -49,13 +49,13 @@
 
 ### 2. 开箱即用与配置 API Key
 
-- **字幕翻译（免 Key 开箱即用）**：字幕翻译已支持内置免 Key 的 `Index-Translate`（默认 `Index-Translate-35B-A3B`，可在设置中切换 `9B` / `2B`、硅基流动翻译或自定义 AI 平台），无需配置任何 API Key 即可直接在视频页使用。
-- **联网搜索（免 Key 开箱即用）**：对话输入栏左下角「+」工具菜单勾选联网搜索即可启用免 Key 联网搜索。
+- **字幕翻译（免 Key 开箱即用）**：字幕翻译已支持内置免 Key 的 `Index-Translate`（默认 `Index-Translate-35B-A3B`，可在设置中切换 `9B` / `2B`、Chrome 浏览器内置本地翻译、硅基流动翻译或自定义 AI 平台），无需配置任何 API Key 即可直接在视频页使用。
+- **联网搜索（原生优先 + 免 Key 兜底）**：对话输入栏左下角「+」工具菜单勾选联网搜索即可启用；使用 OpenAI、Anthropic、Gemini 或 DeepSeek 官方接口时优先走官方原生联网搜索，其余平台自动回退至免 Key 第三方搜索。
 
 如需使用 AI 总结、多轮对话或无字幕语音转写，请打开任意 B 站或 YouTube 视频页右侧文摘面板，点击右上角齿轮进入「设置」：
 
 1. **总结与对话**：添加 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）或任意 OpenAI / Anthropic / Gemini 协议平台。
-2. **无字幕转写**：填入 [硅基流动](https://siliconflow.cn/) API Key，推荐选择免费模型 `XingChenAGI/XingChenASR-V3.2`。
+2. **无字幕转写**：填入 [硅基流动](https://siliconflow.cn/) API Key（推荐免费模型 `XingChenAGI/XingChenASR-V3.2`），或直接复用官方 DeepSeek AI Key 一键启用 DeepSeek 语音转写。
 3. **宿主机接入本地 Agent（可选）**：详见 [本地 Agent 桥接指南](docs/agent-bridge.md)
    - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（或下载仓库内 `packages/dsh-plugin` 目录本地安装），按提示输入 4 位配对码即可。
    - **其他编程 Agent（Skill + CLI）或 MCP 桌面客户端**：执行一键安装（需 Node.js 22.20+）：
