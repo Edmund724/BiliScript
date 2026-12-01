@@ -18,6 +18,7 @@ import {
   type WebSearchRuntimeResolution
 } from "../search/search-runtime.js";
 import type {
+  AiProvider,
   CapturedVideoFrame,
   ConversationSummaryAnchor,
   ImagePart,
@@ -225,159 +226,283 @@ function withCachedContextKey<T extends ChatPortMessage>(
   };
 }
 
-export function attachOffscreenChatPort(
-  port: chrome.runtime.Port,
-  deps: AttachOffscreenChatPortDeps
-): void {
-  const streamIdleTimeoutMs = deps.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+type AuthorizedAiProviderResult =
+  | { ok: true; provider: AiProvider; apiKey: string }
+  | { ok: false; stale?: true; error: string };
 
-  let currentChatGeneration = 0;
-  let activeGeneration = 0;
-  let activeAbortController: AbortController | null = null;
-  let pendingCostGuard: { resolve: (value: boolean) => void; generation: number } | null = null;
-  let pendingVideoFrame: {
-    requestId: string;
-    generation: number;
-    port: PostMessagePort;
-    resolve: (frame: CapturedVideoFrame | CapturedVideoFrame[]) => void;
-    reject: (error: Error) => void;
-  } | null = null;
-  let idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
-  let idleTimeoutGeneration = 0;
+async function resolveAuthorizedAiProvider(input: {
+  providerId?: string;
+  model?: string;
+  sessionId?: string;
+  isStillCurrent?: () => boolean;
+}): Promise<AuthorizedAiProviderResult> {
+  const resp = await sendRuntimeMessagePromise({
+    type: "resolve-ai-provider",
+    ...(input.providerId !== undefined ? { providerId: input.providerId } : {})
+  });
+  if (input.isStillCurrent && !input.isStillCurrent()) {
+    return { ok: false, stale: true, error: "" };
+  }
+  if (!resp?.ok) {
+    return { ok: false, error: resp?.error || "解析 AI 平台配置失败" };
+  }
+  if (!resp.provider) {
+    return { ok: false, error: "解析 AI 平台配置失败" };
+  }
+  const permission = await checkHostPermissionFromOffscreen(resp.provider.baseUrl);
+  if (input.isStillCurrent && !input.isStillCurrent()) {
+    return { ok: false, stale: true, error: "" };
+  }
+  if (!permission.granted) {
+    return {
+      ok: false,
+      error: permission.status === "invalid-origin" ? HOST_INVALID_ORIGIN_HINT : HOST_PERMISSION_HINT
+    };
+  }
+  const apiKey = String(resp.apiKey || "").trim();
+  return {
+    ok: true,
+    apiKey,
+    provider: {
+      ...resp.provider,
+      apiKey,
+      ...(input.model ? { model: String(input.model) } : {}),
+      ...(input.sessionId ? { sessionId: String(input.sessionId) } : {})
+    }
+  };
+}
 
-  function clearIdleTimeout(generation?: number): void {
-    if (generation !== undefined && generation !== idleTimeoutGeneration) {
-      return;
-    }
-    if (idleTimeoutId) {
-      clearTimeout(idleTimeoutId);
-      idleTimeoutId = null;
-    }
-    idleTimeoutGeneration = 0;
+interface PendingCostGuard {
+  resolve: (value: boolean) => void;
+  generation: number;
+}
+
+interface PendingVideoFrame {
+  requestId: string;
+  generation: number;
+  port: PostMessagePort;
+  resolve: (frame: CapturedVideoFrame | CapturedVideoFrame[]) => void;
+  reject: (error: Error) => void;
+}
+
+interface TurnHandle {
+  readonly generation: number;
+  readonly signal: AbortSignal;
+  isCurrent(): boolean;
+  armIdleTimeout(targetPort: PostMessagePort): void;
+  pauseIdleTimeout(): void;
+  askCostGuard(targetPort: PostMessagePort, message: string): Promise<boolean>;
+  requestVideoFrame(
+    targetPort: PostMessagePort,
+    request?: VideoFrameCaptureRequest
+  ): Promise<CapturedVideoFrame | CapturedVideoFrame[]>;
+  finish(): void;
+}
+
+function buildVideoFrameRequestFields(request?: VideoFrameCaptureRequest): Record<string, unknown> {
+  if (typeof request === "number") {
+    return { targetTime: request };
+  }
+  if (request !== undefined && "times" in request) {
+    return {
+      ...(request.times.length > 0 ? { targetTime: request.times[0] } : {}),
+      times: [...request.times],
+      ...(request.spanSeconds !== undefined ? { spanSeconds: request.spanSeconds } : {}),
+      ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {}),
+      ...(request.detail !== undefined ? { detail: request.detail } : {})
+    };
+  }
+  if (request !== undefined && request.detail !== undefined) {
+    return { detail: request.detail };
+  }
+  return {};
+}
+
+class TurnSession {
+  private readonly streamIdleTimeoutMs: number;
+  private generationSeq = 0;
+  private activeGeneration = 0;
+  private activeController: AbortController | null = null;
+  private pendingCostGuard: PendingCostGuard | null = null;
+  private pendingVideoFrame: PendingVideoFrame | null = null;
+  private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  private idleTimeoutGeneration = 0;
+
+  constructor(streamIdleTimeoutMs: number) {
+    this.streamIdleTimeoutMs = streamIdleTimeoutMs;
   }
 
-  function abortActiveRequest(): void {
-    if (pendingCostGuard) {
-      const resolve = pendingCostGuard.resolve;
-      pendingCostGuard = null;
+  begin(): TurnHandle {
+    this.abort();
+    const generation = ++this.generationSeq;
+    const controller = new AbortController();
+    this.activeGeneration = generation;
+    this.activeController = controller;
+    return {
+      generation,
+      signal: controller.signal,
+      isCurrent: () => this.isCurrent(generation),
+      armIdleTimeout: (targetPort) => this.armIdleTimeout(generation, targetPort),
+      pauseIdleTimeout: () => this.pauseIdleTimeout(generation),
+      askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
+      requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
+      finish: () => this.finish(generation)
+    };
+  }
+
+  isCurrent(generation: number): boolean {
+    return (
+      generation === this.activeGeneration &&
+      this.activeController !== null &&
+      !this.activeController.signal.aborted
+    );
+  }
+
+  abort(): void {
+    if (this.pendingCostGuard) {
+      const resolve = this.pendingCostGuard.resolve;
+      this.pendingCostGuard = null;
       resolve(false);
     }
-    if (pendingVideoFrame) {
-      const pending = pendingVideoFrame;
-      pendingVideoFrame = null;
+    if (this.pendingVideoFrame) {
+      const pending = this.pendingVideoFrame;
+      this.pendingVideoFrame = null;
       safePostMessage(pending.port, { type: "video-frame-cancel", requestId: pending.requestId });
       pending.reject(new Error("截图请求已中止"));
     }
-    if (activeAbortController && !activeAbortController.signal.aborted) {
-      activeAbortController.abort();
+    if (this.activeController && !this.activeController.signal.aborted) {
+      this.activeController.abort();
     }
-    activeAbortController = null;
-    activeGeneration = 0;
-    clearIdleTimeout();
+    this.activeController = null;
+    this.activeGeneration = 0;
+    this.pauseIdleTimeout();
   }
 
-  function armIdleTimeout(
-    generation: number,
-    abortController: AbortController,
-    targetPort: PostMessagePort
-  ): void {
-    if (generation !== activeGeneration || abortController.signal.aborted) {
+  armIdleTimeout(generation: number, targetPort: PostMessagePort): void {
+    if (!this.isCurrent(generation)) {
       return;
     }
-    clearIdleTimeout(generation);
-    idleTimeoutGeneration = generation;
-    idleTimeoutId = setTimeout(() => {
-      if (generation === activeGeneration && !abortController.signal.aborted) {
-        abortActiveRequest();
+    this.pauseIdleTimeout(generation);
+    this.idleTimeoutGeneration = generation;
+    this.idleTimeoutId = setTimeout(() => {
+      if (this.isCurrent(generation)) {
+        this.abort();
         targetPort.postMessage({
           type: "error",
           error: "请求超时（90 秒未返回任何数据），已自动中断"
         });
       }
-    }, streamIdleTimeoutMs);
+    }, this.streamIdleTimeoutMs);
   }
 
-  function clearActiveRequestState(generation?: number): void {
-    if (generation !== undefined && generation !== activeGeneration) {
+  pauseIdleTimeout(generation?: number): void {
+    if (generation !== undefined && generation !== this.idleTimeoutGeneration) {
       return;
     }
-    activeAbortController = null;
-    activeGeneration = 0;
+    if (this.idleTimeoutId) {
+      clearTimeout(this.idleTimeoutId);
+      this.idleTimeoutId = null;
+    }
+    this.idleTimeoutGeneration = 0;
   }
 
-  function askCostGuard(targetPort: PostMessagePort, message: string, generation: number): Promise<boolean> {
+  askCostGuard(generation: number, targetPort: PostMessagePort, message: string): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      pendingCostGuard = { resolve, generation };
+      this.pendingCostGuard = { resolve, generation };
       targetPort.postMessage({ type: "cost-guard", data: { message } });
     });
   }
 
-  function requestVideoFrame(
-    targetPort: PostMessagePort,
+  resolveCostGuard(ok: boolean): void {
+    if (!this.pendingCostGuard) {
+      return;
+    }
+    const { resolve, generation } = this.pendingCostGuard;
+    this.pendingCostGuard = null;
+    resolve(generation === this.activeGeneration ? ok : false);
+  }
+
+  requestVideoFrame(
     generation: number,
+    targetPort: PostMessagePort,
     request?: VideoFrameCaptureRequest
   ): Promise<CapturedVideoFrame | CapturedVideoFrame[]> {
     return new Promise((resolve, reject) => {
-      if (generation !== activeGeneration || activeAbortController?.signal.aborted || pendingVideoFrame) {
+      if (!this.isCurrent(generation) || this.pendingVideoFrame) {
         reject(new Error("当前无法发起截图请求"));
         return;
       }
       const requestId = `video-frame-${generation}-${Date.now()}`;
-      pendingVideoFrame = { requestId, generation, port: targetPort, resolve, reject };
+      this.pendingVideoFrame = { requestId, generation, port: targetPort, resolve, reject };
       try {
-        const requestFields =
-          typeof request === "number"
-            ? { targetTime: request }
-            : request !== undefined && "times" in request
-              ? {
-                  ...(request.times.length > 0 ? { targetTime: request.times[0] } : {}),
-                  times: [...request.times],
-                  ...(request.spanSeconds !== undefined ? { spanSeconds: request.spanSeconds } : {}),
-                  ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {}),
-                  ...(request.detail !== undefined ? { detail: request.detail } : {})
-                }
-              : request !== undefined && request.detail !== undefined
-                ? { detail: request.detail }
-                : {};
         targetPort.postMessage({
           type: "video-frame-request",
           requestId,
-          ...requestFields
+          ...buildVideoFrameRequestFields(request)
         });
       } catch (error) {
-        pendingVideoFrame = null;
+        this.pendingVideoFrame = null;
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
   }
 
-  async function resolveSearchRuntime(signal?: AbortSignal | null): Promise<WebSearchRuntimeResolution> {
-    return resolveWebSearchRuntime(signal ?? activeAbortController?.signal ?? null);
+  resolveVideoFrame(msg: OffscreenVideoFrameResultMessage): void {
+    if (this.pendingVideoFrame?.requestId !== msg.requestId) {
+      return;
+    }
+    const pending = this.pendingVideoFrame;
+    this.pendingVideoFrame = null;
+    if (pending.generation !== this.activeGeneration) {
+      pending.reject(new Error("截图请求已过期"));
+    } else if (msg.error) {
+      pending.reject(new Error(msg.error));
+    } else if (
+      Array.isArray(msg.frames) &&
+      msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
+    ) {
+      pending.resolve(msg.frames);
+    } else if (
+      msg.image?.mime &&
+      msg.image.data &&
+      typeof msg.currentTime === "number" &&
+      Number.isFinite(msg.currentTime)
+    ) {
+      pending.resolve({
+        image: msg.image,
+        currentTime: msg.currentTime,
+        ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
+        ...(msg.sourceResolution !== undefined ? { sourceResolution: msg.sourceResolution } : {}),
+        ...(msg.outputResolution !== undefined ? { outputResolution: msg.outputResolution } : {}),
+        ...(msg.qualityWarning !== undefined ? { qualityWarning: msg.qualityWarning } : {})
+      });
+    } else {
+      pending.reject(new Error("截图回执缺少图片或播放时间"));
+    }
   }
 
-  async function resolveProviderWithKey(
-    targetPort: PostMessagePort,
-    providerId: string | undefined,
-    generation?: number
-  ) {
-    const resp = await sendRuntimeMessagePromise({
-      type: "resolve-ai-provider",
-      ...(providerId !== undefined ? { providerId } : {})
-    });
-    if (generation !== undefined && generation !== activeGeneration) {
-      return { error: true as const };
+  private finish(generation: number): void {
+    this.pauseIdleTimeout(generation);
+    if (generation === this.activeGeneration) {
+      this.activeController = null;
+      this.activeGeneration = 0;
     }
-    if (!resp?.ok) {
-      targetPort.postMessage({ type: "error", error: resp?.error || "解析 AI 平台配置失败" });
-      return { error: true as const };
-    }
-    if (!resp.provider) {
-      targetPort.postMessage({ type: "error", error: "解析 AI 平台配置失败" });
-      return { error: true as const };
-    }
-    const apiKey = String(resp.apiKey || "").trim();
-    return { provider: { ...resp.provider, apiKey }, apiKey };
   }
+}
+
+export function attachOffscreenChatPort(
+  port: chrome.runtime.Port,
+  deps: AttachOffscreenChatPortDeps
+): void {
+  const session = new TurnSession(deps.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+
+  const postCompactHistoryFailure = (conversationId: string): void => {
+    safePostMessage(port, {
+      type: "compact-history-result",
+      conversationId,
+      ok: false
+    } satisfies ChatCompactHistoryResultEvent);
+  };
 
   async function handleCompactHistory(msg: OffscreenCompactHistoryMessage): Promise<void> {
     const conversationId = String(msg.conversationId || "").trim();
@@ -392,11 +517,7 @@ export function attachOffscreenChatPort(
         )
       : [];
     if (!conversationId || !Number.isInteger(coveredMessageCount) || coveredMessageCount <= 0 || batchMessages.length === 0) {
-      safePostMessage(port, {
-        type: "compact-history-result",
-        conversationId,
-        ok: false
-      } satisfies ChatCompactHistoryResultEvent);
+      postCompactHistoryFailure(conversationId);
       return;
     }
 
@@ -407,36 +528,18 @@ export function attachOffscreenChatPort(
 
     await runWithLease(async () => {
       try {
-        const resp = await sendRuntimeMessagePromise({
-          type: "resolve-ai-provider",
-          ...(msg.providerId !== undefined ? { providerId: msg.providerId } : {})
+        const resolved = await resolveAuthorizedAiProvider({
+          ...(msg.providerId !== undefined ? { providerId: msg.providerId } : {}),
+          ...(msg.model ? { model: msg.model } : {}),
+          sessionId: conversationId
         });
-        if (!resp?.ok || !resp.provider) {
-          safePostMessage(port, {
-            type: "compact-history-result",
-            conversationId,
-            ok: false
-          } satisfies ChatCompactHistoryResultEvent);
-          return;
-        }
-        const apiKey = String(resp.apiKey || "").trim();
-        const permission = await checkHostPermissionFromOffscreen(resp.provider.baseUrl);
-        if (!permission.granted) {
-          safePostMessage(port, {
-            type: "compact-history-result",
-            conversationId,
-            ok: false
-          } satisfies ChatCompactHistoryResultEvent);
+        if (!resolved.ok) {
+          postCompactHistoryFailure(conversationId);
           return;
         }
         const runConversationCompaction = await loadCompaction();
         const anchor = await runConversationCompaction({
-          provider: {
-            ...resp.provider,
-            apiKey,
-            ...(msg.model ? { model: String(msg.model) } : {}),
-            sessionId: conversationId
-          },
+          provider: resolved.provider,
           plan: {
             previousSummaryText: typeof msg.previousSummaryText === "string" ? msg.previousSummaryText : "",
             batchMessages,
@@ -449,11 +552,7 @@ export function attachOffscreenChatPort(
           }
         });
         if (!anchor) {
-          safePostMessage(port, {
-            type: "compact-history-result",
-            conversationId,
-            ok: false
-          } satisfies ChatCompactHistoryResultEvent);
+          postCompactHistoryFailure(conversationId);
           return;
         }
         const patchResult = await patchAnchor({
@@ -476,11 +575,7 @@ export function attachOffscreenChatPort(
           ...(resolvedAnchor ? { summaryAnchor: resolvedAnchor } : {})
         } satisfies ChatCompactHistoryResultEvent);
       } catch {
-        safePostMessage(port, {
-          type: "compact-history-result",
-          conversationId,
-          ok: false
-        } satisfies ChatCompactHistoryResultEvent);
+        postCompactHistoryFailure(conversationId);
       }
     });
   }
@@ -493,46 +588,13 @@ export function attachOffscreenChatPort(
         void handleCompactHistory(msg);
         return;
       case "stop":
-        abortActiveRequest();
+        session.abort();
         return;
       case "cost-guard-confirm":
-        if (pendingCostGuard) {
-          const { resolve, generation } = pendingCostGuard;
-          pendingCostGuard = null;
-          resolve(generation === activeGeneration ? msg.ok !== false : false);
-        }
+        session.resolveCostGuard(msg.ok !== false);
         return;
       case "video-frame-result":
-        if (pendingVideoFrame?.requestId === msg.requestId) {
-          const pending = pendingVideoFrame;
-          pendingVideoFrame = null;
-          if (pending.generation !== activeGeneration) {
-            pending.reject(new Error("截图请求已过期"));
-          } else if (msg.error) {
-            pending.reject(new Error(msg.error));
-          } else if (
-            Array.isArray(msg.frames) &&
-            msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
-          ) {
-            pending.resolve(msg.frames);
-          } else if (
-            msg.image?.mime &&
-            msg.image.data &&
-            typeof msg.currentTime === "number" &&
-            Number.isFinite(msg.currentTime)
-          ) {
-            pending.resolve({
-              image: msg.image,
-              currentTime: msg.currentTime,
-              ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
-              ...(msg.sourceResolution !== undefined ? { sourceResolution: msg.sourceResolution } : {}),
-              ...(msg.outputResolution !== undefined ? { outputResolution: msg.outputResolution } : {}),
-              ...(msg.qualityWarning !== undefined ? { qualityWarning: msg.qualityWarning } : {})
-            });
-          } else {
-            pending.reject(new Error("截图回执缺少图片或播放时间"));
-          }
-        }
+        session.resolveVideoFrame(msg);
         return;
       case "chat":
         break;
@@ -561,35 +623,38 @@ export function attachOffscreenChatPort(
       !isNativeVideoRequested
     );
 
-    abortActiveRequest();
-    const generation = ++currentChatGeneration;
-    const requestController = new AbortController();
-    activeAbortController = requestController;
-    activeGeneration = generation;
+    const turn = session.begin();
 
     try {
       const webSearchRequested = msg.webSearchEnabled === true;
       const [resolved, runLadderChat, searchResolution] = await Promise.all([
-        resolveProviderWithKey(ackedPort, msg.providerId, generation),
+        resolveAuthorizedAiProvider({
+          ...(msg.providerId !== undefined ? { providerId: msg.providerId } : {}),
+          ...(msg.model ? { model: msg.model } : {}),
+          ...(msg.conversationId ? { sessionId: msg.conversationId } : {}),
+          isStillCurrent: () => turn.isCurrent()
+        }),
         deps.loadLadder(),
-        webSearchRequested ? resolveSearchRuntime(requestController.signal) : Promise.resolve(undefined)
+        webSearchRequested ? resolveWebSearchRuntime(turn.signal) : Promise.resolve(undefined)
       ]);
-      if (generation !== activeGeneration || requestController.signal.aborted) {
+      if (!turn.isCurrent()) {
         return;
       }
-      const searchRuntime: WebSearchRuntimeResolution["runtime"] = searchResolution?.runtime;
-      if (resolved.error) {
-        clearActiveRequestState(generation);
+      if (!resolved.ok) {
+        if (!resolved.stale) {
+          ackedPort.postMessage({ type: "error", error: resolved.error });
+        }
         return;
       }
+
       const { provider, apiKey } = resolved;
-      const effectiveModel = msg.model ? String(msg.model) : provider.model;
+      const searchRuntime: WebSearchRuntimeResolution["runtime"] = searchResolution?.runtime;
       const nativeWebSearchAvailable =
         webSearchRequested &&
         canAttemptNativeWebSearch({
           protocol: provider.protocol,
           baseUrl: provider.baseUrl,
-          model: effectiveModel,
+          model: provider.model,
           apiKey
         });
       const effectiveWebSearch =
@@ -604,16 +669,7 @@ export function attachOffscreenChatPort(
         });
       }
 
-      const permission = await checkHostPermissionFromOffscreen(provider?.baseUrl);
-      if (!permission.granted) {
-        throw new Error(permission.status === "invalid-origin" ? HOST_INVALID_ORIGIN_HINT : HOST_PERMISSION_HINT);
-      }
-
-      if (generation !== activeGeneration || requestController.signal.aborted) {
-        return;
-      }
-
-      armIdleTimeout(generation, requestController, ackedPort);
+      turn.armIdleTimeout(ackedPort);
 
       if (shouldDebugLog()) {
         const chatBody = msg.context?.subtitleBody;
@@ -641,7 +697,6 @@ export function attachOffscreenChatPort(
       });
       if (nativeVideoRun.status === "rejected") {
         safePostMessage(ackedPort, { type: "error", error: nativeVideoRun.error });
-        clearActiveRequestState(generation);
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
@@ -649,17 +704,12 @@ export function attachOffscreenChatPort(
       await runLadderChat(
         {
           msg,
-          provider: {
-            ...provider,
-            apiKey,
-            ...(msg.model ? { model: String(msg.model) } : {}),
-            ...(msg.conversationId ? { sessionId: String(msg.conversationId) } : {})
-          },
+          provider,
           port: ackedPort,
-          signal: requestController.signal,
+          signal: turn.signal,
           ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
           ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
-            ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => requestVideoFrame(ackedPort, generation, request) }
+            ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => turn.requestVideoFrame(ackedPort, request) }
             : {}),
           ...(chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
             ? { fetchHotComments: () => fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20) }
@@ -673,20 +723,20 @@ export function attachOffscreenChatPort(
               : {})
         },
         {
-          askCostGuard: (costPort, message) => askCostGuard(costPort, message, generation),
+          askCostGuard: (costPort, message) => turn.askCostGuard(costPort, message),
           onTranscriptMode: (mode) => {
             resolvedTranscriptMode = mode;
           },
           onActivity: () => {
-            armIdleTimeout(generation, requestController, ackedPort);
+            turn.armIdleTimeout(ackedPort);
           },
           pauseIdleTimeout: () => {
-            clearIdleTimeout(generation);
+            turn.pauseIdleTimeout();
           }
         }
       );
     } catch (e) {
-      if (generation !== activeGeneration || requestController.signal.aborted) {
+      if (!turn.isCurrent()) {
         return;
       }
       ackedPort.postMessage({
@@ -694,20 +744,12 @@ export function attachOffscreenChatPort(
         error: e instanceof Error && e.message ? e.message : String(e)
       });
     } finally {
-      clearIdleTimeout(generation);
-      clearActiveRequestState(generation);
+      turn.finish();
     }
   });
 
   port.onDisconnect.addListener(() => {
     consumeRuntimeLastError();
-    if (pendingCostGuard) {
-      const resolve = pendingCostGuard.resolve;
-      pendingCostGuard = null;
-      resolve(false);
-    }
-    abortActiveRequest();
-    clearIdleTimeout();
-    clearActiveRequestState();
+    session.abort();
   });
 }

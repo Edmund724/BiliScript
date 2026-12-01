@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
+import { attachOffscreenChatPort } from "../../extension/entry/offscreen-chat-port.js";
+import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
+import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { setupEnvironment } from "../setup.js";
 
 const { chatCompletionMock } = vi.hoisted(() => ({ chatCompletionMock: vi.fn() }));
@@ -17,33 +19,32 @@ function makeBody() {
   }));
 }
 
-let host: MinimalChromeHost;
-
 function installHost() {
   setupEnvironment();
-  host = installMinimalChromeHost({
+  installMinimalChromeHost({
     preserveExisting: true,
-    onConnect: true,
     offscreen: true,
     storage: true,
     replies: {
       "check-provider-origin": { ok: true, granted: true, status: "granted" },
       "resolve-ai-provider": () => ({
         ok: true,
-        provider: { id: "p1", name: "测试平台", baseUrl: "https://api.example.com/v1", model: "m1", enabled: true, requiresKey: false, hasSavedKey: true },
+        provider: {
+          id: "p1",
+          name: "测试平台",
+          baseUrl: "https://api.example.com/v1",
+          model: "m1",
+          enabled: true,
+          requiresKey: false,
+          hasSavedKey: true
+        },
         apiKey: "test-key"
       })
     }
   });
 }
 
-async function importOffscreen() {
-  installHost();
-  return import("../../extension/entry/offscreen.js");
-}
-
 function connectChat() {
-  expect(host.onConnectListeners).toHaveLength(1);
   let onMessageListener: ((message: unknown) => void) | undefined;
   const port = {
     name: "offscreen-chat",
@@ -54,20 +55,23 @@ function connectChat() {
       removeListener: () => {}
     },
     onDisconnect: {
-      addListener: (fn: () => void) => {},
+      addListener: (_fn: () => void) => {},
       removeListener: () => {}
     },
     postMessage: vi.fn(),
     disconnect: vi.fn()
   };
-  host.onConnectListeners.at(-1)!(port as unknown as chrome.runtime.Port);
+  attachOffscreenChatPort(port as unknown as chrome.runtime.Port, {
+    subtitleSlot: createSubtitleBodySlot(),
+    loadLadder: async () => (await import("../../extension/ai/ladder.js")).runLadderChat
+  });
   return {
     port,
     send: (msg: unknown) => onMessageListener!(msg)
   };
 }
 
-async function flushThroughChatCall(session: ReturnType<typeof connectChat>) {
+async function flushThroughChatCall() {
   for (let i = 0; i < 50 && chatCompletionMock.mock.calls.length === 0; i++) {
     await vi.advanceTimersByTimeAsync(1);
   }
@@ -99,7 +103,7 @@ describe("Map-Reduce 编排期间空闲超时暂停（回归）", () => {
       });
     });
 
-    await importOffscreen();
+    installHost();
     const session = connectChat();
     session.send({
       action: "chat",
@@ -116,7 +120,7 @@ describe("Map-Reduce 编排期间空闲超时暂停（回归）", () => {
     expect(session.port.postMessage.mock.calls.some((c) => c[0]?.type === "cost-guard")).toBe(true);
     session.send({ action: "cost-guard-confirm", ok: true });
 
-    await flushThroughChatCall(session);
+    await flushThroughChatCall();
 
     await vi.advanceTimersByTimeAsync(90_000);
     await vi.advanceTimersByTimeAsync(90_000);
