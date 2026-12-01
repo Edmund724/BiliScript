@@ -208,6 +208,12 @@ describe("Agent Bridge 视频服务", () => {
     expect(pinnedRes.commentsStatus).toBe("present");
     expect(pinnedRes.comments).toHaveLength(21);
     expect(pinnedRes.comments[0]).toMatchObject({ uname: "UP主", pinned: true, highSignal: true });
+    expect(pinnedRes.provenance).toEqual({
+      subtitleSource: "none",
+      timestampsReliable: false,
+      tagsStatus: "fetch_failed",
+      commentsStatus: "present"
+    });
 
     const emptyService = createAgentBridgeVideoService({
       transport: vi.fn(async (url: string) => {
@@ -220,6 +226,12 @@ describe("Agent Bridge 视频服务", () => {
     expect(emptyRes.comments).toEqual([]);
     expect(emptyRes.commentsStatus).toBe("empty");
     expect(emptyRes.commentsError).toBeUndefined();
+    expect(emptyRes.provenance).toEqual({
+      subtitleSource: "none",
+      timestampsReliable: false,
+      tagsStatus: "fetch_failed",
+      commentsStatus: "empty"
+    });
 
     const failedService = createAgentBridgeVideoService({
       transport: vi.fn(async (url: string) => {
@@ -232,6 +244,12 @@ describe("Agent Bridge 视频服务", () => {
     expect(failedRes.comments).toEqual([]);
     expect(failedRes.commentsStatus).toBe("fetch_failed");
     expect(failedRes.commentsError).toContain("-352");
+    expect(failedRes.provenance).toEqual({
+      subtitleSource: "none",
+      timestampsReliable: false,
+      tagsStatus: "fetch_failed",
+      commentsStatus: "fetch_failed"
+    });
   });
 
   it("getVideoBundle 单趟合并拉取元信息、分P、章节、过滤后字幕与前 20 条热评（含高赞楼中楼）", async () => {
@@ -304,6 +322,12 @@ describe("Agent Bridge 视频服务", () => {
       subMessages: ["楼中楼-100"]
     });
     expect(result.commentsError).toBeUndefined();
+    expect(result.provenance).toEqual({
+      subtitleSource: "native_cc",
+      timestampsReliable: true,
+      tagsStatus: "present",
+      commentsStatus: "present"
+    });
   });
 
   it("getVideoBundle 复用标签页内容字幕，且热评失败时保留字幕并附带 commentsError", async () => {
@@ -351,5 +375,117 @@ describe("Agent Bridge 视频服务", () => {
     expect(result.comments).toEqual([]);
     expect(result.commentsStatus).toBe("fetch_failed");
     expect(result.commentsError).toContain("-404");
+    expect(result.provenance).toEqual({
+      subtitleSource: "native_cc",
+      timestampsReliable: true,
+      tagsStatus: "fetch_failed",
+      commentsStatus: "fetch_failed"
+    });
+  });
+
+  it("getSubtitles 精确输出 ai_subtitle 与 offscreen_asr 溯源，且 commentsStatus=disabled", async () => {
+    const aiService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+        if (url.includes("x/player/wbi/v2")) {
+          return {
+            code: 0,
+            data: {
+              subtitle: {
+                subtitles: [
+                  {
+                    id_str: "ai-track-1",
+                    lan: "ai-zh",
+                    lan_doc: "中文（自动生成）",
+                    subtitle_url: "//i0.hdslb.com/ai.json"
+                  }
+                ]
+              },
+              view_points: []
+            }
+          };
+        }
+        if (url.includes("i0.hdslb.com/ai.json")) {
+          return { body: [{ from: 1, to: 6, content: "AI 字幕" }] };
+        }
+        throw new Error(`unexpected ${url}`);
+      })
+    });
+    const aiSub = await aiService.getSubtitles({ bvid });
+    expect(aiSub.provenance).toEqual({
+      subtitleSource: "ai_subtitle",
+      timestampsReliable: true,
+      tagsStatus: "empty",
+      commentsStatus: "disabled"
+    });
+
+    const asrService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [{ tag_name: "ASR" }] };
+        if (url.includes("x/player/wbi/v2")) {
+          return { code: 0, data: { subtitle: { subtitles: [] }, view_points: [] } };
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: vi.fn(async () => ({
+        enabled: true,
+        provider: {
+          id: "asr-1",
+          presetId: "custom",
+          type: "openai-transcriptions",
+          name: "ASR",
+          baseUrl: "https://asr.example.com",
+          apiKey: "k",
+          model: "whisper",
+          supportsTimestamps: true,
+          enabled: true
+        },
+        language: "zh"
+      })),
+      transcribe: vi.fn(async () => [{ from: 0, to: 5, content: "离屏转写" }])
+    });
+    const asrSub = await asrService.getSubtitles({ bvid });
+    expect(asrSub.provenance).toEqual({
+      subtitleSource: "offscreen_asr",
+      timestampsReliable: true,
+      tagsStatus: "present",
+      commentsStatus: "disabled"
+    });
+
+    const asrNoTsService = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("x/web-interface/view")) return metaPayload();
+        if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+        if (url.includes("x/player/wbi/v2")) {
+          return { code: 0, data: { subtitle: { subtitles: [] }, view_points: [] } };
+        }
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: vi.fn(async () => ({
+        enabled: true,
+        provider: {
+          id: "asr-2",
+          presetId: "custom",
+          type: "openai-transcriptions",
+          name: "ASR No TS",
+          baseUrl: "https://asr.example.com",
+          apiKey: "k",
+          model: "plain-text-asr",
+          supportsTimestamps: false,
+          enabled: true
+        },
+        language: "zh"
+      })),
+      transcribe: vi.fn(async () => [{ from: 0, to: 5, content: "插值时间戳转写" }])
+    });
+    const asrNoTsSub = await asrNoTsService.getSubtitles({ bvid });
+    expect(asrNoTsSub.provenance).toEqual({
+      subtitleSource: "offscreen_asr",
+      timestampsReliable: false,
+      tagsStatus: "empty",
+      commentsStatus: "disabled"
+    });
   });
 });

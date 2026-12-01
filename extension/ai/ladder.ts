@@ -30,6 +30,7 @@ import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
+import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
 import {
   buildCanonicalYoutubeWatchUrl,
   getSessionAgenticUnsupportedModels,
@@ -462,10 +463,17 @@ export async function runLadderChat(
             initialFramesUsed: 0
           };
       const resolvedContextSite = args.baseContext.site ?? msg.context?.site;
+      const staticProvenance = resolveStaticEvidenceProvenance(
+        Array.isArray(args.baseContext.subtitleBody) && args.baseContext.subtitleBody.length > 0
+          ? args.baseContext
+          : msg.context ?? args.baseContext
+      );
       const { compressedSummaryMarkdown: existingSummary, ...baseWithoutSummary } = args.baseContext;
       const hybridContext: ChatContext = {
         ...baseWithoutSummary,
         ...(resolvedContextSite !== undefined ? { site: resolvedContextSite } : {}),
+        subtitleSource: staticProvenance.subtitleSource,
+        timestampsReliable: staticProvenance.timestampsReliable,
         ...(resolution.staticDirectoryMarkdown ? { staticDirectoryMarkdown: resolution.staticDirectoryMarkdown } : {}),
         hybridRetrievalMarkdown: resolution.hybridRetrievalMarkdown,
         ...(visual.frameContextNote ? { frameContextNote: visual.frameContextNote } : {}),

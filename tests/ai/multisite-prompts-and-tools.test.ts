@@ -270,6 +270,100 @@ describe("默认 AI 系统提示词与对话上下文站点参数化", () => {
       userPrompt: "总结"
     });
     expect(ytIgnoredTags[0].content).not.toContain("投稿标签：");
+    expect(ytIgnoredTags[0].content).toContain(
+      "证据来源：subtitleSource=none | timestampsReliable=false | tagsStatus=unsupported"
+    );
+    expect(ytIgnoredTags[0].content).not.toContain("commentsStatus");
+  });
+
+  it("buildMessages 静态证据来源摘要覆盖全部字幕来源/标签状态，并在多轮及评论状态变化下保持 system 字节稳定", () => {
+    const baseContext = {
+      site: "bilibili" as const,
+      title: "KV 缓存锁验证",
+      author: "技术 UP",
+      uploadDate: "2026-05-01",
+      tags: ["Rust"],
+      tagsStatus: "present" as const,
+      selectedSubtitleId: "ai-track",
+      subtitleOptions: [
+        {
+          id: "ai-track",
+          lan: "ai-zh",
+          lanDoc: "中文（自动生成）",
+          subtitleUrl: "https://s/ai.json",
+          origin: "bilibili" as const
+        }
+      ],
+      subtitleBody: [
+        { from: 0, to: 5, content: "第一句" },
+        { from: 5, to: 12, content: "第二句" }
+      ]
+    };
+    const turn1 = buildMessages({
+      context: { ...baseContext, hotComments: [], hotCommentsStatus: "empty" },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "先总结"
+    });
+    const turn2 = buildMessages({
+      context: {
+        ...baseContext,
+        hotComments: [{ uname: "观众", like: 99, message: "动态拉取到的热评" }],
+        hotCommentsStatus: "present"
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      history: [
+        { role: "user", content: "先总结" },
+        { role: "assistant", content: "总结完成" }
+      ],
+      userPrompt: "评论区怎么看？"
+    });
+    expect(turn1[0].content).toContain(
+      "证据来源：subtitleSource=ai_subtitle | timestampsReliable=true | tagsStatus=present"
+    );
+    expect(turn1[0].content).not.toContain("commentsStatus");
+    expect(turn2[0].content).toBe(turn1[0].content);
+
+    const asrNoTs = buildMessages({
+      context: {
+        site: "bilibili",
+        title: "ASR 无时间戳",
+        tagsStatus: "fetch_failed",
+        selectedSubtitleId: "asr",
+        subtitleLang: "自配平台转写（中文）",
+        includeTimestampInBody: false,
+        subtitleBody: [{ from: 0, to: 4, content: "语音转写" }]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(asrNoTs[0].content).toContain(
+      "证据来源：subtitleSource=offscreen_asr | timestampsReliable=false | tagsStatus=fetch_failed"
+    );
+
+    const ytCc = buildMessages({
+      context: {
+        site: "youtube",
+        title: "YT Manual CC",
+        selectedSubtitleId: "yt-cc-en",
+        subtitleOptions: [
+          {
+            id: "yt-cc-en",
+            lan: "en",
+            lanDoc: "English",
+            subtitleUrl: "https://www.youtube.com/api/timedtext?v=abc",
+            source: "youtube-cc",
+            origin: "youtube",
+            site: "youtube"
+          }
+        ],
+        subtitleBody: [{ from: 1, to: 5, content: "Hello" }]
+      },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "总结"
+    });
+    expect(ytCc[0].content).toContain(
+      "证据来源：subtitleSource=native_cc | timestampsReliable=true | tagsStatus=unsupported"
+    );
   });
 });
 

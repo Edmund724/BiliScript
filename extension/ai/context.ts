@@ -11,6 +11,10 @@ import {
 } from "../core/default-prompts.js";
 import { formatClock } from "../shared/clock-text.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  formatStaticEvidenceProvenanceLine,
+  resolveStaticEvidenceProvenance
+} from "../shared/provenance.js";
 import { normalizeVideoTags } from "../shared/video-dto.js";
 import {
   buildCanonicalYoutubeWatchUrl,
@@ -317,10 +321,12 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
       : null;
 
   const videoTags = site === "youtube" ? [] : normalizeVideoTags(ctx.tags);
+  const staticProvenance = resolveStaticEvidenceProvenance(ctx);
   sections.push(
     `当前用户正在看一个视频，标题：「${ctx.title || "未知"}」`,
     `作者：${ctx.author || "未知"} | 上传日期：${ctx.uploadDate || "未知"}`,
-    ...(videoTags.length > 0 ? [`投稿标签：${videoTags.join("、")}`] : [])
+    ...(videoTags.length > 0 ? [`投稿标签：${videoTags.join("、")}`] : []),
+    formatStaticEvidenceProvenanceLine(staticProvenance)
   );
 
   const staticDirectory = String(ctx.staticDirectoryMarkdown || "").trim();

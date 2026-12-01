@@ -15,6 +15,7 @@ import {
 import {
   extractFramePayload,
   formatBridgeCommentsPayload,
+  formatBridgeProvenancePayload,
   formatMcpSubtitlePayload
 } from "../../../agent-bridge/formatting.mjs";
 import {
@@ -266,7 +267,9 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         Object.keys(options).length > 0 ? options : undefined,
         exec?.signal
       );
-      return formatBridgeCommentsPayload(formatMcpSubtitlePayload(result, options));
+      return formatBridgeCommentsPayload(
+        formatMcpSubtitlePayload(formatBridgeProvenancePayload(result, { command: "fetch" }), options)
+      );
     })
   });
 
@@ -280,7 +283,10 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         Object.keys(options).length > 0 ? options : undefined,
         exec?.signal
       );
-      return formatMcpSubtitlePayload(result, options);
+      return formatMcpSubtitlePayload(
+        formatBridgeProvenancePayload(result, { command: "subtitles" }),
+        options
+      );
     })
   });
 
@@ -294,7 +300,9 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         Object.keys(options).length > 0 ? options : undefined,
         exec?.signal
       );
-      return formatBridgeCommentsPayload(result);
+      return formatBridgeCommentsPayload(
+        formatBridgeProvenancePayload(result, { command: "comments" })
+      );
     })
   });
 

@@ -1,5 +1,6 @@
 import { formatSegmentHeading } from "./subtitle-prompt.js";
 import { segmentCacheProxy } from "./segment-cache-proxy.js";
+import { resolveStaticEvidenceProvenance } from "../shared/provenance.js";
 import type { AiContext, BudgetPlan, BudgetPlanSegment } from "./types.js";
 
 export const RECENT_TURNS_DEFAULT = 6;
@@ -137,6 +138,13 @@ export async function resolveFollowupContext({
     return null;
   }
 
+  const staticProvenance = resolveStaticEvidenceProvenance(context);
   const compressedSummaryMarkdown = buildCompressedSummary({ segmentSummaries, note });
-  return { ...context, compressedSummaryMarkdown, subtitleBody: [] };
+  return {
+    ...context,
+    subtitleSource: staticProvenance.subtitleSource,
+    timestampsReliable: staticProvenance.timestampsReliable,
+    compressedSummaryMarkdown,
+    subtitleBody: []
+  };
 }

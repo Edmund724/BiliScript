@@ -29,10 +29,12 @@ import {
   applySubtitleSpillover,
   expandFrameTargets,
   formatBridgeCommentsPayload,
+  formatBridgeProvenancePayload,
   formatMcpFrameContent,
   formatMcpSubtitlePayload,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
+  normalizeBridgeProvenance,
   parseTimestampSeconds,
   writeFrameFiles
 } from "./formatting.mjs";
@@ -70,7 +72,9 @@ export {
   parseTimestampSeconds,
   expandFrameTargets,
   formatBridgeCommentsPayload,
+  formatBridgeProvenancePayload,
   formatUntrustedCommunityContext,
+  normalizeBridgeProvenance,
   formatMcpSubtitlePayload,
   formatMcpFrameContent,
   MCP_TOOLS,
@@ -497,9 +501,12 @@ async function main() {
     } else {
       const result = await runCommand(parsed.command, parsed.options, runOpts);
       output = result;
+      if (parsed.command === "fetch" || parsed.command === "subtitles" || parsed.command === "comments") {
+        output = formatBridgeProvenancePayload(output, { command: parsed.command });
+      }
       if (parsed.command === "subtitles" || parsed.command === "fetch") {
         try {
-          output = applySubtitleSpillover(result, parsed.out);
+          output = applySubtitleSpillover(output, parsed.out);
         } catch (error) {
           error.remote = true;
           throw error;

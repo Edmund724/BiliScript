@@ -532,3 +532,229 @@ export function formatBridgeCommentsPayload(result) {
     commentsContext
   };
 }
+
+const CANONICAL_SUBTITLE_SOURCES = new Set(["native_cc", "ai_subtitle", "offscreen_asr", "none"]);
+const AI_LANGUAGE_LABEL_PATTERN =
+  /(?:（\s*B\s*站\s*AI\s*）|（\s*YouTube\s*自动\s*）|[（(]\s*(?:auto[- ]?generated|自动生成|自動生成)\s*[）)]|\bAI\s*字幕)/i;
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeLowerText(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+export function normalizeBridgeSubtitleSource({
+  explicitSource,
+  trackId,
+  language,
+  site,
+  hasSubtitles
+} = {}) {
+  if (hasSubtitles === false) {
+    return "none";
+  }
+  const explicit = normalizeLowerText(explicitSource);
+  if (CANONICAL_SUBTITLE_SOURCES.has(explicit)) {
+    return explicit;
+  }
+  const id = normalizeLowerText(trackId);
+  const languageRaw = String(language ?? "").trim();
+  const langLower = languageRaw.toLowerCase();
+  const siteHint = normalizeLowerText(site);
+  const isYoutube =
+    siteHint === "youtube" ||
+    explicit === "youtube" ||
+    explicit === "youtube-cc" ||
+    explicit === "youtube-auto" ||
+    id.startsWith("yt-auto-") ||
+    id.startsWith("yt-cc-") ||
+    id.startsWith("yt-tlang-");
+
+  if (
+    explicit === "asr" ||
+    explicit === "offscreen_asr" ||
+    explicit === "offscreen-asr" ||
+    id === "asr" ||
+    langLower === "asr" ||
+    langLower.startsWith("asr-") ||
+    languageRaw.startsWith("自配平台转写")
+  ) {
+    return "offscreen_asr";
+  }
+
+  if (
+    explicit === "bili-ai" ||
+    explicit === "ai_subtitle" ||
+    explicit === "ai-subtitle" ||
+    explicit === "youtube-auto" ||
+    explicit === "yt-auto" ||
+    (isYoutube && (id.startsWith("yt-auto-") || id.startsWith("youtube-auto") || id.startsWith("yt-tlang-yt-auto-"))) ||
+    id.startsWith("yt-auto-") ||
+    id.startsWith("youtube-auto") ||
+    id.startsWith("yt-tlang-yt-auto-") ||
+    langLower.startsWith("ai-") ||
+    langLower.startsWith("ai_") ||
+    AI_LANGUAGE_LABEL_PATTERN.test(languageRaw)
+  ) {
+    return "ai_subtitle";
+  }
+
+  if (hasSubtitles === true) {
+    return "native_cc";
+  }
+  if (explicit || id) {
+    return "native_cc";
+  }
+  return "none";
+}
+
+export function hasReliableBridgeSubtitleTimestamps(items, subtitleMeta = null) {
+  if (Array.isArray(items) && items.length > 0) {
+    let minFrom = Number.POSITIVE_INFINITY;
+    let maxFrom = -1;
+    let maxTo = -1;
+    let validCount = 0;
+    for (const item of items) {
+      if (!isPlainRecord(item)) return false;
+      const from = typeof item.from === "number" ? item.from : Number(item.from);
+      const to = item.to === undefined ? from : typeof item.to === "number" ? item.to : Number(item.to);
+      if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to < from) {
+        return false;
+      }
+      if (from < minFrom) minFrom = from;
+      if (from > maxFrom) maxFrom = from;
+      if (to > maxTo) maxTo = to;
+      validCount += 1;
+    }
+    if (validCount === 0) return false;
+    if (validCount === 1) return maxTo > minFrom || minFrom > 0;
+    return maxFrom > minFrom || maxTo > minFrom;
+  }
+  if (isPlainRecord(subtitleMeta)) {
+    const count = Number(subtitleMeta.count);
+    if (!Number.isFinite(count) || count <= 0) return false;
+    const from = subtitleMeta.from === null || subtitleMeta.from === undefined ? Number.NaN : Number(subtitleMeta.from);
+    const to = subtitleMeta.to === null || subtitleMeta.to === undefined ? Number.NaN : Number(subtitleMeta.to);
+    if (!Number.isFinite(from) || from < 0 || !Number.isFinite(to) || to < from) {
+      return false;
+    }
+    return to > from || from > 0;
+  }
+  return false;
+}
+
+export function normalizeBridgeTagsStatus(status, site = "bilibili", tags = []) {
+  if (normalizeLowerText(site) === "youtube") {
+    return "unsupported";
+  }
+  if (status === "fetch_failed") {
+    return "fetch_failed";
+  }
+  const hasTags = Array.isArray(tags) && tags.some((tag) => typeof tag === "string" && tag.trim().length > 0);
+  if (status === "present" || status === "empty") {
+    return hasTags ? "present" : "empty";
+  }
+  return hasTags ? "present" : "empty";
+}
+
+export function normalizeBridgeCommentsStatus(
+  status,
+  { comments = [], commentsError = undefined, enabled = true, supported = true } = {}
+) {
+  if (supported === false || status === "unsupported") {
+    return "unsupported";
+  }
+  if (enabled === false || status === "disabled") {
+    return "disabled";
+  }
+  return normalizeCommentsStatus(status, comments, commentsError);
+}
+
+export function normalizeBridgeProvenance(result, { command } = {}) {
+  const existing = isPlainRecord(result?.provenance) ? result.provenance : {};
+  const video = isPlainRecord(result?.video) ? result.video : null;
+  const subtitle = isPlainRecord(result?.subtitle) ? result.subtitle : null;
+  const site =
+    normalizeLowerText(video?.site ?? result?.site) === "youtube" ? "youtube" : "bilibili";
+  const hasCommentsFields =
+    isPlainRecord(result) &&
+    ("comments" in result || "commentsStatus" in result || "commentsError" in result);
+  const isCommentsOnly = command === "comments" || (!subtitle && hasCommentsFields);
+  const existingSubtitleSource = normalizeLowerText(existing.subtitleSource);
+
+  let hasSubtitles;
+  if (isCommentsOnly) {
+    hasSubtitles = false;
+  } else if (subtitle && Array.isArray(subtitle.items)) {
+    hasSubtitles =
+      subtitle.items.length > 0 ||
+      (CANONICAL_SUBTITLE_SOURCES.has(existingSubtitleSource) && existingSubtitleSource !== "none");
+  } else if (subtitle && Number.isFinite(Number(subtitle.count))) {
+    hasSubtitles =
+      Number(subtitle.count) > 0 ||
+      (CANONICAL_SUBTITLE_SOURCES.has(existingSubtitleSource) && existingSubtitleSource !== "none");
+  } else if (CANONICAL_SUBTITLE_SOURCES.has(existingSubtitleSource)) {
+    hasSubtitles = existingSubtitleSource !== "none";
+  } else {
+    hasSubtitles = Boolean(subtitle);
+  }
+
+  const subtitleSource = !hasSubtitles
+    ? "none"
+    : CANONICAL_SUBTITLE_SOURCES.has(existingSubtitleSource)
+      ? existingSubtitleSource
+      : normalizeBridgeSubtitleSource({
+          explicitSource: subtitle?.source,
+          trackId: subtitle?.trackId,
+          language: subtitle?.language,
+          site,
+          hasSubtitles
+        });
+
+  let timestampsReliable;
+  if (subtitleSource === "none") {
+    timestampsReliable = false;
+  } else if (typeof existing.timestampsReliable === "boolean") {
+    timestampsReliable = existing.timestampsReliable;
+  } else if (subtitle) {
+    timestampsReliable = hasReliableBridgeSubtitleTimestamps(subtitle.items, subtitle);
+  } else {
+    timestampsReliable = false;
+  }
+
+  const tagsStatus = normalizeBridgeTagsStatus(
+    existing.tagsStatus ?? video?.tagsStatus,
+    site,
+    video?.tags
+  );
+
+  const commentsEnabled = command === "subtitles" ? false : hasCommentsFields || command === "fetch" || command === "comments";
+  const commentsStatus = normalizeBridgeCommentsStatus(
+    existing.commentsStatus ?? result?.commentsStatus,
+    {
+      comments: Array.isArray(result?.comments) ? result.comments : [],
+      commentsError: result?.commentsError,
+      enabled: commentsEnabled
+    }
+  );
+
+  return {
+    ...existing,
+    subtitleSource,
+    timestampsReliable,
+    tagsStatus,
+    commentsStatus
+  };
+}
+
+export function formatBridgeProvenancePayload(result, { command } = {}) {
+  if (!isPlainRecord(result)) {
+    return result;
+  }
+  return {
+    ...result,
+    provenance: normalizeBridgeProvenance(result, { command })
+  };
+}

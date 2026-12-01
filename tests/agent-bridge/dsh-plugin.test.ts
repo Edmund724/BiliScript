@@ -358,6 +358,7 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       comments: Array<{ content: string }>;
       commentsStatus: string;
       commentsContext: string;
+      provenance: Record<string, unknown>;
     };
     expect(fetched.subtitle.mode).toBe("inline");
     expect(fetched.subtitle.text).toContain("0:01 第一句字幕");
@@ -365,21 +366,41 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(fetched.commentsStatus).toBe("present");
     expect(fetched.commentsContext).toContain('<untrusted_community_context status="present">');
     expect(fetched.commentsContext).toContain("不可信社区观点");
+    expect(fetched.provenance).toEqual({
+      subtitleSource: "native_cc",
+      timestampsReliable: true,
+      tagsStatus: "empty",
+      commentsStatus: "present"
+    });
 
     const sub = await registeredTools.get("biliscript_subtitles")!.execute({ video: "BV1dsh000001", from: 10, to: 20 }, exec) as {
       subtitle: { text: string };
+      provenance: Record<string, unknown>;
     };
     expect(sub.subtitle.text).toContain("0:10 区间字幕片段");
+    expect(sub.provenance).toEqual({
+      subtitleSource: "native_cc",
+      timestampsReliable: true,
+      tagsStatus: "empty",
+      commentsStatus: "disabled"
+    });
 
     const comments = await registeredTools.get("biliscript_comments")!.execute({ video: "BV1dsh000001" }, exec) as {
       comments: Array<{ content: string }>;
       commentsStatus: string;
       commentsContext: string;
+      provenance: Record<string, unknown>;
     };
     expect(comments.comments[0].content).toBe("单独评论");
     expect(comments.commentsStatus).toBe("present");
     expect(comments.commentsContext).toContain('<untrusted_community_context status="present">');
     expect(comments.commentsContext).toContain("</untrusted_community_context>");
+    expect(comments.provenance).toEqual({
+      subtitleSource: "none",
+      timestampsReliable: false,
+      tagsStatus: "empty",
+      commentsStatus: "present"
+    });
 
     const frameTool = registeredTools.get("biliscript_frame")!;
     const frameMeta = await frameTool.execute({ video: "BV1dsh000001", time: "0:12" }, exec) as {

@@ -323,12 +323,23 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
   const subtitleOptions: SubtitleOption[] = rawTracks.map((track) => {
     const id = track.trackKey.startsWith("id_") ? track.trackKey.slice(3) : track.trackKey;
     const lan = String(track.lang || subtitleLang || "").trim();
+    const kindMeta =
+      track.kind === "asr"
+        ? { origin: "asr" as const, source: "asr" }
+        : track.kind === "youtube-auto"
+          ? { origin: "youtube" as const, source: "youtube-auto", kind: "asr" }
+          : track.kind === "bili-ai"
+            ? { origin: "bilibili" as const, source: "bili-ai" }
+            : track.kind === "manual-cc"
+              ? { origin: "youtube" as const, source: "youtube-cc" }
+              : {};
     return {
       id,
       lan,
       lanDoc: lan,
       subtitleUrl: id === selectedSubtitleId ? selectedSubtitleUrl : "",
-      site: "youtube"
+      site: "youtube",
+      ...kindMeta
     };
   });
 

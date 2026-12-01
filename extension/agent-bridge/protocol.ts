@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
+import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
 import type { SiteId } from "../shared/site.js";
 import type { HotCommentsStatus, VideoTagsStatus } from "../shared/video-dto.js";
 export {
@@ -142,6 +143,7 @@ export interface AgentBridgeSubtitlesResult {
   pages: AgentBridgePage[];
   chapters: AgentBridgeChapter[];
   subtitle: AgentBridgeSubtitle;
+  provenance: EvidenceProvenance;
 }
 
 export interface AgentBridgeComment {
@@ -158,6 +160,7 @@ export interface AgentBridgeCommentsResult {
   comments: AgentBridgeComment[];
   commentsStatus: HotCommentsStatus;
   commentsError?: string;
+  provenance: EvidenceProvenance;
 }
 
 export interface AgentBridgeFetchResult {
@@ -168,6 +171,7 @@ export interface AgentBridgeFetchResult {
   comments: AgentBridgeComment[];
   commentsStatus: HotCommentsStatus;
   commentsError?: string;
+  provenance: EvidenceProvenance;
 }
 
 export interface AgentBridgeContentSubtitlesResult {
@@ -178,6 +182,7 @@ export interface AgentBridgeContentSubtitlesResult {
   video?: AgentBridgeVideo;
   chapters: AgentBridgeChapter[];
   subtitle: AgentBridgeSubtitle;
+  subtitleSource?: EvidenceSubtitleSource;
 }
 
 export interface AgentBridgeContentCommentsResult {

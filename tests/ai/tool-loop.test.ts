@@ -1332,6 +1332,7 @@ describe("热门评论工具", () => {
     expect(commentToolMsg.content).toContain("不可信社区观点");
     expect(commentToolMsg.content).toContain(JSON.stringify([{ uname: "观众甲", like: 99, message: "评论正文" }]));
     expect(commentToolMsg.content).toContain("</untrusted_community_context>");
+    expect(commentToolMsg.content).toContain("commentsStatus=present");
     expect(commentToolMsg.content).not.toContain("不进工具结果");
     expect(capture.calls[2].messages).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -1375,6 +1376,7 @@ describe("热门评论工具", () => {
     const emptyCommentMsg = capture.calls[1].messages.find((m) => m.role === "tool" && m.tool_call_id === "comment_1")!;
     expect(emptyCommentMsg.content).toContain('<untrusted_community_context status="empty">');
     expect(emptyCommentMsg.content).toContain("当前视频暂无热门评论。");
+    expect(emptyCommentMsg.content).toContain("commentsStatus=empty");
     expect(capture.notices).toEqual([]);
   });
 
@@ -1449,6 +1451,7 @@ describe("热门评论工具", () => {
     const failedMsg = capture.calls[1].messages.find((m) => m.role === "tool" && m.tool_call_id === "comment_1")!;
     expect(failedMsg.content).toContain('<untrusted_community_context status="fetch_failed">');
     expect(failedMsg.content).toContain("B 站风控校验失败（-352）");
+    expect(failedMsg.content).toContain("commentsStatus=fetch_failed");
     expect(capture.notices).toContain("获取热门评论失败：B 站风控校验失败（-352）");
   });
 });

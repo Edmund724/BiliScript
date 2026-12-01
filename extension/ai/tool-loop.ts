@@ -22,6 +22,7 @@ import {
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
 } from "../shared/community-context.js";
+import { formatCommentsToolProvenanceLine } from "../shared/provenance.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
@@ -360,15 +361,16 @@ function selectHotCommentsForTool(comments: readonly ToolLoopHotComment[]): Tool
 
 export function serializeHotComments(input: FetchHotCommentsResultInput): string {
   const outcome = normalizeToolLoopHotCommentsOutcome(input);
+  const provenanceLine = formatCommentsToolProvenanceLine(outcome.status);
   if (outcome.status === "fetch_failed") {
     const reason = outcome.error || "未知错误";
-    return wrapUntrustedCommunityContext(
+    return `${wrapUntrustedCommunityContext(
       "fetch_failed",
       escapeCommunityContextText(`获取热门评论失败：${reason}`)
-    );
+    )}\n${provenanceLine}`;
   }
   if (outcome.status === "empty" || outcome.comments.length === 0) {
-    return wrapUntrustedCommunityContext("empty", "当前视频暂无热门评论。");
+    return `${wrapUntrustedCommunityContext("empty", "当前视频暂无热门评论。")}\n${provenanceLine}`;
   }
   const capped = selectHotCommentsForTool(outcome.comments).map((comment) => ({
     uname: String(comment.uname || "匿名"),
@@ -377,16 +379,15 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
     ...(comment.pinned === true ? { pinned: true } : {}),
     ...(comment.highSignal === true ? { highSignal: true } : {})
   }));
-  let wrapped = wrapUntrustedCommunityContext(
-    "present",
-    escapeCommunityContextJson(JSON.stringify(capped))
-  );
-  while (wrapped.length > HOT_COMMENTS_CONTENT_MAX_CHARS && capped.length > 1) {
-    capped.pop();
-    wrapped = wrapUntrustedCommunityContext(
+  const buildWrapped = () =>
+    `${wrapUntrustedCommunityContext(
       "present",
       escapeCommunityContextJson(JSON.stringify(capped))
-    );
+    )}\n${provenanceLine}`;
+  let wrapped = buildWrapped();
+  while (wrapped.length > HOT_COMMENTS_CONTENT_MAX_CHARS && capped.length > 1) {
+    capped.pop();
+    wrapped = buildWrapped();
   }
   return wrapped;
 }
@@ -756,7 +757,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       if (call.function.name === FETCH_HOT_COMMENTS_TOOL_NAME) {
         let toolContent: string;
         if (!fetchHotComments) {
-          toolContent = "当前对话没有可获取的视频评论。";
+          toolContent = `当前对话没有可获取的视频评论。\n${formatCommentsToolProvenanceLine("disabled")}`;
         } else if (hotCommentsUsed) {
           toolContent = "本轮已获取过视频热门评论，请基于已有评论内容作答。";
         } else {

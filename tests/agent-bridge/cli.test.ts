@@ -13,6 +13,7 @@ import {
   ensureAgentToken,
   expandFrameTargets,
   formatBridgeCommentsPayload,
+  formatBridgeProvenancePayload,
   formatSubtitleClock
 } from "../../skills/biliscript/scripts/biliscript.mjs";
 import { formatClock } from "../../extension/shared/clock-text.js";
@@ -832,5 +833,87 @@ describe("桌面 Agent CLI 端到端", () => {
     expect(String(failed.commentsContext)).toContain('<untrusted_community_context status="fetch_failed">');
     expect(String(failed.commentsContext)).toContain("获取热门评论失败：B 站风控（-352）");
     expect(String(failed.commentsContext).match(/<\/untrusted_community_context>/g)).toHaveLength(1);
+  });
+
+  it("formatBridgeProvenancePayload 覆盖 fetch/subtitles/comments 与跨站点状态归一化并保留扩展字段", () => {
+    const biliFetch = formatBridgeProvenancePayload(
+      {
+        video: { site: "bilibili", bvid: "BV1prov000001", tags: ["Rust"], tagsStatus: "present" },
+        subtitle: {
+          source: "bilibili",
+          trackId: "ai-1",
+          language: "中文（自动生成）",
+          items: [
+            { from: 0, to: 3, content: "第一句" },
+            { from: 3, to: 8, content: "第二句" }
+          ]
+        },
+        comments: [{ uname: "观众", like: 10, message: "好" }],
+        commentsStatus: "present"
+      },
+      { command: "fetch" }
+    );
+    expect(biliFetch.provenance).toEqual({
+      subtitleSource: "ai_subtitle",
+      timestampsReliable: true,
+      tagsStatus: "present",
+      commentsStatus: "present"
+    });
+
+    const ytSubtitles = formatBridgeProvenancePayload(
+      {
+        video: { site: "youtube", bvid: "dQw4w9WgXcQ", tags: ["Ignored"] },
+        subtitle: {
+          source: "youtube-cc",
+          trackId: "yt-cc-en",
+          language: "English",
+          items: [{ from: 0, to: 0, content: "no timestamps" }]
+        }
+      },
+      { command: "subtitles" }
+    );
+    expect(ytSubtitles.provenance).toEqual({
+      subtitleSource: "native_cc",
+      timestampsReliable: false,
+      tagsStatus: "unsupported",
+      commentsStatus: "disabled"
+    });
+
+    const ytComments = formatBridgeProvenancePayload(
+      {
+        video: { site: "youtube", bvid: "dQw4w9WgXcQ" },
+        comments: [],
+        commentsStatus: "empty"
+      },
+      { command: "comments" }
+    );
+    expect(ytComments.provenance).toEqual({
+      subtitleSource: "none",
+      timestampsReliable: false,
+      tagsStatus: "unsupported",
+      commentsStatus: "empty"
+    });
+
+    const extensible = formatBridgeProvenancePayload(
+      {
+        video: { site: "bilibili", bvid: "BV1prov000002", tags: [], tagsStatus: "empty" },
+        subtitle: { source: "asr", trackId: "asr", language: "自配平台转写", items: [{ from: 1, to: 4, content: "hi" }] },
+        provenance: {
+          subtitleSource: "offscreen_asr",
+          timestampsReliable: true,
+          tagsStatus: "empty",
+          commentsStatus: "disabled",
+          frameSource: "offscreen"
+        }
+      },
+      { command: "subtitles" }
+    );
+    expect(extensible.provenance).toEqual({
+      subtitleSource: "offscreen_asr",
+      timestampsReliable: true,
+      tagsStatus: "empty",
+      commentsStatus: "disabled",
+      frameSource: "offscreen"
+    });
   });
 });

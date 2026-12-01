@@ -4,6 +4,9 @@ import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 describe("agent-bridge content-subtitles 轮询边界", () => {
   beforeEach(() => {
+    (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
+      url: NORMAL_PAGE_URL
+    });
     resetModuleState();
     setLocationUrl(NORMAL_PAGE_URL);
     vi.useFakeTimers();
@@ -97,7 +100,8 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
         trackId: "track-yt-auto",
         language: "英语（YouTube 自动）",
         items: [{ from: 2, to: 6, content: "Hello world" }]
-      }
+      },
+      subtitleSource: "ai_subtitle"
     });
 
     const commentResult = await getAgentBridgeComments();
@@ -106,6 +110,38 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
       video: { site: "youtube", bvid: ytId, cid: "yt", title: "YT Video" },
       comments: [{ uname: "alice", like: 12, message: "nice" }],
       commentsStatus: "present"
+    });
+  });
+
+  it("B 站页内按当前轨道区分 native_cc / ai_subtitle / offscreen_asr", async () => {
+    const { clipState } = await import("../../extension/core/state.js");
+    const { getAgentBridgeSubtitles } = await import("../../extension/agent-bridge/content-subtitles.js");
+
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1test000000");
+    clipState.setCid("101");
+    clipState.setPageIndex(1);
+    clipState.setSubtitleFetchState("ready");
+    clipState.setSubtitleBody([{ from: 0, to: 5, content: "第一句" }]);
+
+    clipState.setSubtitles([
+      { id: "t-cc", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "https://s/cc.json", origin: "bilibili" },
+      { id: "t-ai", lan: "ai-zh", lanDoc: "中文（自动生成）", subtitleUrl: "https://s/ai.json", origin: "bilibili" }
+    ]);
+
+    clipState.setSelectedSubtitleId("t-cc");
+    clipState.setSelectedSubtitleLang("中文");
+    await expect(getAgentBridgeSubtitles()).resolves.toMatchObject({ subtitleSource: "native_cc" });
+
+    clipState.setSelectedSubtitleId("t-ai");
+    clipState.setSelectedSubtitleLang("中文（自动生成）");
+    await expect(getAgentBridgeSubtitles()).resolves.toMatchObject({ subtitleSource: "ai_subtitle" });
+
+    clipState.setSelectedSubtitleId("asr");
+    clipState.setSelectedSubtitleLang("自配平台转写");
+    await expect(getAgentBridgeSubtitles()).resolves.toMatchObject({
+      subtitle: { source: "asr", trackId: "asr" },
+      subtitleSource: "offscreen_asr"
     });
   });
 });

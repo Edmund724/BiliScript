@@ -8,6 +8,7 @@ import {
   type Cid
 } from "../shared/brand.js";
 import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
+import { createEvidenceProvenance } from "../shared/provenance.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
@@ -711,17 +712,38 @@ export function createAgentBridgeCommandRouter(
           comments,
           result.commentsError
         );
+        const provenance = createEvidenceProvenance({
+          site: "youtube",
+          hasSubtitles: false,
+          tags: [],
+          tagsStatus: "unsupported",
+          commentsStatus,
+          comments,
+          commentsError: result.commentsError
+        });
         return {
           video: result.video,
           comments,
           commentsStatus,
-          ...(result.commentsError ? { commentsError: result.commentsError } : {})
+          ...(result.commentsError ? { commentsError: result.commentsError } : {}),
+          provenance
         };
       }
       case "subtitles": {
         validateSubtitleRange(target.from, target.to);
         const content = await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
         if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        const provenance = createEvidenceProvenance({
+          site: "youtube",
+          subtitleSource: content.subtitleSource ?? content.subtitle.source,
+          trackId: content.subtitle.trackId,
+          language: content.subtitle.language,
+          hasSubtitles: content.subtitle.items.length > 0,
+          items: content.subtitle.items,
+          tags: [],
+          tagsStatus: "unsupported",
+          commentsEnabled: false
+        });
         return {
           video: resolveYoutubeVideo(target.ref, content),
           pages: [],
@@ -729,7 +751,8 @@ export function createAgentBridgeCommandRouter(
           subtitle: {
             ...content.subtitle,
             items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
-          }
+          },
+          provenance
         };
       }
       case "fetch": {
@@ -765,6 +788,19 @@ export function createAgentBridgeCommandRouter(
           )
         ]);
         if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        const provenance = createEvidenceProvenance({
+          site: "youtube",
+          subtitleSource: content.subtitleSource ?? content.subtitle.source,
+          trackId: content.subtitle.trackId,
+          language: content.subtitle.language,
+          hasSubtitles: content.subtitle.items.length > 0,
+          items: content.subtitle.items,
+          tags: [],
+          tagsStatus: "unsupported",
+          commentsStatus: commentsOutcome.commentsStatus,
+          comments: commentsOutcome.comments,
+          commentsError: commentsOutcome.commentsError
+        });
         return {
           video: resolveYoutubeVideo(target.ref, content),
           pages: [],
@@ -775,7 +811,8 @@ export function createAgentBridgeCommandRouter(
           },
           comments: commentsOutcome.comments,
           commentsStatus: commentsOutcome.commentsStatus,
-          ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {})
+          ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {}),
+          provenance
         };
       }
       default: {

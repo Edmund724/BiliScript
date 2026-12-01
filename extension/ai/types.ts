@@ -5,10 +5,14 @@ import type { SiteId } from "../shared/site.js";
 import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
 import type {
   ChapterItem,
+  EvidenceCommentsStatus,
+  EvidenceProvenance,
+  EvidenceSubtitleSource,
   HotComment,
   HotCommentsResult,
   HotCommentsStatus,
   NoSubtitleReason,
+  StaticEvidenceProvenance,
   SubtitleBodyItem,
   SubtitleFetchState,
   SubtitleOption,
@@ -18,10 +22,14 @@ import type {
 
 export type {
   ChapterItem,
+  EvidenceCommentsStatus,
+  EvidenceProvenance,
+  EvidenceSubtitleSource,
   HotComment,
   HotCommentsResult,
   HotCommentsStatus,
   NoSubtitleReason,
+  StaticEvidenceProvenance,
   SubtitleBodyItem,
   SubtitleFetchState,
   SubtitleOption,
@@ -151,6 +159,8 @@ export interface AiContext {
   pageTitle?: string;
   subtitleFetchState?: SubtitleFetchState;
   noSubtitleReason?: NoSubtitleReason;
+  subtitleSource?: EvidenceSubtitleSource;
+  timestampsReliable?: boolean;
   subtitleLang?: string;
   selectedSubtitleLang?: string;
   selectedSubtitleId?: string;

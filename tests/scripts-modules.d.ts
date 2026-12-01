@@ -104,6 +104,23 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   export function formatBridgeCommentsPayload(
     result: Record<string, unknown>
   ): Record<string, unknown>;
+
+  export interface BridgeEvidenceProvenance {
+    subtitleSource: "native_cc" | "ai_subtitle" | "offscreen_asr" | "none";
+    timestampsReliable: boolean;
+    tagsStatus: "present" | "empty" | "fetch_failed" | "unsupported";
+    commentsStatus: "present" | "empty" | "fetch_failed" | "disabled" | "unsupported";
+  }
+
+  export function normalizeBridgeProvenance(
+    result: Record<string, unknown>,
+    options?: { command?: string }
+  ): BridgeEvidenceProvenance;
+
+  export function formatBridgeProvenancePayload(
+    result: Record<string, unknown>,
+    options?: { command?: string }
+  ): Record<string, unknown>;
 }
 
 declare module "*/scripts/models-dev-upstream-providers.mjs" {

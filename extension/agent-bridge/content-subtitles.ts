@@ -7,6 +7,10 @@ import {
   type SiteId
 } from "../shared/site.js";
 import {
+  findSelectedSubtitleTrack,
+  resolveEvidenceSubtitleSource
+} from "../shared/provenance.js";
+import {
   normalizeHotCommentsStatus,
   normalizeVideoTags,
   normalizeVideoTagsStatus,
@@ -213,6 +217,18 @@ function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
       return _exhaustive;
     }
   }
+  const selectedTrack = findSelectedSubtitleTrack(state.clip.subtitles, {
+    id: state.clip.selectedSubtitleId,
+    url: state.clip.selectedSubtitleUrl
+  });
+  const subtitleSource = resolveEvidenceSubtitleSource({
+    track: selectedTrack,
+    trackId: state.clip.selectedSubtitleId,
+    trackUrl: state.clip.selectedSubtitleUrl,
+    language: state.clip.selectedSubtitleLang,
+    site,
+    hasSubtitles: items.length > 0
+  });
   return {
     site,
     bvid: video.bvid,
@@ -230,7 +246,8 @@ function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
       trackId: state.clip.selectedSubtitleId,
       language: state.clip.selectedSubtitleLang || "unknown",
       items
-    }
+    },
+    subtitleSource
   };
 }
 

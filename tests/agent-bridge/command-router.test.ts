@@ -79,7 +79,13 @@ describe("Agent Bridge 命令路由", () => {
         chapters: content?.chapters || [],
         subtitle: content?.subtitle || { source: "bilibili", trackId: "t1", language: "中文", items: [] },
         comments: [{ uname: "用户", like: 5, message: "热评" }],
-        commentsStatus: "present" as const
+        commentsStatus: "present" as const,
+        provenance: {
+          subtitleSource: "native_cc" as const,
+          timestampsReliable: true,
+          tagsStatus: "empty" as const,
+          commentsStatus: "present" as const
+        }
       };
     });
     const completeContentSubtitles = vi.fn(async (_query, content) => ({
@@ -99,7 +105,13 @@ describe("Agent Bridge 命令路由", () => {
       },
       pages: [],
       chapters: content.chapters,
-      subtitle: content.subtitle
+      subtitle: content.subtitle,
+      provenance: {
+        subtitleSource: "native_cc" as const,
+        timestampsReliable: true,
+        tagsStatus: "empty" as const,
+        commentsStatus: "disabled" as const
+      }
     }));
     const getSubtitles = vi.fn();
 
@@ -276,21 +288,39 @@ describe("Agent Bridge 命令路由", () => {
       chapters: [{ title: "Intro", source: "youtube" }],
       subtitle: { source: "youtube", items: [{ from: 10, to: 15, content: "second" }] },
       comments: [{ uname: "viewer", like: 42, message: "great video" }],
-      commentsStatus: "present"
+      commentsStatus: "present",
+      provenance: {
+        subtitleSource: "ai_subtitle",
+        timestampsReliable: true,
+        tagsStatus: "unsupported",
+        commentsStatus: "present"
+      }
     });
     expect(JSON.stringify(fetchResult)).not.toContain("yt~");
     expect(getVideoBundle).not.toHaveBeenCalled();
 
     const subtitlesResult = await router.execute("subtitles", { bvid: ytId, from: 0, to: 5 });
     expect(subtitlesResult).toMatchObject({
-      subtitle: { items: [{ from: 1, to: 3, content: "first" }] }
+      subtitle: { items: [{ from: 1, to: 3, content: "first" }] },
+      provenance: {
+        subtitleSource: "ai_subtitle",
+        timestampsReliable: true,
+        tagsStatus: "unsupported",
+        commentsStatus: "disabled"
+      }
     });
 
     const commentsResult = await router.execute("comments", { tabId: 12 });
     expect(commentsResult).toMatchObject({
       video: { site: "youtube", bvid: ytId },
       comments: [{ uname: "viewer", like: 42 }],
-      commentsStatus: "present"
+      commentsStatus: "present",
+      provenance: {
+        subtitleSource: "none",
+        timestampsReliable: false,
+        tagsStatus: "unsupported",
+        commentsStatus: "present"
+      }
     });
 
     failComments = true;
@@ -299,7 +329,13 @@ describe("Agent Bridge 命令路由", () => {
       video: { site: "youtube", bvid: ytId },
       comments: [],
       commentsStatus: "fetch_failed",
-      commentsError: "评论区已关闭"
+      commentsError: "评论区已关闭",
+      provenance: {
+        subtitleSource: "ai_subtitle",
+        timestampsReliable: true,
+        tagsStatus: "unsupported",
+        commentsStatus: "fetch_failed"
+      }
     });
 
     await expect(

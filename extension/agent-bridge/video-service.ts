@@ -16,6 +16,11 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
+  createEvidenceProvenance,
+  resolveEvidenceSubtitleSource,
+  type EvidenceSubtitleSource
+} from "../shared/provenance.js";
+import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
   type HotCommentsStatus
@@ -247,6 +252,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   async function loadAsrSubtitle(resolved: ResolvedVideo): Promise<{
     items: AgentBridgeSubtitleItem[];
     language: string;
+    supportsTimestamps: boolean;
   }> {
     const runtime = await getAsrRuntime();
     if (!runtime.enabled) {
@@ -256,6 +262,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       throw new Error("该视频没有可用字幕，且未配置可用的语音识别平台。请在扩展设置中配置后重试。");
     }
 
+    const supportsTimestamps = runtime.provider.supportsTimestamps !== false;
     const { bvid, cid, site } = resolved.ref;
     const model = String(runtime.provider.model || "").trim();
     const identity: TrackIdentity = {
@@ -269,7 +276,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     if (cached?.length) {
       const items = normalizeItems(cached);
       if (validateSubtitleByDuration(items, resolved.video.duration).ok) {
-        return { items, language: buildAsrSubtitleLabel(runtime.language) };
+        return { items, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
       }
       await clearSubtitleCacheByKey(cacheKey);
     }
@@ -287,7 +294,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     }
 
     try {
-      return { items: await task, language: buildAsrSubtitleLabel(runtime.language) };
+      return { items: await task, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
     } catch (error) {
       const reason = (error as { reason?: unknown }).reason;
       if (reason === "asr-disabled") {
@@ -303,6 +310,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   async function loadSubtitleForResolved(resolved: ResolvedVideo): Promise<{
     chapters: Chapter[];
     subtitle: AgentBridgeSubtitle;
+    subtitleSource: EvidenceSubtitleSource;
+    timestampsReliable?: boolean;
   }> {
     const native = await loadNativeSubtitle(resolved);
     if (native) {
@@ -313,7 +322,12 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           trackId: native.track.id,
           language: native.track.lanDoc || native.track.lan || "unknown",
           items: native.items
-        }
+        },
+        subtitleSource: resolveEvidenceSubtitleSource({
+          track: native.track,
+          site: "bilibili",
+          hasSubtitles: native.items.length > 0
+        })
       };
     }
 
@@ -325,7 +339,9 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         trackId: "asr",
         language: asr.language,
         items: asr.items
-      }
+      },
+      subtitleSource: asr.items.length > 0 ? "offscreen_asr" : "none",
+      ...(!asr.supportsTimestamps ? { timestampsReliable: false } : {})
     };
   }
 
@@ -340,6 +356,17 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     ): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query.bvid, content.pageIndex, content.cid);
+      const provenance = createEvidenceProvenance({
+        site: "bilibili",
+        subtitleSource: content.subtitleSource ?? content.subtitle.source,
+        trackId: content.subtitle.trackId,
+        language: content.subtitle.language,
+        hasSubtitles: content.subtitle.items.length > 0,
+        items: content.subtitle.items,
+        tags: resolved.video.tags,
+        tagsStatus: resolved.video.tagsStatus,
+        commentsEnabled: false
+      });
       return {
         video: resolved.video,
         pages: resolved.meta.pages,
@@ -347,14 +374,27 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         subtitle: {
           ...content.subtitle,
           items: filterSubtitleRange(content.subtitle.items, query.from, query.to)
-        }
+        },
+        provenance
       };
     },
 
     async getSubtitles(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
-      const { chapters, subtitle } = await loadSubtitleForResolved(resolved);
+      const { chapters, subtitle, subtitleSource, timestampsReliable } = await loadSubtitleForResolved(resolved);
+      const provenance = createEvidenceProvenance({
+        site: "bilibili",
+        subtitleSource,
+        trackId: subtitle.trackId,
+        language: subtitle.language,
+        hasSubtitles: subtitle.items.length > 0,
+        items: subtitle.items,
+        ...(timestampsReliable !== undefined ? { timestampsReliable } : {}),
+        tags: resolved.video.tags,
+        tagsStatus: resolved.video.tagsStatus,
+        commentsEnabled: false
+      });
       return {
         video: resolved.video,
         pages: resolved.meta.pages,
@@ -362,7 +402,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         subtitle: {
           ...subtitle,
           items: filterSubtitleRange(subtitle.items, query.from, query.to)
-        }
+        },
+        provenance
       };
     },
 
@@ -371,11 +412,21 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       const outcome = await fetchHotCommentsResultJson(transport, resolved.video.aid, 20, {
         includeHighLikedReplies: true
       });
+      const provenance = createEvidenceProvenance({
+        site: "bilibili",
+        hasSubtitles: false,
+        tags: resolved.video.tags,
+        tagsStatus: resolved.video.tagsStatus,
+        commentsStatus: outcome.status,
+        comments: outcome.comments,
+        commentsError: outcome.error
+      });
       return {
         video: resolved.video,
         comments: outcome.comments,
         commentsStatus: outcome.status,
-        ...(outcome.error ? { commentsError: outcome.error } : {})
+        ...(outcome.error ? { commentsError: outcome.error } : {}),
+        provenance
       };
     },
 
@@ -412,12 +463,40 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         ? resolveVideo(query.bvid, meta, content.pageIndex, content.cid)
         : resolveVideo(query.bvid, meta, query.pageIndex, query.cid);
 
-      const [{ chapters, subtitle }, { comments, commentsStatus, commentsError }] = await Promise.all([
+      const [{ chapters, subtitle, subtitleSource, timestampsReliable }, { comments, commentsStatus, commentsError }] = await Promise.all([
         content
-          ? Promise.resolve({ chapters: content.chapters, subtitle: content.subtitle })
+          ? Promise.resolve({
+              chapters: content.chapters,
+              subtitle: content.subtitle,
+              subtitleSource:
+                content.subtitleSource ??
+                resolveEvidenceSubtitleSource({
+                  explicitSource: content.subtitle.source,
+                  trackId: content.subtitle.trackId,
+                  language: content.subtitle.language,
+                  site: "bilibili",
+                  hasSubtitles: content.subtitle.items.length > 0
+                }),
+              timestampsReliable: undefined as boolean | undefined
+            })
           : loadSubtitleForResolved(resolved),
         commentsTask
       ]);
+
+      const provenance = createEvidenceProvenance({
+        site: "bilibili",
+        subtitleSource,
+        trackId: subtitle.trackId,
+        language: subtitle.language,
+        hasSubtitles: subtitle.items.length > 0,
+        items: subtitle.items,
+        ...(timestampsReliable !== undefined ? { timestampsReliable } : {}),
+        tags: resolved.video.tags,
+        tagsStatus: resolved.video.tagsStatus,
+        commentsStatus,
+        comments,
+        commentsError
+      });
 
       return {
         video: resolved.video,
@@ -429,7 +508,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         },
         comments,
         commentsStatus,
-        ...(commentsError ? { commentsError } : {})
+        ...(commentsError ? { commentsError } : {}),
+        provenance
       };
     }
   };

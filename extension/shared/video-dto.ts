@@ -151,3 +151,10 @@ export function normalizeVideoTagsStatus(
   }
   return tags.length > 0 ? "present" : "empty";
 }
+
+export type {
+  EvidenceCommentsStatus,
+  EvidenceProvenance,
+  EvidenceSubtitleSource,
+  StaticEvidenceProvenance
+} from "./provenance.js";
