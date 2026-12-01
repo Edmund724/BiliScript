@@ -137,6 +137,11 @@ type ClipBusinessState = {
   title: string;
   author: string;
   uploadDate: string;
+  youtubeIsLiveNow: boolean;
+  youtubeIsPrivate: boolean;
+  youtubeIsUnlisted: boolean;
+  youtubePlayabilityStatus: string;
+  youtubePlayabilityReason: string;
   subtitles: SubtitleOption[];
   selectedSubtitleId: string;
   selectedSubtitleUrl: string;
@@ -172,6 +177,11 @@ type ClipSetters = {
   setTitle(value: string): void;
   setAuthor(value: string): void;
   setUploadDate(value: string): void;
+  setYoutubeIsLiveNow(value: boolean): void;
+  setYoutubeIsPrivate(value: boolean): void;
+  setYoutubeIsUnlisted(value: boolean): void;
+  setYoutubePlayabilityStatus(value: string): void;
+  setYoutubePlayabilityReason(value: string): void;
   setSubtitles(value: SubtitleOption[]): void;
   setSelectedSubtitleId(value: string): void;
   setSelectedSubtitleUrl(value: string): void;
@@ -215,6 +225,11 @@ const localClipState = bindAutoSetters(
     title: "",
     author: "",
     uploadDate: "",
+    youtubeIsLiveNow: false,
+    youtubeIsPrivate: false,
+    youtubeIsUnlisted: false,
+    youtubePlayabilityStatus: "",
+    youtubePlayabilityReason: "",
     subtitles: [] as SubtitleOption[],
     selectedSubtitleId: "",
     selectedSubtitleUrl: "",

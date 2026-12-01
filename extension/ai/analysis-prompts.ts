@@ -264,6 +264,105 @@ export function getOverviewSystemPrompt({
   return titlesOnly ? buildOutlineQuotesSystemPrompt(site) : buildGivenChaptersSystemPrompt(site);
 }
 
+export function getNativeVideoOverviewSystemPrompt({
+  hasGivenChapters = false,
+  titlesOnly = false
+}: {
+  hasGivenChapters?: boolean;
+  titlesOnly?: boolean;
+} = {}): string {
+  const chapterGuidance = !hasGivenChapters
+    ? `- 覆盖全片的章节：在话题真正发生转折的地方分章，时间戳覆盖整条时间线，最后一章晚于后段门槛。
+- ${CHAPTER_SUMMARY_BLOCK}`
+    : titlesOnly
+      ? `- 不要产出章节，也不要写章节简介：用户消息里的「现成章节目录」就是最终章节划分，你只负责总体简介与金句。`
+      : `- 严格按用户消息里给出的「现成章节目录」产出章节：目录里的每个时间戳 = 一章起点，标题保持一致，不得增删或改动时间戳，只为每章补写 summary。
+- ${CHAPTER_SUMMARY_BLOCK}`;
+
+  const schemaChaptersBlock =
+    hasGivenChapters && titlesOnly
+      ? ""
+      : `  "chapters": [
+    {"title": "章节标题", "timestamp": "0:00", "timestampSeconds": 0, "summary": "这一段讲了什么"}
+  ],
+`;
+
+  return `你是我的内容助理。我会通过多模态视频输入向你提供一个 YouTube 视频的原始音画内容，请直接观看与聆听视频，产出一份结构化概览。
+
+你需要给出：
+- 顶层 summary：结合视频全片的画面与讲解内容，用自然、易懂的简体中文写 2～3 句、约 80～150 字，先说明视频讨论的问题和主要内容，再给出核心结论或观看价值；不要写成小标题列表，不要添加固定标签，不要提及处理过程。
+${chapterGuidance}
+- 金句：挑选 3～5 条最值得记住的观点、事实或原话，附上视频中出现的准确时间戳。
+
+绝对不要：
+- 编造视频里不存在的画面、原话或时间戳
+- 使用早于 0:00 或晚于视频总时长的时间戳
+
+输出 JSON（不要加 markdown 代码围栏）：
+{
+  "summary": "全片简介（2～3 句，约 80～150 字）",
+${schemaChaptersBlock}  "keyQuotes": [
+    {"quote": "整理后的原话或核心观点", "timestamp": "2:30", "timestampSeconds": 150}
+  ]
+}
+
+务必注意：
+- timestamp：视频时间点 [M:SS] 或 [H:MM:SS]（如 "2:30"）
+- timestampSeconds：换算成整数秒（如 150）
+- 所有文字用简体中文输出`;
+}
+
+export interface BuildNativeVideoAnalysisPromptInput {
+  title?: unknown;
+  ownerName?: unknown;
+  videoDescription?: unknown;
+  videoDuration?: unknown;
+  chapterOutline?: OutlineChapter[];
+  titlesOnly?: boolean;
+}
+
+export function buildNativeVideoAnalysisPrompt(
+  input: BuildNativeVideoAnalysisPromptInput = {}
+): BuiltAnalysisPrompt {
+  const durationSeconds = Math.max(0, Math.floor(Number(input.videoDuration) || 0));
+  const timing = {
+    maxTimestampSeconds: durationSeconds,
+    durationFormatted: formatClock(durationSeconds),
+    lateThreshold: formatClock(Math.floor(durationSeconds * ANALYSIS_LATE_THRESHOLD_RATIO))
+  };
+  const hasOutline = Array.isArray(input.chapterOutline) && input.chapterOutline.length > 0;
+  const durationLine =
+    durationSeconds > 0
+      ? `视频时长：${timing.durationFormatted}（第 ${timing.maxTimestampSeconds} 秒）——所有时间戳必须落在 0 到 ${timing.maxTimestampSeconds} 秒之间。`
+      : "视频时长：以实际视频时间轴为准。";
+  const lateThresholdLine = hasOutline
+    ? "后段门槛：不适用——已采用现成章节目录，最后一章以目录为准。"
+    : durationSeconds > 0
+      ? `后段门槛：最后一个章节的时间戳必须晚于 ${timing.lateThreshold}。`
+      : "后段门槛：章节须覆盖全片前、中、后段。";
+  const rawDesc = String(input.videoDescription ?? "").trim();
+  const clippedDesc = rawDesc ? rawDesc.slice(0, 1200) : "（无简介）";
+  const chapterOutlineNote = buildChapterOutlineNote(input.chapterOutline, input.titlesOnly, "youtube");
+  const prompt = [
+    `视频标题：${String(input.title ?? "").trim() || "未知"}`,
+    `频道作者：${String(input.ownerName ?? "").trim() || "未知"}`,
+    durationLine,
+    lateThresholdLine,
+    "",
+    "视频简介（用于校准人名、品牌名与专业术语）：",
+    clippedDesc,
+    chapterOutlineNote.trim()
+  ]
+    .filter((line, idx, list) => line !== "" || (idx > 0 && list[idx - 1] !== ""))
+    .join("\n");
+
+  return {
+    prompt,
+    timing,
+    transcriptChars: Math.max(4000, durationSeconds * 8)
+  };
+}
+
 export const ANALYSIS_SUMMARY_SYSTEM_PROMPT = `你是我的内容助理。请根据各段内容概述，写出整支视频的总体简介。
 
 要求：

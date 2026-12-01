@@ -761,6 +761,10 @@ export type YoutubePageSnapshot = {
   publishDate: string;
   isLiveContent: boolean;
   isLiveNow: boolean;
+  isPrivate?: boolean;
+  isUnlisted?: boolean;
+  playabilityStatus?: string;
+  playabilityReason?: string;
   captionTracks: YoutubeCaptionTrackSnapshot[];
   translationLanguages?: string[];
   chapters: YoutubeChapterSnapshot[];

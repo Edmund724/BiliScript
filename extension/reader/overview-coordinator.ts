@@ -8,18 +8,26 @@ import {
   type OverviewAiSections,
   type OverviewGenerationConfig
 } from "../shared/overview-sections.js";
-import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  extractYoutubeVideoId,
+  getSiteCapabilities,
+  normalizeSiteId,
+  resolveVideoStorageKey,
+  type SiteId
+} from "../shared/site.js";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
   type VideoRef
 } from "../shared/video-ref.js";
 import type { OverviewAnalysis } from "../ai/analysis.js";
+import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { AiContext, AiProvider, ChapterItem, HotComment } from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { SubtitleBodyItem } from "../core/state.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getErrorMessage, isAbortedMarkerError, isCancelledError } from "../shared/error-helpers.js";
+import type { NativeVideoStateSnapshot } from "./native-video-state.js";
 import {
   renderReadingOverview,
   updateGeneratingStripText,
@@ -40,6 +48,7 @@ interface ReaderOverviewSnapshotBase {
   readonly generatedFor: string;
   readonly autoGenerate?: boolean;
   readonly sections?: OverviewAiSections;
+  readonly nativeVideo?: NativeVideoStateSnapshot;
 }
 
 export type ReaderOverviewSnapshot =
@@ -95,6 +104,7 @@ export interface OverviewSetupRequest {
 
 interface OverviewClipSource {
   site?: SiteId;
+  currentUrl?: string;
   bvid: string;
   cid: string;
   aid: string;
@@ -110,9 +120,17 @@ interface OverviewClipSource {
   chapters: ChapterItem[];
 }
 
+export interface NativeVideoCoordinatorPort {
+  getState(): NativeVideoStateSnapshot;
+  isActive(): boolean;
+  getActivePayload(): NativeVideoContextPayload | null;
+  toggle(): boolean;
+}
+
 export interface CreateOverviewCoordinatorDeps {
   getClip(): OverviewClipSource;
   getOverviewConfig?(): OverviewGenerationConfig;
+  nativeVideo?: NativeVideoCoordinatorPort;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   loadAnalysis(): Promise<typeof import("../ai/analysis.js")>;
@@ -283,10 +301,33 @@ export function createOverviewCoordinator(
     };
   }
 
-  function currentOverviewKey(): string {
-    const clip = deps.getClip();
+  function isNativeVideoActive(): boolean {
+    return Boolean(deps.nativeVideo?.isActive());
+  }
+
+  function resolveOverviewStoragePair(clip: OverviewClipSource): { bvid: string; cid: string; site: SiteId } {
     const ref = resolveClipVideoRef(clip);
     const pair = ref ? toLegacyVideoStoragePair(ref) : null;
+    const site = resolveClipSite(clip);
+    let bvid = pair ? pair.bvid : clip.bvid;
+    let cid = pair ? pair.cid : clip.cid;
+    if ((!bvid || !cid) && site === "youtube") {
+      const nativePayload = deps.nativeVideo?.getActivePayload();
+      const ytId =
+        extractYoutubeVideoId(nativePayload?.videoUrl) ||
+        extractYoutubeVideoId(clip.currentUrl);
+      if (ytId) {
+        const storageKey = resolveVideoStorageKey("youtube", ytId);
+        bvid = storageKey.bvid;
+        cid = storageKey.cid;
+      }
+    }
+    return { bvid, cid, site };
+  }
+
+  function currentOverviewKey(): string {
+    const clip = deps.getClip();
+    const { bvid, cid } = resolveOverviewStoragePair(clip);
     const chapterSource = currentChapterSource();
     const config = currentOverviewConfig();
     const signature = buildSubtitleSignature({
@@ -297,19 +338,20 @@ export function createOverviewCoordinator(
       chapters: chapterSource.signatureChapters,
       chapterOutline: chapterSource.chapters
     });
-    return `${pair ? pair.bvid : clip.bvid}|${pair ? pair.cid : clip.cid}|${signature}${overviewSectionsCacheSuffix(config.sections)}`;
+    return `${bvid}|${cid}|${signature}${overviewSectionsCacheSuffix(config.sections)}`;
   }
 
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
-    const ref = resolveClipVideoRef(clip);
-    const pair = ref ? toLegacyVideoStoragePair(ref) : null;
-    const site = resolveClipSite(clip);
+    const { bvid, cid, site } = resolveOverviewStoragePair(clip);
     const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
+    const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
+    const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
     return {
       site,
-      bvid: pair ? pair.bvid : clip.bvid,
-      cid: pair ? pair.cid : clip.cid,
+      ...(resolvedUrl ? { url: resolvedUrl } : {}),
+      bvid,
+      cid,
       aid: clip.aid,
       title: clip.title,
       author: clip.author,
@@ -320,7 +362,8 @@ export function createOverviewCoordinator(
       selectedSubtitleId: clip.selectedSubtitleId,
       selectedSubtitleUrl: clip.selectedSubtitleUrl,
       subtitleBody: getClipBody(),
-      chapters: Array.isArray(clip.chapters) ? clip.chapters : []
+      chapters: Array.isArray(clip.chapters) ? clip.chapters : [],
+      ...(nativeVideoPayload ? { nativeVideo: nativeVideoPayload } : {})
     };
   }
 
@@ -364,7 +407,13 @@ export function createOverviewCoordinator(
   }
 
   function syncOverviewPhaseToClip(): void {
-    if (getClipBody().length === 0) {
+    const hasSubtitles = getClipBody().length > 0;
+    const nativeActive = isNativeVideoActive();
+    const hasNativeResult =
+      overview.analysis?.source === "native-media" &&
+      Boolean(overview.generatedFor) &&
+      overview.generatedFor === currentOverviewKey();
+    if (!hasSubtitles && !nativeActive && !hasNativeResult) {
       if (overview.phase !== "empty") {
         markEmptyPhase();
       }
@@ -470,6 +519,7 @@ export function createOverviewCoordinator(
     { forceRefresh = false, manual = false }: { forceRefresh?: boolean; manual?: boolean } = {}
   ): Promise<void> {
     const config = currentOverviewConfig();
+    const nativeActive = isNativeVideoActive();
     if (
       overview.phase === "generating" &&
       overview.inflight &&
@@ -477,20 +527,38 @@ export function createOverviewCoordinator(
     ) {
       return overview.inflight;
     }
-    if (getClipBody().length === 0) {
+    if (getClipBody().length === 0 && !nativeActive) {
+      const clipKey = currentOverviewKey();
+      const hasExistingNativeResult =
+        overview.analysis?.source === "native-media" &&
+        overview.generatedFor === clipKey &&
+        (overview.phase === "ready" || overview.phase === "partial");
+      if (hasExistingNativeResult && !forceRefresh) {
+        return Promise.resolve();
+      }
       if (manual) {
         pendingManualOverview = true;
       }
       markEmptyPhase();
       renderIfOpen();
       notifyOverviewChanged();
+      const { bvid, cid, site } = resolveOverviewStoragePair(deps.getClip());
+      if (site === "youtube" && bvid && cid && hasAnyOverviewAiSection(config.sections)) {
+        return hydrateCachedOverviewIfAvailable(clipKey, config.sections);
+      }
       return Promise.resolve();
     }
     const effectiveManual = manual || pendingManualOverview;
     pendingManualOverview = false;
     const clipKey = currentOverviewKey();
+    const shouldUpgradeToNativeMedia =
+      nativeActive &&
+      effectiveManual &&
+      (overview.phase === "ready" || overview.phase === "partial") &&
+      overview.analysis.source !== "native-media";
     if (
       !forceRefresh &&
+      !shouldUpgradeToNativeMedia &&
       overview.generatedFor === clipKey &&
       (overview.phase === "ready" ||
         overview.phase === "partial" ||
@@ -652,11 +720,13 @@ export function createOverviewCoordinator(
   function getReaderOverviewSnapshot(): ReaderOverviewSnapshot {
     syncOverviewPhaseToClip();
     const config = currentOverviewConfig();
+    const nativeVideo = deps.nativeVideo?.getState();
     const base = {
       aiChapters: overview.aiChapters,
       generatedFor: overview.generatedFor,
       autoGenerate: config.autoGenerate,
-      sections: config.sections
+      sections: config.sections,
+      ...(nativeVideo !== undefined ? { nativeVideo } : {})
     };
     switch (overview.phase) {
       case "idle":
@@ -717,7 +787,7 @@ export function createOverviewCoordinator(
       deps.setupResume?.begin({
         errorClass,
         isStillValid: () =>
-          getClipBody().length > 0 &&
+          (getClipBody().length > 0 || isNativeVideoActive()) &&
           snapshotKey === currentOverviewKey() &&
           snapshotEpoch === taskEpoch,
         onResume: () => triggerReaderOverviewGeneration({ forceRefresh: true, manual: true })
@@ -728,6 +798,23 @@ export function createOverviewCoordinator(
     },
     openOverviewSettings: () => {
       deps.openOverviewSettings?.();
+    },
+    toggleNativeVideo: () => {
+      if (!deps.nativeVideo) {
+        return;
+      }
+      const nextEnabled = deps.nativeVideo.toggle();
+      syncOverviewPhaseToClip();
+      renderIfOpen();
+      if (nextEnabled) {
+        const alreadyShowingNative =
+          (overview.phase === "ready" || overview.phase === "partial") &&
+          overview.generatedFor === currentOverviewKey() &&
+          overview.analysis.source === "native-media";
+        if (!alreadyShowingNative && overview.phase !== "generating") {
+          void triggerReaderOverviewGeneration({ forceRefresh: false, manual: true });
+        }
+      }
     }
   });
 

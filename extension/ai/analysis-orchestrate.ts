@@ -31,14 +31,24 @@ import {
 } from "../shared/overview-sections.js";
 import {
   buildAnalysisPrompt,
+  buildNativeVideoAnalysisPrompt,
   buildStateRelayFinalSummaryPrompt,
   buildStateRelayStepPrompt,
   estimateOutputTokens,
+  getNativeVideoOverviewSystemPrompt,
   getOverviewSystemPrompt,
   getStateRelaySystemPrompt,
   STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT,
   type BuiltAnalysisPrompt
 } from "./analysis-prompts.js";
+import {
+  YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS,
+  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
+  buildCanonicalYoutubeWatchUrl,
+  buildYoutubeNativeVideoPart,
+  isOfficialGeminiNativeEndpoint,
+  type NativeVideoMediaResolution
+} from "./youtube-native-video.js";
 import { resolveChapterPlan, flagMissingChapterSummaries, type ChapterPlan } from "./chapter-plan.js";
 import { normalizeL0SubtitleLines } from "./l0-bm25.js";
 import {
@@ -62,7 +72,7 @@ import {
   type RawRelayStepData
 } from "./state-relay.js";
 import type { L0SubtitleLine, L1ChapterNode, L1QuoteRef, StateRelayCard } from "./long-video-hybrid-types.js";
-import type { AiContext, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
+import type { AiContext, ChatMessage, ChatMessagePart, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 
 const ANALYSIS_SEGMENT_PREFIX = "biliscript_lvs_analysis_";
@@ -250,6 +260,8 @@ async function requestStreamedAnalysisText({
   provider,
   systemPrompt,
   built,
+  userParts,
+  mediaResolution,
   thinkingLevel,
   signal,
   retries,
@@ -259,6 +271,8 @@ async function requestStreamedAnalysisText({
   provider: ProviderRequest;
   systemPrompt: string;
   built: BuiltAnalysisPrompt;
+  userParts?: ChatMessagePart[];
+  mediaResolution?: NativeVideoMediaResolution;
   thinkingLevel?: ThinkingLevelInput;
   signal?: AbortSignal | null;
   retries?: number;
@@ -270,7 +284,11 @@ async function requestStreamedAnalysisText({
   }
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
-    { role: "user", content: built.prompt }
+    {
+      role: "user",
+      content: built.prompt,
+      ...(userParts && userParts.length > 0 ? { parts: userParts } : {})
+    }
   ];
   const baseMaxTokens = estimateOutputTokens(built.transcriptChars, { ratio: 0.5, floor: 2048 });
   const raisedMaxTokens = retryBudget(baseMaxTokens);
@@ -291,6 +309,7 @@ async function requestStreamedAnalysisText({
   const requestBase = {
     provider,
     messages,
+    ...(mediaResolution !== undefined ? { mediaResolution } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     ...(signal !== undefined ? { signal } : {}),
     ...(retries !== undefined ? { retries } : {}),
@@ -472,19 +491,33 @@ export async function loadCachedOverviewAnalysis(
   }
   const { ctx } = normalizeOverviewContext(context);
   const identity = buildClipOverviewIdentity(ctx);
-  const normalizedItems = normalizeSubtitleItems(identity.body);
-  if (normalizedItems.length === 0) {
+  if (!identity.bvid || !identity.cid) {
     return null;
   }
-  const l0Lines = normalizeL0SubtitleLines(normalizedItems);
-  const chapterPlan = resolveChapterPlan({ chapterSource: identity.chapterSource, context: ctx, body: identity.body });
+  const normalizedItems = normalizeSubtitleItems(identity.body);
+  const hasSubtitleItems = normalizedItems.length > 0;
+  const l0Lines = hasSubtitleItems ? normalizeL0SubtitleLines(normalizedItems) : [];
+  const effectiveDuration =
+    Number(ctx.videoDuration) > 0
+      ? Number(ctx.videoDuration)
+      : Number(ctx.nativeVideo?.durationSeconds) > 0
+        ? Number(ctx.nativeVideo?.durationSeconds)
+        : 0;
+  const chapterPlan = resolveChapterPlan({
+    chapterSource: identity.chapterSource,
+    context: effectiveDuration > 0 ? { ...ctx, videoDuration: effectiveDuration } : ctx,
+    body: identity.body
+  });
   const expectsChapterSummaries = sections.chapters && chapterPlan.hasGivenChapters && !chapterPlan.titlesOnly;
-  const localChapters = buildLocalOutlineChapters(identity.chapterSource, ctx.videoDuration, normalizedItems);
+  const localChapters = buildLocalOutlineChapters(identity.chapterSource, effectiveDuration || ctx.videoDuration, normalizedItems);
   const sectionSuffix = overviewSectionsCacheSuffix(sections);
   const effectiveFinalKey = `${identity.finalKey}${sectionSuffix}`;
 
   const tryValidateCached = async (cached: OverviewAnalysis | null, fromFullCache: boolean): Promise<OverviewAnalysis | null> => {
     if (!cached) {
+      return null;
+    }
+    if (!hasSubtitleItems && cached.source !== "native-media") {
       return null;
     }
     const shaped = fromFullCache
@@ -498,7 +531,7 @@ export async function loadCachedOverviewAnalysis(
       return null;
     }
     const result = expectsChapterSummaries ? flagMissingChapterSummaries(shaped) : shaped;
-    if (isFullOverviewAiSections(sections)) {
+    if (isFullOverviewAiSections(sections) && l0Lines.length > 0) {
       await ensureL1IndexOnCacheHit({ identity, videoDuration: ctx.videoDuration, l0Lines, analysis: result });
     }
     return result;
@@ -647,7 +680,111 @@ async function executeOverviewRun({
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
   const normalizedItems = normalizeSubtitleItems(body);
+  const effectiveDuration =
+    Number(ctx.videoDuration) > 0
+      ? Number(ctx.videoDuration)
+      : Number(ctx.nativeVideo?.durationSeconds) > 0
+        ? Number(ctx.nativeVideo?.durationSeconds)
+        : 0;
+  const nativeVideoRequested = ctx.nativeVideo?.enabled === true;
+  const nativeVideoOfficial = site === "youtube" && isOfficialGeminiNativeEndpoint(provider);
+  const nativeVideoUrl = nativeVideoRequested
+    ? buildCanonicalYoutubeWatchUrl(ctx.nativeVideo?.videoUrl || "") ||
+      buildCanonicalYoutubeWatchUrl(ctx.url || "")
+    : "";
+
+  if (nativeVideoRequested && nativeVideoOfficial) {
+    if (!nativeVideoUrl) {
+      throw new Error("暂未获取到当前 YouTube 视频地址");
+    }
+    if (effectiveDuration > YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS) {
+      throw new Error("视频超过 60 分钟上限，请使用字幕 + 混合召回");
+    }
+    const localChapters = buildLocalOutlineChapters(chapterSource, effectiveDuration || ctx.videoDuration, normalizedItems);
+    if (!hasAnyOverviewAiSection(sections)) {
+      return {
+        summary: "",
+        chapters: localChapters,
+        quotes: [],
+        source: "native-media"
+      };
+    }
+    const l0Lines = normalizedItems.length > 0 ? normalizeL0SubtitleLines(normalizedItems) : [];
+    const chapterPlan = resolveChapterPlan({
+      chapterSource,
+      context: effectiveDuration > 0 ? { ...ctx, videoDuration: effectiveDuration } : ctx,
+      body
+    });
+
+    if (!forceRefresh) {
+      const cached = await loadCachedOverviewAnalysis(ctx, sections);
+      if (cached && cached.source === "native-media") {
+        return cached;
+      }
+    }
+
+    const built = buildNativeVideoAnalysisPrompt({
+      ...chapterPlan.promptVars,
+      videoDuration: effectiveDuration
+    });
+    const systemPrompt = appendOverviewSectionsDirective(
+      getNativeVideoOverviewSystemPrompt({
+        hasGivenChapters: chapterPlan.hasGivenChapters,
+        titlesOnly: chapterPlan.titlesOnly
+      }),
+      sections
+    );
+    const nativeMode = ctx.nativeVideo?.mode ?? "STATIC";
+    const mediaResolution = ctx.nativeVideo?.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION;
+    const userParts: ChatMessagePart[] = [
+      buildYoutubeNativeVideoPart(nativeVideoUrl, nativeMode),
+      { text: built.prompt }
+    ];
+    const tokenProgress = buildTokenProgressReporter(onProgress);
+    const text = await requestStreamedAnalysisText({
+      provider,
+      systemPrompt,
+      built,
+      userParts,
+      mediaResolution,
+      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+      ...(signal !== undefined ? { signal } : {}),
+      retries: 2,
+      chatCompletionImpl,
+      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {})
+    });
+    const maxSeconds =
+      built.timing.maxTimestampSeconds > 0
+        ? built.timing.maxTimestampSeconds
+        : Number.MAX_SAFE_INTEGER;
+    const part = validateAnalysis(parseLooseJson(text), maxSeconds, 0);
+    const rawAnalysis: OverviewAnalysis = {
+      ...part,
+      chapters: sections.chapters ? chapterPlan.graft(part.chapters) : localChapters,
+      source: "native-media"
+    };
+    const analysis = applyOverviewSections({ analysis: rawAnalysis, sections, localChapters });
+    analysis.source = "native-media";
+    analysis.summaryFailed = sections.summary ? !analysis.summary : false;
+    if (!hasRequestedOverviewContent(analysis, sections)) {
+      throw makeEmptyAnalysisError();
+    }
+    await saveAnalysisFinal(effectiveFinalKey, analysis);
+    if (isFullOverviewAiSections(sections) && l0Lines.length > 0) {
+      await persistL1IndexForOverview({
+        identity,
+        videoDuration: effectiveDuration || ctx.videoDuration,
+        l0Lines,
+        analysis
+      });
+    }
+    return analysis;
+  }
+
   if (normalizedItems.length === 0) {
+    if (nativeVideoRequested) {
+      throw new Error("原生看片仅支持官方 Gemini 接口");
+    }
     throw new Error("没有可用的字幕");
   }
   const localChapters = buildLocalOutlineChapters(chapterSource, ctx.videoDuration, normalizedItems);

@@ -2,6 +2,7 @@ import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { SiteId } from "../shared/site.js";
+import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
 import type {
   ChapterItem,
   HotComment,
@@ -61,6 +62,7 @@ export type ChatMessagePart =
     }
   | { functionResponse: { name: string; response: Record<string, unknown>; id?: string } }
   | { inlineData: { mimeType: string; data: string } }
+  | { fileData: { fileUri: string; mimeType?: string }; mediaProcessing?: NativeVideoProcessingMode }
   | { thoughtSignature: string; text?: string; thought?: boolean };
 
 export interface SystemChatMessage {
@@ -159,6 +161,7 @@ export interface AiContext {
   frameContextNote?: string;
   l1Index?: L1VideoIndexCacheRecord | null;
   aiSystemPrompt?: string;
+  nativeVideo?: NativeVideoContextPayload;
 }
 
 export interface BudgetPlanSegment {

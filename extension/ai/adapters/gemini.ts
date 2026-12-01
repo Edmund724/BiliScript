@@ -491,6 +491,9 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
   if (typeof request.temperature === "number" && Number.isFinite(request.temperature)) {
     generationConfig.temperature = request.temperature;
   }
+  if (typeof request.mediaResolution === "string" && request.mediaResolution.trim()) {
+    generationConfig.mediaResolution = request.mediaResolution.trim();
+  }
 
   const { tools, toolConfig } = toGeminiToolsAndConfig(request.tools, request.nativeWebSearch);
 

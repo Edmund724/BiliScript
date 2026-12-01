@@ -1,6 +1,7 @@
 import type { Settings } from "../core/defaults.js";
 import { getReaderShellState, state, transitionReaderShell } from "../core/state.js";
-import { getCurrentClipScope } from "../shared/content-event-bus.js";
+import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 import {
   activeById,
@@ -82,6 +83,12 @@ import {
   registerOverviewUiActions,
   renderReadingOverview as renderReadingOverviewUi
 } from "./overview-ui.js";
+import {
+  hasResolvedNativeVideoProvider,
+  nativeVideoState,
+  refreshNativeVideoEligibility,
+  syncNativeVideoEligibilityFromClip
+} from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
@@ -133,6 +140,7 @@ export function clearReadingSubtitleSearch(): void {
 const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator({
   getClip: () => state.clip,
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
+  nativeVideo: nativeVideoState,
   isReadingViewOpen: () => state.reader.readingViewOpen,
   resolveProvider: () => resolveActiveProvider(),
   loadAnalysis: () => import("../ai/analysis.js"),
@@ -182,6 +190,24 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
 });
 export { overviewCoordinator };
 
+nativeVideoState.subscribe(() => {
+  if (state.reader.readingViewOpen) {
+    renderReadingOverview();
+  }
+});
+
+contentEventBus.on("clip:switch-start", (event) => {
+  nativeVideoState.resetForClipSwitch(event.signature);
+  void refreshNativeVideoEligibility(() => state.clip);
+});
+
+watchStorageKeys(() => {
+  void refreshNativeVideoEligibility(() => state.clip);
+}, {
+  sync: ["aiProviders", "defaultModel", "defaultAiModel"],
+  local: ["aiProviderKeys"]
+});
+
 registerReaderOverviewSource({
   getSnapshot: () => overviewCoordinator.getSnapshot(),
   subscribe: (listener) => overviewCoordinator.subscribe(listener),
@@ -200,7 +226,10 @@ export const resetReaderOverviewState = (): void => overviewCoordinator.reset();
 export const getReaderOverviewPhase = (): ReaderOverviewPhase => overviewCoordinator.getPhase();
 export const getReaderOverviewSnapshot = (): ReaderOverviewSnapshot =>
   overviewCoordinator.getSnapshot();
-export const ensureReaderOverviewTab = (): void => overviewCoordinator.ensureTab();
+export const ensureReaderOverviewTab = (): void => {
+  void refreshNativeVideoEligibility(() => state.clip);
+  overviewCoordinator.ensureTab();
+};
 
 export function renderReadingOverview(snapshot?: ReaderOverviewSnapshot): void {
   if (snapshot) {
@@ -335,6 +364,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       clearPendingExplainIntent();
       clearTurnCapturedFrameCache();
       invalidateReaderSetupFlows("all");
+      nativeVideoState.resetForClipSwitch(state.clip.currentClipSignature);
       resetReaderOverviewState();
       if (state.reader.readingViewOpen && isReaderDetached()) {
         syncDetachedWindowHostTitle("文摘");
@@ -342,6 +372,10 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       return;
     case "subtitle-ready":
       subtitleReadyNotificationSeq += 1;
+      syncNativeVideoEligibilityFromClip(state.clip);
+      if (!hasResolvedNativeVideoProvider()) {
+        void refreshNativeVideoEligibility(() => state.clip);
+      }
       onReaderSubtitleReady({
         syncPlayback: true,
         ensureSecondarySubtitle: true,
@@ -349,6 +383,10 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       });
       return;
     case "rerender":
+      syncNativeVideoEligibilityFromClip(state.clip);
+      if (!hasResolvedNativeVideoProvider()) {
+        void refreshNativeVideoEligibility(() => state.clip);
+      }
       if (state.reader.readingViewOpen) {
         if (isReaderDetached()) {
           const clipTitle = String(state.clip.title || "").trim();
@@ -531,6 +569,7 @@ export async function enterReaderMode(
     ensureSecondarySubtitle: true,
     triggerMode: "always"
   });
+  void refreshNativeVideoEligibility(() => state.clip);
   void maybeRefreshReaderSubtitleInBackground();
 }
 

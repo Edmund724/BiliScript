@@ -209,6 +209,17 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
   );
   const isLiveContent = Boolean(videoDetails?.isLiveContent);
   const isLiveNow = Boolean(videoDetails?.isLive || liveBroadcastDetails?.isLiveNow);
+  const playabilityObj = asObj(playerResponse?.playabilityStatus);
+  const isPrivate = Boolean(videoDetails?.isPrivate);
+  const isUnlisted = Boolean(microformat?.isUnlisted);
+  const playabilityStatus =
+    typeof playabilityObj?.status === "string" && playabilityObj.status.trim()
+      ? playabilityObj.status.trim()
+      : undefined;
+  const playabilityReason =
+    typeof playabilityObj?.reason === "string" && playabilityObj.reason.trim()
+      ? playabilityObj.reason.trim()
+      : undefined;
 
   const captionsRenderer = asObj(
     asObj(playerResponse?.captions)?.playerCaptionsTracklistRenderer
@@ -518,6 +529,10 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
     publishDate,
     isLiveContent,
     isLiveNow,
+    isPrivate,
+    isUnlisted,
+    ...(playabilityStatus !== undefined ? { playabilityStatus } : {}),
+    ...(playabilityReason !== undefined ? { playabilityReason } : {}),
     captionTracks,
     ...(translationLanguages.length > 0 ? { translationLanguages } : {}),
     chapters,

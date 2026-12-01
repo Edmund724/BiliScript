@@ -19,6 +19,7 @@ import type {
 } from "./protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
+import type { NativeVideoMediaResolution } from "./youtube-native-video.js";
 import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
 
 interface OverflowError extends Error {
@@ -108,6 +109,7 @@ export interface ChatCompletionInput {
   headers?: Record<string, string>;
   tools?: ChatToolDefinition[];
   nativeWebSearch?: NativeWebSearchConfig;
+  mediaResolution?: NativeVideoMediaResolution;
   onNativeSearch?: (result: NativeWebSearchResult) => void;
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
@@ -144,6 +146,7 @@ export async function chatCompletion({
   headers: extraHeaders,
   tools,
   nativeWebSearch,
+  mediaResolution,
   onNativeSearch,
   onEvent,
   onRetry,
@@ -193,7 +196,8 @@ export async function chatCompletion({
       maxTokens: effectiveMaxTokens,
       ...(temperature !== undefined ? { temperature } : {}),
       ...(tools !== undefined ? { tools } : {}),
-      ...(nativeWebSearch ? { nativeWebSearch } : {})
+      ...(nativeWebSearch ? { nativeWebSearch } : {}),
+      ...(mediaResolution !== undefined ? { mediaResolution } : {})
     });
     if (extraBody) {
       Object.assign(built, extraBody);

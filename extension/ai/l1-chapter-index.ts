@@ -1,7 +1,13 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
 import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
 import { logError } from "../shared/logging.js";
-import { normalizeSiteId, type SiteId, type VideoStorageKey } from "../shared/site.js";
+import {
+  extractYoutubeVideoId,
+  normalizeSiteId,
+  resolveVideoStorageKey,
+  type SiteId,
+  type VideoStorageKey
+} from "../shared/site.js";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import {
   createAiArtifactFamily,
@@ -155,6 +161,7 @@ export interface ClipOverviewIdentityInput {
   bvid?: unknown;
   cid?: unknown;
   site?: SiteId | unknown;
+  url?: unknown;
   description?: unknown;
   videoDescription?: unknown;
   hotComments?: unknown;
@@ -164,6 +171,7 @@ export interface ClipOverviewIdentityInput {
   selectedSubtitleLang?: unknown;
   subtitleLang?: unknown;
   subtitleBody?: unknown;
+  nativeVideo?: { enabled?: boolean; videoUrl?: string } | null;
 }
 
 export interface ClipOverviewIdentity {
@@ -184,10 +192,21 @@ export interface ClipOverviewIdentity {
 export function buildClipOverviewIdentity(
   input: ClipOverviewIdentityInput | null | undefined
 ): ClipOverviewIdentity {
-  const resolved = resolveL1StorageIdentity(input?.bvid, input?.cid, input?.site);
-  const bvid = resolved.bvid;
-  const cid = resolved.cid;
-  const site = resolved.site;
+  const initialResolved = resolveL1StorageIdentity(input?.bvid, input?.cid, input?.site);
+  let bvid = initialResolved.bvid;
+  let cid = initialResolved.cid;
+  let site = initialResolved.site;
+  if ((!bvid || !cid) && site === "youtube") {
+    const ytId =
+      extractYoutubeVideoId(input?.nativeVideo?.videoUrl) ||
+      extractYoutubeVideoId(input?.url);
+    if (ytId) {
+      const fallback = resolveVideoStorageKey("youtube", ytId);
+      bvid = fallback.bvid;
+      cid = fallback.cid;
+      site = fallback.site;
+    }
+  }
   const subtitleId = input?.selectedSubtitleId;
   const subtitleUrl = input?.selectedSubtitleUrl;
   const subtitleLang =
@@ -241,7 +260,7 @@ export function buildClipOverviewIdentity(
     signature,
     finalKey,
     l1Key,
-    hasCacheIdentity: Boolean(bvid && cid && body.length > 0)
+    hasCacheIdentity: Boolean(bvid && cid && (body.length > 0 || Boolean(input?.nativeVideo?.enabled)))
   };
 }
 

@@ -22,6 +22,7 @@ import { fromLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { dispatchNoteExport } from "../notes/export-actions.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-export-visual.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import { READING_COPY_ICON, READING_PLAY_ICON, READING_RESET_ICON, READING_SHARE_ICON } from "../ui/reading-icons.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import { ids } from "./state.js";
@@ -31,6 +32,7 @@ import { withReader } from "../ui/reader-gate.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { openQuoteShareModal } from "./quote-share-modal.js";
 import type { AnalysisChapter, AnalysisQuote, OverviewAnalysis } from "../ai/analysis.js";
+import type { NativeVideoStateSnapshot } from "./native-video-state.js";
 import type { ReaderOverviewSnapshot } from "./overview-coordinator.js";
 
 export interface OverviewUiActions {
@@ -40,6 +42,7 @@ export interface OverviewUiActions {
   setup: (errorClass: OverviewSetupErrorClass) => void;
   openTranscribeSettings: () => void;
   openOverviewSettings?: () => void;
+  toggleNativeVideo?: () => void;
 }
 
 let registeredActions: OverviewUiActions | null = null;
@@ -86,8 +89,65 @@ export function syncOverviewExportButton(options: { visible?: boolean; target?: 
   syncNoteExportIconButton(button, options.target ?? state.settings?.noteExportTarget);
 }
 
+export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapshot): void {
+  const bar = activeById<HTMLElement>(ids.readingOverviewNativeVideoBar);
+  const toggle = activeById<HTMLButtonElement>(ids.readingOverviewNativeVideoToggle);
+  const reason = activeById<HTMLElement>(ids.readingOverviewNativeVideoReason);
+  if (!bar || !toggle) {
+    return;
+  }
+  const eligibility = nativeVideo?.eligibility;
+  if (!eligibility || !eligibility.visible) {
+    bar.hidden = true;
+    toggle.disabled = false;
+    toggle.setAttribute("aria-disabled", "false");
+    toggle.setAttribute("aria-pressed", "false");
+    toggle.classList.remove("is-active", "is-disabled");
+    toggle.removeAttribute("title");
+    if (reason) {
+      reason.hidden = true;
+      reason.textContent = "";
+    }
+    return;
+  }
+
+  bar.hidden = false;
+  if (!eligibility.eligible) {
+    toggle.disabled = true;
+    toggle.setAttribute("aria-disabled", "true");
+    toggle.setAttribute("aria-pressed", "false");
+    toggle.classList.remove("is-active");
+    toggle.classList.add("is-disabled");
+    toggle.title = eligibility.reasonText;
+    if (reason) {
+      reason.hidden = false;
+      reason.textContent = eligibility.reasonText;
+    }
+    return;
+  }
+
+  const enabled = Boolean(nativeVideo?.enabled);
+  toggle.disabled = false;
+  toggle.setAttribute("aria-disabled", "false");
+  toggle.setAttribute("aria-pressed", enabled ? "true" : "false");
+  toggle.classList.remove("is-disabled");
+  toggle.classList.toggle("is-active", enabled);
+  toggle.title = enabled ? "关闭原生看片" : "开启原生看片";
+  if (reason) {
+    reason.hidden = true;
+    reason.textContent = "";
+  }
+}
+
 export function buildOverviewTabBodyHtml(): string {
   return `
+              <div id="${ids.readingOverviewNativeVideoBar}" class="biliscript-reading-ov-toolbar" hidden>
+                <button id="${ids.readingOverviewNativeVideoToggle}" type="button" class="biliscript-reading-ov-native-toggle" data-overview-action="toggle-native-video" aria-pressed="false">
+                  <span class="biliscript-reading-ov-native-toggle-icon" aria-hidden="true">${renderUiIcon("play", { size: 14 })}</span>
+                  <span class="biliscript-reading-ov-native-toggle-label">原生看片</span>
+                </button>
+                <span id="${ids.readingOverviewNativeVideoReason}" class="biliscript-reading-ov-native-reason" hidden></span>
+              </div>
               <div id="${ids.readingOverviewBody}" class="biliscript-reading-overview">
                 <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
                   <div class="biliscript-reading-placeholder-title">概览还未生成</div>
@@ -111,6 +171,10 @@ export function bindReadingOverviewEvents(): void {
   exportBtn?.addEventListener("click", (event) => {
     withReader("overview export click", (reader) => reader.onReadingOverviewClick(event));
   });
+  const nativeVideoToggle = activeById<HTMLButtonElement>(ids.readingOverviewNativeVideoToggle);
+  nativeVideoToggle?.addEventListener("click", (event) => {
+    withReader("overview native video toggle", (reader) => reader.onReadingOverviewClick(event));
+  });
 }
 
 function getClipBody(): { from: number; to: number; content: string }[] {
@@ -132,6 +196,7 @@ export function updateGeneratingStripText(text: string): boolean {
 }
 
 export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
+  syncOverviewNativeVideoBar(snapshot.nativeVideo);
   const body = activeById(ids.readingOverviewBody);
   if (!body) {
     return;
@@ -143,31 +208,41 @@ export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   syncReadingOverviewActiveChapter();
 }
 
+function buildNativeVideoActiveNoticeHtml(snapshot: ReaderOverviewSnapshot): string {
+  const native = snapshot.nativeVideo;
+  if (!native?.enabled || !native.eligibility.visible || !native.eligibility.eligible) {
+    return "";
+  }
+  return '<div class="biliscript-reading-ov-strip is-native-video" role="note"><span class="biliscript-reading-ov-strip-text">已开启原生看片：Token 消耗较高，仅公开视频可用</span></div>';
+}
+
 function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
+  const nativeNoticeStrip = buildNativeVideoActiveNoticeHtml(snapshot);
   const hotNotice = String(state.clip.hotCommentsNotice || "").trim();
   const hotNoticeStrip = hotNotice
     ? `<div class="biliscript-reading-ov-strip"><span class="biliscript-reading-ov-strip-text">${escapeHtml(hotNotice)}</span></div>`
     : "";
   switch (snapshot.phase) {
     case "empty":
-      return buildEmptyStateHtml(snapshot);
+      return nativeNoticeStrip + buildEmptyStateHtml(snapshot);
     case "generating":
       return (
+        nativeNoticeStrip +
         buildGeneratingStrip(snapshot) +
         (snapshot.analysis
           ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
           : buildGeneratingPlaceholderHtml())
       );
     case "partial":
-      return hotNoticeStrip + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
+      return nativeNoticeStrip + hotNoticeStrip + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
     case "error":
-      return buildErrorStrip(snapshot);
+      return nativeNoticeStrip + buildErrorStrip(snapshot);
     case "cancelled":
-      return buildCancelledStrip();
+      return nativeNoticeStrip + buildCancelledStrip();
     case "ready":
-      return hotNoticeStrip + buildResultSectionsHtml(snapshot);
+      return nativeNoticeStrip + hotNoticeStrip + buildResultSectionsHtml(snapshot);
     case "idle":
-      return hotNoticeStrip + buildIdleStateHtml(snapshot);
+      return nativeNoticeStrip + hotNoticeStrip + buildIdleStateHtml(snapshot);
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;
@@ -384,13 +459,24 @@ function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
   );
   const summary = String(analysis.summary || "").trim();
   const showSummary = sections.summary || Boolean(summary);
+  const nativeMediaBadge =
+    analysis.source === "native-media"
+      ? '<span class="biliscript-reading-ov-badge" data-overview-source="native-media">原生音画</span>'
+      : "";
   const summarySection = showSummary
     ? `
     <section class="biliscript-reading-ov-section">
+      ${nativeMediaBadge ? `<div class="biliscript-reading-ov-h">概览${nativeMediaBadge}</div>` : ""}
       <p class="biliscript-reading-ov-summary${summary ? "" : " is-empty"}">${escapeHtml(summary || "简介暂未生成")}</p>
     </section>
   `
-    : "";
+    : nativeMediaBadge
+      ? `
+    <section class="biliscript-reading-ov-section">
+      <div class="biliscript-reading-ov-h">概览${nativeMediaBadge}</div>
+    </section>
+  `
+      : "";
   const chapterBadge = sections.chapters && snapshot.aiChapters ? '<span class="biliscript-reading-ov-badge">AI 生成</span>' : "";
   const showQuotes = sections.quotes || quotes.length > 0;
   const quotesEmptyNote = quotes.length === 0 ? '<div class="biliscript-reading-ov-empty">没有可用的金句。</div>' : "";
@@ -553,6 +639,10 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     }
     if (action === "open-overview-settings") {
       currentActions?.openOverviewSettings?.();
+      return;
+    }
+    if (action === "toggle-native-video") {
+      currentActions?.toggleNativeVideo?.();
       return;
     }
     if (action === "copy-quote") {

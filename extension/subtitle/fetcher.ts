@@ -195,6 +195,13 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setTitle("");
   clipState.setAuthor("");
   clipState.setUploadDate("");
+  if (!keepFetchState) {
+    clipState.setYoutubeIsLiveNow(false);
+    clipState.setYoutubeIsPrivate(false);
+    clipState.setYoutubeIsUnlisted(false);
+    clipState.setYoutubePlayabilityStatus("");
+    clipState.setYoutubePlayabilityReason("");
+  }
   clipState.setSubtitles([]);
   slot.clearAllForVideoSwitch({ keepFetchState });
   clipState.setChapters([]);
@@ -362,6 +369,12 @@ async function refreshYoutubeClip({
   const youtubeGateway = await import("../youtube/gateway.js");
   const ytBundle = await youtubeGateway.fetchYoutubeVideoBundle(videoRef.videoId);
   ensureRunActive(runId, state.clip.fetchRunId);
+
+  clipState.setYoutubeIsLiveNow(Boolean(ytBundle.meta.isLiveNow));
+  clipState.setYoutubeIsPrivate(Boolean(ytBundle.meta.isPrivate));
+  clipState.setYoutubeIsUnlisted(Boolean(ytBundle.meta.isUnlisted));
+  clipState.setYoutubePlayabilityStatus(String(ytBundle.meta.playabilityStatus || ""));
+  clipState.setYoutubePlayabilityReason(String(ytBundle.meta.playabilityReason || ""));
 
   if (ytBundle.meta.isLiveNow) {
     throw new youtubeGateway.YoutubeSubtitleError(

@@ -25,6 +25,10 @@ export interface YoutubeVideoMetaSnapshot {
   isLiveContent: boolean;
   isLiveNow: boolean;
   isLiveReplay: boolean;
+  isPrivate: boolean;
+  isUnlisted: boolean;
+  playabilityStatus: string;
+  playabilityReason: string;
   chapters: Chapter[];
   captionTracks: YoutubeCaptionTrackSnapshot[];
   translationLanguages: string[];
@@ -214,6 +218,10 @@ export function normalizeYoutubePageSnapshot(
     isLiveContent,
     isLiveNow,
     isLiveReplay: isLiveContent && !isLiveNow,
+    isPrivate: Boolean(raw.isPrivate),
+    isUnlisted: Boolean(raw.isUnlisted),
+    playabilityStatus: typeof raw.playabilityStatus === "string" ? raw.playabilityStatus.trim() : "",
+    playabilityReason: typeof raw.playabilityReason === "string" ? raw.playabilityReason.trim() : "",
     chapters,
     captionTracks,
     translationLanguages,

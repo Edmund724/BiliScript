@@ -16,12 +16,15 @@ interface AnalysisFailureRange {
   to: number;
 }
 
+export type OverviewAnalysisSource = "subtitle" | "native-media";
+
 export interface OverviewAnalysis {
   summary: string;
   chapters: AnalysisChapter[];
   quotes: AnalysisQuote[];
   failedRanges?: AnalysisFailureRange[];
   summaryFailed?: boolean;
+  source?: OverviewAnalysisSource;
 }
 
 export const MAX_ANALYSIS_CHAPTERS = 100;

@@ -95,6 +95,7 @@ function isChatMessagePart(value: unknown): value is ChatMessagePart {
   if (item.functionCall && typeof item.functionCall === "object") return true;
   if (item.functionResponse && typeof item.functionResponse === "object") return true;
   if (item.inlineData && typeof item.inlineData === "object") return true;
+  if (item.fileData && typeof item.fileData === "object") return true;
   return false;
 }
 

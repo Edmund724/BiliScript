@@ -2,6 +2,7 @@ import type { ProviderHttpResponseLike } from "../core/provider-http-shared.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
 import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
+import type { NativeVideoMediaResolution } from "./youtube-native-video.js";
 
 export type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
 
@@ -32,6 +33,7 @@ export interface ChatRequest {
   temperature?: number;
   tools?: ChatToolDefinition[];
   nativeWebSearch?: NativeWebSearchConfig;
+  mediaResolution?: NativeVideoMediaResolution;
 }
 
 export interface DrainResult {
