@@ -10,13 +10,14 @@
 - **右栏锚点**：按站点路由的贴栏候选链（B 站 `.right-container-inner` 至 `#reco_list`，YouTube `#secondary` 并在剧场模式跳过贴栏），有效判据为存在、宽度 `>= 280` 且未滚出视口；失效时依次降级至贴播放器与居中浮层。
 - **阅读壳**：进入与退出阅读形态的唯一四态状态机事务（`closed / entering / open / exiting`，单源 `extension/core/state.ts` 的 `transitionReaderShell`），按 `open / restore / chat` 三意图串行执行样式挂载、呈现属性切换与收回过渡，退出时不拆壳根以保持域叶子节点引用有效。
 - **播放器快捷按钮**：覆盖 B 站（`.bpx-player-container`）与 YouTube `/watch`（`#movie_player`）播放器右侧居中位，宿主门过即挂并走自愈链重挂。
+- **后台入口与快捷动作编排**：SW 侧点击图标与键盘快捷键触发文摘面板（`enter / toggle / overview`）及快捷动作的标签页注入与瞬态通信重试统一收口于 `extension/core/background-content-orchestration.ts`（`createBackgroundContentOrchestrator`）。
 
-- 代码锚点：`extension/reader/shell.ts`、`extension/reader/script-host.ts`、`extension/reader/script-tab-activation.ts`、`extension/reader/lifecycle.ts`、`extension/reader/state.ts`、`extension/ai/player-ai.ts`
+- 代码锚点：`extension/reader/shell.ts`、`extension/reader/script-host.ts`、`extension/reader/script-tab-activation.ts`、`extension/reader/lifecycle.ts`、`extension/reader/state.ts`、`extension/ai/player-ai.ts`、`extension/core/background-content-orchestration.ts`
 - _Avoid_: 整页接管、反解 DOM class 取当前标签、手抄进入/退出序列
 
 ### 独立窗口跨文档宿主与零泄漏清理
 
-- **双模式承载**：通过同源跨文档 `adoptNode` 将整棵文摘面板搬移至**置顶画中画**（Document PiP，`pip`）或**普通窗口**（`window.open`，`popup`），独立窗口隐藏退出键且系统 `×` / `pagehide` 统一对齐「归位回页面」；模式偏好存 `sync`，窗口像素宽高记忆仅存本机 `local`（`extension/core/detached-bounds-store.ts`）。
+- **双模式承载与搬移/归位事务**：通过同源跨文档 `adoptNode` 将整棵文摘面板搬移至**置顶画中画**（Document PiP，`pip`）或**普通窗口**（`window.open`，`popup`），独立窗口隐藏退出键且系统 `×` / `pagehide` 统一对齐「归位回页面」；模式偏好存 `sync`，窗口像素宽高记忆仅存本机 `local`（`extension/core/detached-bounds-store.ts`）。跨文档原子挂载、模式切换迁移与归位/异常拆毁事务单源收口于 `extension/reader/detached-window.ts` 的 `mountViewInDetachedHost`、`teardownDetachedViewHost`、`hasDetachedHostState`、`getMountedDetachedDocument`、`isDetachedWindowClosed` 与 `applyDetachedHostDocumentAttrs`，状态变更通过回调参数同步而不静态依赖 `extension/core/state.ts`。
 - **跨文档零泄漏边界**：活跃宿主句柄集中于 `extension/shared/active-host.ts`，镜像样式表由 `extension/shared/style-injector.ts` 的 `WeakMap<Document, ...>` 托管并在 `clearDetachedHostDocument` 时彻底清除。跨文档控件（`CustomSelect`、`model-picker`、`chat-model-panel`、`quote-share-modal`、`quote-share-export`）通过 `registerDetachedDocumentCleanup` 清理已关闭子文档关联的观察者与集合，文本宽度测量优先使用 `OffscreenCanvas` 避免持有子文档 `<canvas>`；Mermaid 离屏渲染容器在 `finally` 清除并移除孤儿节点。真机零泄漏由 `scripts/browser-harness/scenarios/detached-window-leak.mjs` 通过 Document PiP + `WeakRef` + CDP `HeapProfiler.collectGarbage` 回归守卫。
 
 - 代码锚点：`extension/reader/detached-window.ts`、`extension/shared/active-host.ts`、`extension/shared/style-injector.ts`、`extension/ui/custom-select.ts`、`extension/ui/model-picker.ts`、`extension/reader/chat-model-panel.ts`、`extension/reader/quote-share-modal.ts`、`extension/reader/quote-share-export.ts`、`extension/ui/mermaid-render.ts`
@@ -43,8 +44,10 @@
 - **图标键**：无框纯图标按钮（`.biliscript-reading-icon-btn` / `.chat-msg-copy-btn` / `.biliscript-reading-ov-quote-copy`），静止透明，悬停与键盘焦点统一走 `--biliscript-reader-fill-hover`（**悬停反馈**）。
 - **带框图标开关**：有边框纯图标选中开关（`.chat-web-search-pill`），两静止态字形一致，靠描边/底色与切换动效表达状态。
 - **复制键**与**重置键**：复制图标与旋转重置图标统一由 `extension/ui/reading-icons.ts` 单源导出（`READING_COPY_ICON` / `READING_RESET_ICON`）。
+- **面板模态壳与焦点域**：文摘面板内全部模态宿主统一经 `extension/ui/focus-scope.ts` 的 `mountPanelModalShell` 挂载并打标 `[data-panel-modal-host="1"]`，共享 `createFocusScope` 焦点圈禁、Esc/外部点击退场与跨文档宿主监听清理（解释卡复用 `createFocusScope`）。
+- **平台设置宿主与凭据引用**：`extension/ui/provider-settings-host.ts`（`createProviderSettingsHost`）、`extension/ui/provider-editor.ts` 与 `extension/ui/ai-credential-link.ts` 统一承载多消费族凭据引用状态刷新与编辑器草稿暂存/联动回调。
 - **待解释意图**：用户从字幕或选区解释卡发起、等待 AI 对话受理的一次解释请求，受理前可取消，受理后清除（`extension/reader/explain-intent.ts`）。
-- **原生看片**（文档亦称「原生看视频」）：面向 YouTube 公开视频与官方 Gemini 原生端点的直传视频上下文开关，概览与对话两处开关条共用 `createNativeVideoStateStore`（页面单例 `nativeVideoState`）与三态同步 `syncNativeVideoToggleBar`（`extension/reader/native-video-state.ts`、`extension/ai/youtube-native-video.ts`）。
+- **原生看片**（文档亦称「原生看视频」）：面向 YouTube 公开视频与官方 Gemini 原生端点的直传视频上下文开关，概览与对话两处开关条共用 `createNativeVideoStateStore`（页面单例 `nativeVideoState`）与三态同步 `syncNativeVideoToggleBar`（`extension/reader/native-video-state.ts`），运行期准入校验、URL 规范化、`STATIC` / `AGENTIC` 计划与静态回落收口于 `extension/ai/youtube-native-video.ts` 的 `resolveNativeVideoRun`。
 
 ### 用户高亮批注（`note_highlights`）
 

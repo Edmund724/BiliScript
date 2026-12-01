@@ -49,7 +49,7 @@
 
 ### 播放器内双语/译文叠层
 
-播放器内承载的实时字幕翻译叠层与菜单：无原生 CC 轨时基于播放游标滑动窗口调度 ASR 切片转写与 LLM 逐句翻译；已有跨语种原生多轨时默认零 Token 按时间交集配对；单语种原生轨（含繁简同族）按需流式翻译并过滤同语种族目标语言。有原生 CC 时控制栏按钮以「双语」与原生「字幕」区分，未开启时不发请求、不接管原生字幕层；激活时无损隐藏原生字幕 DOM，关闭即恢复。上下行顺序共用 `bilingualDisplayOrder`。
+播放器内承载的实时字幕翻译叠层与菜单：无原生 CC 轨时基于播放游标滑动窗口调度 ASR 切片转写与 LLM 逐句翻译，多站点 ASR 会话装配复用 `extension/asr/site-session.ts`（`prepareSiteAsrTarget`）；已有跨语种原生多轨时默认零 Token 按时间交集配对；单语种原生轨（含繁简同族）按需流式翻译并过滤同语种族目标语言，双语规划复用 `extension/subtitle/bilingual-policy.ts`（`resolveBilingualPlan`）。有原生 CC 时控制栏按钮以「双语」与原生「字幕」区分，未开启时不发请求、不接管原生字幕层；激活时无损隐藏原生字幕 DOM，关闭即恢复。上下行顺序共用 `bilingualDisplayOrder`。
 
-- 代码锚点：`extension/live/interpret-session-controller.ts`、`extension/live/player-interpret.ts`、`extension/live/interpret-subtitle-preferences.ts`、`extension/asr/asr-setup.ts`
+- 代码锚点：`extension/live/interpret-session-controller.ts`、`extension/live/player-interpret.ts`、`extension/live/interpret-subtitle-preferences.ts`、`extension/subtitle/bilingual-policy.ts`、`extension/asr/site-session.ts`、`extension/asr/asr-setup.ts`
 - _Avoid_: 同声传译、同传、把译文写回 `clip.subtitles` 或篡改原生主轨为 `asr`

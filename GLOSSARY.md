@@ -7,7 +7,7 @@ BiliScript（覆盖 B 站与 YouTube）根级高频术语索引。详细域级�
 | 域分卷 | 覆盖范围 |
 | --- | --- |
 | [docs/glossary/subtitle.md](docs/glossary/subtitle.md) | 字幕与双语副轨、接受事务、轨身份、预抓取、ASR 音频分片与 IDB v4 字幕缓存 |
-| [docs/glossary/ai.md](docs/glossary/ai.md) | 总结阶梯、KV 前缀锁、25s Contextual BM25 + RRF、多协议与思考档位、模型双层存储、搜索与 IDB v4 会话懒水合 |
+| [docs/glossary/ai.md](docs/glossary/ai.md) | 总结阶梯与输出预算、KV 前缀锁、25s Contextual BM25 + RRF、多协议与思考档位、模型双层存储、搜索、Agent Bridge 与 IDB v4 会话懒水合 |
 | [docs/glossary/live.md](docs/glossary/live.md) | 实时伴看、伴看浮窗、直播间伴看、伴看音频、实时字幕翻译与 `"live-text-tool"` 伴看记录 |
 | [docs/glossary/reader.md](docs/glossary/reader.md) | 文摘面板、独立窗口跨文档宿主、阅读壳、色板与排版、面板控件、对话离屏隔离与 `note_highlights` |
 

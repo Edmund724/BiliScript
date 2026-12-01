@@ -8,9 +8,9 @@
 
 视频的一条时间轴字幕轨由归一化条目 `{from, to, content}` 构成；无原生字幕轨时在支持站点可经语音识别（ASR）生成。同一个视频可同时展示主轨与副轨（双语），两行同属一条字幕条目，上下行顺序由 `bilingualDisplayOrder`（`original-first` / `translation-first`）统一驱动文摘面板、播放器叠层与 TXT/Markdown/SRT 导出。
 
-轨道按来源性质分为原生人工轨（`manual-cc`）、**平台自动字幕**（B 站 `bili-ai` 标 `（B 站 AI）`，YouTube `youtube-auto` 标 `（YouTube 自动）`，紧凑 trigger 保持裸语言名）与本扩展转写伪轨（`asr`）。语种族经 `getLangFamily` 归一（如繁简及 `ai-zh`/`asr-zh` 同属 `"zh"` 族）：跨语种原生多轨默认零 Token 配对两条原生真轨，并支持手动切换 AI 精翻；单语种视频与 ASR 伪轨开启双语时进入 AI 译文副轨模式，`resolveTargetLang` 自动过滤同语种族目标语言。B 站轨道身份取接口 `id_str` 避免 `> 2^53` 精度丢失。
+轨道按来源性质分为原生人工轨（`manual-cc`）、**平台自动字幕**（B 站 `bili-ai` 标 `（B 站 AI）`，YouTube `youtube-auto` 标 `（YouTube 自动）`，紧凑 trigger 保持裸语言名）与本扩展转写伪轨（`asr`）。语种族经 `getLangFamily` 归一（如繁简及 `ai-zh`/`asr-zh` 同属 `"zh"` 族）：跨语种原生多轨默认零 Token 配对两条原生真轨，并支持手动切换 AI 精翻；单语种视频与 ASR 伪轨开启双语时进入 AI 译文副轨模式，`resolveTargetLang` 自动过滤同语种族目标语言。双语规划、主轨源语判定与原生副轨配对的纯策略单源收口于 `extension/subtitle/bilingual-policy.ts`（`resolveBilingualPlan`、`resolveNativeSecondaryPartner`、`resolveMainTrackSourceLan`），供文摘面板与播放器实时字幕翻译共用。B 站轨道身份取接口 `id_str` 避免 `> 2^53` 精度丢失。
 
-- 代码锚点：`extension/subtitle/fetcher.ts`、`extension/subtitle/body.ts`、`extension/subtitle/signature.ts`、`extension/subtitle/translated-track-session.ts`、`extension/subtitle/asr-translation.ts`、`extension/reader/secondary-subtitle.ts`
+- 代码锚点：`extension/subtitle/bilingual-policy.ts`、`extension/subtitle/fetcher.ts`、`extension/subtitle/body.ts`、`extension/subtitle/signature.ts`、`extension/subtitle/translated-track-session.ts`、`extension/subtitle/asr-translation.ts`、`extension/reader/secondary-subtitle.ts`
 - _Avoid_: 转录、transcript、把同语种族繁简轨配成假双语、把副轨与主轨混入同一份正文或装载态
 
 ### 平台自动字幕
@@ -23,9 +23,9 @@
 
 一段字幕成为当前视频生效字幕的唯一事务：稳定排序（`from` 升序）→ 写状态 → `fetchState = "ready"` → 清理无字幕原因 → 触发热评与 `subtitle-ready` 通知（派生 Markdown/SRT/TXT 惰性构建，切视频时由 `invalidateDerived()` 清空缓存）。事务带可选 `runId` 代次自检：URL 变化编排在 `reset` 之前同步递增 `fetchRunId`，旧抓取落盘前比对失败即抛 `STALE_RUN` 让位。
 
-双语副轨使用并列接受事务 `acceptSecondarySubtitle` 与独立通知 `secondary-subtitle-ready`，不污染主轨选择态、无字幕状态或热评。
+双语副轨使用并列接受事务 `acceptSecondarySubtitle` 与独立通知 `secondary-subtitle-ready`，不污染主轨选择态、无字幕状态或热评。跨站热评账本写入与页面 DOM 元数据提取统一收口于双站内容网关 `extension/subtitle/site-content-gateway.ts`（`fetchSiteHotCommentsWithLedger`、`readSitePageMetadata`），由 `extension/bilibili/host-adapter.ts` 与 `extension/youtube/host-adapter.ts` 提供站点级 DOM 读取。
 
-- 代码锚点：`extension/subtitle/commit.ts`、`extension/subtitle/core.ts`、`extension/subtitle/fetcher.ts`
+- 代码锚点：`extension/subtitle/commit.ts`、`extension/subtitle/core.ts`、`extension/subtitle/fetcher.ts`、`extension/subtitle/site-content-gateway.ts`、`extension/bilibili/host-adapter.ts`、`extension/youtube/host-adapter.ts`
 - _Avoid_: 手抄字幕落账序列、把主副两条接受事务合并、在 `reset` 内部迟到递增 `fetchRunId`
 
 ### 字幕轨身份
@@ -46,9 +46,9 @@
 
 ### 音频分片与片级失败摘要
 
-长音频按固定时长切出的上传单元（默认 60 秒/片，16 kHz WAV；YouTube SABR 音轨经离屏分段推流解码），与 AI 总结的「分段小结」互不相干。片级失败摘要包含 `kind / status / detail`（wire 形态为 `failedKind / failedStatus / failedDetail`），`kind` 是唯一存在判据；ASR 端口消息解析与会话收集由无环境依赖核心统一承载，面向用户的病因与补救文案由单源模块组装。
+长音频按固定时长切出的上传单元（默认 60 秒/片，16 kHz WAV；YouTube SABR 音轨经离屏分段推流解码），与 AI 总结的「分段小结」互不相干。多站点 ASR 目标装配（含运行态解析、YouTube 音轨探测、轨道身份与缓存键构建）收口于 `extension/asr/site-session.ts`（`prepareSiteAsrTarget`）；fMP4→ADTS 流式解复用由 `extension/asr/adts.ts` 的 `createFmp4AdtsStream` 承载，供 `extension/entry/offscreen-asr.ts` 与 `extension/asr/pipeline.ts` 消费。片级失败摘要包含 `kind / status / detail`（wire 形态为 `failedKind / failedStatus / failedDetail`），`kind` 是唯一存在判据；ASR 端口消息解析与会话收集由无环境依赖核心统一承载，面向用户的病因与补救文案由单源模块组装。
 
-- 代码锚点：`extension/asr/chunker.ts`、`extension/asr/stream-chunker.ts`、`extension/asr/protocol.ts`、`extension/asr/port-session.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
+- 代码锚点：`extension/asr/site-session.ts`、`extension/asr/adts.ts`、`extension/entry/offscreen-asr.ts`、`extension/asr/chunker.ts`、`extension/asr/stream-chunker.ts`、`extension/asr/protocol.ts`、`extension/asr/port-session.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
 - _Avoid_: 与「分段小结」混称、把片级失败与管线整体失败混为一谈
 
 ## 扩展源 IndexedDB v4 与缓存宿主

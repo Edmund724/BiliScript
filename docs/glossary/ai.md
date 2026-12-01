@@ -6,18 +6,19 @@
 
 ### 阶梯与素材预算
 
-单次请求允许喂给模型的原视频字幕量上限为 `MATERIAL_BUDGET_CHARS = 200,000`（按 256k 窗口定档）。素材在预算内一次成稿；超出预算时，概览走滑动状态接力（`StateRelayCard`），对话走单跳混合召回，Map-Reduce 仅作冷兜底与单发溢出回落。触发上下文超长错误时执行三级回落：单发转分段 → 预算按 `0.5` 倍收紧整轮重跑（缓存键带 `_b50` 隔离）→ 提示换更大窗口模型。
+单次请求允许喂给模型的原视频字幕量上限为 `MATERIAL_BUDGET_CHARS = 200,000`（按 256k 窗口定档）。素材在预算内一次成稿；超出预算时，概览走滑动状态接力（`StateRelayCard`），对话走单跳混合召回，Map-Reduce 仅作冷兜底与单发溢出回落。触发上下文超长错误时执行三级回落：单发转分段 → 预算按 `0.5` 倍收紧整轮重跑（缓存键带 `_b50` 隔离）→ 提示换更大窗口模型。输出预算、超限 400 会话内学习上限、空正文重试扩容与输入/输出溢出分类单源收口于 `extension/ai/output-budget.ts`（`DEFAULT_MAX_TOKENS`、`CONSERVATIVE_MAX_TOKENS`、`noteLearnedMaxTokens`、`clampToLearnedMaxTokens`、`resolveEmptyTextRetryBudget`、`classifyBudgetError`）。
 
-- 代码锚点：`extension/ai/ladder.ts`、`extension/ai/budgeter.ts`、`extension/ai/reduce.ts`、`extension/ai/map-reduce.ts`、`extension/ai/state-relay.ts`、`extension/ai/cost-guard.ts`
+- 代码锚点：`extension/ai/ladder.ts`、`extension/ai/budgeter.ts`、`extension/ai/output-budget.ts`、`extension/ai/reduce.ts`、`extension/ai/map-reduce.ts`、`extension/ai/state-relay.ts`、`extension/ai/cost-guard.ts`
 - _Avoid_: 降级（阶梯不是报错降级）、窗口/配额（与模型窗口混淆）
 
 ### 概览、分章计划、成稿笔记与压缩摘要
 
 - **概览**：全片简介 + 章节列表 + 金句；分章来源优先级为「简介/热评时间戳目录 > 站点官方章节 > AI 自由分章」，由 **分章计划**（`resolveChapterPlan`）一次性推导提示词、给定章节与末章界 `graft` 闭包。
 - **成稿笔记**：AI 总结阶梯产出的完整 Markdown 中间产物（非用户笔记库）；`extension/notes/` 负责字幕与模板化 Markdown / Obsidian 导出（支持 `{{videoId}}` / `{{site}}` 与兼容别名 `{{bvid}}`）。
-- **分段小结**与**压缩摘要**：超预算分段压缩的中间结果，经 SW 托管的 `ai_artifacts` 缓存（Offscreen 通过 `segment-cache` 消息代理读写，run-scoped 写会话 `createSegmentCacheWriteSession` 聚合落盘），作为长视频追问的常驻有界上下文。
+- **分段小结**与**压缩摘要**：超预算分段压缩的中间结果，经 SW 托管的 `ai_artifacts` 缓存（Offscreen 通过 `segmentCacheProxy` 经 `segment-cache` 消息代理读写），作为长视频追问的常驻有界上下文。
+- **YouTube 原生看片运行契约**：`extension/ai/youtube-native-video.ts` 的 `resolveNativeVideoRun` 统一收口官方 Gemini 端点与站点准入校验、YouTube URL 规范化、`STATIC` / `AGENTIC` 处理计划推导及 `fallbackToStaticOnError` 静态回落，由概览与对话链路共享。
 
-- 代码锚点：`extension/ai/analysis.ts`、`extension/ai/analysis-orchestrate.ts`、`extension/ai/chapter-plan.ts`、`extension/ai/followup-context.ts`、`extension/ai/segment-cache.ts`、`extension/ai/segment-cache-proxy.ts`、`extension/ai/segment-cache-handler.ts`、`extension/ai/segment-cache-key-fields.ts`、`extension/shared/chapter-outline.ts`、`extension/notes/render.ts`、`extension/notes/export-actions.ts`
+- 代码锚点：`extension/ai/analysis.ts`、`extension/ai/analysis-orchestrate.ts`、`extension/ai/youtube-native-video.ts`、`extension/ai/chapter-plan.ts`、`extension/ai/followup-context.ts`、`extension/ai/segment-cache.ts`、`extension/ai/segment-cache-proxy.ts`、`extension/ai/segment-cache-handler.ts`、`extension/ai/segment-cache-key-fields.ts`、`extension/shared/chapter-outline.ts`、`extension/notes/render.ts`、`extension/notes/export-actions.ts`
 - _Avoid_: 总览、小总结、在编排层二次判断 `chapterSource.kind`
 
 ## AI v4 缓存与单跳检索架构
@@ -73,8 +74,9 @@
 ### 平台请求代发、联网搜索、设置快照与消息守卫
 
 - **平台请求代发**：非流式短请求（15s 超时）走 SW 代发（`extension/core/provider-http.ts`），流式/长请求走 Offscreen 分块端口代发（`extension/core/provider-http-offscreen.ts`），共用零依赖叶 `extension/core/provider-http-shared.ts`。
-- **联网搜索（零成本组 / 链首平台 / 付费平台 / 凭据引用）**：七家内置预设按 `keyless | free-quota | paid` 分类（`extension/core/presets.ts`、`extension/core/search-mode.ts`、`extension/search/search-provider-store.ts`、`extension/search/search-chain.ts`、`extension/search/search-executor.ts`、`extension/search/search-runtime.ts`）。单选模式无回退；智能模式按 `searchProviderOrder` 回退，付费平台 DeepSeek 仅在 `allowPaidSearchProviders` 开启时入链，并经 `extension/core/ai-credential-reference.ts` 单向校验官方 HTTPS 端点后借用 AI 族 Key。
+- **联网搜索（零成本组 / 链首平台 / 付费平台 / 凭据引用）**：七家内置预设按 `keyless | free-quota | paid` 分类（`extension/core/presets.ts`、`extension/core/search-mode.ts`、`extension/search/search-provider-store.ts`、`extension/search/search-chain.ts`、`extension/search/search-executor.ts`、`extension/search/search-runtime.ts`）。单选模式无回退；智能模式按 `searchProviderOrder` 回退，付费平台 DeepSeek 仅在 `allowPaidSearchProviders` 开启时入链，并经 `extension/core/ai-credential-reference.ts` 单向校验官方 HTTPS 端点后借用 AI 族 Key。运行态装配、搜索缓存 IPC 与模型原生联网回落统一收口于 `extension/search/search-runtime.ts`（`resolveWebSearchRuntime`），供 Offscreen 对话与划词解释卡共享。
 - **设置快照与消息入口守卫**：`extension/core/settings-snapshot.ts` 为 SW 四个热路径提供无 write-through 只读快照，通过 `invalidatingWrite` / `writeSnapshotKeys` 内联失效 + `storage.onChanged` 双通道保鲜；`extension/core/message-router.ts` 与 `extension/shared/messaging-protocol.ts` 的 `BACKGROUND_MESSAGE_REGISTRY` 在派发前统一执行 `offscreen` 来源标签与最小 schema 校验。
+- **Agent Bridge（本地代理桥接）**：SW 侧经 `ws://127.0.0.1` 连接本地代理守护进程的长连接与配对协议栈，由 `extension/agent-bridge/auth.ts`（`createAgentBridgeHelloSession`、`createAgentBridgePairingSession`）提供握手/配对密码学状态机，`extension/agent-bridge/background.ts`（`createAgentBridge`、`probeAgentBridgeConnection`、`testAgentBridgeConnection`、`pairAgentBridge`）统一协调连接重试、配对、探测与命令分发。
 
 ## AI 对话存储与回合控制
 
@@ -89,8 +91,8 @@
 ### 图片输入、工具循环、拆除会话、上下文装载、发送闸与历史回放
 
 - **图片输入**：剪贴板粘贴图片挂于 `ChatMessage.images`（WebP q0.9、长边 `<= 1568px`、单条 `<= 4` 张、单张 `<= 1MB`），仅由发送受理时的 `takeInputImages` 消费；上下文跟随带 `preserveInput` 不误清草稿（`extension/chat/image-compress.ts`、`extension/chat/chat-input-images.ts`、`extension/chat/image-support.ts`）。
-- **工具循环**：`runToolLoop` 统一承载联网搜索、热评拉取与当前帧 / 历史帧抽取（默认单帧 `spanSeconds = 0`，可选 `spanSeconds` 展开邻域并以 `0.25s` 中心优先去重，独立隐藏 `<video>` 45s 总超时，20s 空闲自动清理 `video = null`）（`extension/ai/tool-loop.ts`、`extension/shared/video-frame-detail.ts`、`extension/chat/historical-video-frame.ts`、`extension/entry/offscreen-chat-port.ts`）。
+- **工具循环与 Offscreen 对话端口**：`runToolLoop` 统一承载联网搜索、热评拉取与当前帧 / 历史帧抽取（默认单帧 `spanSeconds = 0`，可选 `spanSeconds` 展开邻域并以 `0.25s` 中心优先去重，独立隐藏 `<video>` 45s 总超时，20s 空闲自动清理 `video = null`）；Offscreen 对话端口 `extension/entry/offscreen-chat-port.ts`（`attachOffscreenChatPort`）集中封装回合状态机、权限/配置预检管道与空闲超时守护（`extension/ai/tool-loop.ts`、`extension/shared/video-frame-detail.ts`、`extension/chat/historical-video-frame.ts`、`extension/entry/offscreen-chat-port.ts`）。
 - **拆除会话 / 上下文装载 / 发送闸 / 历史回放**：严格遵循 [ADR-0013](../adr/0013-chat-turn-dag-and-dual-context.md) 单向等待 DAG（`settled <- switch`、`replay <- sendGate`、`replay` 零等待）；`loadContextState` 在同一模块按固定优先级判定 `no-tab -> skip-unchanged -> error -> apply-pinned -> blocked-streaming -> apply-live`；`createSendGate` 收口发送前上下文就绪与取消；`createConversationReplay` 以世代号 + 50ms 帧预算分片回放。
 
-- 代码锚点：`extension/chat/context-load.ts`、`extension/chat/send-gate.ts`、`extension/chat/replay.ts`、`extension/chat/chat-runtime.ts`、`extension/chat/protocol.ts`、`extension/core/context-assembly.ts`
+- 代码锚点：`extension/chat/context-load.ts`、`extension/chat/send-gate.ts`、`extension/chat/replay.ts`、`extension/chat/chat-runtime.ts`、`extension/chat/protocol.ts`、`extension/core/context-assembly.ts`、`extension/subtitle/site-content-gateway.ts`
 - _Avoid_: 手抄拆除序列、让回放等待在途回合、把工具全文直接写入持久化历史
