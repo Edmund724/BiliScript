@@ -1,4 +1,5 @@
 import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
+import { prioritizeBiliMediaUrls } from "../bilibili/media-cdn.js";
 import { getOpenerDocument } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "../shared/brand.js";
@@ -22,13 +23,12 @@ function buildHistoricalPlayurlUrl(bvid: string, cid: string): string {
     `?bvid=${encodeURIComponent(bvid)}` +
     `&cid=${encodeURIComponent(cid)}` +
     "&qn=16" +
-    "&fnval=1" +
-    "&platform=html5" +
-    "&high_quality=1"
+    "&fnval=1"
   );
 }
 
 const MEDIA_TIMEOUT_MS = 45000;
+const PER_CANDIDATE_MEDIA_TIMEOUT_MS = 15_000;
 export const IDLE_VIDEO_DISPOSE_MS = 20_000;
 export const DEDUP_EPSILON_SEC = 0.25;
 export const YT_PRE_PAD_MS = 600;
@@ -44,7 +44,13 @@ const HIDDEN_VIDEO_STYLE =
 interface PlayurlResponse {
   code?: number;
   message?: string;
-  data?: { durl?: Array<{ url?: string }> | null };
+  data?: {
+    durl?: Array<{
+      url?: string;
+      backup_url?: string[];
+      backupUrl?: string[];
+    }> | null;
+  };
 }
 
 export interface HistoricalFrameRequestSpec {
@@ -652,25 +658,51 @@ export function createHistoricalVideoFrameSession(
       if (payload?.code !== 0) {
         throw new Error(payload?.message || "无法获取视频流地址");
       }
-      const source = payload.data?.durl?.[0]?.url;
-      if (!source) {
+      const durlEntry = payload.data?.durl?.[0];
+      const candidates = prioritizeBiliMediaUrls([
+        durlEntry?.url,
+        ...(Array.isArray(durlEntry?.backup_url) ? durlEntry.backup_url : []),
+        ...(Array.isArray(durlEntry?.backupUrl) ? durlEntry.backupUrl : [])
+      ]);
+      if (candidates.length === 0) {
         throw new Error("视频接口没有返回可直接截帧的 MP4");
       }
 
       const openerDoc = getOpenerDocument();
-      const created = prepareHiddenVideo(openerDoc, options.createVideo, "anonymous");
-      created.src = source;
-      openerDoc.body.appendChild(created);
-      video = created;
-      try {
-        await waitForVideo(created, "loadedmetadata", () => created.readyState >= 1, timeoutMs, signal);
-      } catch (error) {
-        if (video === created) {
-          disposeSessionVideo();
-        } else {
-          disposeVideo(created);
+      const loadDeadline = Date.now() + timeoutMs;
+      let lastLoadError: unknown = null;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const candidate = candidates[i];
+        if (!candidate) continue;
+        if (signal.aborted) throw abortError();
+        const remainingMs = Math.max(1, loadDeadline - Date.now());
+        const remainingCount = candidates.length - i;
+        const attemptTimeoutMs =
+          remainingCount > 1
+            ? Math.min(PER_CANDIDATE_MEDIA_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs / remainingCount)))
+            : remainingMs;
+        const created = prepareHiddenVideo(openerDoc, options.createVideo, "anonymous");
+        created.src = candidate;
+        openerDoc.body.appendChild(created);
+        video = created;
+        try {
+          await waitForVideo(created, "loadedmetadata", () => created.readyState >= 1, attemptTimeoutMs, signal);
+          lastLoadError = null;
+          break;
+        } catch (error) {
+          if (video === created) {
+            disposeSessionVideo();
+          } else {
+            disposeVideo(created);
+          }
+          if (signal.aborted) {
+            throw abortError();
+          }
+          lastLoadError = error;
         }
-        throw error;
+      }
+      if (!video) {
+        throw lastLoadError ?? new Error("无法加载视频流元数据");
       }
     }
     const media = video;

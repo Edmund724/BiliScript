@@ -60,6 +60,36 @@ describe("selectAudioTrack", () => {
     expect(result.backupUrls).toEqual(backups);
   });
 
+  it("优先把 upos 稳定源排到地区边缘/PCDN 节点之前，并聚合其他音轨的新域名作为兜底", async () => {
+    const { selectAudioTrack } = await loadModule();
+    const result = selectAudioTrack({
+      audio: [
+        {
+          bandwidth: 67220,
+          baseUrl: "https://cn-sh-fx-01-03.bilivideo.com/a-30216.m4s",
+          backupUrl: [
+            "https://xy1x2.mcdn.bilivideo.cn/a-mcdn.m4s",
+            "https://upos-sz-mirrorcos.bilivideo.com/a-cos.m4s"
+          ]
+        },
+        {
+          bandwidth: 132734,
+          base_url: "https://cn-sh-fx-01-03.bilivideo.com/a-30232.m4s",
+          backup_url: [
+            "https://upos-sz-estgoss.bilivideo.com/a-oss.m4s",
+            "https://upos-sz-mirrorcos.bilivideo.com/a-30232-cos.m4s"
+          ]
+        }
+      ]
+    });
+    expect(result.url).toBe("https://upos-sz-mirrorcos.bilivideo.com/a-cos.m4s");
+    expect(result.backupUrls).toEqual([
+      "https://cn-sh-fx-01-03.bilivideo.com/a-30216.m4s",
+      "https://xy1x2.mcdn.bilivideo.cn/a-mcdn.m4s",
+      "https://upos-sz-estgoss.bilivideo.com/a-oss.m4s"
+    ]);
+  });
+
   it("dash 缺失（undefined）抛指定文案", async () => {
     const { selectAudioTrack } = await loadModule();
     expect(() => selectAudioTrack(undefined)).toThrow("该视频没有可用音轨，无法语音识别");
@@ -81,7 +111,7 @@ describe("selectAudioTrack", () => {
 });
 
 describe("buildPlayurlUrl", () => {
-  it("按 bvid/cid 组装参数，fnval=16 platform=html5 high_quality=1", async () => {
+  it("按 bvid/cid 组装标准 DASH 参数 fnval=16（不附带 platform=html5）", async () => {
     const { buildPlayurlUrl } = await loadModule();
     const url = buildPlayurlUrl("BV1xx411c7mD", "12345");
     const parsed = new URL(url);
@@ -90,8 +120,7 @@ describe("buildPlayurlUrl", () => {
     expect(parsed.searchParams.get("bvid")).toBe("BV1xx411c7mD");
     expect(parsed.searchParams.get("cid")).toBe("12345");
     expect(parsed.searchParams.get("fnval")).toBe("16");
-    expect(parsed.searchParams.get("platform")).toBe("html5");
-    expect(parsed.searchParams.get("high_quality")).toBe("1");
+    expect(parsed.searchParams.has("platform")).toBe(false);
   });
 });
 

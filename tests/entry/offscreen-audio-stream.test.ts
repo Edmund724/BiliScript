@@ -175,13 +175,39 @@ describe("streamAudioSegments", () => {
     expect(items.map((item) => item.segment)).toEqual(adtsFromFmp4(fixture, asc));
   });
 
-  it("全部 URL 失败抛「音频下载失败」", async () => {
+  it("全部 URL 失败抛「音频下载失败」并附带脱敏 host 诊断（不泄 query）", async () => {
     stubFetch({
-      getResponses: [() => ({ ok: false }), () => ({ ok: true, body: { getReader: () => readerFromChunks([]) } })]
+      getResponses: [
+        () => ({ ok: false, status: 403 }),
+        () => ({ ok: true, body: { getReader: () => readerFromChunks([]) } })
+      ]
     });
-    await expect(collect(streamAudioSegments(["a", "b"], () => false))).rejects.toThrow(
-      "音频下载失败"
-    );
+    await expect(
+      collect(
+        streamAudioSegments(
+          ["https://cn-sh-fx-01-03.bilivideo.com/a.m4s?token=secret", "https://upos-sz-mirrorcos.bilivideo.com/b.m4s"],
+          () => false
+        )
+      )
+    ).rejects.toThrow("音频下载失败（cn-sh-fx-01-03.bilivideo.com: HTTP 403；upos-sz-mirrorcos.bilivideo.com: 空响应）");
+  });
+
+  it("主 URL 流首段读取前断连自动切到备用 URL 成功", async () => {
+    const brokenReader = {
+      read: vi.fn(async () => {
+        throw new TypeError("network error");
+      }),
+      cancel: vi.fn(async () => {})
+    };
+    stubFetch({
+      getResponses: [
+        () => ({ ok: true, body: { getReader: () => brokenReader } }),
+        () => okStreamResponse([fixture])
+      ]
+    });
+    const items = await collect(streamAudioSegments(["https://cn-bad.bilivideo.com/a.m4s", "https://upos-good.bilivideo.com/b.m4s"], () => false));
+    expect(items.map((item) => item.segment)).toEqual(adtsFromFmp4(fixture, asc));
+    expect(brokenReader.cancel).toHaveBeenCalled();
   });
 
   it("abort 中途静默退出：不产段且 cancel 连接", async () => {

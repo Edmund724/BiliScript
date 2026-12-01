@@ -357,7 +357,7 @@ describe("ASR 转写链 host 权限预检", () => {
 
     const { payload } = await runDecodeTask();
 
-    expect(payload).toEqual({ type: "error", error: "音频下载失败", kind: "asr-media" });
+    expect(payload).toEqual({ type: "error", error: expect.stringContaining("音频下载失败"), kind: "asr-media" });
     expect(events.indexOf("msg:check-provider-origin")).toBeLessThan(events.indexOf("fetch:HEAD"));
     expect(fetchMock).toHaveBeenCalled();
   });
@@ -368,7 +368,7 @@ describe("ASR 转写链 host 权限预检", () => {
 
     const { payload } = await runDecodeTask();
 
-    expect(payload).toEqual({ type: "error", error: "音频下载失败", kind: "asr-media" });
+    expect(payload).toEqual({ type: "error", error: expect.stringContaining("音频下载失败"), kind: "asr-media" });
     expect(payload.code).toBeUndefined();
     expect(fetchMock).toHaveBeenCalled();
   });
@@ -771,7 +771,7 @@ describe("handleAsrDecodeTask 管线级失败携带 kind（port 透传契约）"
     const payload = await runWithDownloadFailure();
 
     expect(payload.type).toBe("error");
-    expect(payload.error).toBe("音频下载失败");
+    expect(payload.error).toBe("音频下载失败（x: HTTP 500）");
     expect(payload.kind).toBe("asr-media");
   });
 });

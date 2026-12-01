@@ -48,9 +48,12 @@ import { base64ToBytes, concatBytes } from "../shared/bytes.js";
 import { getErrorMessage, isRetryableNetworkError, withTimeout } from "../shared/error-helpers.js";
 import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
 import { logWarn } from "../shared/logging.js";
+import { extractMediaHost } from "../bilibili/media-cdn.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
+const HEAD_PROBE_TIMEOUT_MS = 5000;
+const MAX_DOWNLOAD_FAILURE_REASONS = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -722,6 +725,21 @@ export async function* streamPushedAudioSegments(
   }
 }
 
+function formatDownloadAttemptFailure(url: string, detail: string): string {
+  const host = extractMediaHost(url);
+  const cleanDetail = String(detail || "").replace(/\s+/g, " ").trim().slice(0, 60) || "请求失败";
+  return host ? `${host}: ${cleanDetail}` : cleanDetail;
+}
+
+function isNonRetryableAudioError(error: unknown): boolean {
+  const message = getErrorMessage(error);
+  return (
+    message === ASR_DOWNLOAD_LIMIT_MESSAGE ||
+    message === "视频过长" ||
+    message.startsWith("音频解码失败")
+  );
+}
+
 export async function* streamAudioSegments(
   urls: string[],
   isAborted: () => boolean,
@@ -730,27 +748,42 @@ export async function* streamAudioSegments(
   const HEAD_PROBE_LIMIT = 1 << 22;
   let headDone = false;
   let totalBytes = 0;
+  const failures: string[] = [];
   const overDownloadCap = (): boolean => totalBytes > downloadCapBytes;
+  const recordFailure = (url: string, detail: string): void => {
+    if (failures.length < MAX_DOWNLOAD_FAILURE_REASONS) {
+      failures.push(formatDownloadAttemptFailure(url, detail));
+    }
+  };
   for (const url of urls) {
     if (isAborted()) return;
     if (!headDone) {
-      await probeSize(url);
-      headDone = true;
+      headDone = await probeSize(url);
     }
     if (isAborted()) return;
     let response: Response;
     try {
       response = await fetch(url, { method: "GET" });
-    } catch {
+    } catch (error) {
+      recordFailure(url, getErrorMessage(error));
       continue;
     }
     if (!response.ok) {
+      const status = Number(response.status);
+      recordFailure(url, Number.isFinite(status) && status > 0 ? `HTTP ${status}` : "HTTP error");
       continue;
     }
     const body = response.body;
     if (!(body && typeof body.getReader === "function")) {
-      const raw = new Uint8Array(await response.arrayBuffer());
+      let raw: Uint8Array;
+      try {
+        raw = new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        recordFailure(url, getErrorMessage(error));
+        continue;
+      }
       if (raw.length === 0) {
+        recordFailure(url, "空响应");
         continue;
       }
       totalBytes += raw.length;
@@ -770,6 +803,7 @@ export async function* streamAudioSegments(
       return;
     }
     const reader = body.getReader();
+    let yieldedAny = false;
     try {
       type AdtsExtractor = ReturnType<typeof createAdtsExtractor>;
       type Fmp4StreamState =
@@ -800,27 +834,51 @@ export async function* streamAudioSegments(
           if (nextHead.length >= HEAD_PROBE_LIMIT) {
             const extractor = initExtractor(nextHead);
             state = { kind: "streaming", extractor };
-            for (const seg of extractor.push(nextHead)) yield { segment: seg };
+            for (const seg of extractor.push(nextHead)) {
+              yieldedAny = true;
+              yield { segment: seg };
+            }
           } else {
             state = { kind: "probing", head: nextHead };
           }
         } else {
-          for (const seg of state.extractor.push(value)) yield { segment: seg };
+          for (const seg of state.extractor.push(value)) {
+            yieldedAny = true;
+            yield { segment: seg };
+          }
         }
       }
       let extractor: AdtsExtractor;
       if (state.kind === "probing") {
-        if (!state.head) continue;
+        if (!state.head) {
+          recordFailure(url, "空响应");
+          continue;
+        }
         extractor = initExtractor(state.head);
-        for (const seg of extractor.push(state.head)) yield { segment: seg };
+        for (const seg of extractor.push(state.head)) {
+          yieldedAny = true;
+          yield { segment: seg };
+        }
       } else {
         extractor = state.extractor;
       }
-      for (const seg of extractor.flush()) yield { segment: seg };
+      for (const seg of extractor.flush()) {
+        yieldedAny = true;
+        yield { segment: seg };
+      }
       if (extractor.frameCount === 0) {
         throw new Error("音频解码失败：无法从 fMP4 提取音帧");
       }
       return;
+    } catch (error) {
+      if (isAborted()) {
+        return;
+      }
+      if (yieldedAny || isNonRetryableAudioError(error)) {
+        throw error;
+      }
+      recordFailure(url, getErrorMessage(error));
+      continue;
     } finally {
       try {
         reader.cancel();
@@ -828,23 +886,35 @@ export async function* streamAudioSegments(
       }
     }
   }
-  throw new Error("音频下载失败");
+  throw new Error(
+    failures.length > 0 ? `音频下载失败（${failures.join("；")}）` : "音频下载失败"
+  );
 }
 
-async function probeSize(url: string): Promise<void> {
+async function probeSize(url: string): Promise<boolean> {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), HEAD_PROBE_TIMEOUT_MS) : null;
   let response: Response;
   try {
-    response = await fetch(url, { method: "HEAD" });
+    response = await fetch(url, {
+      method: "HEAD",
+      ...(controller ? { signal: controller.signal } : {})
+    });
   } catch {
-    return;
+    return false;
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
   if (!response.ok) {
-    return;
+    return false;
   }
   const length = Number(response.headers.get("Content-Length"));
   if (Number.isFinite(length) && length > 0 && length > MAX_AUDIO_BYTES) {
     throw new Error("视频过长");
   }
+  return true;
 }
 
 async function resampleTo16kMono(audioCtx: AudioContext, audioBytes: Uint8Array): Promise<Float32Array> {

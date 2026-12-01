@@ -463,7 +463,8 @@ describe("③ 真 pipeline 合并：全局偏移 / 整片降级 / 越界截断�
 
     expect(hostCalls).toHaveLength(1);
     expect(hostCalls[0].audioUrl).toBe(selected.baseUrl);
-    expect(hostCalls[0].backupUrls).toEqual(selected.backupUrl);
+    expect(hostCalls[0].backupUrls.slice(0, selected.backupUrl.length)).toEqual(selected.backupUrl);
+    expect(hostCalls[0].backupUrls.slice(selected.backupUrl.length).every((u) => new URL(u).hostname.startsWith("upos-"))).toBe(true);
 
     const seam01 = (first.startSec + first.durationSec - 1 + first.startSec + first.durationSec) / 2;
     const seam12 = (third.startSec + 1 + second.startSec + second.durationSec) / 2;
@@ -511,9 +512,11 @@ describe("③ 真 pipeline 合并：全局偏移 / 整片降级 / 越界截断�
     expect(diagnostics[0]).toContain("2 段解码失败已跳过");
   });
 
-  it("生产 playurl URL（platform=html5）无 dash 音轨：管线在取音轨处停下并报可读原因", async () => {
+  it("playurl 返回无 dash 音轨：管线在取音轨处停下并报可读原因", async () => {
     vi.mocked(contentTransport.contentFetchJson).mockImplementation(async (url: string) => {
-      expect(url).toContain("platform=html5");
+      const parsed = new URL(url);
+      expect(parsed.searchParams.get("fnval")).toBe("16");
+      expect(parsed.searchParams.has("platform")).toBe(false);
       return PLAYURL_HTML5;
     });
     const chunkHost = vi.fn();

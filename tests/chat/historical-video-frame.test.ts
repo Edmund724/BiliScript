@@ -413,7 +413,63 @@ describe("隐藏视频历史帧截取（B 站）", () => {
     const request = new URL(transport.mock.calls[0][0]);
     expect(request.searchParams.get("qn")).toBe("16");
     expect(request.searchParams.get("fnval")).toBe("1");
+    expect(request.searchParams.has("platform")).toBe(false);
     expect(frames.map((frame) => frame.targetTime)).toEqual([90]);
+  });
+
+  it("优先选用 backup_url 中的 upos 节点，首节点报错时自动回退到其余候选节点", async () => {
+    const first = makeVideo();
+    const second = makeVideo();
+    const { canvas } = makeCanvas();
+    const createdVideos = [first, second];
+    const requestedSrcs: string[] = [];
+    const createVideo = vi.fn(() => {
+      const next = createdVideos.shift()!;
+      return next.video;
+    });
+
+    const pending = captureHistoricalVideoFrame(
+      { bvid: "BV1fallback", cid: "101", targetTime: 30 },
+      {
+        transport: async () => ({
+          code: 0,
+          data: {
+            durl: [
+              {
+                url: "https://cn-sh-fx-01-03.bilivideo.com/video.mp4",
+                backup_url: ["https://upos-sz-mirrorcos.bilivideo.com/video.mp4"]
+              }
+            ]
+          }
+        }),
+        createVideo,
+        createCanvas: () => canvas
+      }
+    );
+
+    await vi.waitFor(() => expect(first.video.isConnected).toBe(true));
+    requestedSrcs.push(first.video.src);
+    expect(first.video.src).toBe("https://upos-sz-mirrorcos.bilivideo.com/video.mp4");
+    Object.defineProperty(first.video, "error", {
+      configurable: true,
+      get: () => ({ code: 4, message: "MEDIA_ELEMENT_ERROR: Format error" })
+    });
+    first.video.dispatchEvent(new Event("error"));
+
+    await vi.waitFor(() => expect(second.video.isConnected).toBe(true));
+    requestedSrcs.push(second.video.src);
+    expect(second.video.src).toBe("https://cn-sh-fx-01-03.bilivideo.com/video.mp4");
+    second.metadataReady();
+    second.canPlay();
+
+    const frames = await pending;
+    expect(requestedSrcs).toEqual([
+      "https://upos-sz-mirrorcos.bilivideo.com/video.mp4",
+      "https://cn-sh-fx-01-03.bilivideo.com/video.mp4"
+    ]);
+    expect(frames.map((frame) => frame.targetTime)).toEqual([30]);
+    expect(first.video.isConnected).toBe(false);
+    expect(second.video.isConnected).toBe(false);
   });
 
   it("视频首尾边界内的展开时间点被夹紧到有效范围", async () => {
