@@ -1,4 +1,5 @@
 import { isYoutubeWatchPage } from "../shared/site.js";
+import { formatLocalDate } from "../shared/utils.js";
 
 export const YOUTUBE_WATCH_FLEXY_SELECTOR = "ytd-watch-flexy";
 
@@ -316,4 +317,63 @@ export function getYoutubeVideoElement(doc: Document = document): HTMLVideoEleme
     }
   }
   return best;
+}
+
+export interface YoutubePageMetadata {
+  title: string;
+  author: string;
+  uploadDate: string;
+  description: string;
+}
+
+const YOUTUBE_TITLE_SELECTORS = [
+  "ytd-watch-metadata h1 yt-formatted-string",
+  "#title h1 yt-formatted-string",
+  "h1.ytd-watch-metadata yt-formatted-string"
+] as const;
+
+const YOUTUBE_AUTHOR_SELECTORS = [
+  "ytd-watch-metadata #channel-name a",
+  "#owner #channel-name a",
+  "ytd-channel-name a"
+] as const;
+
+const YOUTUBE_DESCRIPTION_SELECTORS = [
+  "ytd-text-inline-expander #plain-snippet-text",
+  "ytd-watch-metadata #description-inline-expander"
+] as const;
+
+function queryFirstNonEmptyText(doc: Document, selectors: readonly string[]): string {
+  for (const selector of selectors) {
+    const node = doc.querySelector(selector);
+    const text = node?.textContent?.trim();
+    if (text) {
+      return text;
+    }
+  }
+  return "";
+}
+
+export function readYoutubePageMetadata(doc: Document = document): YoutubePageMetadata {
+  const domTitle = queryFirstNonEmptyText(doc, YOUTUBE_TITLE_SELECTORS);
+  const metaTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() || "";
+  const title = domTitle || metaTitle || doc.title.replace(/\s*-\s*YouTube$/i, "").trim();
+
+  const domAuthor = queryFirstNonEmptyText(doc, YOUTUBE_AUTHOR_SELECTORS);
+  const metaAuthor =
+    doc.querySelector('meta[name="author"], link[itemprop="name"]')?.getAttribute("content")?.trim() || "";
+  const author = domAuthor || metaAuthor;
+
+  const rawDate =
+    doc.querySelector('meta[itemprop="datePublished"]')?.getAttribute("content")?.trim() ||
+    doc.querySelector('meta[itemprop="uploadDate"]')?.getAttribute("content")?.trim() ||
+    "";
+  const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+  const uploadDate = isoMatch?.[1] || rawDate || formatLocalDate();
+
+  const domDesc = queryFirstNonEmptyText(doc, YOUTUBE_DESCRIPTION_SELECTORS);
+  const description =
+    domDesc || doc.querySelector('meta[name="description"]')?.getAttribute("content")?.trim() || "";
+
+  return { title, author, uploadDate, description };
 }

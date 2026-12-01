@@ -7,14 +7,9 @@ import {
   type SubtitleBodyItem
 } from "../core/state.js";
 import type { Settings } from "../core/defaults.js";
-import { formatLocalDate } from "../shared/utils.js";
-import { logWarn } from "../shared/logging.js";
-import { getErrorMessage } from "../shared/error-helpers.js";
 import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
-import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
-import { fetchHotComments } from "../bilibili/gateway.js";
-import { BILI_HOST_SELECTORS, querySelectorFallback } from "../bilibili/host-selectors.js";
-import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { detectActiveSite, type SiteId } from "../shared/site.js";
+import { fetchSiteHotCommentsWithLedger, readSitePageMetadata } from "./site-content-gateway.js";
 import { normalizeChapters } from "./chapters.js";
 import { createSecondaryLineResolver } from "./alignment.js";
 import {
@@ -42,110 +37,26 @@ interface ChapterItemLike {
   title?: string;
 }
 
-function isYoutubeContext(): boolean {
-  return state.clip.site === "youtube" || detectActiveSite() === "youtube";
+function resolveCurrentMetadataSite(): SiteId {
+  return state.clip.site === "youtube" || detectActiveSite() === "youtube"
+    ? "youtube"
+    : "bilibili";
 }
 
 export function readVideoTitle(): string {
-  if (isYoutubeContext()) {
-    const ytTitle = querySelectorFallback(
-      ["ytd-watch-metadata h1 yt-formatted-string", "#title h1 yt-formatted-string", "h1.ytd-watch-metadata yt-formatted-string"],
-      document,
-      (el) => Boolean(el.textContent?.trim())
-    );
-    if (ytTitle?.textContent?.trim()) {
-      return ytTitle.textContent.trim();
-    }
-    const ytMetaTitle = document.querySelector('meta[property="og:title"]');
-    if (ytMetaTitle?.getAttribute("content")) {
-      return ytMetaTitle.getAttribute("content")!.trim();
-    }
-    return document.title.replace(/\s*-\s*YouTube$/i, "").trim();
-  }
-
-  const titleNode = querySelectorFallback(
-    BILI_HOST_SELECTORS.videoTitles,
-    document,
-    (el) => Boolean(el.textContent?.trim())
-  );
-  if (titleNode?.textContent?.trim()) {
-    return titleNode.textContent.trim();
-  }
-
-  const metaTitle = document.querySelector('meta[property="og:title"]');
-  if (metaTitle?.getAttribute("content")) {
-    return metaTitle.getAttribute("content")!.trim();
-  }
-
-  return document.title.replace(/_哔哩哔哩_bilibili/i, "").trim();
+  return readSitePageMetadata(resolveCurrentMetadataSite(), document).title;
 }
 
 export function readVideoAuthor(): string {
-  if (isYoutubeContext()) {
-    const ytChannel = querySelectorFallback(
-      ["ytd-watch-metadata #channel-name a", "#owner #channel-name a", "ytd-channel-name a"],
-      document,
-      (el) => Boolean(el.textContent?.trim())
-    );
-    if (ytChannel?.textContent?.trim()) {
-      return ytChannel.textContent.trim();
-    }
-    const ytAuthor = document.querySelector('meta[name="author"], link[itemprop="name"]');
-    return ytAuthor?.getAttribute("content")?.trim() || "";
-  }
-
-  const owner = document.querySelector(".up-name");
-  if (owner?.textContent?.trim()) {
-    return owner.textContent.trim();
-  }
-
-  const author = document.querySelector('meta[name="author"]');
-  return author?.getAttribute("content")?.trim() || "";
+  return readSitePageMetadata(resolveCurrentMetadataSite(), document).author;
 }
 
 export function readUploadDate(): string {
-  if (isYoutubeContext()) {
-    const rawDate =
-      document.querySelector('meta[itemprop="datePublished"]')?.getAttribute("content")?.trim() ||
-      document.querySelector('meta[itemprop="uploadDate"]')?.getAttribute("content")?.trim() ||
-      "";
-    const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (isoMatch?.[1]) {
-      return isoMatch[1];
-    }
-    return rawDate || formatLocalDate();
-  }
-
-  const publishNode = document.querySelector('meta[itemprop="uploadDate"]');
-  if (publishNode?.getAttribute("content")) {
-    return publishNode.getAttribute("content")!.trim();
-  }
-
-  const dateText = document.querySelector(".pubdate-ip-text")?.textContent?.trim();
-  if (dateText) {
-    return dateText;
-  }
-
-  return formatLocalDate();
+  return readSitePageMetadata(resolveCurrentMetadataSite(), document).uploadDate;
 }
 
 export function readVideoDescription(): string {
-  if (isYoutubeContext()) {
-    const ytDesc = querySelectorFallback(
-      ["ytd-text-inline-expander #plain-snippet-text", "ytd-watch-metadata #description-inline-expander"],
-      document,
-      (el) => Boolean(el.textContent?.trim())
-    );
-    if (ytDesc?.textContent?.trim()) {
-      return ytDesc.textContent.trim();
-    }
-    return document.querySelector('meta[name="description"]')?.getAttribute("content")?.trim() || "";
-  }
-
-  const descNode = document.querySelector(
-    ".desc-info-text, .video-desc .desc-info-text, .video-info-detail .text, .basic-desc-info"
-  );
-  return descNode?.textContent?.trim() || "";
+  return readSitePageMetadata(resolveCurrentMetadataSite(), document).description;
 }
 
 const readingSubtitleItemsCache = new WeakMap<object, ReadingSubtitleItem[]>();
@@ -327,39 +238,12 @@ export function ensureDerivedContent(): void {
 }
 
 export async function refreshHotComments({ refreshComments = false } = {}): Promise<void> {
-  if (!getSiteCapabilities(state.clip.site).supportsHotComments) {
-    if (state.clip.hotComments.length > 0 || state.clip.hotCommentsNotice || state.clip.hotCommentsStatus !== "empty") {
-      clipState.setHotComments([]);
-      clipState.setHotCommentsStatus("empty");
-      clipState.setHotCommentsNotice("");
-      notifyReaderPresenter({ kind: "rerender" });
-    }
-    return;
-  }
-  const shouldFetchComments =
-    refreshComments || !Array.isArray(state.clip.hotComments) || state.clip.hotComments.length === 0;
-  if (shouldFetchComments) {
-    try {
-      const comments =
-        state.clip.site === "youtube"
-          ? await (
-              await import("../youtube/gateway.js")
-            ).fetchYoutubeHotComments(20, { videoId: state.clip.bvid })
-          : await fetchHotComments(20);
-      clipState.setHotComments(comments);
-      clipState.setHotCommentsStatus(comments.length > 0 ? "present" : "empty");
-      clipState.setHotCommentsNotice("");
-      notifyReaderPresenter({ kind: "rerender" });
-    } catch (error) {
-      clipState.setHotComments([]);
-      clipState.setHotCommentsStatus("fetch_failed");
-      logWarn("[BILISCRIPT] failed to fetch hot comments", error);
-      clipState.setHotCommentsNotice(
-        `热评没拿到（${getErrorMessage(error)}）：本次概览没有评论目录。`
-      );
-      notifyReaderPresenter({ kind: "rerender" });
-    }
-  }
+  await fetchSiteHotCommentsWithLedger({
+    site: state.clip.site,
+    videoId: state.clip.bvid,
+    refresh: refreshComments,
+    notifyPresenter: true
+  });
 }
 
 export async function refreshDerivedContent({ refreshComments = false } = {}): Promise<void> {

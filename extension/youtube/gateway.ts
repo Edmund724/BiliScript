@@ -308,48 +308,11 @@ export async function fetchYoutubeHotComments(
   count = 20,
   options: { videoId?: string; snapshot?: YoutubeVideoMetaSnapshot | null } = {}
 ): Promise<HotComment[]> {
-  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
-  if (!safeCount) {
-    return [];
+  const outcome = await fetchYoutubeHotCommentsResult(count, options);
+  if (outcome.status === "fetch_failed" && outcome.error) {
+    throw new Error(outcome.error);
   }
-
-  const cleanVideoId = String(options.videoId || "").trim() || extractYoutubeVideoId();
-  let resolvedSnapshot: YoutubeVideoMetaSnapshot | null = options.snapshot ?? null;
-  if (!resolvedSnapshot) {
-    const cached = getCachedYoutubeSnapshot(cleanVideoId);
-    if (cached && (cached.commentsContinuation || cached.commentsDisabled)) {
-      resolvedSnapshot = cached;
-    } else if (cleanVideoId) {
-      try {
-        const fresh = await readYoutubePageSnapshot({ expectedVideoId: cleanVideoId });
-        if (fresh.videoId) {
-          snapshotCacheByVideoId.set(fresh.videoId, fresh);
-          setYoutubeTranslationLanguages(fresh.videoId, fresh.translationLanguages);
-        }
-        resolvedSnapshot = fresh;
-      } catch {
-        resolvedSnapshot = cached;
-      }
-    } else {
-      resolvedSnapshot = cached;
-    }
-  }
-
-  if (
-    !resolvedSnapshot ||
-    resolvedSnapshot.commentsDisabled ||
-    !resolvedSnapshot.commentsContinuation ||
-    !resolvedSnapshot.innertubeContext
-  ) {
-    return [];
-  }
-
-  return fetchYoutubeHotCommentsFromNext({
-    innertubeContext: resolvedSnapshot.innertubeContext,
-    innertubeApiKey: resolvedSnapshot.innertubeApiKey,
-    commentsContinuation: resolvedSnapshot.commentsContinuation,
-    limit: safeCount
-  });
+  return outcome.comments;
 }
 
 export async function fetchYoutubeHotCommentsWithLedger(

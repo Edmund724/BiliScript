@@ -8,35 +8,8 @@ import {
   type ActiveAsrRuntimeState,
   type ResolveActiveAsrRuntimeDeps
 } from "./asr-setup.js";
-import type { AudioStreamSource } from "./offscreen-bridge.page.js";
 
 const youtubeAudioSourceLoader = createLazyLoader(() => import("../youtube/audio-source.js"));
-
-export interface ResolveSiteAsrStreamSourceOptions {
-  site?: SiteId;
-  bvid: string;
-  onProgress?: (message: string) => void;
-}
-
-export type SiteAsrStreamSourceResolver = (
-  options: ResolveSiteAsrStreamSourceOptions
-) => Promise<AudioStreamSource | undefined> | AudioStreamSource | undefined;
-
-export async function resolveSiteAsrAudioStreamSource(
-  options: ResolveSiteAsrStreamSourceOptions
-): Promise<AudioStreamSource | undefined> {
-  if (options.site !== "youtube") {
-    return undefined;
-  }
-  if (!options.bvid) {
-    throw new Error("YouTube 语音转写缺少视频 ID");
-  }
-  const mod = await youtubeAudioSourceLoader.load();
-  return mod.createYoutubeAudioStreamSource({
-    videoId: options.bvid,
-    ...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {})
-  });
-}
 
 export type YoutubeAudioTrackProber = (
   videoId: string

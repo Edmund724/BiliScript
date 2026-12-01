@@ -1,18 +1,17 @@
 import { buildAiContextRef } from "../ai/conversation.js";
 import type { AiContext } from "../ai/types.js";
 import { extractVideoId } from "../bilibili/video-id-shared.js";
-import { fetchHotCommentsWithLedger } from "../bilibili/gateway.js";
-import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
   createYoutubeVideoRef,
   fromLegacyVideoStoragePair,
-  isSameVideoRef,
-  type VideoRef
+  isSameVideoRef
 } from "../shared/video-ref.js";
 import {
   normalizeHotCommentsStatus,
   type HotCommentsResult
 } from "../shared/video-dto.js";
+import { fetchSiteHotCommentsWithLedger } from "../subtitle/site-content-gateway.js";
 import {
   createReaderContextPayload,
   computeContextStateSignature
@@ -60,62 +59,6 @@ function normalizeFetchedHotComments(
     status,
     ...(typeof raw?.error === "string" && raw.error.trim() ? { error: raw.error.trim() } : {})
   };
-}
-
-async function defaultFetchHotCommentsForRef(ref: VideoRef): Promise<HotCommentsResult> {
-  switch (ref.site) {
-    case "youtube": {
-      const ytGateway = await import("../youtube/gateway.js");
-      const outcome = await ytGateway.fetchYoutubeHotCommentsWithLedger(ref.videoId);
-      return {
-        comments: outcome.comments,
-        status: outcome.status,
-        ...(outcome.note ? { error: outcome.note } : {})
-      };
-    }
-    case "bilibili": {
-      const outcome = await fetchHotCommentsWithLedger();
-      return {
-        comments: outcome.comments,
-        status: outcome.status,
-        ...(outcome.note ? { error: outcome.note } : {})
-      };
-    }
-    default: {
-      const _exhaustive: never = ref;
-      return _exhaustive;
-    }
-  }
-}
-
-async function defaultFetchHotComments(site: SiteId, bvid: string, cid: string): Promise<HotCommentsResult> {
-  const ref = fromLegacyVideoStoragePair({ site, bvid, cid });
-  if (ref) {
-    return defaultFetchHotCommentsForRef(ref);
-  }
-  switch (site) {
-    case "youtube": {
-      const ytGateway = await import("../youtube/gateway.js");
-      const outcome = await ytGateway.fetchYoutubeHotCommentsWithLedger(bvid);
-      return {
-        comments: outcome.comments,
-        status: outcome.status,
-        ...(outcome.note ? { error: outcome.note } : {})
-      };
-    }
-    case "bilibili": {
-      const outcome = await fetchHotCommentsWithLedger();
-      return {
-        comments: outcome.comments,
-        status: outcome.status,
-        ...(outcome.note ? { error: outcome.note } : {})
-      };
-    }
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
 }
 
 function doesClipMatchPageUrl(clip: Partial<ClipState>, url: string): boolean {
@@ -168,11 +111,14 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
     if (!forceRefresh && ifSignature && ifSignature === signature) {
       return { kind: "payload", tabUrl, payload: { unchanged: true } };
     }
-    const hotCommentsOutcome: HotCommentsResult = getSiteCapabilities(payload.site).supportsHotComments
-      ? customFetchHotComments
+    const hotCommentsOutcome: HotCommentsResult = customFetchHotComments
+      ? getSiteCapabilities(payload.site).supportsHotComments
         ? normalizeFetchedHotComments(await customFetchHotComments())
-        : await defaultFetchHotComments(payload.site, payload.bvid, payload.cid)
-      : { comments: [], status: "empty" };
+        : { comments: [], status: "empty" }
+      : await fetchSiteHotCommentsWithLedger({
+          site: payload.site,
+          videoId: payload.bvid
+        });
     return {
       kind: "payload",
       tabUrl,

@@ -7,14 +7,14 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../../extension/chat/protocol.js";
 import type { AiContext, HotComment } from "../../extension/ai/types.js";
 import type { ClipState } from "../../extension/core/state.js";
 
-const { gatewayMock } = vi.hoisted(() => ({
-  gatewayMock: {
-    fetchHotCommentsWithLedger: vi.fn()
+const { siteGatewayMock } = vi.hoisted(() => ({
+  siteGatewayMock: {
+    fetchSiteHotCommentsWithLedger: vi.fn()
   }
 }));
 
-vi.mock("../../extension/bilibili/gateway.js", () => ({
-  fetchHotCommentsWithLedger: gatewayMock.fetchHotCommentsWithLedger
+vi.mock("../../extension/subtitle/site-content-gateway.js", () => ({
+  fetchSiteHotCommentsWithLedger: siteGatewayMock.fetchSiteHotCommentsWithLedger
 }));
 
 let createInProcessContextFetch: typeof import("../../extension/core/context-assembly.js").createInProcessContextFetch;
@@ -177,7 +177,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  gatewayMock.fetchHotCommentsWithLedger.mockReset();
+  siteGatewayMock.fetchSiteHotCommentsWithLedger.mockReset();
   await importModules();
   resetChatSessionStateForTests();
 });
@@ -329,7 +329,7 @@ describe("视频身份校验（clip 与当前页地址不符）", () => {
   });
 });
 
-describe("缺省热评实现（gateway 单源接缝）", () => {
+describe("缺省热评实现（双站内容网关单源接缝）", () => {
   function makeBareFetch(clipRef: ClipRef) {
     return createInProcessContextFetch({
       clip: () => clipRef.current,
@@ -338,21 +338,31 @@ describe("缺省热评实现（gateway 单源接缝）", () => {
     });
   }
 
-  it("成功：fetchHotCommentsWithLedger 的 comments 合并进快照", async () => {
+  it("成功：fetchSiteHotCommentsWithLedger 的 comments 与 status 合并进快照", async () => {
     const comments = [{ uname: "u", message: "m" }];
-    gatewayMock.fetchHotCommentsWithLedger.mockResolvedValue({ comments });
+    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
+      comments,
+      status: "present"
+    });
     const clipRef = { current: makeClip() };
     const fetchContext = makeBareFetch(clipRef);
 
     const outcome = await fetchContext({ forceRefresh: true, ifSignature: "" });
 
-    expect(gatewayMock.fetchHotCommentsWithLedger).toHaveBeenCalledTimes(1);
+    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).toHaveBeenCalledWith({
+      site: "bilibili",
+      videoId: "BV1test000000"
+    });
     expect(outcome.kind).toBe("payload");
     expect((outcome as { payload: AiContext }).payload.hotComments).toEqual(comments);
   });
 
-  it("降级（{comments:[], note}）：快照热评空数组、不阻断全量路径（note 不进快照）", async () => {
-    gatewayMock.fetchHotCommentsWithLedger.mockResolvedValue({ comments: [], note: "无法获取视频 aid" });
+  it("降级（fetch_failed）：快照热评空数组且不阻断全量路径", async () => {
+    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
+      comments: [],
+      status: "fetch_failed",
+      error: "无法获取视频 aid"
+    });
     const clipRef = { current: makeClip() };
     const fetchContext = makeBareFetch(clipRef);
 
@@ -360,6 +370,7 @@ describe("缺省热评实现（gateway 单源接缝）", () => {
 
     expect(outcome.kind).toBe("payload");
     expect((outcome as { payload: AiContext }).payload.hotComments).toEqual([]);
+    expect((outcome as { payload: AiContext }).payload.hotCommentsStatus).toBe("fetch_failed");
   });
 });
 

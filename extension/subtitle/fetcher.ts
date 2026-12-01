@@ -21,6 +21,7 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { getSettings } from "../core/runtime.js";
+import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import {
   ensureRunActive,
   isStaleRunError,
@@ -323,32 +324,6 @@ async function loadRetainedAsrTrack({
   return false;
 }
 
-function readGenericVideoDuration(site: SiteId): number {
-  switch (site) {
-    case "bilibili":
-      return readRuntimeVideoDuration();
-    case "youtube": {
-      if (typeof document !== "undefined") {
-        const videos = Array.from(document.querySelectorAll("video"));
-        for (const video of videos) {
-          if (video.closest("[data-biliscript-historical-frame], ytd-miniplayer, [class*='mini-player']")) {
-            continue;
-          }
-          const duration = Number(video.duration);
-          if (Number.isFinite(duration) && duration > 0) {
-            return duration;
-          }
-        }
-      }
-      return readRuntimeVideoDuration();
-    }
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
-}
-
 async function refreshYoutubeClip({
   runId,
   prevRef,
@@ -410,8 +385,13 @@ async function refreshYoutubeClip({
   clipState.setCurrentClipSignature(computeCurrentClipSignature());
 
   const snapshotDuration = Number(ytBundle.meta.duration || 0);
+  const runtimeDuration = Number(getSiteRuntimeVideoElement()?.duration);
   clipState.setVideoDuration(
-    snapshotDuration > 0 ? snapshotDuration : readGenericVideoDuration("youtube")
+    snapshotDuration > 0
+      ? snapshotDuration
+      : Number.isFinite(runtimeDuration) && runtimeDuration > 0
+        ? runtimeDuration
+        : 0
   );
   if (!(state.clip.videoDuration > 0)) {
     throw new Error("无法获取当前视频时长，已停止抓取以避免串到错误字幕。");
@@ -860,37 +840,21 @@ function createTrackBodyLoader({
   lang: string;
   options?: LoadSubtitleOptions;
 }): (() => Promise<SubtitleBodyItem[]>) | undefined {
-  if (videoRef) {
-    switch (videoRef.site) {
-      case "bilibili":
-        return undefined;
-      case "youtube":
-        return async () =>
-          (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
-            videoId: videoRef.videoId,
-            trackUrl: url,
-            lang,
-            ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
-          });
-      default: {
-        const _exhaustive: never = videoRef;
-        return _exhaustive;
-      }
-    }
-  }
-  switch (site) {
+  const effectiveSite: SiteId = videoRef ? videoRef.site : site;
+  const effectiveVideoId = videoRef?.site === "youtube" ? videoRef.videoId : videoId;
+  switch (effectiveSite) {
     case "bilibili":
       return undefined;
     case "youtube":
       return async () =>
         (await import("../youtube/gateway.js")).fetchYoutubeSubtitleBody({
-          videoId,
+          videoId: effectiveVideoId,
           trackUrl: url,
           lang,
           ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
         });
     default: {
-      const _exhaustive: never = site;
+      const _exhaustive: never = effectiveSite;
       return _exhaustive;
     }
   }

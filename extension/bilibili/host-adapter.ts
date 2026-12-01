@@ -1,3 +1,4 @@
+import { formatLocalDate } from "../shared/utils.js";
 import {
   ANY_PLAYER_HOST_SELECTOR,
   BILI_HOST_SELECTORS,
@@ -470,3 +471,38 @@ export function createBiliHostAdapter(): BiliHostAdapter {
 }
 
 export const biliHostAdapter: BiliHostAdapter = createBiliHostAdapter();
+
+export interface BiliPageMetadata {
+  title: string;
+  author: string;
+  uploadDate: string;
+  description: string;
+}
+
+const BILI_DESCRIPTION_SELECTOR =
+  ".desc-info-text, .video-desc .desc-info-text, .video-info-detail .text, .basic-desc-info";
+
+export function readBiliPageMetadata(doc: Document = document): BiliPageMetadata {
+  const titleNode = querySelectorFallback(
+    BILI_HOST_SELECTORS.videoTitles,
+    doc,
+    (el) => Boolean(el.textContent?.trim())
+  );
+  const metaTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() || "";
+  const title =
+    titleNode?.textContent?.trim() ||
+    metaTitle ||
+    doc.title.replace(/_哔哩哔哩_bilibili/i, "").trim();
+
+  const owner = doc.querySelector(".up-name")?.textContent?.trim() || "";
+  const metaAuthor = doc.querySelector('meta[name="author"]')?.getAttribute("content")?.trim() || "";
+  const author = owner || metaAuthor;
+
+  const publishMeta = doc.querySelector('meta[itemprop="uploadDate"]')?.getAttribute("content")?.trim() || "";
+  const dateText = doc.querySelector(".pubdate-ip-text")?.textContent?.trim() || "";
+  const uploadDate = publishMeta || dateText || formatLocalDate();
+
+  const description = doc.querySelector(BILI_DESCRIPTION_SELECTOR)?.textContent?.trim() || "";
+
+  return { title, author, uploadDate, description };
+}

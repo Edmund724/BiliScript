@@ -97,6 +97,7 @@ export interface HotCommentsWithLedgerDeps {
   };
   getCurrentAid?: () => number;
   fetchHotComments?: (count: number) => Promise<HotComment[]>;
+  limit?: number;
 }
 
 export interface HotCommentsWithLedgerOutcome {
@@ -111,13 +112,14 @@ export async function fetchHotCommentsWithLedger(
   const ledger = deps.clipState || clipState;
   const aidOf = deps.getCurrentAid || getCurrentAid;
   const fetchComments = deps.fetchHotComments || fetchHotComments;
+  const limit = deps.limit ?? 20;
   try {
     if (!aidOf()) {
       ledger.setHotComments([]);
       ledger.setHotCommentsStatus?.("fetch_failed");
       return { comments: [], status: "fetch_failed", note: "无法获取视频 aid" };
     }
-    const comments = await fetchComments(20);
+    const comments = await fetchComments(limit);
     const status: HotCommentsStatus = comments.length > 0 ? "present" : "empty";
     ledger.setHotComments(comments);
     ledger.setHotCommentsStatus?.(status);

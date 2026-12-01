@@ -7,10 +7,7 @@ import type {
   AsrChunkRecord,
   AsrChunkResult
 } from "./offscreen-bridge.page.js";
-import {
-  resolveSiteAsrAudioStreamSource,
-  type SiteAsrStreamSourceResolver
-} from "./site-session.js";
+import { createLazyLoader } from "../shared/lazy-import.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
@@ -971,6 +968,34 @@ export function mergeChunkResults(chunkResults: AsrChunkRecord[]): RichSubtitleI
 }
 
 export type { AsrAttemptOutcome };
+
+const youtubeAudioSourceLoader = createLazyLoader(() => import("../youtube/audio-source.js"));
+
+export interface ResolveSiteAsrStreamSourceOptions {
+  site?: SiteId;
+  bvid: string;
+  onProgress?: (message: string) => void;
+}
+
+export type SiteAsrStreamSourceResolver = (
+  options: ResolveSiteAsrStreamSourceOptions
+) => Promise<AudioStreamSource | undefined> | AudioStreamSource | undefined;
+
+export async function resolveSiteAsrAudioStreamSource(
+  options: ResolveSiteAsrStreamSourceOptions
+): Promise<AudioStreamSource | undefined> {
+  if (options.site !== "youtube") {
+    return undefined;
+  }
+  if (!options.bvid) {
+    throw new Error("YouTube 语音转写缺少视频 ID");
+  }
+  const mod = await youtubeAudioSourceLoader.load();
+  return mod.createYoutubeAudioStreamSource({
+    videoId: options.bvid,
+    ...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {})
+  });
+}
 
 export interface RunAsrPipelineArgs {
   bvid: string;

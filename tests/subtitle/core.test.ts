@@ -19,7 +19,13 @@ const HOT_COMMENTS = [{ uname: "甲", like: 3, message: "热评一" }];
 
 vi.mock("../../extension/bilibili/gateway.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../extension/bilibili/gateway.js")>();
-  return { ...actual, fetchHotComments: vi.fn(async () => HOT_COMMENTS) };
+  return {
+    ...actual,
+    fetchHotCommentsWithLedger: vi.fn(async () => ({
+      comments: HOT_COMMENTS,
+      status: "present" as const
+    }))
+  };
 });
 
 type TestSubtitleItem = { from: number; to?: number; content: string };
@@ -400,35 +406,38 @@ describe("ensureDerivedContent：派生内容懒生成与缓存", () => {
 });
 
 describe("refreshHotComments：不受笔记导出设置门控", () => {
-  it("默认设置（键面已无 includeHotCommentsInNote）同样拉取 20 条并落 state", async () => {
+  it("默认设置（键面已无 includeHotCommentsInNote）同样拉取并落 state", async () => {
     const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
+    gateway.fetchHotCommentsWithLedger.mockClear();
     state.clip.setHotComments([]);
 
     await refreshHotComments();
 
-    expect(gateway.fetchHotComments).toHaveBeenCalledWith(20);
+    expect(gateway.fetchHotCommentsWithLedger).toHaveBeenCalledTimes(1);
     expect(state.clip.hotComments).toEqual(HOT_COMMENTS);
   });
 
   it("已有热评且非强制刷新：短路不重复拉取；refreshComments=true 强制刷新一次", async () => {
     const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
     state.clip.setHotComments(HOT_COMMENTS);
-    gateway.fetchHotComments.mockClear();
+    gateway.fetchHotCommentsWithLedger.mockClear();
 
     await refreshHotComments();
-    expect(gateway.fetchHotComments).not.toHaveBeenCalled();
+    expect(gateway.fetchHotCommentsWithLedger).not.toHaveBeenCalled();
 
     await refreshHotComments({ refreshComments: true });
-    expect(gateway.fetchHotComments).toHaveBeenCalledTimes(1);
+    expect(gateway.fetchHotCommentsWithLedger).toHaveBeenCalledTimes(1);
   });
 
   it("拉取失败（风控 / 网络）：落空数组 + 失败提示落 clip 字段（概览 tab 呈现）", async () => {
     const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
     state.clip.setHotComments([]);
     state.clip.setHotCommentsNotice("");
-    gateway.fetchHotComments.mockRejectedValueOnce(
-      new Error("B 站风控校验失败（-352），拿不到热评目录")
-    );
+    gateway.fetchHotCommentsWithLedger.mockResolvedValueOnce({
+      comments: [],
+      status: "fetch_failed",
+      note: "B 站风控校验失败（-352），拿不到热评目录"
+    });
 
     await refreshHotComments({ refreshComments: true });
 
@@ -441,7 +450,11 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
     const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
     state.clip.setHotComments([]);
     state.clip.setHotCommentsNotice("");
-    gateway.fetchHotComments.mockRejectedValueOnce(new Error("评论不存在或已关闭（-404）"));
+    gateway.fetchHotCommentsWithLedger.mockResolvedValueOnce({
+      comments: [],
+      status: "fetch_failed",
+      note: "评论不存在或已关闭（-404）"
+    });
 
     await refreshHotComments({ refreshComments: true });
 
@@ -450,7 +463,6 @@ describe("refreshHotComments：不受笔记导出设置门控", () => {
   });
 
   it("拉取成功：清空上一轮失败留下的 hotCommentsNotice", async () => {
-    const gateway = vi.mocked(await import("../../extension/bilibili/gateway.js"));
     state.clip.setHotComments([]);
     state.clip.setHotCommentsNotice("热评没拿到（旧失败）：本次概览没有评论目录。");
 
