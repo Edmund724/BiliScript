@@ -51,7 +51,7 @@ function makeDisconnectedPortError(): Error & { portDisconnected: true } {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isRetryableDispatchFailure(error: unknown): boolean {
@@ -79,11 +79,7 @@ function parsePortReply(raw: unknown): OffscreenProviderHttpPortReply {
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
-  return (
-    isRecord(value) &&
-    !Array.isArray(value) &&
-    Object.values(value).every((entry) => typeof entry === "string")
-  );
+  return isRecord(value) && Object.values(value).every((entry) => typeof entry === "string");
 }
 
 function isProviderHttpPortMessage(raw: unknown): raw is OffscreenProviderHttpPortMessage {

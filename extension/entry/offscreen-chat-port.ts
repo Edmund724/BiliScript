@@ -103,6 +103,17 @@ function isNativeVideoContextPayload(value: unknown): boolean {
   );
 }
 
+function isInteractionAnchorPayload(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    value.kind === "explain-selection" &&
+    typeof value.from === "number" &&
+    Number.isFinite(value.from) &&
+    (value.lineContent === undefined || typeof value.lineContent === "string") &&
+    (value.selection === undefined || typeof value.selection === "string")
+  );
+}
+
 function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenChatMessage {
   return (
     raw.action === "chat" &&
@@ -112,11 +123,19 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.providerId === undefined || typeof raw.providerId === "string") &&
     (raw.model === undefined || typeof raw.model === "string") &&
     (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
+    (raw.turnKind === undefined ||
+      raw.turnKind === "user" ||
+      raw.turnKind === "player-ai" ||
+      raw.turnKind === "video-note") &&
+    (raw.transcriptMode === undefined ||
+      raw.transcriptMode === "full" ||
+      raw.transcriptMode === "hybrid") &&
     (raw.webSearchEnabled === undefined || typeof raw.webSearchEnabled === "boolean") &&
     (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean") &&
     (raw.playbackCursorSeconds === undefined ||
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
+    (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
   );
 }
