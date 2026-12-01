@@ -18,7 +18,7 @@ import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, Stream
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
-import { isEmptyTextRetryable, retryBudget } from "./empty-text-retry.js";
+import { resolveEmptyTextRetryBudget } from "./output-budget.js";
 import { isAbortedMarkerError } from "../shared/error-helpers.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
@@ -288,10 +288,14 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       typeof result === "object" && result !== null ? result.finishReason : null;
 
     lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback());
-    if (isEmptyTextRetryable({ finishReason: lastFinishReason, hasBody: !emittedNoText })) {
+    const retryMaxTokens = resolveEmptyTextRetryBudget({
+      finishReason: lastFinishReason,
+      hasBody: !emittedNoText
+    });
+    if (retryMaxTokens !== null) {
       emitStreamReset();
       lastFinishReason = null;
-      lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback(retryBudget()));
+      lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback(retryMaxTokens));
     }
   } catch (e) {
     if ((e as { overflow?: boolean })?.overflow) {

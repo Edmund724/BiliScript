@@ -12,7 +12,7 @@ import {
   type WebSearchRuntime
 } from "../../extension/ai/ladder.js";
 import type { ChatPortMessage } from "../../extension/chat/protocol.js";
-import { makeOverflowError } from "../../extension/ai/completion.js";
+import { makeOverflowError } from "../../extension/ai/output-budget.js";
 import type { ChatMessage } from "../../extension/ai/types.js";
 
 type MapReduceResult = Awaited<ReturnType<OrchestrateMapReduceFn>>;

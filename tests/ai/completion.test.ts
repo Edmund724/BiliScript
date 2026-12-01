@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  chatCompletion,
-  isContextLengthOverflow,
-  makeOverflowError
-} from "../../extension/ai/completion.js";
+import { chatCompletion } from "../../extension/ai/completion.js";
 import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../extension/ai/adapters/openai.js";
 import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
 import { normalizeThinkingLevel } from "../../extension/ai/thinking-profiles.js";
-import { resetLearnedBudgetsForTests } from "../../extension/ai/learned-budget.js";
+import {
+  isContextLengthOverflow,
+  makeOverflowError,
+  resetLearnedBudgetsForTests
+} from "../../extension/ai/output-budget.js";
 import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
 import type { StreamChatEvent } from "../../extension/ai/types.js";
 

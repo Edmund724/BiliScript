@@ -14,8 +14,7 @@ import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import { runCostGuard } from "./cost-guard.js";
 import { chatCompletion as _chatCompletion } from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
-import { isEmptyTextRetryable, retryBudget } from "./empty-text-retry.js";
-import { canRaiseBudget } from "./learned-budget.js";
+import { resolveEmptyTextRetryBudget } from "./output-budget.js";
 import { buildProgressNotice } from "./map-reduce.js";
 import { budgetScaleSuffix } from "./segment-cache.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
@@ -291,7 +290,6 @@ async function requestStreamedAnalysisText({
     }
   ];
   const baseMaxTokens = estimateOutputTokens(built.transcriptChars, { ratio: 0.5, floor: 2048 });
-  const raisedMaxTokens = retryBudget(baseMaxTokens);
   let text = "";
   let reasoningChars = 0;
 
@@ -323,15 +321,18 @@ async function requestStreamedAnalysisText({
 
   const firstResult = await chatCompletionImpl({ ...requestBase, maxTokens: baseMaxTokens });
   const truncated = typeof firstResult === "object" && firstResult !== null && firstResult.finishReason === "length";
-  if (
-    canRaiseBudget(provider, baseMaxTokens, raisedMaxTokens) &&
-    (isEmptyTextRetryable({ hasBody: Boolean(text.trim()) }) || truncated)
-  ) {
+  const retryMaxTokens = resolveEmptyTextRetryBudget({
+    scope: provider,
+    baseBudget: baseMaxTokens,
+    hasBody: Boolean(text.trim()),
+    truncated
+  });
+  if (retryMaxTokens !== null) {
     text = "";
     reasoningChars = 0;
     await chatCompletionImpl({
       ...requestBase,
-      maxTokens: raisedMaxTokens
+      maxTokens: retryMaxTokens
     });
   }
   if (!text.trim()) {

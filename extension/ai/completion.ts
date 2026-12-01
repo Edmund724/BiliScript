@@ -1,12 +1,11 @@
 import { makeAbortedError, isRetryableNetworkError, isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
-import { clampToLearnedMaxTokens, noteLearnedMaxTokens } from "./learned-budget.js";
-import { CONSERVATIVE_MAX_TOKENS, isOutputBudgetTooLarge } from "./output-budget.js";
 import {
-  CONTEXT_OVERFLOW_DIRECT_PATTERNS,
-  CONTEXT_OVERFLOW_RE,
-  CONTEXT_OVERFLOW_SUBJECT_RE,
-  normalizeErrorText
-} from "./error-text-norms.js";
+  clampToLearnedMaxTokens,
+  classifyBudgetError,
+  CONSERVATIVE_MAX_TOKENS,
+  makeOverflowError,
+  noteLearnedMaxTokens
+} from "./output-budget.js";
 import { resolveAdapter } from "./protocol-adapter.js";
 import { planThinkingWire } from "./plan-thinking.js";
 import { presetRequestHeaders } from "./preset-headers.js";
@@ -24,27 +23,6 @@ import {
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
 import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
-
-interface OverflowError extends Error {
-  overflow: true;
-}
-
-export function makeOverflowError(message = "上下文超出模型限制"): OverflowError {
-  const error = new Error(message) as OverflowError;
-  error.overflow = true;
-  return error;
-}
-
-export function isContextLengthOverflow(detailOrError: unknown): boolean {
-  const text = normalizeErrorText(detailOrError);
-  if (!text) return false;
-
-  for (const pattern of CONTEXT_OVERFLOW_DIRECT_PATTERNS) {
-    if (text.includes(pattern)) return true;
-  }
-
-  return CONTEXT_OVERFLOW_SUBJECT_RE.test(text) && CONTEXT_OVERFLOW_RE.test(text);
-}
 
 interface HttpError extends Error {
   status: number;
@@ -248,7 +226,11 @@ export async function chatCompletion({
       try {
         bodyText = await response.text();
       } catch {}
-      if (sentBudget != null && sentBudget > CONSERVATIVE_MAX_TOKENS && isOutputBudgetTooLarge(errorDetail(bodyText))) {
+      if (
+        sentBudget != null &&
+        sentBudget > CONSERVATIVE_MAX_TOKENS &&
+        classifyBudgetError(errorDetail(bodyText)) === "output-budget-too-large"
+      ) {
         sentBudget = CONSERVATIVE_MAX_TOKENS;
         retreatedTo = sentBudget;
         effectiveMaxTokens = sentBudget;
@@ -288,7 +270,7 @@ export async function chatCompletion({
 
     if (!response.ok) {
       const detail = errorDetail(bodyText);
-      if (!isOutputBudgetTooLarge(detail) && isContextLengthOverflow(detail)) {
+      if (classifyBudgetError(detail) === "context-overflow") {
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);

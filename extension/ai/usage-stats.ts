@@ -1,5 +1,5 @@
 import { CHAR_PER_TOKEN } from "./budgeter.js";
-import { budgetScopeKey, type BudgetScope } from "./learned-budget.js";
+import { budgetScopeKey, type BudgetScope } from "./output-budget.js";
 
 const SAMPLE_WINDOW = 8;
 

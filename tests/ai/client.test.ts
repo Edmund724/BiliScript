@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { streamChat, TRUNCATED_NOTICE } from "../../extension/ai/client.js";
-import { resetLearnedBudgetsForTests } from "../../extension/ai/learned-budget.js";
+import { resetLearnedBudgetsForTests } from "../../extension/ai/output-budget.js";
 
 beforeEach(() => {
   resetModuleState();

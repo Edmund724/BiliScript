@@ -470,7 +470,7 @@ describe("截断重跑", () => {
   });
 
   it("平台学到的上限已到顶 → 不重跑（加倍请求会与首发完全相同，白花一次调用）", async () => {
-    const learned = await import("../../extension/ai/learned-budget.js");
+    const learned = await import("../../extension/ai/output-budget.js");
     learned.noteLearnedMaxTokens({ baseUrl: "https://api.example.com/v1", model: "test-model" }, 8192);
     const chatCompletion = vi.fn(async (input: ChatCompletionInput) => {
       emitTokens(input, GOOD);

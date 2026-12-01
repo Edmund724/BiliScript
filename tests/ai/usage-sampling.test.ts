@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chatCompletion } from "../../extension/ai/completion.js";
 import { learnedCharsPerToken, resetUsageStatsForTests } from "../../extension/ai/usage-stats.js";
-import { resetLearnedBudgetsForTests } from "../../extension/ai/learned-budget.js";
+import { resetLearnedBudgetsForTests } from "../../extension/ai/output-budget.js";
 import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
 import type { ChatMessage } from "../../extension/ai/types.js";
 
