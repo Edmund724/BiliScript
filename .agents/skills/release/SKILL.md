@@ -60,32 +60,25 @@ git push origin main
 
 ## 5. Review Gate: Draft Release Notes and Wait for Approval
 
-Draft two separate Chinese release-note texts:
+Draft the Chinese release notes matching the structure of `gh release view $lastTag`:
 
-1. **GitHub Release Notes** (matching the structure of `gh release view $lastTag`):
-   - **Tag**: `v<version>`
-   - **Title**: `v<version> — <一句话核心变更摘要>`
-   - **Body**: Opening summary paragraph, thematic bullet sections (`## ...`) covering user-facing features and fixes grounded in `$lastTag..HEAD` commits, and `## 升级方式` referencing `BiliScript-v<version>-Chromium.zip`, `BiliScript-v<version>-Firefox.zip`, `BiliScript-v<version>-Source.zip`, Edge Add-ons store, and Firefox Add-ons (AMO).
-2. **Firefox AMO Release Notes** (for the public AMO version listing; do not reuse the GitHub Release body directly):
-   - Include only changes relevant to Firefox users.
-   - Exclude the `## 升级方式` section, all Edge Add-ons / Chromium store & manual-install instructions, GitHub ZIP asset references, and Chromium/Edge-only or Firefox-gated features (e.g., Chrome built-in translation, `live` real-time companion entry).
-   - Format as concise plain-text paragraphs/bullets suitable for AMO's version notes page (avoid Markdown headings, horizontal rules, and raw `**bold**` syntax).
+- **Tag**: `v<version>`
+- **Title**: `v<version> — <一句话核心变更摘要>`
+- **Body**: Opening summary paragraph, thematic bullet sections (`## ...`) covering user-facing features and fixes grounded in `$lastTag..HEAD` commits, and `## 升级方式` referencing `BiliScript-v<version>-Chromium.zip`, `BiliScript-v<version>-Firefox.zip`, `BiliScript-v<version>-Source.zip`, Edge Add-ons store, and Firefox Add-ons (AMO).
+- **Audience & Style (User-Facing, Plain Chinese)**:
+  - Write for everyday extension users, not developers. Never copy commit messages or expose internal engineering jargon (e.g., IndexedDB schema/tables, RPC, O(1), WeakRef, offscreen DOM, BM25/RRF, Base64, Prompt Caching breakpoints, `storage.sync` 8KB, internal template/variable names).
+  - Translate every technical improvement into tangible user outcomes: what is new, where to find it, and how it feels better (e.g., cleaner single-file notes with embedded video screenshots, more accurate long-video answers, lower memory usage, smoother multi-tab sync, longer conversations without losing context).
+  - Omit pure refactors, test/doc chores, and build-budget tweaks; condense user-perceptible under-the-hood work into 1–2 concise "性能与稳定性" bullets.
+  - Keep titles and bullets short, direct, and easy to scan.
 
-Shared **Audience & Style (User-Facing, Plain Chinese)** for both drafts:
+Present the full draft to the user and **stop before tagging or publishing**.
+If the user requests edits (including README wording adjustments), apply the edits, commit and push to `main`, and present the updated draft for confirmation.
 
-- Write for everyday extension users, not developers. Never copy commit messages or expose internal engineering jargon (e.g., IndexedDB schema/tables, RPC, O(1), WeakRef, offscreen DOM, BM25/RRF, Base64, Prompt Caching breakpoints, `storage.sync` 8KB, internal template/variable names).
-- Translate every technical improvement into tangible user outcomes: what is new, where to find it, and how it feels better (e.g., cleaner single-file notes with embedded video screenshots, more accurate long-video answers, lower memory usage, smoother multi-tab sync, longer conversations without losing context).
-- Omit pure refactors, test/doc chores, and build-budget tweaks; condense user-perceptible under-the-hood work into 1–2 concise "性能与稳定性" bullets.
-- Keep titles and bullets short, direct, and easy to scan.
-
-Present both full drafts (GitHub Release + Firefox AMO) to the user and **stop before tagging or publishing**.
-If the user requests edits (including README wording adjustments), apply the edits, commit and push to `main`, and present the updated drafts for confirmation.
-
-**Done when**: the user explicitly approves both release-note drafts.
+**Done when**: the user explicitly approves the release notes.
 
 ## 6. Tag and Publish GitHub Release
 
-Only after explicit user approval, write the approved GitHub Release notes to a temporary file `<github-notes-file>` (outside the repo, e.g. system temp) and publish all three release archives:
+Only after explicit user approval, write the approved notes to a temporary file `<github-notes-file>` (outside the repo, e.g. system temp) and publish all three release archives:
 
 ```powershell
 git tag -a "v<version>" -m "<Release Title>"
@@ -103,7 +96,13 @@ Verify the published release URL and all three attached ZIP assets via `gh relea
 
 ## 7. Submit to Firefox AMO and Edge Add-ons Store
 
-After GitHub Release succeeds, write the approved Firefox AMO release notes to a separate temporary file `<amo-notes-file>` (outside the repo) and submit to both browser stores:
+After GitHub Release succeeds, derive `<amo-notes-file>` automatically from `<github-notes-file>` for Firefox AMO (no separate review draft required):
+
+- Remove `## 升级方式` and all Edge Add-ons / Chromium store, manual-install, and GitHub ZIP attachment instructions.
+- Strip Chromium/Edge-only and Firefox-gated features (e.g., Chrome built-in translation, `live` real-time companion entry) and any remaining non-Firefox references, keeping only changes that apply to Firefox.
+- Output concise plain text suitable for AMO's version notes page (strip Markdown headings, horizontal rules, and raw `**bold**` markers).
+
+Then submit to both browser stores:
 
 ```powershell
 pnpm run publish:amo -- --notes-file "<amo-notes-file>"
