@@ -64,7 +64,7 @@ extension/
 └── icons/                 # 扩展图标资源
 ```
 
-- **本地 Agent 与插件目录**：宿主机桥接源码位于 `agent-bridge/`，打包产出 Skill + CLI（`skills/biliscript/`）与 DeepSeek Harness 原生插件（`packages/dsh-plugin/`，公开 npm 包 `@edmund724/dsh-biliscript`）。
+- **本地 Agent 与插件目录**：宿主机桥接源码位于 `agent-bridge/`，打包产出 Skill + CLI（`skills/biliscript/`）与 DeepSeek Harness 原生插件（`packages/dsh-plugin/`，包名 `@edmund724/dsh-biliscript`，通过 GitHub 地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装）。
 - **构建产物边界**：`extension/entry/content-resident.iife.js` 与 `extension/entry/chunks/` 由构建脚本自动生成，请勿手动编辑。
 - **运行时依赖**：生产依赖仅包含 `katex`（LaTeX 公式排版）与按需懒加载的 `mermaid`（流程图与时序图渲染），不影响常驻包体积。
 

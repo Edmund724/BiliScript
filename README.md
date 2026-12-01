@@ -18,7 +18,7 @@
 - **多模态 AI 对话**：支持意图感知分流与语境滑窗 BM25 + RRF 混合召回长视频问答、多轮滚动摘要、多视频页并发总结、划词悬浮胶囊解释、粘贴图片与关键帧采样，内置思考强度调节、思维链状态与溯源时间戳、免 Key 联网搜索及语音朗读。
 - **独立阅读窗口与页面适配**：支持将文摘面板弹出为**置顶画中画**或**普通窗口**（保留视频跳转与在途流式对话），支持拖动左边缘调整面板宽度与吸附复位；覆盖 B 站常规视频页、`/list/*` 播单页、`/festival/*` 活动专题页及 YouTube 视频页。
 - **实时音画伴看（Chrome / Edge）**：接入 MOSS Live 与 Gemini Live，支持语音控制播放器（倍速 / 进度 / 音量）、浮窗播报静音与打断、底部文字提问、视频原声压低与直播间双向音画互动。
-- **本地 Agent 桥接**：通过本机 WebSocket 支持 **DSH 原生插件**（DeepSeek Harness，npm 包 `@edmund724/dsh-biliscript`，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站或 YouTube 视频的字幕、热评与多时间点关键帧，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
+- **本地 Agent 桥接**：通过本机 WebSocket 支持 **DSH 原生插件**（DeepSeek Harness，从 GitHub 子目录 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 安装，免装 CLI）、**编程 Agent（Skill + CLI）** 与 **MCP 桌面客户端**（Claude Desktop、Cherry Studio 等）三种方式读取 B 站或 YouTube 视频的字幕、热评与多时间点关键帧，详见 [本地 Agent 桥接指南](docs/agent-bridge.md)。
 
 | 字幕精读与检索 | 金句分享卡片 |
 | :---: | :---: |
@@ -57,7 +57,7 @@
 1. **总结与对话**：添加 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）或任意 OpenAI / Anthropic / Gemini 协议平台。
 2. **无字幕转写**：填入 [硅基流动](https://siliconflow.cn/) API Key，推荐选择免费模型 `XingChenAGI/XingChenASR-V3.2`。
 3. **宿主机接入本地 Agent（可选）**：详见 [本地 Agent 桥接指南](docs/agent-bridge.md)
-   - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中安装 `@edmund724/dsh-biliscript`，配对握手令牌即可。
+   - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（或下载仓库内 `packages/dsh-plugin` 目录本地安装），配对握手令牌即可。
    - **其他编程 Agent（Skill + CLI）或 MCP 桌面客户端**：执行一键安装（需 Node.js 22.20+）：
 
 ```bash

@@ -15,23 +15,23 @@ export interface AgentBridgeMcpConfig {
 }
 
 export interface AgentBridgeDshConfig {
-  packageName: string;
+  installSource: string;
   installPrompt: string;
 }
 
 const DEFAULT_BRIDGE_PORT = "18492";
-const DSH_PLUGIN_PACKAGE = "@edmund724/dsh-biliscript";
+const DSH_PLUGIN_SOURCE = "github:Edmund724/BiliScript#path:/packages/dsh-plugin";
 const INSTALL_BASE_URL = "https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts";
 const INITIAL_COPY_LABEL = "复制指令";
 const INITIAL_COPY_CMD_LABEL = "复制命令";
 const INITIAL_COPY_MCP_LABEL = "复制配置";
-const INITIAL_COPY_PKG_LABEL = "复制包名";
+const INITIAL_COPY_DSH_SOURCE_LABEL = "复制地址";
 const COPIED_LABEL = "已复制";
 const COPY_FAILED_LABEL = "请手动复制";
 const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到这里点击「去连接」。";
 const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
 const MCP_TIMEOUT_HINT_HTML = "多点截帧（默认 95s）或无字幕转写耗时较长，建议将客户端单次工具调用超时（如 Codex 的 <code>tool_timeout_sec</code>，非 <code>startup_timeout_sec</code>）设为 ≥ 180s。";
-const DSH_DESCRIPTION = "在 DeepSeek Harness 直接安装原生插件（无需安装 CLI），配对握手令牌后点击「去连接」。";
+const DSH_DESCRIPTION = "在 DeepSeek Harness 从 GitHub 安装原生插件（免装 CLI），配对握手令牌后点击「去连接」。";
 const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp", "dsh"];
 
 function readUserAgentPlatform(nav: Navigator): string {
@@ -142,8 +142,8 @@ export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig
     ? ""
     : `\n并将插件配置中的 port 设为 ${port}。`;
   return {
-    packageName: DSH_PLUGIN_PACKAGE,
-    installPrompt: `请帮我安装并启用 BiliScript 的 DeepSeek Harness 插件 ${DSH_PLUGIN_PACKAGE}（无需安装外部 CLI）。${portHint}\n安装完成后提示我核对本机握手令牌（~/.biliscript/agent-token 或 DSH 凭据 BILISCRIPT_AGENT_TOKEN）与扩展「设置 → 本地 Agent → 握手令牌」一致，再回扩展点击「去连接」。`
+    installSource: DSH_PLUGIN_SOURCE,
+    installPrompt: `请帮我从 GitHub 安装并启用 BiliScript 的 DeepSeek Harness 原生插件（无需安装外部 CLI）：\n${DSH_PLUGIN_SOURCE}\n若当前环境不支持 #path: 子目录语法，请下载仓库中的 packages/dsh-plugin 目录按本地插件安装。${portHint}\n安装完成后提示我核对本机握手令牌（~/.biliscript/agent-token 或 DSH 凭据 BILISCRIPT_AGENT_TOKEN）与扩展「设置 → 本地 Agent → 握手令牌」一致，再回扩展点击「去连接」。`
   };
 }
 
@@ -245,16 +245,16 @@ export function openAgentBridgeInstallDialog(address: string): void {
       </div>
       <div class="agent-bridge-install-panel" id="agentBridgePanelDsh" role="tabpanel" aria-labelledby="agentBridgeTabDsh" data-agent-install-panel="dsh" hidden>
         <div class="agent-bridge-install-step">
-          <p class="agent-bridge-install-step-title">1. 在 DSH「插件 → 添加插件」安装 npm 包</p>
+          <p class="agent-bridge-install-step-title">1. 在 DSH「插件 → 添加插件」填入 GitHub 安装地址</p>
           <div class="agent-bridge-install-cmd-card">
-            <input type="text" class="agent-bridge-install-dsh-pkg" readonly aria-label="DSH 插件包名" value="${escapeHtml(dshConfig.packageName)}" />
-            <button type="button" class="agent-bridge-install-copy agent-bridge-install-copy-inline" data-agent-install-action="copy-dsh-pkg" data-initial-label="${INITIAL_COPY_PKG_LABEL}">${INITIAL_COPY_PKG_LABEL}</button>
+            <input type="text" class="agent-bridge-install-cmd agent-bridge-install-dsh-pkg" readonly aria-label="DSH 插件 GitHub 安装地址" value="${escapeHtml(dshConfig.installSource)}" />
+            <button type="button" class="agent-bridge-install-copy agent-bridge-install-copy-inline" data-agent-install-action="copy-dsh-pkg" data-initial-label="${INITIAL_COPY_DSH_SOURCE_LABEL}">${INITIAL_COPY_DSH_SOURCE_LABEL}</button>
           </div>
         </div>
         <div class="agent-bridge-install-step">
           <p class="agent-bridge-install-step-title">2. 或直接复制指令发给 DSH 自动安装并配对</p>
           <div class="agent-bridge-install-prompt-card">
-            <textarea class="agent-bridge-install-dsh-prompt" readonly aria-label="DSH 插件安装 Prompt">${escapeHtml(dshConfig.installPrompt)}</textarea>
+            <textarea class="agent-bridge-install-prompt agent-bridge-install-dsh-prompt" readonly aria-label="DSH 插件安装 Prompt">${escapeHtml(dshConfig.installPrompt)}</textarea>
             <button type="button" class="agent-bridge-install-copy" data-agent-install-action="copy-dsh-prompt" data-initial-label="${INITIAL_COPY_LABEL}">${INITIAL_COPY_LABEL}</button>
           </div>
         </div>
@@ -397,11 +397,11 @@ export function openAgentBridgeInstallDialog(address: string): void {
             }
           : action === "copy-dsh-pkg"
             ? {
-                text: dshConfig.packageName,
+                text: dshConfig.installSource,
                 field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-dsh-pkg"),
-                initialLabel: INITIAL_COPY_PKG_LABEL,
-                successMessage: "已复制 DSH 插件包名",
-                failMessage: "复制失败，已选中包名文本，请手动复制"
+                initialLabel: INITIAL_COPY_DSH_SOURCE_LABEL,
+                successMessage: "已复制 DSH 插件安装地址",
+                failMessage: "复制失败，已选中安装地址，请手动复制"
               }
             : {
                 text: dshConfig.installPrompt,

@@ -140,7 +140,7 @@ export function renderLandingBody({ siteUrl, basePath }) {
   const img = (name) => `${basePath}docs/images/${name}`;
   const unixCmd = "curl -fsSL https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.sh | sh";
   const winCmd = "irm https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts/install-agent.ps1 | iex";
-  const dshPkg = "@edmund724/dsh-biliscript";
+  const dshSource = "github:Edmund724/BiliScript#path:/packages/dsh-plugin";
   const agentPrompt = "请把这个项目下载或克隆到我选择的长期保留文件夹，告诉我准确的完整路径，并指导我在浏览器加载扩展：Chrome / Edge 在扩展管理页开启开发者模式后「加载已解压的扩展程序」选择该文件夹；桌面端 Firefox 在 about:debugging#/runtime/this-firefox 点击「临时载入附加组件」选择该文件夹中的 manifest.json。如果我在第一次安装时需要位置建议，可以推荐 macOS 或 Linux 上的 ~/Documents/biliscript，或 Windows 上的 %USERPROFILE%\\Documents\\biliscript，但不要假设我一定使用这些路径。请用简单易懂的语言一步一步指导我完成安装和配置。https://github.com/Edmund724/BiliScript";
 
   const showcaseItems = [
@@ -307,16 +307,16 @@ export function renderLandingBody({ siteUrl, basePath }) {
           <h3 class="step-title">接入 DSH、编程 Agent 或 MCP 客户端</h3>
           <div class="cmd-switcher">
             <div class="cmd-tabs" role="tablist" aria-label="选择接入方式或操作系统">
-              <button type="button" class="cmd-tab" role="tab" aria-selected="true" data-cmd-tab data-cmd="${escapeAttr(dshPkg)}">DSH 插件</button>
+              <button type="button" class="cmd-tab" role="tab" aria-selected="true" data-cmd-tab data-cmd="${escapeAttr(dshSource)}">DSH 插件</button>
               <button type="button" class="cmd-tab" role="tab" aria-selected="false" data-cmd-tab data-cmd="${escapeAttr(unixCmd)}">macOS / Linux</button>
               <button type="button" class="cmd-tab" role="tab" aria-selected="false" data-cmd-tab data-cmd="${escapeAttr(winCmd)}">Windows</button>
             </div>
             <div class="code-block" data-lang="text">
-              <pre tabindex="0"><code id="install-cmd-code">${escapeHtml(dshPkg)}</code></pre>
+              <pre tabindex="0"><code id="install-cmd-code">${escapeHtml(dshSource)}</code></pre>
               ${renderCopyControl("install-cmd-code", "复制安装内容")}
             </div>
           </div>
-          <p class="step-body">DSH 用户在「插件 → 添加插件」安装上方包名（免装 CLI）；Skill / MCP 方式需 Node.js 22.20+，详见 <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">本地 Agent 桥接指南</a>。</p>
+          <p class="step-body">DSH 用户在「插件 → 添加插件」填入上方 GitHub 地址（免装 CLI）；Skill / MCP 方式需 Node.js 22.20+，详见 <a href="${escapeAttr(siteUrl("docs/agent-bridge.html"))}">本地 Agent 桥接指南</a>。</p>
         </div>
       </div>
     </section>

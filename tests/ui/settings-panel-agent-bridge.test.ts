@@ -472,13 +472,16 @@ describe("本地 Agent 设置", () => {
 
     const dshPkgInput = document.querySelector<HTMLInputElement>(".agent-bridge-install-dsh-pkg")!;
     const dshPromptTextarea = document.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt")!;
-    expect(dshPkgInput.value).toBe("@edmund724/dsh-biliscript");
+    expect(dshPkgInput.classList.contains("agent-bridge-install-cmd")).toBe(true);
+    expect(dshPromptTextarea.classList.contains("agent-bridge-install-prompt")).toBe(true);
+    expect(dshPkgInput.value).toBe("github:Edmund724/BiliScript#path:/packages/dsh-plugin");
+    expect(dshPromptTextarea.value).toContain("github:Edmund724/BiliScript#path:/packages/dsh-plugin");
     expect(dshPromptTextarea.value).toContain("19000");
 
     const copyDshPkgBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-dsh-pkg"]')!;
     copyDshPkgBtn.click();
-    await waitForFast(() => expect(clipboardWrite).toHaveBeenLastCalledWith("@edmund724/dsh-biliscript"));
-    expect(status.textContent).toContain("已复制 DSH 插件包名");
+    await waitForFast(() => expect(clipboardWrite).toHaveBeenLastCalledWith("github:Edmund724/BiliScript#path:/packages/dsh-plugin"));
+    expect(status.textContent).toContain("已复制 DSH 插件安装地址");
 
     const copyDshPromptBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-dsh-prompt"]')!;
     copyDshPromptBtn.click();
@@ -513,7 +516,7 @@ describe("本地 Agent 设置", () => {
     expect(status.textContent).toContain("复制失败");
 
     const dshDefault = buildAgentBridgeDshConfig("ws://127.0.0.1:18492");
-    expect(dshDefault.packageName).toBe("@edmund724/dsh-biliscript");
+    expect(dshDefault.installSource).toBe("github:Edmund724/BiliScript#path:/packages/dsh-plugin");
     expect(dshDefault.installPrompt).not.toContain("port 设为");
 
     document.querySelector<HTMLButtonElement>(".agent-bridge-install-close")!.click();

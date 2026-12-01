@@ -272,8 +272,9 @@
   }
 
   .agent-bridge-install-dialog {
-    width: min(448px, calc(100% - 32px));
-    padding: var(--biliscript-space-xl);
+    width: min(496px, calc(100% - 24px));
+    padding: var(--biliscript-space-lg);
+    overflow-x: hidden;
   }
 
   @supports (-moz-appearance: none) {
@@ -323,7 +324,7 @@
   }
 
   .agent-bridge-install-desc {
-    margin: var(--biliscript-space-sm) 0 var(--biliscript-space-md);
+    margin: var(--biliscript-space-xs) 0 var(--biliscript-space-md);
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.5;
@@ -373,7 +374,9 @@
 
   .agent-bridge-install-panel {
     display: grid;
-    gap: var(--biliscript-space-md);
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--biliscript-space-sm);
   }
 
   .agent-bridge-install-panel[hidden] {
@@ -382,6 +385,8 @@
 
   .agent-bridge-install-step {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: var(--biliscript-space-xs);
   }
 
@@ -395,6 +400,8 @@
   .agent-bridge-install-cmd-card {
     display: flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
     gap: var(--biliscript-space-sm);
     padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-md);
     border: 0;
@@ -418,6 +425,8 @@
 
   .agent-bridge-install-prompt-card {
     position: relative;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .agent-bridge-install-prompt,
@@ -425,12 +434,14 @@
     box-sizing: border-box;
     display: block;
     width: 100%;
-    min-height: 128px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 96px;
     height: auto;
     field-sizing: content;
     resize: none;
     overflow: hidden;
-    padding: var(--biliscript-space-md) var(--biliscript-space-md) calc(var(--biliscript-space-4xl) + var(--biliscript-space-md));
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md) calc(var(--biliscript-space-4xl) + var(--biliscript-space-sm));
     border: 0;
     border-radius: var(--biliscript-radius-panel-inner);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
@@ -438,16 +449,17 @@
     color: var(--biliscript-reader-text);
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
-    line-height: 1.6;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .agent-bridge-install-mcp-config {
-    max-height: 220px;
-    overflow: auto;
+    max-height: 280px;
+    overflow-x: hidden;
+    overflow-y: auto;
     font-family: var(--biliscript-reader-font-mono);
-    line-height: 1.5;
-    white-space: pre;
-    overflow-wrap: normal;
+    line-height: 1.45;
   }
 
   .agent-bridge-install-copy {
@@ -495,17 +507,17 @@
   }
 
   .agent-bridge-install-note {
-    margin: var(--biliscript-space-md) 0 0;
+    margin: var(--biliscript-space-sm) 0 0;
     color: var(--biliscript-reader-faint);
     font-size: var(--biliscript-font-size-sm);
-    line-height: 1.5;
+    line-height: 1.45;
   }
 
   .agent-bridge-install-timeout-hint {
     margin: 0;
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-sm);
-    line-height: 1.5;
+    line-height: 1.45;
   }
 
   .agent-bridge-install-timeout-hint code {
@@ -1030,7 +1042,7 @@
   @supports not (field-sizing: content) {
     .agent-bridge-install-prompt,
     .agent-bridge-install-mcp-config {
-      min-height: 208px;
+      min-height: 140px;
       overflow-y: auto;
     }
   }
