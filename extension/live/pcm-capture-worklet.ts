@@ -67,18 +67,22 @@ class PcmCaptureWorkletProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (event: MessageEvent<PcmCaptureMainToWorkletMessage>) => {
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "stop") {
-        this.stopped = true;
-        this.core.reset();
-        this.port.onmessage = null;
-        return;
-      }
-      if (msg.type === "ai_speaking") {
-        this.core.notifyAiSpeaking(Boolean(msg.speaking));
-        return;
-      }
-      if (msg.type === "config") {
-        this.core.setConfig(msg);
+      switch (msg.type) {
+        case "stop":
+          this.stopped = true;
+          this.core.reset();
+          this.port.onmessage = null;
+          return;
+        case "ai_speaking":
+          this.core.notifyAiSpeaking(Boolean(msg.speaking));
+          return;
+        case "config":
+          this.core.setConfig(msg);
+          return;
+        default: {
+          const _exhaustive: never = msg;
+          void _exhaustive;
+        }
       }
     };
   }

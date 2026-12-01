@@ -217,8 +217,9 @@ async function drain(): Promise<void> {
   if (draining) return;
   draining = true;
   try {
-    while (queue.length) {
-      const request = queue.shift()!;
+    while (true) {
+      const request = queue.shift();
+      if (!request) break;
       if (request.spec === null
         || (historicalSession && historicalSessionKey !== inputKey(resolveSite(), request.input))) {
         closeHistoricalSession();

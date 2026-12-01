@@ -2,8 +2,13 @@ import { clearSearchCache } from "./search-cache.js";
 import { logWarn } from "../shared/logging.js";
 
 export function isSearchOptOut(prevEnabled: boolean, payload: unknown): boolean {
-  const value = (payload as { webSearchEnabled?: unknown } | null | undefined)?.webSearchEnabled;
-  return value === false && prevEnabled === true;
+  return (
+    prevEnabled === true &&
+    typeof payload === "object" &&
+    payload !== null &&
+    "webSearchEnabled" in payload &&
+    payload.webSearchEnabled === false
+  );
 }
 
 export interface SearchOptOutHookDeps {

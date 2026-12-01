@@ -268,14 +268,15 @@ export async function runVideoBackendTask(
   options: VideoBackendTaskOptions,
   overrides: VideoBackendTaskDeps = {}
 ): Promise<VideoBackendTaskResult | null> {
+  const defaultRunOverviewAnalysis: RunOverviewAnalysisFn = async (args) => {
+    const analysis = await import("../ai/analysis.js");
+    return analysis.runOverviewAnalysis(args);
+  };
   const deps = {
     getClip: overrides.getClip ?? (() => state.clip),
     resolveProvider: overrides.resolveProvider ?? resolveActiveProvider,
     chatCompletion: overrides.chatCompletion ?? chatCompletion,
-    runOverviewAnalysis: overrides.runOverviewAnalysis ?? (async (args) => {
-      const analysis = await import("../ai/analysis.js");
-      return analysis.runOverviewAnalysis(args);
-    }) as RunOverviewAnalysisFn
+    runOverviewAnalysis: overrides.runOverviewAnalysis ?? defaultRunOverviewAnalysis
   };
 
   try {

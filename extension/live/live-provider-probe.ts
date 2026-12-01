@@ -27,6 +27,16 @@ export type ListLiveVoicesResult =
   | { ok: true; voices: LiveVoice[] }
   | { ok: false; error: string };
 
+function readNetworkErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return String(error.message);
+  }
+  return String(error);
+}
+
 export function resolveLiveModelsUrl(baseUrl: string, type?: string): string {
   const normalized = normalizeBaseUrl(baseUrl);
   if (!normalized) return "";
@@ -86,7 +96,7 @@ export async function listLiveVoices({
     try {
       resp = await providerFetchViaBackground(pageUrl, { method: "GET", headers });
     } catch (error) {
-      return { ok: false, error: `网络错误: ${(error as Error).message}` };
+      return { ok: false, error: `网络错误: ${readNetworkErrorMessage(error)}` };
     }
     if (!resp.ok) return { ok: false, error: await formatProbeHttpError(resp) };
 
@@ -156,7 +166,7 @@ export async function listLiveModels({
   try {
     resp = await providerFetchViaBackground(modelsUrl, { method: "GET", headers });
   } catch (error) {
-    return { ok: false, error: `网络错误: ${(error as Error).message}` };
+    return { ok: false, error: `网络错误: ${readNetworkErrorMessage(error)}` };
   }
 
   if (!resp.ok) return { ok: false, error: await formatProbeHttpError(resp) };

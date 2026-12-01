@@ -21,10 +21,12 @@ export function buildFirecrawlSearchRequest({ baseUrl, query, count }: BuildSear
 }
 
 export function parseFirecrawlSearchResponse(payload: unknown): ParsedSearchResponse {
-  const data = (payload && typeof payload === "object" ? payload : {}) as {
-    data?: { web?: unknown };
-  };
-  const results = Array.isArray(data.data?.web) ? data.data?.web : [];
+  const data =
+    typeof payload === "object" && payload !== null && "data" in payload ? payload.data : undefined;
+  const results =
+    typeof data === "object" && data !== null && "web" in data && Array.isArray(data.web)
+      ? data.web
+      : [];
   return {
     results: mapSearchResultRows(results, (row) => ({ title: row.title, url: row.url, snippet: row.description }))
   };

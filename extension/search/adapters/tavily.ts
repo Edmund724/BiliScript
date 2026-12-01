@@ -24,10 +24,10 @@ export function buildTavilySearchRequest({ baseUrl, apiKey, query, count }: Buil
 }
 
 export function parseTavilySearchResponse(payload: unknown): ParsedSearchResponse {
-  const data = (payload && typeof payload === "object" ? payload : {}) as {
-    results?: unknown;
-  };
-  const results = Array.isArray(data.results) ? data.results : [];
+  const results =
+    typeof payload === "object" && payload !== null && "results" in payload && Array.isArray(payload.results)
+      ? payload.results
+      : [];
   return {
     results: mapSearchResultRows(results, (row) => ({ title: row.title, url: row.url, snippet: row.content }))
   };

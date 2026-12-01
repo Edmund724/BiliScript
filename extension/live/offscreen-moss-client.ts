@@ -58,8 +58,10 @@ export type OffscreenMossClientOptions = OffscreenLiveSessionRuntimeOptions;
 
 function extractMossSearchQuery(argumentsText: string): string {
   try {
-    const args = JSON.parse(argumentsText) as { query?: unknown };
-    return typeof args?.query === "string" ? args.query.trim() : "";
+    const args: unknown = JSON.parse(argumentsText);
+    return typeof args === "object" && args !== null && "query" in args && typeof args.query === "string"
+      ? args.query.trim()
+      : "";
   } catch {
     return "";
   }

@@ -371,7 +371,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     try {
       return { items: await task, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
     } catch (error) {
-      const reason = (error as { reason?: unknown }).reason;
+      const reason =
+        typeof error === "object" && error !== null && "reason" in error ? error.reason : undefined;
       if (!manual && reason === "asr-disabled") {
         throw new Error(ASR_DISABLED_CLI_ERROR);
       }
@@ -612,24 +613,29 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       validateSubtitleRange(query.from, query.to);
       const metaTask = fetchVideoMeta(transport, query.bvid);
       const contentTask = loadContentSubtitles ? loadContentSubtitles() : Promise.resolve(null);
-      const commentsTask = metaTask.then(
+      type CommentsOutcome = {
+        comments: AgentBridgeComment[];
+        commentsStatus: HotCommentsStatus;
+        commentsError: string | undefined;
+      };
+      const commentsTask: Promise<CommentsOutcome> = metaTask.then(
         (meta) =>
           fetchHotCommentsResultJson(transport, meta.aid, 20, { includeHighLikedReplies: true }).then(
-            (outcome) => ({
-              comments: outcome.comments as AgentBridgeComment[],
-              commentsStatus: outcome.status as HotCommentsStatus,
-              commentsError: outcome.error as string | undefined
+            (outcome): CommentsOutcome => ({
+              comments: outcome.comments,
+              commentsStatus: outcome.status,
+              commentsError: outcome.error
             }),
-            (error) => ({
-              comments: [] as AgentBridgeComment[],
-              commentsStatus: "fetch_failed" as HotCommentsStatus,
+            (error): CommentsOutcome => ({
+              comments: [],
+              commentsStatus: "fetch_failed",
               commentsError: getErrorMessage(error)
             })
           ),
-        () => ({
-          comments: [] as AgentBridgeComment[],
-          commentsStatus: "fetch_failed" as HotCommentsStatus,
-          commentsError: undefined as string | undefined
+        (): CommentsOutcome => ({
+          comments: [],
+          commentsStatus: "fetch_failed",
+          commentsError: undefined
         })
       );
 
@@ -638,23 +644,24 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         ? resolveVideo(query.bvid, meta, content.pageIndex, content.cid)
         : resolveVideo(query.bvid, meta, query.pageIndex, query.cid);
 
+      type SubtitleOutcome = Awaited<ReturnType<typeof loadSubtitleForResolved>>;
+      const subtitleTask: Promise<SubtitleOutcome> = content
+        ? Promise.resolve({
+            chapters: content.chapters,
+            subtitle: content.subtitle,
+            subtitleSource:
+              content.subtitleSource ??
+              resolveEvidenceSubtitleSource({
+                explicitSource: content.subtitle.source,
+                trackId: content.subtitle.trackId,
+                language: content.subtitle.language,
+                site: "bilibili",
+                hasSubtitles: content.subtitle.items.length > 0
+              })
+          })
+        : loadSubtitleForResolved(resolved);
       const [{ chapters, subtitle, subtitleSource, timestampsReliable }, { comments, commentsStatus, commentsError }] = await Promise.all([
-        content
-          ? Promise.resolve({
-              chapters: content.chapters,
-              subtitle: content.subtitle,
-              subtitleSource:
-                content.subtitleSource ??
-                resolveEvidenceSubtitleSource({
-                  explicitSource: content.subtitle.source,
-                  trackId: content.subtitle.trackId,
-                  language: content.subtitle.language,
-                  site: "bilibili",
-                  hasSubtitles: content.subtitle.items.length > 0
-                }),
-              timestampsReliable: undefined as boolean | undefined
-            })
-          : loadSubtitleForResolved(resolved),
+        subtitleTask,
         commentsTask
       ]);
 

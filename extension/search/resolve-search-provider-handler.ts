@@ -73,7 +73,15 @@ export function createResolveSearchProviderHandler({
         };
       })(),
       sendResponse,
-      (error) => (error as Error | undefined)?.message || String(error)
+      (error) => {
+        const message =
+          error instanceof Error
+            ? error.message
+            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+              ? error.message
+              : "";
+        return message || String(error);
+      }
     );
   };
 }

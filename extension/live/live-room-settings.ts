@@ -191,7 +191,13 @@ export async function openLiveRoomSettings(
           }
           setStatus(created, "未能启动伴看，请检查设置后重试", true);
         } catch (error) {
-          if (session === created) setStatus(created, (error as Error).message || "重新连接失败", true);
+          const message =
+            error instanceof Error
+              ? error.message
+              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+                ? error.message
+                : "";
+          if (session === created) setStatus(created, message || "重新连接失败", true);
         } finally {
           if (session === created) button.disabled = false;
         }

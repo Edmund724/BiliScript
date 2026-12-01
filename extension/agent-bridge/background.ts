@@ -141,25 +141,27 @@ function detachAndCloseSocket(socket: WebSocket): void {
 }
 
 function mapPairErrorMessage(reason: AgentBridgePairErrorReason, attemptsLeft?: number): string {
-  if (reason === "invalid-code") {
-    if (typeof attemptsLeft === "number" && attemptsLeft > 0) {
-      return `配对码不正确，还剩 ${attemptsLeft} 次机会`;
+  switch (reason) {
+    case "invalid-code":
+      if (typeof attemptsLeft === "number" && attemptsLeft > 0) {
+        return `配对码不正确，还剩 ${attemptsLeft} 次机会`;
+      }
+      return "配对码错误次数过多已作废，请在客户端或终端重新获取";
+    case "expired":
+      return "配对码已过期，请在客户端或终端重新获取";
+    case "no-active-pairing":
+      return "本地 Bridge 尚未开启配对，请在 DSH / MCP 触发一次调用或运行 biliscript pair 获取 4 位配对码";
+    case "permission-denied":
+      return "尚未授予本地连接权限";
+    case "verification-failed":
+      return "配对安全校验失败，请确认本地 Bridge 服务正常后重试";
+    case "unreachable":
+      return "无法连接本地 Bridge，请确认服务已启动";
+    default: {
+      const _exhaustive: never = reason;
+      return _exhaustive;
     }
-    return "配对码错误次数过多已作废，请在客户端或终端重新获取";
   }
-  if (reason === "expired") {
-    return "配对码已过期，请在客户端或终端重新获取";
-  }
-  if (reason === "no-active-pairing") {
-    return "本地 Bridge 尚未开启配对，请在 DSH / MCP 触发一次调用或运行 biliscript pair 获取 4 位配对码";
-  }
-  if (reason === "permission-denied") {
-    return "尚未授予本地连接权限";
-  }
-  if (reason === "verification-failed") {
-    return "配对安全校验失败，请确认本地 Bridge 服务正常后重试";
-  }
-  return "无法连接本地 Bridge，请确认服务已启动";
 }
 
 function pairFailure(reason: AgentBridgePairErrorReason, attemptsLeft?: number): AgentBridgePairResult {

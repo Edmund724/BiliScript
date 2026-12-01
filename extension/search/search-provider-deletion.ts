@@ -16,10 +16,10 @@ export interface DeleteSearchProviderDeps {
   logWarn?: (message: string, error?: unknown) => void;
 }
 
-export interface PruneSearchProviderOrderDeps {
-  getSyncStorage?: (keys: string[]) => Promise<Record<string, unknown>>;
-  writeSnapshotKeys?: (changes: Record<string, unknown>) => Promise<void>;
-}
+export type PruneSearchProviderOrderDeps = Pick<
+  DeleteSearchProviderDeps,
+  "getSyncStorage" | "writeSnapshotKeys"
+>;
 
 export async function pruneSearchProviderOrder(
   providerId: string,

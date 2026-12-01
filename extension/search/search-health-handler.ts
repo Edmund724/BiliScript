@@ -10,20 +10,20 @@ interface ValidatedSearchHealthRecord {
 }
 
 function parseSearchHealthRecordMessage(message: unknown): ValidatedSearchHealthRecord | null {
-  if (!message || typeof message !== "object") {
+  if (!message || typeof message !== "object" || !("presetId" in message) || !("ok" in message)) {
     return null;
   }
-  const raw = message as { presetId?: unknown; ok?: unknown; latencyMs?: unknown };
-  if (typeof raw.presetId !== "string" || typeof raw.ok !== "boolean") {
+  if (typeof message.presetId !== "string" || typeof message.ok !== "boolean") {
     return null;
   }
-  const presetId = raw.presetId.trim();
+  const presetId = message.presetId.trim();
   if (!presetId) {
     return null;
   }
-  const parsedLatency = Number(raw.latencyMs);
+  const rawLatency = "latencyMs" in message ? message.latencyMs : undefined;
+  const parsedLatency = Number(rawLatency);
   const latencyMs = Number.isFinite(parsedLatency) && parsedLatency >= 0 ? parsedLatency : 0;
-  return { presetId, ok: raw.ok, latencyMs };
+  return { presetId, ok: message.ok, latencyMs };
 }
 
 export function createSearchHealthHandler(): (

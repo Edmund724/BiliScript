@@ -1,6 +1,5 @@
 import { formatClock } from "../shared/clock-text.js";
 import type {
-  MossLiveOverviewChapter,
   MossLiveOverviewContext,
   MossLiveRoomContext,
   MossLiveSessionContext,
@@ -441,7 +440,7 @@ export function assembleLiveContextBudget(
   const normalizedContextChapters = normalizeBudgetChapters(context.chapters);
   const normalizedOverviewChapters: ReadonlyArray<NormalizedBudgetChapter> =
     overview && overview.coverage !== "none"
-      ? normalizeBudgetChapters(overview.chapters as ReadonlyArray<MossLiveOverviewChapter>)
+      ? normalizeBudgetChapters(overview.chapters)
       : [];
   const effectiveChapters = normalizedOverviewChapters.length > 0
     ? normalizedOverviewChapters

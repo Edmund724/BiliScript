@@ -225,8 +225,7 @@ export function bindViewportDrag(options: ViewportDragOptions): ViewportDragHand
   function onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || activePointerId !== null) return;
     if (options.ignoreSelector) {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(options.ignoreSelector)) return;
+      if (event.target instanceof Element && event.target.closest(options.ignoreSelector)) return;
     }
     const targetEl = options.getTargetEl();
     if (!targetEl) return;

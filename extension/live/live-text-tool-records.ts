@@ -149,35 +149,36 @@ export function formatLiveOverviewMarkdown(input: LiveOverviewMarkdownInput): st
   return sections.filter(Boolean).join("\n\n");
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 export function formatLiveOverviewRecordResult(
   result: unknown
 ): { summary: string; markdown: string } | null {
-  if (!result || typeof result !== "object") {
+  if (!isObjectRecord(result)) {
     return null;
   }
-  const value = result as Record<string, unknown>;
-  if (value.ok !== true) {
+  if (result.ok !== true) {
     return null;
   }
-  const summary = typeof value.summary === "string" ? value.summary.trim() : "";
-  const chapters = Array.isArray(value.chapters)
-    ? value.chapters.flatMap((raw) => {
-        if (!raw || typeof raw !== "object") return [];
-        const chapter = raw as Record<string, unknown>;
+  const summary = typeof result.summary === "string" ? result.summary.trim() : "";
+  const chapters = Array.isArray(result.chapters)
+    ? result.chapters.flatMap((raw) => {
+        if (!isObjectRecord(raw)) return [];
         return [{
-          title: typeof chapter.title === "string" ? chapter.title : "",
-          time: typeof chapter.time === "string" ? chapter.time : "",
-          summary: typeof chapter.summary === "string" ? chapter.summary : ""
+          title: typeof raw.title === "string" ? raw.title : "",
+          time: typeof raw.time === "string" ? raw.time : "",
+          summary: typeof raw.summary === "string" ? raw.summary : ""
         }];
       })
     : [];
-  const quotes = Array.isArray(value.quotes)
-    ? value.quotes.flatMap((raw) => {
-        if (!raw || typeof raw !== "object") return [];
-        const quote = raw as Record<string, unknown>;
+  const quotes = Array.isArray(result.quotes)
+    ? result.quotes.flatMap((raw) => {
+        if (!isObjectRecord(raw)) return [];
         return [{
-          content: typeof quote.content === "string" ? quote.content : "",
-          time: typeof quote.time === "string" ? quote.time : ""
+          content: typeof raw.content === "string" ? raw.content : "",
+          time: typeof raw.time === "string" ? raw.time : ""
         }];
       })
     : [];
@@ -320,7 +321,8 @@ export async function persistLiveTextToolRecord(
   record: LiveTextToolRecord,
   storage?: StorageArea
 ): Promise<void> {
-  const target = storage || (typeof chrome !== "undefined" ? (chrome.storage?.local as StorageArea) : undefined);
+  const target: StorageArea | undefined =
+    storage || (typeof chrome !== "undefined" ? chrome.storage?.local : undefined);
   if ((record.status !== "completed" && record.status !== "failed") || !record.video) return;
   const { saveLiveTextToolRecordEntry } = await import("../chat/conversation-storage.js");
   await saveLiveTextToolRecordEntry(record, target !== undefined ? { storage: target } : {});

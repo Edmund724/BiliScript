@@ -7,9 +7,8 @@ export interface LiveVoiceFallbackNotice {
 export const LIVE_VOICE_FALLBACK_NOTICE_TEXT = "所选音色已不可用，伴看已回退默认音色。";
 
 function normalizeNotice(value: unknown): LiveVoiceFallbackNotice | null {
-  if (!value || typeof value !== "object") return null;
-  const raw = value as Partial<LiveVoiceFallbackNotice>;
-  const voiceId = String(raw.voiceId || "").trim();
+  if (!value || typeof value !== "object" || !("voiceId" in value)) return null;
+  const voiceId = String(value.voiceId || "").trim();
   if (!voiceId) return null;
   return {
     voiceId

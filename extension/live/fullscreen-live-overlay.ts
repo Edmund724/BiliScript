@@ -290,11 +290,11 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
       return rootEl;
     }
 
-    const existing = host.querySelector("#biliscript-fullscreen-live-overlay") as HTMLElement | null;
-    const existingCapsule = host.querySelector(".biliscript-fullscreen-live-mini-capsule") as HTMLButtonElement | null;
-    if (existing) {
+    const existing = host.querySelector("#biliscript-fullscreen-live-overlay");
+    const existingCapsule = host.querySelector(".biliscript-fullscreen-live-mini-capsule");
+    if (existing instanceof HTMLElement) {
       rootEl = existing;
-      miniCapsuleEl = existingCapsule;
+      miniCapsuleEl = existingCapsule instanceof HTMLButtonElement ? existingCapsule : null;
       if (miniCapsuleEl) {
         miniCapsuleDotEl = miniCapsuleEl.querySelector(".live-overlay-status-dot");
         miniCapsuleStatusTextEl = miniCapsuleEl.querySelector(".live-overlay-mini-status-text");
@@ -479,9 +479,9 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   }
 
   function bindEvents(overlay: HTMLElement): void {
-    const header = overlay.querySelector(".live-overlay-header") as HTMLElement | null;
+    const header = overlay.querySelector(".live-overlay-header");
     headerDragHandle?.dispose();
-    if (header) {
+    if (header instanceof HTMLElement) {
       headerDragHandle = bindViewportDrag({
         handleEl: header,
         getTargetEl: () => rootEl,
@@ -545,11 +545,11 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     };
     volumeSliderEl?.addEventListener("input", (e) => {
       e.stopPropagation();
-      handleVolumeEvent(e.target as HTMLInputElement, false);
+      if (e.target instanceof HTMLInputElement) handleVolumeEvent(e.target, false);
     });
     volumeSliderEl?.addEventListener("change", (e) => {
       e.stopPropagation();
-      handleVolumeEvent(e.target as HTMLInputElement, true);
+      if (e.target instanceof HTMLInputElement) handleVolumeEvent(e.target, true);
     });
 
     const handleSpeedEvent = (target: HTMLInputElement, persist: boolean): void => {
@@ -560,11 +560,11 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
     };
     speedSliderEl?.addEventListener("input", (e) => {
       e.stopPropagation();
-      handleSpeedEvent(e.target as HTMLInputElement, false);
+      if (e.target instanceof HTMLInputElement) handleSpeedEvent(e.target, false);
     });
     speedSliderEl?.addEventListener("change", (e) => {
       e.stopPropagation();
-      handleSpeedEvent(e.target as HTMLInputElement, true);
+      if (e.target instanceof HTMLInputElement) handleSpeedEvent(e.target, true);
     });
 
     shareAudioSwitchEl?.addEventListener("click", () => {
@@ -981,8 +981,8 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
 
   function hideCompletely(): void {
     const focused = document.activeElement;
-    if (rootEl?.contains(focused) || miniCapsuleEl?.contains(focused)) {
-      (focused as HTMLElement).blur();
+    if (focused instanceof HTMLElement && (rootEl?.contains(focused) || miniCapsuleEl?.contains(focused))) {
+      focused.blur();
     }
     const trigger = resolveLiveLaunchTrigger();
     isMin = true;

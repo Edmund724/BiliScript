@@ -16,6 +16,7 @@ import {
   decodeBase64Bytes,
   isLiveRoomContext,
   type MossLiveClientAction,
+  type MossLiveDelegationRequest,
   type MossLiveSessionContext
 } from "./moss-live-protocol.js";
 
@@ -218,8 +219,12 @@ interface GeminiTurn {
   hasOutput: boolean;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  return isObjectRecord(value) ? value : null;
 }
 
 function readErrorMessage(raw: Record<string, unknown>): string | null {
@@ -234,7 +239,7 @@ function readErrorMessage(raw: Record<string, unknown>): string | null {
 function extractGeminiSearchQuery(args: unknown): string {
   if (typeof args === "string") {
     try {
-      const parsed = JSON.parse(args) as { query?: unknown };
+      const parsed = asRecord(JSON.parse(args));
       return typeof parsed?.query === "string" ? parsed.query.trim() : "";
     } catch {
       return "";
@@ -255,7 +260,11 @@ function readGeminiArgs(args: unknown): Record<string, unknown> {
   return asRecord(args) ?? {};
 }
 
-function buildGeminiVideoDelegation(callId: string, name: string, rawArgs: unknown) {
+function buildGeminiVideoDelegation(
+  callId: string,
+  name: string,
+  rawArgs: unknown
+): MossLiveDelegationRequest {
   const args = readGeminiArgs(rawArgs);
   const query = typeof args.query === "string" ? args.query.trim() : "";
   const hasTimeRange =
@@ -282,10 +291,15 @@ function buildGeminiVideoDelegation(callId: string, name: string, rawArgs: unkno
   return {
     delegationId: callId,
     objective,
-    context: [] as string[],
+    context: [],
     scope,
     ...(scope === "time_range" && (startSec !== undefined || endSec !== undefined)
-      ? { timeRange: { startSec, endSec } }
+      ? {
+          timeRange: {
+            ...(startSec !== undefined ? { startSec } : {}),
+            ...(endSec !== undefined ? { endSec } : {})
+          }
+        }
       : {})
   };
 }

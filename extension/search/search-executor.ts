@@ -36,7 +36,7 @@ export function createSearchPermissionDeniedError(url: string): SearchPermission
 
 export function isSearchPermissionDeniedError(error: unknown): error is SearchPermissionDeniedError {
   if (!error || typeof error !== "object") return false;
-  if ((error as { permissionDenied?: unknown }).permissionDenied === true) return true;
+  if ("permissionDenied" in error && error.permissionDenied === true) return true;
   return error instanceof Error && error.message === HOST_PERMISSION_HINT;
 }
 
@@ -83,7 +83,9 @@ export async function executeWebSearch(
   try {
     payload = await response.json();
   } catch (e) {
-    throw new Error(`搜索响应解析失败：${(e as { message?: unknown })?.message || e}`);
+    const detail =
+      typeof e === "object" && e !== null && "message" in e && e.message ? String(e.message) : String(e);
+    throw new Error(`搜索响应解析失败：${detail}`);
   }
   const parsed = adapter.parse(payload);
   return { ...parsed, platform: adapter.name };

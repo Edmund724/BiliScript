@@ -21,17 +21,11 @@ interface AudioPopoverOptions {
   onOpen: () => void;
 }
 
-type PopoverElement = HTMLElement & {
-  showPopover?: () => void;
-  hidePopover?: () => void;
-};
-
 const VIEWPORT_MARGIN = 8;
 const ANCHOR_GAP = 6;
 
 export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHandle {
   const { button, popover, getOverlayRoot, getMountHost, onOpen } = options;
-  const popoverEl = popover as PopoverElement;
   let open = false;
   let nativeOpen = false;
   let disposed = false;
@@ -113,9 +107,9 @@ export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHand
       toScale: 0.94,
       durationMs: 120,
       onFinish: () => {
-        if (nativeOpen && typeof popoverEl.hidePopover === "function" && !popover.hidden) {
+        if (nativeOpen && typeof popover.hidePopover === "function" && !popover.hidden) {
           try {
-            popoverEl.hidePopover();
+            popover.hidePopover();
           } catch {}
         }
         finalizeClose(false);
@@ -138,9 +132,9 @@ export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHand
     syncOpenState(true);
 
     let nativeShown = false;
-    if (typeof popoverEl.showPopover === "function") {
+    if (typeof popover.showPopover === "function") {
       try {
-        popoverEl.showPopover();
+        popover.showPopover();
         nativeShown = true;
       } catch {}
     }
@@ -206,9 +200,9 @@ export function bindAudioPopover(options: AudioPopoverOptions): AudioPopoverHand
     dispose() {
       disposed = true;
       cancelTriggerExit(popover);
-      if (nativeOpen && typeof popoverEl.hidePopover === "function" && !popover.hidden) {
+      if (nativeOpen && typeof popover.hidePopover === "function" && !popover.hidden) {
         try {
-          popoverEl.hidePopover();
+          popover.hidePopover();
         } catch {}
       }
       finalizeClose(false);

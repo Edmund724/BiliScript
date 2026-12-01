@@ -107,17 +107,21 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function parseArguments(raw: unknown): Record<string, unknown> {
   if (raw == null || raw === "") return {};
   if (typeof raw === "string") {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!isPlainRecord(parsed)) {
       throw new Error("工具参数必须是 JSON 对象");
     }
-    return parsed as Record<string, unknown>;
+    return parsed;
   }
-  if (typeof raw === "object" && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
+  if (isPlainRecord(raw)) {
+    return raw;
   }
   throw new Error("工具参数必须是 JSON 对象");
 }
@@ -653,7 +657,13 @@ export function createLiveToolsBridge(deps: LiveToolsBridgeDeps = {}): LiveTools
         : isSummarizeVideo
           ? "全片概览生成失败"
           : "字幕工具执行失败";
-      const message = `${prefix}：${(error as Error)?.message || String(error)}`;
+      const errorDetail =
+        error instanceof Error && error.message
+          ? error.message
+          : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
+            ? error.message
+            : String(error);
+      const message = `${prefix}：${errorDetail}`;
       showNotice(message, 4000);
       return { ok: false, error: message };
     }

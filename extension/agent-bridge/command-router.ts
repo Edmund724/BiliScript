@@ -16,7 +16,7 @@ import {
   isVideoFrameQualityWarning,
   isVideoFrameResolution,
   parseVideoFrameDetail,
-  type VideoFrameDetail
+  type VideoFrameProvenance
 } from "../shared/video-frame-detail.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
@@ -41,6 +41,7 @@ import {
   type AgentBridgeContentSubtitlesResult,
   type AgentBridgeFetchResult,
   type AgentBridgeFramesResult,
+  type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
   type AgentBridgeRequestOptions,
   type AgentBridgeSubtitlesResult,
@@ -77,14 +78,7 @@ export type AgentBridgeTabMessage = Extract<
 
 type AgentBridgeTabResultMessage = Exclude<AgentBridgeTabMessage, { type: "agent-bridge-snapshot" }>;
 
-export interface AgentBridgeOffscreenFrameInput {
-  bvid: string;
-  cid: string;
-  targetTime?: number;
-  times?: number[];
-  spanSeconds?: number;
-  detail?: VideoFrameDetail;
-}
+export type AgentBridgeOffscreenFrameInput = Omit<AgentBridgeOffscreenFrameMessage, "type">;
 
 export interface AgentBridgeHostAdapter {
   queryTabs: (queryInfo: Parameters<typeof chrome.tabs.query>[0]) => Promise<chrome.tabs.Tab[]>;
@@ -363,14 +357,25 @@ function isAgentBridgeFrame(value: unknown): value is AgentBridgeFramesResult["f
   );
 }
 
+function isVideoFrameProvenance(value: unknown): value is VideoFrameProvenance {
+  return (
+    isRecord(value) &&
+    isVideoFrameDetail(value.detail) &&
+    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
+    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
+    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
+  );
+}
+
 function isAgentBridgeFramesResult(value: unknown): value is AgentBridgeFramesResult {
   return (
     isRecord(value) &&
+    (value.site === undefined || value.site === "bilibili" || value.site === "youtube") &&
     typeof value.bvid === "string" &&
     typeof value.cid === "string" &&
     Array.isArray(value.frames) &&
     value.frames.every(isAgentBridgeFrame) &&
-    (value.provenance === undefined || isRecord(value.provenance))
+    (value.provenance === undefined || isVideoFrameProvenance(value.provenance))
   );
 }
 
@@ -464,7 +469,7 @@ export function createAgentBridgeCommandRouter(
   const listTabs = async (): Promise<AgentBridgeTabsResult> => {
     const [tabs, activeTabs] = await Promise.all([
       host.queryTabs({ url: VIDEO_URL_PATTERNS }),
-      host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS }).catch(() => [] as chrome.tabs.Tab[])
+      host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS }).catch((): chrome.tabs.Tab[] => [])
     ]);
     const activeTabId = activeTabs.find((tab) => tab.id && tab.active === true)?.id;
     const snapshots = await Promise.all(
@@ -778,18 +783,23 @@ export function createAgentBridgeCommandRouter(
       }
       case "fetch": {
         validateSubtitleRange(target.from, target.to);
+        type CommentsOutcome = {
+          comments: AgentBridgeComment[];
+          commentsStatus: HotCommentsStatus;
+          commentsError: string | undefined;
+        };
         const [content, commentsOutcome] = await Promise.all([
           requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败"),
           requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败").then(
-            (res) => {
+            (res): CommentsOutcome => {
               if (!res) {
                 return {
-                  comments: [] as AgentBridgeComment[],
-                  commentsStatus: "fetch_failed" as HotCommentsStatus,
+                  comments: [],
+                  commentsStatus: "fetch_failed",
                   commentsError: "目标标签页尚未加载扩展，无法获取热门评论"
                 };
               }
-              const comments = res.comments ?? ([] as AgentBridgeComment[]);
+              const comments = res.comments ?? [];
               const commentsStatus = normalizeHotCommentsStatus(
                 res.commentsStatus,
                 comments,
@@ -801,9 +811,9 @@ export function createAgentBridgeCommandRouter(
                 commentsError: res.commentsError
               };
             },
-            (error) => ({
-              comments: [] as AgentBridgeComment[],
-              commentsStatus: "fetch_failed" as HotCommentsStatus,
+            (error): CommentsOutcome => ({
+              comments: [],
+              commentsStatus: "fetch_failed",
               commentsError: getErrorMessage(error)
             })
           )

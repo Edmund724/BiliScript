@@ -24,6 +24,16 @@ import type { LiveSessionTakeoverMessage } from "../shared/messaging-protocol.js
 
 export const MOSS_LIVE_WS_RULE_ID = 9002;
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return String(error);
+}
+
 export function extractDomainFromUrl(url: string): string {
   try {
     return new URL(url).hostname || "api.mosi.cn";
@@ -366,7 +376,7 @@ export class LiveSessionTracker {
       if (ruleInstalledForSession) {
         await releaseRuleHoldIfOwned();
       }
-      return { ok: false, error: (error as Error)?.message || String(error) };
+      return { ok: false, error: readErrorMessage(error) };
     }
   }
 
@@ -391,7 +401,7 @@ export class LiveSessionTracker {
       await clearAuthRule();
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: (error as Error)?.message || String(error) };
+      return { ok: false, error: readErrorMessage(error) };
     }
   }
 
@@ -409,7 +419,7 @@ export class LiveSessionTracker {
       await clearAuthRule();
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: (error as Error)?.message || String(error) };
+      return { ok: false, error: readErrorMessage(error) };
     }
   }
 }

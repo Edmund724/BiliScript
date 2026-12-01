@@ -25,10 +25,12 @@ export interface LiveOverviewSubtitleState {
   fetchState?: string;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function normalizePhase(value: unknown): MossLiveOverviewPhase {
-  return MOSS_LIVE_OVERVIEW_PHASES.includes(value as MossLiveOverviewPhase)
-    ? (value as MossLiveOverviewPhase)
-    : "idle";
+  return MOSS_LIVE_OVERVIEW_PHASES.find((phase) => phase === value) ?? "idle";
 }
 
 function finiteSeconds(value: unknown): number | null {
@@ -44,18 +46,17 @@ export function projectOverviewChapters(value: unknown): MossLiveOverviewChapter
   if (!Array.isArray(value)) return [];
   const chapters: MossLiveOverviewChapter[] = [];
   for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const entry = raw as Record<string, unknown>;
-    const from = finiteSeconds(entry.from);
-    const title = safeText(entry.title);
+    if (!isObjectRecord(raw)) continue;
+    const from = finiteSeconds(raw.from);
+    const title = safeText(raw.title);
     if (from === null || !title) continue;
-    const to = finiteSeconds(entry.to);
+    const to = finiteSeconds(raw.to);
     chapters.push({
       from,
       to: to !== null && to >= from ? to : from,
       time: formatClock(from, { hours: "auto" }),
       title,
-      summary: safeText(entry.summary)
+      summary: safeText(raw.summary)
     });
   }
   return chapters;
@@ -65,10 +66,9 @@ export function projectOverviewQuotes(value: unknown): MossLiveOverviewQuote[] {
   if (!Array.isArray(value)) return [];
   const quotes: MossLiveOverviewQuote[] = [];
   for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const entry = raw as Record<string, unknown>;
-    const from = finiteSeconds(entry.from);
-    const content = safeText(entry.content);
+    if (!isObjectRecord(raw)) continue;
+    const from = finiteSeconds(raw.from);
+    const content = safeText(raw.content);
     if (from === null || !content) continue;
     quotes.push({ from, time: formatClock(from, { hours: "auto" }), content });
   }
@@ -79,10 +79,9 @@ function projectFailedRanges(value: unknown): Array<{ from: number; to: number }
   if (!Array.isArray(value)) return [];
   const ranges: Array<{ from: number; to: number }> = [];
   for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const entry = raw as Record<string, unknown>;
-    const from = finiteSeconds(entry.from);
-    const to = finiteSeconds(entry.to);
+    if (!isObjectRecord(raw)) continue;
+    const from = finiteSeconds(raw.from);
+    const to = finiteSeconds(raw.to);
     if (from === null || to === null) continue;
     ranges.push({ from, to });
   }
@@ -146,17 +145,32 @@ export function projectLiveOverview(
   }
 
   let statusText = "";
-  if (phase === "partial") {
-    statusText = partialStatusText(failedRanges, summaryFailed);
-  } else if (phase === "error") {
-    const detail = safeText(source.errorText);
-    statusText = `全片概览生成失败${detail ? `：${detail}` : ""}；可以在概览页签重试，或稍后再问。`;
-  } else if (phase === "cancelled") {
-    statusText = "全片概览生成已取消，尚未完成；可以稍后重试。";
-  } else if (phase === "generating") {
-    statusText = "全片概览正在生成，尚未完成；完成后会自动更新，未完成前不得编造全片内容。";
-  } else if (!hasProduct) {
-    statusText = notReadyStatusText(subtitleState, { awaitingGeneration: phase === "idle" });
+  switch (phase) {
+    case "partial":
+      statusText = partialStatusText(failedRanges, summaryFailed);
+      break;
+    case "error": {
+      const detail = safeText(source.errorText);
+      statusText = `全片概览生成失败${detail ? `：${detail}` : ""}；可以在概览页签重试，或稍后再问。`;
+      break;
+    }
+    case "cancelled":
+      statusText = "全片概览生成已取消，尚未完成；可以稍后重试。";
+      break;
+    case "generating":
+      statusText = "全片概览正在生成，尚未完成；完成后会自动更新，未完成前不得编造全片内容。";
+      break;
+    case "idle":
+    case "ready":
+    case "empty":
+      if (!hasProduct) {
+        statusText = notReadyStatusText(subtitleState, { awaitingGeneration: phase === "idle" });
+      }
+      break;
+    default: {
+      const _exhaustive: never = phase;
+      void _exhaustive;
+    }
   }
 
   return {

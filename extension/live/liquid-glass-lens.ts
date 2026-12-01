@@ -172,8 +172,8 @@ export function createLiquidGlassLens(deps: LiquidGlassLensDeps): LiquidGlassLen
       }
       return lensSvgEl;
     }
-    const existingSvg = host.querySelector(`svg[data-biliscript-lens-for="${lensFilterId}"]`) as SVGSVGElement | null;
-    if (existingSvg) {
+    const existingSvg = host.querySelector(`svg[data-biliscript-lens-for="${lensFilterId}"]`);
+    if (existingSvg instanceof SVGSVGElement) {
       lensSvgEl = existingSvg;
       return lensSvgEl;
     }

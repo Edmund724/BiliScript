@@ -213,8 +213,22 @@ export interface PaidSearchFallback {
 export type PaidFallbackReason = "balance" | "rate-limit" | "timeout";
 
 export function formatPaidFallbackNotice(fallback: PaidSearchFallback): string {
-  const reasonText =
-    fallback.reason === "balance" ? "余额不足" : fallback.reason === "rate-limit" ? "已达限速" : "请求超时";
+  let reasonText: string;
+  switch (fallback.reason) {
+    case "balance":
+      reasonText = "余额不足";
+      break;
+    case "rate-limit":
+      reasonText = "已达限速";
+      break;
+    case "timeout":
+      reasonText = "请求超时";
+      break;
+    default: {
+      const _exhaustive: never = fallback.reason;
+      return _exhaustive;
+    }
+  }
   return `${fallback.platform} 搜索不可用（${reasonText}），已回退至 ${fallback.fallbackTo}`;
 }
 
@@ -347,9 +361,9 @@ export async function executeSearchChain(
   const recordAttempt = deps.recordAttempt ?? recordSearchAttempt;
   const noteAttempt = (presetId: string, ok: boolean, latencyMs: number): void => {
     try {
-      const pending: unknown = recordAttempt(presetId, ok, Math.max(0, latencyMs));
-      if (typeof (pending as Promise<void> | null | undefined)?.catch === "function") {
-        void (pending as Promise<void>).catch(() => {});
+      const pending = recordAttempt(presetId, ok, Math.max(0, latencyMs));
+      if (pending && typeof pending.catch === "function") {
+        void pending.catch(() => {});
       }
     } catch {
     }

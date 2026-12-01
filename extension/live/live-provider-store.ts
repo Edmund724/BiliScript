@@ -30,29 +30,32 @@ export interface LiveVoice {
   name: string;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 export function isGeminiLiveProvider(value: { type?: unknown; presetId?: unknown }): boolean {
   return value.type === "gemini-live" || value.presetId === "gemini-live";
 }
 
 export function normalizeLiveProvider(item: unknown): LiveProvider | null {
-  if (!item || typeof item !== "object") return null;
-  const raw = item as Partial<LiveProvider>;
-  const id = String(raw.id || "").trim();
+  if (!isObjectRecord(item)) return null;
+  const id = String(item.id || "").trim();
   if (!id) return null;
-  const presetId = String(raw.presetId || "").trim();
-  const type = String(raw.type || "").trim() || (presetId === "gemini-live" ? "gemini-live" : "moss-live");
+  const presetId = String(item.presetId || "").trim();
+  const type = String(item.type || "").trim() || (presetId === "gemini-live" ? "gemini-live" : "moss-live");
   if (!LIVE_PROVIDER_TYPES.has(type)) return null;
   const gemini = type === "gemini-live";
-  const voiceId = String(raw.voiceId || "").trim();
+  const voiceId = String(item.voiceId || "").trim();
   return {
     id,
     presetId: presetId || (gemini ? "gemini-live" : "moss-live"),
-    name: String(raw.name || "").trim() || (gemini ? "Gemini Live" : "MOSS Live"),
+    name: String(item.name || "").trim() || (gemini ? "Gemini Live" : "MOSS Live"),
     type,
-    baseUrl: normalizeBaseUrl(raw.baseUrl) || (gemini ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn"),
-    model: String(raw.model || "").trim() || (gemini ? GEMINI_LIVE_DEFAULT_MODEL : DEFAULT_LIVE_MODEL),
-    enabled: raw.enabled !== false,
-    ...(gemini && typeof raw.liveGeminiNativeSearch === "boolean" ? { liveGeminiNativeSearch: raw.liveGeminiNativeSearch } : {}),
+    baseUrl: normalizeBaseUrl(item.baseUrl) || (gemini ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn"),
+    model: String(item.model || "").trim() || (gemini ? GEMINI_LIVE_DEFAULT_MODEL : DEFAULT_LIVE_MODEL),
+    enabled: item.enabled !== false,
+    ...(gemini && typeof item.liveGeminiNativeSearch === "boolean" ? { liveGeminiNativeSearch: item.liveGeminiNativeSearch } : {}),
     ...(voiceId ? { voiceId } : {})
   };
 }
@@ -111,8 +114,8 @@ export const liveProviderStore = {
   saveProviders: (items: unknown[]) =>
     providerStore.saveProviders(
       items.map((item) => {
-        if (!item || typeof item !== "object" || !isGeminiLiveProvider(item)) return item;
-        const { apiKey: _apiKey, ...withoutKey } = item as LiveProvider;
+        if (!isObjectRecord(item) || !isGeminiLiveProvider(item)) return item;
+        const { apiKey: _apiKey, ...withoutKey } = item;
         return withoutKey;
       })
     )

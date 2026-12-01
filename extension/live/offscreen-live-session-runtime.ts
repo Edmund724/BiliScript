@@ -1167,9 +1167,9 @@ export class OffscreenLiveSessionRuntime {
       });
     } catch (error) {
       if (!isCurrent()) return;
-      const reason = String(
-        (error as { message?: unknown } | null)?.message || error || "未知错误"
-      );
+      const errorMessage =
+        typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
+      const reason = String(errorMessage || error || "未知错误");
       this.adapter.sendWebSearchResponse?.(
         { callId: call.callId, name: call.name },
         { ok: false, error: reason },

@@ -59,10 +59,16 @@ export async function ensureSearchChainHostPermissions(
     const result = await requestProviderOriginsViaBackground(missingUrls);
     return { ok: result.ok, requestedUrls: missingUrls, ...(result.error ? { error: result.error } : {}) };
   } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "";
     return {
       ok: false,
       requestedUrls: missingUrls,
-      error: (error as Error | undefined)?.message || String(error)
+      error: message || String(error)
     };
   }
 }

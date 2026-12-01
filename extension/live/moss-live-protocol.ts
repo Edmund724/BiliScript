@@ -404,8 +404,12 @@ export type MossParsedServerEvent =
     }
   | { kind: "error"; message: string; code: string };
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  return isObjectRecord(value) ? value : null;
 }
 
 function readStr(data: Record<string, unknown> | null, obj: Record<string, unknown>, key: string): string {

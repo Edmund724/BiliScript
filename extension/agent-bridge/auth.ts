@@ -314,7 +314,7 @@ export async function getStoredAgentBridgeToken(
   }
   try {
     const data = await storage.get([AGENT_BRIDGE_TOKEN_STORAGE_KEY]);
-    const existing = (data as Record<string, unknown> | undefined)?.[AGENT_BRIDGE_TOKEN_STORAGE_KEY];
+    const existing = data?.[AGENT_BRIDGE_TOKEN_STORAGE_KEY];
     return isValidAgentBridgeToken(existing) ? existing : null;
   } catch {
     return null;

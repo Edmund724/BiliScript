@@ -63,13 +63,19 @@ function cleanVideoPageUrl(rawUrl: string): string {
   }
 }
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return "";
+}
+
 function resolveEffectiveNoteInput(
   options:
-    | {
-        aiNoteMarkdown?: string;
-        useActiveSessionNote?: boolean;
-        capturedFrames?: readonly NoteKeyframeCandidate[];
-      }
+    | Pick<RenderCurrentVideoNoteOptions, "aiNoteMarkdown" | "useActiveSessionNote" | "capturedFrames">
     | undefined,
   fallbackToLatestFrames: boolean
 ): {
@@ -412,7 +418,7 @@ export async function dispatchNoteExport(
       } catch (error) {
         logWarn("[BILISCRIPT] background download-note-artifact failed, falling back to blob", error);
         shouldFallbackToBlob = true;
-        bgError = (error as Error)?.message || "";
+        bgError = readErrorMessage(error);
       }
 
       if (shouldFallbackToBlob) {
@@ -434,7 +440,7 @@ export async function dispatchNoteExport(
             fileName: rendered.fileName,
             markdown: rendered.markdown,
             usedBlobFallback: true,
-            error: (blobError as Error)?.message || bgError || "导出笔记下载失败"
+            error: readErrorMessage(blobError) || bgError || "导出笔记下载失败"
           };
         }
       }
@@ -454,7 +460,7 @@ export async function dispatchNoteExport(
     return {
       ok: false,
       target,
-      error: (error as Error)?.message || "导出笔记失败"
+      error: readErrorMessage(error) || "导出笔记失败"
     };
   }
 }

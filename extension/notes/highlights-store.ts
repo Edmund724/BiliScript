@@ -111,22 +111,29 @@ export function resolveHighlightVideoKey(
   }
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return isObjectRecord(value) && !Array.isArray(value);
+}
+
 function normalizeHighlightItem(raw: unknown): NoteHighlightItem | null {
-  if (!raw || typeof raw !== "object") return null;
-  const item = raw as Record<string, unknown>;
-  const text = String(item.text || "").trim();
-  const id = String(item.id || "").trim();
+  if (!isObjectRecord(raw)) return null;
+  const text = String(raw.text || "").trim();
+  const id = String(raw.id || "").trim();
   if (!text || !id) return null;
-  const fromNum = item.from === null || item.from === undefined ? null : Number(item.from);
+  const fromNum = raw.from === null || raw.from === undefined ? null : Number(raw.from);
   const from = fromNum !== null && Number.isFinite(fromNum) && fromNum >= 0 ? fromNum : null;
-  const source: NoteHighlightSource = item.source === "overview" ? "overview" : "subtitle";
+  const source: NoteHighlightSource = raw.source === "overview" ? "overview" : "subtitle";
   const subtitleIndexNum =
-    item.subtitleIndex === undefined || item.subtitleIndex === null ? undefined : Number(item.subtitleIndex);
+    raw.subtitleIndex === undefined || raw.subtitleIndex === null ? undefined : Number(raw.subtitleIndex);
   const subtitleIndex =
     subtitleIndexNum !== undefined && Number.isInteger(subtitleIndexNum) && subtitleIndexNum >= 0
       ? subtitleIndexNum
       : undefined;
-  const createdAtNum = Number(item.createdAt);
+  const createdAtNum = Number(raw.createdAt);
   const createdAt = Number.isFinite(createdAtNum) && createdAtNum > 0 ? createdAtNum : Date.now();
   return {
     id,
@@ -156,20 +163,19 @@ function inferBucketMeta(videoKey: VideoKey): { site: SiteId; bvid: string } {
 }
 
 function normalizeLegacyBuckets(raw: unknown): NoteHighlightBucketRecord[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  if (!isPlainRecord(raw)) return [];
   const records: NoteHighlightBucketRecord[] = [];
-  for (const [videoKey, bucket] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [videoKey, bucket] of Object.entries(raw)) {
     const key = parseVideoKey(videoKey);
-    if (!key || !bucket || typeof bucket !== "object") continue;
-    const rec = bucket as Record<string, unknown>;
-    const rawItems = Array.isArray(rec.items) ? rec.items : [];
+    if (!key || !isObjectRecord(bucket)) continue;
+    const rawItems = Array.isArray(bucket.items) ? bucket.items : [];
     const items = rawItems
       .map(normalizeHighlightItem)
       .filter((entry): entry is NoteHighlightItem => entry !== null)
       .slice(-MAX_HIGHLIGHTS_PER_VIDEO);
     const lastItem = items[items.length - 1];
     if (!lastItem) continue;
-    const updatedAt = Number(rec.updatedAt) || lastItem.createdAt;
+    const updatedAt = Number(bucket.updatedAt) || lastItem.createdAt;
     const meta = inferBucketMeta(key);
     records.push({
       videoKey: key,

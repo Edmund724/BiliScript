@@ -11,19 +11,13 @@ import type {
 } from "../shared/messaging-protocol.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";
 import type { SearchCacheEntryView } from "./search-cache.js";
-import { executeSearchChain, type PaidSearchFallback } from "./search-chain.js";
+import { executeSearchChain, type SearchChainOutcome } from "./search-chain.js";
 
 export interface WebSearchRuntime {
   maxToolCalls: number;
   nativeOnly?: boolean;
   fallbackNotice?: string;
-  executeSearch: (query: string) => Promise<{
-    results: NormalizedSearchResult[];
-    platform: string;
-    downgradedFrom?: string;
-    paid?: boolean;
-    paidFallback?: PaidSearchFallback;
-  }>;
+  executeSearch: (query: string) => Promise<SearchChainOutcome>;
 }
 
 export interface ResolveWebSearchRuntimeOptions {

@@ -27,11 +27,15 @@ function readPositiveNumber(value: unknown): number | undefined {
   return value;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 export function normalizeMossVideoConfig(
   raw: unknown,
   fallback: MossVideoCaptureConfig = MOSS_STANDARD_VIDEO_CONFIG
 ): MossVideoCaptureConfig {
-  const source = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const source = isObjectRecord(raw) ? raw : {};
   const maxLongSide = readPositiveNumber(source.max_long_side);
   const jpegQuality = readPositiveNumber(source.jpeg_quality);
   const intervalMs = readPositiveNumber(source.interval_ms);

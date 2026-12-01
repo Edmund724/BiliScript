@@ -6,12 +6,16 @@ export type PickedSearchRow = {
   snippet?: unknown;
 };
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 export function mapSearchResultRows(
   rows: unknown[],
   pickRow: (row: Record<string, unknown>) => PickedSearchRow
 ): NormalizedSearchResult[] {
   return rows.map((item) => {
-    const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const row = isObjectRecord(item) ? item : {};
     const picked = pickRow(row);
     return {
       title: String(picked.title || ""),

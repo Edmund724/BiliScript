@@ -267,8 +267,10 @@ export function computeInterpretSubtitleBottomPx(
       ? clampedRatio * hostHeight
       : DEFAULT_INTERPRET_SUBTITLE_BOTTOM_PX;
   const clearance =
-    Number.isFinite(input.controlBarHeight) && (input.controlBarHeight ?? 0) > 0
-      ? Math.ceil(input.controlBarHeight!) + 16
+    typeof input.controlBarHeight === "number" &&
+    Number.isFinite(input.controlBarHeight) &&
+    input.controlBarHeight > 0
+      ? Math.ceil(input.controlBarHeight) + 16
       : DEFAULT_CONTROL_BAR_CLEARANCE_PX;
   const targetBottom = input.controlsVisible ? Math.max(baseBottom, clearance) : baseBottom;
 
@@ -279,8 +281,10 @@ export function computeInterpretSubtitleBottomPx(
   const minBottom = Math.round(hostHeight * INTERPRET_POSITION_RATIO_MIN);
   const ratioMaxBottom = Math.round(hostHeight * INTERPRET_POSITION_RATIO_MAX);
   const windowHeight =
-    Number.isFinite(input.windowHeight) && (input.windowHeight ?? 0) > 0
-      ? input.windowHeight!
+    typeof input.windowHeight === "number" &&
+    Number.isFinite(input.windowHeight) &&
+    input.windowHeight > 0
+      ? input.windowHeight
       : 0;
   const maxBottom = Math.max(
     minBottom,
@@ -670,7 +674,11 @@ export function createInterpretSubtitleOverlay(
 
   function bindObservers(host: HTMLElement): void {
     const isNewScope = !observerScope || observerScope.isDisposed();
-    const scope = isNewScope ? (observerScope = createDisposableContext()) : observerScope!;
+    let scope = observerScope;
+    if (!scope || isNewScope) {
+      scope = createDisposableContext();
+      observerScope = scope;
+    }
     if (isNewScope && typeof window !== "undefined") {
       scope.addListener(window, "resize", onWindowResize);
     }
@@ -1400,7 +1408,7 @@ function langLabel(value: string): string {
 
 function normalizeTargetLang(value: string): LiveInterpretTargetLang {
   const found = LIVE_INTERPRET_TARGET_LANG_OPTIONS.find((option) => option.value === value);
-  return (found ? found.value : "zh") as LiveInterpretTargetLang;
+  return found ? found.value : "zh";
 }
 
 function buildAiBadge(): HTMLElement {
@@ -1744,8 +1752,7 @@ async function choose(choice: InterpretSubtitleMenuChoice): Promise<void> {
 
 function handleDocumentPointerDown(event: PointerEvent): void {
   if (!menuEl || !anchorEl) return;
-  const target = event.target as Node | null;
-  if (target && (menuEl.contains(target) || anchorEl.contains(target))) return;
+  if (event.target instanceof Node && (menuEl.contains(event.target) || anchorEl.contains(event.target))) return;
   closeInterpretSubtitleMenu();
 }
 

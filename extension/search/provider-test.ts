@@ -62,13 +62,19 @@ export async function testSearchConnection(
     return { ok: true, message: `连接成功 · ${outcome.results.length} 条结果` };
   } catch (error) {
     const failure = classifySearchFailure(error);
-    if (failure === "quota") {
-      return { ok: false, error: "额度已用尽" };
+    switch (failure) {
+      case "quota":
+        return { ok: false, error: "额度已用尽" };
+      case "auth":
+        return { ok: false, error: "Key 无效或无权限" };
+      case "other": {
+        const detail = error instanceof Error && error.message ? error.message : "未知错误";
+        return { ok: false, error: `连接失败：${detail}` };
+      }
+      default: {
+        const _exhaustive: never = failure;
+        return _exhaustive;
+      }
     }
-    if (failure === "auth") {
-      return { ok: false, error: "Key 无效或无权限" };
-    }
-    const detail = error instanceof Error && error.message ? error.message : "未知错误";
-    return { ok: false, error: `连接失败：${detail}` };
   }
 }

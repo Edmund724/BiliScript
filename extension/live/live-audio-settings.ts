@@ -1,5 +1,4 @@
 import { state } from "../core/state.js";
-import type { Settings } from "../core/defaults.js";
 import {
   normalizeLiveVoicePriority,
   normalizeLiveVoiceSpeed,
@@ -115,7 +114,7 @@ function syncLiveAudioSettings(
   if (Object.keys(normalized).length === 0) return;
 
   if (source === "storage") {
-    state.patchSettings(normalized as Partial<Settings>);
+    state.patchSettings({ ...normalized });
   }
 
   const controller = getController();
@@ -163,7 +162,7 @@ export function dispatchLiveAudioChange(
   const persistPatch = options.persist
     ? (options.source === "server" ? diffServerPersistPatch(normalized) : normalized)
     : {};
-  state.patchSettings(normalized as Partial<Settings>);
+  state.patchSettings({ ...normalized });
   for (const listener of [...localListeners]) {
     listener(normalized, options.source);
   }
@@ -173,7 +172,15 @@ export function dispatchLiveAudioChange(
   return sendRuntimeMessage({
     type: "save-settings",
     settings: persistPatch
-  }).catch((error) => ({ ok: false as const, error: (error as Error).message || "保存失败" }));
+  }).catch((error) => {
+    const message =
+      error instanceof Error
+        ? error.message
+        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+          ? error.message
+          : "";
+    return { ok: false as const, error: message || "保存失败" };
+  });
 }
 
 export function applyLiveAudioSettings(patch: LiveAudioSettingsPatch): void {

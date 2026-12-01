@@ -91,14 +91,20 @@ export interface BuildNoteTemplateVariablesInput {
   aiNote?: unknown;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function formatChaptersMarkdown(
-  overviewChapters: NoteTemplateChapterLike[] | undefined,
+  overviewChapters: readonly unknown[] | undefined,
   nativeChapters: unknown[] | undefined,
   withHours: boolean
 ): string {
   const hours = withHours ? "always" : "never";
   const aiItems = Array.isArray(overviewChapters)
-    ? overviewChapters.filter((item) => item && String(item.title || "").trim())
+    ? overviewChapters.filter(
+        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.title || "").trim())
+      )
     : [];
   if (aiItems.length > 0) {
     return aiItems
@@ -122,11 +128,13 @@ function formatChaptersMarkdown(
 }
 
 function formatQuotesMarkdown(
-  quotes: NoteTemplateQuoteLike[] | undefined,
+  quotes: readonly unknown[] | undefined,
   withHours: boolean
 ): string {
   const list = Array.isArray(quotes)
-    ? quotes.filter((item) => item && String(item.content || "").trim())
+    ? quotes.filter(
+        (item): item is Record<string, unknown> => isObjectRecord(item) && Boolean(String(item.content || "").trim())
+      )
     : [];
   if (list.length === 0) {
     return "";
@@ -257,12 +265,12 @@ export function buildNoteTemplateVariables(
   const summary = overviewSummary || (ai_note ? "" : description);
 
   const chapters = formatChaptersMarkdown(
-    Array.isArray(input.overview?.chapters) ? (input.overview.chapters as NoteTemplateChapterLike[]) : undefined,
+    Array.isArray(input.overview?.chapters) ? input.overview.chapters : undefined,
     meta.chapters,
     withHours
   );
   const quotes = formatQuotesMarkdown(
-    Array.isArray(input.overview?.quotes) ? (input.overview.quotes as NoteTemplateQuoteLike[]) : undefined,
+    Array.isArray(input.overview?.quotes) ? input.overview.quotes : undefined,
     withHours
   );
   const notes = formatHighlightsMarkdown(input.highlights, withHours);
@@ -301,11 +309,11 @@ export function renderNoteTemplate(
   variables: NoteTemplateVariables | Partial<Record<string, string>>
 ): string {
   const trimmed = String(template || "").replace(/\r\n?/g, "\n").trim();
-  const site = normalizeSiteId((variables as Partial<NoteTemplateVariables>).site);
+  const site = normalizeSiteId(variables.site);
   const source = isDefaultNoteTemplate(trimmed) ? getDefaultNoteTemplate(site) : trimmed;
-  const table = variables as Record<string, string | undefined>;
+  const table = new Map<string, unknown>(Object.entries(variables));
   const lookup = (key: string): string => {
-    const val = table[key];
+    const val = table.get(key);
     return typeof val === "string" ? val : "";
   };
 
