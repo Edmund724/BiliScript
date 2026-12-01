@@ -935,4 +935,84 @@ describe("独立窗口跨文档强引用解绑（Issue #33）", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("mountViewInDetachedHost / teardownDetachedViewHost 原子执行挂载、跨宿主切换清理与归位解绑", async () => {
+    const mod = await loadDetachedModule();
+    const { isReaderDetached, getActiveReaderDocument } = await import("../../extension/shared/active-host.js");
+    const { state } = await import("../../extension/core/state.js");
+
+    const win1 = new StubChildWindow({ width: 520, height: 700 });
+    const win2 = new StubChildWindow({ width: 540, height: 720 });
+    vi.stubGlobal("documentPictureInPicture", {
+      requestWindow: vi.fn(async () => win1 as unknown as Window)
+    });
+
+    await mod.openDetachedWindowHost({
+      mode: "pip",
+      bounds: { width: 520, height: 700 },
+      onExternalClose: vi.fn(),
+      onResizeBounds: vi.fn()
+    });
+
+    const root = document.createElement("div");
+    root.id = "biliscript-root";
+    const view = document.createElement("section");
+    view.id = "biliscript-reading-view";
+    const childBtn = document.createElement("button");
+    view.appendChild(childBtn);
+    root.appendChild(view);
+    document.body.appendChild(root);
+
+    const cleanedDocs: Document[] = [];
+    const unregister = mod.registerDetachedDocumentCleanup((doc) => {
+      cleanedDocs.push(doc);
+    });
+    const onMounted = vi.fn();
+    try {
+      const mounted1 = mod.mountViewInDetachedHost(
+        view,
+        { window: win1 as unknown as Window, document: win1.document, actualMode: "pip" },
+        { title: "视频一 - 文摘", onMounted }
+      );
+      expect(mounted1.ownerDocument).toBe(win1.document);
+      expect(mounted1.getAttribute("data-biliscript-detached")).toBe("1");
+      expect(win1.document.title).toBe("视频一 - 文摘");
+      expect(win1.document.documentElement.getAttribute("data-biliscript-detached")).toBe("1");
+      expect(mod.hasDetachedHostState()).toBe(true);
+      expect(state.reader.readingDetachedMode).toBe("pip");
+      expect(getActiveReaderDocument()).toBe(win1.document);
+      expect(mod.isOpenerRealmWrapperPinnedForTests(mounted1)).toBe(true);
+      expect(mod.isOpenerRealmWrapperPinnedForTests(childBtn)).toBe(true);
+      expect(onMounted).toHaveBeenCalledTimes(1);
+
+      const mounted2 = mod.mountViewInDetachedHost(
+        mounted1,
+        { window: win2 as unknown as Window, document: win2.document, actualMode: "popup" },
+        { title: "视频一 - 文摘", previousDocument: win1.document, onMounted }
+      );
+      expect(mounted2.ownerDocument).toBe(win2.document);
+      expect(win2.document.title).toBe("视频一 - 文摘");
+      expect(cleanedDocs).toEqual([win1.document]);
+      expect(win1.document.documentElement.getAttribute("data-biliscript-detached")).toBeNull();
+      expect(mod.isOpenerRealmWrapperPinnedForTests(mounted2)).toBe(true);
+      expect(mod.isOpenerRealmWrapperPinnedForTests(childBtn)).toBe(true);
+
+      const teardown = mod.teardownDetachedViewHost({
+        readingView: mounted2,
+        rootId: "biliscript-root",
+        closeWindow: true
+      });
+      expect(teardown.readingView).toBe(mounted2);
+      expect(root.contains(mounted2)).toBe(true);
+      expect(mounted2.getAttribute("data-biliscript-detached")).toBeNull();
+      expect(cleanedDocs).toEqual([win1.document, win2.document]);
+      expect(mod.isOpenerRealmWrapperPinnedForTests(mounted2)).toBe(false);
+      expect(mod.hasDetachedHostState()).toBe(false);
+      expect(isReaderDetached()).toBe(false);
+      expect(state.reader.readingDetached).toBe(false);
+      expect(win1.closed).toBe(true);
+    } finally {
+      unregister();
+    }
+  });
 });

@@ -5,8 +5,7 @@ import {
   getActiveReaderDocument,
   getOpenerDocument,
   isReaderDetached,
-  onActiveHostChange,
-  resetActiveReaderHost
+  onActiveHostChange
 } from "../shared/active-host.js";
 import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
@@ -34,9 +33,9 @@ import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettin
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
 import { logWarn } from "../shared/logging.js";
-import { closeDetachedWindowHost } from "../reader/detached-window.js";
+import { hasDetachedHostState, teardownDetachedViewHost } from "../reader/detached-window.js";
 import { detachReaderShell, exitReaderShell, redockReaderShell } from "../reader/shell.js";
-import { clearMirroredStyles, ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/style-injector.js";
+import { ensureReaderChatStyles, ensureReaderSettingsStyles } from "../shared/style-injector.js";
 import { withReader } from "./reader-gate.js";
 import { reportTabIntent, subscribeUiCommand, type UiSettingsTarget } from "../reader/reader-bus.js";
 import { buildChatTabBodyHtml } from "../reader/chat-template.js";
@@ -597,14 +596,12 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
     return;
   }
 
-  if (isReaderDetached() || state.reader.readingDetached) {
-    const staleDetachedDoc = getActiveReaderDocument();
-    if (staleDetachedDoc !== openerDoc) {
-      clearMirroredStyles(staleDetachedDoc);
-    }
-    closeDetachedWindowHost(true);
-    state.reader.setDetachedMode(null);
-    resetActiveReaderHost();
+  if (hasDetachedHostState()) {
+    teardownDetachedViewHost({
+      readingView: null,
+      rootId: ids.root,
+      closeWindow: true
+    });
   }
 
   const existingRoot = openerDoc.getElementById(ids.root);

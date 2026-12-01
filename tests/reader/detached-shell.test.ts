@@ -503,6 +503,9 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(popupWin.closed).toBe(false);
     expect(state.reader.readingDetachedMode).toBe("popup");
     expect(activeHost.getActiveReaderDocument()).toBe(popupWin.document);
+    expect(popupWin.document.title).toContain("文摘");
+    const popupView = popupWin.document.getElementById(readerState.ids.readingView)!;
+    expect(detachedWindow.isOpenerRealmWrapperPinnedForTests(popupView)).toBe(true);
     expect((popupWin.document.getElementById(uiRenderer.DETACH_BTN_ID) as HTMLButtonElement).hidden).toBe(false);
     expect((popupWin.document.getElementById(readerState.ids.readingCloseBtn) as HTMLButtonElement).hidden).toBe(true);
     expect(popupWin.document.getElementById(readerState.ids.readingSubtitleList)!.scrollTop).toBe(220);
@@ -1221,7 +1224,16 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(activeHost.isReaderDetached()).toBe(true);
     expect(state.reader.readingDetached).toBe(true);
 
-    expect(() => uiRenderer.ensureUiReady()).not.toThrow();
+    const cleanedDocs: Document[] = [];
+    const unregisterCleanup = detachedWindow.registerDetachedDocumentCleanup((doc) => {
+      cleanedDocs.push(doc);
+    });
+    try {
+      expect(() => uiRenderer.ensureUiReady()).not.toThrow();
+      expect(cleanedDocs).toContain(childDoc);
+    } finally {
+      unregisterCleanup();
+    }
 
     expect(childWin.closed).toBe(true);
     expect(activeHost.isReaderDetached()).toBe(false);
@@ -1261,5 +1273,43 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     await shell.exitReaderShell();
     iframe.remove();
+  });
+
+  it("switchDetachedWindowMode 在候选窗口于迁移后立即关闭时回滚至原窗口，保留包装器固定与标题并清理失败文档", async () => {
+    const pipWin = new StubChildWindow({ width: 560, height: 700 });
+    const flakyPopup = new StubChildWindow({ width: 560, height: 700 });
+    stubPipWindow(vi.fn(async () => asChildWindow(pipWin)));
+    vi.spyOn(window, "open").mockImplementation(() => asChildWindow(flakyPopup));
+    clipState.setTitle("回滚测试视频");
+
+    await shell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
+    await styleInjector.ensureReaderStyles();
+    await shell.detachReaderShell();
+
+    const cleanedDocs: Document[] = [];
+    const unregister = detachedWindow.registerDetachedDocumentCleanup((doc) => {
+      cleanedDocs.push(doc);
+    });
+    const origAppendChild = flakyPopup.document.body.appendChild.bind(flakyPopup.document.body);
+    vi.spyOn(flakyPopup.document.body, "appendChild").mockImplementation(<T extends Node>(node: T): T => {
+      const appended = origAppendChild(node);
+      flakyPopup.closed = true;
+      return appended;
+    });
+
+    try {
+      const switched = await shell.switchDetachedWindowMode("popup");
+      expect(switched).toBe(false);
+      const restoredView = pipWin.document.getElementById(readerState.ids.readingView)!;
+      expect(restoredView).not.toBeNull();
+      expect(restoredView.ownerDocument).toBe(pipWin.document);
+      expect(activeHost.getActiveReaderDocument()).toBe(pipWin.document);
+      expect(state.reader.readingDetachedMode).toBe("pip");
+      expect(pipWin.document.title).toBe("回滚测试视频 - 文摘");
+      expect(detachedWindow.isOpenerRealmWrapperPinnedForTests(restoredView)).toBe(true);
+      expect(cleanedDocs).toContain(flakyPopup.document);
+    } finally {
+      unregister();
+    }
   });
 });

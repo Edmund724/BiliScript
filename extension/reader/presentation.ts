@@ -23,6 +23,7 @@ import {
 } from "../shared/host-theme.js";
 export { applyPrePaintReaderTheme };
 import { ids } from "./state.js";
+import { applyDetachedHostDocumentAttrs } from "./detached-window.js";
 import { refreshThemeButton, themeButtonView } from "../ui/theme-button.js";
 import { syncNoteExportIconButton } from "../ui/note-export-visual.js";
 import { hydrateMermaid } from "../ui/lazy-mermaid.js";
@@ -140,11 +141,7 @@ export function mirrorPresentationToDocument(targetDoc: Document): void {
     }
   }
   if (targetDoc !== getOpenerDocument()) {
-    targetDoc.documentElement?.setAttribute("data-biliscript-reader-mode", "1");
-    targetDoc.documentElement?.setAttribute("data-biliscript-detached", "1");
-    targetDoc.body?.setAttribute("data-biliscript-reader-mode", "1");
-    targetDoc.body?.setAttribute("data-biliscript-reading-active", "1");
-    targetDoc.body?.setAttribute("data-biliscript-detached", "1");
+    applyDetachedHostDocumentAttrs(targetDoc);
     setGlowDataset(
       targetDoc.documentElement,
       normalizeChatInputGlow(state.settings?.chatInputGlow)

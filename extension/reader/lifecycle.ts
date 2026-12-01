@@ -6,15 +6,13 @@ import { createDisposableContext, type DisposableContext } from "../shared/typed
 import {
   activeById,
   getOpenerDocument,
-  isReaderDetached,
-  resetActiveReaderHost
+  isReaderDetached
 } from "../shared/active-host.js";
 import {
   blurActiveFocusInside,
-  closeDetachedWindowHost,
   formatDetachedWindowTitle,
-  reclaimDetachedViewToOpener,
-  syncDetachedWindowHostTitle
+  syncDetachedWindowHostTitle,
+  teardownDetachedViewHost
 } from "./detached-window.js";
 import { normalizeReaderTheme } from "../core/validators.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
@@ -623,17 +621,12 @@ export function closeReadingView() {
   if (!readerFocusRestorePending) {
     readerReturnFocus = null;
   }
-  if (readingView && readingView.ownerDocument !== openerDoc) {
-    readingView = reclaimDetachedViewToOpener({
-      readingView,
-      rootId: ids.root,
-      detachedDoc: readingView.ownerDocument
-    });
-  } else {
-    resetActiveReaderHost();
-  }
-  state.reader.setDetachedMode(null);
-  closeDetachedWindowHost(true);
+  const teardown = teardownDetachedViewHost({
+    readingView,
+    rootId: ids.root,
+    closeWindow: true
+  });
+  readingView = teardown.readingView;
   transitionReaderShell("closed");
   state.reader.setViewReady(false);
   state.reader.setSettingsExpanded(false);

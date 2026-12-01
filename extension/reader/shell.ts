@@ -26,8 +26,7 @@ import {
   getOpenerDocument,
   getOpenerWindow,
   isReaderDetached,
-  registerDetachedModeSwitchHandler,
-  setActiveReaderHost
+  registerDetachedModeSwitchHandler
 } from "../shared/active-host.js";
 import {
   clampDetachedWindowBounds,
@@ -44,18 +43,17 @@ import { requestUiCommand } from "./reader-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { captureTriggerRect, resolveTriggerElement } from "../ui/trigger-motion.js";
 import {
-  applyDetachedHostDocumentAttrs,
-  blurActiveFocusInside,
-  clearDetachedHostDocument,
   closeDetachedWindowHost,
   focusDetachedWindowHost,
   formatDetachedWindowTitle,
   getDetachedWindowHost,
+  getMountedDetachedDocument,
+  hasDetachedHostState,
+  isDetachedWindowClosed,
+  mountViewInDetachedHost,
   openDetachedWindowHost,
-  pinOpenerRealmWrappers,
-  reclaimDetachedViewToOpener,
   switchDetachedWindowHostMode,
-  syncDetachedWindowHostTitle,
+  teardownDetachedViewHost,
   type DetachedWindowMode
 } from "./detached-window.js";
 import { closeScriptHost, openScriptHost } from "./script-host.js";
@@ -190,7 +188,6 @@ function waitForReaderExitTransition(readingView: HTMLElement): Promise<void> {
 const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
 const DETACHED_NOTICE_DURATION_MS = 6000;
 
-let activeDetachedDoc: Document | null = null;
 let detachedNoticeTimer = 0;
 let pendingDetachedExternalClose = false;
 let pendingDetachedExitFocusRestore = false;
@@ -234,33 +231,10 @@ function restoreScrollPositions(entries: ScrollSnapshotEntry[], targetWin: Windo
   }
 }
 
-function isWindowClosed(win: Window | null | undefined): boolean {
-  if (!win) {
-    return true;
-  }
-  try {
-    return win.closed === true;
-  } catch {
-    return true;
-  }
-}
-
-function safeAdoptNode(targetDoc: Document, node: HTMLElement): HTMLElement {
-  if (node.ownerDocument === targetDoc) {
-    return node;
-  }
-  try {
-    return targetDoc.adoptNode(node) as HTMLElement;
-  } catch {
-    return node;
-  }
-}
-
 function findReadingViewAcrossHosts(): HTMLElement | null {
   return (
     activeById(ids.readingView) ??
-    activeDetachedDoc?.getElementById(ids.readingView) ??
-    getDetachedWindowHost()?.document.getElementById(ids.readingView) ??
+    getMountedDetachedDocument()?.getElementById(ids.readingView) ??
     getOpenerDocument().getElementById(ids.readingView)
   );
 }
@@ -310,27 +284,20 @@ function showDetachedNotice(readingView: HTMLElement | null, text: string): void
 }
 
 function reclaimDetachedReadingViewToOpener(
-  options: { blurFocus?: boolean } = {}
+  options: { closeWindow?: boolean; blurFocus?: boolean } = {}
 ): HTMLElement | null {
-  const openerDoc = getOpenerDocument();
-  const activeDoc = getActiveReaderDocument();
-  const detachedDoc =
-    activeDetachedDoc ??
-    getDetachedWindowHost()?.document ??
-    (activeDoc !== openerDoc ? activeDoc : null);
   const readingView = findReadingViewAcrossHosts();
   clearDetachedNotice(readingView);
-  if (options.blurFocus && blurActiveFocusInside(readingView)) {
-    pendingDetachedExitFocusRestore = true;
-  }
-  const reclaimed = reclaimDetachedViewToOpener({
+  const result = teardownDetachedViewHost({
     readingView,
     rootId: ids.root,
-    detachedDoc
+    closeWindow: options.closeWindow ?? false,
+    blurFocus: options.blurFocus ?? false
   });
-  activeDetachedDoc = null;
-  state.reader.setDetachedMode(null);
-  return reclaimed;
+  if (result.blurredFocus) {
+    pendingDetachedExitFocusRestore = true;
+  }
+  return result.readingView;
 }
 
 function restoreOpenerInPageReadingView(readingView: HTMLElement | null): void {
@@ -355,6 +322,24 @@ function restoreOpenerInPageReadingView(readingView: HTMLElement | null): void {
     }
   }
   openScriptHost();
+}
+
+async function finalizeRedockToOpener(
+  presentation: typeof import("./presentation.js"),
+  scrollSnapshot: ScrollSnapshotEntry[]
+): Promise<void> {
+  presentation.applyReadingViewPresentation();
+  restoreScrollPositions(scrollSnapshot, getOpenerWindow());
+  const reader = await ensureReaderDomain();
+  if (
+    isReaderViewOpen() &&
+    !isReaderDetached() &&
+    !getOpenerDocument()
+      .getElementById(ids.readingView)
+      ?.querySelector('[data-panel-modal-host="1"]')
+  ) {
+    reader.focusReadingView();
+  }
 }
 
 function handleDetachedExternalClose(): void {
@@ -382,18 +367,7 @@ function handleDetachedExternalClose(): void {
       if (!isReaderViewOpen() || isReaderDetached()) {
         return;
       }
-      presentation.applyReadingViewPresentation();
-      restoreScrollPositions(scrollSnapshot, getOpenerWindow());
-      const reader = await ensureReaderDomain();
-      if (
-        isReaderViewOpen() &&
-        !isReaderDetached() &&
-        !getOpenerDocument()
-          .getElementById(ids.readingView)
-          ?.querySelector('[data-panel-modal-host="1"]')
-      ) {
-        reader.focusReadingView();
-      }
+      await finalizeRedockToOpener(presentation, scrollSnapshot);
     })
     .catch((error) => {
       pendingDetachedExternalClose = false;
@@ -434,15 +408,10 @@ async function restoreSelfHealBeforeEntry(
   if (!isReaderViewOpen() || isReaderShellIntact()) {
     return;
   }
-  const wasDetached =
-    pendingDetachedExternalClose ||
-    isReaderDetached() ||
-    state.reader.readingDetached ||
-    activeDetachedDoc !== null;
+  const wasDetached = pendingDetachedExternalClose || hasDetachedHostState();
   pendingDetachedExternalClose = false;
   if (wasDetached) {
-    reclaimDetachedReadingViewToOpener({ blurFocus: true });
-    closeDetachedWindowHost(true);
+    reclaimDetachedReadingViewToOpener({ closeWindow: true, blurFocus: true });
   }
   pendingDetachedExitFocusRestore = false;
   try {
@@ -646,24 +615,20 @@ export function detachReaderShell(): Promise<boolean> {
     clearDetachedNotice(readingView);
     const scrollSnapshot = captureScrollPositions(readingView);
     await syncStylesToDocument(opened.document);
-    if (pendingDetachedExternalClose || !isReaderViewOpen() || isWindowClosed(opened.window)) {
+    if (
+      pendingDetachedExternalClose ||
+      !isReaderViewOpen() ||
+      isDetachedWindowClosed(opened.window)
+    ) {
       clearMirroredStyles(opened.document);
       closeDetachedWindowHost(true);
       return false;
     }
     closeScriptHost();
-    applyDetachedHostDocumentAttrs(opened.document);
-    readingView.removeAttribute("data-biliscript-script-float");
-    readingView.style.removeProperty("--biliscript-float-origin");
-    readingView.setAttribute("data-biliscript-detached", "1");
-    pinOpenerRealmWrappers(readingView);
-    const targetView = safeAdoptNode(opened.document, readingView);
-    (opened.document.body ?? opened.document.documentElement).appendChild(targetView);
-    activeDetachedDoc = opened.document;
-    state.reader.setDetachedMode(opened.actualMode);
-    setActiveReaderHost(opened.document, opened.window);
-    syncDetachedWindowHostTitle(resolveDetachedWindowTitle());
-    presentation.applyReadingViewPresentation();
+    mountViewInDetachedHost(readingView, opened, {
+      title: resolveDetachedWindowTitle(),
+      onMounted: () => presentation.applyReadingViewPresentation()
+    });
     restoreScrollPositions(scrollSnapshot, opened.window);
     focusDetachedWindowHost();
     return true;
@@ -672,8 +637,7 @@ export function detachReaderShell(): Promise<boolean> {
 
 export function redockReaderShell(): Promise<boolean> {
   return shellTransactionQueue.enqueue(async () => {
-    const wasDetached =
-      isReaderDetached() || state.reader.readingDetached || activeDetachedDoc !== null;
+    const wasDetached = hasDetachedHostState();
     if (pendingDetachedExternalClose || !isReaderViewOpen()) {
       return false;
     }
@@ -681,29 +645,15 @@ export function redockReaderShell(): Promise<boolean> {
       return true;
     }
     const presentation = await import("./presentation.js");
-    const stillDetached =
-      isReaderDetached() || state.reader.readingDetached || activeDetachedDoc !== null;
-    if (pendingDetachedExternalClose || !isReaderViewOpen() || !stillDetached) {
+    if (pendingDetachedExternalClose || !isReaderViewOpen() || !hasDetachedHostState()) {
       return false;
     }
     const readingViewBefore = findReadingViewAcrossHosts();
     const scrollSnapshot = captureScrollPositions(readingViewBefore);
     pendingDetachedExitFocusRestore = false;
-    const readingView = reclaimDetachedReadingViewToOpener();
-    closeDetachedWindowHost(true);
+    const readingView = reclaimDetachedReadingViewToOpener({ closeWindow: true });
     restoreOpenerInPageReadingView(readingView);
-    presentation.applyReadingViewPresentation();
-    restoreScrollPositions(scrollSnapshot, getOpenerWindow());
-    const reader = await ensureReaderDomain();
-    if (
-      isReaderViewOpen() &&
-      !isReaderDetached() &&
-      !getOpenerDocument()
-        .getElementById(ids.readingView)
-        ?.querySelector('[data-panel-modal-host="1"]')
-    ) {
-      reader.focusReadingView();
-    }
+    await finalizeRedockToOpener(presentation, scrollSnapshot);
     return true;
   });
 }
@@ -714,7 +664,7 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
       return false;
     }
     const currentHost = getDetachedWindowHost();
-    if (!currentHost || isWindowClosed(currentHost.window)) {
+    if (!currentHost || isDetachedWindowClosed(currentHost.window)) {
       return false;
     }
     if (currentHost.actualMode === nextMode) {
@@ -736,7 +686,7 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
       !isReaderViewOpen() ||
       !isReaderDetached() ||
       getDetachedWindowHost()?.window !== previousWin ||
-      isWindowClosed(previousWin)
+      isDetachedWindowClosed(previousWin)
     ) {
       return false;
     }
@@ -757,8 +707,8 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
         if (
           pendingDetachedExternalClose ||
           !isReaderViewOpen() ||
-          isWindowClosed(previousWin) ||
-          isWindowClosed(next.window)
+          isDetachedWindowClosed(previousWin) ||
+          isDetachedWindowClosed(next.window)
         ) {
           throw new Error("Detached host closed");
         }
@@ -766,32 +716,25 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
         if (
           pendingDetachedExternalClose ||
           !isReaderViewOpen() ||
-          isWindowClosed(previousWin) ||
-          isWindowClosed(next.window)
+          isDetachedWindowClosed(previousWin) ||
+          isDetachedWindowClosed(next.window)
         ) {
           clearMirroredStyles(next.document);
           throw new Error("Detached host closed");
         }
         scrollSnapshot = captureScrollPositions(readingView);
-        applyDetachedHostDocumentAttrs(next.document);
-        readingView.setAttribute("data-biliscript-detached", "1");
-        migratedView = safeAdoptNode(next.document, readingView);
-        (next.document.body ?? next.document.documentElement).appendChild(migratedView);
-        activeDetachedDoc = next.document;
-        state.reader.setDetachedMode(next.actualMode);
-        setActiveReaderHost(next.document, next.window);
-        syncDetachedWindowHostTitle(resolveDetachedWindowTitle());
-        presentation.applyReadingViewPresentation();
-        if (previousDoc !== next.document) {
-          clearDetachedHostDocument(previousDoc);
-        }
+        migratedView = mountViewInDetachedHost(readingView, next, {
+          title: resolveDetachedWindowTitle(),
+          previousDocument: previousDoc,
+          onMounted: () => presentation.applyReadingViewPresentation()
+        });
       }
     });
     if (!switched.ok) {
       if (
         pendingDetachedExternalClose ||
         !isReaderViewOpen() ||
-        isWindowClosed(previousWin)
+        isDetachedWindowClosed(previousWin)
       ) {
         if (migratedView.ownerDocument !== getOpenerDocument()) {
           reclaimDetachedReadingViewToOpener({ blurFocus: true });
@@ -799,16 +742,17 @@ export function switchDetachedWindowMode(nextMode: DetachedWindowMode): Promise<
         return false;
       }
       if (migratedView.ownerDocument !== previousDoc) {
+        const failedDoc = migratedView.ownerDocument;
         await syncStylesToDocument(previousDoc);
-        applyDetachedHostDocumentAttrs(previousDoc);
-        migratedView.setAttribute("data-biliscript-detached", "1");
-        const restoredView = safeAdoptNode(previousDoc, migratedView);
-        (previousDoc.body ?? previousDoc.documentElement).appendChild(restoredView);
-        activeDetachedDoc = previousDoc;
-        state.reader.setDetachedMode(previousMode);
-        setActiveReaderHost(previousDoc, previousWin);
-        presentation.applyReadingViewPresentation();
-        migratedView = restoredView;
+        migratedView = mountViewInDetachedHost(
+          migratedView,
+          { window: previousWin, document: previousDoc, actualMode: previousMode },
+          {
+            title: resolveDetachedWindowTitle(),
+            previousDocument: failedDoc,
+            onMounted: () => presentation.applyReadingViewPresentation()
+          }
+        );
       }
       showDetachedNotice(
         migratedView,
@@ -828,16 +772,11 @@ export function exitReaderShell(): Promise<void> {
     if (getReaderShellState() !== "closed") {
       transitionReaderShell("exiting");
     }
-    const wasDetached =
-      pendingDetachedExternalClose ||
-      isReaderDetached() ||
-      state.reader.readingDetached ||
-      activeDetachedDoc !== null;
+    const wasDetached = pendingDetachedExternalClose || hasDetachedHostState();
     pendingDetachedExternalClose = false;
     clearDetachedNotice();
     if (wasDetached) {
-      reclaimDetachedReadingViewToOpener({ blurFocus: true });
-      closeDetachedWindowHost(true);
+      reclaimDetachedReadingViewToOpener({ closeWindow: true, blurFocus: true });
     }
     const preserveFocusRestore = pendingDetachedExitFocusRestore;
     pendingDetachedExitFocusRestore = false;
@@ -866,7 +805,6 @@ export function resetDetachedShellStateForTests(): void {
     getOpenerWindow().clearTimeout(detachedNoticeTimer);
     detachedNoticeTimer = 0;
   }
-  activeDetachedDoc = null;
   pendingDetachedExternalClose = false;
   pendingDetachedExitFocusRestore = false;
   closeDetachedWindowHost(true);

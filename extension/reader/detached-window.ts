@@ -1,10 +1,13 @@
 import { type DetachedWindowMode } from "../core/defaults.js";
 import { clampDetachedWindowBounds, type DetachedWindowBounds } from "../core/detached-bounds-store.js";
+import { state } from "../core/state.js";
 import {
   getActiveReaderDocument,
   getOpenerDocument,
   getOpenerWindow,
-  resetActiveReaderHost
+  isReaderDetached,
+  resetActiveReaderHost,
+  setActiveReaderHost
 } from "../shared/active-host.js";
 import { isElementNode, isHtmlElement } from "../shared/cross-doc.js";
 import { clearMirroredStyles } from "../shared/style-injector.js";
@@ -74,6 +77,7 @@ const POPUP_WINDOW_ALT_NAME = "biliscript-detached-reader-alt";
 const RESIZE_DEBOUNCE_MS = 200;
 
 let activeInstance: DetachedWindowInstance | null = null;
+let mountedDetachedDoc: Document | null = null;
 let nextInstanceId = 0;
 let latestOpenToken = 0;
 const detachedDocCleanups = new Set<(targetDoc: Document) => void>();
@@ -108,11 +112,33 @@ export function registerDetachedDocumentCleanup(
   };
 }
 
-function isWindowClosed(win: Window): boolean {
+export function isDetachedWindowClosed(win: Window | null | undefined): boolean {
+  if (!win) {
+    return true;
+  }
   try {
     return win.closed === true;
   } catch {
     return true;
+  }
+}
+
+export function isOpenerRealmWrapperPinnedForTests(el: Element): boolean {
+  return openerRealmWrapperGuard.has(el);
+}
+
+function isWindowClosed(win: Window): boolean {
+  return isDetachedWindowClosed(win);
+}
+
+function safeAdoptNode(targetDoc: Document, node: HTMLElement): HTMLElement {
+  if (node.ownerDocument === targetDoc) {
+    return node;
+  }
+  try {
+    return targetDoc.adoptNode(node) as HTMLElement;
+  } catch {
+    return node;
   }
 }
 
@@ -414,6 +440,9 @@ export async function openDetachedWindowHost(
 
 export function closeDetachedWindowHost(intentional: boolean): void {
   ++latestOpenToken;
+  if (intentional) {
+    mountedDetachedDoc = null;
+  }
   const instance = activeInstance;
   if (!instance) {
     return;
@@ -506,9 +535,12 @@ export function getDetachedWindowHost(): DetachedWindowHostSnapshot | null {
   };
 }
 
-export function syncDetachedWindowHostTitle(title: string): void {
-  const instance = activeInstance;
-  if (!instance || isWindowClosed(instance.window)) {
+export function syncDetachedWindowHostTitle(
+  title: string,
+  target?: Pick<DetachedWindowHostSnapshot, "window" | "document"> | null
+): void {
+  const instance = target ?? activeInstance;
+  if (!instance || isDetachedWindowClosed(instance.window)) {
     return;
   }
   const normalized = String(title || "").trim();
@@ -591,37 +623,107 @@ export function blurActiveFocusInside(container: HTMLElement | null): boolean {
   return contained;
 }
 
-export function reclaimDetachedViewToOpener(options: {
+export interface MountViewInDetachedHostOptions {
+  title: string;
+  previousDocument?: Document | null;
+  onMounted?: () => void;
+}
+
+export function getMountedDetachedDocument(): Document | null {
+  return mountedDetachedDoc ?? activeInstance?.document ?? null;
+}
+
+export function mountViewInDetachedHost(
+  view: HTMLElement,
+  target: DetachedWindowHostSnapshot,
+  opts: MountViewInDetachedHostOptions
+): HTMLElement {
+  applyDetachedHostDocumentAttrs(target.document);
+  view.removeAttribute("data-biliscript-script-float");
+  view.style.removeProperty("--biliscript-float-origin");
+  view.setAttribute("data-biliscript-detached", "1");
+  pinOpenerRealmWrappers(view);
+  const mountedView = safeAdoptNode(target.document, view);
+  (target.document.body ?? target.document.documentElement).appendChild(mountedView);
+  mountedDetachedDoc = target.document;
+  state.reader.setDetachedMode(target.actualMode);
+  setActiveReaderHost(target.document, target.window);
+  if (
+    opts.previousDocument &&
+    opts.previousDocument !== target.document &&
+    opts.previousDocument !== getOpenerDocument()
+  ) {
+    clearDetachedHostDocument(opts.previousDocument);
+    pinOpenerRealmWrappers(mountedView);
+  }
+  syncDetachedWindowHostTitle(opts.title, target);
+  opts.onMounted?.();
+  return mountedView;
+}
+
+export interface TeardownDetachedViewHostOptions {
   readingView: HTMLElement | null;
   rootId: string;
+  closeWindow: boolean;
+  blurFocus?: boolean;
   detachedDoc?: Document | null;
-}): HTMLElement | null {
+}
+
+export interface TeardownDetachedViewHostResult {
+  readingView: HTMLElement | null;
+  blurredFocus: boolean;
+}
+
+export function teardownDetachedViewHost(
+  opts: TeardownDetachedViewHostOptions
+): TeardownDetachedViewHostResult {
+  const blurredFocus = opts.blurFocus ? blurActiveFocusInside(opts.readingView) : false;
   const openerDoc = getOpenerDocument();
+  const activeDoc = getActiveReaderDocument();
   const targetDetachedDoc =
-    options.detachedDoc ??
-    (options.readingView && options.readingView.ownerDocument !== openerDoc
-      ? options.readingView.ownerDocument
-      : null);
+    opts.detachedDoc ??
+    (opts.readingView && opts.readingView.ownerDocument !== openerDoc
+      ? opts.readingView.ownerDocument
+      : null) ??
+    (mountedDetachedDoc && mountedDetachedDoc !== openerDoc ? mountedDetachedDoc : null) ??
+    (activeDoc !== openerDoc ? activeDoc : null) ??
+    (activeInstance && activeInstance.document !== openerDoc ? activeInstance.document : null);
+  mountedDetachedDoc = null;
   if (targetDetachedDoc && targetDetachedDoc !== openerDoc) {
     clearDetachedHostDocument(targetDetachedDoc);
   }
-  let reclaimed = options.readingView;
-  if (reclaimed) {
+  let reclaimed = opts.readingView;
+  if (
+    reclaimed &&
+    (reclaimed.ownerDocument !== openerDoc ||
+      reclaimed.hasAttribute("data-biliscript-detached") ||
+      targetDetachedDoc !== null)
+  ) {
     reclaimed.removeAttribute("data-biliscript-detached");
-    let root = openerDoc.getElementById(options.rootId);
+    let root = openerDoc.getElementById(opts.rootId);
     if (!root) {
       root = openerDoc.createElement("div");
-      root.id = options.rootId;
+      root.id = opts.rootId;
       openerDoc.body.appendChild(root);
     }
     if (reclaimed.ownerDocument !== openerDoc || !root.contains(reclaimed)) {
-      try {
-        reclaimed = openerDoc.adoptNode(reclaimed) as HTMLElement;
-      } catch {
-      }
+      reclaimed = safeAdoptNode(openerDoc, reclaimed);
       root.appendChild(reclaimed);
     }
   }
+  state.reader.setDetachedMode(null);
+  if (opts.closeWindow) {
+    closeDetachedWindowHost(true);
+  }
   resetActiveReaderHost();
-  return reclaimed;
+  return { readingView: reclaimed, blurredFocus };
+}
+
+export function hasDetachedHostState(): boolean {
+  return (
+    isReaderDetached() ||
+    state.reader.readingDetached ||
+    activeInstance !== null ||
+    mountedDetachedDoc !== null
+  );
 }
