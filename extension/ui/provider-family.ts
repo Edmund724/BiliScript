@@ -1,6 +1,5 @@
 import {
   DEEPSEEK_ASR_BASE_URL,
-  DEEPSEEK_ASR_PRESET_ID,
   DEFAULT_SEARCH_PROVIDER_PRESET,
   type AsrProviderPreset,
   type SearchProviderPreset
@@ -9,6 +8,7 @@ import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
 import type { AiProtocol } from "../ai/protocol-vocab.js";
 import { resolveMossLivePermissionOrigins } from "../live/moss-live-protocol.js";
+import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
 import {
   buildActiveRadioTail,
@@ -119,7 +119,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
-    if (preset?.id === DEEPSEEK_ASR_PRESET_ID || item.type === "deepseek-asr") {
+    if (isDeepSeekAsrPreset(preset) || isDeepSeekAsrPreset(item)) {
       return String(item.statusNote || "");
     }
     return String(item.model ?? preset?.model ?? "");
@@ -140,7 +140,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     supportsPlatformTest: true,
     resolvePermissionOrigins: defaultPermissionOrigins,
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model }) => {
-      const isDeepSeek = preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID;
+      const isDeepSeek = isDeepSeekAsrPreset(preset);
       return {
         upsert: {
           id,
@@ -229,7 +229,9 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
   displayName: (item, preset) => String(item.name || preset?.name || "MOSS Live"),
   displayModel: (item, preset) => {
     const model = String(item.model ?? preset?.model ?? "moss-live-1.0");
-    return preset?.id === "gemini-live" && item.statusNote ? `${model} · ${item.statusNote}` : model;
+    return (isGeminiLivePreset(preset) || isGeminiLivePreset(item)) && item.statusNote
+      ? `${model} · ${item.statusNote}`
+      : model;
   },
   activeRadio: {
     classPrefix: "live",
@@ -247,7 +249,7 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
     supportsPlatformTest: true,
     resolvePermissionOrigins: resolveMossLivePermissionOrigins,
     serializeUpsert: ({ id, preset, name, baseUrl, apiKey, hasSavedKey, model, liveGeminiNativeSearch, voiceId }) => {
-      const gemini = preset?.type === "gemini-live" || preset?.id === "gemini-live";
+      const gemini = isGeminiLivePreset(preset);
       const trimmedVoiceId = String(voiceId || "").trim();
       return {
         upsert: {

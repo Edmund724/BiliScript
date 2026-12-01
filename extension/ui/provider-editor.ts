@@ -31,6 +31,7 @@ import {
   type EditorDraft,
   type EditorDraftView,
   type LinkedCredentialAction,
+  type LinkedCredentialActionContext,
   type ProviderEditorDelete,
   type ProviderEditorDraftStash,
   type ProviderEditorKind,
@@ -45,6 +46,7 @@ export type {
   EditorDraft,
   EditorDraftView,
   LinkedCredentialAction,
+  LinkedCredentialActionContext,
   ProviderEditorDelete,
   ProviderEditorDraftStash,
   ProviderEditorKind,
@@ -131,6 +133,86 @@ function buildDialogHtml(session: ProviderEditorSession): string {
   `;
 }
 
+function runLinkedCredentialAction(session: ProviderEditorSession): void {
+  if (!session.isOpen() || session.linkedCredentialInFlight || session.isActionBusy()) {
+    return;
+  }
+  const onAction = session.currentLinkedCredential()?.onAction;
+  if (!onAction) {
+    return;
+  }
+  const dialog = session.getDialog();
+  const capturedButtons = dialog
+    ? Array.from(dialog.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn"))
+    : [];
+  const setActionButtonsDisabled = (disabled: boolean): void => {
+    const buttons = new Set<HTMLButtonElement>(capturedButtons);
+    session
+      .getDialog()
+      ?.querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
+      .forEach((btn) => buttons.add(btn));
+    for (const btn of buttons) {
+      if (btn.isConnected) {
+        btn.disabled = disabled;
+      }
+    }
+  };
+  const finish = (): void => {
+    session.linkedCredentialInFlight = false;
+    if (session.isOpen() && !session.isActionBusy()) {
+      setActionButtonsDisabled(false);
+    }
+  };
+  const handleError = (error: unknown): void => {
+    logWarn("[BILISCRIPT] linked credential action failed", error);
+    if (session.isOpen()) {
+      session.showStatus(
+        error instanceof Error && error.message ? error.message : "打开关联凭据设置失败",
+        true
+      );
+    }
+  };
+  const ctx: LinkedCredentialActionContext = {
+    stashDraft: () => {
+      if (!session.isOpen() || session.kind === "ai") return null;
+      return session.stashDraft(session.kind);
+    },
+    refreshLinkedCredential: (status) => {
+      if (!session.isOpen()) return;
+      session.syncLinkedCredentialDom();
+      if (status) {
+        session.showStatus(status.message, status.isError === true);
+      } else {
+        session.clearStatus();
+      }
+    }
+  };
+
+  session.linkedCredentialInFlight = true;
+  setActionButtonsDisabled(true);
+  let result: Promise<void> | void;
+  try {
+    result = onAction(ctx);
+  } catch (error) {
+    handleError(error);
+    finish();
+    return;
+  }
+  if (result && typeof (result as Promise<void>).then === "function") {
+    void Promise.resolve(result).then(
+      () => {
+        finish();
+      },
+      (error) => {
+        handleError(error);
+        finish();
+      }
+    );
+    return;
+  }
+  finish();
+}
+
 function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsController): void {
   const dialog = session.getDialog();
   if (!dialog) return;
@@ -147,12 +229,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     } else if (action === "test") void testSessionPlatform(session);
     else if (action === "delete") void deleteSessionProvider(session);
     else if (action === "linked-credential") {
-      try {
-        session.currentLinkedCredential()?.onAction?.();
-      } catch (error) {
-        logWarn("[BILISCRIPT] linked credential action failed", error);
-        session.showStatus(error instanceof Error && error.message ? error.message : "打开关联凭据设置失败", true);
-      }
+      runLinkedCredentialAction(session);
     } else if (action === "add-model") {
       session.appendModels([""]);
     } else if (action === "remove-model") {
@@ -428,20 +505,6 @@ export function openProviderEditor(options: ProviderEditorOpenOptions): void {
 export function closeProviderEditor(force = false): void {
   if (!activeSession) return;
   activeSession.requestClose(force);
-}
-
-export function stashProviderEditorDraft(kind: "live" | "search" | "asr"): ProviderEditorDraftStash | null {
-  return activeSession?.stashDraft(kind) ?? null;
-}
-
-export function refreshProviderEditorLinkedCredential(status?: { message: string; isError?: boolean }): void {
-  if (!activeSession || !activeSession.isOpen()) return;
-  activeSession.syncLinkedCredentialDom();
-  if (status) {
-    activeSession.showStatus(status.message, status.isError === true);
-  } else {
-    activeSession.clearStatus();
-  }
 }
 
 export function isProviderEditorOpen(): boolean {

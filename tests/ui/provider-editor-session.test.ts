@@ -311,7 +311,7 @@ describe("过期回执纪律（owner 2：captureSession / runIfCurrent）", () =
   });
 });
 
-describe("provider-editor 对外窄接口（initialFocusField / stashProviderEditorDraft）", () => {
+describe("provider-editor 对外窄接口（initialFocusField / LinkedCredentialAction seam）", () => {
   it("initialFocusField 支持打开后直聚焦 apiKey 或 models 控件", async () => {
     const editor = await import("../../extension/ui/provider-editor.js");
 
@@ -340,32 +340,79 @@ describe("provider-editor 对外窄接口（initialFocusField / stashProviderEdi
     expect(document.activeElement).toBe(document.querySelector(".provider-editor-model"));
   });
 
-  it("stashProviderEditorDraft 仅在对应消费族会话打开时返回深拷贝草稿与基线", async () => {
+  it("点击凭据动作按钮走上下文 seam：自动防重入禁用、ctx.stashDraft 返回深拷贝草稿、ctx.refreshLinkedCredential 刷新栏位与提示", async () => {
     const editor = await import("../../extension/ui/provider-editor.js");
-
-    expect(editor.stashProviderEditorDraft("live")).toBeNull();
+    let linkedState: "unconfigured" | "configured" = "unconfigured";
+    let resolveAction!: () => void;
+    let capturedCtx: import("../../extension/ui/provider-editor.js").LinkedCredentialActionContext | null = null;
+    const onAction = vi.fn((ctx: import("../../extension/ui/provider-editor.js").LinkedCredentialActionContext) => {
+      capturedCtx = ctx;
+      return new Promise<void>((resolve) => {
+        resolveAction = resolve;
+      });
+    });
 
     editor.openProviderEditor({
       kind: "search",
-      item: { id: "s_1", presetId: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", hasSavedKey: false },
-      presets: [{ id: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", requiresKey: false }],
-      onSave: async () => ({ ok: true })
+      item: {
+        id: "s_1",
+        presetId: "tavily",
+        name: "Tavily",
+        type: "tavily",
+        baseUrl: "https://api.tavily.com",
+        hasSavedKey: false
+      },
+      presets: [
+        { id: "tavily", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com", requiresKey: false }
+      ],
+      onSave: async () => ({ ok: true }),
+      resolveLinkedCredential: () =>
+        linkedState === "unconfigured"
+          ? {
+              statusText: "未配置官方 Key",
+              actionLabel: "配置官方 Key",
+              onAction
+            }
+          : {
+              statusText: "已配置官方 Key",
+              actionLabel: "重新检查",
+              onAction
+            }
     });
 
-    expect(editor.stashProviderEditorDraft("live")).toBeNull();
-    setFieldValue(dialogNode().querySelector<HTMLInputElement>(".provider-editor-name")!, "自定义搜索");
+    const dialog = dialogNode();
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-name")!, "自定义搜索");
 
-    const stash = editor.stashProviderEditorDraft("search")!;
+    const actionBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
+    expect(actionBtn.disabled).toBe(false);
+
+    fireClick(actionBtn);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(actionBtn.disabled).toBe(true);
+
+    fireClick(actionBtn);
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    const stash = capturedCtx!.stashDraft()!;
     expect(stash).toMatchObject({
       editingId: "s_1",
       draft: { name: "自定义搜索" },
       baseline: { name: "Tavily" }
     });
-
     stash.draft.name = "外部篡改";
-    expect(editor.stashProviderEditorDraft("search")?.draft.name).toBe("自定义搜索");
+    expect(capturedCtx!.stashDraft()?.draft.name).toBe("自定义搜索");
+
+    linkedState = "configured";
+    capturedCtx!.refreshLinkedCredential({ message: "凭据状态已更新", isError: false });
+    expect(dialog.querySelector(".provider-editor-linked-credential-text")!.textContent).toBe("已配置官方 Key");
+    expect(statusNode(dialog).textContent).toBe("凭据状态已更新");
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!.disabled).toBe(true);
+
+    resolveAction();
+    await flushMicrotasks();
+    expect(dialog.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!.disabled).toBe(false);
 
     editor.closeProviderEditor(true);
-    expect(editor.stashProviderEditorDraft("search")).toBeNull();
+    expect(capturedCtx!.stashDraft()).toBeNull();
   });
 });

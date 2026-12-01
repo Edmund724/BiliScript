@@ -60,10 +60,15 @@ export type ProviderEditorDelete = (
   target: { id: string; baseUrl: string }
 ) => Promise<ProviderEditorDeleteResult>;
 
+export interface LinkedCredentialActionContext {
+  stashDraft(): ProviderEditorDraftStash | null;
+  refreshLinkedCredential(status?: { message: string; isError?: boolean }): void;
+}
+
 export interface LinkedCredentialAction {
   statusText: string;
   actionLabel?: string;
-  onAction?: () => void;
+  onAction?: (ctx: LinkedCredentialActionContext) => Promise<void> | void;
 }
 
 export interface ProviderEditorOpenOptions {
@@ -220,6 +225,7 @@ export class ProviderEditorSession {
   saveInFlight = false;
   deleteInFlight = false;
   testInFlight = false;
+  linkedCredentialInFlight = false;
 
   private readonly onDisposeSelf: () => void;
   private readonly cleanups: Array<() => void> = [];
@@ -322,6 +328,7 @@ export class ProviderEditorSession {
       this.saveInFlight = false;
       this.deleteInFlight = false;
       this.testInFlight = false;
+      this.linkedCredentialInFlight = false;
       this.validationStatusActive = false;
       this.reconfirmStatusActive = false;
       this.resetValidation();
@@ -660,6 +667,13 @@ export class ProviderEditorSession {
     }
     container.hidden = false;
     container.innerHTML = linkedCredentialInnerHtml(linked);
+    if (this.linkedCredentialInFlight || this.isActionBusy()) {
+      container
+        .querySelectorAll<HTMLButtonElement>(".provider-editor-linked-credential-btn")
+        .forEach((btn) => {
+          btn.disabled = true;
+        });
+    }
   }
 
   private showValidationStatus(text: string): void {

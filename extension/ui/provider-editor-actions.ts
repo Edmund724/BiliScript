@@ -1,8 +1,9 @@
 import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../core/presets.js";
+import { DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
+import { isDeepSeekAsrPreset } from "./ai-credential-link.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { ModelPickerFetchResult } from "./model-picker.js";
 import type { ProviderEditorKind, ProviderEditorSession } from "./provider-editor-session.js";
@@ -162,9 +163,7 @@ export async function testSessionPlatform(session: ProviderEditorSession): Promi
   const probeIo = PLATFORM_PROBE_IO[session.kind];
   if (!family.editor.supportsPlatformTest || !probeIo) return;
   const preset = family.resolvePreset(session.presets, session.draft.presetId);
-  const isDeepSeekAsr =
-    session.kind === "asr" &&
-    (preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID);
+  const isDeepSeekAsr = session.kind === "asr" && isDeepSeekAsrPreset(preset);
   const baseUrl = isDeepSeekAsr ? DEEPSEEK_ASR_BASE_URL : session.draft.baseUrl.trim();
   const model = isDeepSeekAsr ? "" : session.draft.model.trim();
   if (!baseUrl) {

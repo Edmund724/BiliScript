@@ -360,4 +360,42 @@ describe("DeepSeek AI 编辑器一键配置并选用 DeepSeek 语音转写", () 
     expect(activeSettingSave?.settings?.activeAsrProviderId).toBe(asrProviders[0]?.id);
     expect(editor.querySelector(".provider-editor-status")!.textContent).toBe("请点击「保存」使 DeepSeek API Key 生效");
   });
+
+  it("一键配置在途期间由编辑器托管禁用防重入，权限被拒后恢复按钮并展示错误状态", async () => {
+    let resolvePermission!: (value: { ok: boolean; error?: string }) => void;
+    let permissionCalls = 0;
+    const { host } = await mountPanel({
+      "ai-providers-list": () => ({ ok: true, providers: [] }),
+      "asr-providers-list": () => ({ ok: true, providers: [] }),
+      "request-provider-origins": () => {
+        permissionCalls += 1;
+        return new Promise((resolve) => {
+          resolvePermission = resolve;
+        });
+      }
+    });
+
+    click(host.querySelector<HTMLButtonElement>("#addAiProviderBtn"));
+    await waitForFast(() => expect(dialog()?.querySelector(".provider-editor-title")?.textContent).toBe("添加AI 平台"));
+
+    const editor = dialog()!;
+    const presetSelect = editor.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    presetSelect.value = "deepseek";
+    presetSelect.dispatchEvent(new Event("change"));
+
+    const btn = editor.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
+    click(btn);
+    expect(btn.disabled).toBe(true);
+    expect(permissionCalls).toBe(1);
+
+    click(btn);
+    expect(permissionCalls).toBe(1);
+
+    resolvePermission({ ok: false, error: "用户拒绝授权" });
+    await waitForFast(() => {
+      const currentBtn = editor.querySelector<HTMLButtonElement>(".provider-editor-linked-credential-btn")!;
+      expect(currentBtn.disabled).toBe(false);
+    });
+    expect(editor.querySelector(".provider-editor-status")!.textContent).toContain("用户拒绝授权");
+  });
 });

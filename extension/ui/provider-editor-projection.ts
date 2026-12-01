@@ -1,7 +1,8 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, presetBaseUrlForProtocol } from "../core/presets.js";
+import { DEEPSEEK_ASR_BASE_URL, presetBaseUrlForProtocol } from "../core/presets.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
+import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { buildModelPickerField } from "./model-picker.js";
 import { rebuildCustomSelectOptions, setCustomSelectValue } from "./custom-select.js";
 import { PROVIDER_FAMILY_ROWS, type FamilyEditorDeclaration } from "./provider-family.js";
@@ -29,10 +30,6 @@ export function protocolNotes(protocol: unknown): string {
 
 export function isMossLivePreset(preset: { id?: string; type?: string } | null | undefined): boolean {
   return preset?.type === "moss-live" || preset?.id === "moss-live";
-}
-
-export function isDeepSeekAsrPreset(preset: { id?: string; type?: string } | null | undefined): boolean {
-  return preset?.type === "deepseek-asr" || preset?.id === DEEPSEEK_ASR_PRESET_ID;
 }
 
 export interface ProjectionContext {
@@ -350,7 +347,7 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
 
   liveGeminiNativeSearch: {
     project: (scope, draft) => {
-      const isGeminiLive = scope.ctx.kind === "live" && scope.preset?.id === "gemini-live";
+      const isGeminiLive = scope.ctx.kind === "live" && isGeminiLivePreset(scope.preset);
       return {
         hidden: !isGeminiLive,
         checked: isGeminiLive && draft.liveGeminiNativeSearch === true

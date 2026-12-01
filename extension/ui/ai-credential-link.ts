@@ -1,4 +1,5 @@
 import {
+  AI_CREDENTIAL_REFERENCE_SPECS,
   getAiCredentialSourceLabel,
   getAiCredentialStatusText,
   isOfficialAiCredentialEndpoint,
@@ -16,8 +17,10 @@ import { isDeepSeekAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-pr
 import type {
   EditorDraftView,
   LinkedCredentialAction,
+  LinkedCredentialActionContext,
   ProviderEditorDelete,
   ProviderEditorDraftStash,
+  ProviderEditorKind,
   ProviderEditorSave
 } from "./provider-editor.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
@@ -61,13 +64,50 @@ export interface AiCredentialPlan {
   record: ProviderRowItem | null;
 }
 
+export function matchesAiCredentialTarget(
+  target: AiCredentialLinkTarget,
+  candidate: { id?: unknown; presetId?: unknown; type?: unknown } | null | undefined
+): boolean {
+  if (!candidate) return false;
+  const spec = AI_CREDENTIAL_REFERENCE_SPECS[target];
+  return (
+    candidate.type === target ||
+    candidate.presetId === spec.consumerPresetId ||
+    candidate.id === spec.consumerPresetId
+  );
+}
+
+export function isDeepSeekAsrPreset(
+  candidate: { id?: unknown; presetId?: unknown; type?: unknown } | null | undefined
+): boolean {
+  return isDeepSeekAsrProvider(candidate);
+}
+
+export function isGeminiLivePreset(
+  candidate: { id?: unknown; presetId?: unknown; type?: unknown } | null | undefined
+): boolean {
+  return matchesAiCredentialTarget("gemini-live", candidate);
+}
+
+export function credentialTargetsForConsumerKind(
+  kind: ProviderEditorKind
+): AiCredentialLinkTarget[] {
+  return Object.values(AI_CREDENTIAL_REFERENCE_SPECS)
+    .filter((spec) => spec.consumerKind === kind)
+    .map((spec) => spec.target);
+}
+
 export function linkedCredentialTargetForDraft(
   kind: "live" | "search" | "asr",
   draft: Pick<EditorDraftView, "presetId">
 ): AiCredentialLinkTarget | null {
   const presetId = String(draft?.presetId || "").trim();
-  if (kind === "live" && presetId === "gemini-live") return "gemini-live";
-  if (kind === "asr" && presetId === DEEPSEEK_ASR_PRESET_ID) return "deepseek-asr";
+  if (!presetId) return null;
+  for (const spec of Object.values(AI_CREDENTIAL_REFERENCE_SPECS)) {
+    if (spec.consumerKind === kind && spec.consumerPresetId === presetId) {
+      return spec.target;
+    }
+  }
   return null;
 }
 
@@ -89,7 +129,7 @@ function aiCredentialActionLabel(
 export function linkedCredentialFor(
   target: AiCredentialLinkTarget,
   plan: AiCredentialPlan,
-  onAction: () => void
+  onAction: (ctx: LinkedCredentialActionContext) => Promise<void> | void
 ): LinkedCredentialAction {
   const profile = AI_CREDENTIAL_LINK_PROFILES[target];
   const statusText = getAiCredentialStatusText(target, plan.status);
