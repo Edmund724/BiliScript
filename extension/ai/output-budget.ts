@@ -131,7 +131,7 @@ export function makeOverflowError(message = "上下文超出模型限制"): Over
   return Object.assign(new Error(message), { overflow: true as const });
 }
 
-export function isOverflowError(error: unknown): error is OverflowError {
+export function isOverflowError(error: unknown): error is { readonly overflow: true } {
   return typeof error === "object" && error !== null && "overflow" in error && error.overflow === true;
 }
 
