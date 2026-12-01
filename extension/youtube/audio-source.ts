@@ -321,21 +321,22 @@ export function createYoutubeAudioStreamSource(options: {
         if (signal.aborted) {
           throw new Error("ASR 任务已中止");
         }
-        if (queue.length === 0) {
+        const item = queue.shift();
+        if (!item) {
           if (finished) return;
           await new Promise<void>((resolve) => {
             notify = resolve;
           });
           continue;
         }
-        const item = queue.shift()!;
         if (item.kind === "end") {
           return;
         }
         if (item.kind === "error") {
-          const err = new Error(item.error) as Error & { code?: string; kind?: string };
-          if (item.code) err.code = item.code;
-          err.kind = "asr-media";
+          const err = Object.assign(new Error(item.error), {
+            ...(item.code ? { code: item.code } : {}),
+            kind: "asr-media"
+          });
           throw err;
         }
         yield item.seg;

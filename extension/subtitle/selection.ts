@@ -417,11 +417,16 @@ export function findSecondaryTrackByPreferredLang<T extends { id?: string; lan?:
   return track;
 }
 
+function readSubtitleFromSec(item: unknown): number {
+  if (typeof item !== "object" || item === null || !("from" in item)) {
+    return 0;
+  }
+  return Number(item.from || 0) || 0;
+}
+
 export function sortSubtitleBodyByFrom<T>(body: T[] | null | undefined): T[] | null | undefined {
   if (!Array.isArray(body)) {
     return body;
   }
-  return [...body].sort(
-    (a, b) => (Number((a as { from?: unknown }).from || 0) || 0) - (Number((b as { from?: unknown }).from || 0) || 0)
-  );
+  return [...body].sort((a, b) => readSubtitleFromSec(a) - readSubtitleFromSec(b));
 }

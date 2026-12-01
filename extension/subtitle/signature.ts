@@ -21,7 +21,7 @@ function parseOptionalFiniteNumber(value: unknown): number | null {
   return null;
 }
 
-function isSubtitleWord(value: unknown): value is SubtitleWord {
+export function isSubtitleWord(value: unknown): value is SubtitleWord {
   if (!isPlainObject(value)) {
     return false;
   }

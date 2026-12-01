@@ -25,7 +25,9 @@ import {
 } from "./cache.js";
 import { acceptSecondarySubtitle } from "./commit.js";
 import { classifySubtitleTrack, findTrackByRef, toCanonicalTargetLangBcp47 } from "./selection.js";
-import type { SubtitleTrackOrigin, SubtitleWord } from "../shared/video-dto.js";
+import { isSubtitleWord } from "./signature.js";
+import type { SubtitleTrackCandidate } from "./track-selection-core.js";
+import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import {
   isSourceKey,
   isTrackKey,
@@ -56,15 +58,7 @@ export interface TranslatedTrackSourceSpec {
   targetLang: string;
 }
 
-export interface TranslatedTrackSourceTrackLike {
-  id?: string;
-  subtitleUrl?: string;
-  lan?: string;
-  lanDoc?: string;
-  origin?: SubtitleTrackOrigin;
-  kind?: string;
-  source?: string;
-}
+export type TranslatedTrackSourceTrackLike = Omit<SubtitleTrackCandidate, "site">;
 
 export interface TranslatedTrackSourceRef {
   isAsrSource?: boolean;
@@ -93,10 +87,10 @@ export function resolveTranslatedTrackSource(
   const matchedTrack =
     trackRef.track ??
     (trackRef.tracks
-      ? (findTrackByRef(trackRef.tracks as Parameters<typeof findTrackByRef>[0], {
+      ? findTrackByRef(trackRef.tracks, {
           id: selectedId,
           url: selectedUrl
-        }) as TranslatedTrackSourceTrackLike | null)
+        })
       : null);
 
   const trackKind = classifySubtitleTrack(
@@ -262,47 +256,6 @@ export interface TranslatedTrackSession {
   isChunkDone(chunkIndex: number): boolean;
   persistCurrent(): Promise<void>;
   flush(): Promise<void>;
-}
-
-function isSubtitleWord(value: unknown): value is SubtitleWord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  if ("word" in value && value.word !== undefined && typeof value.word !== "string") {
-    return false;
-  }
-  if ("text" in value && value.text !== undefined && typeof value.text !== "string") {
-    return false;
-  }
-  if (
-    "start" in value &&
-    value.start !== undefined &&
-    (typeof value.start !== "number" || !Number.isFinite(value.start))
-  ) {
-    return false;
-  }
-  if (
-    "end" in value &&
-    value.end !== undefined &&
-    (typeof value.end !== "number" || !Number.isFinite(value.end))
-  ) {
-    return false;
-  }
-  if (
-    "startMs" in value &&
-    value.startMs !== undefined &&
-    (typeof value.startMs !== "number" || !Number.isFinite(value.startMs))
-  ) {
-    return false;
-  }
-  if (
-    "endMs" in value &&
-    value.endMs !== undefined &&
-    (typeof value.endMs !== "number" || !Number.isFinite(value.endMs))
-  ) {
-    return false;
-  }
-  return true;
 }
 
 export function isUsableSubtitleItem(item: unknown): item is SubtitleBodyItem {

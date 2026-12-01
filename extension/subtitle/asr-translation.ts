@@ -1,5 +1,4 @@
 import { state, clipState } from "../core/state.js";
-import type { SubtitleBodyItem } from "../ai/types.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { logWarn } from "../shared/logging.js";
@@ -50,7 +49,7 @@ export async function ensureAsrSecondarySubtitle(
   const runId = args.runId;
   const initialAcquisitionVersion = clipState.acquisitionVersion;
   const initialProcessingVersion = clipState.processingVersion;
-  const body = (state.clip.subtitleBody || []) as SubtitleBodyItem[];
+  const body = state.clip.subtitleBody || [];
   const usableBody = body.filter(isUsableSubtitleItem);
 
   const selectedId = String(state.clip.selectedSubtitleId || "").trim();

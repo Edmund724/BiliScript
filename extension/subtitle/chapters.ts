@@ -17,13 +17,19 @@ export function normalizeChapters(chapters: unknown[] | null | undefined): Chapt
 
 function normalizeChaptersUncached(chapters: unknown[]): Chapter[] {
   const normalized = chapters
-    .map((item) => ({
-      title: String((item as { title?: string }).title || "").trim(),
-      from: Number((item as { from?: unknown }).from || 0) || 0,
-      to: Number((item as { to?: unknown }).to || 0) || 0,
-      source: String((item as { source?: string }).source || "")
-    }))
-    .filter((item) => item.title && item.from >= 0)
+    .flatMap((item): Chapter[] => {
+      if (typeof item !== "object" || item === null) {
+        return [];
+      }
+      const title = "title" in item ? String(item.title || "").trim() : "";
+      const from = "from" in item ? Number(item.from || 0) || 0 : 0;
+      if (!title || from < 0) {
+        return [];
+      }
+      const to = "to" in item ? Number(item.to || 0) || 0 : 0;
+      const source = "source" in item ? String(item.source || "") : "";
+      return [{ title, from, to, source }];
+    })
     .sort((a, b) => a.from - b.from);
 
   const unique: Chapter[] = [];

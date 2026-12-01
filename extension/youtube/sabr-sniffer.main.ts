@@ -329,14 +329,17 @@ function recordTemplate(
           ? input
           : input instanceof URL
             ? input.href
-            : typeof (input as Request)?.url === "string"
-              ? (input as Request).url
+            : typeof input?.url === "string"
+              ? input.url
               : "";
       const method = (
         typeof init?.method === "string" && init.method
           ? init.method
-          : typeof (input as Request)?.method === "string"
-            ? (input as Request).method
+          : typeof input === "object" &&
+              input !== null &&
+              "method" in input &&
+              typeof input.method === "string"
+            ? input.method
             : "GET"
       ).toUpperCase();
       if (

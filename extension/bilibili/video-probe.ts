@@ -40,7 +40,7 @@ export function getRuntimeVideoElement(): HTMLVideoElement | null {
     }
   }
 
-  const readingVideoEl = state.reader.readingVideoEl as HTMLVideoElement | null | undefined;
+  const readingVideoEl = state.reader.readingVideoEl;
   if (readingVideoEl?.isConnected) {
     const currentHost = findReaderPlayerHost(readingVideoEl);
     const currentRect = readingVideoEl.getBoundingClientRect();

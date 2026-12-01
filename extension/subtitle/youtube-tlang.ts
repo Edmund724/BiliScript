@@ -19,6 +19,10 @@ const YOUTUBE_TLANG_CANDIDATES: Record<LiveInterpretTargetLang, readonly string[
   ms: ["ms"]
 };
 
+const YOUTUBE_TLANG_CANDIDATES_MAP: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries(YOUTUBE_TLANG_CANDIDATES)
+);
+
 const BCP47_CODE_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
 function getCandidatesForTargetLang(rawTarget: string): readonly string[] {
@@ -31,8 +35,9 @@ function getCandidatesForTargetLang(rawTarget: string): readonly string[] {
     return ["zh-Hant", "zh-TW", "zh-HK", "zh-Hans", "zh"];
   }
   const primary = lower.replace(/^(?:ai|asr)[-_]/, "").split(/[-_]/)[0] || "";
-  if (Object.prototype.hasOwnProperty.call(YOUTUBE_TLANG_CANDIDATES, primary)) {
-    return YOUTUBE_TLANG_CANDIDATES[primary as LiveInterpretTargetLang];
+  const matched = YOUTUBE_TLANG_CANDIDATES_MAP.get(primary);
+  if (matched) {
+    return matched;
   }
   return BCP47_CODE_RE.test(clean) ? [clean] : [];
 }

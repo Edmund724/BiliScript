@@ -94,13 +94,13 @@ function normalizeTimeSec(value: unknown): number {
 }
 
 function isRateLimitError(error: unknown): boolean {
-  const status = Number((error as { status?: unknown } | null | undefined)?.status);
+  const errorObj = typeof error === "object" && error !== null ? error : null;
+  const status = errorObj && "status" in errorObj ? Number(errorObj.status) : Number.NaN;
   if (status === 429) {
     return true;
   }
-  const message = String(
-    (error as { message?: unknown } | null | undefined)?.message ?? error ?? ""
-  );
+  const rawMessage = errorObj && "message" in errorObj ? errorObj.message : undefined;
+  const message = String(rawMessage ?? error ?? "");
   return /\b429\b|rate[\s_-]*limit|too many requests/i.test(message);
 }
 
@@ -108,11 +108,13 @@ function isAbortedError(error: unknown, signal?: AbortSignal | null): boolean {
   if (signal?.aborted) {
     return true;
   }
-  const candidate = error as { name?: unknown; aborted?: unknown; cancelled?: unknown } | null | undefined;
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
   return (
-    candidate?.aborted === true ||
-    candidate?.cancelled === true ||
-    candidate?.name === "AbortError"
+    ("aborted" in error && error.aborted === true) ||
+    ("cancelled" in error && error.cancelled === true) ||
+    ("name" in error && error.name === "AbortError")
   );
 }
 

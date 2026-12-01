@@ -185,7 +185,7 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
     host,
     "click",
     (event: Event) => {
-      const target = event.target as Node | null;
+      const target = event.target instanceof Node ? event.target : null;
       const menu = document.getElementById(MENU_ID);
       if (target && menu?.contains(target)) {
         return;
@@ -205,17 +205,17 @@ function bindHost(host: HTMLElement, isFallback: boolean): SubtitleHostBinding |
   );
 
   scope.addListener(host, "keydown", (event: Event) => {
-    const keyEvent = event as KeyboardEvent;
-    const target = keyEvent.target as Node | null;
+    const target = event.target instanceof Node ? event.target : null;
     const menu = document.getElementById(MENU_ID);
     if (target && menu?.contains(target)) {
       return;
     }
-    if (keyEvent.key !== "Enter" && keyEvent.key !== " ") {
+    const key = "key" in event && typeof event.key === "string" ? event.key : "";
+    if (key !== "Enter" && key !== " ") {
       return;
     }
-    keyEvent.preventDefault();
-    keyEvent.stopPropagation();
+    event.preventDefault();
+    event.stopPropagation();
     void loadPlayerInterpret()
       .then((mod) => {
         if (!isRunning || !host.isConnected) {
@@ -431,8 +431,7 @@ export function initEnhancedSubtitleControl(): void {
       if (generation !== initGeneration) {
         return;
       }
-      const raw = (data as { enableEnhancedPlayerSubtitles?: unknown } | undefined)
-        ?.enableEnhancedPlayerSubtitles;
+      const raw = data?.["enableEnhancedPlayerSubtitles"];
       const enabled =
         raw === undefined ? DEFAULT_SETTINGS.enableEnhancedPlayerSubtitles : Boolean(raw);
       state.patchSettings({ enableEnhancedPlayerSubtitles: enabled });

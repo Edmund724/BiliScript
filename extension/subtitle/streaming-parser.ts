@@ -152,20 +152,18 @@ export function createStreamingSubtitleParser(
       return null;
     }
 
-    const obj = parsed as {
-      ids?: unknown;
-      id?: unknown;
-      text?: unknown;
-      translation?: unknown;
-      from?: unknown;
-      to?: unknown;
-    };
+    const rawIds = "ids" in parsed ? parsed.ids : undefined;
+    const rawId = "id" in parsed ? parsed.id : undefined;
+    const rawTextField = "text" in parsed ? parsed.text : undefined;
+    const rawTranslation = "translation" in parsed ? parsed.translation : undefined;
+    const rawFrom = "from" in parsed ? parsed.from : undefined;
+    const rawTo = "to" in parsed ? parsed.to : undefined;
 
     let range: { startIndex: number; endIndex: number } | null = null;
-    if (mode !== "cc-json" && obj.ids !== undefined) {
-      range = parseGroupIdRange(obj.ids);
-    } else if (mode !== "boundary-v3" && obj.id !== undefined) {
-      const singleId = parseSingleEventId(obj.id);
+    if (mode !== "cc-json" && rawIds !== undefined) {
+      range = parseGroupIdRange(rawIds);
+    } else if (mode !== "boundary-v3" && rawId !== undefined) {
+      const singleId = parseSingleEventId(rawId);
       if (singleId !== null) {
         range = { startIndex: singleId, endIndex: singleId };
       }
@@ -201,7 +199,7 @@ export function createStreamingSubtitleParser(
     let from: number;
     let to: number;
     let text: string;
-    const rawText = String(obj.text ?? "").trim();
+    const rawText = String(rawTextField ?? "").trim();
 
     switch (source.kind) {
       case "events": {
@@ -223,8 +221,8 @@ export function createStreamingSubtitleParser(
         break;
       }
       case "raw": {
-        from = Number(obj.from) || 0;
-        to = Number(obj.to) || 0;
+        from = Number(rawFrom) || 0;
+        to = Number(rawTo) || 0;
         text = rawText;
         break;
       }
@@ -234,10 +232,10 @@ export function createStreamingSubtitleParser(
       }
     }
 
-    const explicitTranslation = String(obj.translation ?? "").trim();
+    const explicitTranslation = String(rawTranslation ?? "").trim();
     const fallbackTranslation =
-      !explicitTranslation && obj.translation === undefined
-        ? String(obj.text ?? "").trim()
+      !explicitTranslation && rawTranslation === undefined
+        ? String(rawTextField ?? "").trim()
         : "";
 
     const cue: StreamingSubtitleCue = {

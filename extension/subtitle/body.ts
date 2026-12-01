@@ -166,9 +166,13 @@ export async function loadTrackBody<T = unknown>(
   }
   const durationCheck = validateSubtitleByDuration(body, videoDuration);
   if (!durationCheck.ok) {
-    const mismatchError = new Error("字幕时长与当前视频不匹配。") as SubtitleDurationMismatchError;
-    mismatchError.code = "SUBTITLE_DURATION_MISMATCH";
-    mismatchError.details = durationCheck;
+    const mismatchError: SubtitleDurationMismatchError = Object.assign(
+      new Error("字幕时长与当前视频不匹配。"),
+      {
+        code: "SUBTITLE_DURATION_MISMATCH" as const,
+        details: durationCheck
+      }
+    );
     throw mismatchError;
   }
 

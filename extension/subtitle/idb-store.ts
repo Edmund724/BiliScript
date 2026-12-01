@@ -89,8 +89,10 @@ const AI_ARTIFACT_FAMILIES_BY_LENGTH: readonly AiArtifactFamily[] = [...AI_ARTIF
   (a, b) => b.length - a.length
 );
 
+const AI_ARTIFACT_FAMILY_SET: ReadonlySet<string> = new Set(AI_ARTIFACT_FAMILIES);
+
 export function isAiArtifactFamily(value: unknown): value is AiArtifactFamily {
-  return typeof value === "string" && (AI_ARTIFACT_FAMILIES as readonly string[]).includes(value);
+  return typeof value === "string" && AI_ARTIFACT_FAMILY_SET.has(value);
 }
 
 function parseOptionalSite(site: unknown): SiteId | undefined {
@@ -755,7 +757,11 @@ function isBlobLike(value: unknown): value is Blob {
   if (!value || typeof value !== "object") return false;
   if (typeof Blob !== "undefined" && value instanceof Blob) return true;
   const tag = Object.prototype.toString.call(value);
-  return (tag === "[object Blob]" || tag === "[object File]") && typeof (value as Blob).size === "number";
+  return (
+    (tag === "[object Blob]" || tag === "[object File]") &&
+    "size" in value &&
+    typeof value.size === "number"
+  );
 }
 
 function estimateJsonBytes(value: unknown): number {
@@ -790,9 +796,8 @@ function cloneValue<T>(value: T): T {
   if (isBlobLike(value)) return value;
   if (value instanceof ArrayBuffer) return value.slice(0) as T;
   if (ArrayBuffer.isView(value)) {
-    const view = value as ArrayBufferView;
-    const Ctor = view.constructor as new (buf: ArrayBufferLike) => T;
-    return new Ctor(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
+    const Ctor = value.constructor as new (buf: ArrayBufferLike) => T;
+    return new Ctor(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
   }
   if (Array.isArray(value)) return value.map((item) => cloneValue(item)) as unknown as T;
   const out: Record<string, unknown> = {};
@@ -1423,15 +1428,18 @@ function cmpKeys(a: unknown, b: unknown): number {
 
 function matchKey(val: unknown, query: unknown): boolean {
   if (query === undefined || query === null) return true;
-  if (typeof query === "object" && ("lower" in (query as object) || "upper" in (query as object))) {
-    const r = query as { lower?: unknown; upper?: unknown; lowerOpen?: boolean; upperOpen?: boolean };
-    if (r.lower !== undefined) {
-      const c = cmpKeys(val, r.lower);
-      if (r.lowerOpen ? c <= 0 : c < 0) return false;
+  if (typeof query === "object" && ("lower" in query || "upper" in query)) {
+    const lower = "lower" in query ? query.lower : undefined;
+    const upper = "upper" in query ? query.upper : undefined;
+    const lowerOpen = "lowerOpen" in query && Boolean(query.lowerOpen);
+    const upperOpen = "upperOpen" in query && Boolean(query.upperOpen);
+    if (lower !== undefined) {
+      const c = cmpKeys(val, lower);
+      if (lowerOpen ? c <= 0 : c < 0) return false;
     }
-    if (r.upper !== undefined) {
-      const c = cmpKeys(val, r.upper);
-      if (r.upperOpen ? c >= 0 : c > 0) return false;
+    if (upper !== undefined) {
+      const c = cmpKeys(val, upper);
+      if (upperOpen ? c >= 0 : c > 0) return false;
     }
     return true;
   }
@@ -1573,23 +1581,23 @@ function createMemoryIdbFactory(shared: boolean): IDBFactory {
 
   return {
     open(name: string, requestedVersion = 1) {
-      let dbState = databases.get(name);
-      const oldVersion = dbState?.version ?? 0;
-      if (!dbState) {
-        dbState = { version: 0, stores: new Map() };
+      const existing = databases.get(name);
+      const oldVersion = existing?.version ?? 0;
+      const dbState: MemDbState = existing ?? { version: 0, stores: new Map() };
+      if (!existing) {
         databases.set(name, dbState);
       }
       const req: Record<string, unknown> = { result: null, transaction: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null };
       let upgradeTx: IDBTransaction | null = null;
       const dbApi = {
-        objectStoreNames: { contains: (s: string) => dbState!.stores.has(s) },
+        objectStoreNames: { contains: (s: string) => dbState.stores.has(s) },
         createObjectStore: (s: string, o?: { keyPath?: string }) => {
           const st: MemStoreState = { keyPath: o?.keyPath || "id", records: new Map(), indexes: new Map() };
-          dbState!.stores.set(s, st);
+          dbState.stores.set(s, st);
           return upgradeTx ? upgradeTx.objectStore(s) : makeStore(st, (f) => queueMicrotask(f));
         },
-        deleteObjectStore: (s: string) => { dbState!.stores.delete(s); },
-        transaction: () => makeTx(dbState!),
+        deleteObjectStore: (s: string) => { dbState.stores.delete(s); },
+        transaction: () => makeTx(dbState),
         close() {},
         onversionchange: null,
         onclose: null
@@ -1597,8 +1605,8 @@ function createMemoryIdbFactory(shared: boolean): IDBFactory {
       req.result = dbApi;
       queueMicrotask(() => {
         if (requestedVersion > oldVersion) {
-          dbState!.version = requestedVersion;
-          upgradeTx = makeTx(dbState!, () => {
+          dbState.version = requestedVersion;
+          upgradeTx = makeTx(dbState, () => {
             upgradeTx = null;
             req.transaction = null;
             (req.onsuccess as ((e: Event) => void) | null)?.({} as Event);
@@ -1883,7 +1891,7 @@ function resolveIdbFactory(options: SubtitleIdbStoreOptions): IDBFactory {
     return createMemoryIdbFactory(options.useSharedMemoryBacking === true);
   }
   if (isWebPageOriginContext()) return createMemoryIdbFactory(options.useSharedMemoryBacking === true);
-  const idb = typeof globalThis !== "undefined" ? (globalThis as { indexedDB?: IDBFactory }).indexedDB ?? null : null;
+  const idb = typeof globalThis !== "undefined" ? globalThis.indexedDB ?? null : null;
   if (idb && typeof idb.open === "function") return idb;
   return createMemoryIdbFactory(options.useSharedMemoryBacking === true);
 }

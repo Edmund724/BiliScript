@@ -148,10 +148,10 @@ function normalizePlainObject(value: unknown): Record<string, unknown> | null {
 }
 
 function normalizeCaptionTrack(raw: unknown): YoutubeCaptionTrackSnapshot | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  const item = normalizePlainObject(raw);
+  if (!item) {
     return null;
   }
-  const item = raw as Partial<YoutubeCaptionTrackSnapshot>;
   const baseUrl = typeof item.baseUrl === "string" ? item.baseUrl.trim() : "";
   const languageCode = typeof item.languageCode === "string" ? item.languageCode.trim() : "";
   if (!baseUrl && !languageCode) {

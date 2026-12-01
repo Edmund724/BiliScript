@@ -451,9 +451,9 @@ function bindHost(host: HTMLElement): HostBinding | null {
   });
 
   scope.addListener(popover, "keydown", (e: Event) => {
-    const keyEvent = e as KeyboardEvent;
-    if (keyEvent.key === "Escape") {
-      keyEvent.stopPropagation();
+    const key = "key" in e && typeof e.key === "string" ? e.key : "";
+    if (key === "Escape") {
+      e.stopPropagation();
       setPopoverOpen(binding, false);
       if (document.activeElement instanceof HTMLElement && popover.contains(document.activeElement)) {
         document.activeElement.blur();
@@ -461,15 +461,15 @@ function bindHost(host: HTMLElement): HostBinding | null {
       return;
     }
     if (
-      keyEvent.key === "ArrowLeft" ||
-      keyEvent.key === "ArrowRight" ||
-      keyEvent.key === "ArrowUp" ||
-      keyEvent.key === "ArrowDown" ||
-      keyEvent.key === "Home" ||
-      keyEvent.key === "End" ||
-      keyEvent.key === " "
+      key === "ArrowLeft" ||
+      key === "ArrowRight" ||
+      key === "ArrowUp" ||
+      key === "ArrowDown" ||
+      key === "Home" ||
+      key === "End" ||
+      key === " "
     ) {
-      keyEvent.stopPropagation();
+      e.stopPropagation();
     }
   });
 
@@ -488,8 +488,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
   });
 
   scope.addListener(host, "focusout", (e: Event) => {
-    const focusEvent = e as FocusEvent;
-    const nextTarget = focusEvent.relatedTarget;
+    const nextTarget = "relatedTarget" in e ? e.relatedTarget : null;
     if (nextTarget instanceof Node && host.contains(nextTarget)) return;
     if (binding.isDraggingSlider || binding.isPointerInside) return;
     setPopoverOpen(binding, false);
@@ -515,10 +514,13 @@ function bindHost(host: HTMLElement): HostBinding | null {
     binding.isDraggingSlider = true;
     binding.popover.setAttribute("data-dragging", "true");
     clearCloseTimer(binding);
-    const pointerEvent = e as PointerEvent;
-    if (typeof sliderEl.setPointerCapture === "function" && typeof pointerEvent.pointerId === "number") {
+    if (
+      typeof sliderEl.setPointerCapture === "function" &&
+      "pointerId" in e &&
+      typeof e.pointerId === "number"
+    ) {
       try {
-        sliderEl.setPointerCapture(pointerEvent.pointerId);
+        sliderEl.setPointerCapture(e.pointerId);
       } catch {
       }
     }
@@ -717,9 +719,8 @@ export function startPlaybackRateButtons(): void {
 
   scope.addListener(window, "storage", (e: Event) => {
     if (!isRunning) return;
-    const storageEvent = e as StorageEvent;
-    if (storageEvent.key !== LAST_RATE_LOCAL_STORAGE_KEY) return;
-    const parsed = parseRememberedRate(storageEvent.newValue);
+    if (!("key" in e) || e.key !== LAST_RATE_LOCAL_STORAGE_KEY || !("newValue" in e)) return;
+    const parsed = parseRememberedRate(e.newValue);
     if (parsed !== null) {
       applyExternalRememberedRate(parsed, false);
     }

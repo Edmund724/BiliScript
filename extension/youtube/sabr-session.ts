@@ -448,7 +448,13 @@ class SabrRoundRunner {
     try {
       rawResp = await this.host.fetchRound(reqUrl, reqBody, signal);
     } catch (err) {
-      if (!this.usedSniffedTemplate && (err as { status?: number })?.status === 403) {
+      if (
+        !this.usedSniffedTemplate &&
+        typeof err === "object" &&
+        err !== null &&
+        "status" in err &&
+        err.status === 403
+      ) {
         throw Object.assign(
           new Error(
             this.mode === "audio"
@@ -590,9 +596,10 @@ export async function runYoutubeSabrAudioSession(
   const pendingOutOfOrder = new Map<number, { data: Uint8Array; durationMs: number }>();
 
   const emitContiguous = () => {
-    while (pendingOutOfOrder.has(highestContiguousSeq + 1)) {
+    while (true) {
       const nextSeq = highestContiguousSeq + 1;
-      const entry = pendingOutOfOrder.get(nextSeq)!;
+      const entry = pendingOutOfOrder.get(nextSeq);
+      if (!entry) break;
       pendingOutOfOrder.delete(nextSeq);
       highestContiguousSeq = nextSeq;
       accumulatedDurationMs += Math.max(0, entry.durationMs);

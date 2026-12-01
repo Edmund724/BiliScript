@@ -137,13 +137,15 @@ export function findTrackByRef<T extends { id?: string; subtitleUrl?: string }>(
 
 export function resolveTrackTarget(
   trackOrRef: SubtitleTrackRef | null | undefined,
-  tracks?: readonly { id?: string; subtitleUrl?: string; lan?: string; lanDoc?: string; source?: string; origin?: SubtitleTrackOrigin; kind?: string; site?: SiteId }[] | null
+  tracks?: readonly SubtitleTrackCandidate[] | null
 ): SubtitleTrackTarget {
   const resolved = tracks ? (findTrackByRef(tracks, trackOrRef) ?? trackOrRef) : trackOrRef;
+  const fallbackUrl = resolved && "url" in resolved ? resolved.url : "";
+  const fallbackLang = resolved && "lang" in resolved ? resolved.lang : "";
   return {
     id: String(resolved?.id || ""),
-    url: String(resolved?.subtitleUrl || (resolved as SubtitleTrackRef | undefined)?.url || ""),
-    lang: String(resolved?.lanDoc || resolved?.lan || (resolved as SubtitleTrackRef | undefined)?.lang || "unknown"),
+    url: String(resolved?.subtitleUrl || fallbackUrl || ""),
+    lang: String(resolved?.lanDoc || resolved?.lan || fallbackLang || "unknown"),
     origin: resolveSubtitleTrackOrigin(resolved)
   };
 }

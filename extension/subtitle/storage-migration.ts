@@ -39,12 +39,18 @@ export interface LegacyStorageMigrationResult {
   failedKeys: string[];
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isOverviewAnalysisShape(value: unknown): boolean {
-  return Boolean(
-    value &&
-      typeof value === "object" &&
-      Array.isArray((value as { chapters?: unknown }).chapters) &&
-      Array.isArray((value as { quotes?: unknown }).quotes)
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "chapters" in value &&
+    Array.isArray(value.chapters) &&
+    "quotes" in value &&
+    Array.isArray(value.quotes)
   );
 }
 
@@ -52,10 +58,10 @@ function extractAiArtifactPayload(
   family: AiArtifactFamily,
   envelope: unknown
 ): { valid: true; payload: unknown; timestamp?: number } | { valid: false } {
-  if (!envelope || typeof envelope !== "object") {
+  if (!isPlainRecord(envelope)) {
     return { valid: false };
   }
-  const obj = envelope as Record<string, unknown>;
+  const obj = envelope;
   const rawTs = Number(obj.timestamp);
   const timestamp = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : undefined;
 
@@ -145,8 +151,8 @@ async function runMigration(
       };
     }
     const marker = await storage.get(STORAGE_TO_IDB_MIGRATION_DONE_KEY);
-    const done = marker?.[STORAGE_TO_IDB_MIGRATION_DONE_KEY] as { version?: unknown } | undefined;
-    if (done && Number(done.version) >= 2) {
+    const done = marker?.[STORAGE_TO_IDB_MIGRATION_DONE_KEY];
+    if (typeof done === "object" && done !== null && "version" in done && Number(done.version) >= 2) {
       await store.putStoreMeta(STORAGE_TO_IDB_MIGRATION_DONE_KEY, done).catch(() => {});
       return {
         skipped: true,
@@ -242,7 +248,11 @@ async function runMigration(
 
       if (key.startsWith(SUBTITLE_CACHE_KEY_PREFIX)) {
         const parsedSub = parseSubtitleCacheKey(key);
-        const body = (values[key] as { body?: unknown } | undefined)?.body;
+        const rawEntry = values[key];
+        const body =
+          typeof rawEntry === "object" && rawEntry !== null && "body" in rawEntry
+            ? rawEntry.body
+            : undefined;
         if (parsedSub && Array.isArray(body) && body.length > 0) {
           const subVideoRef = fromLegacyVideoStoragePair({ bvid: parsedSub.bvid, cid: parsedSub.cid });
           const subStorage = subVideoRef ? toVideoStorageIdentity(subVideoRef) : null;
@@ -338,10 +348,10 @@ async function runMigration(
   if (allKeysSet.has(LRU_MANIFEST_STORAGE_KEY)) {
     const manifestWrap = (await storage.get(LRU_MANIFEST_STORAGE_KEY)) || {};
     const manifest = manifestWrap[LRU_MANIFEST_STORAGE_KEY];
-    if (manifest && typeof manifest === "object" && !Array.isArray(manifest)) {
+    if (isPlainRecord(manifest)) {
       const remaining: Record<string, unknown> = {};
       const retiredSet = new Set<string>(CACHE_FAMILIES);
-      for (const [family, value] of Object.entries(manifest as Record<string, unknown>)) {
+      for (const [family, value] of Object.entries(manifest)) {
         if (!retiredSet.has(family)) {
           remaining[family] = value;
         }
