@@ -11,12 +11,24 @@ export const YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS = 3600;
 export const YOUTUBE_NATIVE_VIDEO_AGENTIC_THRESHOLD_SECONDS = 300;
 export const YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION = "MEDIA_RESOLUTION_LOW" as const;
 
+export const GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES = [
+  "gemini-4-",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite"
+] as const;
+
 export type NativeVideoProcessingMode = "STATIC" | "AGENTIC";
 
 export type NativeVideoMediaResolution =
   | "MEDIA_RESOLUTION_LOW"
   | "MEDIA_RESOLUTION_MEDIUM"
   | "MEDIA_RESOLUTION_HIGH";
+
+export interface NativeVideoProcessingPlan {
+  mode: NativeVideoProcessingMode;
+  mediaResolution?: NativeVideoMediaResolution;
+}
 
 export type NativeVideoDisableReason =
   | "live"
@@ -168,4 +180,162 @@ export function buildYoutubeNativeVideoPart(
     fileData: { fileUri: videoUrl },
     mediaProcessing: mode
   };
+}
+
+const sessionAgenticUnsupportedModels = new Set<string>();
+
+export function normalizeGeminiVideoModelKey(model: unknown): string {
+  if (typeof model !== "string") {
+    return "";
+  }
+  const lowered = model.trim().toLowerCase();
+  if (!lowered) {
+    return "";
+  }
+  return lowered.replace(/^models\//, "").trim();
+}
+
+export function supportsGeminiAgenticVideoModel(model: unknown): boolean {
+  const key = normalizeGeminiVideoModelKey(model);
+  if (!key) {
+    return false;
+  }
+  return GEMINI_AGENTIC_VIDEO_MODEL_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+export function getSessionAgenticUnsupportedModels(): Set<string> {
+  return sessionAgenticUnsupportedModels;
+}
+
+export function markSessionAgenticVideoModelUnsupported(model: unknown): string {
+  const key = normalizeGeminiVideoModelKey(model);
+  if (key) {
+    sessionAgenticUnsupportedModels.add(key);
+  }
+  return key;
+}
+
+export function resetSessionAgenticUnsupportedModels(): void {
+  sessionAgenticUnsupportedModels.clear();
+}
+
+export function resolveNativeVideoProcessingPlan(input: {
+  purpose: "overview" | "chat";
+  durationSeconds?: number;
+  model?: unknown;
+  agenticUnsupportedModels?: ReadonlySet<string> | null;
+}): NativeVideoProcessingPlan {
+  if (input.purpose === "overview") {
+    return {
+      mode: "STATIC",
+      mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+    };
+  }
+
+  const rawDuration = Number(input.durationSeconds);
+  const validDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
+  if (
+    validDuration !== undefined &&
+    validDuration > YOUTUBE_NATIVE_VIDEO_AGENTIC_THRESHOLD_SECONDS &&
+    validDuration <= YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS
+  ) {
+    const modelKey = normalizeGeminiVideoModelKey(input.model);
+    const blocked = modelKey ? Boolean(input.agenticUnsupportedModels?.has(modelKey)) : true;
+    if (modelKey && !blocked && supportsGeminiAgenticVideoModel(modelKey)) {
+      return { mode: "AGENTIC" };
+    }
+  }
+
+  return {
+    mode: "STATIC",
+    mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+  };
+}
+
+const NON_400_HTTP_STATUS_RE = /\bhttp\s+(?:401|403|404|408|409|413|429|5\d\d)\b/i;
+const NON_AGENTIC_ERROR_SIGNALS = [
+  "permission_denied",
+  "permission denied",
+  "unauthenticated",
+  "not_found",
+  "resource_exhausted",
+  "rate limit",
+  "quota exceeded",
+  "deadline_exceeded",
+  "timed out",
+  "timeout",
+  "failed to fetch",
+  "fetch failed",
+  "network error",
+  "video unavailable",
+  "private video",
+  "cannot access",
+  "inaccessible"
+];
+const UNRELATED_UNKNOWN_FIELD_RE = /unknown\s+name\s+["']?(?:thinkingconfig|thinking_config|googlesearch|google_search|tools|toolconfig|tool_config)["']?/i;
+
+function extractErrorTextForAgenticCheck(error: unknown): { status: number | null; text: string } {
+  if (typeof error === "string") {
+    return { status: null, text: error };
+  }
+  if (!error || typeof error !== "object") {
+    return { status: null, text: "" };
+  }
+  const record = error as { status?: unknown; message?: unknown; detail?: unknown; error?: unknown };
+  const rawStatus = Number(record.status);
+  const status = Number.isInteger(rawStatus) && rawStatus > 0 ? rawStatus : null;
+  const parts: string[] = [];
+  if (typeof record.message === "string" && record.message) {
+    parts.push(record.message);
+  }
+  if (typeof record.detail === "string" && record.detail) {
+    parts.push(record.detail);
+  }
+  if (typeof record.error === "string" && record.error) {
+    parts.push(record.error);
+  }
+  return { status, text: parts.join(" ") };
+}
+
+export function isAgenticMediaProcessingUnsupportedError(error: unknown): boolean {
+  const { status, text } = extractErrorTextForAgenticCheck(error);
+  if (status !== null && status !== 400) {
+    return false;
+  }
+  const lower = text.trim().toLowerCase();
+  if (!lower) {
+    return false;
+  }
+  if (status === null && NON_400_HTTP_STATUS_RE.test(lower)) {
+    return false;
+  }
+  for (const signal of NON_AGENTIC_ERROR_SIGNALS) {
+    if (lower.includes(signal)) {
+      return false;
+    }
+  }
+
+  const has400Signal =
+    status === 400 ||
+    /\bhttp\s*400\b/i.test(lower) ||
+    /\b400\b/.test(lower) ||
+    lower.includes("invalid_argument") ||
+    lower.includes("invalid argument");
+  if (!has400Signal) {
+    return false;
+  }
+
+  if (
+    lower.includes("mediaprocessing") ||
+    lower.includes("media_processing") ||
+    /\bagentic\b/.test(lower)
+  ) {
+    return true;
+  }
+
+  if (lower.includes("unknown name") && !UNRELATED_UNKNOWN_FIELD_RE.test(lower)) {
+    return true;
+  }
+
+  return false;
 }

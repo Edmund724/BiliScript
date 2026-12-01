@@ -43,10 +43,10 @@ import {
 } from "./analysis-prompts.js";
 import {
   YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS,
-  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
   buildCanonicalYoutubeWatchUrl,
   buildYoutubeNativeVideoPart,
   isOfficialGeminiNativeEndpoint,
+  resolveNativeVideoProcessingPlan,
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
 import { resolveChapterPlan, flagMissingChapterSummaries, type ChapterPlan } from "./chapter-plan.js";
@@ -734,8 +734,13 @@ async function executeOverviewRun({
       }),
       sections
     );
-    const nativeMode = ctx.nativeVideo?.mode ?? "STATIC";
-    const mediaResolution = ctx.nativeVideo?.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION;
+    const nativePlan = resolveNativeVideoProcessingPlan({
+      purpose: "overview",
+      durationSeconds: effectiveDuration,
+      model: provider.model
+    });
+    const nativeMode = nativePlan.mode;
+    const mediaResolution = nativePlan.mediaResolution;
     const userParts: ChatMessagePart[] = [
       buildYoutubeNativeVideoPart(nativeVideoUrl, nativeMode),
       { text: built.prompt }
@@ -746,7 +751,7 @@ async function executeOverviewRun({
       systemPrompt,
       built,
       userParts,
-      mediaResolution,
+      ...(mediaResolution !== undefined ? { mediaResolution } : {}),
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(signal !== undefined ? { signal } : {}),
       retries: 2,

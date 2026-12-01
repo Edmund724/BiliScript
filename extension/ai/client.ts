@@ -5,9 +5,14 @@ import { runToolLoop, type FetchHotCommentsFn, type ToolStatusPayload, type Tool
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
   buildCanonicalYoutubeWatchUrl,
+  getSessionAgenticUnsupportedModels,
+  isAgenticMediaProcessingUnsupportedError,
   isOfficialGeminiNativeEndpoint,
+  normalizeGeminiVideoModelKey,
+  resolveNativeVideoProcessingPlan,
   YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
-  type NativeVideoContextPayload
+  type NativeVideoContextPayload,
+  type NativeVideoProcessingPlan
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, StreamChatEvent } from "./types.js";
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
@@ -22,6 +27,7 @@ interface StreamChatInput {
   provider: AiProvider;
   context?: AiContext | null;
   nativeVideo?: NativeVideoContextPayload | null;
+  agenticUnsupportedModels?: Set<string>;
   playbackCursorSeconds?: number;
   userPrompt?: string;
   history?: unknown[];
@@ -42,7 +48,7 @@ interface StreamChatInput {
   fetchHotComments?: FetchHotCommentsFn;
 }
 
-export async function streamChat({ provider, context, nativeVideo, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   try {
@@ -59,37 +65,62 @@ export async function streamChat({ provider, context, nativeVideo, playbackCurso
       ? buildCanonicalYoutubeWatchUrl(nativeVideo.videoUrl) ||
         buildCanonicalYoutubeWatchUrl(String(context?.url || ""))
       : "";
-  const effectiveNativeVideo: NativeVideoContextPayload | null =
+  const rawDuration = Number(nativeVideo?.durationSeconds ?? context?.videoDuration);
+  const resolvedDurationSeconds = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : undefined;
+  const unsupportedModels = agenticUnsupportedModels ?? getSessionAgenticUnsupportedModels();
+  const effectiveNativeVideoBase =
     nativeVideo?.enabled === true &&
     canonicalNativeVideoUrl &&
     site === "youtube" &&
     isOfficialGeminiNativeEndpoint(provider)
       ? {
-          enabled: true,
           videoUrl: canonicalNativeVideoUrl,
-          ...(nativeVideo.durationSeconds !== undefined ? { durationSeconds: nativeVideo.durationSeconds } : {}),
-          mode: nativeVideo.mode ?? "STATIC",
-          mediaResolution: nativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+          ...(resolvedDurationSeconds !== undefined ? { durationSeconds: resolvedDurationSeconds } : {})
         }
       : null;
-  const effectiveCaptureFrame =
-    !effectiveNativeVideo && capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
-  const effectiveIncludeHistoricalFrameTool =
-    !effectiveNativeVideo && capabilities.supportsHistoricalFrameCapture;
-  const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
-  const effectiveMediaResolution = effectiveNativeVideo?.mediaResolution;
 
-  const messages = buildMessages({
-    ...(context !== undefined ? { context } : {}),
-    ...(effectiveNativeVideo ? { nativeVideo: effectiveNativeVideo } : {}),
-    ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
-    ...(userPrompt !== undefined ? { userPrompt } : {}),
-    ...(history !== undefined ? { history } : {}),
-    ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
-    ...(userImages !== undefined ? { images: userImages } : {}),
-    ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
-    includeToolHistory: Boolean(webSearch || effectiveFetchHotComments)
-  });
+  let currentNativeVideoPlan: NativeVideoProcessingPlan | null = effectiveNativeVideoBase
+    ? resolveNativeVideoProcessingPlan({
+        purpose: "chat",
+        ...(effectiveNativeVideoBase.durationSeconds !== undefined
+          ? { durationSeconds: effectiveNativeVideoBase.durationSeconds }
+          : {}),
+        model: provider.model,
+        agenticUnsupportedModels: unsupportedModels
+      })
+    : null;
+
+  const effectiveCaptureFrame =
+    !effectiveNativeVideoBase && capabilities.supportsCurrentFrameCapture ? captureCurrentVideoFrame : undefined;
+  const effectiveIncludeHistoricalFrameTool =
+    !effectiveNativeVideoBase && capabilities.supportsHistoricalFrameCapture;
+  const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+
+  const buildTurnMessages = (plan: NativeVideoProcessingPlan | null) => {
+    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
+      effectiveNativeVideoBase && plan
+        ? {
+            enabled: true,
+            videoUrl: effectiveNativeVideoBase.videoUrl,
+            ...(effectiveNativeVideoBase.durationSeconds !== undefined
+              ? { durationSeconds: effectiveNativeVideoBase.durationSeconds }
+              : {}),
+            mode: plan.mode,
+            ...(plan.mediaResolution !== undefined ? { mediaResolution: plan.mediaResolution } : {})
+          }
+        : undefined;
+    return buildMessages({
+      ...(context !== undefined ? { context } : {}),
+      ...(effectiveNativeVideo ? { nativeVideo: effectiveNativeVideo } : {}),
+      ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+      ...(userPrompt !== undefined ? { userPrompt } : {}),
+      ...(history !== undefined ? { history } : {}),
+      ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
+      ...(userImages !== undefined ? { images: userImages } : {}),
+      ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
+      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments)
+    });
+  };
 
   const tokenBatcher = new TokenBatcher({
     onFlush: (tokens) => {
@@ -105,15 +136,17 @@ export async function streamChat({ provider, context, nativeVideo, playbackCurso
 
   let lastFinishReason: string | null = null;
   let emittedNoText = true;
+  let emittedAnyStreamEvent = false;
   const hasToolLoop = Boolean(webSearch || effectiveCaptureFrame || effectiveFetchHotComments);
   let toolGeneration = 0;
   const emitStreamReset = () => {
     onActivity?.();
     flushTokens();
     toolGeneration += 1;
+    emittedAnyStreamEvent = false;
     port.postMessage({
       type: "stream-reset",
-      ...(hasToolLoop ? { generation: toolGeneration } : {})
+      ...(hasToolLoop || effectiveNativeVideoBase ? { generation: toolGeneration } : {})
     } satisfies ChatPortMessage);
   };
 
@@ -122,6 +155,7 @@ export async function streamChat({ provider, context, nativeVideo, playbackCurso
       onEvent: (event: StreamChatEvent) => {
         onActivity?.();
         if (event.type === "token") {
+          emittedAnyStreamEvent = true;
           if (event.data.trim()) emittedNoText = false;
           tokenBatcher.push(event.data);
           return;
@@ -130,6 +164,22 @@ export async function streamChat({ provider, context, nativeVideo, playbackCurso
         if (event.type === "tool-call") {
           return;
         }
+        if (event.type === "video-navigation") {
+          emittedAnyStreamEvent = true;
+          port.postMessage({
+            type: "tool-status",
+            tool: "video_navigation",
+            status: event.status === "running" ? "searching" : "done",
+            query: event.detail || event.label,
+            label: event.label,
+            ...(event.detail !== undefined ? { detail: event.detail } : {}),
+            phase: event.phase,
+            ...(event.callId !== undefined ? { callId: event.callId } : {}),
+            generation: toolGeneration
+          } satisfies ChatPortMessage);
+          return;
+        }
+        emittedAnyStreamEvent = true;
         port.postMessage(event);
       },
       onStreamReset: emitStreamReset,
@@ -146,62 +196,95 @@ export async function streamChat({ provider, context, nativeVideo, playbackCurso
       }
     };
 
-    const runTurn = (maxTokens?: number): Promise<ChatCompletionResult> => hasToolLoop
-      ? runToolLoop({
-          requestProfile: {
+    const runTurn = (plan: NativeVideoProcessingPlan | null, maxTokens?: number): Promise<ChatCompletionResult> => {
+      const messages = buildTurnMessages(plan);
+      const effectiveMediaResolution = plan?.mediaResolution;
+      return hasToolLoop
+        ? runToolLoop({
+            requestProfile: {
+              provider,
+              stream: true,
+              ...(signal !== undefined ? { signal } : {}),
+              ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+              ...(maxTokens !== undefined ? { maxTokens } : {}),
+              ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
+              includeWebSearchTool: Boolean(webSearch),
+              hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
+              ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
+              includeHistoricalFrameTool: effectiveIncludeHistoricalFrameTool,
+              ...streamCallbacks
+            },
+            messages: messages.slice(),
+            maxToolCalls: webSearch?.maxToolCalls ?? 1,
+            executeSearch: webSearch?.executeSearch ?? (async () => {
+              throw new Error("本轮未启用联网搜索");
+            }),
+            ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
+            ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
+            ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+            onNotice: (text) => {
+              onActivity?.();
+              flushTokens();
+              emittedAnyStreamEvent = true;
+              port.postMessage({ type: "notice", data: text } satisfies ChatPortMessage);
+            },
+            onToolStatus: (payload: ToolStatusPayload) => {
+              onActivity?.();
+              flushTokens();
+              emittedAnyStreamEvent = true;
+              port.postMessage({ type: "tool-status", ...payload, generation: toolGeneration } satisfies ChatPortMessage);
+            },
+            onToolTurn: (toolMessages) => {
+              port.postMessage({ type: "tool-turn", messages: toolMessages, generation: toolGeneration } satisfies ChatPortMessage);
+            }
+          })
+        : chatCompletion({
             provider,
+            messages,
             stream: true,
             ...(signal !== undefined ? { signal } : {}),
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
             ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
-            includeWebSearchTool: Boolean(webSearch),
-            hasThirdPartyWebSearch: Boolean(webSearch && !webSearch.nativeOnly),
-            ...(webSearch?.fallbackNotice ? { thirdPartyFallbackNotice: webSearch.fallbackNotice } : {}),
-            includeHistoricalFrameTool: effectiveIncludeHistoricalFrameTool,
             ...streamCallbacks
-          },
-          messages: messages.slice(),
-          maxToolCalls: webSearch?.maxToolCalls ?? 1,
-          executeSearch: webSearch?.executeSearch ?? (async () => {
-            throw new Error("本轮未启用联网搜索");
-          }),
-          ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-          ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
-          onNotice: (text) => {
-            onActivity?.();
-            flushTokens();
-            port.postMessage({ type: "notice", data: text } satisfies ChatPortMessage);
-          },
-          onToolStatus: (payload: ToolStatusPayload) => {
-            onActivity?.();
-            flushTokens();
-            port.postMessage({ type: "tool-status", ...payload, generation: toolGeneration } satisfies ChatPortMessage);
-          },
-          onToolTurn: (toolMessages) => {
-            port.postMessage({ type: "tool-turn", messages: toolMessages, generation: toolGeneration } satisfies ChatPortMessage);
+          });
+    };
+
+    const runTurnWithAgenticFallback = async (maxTokens?: number): Promise<ChatCompletionResult> => {
+      try {
+        return await runTurn(currentNativeVideoPlan, maxTokens);
+      } catch (err) {
+        if (
+          effectiveNativeVideoBase &&
+          currentNativeVideoPlan?.mode === "AGENTIC" &&
+          isAgenticMediaProcessingUnsupportedError(err)
+        ) {
+          const modelKey = normalizeGeminiVideoModelKey(provider.model);
+          if (modelKey) {
+            unsupportedModels.add(modelKey);
           }
-        })
-      : chatCompletion({
-          provider,
-          messages,
-          stream: true,
-          ...(signal !== undefined ? { signal } : {}),
-          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-          ...(maxTokens !== undefined ? { maxTokens } : {}),
-          ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
-          ...streamCallbacks
-        });
+          currentNativeVideoPlan = {
+            mode: "STATIC",
+            mediaResolution: YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+          };
+          if (emittedAnyStreamEvent) {
+            emitStreamReset();
+            emittedNoText = true;
+          }
+          return await runTurn(currentNativeVideoPlan, maxTokens);
+        }
+        throw err;
+      }
+    };
 
     const extractFinishReason = (result: ChatCompletionResult): string | null =>
       typeof result === "object" && result !== null ? result.finishReason : null;
 
-    lastFinishReason = extractFinishReason(await runTurn());
+    lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback());
     if (isEmptyTextRetryable({ finishReason: lastFinishReason, hasBody: !emittedNoText })) {
       emitStreamReset();
       lastFinishReason = null;
-      lastFinishReason = extractFinishReason(await runTurn(retryBudget()));
+      lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback(retryBudget()));
     }
   } catch (e) {
     if ((e as { overflow?: boolean })?.overflow) {

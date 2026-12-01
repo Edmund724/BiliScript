@@ -91,9 +91,28 @@ export type ChatWebSearchToolStatusEvent =
       paidFallbackNotice?: string;
     });
 
+export type ChatVideoNavigationPhase = "transcript" | "frames" | "general";
+
+interface ChatVideoNavigationToolFields {
+  label?: string;
+  detail?: string;
+  phase?: ChatVideoNavigationPhase;
+}
+
+export type ChatVideoNavigationToolStatusEvent =
+  | (ChatToolStatusBase &
+      ChatVideoNavigationToolFields & { tool: "video_navigation" } &
+      ChatToolStatusNonDone)
+  | (ChatToolStatusBase &
+      ChatVideoNavigationToolFields & {
+        tool: "video_navigation";
+        status: "done";
+      });
+
 export type ChatToolStatusEvent =
   | ChatReadSubtitlesToolStatusEvent
   | ChatVideoFrameToolStatusEvent
+  | ChatVideoNavigationToolStatusEvent
   | ChatWebSearchToolStatusEvent;
 
 export type ToolStatusMessage = ChatToolStatusEvent;

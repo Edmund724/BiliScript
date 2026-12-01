@@ -15,6 +15,7 @@ import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.
 import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
 import { formatClock } from "../shared/clock-text.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
@@ -477,6 +478,9 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         throw e;
       }
       if ((e as { overflow?: boolean })?.overflow) {
+        throw e;
+      }
+      if (isAgenticMediaProcessingUnsupportedError(e)) {
         throw e;
       }
       const status = (e as { status?: unknown })?.status;

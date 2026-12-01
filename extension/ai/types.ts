@@ -218,6 +218,17 @@ export interface StreamToolCallEvent {
   args: { query: string };
 }
 
+export type VideoNavigationPhase = "transcript" | "frames" | "general";
+
+export interface StreamVideoNavigationEvent {
+  type: "video-navigation";
+  status: "running" | "done";
+  callId?: string;
+  phase: VideoNavigationPhase;
+  label: string;
+  detail?: string;
+}
+
 export interface StreamTokenEvent {
   type: "token";
   data: string;
@@ -257,6 +268,7 @@ export type StreamChatEvent =
   | StreamNoticeEvent
   | StreamResetEvent
   | StreamToolCallEvent
+  | StreamVideoNavigationEvent
   | StreamDoneEvent
   | StreamStoppedEvent
   | StreamErrorEvent;

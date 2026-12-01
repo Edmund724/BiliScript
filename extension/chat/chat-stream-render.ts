@@ -204,6 +204,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       terminalHistoryIndex = historyIndex;
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
+      if (!stopped) {
+        thoughtChain.completeVideoNavigation(node);
+      }
       thoughtChain.settleTools(node, "cancelled");
       const text = raw === undefined ? tokenStream.getRaw(node) : String(raw ?? "");
       const finalThinking = typeof thinking === "string" && thinking.trim() ? thinking : accumulatedThinking;

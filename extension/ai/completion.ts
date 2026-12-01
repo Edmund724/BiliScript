@@ -19,7 +19,10 @@ import type {
 } from "./protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
-import type { NativeVideoMediaResolution } from "./youtube-native-video.js";
+import {
+  isAgenticMediaProcessingUnsupportedError,
+  type NativeVideoMediaResolution
+} from "./youtube-native-video.js";
 import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
 
 interface OverflowError extends Error {
@@ -289,7 +292,10 @@ export async function chatCompletion({
         throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
       }
       const error = makeHttpError(response.status, detail);
-      if (nativeWebSearch && !error.retryable && response.status >= 400 && response.status < 500) {
+      if (
+        (nativeWebSearch && !error.retryable && response.status >= 400 && response.status < 500) ||
+        isAgenticMediaProcessingUnsupportedError(error)
+      ) {
         throw error;
       }
       if (attempt >= maxRetries) {
@@ -315,6 +321,9 @@ export async function chatCompletion({
           throw makeAbortedError();
         }
         const error = e instanceof Error ? e : new Error(String((e as { message?: unknown })?.message ?? e));
+        if (isAgenticMediaProcessingUnsupportedError(error)) {
+          throw error;
+        }
         if (attempt >= maxRetries) {
           throw error;
         }

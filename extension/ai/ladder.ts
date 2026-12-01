@@ -32,8 +32,9 @@ import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
   buildCanonicalYoutubeWatchUrl,
+  getSessionAgenticUnsupportedModels,
   isOfficialGeminiNativeEndpoint,
-  YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION,
+  resolveNativeVideoProcessingPlan,
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
@@ -100,6 +101,7 @@ export interface RunLadderChatDeps {
   loadL1Index?: (context: AiContext) => Promise<L1VideoIndexCacheRecord | null>;
   routeChatCompletion?: typeof ChatCompletionFn;
   routerTimeoutMs?: number;
+  agenticUnsupportedModels?: Set<string>;
 }
 
 function defaultLoadL1Index(context: AiContext): Promise<L1VideoIndexCacheRecord | null> {
@@ -287,20 +289,32 @@ export async function runLadderChat(
       ? buildCanonicalYoutubeWatchUrl(requestedNativeVideo.videoUrl) ||
         buildCanonicalYoutubeWatchUrl(String(msg.context?.url || ""))
       : "";
-    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
+    const rawNativeDuration = Number(requestedNativeVideo?.durationSeconds ?? msg.context?.videoDuration);
+    const resolvedNativeDuration =
+      Number.isFinite(rawNativeDuration) && rawNativeDuration > 0 ? rawNativeDuration : undefined;
+    const agenticUnsupportedModels = deps.agenticUnsupportedModels ?? getSessionAgenticUnsupportedModels();
+    const nativeVideoPlan =
       requestedNativeVideo &&
       canonicalNativeVideoUrl &&
       site === "youtube" &&
       isOfficialGeminiNativeEndpoint(provider)
+        ? resolveNativeVideoProcessingPlan({
+            purpose: "chat",
+            ...(resolvedNativeDuration !== undefined ? { durationSeconds: resolvedNativeDuration } : {}),
+            model: provider.model,
+            agenticUnsupportedModels
+          })
+        : null;
+    const effectiveNativeVideo: NativeVideoContextPayload | undefined =
+      nativeVideoPlan && canonicalNativeVideoUrl
         ? {
             enabled: true,
             videoUrl: canonicalNativeVideoUrl,
-            ...(requestedNativeVideo.durationSeconds !== undefined
-              ? { durationSeconds: requestedNativeVideo.durationSeconds }
-              : {}),
-            mode: requestedNativeVideo.mode ?? "STATIC",
-            mediaResolution:
-              requestedNativeVideo.mediaResolution ?? YOUTUBE_NATIVE_VIDEO_STATIC_RESOLUTION
+            ...(resolvedNativeDuration !== undefined ? { durationSeconds: resolvedNativeDuration } : {}),
+            mode: nativeVideoPlan.mode,
+            ...(nativeVideoPlan.mediaResolution !== undefined
+              ? { mediaResolution: nativeVideoPlan.mediaResolution }
+              : {})
           }
         : undefined;
 
@@ -309,6 +323,7 @@ export async function runLadderChat(
         provider,
         context: msg.context || {},
         nativeVideo: effectiveNativeVideo,
+        agenticUnsupportedModels,
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         userPrompt,
         history: rawHistory,

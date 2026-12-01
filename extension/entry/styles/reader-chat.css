@@ -1333,6 +1333,18 @@
     background: var(--biliscript-reader-accent);
   }
 
+  .chat-thought-step[data-step-kind="video_navigation"] .chat-thought-step-icon {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-thought-step[data-step-kind="video_navigation"].is-done .chat-thought-step-icon {
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-thought-step[data-step-kind="video_navigation"] .chat-thought-step-detail {
+    font-variant-numeric: tabular-nums;
+  }
+
   .chat-thought-step.is-running .chat-thought-step-dot {
     width: 5px;
     height: 5px;

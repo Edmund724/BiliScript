@@ -4,7 +4,12 @@ import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { formatClock } from "../../shared/clock-text.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
-import type { ChatToolStatusEvent, ChatVideoFrameToolStatusEvent } from "../protocol.js";
+import type {
+  ChatToolStatusEvent,
+  ChatVideoFrameToolStatusEvent,
+  ChatVideoNavigationPhase,
+  ChatVideoNavigationToolStatusEvent
+} from "../protocol.js";
 import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThinkingBufferController } from "./thinking-buffer.js";
@@ -12,6 +17,9 @@ import type { ThinkingBufferController } from "./thinking-buffer.js";
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
 const STEP_CHEVRON_ICON_SVG = renderUiIcon("chevronDown");
 const STEP_SEARCH_ICON_SVG = renderUiIcon("search");
+const STEP_VIDEO_NAV_TRANSCRIPT_ICON_SVG = renderUiIcon("bookMarked");
+const STEP_VIDEO_NAV_FRAMES_ICON_SVG = renderUiIcon("play");
+const STEP_VIDEO_NAV_GENERAL_ICON_SVG = renderUiIcon("sparkle");
 
 function createChevronSpan(
   className: string,
@@ -46,7 +54,12 @@ function syncSourcesScrollFade(wrap: HTMLElement | null): void {
 }
 
 export type ThoughtStatus = "searching" | "done" | "failed" | "cancelled";
-export type ThoughtStepKind = "read_subtitles" | "capture_video_frame_at_time" | "web_search" | "thinking";
+export type ThoughtStepKind =
+  | "read_subtitles"
+  | "capture_video_frame_at_time"
+  | "web_search"
+  | "video_navigation"
+  | "thinking";
 
 export interface SearchSubCallState {
   id?: string;
@@ -62,6 +75,7 @@ export interface ThoughtStepState {
   markerEl: HTMLElement;
   callId?: string;
   kind: ThoughtStepKind;
+  navPhase?: ChatVideoNavigationPhase;
   status: ThoughtStatus;
   titleEl: HTMLElement;
   detailEl: HTMLElement;
@@ -118,6 +132,7 @@ export interface ThoughtChainController {
   collapseOnBodyStart: (node: HTMLDivElement) => void;
   appendThinkingStep: (node: HTMLDivElement | null, text: unknown, forceNewStep: boolean) => ThoughtStepState | null;
   applySearchStatus: (node: HTMLDivElement | null, msg: ChatToolStatusEvent) => void;
+  completeVideoNavigation: (node: HTMLDivElement | null) => void;
   settleTools: (node: HTMLDivElement | null, status: "failed" | "cancelled") => void;
   takeSearchSources: (node: HTMLDivElement | null) => ChatSearchSource[];
   clearThoughtChain: (node: HTMLDivElement | null) => void;
@@ -131,6 +146,8 @@ function resolveToolKind(msg: ChatToolStatusEvent): Exclude<ThoughtStepKind, "th
       return "read_subtitles";
     case "capture_video_frame_at_time":
       return "capture_video_frame_at_time";
+    case "video_navigation":
+      return "video_navigation";
     case "web_search":
     case undefined:
       return "web_search";
@@ -140,6 +157,58 @@ function resolveToolKind(msg: ChatToolStatusEvent): Exclude<ThoughtStepKind, "th
       return "web_search";
     }
   }
+}
+
+function defaultVideoNavLabel(
+  phase: ChatVideoNavigationPhase | undefined,
+  status: ThoughtStatus
+): string {
+  if (phase === "transcript") {
+    if (status === "searching") return "正在检视字幕";
+    if (status === "done") return "已检视字幕";
+    return "检视字幕";
+  }
+  if (phase === "frames") {
+    if (status === "searching") return "正在加载画面片段";
+    if (status === "done") return "已加载画面片段";
+    return "加载画面片段";
+  }
+  if (status === "searching") return "正在浏览视频内容";
+  if (status === "done") return "已浏览视频内容";
+  return "浏览视频内容";
+}
+
+function resolveVideoNavDoneTitle(step: ThoughtStepState, explicitLabel?: string): string {
+  const trimmed = typeof explicitLabel === "string" ? explicitLabel.trim() : "";
+  if (trimmed) {
+    return trimmed.startsWith("正在") ? `已${trimmed.slice(2)}` : trimmed;
+  }
+  if (step.navPhase) {
+    return defaultVideoNavLabel(step.navPhase, "done");
+  }
+  const current = step.titleEl.textContent?.trim() || "";
+  if (current.startsWith("正在")) {
+    return `已${current.slice(2)}`;
+  }
+  return current || "已浏览视频内容";
+}
+
+function resolveVideoNavDetail(msg: ChatVideoNavigationToolStatusEvent): string {
+  if (typeof msg.detail === "string" && msg.detail.trim()) {
+    return msg.detail.trim();
+  }
+  const query = typeof msg.query === "string" ? msg.query.trim() : "";
+  const label = typeof msg.label === "string" ? msg.label.trim() : "";
+  if (query && query !== label) {
+    return query;
+  }
+  return "";
+}
+
+function videoNavIconSvg(phase: ChatVideoNavigationPhase | undefined): string {
+  if (phase === "transcript") return STEP_VIDEO_NAV_TRANSCRIPT_ICON_SVG;
+  if (phase === "frames") return STEP_VIDEO_NAV_FRAMES_ICON_SVG;
+  return STEP_VIDEO_NAV_GENERAL_ICON_SVG;
 }
 
 function formatVideoFrameTime(seconds: unknown): string {
@@ -191,6 +260,7 @@ function stepTitleByKind(kind: ThoughtStepKind, status: ThoughtStatus): string {
   if (kind === "read_subtitles") return "读取字幕";
   if (kind === "capture_video_frame_at_time") return "采样关键帧";
   if (kind === "web_search") return "联网检索";
+  if (kind === "video_navigation") return defaultVideoNavLabel("general", status);
   if (status === "searching") return "思考中…";
   if (status === "cancelled" || status === "failed") return "思考已停止";
   return "思考已完成";
@@ -210,6 +280,13 @@ function syncStepMarker(step: ThoughtStepState): void {
     const icon = doc.createElement("span");
     icon.className = "chat-thought-step-icon";
     icon.innerHTML = STEP_SEARCH_ICON_SVG;
+    step.markerEl.appendChild(icon);
+    return;
+  }
+  if (step.kind === "video_navigation") {
+    const icon = doc.createElement("span");
+    icon.className = "chat-thought-step-icon";
+    icon.innerHTML = videoNavIconSvg(step.navPhase);
     step.markerEl.appendChild(icon);
     return;
   }
@@ -346,6 +423,7 @@ function createThoughtStep(
   status: ThoughtStatus,
   opts: {
     callId?: string;
+    navPhase?: ChatVideoNavigationPhase;
     implicit?: boolean;
     thinkingText?: string;
     collapsible?: boolean;
@@ -372,6 +450,9 @@ function createThoughtStep(
     ...(collapsed ? ["is-step-collapsed"] : [])
   ].join(" ");
   row.dataset.stepKind = kind;
+  if (opts.navPhase) {
+    row.dataset.navPhase = opts.navPhase;
+  }
 
   const headBtn = doc.createElement("button");
   headBtn.type = "button";
@@ -427,6 +508,7 @@ function createThoughtStep(
     markerEl,
     ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
     kind,
+    ...(opts.navPhase !== undefined ? { navPhase: opts.navPhase } : {}),
     status,
     titleEl,
     detailEl,
@@ -567,6 +649,9 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
       chain.summaryEl.textContent = detail ? `采样关键帧 · ${detail}…` : "采样关键帧中…";
     } else if (current.kind === "web_search") {
       chain.summaryEl.textContent = detail ? `联网检索 · ${detail}…` : "联网检索中…";
+    } else if (current.kind === "video_navigation") {
+      const title = current.titleEl.textContent?.trim() || "正在浏览视频内容";
+      chain.summaryEl.textContent = detail ? `${title} · ${detail}…` : `${title}…`;
     } else {
       chain.summaryEl.textContent = "深度思考中…";
     }
@@ -586,6 +671,21 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
       parts.push(`已思考 <span class="chat-thinking-duration-num">${secs}</span>s`);
     } else {
       parts.push("思考过程");
+    }
+  }
+
+  const videoNavSteps = chain.steps.filter((step) => step.kind === "video_navigation");
+  if (videoNavSteps.length > 0) {
+    const doneNavSteps = videoNavSteps.filter((step) => step.status === "done");
+    if (doneNavSteps.length === 1 && doneNavSteps[0]) {
+      const singleTitle = doneNavSteps[0].titleEl.textContent?.trim() || "已浏览视频内容";
+      parts.push(singleTitle);
+    } else if (doneNavSteps.length > 1) {
+      parts.push(`已浏览视频 ${doneNavSteps.length} 步`);
+    } else if (videoNavSteps.some((step) => step.status === "failed")) {
+      parts.push("视频导航失败");
+    } else if (videoNavSteps.some((step) => step.status === "cancelled")) {
+      parts.push("已取消");
     }
   }
 
@@ -646,24 +746,31 @@ function announceToolTerminal(
 ): void {
   const isFrame = step.kind === "capture_video_frame_at_time";
   const isSubtitle = step.kind === "read_subtitles";
+  const isVideoNav = step.kind === "video_navigation";
   const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
   const text = status === "done"
     ? isFrame
       ? `已获取 ${step.frameCount} 张画面${missing ? `，缺失 ${missing} 张` : ""}`
       : isSubtitle
         ? typeof step.resultCount === "number" ? `已读取 ${step.resultCount} 处字幕` : "字幕读取完成"
-        : `搜索完成，共 ${chain.sources.length} 条来源`
+        : isVideoNav
+          ? step.titleEl.textContent?.trim() || "视频内容浏览完成"
+          : `搜索完成，共 ${chain.sources.length} 条来源`
     : status === "failed"
       ? isFrame
         ? "未取到画面，已按文字继续"
         : isSubtitle
           ? "字幕读取失败"
-          : "搜索失败"
+          : isVideoNav
+            ? "视频导航失败"
+            : "搜索失败"
       : isFrame
         ? "画面截取已取消"
         : isSubtitle
           ? "字幕读取已取消"
-          : "搜索已取消";
+          : isVideoNav
+            ? "视频导航已取消"
+            : "搜索已取消";
   chain.announcerEl.setAttribute("role", status === "failed" ? "alert" : "status");
   chain.announcerEl.setAttribute("aria-live", status === "failed" ? "assertive" : "polite");
   chain.announcerEl.textContent = text;
@@ -739,7 +846,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
   }
 
   function ensureImplicitSubtitleStep(node: HTMLElement, chain: ThoughtChainState, incomingKind: ThoughtStepKind): void {
-    if (incomingKind === "read_subtitles") {
+    if (incomingKind === "read_subtitles" || incomingKind === "video_navigation") {
       return;
     }
     const subtitleCount = subtitleContextCounts.get(node) ?? 0;
@@ -805,17 +912,60 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     return lastSettled;
   }
 
+  function settleRunningVideoNavigationSteps(
+    chain: ThoughtChainState,
+    status: "done" | "failed" | "cancelled"
+  ): boolean {
+    let settledAny = false;
+    for (const step of chain.steps) {
+      if (step.kind !== "video_navigation" || step.status !== "searching") {
+        continue;
+      }
+      settledAny = true;
+      if (status === "done") {
+        applyStepStatus(step, "done", "已完成", resolveVideoNavDoneTitle(step));
+      } else if (status === "failed") {
+        applyStepStatus(step, "failed", "视频导航失败", defaultVideoNavLabel(step.navPhase, "failed"));
+      } else {
+        applyStepStatus(step, "cancelled", "已取消", defaultVideoNavLabel(step.navPhase, "cancelled"));
+      }
+    }
+    return settledAny;
+  }
+
+  function completeVideoNavigation(node: HTMLDivElement | null): void {
+    if (!node) {
+      return;
+    }
+    const chain = thoughtChainStates.get(node);
+    if (!chain) {
+      return;
+    }
+    if (settleRunningVideoNavigationSteps(chain, "done")) {
+      updateThoughtChainHeader(chain);
+    }
+  }
+
   function collapseOnBodyStart(node: HTMLDivElement): void {
     const chain = thoughtChainStates.get(node);
     if (!chain) {
       return;
     }
     const hadRunningThinking = chain.steps.some((step) => step.kind === "thinking" && step.status === "searching");
-    if (!hadRunningThinking) {
+    const hadRunningVideoNav = chain.steps.some(
+      (step) => step.kind === "video_navigation" && step.status === "searching"
+    );
+    const hasUncollapsedVideoNav =
+      !chain.collapsed && !chain.userToggled && chain.steps.some((step) => step.kind === "video_navigation");
+    if (!hadRunningThinking && !hadRunningVideoNav && !hasUncollapsedVideoNav) {
       return;
     }
     settleThoughtChainThinking(chain, { autoCollapse: true });
+    const settledNav = settleRunningVideoNavigationSteps(chain, "done");
     collapseStepsForOverview(chain);
+    if (settledNav) {
+      updateThoughtChainHeader(chain);
+    }
     if (!chain.steps.some((step) => step.status === "searching")) {
       setThoughtChainCollapsed(chain, true);
     }
@@ -994,7 +1144,91 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     const detailText =
       msg.tool === "capture_video_frame_at_time"
         ? formatVideoFrameDetail(msg)
-        : String(msg.query || "");
+        : msg.tool === "video_navigation"
+          ? resolveVideoNavDetail(msg)
+          : String(msg.query || "");
+
+    if (msg.tool === "video_navigation") {
+      const phase = msg.phase ?? "general";
+      if (msg.status === "searching") {
+        settleThoughtChainThinking(chain, { autoCollapse: true });
+        const title = (typeof msg.label === "string" && msg.label.trim()) || defaultVideoNavLabel(phase, "searching");
+        const existing = msg.callId ? chain.steps.find((candidate) => candidate.callId === msg.callId) : undefined;
+        if (existing && existing.kind === "video_navigation") {
+          existing.navPhase = phase;
+          existing.row.dataset.navPhase = phase;
+          if (detailText) {
+            existing.detailEl.textContent = detailText;
+          }
+          syncStepMarker(existing);
+          applyStepStatus(existing, "searching", "进行中…", title);
+        } else {
+          const step = createThoughtStep("video_navigation", detailText, "进行中…", "searching", {
+            ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
+            navPhase: phase,
+            title,
+            collapsible: false,
+            collapsed: true,
+            doc: resolveNodeDocument(node)
+          });
+          chain.steps.push(step);
+          chain.stepsEl.appendChild(step.row);
+        }
+        chain.announcerEl.textContent = "";
+        if (!chain.userToggled) {
+          setThoughtChainCollapsed(chain, false);
+        }
+        updateThoughtChainHeader(chain);
+        return;
+      }
+
+      let step = msg.callId
+        ? chain.steps.find((candidate) => candidate.callId === msg.callId && candidate.kind === "video_navigation")
+        : [...chain.steps].reverse().find((candidate) => candidate.kind === "video_navigation" && candidate.status === "searching");
+      if (!step && msg.status === "done") {
+        const doneTitle = (typeof msg.label === "string" && msg.label.trim()) || defaultVideoNavLabel(phase, "done");
+        step = createThoughtStep("video_navigation", detailText, "已完成", "done", {
+          ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
+          navPhase: phase,
+          title: doneTitle,
+          collapsible: false,
+          collapsed: true,
+          doc: resolveNodeDocument(node)
+        });
+        chain.steps.push(step);
+        chain.stepsEl.appendChild(step.row);
+        const runningTools = chain.steps.filter((candidate) => candidate.kind !== "thinking" && candidate.status === "searching");
+        updateThoughtChainHeader(chain);
+        if (!runningTools.length) {
+          announceToolTerminal(chain, step, "done");
+        }
+        return;
+      }
+      if (!step || step.status !== "searching") {
+        return;
+      }
+      if (msg.phase) {
+        step.navPhase = msg.phase;
+        step.row.dataset.navPhase = msg.phase;
+        syncStepMarker(step);
+      }
+      if (detailText) {
+        step.detailEl.textContent = detailText;
+      }
+      if (msg.status === "failed") {
+        applyStepStatus(step, "failed", "视频导航失败", defaultVideoNavLabel(step.navPhase, "failed"));
+      } else if (msg.status === "cancelled") {
+        applyStepStatus(step, "cancelled", "已取消", defaultVideoNavLabel(step.navPhase, "cancelled"));
+      } else {
+        applyStepStatus(step, "done", "已完成", resolveVideoNavDoneTitle(step, msg.label));
+      }
+      const runningTools = chain.steps.filter((candidate) => candidate.kind !== "thinking" && candidate.status === "searching");
+      updateThoughtChainHeader(chain);
+      if (!runningTools.length) {
+        announceToolTerminal(chain, step, msg.status);
+      }
+      return;
+    }
 
     if (msg.status === "searching") {
       settleThoughtChainThinking(chain, { autoCollapse: true });
@@ -1186,6 +1420,15 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           }
         }
         syncMergedSearchStep(step);
+        continue;
+      }
+      if (step.kind === "video_navigation") {
+        applyStepStatus(
+          step,
+          status,
+          status === "failed" ? "视频导航失败" : "已取消",
+          defaultVideoNavLabel(step.navPhase, status)
+        );
         continue;
       }
       const failureText =
@@ -1435,6 +1678,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     collapseOnBodyStart,
     appendThinkingStep,
     applySearchStatus,
+    completeVideoNavigation,
     settleTools,
     takeSearchSources,
     clearThoughtChain,

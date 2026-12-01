@@ -1,4 +1,5 @@
 import type { ProviderHttpResponseLike } from "../../core/provider-http-shared.js";
+import { formatClock } from "../../shared/clock-text.js";
 import { makeAbortedError } from "../../shared/error-helpers.js";
 import type { NormalizedSearchResult } from "../../search/adapters/types.js";
 import {
@@ -10,7 +11,7 @@ import {
 import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
-import type { ChatMessage, ChatToolCall, ChatUsage } from "../types.js";
+import type { ChatMessage, ChatToolCall, ChatUsage, StreamVideoNavigationEvent, VideoNavigationPhase } from "../types.js";
 import type { CompatQuirk } from "../compat-vocab.js";
 
 export { parseToolArgs };
@@ -516,6 +517,279 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
   return body;
 }
 
+interface ActiveMediaNavigationStep {
+  callId: string;
+  phase: VideoNavigationPhase;
+  detail?: string;
+}
+
+const MEDIA_PROCESSING_HINT_RE =
+  /media_?processing|video|transcript|subtitle|subtitles|caption|captions|frame|frames|clip|segment|audio|speech/i;
+const TRANSCRIPT_PHASE_RE = /(?:transcript|subtitle|subtitles|caption|captions|audio|speech|asr)/i;
+const FRAMES_PHASE_RE =
+  /(?:frame|frames|clip|segment|video|fps|visual|image|screenshot|start_time|end_time|starttime|endtime|start_offset|end_offset|timestamp)/i;
+const FRAMES_EXPLICIT_OP_RE = /(?:frame|frames|fps|screenshot|visual)/i;
+const SEARCH_PHASE_RE = /(?:search|query|keyword)/i;
+
+const MEDIA_START_TIME_KEYS = [
+  "start_time",
+  "startTime",
+  "start_offset",
+  "startOffset",
+  "start_sec",
+  "startSeconds",
+  "from",
+  "begin"
+];
+const MEDIA_END_TIME_KEYS = [
+  "end_time",
+  "endTime",
+  "end_offset",
+  "endOffset",
+  "end_sec",
+  "endSeconds",
+  "to",
+  "end"
+];
+const MEDIA_SINGLE_TIME_KEYS = ["timestamp", "time", "offset", "at", "second", "seconds"];
+const MEDIA_ARRAY_TIME_KEYS = ["timestamps", "times"];
+const MEDIA_NESTED_RANGE_KEYS = ["range", "segment", "clip", "window", "time_range", "timeRange"];
+
+function formatVideoNavClock(seconds: number): string {
+  const formatted = formatClock(Math.floor(seconds), { hours: "auto" });
+  const parts = formatted.split(":");
+  if (parts.length === 2 && parts[0] && parts[0].length === 1) {
+    return `0${formatted}`;
+  }
+  return formatted;
+}
+
+function parseMediaTimeSeconds(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const secMatch = /^(\d+(?:\.\d+)?)s?$/i.exec(trimmed);
+  if (secMatch && secMatch[1]) {
+    const parsed = Number.parseFloat(secMatch[1]);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  const clockMatch = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(trimmed);
+  if (clockMatch) {
+    const first = Number.parseInt(clockMatch[1] ?? "0", 10);
+    const second = Number.parseInt(clockMatch[2] ?? "0", 10);
+    const third = clockMatch[3] !== undefined ? Number.parseInt(clockMatch[3], 10) : null;
+    if (third !== null) {
+      return first * 3600 + second * 60 + third;
+    }
+    return first * 60 + second;
+  }
+  return null;
+}
+
+function readFirstMediaTime(obj: Record<string, unknown>, keys: readonly string[]): number | null {
+  for (const key of keys) {
+    if (key in obj) {
+      const parsed = parseMediaTimeSeconds(obj[key]);
+      if (parsed !== null) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+}
+
+function extractVideoNavTimeDetail(args: Record<string, unknown>): string | undefined {
+  const containers: Record<string, unknown>[] = [args];
+  for (const nestedKey of MEDIA_NESTED_RANGE_KEYS) {
+    const candidate = args[nestedKey];
+    if (isPlainObject(candidate)) {
+      containers.push(candidate);
+    }
+  }
+
+  for (const container of containers) {
+    const startSec = readFirstMediaTime(container, MEDIA_START_TIME_KEYS);
+    const endSec = readFirstMediaTime(container, MEDIA_END_TIME_KEYS);
+    if (startSec !== null && endSec !== null) {
+      return `${formatVideoNavClock(startSec)}–${formatVideoNavClock(endSec)}`;
+    }
+    const singleSec = readFirstMediaTime(container, MEDIA_SINGLE_TIME_KEYS);
+    if (singleSec !== null) {
+      return formatVideoNavClock(singleSec);
+    }
+    for (const arrKey of MEDIA_ARRAY_TIME_KEYS) {
+      const rawArr = container[arrKey];
+      if (!Array.isArray(rawArr)) continue;
+      const valid = rawArr
+        .map((item) => parseMediaTimeSeconds(item))
+        .filter((item): item is number => item !== null);
+      if (valid.length === 1 && valid[0] !== undefined) {
+        return formatVideoNavClock(valid[0]);
+      }
+      if (valid.length === 2 && valid[0] !== undefined && valid[1] !== undefined) {
+        return `${formatVideoNavClock(valid[0])}、${formatVideoNavClock(valid[1])}`;
+      }
+      if (valid.length > 2 && valid[0] !== undefined && valid[1] !== undefined) {
+        return `${formatVideoNavClock(valid[0])}、${formatVideoNavClock(valid[1])} 等 ${valid.length} 处`;
+      }
+    }
+    if (startSec !== null) {
+      return formatVideoNavClock(startSec);
+    }
+  }
+  return undefined;
+}
+
+function extractVideoNavQueryDetail(args: Record<string, unknown>): string | undefined {
+  for (const key of ["query", "keyword", "keywords", "text"]) {
+    const raw = args[key];
+    if (typeof raw === "string" && raw.trim()) {
+      const trimmed = raw.trim();
+      return trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed;
+    }
+  }
+  return undefined;
+}
+
+function collectMediaClues(raw: Record<string, unknown>, args: Record<string, unknown>): {
+  opText: string;
+  allClues: string;
+} {
+  const opParts: string[] = [];
+  for (const key of ["name", "type", "toolType", "tool_type", "operation", "action", "toolName", "method"]) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim()) {
+      opParts.push(value.trim());
+    }
+  }
+  const argParts: string[] = [];
+  for (const [key, value] of Object.entries(args)) {
+    argParts.push(key);
+    if (typeof value === "string" && value.trim()) {
+      argParts.push(value.trim());
+    } else if (isPlainObject(value)) {
+      for (const [subKey, subVal] of Object.entries(value)) {
+        argParts.push(subKey);
+        if (typeof subVal === "string" && subVal.trim()) {
+          argParts.push(subVal.trim());
+        }
+      }
+    }
+  }
+  return {
+    opText: opParts.join(" "),
+    allClues: [...opParts, ...argParts].join(" ")
+  };
+}
+
+function isGeminiMediaProcessingTool(
+  raw: Record<string, unknown>,
+  activeCalls?: ReadonlyMap<string, ActiveMediaNavigationStep>
+): boolean {
+  const toolType = String(raw.toolType ?? raw.tool_type ?? "").trim().toUpperCase();
+  if (toolType === "MEDIA_PROCESSING") {
+    return true;
+  }
+  const callId = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (callId && activeCalls?.has(callId)) {
+    return true;
+  }
+  const descriptors = [raw.name, raw.type, raw.toolType, raw.tool_type, raw.operation, raw.action]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(" ");
+  return MEDIA_PROCESSING_HINT_RE.test(descriptors);
+}
+
+function videoNavigationPhaseLabel(phase: VideoNavigationPhase, status: "running" | "done"): string {
+  if (phase === "transcript") {
+    return status === "running" ? "正在检视字幕" : "已检视字幕";
+  }
+  if (phase === "frames") {
+    return status === "running" ? "正在加载画面片段" : "已加载画面片段";
+  }
+  return status === "running" ? "正在浏览视频内容" : "已浏览视频内容";
+}
+
+function resolveVideoNavigationPhase(raw: Record<string, unknown>, args: Record<string, unknown>): VideoNavigationPhase {
+  const { opText, allClues } = collectMediaClues(raw, args);
+  if (TRANSCRIPT_PHASE_RE.test(allClues) && !FRAMES_EXPLICIT_OP_RE.test(opText)) {
+    return "transcript";
+  }
+  if (FRAMES_PHASE_RE.test(allClues)) {
+    return "frames";
+  }
+  if (SEARCH_PHASE_RE.test(allClues)) {
+    return "transcript";
+  }
+  return "general";
+}
+
+function parseGeminiMediaToolCall(
+  raw: Record<string, unknown>,
+  nextSeq: () => number,
+  activeCalls: Map<string, ActiveMediaNavigationStep>
+): StreamVideoNavigationEvent | null {
+  if (!isGeminiMediaProcessingTool(raw, activeCalls)) {
+    return null;
+  }
+  const args = isPlainObject(raw.args) ? raw.args : {};
+  const callId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `media_nav_${nextSeq()}`;
+  const phase = resolveVideoNavigationPhase(raw, args);
+  const timeDetail = extractVideoNavTimeDetail(args);
+  const detail = timeDetail ?? (phase === "transcript" ? extractVideoNavQueryDetail(args) : undefined);
+  activeCalls.set(callId, { callId, phase, ...(detail !== undefined ? { detail } : {}) });
+  return {
+    type: "video-navigation",
+    status: "running",
+    callId,
+    phase,
+    label: videoNavigationPhaseLabel(phase, "running"),
+    ...(detail !== undefined ? { detail } : {})
+  };
+}
+
+function parseGeminiMediaToolResponse(
+  raw: Record<string, unknown>,
+  activeCalls: Map<string, ActiveMediaNavigationStep>
+): StreamVideoNavigationEvent | null {
+  if (!isGeminiMediaProcessingTool(raw, activeCalls)) {
+    return null;
+  }
+  const rawId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : "";
+  let matched: ActiveMediaNavigationStep | undefined;
+  if (rawId) {
+    matched = activeCalls.get(rawId);
+    if (matched) {
+      activeCalls.delete(rawId);
+    }
+  } else if (activeCalls.size > 0) {
+    const entries = [...activeCalls.values()];
+    matched = entries[entries.length - 1];
+    if (matched) {
+      activeCalls.delete(matched.callId);
+    }
+  }
+  const responseObj = isPlainObject(raw.response) ? raw.response : {};
+  const phase = matched?.phase ?? resolveVideoNavigationPhase(raw, responseObj);
+  const detail = matched?.detail ?? extractVideoNavTimeDetail(responseObj);
+  const callId = matched?.callId ?? (rawId || undefined);
+  return {
+    type: "video-navigation",
+    status: "done",
+    ...(callId !== undefined ? { callId } : {}),
+    phase,
+    label: videoNavigationPhaseLabel(phase, "done"),
+    ...(detail !== undefined ? { detail } : {})
+  };
+}
+
 export async function drainGeminiSseStream(response: ProviderHttpResponseLike, ctx: DrainContext): Promise<DrainResult> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -530,6 +804,8 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
   const toolCalls: ChatToolCall[] = [];
   const groundingQueries: string[] = [];
   const groundingSources: NormalizedSearchResult[] = [];
+  const activeMediaNavCalls = new Map<string, ActiveMediaNavigationStep>();
+  let mediaNavSeq = 0;
 
   const processLine = (rawLine: string) => {
     const line = rawLine.trim();
@@ -571,9 +847,36 @@ export async function drainGeminiSseStream(response: ProviderHttpResponseLike, c
             if (typeof part.thoughtSignature === "string") {
               thoughtSignature = part.thoughtSignature;
             }
+            const serverToolCall = isPlainObject(part.toolCall)
+              ? part.toolCall
+              : isPlainObject(part.tool_call)
+                ? part.tool_call
+                : null;
+            const serverToolResponse = isPlainObject(part.toolResponse)
+              ? part.toolResponse
+              : isPlainObject(part.tool_response)
+                ? part.tool_response
+                : null;
             if (part.thought === true) {
               if (typeof part.text === "string" && part.text) {
                 ctx.onEvent?.({ type: "reasoning", data: part.text });
+              }
+            } else if (serverToolCall) {
+              const navEvent = parseGeminiMediaToolCall(
+                serverToolCall,
+                () => {
+                  mediaNavSeq += 1;
+                  return mediaNavSeq;
+                },
+                activeMediaNavCalls
+              );
+              if (navEvent) {
+                ctx.onEvent?.(navEvent);
+              }
+            } else if (serverToolResponse) {
+              const navEvent = parseGeminiMediaToolResponse(serverToolResponse, activeMediaNavCalls);
+              if (navEvent) {
+                ctx.onEvent?.(navEvent);
               }
             } else if (isPlainObject(part.functionCall)) {
               const fc = part.functionCall;
@@ -676,6 +979,14 @@ export function parseGeminiResponse(json: unknown): DrainResult {
           thoughtSignature = part.thoughtSignature;
         }
         if (part.thought === true) {
+          continue;
+        }
+        if (
+          isPlainObject(part.toolCall) ||
+          isPlainObject(part.tool_call) ||
+          isPlainObject(part.toolResponse) ||
+          isPlainObject(part.tool_response)
+        ) {
           continue;
         }
         if (isPlainObject(part.functionCall)) {
