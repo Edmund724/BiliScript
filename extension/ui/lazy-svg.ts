@@ -1,3 +1,4 @@
+import { onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { SVG_BLOCK_ATTR, SVG_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 import { hydrateSvgPlaceholders } from "./svg-render.js";
@@ -36,5 +37,12 @@ export function hydrateSvg(
   if (pendingBlocks.length === 0) {
     return;
   }
+  onActiveHostChange(handleSvgHostChange);
   viewportHydrator.schedule(pendingBlocks);
 }
+
+const handleSvgHostChange = ({ doc }: { doc: Document }): void => {
+  hydrateSvg(doc);
+};
+
+onActiveHostChange(handleSvgHostChange);

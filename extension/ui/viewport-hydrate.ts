@@ -1,3 +1,4 @@
+import { registerDetachedDocumentCleanup } from "../reader/detached-window.js";
 import { onActiveHostChange } from "../shared/active-host.js";
 import { resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
 
@@ -50,11 +51,20 @@ export function createViewportHydrator(
     observerDoc = null;
   }
 
-  onActiveHostChange(() => {
+  const handleHostChange = (): void => {
     reset();
+  };
+
+  onActiveHostChange(handleHostChange);
+
+  registerDetachedDocumentCleanup((targetDoc) => {
+    if (observerDoc === targetDoc) {
+      reset();
+    }
   });
 
   function observe(block: Element): void {
+    onActiveHostChange(handleHostChange);
     const doc = resolveNodeDocument(block);
     if (visibilityObserver && observerDoc !== doc) {
       reset();
