@@ -57,6 +57,14 @@ export const INTERACTIVE_WIDGET_GUIDANCE_PROMPT = [
   "- 适配 360–420px 窄栏：控件采用单行紧凑布局，内容自然撑开（目标总高 120–420px），严禁 `100vh`/`height: 100%` 或内部纵向滚动条；全部配色使用预置语义变量（`--background`、`--card`、`--card-border`、`--border`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`、`--success`、`--warning`、`--error`、`--chart-1`–`--chart-6`）。"
 ].join("\n");
 
+export const NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT = [
+  "# 视频原生声明式微件规范",
+  "- 当用户请求提炼精华看点/连播单、生成视频自测题或制作 Anki 抽认卡时，优先使用以下三类纯 JSON 代码块（前端自动渲染为原生交互卡片，无需手写 HTML/JS）：",
+  '- `biliscript-clips`（看点连播单）：`{"title":"精华看点","highlight":"1 分钟速看推荐","clips":[{"title":"标题","from":65,"to":140,"summary":"看点说明"}]}`（`from`/`to` 为秒数或 `MM:SS`，须满足 `to > from`）。',
+  '- `biliscript-quiz`（时间戳自测卡）：`{"title":"知识自测","questions":[{"type":"single","question":"题干","options":["A","B","C"],"answer":[0],"explanation":"解析","timestamp":125}]}`（`type` 可为 `single`/`multi`，`answer` 为 0 基索引数组）。',
+  '- `biliscript-cards`（Anki 抽认卡）：`{"title":"知识抽认卡","deck":"卡组名","cards":[{"front":"正面问题","back":"背面答案","timestamp":180,"tags":["关键词"]}]}`。'
+].join("\n");
+
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -359,6 +367,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
   sections.push(resolveAiSystemPrompt(systemPrompt, site));
   sections.push(STATIC_SVG_GUIDANCE_PROMPT);
   sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+  sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
 
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true

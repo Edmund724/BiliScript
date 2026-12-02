@@ -434,17 +434,23 @@ export function buildBuiltinSlashSkillTemplate(
       ].join("\n");
     case "quiz":
       return [
-        `请严格围绕当前${platformVideo}的核心知识点与论证逻辑，设计一份结构化自测问答（4–6 题）：`,
+        `请严格围绕当前${platformVideo}的核心知识点与论证逻辑，设计一份可交互自测问答（4–6 题）：`,
         "1. 题目覆盖核心概念理解、关键因果推理与实际应用场景，避免无意义的死记硬背。",
-        "2. 每题标注对应视频时间戳 `MM:SS`，并包含清晰题干（可混合单选与简答）。",
-        "3. 将参考答案与解析统一放在题目之后的「参考答案与解析」分节中，逐题说明依据与易错点。"
+        "2. 使用单个 `biliscript-quiz` JSON 代码块输出（支持单选 `single` 与多选 `multi`，`answer` 为 0 基正确选项索引数组，`timestamp` 为对应视频出处秒数或 `MM:SS`）：",
+        "```biliscript-quiz",
+        '{"title":"知识自测","questions":[{"type":"single","question":"题干","options":["选项A","选项B","选项C","选项D"],"answer":[0],"explanation":"解析与易错点","timestamp":125}]}',
+        "```",
+        "3. 确保 JSON 严格合法、题干与解析紧扣原片内容并给出准确出处时间点。"
       ].join("\n");
     case "clips":
       return [
-        `请提炼当前${platformVideo}中最值得回看的精华看点片段清单：`,
-        "1. 筛选高信息密度、关键演示、核心结论或转折点片段（按内容长度输出 3–8 段），过滤广告与寒暄。",
-        "2. 每段明确给出起止时间段 `MM:SS–MM:SS`、简明看点标题，以及 1–2 句「看点价值说明」。",
-        "3. 在开头用一句话标出「如果只有 1 分钟，最推荐直接看哪一段」。"
+        `请提炼当前${platformVideo}中最值得回看的精华看点连播单（3–8 段）：`,
+        "1. 筛选高信息密度、关键演示、核心结论或转折点片段，过滤广告与寒暄。",
+        "2. 使用单个 `biliscript-clips` JSON 代码块输出（`highlight` 为「如果只有 1 分钟，最推荐直接看哪一段」，每段 `from` / `to` 为视频秒数或 `MM:SS` 且 `to > from`）：",
+        "```biliscript-clips",
+        '{"title":"精华看点","highlight":"如果只有 1 分钟，优先看第 2 段……","clips":[{"title":"看点标题","from":65,"to":140,"summary":"1–2 句看点价值说明"}]}',
+        "```",
+        "3. 确保时间区间紧扣视频真实时间轴且 JSON 严格合法。"
       ].join("\n");
     default: {
       const _exhaustive: never = command;

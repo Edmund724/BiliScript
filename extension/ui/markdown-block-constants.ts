@@ -15,3 +15,9 @@ export const WIDGET_BLOCK_ATTR = "data-biliscript-widget";
 export const WIDGET_BLOCK_SELECTOR = `[${WIDGET_BLOCK_ATTR}]`;
 export const WIDGET_SOURCE_CLASS = "biliscript-md-widget-src";
 export const WIDGET_SOURCE_SELECTOR = `.${WIDGET_SOURCE_CLASS}`;
+
+export const NATIVE_WIDGET_BLOCK_ATTR = "data-biliscript-native-widget";
+export const NATIVE_WIDGET_KIND_ATTR = "data-biliscript-native-kind";
+export const NATIVE_WIDGET_BLOCK_SELECTOR = `[${NATIVE_WIDGET_BLOCK_ATTR}]`;
+export const NATIVE_WIDGET_SOURCE_CLASS = "biliscript-md-native-src";
+export const NATIVE_WIDGET_SOURCE_SELECTOR = `.${NATIVE_WIDGET_SOURCE_CLASS}`;

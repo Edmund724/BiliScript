@@ -1,0 +1,646 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildMessages, NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT } from "../../extension/ai/context.js";
+import { speechTextFromElement } from "../../extension/chat/chat-speech.js";
+import { appendChatHistory, resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
+import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
+import { createConversationReplay } from "../../extension/chat/replay.js";
+import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
+import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
+import {
+  createVideoPlayerController,
+  registerActiveVideoPlayerController
+} from "../../extension/reader/video-player-controller.js";
+import {
+  createMarkdownStreamSession,
+  hydrateMarkdownContent,
+  NATIVE_WIDGET_BLOCK_ATTR,
+  NATIVE_WIDGET_KIND_ATTR,
+  renderMarkdown
+} from "../../extension/ui/markdown.js";
+import { resetNativeWidgetsForTests } from "../../extension/ui/native-widget-render.js";
+import {
+  buildAnkiTsvFilename,
+  formatAnkiTsv,
+  parseNativeWidgetBlock
+} from "../../extension/ui/native-widget-schema.js";
+import { createDetachedRealm, type DetachedRealm } from "../helpers/detached-realm.js";
+import { resetModuleState } from "../setup.js";
+
+class IOStub {
+  static instances: IOStub[] = [];
+  readonly targets = new Set<Element>();
+  disconnected = false;
+  constructor(private readonly cb: IntersectionObserverCallback) {
+    IOStub.instances.push(this);
+  }
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+  disconnect(): void {
+    this.disconnected = true;
+    this.targets.clear();
+  }
+  trigger(target: Element, isIntersecting: boolean): void {
+    this.cb([{ target, isIntersecting } as IntersectionObserverEntry], this as never);
+  }
+}
+
+function setRect(block: Element, top: number): void {
+  block.getBoundingClientRect = () =>
+    ({
+      top,
+      bottom: top + 140,
+      left: 0,
+      right: 360,
+      width: 360,
+      height: 140,
+      x: 0,
+      y: top,
+      toJSON: () => ({})
+    }) as DOMRect;
+}
+
+interface FakeVideoHarness {
+  video: HTMLVideoElement;
+  playSpy: ReturnType<typeof vi.fn>;
+  pauseSpy: ReturnType<typeof vi.fn>;
+  advanceTime: (seconds: number) => void;
+}
+
+function createFakeVideo(duration = 600): FakeVideoHarness {
+  const video = document.createElement("video");
+  let currentTime = 0;
+  let paused = true;
+  Object.defineProperty(video, "readyState", { value: 4, configurable: true });
+  Object.defineProperty(video, "duration", { value: duration, configurable: true });
+  Object.defineProperty(video, "paused", { get: () => paused, configurable: true });
+  Object.defineProperty(video, "seeking", { value: false, configurable: true });
+  Object.defineProperty(video, "currentTime", {
+    get: () => currentTime,
+    set: (val: number) => {
+      currentTime = val;
+    },
+    configurable: true
+  });
+  const playSpy = vi.fn(() => {
+    paused = false;
+    video.dispatchEvent(new Event("play"));
+    return Promise.resolve();
+  });
+  const pauseSpy = vi.fn(() => {
+    paused = true;
+    video.dispatchEvent(new Event("pause"));
+  });
+  video.play = playSpy as unknown as HTMLVideoElement["play"];
+  video.pause = pauseSpy;
+  document.body.appendChild(video);
+
+  return {
+    video,
+    playSpy,
+    pauseSpy,
+    advanceTime(seconds: number) {
+      currentTime = seconds;
+      video.dispatchEvent(new Event("timeupdate"));
+    }
+  };
+}
+
+let realm: DetachedRealm | null = null;
+let unregisterPlayer: (() => void) | null = null;
+
+beforeEach(() => {
+  resetModuleState();
+  resetChatSessionStateForTests();
+  resetNativeWidgetsForTests();
+  document.body.innerHTML = "";
+  IOStub.instances.length = 0;
+  vi.stubGlobal("IntersectionObserver", IOStub);
+});
+
+afterEach(() => {
+  unregisterPlayer?.();
+  unregisterPlayer = null;
+  resetNativeWidgetsForTests();
+  realm?.close();
+  realm = null;
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+describe("三类原生微件流式骨架态与视口懒水合", () => {
+  it("未闭合 biliscript-clips / quiz / cards 围栏渲染紧凑骨架态且不泄漏裸 JSON", () => {
+    const stableEl = document.createElement("div");
+    const tailEl = document.createElement("div");
+    document.body.append(stableEl, tailEl);
+    const session = createMarkdownStreamSession(stableEl, tailEl);
+
+    session.flush('看点整理中：\n\n```biliscript-clips\n{"title":"精华","clips":[{"title":"开篇"');
+    const clipsSkeleton = tailEl.querySelector(".biliscript-md-native-clips");
+    expect(clipsSkeleton?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("streaming");
+    expect(clipsSkeleton?.getAttribute(NATIVE_WIDGET_KIND_ATTR)).toBe("clips");
+    expect(clipsSkeleton?.getAttribute("data-streaming-open")).toBe("true");
+    expect(clipsSkeleton?.querySelector(".biliscript-md-graphic-skeleton")).not.toBeNull();
+    expect(tailEl.textContent).not.toContain('"clips"');
+
+    const quizHtml = renderMarkdown('```biliscript-quiz\n{"questions":[{"question":"测试"', { streaming: true });
+    expect(quizHtml).toContain('data-biliscript-native-widget="streaming"');
+    expect(quizHtml).toContain('data-biliscript-native-kind="quiz"');
+    expect(quizHtml).not.toContain('"question"');
+
+    const cardsHtml = renderMarkdown('```biliscript-cards\n{"cards":[{"front":"概念"', { streaming: true });
+    expect(cardsHtml).toContain('data-biliscript-native-widget="streaming"');
+    expect(cardsHtml).toContain('data-biliscript-native-kind="cards"');
+    expect(cardsHtml).not.toContain('"front"');
+  });
+
+  it("闭合围栏在屏外保持 pending，滚入视口后按需水合且不套普通代码块外壳", () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-cards",
+      '{"title":"核心卡片","cards":[{"front":"什么是 KV Cache？","back":"缓存历史注意力键值矩阵以加速自回归解码。","timestamp":92}]}',
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+
+    const block = root.querySelector(".biliscript-md-native")!;
+    setRect(block, window.innerHeight + 500);
+    hydrateMarkdownContent(root);
+
+    expect(block.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("pending");
+    expect(block.querySelector(".biliscript-nw-stage")).toBeNull();
+    expect(root.querySelector(".biliscript-md-code")).toBeNull();
+    expect(IOStub.instances).toHaveLength(1);
+
+    IOStub.instances[0]?.trigger(block, false);
+    expect(block.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("pending");
+
+    IOStub.instances[0]?.trigger(block, true);
+    expect(block.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(block.querySelector(".biliscript-nw-card-body")?.textContent).toBe("什么是 KV Cache？");
+    expect(block.querySelector("iframe")).toBeNull();
+    expect(block.querySelector("script")).toBeNull();
+  });
+});
+
+describe("JSON 容错修复与严重残损安全降级", () => {
+  it("尾随逗号、中文引号、未闭合截断与 MM:SS 时间戳均可自动修复并通过 schema 水合", () => {
+    const repairedClips = parseNativeWidgetBlock(
+      "clips",
+      '[{"title": “核心原理”, "from": "01:05", "to": "02:20", "summary": "讲清核心机制",}, {"title": "半截'
+    );
+    expect(repairedClips.ok).toBe(true);
+    expect(repairedClips.ok ? repairedClips.repaired : false).toBe(true);
+    expect(repairedClips.ok && repairedClips.kind === "clips" ? repairedClips.data.clips : []).toEqual([
+      { id: "clip-1", title: "核心原理", summary: "讲清核心机制", from: 65, to: 140 }
+    ]);
+
+    const repairedQuiz = parseNativeWidgetBlock(
+      "quiz",
+      '{"questions":[{"question":"以下哪项正确？","options":["甲","乙","丙",],"answer":"B","explanation":"见原片","timestamp":"03:10",}]}'
+    );
+    expect(repairedQuiz.ok).toBe(true);
+    expect(repairedQuiz.ok && repairedQuiz.kind === "quiz" ? repairedQuiz.data.questions[0] : null).toMatchObject({
+      type: "single",
+      answer: [1],
+      timestamp: 190
+    });
+  });
+
+  it("严重畸形或缺失必填字段的 JSON 安全降级为可读列表且防 XSS、不阻断后续微件", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      '{"bad": "<img src=x onerror=alert(1)>", "note": "仅残片文本"}',
+      "```",
+      "",
+      "```biliscript-quiz",
+      "not even close to json {{{",
+      "```",
+      "",
+      "```biliscript-cards",
+      '{"cards":[{"front":"正常卡正面","back":"正常卡背面"}]}',
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const blocks = Array.from(root.querySelectorAll(".biliscript-md-native"));
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("fallback");
+    expect(blocks[0]?.querySelectorAll(".biliscript-nw-fallback-list li").length).toBeGreaterThan(0);
+    expect(blocks[0]?.querySelector("img")).toBeNull();
+    expect(blocks[0]?.textContent).toContain("<img src=x onerror=alert(1)>");
+
+    expect(blocks[1]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("fallback");
+    expect(blocks[1]?.querySelector(".biliscript-nw-fallback-note")?.textContent).toContain("降级为可读列表");
+
+    expect(blocks[2]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(blocks[2]?.querySelector(".biliscript-nw-card-body")?.textContent).toBe("正常卡正面");
+  });
+});
+
+describe("biliscript-clips 看点连播单与播放器区间控制联动", () => {
+  it("支持跨非连续区间按序自动连播、暂停/继续、退出连播、单段跳播与单段循环", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const harness = createFakeVideo(500);
+    const controller = createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1xx:100"
+    });
+    unregisterPlayer = registerActiveVideoPlayerController(controller);
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      JSON.stringify({
+        title: "架构精讲看点",
+        highlight: "1 分钟先看第 2 段性能对比",
+        clips: [
+          { title: "问题定义", from: 15, to: 40, summary: "明确瓶颈来源" },
+          { title: "性能对比", from: 120, to: 165, summary: "实测吞吐提升 3 倍" }
+        ]
+      }),
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const playAllBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-clips-play-all")!;
+    const pauseBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-clips-pause")!;
+    const exitBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-clips-exit")!;
+    const progressEl = root.querySelector<HTMLElement>(".biliscript-nw-clips-progress")!;
+    const items = Array.from(root.querySelectorAll<HTMLLIElement>(".biliscript-nw-clip-item"));
+
+    playAllBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(15));
+    expect(playAllBtn.hidden).toBe(true);
+    expect(pauseBtn.hidden).toBe(false);
+    expect(exitBtn.hidden).toBe(false);
+    expect(progressEl.textContent).toContain("连播中 1/2");
+    expect(items[0]?.getAttribute("aria-current")).toBe("true");
+
+    harness.advanceTime(40);
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(120));
+    expect(progressEl.textContent).toContain("连播中 2/2");
+    expect(items[1]?.getAttribute("aria-current")).toBe("true");
+    expect(items[0]?.getAttribute("aria-current")).toBeNull();
+
+    pauseBtn.click();
+    await vi.waitFor(() => expect(harness.pauseSpy).toHaveBeenCalled());
+    expect(pauseBtn.textContent).toBe("继续");
+    expect(progressEl.textContent).toContain("已暂停 2/2");
+
+    exitBtn.click();
+    expect(controller.getRangeState().mode).toBe("idle");
+    expect(playAllBtn.hidden).toBe(false);
+    expect(progressEl.hidden).toBe(true);
+
+    const secondLoopBtn = items[1]!.querySelector<HTMLButtonElement>(".biliscript-nw-clip-loop")!;
+    secondLoopBtn.click();
+    await vi.waitFor(() => expect(controller.getRangeState().mode).toBe("ab-loop"));
+    expect(secondLoopBtn.getAttribute("aria-pressed")).toBe("true");
+    secondLoopBtn.click();
+    expect(controller.getRangeState().mode).toBe("idle");
+
+    const firstPlayBtn = items[0]!.querySelector<HTMLButtonElement>(".biliscript-nw-clip-play")!;
+    firstPlayBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(15));
+  });
+});
+
+describe("biliscript-quiz 时间戳自测卡作答判分与错题回看跳播", () => {
+  it("支持单选即判、多选提交判分、重做以及一键跳播原片出处时间点", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const harness = createFakeVideo(400);
+    const controller = createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "youtube",
+      getVideoKey: () => "yt~abc:yt"
+    });
+    unregisterPlayer = registerActiveVideoPlayerController(controller);
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-quiz",
+      JSON.stringify({
+        title: "并发自测",
+        questions: [
+          {
+            type: "single",
+            question: "哪种锁允许多个读者并发进入？",
+            options: ["互斥锁", "读写锁", "自旋锁"],
+            answer: [1],
+            explanation: "读写锁允许共享读、独占写。",
+            timestamp: 125
+          },
+          {
+            type: "multi",
+            question: "哪些属于无锁编程要素？",
+            options: ["CAS 原子指令", "内存屏障", "全局大锁"],
+            answer: [0, 1],
+            explanation: "CAS 与内存屏障共同保证原子性与可见性。",
+            timestamp: 245
+          }
+        ]
+      }),
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const scoreEl = root.querySelector<HTMLElement>(".biliscript-nw-quiz-score")!;
+    const qItems = Array.from(root.querySelectorAll<HTMLElement>(".biliscript-nw-quiz-item"));
+    expect(scoreEl.textContent).toBe("2 题");
+
+    const q1Opts = Array.from(qItems[0]!.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-opt"));
+    q1Opts[0]!.click();
+    expect(q1Opts[0]?.classList.contains("is-wrong")).toBe(true);
+    expect(q1Opts[1]?.classList.contains("is-missed")).toBe(true);
+    expect(qItems[0]?.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答有误");
+    expect(scoreEl.textContent).toBe("已答 1/2 · 对 0");
+
+    const q1JumpBtn = qItems[0]!.querySelector<HTMLButtonElement>(".biliscript-nw-ts-btn")!;
+    expect(q1JumpBtn.textContent).toContain("02:05");
+    q1JumpBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(125));
+
+    const q2Opts = Array.from(qItems[1]!.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-opt"));
+    const q2Submit = qItems[1]!.querySelector<HTMLButtonElement>(".biliscript-nw-quiz-submit")!;
+    expect(q2Submit.disabled).toBe(true);
+    q2Opts[0]!.click();
+    q2Opts[1]!.click();
+    expect(q2Submit.disabled).toBe(false);
+    q2Submit.click();
+    expect(qItems[1]?.querySelector(".biliscript-nw-quiz-status")?.textContent).toBe("回答正确");
+    expect(scoreEl.textContent).toBe("得分 1/2");
+
+    const resetBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-quiz-reset")!;
+    resetBtn.click();
+    expect(scoreEl.textContent).toBe("2 题");
+    expect(q1Opts[0]?.disabled).toBe(false);
+    expect(qItems[0]?.querySelector<HTMLElement>(".biliscript-nw-quiz-feedback")?.hidden).toBe(true);
+  });
+});
+
+describe("biliscript-cards 抽认卡无障碍翻面与 Anki .tsv 导出", () => {
+  it("支持点击与键盘翻面/切卡、时间戳跳播不误翻面，以及标准 Anki .tsv 格式导出", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const harness = createFakeVideo(300);
+    const controller = createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1cards:1"
+    });
+    unregisterPlayer = registerActiveVideoPlayerController(controller);
+
+    const parsed = parseNativeWidgetBlock(
+      "cards",
+      JSON.stringify({
+        title: "编译原理速记",
+        deck: "编译器基础",
+        cards: [
+          { front: "SSA 形式\t核心特性", back: "每个变量仅赋值一次\n<phi> 合并分支", timestamp: 75, tags: ["IR", "优化 技巧"] },
+          { front: "寄存器分配常用算法", back: "图着色与线性扫描", timestamp: 190, tags: ["后端"] }
+        ]
+      })
+    );
+    expect(parsed.ok && parsed.kind === "cards").toBe(true);
+    const cardsData = parsed.ok && parsed.kind === "cards" ? parsed.data : { cards: [] };
+    const tsv = formatAnkiTsv(cardsData);
+    const tsvLines = tsv.trimEnd().split("\n");
+    expect(tsvLines[0]).toBe("#separator:tab");
+    expect(tsvLines[1]).toBe("#html:true");
+    expect(tsvLines[2]).toBe("#tags column:3");
+    expect(tsvLines[3]?.split("\t")).toHaveLength(3);
+    expect(tsvLines[3]).toContain("SSA 形式 核心特性\t每个变量仅赋值一次<br>&lt;phi&gt; 合并分支<br><small>[01:15]</small>\tBiliScript 编译器基础 IR 优化 技巧");
+    expect(buildAnkiTsvFilename(cardsData)).toBe("编译器基础-anki.tsv");
+
+    const createdUrls: Array<Blob | MediaSource> = [];
+    const createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      createdUrls.push(blob);
+      return "blob:anki-test";
+    });
+    const revokeObjectURL = vi.fn();
+    vi.spyOn(URL, "createObjectURL").mockImplementation(createObjectURL);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(revokeObjectURL);
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-cards",
+      JSON.stringify({
+        title: "编译原理速记",
+        cards: [
+          { front: "SSA 形式核心特性", back: "每个变量仅赋值一次", timestamp: 75, tags: ["IR"] },
+          { front: "寄存器分配算法", back: "图着色与线性扫描", timestamp: 190, tags: ["后端"] }
+        ]
+      }),
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const surface = root.querySelector<HTMLElement>(".biliscript-nw-card-surface")!;
+    const bodyEl = root.querySelector<HTMLElement>(".biliscript-nw-card-body")!;
+    const counterEl = root.querySelector<HTMLElement>(".biliscript-nw-cards-counter")!;
+    const tsBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-card-ts")!;
+
+    expect(counterEl.textContent).toBe("1 / 2");
+    expect(bodyEl.textContent).toBe("SSA 形式核心特性");
+    expect(surface.getAttribute("aria-pressed")).toBe("false");
+
+    tsBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(75));
+    expect(surface.getAttribute("aria-pressed")).toBe("false");
+
+    surface.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(surface.getAttribute("aria-pressed")).toBe("true");
+    expect(bodyEl.textContent).toBe("每个变量仅赋值一次");
+
+    surface.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(counterEl.textContent).toBe("2 / 2");
+    expect(surface.getAttribute("aria-pressed")).toBe("false");
+    expect(bodyEl.textContent).toBe("寄存器分配算法");
+
+    const exportBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-anki-export")!;
+    exportBtn.click();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:anki-test");
+    expect((createdUrls[0] as Blob | undefined)?.type).toContain("text/tab-separated-values");
+    expect(exportBtn.textContent).toContain("已导出");
+  });
+});
+
+describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤与独立窗口零泄漏", () => {
+  it("历史会话回放无状态重绘原生微件，且朗读文本剥离隐藏 JSON 源码与操作按钮", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const messagesEl = document.createElement("div");
+    document.body.appendChild(messagesEl);
+
+    const renderer = createChatStreamRenderer({
+      messages: messagesEl,
+      getTimestampNavDeps: () => ({})
+    });
+    appendChatHistory(
+      { role: "user", content: "/clips" },
+      {
+        role: "assistant",
+        content: [
+          "为你整理了精华看点：",
+          "",
+          "```biliscript-clips",
+          '{"title":"精华看点","clips":[{"title":"核心结论","from":30,"to":80,"summary":"三句话总结全片"}]}',
+          "```"
+        ].join("\n")
+      }
+    );
+
+    const replay = createConversationReplay({
+      renderer,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const nativeBlock = messagesEl.querySelector(".biliscript-md-native-clips");
+    expect(nativeBlock?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(nativeBlock?.querySelector(".biliscript-nw-clip-title")?.textContent).toBe("核心结论");
+
+    const spoken = speechTextFromElement(messagesEl);
+    expect(spoken).toContain("为你整理了精华看点");
+    expect(spoken).toContain("核心结论");
+    expect(spoken).not.toContain('"from"');
+    expect(spoken).not.toContain("连播全部");
+    expect(spoken).not.toContain("代码块，已跳过");
+  });
+
+  it("/clips 与 /quiz 技能模板引导输出原生微件，且 buildMessages 系统提示词多轮字节稳定不污染 YouTube", () => {
+    const clipsSkill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "clips")!;
+    const quizSkill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "quiz")!;
+
+    const expandedClips = expandSlashSkillTurn(clipsSkill, "", { site: "youtube" });
+    expect(expandedClips.outgoingPrompt).toContain("biliscript-clips");
+    expect(expandedClips.outgoingPrompt).not.toContain("B 站");
+
+    const expandedQuiz = expandSlashSkillTurn(quizSkill, "只出多选题", { site: "bilibili" });
+    expect(expandedQuiz.outgoingPrompt).toContain("biliscript-quiz");
+    expect(expandedQuiz.outgoingPrompt).toContain("只出多选题");
+
+    const turn1 = buildMessages({
+      context: { site: "youtube", title: "Distributed Consensus", author: "Systems Lab" },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      userPrompt: "出几张 Anki 抽认卡"
+    });
+    const turn2 = buildMessages({
+      context: { site: "youtube", title: "Distributed Consensus", author: "Systems Lab" },
+      systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+      history: [
+        { role: "user", content: "出几张 Anki 抽认卡" },
+        { role: "assistant", content: "好的" }
+      ],
+      userPrompt: "再补充两张"
+    });
+
+    const sys1 = String(turn1[0]?.content ?? "");
+    const sys2 = String(turn2[0]?.content ?? "");
+    expect(sys1).toContain(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
+    expect(sys1).toContain("biliscript-clips");
+    expect(sys1).toContain("biliscript-quiz");
+    expect(sys1).toContain("biliscript-cards");
+    expect(sys1).not.toContain("B 站");
+    expect(sys1).not.toContain("UP 主");
+    expect(sys2).toBe(sys1);
+  });
+
+  it("独立窗口跨 Realm 下创建 DOM、触发跨文档 Anki 导出与主窗视频跳播，卸载后零监听泄漏", async () => {
+    realm = createDetachedRealm({ innerHeight: 500 });
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const lazyNative = await import("../../extension/ui/lazy-native-widget.js");
+    const vpc = await import("../../extension/reader/video-player-controller.js");
+
+    const harness = createFakeVideo(400);
+    const controller = vpc.createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1detach:1"
+    });
+    const unsubscribeSpies: Array<ReturnType<typeof vi.fn>> = [];
+    const origSubscribe = controller.subscribeRangeState.bind(controller);
+    controller.subscribeRangeState = (listener) => {
+      const unsub = origSubscribe(listener);
+      const wrapped = vi.fn(() => unsub());
+      unsubscribeSpies.push(wrapped);
+      return wrapped;
+    };
+    unregisterPlayer = vpc.registerActiveVideoPlayerController(controller);
+
+    const disconnectSpy = vi.fn();
+    const observeSpy = vi.fn();
+    class DetachedIO {
+      observe = observeSpy;
+      unobserve = vi.fn();
+      disconnect = disconnectSpy;
+    }
+    const detachedCreateObjectURL = vi.fn(() => "blob:detached-anki");
+    const detachedRevokeObjectURL = vi.fn();
+    (realm.win as unknown as { IntersectionObserver: unknown; URL: unknown }).IntersectionObserver = DetachedIO;
+    (realm.win as unknown as { URL: unknown }).URL = {
+      createObjectURL: detachedCreateObjectURL,
+      revokeObjectURL: detachedRevokeObjectURL
+    };
+
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+    const container = realm.doc.createElement("div");
+    container.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      '{"title":"独立窗看点","clips":[{"title":"片段一","from":20,"to":50}]}',
+      "```",
+      "",
+      "```biliscript-cards",
+      '{"title":"独立窗卡片","cards":[{"front":"问题一","back":"答案一","timestamp":35}]}',
+      "```",
+      "",
+      "```biliscript-quiz",
+      '{"title":"屏外自测","questions":[{"question":"Q1","options":["A","B"],"answer":[0]}]}',
+      "```"
+    ].join("\n"));
+    realm.doc.body.appendChild(container);
+
+    const blocks = Array.from(container.querySelectorAll(".biliscript-md-native"));
+    setRect(blocks[0]!, 20);
+    setRect(blocks[1]!, 80);
+    setRect(blocks[2]!, 900);
+
+    lazyNative.hydrateNativeWidgets(container);
+
+    expect(blocks[0]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(blocks[0]?.querySelector(".biliscript-nw-stage")?.ownerDocument).toBe(realm.doc);
+    expect(blocks[1]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(blocks[1]?.querySelector(".biliscript-nw-stage")?.ownerDocument).toBe(realm.doc);
+    expect(blocks[2]?.getAttribute(NATIVE_WIDGET_BLOCK_ATTR)).toBe("pending");
+    expect(observeSpy).toHaveBeenCalledWith(blocks[2]);
+
+    const detachedPlayAll = blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-nw-clips-play-all")!;
+    detachedPlayAll.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(20));
+
+    const detachedExport = blocks[1]!.querySelector<HTMLButtonElement>(".biliscript-nw-anki-export")!;
+    detachedExport.click();
+    expect(detachedCreateObjectURL).toHaveBeenCalledTimes(1);
+    expect(detachedRevokeObjectURL).toHaveBeenCalledWith("blob:detached-anki");
+
+    container.remove();
+    activeHost.resetActiveReaderHost();
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(unsubscribeSpies.length).toBe(1);
+    expect(unsubscribeSpies[0]).toHaveBeenCalledTimes(1);
+  });
+});
