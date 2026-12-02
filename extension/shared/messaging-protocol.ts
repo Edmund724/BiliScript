@@ -37,6 +37,7 @@ import type {
   AgentBridgePairErrorReason,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
+import type { AgentBridgeHostCommand } from "../agent-bridge/host-protocol.js";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
 import type {
   VideoFrameDetail,
@@ -155,6 +156,23 @@ export type AgentBridgeTestResponse =
 export type AgentBridgePairMessage = { type: "agent-bridge-pair"; code?: string; url?: unknown };
 export type AgentBridgePairResponse =
   | { ok: true; connected: boolean; reason?: AgentBridgePairErrorReason; attemptsLeft?: number; error?: string }
+  | { ok: false; error?: string };
+export type AgentBridgeHostRequestMessage = {
+  type: "agent-bridge-host-request";
+  command: AgentBridgeHostCommand;
+  options?: unknown;
+  timeoutMs?: number;
+  requestId?: string;
+};
+export type AgentBridgeHostRequestResponse =
+  | { ok: true; result: unknown }
+  | { ok: false; error?: string; code?: string; aborted?: boolean };
+export type AgentBridgeHostCancelMessage = {
+  type: "agent-bridge-host-cancel";
+  requestId: string;
+};
+export type AgentBridgeHostCancelResponse =
+  | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
 export type RequestProviderOriginsMessage = {
   type: "request-provider-origins";
@@ -855,6 +873,8 @@ export type BackgroundMessage =
   | AgentBridgeConnectMessage
   | AgentBridgeTestMessage
   | AgentBridgePairMessage
+  | AgentBridgeHostRequestMessage
+  | AgentBridgeHostCancelMessage
   | RequestProviderOriginsMessage
   | CheckProviderOriginMessage
   | RevokeProviderOriginMessage
@@ -1169,6 +1189,23 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "agent-bridge-pair": registerBackgroundMessage<AgentBridgePairMessage, AgentBridgePairResponse>({
     reply: "async",
     shape: (message) => isOptStr(message.code) && hasOptUrl(message)
+  }),
+  "agent-bridge-host-request": registerBackgroundMessage<
+    AgentBridgeHostRequestMessage,
+    AgentBridgeHostRequestResponse
+  >({
+    reply: "async",
+    shape: (message) =>
+      isNonEmptyStr(message.command) &&
+      (message.timeoutMs === undefined || typeof message.timeoutMs === "number") &&
+      isOptStr(message.requestId)
+  }),
+  "agent-bridge-host-cancel": registerBackgroundMessage<
+    AgentBridgeHostCancelMessage,
+    AgentBridgeHostCancelResponse
+  >({
+    reply: "async",
+    shape: (message) => isNonEmptyStr(message.requestId)
   }),
   "request-provider-origins": registerBackgroundMessage<
     RequestProviderOriginsMessage,

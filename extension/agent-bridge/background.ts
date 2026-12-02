@@ -11,6 +11,13 @@ import {
   type AgentBridgePairingChallengeStep
 } from "./auth.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
+import type {
+  AgentBridgeHostCallOptions,
+  AgentBridgeHostCommand,
+  AgentBridgeHostRequestOf,
+  AgentBridgeHostResponseOf,
+  AgentBridgeWireHostResponse
+} from "./host-protocol.js";
 import {
   AGENT_BRIDGE_ALARM,
   AGENT_BRIDGE_PROTOCOL,
@@ -27,6 +34,9 @@ import {
 const RECONNECT_BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 const CONNECTION_TIMEOUT_MS = 3000;
 const PAIRING_TIMEOUT_MS = 8000;
+const BRIDGE_OFFLINE_ERROR = "本地 Agent Bridge 未连接";
+const HOST_CANCELLED_ERROR = "请求已取消";
+const rejectBridgeOffline = () => Promise.reject(new Error(BRIDGE_OFFLINE_ERROR));
 
 export interface AgentBridgeDeps {
   getConfig: () => Promise<{ enabled: boolean; url: string }>;
@@ -75,6 +85,13 @@ interface AuthenticatedBridgeSession {
   readonly ready: Promise<AgentBridgeConnectResult>;
   isAuthenticated: () => boolean;
   isClosed: () => boolean;
+  getCapabilities: () => string[];
+  sendHostRequest: <C extends AgentBridgeHostCommand>(
+    command: C,
+    options?: AgentBridgeHostRequestOf<C>,
+    callOptions?: AgentBridgeHostCallOptions
+  ) => Promise<AgentBridgeHostResponseOf<C>>;
+  cancelHostRequest: (requestId: string) => boolean;
   dispose: () => void;
 }
 
@@ -194,6 +211,9 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
       ready: Promise.resolve({ connected: false }),
       isAuthenticated: () => false,
       isClosed: () => true,
+      getCapabilities: () => [],
+      sendHostRequest: rejectBridgeOffline,
+      cancelHostRequest: () => false,
       dispose: () => {}
     };
   }
@@ -205,6 +225,18 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
   let receivedMessage = false;
   let verifyingAck = false;
   let helloSession: AgentBridgeHelloSession | null = null;
+  let hostCapabilities: string[] = [];
+  let hostRequestSeq = 0;
+  const pendingHostRequests = new Map<
+    string,
+    {
+      resolve: (value: unknown) => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout> | null;
+      signal: AbortSignal | undefined;
+      onAbort: (() => void) | undefined;
+    }
+  >();
   let readySettled = false;
   let settleReady!: (result: AgentBridgeConnectResult) => void;
   const ready = new Promise<AgentBridgeConnectResult>((resolve) => {
@@ -215,6 +247,15 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     if (readySettled) return;
     readySettled = true;
     settleReady(result);
+  };
+
+  const takePendingHost = (id: string) => {
+    const entry = pendingHostRequests.get(id);
+    if (!entry) return null;
+    pendingHostRequests.delete(id);
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.signal?.removeEventListener("abort", entry.onAbort!);
+    return entry;
   };
 
   let timeout: ReturnType<typeof setTimeout> | null = setTimeout(
@@ -240,6 +281,9 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     const wasAuthenticated = authenticated;
     authenticated = false;
     clearTimer();
+    for (const id of pendingHostRequests.keys()) {
+      takePendingHost(id)?.reject(new Error("本地 Agent Bridge 连接已断开"));
+    }
     detachAndCloseSocket(active);
     if (!disposed) {
       onClose?.(result, wasAuthenticated);
@@ -313,6 +357,9 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         }
         clearTimer();
         authenticated = true;
+        hostCapabilities = Array.isArray(parsed.capabilities)
+          ? parsed.capabilities.filter((item): item is string => typeof item === "string")
+          : [];
         if (!keepAlive) {
           closed = true;
           detachAndCloseSocket(active);
@@ -322,6 +369,21 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         onAuthenticated?.();
         resolveReady({ connected: true });
       })();
+      return;
+    }
+
+    if (isRecord(parsed) && parsed.type === "host-response" && typeof parsed.id === "string" && typeof parsed.ok === "boolean") {
+      const pending = takePendingHost(parsed.id);
+      if (!pending) return;
+      const resp = parsed as AgentBridgeWireHostResponse;
+      if (resp.ok) {
+        pending.resolve(resp.result);
+      } else {
+        const err: Error & { code?: string; aborted?: boolean } = new Error(resp.error || "Bridge host error");
+        if (typeof resp.code === "string") err.code = resp.code;
+        if (resp.aborted) err.aborted = true;
+        pending.reject(err);
+      }
       return;
     }
 
@@ -348,12 +410,50 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     closeWithResult({ connected: false });
   }
 
+  const cancelHostRequest = (id: string): boolean => {
+    const entry = takePendingHost(id);
+    if (!entry) return false;
+    sendJson({ type: "host-cancel", id });
+    const err: Error & { aborted?: boolean } = new Error(HOST_CANCELLED_ERROR);
+    err.aborted = true;
+    entry.reject(err);
+    return true;
+  };
+
+  const sendHostRequest = <C extends AgentBridgeHostCommand>(
+    command: C,
+    opts?: AgentBridgeHostRequestOf<C>,
+    call?: AgentBridgeHostCallOptions
+  ): Promise<AgentBridgeHostResponseOf<C>> => {
+    if (closed || !authenticated || active.readyState !== WebSocket.OPEN) return rejectBridgeOffline();
+    const signal = call?.signal;
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(HOST_CANCELLED_ERROR));
+    }
+    const id = call?.requestId || `h-${Date.now()}-${++hostRequestSeq}`;
+    const ms = call?.timeoutMs && call.timeoutMs > 0 ? call.timeoutMs : 60000;
+    return new Promise<AgentBridgeHostResponseOf<C>>((resolve, reject) => {
+      const onAbort = () => cancelHostRequest(id);
+      const timer = setTimeout(() => {
+        if (!takePendingHost(id)) return;
+        sendJson({ type: "host-cancel", id });
+        reject(new Error(`Bridge timeout: ${command} (${ms}ms)`));
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      pendingHostRequests.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, signal, onAbort });
+      sendJson({ type: "host-request", id, command, options: opts });
+    });
+  };
+
   return {
     url,
     token,
     ready,
     isAuthenticated: () => !closed && authenticated && active.readyState === WebSocket.OPEN,
     isClosed: () => closed || active.readyState === WebSocket.CLOSED,
+    getCapabilities: () => hostCapabilities.slice(),
+    sendHostRequest,
+    cancelHostRequest,
     dispose: () => {
       disposed = true;
       closeWithResult({ connected: false });
@@ -852,6 +952,15 @@ export function createAgentBridge({
             ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
           },
     connect,
-    pair
+    pair,
+    invokeHost: <C extends AgentBridgeHostCommand>(
+      command: C,
+      options?: AgentBridgeHostRequestOf<C>,
+      callOptions?: AgentBridgeHostCallOptions
+    ): Promise<AgentBridgeHostResponseOf<C>> =>
+      session?.isAuthenticated() ? session.sendHostRequest(command, options, callOptions) : rejectBridgeOffline(),
+    cancelHostRequest: (requestId: string): boolean =>
+      session?.isAuthenticated() ? session.cancelHostRequest(requestId) : false,
+    getHostCapabilities: (): string[] => (session?.isAuthenticated() ? session.getCapabilities() : [])
   };
 }

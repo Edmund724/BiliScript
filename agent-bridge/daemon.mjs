@@ -29,6 +29,10 @@ import {
   PAIRING_STEP_TIMEOUT_MS,
   PAIRING_WINDOW_TTL_MS
 } from "./constants.mjs";
+import {
+  createHostCommandRouter,
+  HOST_BRIDGE_CAPABILITIES
+} from "./host-router.mjs";
 import { selectRole, WebSocketPeer } from "./ws.mjs";
 
 const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -91,8 +95,24 @@ export async function createDaemon({
   pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
-  onHandshakeFailure
+  onHandshakeFailure,
+  mcpConfigPath,
+  mcpHub,
+  hostFetchImpl,
+  hostDnsLookup,
+  hostRawRequest,
+  mcpKillGraceMs,
+  mcpServerIdleMs
 } = {}) {
+  const hostRouter = createHostCommandRouter({
+    mcpConfigPath,
+    mcpHub,
+    fetchImpl: hostFetchImpl,
+    dnsLookup: hostDnsLookup,
+    rawRequest: hostRawRequest,
+    killGraceMs: mcpKillGraceMs,
+    serverIdleMs: mcpServerIdleMs
+  });
   const resolvedIdleMs = idleMs !== undefined
     ? Number(idleMs)
     : Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
@@ -569,6 +589,7 @@ export async function createDaemon({
 
     if (role.role === "extension") {
       const session = {
+        id: `${process.pid}-ext-${++sequence}`,
         peer,
         authenticated: false,
         authenticating: false,
@@ -647,7 +668,8 @@ export async function createDaemon({
           peer.sendJSON({
             type: "hello-ack",
             nonce: message.nonce,
-            hmac: computeAgentServerAck(currentAgentToken, message.nonce)
+            hmac: computeAgentServerAck(currentAgentToken, message.nonce),
+            capabilities: HOST_BRIDGE_CAPABILITIES
           });
           extensions.add(session);
           flushWaitingRequests();
@@ -795,6 +817,48 @@ export async function createDaemon({
           void verifyHello(message);
           return;
         }
+        if (message?.type === "host-cancel" && typeof message.id === "string") {
+          lastActivity = Date.now();
+          hostRouter.cancel(session.id, message.id);
+          return;
+        }
+        if (message?.type === "host-request" && typeof message.id === "string" && typeof message.command === "string") {
+          lastActivity = Date.now();
+          activeRequests += 1;
+          void hostRouter
+            .execute(message.command, message.options, {
+              ownerKey: session.id,
+              requestId: message.id
+            })
+            .then((result) => {
+              lastActivity = Date.now();
+              if (!session.closed) {
+                peer.sendJSON({
+                  type: "host-response",
+                  id: message.id,
+                  ok: true,
+                  result
+                });
+              }
+            })
+            .catch((error) => {
+              lastActivity = Date.now();
+              if (!session.closed) {
+                peer.sendJSON({
+                  type: "host-response",
+                  id: message.id,
+                  ok: false,
+                  error: String(error?.message || "宿主机桥接命令执行失败"),
+                  ...(error?.code ? { code: String(error.code) } : {}),
+                  ...(error?.aborted ? { aborted: true } : {})
+                });
+              }
+            })
+            .finally(() => {
+              activeRequests = Math.max(0, activeRequests - 1);
+            });
+          return;
+        }
         if (message?.type !== "response" || typeof message.id !== "string") return;
         const pending = session.pending.get(message.id);
         if (!pending) return;
@@ -811,6 +875,7 @@ export async function createDaemon({
         session.closed = true;
         session.pairing = null;
         clearHandshakeTimer();
+        hostRouter.cancelOwner(session.id);
         if (!extensions.has(session)) return;
         extensions.delete(session);
         for (const [publicTabId, entry] of tabRoutes) {
@@ -892,20 +957,28 @@ export async function createDaemon({
   heartbeat.unref();
 
   let idleTimer = null;
+  let idleShuttingDown = false;
   if (exitOnIdle && Number.isFinite(resolvedIdleMs) && resolvedIdleMs > 0) {
     const idleCheckMs = Math.max(50, Math.min(1000, Math.floor(resolvedIdleMs / 2)));
     idleTimer = setInterval(() => {
-      if (activeRequests > 0 || waitingRequests.length > 0 || Date.now() - lastActivity < resolvedIdleMs) return;
+      if (
+        idleShuttingDown ||
+        activeRequests > 0 ||
+        waitingRequests.length > 0 ||
+        hostRouter.getActiveCount() > 0 ||
+        Date.now() - lastActivity < resolvedIdleMs
+      ) {
+        return;
+      }
+      idleShuttingDown = true;
       clearInterval(heartbeat);
       clearInterval(idleTimer);
       if (graceTimer) {
         clearTimeout(graceTimer);
         graceTimer = null;
       }
-      for (const client of clients) client.close();
-      for (const session of extensions) session.peer.close();
-      server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 500).unref();
+      void close().finally(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2500).unref();
     }, idleCheckMs);
     idleTimer.unref();
   }
@@ -919,6 +992,7 @@ export async function createDaemon({
     }
     failWaitingRequests("本地 Bridge 已关闭");
     for (const session of extensions) {
+      hostRouter.cancelOwner(session.id);
       for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
         session.pending.delete(requestId);
@@ -926,22 +1000,23 @@ export async function createDaemon({
       }
       session.pending.clear();
     }
+    void hostRouter.close();
   };
 
   server.on("close", cleanupTimersAndPending);
 
   const close = () => {
     if (closingPromise) return closingPromise;
-    closingPromise = new Promise((resolve) => {
+    closingPromise = (async () => {
       cleanupTimersAndPending();
       for (const client of clients) client.close();
       for (const session of extensions) session.peer.close();
+      await hostRouter.close();
       if (!server.listening) {
-        resolve();
         return;
       }
-      server.close(() => resolve());
-    });
+      await new Promise((resolve) => server.close(() => resolve()));
+    })();
     return closingPromise;
   };
 
@@ -953,11 +1028,17 @@ export async function createDaemon({
   return {
     server,
     executeLocal,
+    executeHost: (command, options, callOptions) => {
+      lastActivity = Date.now();
+      return hostRouter.execute(command, options, callOptions);
+    },
+    hostRouter,
     startPairing,
     getDiagnostics: () => ({
       extensionCount: extensions.size,
       lastHandshakeFailure,
-      pairingWindowOpen: Boolean(getActivePairing())
+      pairingWindowOpen: Boolean(getActivePairing()),
+      mcpActiveServers: hostRouter.hub.getActiveServerNames()
     }),
     close
   };
