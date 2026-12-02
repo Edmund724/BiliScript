@@ -569,6 +569,7 @@ export function stripSpeechTimestamps(text: string): string {
 export function speechTextFromElement(root: HTMLElement): string {
   const doc = resolveNodeDocument(root);
   const clone = root.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('.biliscript-md-svg[data-biliscript-svg="done"] .biliscript-md-svg-src, .biliscript-md-graphic-tools, .biliscript-md-graphic-skeleton, .biliscript-md-svg-fallback').forEach((element) => element.remove());
   clone.querySelectorAll("pre").forEach((block) => {
     block.replaceWith(doc.createTextNode("代码块，已跳过。"));
   });

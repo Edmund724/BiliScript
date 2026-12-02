@@ -1156,6 +1156,169 @@
     color: var(--biliscript-reader-faint);
   }
 
+  .biliscript-md-graphic-card {
+    position: relative;
+    margin: 8px 0 var(--biliscript-chat-paragraph-spacing, 12px);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-md);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface);
+    overflow: hidden;
+  }
+
+  .biliscript-md-graphic-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    height: 132px;
+    box-sizing: border-box;
+  }
+
+  .biliscript-md-graphic-skeleton-bar {
+    width: 38%;
+    height: 12px;
+    border-radius: var(--biliscript-radius-xs);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-3);
+    animation: biliscript-graphic-pulse 1.4s ease-in-out infinite;
+  }
+
+  .biliscript-md-graphic-skeleton-canvas {
+    flex: 1 1 auto;
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+    animation: biliscript-graphic-pulse 1.4s ease-in-out infinite;
+  }
+
+  .biliscript-md-graphic-tools {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-popover-bg);
+  }
+
+  .biliscript-md-graphic-toggle,
+  .biliscript-md-graphic-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    border: 0;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+    transition: background 150ms ease-out, color 150ms ease-out, transform 100ms ease-out;
+  }
+
+  .biliscript-md-graphic-toggle {
+    padding: 0 8px;
+    line-height: 1;
+  }
+
+  .biliscript-md-graphic-toggle[hidden] {
+    display: none;
+  }
+
+  .biliscript-md-graphic-copy {
+    width: 22px;
+    padding: 0;
+  }
+
+  .biliscript-md-graphic-copy svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .biliscript-md-graphic-toggle:hover,
+  .biliscript-md-graphic-copy:hover {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-md-graphic-toggle:active,
+  .biliscript-md-graphic-copy:active {
+    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+  }
+
+  .biliscript-md-graphic-toggle:focus-visible,
+  .biliscript-md-graphic-copy:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
+  }
+
+  .biliscript-md-graphic-toggle[aria-pressed="true"],
+  .biliscript-md-graphic-copy.is-copied,
+  .biliscript-md-graphic-copy[data-copied="1"] {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-md-svg-stage {
+    padding: 12px;
+    overflow-x: auto;
+    color: var(--biliscript-reader-text);
+    --background: var(--biliscript-reader-surface);
+    --card: var(--biliscript-reader-surface-2);
+    --card-border: var(--biliscript-reader-border);
+    --border: var(--biliscript-reader-border);
+    --foreground: var(--biliscript-reader-text);
+    --muted-foreground: var(--biliscript-reader-muted);
+    --primary: var(--biliscript-reader-accent);
+    --primary-foreground: var(--biliscript-reader-on-fill);
+    --success: var(--biliscript-reader-success);
+    --warning: var(--biliscript-primitive-color-amber-600);
+    --error: var(--biliscript-reader-danger);
+    --chart-1: var(--biliscript-primitive-color-gemini-blue-light);
+    --chart-2: var(--biliscript-primitive-color-green-500);
+    --chart-3: var(--biliscript-primitive-color-amber-600);
+    --chart-4: var(--biliscript-primitive-color-gemini-purple-light);
+    --chart-5: var(--biliscript-primitive-color-gemini-coral-light);
+    --chart-6: var(--biliscript-primitive-color-rose-500);
+  }
+
+  .biliscript-md-svg-stage svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+    color: var(--foreground);
+  }
+
+  .biliscript-md-svg .biliscript-md-svg-src {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 36px 12px 12px;
+    background: transparent;
+  }
+
+  .biliscript-md-svg[data-biliscript-svg="done"]:not([data-biliscript-source-open="1"]) .biliscript-md-svg-src,
+  .biliscript-md-svg[data-biliscript-svg="done"][data-biliscript-source-open="1"] .biliscript-md-svg-stage {
+    display: none;
+  }
+
+  .biliscript-md-svg-fallback {
+    padding: 8px 12px;
+    border-top: 1px solid var(--biliscript-reader-border);
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-faint);
+  }
+
   .biliscript-reading-chat-intent {
     flex: 0 0 auto;
     border: 1px solid var(--biliscript-reader-border);
@@ -1950,9 +2113,21 @@
       scrollbar-width: thin;
       scrollbar-color: var(--biliscript-reader-border, rgba(var(--biliscript-primitive-color-black-rgb), 0.15)) transparent;
     }
+
+    .biliscript-md-svg-stage {
+      scrollbar-width: thin;
+      scrollbar-color: var(--biliscript-reader-faint) transparent;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .biliscript-md-graphic-skeleton-bar,
+    .biliscript-md-graphic-skeleton-canvas {
+      animation: none;
+    }
+
+    .biliscript-md-graphic-toggle:active,
+    .biliscript-md-graphic-copy:active,
     .biliscript-reading-icon-btn:active,
     .biliscript-reading-tab:active,
     .biliscript-reading-item:active,
@@ -2964,6 +3139,25 @@ dialog.biliscript-cmd-palette::backdrop {
   100% {
     transform: scale(1) translate(0, 0);
   }
+}
+
+@keyframes biliscript-graphic-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+#biliscript-reading-view[data-theme="dark"] .biliscript-md-svg-stage {
+  --warning: var(--biliscript-primitive-color-amber-500);
+  --chart-1: var(--biliscript-primitive-color-gemini-blue-dark);
+  --chart-2: var(--biliscript-primitive-color-green-400);
+  --chart-3: var(--biliscript-primitive-color-gemini-amber-dark);
+  --chart-4: var(--biliscript-primitive-color-gemini-purple-dark);
+  --chart-5: var(--biliscript-primitive-color-gemini-coral-dark);
+  --chart-6: var(--biliscript-primitive-color-red-400);
 }
 
 #biliscript-reading-view .markdown-body {

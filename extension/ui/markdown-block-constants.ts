@@ -5,3 +5,8 @@ export const MERMAID_BLOCK_ATTR = "data-biliscript-mermaid";
 export const MERMAID_BLOCK_SELECTOR = `[${MERMAID_BLOCK_ATTR}]`;
 export const MERMAID_SOURCE_CLASS = "biliscript-md-mermaid-src";
 export const MERMAID_SOURCE_SELECTOR = `.${MERMAID_SOURCE_CLASS}`;
+
+export const SVG_BLOCK_ATTR = "data-biliscript-svg";
+export const SVG_BLOCK_SELECTOR = `[${SVG_BLOCK_ATTR}]`;
+export const SVG_SOURCE_CLASS = "biliscript-md-svg-src";
+export const SVG_SOURCE_SELECTOR = `.${SVG_SOURCE_CLASS}`;

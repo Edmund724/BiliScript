@@ -1777,7 +1777,8 @@
     contain-intrinsic-size: auto none auto 160px;
   }
 
-  .chat-msg-assistant:not(.chat-msg-streaming) .biliscript-md-mermaid[data-biliscript-mermaid="done"] {
+  .chat-msg-assistant:not(.chat-msg-streaming) .biliscript-md-mermaid[data-biliscript-mermaid="done"],
+  .chat-msg-assistant:not(.chat-msg-streaming) .biliscript-md-svg[data-biliscript-svg="done"] {
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 220px;
   }

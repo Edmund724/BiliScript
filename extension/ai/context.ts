@@ -43,6 +43,13 @@ import type {
 
 export { getDefaultAiSystemPrompt };
 
+export const STATIC_SVG_GUIDANCE_PROMPT = [
+  "# 矢量图绘制规范",
+  "- 仅当几何关系、架构分层、光路/受力解剖或静态函数草图用文字或 Mermaid 难以清晰表达时，使用 `svg` 代码块输出自包含静态矢量图。",
+  "- `<svg>` 必须声明标准 `viewBox`（推荐宽度 320–640、宽高比紧凑），严禁包含 `<script>`、`<foreignObject>`、`<image>`、外链资源或 `on*` 事件属性。",
+  "- 优先使用 `currentColor` 与面板语义变量（`var(--foreground)`、`var(--muted-foreground)`、`var(--primary)`、`var(--border)`、`var(--card)`、`var(--chart-1)`–`var(--chart-6)`）以兼容深浅色主题，避免高饱和纯色与深浅色不可读的低对比度配色。"
+].join("\n");
+
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -343,6 +350,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
   const sections: string[] = [];
 
   sections.push(resolveAiSystemPrompt(systemPrompt, site));
+  sections.push(STATIC_SVG_GUIDANCE_PROMPT);
 
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true

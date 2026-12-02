@@ -1,10 +1,13 @@
 import { state } from "../core/state.js";
-import { onActiveHostChange } from "../shared/active-host.js";
-import { isNode, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { logWarnAlways } from "../shared/logging.js";
 import { MERMAID_BLOCK_ATTR, MERMAID_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 import type { HydrateMermaidOptions } from "./mermaid-render.js";
+import {
+  createViewportHydrator,
+  resolveIntersectionObserver
+} from "./viewport-hydrate.js";
 
 interface MermaidRenderModule {
   hydrateMermaidPlaceholders(root: ParentNode, options?: HydrateMermaidOptions): Promise<void>;
@@ -21,78 +24,25 @@ async function hydrateMermaidNow(root: ParentNode, force: boolean): Promise<void
   }
 }
 
-let visibilityObserver: IntersectionObserver | null = null;
-let observerDoc: Document | null = null;
-
-function resetVisibilityObserver(): void {
-  if (!visibilityObserver) {
-    observerDoc = null;
-    return;
-  }
-  try {
-    visibilityObserver.disconnect();
-  } catch {
-  }
-  visibilityObserver = null;
-  observerDoc = null;
-}
-
-onActiveHostChange(() => {
-  resetVisibilityObserver();
+const viewportHydrator = createViewportHydrator((block) => {
+  void hydrateMermaidNow(block, false);
 });
 
-function resolveIntersectionObserver(node?: Node | null): typeof IntersectionObserver | undefined {
-  const win = resolveNodeWindow(node) as Window & {
-    IntersectionObserver?: typeof IntersectionObserver;
-  };
-  const globalObs =
-    typeof IntersectionObserver === "function" ? IntersectionObserver : undefined;
-  return win?.IntersectionObserver ?? globalObs;
-}
-
-function observeForHydration(block: Element): void {
-  const doc = resolveNodeDocument(block);
-  if (visibilityObserver && observerDoc !== doc) {
-    resetVisibilityObserver();
+function collectMermaidBlocks(root: ParentNode, onlyPending: boolean): Element[] {
+  const selector = onlyPending
+    ? `${MERMAID_BLOCK_SELECTOR}[${MERMAID_BLOCK_ATTR}="pending"]`
+    : MERMAID_BLOCK_SELECTOR;
+  if (isElementNode(root) && root.matches(selector)) {
+    return [root, ...Array.from(root.querySelectorAll(selector))];
   }
-  if (!visibilityObserver) {
-    const Obs = resolveIntersectionObserver(block);
-    if (typeof Obs !== "function") {
-      void hydrateMermaidNow(block, false);
-      return;
-    }
-    observerDoc = doc;
-    visibilityObserver = new Obs((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) {
-          continue;
-        }
-        visibilityObserver?.unobserve(entry.target);
-        void hydrateMermaidNow(entry.target, false);
-      }
-    });
-  }
-  visibilityObserver.observe(block);
-}
-
-function isInViewport(block: Element): boolean {
-  if (!block.isConnected) {
-    return true;
-  }
-  const rect = block.getBoundingClientRect();
-  return (
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.bottom >= 0 &&
-    rect.top <= resolveNodeWindow(block).innerHeight
-  );
+  return Array.from(root.querySelectorAll(selector));
 }
 
 export function hydrateMermaid(
   root: ParentNode | null | undefined,
   { force = false }: { force?: boolean } = {}
 ): void {
-  if (!root || !root.querySelector(MERMAID_BLOCK_SELECTOR)) {
+  if (!root || collectMermaidBlocks(root, false).length === 0) {
     return;
   }
   const Obs = resolveIntersectionObserver(isNode(root) ? root : null);
@@ -100,17 +50,9 @@ export function hydrateMermaid(
     void hydrateMermaidNow(root, force);
     return;
   }
-  const pendingBlocks = Array.from(
-    root.querySelectorAll(`${MERMAID_BLOCK_SELECTOR}[${MERMAID_BLOCK_ATTR}="pending"]`)
-  );
+  const pendingBlocks = collectMermaidBlocks(root, true);
   if (pendingBlocks.length === 0) {
     return;
   }
-  for (const block of pendingBlocks) {
-    if (isInViewport(block)) {
-      void hydrateMermaidNow(block, false);
-    } else {
-      observeForHydration(block);
-    }
-  }
+  viewportHydrator.schedule(pendingBlocks);
 }
