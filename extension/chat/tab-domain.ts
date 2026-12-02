@@ -3,6 +3,10 @@ import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestam
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type {
+  VideoPlayerControlCommand,
+  VideoPlayerControlResult
+} from "../shared/video-player-control.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
@@ -112,6 +116,11 @@ export interface CreateChatTabDomainDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  canUsePlayerControlTool?: () => boolean;
+  executePlayerControl?: (
+    command: VideoPlayerControlCommand,
+    signal?: AbortSignal
+  ) => Promise<VideoPlayerControlResult>;
   isNativeVideoActive?: () => boolean;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   onDisableNativeVideo?: () => void;
@@ -409,6 +418,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
+    ...(deps.canUsePlayerControlTool !== undefined ? { canUsePlayerControlTool: deps.canUsePlayerControlTool } : {}),
+    ...(deps.executePlayerControl !== undefined ? { executePlayerControl: deps.executePlayerControl } : {}),
     ...(deps.getNativeVideoPayload !== undefined ? { getNativeVideoPayload: deps.getNativeVideoPayload } : {}),
     ...(deps.onDisableNativeVideo !== undefined ? { onDisableNativeVideo: deps.onDisableNativeVideo } : {}),
     ...(deps.getPlaybackCursorSeconds !== undefined ? { getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds } : {}),

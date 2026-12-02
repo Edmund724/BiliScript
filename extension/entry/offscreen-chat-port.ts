@@ -34,11 +34,18 @@ import type {
   ToolDescriptor,
   ToolStatusPayload
 } from "../ai/tool-loop.js";
+import { createControlVideoPlayerToolDescriptor } from "../ai/player-control-tool.js";
+import {
+  isVideoPlayerControlResult,
+  type VideoPlayerControlCommand,
+  type VideoPlayerControlResult
+} from "../shared/video-player-control.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
+  OffscreenPlayerControlResultMessage,
   OffscreenToolApprovalResultMessage,
   OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
@@ -145,6 +152,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
       raw.transcriptMode === "hybrid") &&
     (raw.webSearchEnabled === undefined || typeof raw.webSearchEnabled === "boolean") &&
     (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean") &&
+    (raw.playerControlToolEnabled === undefined || typeof raw.playerControlToolEnabled === "boolean") &&
     (raw.playbackCursorSeconds === undefined ||
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.sessionApprovedTools === undefined ||
@@ -209,6 +217,17 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
         decision: raw.decision
       };
       return approvalResult;
+    }
+    case "player-control-result": {
+      if (typeof raw.requestId !== "string" || !isVideoPlayerControlResult(raw.result)) {
+        return null;
+      }
+      const controlResult: OffscreenPlayerControlResultMessage = {
+        action: "player-control-result",
+        requestId: raw.requestId,
+        result: raw.result
+      };
+      return controlResult;
     }
     case "compact-history": {
       const batchMessages = Array.isArray(raw.batchMessages)
@@ -357,6 +376,14 @@ interface PendingToolApproval {
   reject: (error: Error) => void;
 }
 
+interface PendingPlayerControl {
+  requestId: string;
+  generation: number;
+  port: PostMessagePort;
+  resolve: (result: VideoPlayerControlResult) => void;
+  reject: (error: Error) => void;
+}
+
 interface TurnHandle {
   readonly generation: number;
   readonly signal: AbortSignal;
@@ -372,6 +399,10 @@ interface TurnHandle {
     targetPort: PostMessagePort,
     request: ToolApprovalRequest
   ): Promise<ToolApprovalDecision>;
+  requestPlayerControl(
+    targetPort: PostMessagePort,
+    command: VideoPlayerControlCommand
+  ): Promise<VideoPlayerControlResult>;
   finish(): void;
 }
 
@@ -402,6 +433,8 @@ class TurnSession {
   private pendingCostGuard: PendingCostGuard | null = null;
   private pendingVideoFrame: PendingVideoFrame | null = null;
   private pendingToolApproval: PendingToolApproval | null = null;
+  private pendingPlayerControls = new Map<string, PendingPlayerControl>();
+  private playerControlSeq = 0;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
 
@@ -424,6 +457,7 @@ class TurnSession {
       askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
       requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
       requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
+      requestPlayerControl: (targetPort, command) => this.requestPlayerControl(generation, targetPort, command),
       finish: () => this.finish(generation)
     };
   }
@@ -453,6 +487,14 @@ class TurnSession {
       this.pendingToolApproval = null;
       safePostMessage(pending.port, { type: "tool-approval-cancel", requestId: pending.requestId });
       pending.reject(makeAbortedError());
+    }
+    if (this.pendingPlayerControls.size > 0) {
+      const pendingList = [...this.pendingPlayerControls.values()];
+      this.pendingPlayerControls.clear();
+      for (const pending of pendingList) {
+        safePostMessage(pending.port, { type: "player-control-cancel", requestId: pending.requestId });
+        pending.reject(makeAbortedError());
+      }
     }
     if (this.activeController && !this.activeController.signal.aborted) {
       this.activeController.abort();
@@ -609,6 +651,51 @@ class TurnSession {
     pending.resolve(msg.decision);
   }
 
+  requestPlayerControl(
+    generation: number,
+    targetPort: PostMessagePort,
+    command: VideoPlayerControlCommand
+  ): Promise<VideoPlayerControlResult> {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent(generation)) {
+        reject(makeAbortedError());
+        return;
+      }
+      const requestId = `player-control-${generation}-${++this.playerControlSeq}-${Date.now()}`;
+      this.pendingPlayerControls.set(requestId, {
+        requestId,
+        generation,
+        port: targetPort,
+        resolve,
+        reject
+      });
+      try {
+        targetPort.postMessage({
+          type: "player-control-request",
+          requestId,
+          command
+        });
+      } catch (error) {
+        this.pendingPlayerControls.delete(requestId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  resolvePlayerControl(msg: OffscreenPlayerControlResultMessage): void {
+    const pending = this.pendingPlayerControls.get(msg.requestId);
+    if (!pending) {
+      return;
+    }
+    this.pendingPlayerControls.delete(msg.requestId);
+    if (!this.isCurrent(pending.generation)) {
+      pending.reject(makeAbortedError());
+      return;
+    }
+    this.armIdleTimeout(pending.generation, pending.port);
+    pending.resolve(msg.result);
+  }
+
   private finish(generation: number): void {
     this.pauseIdleTimeout(generation);
     if (generation === this.activeGeneration) {
@@ -726,6 +813,9 @@ export function attachOffscreenChatPort(
       case "tool-approval-result":
         session.resolveToolApproval(msg);
         return;
+      case "player-control-result":
+        session.resolvePlayerControl(msg);
+        return;
       case "chat":
         break;
       default: {
@@ -822,11 +912,28 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
-      const extraTools = deps.resolveExtraTools
+      const resolvedExtraTools = deps.resolveExtraTools
         ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
-        : undefined;
+        : [];
       if (!turn.isCurrent()) {
         return;
+      }
+      const extraTools: ToolDescriptor<ToolStatusPayload>[] = [...resolvedExtraTools];
+      if (
+        msg.playerControlToolEnabled === true &&
+        !extraTools.some((tool) => tool.name === "control_video_player")
+      ) {
+        extraTools.push(
+          createControlVideoPlayerToolDescriptor<ToolStatusPayload>({
+            site: chatSite,
+            ...(typeof chatContext?.videoDuration === "number" &&
+            Number.isFinite(chatContext.videoDuration) &&
+            chatContext.videoDuration > 0
+              ? { duration: chatContext.videoDuration }
+              : {}),
+            execute: (command) => turn.requestPlayerControl(ackedPort, command)
+          })
+        );
       }
       const sessionApprovedKeys = new Set<string>(
         Array.isArray(msg.sessionApprovedTools)

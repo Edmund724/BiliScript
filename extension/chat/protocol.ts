@@ -13,6 +13,7 @@ import type {
 import type { ToolApprovalRequest } from "../ai/tool-registry.js";
 import type { ChatSearchSource } from "./search-sources.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
+import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
 
 export const OFFSCREEN_CHAT_PORT_NAME = "offscreen-chat" as const;
 
@@ -176,6 +177,17 @@ export interface ChatVideoFrameCancelEvent {
   requestId: string;
 }
 
+export interface ChatPlayerControlRequestEvent {
+  type: "player-control-request";
+  requestId: string;
+  command: VideoPlayerControlCommand;
+}
+
+export interface ChatPlayerControlCancelEvent {
+  type: "player-control-cancel";
+  requestId: string;
+}
+
 export interface ChatToolTurnEvent {
   type: "tool-turn";
   messages: ChatMessage[];
@@ -209,6 +221,8 @@ export type ChatPortMessage =
   | (ChatToolApprovalCancelEvent & ChatReceipt)
   | (ChatVideoFrameRequestEvent & ChatReceipt)
   | (ChatVideoFrameCancelEvent & ChatReceipt)
+  | (ChatPlayerControlRequestEvent & ChatReceipt)
+  | (ChatPlayerControlCancelEvent & ChatReceipt)
   | (StreamDoneEvent & ChatReceipt)
   | (StreamStoppedEvent & ChatReceipt)
   | (PortErrorEvent & ChatReceipt)
@@ -227,6 +241,8 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "tool-approval-cancel": true,
   "video-frame-request": true,
   "video-frame-cancel": true,
+  "player-control-request": true,
+  "player-control-cancel": true,
   done: true,
   stopped: true,
   error: true,

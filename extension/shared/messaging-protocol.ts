@@ -44,6 +44,7 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "./video-frame-detail.js";
+import type { VideoPlayerControlResult } from "./video-player-control.js";
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -945,6 +946,7 @@ export type OffscreenChatMessage = Pick<
   summaryAnchor?: ConversationSummaryAnchor | null;
   webSearchEnabled?: boolean;
   videoFrameToolEnabled?: boolean;
+  playerControlToolEnabled?: boolean;
   nativeVideo?: NativeVideoContextPayload;
   interactionAnchor?: {
     kind: "explain-selection";
@@ -997,13 +999,20 @@ export type OffscreenToolApprovalResultMessage = {
   decision: ToolApprovalDecision;
 };
 
+export type OffscreenPlayerControlResultMessage = {
+  action: "player-control-result";
+  requestId: string;
+  result: VideoPlayerControlResult;
+};
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
   | OffscreenStopMessage
   | OffscreenCostGuardConfirmMessage
   | OffscreenVideoFrameResultMessage
-  | OffscreenToolApprovalResultMessage;
+  | OffscreenToolApprovalResultMessage
+  | OffscreenPlayerControlResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {

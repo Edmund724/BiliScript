@@ -31,6 +31,10 @@ import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logError } from "../shared/logging.js";
 import { isChatPortMessage, type ChatPortMessage, type ChatTranscriptMode, type ChatTurnKind } from "./protocol.js";
+import type {
+  VideoPlayerControlCommand,
+  VideoPlayerControlResult
+} from "../shared/video-player-control.js";
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -125,6 +129,11 @@ export interface CreateChatRuntimeDeps {
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  canUsePlayerControlTool?: () => boolean;
+  executePlayerControl?: (
+    command: VideoPlayerControlCommand,
+    signal?: AbortSignal
+  ) => Promise<VideoPlayerControlResult>;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
@@ -191,6 +200,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activePreserveInputDraft = false;
   let lastAckedContextKey: string | null = null;
   const pendingVideoFrames = new Map<string, AbortController>();
+  const pendingPlayerControls = new Map<string, AbortController>();
   const pendingApprovalIds = new Set<string>();
   const activeToolCalls = new Set<string>();
   const inFlightCompactions = new Set<string>();
@@ -309,6 +319,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const controllers = [...pendingVideoFrames.values()];
     pendingVideoFrames.clear();
     for (const controller of controllers) controller.abort();
+    const controlControllers = [...pendingPlayerControls.values()];
+    pendingPlayerControls.clear();
+    for (const controller of controlControllers) controller.abort();
   }
   const speech = createChatSpeechController({
     ...(deps.speechEngine !== undefined ? { engine: deps.speechEngine } : {}),
@@ -455,6 +468,56 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           } finally {
             if (pendingVideoFrames.get(msg.requestId) === controller) {
               pendingVideoFrames.delete(msg.requestId);
+            }
+          }
+        })();
+        return;
+      }
+      case "player-control-cancel": {
+        const controller = pendingPlayerControls.get(msg.requestId);
+        pendingPlayerControls.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "player-control-request": {
+        if (!port) return;
+        const requestPort = port;
+        const controller = new AbortController();
+        pendingPlayerControls.get(msg.requestId)?.abort();
+        pendingPlayerControls.set(msg.requestId, controller);
+        void (async () => {
+          try {
+            const result: VideoPlayerControlResult = deps.executePlayerControl
+              ? await deps.executePlayerControl(msg.command, controller.signal)
+              : { ok: false, action: msg.command.action, error: "当前页面不支持播放器控制" };
+            if (
+              controller.signal.aborted ||
+              pendingPlayerControls.get(msg.requestId) !== controller ||
+              activePort !== requestPort
+            ) {
+              return;
+            }
+            requestPort.postMessage({
+              action: "player-control-result",
+              requestId: msg.requestId,
+              result
+            });
+          } catch (error) {
+            if (controller.signal.aborted || activePort !== requestPort) return;
+            try {
+              requestPort.postMessage({
+                action: "player-control-result",
+                requestId: msg.requestId,
+                result: {
+                  ok: false,
+                  action: msg.command.action,
+                  error: readErrorMessage(error, String(error))
+                }
+              });
+            } catch {}
+          } finally {
+            if (pendingPlayerControls.get(msg.requestId) === controller) {
+              pendingPlayerControls.delete(msg.requestId);
             }
           }
         })();
@@ -971,6 +1034,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         !branch?.contextMismatched &&
         sameLiveVideo &&
         await deps.canUseVideoFrameTool?.() === true;
+      const playerControlToolEnabled = Boolean(
+        context.isVideoContext !== false &&
+          !branch?.contextMismatched &&
+          sameLiveVideo &&
+          deps.executePlayerControl &&
+          (deps.canUsePlayerControlTool?.() ?? true)
+      );
       if (epoch !== acceptanceEpoch) {
         try { port.disconnect(); } catch {}
         if (activePort === port) {
@@ -1018,6 +1088,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,
         ...(videoFrameToolEnabled ? { videoFrameToolEnabled: true } : {}),
+        ...(playerControlToolEnabled ? { playerControlToolEnabled: true } : {}),
         ...(nativeVideo ? { nativeVideo } : {}),
         ...(interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),

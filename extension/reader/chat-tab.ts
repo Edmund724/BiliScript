@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
-import { activeById, getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, getActiveReaderWindow, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
@@ -71,8 +71,13 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
-import { seekReadingTarget } from "./sync.js";
+import { seekReadingTarget, syncReadingViewPlayback } from "./sync.js";
 import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
+import {
+  createVideoPlayerController,
+  registerActiveVideoPlayerController
+} from "./video-player-controller.js";
+import { createPlayerLoopBar } from "./player-loop-bar.js";
 
 export {
   ensureFullscreenOverlay,
@@ -343,6 +348,28 @@ const imageSupportGate = createImageSupportGate({
   notify: (message) => messagesNotice.show(message, 4000)
 });
 
+const playerController = createVideoPlayerController({
+  getVideo: () => {
+    const openerDoc = getOpenerDocument();
+    return state.clip.site === "youtube"
+      ? getSiteRuntimeVideoElement(openerDoc)
+      : getSiteRuntimeVideoElement(openerDoc) || state.reader.readingVideoEl;
+  },
+  getSite: () => state.clip.site,
+  getVideoKey: () => computeCurrentClipSignature(),
+  onAfterSeek: (seconds) => {
+    syncReadingViewPlayback(true, seconds);
+  }
+});
+
+const playerLoopBar = createPlayerLoopBar({
+  host: els.root,
+  before: els.messages,
+  onExit: () => {
+    playerController.stopRangeSession("user-exit");
+  }
+});
+
 const setupFlow = createChatSetupFlow({
   isSessionClosed: () => sessionClosed,
   isInitialized: () => initialized,
@@ -465,6 +492,7 @@ const chatDomain = createChatTabDomain({
     return images;
   },
   canUseVideoFrameTool: () => imageSupportGate.supportsImages(),
+  executePlayerControl: (command) => playerController.executeCommand(command),
   isNativeVideoActive: isChatNativeVideoActive,
   getNativeVideoPayload: getChatNativeVideoPayload,
   onDisableNativeVideo: () => {
@@ -613,6 +641,11 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
+  scope.track(registerActiveVideoPlayerController(playerController));
+  scope.track(playerController.subscribeRangeState((nextState) => {
+    playerLoopBar.sync(nextState);
+  }));
+  playerLoopBar.sync(playerController.getRangeState());
   scope.track(nativeVideoState.subscribe(() => {
     syncChatNativeVideoUi();
     if (isChatNativeVideoActive()) {
@@ -630,6 +663,7 @@ function activateSessionTriggers(): void {
     clipSignature = nextSignature;
     quickActionGeneration += 1;
     pendingQuickActionRetry = null;
+    playerController.handleVideoContextChanged(nextSignature);
     setupFlow.invalidate();
     deactivateChatTabOverlays();
     dismissConfirmDialog();
@@ -754,6 +788,8 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    playerController.dispose("panel-close");
+    playerLoopBar.hide();
     lists.resetLiveHistoryDetail();
     detachConversationIdentity();
     if (els.messages) {
@@ -764,6 +800,7 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
     noteBar.closeMenu();
+    playerLoopBar.sync(playerController.getRangeState());
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
     boundWin = ctx.win;
@@ -894,6 +931,8 @@ export function closeChatSession(): void {
   initInFlight = null;
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;
+  playerController.dispose("panel-close");
+  playerLoopBar.hide();
   setupFlow.invalidate();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
