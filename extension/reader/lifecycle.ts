@@ -89,11 +89,16 @@ import { createViewRender, renderReaderPanels } from "./view-render.js";
 import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
+import { disposeAllWidgets, setWidgetSeekHandler } from "../ui/lazy-widget.js";
 
 registerReaderPorts({
   syncReadingViewPlayback,
   noteManualReaderInteraction,
   flushReadingSubtitleToIndex: ensureReadingSubtitleRenderedUpTo
+});
+
+setWidgetSeekHandler((seconds) => {
+  jumpReadingTarget(seconds);
 });
 
 subscribeReaderPresenter(handleReaderPresenterNotification);
@@ -245,6 +250,7 @@ export const renderReadingView = viewRender.render;
 export const READER_VIEW_PROJECTIONS = viewRender.projections;
 
 import {
+  jumpReadingTarget,
   startReadingViewSync,
   stopReadingViewSync,
   syncReadingViewPlayback,
@@ -357,6 +363,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       closeCommandPalette();
       clearPendingExplainIntent();
       clearTurnCapturedFrameCache();
+      disposeAllWidgets();
       invalidateReaderSetupFlows("all");
       nativeVideoState.resetForClipSwitch(state.clip.currentClipSignature);
       resetReaderOverviewState();
@@ -663,6 +670,7 @@ export function closeReadingView() {
   closeReaderExplainCard();
   closeQuoteShareModal({ restoreFocus: false });
   closeCommandPalette();
+  disposeAllWidgets();
   unbindReadingExplainEvents();
   if (isReaderChatTabLoaded()) {
     void closeChatSessionQuietly();

@@ -31,6 +31,7 @@ export interface AgentBridgeWireHelloAck {
   type: "hello-ack";
   nonce: string;
   hmac: string;
+  capabilities?: string[];
 }
 
 export interface AgentBridgeWireAuthRequired {

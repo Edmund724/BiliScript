@@ -1,8 +1,8 @@
 import {
   LIVE_INTERPRET_TARGET_BCP47,
-  LIVE_INTERPRET_TARGET_LANG_OPTIONS,
+  LIVE_INTERPRET_TARGET_LANG_VALUES,
   type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-preferences.js";
+} from "../live/interpret-subtitle-values.js";
 
 const LANG_FAMILY_ALIASES: Record<string, string> = {
   zh: "zh",
@@ -75,17 +75,17 @@ export function parseInterpretTargetLang(value: unknown): LiveInterpretTargetLan
   if (!raw) {
     return null;
   }
-  const exact = LIVE_INTERPRET_TARGET_LANG_OPTIONS.find(
-    (option) => option.value === raw.toLowerCase()
+  const exact = LIVE_INTERPRET_TARGET_LANG_VALUES.find(
+    (option) => option === raw.toLowerCase()
   );
   if (exact) {
-    return exact.value;
+    return exact;
   }
   const family = getLangFamily(raw);
   if (!family) {
     return null;
   }
-  return LIVE_INTERPRET_TARGET_LANG_OPTIONS.find((option) => option.value === family)?.value ?? null;
+  return LIVE_INTERPRET_TARGET_LANG_VALUES.find((option) => option === family) ?? null;
 }
 
 export function toCanonicalTargetLangBcp47(targetLang: unknown): string {

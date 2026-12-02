@@ -1,7 +1,11 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "../ai/types.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
+import { createChatTextViewer } from "./chat-text-viewer.js";
+import type { SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
@@ -15,9 +19,15 @@ export interface ChatStreamRendererDeps {
   messages: HTMLElement;
   getTimestampNavDeps: () => TimestampNavDeps;
   smoothStream?: boolean;
+  onEditUserMessage?: (historyIndex: number, node: HTMLDivElement) => void;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
     historyIndex: number,
     raw: string,
     button: HTMLButtonElement
@@ -43,8 +53,20 @@ export interface BeginInPlaceTurnOptions {
   thinking?: string;
 }
 
+export interface AppendUserMessageOptions {
+  source?: ChatMessageSource;
+  messageId?: string;
+  images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
+  slashSkill?: SlashSkillMeta;
+  userInput?: string;
+  historyIndex?: number;
+}
+
 export interface ChatMessageArea {
-  appendUserMessage: (text: string, opts?: { source?: ChatMessageSource; messageId?: string; images?: ImagePart[] }) => HTMLDivElement | void;
+  appendUserMessage: (text: string, opts?: AppendUserMessageOptions) => HTMLDivElement | void;
+  markUserMessageCommitted?: (node: HTMLDivElement, historyIndex: number) => void;
+  removeMessagesFrom?: (node: HTMLDivElement) => void;
   appendAssistantMessage: (opts?: { source?: ChatMessageSource; runId?: string; messageId?: string }) => ChatAssistantTurn;
   beginInPlaceTurn: (node: HTMLDivElement, options: BeginInPlaceTurnOptions) => ChatInPlaceSession;
   setRegenerationDisabled: (disabled: boolean) => void;
@@ -75,6 +97,8 @@ export interface ChatAssistantTurn {
   stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
   markTruncated: (text: string) => void;
   applySearchStatus: (msg: ChatToolStatusEvent) => void;
+  showToolApproval?: (request: ToolApprovalRequest, onDecision: (decision: ToolApprovalDecision) => void) => void;
+  cancelToolApproval?: (requestId?: string) => void;
   attachSearchTimelineCard: (turn: HistorySearchTurn) => void;
 }
 
@@ -86,6 +110,7 @@ export interface ChatStreamRenderer {
 
 export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStreamRenderer {
   const imageViewer = createChatImageViewer();
+  const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
 
   function scrollToBottom(force = false, { instant = false }: { instant?: boolean } = {}): void {
@@ -120,10 +145,13 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageActions = createMessageActionsController({
     messages: deps.messages,
     imageViewer,
+    textViewer,
     getTimestampNavDeps: deps.getTimestampNavDeps,
+    ...(deps.onEditUserMessage !== undefined ? { onEditUserMessage: deps.onEditUserMessage } : {}),
     ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
     ...(deps.onContinue !== undefined ? { onContinue: deps.onContinue } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
     ...(deps.onSpeak !== undefined ? { onSpeak: deps.onSpeak } : {}),
     ...(deps.isRegenerationDisabled !== undefined ? { isRegenerationDisabled: deps.isRegenerationDisabled } : {}),
@@ -328,6 +356,18 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       thoughtChain.applySearchStatus(node, msg);
     }
 
+    function showToolApproval(
+      request: ToolApprovalRequest,
+      onDecision: (decision: ToolApprovalDecision) => void
+    ): void {
+      thoughtChain.showToolApproval(node, request, onDecision);
+      scrollToBottom();
+    }
+
+    function cancelToolApproval(requestId?: string): void {
+      thoughtChain.cancelToolApproval(node, requestId);
+    }
+
     function attachSearchTimelineCard(turn: HistorySearchTurn): void {
       thoughtChain.attachHistorySearchToThoughtChain(node, turn);
     }
@@ -354,6 +394,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       stop,
       markTruncated,
       applySearchStatus,
+      showToolApproval,
+      cancelToolApproval,
       attachSearchTimelineCard
     };
   }
@@ -368,8 +410,30 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   const messageArea: ChatMessageArea = {
-    appendUserMessage(text, { source = "live", messageId, images = [] } = {}) {
-      return messageActions.appendUserMessageNode(text, source, messageId, images);
+    appendUserMessage(
+      text,
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, historyIndex } = {}
+    ) {
+      return messageActions.appendUserMessageNode(text, source, messageId, images, {
+        ...(attachments.length ? { attachments } : {}),
+        ...(slashSkill ? { slashSkill } : {}),
+        ...(userInput !== undefined ? { userInput } : {}),
+        ...(historyIndex !== undefined ? { historyIndex } : {})
+      });
+    },
+    markUserMessageCommitted(node, historyIndex) {
+      messageActions.markUserMessageCommitted(node, historyIndex);
+    },
+    removeMessagesFrom(node) {
+      if (node.parentNode !== deps.messages) {
+        return;
+      }
+      let cursor: Element | null = node;
+      while (cursor) {
+        const next: Element | null = cursor.nextElementSibling;
+        cursor.remove();
+        cursor = next;
+      }
     },
     appendAssistantMessage({ source = "live", runId, messageId } = {}) {
       return createTurnHandle(messageActions.appendAssistantMessageNode(source, runId, messageId));
@@ -389,10 +453,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     closeImageViewer(opts) {
       imageViewer.close(opts?.restoreFocus);
+      textViewer.close(opts?.restoreFocus);
     },
     clear() {
       deps.onClear?.();
       imageViewer.close(false);
+      textViewer.close(false);
       deps.messages.innerHTML = "";
     }
   };

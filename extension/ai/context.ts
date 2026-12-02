@@ -29,6 +29,11 @@ import {
   type SummaryAnchorLike
 } from "./compaction.js";
 import { normalizeImageParts } from "./conversation.js";
+import {
+  formatAttachedFilesXml,
+  normalizeTextAttachmentParts,
+  type TextAttachmentPart
+} from "../shared/text-attachments.js";
 import { buildSubtitlePrompt } from "./subtitle-prompt.js";
 import type {
   AiContext,
@@ -42,6 +47,30 @@ import type {
 } from "./types.js";
 
 export { getDefaultAiSystemPrompt };
+
+export const STATIC_SVG_GUIDANCE_PROMPT = [
+  "# 矢量图绘制规范",
+  "- 仅当几何关系、架构分层、光路/受力解剖或静态函数草图用文字或 Mermaid 难以清晰表达时，使用 `svg` 代码块输出自包含静态矢量图。",
+  "- `<svg>` 必须声明标准 `viewBox`（推荐宽度 320–640、宽高比紧凑），严禁包含 `<script>`、`<foreignObject>`、`<image>`、外链资源或 `on*` 事件属性。",
+  "- 优先使用 `currentColor` 与面板语义变量（`var(--foreground)`、`var(--muted-foreground)`、`var(--primary)`、`var(--border)`、`var(--card)`、`var(--chart-1)`–`var(--chart-6)`）以兼容深浅色主题，避免高饱和纯色与深浅色不可读的低对比度配色。"
+].join("\n");
+
+export const INTERACTIVE_WIDGET_GUIDANCE_PROMPT = [
+  "# 交互微件规范",
+  "- 仅当需要参数滑块、模式切换、单步推演或 Canvas 2D 动态模拟时使用 `widget` 代码块；纯静态图解优先使用 `svg` 代码块。",
+  "- `widget` 必须是零外链自包含 HTML 片段（仅内联 `<style>` 与 `<script>`），严禁任何外部 CDN、字体、图片、`<link>`、`<iframe>` 或网络请求。",
+  "- 适配 360–420px 窄栏：控件采用单行紧凑布局，内容自然撑开（目标总高 120–420px），严禁 `100vh`/`height: 100%` 或内部纵向滚动条；全部配色使用预置语义变量（`--background`、`--card`、`--card-border`、`--border`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`、`--success`、`--warning`、`--error`、`--chart-1`–`--chart-6`），Canvas 或动态绘制须监听 `window.addEventListener(\"themechange\", ...)` 读取最新语义变量原地重绘。",
+  "- 需要结合视频关键时间点联动定位播放时，调用全局 `window.biliscriptSeek(seconds)`（传入有限非负秒数，例如 `biliscriptSeek(125)`），严禁操作父页面或使用外链跳转。",
+  "- 交互控件使用原生 `<button type=\"button\">`、`<input>`、`<label>` 并提供清晰 `aria-label` 与当前值文本，严禁拦截 `Tab`/`Escape` 键导致键盘焦点无法离开微件。"
+].join("\n");
+
+export const NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT = [
+  "# 视频原生声明式微件规范",
+  "- 当用户请求提炼精华看点/连播单、生成视频自测题或制作 Anki 抽认卡时，优先使用以下三类纯 JSON 代码块（前端自动渲染为原生交互卡片，无需手写 HTML/JS）：",
+  '- `biliscript-clips`（看点连播单）：`{"title":"精华看点","highlight":"1 分钟速看推荐","clips":[{"title":"标题","from":65,"to":140,"summary":"看点说明"}]}`（`from`/`to` 为秒数或 `MM:SS`，须满足 `to > from`）。',
+  '- `biliscript-quiz`（时间戳自测卡）：`{"title":"知识自测","questions":[{"type":"single","question":"题干","options":["A","B","C"],"answer":[0],"explanation":"解析","timestamp":125}]}`（`type` 可为 `single`/`multi`，`answer` 为 0 基索引数组）。',
+  '- `biliscript-cards`（Anki 抽认卡）：`{"title":"知识抽认卡","deck":"卡组名","cards":[{"front":"正面问题","back":"背面答案","timestamp":180,"tags":["关键词"]}]}`。'
+].join("\n");
 
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   DEFAULT_AI_SYSTEM_PROMPT,
@@ -74,6 +103,7 @@ interface BuildMessagesInput {
   systemPrompt?: unknown;
   includeToolHistory?: boolean;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   nativeVideo?: NativeVideoContextPayload | null;
   playbackCursorSeconds?: number;
 }
@@ -212,9 +242,14 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
   if (role === "tool") return null;
   if (role === "assistant" && !item.content && item.tool_calls != null) return null;
   if (role === "user" && typeof item.content === "string") {
+    const attachedBlock = formatAttachedFilesXml(normalizeTextAttachmentParts(item.attachments));
+    const trimmedContent = item.content.trim();
+    const content = attachedBlock
+      ? (trimmedContent ? `${attachedBlock}\n\n${item.content}` : attachedBlock)
+      : item.content;
     return {
       role: "user",
-      content: item.content,
+      content,
       ...pickUserOptionalFields(item)
     };
   }
@@ -261,6 +296,7 @@ function replaceEarlierImages(historyMessages: ChatMessage[], hasCurrentImages: 
 export function formatDynamicTurnUserContent(input: {
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;
+  attachedFilesMarkdown?: string;
   userPrompt: string;
 }): string {
   const blocks: string[] = [];
@@ -269,6 +305,9 @@ export function formatDynamicTurnUserContent(input: {
   }
   if (input.frameContextNote?.trim()) {
     blocks.push(`<video_frame_context>\n${input.frameContextNote.trim()}\n</video_frame_context>`);
+  }
+  if (input.attachedFilesMarkdown?.trim()) {
+    blocks.push(input.attachedFilesMarkdown.trim());
   }
   const trimmedPrompt = input.userPrompt.trim();
   if (trimmedPrompt || blocks.length === 0) {
@@ -337,12 +376,15 @@ export function attachNativeVideoToFirstUserMessage(
   return next;
 }
 
-export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
+export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
   const site = resolveContextSite(ctx);
   const sections: string[] = [];
 
   sections.push(resolveAiSystemPrompt(systemPrompt, site));
+  sections.push(STATIC_SVG_GUIDANCE_PROMPT);
+  sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+  sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
 
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true
@@ -442,13 +484,20 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
     historyMessages = [...buildSummaryAnchorTurnPair(anchorText), ...historyMessages];
   }
 
+  const attachedFilesMarkdown = formatAttachedFilesXml(normalizeTextAttachmentParts(attachments));
+  const trimmedPrompt = String(userPrompt || "").trim();
+  const nativeVideoUserContent = attachedFilesMarkdown
+    ? (trimmedPrompt ? `${attachedFilesMarkdown}\n\n${trimmedPrompt}` : attachedFilesMarkdown)
+    : trimmedPrompt;
+
   const userMessage: ChatMessage = {
     role: "user",
     content: activeNativeVideo
-      ? String(userPrompt || "").trim()
+      ? nativeVideoUserContent
       : formatDynamicTurnUserContent({
           hybridRetrievalMarkdown: hybridRetrieval,
           frameContextNote: String(ctx.frameContextNote || ""),
+          ...(attachedFilesMarkdown ? { attachedFilesMarkdown } : {}),
           userPrompt: String(userPrompt || "")
         })
   };

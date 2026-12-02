@@ -148,10 +148,12 @@ declare namespace chrome {
 
     interface CreateProperties {
       url?: string;
+      active?: boolean;
     }
 
     interface UpdateProperties {
       url?: string;
+      muted?: boolean;
     }
 
     interface OnUpdatedEvent {
@@ -168,6 +170,7 @@ declare namespace chrome {
     function query(queryInfo: { active?: boolean; currentWindow?: boolean; url?: string | string[] }): Promise<Tab[]>;
     function create(createProperties: CreateProperties): Promise<Tab>;
     function update(tabId: number, updateProperties: UpdateProperties): Promise<Tab>;
+    function remove(tabId: number): Promise<void>;
     function reload(tabId: number): Promise<void>;
     function sendMessage(tabId: number, message: unknown, responseCallback?: (response: unknown) => void): void;
 
@@ -215,6 +218,7 @@ declare namespace chrome {
 
     const sync: StorageArea;
     const local: StorageArea;
+    const session: StorageArea | undefined;
     const onChanged: OnChangedEvent;
   }
 

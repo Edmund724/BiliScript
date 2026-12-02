@@ -1,4 +1,4 @@
-import type { PlayerAiActionMode, Settings } from "../core/defaults.js";
+import type { NoteExportTarget, PlayerAiActionMode, Settings } from "../core/defaults.js";
 import type {
   AiProviderPreset,
   AsrProviderPreset,
@@ -7,9 +7,11 @@ import type {
   SearchProviderType
 } from "../core/presets.js";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
+import type { ToolApprovalDecision } from "../ai/tool-registry.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
@@ -19,6 +21,7 @@ import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import type {
   AiArtifactFamily,
   AiArtifactRecord,
+  ChatAttachmentsUsage,
   ChatImageRecord,
   ConversationMetaRecord,
   ConversationSummaryAnchor,
@@ -29,19 +32,23 @@ import type {
   SubtitleTrackStorageKind,
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
+import type { TextAttachmentPart } from "./text-attachments.js";
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFramesResult,
   AgentBridgePairErrorReason,
+  AgentBridgeSubtitlesResult,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
+import type { AgentBridgeHostCommand } from "../agent-bridge/host-protocol.js";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
 import type {
   VideoFrameDetail,
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "./video-frame-detail.js";
+import type { VideoPlayerControlResult } from "./video-player-control.js";
 
 export type ReaderEnterChatPayload = {
   prompt?: string;
@@ -154,6 +161,23 @@ export type AgentBridgeTestResponse =
 export type AgentBridgePairMessage = { type: "agent-bridge-pair"; code?: string; url?: unknown };
 export type AgentBridgePairResponse =
   | { ok: true; connected: boolean; reason?: AgentBridgePairErrorReason; attemptsLeft?: number; error?: string }
+  | { ok: false; error?: string };
+export type AgentBridgeHostRequestMessage = {
+  type: "agent-bridge-host-request";
+  command: AgentBridgeHostCommand;
+  options?: unknown;
+  timeoutMs?: number;
+  requestId?: string;
+};
+export type AgentBridgeHostRequestResponse =
+  | { ok: true; result: unknown }
+  | { ok: false; error?: string; code?: string; aborted?: boolean };
+export type AgentBridgeHostCancelMessage = {
+  type: "agent-bridge-host-cancel";
+  requestId: string;
+};
+export type AgentBridgeHostCancelResponse =
+  | { ok: true; cancelled: boolean }
   | { ok: false; error?: string };
 export type RequestProviderOriginsMessage = {
   type: "request-provider-origins";
@@ -364,6 +388,7 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
 
 export type SubtitleCacheRequestPayloadMap = {
   "get-page": { bvid: string; cid: string };
+  "list-pages": Record<never, never>;
   "get-raw": { bvid: string; cid: string; trackKey: string };
   "put-raw": {
     bvid: string;
@@ -423,6 +448,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "delete-chat-images-by-conversations": { conversationIds: string[] };
   "prune-chat-images": { validConversationIds: string[]; keepImageIds?: string[] };
   "clear-chat-images": Record<never, never>;
+  "get-chat-attachments-usage": Record<never, never>;
   "get-video-cache-usage": Record<never, never>;
   "set-video-cache-limit": { maxBytes: number };
   "get-conversation": { id: string };
@@ -482,6 +508,7 @@ export type SubtitleCacheMessage = {
 
 export type SubtitleCacheResponsePayloadMap = {
   "get-page": { page: SubtitlePageRecord | null };
+  "list-pages": { pages: SubtitlePageRecord[] };
   "get-raw": { items: SubtitleBodyItem[] | null };
   "put-raw": { evictedIds: string[]; estimatedBytes?: number };
   "get-segmented": { items: SubtitleBodyItem[] | null };
@@ -504,6 +531,7 @@ export type SubtitleCacheResponsePayloadMap = {
   "delete-chat-images-by-conversations": { removedIds: string[] };
   "prune-chat-images": { removedIds: string[] };
   "clear-chat-images": { removedIds: string[] };
+  "get-chat-attachments-usage": { usage: ChatAttachmentsUsage };
   "get-video-cache-usage": { usage: VideoCacheUsage };
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
   "get-conversation": { conversation: PersistedConversationRecord | null };
@@ -847,6 +875,25 @@ export type ContentChunkLoadMessage = {
 };
 export type ContentChunkLoadResponse = { ok: true } | { ok: false; error?: string };
 
+export type CrossVideoTabMessage = {
+  type: "cross-video-tab";
+} & (
+  | { op: "list" }
+  | { op: "subtitles"; tabId: number }
+  | { op: "yt-temp"; url: string; timeoutMs?: number; requestId?: string }
+  | { op: "yt-temp-cancel"; requestId: string }
+);
+
+export type CrossVideoTabResponse =
+  | {
+      ok: true;
+      tabs?: AgentBridgeTabSnapshot[];
+      subtitles?: AgentBridgeSubtitlesResult;
+      contentSubtitles?: AgentBridgeContentSubtitlesResult;
+      cancelled?: boolean;
+    }
+  | { ok: false; error?: string };
+
 export type BackgroundMessage =
   | GetSettingsMessage
   | SaveSettingsMessage
@@ -854,6 +901,8 @@ export type BackgroundMessage =
   | AgentBridgeConnectMessage
   | AgentBridgeTestMessage
   | AgentBridgePairMessage
+  | AgentBridgeHostRequestMessage
+  | AgentBridgeHostCancelMessage
   | RequestProviderOriginsMessage
   | CheckProviderOriginMessage
   | RevokeProviderOriginMessage
@@ -902,7 +951,8 @@ export type BackgroundMessage =
   | ContentStyleInsertMessage
   | ContentStyleRemoveMessage
   | ContentStyleReadMessage
-  | ContentChunkLoadMessage;
+  | ContentChunkLoadMessage
+  | CrossVideoTabMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -924,6 +974,7 @@ export type OffscreenChatMessage = Pick<
   summaryAnchor?: ConversationSummaryAnchor | null;
   webSearchEnabled?: boolean;
   videoFrameToolEnabled?: boolean;
+  playerControlToolEnabled?: boolean;
   nativeVideo?: NativeVideoContextPayload;
   interactionAnchor?: {
     kind: "explain-selection";
@@ -932,7 +983,12 @@ export type OffscreenChatMessage = Pick<
     selection?: string;
   };
   playbackCursorSeconds?: number;
+  sessionApprovedTools?: string[];
+  mcpSelection?: ChatMcpSelection;
+  noteExportTarget?: NoteExportTarget;
+  noteDownloadSubdir?: string;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   subtitleBody?: unknown;
   [key: string]: unknown;
 };
@@ -969,12 +1025,37 @@ export type OffscreenVideoFrameResultMessage = {
   error?: string;
 };
 
+export type OffscreenToolApprovalResultMessage = {
+  action: "tool-approval-result";
+  requestId: string;
+  decision: ToolApprovalDecision;
+};
+
+export type OffscreenPlayerControlResultMessage = {
+  action: "player-control-result";
+  requestId: string;
+  result: VideoPlayerControlResult;
+};
+
+export type OffscreenNoteToolResultMessage = {
+  action: "note-tool-result";
+  requestId: string;
+  ok: boolean;
+  content?: string;
+  meta?: string;
+  resultCount?: number;
+  error?: string;
+};
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
   | OffscreenStopMessage
   | OffscreenCostGuardConfirmMessage
-  | OffscreenVideoFrameResultMessage;
+  | OffscreenVideoFrameResultMessage
+  | OffscreenToolApprovalResultMessage
+  | OffscreenPlayerControlResultMessage
+  | OffscreenNoteToolResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {
@@ -1160,6 +1241,23 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "agent-bridge-pair": registerBackgroundMessage<AgentBridgePairMessage, AgentBridgePairResponse>({
     reply: "async",
     shape: (message) => isOptStr(message.code) && hasOptUrl(message)
+  }),
+  "agent-bridge-host-request": registerBackgroundMessage<
+    AgentBridgeHostRequestMessage,
+    AgentBridgeHostRequestResponse
+  >({
+    reply: "async",
+    shape: (message) =>
+      isNonEmptyStr(message.command) &&
+      (message.timeoutMs === undefined || typeof message.timeoutMs === "number") &&
+      isOptStr(message.requestId)
+  }),
+  "agent-bridge-host-cancel": registerBackgroundMessage<
+    AgentBridgeHostCancelMessage,
+    AgentBridgeHostCancelResponse
+  >({
+    reply: "async",
+    shape: (message) => isNonEmptyStr(message.requestId)
   }),
   "request-provider-origins": registerBackgroundMessage<
     RequestProviderOriginsMessage,
@@ -1475,6 +1573,13 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "branch",
     shape: (message) => isNonEmptyStr(message.chunkId)
+  }),
+  "cross-video-tab": registerBackgroundMessage<
+    CrossVideoTabMessage,
+    CrossVideoTabResponse
+  >({
+    reply: "async",
+    shape: hasNonEmptyOp
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<

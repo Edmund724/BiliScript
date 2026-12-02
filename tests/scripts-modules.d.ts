@@ -85,6 +85,67 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     serverNonce: string
   ): string;
 
+  export interface DaemonHandle {
+    server: http.Server;
+    executeLocal(
+      command: string,
+      options?: Record<string, unknown>,
+      callOptions?: { signal?: AbortSignal }
+    ): Promise<Record<string, unknown>>;
+    executeHost(
+      command: string,
+      options?: Record<string, unknown>,
+      callOptions?: { ownerKey?: string; requestId?: string; signal?: AbortSignal }
+    ): Promise<Record<string, unknown>>;
+    hostRouter: {
+      hub: {
+        getPath(): string;
+        getActiveCallCount(): number;
+        getActiveServerNames(): string[];
+        getServerPid(name: string): number | null;
+        closeAll(): Promise<void>;
+      };
+      getActiveCount(): number;
+      close(): Promise<void>;
+    };
+    startPairing(options?: { force?: boolean }): Record<string, unknown>;
+    getDiagnostics(): {
+      extensionCount: number;
+      lastHandshakeFailure: { reason: string; at: number } | null;
+      pairingWindowOpen: boolean;
+      mcpActiveServers?: string[];
+    };
+    close(): Promise<void>;
+  }
+
+  export function createDaemon(options?: {
+    port?: number;
+    token?: string;
+    agentToken?: string;
+    frameTimeoutMs?: number;
+    extensionGraceMs?: number;
+    pairingTtlMs?: number;
+    idleMs?: number;
+    exitOnIdle?: boolean;
+    mcpConfigPath?: string;
+    hostFetchImpl?: typeof fetch;
+    hostDnsLookup?: (
+      hostname: string,
+      options?: Record<string, unknown>
+    ) => Promise<Array<{ address: string; family: number }>>;
+    hostRawRequest?: (
+      resolved: { parsed: URL; hostname: string; address: string; family: number },
+      options: Record<string, unknown>
+    ) => Promise<{
+      status: number;
+      headers: Record<string, string>;
+      body: string;
+      redirectLocation?: string;
+    }>;
+    mcpKillGraceMs?: number;
+    mcpServerIdleMs?: number;
+  }): Promise<DaemonHandle>;
+
   export function startDaemon(options?: {
     port?: number;
     token?: string;
@@ -92,7 +153,107 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     frameTimeoutMs?: number;
     extensionGraceMs?: number;
     pairingTtlMs?: number;
+    idleMs?: number;
+    mcpConfigPath?: string;
   }): Promise<http.Server>;
+
+  export const MCP_SECRET_MASK: string;
+  export const ALLOWED_HOST_COMMANDS: string[];
+  export const HOST_BRIDGE_CAPABILITIES: string[];
+  export const HOST_BRIDGE_PROTOCOL_VERSION: number;
+  export const DEFAULT_WEB_FETCH_TIMEOUT_MS: number;
+  export const DEFAULT_WEB_FETCH_MAX_CHARS: number;
+  export const MAX_WEB_FETCH_CHARS: number;
+
+  export function mcpServersConfigPath(customPath?: string): string;
+  export function createMcpConfigStore(options?: { configPath?: string }): {
+    getPath(): string;
+    loadRaw(): { path: string; exists: boolean; servers: Record<string, Record<string, unknown>> };
+    getRedactedConfig(): Record<string, unknown>;
+    importConfig(input: unknown, options?: { mode?: "merge" | "replace" }): Record<string, unknown>;
+    upsertServer(input: Record<string, unknown>): Record<string, unknown>;
+    deleteServer(name: string): Record<string, unknown>;
+    toggleServer(name: string, enabled: boolean): Record<string, unknown>;
+  };
+  export function createMcpHub(options?: {
+    configPath?: string;
+    fetchImpl?: typeof fetch;
+    killGraceMs?: number;
+    serverIdleMs?: number;
+  }): {
+    getPath(): string;
+    getConfig(): Record<string, unknown>;
+    importConfig(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
+    upsertServer(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
+    deleteServer(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
+    toggleServer(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
+    checkHealth(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
+    listTools(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
+    callTool(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
+    closeAll(): Promise<void>;
+    getActiveCallCount(): number;
+    getActiveServerNames(): string[];
+    getServerPid(name: string): number | null;
+  };
+  export function buildQualifiedMcpToolName(serverName: string, toolName: string, usedNames?: Set<string>): string;
+  export function normalizeToolAnnotations(raw: unknown): {
+    readOnlyHint: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+    title?: string;
+  };
+  export function isBlockedIpAddress(rawIp: string): boolean;
+  export function isBlockedHostname(rawHost: string): boolean;
+  export function validateAndResolvePublicUrl(
+    rawUrl: string,
+    options?: {
+      dnsLookup?: (
+        hostname: string,
+        opts?: Record<string, unknown>
+      ) => Promise<Array<{ address: string; family: number }>>;
+      allowedHosts?: ((hostname: string) => boolean) | null;
+    }
+  ): Promise<{ parsed: URL; hostname: string; address: string; family: number }>;
+  export function extractReadableHtml(html: string): { title: string; text: string };
+  export function fetchExternalWebPage(
+    options?: Record<string, unknown>,
+    deps?: {
+      signal?: AbortSignal;
+      dnsLookup?: (
+        hostname: string,
+        opts?: Record<string, unknown>
+      ) => Promise<Array<{ address: string; family: number }>>;
+      rawRequest?: (
+        resolved: { parsed: URL; hostname: string; address: string; family: number },
+        opts: Record<string, unknown>
+      ) => Promise<{
+        status: number;
+        headers: Record<string, string>;
+        body: string;
+        redirectLocation?: string;
+      }>;
+    }
+  ): Promise<Record<string, unknown>>;
+  export function fetchPublicVideoSubtitles(
+    options?: Record<string, unknown>,
+    deps?: {
+      signal?: AbortSignal;
+      dnsLookup?: (
+        hostname: string,
+        opts?: Record<string, unknown>
+      ) => Promise<Array<{ address: string; family: number }>>;
+      rawRequest?: (
+        resolved: { parsed: URL; hostname: string; address: string; family: number },
+        opts: Record<string, unknown>
+      ) => Promise<{
+        status: number;
+        headers: Record<string, string>;
+        body: string;
+        redirectLocation?: string;
+      }>;
+    }
+  ): Promise<Record<string, unknown>>;
 
   export function formatSubtitleClock(seconds: number, withHours?: boolean): string;
   export function parseTimestampSeconds(value: unknown): number | null;

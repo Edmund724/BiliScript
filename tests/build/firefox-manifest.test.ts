@@ -157,6 +157,8 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     ).toBe(false);
     expect(derived.content_scripts).toHaveLength(2);
     expect(derived.web_accessible_resources).toBeUndefined();
+    expect("sandbox" in derived).toBe(false);
+    expect("sandbox" in derived.content_security_policy).toBe(false);
     expect(derived.content_scripts[0]?.matches).toContain("https://www.bilibili.com/list/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.bilibili.com/festival/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/watch*");

@@ -66,7 +66,7 @@ function collectActiveMainLayers(scriptPanel: HTMLElement | null): HTMLElement[]
   );
   const chatHistoryOpen = Boolean(
     activeTabBody?.id === ids.readingTabBodyChat
-      && activeTabBody.querySelector(".chat-history-popover:not([hidden])")
+      && activeTabBody.querySelector(".chat-history-popover:not([hidden]), .chat-note-draft-drawer:not([hidden])")
   );
   if (tabsRow && !tabsRow.hidden && !chatHistoryOpen) {
     layers.push(tabsRow);

@@ -1,3 +1,9 @@
+import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import {
+  extractExternalUrlDisplayDomain,
+  parsePersistedExternalUrlReceipt,
+  type ExternalUrlFetchVia
+} from "../shared/external-content.js";
 import type { ChatMessage } from "../ai/types.js";
 import type { ChatSessionMessage } from "./chat-state.js";
 
@@ -151,11 +157,68 @@ function parseFrameDetailFromArguments(argumentsText: unknown): string {
   return "";
 }
 
+function parseHistoryRangeSeconds(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+  return parseClock(trimmed);
+}
+
+function parseTranscriptRangeDetailFromArguments(argumentsText: unknown): string {
+  const parsed = parseJsonObject(argumentsText);
+  const from = parseHistoryRangeSeconds(parsed.from);
+  const to = parseHistoryRangeSeconds(parsed.to);
+  if (from !== null && to !== null && to >= from) {
+    const withHours = shouldUseHoursForRange(from, to);
+    const fmt = (sec: number) => {
+      const text = formatClock(sec, { hours: withHours ? "always" : "never" });
+      if (!withHours && text.includes(":")) {
+        const [mm = "0", ss = "00"] = text.split(":");
+        return `${mm.padStart(2, "0")}:${ss}`;
+      }
+      return text;
+    };
+    return `${fmt(from)}–${fmt(to)}`;
+  }
+  return "";
+}
+
+function parseExternalUrlCallMeta(argumentsText: unknown): { url: string; domain: string; detail: string } {
+  const parsed = parseJsonObject(argumentsText);
+  const url = typeof parsed.url === "string" ? parsed.url.trim() : "";
+  const domain = extractExternalUrlDisplayDomain(url);
+  const path = typeof parsed.path === "string" ? parsed.path.trim() : "";
+  const detail = domain && path ? `${domain}/${path}` : domain || url;
+  return { url, domain, detail };
+}
+
 export type HistoryTimelineStep =
   | { kind: "thinking"; text: string }
   | { kind: "web_search"; queries: string[]; resultCounts: number[]; sources: ChatSearchSource[] }
   | { kind: "capture_video_frame_at_time"; detail: string; count: number }
-  | { kind: "read_subtitles"; detail: string; resultCount?: number };
+  | { kind: "read_subtitles"; detail: string; resultCount?: number }
+  | { kind: "read_transcript_range"; detail: string; resultCount?: number }
+  | {
+      kind: "read_external_url";
+      detail: string;
+      url: string;
+      domain: string;
+      title?: string;
+      via?: ExternalUrlFetchVia;
+      sources: ChatSearchSource[];
+    }
+  | { kind: "custom_tool"; label: string; detail: string };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
@@ -171,6 +234,11 @@ interface PendingSearchCallRef {
   resolved: boolean;
 }
 
+interface PendingExternalUrlCallRef {
+  step: Extract<HistoryTimelineStep, { kind: "read_external_url" }>;
+  resolved: boolean;
+}
+
 interface PendingTurnState {
   queries: string[];
   resultCounts: number[];
@@ -178,6 +246,8 @@ interface PendingTurnState {
   timeline: HistoryTimelineStep[];
   searchCallsById: Map<string, PendingSearchCallRef>;
   pendingSearchCalls: PendingSearchCallRef[];
+  externalUrlCallsById: Map<string, PendingExternalUrlCallRef>;
+  pendingExternalUrlCalls: PendingExternalUrlCallRef[];
 }
 
 function getOrAppendSearchTimelineStep(
@@ -213,9 +283,36 @@ export function collectHistorySearchTurns(
         return;
       }
       const callId = typeof message.tool_call_id === "string" ? message.tool_call_id : "";
+      let extRef: PendingExternalUrlCallRef | undefined = callId
+        ? pending.externalUrlCallsById.get(callId)
+        : undefined;
       let ref: PendingSearchCallRef | undefined = callId ? pending.searchCallsById.get(callId) : undefined;
-      if (!ref && !callId) {
+      if (!ref && !extRef && !callId) {
         ref = pending.pendingSearchCalls.find((candidate) => !candidate.resolved);
+        if (!ref) {
+          extRef = pending.pendingExternalUrlCalls.find((candidate) => !candidate.resolved);
+        }
+      }
+      if (extRef && !extRef.resolved) {
+        extRef.resolved = true;
+        const receipt = parsePersistedExternalUrlReceipt(message.content, extRef.step.url);
+        if (receipt) {
+          extRef.step.url = receipt.url;
+          extRef.step.domain = receipt.domain;
+          extRef.step.title = receipt.title;
+          extRef.step.detail = receipt.title || receipt.domain || extRef.step.detail;
+          if (receipt.via) {
+            extRef.step.via = receipt.via;
+          }
+          const source: ChatSearchSource = {
+            title: receipt.title,
+            url: receipt.url,
+            snippet: receipt.snippet
+          };
+          extRef.step.sources.push(source);
+          pending.sources.push(source);
+        }
+        return;
       }
       if (ref && !ref.resolved) {
         ref.resolved = true;
@@ -243,7 +340,9 @@ export function collectHistorySearchTurns(
           sources: [],
           timeline: [],
           searchCallsById: new Map(),
-          pendingSearchCalls: []
+          pendingSearchCalls: [],
+          externalUrlCallsById: new Map(),
+          pendingExternalUrlCalls: []
         };
       }
       if (typeof message.thinking === "string" && message.thinking.trim()) {
@@ -275,6 +374,44 @@ export function collectHistorySearchTurns(
             kind: "read_subtitles",
             detail: parseQueryFromArguments(call.function.arguments)
           });
+        } else if (name === "read_transcript_range") {
+          pending.timeline.push({
+            kind: "read_transcript_range",
+            detail: parseTranscriptRangeDetailFromArguments(call.function.arguments)
+          });
+        } else if (name === "read_external_url") {
+          const meta = parseExternalUrlCallMeta(call.function.arguments);
+          const step: Extract<HistoryTimelineStep, { kind: "read_external_url" }> = {
+            kind: "read_external_url",
+            detail: meta.detail,
+            url: meta.url,
+            domain: meta.domain,
+            sources: []
+          };
+          pending.timeline.push(step);
+          const extRef: PendingExternalUrlCallRef = { step, resolved: false };
+          if (call.id) {
+            pending.externalUrlCallsById.set(call.id, extRef);
+          }
+          pending.pendingExternalUrlCalls.push(extRef);
+        } else if (name === "manage_video_notes") {
+          const parsed = parseJsonObject(call.function.arguments);
+          const action = typeof parsed.action === "string" ? parsed.action.trim() : "";
+          const labels: Record<string, string> = {
+            add_highlight: "写入高亮批注",
+            read_draft: "读取笔记草稿",
+            append_draft: "追加笔记草稿",
+            replace_section: "更新草稿小节",
+            replace_draft: "重写笔记草稿",
+            export_note: "导出视频笔记"
+          };
+          const detail =
+            typeof parsed.heading === "string" && parsed.heading.trim()
+              ? `小节「${parsed.heading.trim()}」`
+              : typeof parsed.text === "string" && parsed.text.trim()
+                ? parsed.text.trim().slice(0, 28)
+                : "";
+          pending.timeline.push({ kind: "custom_tool", label: labels[action] || "管理视频笔记", detail });
         }
       }
       return;

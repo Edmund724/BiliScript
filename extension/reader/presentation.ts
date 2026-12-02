@@ -26,6 +26,7 @@ import { applyDetachedHostDocumentAttrs } from "./detached-window.js";
 import { refreshThemeButton, themeButtonView } from "../ui/theme-button.js";
 import { syncNoteExportIconButton } from "../ui/note-export-visual.js";
 import { hydrateMermaid } from "../ui/lazy-mermaid.js";
+import { syncMountedWidgetThemes } from "../ui/lazy-widget.js";
 import { READER_APPLY_FIELDS } from "./presentation-fields.js";
 
 export function hydrateReaderStateFromSettings(settings: Partial<Settings> = state.settings) {
@@ -210,5 +211,6 @@ export function applyReadingViewPresentation() {
   }
   if (readingView) {
     hydrateMermaid(readingView, { force: true });
+    syncMountedWidgetThemes(readingView);
   }
 }

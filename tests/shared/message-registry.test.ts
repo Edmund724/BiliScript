@@ -14,6 +14,8 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "agent-bridge-connect": "async",
   "agent-bridge-test": "async",
   "agent-bridge-pair": "async",
+  "agent-bridge-host-request": "async",
+  "agent-bridge-host-cancel": "async",
   "check-provider-origin": "async",
   "check-optional-permission": "async",
   "revoke-provider-origin": "async",
@@ -62,10 +64,13 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "content-style-insert": "branch",
   "content-style-remove": "branch",
   "content-style-read": "branch",
-  "content-chunk-load": "branch"
+  "content-chunk-load": "branch",
+  "cross-video-tab": "async"
 };
 
 const SHAPE_REGISTERED_TYPES = [
+  "agent-bridge-host-cancel",
+  "agent-bridge-host-request",
   "agent-bridge-pair",
   "agent-bridge-test",
   "ai-providers-delete",
@@ -78,6 +83,7 @@ const SHAPE_REGISTERED_TYPES = [
   "content-style-insert",
   "content-style-read",
   "content-style-remove",
+  "cross-video-tab",
   "download-note-artifact",
   "fetch-json",
   "get-ai-provider-key",

@@ -12,6 +12,7 @@ import { runCostGuard } from "./cost-guard.js";
 import { acquireSwKeepalive as _acquireSwKeepalive, type SwKeepaliveHandle } from "./sw-keepalive.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
+import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { loadL1IndexViaProxy } from "./segment-cache-proxy.js";
 import { clearL0Bm25Cache, resolveCachedL0SubtitleLines } from "./l0-bm25.js";
 export { clearL0Bm25Cache };
@@ -45,7 +46,14 @@ import type {
   ConversationSummaryAnchor,
   ImagePart
 } from "./types.js";
-import type { FetchHotCommentsFn } from "./tool-loop.js";
+import {
+  createTranscriptRangeReader,
+  type FetchHotCommentsFn,
+  type ReadTranscriptRangeFn,
+  type RequestToolApprovalFn,
+  type ToolDescriptor,
+  type ToolStatusPayload
+} from "./tool-loop.js";
 
 export type ChatContext = AiContext;
 
@@ -59,6 +67,7 @@ export interface ChatMsg {
   transcriptMode?: ChatTranscriptMode;
   nativeVideo?: NativeVideoContextPayload;
   images?: unknown;
+  attachments?: unknown;
   [key: string]: unknown;
 }
 
@@ -82,6 +91,11 @@ export interface RunLadderChatArgs {
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   fetchHotComments?: FetchHotCommentsFn;
+  readTranscriptRange?: ReadTranscriptRangeFn;
+  extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  requestApproval?: RequestToolApprovalFn;
+  sessionApprovedKeys?: Set<string>;
+  maxToolHops?: number;
 }
 
 export interface RunLadderChatDeps {
@@ -247,7 +261,20 @@ export function runConversationCompaction(input: {
 }
 
 export async function runLadderChat(
-  { msg, provider, port, signal, webSearch, captureCurrentVideoFrame, fetchHotComments }: RunLadderChatArgs,
+  {
+    msg,
+    provider,
+    port,
+    signal,
+    webSearch,
+    captureCurrentVideoFrame,
+    fetchHotComments,
+    readTranscriptRange: customReadTranscriptRange,
+    extraTools,
+    requestApproval,
+    sessionApprovedKeys,
+    maxToolHops
+  }: RunLadderChatArgs,
   deps: RunLadderChatDeps
 ): Promise<RunLadderChatResult> {
   const streamChat = deps.streamChat ?? _streamChat;
@@ -272,6 +299,7 @@ export async function runLadderChat(
     const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
 
     const userImages = normalizeImageParts(msg.images);
+    const userAttachments = normalizeTextAttachmentParts(msg.attachments);
     const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
     const playbackCursorSeconds =
       typeof msg.playbackCursorSeconds === "number" && Number.isFinite(msg.playbackCursorSeconds) && msg.playbackCursorSeconds >= 0
@@ -296,6 +324,15 @@ export async function runLadderChat(
       return {};
     }
 
+    const sharedAgentToolOpts = {
+      ...(extraTools?.length ? { extraTools } : {}),
+      ...(requestApproval !== undefined ? { requestApproval } : {}),
+      ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
+      ...(maxToolHops !== undefined ? { maxToolHops } : {}),
+      ...(pauseIdleTimeout !== undefined ? { onApprovalPause: pauseIdleTimeout } : {}),
+      ...(onActivity !== undefined ? { onApprovalResume: onActivity } : {})
+    };
+
     if (nativeVideoRun.status === "active") {
       await streamChat({
         provider,
@@ -309,17 +346,21 @@ export async function runLadderChat(
         history: rawHistory,
         ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
         ...(userImages !== undefined ? { userImages } : {}),
+        ...(userAttachments !== undefined ? { userAttachments } : {}),
         ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
         port,
         ...(signal !== undefined ? { signal } : {}),
         ...(onActivity !== undefined ? { onActivity } : {}),
         ...(webSearch !== undefined ? { webSearch } : {}),
-        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+        ...sharedAgentToolOpts
       });
       return {};
     }
 
     const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
+    const readTranscriptRange =
+      customReadTranscriptRange ?? (rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined);
     const plan = buildBudgetPlan({
       body: rawBody,
       chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
@@ -354,13 +395,16 @@ export async function runLadderChat(
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(userImages !== undefined ? { userImages } : {}),
+          ...(userAttachments !== undefined ? { userAttachments } : {}),
           ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
           ...(signal !== undefined ? { signal } : {}),
           ...(onActivity !== undefined ? { onActivity } : {}),
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
+          ...sharedAgentToolOpts
         });
       } catch (e) {
         if (!isOverflowError(e)) {
@@ -466,6 +510,7 @@ export async function runLadderChat(
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
+          ...(userAttachments !== undefined ? { userAttachments } : {}),
           ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
           ...(signal !== undefined ? { signal } : {}),
@@ -473,7 +518,9 @@ export async function runLadderChat(
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
           ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
+          ...sharedAgentToolOpts
         });
       } catch (e) {
         if (!isOverflowError(e)) {

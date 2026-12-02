@@ -11,6 +11,10 @@ import { READING_COPY_ICON } from "./reading-icons.js";
 import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
 import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
+import { hydrateNativeWidgets } from "./lazy-native-widget.js";
+import { hydrateSvg } from "./lazy-svg.js";
+import { hydrateWidget } from "./lazy-widget.js";
+import { NATIVE_WIDGET_FENCE_MAP, type NativeWidgetKind } from "./native-widget-schema.js";
 import {
   MATH_BLOCK_ATTR,
   MATH_BLOCK_SELECTOR,
@@ -18,6 +22,19 @@ import {
   MERMAID_BLOCK_SELECTOR,
   MERMAID_SOURCE_CLASS,
   MERMAID_SOURCE_SELECTOR,
+  NATIVE_WIDGET_BLOCK_ATTR,
+  NATIVE_WIDGET_BLOCK_SELECTOR,
+  NATIVE_WIDGET_KIND_ATTR,
+  NATIVE_WIDGET_SOURCE_CLASS,
+  NATIVE_WIDGET_SOURCE_SELECTOR,
+  SVG_BLOCK_ATTR,
+  SVG_BLOCK_SELECTOR,
+  SVG_SOURCE_CLASS,
+  SVG_SOURCE_SELECTOR,
+  WIDGET_BLOCK_ATTR,
+  WIDGET_BLOCK_SELECTOR,
+  WIDGET_SOURCE_CLASS,
+  WIDGET_SOURCE_SELECTOR,
 } from "./markdown-block-constants.js";
 
 export {
@@ -26,6 +43,16 @@ export {
   MERMAID_BLOCK_ATTR,
   MERMAID_BLOCK_SELECTOR,
   MERMAID_SOURCE_SELECTOR,
+  NATIVE_WIDGET_BLOCK_ATTR,
+  NATIVE_WIDGET_BLOCK_SELECTOR,
+  NATIVE_WIDGET_KIND_ATTR,
+  NATIVE_WIDGET_SOURCE_SELECTOR,
+  SVG_BLOCK_ATTR,
+  SVG_BLOCK_SELECTOR,
+  SVG_SOURCE_SELECTOR,
+  WIDGET_BLOCK_ATTR,
+  WIDGET_BLOCK_SELECTOR,
+  WIDGET_SOURCE_SELECTOR,
 };
 
 export const TIMESTAMP_PATTERN = /\b\d{1,3}:\d{2}(?::\d{2})?\b/g;
@@ -33,6 +60,13 @@ const TIMESTAMP_INLINE_CODE_REST_PATTERN = /^[\s,，、;；:：\-–—~～至�
 
 const MATH_FENCE_LANGS = new Set(["math", "latex", "katex"]);
 const MERMAID_FENCE_LANG = "mermaid";
+const SVG_FENCE_LANG = "svg";
+const WIDGET_FENCE_LANG = "widget";
+const NATIVE_WIDGET_STREAMING_LABELS: Readonly<Record<NativeWidgetKind, string>> = Object.freeze({
+  clips: "正在生成看点连播单",
+  quiz: "正在生成自测题卡",
+  cards: "正在生成知识抽认卡"
+});
 
 interface CodeFence {
   lang: string;
@@ -299,6 +333,60 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
         );
         continue;
       }
+      const fenceLang = fence.lang.trim().split(/\s+/)[0] || "";
+      if (fenceLang === SVG_FENCE_LANG) {
+        if (fence.unclosed) {
+          out.push(
+            `<div class="biliscript-md-svg biliscript-md-graphic-card" ${SVG_BLOCK_ATTR}="streaming" data-streaming-open="true" role="status" aria-live="polite" aria-label="正在生成矢量图">` +
+              `<div class="biliscript-md-graphic-skeleton">` +
+              `<div class="biliscript-md-graphic-skeleton-bar"></div>` +
+              `<div class="biliscript-md-graphic-skeleton-canvas"></div>` +
+              `</div></div>`
+          );
+          continue;
+        }
+        out.push(
+          `<div class="biliscript-md-svg biliscript-md-graphic-card" ${SVG_BLOCK_ATTR}="pending">` +
+            `<pre class="${SVG_SOURCE_CLASS}"><code>${fence.code}</code></pre></div>`
+        );
+        continue;
+      }
+      if (fenceLang === WIDGET_FENCE_LANG) {
+        if (fence.unclosed) {
+          out.push(
+            `<div class="biliscript-md-widget biliscript-md-graphic-card" ${WIDGET_BLOCK_ATTR}="streaming" data-streaming-open="true" role="status" aria-live="polite" aria-label="正在生成交互微件">` +
+              `<div class="biliscript-md-graphic-skeleton">` +
+              `<div class="biliscript-md-graphic-skeleton-bar"></div>` +
+              `<div class="biliscript-md-graphic-skeleton-canvas"></div>` +
+              `</div></div>`
+          );
+          continue;
+        }
+        out.push(
+          `<div class="biliscript-md-widget biliscript-md-graphic-card" ${WIDGET_BLOCK_ATTR}="pending">` +
+            `<pre class="${WIDGET_SOURCE_CLASS}"><code>${fence.code}</code></pre></div>`
+        );
+        continue;
+      }
+      const nativeKind = NATIVE_WIDGET_FENCE_MAP[fenceLang];
+      if (nativeKind) {
+        if (fence.unclosed) {
+          const ariaLabel = NATIVE_WIDGET_STREAMING_LABELS[nativeKind];
+          out.push(
+            `<div class="biliscript-md-native biliscript-md-native-${nativeKind} biliscript-md-graphic-card" ${NATIVE_WIDGET_BLOCK_ATTR}="streaming" ${NATIVE_WIDGET_KIND_ATTR}="${nativeKind}" data-streaming-open="true" role="status" aria-live="polite" aria-label="${ariaLabel}">` +
+              `<div class="biliscript-md-graphic-skeleton">` +
+              `<div class="biliscript-md-graphic-skeleton-bar"></div>` +
+              `<div class="biliscript-md-graphic-skeleton-canvas"></div>` +
+              `</div></div>`
+          );
+          continue;
+        }
+        out.push(
+          `<div class="biliscript-md-native biliscript-md-native-${nativeKind} biliscript-md-graphic-card" ${NATIVE_WIDGET_BLOCK_ATTR}="pending" ${NATIVE_WIDGET_KIND_ATTR}="${nativeKind}">` +
+            `<pre class="${NATIVE_WIDGET_SOURCE_CLASS}"><code>${fence.code}</code></pre></div>`
+        );
+        continue;
+      }
       if (MATH_FENCE_LANGS.has(fence.lang)) {
         const inner = fence.code.trim();
         const rawTex = decodeHtmlEntities(inner);
@@ -315,7 +403,6 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
         );
         continue;
       }
-      const fenceLang = fence.lang.trim().split(/\s+/)[0] || "";
       const langAttr = fenceLang ? ` data-lang="${escapeHtml(fenceLang)}"` : "";
       const streamingAttr = fence.unclosed ? ' data-streaming-open="true"' : "";
       out.push(`<pre${langAttr}${streamingAttr}><code>${fence.code}</code></pre>`);
@@ -1009,7 +1096,17 @@ export interface MarkdownStreamSession {
 export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
   const preNodes = Array.from(root.querySelectorAll<HTMLPreElement>("pre"));
   for (const pre of preNodes) {
-    if (pre.classList.contains(MERMAID_SOURCE_CLASS) || pre.closest(".biliscript-md-mermaid") || pre.closest(".biliscript-md-code")) {
+    if (
+      pre.classList.contains(MERMAID_SOURCE_CLASS) ||
+      pre.classList.contains(SVG_SOURCE_CLASS) ||
+      pre.classList.contains(WIDGET_SOURCE_CLASS) ||
+      pre.classList.contains(NATIVE_WIDGET_SOURCE_CLASS) ||
+      pre.closest(".biliscript-md-mermaid") ||
+      pre.closest(".biliscript-md-svg") ||
+      pre.closest(".biliscript-md-widget") ||
+      pre.closest(".biliscript-md-native") ||
+      pre.closest(".biliscript-md-code")
+    ) {
       continue;
     }
     const doc = resolveNodeDocument(pre);
@@ -1048,6 +1145,9 @@ export function hydrateMarkdownContent(root: ParentNode): void {
   enhanceMarkdownCodeBlocks(root);
   enhanceMarkdownTables(root);
   hydrateMermaid(root);
+  hydrateSvg(root);
+  hydrateWidget(root);
+  hydrateNativeWidgets(root);
   hydrateMath(root);
 }
 
@@ -1088,6 +1188,9 @@ export function createMarkdownStreamSession(
       enhanceMarkdownTables(stableEl);
       for (const newNode of newNodes) {
         hydrateMermaid(newNode);
+        hydrateSvg(newNode);
+        hydrateWidget(newNode);
+        hydrateNativeWidgets(newNode);
         hydrateMath(newNode);
       }
       committedCut = toCut;
@@ -1106,6 +1209,9 @@ export function createMarkdownStreamSession(
         enhanceMarkdownTables(stableEl);
         for (const newNode of newNodes) {
           hydrateMermaid(newNode);
+          hydrateSvg(newNode);
+          hydrateWidget(newNode);
+          hydrateNativeWidgets(newNode);
           hydrateMath(newNode);
         }
       }

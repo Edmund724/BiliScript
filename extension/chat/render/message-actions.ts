@@ -1,4 +1,5 @@
 import type { ImagePart } from "../../ai/types.js";
+import type { TextAttachmentPart } from "../../shared/text-attachments.js";
 import type { NoteExportTarget } from "../../core/defaults.js";
 import { state } from "../../core/state.js";
 import { normalizeNoteExportTarget } from "../../core/validators.js";
@@ -17,14 +18,19 @@ import {
   syncNoteExportIconButton,
   type NoteExportActionVisual
 } from "../../ui/note-export-visual.js";
+import { renderUiIcon } from "../../ui/icon-registry.js";
 import {
   READING_COPY_ICON,
+  READING_EDIT_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
   READING_SPEAKER_ICON
 } from "../../ui/reading-icons.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
+import type { SlashSkillMeta } from "../conversation-types.js";
+import type { ChatTextViewer } from "../chat-text-viewer.js";
+import { createUserTextAttachmentsStrip } from "./user-attachments.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThoughtChainController } from "./thought-chain.js";
@@ -73,10 +79,17 @@ export interface RenderAssistantMessageOptions {
 export interface MessageActionsDeps {
   messages: HTMLElement;
   imageViewer: ChatImageViewer;
+  textViewer?: ChatTextViewer;
   getTimestampNavDeps: () => TimestampNavDeps;
+  onEditUserMessage?: (historyIndex: number, node: HTMLDivElement) => void;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
     historyIndex: number,
     raw: string,
     button: HTMLButtonElement
@@ -96,13 +109,22 @@ export interface RetryActionBarOptions {
   onRetryWithSubtitle?: () => void;
 }
 
+export interface AppendUserMessageNodeExtra {
+  attachments?: TextAttachmentPart[];
+  slashSkill?: SlashSkillMeta;
+  userInput?: string;
+  historyIndex?: number;
+}
+
 export interface MessageActionsController {
   appendUserMessageNode: (
     text: string,
     source: MessageSource,
     messageId?: string,
-    images?: ImagePart[]
+    images?: ImagePart[],
+    extra?: AppendUserMessageNodeExtra
   ) => HTMLDivElement;
+  markUserMessageCommitted: (node: HTMLDivElement, historyIndex: number) => void;
   appendAssistantMessageNode: (
     source: MessageSource,
     runId?: string,
@@ -168,33 +190,33 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     );
   }
 
-  function createSaveNoteButton(
-    historyIndex: number | undefined,
-    getRaw: () => string,
-    doc: Document
-  ): HTMLButtonElement {
-    const initialVisual = getSaveNoteActionVisual(resolveNoteExportTarget());
-    const button = createActionButton("chat-msg-save-note-btn", initialVisual.label, initialVisual.icon, doc);
-    button.dataset.noteTarget = initialVisual.target;
-    button.disabled = historyIndex === undefined || !getRaw().trim() || !deps.onSaveNote;
-    let saving = false;
-
+  function createAsyncNoteActionButton(opts: {
+    className: string;
+    historyIndex: number | undefined;
+    getRaw: () => string;
+    doc: Document;
+    handler: MessageActionsDeps["onSaveNote"];
+    getVisual: () => { icon: string; label: string; successLabel: string; failedLabel: string; target?: string };
+    errorPrefix: string;
+  }): HTMLButtonElement {
+    const init = opts.getVisual();
+    const button = createActionButton(opts.className, init.label, init.icon, opts.doc);
+    if (init.target) button.dataset.noteTarget = init.target;
+    const isDisabled = () => opts.historyIndex === undefined || !opts.getRaw().trim() || !opts.handler;
+    button.disabled = isDisabled();
+    let busy = false;
     button.addEventListener("click", async () => {
-      if (saving || historyIndex === undefined || !deps.onSaveNote) {
-        return;
-      }
-      const raw = getRaw();
-      if (!raw.trim()) {
-        return;
-      }
-      saving = true;
-      const visual = getSaveNoteActionVisual(resolveNoteExportTarget());
-      button.dataset.noteTarget = visual.target;
+      if (busy || opts.historyIndex === undefined || !opts.handler) return;
+      const raw = opts.getRaw();
+      if (!raw.trim()) return;
+      busy = true;
+      const visual = opts.getVisual();
+      if (visual.target) button.dataset.noteTarget = visual.target;
       button.disabled = true;
       button.classList.add("is-loading");
       button.setAttribute("aria-busy", "true");
       try {
-        const result = await deps.onSaveNote(historyIndex, raw, button);
+        const result = await opts.handler(opts.historyIndex, raw, button);
         const ok = typeof result === "boolean" ? result : result ? result.ok : true;
         const customLabel = typeof result === "object" && result?.label ? result.label : undefined;
         const errorText = typeof result === "object" && result?.error ? result.error : "";
@@ -206,30 +228,37 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
           });
         } else {
           button.innerHTML = visual.icon.trim();
-          flashCopyFailure(button, {
-            originalLabel: visual.label,
-            failedLabel: customLabel || visual.failedLabel
-          });
-          if (errorText) {
-            deps.onNotice?.(errorText);
-          }
+          flashCopyFailure(button, { originalLabel: visual.label, failedLabel: customLabel || visual.failedLabel });
+          if (errorText) deps.onNotice?.(errorText);
         }
       } catch (error) {
         button.innerHTML = visual.icon.trim();
-        flashCopyFailure(button, {
-          originalLabel: visual.label,
-          failedLabel: visual.failedLabel
-        });
-        deps.onNotice?.(`存为笔记失败：${getErrorMessage(error)}`);
+        flashCopyFailure(button, { originalLabel: visual.label, failedLabel: visual.failedLabel });
+        deps.onNotice?.(`${opts.errorPrefix}：${getErrorMessage(error)}`);
       } finally {
-        saving = false;
+        busy = false;
         button.classList.remove("is-loading");
         button.removeAttribute("aria-busy");
-        button.disabled = historyIndex === undefined || !getRaw().trim() || !deps.onSaveNote;
+        button.disabled = isDisabled();
       }
     });
-
     return button;
+  }
+
+  function createSaveNoteButton(
+    historyIndex: number | undefined,
+    getRaw: () => string,
+    doc: Document
+  ): HTMLButtonElement {
+    return createAsyncNoteActionButton({
+      className: "chat-msg-save-note-btn",
+      historyIndex,
+      getRaw,
+      doc,
+      handler: deps.onSaveNote,
+      getVisual: () => getSaveNoteActionVisual(resolveNoteExportTarget()),
+      errorPrefix: "存为笔记失败"
+    });
   }
 
   function createContinueButton(node: HTMLDivElement, historyIndex?: number): HTMLButtonElement {
@@ -246,6 +275,28 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       }
     });
     return button;
+  }
+
+  function createAppendToNoteButton(
+    historyIndex: number | undefined,
+    getRaw: () => string,
+    doc: Document
+  ): HTMLButtonElement {
+    const visual = {
+      icon: renderUiIcon("notebookPen"),
+      label: "追加至笔记",
+      successLabel: "已追加至笔记",
+      failedLabel: "追加失败"
+    };
+    return createAsyncNoteActionButton({
+      className: "chat-msg-append-note-btn",
+      historyIndex,
+      getRaw,
+      doc,
+      handler: deps.onAppendToNote,
+      getVisual: () => visual,
+      errorPrefix: "追加至笔记失败"
+    });
   }
 
   function createActionBar(
@@ -281,6 +332,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
 
     actions.appendChild(createCopyButton("复制回复", () => cleanedRaw, doc));
+    if (deps.onAppendToNote) {
+      actions.appendChild(createAppendToNoteButton(historyIndex, () => cleanedRaw, doc));
+    }
     actions.appendChild(createSaveNoteButton(historyIndex, () => cleanedRaw, doc));
 
     if (supportsTtsSpeech()) {
@@ -336,16 +390,53 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     return actions;
   }
 
+  function createEditUserMessageButton(node: HTMLDivElement, historyIndex: number, doc: Document): HTMLButtonElement {
+    const button = createActionButton("chat-msg-edit-btn", "编辑消息", READING_EDIT_ICON, doc);
+    button.dataset.historyIndex = String(historyIndex);
+    button.addEventListener("click", () => {
+      const idx = Number(node.dataset.historyIndex);
+      if (Number.isInteger(idx) && idx >= 0) {
+        deps.onEditUserMessage?.(idx, node);
+      }
+    });
+    return button;
+  }
+
+  function markUserMessageCommitted(node: HTMLDivElement, historyIndex: number): void {
+    node.dataset.historyIndex = String(historyIndex);
+    if (!deps.onEditUserMessage) {
+      return;
+    }
+    const actions = node.querySelector<HTMLElement>(".chat-msg-actions");
+    if (!actions) {
+      return;
+    }
+    const existing = actions.querySelector<HTMLButtonElement>(".chat-msg-edit-btn");
+    if (existing) {
+      existing.dataset.historyIndex = String(historyIndex);
+      return;
+    }
+    actions.insertBefore(
+      createEditUserMessageButton(node, historyIndex, resolveNodeDocument(node)),
+      actions.firstChild
+    );
+  }
+
   function appendUserMessageNode(
     text: string,
     source: MessageSource,
     messageId?: string,
-    images: ImagePart[] = []
+    images: ImagePart[] = [],
+    extra: AppendUserMessageNodeExtra = {}
   ): HTMLDivElement {
+    const attachments = extra.attachments ?? [];
     const doc = resolveNodeDocument(deps.messages);
     const node = doc.createElement("div");
     node.className = "chat-msg chat-msg-user";
     node.setAttribute("data-message-id", allocateMessageId(messageId));
+    if (extra.historyIndex !== undefined) {
+      node.dataset.historyIndex = String(extra.historyIndex);
+    }
     if (images.length) {
       const imageStrip = doc.createElement("div");
       imageStrip.className = "chat-image-strip chat-msg-user-images";
@@ -357,12 +448,47 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       });
       node.appendChild(imageStrip);
     }
+    if (attachments.length && deps.textViewer) {
+      node.appendChild(createUserTextAttachmentsStrip(attachments, deps.textViewer, doc));
+    }
     const body = doc.createElement("div");
     body.className = "chat-msg-user-body";
-    body.textContent = text;
+    if (extra.slashSkill) {
+      body.classList.add("has-slash-skill");
+      const badge = doc.createElement("span");
+      badge.className = "chat-msg-user-skill";
+      badge.dataset.slashSkillId = extra.slashSkill.id;
+      badge.dataset.slashCommand = extra.slashSkill.command;
+
+      const cmd = doc.createElement("span");
+      cmd.className = "chat-msg-user-skill-cmd";
+      cmd.textContent = `/${extra.slashSkill.command}`;
+      badge.appendChild(cmd);
+
+      if (extra.slashSkill.name && extra.slashSkill.name !== `/${extra.slashSkill.command}`) {
+        const name = doc.createElement("span");
+        name.className = "chat-msg-user-skill-name";
+        name.textContent = extra.slashSkill.name;
+        badge.appendChild(name);
+      }
+
+      body.appendChild(badge);
+      const supplement = String(extra.userInput ?? "").trim();
+      if (supplement) {
+        const textNode = doc.createElement("span");
+        textNode.className = "chat-msg-user-text";
+        textNode.textContent = supplement;
+        body.appendChild(textNode);
+      }
+    } else {
+      body.textContent = text;
+    }
     node.appendChild(body);
     const actions = doc.createElement("div");
     actions.className = "chat-msg-actions";
+    if (deps.onEditUserMessage && extra.historyIndex !== undefined) {
+      actions.appendChild(createEditUserMessageButton(node, extra.historyIndex, doc));
+    }
     actions.appendChild(createCopyButton("复制消息", () => text, doc));
     node.appendChild(actions);
     deps.messages.appendChild(node);
@@ -450,6 +576,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
   return {
     appendUserMessageNode,
+    markUserMessageCommitted,
     appendAssistantMessageNode,
     createActionBar,
     createRetryActionBar,

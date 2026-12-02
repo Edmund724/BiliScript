@@ -21,6 +21,7 @@ export interface CreateReaderChatPopoversDeps {
   exitLiveHistoryDetail?: () => boolean;
   resetLiveHistoryDetail?: () => void;
   renderModelPanel: () => void;
+  onToolsMenuOpen?: () => void;
 }
 
 export interface ReaderChatPopovers {
@@ -153,6 +154,7 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
     hideOthers(toolsMenu);
     const willShow = toolsMenu.hidden;
     setToolsMenuHidden(!willShow, !willShow);
+    if (willShow) deps.onToolsMenuOpen?.();
   }
 
   function hideToolsMenu({ restoreFocus = false }: { restoreFocus?: boolean } = {}): void {

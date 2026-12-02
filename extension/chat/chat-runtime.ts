@@ -2,6 +2,8 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
+import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
@@ -22,10 +24,33 @@ import {
   ensureConversationId,
   type ChatSessionMessage
 } from "./chat-state.js";
+import {
+  approveToolForSession,
+  getSessionApprovedTools,
+  syncSessionToolApprovalConversation
+} from "./tool-approval-state.js";
+import type { ChatMcpSelection } from "./mcp-prefs.js";
+import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
+import {
+  createUserMessageEditController,
+  planUserMessageTruncate,
+  type UserMessageEditSubmitPayload
+} from "./user-message-edit.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logError } from "../shared/logging.js";
-import { isChatPortMessage, type ChatPortMessage, type ChatTranscriptMode, type ChatTurnKind } from "./protocol.js";
+import {
+  isChatPortMessage,
+  type ChatNoteToolRequestEvent,
+  type ChatPortMessage,
+  type ChatTranscriptMode,
+  type ChatTurnKind
+} from "./protocol.js";
+import type {
+  VideoPlayerControlCommand,
+  VideoPlayerControlResult
+} from "../shared/video-player-control.js";
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -51,12 +76,25 @@ export type { ChatTurnKind, ChatTranscriptMode };
 
 export const TURN_SETTLE_FALLBACK_MS = 4000;
 
+export interface TurnContextOverride {
+  context: AiContext | null;
+  contextKey: string;
+  contextMismatched: boolean;
+}
+
 export interface SendTurnOptions {
   preserveInputDraft?: boolean;
   interactionAnchor?: InteractionAnchorHint;
   turnKind?: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
   expectedClipSignature?: string;
+  slashSkill?: SlashSkillMeta;
+  userInput?: string;
+  outgoingPrompt?: string;
+  forceWebSearch?: boolean;
+  overrideImages?: ImagePart[];
+  overrideContext?: TurnContextOverride;
+  clearSummaryAnchorOnCommit?: boolean;
 }
 
 export interface ChatRuntimePort {
@@ -90,8 +128,11 @@ export interface ChatRuntimeUi {
   onTurnFailedRestoreDraft?: (draft: {
     text: string;
     images: ImagePart[];
+    attachments?: TextAttachmentPart[];
     isSetupError: boolean;
     wasNativeVideoTurn?: boolean;
+    slashSkill?: SlashSkillMeta;
+    userInput?: string;
   }) => void;
   onSetupRequired?: (errorClass: OverviewSetupErrorClass, providerId: string) => void;
 }
@@ -118,8 +159,15 @@ export interface CreateChatRuntimeDeps {
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
+  getInputAttachments?: () => TextAttachmentPart[];
+  takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  canUsePlayerControlTool?: () => boolean;
+  executePlayerControl?: (
+    command: VideoPlayerControlCommand,
+    signal?: AbortSignal
+  ) => Promise<VideoPlayerControlResult>;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
@@ -137,8 +185,23 @@ export interface CreateChatRuntimeDeps {
     raw: string,
     button: HTMLButtonElement
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
+  getNoteDownloadSubdir?: () => string;
+  executeNoteTool?: (
+    request: ChatNoteToolRequestEvent,
+    signal?: AbortSignal
+  ) => Promise<ManageVideoNotesExecutionResult>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
+  expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
+  getAvailableSlashSkills?: () => SlashSkillDefinition[];
+  consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  getMcpSelection?: () => ChatMcpSelection | null;
+  onEditRollbackReplay?: () => void;
 }
 
 export function createChatRuntime(deps: CreateChatRuntimeDeps) {
@@ -161,6 +224,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeTurn: ChatAssistantTurn | null = null;
   let activeBranch: ActiveBranch | null = null;
   let activeUserPrompt = "";
+  let activeOutgoingPrompt = "";
+  let activeUserSlashSkill: SlashSkillMeta | undefined = undefined;
+  let activeUserInput = "";
+  let activeForceWebSearch = false;
+  let activeClearSummaryAnchorOnCommit = false;
+  let activeContextOverride: TurnContextOverride | undefined = undefined;
   let activeUserNode: HTMLDivElement | null = null;
   let activeTurnProviderId = "";
   let activeTurnKind: ChatTurnKind = "user";
@@ -169,6 +238,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
   let activeUserImages: ImagePart[] = [];
+  let activeUserAttachments: TextAttachmentPart[] = [];
   let activeUserContextKey = "";
   let pendingToolMessages: ChatSessionMessage[] = [];
   let activeTurnCapturedFrames: NoteKeyframeCandidate[] = [];
@@ -181,11 +251,24 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let stopWhenPortReady = false;
   let settleWatchdogTimer = 0;
   let acceptanceEpoch = 0;
-  let pendingRetryDraft: { images: ImagePart[] } | null = null;
+  let pendingRetryDraft: {
+    images: ImagePart[];
+    attachments: TextAttachmentPart[];
+    slashSkill?: SlashSkillMeta;
+    userInput?: string;
+    outgoingPrompt?: string;
+    forceWebSearch?: boolean;
+    turnKind?: ChatTurnKind;
+    overrideContext?: TurnContextOverride;
+    clearSummaryAnchorOnCommit?: boolean;
+  } | null = null;
   let pendingSendOptions: SendTurnOptions | null = null;
   let activePreserveInputDraft = false;
   let lastAckedContextKey: string | null = null;
   const pendingVideoFrames = new Map<string, AbortController>();
+  const pendingPlayerControls = new Map<string, AbortController>();
+  const pendingNoteTools = new Map<string, AbortController>();
+  const pendingApprovalIds = new Set<string>();
   const activeToolCalls = new Set<string>();
   const inFlightCompactions = new Set<string>();
   let activeToolGeneration = 0;
@@ -303,6 +386,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const controllers = [...pendingVideoFrames.values()];
     pendingVideoFrames.clear();
     for (const controller of controllers) controller.abort();
+    const controlControllers = [...pendingPlayerControls.values()];
+    pendingPlayerControls.clear();
+    for (const controller of controlControllers) controller.abort();
+  }
+  function abortAllNoteTools(): void {
+    const controllers = [...pendingNoteTools.values()];
+    pendingNoteTools.clear();
+    for (const controller of controllers) controller.abort();
   }
   const speech = createChatSpeechController({
     ...(deps.speechEngine !== undefined ? { engine: deps.speechEngine } : {}),
@@ -342,14 +433,29 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     };
   }
 
+  const userMessageEdit = createUserMessageEditController({
+    getHistoryMessage: (historyIndex) => {
+      const item = chatSessionState.chatHistory[historyIndex];
+      return item?.role === "user" ? item : null;
+    },
+    ...(deps.getAvailableSlashSkills !== undefined
+      ? { getAvailableSkills: deps.getAvailableSlashSkills }
+      : {}),
+    onSubmit: (payload) => submitEditedUserMessage(payload)
+  });
+
   const { scrollToBottom, setAutoScroll, messageArea } = createChatStreamRenderer({
     ...deps,
+    onEditUserMessage: (historyIndex, node) => {
+      userMessageEdit.open(historyIndex, node);
+    },
     onRegenerate: (historyIndex, node) => startBranch("regenerate", historyIndex, node),
     onContinue: (historyIndex, node) => {
       deps.onContinue?.(historyIndex, node);
       startBranch("continue", historyIndex, node);
     },
     onSaveNote: saveNoteAssistant,
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
     onSpeak: (messageId, button, text) => speech.toggle(button, text, { messageId }),
     onClear: () => speech.stop(),
@@ -385,6 +491,56 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const controller = pendingVideoFrames.get(msg.requestId);
         pendingVideoFrames.delete(msg.requestId);
         controller?.abort();
+        return;
+      }
+      case "note-tool-cancel": {
+        const controller = pendingNoteTools.get(msg.requestId);
+        pendingNoteTools.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "note-tool-request": {
+        if (!port) return;
+        const controller = new AbortController();
+        pendingNoteTools.get(msg.requestId)?.abort();
+        pendingNoteTools.set(msg.requestId, controller);
+        void (async () => {
+          try {
+            if (!deps.executeNoteTool) {
+              throw new Error("当前环境不支持视频笔记工具执行");
+            }
+            const result = await deps.executeNoteTool(msg, controller.signal);
+            if (controller.signal.aborted || pendingNoteTools.get(msg.requestId) !== controller) {
+              return;
+            }
+            port.postMessage({
+              action: "note-tool-result",
+              requestId: msg.requestId,
+              ok: result.ok,
+              content: result.content,
+              ...(result.meta !== undefined ? { meta: result.meta } : {}),
+              ...(result.resultCount !== undefined ? { resultCount: result.resultCount } : {}),
+              ...(result.error !== undefined ? { error: result.error } : {})
+            });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            try {
+              const errMsg = readErrorMessage(error, String(error));
+              port.postMessage({
+                action: "note-tool-result",
+                requestId: msg.requestId,
+                ok: false,
+                content: `视频笔记操作失败：${errMsg}`,
+                error: errMsg
+              });
+            } catch {
+            }
+          } finally {
+            if (pendingNoteTools.get(msg.requestId) === controller) {
+              pendingNoteTools.delete(msg.requestId);
+            }
+          }
+        })();
         return;
       }
       case "video-frame-request": {
@@ -454,6 +610,56 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         })();
         return;
       }
+      case "player-control-cancel": {
+        const controller = pendingPlayerControls.get(msg.requestId);
+        pendingPlayerControls.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "player-control-request": {
+        if (!port) return;
+        const requestPort = port;
+        const controller = new AbortController();
+        pendingPlayerControls.get(msg.requestId)?.abort();
+        pendingPlayerControls.set(msg.requestId, controller);
+        void (async () => {
+          try {
+            const result: VideoPlayerControlResult = deps.executePlayerControl
+              ? await deps.executePlayerControl(msg.command, controller.signal)
+              : { ok: false, action: msg.command.action, error: "当前页面不支持播放器控制" };
+            if (
+              controller.signal.aborted ||
+              pendingPlayerControls.get(msg.requestId) !== controller ||
+              activePort !== requestPort
+            ) {
+              return;
+            }
+            requestPort.postMessage({
+              action: "player-control-result",
+              requestId: msg.requestId,
+              result
+            });
+          } catch (error) {
+            if (controller.signal.aborted || activePort !== requestPort) return;
+            try {
+              requestPort.postMessage({
+                action: "player-control-result",
+                requestId: msg.requestId,
+                result: {
+                  ok: false,
+                  action: msg.command.action,
+                  error: readErrorMessage(error, String(error))
+                }
+              });
+            } catch {}
+          } finally {
+            if (pendingPlayerControls.get(msg.requestId) === controller) {
+              pendingPlayerControls.delete(msg.requestId);
+            }
+          }
+        })();
+        return;
+      }
       case "reasoning":
         handleFirstStreamToken();
         noteBranchOutput(msg.data);
@@ -485,6 +691,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           activeBranch.hasNewOutput = false;
         }
         activeToolCalls.clear();
+        pendingApprovalIds.clear();
         activeTurn?.reset();
         return;
       }
@@ -513,6 +720,45 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.messagesNotice.show(msg.data, 4000);
         }
         return;
+      case "tool-approval-request": {
+        if (!port || !activeTurn) return;
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        const requestPort = port;
+        const requestConvId = activeConversationId;
+        pendingApprovalIds.add(msg.requestId);
+        clearStreamSlowNoticeTimer();
+        deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+        activeTurn.showToolApproval?.(msg, (decision) => {
+          pendingApprovalIds.delete(msg.requestId);
+          if (decision === "allow-session" && requestConvId) {
+            approveToolForSession(requestConvId, msg.approvalKey);
+          }
+          if (activePort === requestPort) {
+            try {
+              requestPort.postMessage({
+                action: "tool-approval-result",
+                requestId: msg.requestId,
+                decision
+              });
+            } catch {
+            }
+            if (!activeToolCalls.size && !pendingApprovalIds.size && !streamFirstTokenReceived) {
+              armStreamSlowNoticeTimer();
+            }
+          }
+        });
+        return;
+      }
+      case "tool-approval-cancel": {
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        pendingApprovalIds.delete(msg.requestId);
+        activeTurn?.cancelToolApproval?.(msg.requestId);
+        return;
+      }
       case "tool-status": {
         if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
           return;
@@ -524,7 +770,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
         } else {
           activeToolCalls.delete(activityId);
-          if (!activeToolCalls.size && activePort && !streamFirstTokenReceived) {
+          if (!activeToolCalls.size && !pendingApprovalIds.size && activePort && !streamFirstTokenReceived) {
             armStreamSlowNoticeTimer();
           }
         }
@@ -704,7 +950,22 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeBranch = branch;
     messageArea.setRegenerationDisabled(true);
     const sendPrompt = kind === "continue-append" ? "继续" : userPrompt;
+    const branchUser = originalHistory[userIndex];
+    if (
+      (kind === "regenerate" || kind === "continue-empty") &&
+      branchUser?.role === "user" &&
+      branchUser.slashSkill &&
+      deps.expandSlashSkill
+    ) {
+      const expanded = deps.expandSlashSkill(branchUser.slashSkill, branchUser.userInput ?? "");
+      pendingSendOptions = {
+        outgoingPrompt: expanded.outgoingPrompt,
+        forceWebSearch: expanded.forceWebSearch,
+        turnKind: expanded.turnKind
+      };
+    }
     void sendTurnInternal(sendPrompt).then((verdict) => {
+      pendingSendOptions = null;
       if (verdict === "accepted" || activeBranch !== branch) {
         return;
       }
@@ -714,15 +975,182 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     });
   }
 
+  async function submitEditedUserMessage(payload: UserMessageEditSubmitPayload): Promise<boolean> {
+    const providerId = deps.getProviderId();
+    const selectedModel = deps.getSelectedModel();
+    if (!providerId || !selectedModel) {
+      deps.ui.showSetupBlockedState();
+      return false;
+    }
+
+    const initialConversationId = chatSessionState.currentConversationId;
+    if (isTurnActive()) {
+      await settleTurn();
+    }
+    if (chatSessionState.currentConversationId !== initialConversationId) {
+      return false;
+    }
+
+    const originalHistory = [...chatSessionState.chatHistory];
+    const currentMeta = chatSessionState.currentConversationMeta;
+    const originalMeta = currentMeta
+      ? {
+          ...currentMeta,
+          ...(currentMeta.summaryAnchor ? { summaryAnchor: { ...currentMeta.summaryAnchor } } : {})
+        }
+      : null;
+
+    const branchContext = resolveBranchContext(originalHistory, payload.historyIndex);
+    if (!branchContext) {
+      deps.ui.messagesNotice.show("原消息的视频或分P上下文不可用，无法编辑重发。", 4000);
+      return false;
+    }
+    if (branchContext.contextMismatched) {
+      const confirmBranchContext =
+        deps.confirmRegenerationContext ||
+        ((message: string) =>
+          confirmDialog({
+            message,
+            confirmText: "继续重发"
+          }));
+      const confirmed = await Promise.resolve(
+        confirmBranchContext("当前页面与原消息的视频或分P不一致。编辑重发将使用原消息的上下文，是否继续？")
+      );
+      if (!confirmed || chatSessionState.currentConversationId !== initialConversationId) {
+        return false;
+      }
+    }
+
+    const plan = planUserMessageTruncate(
+      originalHistory,
+      originalMeta?.summaryAnchor,
+      payload.historyIndex
+    );
+    if (!plan) {
+      return false;
+    }
+
+    speech.stop();
+
+    let historyContent = payload.text.trim();
+    let sendOpts: SendTurnOptions = {
+      preserveInputDraft: true,
+      overrideImages: payload.images.map((img) => ({ ...img })),
+      overrideContext: {
+        context: branchContext.context ? { ...branchContext.context } : null,
+        contextKey: branchContext.contextKey,
+        contextMismatched: branchContext.contextMismatched
+      },
+      clearSummaryAnchorOnCommit: plan.shouldClearSummaryAnchor
+    };
+
+    if (payload.slashSkill) {
+      if (deps.expandSlashSkill) {
+        const expanded = deps.expandSlashSkill(payload.slashSkill, payload.text);
+        historyContent = expanded.historyContent;
+        sendOpts = {
+          ...sendOpts,
+          slashSkill: expanded.skillMeta,
+          userInput: expanded.userInput,
+          outgoingPrompt: expanded.outgoingPrompt,
+          turnKind: expanded.turnKind,
+          forceWebSearch: expanded.forceWebSearch
+        };
+      } else {
+        const trimmed = payload.text.trim();
+        historyContent = trimmed ? `/${payload.slashSkill.command} ${trimmed}` : `/${payload.slashSkill.command}`;
+        sendOpts = {
+          ...sendOpts,
+          slashSkill: payload.slashSkill,
+          userInput: trimmed,
+          outgoingPrompt: historyContent
+        };
+      }
+    }
+
+    if (!historyContent) {
+      return false;
+    }
+
+    const editEpoch = acceptanceEpoch;
+    const isStillSameConversation = (): boolean =>
+      editEpoch === acceptanceEpoch &&
+      chatSessionState.currentConversationId === initialConversationId;
+
+    if (plan.shouldClearSummaryAnchor && originalMeta) {
+      const nextMeta = { ...originalMeta };
+      delete nextMeta.summaryAnchor;
+      applyConversationIdentity({ meta: nextMeta, history: plan.truncatedHistory });
+    } else {
+      applyConversationIdentity({ history: plan.truncatedHistory });
+    }
+
+    if (plan.truncatedHistory.length > 0) {
+      await Promise.resolve(
+        deps.store.persistCurrent(plan.shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : undefined)
+      ).catch(() => {});
+    }
+
+    if (!isStillSameConversation()) {
+      return false;
+    }
+
+    messageArea.removeMessagesFrom?.(payload.node);
+
+    const verdict = await sendTurn(historyContent, sendOpts);
+    if (verdict !== "accepted") {
+      if (!isStillSameConversation()) {
+        return false;
+      }
+      applyConversationIdentity({
+        ...(originalMeta ? { meta: originalMeta } : {}),
+        history: originalHistory
+      });
+      if (originalHistory.length > 0) {
+        await Promise.resolve(deps.store.persistCurrent()).catch(() => {});
+      }
+      if (!isStillSameConversation()) {
+        return false;
+      }
+      deps.onEditRollbackReplay?.();
+      return false;
+    }
+
+    return true;
+  }
+
   function imagesEqual(a: readonly ImagePart[], b: readonly ImagePart[]): boolean {
     return a.length === b.length && a.every((item, index) => item.mime === b[index]?.mime && item.data === b[index]?.data);
   }
 
-  function retryFailedTurn(prompt: string, images: ImagePart[]): void {
+  function retryFailedTurn(
+    prompt: string,
+    images: ImagePart[],
+    attachments: TextAttachmentPart[] = [],
+    extra?: {
+      slashSkill?: SlashSkillMeta;
+      userInput?: string;
+      outgoingPrompt?: string;
+      forceWebSearch?: boolean;
+      turnKind?: ChatTurnKind;
+      overrideContext?: TurnContextOverride;
+      clearSummaryAnchorOnCommit?: boolean;
+    }
+  ): void {
     if (isTurnActive()) {
       return;
     }
-    pendingRetryDraft = { images: images.map((img) => ({ ...img })) };
+    pendingRetryDraft = {
+      images: images.map((img) => ({ ...img })),
+      attachments: attachments.map((att) => ({ ...att })),
+      ...(extra?.slashSkill ? { slashSkill: extra.slashSkill } : {}),
+      ...(extra?.userInput !== undefined ? { userInput: extra.userInput } : {}),
+      ...(extra?.outgoingPrompt !== undefined ? { outgoingPrompt: extra.outgoingPrompt } : {}),
+      ...(extra?.forceWebSearch ? { forceWebSearch: true } : {}),
+      ...(extra?.turnKind ? { turnKind: extra.turnKind } : {}),
+      ...(extra?.overrideContext ? { overrideContext: extra.overrideContext } : {}),
+      ...(extra?.clearSummaryAnchorOnCommit ? { clearSummaryAnchorOnCommit: true } : {})
+    };
     messageArea.setRegenerationDisabled(true);
     void sendTurnInternal(prompt)
       .then((verdict) => {
@@ -737,12 +1165,25 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       });
   }
 
-  function retryFailedTurnWithSubtitle(prompt: string, images: ImagePart[]): void {
+  function retryFailedTurnWithSubtitle(
+    prompt: string,
+    images: ImagePart[],
+    attachments: TextAttachmentPart[] = [],
+    extra?: {
+      slashSkill?: SlashSkillMeta;
+      userInput?: string;
+      outgoingPrompt?: string;
+      forceWebSearch?: boolean;
+      turnKind?: ChatTurnKind;
+      overrideContext?: TurnContextOverride;
+      clearSummaryAnchorOnCommit?: boolean;
+    }
+  ): void {
     if (isTurnActive()) {
       return;
     }
     deps.onDisableNativeVideo?.();
-    retryFailedTurn(prompt, images);
+    retryFailedTurn(prompt, images, attachments, extra);
   }
 
   async function runAcceptance(text: string): Promise<SendVerdict> {
@@ -765,10 +1206,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       const branch = activeBranch;
       const branched = branch !== null;
+      const effectiveContextOverride: TurnContextOverride | undefined = branch
+        ? {
+            context: branch.context,
+            contextKey: branch.contextKey,
+            contextMismatched: branch.contextMismatched
+          }
+        : (sendOptions?.overrideContext ?? retryDraft?.overrideContext);
       const inputSnapshot = deps.input.value;
-      const imageSnapshot = branched || preserveInputDraft
+      const overrideImages = sendOptions?.overrideImages;
+      const hasOverrideImages = Array.isArray(overrideImages);
+      const imageSnapshot = branched
         ? []
-        : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
+        : hasOverrideImages
+          ? overrideImages.map((img) => ({ ...img }))
+          : preserveInputDraft
+            ? []
+            : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
+      const attachmentSnapshot = branched || preserveInputDraft || hasOverrideImages
+        ? []
+        : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
       if (branch?.contextMismatched) {
         const confirmBranchContext = deps.confirmRegenerationContext || ((message: string) => confirmDialog({
           message,
@@ -781,7 +1238,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           return "blocked";
         }
       }
-      const outcome = branch?.contextMismatched
+      const outcome = effectiveContextOverride?.contextMismatched
         ? { pass: true as const }
         : await deps.ensureCurrentContextForSend();
       if (epoch !== acceptanceEpoch) {
@@ -791,22 +1248,40 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
       const currentMeta = chatSessionState.currentConversationMeta;
-      if (!branched && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
+      if (!branched && !effectiveContextOverride && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
         clearConversationIdentity();
       }
 
       deps.ui.removeCenteredState();
       deps.ui.removeSuggestions();
-      const webSearchEnabled = chatSessionState.webSearchEnabled === true;
+      const effectiveSlashSkill = branched ? undefined : (sendOptions?.slashSkill ?? retryDraft?.slashSkill);
+      const effectiveUserInput = branched ? "" : String(sendOptions?.userInput ?? retryDraft?.userInput ?? "");
+      const effectiveOutgoingPrompt = sendOptions?.outgoingPrompt ?? retryDraft?.outgoingPrompt ?? text;
+      const effectiveForceWebSearch = Boolean(sendOptions?.forceWebSearch ?? retryDraft?.forceWebSearch);
+      const effectiveClearSummaryAnchorOnCommit = Boolean(
+        sendOptions?.clearSummaryAnchorOnCommit ?? retryDraft?.clearSummaryAnchorOnCommit
+      );
+      const webSearchEnabled = effectiveForceWebSearch || chatSessionState.webSearchEnabled === true;
       let preserveSnapshotNotice = false;
       if (!branched) {
         messageArea.clearUncommittedFailedTurns?.();
-        const appendedUserNode = messageArea.appendUserMessage(text, { source: "live", images: imageSnapshot });
+        const appendedUserNode = messageArea.appendUserMessage(text, {
+          source: "live",
+          images: imageSnapshot,
+          ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
+          ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {})
+        });
         activeUserNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
         if (preserveInputDraft) {
         } else if (retryDraft) {
-          if (deps.input.value === text) {
+          if (deps.input.value === text || (effectiveSlashSkill && deps.input.value.trim() === effectiveUserInput)) {
             deps.input.value = "";
+            if (effectiveSlashSkill) {
+              deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
+            }
+            deps.ui.autosizeInput();
+          } else if (effectiveSlashSkill && deps.input.value.trim() === "") {
+            deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
             deps.ui.autosizeInput();
           }
           if (retryDraft.images.length > 0 && deps.getInputImages && deps.takeInputImages) {
@@ -815,10 +1290,22 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               deps.takeInputImages(currentImages);
             }
           }
+          if (retryDraft.attachments.length > 0 && deps.getInputAttachments && deps.takeInputAttachments) {
+            const currentAttachments = deps.getInputAttachments();
+            if (textAttachmentsEqual(currentAttachments, retryDraft.attachments)) {
+              deps.takeInputAttachments(currentAttachments);
+            }
+          }
         } else {
           preserveSnapshotNotice = deps.input.value !== inputSnapshot;
           if (!preserveSnapshotNotice) {
             deps.input.value = "";
+          }
+          if (effectiveSlashSkill) {
+            const consumedSkill = deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
+            if (consumedSkill === false) {
+              preserveSnapshotNotice = true;
+            }
           }
           deps.ui.autosizeInput();
         }
@@ -829,21 +1316,48 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const branchUserMsg = branch ? branch.originalHistory[branch.userIndex] : undefined;
       const images = branch
         ? (branchUserMsg?.role === "user" ? branchUserMsg.images ?? [] : [])
-        : preserveInputDraft
+        : hasOverrideImages
+          ? imageSnapshot
+          : preserveInputDraft
+            ? []
+            : retryDraft
+              ? retryDraft.images
+              : deps.takeInputImages?.(imageSnapshot) ?? [];
+      const attachments = branch
+        ? (branch.kind !== "continue-append" && branchUserMsg?.role === "user"
+            ? branchUserMsg.attachments ?? []
+            : [])
+        : hasOverrideImages || preserveInputDraft
           ? []
           : retryDraft
-            ? retryDraft.images
-            : deps.takeInputImages?.(imageSnapshot) ?? [];
-      if (!branch && !retryDraft && !preserveInputDraft) {
-        preserveSnapshotNotice ||= (deps.getInputImages?.().length ?? 0) > 0;
+            ? retryDraft.attachments
+            : deps.takeInputAttachments?.(attachmentSnapshot) ?? [];
+      if (!branch && !retryDraft && !preserveInputDraft && !hasOverrideImages) {
+        preserveSnapshotNotice ||=
+          (deps.getInputImages?.().length ?? 0) > 0 || (deps.getInputAttachments?.().length ?? 0) > 0;
       }
 
       setStreamingUiState(true);
       activeUserPrompt = text;
+      activeOutgoingPrompt = effectiveOutgoingPrompt;
+      activeUserSlashSkill = effectiveSlashSkill;
+      activeUserInput = effectiveUserInput;
+      activeForceWebSearch = effectiveForceWebSearch;
+      activeClearSummaryAnchorOnCommit = effectiveClearSummaryAnchorOnCommit;
+      activeContextOverride = effectiveContextOverride
+        ? {
+            context: effectiveContextOverride.context ? { ...effectiveContextOverride.context } : null,
+            contextKey: effectiveContextOverride.contextKey,
+            contextMismatched: effectiveContextOverride.contextMismatched
+          }
+        : undefined;
       activeUserImages = images;
+      activeUserAttachments = attachments;
       activePreserveInputDraft = preserveInputDraft;
       activeTurnProviderId = providerId;
-      activeTurnKind = branch ? "user" : (sendOptions?.turnKind ?? "user");
+      activeTurnKind = branch
+        ? (sendOptions?.turnKind ?? "user")
+        : (sendOptions?.turnKind ?? retryDraft?.turnKind ?? "user");
       activeTurnWasNativeVideo = false;
       activeExpectedClipSignature = branch ? "" : String(sendOptions?.expectedClipSignature || "");
       pendingToolMessages = [];
@@ -852,8 +1366,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ensureConversationId(generateConversationId());
       }
       activeConversationId = chatSessionState.currentConversationId;
+      syncSessionToolApprovalConversation(activeConversationId);
       activeTurn = branch?.session.turn ?? messageArea.appendAssistantMessage({ source: "live" });
       activeToolCalls.clear();
+      pendingApprovalIds.clear();
       startStreamSlowNoticeTimer();
       if (preserveSnapshotNotice) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
@@ -889,16 +1405,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       });
 
       const context = {
-        ...(branch?.context || chatSessionState.contextData),
+        ...(effectiveContextOverride?.context || chatSessionState.contextData),
         aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
       };
       const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
-      const contextKey = branch?.contextKey || String(chatSessionState.currentContextKey || "").trim();
+      const contextKey = effectiveContextOverride?.contextKey || String(chatSessionState.currentContextKey || "").trim();
       activeUserContextKey = contextKey;
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
+      const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
       const rawNativeVideo =
-        !branch?.contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
+        !contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
       const nativeVideo: NativeVideoContextPayload | undefined =
         rawNativeVideo?.enabled && rawNativeVideo.videoUrl ? rawNativeVideo : undefined;
       const wasNativeVideoTurn = Boolean(nativeVideo);
@@ -913,16 +1430,23 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           delete context.subtitleBody;
         }
       }
-      const rawPlaybackCursor = !branch?.contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
+      const rawPlaybackCursor = !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
           ? rawPlaybackCursor
           : undefined;
       const videoFrameToolEnabled =
         !wasNativeVideoTurn &&
-        !branch?.contextMismatched &&
+        !contextMismatched &&
         sameLiveVideo &&
         await deps.canUseVideoFrameTool?.() === true;
+      const playerControlToolEnabled = Boolean(
+        context.isVideoContext !== false &&
+          !branch?.contextMismatched &&
+          sameLiveVideo &&
+          deps.executePlayerControl &&
+          (deps.canUsePlayerControlTool?.() ?? true)
+      );
       if (epoch !== acceptanceEpoch) {
         try { port.disconnect(); } catch {}
         if (activePort === port) {
@@ -957,6 +1481,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? rawAnchor
           : undefined;
 
+      const sessionApprovedTools = getSessionApprovedTools(activeConversationId);
+      const mcpSelection = deps.getMcpSelection?.() ?? null;
+      const noteExportTarget = deps.getNoteExportTarget?.();
+      const noteDownloadSubdir = deps.getNoteDownloadSubdir?.();
+
       port.postMessage({
         action: "chat",
         providerId,
@@ -968,13 +1497,19 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,
         ...(videoFrameToolEnabled ? { videoFrameToolEnabled: true } : {}),
+        ...(playerControlToolEnabled ? { playerControlToolEnabled: true } : {}),
         ...(nativeVideo ? { nativeVideo } : {}),
         ...(interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+        ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
+        ...(mcpSelection?.enabled ? { mcpSelection } : {}),
+        ...(noteExportTarget !== undefined ? { noteExportTarget } : {}),
+        ...(noteDownloadSubdir ? { noteDownloadSubdir } : {}),
         context,
         contextKey,
-        prompt: text,
+        prompt: activeOutgoingPrompt || text,
         ...(images.length ? { images } : {}),
+        ...(attachments.length ? { attachments } : {}),
         history: requestHistory
       });
 
@@ -1000,6 +1535,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function endStream(streamTurn: ChatAssistantTurn, renderStep: ((turn: ChatAssistantTurn) => void) | undefined): void {
     abortAllVideoFrames();
+    abortAllNoteTools();
     clearStreamRuntimeState();
     if (renderStep) {
       renderStep(streamTurn);
@@ -1008,8 +1544,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnCapturedFrames = [];
     activeBranch = null;
     activeUserPrompt = "";
+    activeOutgoingPrompt = "";
+    activeUserSlashSkill = undefined;
+    activeUserInput = "";
+    activeForceWebSearch = false;
+    activeClearSummaryAnchorOnCommit = false;
+    activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";
@@ -1018,6 +1561,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnWasNativeVideo = false;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
+    pendingApprovalIds.clear();
     activeToolGeneration = 0;
     if (activePort) {
       try { activePort.disconnect(); } catch {}
@@ -1232,17 +1776,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
 
     if (activeUserPrompt && deps.store.isCurrent(activeConversationId)) {
+      const committedUserIndex = chatSessionState.chatHistory.length;
       appendChatHistory(
         {
           role: "user",
           content: activeUserPrompt,
+          ...(activeUserSlashSkill ? { slashSkill: activeUserSlashSkill, userInput: activeUserInput } : {}),
           ...(activeUserImages.length ? { images: activeUserImages } : {}),
+          ...(activeUserAttachments.length ? { attachments: activeUserAttachments } : {}),
           ...(activeUserContextKey ? { contextKey: activeUserContextKey } : {})
         },
         ...pendingToolMessages,
         assistantMsg
       );
-      return finalizeCommittedAssistant(chatSessionState.chatHistory.length - 1);
+      if (activeUserNode) {
+        messageArea.markUserMessageCommitted?.(activeUserNode, committedUserIndex);
+      }
+      return finalizeCommittedAssistant(
+        chatSessionState.chatHistory.length - 1,
+        activeClearSummaryAnchorOnCommit
+      );
     }
     pendingToolMessages = [];
     activeTurnCapturedFrames = [];
@@ -1283,25 +1836,43 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!streamTurn) {
       return;
     }
-    const isNewTurn = !activeBranch && (Boolean(activeUserPrompt) || activeUserImages.length > 0);
+    const isNewTurn =
+      !activeBranch &&
+      (Boolean(activeUserPrompt) || activeUserImages.length > 0 || activeUserAttachments.length > 0);
     const failedPrompt = activeUserPrompt;
+    const failedOutgoingPrompt = activeOutgoingPrompt;
+    const failedSlashSkill = activeUserSlashSkill;
+    const failedUserInput = activeUserInput;
+    const failedForceWebSearch = activeForceWebSearch;
+    const failedTurnKind = activeTurnKind;
+    const failedClearSummaryAnchor = activeClearSummaryAnchorOnCommit;
+    const failedContextOverride = activeContextOverride;
     const failedImages = activeUserImages.map((img) => ({ ...img }));
+    const failedAttachments = activeUserAttachments.map((att) => ({ ...att }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
     const wasNativeVideoTurn = activeTurnWasNativeVideo;
     const errorText = String(error ?? "");
     const isSetupError = classifyOverviewSetupError(errorText) !== null;
     const isNativeVideoRuntimeFailure = wasNativeVideoTurn && !isSetupError;
+    const retryExtra = {
+      ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
+      ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
+      ...(failedForceWebSearch ? { forceWebSearch: true } : {}),
+      ...(failedTurnKind !== "user" ? { turnKind: failedTurnKind } : {}),
+      ...(failedContextOverride ? { overrideContext: failedContextOverride } : {}),
+      ...(failedClearSummaryAnchor ? { clearSummaryAnchorOnCommit: true } : {})
+    };
     endStream(streamTurn, (turn) => {
       const rawMessage = `${error}${imageUnsupportedErrorHint(error, activeUserImages)}`;
       const displayMessage = isNativeVideoRuntimeFailure
         ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
       const onRetry = isNewTurn && !isSetupError
-        ? () => retryFailedTurn(failedPrompt, failedImages)
+        ? () => retryFailedTurn(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
       const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
-        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages)
+        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
       turn.fail(displayMessage, {
         ...(onRetry ? { onRetry } : {}),
@@ -1320,10 +1891,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
         if (restoreDraftOnFail) {
           deps.ui.onTurnFailedRestoreDraft?.({
-            text: failedPrompt,
+            text: failedSlashSkill ? failedUserInput : failedPrompt,
             images: failedImages,
+            ...(failedAttachments.length ? { attachments: failedAttachments } : {}),
             isSetupError,
-            ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {})
+            ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {}),
+            ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {})
           });
         }
       }
@@ -1370,6 +1943,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!activePort) {
       return;
     }
+    pendingApprovalIds.clear();
+    activeTurn?.cancelToolApproval?.();
     setStreamingUiState(true, { stopping: true });
     try {
       activePort.postMessage({ action: "stop" });
@@ -1389,7 +1964,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function armStreamSlowNoticeTimer(): void {
     clearStreamSlowNoticeTimer();
     streamSlowNoticeTimer = window.setTimeout(() => {
-      if (!activePort || streamFirstTokenReceived || activeToolCalls.size > 0) {
+      if (!activePort || streamFirstTokenReceived || activeToolCalls.size > 0 || pendingApprovalIds.size > 0) {
         return;
       }
       deps.ui.messagesNotice.show("模型响应较慢，可能正在思考，请稍候…", 0, { tag: STREAM_SLOW_NOTICE_TAG });
@@ -1434,8 +2009,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     acceptanceEpoch += 1;
     pendingRetryDraft = null;
     pendingSendOptions = null;
+    userMessageEdit.cancel({ restoreFocus: false });
     speech.stop();
     abortAllVideoFrames();
+    abortAllNoteTools();
     activeTurn?.discard();
     activeBranch?.session.restore();
     activeBranch = null;
@@ -1448,8 +2025,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     activeTurn = null;
     activeUserPrompt = "";
+    activeOutgoingPrompt = "";
+    activeUserSlashSkill = undefined;
+    activeUserInput = "";
+    activeForceWebSearch = false;
+    activeClearSummaryAnchorOnCommit = false;
+    activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";
@@ -1459,6 +2043,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     lastResolvedTranscriptMode = null;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
+    pendingApprovalIds.clear();
     activeToolGeneration = 0;
     sendInFlight = false;
     resolveTurnSettles();
@@ -1476,6 +2061,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     settleTurn,
     hasPendingUserPrompt,
     resetStreamState,
+    cancelUserMessageEdit: userMessageEdit.cancel,
+    handleUserMessageEditEscape: userMessageEdit.handleEscapeKey,
     messageArea
   };
 }

@@ -6,6 +6,8 @@ export const INPUT_MAX_HEIGHT = 320;
 export const SUBTITLE_WAIT_NOTICE = "正在等待字幕，完成后自动发送";
 export const IMAGE_PROCESSING_NOTICE = "图片处理中…";
 export const IMAGE_TEXT_REQUIRED_NOTICE = "图片需随文字一起发送";
+export const ATTACHMENT_PROCESSING_NOTICE = "文件读取中…";
+export const ATTACHMENT_TEXT_REQUIRED_NOTICE = "附件需随文字一起发送";
 
 export interface ReaderChatComposerEls {
   input: HTMLTextAreaElement;
@@ -45,7 +47,12 @@ export interface ReaderChatComposerBaseDeps {
   onNotice?: (message: string, autoHideMs?: number) => void;
   isImageProcessing?: () => boolean;
   hasInputImages?: () => boolean;
+  hasAttachedSkill?: () => boolean;
+  onInputKeyDown?: (event: KeyboardEvent) => boolean;
+  isAttachmentProcessing?: () => boolean;
+  hasInputAttachments?: () => boolean;
   prepareManualPrompt?: (text: string) => string;
+  prepareManualSend?: (text: string) => { text: string; options?: SendTurnOptions } | null;
   getManualPromptAnchor?: () => InteractionAnchorHint | undefined;
   onManualPromptAccepted?: () => void;
 }
@@ -80,8 +87,14 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   function updateSendBtnState(): void {
     const isStreaming = sendBtn.classList.contains("is-stop");
     const hasText = Boolean(input.value.trim());
+    const hasSkill = deps.hasAttachedSkill?.() ?? false;
+    const canSend = hasText || hasSkill;
     const hasImages = deps.hasInputImages?.() ?? false;
+    const hasAttachments = deps.hasInputAttachments?.() ?? false;
     const imageProcessing = deps.isImageProcessing?.() ?? false;
+    const attachmentProcessing = deps.isAttachmentProcessing?.() ?? false;
+    const anyMedia = hasImages || hasAttachments;
+    const anyProcessing = imageProcessing || attachmentProcessing;
     const liveState = deps.getLiveState?.() ?? "idle";
 
     sendBtn.classList.remove("is-live", "is-connecting");
@@ -94,7 +107,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!hasText && !hasImages && !imageProcessing && liveState === "connecting") {
+    if (!canSend && !anyMedia && !anyProcessing && liveState === "connecting") {
       sendBtn.classList.add("is-connecting");
       sendBtn.disabled = true;
       sendBtn.setAttribute("aria-busy", "true");
@@ -103,7 +116,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!hasText && !hasImages && !imageProcessing && liveState === "idle" && deps.onStartLive) {
+    if (!canSend && !anyMedia && !anyProcessing && liveState === "idle" && deps.onStartLive) {
       sendBtn.classList.add("is-live");
       sendBtn.disabled = subtitleWaitActive;
       sendBtn.setAttribute("aria-label", "开启实时伴看");
@@ -115,13 +128,18 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (imageProcessing) {
       sendBtn.disabled = true;
       sendBtn.setAttribute("title", IMAGE_PROCESSING_NOTICE);
-    } else if (hasText) {
+    } else if (attachmentProcessing) {
+      sendBtn.disabled = true;
+      sendBtn.setAttribute("title", ATTACHMENT_PROCESSING_NOTICE);
+    } else if (canSend) {
       sendBtn.disabled = subtitleWaitActive;
       sendBtn.setAttribute("title", "发送");
     } else {
       sendBtn.disabled = true;
-      if (hasImages) {
+      if (hasImages && !hasAttachments) {
         sendBtn.setAttribute("title", IMAGE_TEXT_REQUIRED_NOTICE);
+      } else if (anyMedia) {
+        sendBtn.setAttribute("title", ATTACHMENT_TEXT_REQUIRED_NOTICE);
       } else {
         sendBtn.removeAttribute("title");
       }
@@ -138,7 +156,10 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     }
     if (!active && cancelRequested) {
       cancelRequested = false;
-      const hasDraft = Boolean(input.value.trim()) || Boolean(deps.hasInputImages?.());
+      const hasDraft =
+        Boolean(input.value.trim()) ||
+        Boolean(deps.hasInputImages?.()) ||
+        Boolean(deps.hasInputAttachments?.());
       deps.onNotice?.(hasDraft ? "已取消等待，草稿与图片已保留" : "已取消等待", 3000);
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
@@ -179,15 +200,28 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (deps.isImageProcessing?.()) {
       return IMAGE_PROCESSING_NOTICE;
     }
-    if (!text.trim() && deps.hasInputImages?.()) {
-      return IMAGE_TEXT_REQUIRED_NOTICE;
+    if (deps.isAttachmentProcessing?.()) {
+      return ATTACHMENT_PROCESSING_NOTICE;
+    }
+    if (!text.trim() && !(deps.hasAttachedSkill?.() ?? false)) {
+      const hasImages = Boolean(deps.hasInputImages?.());
+      const hasAttachments = Boolean(deps.hasInputAttachments?.());
+      if (hasImages && !hasAttachments) {
+        return IMAGE_TEXT_REQUIRED_NOTICE;
+      }
+      if (hasImages || hasAttachments) {
+        return ATTACHMENT_TEXT_REQUIRED_NOTICE;
+      }
     }
     return null;
   }
 
   async function sendViaInputBox(text: string, options: SendViaInputBoxOptions = {}): Promise<boolean> {
     const prevValue = input.value;
-    const hasDraft = Boolean(prevValue.trim()) || Boolean(deps.hasInputImages?.());
+    const hasDraft =
+      Boolean(prevValue.trim()) ||
+      Boolean(deps.hasInputImages?.()) ||
+      Boolean(deps.hasInputAttachments?.());
     if (options.preserveDraft && hasDraft) {
       deps.onNotice?.("已保留未发送草稿，本次未自动发送。", 4000);
       input.focus?.();
@@ -232,13 +266,26 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       deps.onNotice?.(blockReason, 3000);
       return;
     }
-    if (!input.value.trim()) {
+    const hasSkill = deps.hasAttachedSkill?.() ?? false;
+    if (!input.value.trim() && !hasSkill) {
       return;
     }
     const interactionAnchor = deps.getManualPromptAnchor?.();
-    const outgoing = deps.prepareManualPrompt ? deps.prepareManualPrompt(input.value) : input.value;
-    const verdict = interactionAnchor
-      ? await chatRuntime.sendTurn(outgoing, { interactionAnchor })
+    const prepared = deps.prepareManualSend?.(input.value);
+    const outgoing = prepared
+      ? prepared.text
+      : deps.prepareManualPrompt
+        ? deps.prepareManualPrompt(input.value)
+        : input.value;
+    const sendOptions: SendTurnOptions | undefined =
+      prepared?.options || interactionAnchor
+        ? {
+            ...(prepared?.options ?? {}),
+            ...(interactionAnchor ? { interactionAnchor } : {})
+          }
+        : undefined;
+    const verdict = sendOptions
+      ? await chatRuntime.sendTurn(outgoing, sendOptions)
       : await chatRuntime.sendTurn(outgoing);
     if (verdict === "accepted") {
       deps.onManualPromptAccepted?.();
@@ -256,6 +303,9 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       deps.onCancelSubtitleWait?.();
     });
     input.addEventListener("keydown", (e) => {
+      if (deps.onInputKeyDown?.(e)) {
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         void sendFromUi();

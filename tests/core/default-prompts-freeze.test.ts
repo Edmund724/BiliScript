@@ -17,6 +17,10 @@ import {
   getDefaultAiSystemPrompt
 } from "../../extension/core/default-prompts.js";
 import {
+  isLegacyDefaultAiSystemPrompt,
+  isLegacyDefaultPlayerAiQuickPrompt
+} from "../../extension/core/current-default-prompts.js";
+import {
   normalizeAiInitialQuickPrompts,
   normalizeAiSystemPrompt,
   normalizePlayerAiQuickPrompt
@@ -83,6 +87,27 @@ describe("提示词迁移映射与归一化断言", () => {
     expect(normalizeAiSystemPrompt(null)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt(undefined)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt("自定义系统提示词")).toBe("自定义系统提示词");
+  });
+
+  it("历史提示词指纹与全部 LEGACY 常量精确匹配且不误命中现行默认或自定义文案", () => {
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(DEFAULT_AI_SYSTEM_PROMPT)).toBe(false);
+    expect(isLegacyDefaultAiSystemPrompt("")).toBe(false);
+    expect(isLegacyDefaultAiSystemPrompt("自定义系统提示词")).toBe(false);
+
+    expect(isLegacyDefaultPlayerAiQuickPrompt(LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT)).toBe(true);
+    expect(isLegacyDefaultPlayerAiQuickPrompt(LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2)).toBe(true);
+    expect(isLegacyDefaultPlayerAiQuickPrompt(LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3)).toBe(true);
+    expect(isLegacyDefaultPlayerAiQuickPrompt(LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4)).toBe(true);
+    expect(isLegacyDefaultPlayerAiQuickPrompt(DEFAULT_PLAYER_AI_QUICK_PROMPT)).toBe(false);
+    expect(isLegacyDefaultPlayerAiQuickPrompt("")).toBe(false);
+    expect(isLegacyDefaultPlayerAiQuickPrompt("自定义快捷提示词")).toBe(false);
   });
 
   it("normalizeAiInitialQuickPrompts 归一化与条数限制", () => {

@@ -28,7 +28,7 @@ export interface CreateChatLiveBridgeDeps {
 }
 
 export interface ChatLiveBridge {
-  openChatSettings: (target?: "asr" | "appearance") => void;
+  openChatSettings: (target?: "asr" | "appearance" | "agent") => void;
   getComposerLiveProps: () => ReaderChatComposerLiveProps;
   isActive: () => boolean;
   refreshTarget: () => Promise<void>;
@@ -40,7 +40,7 @@ export interface ChatLiveBridge {
 export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBridge {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return {
-      openChatSettings: (target?: "asr" | "appearance") => {
+      openChatSettings: (target?: "asr" | "appearance" | "agent") => {
         deps.stopSpeech();
         deps.hideHistoryPopover();
         deps.hideMoreMenu();
@@ -88,7 +88,7 @@ export function createChatLiveBridge(deps: CreateChatLiveBridgeDeps): ChatLiveBr
       }
     });
 
-    function openChatSettings(target?: "asr" | "appearance"): void {
+    function openChatSettings(target?: "asr" | "appearance" | "agent"): void {
       deps.stopSpeech();
       deps.hideHistoryPopover();
       deps.hideMoreMenu();

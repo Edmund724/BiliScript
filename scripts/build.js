@@ -42,6 +42,7 @@ const copyFiles = [
   "onboarding.html",
   "entry/offscreen.html",
   "entry/permission-grant.html",
+  ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
   "entry/content-resident.iife.js",
   "entry/content-resident.iife.js.map",
@@ -379,6 +380,9 @@ function assertManifestReferences() {
   for (const war of manifest.web_accessible_resources ?? []) {
     refs.push(...(war.resources ?? []));
   }
+  for (const page of manifest.sandbox?.pages ?? []) {
+    refs.push(page);
+  }
 
   const missing = [];
   for (const ref of refs) {
@@ -431,6 +435,11 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)subtitle\/selection\.ts$/,
   /(^|\/)asr\/pipeline\.ts$/,
   /(^|\/)youtube\//,
+  /(^|\/)core\/default-prompts\.ts$/,
+  /(^|\/)search\/search-executor\.ts$/,
+  /(^|\/)search\/adapters\//,
+  /(^|\/)shared\/shortcuts\.ts$/,
+  /(^|\/)live\/interpret-subtitle-preferences\.ts$/,
 ];
 const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [
   /(^|\/)live\/live-session-tracker\.ts$/,
@@ -594,7 +603,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 4650000 : 5050000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5100000 : 5450000;
 
 function printDistSummary() {
   const files = [];

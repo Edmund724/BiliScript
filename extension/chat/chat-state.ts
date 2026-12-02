@@ -2,6 +2,7 @@ import type { AiContext } from "../ai/types.js";
 import { buildContextKey } from "../ai/conversation.js";
 import type { ThinkingLevelValue } from "../ai/thinking-levels.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
+import { clearSessionToolApprovals } from "./tool-approval-state.js";
 import type { ConversationId } from "../shared/brand.js";
 import {
   toConversationSummaryItem,
@@ -126,6 +127,7 @@ export function applyConversationIdentity({ id, meta, history }: ConversationIde
   if (id !== undefined) {
     if (id !== prevId && (prevId !== "" || id === "")) {
       clearTurnCapturedFrameCache();
+      clearSessionToolApprovals();
     }
     chatSessionStateMutable.currentConversationId = id;
   }
@@ -139,11 +141,13 @@ export function applyConversationIdentity({ id, meta, history }: ConversationIde
 
 export function detachConversationIdentity(): void {
   clearTurnCapturedFrameCache();
+  clearSessionToolApprovals();
   applyConversationIdentity({ id: "", meta: null, history: [] });
 }
 
 export function clearConversationIdentity(): void {
   clearTurnCapturedFrameCache();
+  clearSessionToolApprovals();
   applyConversationIdentity({ id: "", meta: null });
 }
 
@@ -194,6 +198,7 @@ export function applyContextSnapshot(payload: unknown): boolean {
   );
   if (contextChanged) {
     clearTurnCapturedFrameCache();
+    clearSessionToolApprovals();
   }
   chatSessionStateMutable.contextData = next;
   chatSessionStateMutable.currentContextKey = nextKey;
@@ -206,6 +211,7 @@ export function pinCurrentContextKey(key: string): void {
 
 export function clearMainContext(): void {
   clearTurnCapturedFrameCache();
+  clearSessionToolApprovals();
   chatSessionStateMutable.contextData = null;
   chatSessionStateMutable.currentContextKey = "";
 }
@@ -252,5 +258,6 @@ export function resetLiveContext(): void {
 
 export function resetChatSessionStateForTests(): void {
   clearTurnCapturedFrameCache();
+  clearSessionToolApprovals();
   Object.assign(chatSessionStateMutable, createInitialChatSessionState());
 }

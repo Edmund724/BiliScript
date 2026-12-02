@@ -10,8 +10,17 @@ import type {
   StreamStoppedEvent,
   StreamTokenEvent
 } from "../ai/types.js";
+import type { ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+import type {
+  ManageVideoNotesAction,
+  ManageVideoNotesExportTarget
+} from "../ai/manage-video-notes-tool.js";
 import type { ChatSearchSource } from "./search-sources.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
+import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
+
+export type { ExternalUrlFetchVia };
 
 export const OFFSCREEN_CHAT_PORT_NAME = "offscreen-chat" as const;
 
@@ -110,13 +119,74 @@ export type ChatVideoNavigationToolStatusEvent =
         status: "done";
       });
 
+export type ChatReadTranscriptRangeToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "read_transcript_range";
+      from?: number;
+      to?: number;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "read_transcript_range";
+      status: "done";
+      from?: number;
+      to?: number;
+      resultCount?: number;
+      truncated?: boolean;
+    });
+
+export type ChatReadExternalUrlToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "read_external_url";
+      url?: string;
+      domain?: string;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "read_external_url";
+      status: "done";
+      url?: string;
+      domain?: string;
+      title?: string;
+      via?: ExternalUrlFetchVia;
+      truncated?: boolean;
+      sources?: ChatToolStatusSource[];
+    });
+
+export type ChatGenericToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+      status: "done";
+      resultCount?: number;
+      meta?: string;
+    });
+
 export type ChatToolStatusEvent =
   | ChatReadSubtitlesToolStatusEvent
+  | ChatReadTranscriptRangeToolStatusEvent
+  | ChatReadExternalUrlToolStatusEvent
+  | ChatGenericToolStatusEvent
   | ChatVideoFrameToolStatusEvent
   | ChatVideoNavigationToolStatusEvent
   | ChatWebSearchToolStatusEvent;
 
 export type ToolStatusMessage = ChatToolStatusEvent;
+
+export interface ChatToolApprovalRequestEvent extends ToolApprovalRequest {
+  type: "tool-approval-request";
+  generation?: number;
+}
+
+export interface ChatToolApprovalCancelEvent {
+  type: "tool-approval-cancel";
+  requestId: string;
+  generation?: number;
+}
 
 export interface ChatVideoFrameRequestEvent {
   type: "video-frame-request";
@@ -129,6 +199,34 @@ export interface ChatVideoFrameRequestEvent {
 }
 export interface ChatVideoFrameCancelEvent {
   type: "video-frame-cancel";
+  requestId: string;
+}
+
+export interface ChatPlayerControlRequestEvent {
+  type: "player-control-request";
+  requestId: string;
+  command: VideoPlayerControlCommand;
+}
+
+export interface ChatPlayerControlCancelEvent {
+  type: "player-control-cancel";
+  requestId: string;
+}
+
+export interface ChatNoteToolRequestEvent {
+  type: "note-tool-request";
+  requestId: string;
+  action: ManageVideoNotesAction;
+  text?: string;
+  timestamp?: number | null;
+  source?: "subtitle" | "overview";
+  heading?: string;
+  content?: string;
+  target?: ManageVideoNotesExportTarget;
+}
+
+export interface ChatNoteToolCancelEvent {
+  type: "note-tool-cancel";
   requestId: string;
 }
 
@@ -161,8 +259,14 @@ export type ChatPortMessage =
   | (PortStreamResetEvent & ChatReceipt)
   | (ChatToolTurnEvent & ChatReceipt)
   | (ChatToolStatusEvent & ChatReceipt)
+  | (ChatToolApprovalRequestEvent & ChatReceipt)
+  | (ChatToolApprovalCancelEvent & ChatReceipt)
   | (ChatVideoFrameRequestEvent & ChatReceipt)
   | (ChatVideoFrameCancelEvent & ChatReceipt)
+  | (ChatPlayerControlRequestEvent & ChatReceipt)
+  | (ChatPlayerControlCancelEvent & ChatReceipt)
+  | (ChatNoteToolRequestEvent & ChatReceipt)
+  | (ChatNoteToolCancelEvent & ChatReceipt)
   | (StreamDoneEvent & ChatReceipt)
   | (StreamStoppedEvent & ChatReceipt)
   | (PortErrorEvent & ChatReceipt)
@@ -177,8 +281,14 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "stream-reset": true,
   "tool-turn": true,
   "tool-status": true,
+  "tool-approval-request": true,
+  "tool-approval-cancel": true,
   "video-frame-request": true,
   "video-frame-cancel": true,
+  "player-control-request": true,
+  "player-control-cancel": true,
+  "note-tool-request": true,
+  "note-tool-cancel": true,
   done: true,
   stopped: true,
   error: true,

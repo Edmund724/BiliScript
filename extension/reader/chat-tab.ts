@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
-import { activeById, getActiveReaderWindow, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, getActiveReaderWindow, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
@@ -43,12 +43,34 @@ import { createExplainIntentController } from "./explain-intent.js";
 import { createReaderChatLists } from "./chat-lists.js";
 import { createReaderChatFeedback } from "./chat-notices.js";
 import { createChatNoteBar } from "./chat-note-bar.js";
+import { createChatNoteDraftDrawer } from "./chat-note-draft-drawer.js";
+import { resolveCurrentVideoNoteContext } from "../notes/video-notes-tool-executor.js";
 import { createChatSuggestionsSlot } from "./chat-suggestions-slot.js";
 import { createReaderChatModelPanel } from "./chat-model-panel.js";
 import { createReaderChatPopovers } from "./chat-popovers.js";
 import { createChatSetupFlow } from "./chat-setup-flow.js";
 import { createChatLiveBridge } from "./chat-live-bridge.js";
 import { createChatInputImages } from "../chat/chat-input-images.js";
+import {
+  CUSTOM_SLASH_SKILLS_STORAGE_KEY,
+  expandSlashSkillTurn,
+  type SlashSkillMeta
+} from "../chat/slash-skills.js";
+import {
+  buildMentionInjectedOutgoingPrompt,
+  collectAtMentionCandidates,
+  formatMentionDisplayText,
+  type BiliVideoPartItem
+} from "../chat/at-mentions.js";
+import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
+import {
+  createChatInputFileIntake,
+  createChatInputTextAttachments
+} from "../chat/chat-input-attachments.js";
+import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
+import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
+import { createChatMcpMenu } from "./chat-mcp-menu.js";
+import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
@@ -71,8 +93,13 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
-import { seekReadingTarget } from "./sync.js";
+import { seekReadingTarget, syncReadingViewPlayback } from "./sync.js";
 import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
+import {
+  createVideoPlayerController,
+  registerActiveVideoPlayerController
+} from "./video-player-controller.js";
+import { createPlayerLoopBar } from "./player-loop-bar.js";
 
 export {
   ensureFullscreenOverlay,
@@ -124,6 +151,7 @@ function collectChatTabElements() {
     webSearchPill: activeById(ids.readingChatWebSearchPill),
     toolsBtn: activeById(ids.readingChatToolsBtn, "button"),
     toolsMenu: activeById(ids.readingChatToolsMenu),
+    mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
@@ -139,11 +167,30 @@ function collectChatTabElements() {
     historyList: requireChatElement(ids.readingChatHistoryList),
     historyClearBtn: activeById(ids.readingChatHistoryClearBtn, "button"),
     historyBackBtn: activeById(ids.readingChatHistoryBackBtn, "button"),
+    noteDraftBtn: activeById(ids.readingChatNoteDraftBtn, "button"),
+    noteDraftBadge: activeById(ids.readingChatNoteDraftBadge),
+    noteDraftDrawer: activeById(ids.readingChatNoteDraftDrawer),
+    noteDraftBackBtn: activeById(ids.readingChatNoteDraftBackBtn, "button"),
+    noteDraftCount: activeById(ids.readingChatNoteDraftCount),
+    noteDraftModePreviewBtn: activeById(ids.readingChatNoteDraftModePreviewBtn, "button"),
+    noteDraftModeEditBtn: activeById(ids.readingChatNoteDraftModeEditBtn, "button"),
+    noteDraftPreview: activeById(ids.readingChatNoteDraftPreview),
+    noteDraftEditor: activeById(ids.readingChatNoteDraftEditor, "textarea"),
+    noteDraftClearBtn: activeById(ids.readingChatNoteDraftClearBtn, "button"),
+    noteDraftCopyBtn: activeById(ids.readingChatNoteDraftCopyBtn, "button"),
+    noteDraftExportBtn: activeById(ids.readingChatNoteDraftExportBtn, "button"),
     messages: requireChatElement(ids.readingChatMessages),
     scrollBottomBtn: requireChatElement(ids.readingChatScrollBottomBtn, "button"),
     noteBar: activeById(ids.readingChatNoteBar),
+    slashMenu: activeById(ids.readingChatSlashMenu),
+    skillBar: activeById(ids.readingChatSkillBar),
+    mentionMenu: activeById(ids.readingChatMentionMenu),
+    mentionBar: activeById(ids.readingChatMentionBar),
     input: requireChatElement(ids.readingChatInput, "textarea"),
     imageStrip: activeById(ids.readingChatImageStrip),
+    fileStrip: activeById(ids.readingChatFileStrip),
+    attachBtn: activeById(ids.readingChatAttachBtn, "button"),
+    fileInput: activeById(ids.readingChatFileInput, "input"),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
     nativeVideoBar: activeById(ids.readingChatNativeVideoBar),
     nativeVideoToggle: activeById(ids.readingChatNativeVideoToggle, "button"),
@@ -282,6 +329,121 @@ const inputImages = createChatInputImages({
   focusInput: () => els.input.focus({ preventScroll: true })
 });
 
+const slashSkillsUi = createChatSlashSkillsUi({
+  input: els.input,
+  menu: els.slashMenu,
+  skillBar: els.skillBar,
+  storage: chrome.storage.local,
+  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  onAttachedChange: () => composer.autosizeInput(),
+  onInputMutated: () => composer.autosizeInput(),
+  onMenuOpen: () => {
+    atMentionsUi.closeMenu();
+    popovers.hideModelPanel({ restoreFocus: false });
+    popovers.hideMoreMenu();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    noteBar.closeMenu();
+  }
+});
+
+let pendingMentionIds: string[] = [];
+
+async function loadCurrentBiliPartsForMentions(): Promise<BiliVideoPartItem[]> {
+  if (state.clip.site !== "bilibili" || !state.clip.bvid || (state.clip.pageCount || 1) <= 1) {
+    return [];
+  }
+  const resp = await sendRuntimeMessage({
+    type: "fetch-json",
+    url: `https://api.bilibili.com/x/player/pagelist?bvid=${encodeURIComponent(state.clip.bvid)}`
+  }).catch(() => null);
+  const rawList =
+    resp?.ok && resp.data && typeof resp.data === "object" && Array.isArray((resp.data as { data?: unknown }).data)
+      ? ((resp.data as { data: unknown[] }).data)
+      : [];
+  return rawList
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      cid: String(item.cid ?? "").trim(),
+      page: Number(item.page ?? 0) || 0,
+      part: String(item.part ?? "").trim(),
+      duration: Number(item.duration ?? 0) || 0
+    }))
+    .filter((item) => item.page > 0);
+}
+
+const atMentionsUi = createChatAtMentionsUi({
+  input: els.input,
+  menu: els.mentionMenu,
+  mentionBar: els.mentionBar,
+  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  loadCandidates: () => {
+    const store = resolveActiveSubtitleStore();
+    return collectAtMentionCandidates({
+      currentSite: state.clip.site,
+      currentBvid: state.clip.bvid,
+      currentCid: state.clip.cid,
+      currentPageIndex: state.clip.pageIndex,
+      currentTitle: state.clip.title,
+      listPageRecords: () => store.listPageRecords(),
+      listConversationMetas: () => store.listConversationMetas(),
+      listNoteHighlights: () => store.listNoteHighlights(),
+      listOpenTabs: async () => {
+        const resp = await sendRuntimeMessage({ type: "cross-video-tab", op: "list" }).catch(() => null);
+        return resp?.ok && Array.isArray(resp.tabs) ? resp.tabs : [];
+      },
+      listCurrentBiliParts: loadCurrentBiliPartsForMentions
+    });
+  },
+  onAttachedChange: () => composer.autosizeInput(),
+  onInputMutated: () => composer.autosizeInput(),
+  onMenuOpen: () => {
+    slashSkillsUi.closeMenu();
+    popovers.hideModelPanel({ restoreFocus: false });
+    popovers.hideMoreMenu();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    noteBar.closeMenu();
+  }
+});
+
+const chatMcpMenu = createChatMcpMenu({
+  container: els.mcpSection,
+  storage: chrome.storage.local,
+  onOpenSettings: () => {
+    popovers.hideToolsMenu({ restoreFocus: false });
+    liveBridge.openChatSettings("agent");
+  },
+  onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
+});
+
+function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: string) {
+  const site = chatSessionState.contextData?.site ?? state.clip.site;
+  return expandSlashSkillTurn(skill, userInput, {
+    site,
+    supportsHotComments: getSiteCapabilities(site).supportsHotComments,
+    notePromptPreset: state.settings?.notePromptPreset,
+    noteCustomPrompt: state.settings?.noteCustomPrompt,
+    noteIncludeKeyframes: Boolean(state.settings?.noteIncludeKeyframes),
+    customSkills: slashSkillsUi.getCustomSkills()
+  });
+}
+
+const inputTextFiles = createChatInputTextAttachments({
+  strip: els.fileStrip,
+  isStreaming: () => chatDomain.isStreaming(),
+  onReject: (message) => messagesNotice.show(message, 4000),
+  onPendingChange: () => composer.updateSendBtnState(),
+  onChange: () => composer.updateSendBtnState(),
+  focusInput: () => els.input.focus({ preventScroll: true })
+});
+
+const fileIntake = createChatInputFileIntake({
+  inputCard: els.input.closest<HTMLElement>(".chat-input-card"),
+  attachBtn: els.attachBtn,
+  fileInput: els.fileInput,
+  inputImages,
+  inputTextFiles
+});
+
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
@@ -304,14 +466,67 @@ const composer = createReaderChatComposer({
       chatDomain.stopActiveStream();
     }
   },
-  onPasteImage: (e) => inputImages.handlePaste(e),
+  onPasteImage: (e) => fileIntake.handlePaste(e),
   onCancelSubtitleWait: () => chatDomain.cancelSubtitleWait(),
   onNotice: messagesNotice.show,
   isImageProcessing: () => inputImages.isPending(),
   hasInputImages: () => inputImages.count() > 0,
+  hasAttachedSkill: () => slashSkillsUi.hasAttachedSkill() || atMentionsUi.hasAttachedMentions(),
+  onInputKeyDown: (e) => {
+    if (atMentionsUi.isMenuOpen()) {
+      return atMentionsUi.handleInputKeyDown(e);
+    }
+    if (slashSkillsUi.isMenuOpen()) {
+      return slashSkillsUi.handleInputKeyDown(e);
+    }
+    return atMentionsUi.handleInputKeyDown(e) || slashSkillsUi.handleInputKeyDown(e);
+  },
+  isAttachmentProcessing: () => inputTextFiles.isPending(),
+  hasInputAttachments: () => inputTextFiles.count() > 0,
   prepareManualPrompt: (text) => explainIntentController.buildFollowUpPrompt(text),
+  prepareManualSend: (rawText) => {
+    const attached = slashSkillsUi.getAttachedSkill();
+    const attachedMentions = atMentionsUi.getAttachedMentions();
+    pendingMentionIds = attachedMentions.map((item) => item.id);
+    if (!attached && !attachedMentions.length) {
+      return null;
+    }
+    const supplement = rawText.trim() ? explainIntentController.buildFollowUpPrompt(rawText) : "";
+    if (attached) {
+      const expanded = expandSlashSkillForCurrentContext(attached, supplement);
+      const outgoingPrompt = attachedMentions.length
+        ? buildMentionInjectedOutgoingPrompt(expanded.outgoingPrompt, attachedMentions)
+        : expanded.outgoingPrompt;
+      const displayUserInput = attachedMentions.length
+        ? formatMentionDisplayText(expanded.userInput, attachedMentions)
+        : expanded.userInput;
+      return {
+        text: expanded.historyContent,
+        options: {
+          slashSkill: expanded.skillMeta,
+          userInput: displayUserInput,
+          outgoingPrompt,
+          turnKind: expanded.turnKind,
+          forceWebSearch: expanded.forceWebSearch
+        }
+      };
+    }
+    return {
+      text: formatMentionDisplayText(supplement || rawText, attachedMentions),
+      options: {
+        outgoingPrompt: buildMentionInjectedOutgoingPrompt(supplement, attachedMentions)
+      }
+    };
+  },
   getManualPromptAnchor: () => explainIntentController.getPendingFollowUpAnchor(),
-  onManualPromptAccepted: () => explainIntentController.completePendingFollowUp(),
+  onManualPromptAccepted: () => {
+    explainIntentController.completePendingFollowUp();
+    if (pendingMentionIds.length) {
+      const consumedIds = pendingMentionIds;
+      pendingMentionIds = [];
+      atMentionsUi.consumeAttachedMentions(consumedIds);
+    }
+  },
   ...(composerLiveProps.onStartLive
     ? {
         getLiveState: () =>
@@ -343,6 +558,28 @@ const imageSupportGate = createImageSupportGate({
   notify: (message) => messagesNotice.show(message, 4000)
 });
 
+const playerController = createVideoPlayerController({
+  getVideo: () => {
+    const openerDoc = getOpenerDocument();
+    return state.clip.site === "youtube"
+      ? getSiteRuntimeVideoElement(openerDoc)
+      : getSiteRuntimeVideoElement(openerDoc) || state.reader.readingVideoEl;
+  },
+  getSite: () => state.clip.site,
+  getVideoKey: () => computeCurrentClipSignature(),
+  onAfterSeek: (seconds) => {
+    syncReadingViewPlayback(true, seconds);
+  }
+});
+
+const playerLoopBar = createPlayerLoopBar({
+  host: els.root,
+  before: els.messages,
+  onExit: () => {
+    playerController.stopRangeSession("user-exit");
+  }
+});
+
 const setupFlow = createChatSetupFlow({
   isSessionClosed: () => sessionClosed,
   isInitialized: () => initialized,
@@ -369,12 +606,19 @@ const chatDomain = createChatTabDomain({
       noteBar.refresh();
     },
     autosizeInput: composer.autosizeInput,
-    onTurnFailedRestoreDraft: ({ text, images }) => {
-      if (els.input.value.trim() === "" && text) {
-        els.input.value = text;
+    onTurnFailedRestoreDraft: ({ text, images, attachments, slashSkill, userInput }) => {
+      if (slashSkill && !slashSkillsUi.hasAttachedSkill()) {
+        slashSkillsUi.attachSkill(slashSkill, { focusInput: false });
+      }
+      const restoreText = slashSkill ? String(userInput ?? "") : text;
+      if (els.input.value.trim() === "" && restoreText) {
+        els.input.value = restoreText;
       }
       if (inputImages.count() === 0 && !inputImages.isPending() && images.length > 0) {
         inputImages.restoreImages(images);
+      }
+      if (inputTextFiles.count() === 0 && !inputTextFiles.isPending() && attachments && attachments.length > 0) {
+        inputTextFiles.restoreAttachments(attachments);
       }
       composer.autosizeInput();
     },
@@ -386,6 +630,8 @@ const chatDomain = createChatTabDomain({
     focusSetupAction: () => activeById(ids.readingChatOpenSettings)?.focus({ preventScroll: true }),
     getInputImageCount: () => inputImages.count(),
     clearInputImages: () => inputImages.clear(),
+    getInputAttachmentCount: () => inputTextFiles.count(),
+    clearInputAttachments: () => inputTextFiles.clear(),
     suggestions: {
       refresh: () => {
         suggestionsSlot.refresh();
@@ -406,6 +652,12 @@ const chatDomain = createChatTabDomain({
       popovers.hideHistoryPopover({ focus: "none" });
       popovers.hideModelPanel();
       noteBar.closeMenu();
+      slashSkillsUi.closeMenu();
+      slashSkillsUi.clearAttachedSkill();
+      atMentionsUi.closeMenu();
+      atMentionsUi.clearAttachedMentions();
+      chatDomain.cancelUserMessageEdit();
+      void noteDraftDrawer.close({ restoreFocus: false });
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
@@ -416,6 +668,7 @@ const chatDomain = createChatTabDomain({
     }
     lists.renderHistoryList();
     noteBar.refresh();
+    void noteDraftDrawer.refresh();
     if (change.historyCleared) {
       els.historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.focus({ preventScroll: true });
     }
@@ -464,7 +717,10 @@ const chatDomain = createChatTabDomain({
     imageSupportGate.check(images);
     return images;
   },
+  getInputAttachments: () => inputTextFiles.getAttachments(),
+  takeInputAttachments: (snapshot) => inputTextFiles.takeAttachments(snapshot),
   canUseVideoFrameTool: () => imageSupportGate.supportsImages(),
+  executePlayerControl: (command) => playerController.executeCommand(command),
   isNativeVideoActive: isChatNativeVideoActive,
   getNativeVideoPayload: getChatNativeVideoPayload,
   onDisableNativeVideo: () => {
@@ -533,7 +789,12 @@ const chatDomain = createChatTabDomain({
     return chrome.runtime.connect({ name: OFFSCREEN_CHAT_PORT_NAME });
   },
   isLiveActive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
+  onAppendToNote: (historyIndex, raw) => noteDraftDrawer.appendReply(historyIndex, raw),
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
+  expandSlashSkill: (skill, userInput) => expandSlashSkillForCurrentContext(skill, userInput),
+  getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
+  consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
+  getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
@@ -571,7 +832,10 @@ const popovers = createReaderChatPopovers({
   cancelPendingSwitch: () => lists.cancelPendingSwitch(),
   exitLiveHistoryDetail: () => lists.exitLiveHistoryDetail(),
   resetLiveHistoryDetail: () => lists.resetLiveHistoryDetail(),
-  renderModelPanel: () => modelPanel.renderPanel()
+  renderModelPanel: () => modelPanel.renderPanel(),
+  onToolsMenuOpen: () => {
+    void chatMcpMenu.refresh({ discoverTools: true });
+  }
 });
 
 const modelPanel = createReaderChatModelPanel({
@@ -603,6 +867,34 @@ const scrollFollow = createScrollFollowController({
   scrollToBottom: (smooth) => chatDomain.scrollToBottom(smooth)
 });
 
+const noteDraftDrawer = createChatNoteDraftDrawer({
+  els: {
+    triggerBtn: els.noteDraftBtn,
+    triggerBadge: els.noteDraftBadge,
+    drawer: els.noteDraftDrawer,
+    backBtn: els.noteDraftBackBtn,
+    countEl: els.noteDraftCount,
+    previewModeBtn: els.noteDraftModePreviewBtn,
+    editModeBtn: els.noteDraftModeEditBtn,
+    previewEl: els.noteDraftPreview,
+    editorEl: els.noteDraftEditor,
+    clearBtn: els.noteDraftClearBtn,
+    copyBtn: els.noteDraftCopyBtn,
+    exportBtn: els.noteDraftExportBtn
+  },
+  getDraftTarget: () => resolveCurrentVideoNoteContext(),
+  getTimestampNavDeps: () => chatDomain.getTimestampNavDeps(),
+  getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
+  onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs),
+  onOpen: () => {
+    noteBar.closeMenu();
+    popovers.hideHistoryPopover({ focus: "none" });
+    popovers.hideMoreMenu();
+    popovers.hideModelPanel({ restoreFocus: false });
+    popovers.hideToolsMenu({ restoreFocus: false });
+  }
+});
+
 let sessionTriggerScope: DisposableContext | null = null;
 
 function activateSessionTriggers(): void {
@@ -613,6 +905,11 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
+  scope.track(registerActiveVideoPlayerController(playerController));
+  scope.track(playerController.subscribeRangeState((nextState) => {
+    playerLoopBar.sync(nextState);
+  }));
+  playerLoopBar.sync(playerController.getRangeState());
   scope.track(nativeVideoState.subscribe(() => {
     syncChatNativeVideoUi();
     if (isChatNativeVideoActive()) {
@@ -630,11 +927,14 @@ function activateSessionTriggers(): void {
     clipSignature = nextSignature;
     quickActionGeneration += 1;
     pendingQuickActionRetry = null;
+    playerController.handleVideoContextChanged(nextSignature);
     setupFlow.invalidate();
     deactivateChatTabOverlays();
+    atMentionsUi.invalidateCache();
     dismissConfirmDialog();
     lists.settlePendingDeletion();
     chatDomain.handleHostClipChanged();
+    void noteDraftDrawer.handleVideoContextChanged();
   }));
 
   scope.track(subscribeReaderPresenter((event) => {
@@ -720,6 +1020,7 @@ function activateSessionTriggers(): void {
     }
     if ("noteExportTarget" in patch) {
       syncSaveNoteButtons(els.messages, patch.noteExportTarget);
+      noteDraftDrawer.syncExportTarget(patch.noteExportTarget);
     }
   }, {
     sync: [
@@ -732,7 +1033,18 @@ function activateSessionTriggers(): void {
       "playerAiAutoExportNote"
     ]
   });
+  const unwatchCustomSlashSkills = watchStorageKeys((changes) => {
+    if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
+      slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
+    }
+    if (CHAT_MCP_PREFS_STORAGE_KEY in changes) {
+      chatMcpMenu.applyStorageChanges(changes);
+    }
+  }, {
+    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY]
+  });
   scope.track(() => {
+    unwatchCustomSlashSkills();
     unwatchNoteSettings();
     unwatchConversations();
     unwatchPresentation();
@@ -749,11 +1061,16 @@ function activateSessionTriggers(): void {
   setChatTabOutsideClickHandler((event) => {
     popovers.handleDocumentClick(event);
     noteBar.handleOutsideClick(event);
+    slashSkillsUi.handleOutsideClick(event);
+    atMentionsUi.handleOutsideClick(event);
   });
   scope.track(() => setChatTabOutsideClickHandler(null));
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    playerController.dispose("panel-close");
+    playerLoopBar.hide();
+    void noteDraftDrawer.flushPendingSave();
     lists.resetLiveHistoryDetail();
     detachConversationIdentity();
     if (els.messages) {
@@ -764,6 +1081,9 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
     noteBar.closeMenu();
+    slashSkillsUi.closeMenu();
+    atMentionsUi.closeMenu();
+    playerLoopBar.sync(playerController.getRangeState());
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
     boundWin = ctx.win;
@@ -785,6 +1105,18 @@ function deactivateSessionTriggers(): void {
 }
 
 function onWindowEscapeKey(event: KeyboardEvent): void {
+  if (noteDraftDrawer.handleEscapeKey(event)) {
+    return;
+  }
+  if (atMentionsUi.handleEscapeKey(event)) {
+    return;
+  }
+  if (slashSkillsUi.handleEscapeKey(event)) {
+    return;
+  }
+  if (chatDomain.handleUserMessageEditEscape(event)) {
+    return;
+  }
   noteBar.handleEscapeKey(event);
   popovers.handleEscapeKey(event);
 }
@@ -800,6 +1132,8 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     modelPanel.reload(),
     chatDomain.loadConversations(),
     chatDomain.loadContextState(),
+    slashSkillsUi.reloadCustomSkills(),
+    chatMcpMenu.reloadPrefs(),
     isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
   ]);
   if (isStale()) {
@@ -813,6 +1147,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   }
   chatDomain.renderInitialState();
   noteBar.refresh();
+  void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
   initialized = true;
   if (consumeIntent) {
@@ -827,6 +1162,7 @@ async function restoreChatSession(): Promise<void> {
     liveBridge.bindHooksIfSupported();
   }
   await modelPanel.reload().catch(() => null);
+  void chatMcpMenu.reloadPrefs();
   if (isStale()) {
     return;
   }
@@ -846,6 +1182,7 @@ async function restoreChatSession(): Promise<void> {
   }
   chatDomain.renderInitialState();
   noteBar.refresh();
+  void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
 }
 
@@ -879,6 +1216,9 @@ export function stopChatSpeech(): void {
 }
 
 export function deactivateChatTabOverlays(): void {
+  slashSkillsUi.closeMenu();
+  atMentionsUi.closeMenu();
+  void noteDraftDrawer.close({ restoreFocus: false });
   noteBar.closeMenu();
   popovers.hideToolsMenu({ restoreFocus: false });
   popovers.hideMoreMenu();
@@ -886,6 +1226,7 @@ export function deactivateChatTabOverlays(): void {
   popovers.hideHistoryPopover({ focus: "none" });
   chatDomain.closeImageViewer({ restoreFocus: false });
   inputImages.closeViewer(false);
+  inputTextFiles.closeViewer(false);
 }
 
 export function closeChatSession(): void {
@@ -894,7 +1235,12 @@ export function closeChatSession(): void {
   initInFlight = null;
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;
+  playerController.dispose("panel-close");
+  playerLoopBar.hide();
   setupFlow.invalidate();
+  slashSkillsUi.clearAttachedSkill();
+  atMentionsUi.clearAttachedMentions();
+  chatDomain.cancelUserMessageEdit();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
   if (!initialized) {
@@ -987,6 +1333,8 @@ function bindEvents(): void {
   }
   eventsBound = true;
   composer.bind();
+  slashSkillsUi.bind();
+  atMentionsUi.bind();
   scrollFollow.bind();
   const chatDisplaySliders = bindChatDisplaySliders({
     chatLineHeight: {
@@ -1011,6 +1359,7 @@ function bindEvents(): void {
   syncMoreMenuSlidersPatch = (patch) => chatDisplaySliders.syncPatch(patch);
 
   els.moreBtn?.addEventListener("click", (event) => {
+    void noteDraftDrawer.close({ restoreFocus: false });
     noteBar.closeMenu();
     syncMoreMenuSlidersFromState();
     popovers.toggleMoreMenu(event);
@@ -1025,6 +1374,7 @@ function bindEvents(): void {
   });
   syncChatNativeVideoUi();
   els.historyBtn?.addEventListener("click", (event) => {
+    void noteDraftDrawer.close({ restoreFocus: false });
     noteBar.closeMenu();
     chatDomain.stopSpeech();
     popovers.toggleHistoryPopover(event);
@@ -1057,6 +1407,11 @@ function bindEvents(): void {
       inputImages.removeAt(Number(removeBtn.dataset.chatImageRemove));
       return;
     }
+    const removeFileBtn = target?.closest<HTMLElement>("[data-chat-file-remove]");
+    if (removeFileBtn) {
+      inputTextFiles.removeAt(Number(removeFileBtn.dataset.chatFileRemove));
+      return;
+    }
     if (target?.closest<HTMLElement>(`[id="${ids.readingChatOpenSettings}"]`)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1064,32 +1419,7 @@ function bindEvents(): void {
       setupFlow.beginSetup(errorClass, { providerId, mode: "blocked" });
     }
   });
-  const inputCard = els.input.closest<HTMLElement>(".chat-input-card");
-  if (inputCard) {
-    const hasDraggedFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
-    inputCard.addEventListener("dragover", (event) => {
-      if (!hasDraggedFiles(event)) {
-        return;
-      }
-      event.preventDefault();
-    });
-    inputCard.addEventListener("drop", (event) => {
-      if (!hasDraggedFiles(event)) {
-        return;
-      }
-      event.preventDefault();
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (!files.length) {
-        return;
-      }
-      const imageFiles = files.filter((file) => /^image\//i.test(String(file.type || "")));
-      if (!imageFiles.length) {
-        messagesNotice.show("仅支持拖入图片文件", 4000);
-        return;
-      }
-      inputImages.addFiles(imageFiles);
-    });
-  }
+  fileIntake.bind();
 }
 
 function isConversationViewActive(): boolean {

@@ -35,6 +35,8 @@ function toWireChatImage(rec: ChatImageRecord | null): WireChatImageRecord | nul
     conversationId: rec.conversationId,
     bvid: rec.bvid,
     mime: rec.mime,
+    ...(rec.name !== undefined ? { name: rec.name } : {}),
+    ...(rec.kind !== undefined ? { kind: rec.kind } : {}),
     dataUrl: chatImageToDataUrl(rec.mime, rec.data),
     byteLength: rec.byteLength,
     estimatedBytes: rec.estimatedBytes,
@@ -77,6 +79,7 @@ export function createSubtitleCacheHandler(
     unknownOpText: "不支持的字幕缓存操作：",
     ops: {
       "get-page": async (m) => ok({ page: await store.getPageRecord(str(m.bvid), str(m.cid)) }),
+      "list-pages": async () => ok({ pages: await store.listPageRecords() }),
       "get-raw": async (m) => ok({ items: await store.getRawTrack(str(m.bvid), str(m.cid), str(m.trackKey)) }),
       "put-raw": async (m) => {
         await ensureVideoCacheMaxBytesSynced();
@@ -199,6 +202,8 @@ export function createSubtitleCacheHandler(
           ...(input.cid !== undefined ? { cid: String(input.cid) } : {}),
           ...(input.site !== undefined ? { site: input.site } : {}),
           mime: typeof input.mime === "string" ? input.mime : "",
+          ...(typeof input.name === "string" && input.name.trim() ? { name: input.name.trim() } : {}),
+          ...(input.kind === "text" || input.kind === "image" ? { kind: input.kind } : {}),
           ...(typeof input.dataUrl === "string" ? { dataUrl: input.dataUrl } : {}),
           ...(typeof input.data === "string" ? { data: input.data } : {}),
           ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
@@ -222,6 +227,7 @@ export function createSubtitleCacheHandler(
           })
         }),
       "clear-chat-images": async () => ok({ removedIds: await store.clearAllChatImages() }),
+      "get-chat-attachments-usage": async () => ok({ usage: await store.getChatAttachmentsUsage() }),
       "get-video-cache-usage": async () => {
         await ensureVideoCacheMaxBytesSynced();
         return ok({ usage: await store.getVideoCacheUsage() });

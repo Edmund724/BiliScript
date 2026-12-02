@@ -2,7 +2,15 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type {
+  VideoPlayerControlCommand,
+  VideoPlayerControlResult
+} from "../shared/video-player-control.js";
+import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
+import type { ChatNoteToolRequestEvent } from "./protocol.js";
+import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
@@ -26,6 +34,9 @@ import {
   type SendVerdict
 } from "./chat-runtime.js";
 import type { SaveNoteActionResult } from "./render/message-actions.js";
+import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ChatMcpSelection } from "./mcp-prefs.js";
+import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import {
   createConversationStore,
@@ -75,6 +86,8 @@ export interface ChatTabViewAdapter {
   focusSetupAction?: () => void;
   getInputImageCount: () => number;
   clearInputImages: () => void;
+  getInputAttachmentCount?: () => number;
+  clearInputAttachments?: () => void;
   suggestions: {
     refresh: () => void;
     clear: () => void;
@@ -110,8 +123,15 @@ export interface CreateChatTabDomainDeps {
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
+  getInputAttachments?: () => TextAttachmentPart[];
+  takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
+  canUsePlayerControlTool?: () => boolean;
+  executePlayerControl?: (
+    command: VideoPlayerControlCommand,
+    signal?: AbortSignal
+  ) => Promise<VideoPlayerControlResult>;
   isNativeVideoActive?: () => boolean;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   onDisableNativeVideo?: () => void;
@@ -125,8 +145,22 @@ export interface CreateChatTabDomainDeps {
     raw: string,
     button: HTMLButtonElement
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
+  getNoteDownloadSubdir?: () => string;
+  executeNoteTool?: (
+    request: ChatNoteToolRequestEvent,
+    signal?: AbortSignal
+  ) => Promise<ManageVideoNotesExecutionResult>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
+  expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
+  getAvailableSlashSkills?: () => SlashSkillDefinition[];
+  consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  getMcpSelection?: () => ChatMcpSelection | null;
 }
 
 export interface ChatTabDomain {
@@ -135,6 +169,8 @@ export interface ChatTabDomain {
   settleTurn: () => Promise<void>;
   isTurnActive: () => boolean;
   isStreaming: () => boolean;
+  cancelUserMessageEdit: (opts?: { restoreFocus?: boolean }) => boolean;
+  handleUserMessageEditEscape: (event: KeyboardEvent) => boolean;
   cancelSubtitleWait: () => void;
   isNoSubtitleBlocked: () => boolean;
   clearNoSubtitleBlock: () => void;
@@ -223,6 +259,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     if (!preserveInput) {
       deps.input.value = "";
       deps.view.clearInputImages();
+      deps.view.clearInputAttachments?.();
     }
   }
 
@@ -280,11 +317,13 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     const turnActive = runtime.isTurnActive();
     const hasDraft = Boolean(deps.input.value);
     const imageCount = deps.view.getInputImageCount();
-    if (turnActive || hasDraft || imageCount > 0) {
+    const attachmentCount = deps.view.getInputAttachmentCount?.() ?? 0;
+    if (turnActive || hasDraft || imageCount > 0 || attachmentCount > 0) {
       const risks: string[] = [];
       if (turnActive) risks.push("中断正在生成的回复");
       if (hasDraft) risks.push("清空未发送的草稿");
       if (imageCount > 0) risks.push(`移除 ${imageCount} 张已添加的图片`);
+      if (attachmentCount > 0) risks.push(`移除 ${attachmentCount} 个已添加的文件`);
       const confirmed = await confirmPrompt({
         title: "新建会话",
         message: `新建会话会${risks.join("，")}。`,
@@ -394,6 +433,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
     ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {})
   });
+  const defaultExecuteNoteTool = createVideoNotesToolExecutor();
   const runtime = createChatRuntime({
     messages: deps.messages,
     input: deps.input,
@@ -407,8 +447,12 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getSelectedModel: deps.getSelectedModel,
     ...(deps.getInputImages !== undefined ? { getInputImages: deps.getInputImages } : {}),
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
+    ...(deps.getInputAttachments !== undefined ? { getInputAttachments: deps.getInputAttachments } : {}),
+    ...(deps.takeInputAttachments !== undefined ? { takeInputAttachments: deps.takeInputAttachments } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
+    ...(deps.canUsePlayerControlTool !== undefined ? { canUsePlayerControlTool: deps.canUsePlayerControlTool } : {}),
+    ...(deps.executePlayerControl !== undefined ? { executePlayerControl: deps.executePlayerControl } : {}),
     ...(deps.getNativeVideoPayload !== undefined ? { getNativeVideoPayload: deps.getNativeVideoPayload } : {}),
     ...(deps.onDisableNativeVideo !== undefined ? { onDisableNativeVideo: deps.onDisableNativeVideo } : {}),
     ...(deps.getPlaybackCursorSeconds !== undefined ? { getPlaybackCursorSeconds: deps.getPlaybackCursorSeconds } : {}),
@@ -417,8 +461,20 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
     ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
+    ...(deps.getNoteDownloadSubdir !== undefined
+      ? { getNoteDownloadSubdir: deps.getNoteDownloadSubdir }
+      : { getNoteDownloadSubdir: () => String(deps.settings().noteDownloadSubdir || "").trim() }),
+    executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
+    ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
+    ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
+    ...(deps.consumeAttachedSlashSkill !== undefined
+      ? { consumeAttachedSlashSkill: deps.consumeAttachedSlashSkill }
+      : {}),
+    ...(deps.getMcpSelection !== undefined ? { getMcpSelection: deps.getMcpSelection } : {}),
+    onEditRollbackReplay: () => replay.render(),
     smoothStream: true
   });
   const replay = createConversationReplay({
@@ -465,6 +521,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     settleTurn: runtime.settleTurn,
     isTurnActive: runtime.isTurnActive,
     isStreaming: runtime.isStreaming,
+    cancelUserMessageEdit: runtime.cancelUserMessageEdit,
+    handleUserMessageEditEscape: runtime.handleUserMessageEditEscape,
     cancelSubtitleWait: sendGate.cancel,
     isNoSubtitleBlocked: sendGate.isNoSubtitleBlocked,
     clearNoSubtitleBlock: sendGate.clearNoSubtitleBlock,
