@@ -34,11 +34,18 @@ import type {
   ToolDescriptor,
   ToolStatusPayload
 } from "../ai/tool-loop.js";
+import {
+  createManageVideoNotesToolDescriptor,
+  MANAGE_VIDEO_NOTES_TOOL_NAME,
+  type ManageVideoNotesExecutionRequest,
+  type ManageVideoNotesExecutionResult
+} from "../ai/manage-video-notes-tool.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
+  OffscreenNoteToolResultMessage,
   OffscreenToolApprovalResultMessage,
   OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
@@ -149,6 +156,10 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.sessionApprovedTools === undefined ||
       (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
+    (raw.noteExportTarget === undefined ||
+      raw.noteExportTarget === "download" ||
+      raw.noteExportTarget === "obsidian") &&
+    (raw.noteDownloadSubdir === undefined || typeof raw.noteDownloadSubdir === "string") &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
@@ -209,6 +220,23 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
         decision: raw.decision
       };
       return approvalResult;
+    }
+    case "note-tool-result": {
+      if (typeof raw.requestId !== "string" || typeof raw.ok !== "boolean") {
+        return null;
+      }
+      const noteResult: OffscreenNoteToolResultMessage = {
+        action: "note-tool-result",
+        requestId: raw.requestId,
+        ok: raw.ok,
+        ...(typeof raw.content === "string" ? { content: raw.content } : {}),
+        ...(typeof raw.meta === "string" ? { meta: raw.meta } : {}),
+        ...(typeof raw.resultCount === "number" && Number.isFinite(raw.resultCount)
+          ? { resultCount: raw.resultCount }
+          : {}),
+        ...(typeof raw.error === "string" ? { error: raw.error } : {})
+      };
+      return noteResult;
     }
     case "compact-history": {
       const batchMessages = Array.isArray(raw.batchMessages)
@@ -357,6 +385,14 @@ interface PendingToolApproval {
   reject: (error: Error) => void;
 }
 
+interface PendingNoteTool {
+  requestId: string;
+  generation: number;
+  port: PostMessagePort;
+  resolve: (result: ManageVideoNotesExecutionResult) => void;
+  reject: (error: Error) => void;
+}
+
 interface TurnHandle {
   readonly generation: number;
   readonly signal: AbortSignal;
@@ -372,6 +408,10 @@ interface TurnHandle {
     targetPort: PostMessagePort,
     request: ToolApprovalRequest
   ): Promise<ToolApprovalDecision>;
+  requestNoteTool(
+    targetPort: PostMessagePort,
+    request: ManageVideoNotesExecutionRequest
+  ): Promise<ManageVideoNotesExecutionResult>;
   finish(): void;
 }
 
@@ -402,6 +442,8 @@ class TurnSession {
   private pendingCostGuard: PendingCostGuard | null = null;
   private pendingVideoFrame: PendingVideoFrame | null = null;
   private pendingToolApproval: PendingToolApproval | null = null;
+  private pendingNoteTools = new Map<string, PendingNoteTool>();
+  private noteToolSeq = 0;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
 
@@ -424,6 +466,7 @@ class TurnSession {
       askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
       requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
       requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
+      requestNoteTool: (targetPort, request) => this.requestNoteTool(generation, targetPort, request),
       finish: () => this.finish(generation)
     };
   }
@@ -453,6 +496,14 @@ class TurnSession {
       this.pendingToolApproval = null;
       safePostMessage(pending.port, { type: "tool-approval-cancel", requestId: pending.requestId });
       pending.reject(makeAbortedError());
+    }
+    if (this.pendingNoteTools.size > 0) {
+      const pendingList = [...this.pendingNoteTools.values()];
+      this.pendingNoteTools.clear();
+      for (const pending of pendingList) {
+        safePostMessage(pending.port, { type: "note-tool-cancel", requestId: pending.requestId });
+        pending.reject(makeAbortedError());
+      }
     }
     if (this.activeController && !this.activeController.signal.aborted) {
       this.activeController.abort();
@@ -609,6 +660,64 @@ class TurnSession {
     pending.resolve(msg.decision);
   }
 
+  requestNoteTool(
+    generation: number,
+    targetPort: PostMessagePort,
+    request: ManageVideoNotesExecutionRequest
+  ): Promise<ManageVideoNotesExecutionResult> {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent(generation)) {
+        reject(makeAbortedError());
+        return;
+      }
+      this.pauseIdleTimeout(generation);
+      const requestId = `note-tool-${generation}-${++this.noteToolSeq}`;
+      this.pendingNoteTools.set(requestId, {
+        requestId,
+        generation,
+        port: targetPort,
+        resolve,
+        reject
+      });
+      try {
+        targetPort.postMessage({
+          type: "note-tool-request",
+          requestId,
+          action: request.action,
+          ...(request.text !== undefined ? { text: request.text } : {}),
+          ...(request.timestamp !== undefined ? { timestamp: request.timestamp } : {}),
+          ...(request.source !== undefined ? { source: request.source } : {}),
+          ...(request.heading !== undefined ? { heading: request.heading } : {}),
+          ...(request.content !== undefined ? { content: request.content } : {}),
+          ...(request.target !== undefined ? { target: request.target } : {})
+        });
+      } catch (error) {
+        this.pendingNoteTools.delete(requestId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  resolveNoteTool(msg: OffscreenNoteToolResultMessage): void {
+    const pending = this.pendingNoteTools.get(msg.requestId);
+    if (!pending) {
+      return;
+    }
+    this.pendingNoteTools.delete(msg.requestId);
+    if (!this.isCurrent(pending.generation)) {
+      pending.reject(makeAbortedError());
+      return;
+    }
+    this.armIdleTimeout(pending.generation, pending.port);
+    pending.resolve({
+      ok: msg.ok,
+      content: typeof msg.content === "string" ? msg.content : msg.error || (msg.ok ? "已完成" : "执行失败"),
+      ...(msg.meta !== undefined ? { meta: msg.meta } : {}),
+      ...(msg.resultCount !== undefined ? { resultCount: msg.resultCount } : {}),
+      ...(msg.error !== undefined ? { error: msg.error } : {})
+    });
+  }
+
   private finish(generation: number): void {
     this.pauseIdleTimeout(generation);
     if (generation === this.activeGeneration) {
@@ -726,6 +835,9 @@ export function attachOffscreenChatPort(
       case "tool-approval-result":
         session.resolveToolApproval(msg);
         return;
+      case "note-tool-result":
+        session.resolveNoteTool(msg);
+        return;
       case "chat":
         break;
       default: {
@@ -822,12 +934,34 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
-      const extraTools = deps.resolveExtraTools
+      const resolvedExtraTools = deps.resolveExtraTools
         ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
         : undefined;
       if (!turn.isCurrent()) {
         return;
       }
+      const hasVideoContextForNotes = Boolean(
+        chatContext &&
+          chatContext.isVideoContext !== false &&
+          (String(chatContext.bvid || "").trim() || String(chatContext.url || "").trim())
+      );
+      const hasCustomNoteTool = Boolean(
+        resolvedExtraTools?.some((tool) => tool.name === MANAGE_VIDEO_NOTES_TOOL_NAME)
+      );
+      const builtinNoteTools: ToolDescriptor<ToolStatusPayload>[] =
+        hasVideoContextForNotes && !hasCustomNoteTool
+          ? [
+              createManageVideoNotesToolDescriptor({
+                execute: (request) => turn.requestNoteTool(ackedPort, request),
+                ...(msg.noteExportTarget !== undefined ? { defaultExportTarget: msg.noteExportTarget } : {}),
+                ...(msg.noteDownloadSubdir !== undefined ? { downloadSubdir: msg.noteDownloadSubdir } : {})
+              })
+            ]
+          : [];
+      const extraTools: readonly ToolDescriptor<ToolStatusPayload>[] = [
+        ...builtinNoteTools,
+        ...(resolvedExtraTools ?? [])
+      ];
       const sessionApprovedKeys = new Set<string>(
         Array.isArray(msg.sessionApprovedTools)
           ? msg.sessionApprovedTools.map((item) => String(item || "").trim()).filter(Boolean)

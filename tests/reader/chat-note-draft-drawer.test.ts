@@ -1,0 +1,259 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
+import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
+import {
+  configureSubtitleCacheStoreForTests,
+  resetSubtitleStoreClientForTests
+} from "../../extension/subtitle/store-client.js";
+import { createChatNoteDraftDrawer } from "../../extension/reader/chat-note-draft-drawer.js";
+import { createMessageActionsController } from "../../extension/chat/render/message-actions.js";
+import { createChatImageViewer } from "../../extension/chat/chat-image-viewer.js";
+import { createSourcePreviewController } from "../../extension/chat/render/source-preview.js";
+import { createThinkingBufferController } from "../../extension/chat/render/thinking-buffer.js";
+import { createThoughtChainController } from "../../extension/chat/render/thought-chain.js";
+import { createTokenStreamController } from "../../extension/chat/render/token-stream.js";
+import {
+  loadVideoNoteDraft,
+  saveVideoNoteDraft,
+  type VideoNoteDraftTarget
+} from "../../extension/notes/note-draft-store.js";
+import { clearTurnCapturedFrameCache } from "../../extension/notes/turn-frame-cache.js";
+
+function createDrawerDom(doc: Document = document) {
+  const host = doc.createElement("div");
+  host.id = "biliscript-reading-view";
+  host.innerHTML = `
+    <div class="biliscript-reading-tabs-tools">
+      <button id="biliscript-reading-chat-note-draft-btn" type="button" class="chat-note-draft-trigger" aria-expanded="false">
+        <span id="biliscript-reading-chat-note-draft-badge" class="chat-note-draft-badge" hidden></span>
+      </button>
+    </div>
+    <section id="biliscript-reading-chat-note-draft-drawer" class="chat-note-draft-drawer" hidden>
+      <div class="chat-note-draft-head">
+        <button id="biliscript-reading-chat-note-draft-back-btn" type="button"></button>
+        <span id="biliscript-reading-chat-note-draft-count"></span>
+        <button id="biliscript-reading-chat-note-draft-mode-preview" type="button" class="is-active" aria-selected="true">预览</button>
+        <button id="biliscript-reading-chat-note-draft-mode-edit" type="button" aria-selected="false">编辑</button>
+      </div>
+      <div id="biliscript-reading-chat-note-draft-preview" class="chat-note-draft-preview markdown-body"></div>
+      <textarea id="biliscript-reading-chat-note-draft-editor" class="chat-note-draft-editor" hidden></textarea>
+      <button id="biliscript-reading-chat-note-draft-clear-btn" type="button" disabled>清空</button>
+      <button id="biliscript-reading-chat-note-draft-copy-btn" type="button" disabled>复制</button>
+      <button id="biliscript-reading-chat-note-draft-export-btn" type="button" disabled>导出 .md</button>
+    </section>
+    <main id="biliscript-reading-chat-messages"></main>
+  `;
+  doc.body.appendChild(host);
+  return {
+    host,
+    messages: host.querySelector<HTMLElement>("#biliscript-reading-chat-messages")!,
+    els: {
+      triggerBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-btn")!,
+      triggerBadge: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-badge")!,
+      drawer: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-drawer")!,
+      backBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-back-btn")!,
+      countEl: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-count")!,
+      previewModeBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-mode-preview")!,
+      editModeBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-mode-edit")!,
+      previewEl: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-preview")!,
+      editorEl: host.querySelector<HTMLTextAreaElement>("#biliscript-reading-chat-note-draft-editor")!,
+      clearBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-clear-btn")!,
+      copyBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-copy-btn")!,
+      exportBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-export-btn")!
+    }
+  };
+}
+
+describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交互", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    const fakeIdb = createFakeIdbEnvironment();
+    const store = createSubtitleIdbStore({
+      indexedDB: fakeIdb.factory,
+      dbName: `biliscript-drawer-test-${Math.random().toString(36).slice(2)}`
+    });
+    configureSubtitleCacheStoreForTests(store);
+  });
+
+  afterEach(() => {
+    clearTurnCapturedFrameCache();
+    resetSubtitleStoreClientForTests();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  it("回复底栏点击「追加至笔记」实时更新顶栏徽标，抽屉支持预览跳转时间戳、手动编辑、导出与清空", async () => {
+    const { els, messages } = createDrawerDom();
+    const currentTarget: VideoNoteDraftTarget = {
+      site: "bilibili",
+      bvid: "BV1ui000001",
+      cid: "701",
+      url: "https://www.bilibili.com/video/BV1ui000001"
+    };
+    const seek = vi.fn(() => 75);
+    const notices: string[] = [];
+    const dispatchExport = vi.fn(async () => ({
+      ok: true as const,
+      target: "download" as const,
+      method: "background-download" as const,
+      fileName: "视频笔记.md"
+    }));
+    const copyNote = vi.fn(async () => true);
+    const confirm = vi.fn(async () => true);
+
+    const drawer = createChatNoteDraftDrawer({
+      els,
+      getDraftTarget: () => currentTarget,
+      getTimestampNavDeps: () => ({
+        contextUrl: String(currentTarget.url),
+        isContextValid: () => true,
+        notice: vi.fn(),
+        seek,
+        getSubtitlePreview: () => null,
+        tooltipContainer: messages
+      }),
+      getNoteExportTarget: () => "download",
+      onNotice: (msg) => notices.push(msg),
+      confirm,
+      dispatchExport,
+      copyNote
+    });
+
+    const imageViewer = createChatImageViewer();
+    const sourcePreview = createSourcePreviewController({ messages });
+    const thinkingBuffer = createThinkingBufferController({ scrollToBottom: vi.fn() });
+    const thoughtChain = createThoughtChainController({ messages, imageViewer, thinkingBuffer, sourcePreview });
+    const tokenStream = createTokenStreamController({
+      isSmoothStream: () => false,
+      scrollToBottom: vi.fn(),
+      onBodyStart: vi.fn()
+    });
+    const actions = createMessageActionsController({
+      messages,
+      imageViewer,
+      getTimestampNavDeps: () => ({
+        contextUrl: String(currentTarget.url),
+        isContextValid: () => true,
+        notice: vi.fn(),
+        seek,
+        getSubtitlePreview: () => null,
+        tooltipContainer: messages
+      }),
+      onAppendToNote: (historyIndex, raw) => drawer.appendReply(historyIndex, raw),
+      onSaveNote: vi.fn(async () => ({ ok: true })),
+      onLiveAppend: vi.fn(),
+      tokenStream,
+      sourcePreview,
+      thoughtChain
+    });
+
+    const assistantNode = actions.appendAssistantMessageNode("replay");
+    actions.renderAssistantMessage(assistantNode, "## 核心总结\n\n关键讲解见 [01:15]", { historyIndex: 1 });
+    const appendBtn = assistantNode.querySelector<HTMLButtonElement>(".chat-msg-append-note-btn");
+    expect(appendBtn).not.toBeNull();
+    appendBtn!.click();
+    await vi.waitFor(() => {
+      expect(els.triggerBtn.classList.contains("has-draft")).toBe(true);
+    });
+    expect(els.triggerBadge.hidden).toBe(false);
+    expect(Number(els.triggerBadge.textContent)).toBeGreaterThan(0);
+
+    await drawer.open();
+    expect(els.drawer.hidden).toBe(false);
+    const tsBtn = els.previewEl.querySelector<HTMLButtonElement>(".chat-timestamp-link");
+    expect(tsBtn).not.toBeNull();
+    tsBtn!.click();
+    expect(seek).toHaveBeenCalledWith(75);
+
+    els.editModeBtn.click();
+    expect(els.editorEl.hidden).toBe(false);
+    els.editorEl.value = "## 核心总结\n\n手动微调后的最终笔记 [01:15]";
+    els.editorEl.dispatchEvent(new Event("input"));
+    els.editorEl.dispatchEvent(new Event("blur"));
+    await drawer.flushPendingSave();
+
+    const persisted = await loadVideoNoteDraft(currentTarget);
+    expect(persisted?.markdown).toBe("## 核心总结\n\n手动微调后的最终笔记 [01:15]");
+
+    drawer.syncExportTarget("obsidian");
+    expect(els.exportBtn.textContent).toBe("存入 Obsidian");
+
+    els.exportBtn.click();
+    await vi.waitFor(() => {
+      expect(dispatchExport).toHaveBeenCalledTimes(1);
+    });
+    expect(dispatchExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        aiNoteMarkdown: "## 核心总结\n\n手动微调后的最终笔记 [01:15]",
+        useActiveSessionNote: false
+      })
+    );
+    expect(notices.some((text) => text.includes("视频笔记.md"))).toBe(true);
+
+    els.copyBtn.click();
+    await vi.waitFor(() => {
+      expect(copyNote).toHaveBeenCalledTimes(1);
+    });
+
+    els.clearBtn.click();
+    await vi.waitFor(() => {
+      expect(els.triggerBadge.hidden).toBe(true);
+    });
+    expect(await loadVideoNoteDraft(currentTarget)).toBeNull();
+
+    drawer.dispose();
+  });
+
+  it("换视频按上下文隔离不串片，且独立窗口跨文档 adoptNode 后预览、编辑与 Escape 行为正常", async () => {
+    const { host, els, messages } = createDrawerDom();
+    const videoA: VideoNoteDraftTarget = { site: "bilibili", bvid: "BV1iso00001", cid: "1" };
+    const videoB: VideoNoteDraftTarget = { site: "youtube", bvid: "ytVideo0002", url: "https://www.youtube.com/watch?v=ytVideo0002" };
+    let activeTarget: VideoNoteDraftTarget = videoA;
+
+    await saveVideoNoteDraft(videoA, "视频 A 的专属草稿");
+    await saveVideoNoteDraft(videoB, "YouTube B 的专属草稿");
+
+    const drawer = createChatNoteDraftDrawer({
+      els,
+      getDraftTarget: () => activeTarget,
+      getTimestampNavDeps: () => ({
+        contextUrl: "https://www.bilibili.com/video/BV1iso00001",
+        isContextValid: () => true,
+        notice: vi.fn(),
+        seek: vi.fn(),
+        getSubtitlePreview: () => null,
+        tooltipContainer: messages
+      })
+    });
+
+    await drawer.open({ mode: "preview" });
+    expect(els.previewEl.textContent).toContain("视频 A 的专属草稿");
+
+    activeTarget = videoB;
+    await drawer.handleVideoContextChanged();
+    expect(els.drawer.hidden).toBe(true);
+    await drawer.open({ mode: "preview" });
+    expect(els.previewEl.textContent).toContain("YouTube B 的专属草稿");
+
+    const detachedDoc = document.implementation.createHTMLDocument("Detached Reader");
+    const adoptedHost = detachedDoc.adoptNode(host);
+    detachedDoc.body.appendChild(adoptedHost);
+    expect(els.drawer.ownerDocument).toBe(detachedDoc);
+
+    els.editModeBtn.click();
+    els.editorEl.value = "独立窗口编辑的 YouTube 草稿";
+    els.editorEl.dispatchEvent(new Event("input"));
+    await drawer.flushPendingSave();
+    expect((await loadVideoNoteDraft(videoB))?.markdown).toBe("独立窗口编辑的 YouTube 草稿");
+    expect((await loadVideoNoteDraft(videoA))?.markdown).toBe("视频 A 的专属草稿");
+
+    const escEvent = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    const handled = drawer.handleEscapeKey(escEvent);
+    expect(handled).toBe(true);
+    await vi.waitFor(() => {
+      expect(els.drawer.hidden).toBe(true);
+    });
+
+    drawer.dispose();
+  });
+});

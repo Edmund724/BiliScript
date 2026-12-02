@@ -120,6 +120,10 @@ export function buildUiHtml(): string {
               </div>
               <div class="biliscript-reading-tabs-tools">
                 ${buildOverviewExportButtonHtml()}
+                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
+                  ${renderUiIcon("notebookPen")}
+                  <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" hidden></span>
+                </button>
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>

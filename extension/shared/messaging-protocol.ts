@@ -1,4 +1,4 @@
-import type { PlayerAiActionMode, Settings } from "../core/defaults.js";
+import type { NoteExportTarget, PlayerAiActionMode, Settings } from "../core/defaults.js";
 import type {
   AiProviderPreset,
   AsrProviderPreset,
@@ -954,6 +954,8 @@ export type OffscreenChatMessage = Pick<
   };
   playbackCursorSeconds?: number;
   sessionApprovedTools?: string[];
+  noteExportTarget?: NoteExportTarget;
+  noteDownloadSubdir?: string;
   images?: ImagePart[];
   subtitleBody?: unknown;
   [key: string]: unknown;
@@ -997,13 +999,24 @@ export type OffscreenToolApprovalResultMessage = {
   decision: ToolApprovalDecision;
 };
 
+export type OffscreenNoteToolResultMessage = {
+  action: "note-tool-result";
+  requestId: string;
+  ok: boolean;
+  content?: string;
+  meta?: string;
+  resultCount?: number;
+  error?: string;
+};
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
   | OffscreenStopMessage
   | OffscreenCostGuardConfirmMessage
   | OffscreenVideoFrameResultMessage
-  | OffscreenToolApprovalResultMessage;
+  | OffscreenToolApprovalResultMessage
+  | OffscreenNoteToolResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {

@@ -267,6 +267,7 @@
   }
 
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active, #biliscript-reading-tab-overview.is-active)) .biliscript-reading-tabs-tools,
+  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-note-draft-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-menu,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-overview.is-active)) #biliscript-reading-overview-export-btn {

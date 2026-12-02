@@ -2,7 +2,10 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
+import type { ChatNoteToolRequestEvent } from "./protocol.js";
+import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
@@ -125,7 +128,17 @@ export interface CreateChatTabDomainDeps {
     raw: string,
     button: HTMLButtonElement
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
+  getNoteDownloadSubdir?: () => string;
+  executeNoteTool?: (
+    request: ChatNoteToolRequestEvent,
+    signal?: AbortSignal
+  ) => Promise<ManageVideoNotesExecutionResult>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
 }
 
@@ -394,6 +407,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onWaitingChange !== undefined ? { onWaitingChange: deps.onWaitingChange } : {}),
     ...(deps.onRetrySubtitleReady !== undefined ? { onRetrySubtitleReady: deps.onRetrySubtitleReady } : {})
   });
+  const defaultExecuteNoteTool = createVideoNotesToolExecutor();
   const runtime = createChatRuntime({
     messages: deps.messages,
     input: deps.input,
@@ -417,7 +431,12 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     isCostGuardEnabled: () => deps.settings().enableCostGuard === true,
     ...(deps.getSpeechVolume !== undefined ? { getSpeechVolume: deps.getSpeechVolume } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
+    ...(deps.getNoteDownloadSubdir !== undefined
+      ? { getNoteDownloadSubdir: deps.getNoteDownloadSubdir }
+      : { getNoteDownloadSubdir: () => String(deps.settings().noteDownloadSubdir || "").trim() }),
+    executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
     smoothStream: true
   });
