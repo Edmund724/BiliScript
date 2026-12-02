@@ -77,7 +77,7 @@ export type RuntimeMessageSender = (message: unknown) => Promise<unknown>;
 function isRuntimeHostResponse(
   value: unknown
 ): value is { ok: true; result: unknown } | { ok: false; error?: string; code?: string; aborted?: boolean } {
-  return typeof value === "object" && value !== null && typeof (value as { ok?: unknown }).ok === "boolean";
+  return typeof value === "object" && value !== null && "ok" in value && typeof (value as Record<string, unknown>).ok === "boolean";
 }
 
 export function createRuntimeAgentBridgeHostClient(

@@ -76,7 +76,8 @@ describe("UI 统一图标注册表 (icon-registry)", () => {
       ["extension/ui/icons.ts", 6],
       ["extension/reader/chat-suggestions-slot.ts", 1],
       ["extension/reader/chat-template.ts", 2],
-      ["extension/reader/quote-share-export.ts", 6]
+      ["extension/reader/quote-share-export.ts", 6],
+      ["extension/ui/svg-render.ts", 2]
     ]);
 
     const violations: string[] = [];
