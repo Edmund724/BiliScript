@@ -3976,7 +3976,63 @@
     gap: 8px;
   }
 
+  .chat-input-editor {
+    position: relative;
+    display: grid;
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .chat-input-backdrop {
+    grid-area: 1 / 1;
+    width: 100%;
+    min-height: calc(1lh + 4px);
+    max-height: 320px;
+    box-sizing: border-box;
+    padding: 2px 4px;
+    border: 0;
+    margin: 0;
+    background: transparent;
+    color: var(--biliscript-reader-text);
+    font: inherit;
+    font-size: var(--chat-input-font-size, var(--biliscript-font-size-base));
+    line-height: var(--chat-input-line-height, 1.45);
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    overflow-y: auto;
+    overflow-x: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .chat-input-backdrop::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .chat-input-backdrop::-webkit-scrollbar-thumb,
+  .chat-input-backdrop::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  @supports (-moz-appearance: none) {
+    .chat-input-backdrop {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+  }
+
+  .chat-input-slash-token {
+    font: inherit;
+    color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-accent-soft);
+    border-radius: 4px;
+    box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
+  }
+
   #biliscript-reading-chat-input {
+    grid-area: 1 / 1;
     flex: 0 0 auto;
     width: 100%;
     height: auto;
@@ -3996,8 +4052,18 @@
     overflow-y: auto;
   }
 
+  .chat-input-editor.has-slash-highlight #biliscript-reading-chat-input {
+    color: transparent;
+    caret-color: var(--biliscript-reader-text);
+  }
+
+  .chat-input-editor.has-slash-highlight #biliscript-reading-chat-input::placeholder {
+    color: var(--biliscript-reader-faint);
+  }
+
   @supports not (field-sizing: content) {
-    #biliscript-reading-chat-input {
+    #biliscript-reading-chat-input,
+    .chat-input-backdrop {
       overflow-y: hidden;
     }
   }
@@ -4613,32 +4679,14 @@
   }
 
   .chat-msg-user-body.has-slash-skill {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-  }
-
-  .chat-msg-user-skill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--biliscript-radius-pill);
-    background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-accent);
-    font-size: var(--biliscript-font-size-sm);
-    line-height: 1.35;
+    white-space: pre-wrap;
+    word-wrap: break-word;
   }
 
   .chat-msg-user-skill-cmd {
+    color: var(--biliscript-reader-accent);
     font-family: var(--biliscript-reader-font-mono);
     font-weight: 600;
-  }
-
-  .chat-msg-user-skill-name {
-    color: var(--biliscript-reader-text);
-    font-weight: 500;
   }
 
   .chat-msg-user-text {
