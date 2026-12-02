@@ -3,6 +3,7 @@ import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
+import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
@@ -39,7 +40,13 @@ import {
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logError } from "../shared/logging.js";
-import { isChatPortMessage, type ChatPortMessage, type ChatTranscriptMode, type ChatTurnKind } from "./protocol.js";
+import {
+  isChatPortMessage,
+  type ChatNoteToolRequestEvent,
+  type ChatPortMessage,
+  type ChatTranscriptMode,
+  type ChatTurnKind
+} from "./protocol.js";
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult
@@ -178,7 +185,17 @@ export interface CreateChatRuntimeDeps {
     raw: string,
     button: HTMLButtonElement
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
+  getNoteDownloadSubdir?: () => string;
+  executeNoteTool?: (
+    request: ChatNoteToolRequestEvent,
+    signal?: AbortSignal
+  ) => Promise<ManageVideoNotesExecutionResult>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
@@ -250,6 +267,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let lastAckedContextKey: string | null = null;
   const pendingVideoFrames = new Map<string, AbortController>();
   const pendingPlayerControls = new Map<string, AbortController>();
+  const pendingNoteTools = new Map<string, AbortController>();
   const pendingApprovalIds = new Set<string>();
   const activeToolCalls = new Set<string>();
   const inFlightCompactions = new Set<string>();
@@ -372,6 +390,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     pendingPlayerControls.clear();
     for (const controller of controlControllers) controller.abort();
   }
+  function abortAllNoteTools(): void {
+    const controllers = [...pendingNoteTools.values()];
+    pendingNoteTools.clear();
+    for (const controller of controllers) controller.abort();
+  }
   const speech = createChatSpeechController({
     ...(deps.speechEngine !== undefined ? { engine: deps.speechEngine } : {}),
     ...(deps.getSpeechVolume !== undefined ? { getVolume: deps.getSpeechVolume } : {}),
@@ -432,6 +455,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       startBranch("continue", historyIndex, node);
     },
     onSaveNote: saveNoteAssistant,
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
     onSpeak: (messageId, button, text) => speech.toggle(button, text, { messageId }),
     onClear: () => speech.stop(),
@@ -467,6 +491,56 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const controller = pendingVideoFrames.get(msg.requestId);
         pendingVideoFrames.delete(msg.requestId);
         controller?.abort();
+        return;
+      }
+      case "note-tool-cancel": {
+        const controller = pendingNoteTools.get(msg.requestId);
+        pendingNoteTools.delete(msg.requestId);
+        controller?.abort();
+        return;
+      }
+      case "note-tool-request": {
+        if (!port) return;
+        const controller = new AbortController();
+        pendingNoteTools.get(msg.requestId)?.abort();
+        pendingNoteTools.set(msg.requestId, controller);
+        void (async () => {
+          try {
+            if (!deps.executeNoteTool) {
+              throw new Error("当前环境不支持视频笔记工具执行");
+            }
+            const result = await deps.executeNoteTool(msg, controller.signal);
+            if (controller.signal.aborted || pendingNoteTools.get(msg.requestId) !== controller) {
+              return;
+            }
+            port.postMessage({
+              action: "note-tool-result",
+              requestId: msg.requestId,
+              ok: result.ok,
+              content: result.content,
+              ...(result.meta !== undefined ? { meta: result.meta } : {}),
+              ...(result.resultCount !== undefined ? { resultCount: result.resultCount } : {}),
+              ...(result.error !== undefined ? { error: result.error } : {})
+            });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            try {
+              const errMsg = readErrorMessage(error, String(error));
+              port.postMessage({
+                action: "note-tool-result",
+                requestId: msg.requestId,
+                ok: false,
+                content: `视频笔记操作失败：${errMsg}`,
+                error: errMsg
+              });
+            } catch {
+            }
+          } finally {
+            if (pendingNoteTools.get(msg.requestId) === controller) {
+              pendingNoteTools.delete(msg.requestId);
+            }
+          }
+        })();
         return;
       }
       case "video-frame-request": {
@@ -1409,6 +1483,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       const sessionApprovedTools = getSessionApprovedTools(activeConversationId);
       const mcpSelection = deps.getMcpSelection?.() ?? null;
+      const noteExportTarget = deps.getNoteExportTarget?.();
+      const noteDownloadSubdir = deps.getNoteDownloadSubdir?.();
 
       port.postMessage({
         action: "chat",
@@ -1427,6 +1503,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
         ...(mcpSelection?.enabled ? { mcpSelection } : {}),
+        ...(noteExportTarget !== undefined ? { noteExportTarget } : {}),
+        ...(noteDownloadSubdir ? { noteDownloadSubdir } : {}),
         context,
         contextKey,
         prompt: activeOutgoingPrompt || text,
@@ -1457,6 +1535,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function endStream(streamTurn: ChatAssistantTurn, renderStep: ((turn: ChatAssistantTurn) => void) | undefined): void {
     abortAllVideoFrames();
+    abortAllNoteTools();
     clearStreamRuntimeState();
     if (renderStep) {
       renderStep(streamTurn);
@@ -1933,6 +2012,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     userMessageEdit.cancel({ restoreFocus: false });
     speech.stop();
     abortAllVideoFrames();
+    abortAllNoteTools();
     activeTurn?.discard();
     activeBranch?.session.restore();
     activeBranch = null;

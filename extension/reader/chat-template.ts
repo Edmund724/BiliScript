@@ -20,6 +20,31 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
           <div id="${ids.readingChatHistoryList}" class="chat-history-list"></div>
         </section>
 
+        <section id="${ids.readingChatNoteDraftDrawer}" class="chat-note-draft-drawer" role="region" aria-label="笔记草稿" hidden>
+          <div class="chat-note-draft-head">
+            <button id="${ids.readingChatNoteDraftBackBtn}" type="button" class="chat-icon-btn" title="返回对话" aria-label="返回对话">
+              ${renderUiIcon("chevronLeft")}
+            </button>
+            <span class="chat-note-draft-title">笔记草稿</span>
+            <span id="${ids.readingChatNoteDraftCount}" class="chat-note-draft-count"></span>
+            <div class="chat-note-draft-mode-group" role="tablist" aria-label="草稿视图">
+              <button id="${ids.readingChatNoteDraftModePreviewBtn}" type="button" class="chat-note-draft-mode-btn is-active" role="tab" aria-selected="true">预览</button>
+              <button id="${ids.readingChatNoteDraftModeEditBtn}" type="button" class="chat-note-draft-mode-btn" role="tab" aria-selected="false">编辑</button>
+            </div>
+          </div>
+          <div class="chat-note-draft-body">
+            <div id="${ids.readingChatNoteDraftPreview}" class="chat-note-draft-preview markdown-body"></div>
+            <textarea id="${ids.readingChatNoteDraftEditor}" class="chat-note-draft-editor" placeholder="输入或微调当前视频笔记草稿…" autocomplete="off" hidden></textarea>
+          </div>
+          <div class="chat-note-draft-footer">
+            <button id="${ids.readingChatNoteDraftClearBtn}" type="button" class="chat-note-draft-btn chat-note-draft-btn-danger" disabled>清空</button>
+            <div class="chat-note-draft-footer-right">
+              <button id="${ids.readingChatNoteDraftCopyBtn}" type="button" class="chat-note-draft-btn" disabled>复制</button>
+              <button id="${ids.readingChatNoteDraftExportBtn}" type="button" class="chat-note-draft-btn chat-note-draft-btn-primary" disabled>导出 .md</button>
+            </div>
+          </div>
+        </section>
+
         <div id="${ids.readingChatIntent}" class="biliscript-reading-chat-intent" hidden>
           <div class="biliscript-reading-chat-intent-head">
             <span class="biliscript-reading-chat-intent-title">待解释的字幕句</span>

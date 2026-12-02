@@ -217,7 +217,8 @@ export type HistoryTimelineStep =
       title?: string;
       via?: ExternalUrlFetchVia;
       sources: ChatSearchSource[];
-    };
+    }
+  | { kind: "custom_tool"; label: string; detail: string };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
@@ -393,6 +394,24 @@ export function collectHistorySearchTurns(
             pending.externalUrlCallsById.set(call.id, extRef);
           }
           pending.pendingExternalUrlCalls.push(extRef);
+        } else if (name === "manage_video_notes") {
+          const parsed = parseJsonObject(call.function.arguments);
+          const action = typeof parsed.action === "string" ? parsed.action.trim() : "";
+          const labels: Record<string, string> = {
+            add_highlight: "写入高亮批注",
+            read_draft: "读取笔记草稿",
+            append_draft: "追加笔记草稿",
+            replace_section: "更新草稿小节",
+            replace_draft: "重写笔记草稿",
+            export_note: "导出视频笔记"
+          };
+          const detail =
+            typeof parsed.heading === "string" && parsed.heading.trim()
+              ? `小节「${parsed.heading.trim()}」`
+              : typeof parsed.text === "string" && parsed.text.trim()
+                ? parsed.text.trim().slice(0, 28)
+                : "";
+          pending.timeline.push({ kind: "custom_tool", label: labels[action] || "管理视频笔记", detail });
         }
       }
       return;

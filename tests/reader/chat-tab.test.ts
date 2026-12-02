@@ -180,6 +180,7 @@ describe("组合根装配与懒加载边界", () => {
     const tools = document.querySelector(".biliscript-reading-tabs-tools")!;
     expect(Array.from(tools.children).map((node) => (node as HTMLElement).id)).toEqual([
       ids.readingOverviewExportBtn,
+      ids.readingChatNoteDraftBtn,
       ids.readingChatMoreBtn,
       ids.readingChatMoreMenu
     ]);

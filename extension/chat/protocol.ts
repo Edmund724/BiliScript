@@ -12,6 +12,10 @@ import type {
 } from "../ai/types.js";
 import type { ToolApprovalRequest } from "../ai/tool-registry.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+import type {
+  ManageVideoNotesAction,
+  ManageVideoNotesExportTarget
+} from "../ai/manage-video-notes-tool.js";
 import type { ChatSearchSource } from "./search-sources.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
@@ -209,6 +213,23 @@ export interface ChatPlayerControlCancelEvent {
   requestId: string;
 }
 
+export interface ChatNoteToolRequestEvent {
+  type: "note-tool-request";
+  requestId: string;
+  action: ManageVideoNotesAction;
+  text?: string;
+  timestamp?: number | null;
+  source?: "subtitle" | "overview";
+  heading?: string;
+  content?: string;
+  target?: ManageVideoNotesExportTarget;
+}
+
+export interface ChatNoteToolCancelEvent {
+  type: "note-tool-cancel";
+  requestId: string;
+}
+
 export interface ChatToolTurnEvent {
   type: "tool-turn";
   messages: ChatMessage[];
@@ -244,6 +265,8 @@ export type ChatPortMessage =
   | (ChatVideoFrameCancelEvent & ChatReceipt)
   | (ChatPlayerControlRequestEvent & ChatReceipt)
   | (ChatPlayerControlCancelEvent & ChatReceipt)
+  | (ChatNoteToolRequestEvent & ChatReceipt)
+  | (ChatNoteToolCancelEvent & ChatReceipt)
   | (StreamDoneEvent & ChatReceipt)
   | (StreamStoppedEvent & ChatReceipt)
   | (PortErrorEvent & ChatReceipt)
@@ -264,6 +287,8 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "video-frame-cancel": true,
   "player-control-request": true,
   "player-control-cancel": true,
+  "note-tool-request": true,
+  "note-tool-cancel": true,
   done: true,
   stopped: true,
   error: true,

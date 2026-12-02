@@ -27,6 +27,11 @@ export interface ChatStreamRendererDeps {
     raw: string,
     button: HTMLButtonElement
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
   onSpeak?: (messageId: string, button: HTMLButtonElement, content: HTMLElement) => Promise<void> | void;
   onClear?: () => void;
@@ -146,6 +151,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
     ...(deps.onContinue !== undefined ? { onContinue: deps.onContinue } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
+    ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
     ...(deps.onSpeak !== undefined ? { onSpeak: deps.onSpeak } : {}),
     ...(deps.isRegenerationDisabled !== undefined ? { isRegenerationDisabled: deps.isRegenerationDisabled } : {}),

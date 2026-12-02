@@ -1860,6 +1860,20 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           appendStepSources(chain, step, item.sources);
         }
         built.push(step);
+      } else if (item.kind === "custom_tool") {
+        const step = createThoughtStep(
+          "custom_tool",
+          item.detail,
+          "已完成",
+          "done",
+          {
+            title: item.label,
+            collapsible: false,
+            collapsed: true,
+            doc
+          }
+        );
+        built.push(step);
       }
     }
     return built;

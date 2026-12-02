@@ -43,6 +43,12 @@ import {
   type VideoPlayerControlCommand,
   type VideoPlayerControlResult
 } from "../shared/video-player-control.js";
+import {
+  createManageVideoNotesToolDescriptor,
+  MANAGE_VIDEO_NOTES_TOOL_NAME,
+  type ManageVideoNotesExecutionRequest,
+  type ManageVideoNotesExecutionResult
+} from "../ai/manage-video-notes-tool.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
@@ -50,6 +56,7 @@ import type {
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
   OffscreenPlayerControlResultMessage,
+  OffscreenNoteToolResultMessage,
   OffscreenToolApprovalResultMessage,
   OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
@@ -177,6 +184,10 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.sessionApprovedTools === undefined ||
       (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
     (raw.mcpSelection === undefined || isChatMcpSelectionPayload(raw.mcpSelection)) &&
+    (raw.noteExportTarget === undefined ||
+      raw.noteExportTarget === "download" ||
+      raw.noteExportTarget === "obsidian") &&
+    (raw.noteDownloadSubdir === undefined || typeof raw.noteDownloadSubdir === "string") &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.attachments === undefined || (Array.isArray(raw.attachments) && raw.attachments.every(isTextAttachmentPart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
@@ -249,6 +260,23 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
         result: raw.result
       };
       return controlResult;
+    }
+    case "note-tool-result": {
+      if (typeof raw.requestId !== "string" || typeof raw.ok !== "boolean") {
+        return null;
+      }
+      const noteResult: OffscreenNoteToolResultMessage = {
+        action: "note-tool-result",
+        requestId: raw.requestId,
+        ok: raw.ok,
+        ...(typeof raw.content === "string" ? { content: raw.content } : {}),
+        ...(typeof raw.meta === "string" ? { meta: raw.meta } : {}),
+        ...(typeof raw.resultCount === "number" && Number.isFinite(raw.resultCount)
+          ? { resultCount: raw.resultCount }
+          : {}),
+        ...(typeof raw.error === "string" ? { error: raw.error } : {})
+      };
+      return noteResult;
     }
     case "compact-history": {
       const batchMessages = Array.isArray(raw.batchMessages)
@@ -405,6 +433,14 @@ interface PendingPlayerControl {
   reject: (error: Error) => void;
 }
 
+interface PendingNoteTool {
+  requestId: string;
+  generation: number;
+  port: PostMessagePort;
+  resolve: (result: ManageVideoNotesExecutionResult) => void;
+  reject: (error: Error) => void;
+}
+
 interface TurnHandle {
   readonly generation: number;
   readonly signal: AbortSignal;
@@ -424,6 +460,10 @@ interface TurnHandle {
     targetPort: PostMessagePort,
     command: VideoPlayerControlCommand
   ): Promise<VideoPlayerControlResult>;
+  requestNoteTool(
+    targetPort: PostMessagePort,
+    request: ManageVideoNotesExecutionRequest
+  ): Promise<ManageVideoNotesExecutionResult>;
   finish(): void;
 }
 
@@ -456,6 +496,8 @@ class TurnSession {
   private pendingToolApproval: PendingToolApproval | null = null;
   private pendingPlayerControls = new Map<string, PendingPlayerControl>();
   private playerControlSeq = 0;
+  private pendingNoteTools = new Map<string, PendingNoteTool>();
+  private noteToolSeq = 0;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
 
@@ -479,6 +521,7 @@ class TurnSession {
       requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
       requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
       requestPlayerControl: (targetPort, command) => this.requestPlayerControl(generation, targetPort, command),
+      requestNoteTool: (targetPort, request) => this.requestNoteTool(generation, targetPort, request),
       finish: () => this.finish(generation)
     };
   }
@@ -514,6 +557,14 @@ class TurnSession {
       this.pendingPlayerControls.clear();
       for (const pending of pendingList) {
         safePostMessage(pending.port, { type: "player-control-cancel", requestId: pending.requestId });
+        pending.reject(makeAbortedError());
+      }
+    }
+    if (this.pendingNoteTools.size > 0) {
+      const pendingList = [...this.pendingNoteTools.values()];
+      this.pendingNoteTools.clear();
+      for (const pending of pendingList) {
+        safePostMessage(pending.port, { type: "note-tool-cancel", requestId: pending.requestId });
         pending.reject(makeAbortedError());
       }
     }
@@ -717,6 +768,69 @@ class TurnSession {
     pending.resolve(msg.result);
   }
 
+  requestNoteTool(
+    generation: number,
+    targetPort: PostMessagePort,
+    request: ManageVideoNotesExecutionRequest
+  ): Promise<ManageVideoNotesExecutionResult> {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent(generation)) {
+        reject(makeAbortedError());
+        return;
+      }
+      this.pauseIdleTimeout(generation);
+      const requestId = `note-tool-${generation}-${++this.noteToolSeq}`;
+      this.pendingNoteTools.set(requestId, {
+        requestId,
+        generation,
+        port: targetPort,
+        resolve,
+        reject
+      });
+      try {
+        targetPort.postMessage({
+          type: "note-tool-request",
+          requestId,
+          action: request.action,
+          ...(request.text !== undefined ? { text: request.text } : {}),
+          ...(request.timestamp !== undefined ? { timestamp: request.timestamp } : {}),
+          ...(request.source !== undefined ? { source: request.source } : {}),
+          ...(request.heading !== undefined ? { heading: request.heading } : {}),
+          ...(request.content !== undefined ? { content: request.content } : {}),
+          ...(request.target !== undefined ? { target: request.target } : {})
+        });
+      } catch (error) {
+        this.pendingNoteTools.delete(requestId);
+        if (this.pendingNoteTools.size === 0) {
+          this.armIdleTimeout(generation, targetPort);
+        }
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  resolveNoteTool(msg: OffscreenNoteToolResultMessage): void {
+    const pending = this.pendingNoteTools.get(msg.requestId);
+    if (!pending) {
+      return;
+    }
+    this.pendingNoteTools.delete(msg.requestId);
+    if (!this.isCurrent(pending.generation)) {
+      pending.reject(makeAbortedError());
+      return;
+    }
+    if (this.pendingNoteTools.size === 0) {
+      this.armIdleTimeout(pending.generation, pending.port);
+    }
+    pending.resolve({
+      ok: msg.ok,
+      content: typeof msg.content === "string" ? msg.content : msg.error || (msg.ok ? "已完成" : "执行失败"),
+      ...(msg.meta !== undefined ? { meta: msg.meta } : {}),
+      ...(msg.resultCount !== undefined ? { resultCount: msg.resultCount } : {}),
+      ...(msg.error !== undefined ? { error: msg.error } : {})
+    });
+  }
+
   private finish(generation: number): void {
     this.pauseIdleTimeout(generation);
     if (generation === this.activeGeneration) {
@@ -836,6 +950,9 @@ export function attachOffscreenChatPort(
         return;
       case "player-control-result":
         session.resolvePlayerControl(msg);
+        return;
+      case "note-tool-result":
+        session.resolveNoteTool(msg);
         return;
       case "chat":
         break;
@@ -967,6 +1084,23 @@ export function attachOffscreenChatPort(
               ? { duration: chatContext.videoDuration }
               : {}),
             execute: (command) => turn.requestPlayerControl(ackedPort, command)
+          })
+        );
+      }
+      const hasVideoContextForNotes = Boolean(
+        chatContext &&
+          chatContext.isVideoContext !== false &&
+          (String(chatContext.bvid || "").trim() || String(chatContext.url || "").trim())
+      );
+      if (
+        hasVideoContextForNotes &&
+        !extraTools.some((tool) => tool.name === MANAGE_VIDEO_NOTES_TOOL_NAME)
+      ) {
+        extraTools.push(
+          createManageVideoNotesToolDescriptor({
+            execute: (request) => turn.requestNoteTool(ackedPort, request),
+            ...(msg.noteExportTarget !== undefined ? { defaultExportTarget: msg.noteExportTarget } : {}),
+            ...(msg.noteDownloadSubdir !== undefined ? { downloadSubdir: msg.noteDownloadSubdir } : {})
           })
         );
       }

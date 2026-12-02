@@ -18,6 +18,7 @@ import {
   syncNoteExportIconButton,
   type NoteExportActionVisual
 } from "../../ui/note-export-visual.js";
+import { renderUiIcon } from "../../ui/icon-registry.js";
 import {
   READING_COPY_ICON,
   READING_EDIT_ICON,
@@ -84,6 +85,11 @@ export interface MessageActionsDeps {
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
+    historyIndex: number,
+    raw: string,
+    button: HTMLButtonElement
+  ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
+  onAppendToNote?: (
     historyIndex: number,
     raw: string,
     button: HTMLButtonElement
@@ -184,33 +190,33 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     );
   }
 
-  function createSaveNoteButton(
-    historyIndex: number | undefined,
-    getRaw: () => string,
-    doc: Document
-  ): HTMLButtonElement {
-    const initialVisual = getSaveNoteActionVisual(resolveNoteExportTarget());
-    const button = createActionButton("chat-msg-save-note-btn", initialVisual.label, initialVisual.icon, doc);
-    button.dataset.noteTarget = initialVisual.target;
-    button.disabled = historyIndex === undefined || !getRaw().trim() || !deps.onSaveNote;
-    let saving = false;
-
+  function createAsyncNoteActionButton(opts: {
+    className: string;
+    historyIndex: number | undefined;
+    getRaw: () => string;
+    doc: Document;
+    handler: MessageActionsDeps["onSaveNote"];
+    getVisual: () => { icon: string; label: string; successLabel: string; failedLabel: string; target?: string };
+    errorPrefix: string;
+  }): HTMLButtonElement {
+    const init = opts.getVisual();
+    const button = createActionButton(opts.className, init.label, init.icon, opts.doc);
+    if (init.target) button.dataset.noteTarget = init.target;
+    const isDisabled = () => opts.historyIndex === undefined || !opts.getRaw().trim() || !opts.handler;
+    button.disabled = isDisabled();
+    let busy = false;
     button.addEventListener("click", async () => {
-      if (saving || historyIndex === undefined || !deps.onSaveNote) {
-        return;
-      }
-      const raw = getRaw();
-      if (!raw.trim()) {
-        return;
-      }
-      saving = true;
-      const visual = getSaveNoteActionVisual(resolveNoteExportTarget());
-      button.dataset.noteTarget = visual.target;
+      if (busy || opts.historyIndex === undefined || !opts.handler) return;
+      const raw = opts.getRaw();
+      if (!raw.trim()) return;
+      busy = true;
+      const visual = opts.getVisual();
+      if (visual.target) button.dataset.noteTarget = visual.target;
       button.disabled = true;
       button.classList.add("is-loading");
       button.setAttribute("aria-busy", "true");
       try {
-        const result = await deps.onSaveNote(historyIndex, raw, button);
+        const result = await opts.handler(opts.historyIndex, raw, button);
         const ok = typeof result === "boolean" ? result : result ? result.ok : true;
         const customLabel = typeof result === "object" && result?.label ? result.label : undefined;
         const errorText = typeof result === "object" && result?.error ? result.error : "";
@@ -222,30 +228,37 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
           });
         } else {
           button.innerHTML = visual.icon.trim();
-          flashCopyFailure(button, {
-            originalLabel: visual.label,
-            failedLabel: customLabel || visual.failedLabel
-          });
-          if (errorText) {
-            deps.onNotice?.(errorText);
-          }
+          flashCopyFailure(button, { originalLabel: visual.label, failedLabel: customLabel || visual.failedLabel });
+          if (errorText) deps.onNotice?.(errorText);
         }
       } catch (error) {
         button.innerHTML = visual.icon.trim();
-        flashCopyFailure(button, {
-          originalLabel: visual.label,
-          failedLabel: visual.failedLabel
-        });
-        deps.onNotice?.(`存为笔记失败：${getErrorMessage(error)}`);
+        flashCopyFailure(button, { originalLabel: visual.label, failedLabel: visual.failedLabel });
+        deps.onNotice?.(`${opts.errorPrefix}：${getErrorMessage(error)}`);
       } finally {
-        saving = false;
+        busy = false;
         button.classList.remove("is-loading");
         button.removeAttribute("aria-busy");
-        button.disabled = historyIndex === undefined || !getRaw().trim() || !deps.onSaveNote;
+        button.disabled = isDisabled();
       }
     });
-
     return button;
+  }
+
+  function createSaveNoteButton(
+    historyIndex: number | undefined,
+    getRaw: () => string,
+    doc: Document
+  ): HTMLButtonElement {
+    return createAsyncNoteActionButton({
+      className: "chat-msg-save-note-btn",
+      historyIndex,
+      getRaw,
+      doc,
+      handler: deps.onSaveNote,
+      getVisual: () => getSaveNoteActionVisual(resolveNoteExportTarget()),
+      errorPrefix: "存为笔记失败"
+    });
   }
 
   function createContinueButton(node: HTMLDivElement, historyIndex?: number): HTMLButtonElement {
@@ -262,6 +275,28 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       }
     });
     return button;
+  }
+
+  function createAppendToNoteButton(
+    historyIndex: number | undefined,
+    getRaw: () => string,
+    doc: Document
+  ): HTMLButtonElement {
+    const visual = {
+      icon: renderUiIcon("notebookPen"),
+      label: "追加至笔记",
+      successLabel: "已追加至笔记",
+      failedLabel: "追加失败"
+    };
+    return createAsyncNoteActionButton({
+      className: "chat-msg-append-note-btn",
+      historyIndex,
+      getRaw,
+      doc,
+      handler: deps.onAppendToNote,
+      getVisual: () => visual,
+      errorPrefix: "追加至笔记失败"
+    });
   }
 
   function createActionBar(
@@ -297,6 +332,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
 
     actions.appendChild(createCopyButton("复制回复", () => cleanedRaw, doc));
+    if (deps.onAppendToNote) {
+      actions.appendChild(createAppendToNoteButton(historyIndex, () => cleanedRaw, doc));
+    }
     actions.appendChild(createSaveNoteButton(historyIndex, () => cleanedRaw, doc));
 
     if (supportsTtsSpeech()) {
