@@ -33,7 +33,9 @@ import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "../shared/logging.js";
 import { createAgentBridge, probeAgentBridgeConnection } from "../agent-bridge/background.js";
-import { AGENT_BRIDGE_ALARM, AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/protocol.js";
+import { createAgentBridgeCommandRouter } from "../agent-bridge/command-router.js";
+import { AGENT_BRIDGE_ALARM, AGENT_BRIDGE_TOKEN_STORAGE_KEY, type AgentBridgeSubtitlesResult } from "../agent-bridge/protocol.js";
+import { createYoutubeTempTabCollector } from "../core/youtube-temp-tab.js";
 import {
   attachLiveRoomPermissionListeners,
   syncLiveRoomContentScriptRegistration
@@ -164,7 +166,10 @@ function handleGetSettings(_message: Msg<"get-settings">, _sender: MessageSender
   );
 }
 
+const bridgeRouter = createAgentBridgeCommandRouter();
+
 const agentBridge = createAgentBridge({
+  router: bridgeRouter,
   getConfig: async () => {
     const settings = await getSettingsSnapshot();
     return { enabled: settings.enableAgentBridge === true, url: settings.agentBridgeUrl };
@@ -173,6 +178,52 @@ const agentBridge = createAgentBridge({
     await saveSettingsWithInvalidate({ enableAgentBridge: true });
   }
 });
+
+const ytTempTab = createYoutubeTempTabCollector({
+  createTab: (props) => chrome.tabs.create(props),
+  updateTab: (tabId, props) => chrome.tabs.update(tabId, props),
+  removeTab: (tabId) => chrome.tabs.remove(tabId),
+  waitForTabComplete,
+  ensureContentReady: async (tabId) => {
+    const loaded = await probeContentScriptVersion(tabId).catch(() => "");
+    if (loaded !== EXPECTED_CONTENT_SCRIPT_VERSION) {
+      await injectReaderContent(tabId);
+    }
+  },
+  requestSubtitles: (tabId) => sendMessageToTab(tabId, { type: "agent-bridge-subtitles" }),
+  storage: chrome.storage.session ?? chrome.storage.local
+});
+
+function handleCrossVideoTab(
+  message: Msg<"cross-video-tab">,
+  _sender: MessageSender,
+  sendResponse: Reply<"cross-video-tab">
+): void {
+  withOkResponse(
+    (async () => {
+      if (message.op === "list") {
+        return { ok: true, tabs: (await bridgeRouter.listTabs()).tabs };
+      }
+      if (message.op === "subtitles") {
+        return {
+          ok: true,
+          subtitles: (await bridgeRouter.execute("subtitles", { tabId: message.tabId })) as AgentBridgeSubtitlesResult
+        };
+      }
+      if (message.op === "yt-temp-cancel") {
+        return { ok: true, cancelled: ytTempTab.cancel(message.requestId) };
+      }
+      return {
+        ok: true,
+        contentSubtitles: await ytTempTab.collect(message.url, {
+          ...(message.timeoutMs !== undefined ? { timeoutMs: message.timeoutMs } : {}),
+          ...(message.requestId !== undefined ? { requestId: message.requestId } : {})
+        })
+      };
+    })(),
+    sendResponse
+  );
+}
 
 function handleAgentBridgeStatus(_message: Msg<"agent-bridge-status">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-status">): void {
   sendResponse({ ok: true, ...agentBridge.getStatus() });
@@ -614,7 +665,8 @@ const messageHandlerTable = {
   "content-style-insert": contentStyleHandlers.insert,
   "content-style-remove": contentStyleHandlers.remove,
   "content-style-read": contentStyleHandlers.read,
-  "content-chunk-load": contentChunkHandlers.load
+  "content-chunk-load": contentChunkHandlers.load,
+  "cross-video-tab": handleCrossVideoTab
 } satisfies BackgroundMessageHandlers;
 
 chrome.runtime.onInstalled.addListener(async (details) => {
@@ -728,6 +780,7 @@ attachLiveRoomPermissionListeners(() => {
   void agentBridge.sync();
 });
 chrome.runtime.onStartup.addListener(() => {
+  void ytTempTab.reapZombieTabs();
   void agentBridge.sync();
   void syncLiveRoomContentScriptRegistration();
   syncVideoCacheQuotaFromSettings();
@@ -741,6 +794,7 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AGENT_BRIDGE_ALARM) void agentBridge.sync();
 });
+void ytTempTab.reapZombieTabs();
 void agentBridge.sync();
 void syncLiveRoomContentScriptRegistration();
 syncVideoCacheQuotaFromSettings();

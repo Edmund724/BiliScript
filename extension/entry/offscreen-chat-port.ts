@@ -31,6 +31,7 @@ import {
   normalizeVideoFrameResolution
 } from "../shared/video-frame-detail.js";
 import type {
+  ReadTranscriptRangeFn,
   ToolApprovalDecision,
   ToolApprovalRequest,
   ToolDescriptor,
@@ -77,6 +78,19 @@ export interface AttachOffscreenChatPortDeps {
     signal: AbortSignal;
     webSearch?: WebSearchRuntime;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
+  resolveCrossVideoTools?: (input: {
+    msg: OffscreenChatMessage;
+    provider: AiProvider;
+    signal: AbortSignal;
+  }) =>
+    | Promise<{
+        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
+        readTranscriptRange?: ReadTranscriptRangeFn;
+      }>
+    | {
+        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
+        readTranscriptRange?: ReadTranscriptRangeFn;
+      };
   streamIdleTimeoutMs?: number;
 }
 
@@ -916,18 +930,26 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
-      const resolvedExtraTools = deps.resolveExtraTools
-        ? await deps.resolveExtraTools({
-            msg,
-            provider,
-            signal: turn.signal,
-            ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {})
-          })
-        : [];
+      const [extraToolsFromDeps, crossVideoBundle] = await Promise.all([
+        deps.resolveExtraTools
+          ? deps.resolveExtraTools({
+              msg,
+              provider,
+              signal: turn.signal,
+              ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {})
+            })
+          : Promise.resolve(undefined),
+        deps.resolveCrossVideoTools
+          ? deps.resolveCrossVideoTools({ msg, provider, signal: turn.signal })
+          : Promise.resolve(undefined)
+      ]);
       if (!turn.isCurrent()) {
         return;
       }
-      const extraTools: ToolDescriptor<ToolStatusPayload>[] = [...resolvedExtraTools];
+      const extraTools: ToolDescriptor<ToolStatusPayload>[] = [
+        ...(crossVideoBundle?.descriptors ?? []),
+        ...(extraToolsFromDeps ?? [])
+      ];
       if (
         msg.playerControlToolEnabled === true &&
         !extraTools.some((tool) => tool.name === "control_video_player")
@@ -970,7 +992,8 @@ export function attachOffscreenChatPort(
                   })
                 }
               : {}),
-          ...(extraTools?.length ? { extraTools } : {}),
+          ...(crossVideoBundle?.readTranscriptRange ? { readTranscriptRange: crossVideoBundle.readTranscriptRange } : {}),
+          ...(extraTools.length ? { extraTools } : {}),
           requestApproval: (request) => turn.requestToolApproval(ackedPort, request),
           sessionApprovedKeys
         },

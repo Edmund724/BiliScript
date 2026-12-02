@@ -182,6 +182,11 @@ const geminiLiveLoader =
         return OffscreenGeminiLiveClient;
       });
 
+const crossVideoLoader = createLazyLoader(async () => {
+  const mod = await import("./offscreen-cross-video.js");
+  return mod.buildOffscreenCrossVideoRuntime;
+});
+
 const ladderLoader = createLazyLoader(async () => {
   const mod = await import("../ai/ladder.js");
   return {
@@ -288,6 +293,10 @@ chrome.runtime.onConnect.addListener((port) => {
           }
         })
       ];
+    },
+    resolveCrossVideoTools: async ({ msg, provider, signal }) => {
+      const build = await crossVideoLoader.load();
+      return build({ msg, provider, signal });
     }
   });
 });

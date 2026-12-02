@@ -37,6 +37,7 @@ import type {
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFramesResult,
   AgentBridgePairErrorReason,
+  AgentBridgeSubtitlesResult,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
 import type { AgentBridgeHostCommand } from "../agent-bridge/host-protocol.js";
@@ -386,6 +387,7 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
 
 export type SubtitleCacheRequestPayloadMap = {
   "get-page": { bvid: string; cid: string };
+  "list-pages": Record<never, never>;
   "get-raw": { bvid: string; cid: string; trackKey: string };
   "put-raw": {
     bvid: string;
@@ -505,6 +507,7 @@ export type SubtitleCacheMessage = {
 
 export type SubtitleCacheResponsePayloadMap = {
   "get-page": { page: SubtitlePageRecord | null };
+  "list-pages": { pages: SubtitlePageRecord[] };
   "get-raw": { items: SubtitleBodyItem[] | null };
   "put-raw": { evictedIds: string[]; estimatedBytes?: number };
   "get-segmented": { items: SubtitleBodyItem[] | null };
@@ -871,6 +874,25 @@ export type ContentChunkLoadMessage = {
 };
 export type ContentChunkLoadResponse = { ok: true } | { ok: false; error?: string };
 
+export type CrossVideoTabMessage = {
+  type: "cross-video-tab";
+} & (
+  | { op: "list" }
+  | { op: "subtitles"; tabId: number }
+  | { op: "yt-temp"; url: string; timeoutMs?: number; requestId?: string }
+  | { op: "yt-temp-cancel"; requestId: string }
+);
+
+export type CrossVideoTabResponse =
+  | {
+      ok: true;
+      tabs?: AgentBridgeTabSnapshot[];
+      subtitles?: AgentBridgeSubtitlesResult;
+      contentSubtitles?: AgentBridgeContentSubtitlesResult;
+      cancelled?: boolean;
+    }
+  | { ok: false; error?: string };
+
 export type BackgroundMessage =
   | GetSettingsMessage
   | SaveSettingsMessage
@@ -928,7 +950,8 @@ export type BackgroundMessage =
   | ContentStyleInsertMessage
   | ContentStyleRemoveMessage
   | ContentStyleReadMessage
-  | ContentChunkLoadMessage;
+  | ContentChunkLoadMessage
+  | CrossVideoTabMessage;
 
 export type BackgroundMessageType = BackgroundMessage["type"];
 
@@ -1535,6 +1558,13 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   >({
     reply: "branch",
     shape: (message) => isNonEmptyStr(message.chunkId)
+  }),
+  "cross-video-tab": registerBackgroundMessage<
+    CrossVideoTabMessage,
+    CrossVideoTabResponse
+  >({
+    reply: "async",
+    shape: hasNonEmptyOp
   })
 } satisfies {
   readonly [K in BackgroundMessageType]: BackgroundMessageRegistration<

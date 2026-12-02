@@ -79,6 +79,7 @@ export function createSubtitleCacheHandler(
     unknownOpText: "不支持的字幕缓存操作：",
     ops: {
       "get-page": async (m) => ok({ page: await store.getPageRecord(str(m.bvid), str(m.cid)) }),
+      "list-pages": async () => ok({ pages: await store.listPageRecords() }),
       "get-raw": async (m) => ok({ items: await store.getRawTrack(str(m.bvid), str(m.cid), str(m.trackKey)) }),
       "put-raw": async (m) => {
         await ensureVideoCacheMaxBytesSynced();

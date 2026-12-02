@@ -12,7 +12,7 @@ export const READ_TRANSCRIPT_RANGE_TOOL: ChatToolDefinition = {
   function: {
     name: READ_TRANSCRIPT_RANGE_TOOL_NAME,
     description:
-      "按时间区间 [from, to] 精读当前视频的原始逐字稿。当上下文或长视频混合召回滑窗遗漏局部细节（如密集公式推导、代码参数、具体数值或原话核对）时调用；支持非负秒数或 mm:ss / hh:mm:ss 时间格式。单轮最多调用 2 次；若返回内容因长度受限按字幕行边界截断，可按提示的续读区间继续调用。",
+      "按时间区间 [from, to] 精读当前视频或指定目标视频的原始逐字稿。当上下文或长视频混合召回滑窗遗漏局部细节（如密集公式推导、代码参数、具体数值或原话核对），或需精读跨视频/分P逐字稿时调用；支持非负秒数或 mm:ss / hh:mm:ss 时间格式。单轮最多调用 2 次；若返回内容因长度受限按字幕行边界截断，可按提示的续读区间继续调用。",
     parameters: {
       type: "object",
       properties: {
@@ -25,6 +25,11 @@ export const READ_TRANSCRIPT_RANGE_TOOL: ChatToolDefinition = {
           type: "number",
           minimum: 0,
           description: "区间结束时间（单位：秒，须大于等于 from；兼容 mm:ss 或 hh:mm:ss 字符串）"
+        },
+        video: {
+          type: "string",
+          description:
+            "可选目标视频标识（如 BV 号、YouTube 视频 ID/链接、bvid:cid、tab:id 或 B 站分 P 如 P2）；留空表示当前主视频"
         }
       },
       required: ["from", "to"]
@@ -35,6 +40,7 @@ export const READ_TRANSCRIPT_RANGE_TOOL: ChatToolDefinition = {
 export interface ParsedTranscriptRangeArgs {
   from: number;
   to: number;
+  video?: string;
 }
 
 export interface ReadTranscriptRangeResult {
@@ -137,7 +143,8 @@ export function parseTranscriptRangeArgs(rawArguments: string): ParsedTranscript
   if (to < from) {
     throw new Error("to 不能小于 from");
   }
-  return { from, to };
+  const rawVideo = typeof parsed.video === "string" ? parsed.video.trim() : "";
+  return { from, to, ...(rawVideo ? { video: rawVideo } : {}) };
 }
 
 function normalizeSubtitleBody(body: readonly SubtitleBodyItem[]): NormalizedTranscriptLine[] {
@@ -165,11 +172,13 @@ function formatSecondsCompact(seconds: number): string {
 export function readTranscriptRangeFromBody(
   body: readonly SubtitleBodyItem[],
   range: ParsedTranscriptRangeArgs,
-  options: { maxChars?: number } = {}
+  options: { maxChars?: number; videoLabel?: string } = {}
 ): ReadTranscriptRangeResult {
   const from = Math.max(0, range.from);
   const to = Math.max(from, range.to);
   const rangeLabel = formatTranscriptRangeLabel(from, to);
+  const videoLabel = String(options.videoLabel ?? "").trim();
+  const subjectLabel = videoLabel ? `视频「${videoLabel}」` : "当前视频";
   const maxChars = Math.max(120, Math.floor(Number(options.maxChars ?? TRANSCRIPT_RANGE_MAX_CHARS)) || TRANSCRIPT_RANGE_MAX_CHARS);
 
   const normalized = normalizeSubtitleBody(Array.isArray(body) ? body : []);
@@ -181,7 +190,7 @@ export function readTranscriptRangeFromBody(
       totalMatched: 0,
       returnedCount: 0,
       truncated: false,
-      content: "当前视频暂无可用逐字稿。"
+      content: `${subjectLabel}暂无可用逐字稿。`
     };
   }
 
@@ -197,7 +206,7 @@ export function readTranscriptRangeFromBody(
       totalMatched: 0,
       returnedCount: 0,
       truncated: false,
-      content: `区间 ${rangeLabel} 内暂无字幕内容（当前视频可用字幕范围为 ${availableLabel}）。`
+      content: `区间 ${rangeLabel} 内暂无字幕内容（${subjectLabel}可用字幕范围为 ${availableLabel}）。`
     };
   }
 
@@ -206,7 +215,7 @@ export function readTranscriptRangeFromBody(
   const formattedLines = matched.map(
     (line) => `[${formatClockRangePart(line.from, withHours)}] ${line.content}`
   );
-  const header = `当前视频逐字稿（区间 ${rangeLabel}，共命中 ${matched.length} 条字幕）：`;
+  const header = `${subjectLabel}逐字稿（区间 ${rangeLabel}，共命中 ${matched.length} 条字幕）：`;
 
   const fullCandidate = `${header}\n${formattedLines.join("\n")}`;
   if (fullCandidate.length <= maxChars) {
@@ -227,7 +236,8 @@ export function readTranscriptRangeFromBody(
     const nextFromClock = formatClockRangePart(nextFrom, withHours);
     const toClock = formatClockRangePart(to, withHours);
     const lastClock = formatClockRangePart(lastIncluded.from, withHours);
-    return `[已按字幕行边界截断：本段返回前 ${returnedCount}/${matched.length} 条（至 ${lastClock}），剩余 ${remaining} 条未返回。如需续读，请调用 ${READ_TRANSCRIPT_RANGE_TOOL_NAME} 传入 from=${formatSecondsCompact(nextFrom)}（${nextFromClock}）, to=${formatSecondsCompact(to)}（${toClock}）。]`;
+    const videoArg = range.video ? `, video="${range.video}"` : "";
+    return `[已按字幕行边界截断：本段返回前 ${returnedCount}/${matched.length} 条（至 ${lastClock}），剩余 ${remaining} 条未返回。如需续读，请调用 ${READ_TRANSCRIPT_RANGE_TOOL_NAME} 传入 from=${formatSecondsCompact(nextFrom)}（${nextFromClock}）, to=${formatSecondsCompact(to)}（${toClock}）${videoArg}。]`;
   };
 
   const kept: string[] = [];
@@ -340,7 +350,8 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
           content: `读取区间逐字稿参数无效：${message}`
         };
       }
-      const query = formatTranscriptRangeLabel(parsed.from, parsed.to);
+      const baseRangeQuery = formatTranscriptRangeLabel(parsed.from, parsed.to);
+      const query = parsed.video ? `${parsed.video} · ${baseRangeQuery}` : baseRangeQuery;
       callsUsed += 1;
       ctx.emitStatus({
         tool: READ_TRANSCRIPT_RANGE_TOOL_NAME,
@@ -352,10 +363,12 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
       } as TStatus);
       try {
         const result = await readTranscriptRange(parsed);
+        const doneRangeLabel = result.rangeLabel || baseRangeQuery;
+        const doneQuery = parsed.video ? `${parsed.video} · ${doneRangeLabel}` : doneRangeLabel;
         ctx.emitStatus({
           tool: READ_TRANSCRIPT_RANGE_TOOL_NAME,
           status: "done",
-          query: result.rangeLabel || query,
+          query: doneQuery,
           callId: ctx.call.id,
           from: result.from,
           to: result.to,
