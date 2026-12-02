@@ -6,6 +6,7 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
@@ -354,11 +355,9 @@ export interface ModelPickerFetchContext {
   providerId: string;
 }
 
-export interface ModelPickerFetchResult {
-  ok?: boolean;
-  models?: string[];
-  error?: string;
-}
+export type ModelPickerFetchResult =
+  | { ok: true; models: string[] }
+  | { ok: false; error?: string };
 
 export interface WireModelPickerOptions {
   inputClass: string;
@@ -462,21 +461,18 @@ export function wireModelPicker(
       });
       if (isStale()) return;
 
-      if (resp?.ok && Array.isArray(resp.models) && resp.models.length > 0) {
-        combobox.setOptions(resp.models);
-      } else if (resp?.ok) {
-        combobox.renderMessage("未找到可用模型");
+      if (resp?.ok) {
+        if (resp.models.length > 0) {
+          combobox.setOptions(resp.models);
+        } else {
+          combobox.renderMessage("未找到可用模型");
+        }
       } else {
         combobox.renderMessage(resp?.error || "拉取失败", "error");
       }
     } catch (error) {
       if (isStale()) return;
-      const message =
-        error instanceof Error
-          ? error.message
-          : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
-            ? error.message
-            : "";
+      const message = readErrorMessage(error, "");
       try {
         combobox.renderMessage(
           message && message.includes("port closed") ? "连接中断，请重试" : (message || "拉取失败"),

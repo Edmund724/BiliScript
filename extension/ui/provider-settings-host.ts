@@ -23,6 +23,7 @@ import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import { LIVE_PROVIDER_PRESETS, resolveActiveLiveProviderId } from "../live/live-provider-store.js";
 import { normalizeSearchProviderOrder, providerOrderRank } from "../search/search-order.js";
 import { SEARCH_PROVIDER_ORDER_STORAGE } from "../search/search-provider-store.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
@@ -60,16 +61,6 @@ import {
 } from "./provider-transaction.js";
 import { SETTINGS_PANEL_DOM_IDS, type SettingsPanelDomId } from "./settings-panel-html.js";
 import { queryElementByIdIn } from "./settings/elements.js";
-
-function readErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
 
 function readResponseError(response: unknown, fallback: string): string {
   if (typeof response === "object" && response !== null && "error" in response && typeof response.error === "string" && response.error) {

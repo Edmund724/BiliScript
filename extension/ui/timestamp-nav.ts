@@ -1,6 +1,7 @@
 import { getActiveReaderDocument } from "../shared/active-host.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import { isTextNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { animateTriggerEnter, animateTriggerExit, cancelTriggerExit } from "./trigger-motion.js";
 
 export interface SubtitlePreviewItem {
@@ -391,12 +392,6 @@ async function jumpToAssistantTimestamp(
       throw new Error("视频时间跳转失败");
     }
   } catch (error) {
-    const message =
-      error instanceof Error && error.message
-        ? error.message
-        : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-          ? error.message
-          : String(error);
-    deps.notice?.(`时间跳转失败：${message}`, 2600);
+    deps.notice?.(`时间跳转失败：${readErrorMessage(error) ?? String(error)}`, 2600);
   }
 }

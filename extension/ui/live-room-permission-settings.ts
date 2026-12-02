@@ -3,6 +3,7 @@ import {
   requestProviderOriginsViaBackground
 } from "../core/host-permissions.js";
 import { LIVE_ROOM_ORIGIN_PATTERN } from "../live/live-room-script-registration.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 
 export interface LiveRoomPermissionSettingsElements {
@@ -82,13 +83,7 @@ export function bindLiveRoomPermissionSettings(
       }
     } catch (error) {
       if (!disposed) {
-        const message =
-          error instanceof Error && error.message
-            ? error.message
-            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-              ? error.message
-              : "更新直播间权限失败";
-        setStatus(message, true);
+        setStatus(readErrorMessage(error, "更新直播间权限失败"), true);
       }
     } finally {
       if (!disposed) {

@@ -1,5 +1,5 @@
 import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../../agent-bridge/protocol.js";
-import { DEFAULT_SETTINGS, type DetachedWindowMode, type KnownSettingKey, type KnownSettings, type Settings } from "../../core/defaults.js";
+import { DEFAULT_SETTINGS, type DetachedWindowMode, type KnownSettingKey, type KnownSettings } from "../../core/defaults.js";
 import { requestProviderOriginsViaBackground } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "../../core/settings-store.js";
 import { state } from "../../core/state.js";
@@ -7,14 +7,12 @@ import { normalizeReaderTheme } from "../../core/validators.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
 import {
   applyLiveAudioSettings,
-  persistLiveAudioSettings,
-  type LiveAudioSettingsPatch
+  persistLiveAudioSettings
 } from "../../live/live-audio-settings.js";
 import {
   applyChatDisplaySettings,
   CHAT_DISPLAY_SLIDER_SPECS,
-  persistChatDisplaySettings,
-  type ChatDisplaySettingsPatch
+  persistChatDisplaySettings
 } from "../../reader/chat-display-settings.js";
 import {
   applyChatInputGlow,
@@ -39,13 +37,15 @@ export interface ScalarBindingRuntimeHooks {
   onDownloadsPermissionNeeded?: (elements: SettingsElements) => Promise<void> | void;
 }
 
-export type ScalarFieldPersist = (patch: Record<string, unknown>) => Promise<SaveSettingsResponse>;
+export type KnownSettingsPatch = Partial<KnownSettings>;
+
+export type ScalarFieldPersist = (patch: KnownSettingsPatch) => Promise<SaveSettingsResponse>;
 
 export const persistLiveAudioField: ScalarFieldPersist = (patch) =>
-  persistLiveAudioSettings(patch as LiveAudioSettingsPatch);
+  persistLiveAudioSettings(patch);
 
 export const persistChatDisplayField: ScalarFieldPersist = (patch) =>
-  persistChatDisplaySettings(patch as ChatDisplaySettingsPatch);
+  persistChatDisplaySettings(patch);
 
 export const persistAgentBridgeEnabledField: ScalarFieldPersist = async (patch) => {
   if (patch.enableAgentBridge === true) {
@@ -61,9 +61,28 @@ export type StringSettingKey = {
   [K in KnownSettingKey]: KnownSettings[K] extends string ? K : never;
 }[KnownSettingKey];
 
+export type PlainStringSettingKey = {
+  [K in KnownSettingKey]: string extends KnownSettings[K] ? K : never;
+}[KnownSettingKey];
+
+export type BooleanSettingKey = {
+  [K in KnownSettingKey]: boolean extends KnownSettings[K] ? K : never;
+}[KnownSettingKey];
+
+export type NumberSettingKey = {
+  [K in KnownSettingKey]: number extends KnownSettings[K] ? K : never;
+}[KnownSettingKey];
+
+export function buildSingleSettingPatch<K extends KnownSettingKey>(
+  key: K,
+  value: KnownSettings[K]
+): KnownSettingsPatch {
+  return { [key]: value } as KnownSettingsPatch;
+}
+
 export interface SelectFieldChange {
   readonly value: string;
-  readonly patch: Record<string, unknown>;
+  readonly patch: KnownSettingsPatch;
   readonly apply: () => void;
   readonly notifyChange: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
   readonly notifySaved: (hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
@@ -76,8 +95,8 @@ export interface SelectFieldSpec<
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
   readonly normalize?: (value: unknown) => V;
-  readonly readFromSettings?: (settings: Partial<Settings>) => unknown;
-  readonly commitExtras?: () => Record<string, unknown>;
+  readonly readFromSettings?: (settings: KnownSettingsPatch) => unknown;
+  readonly commitExtras?: () => KnownSettingsPatch;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
   readonly onApply?: (val: V) => void;
@@ -90,8 +109,8 @@ export interface SelectFieldBinding {
   readonly key: StringSettingKey;
   readonly getElement: (elements: SettingsElements) => HTMLSelectElement;
   readonly normalize: (value: unknown) => string;
-  readonly readFromSettings?: (settings: Partial<Settings>) => unknown;
-  readonly commitExtras?: () => Record<string, unknown>;
+  readonly readFromSettings?: (settings: KnownSettingsPatch) => unknown;
+  readonly commitExtras?: () => KnownSettingsPatch;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
   readonly prepareChange: (rawValue: unknown) => SelectFieldChange;
@@ -114,7 +133,7 @@ function buildSelectBinding<K extends StringSettingKey, V extends KnownSettings[
       const val = normalize(rawValue);
       return {
         value: val,
-        patch: { [spec.key]: val, ...(spec.commitExtras?.() ?? {}) },
+        patch: { ...buildSingleSettingPatch(spec.key, val), ...(spec.commitExtras?.() ?? {}) },
         apply: () => {
           spec.onApply?.(val);
         },
@@ -146,7 +165,7 @@ export function defineSelectBinding<K extends StringSettingKey, V extends KnownS
   return buildSelectBinding(spec, (value) => normalizeSettingField(spec.key, value));
 }
 
-export interface ToggleFieldBinding<K extends KnownSettingKey = KnownSettingKey> {
+export interface ToggleFieldBinding<K extends BooleanSettingKey = BooleanSettingKey> {
   readonly kind: "toggle";
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLInputElement;
@@ -160,7 +179,7 @@ export interface ToggleFieldBinding<K extends KnownSettingKey = KnownSettingKey>
   readonly onSaved?: (val: boolean, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
 }
 
-export interface SliderFieldBinding<K extends KnownSettingKey = KnownSettingKey> {
+export interface SliderFieldBinding<K extends NumberSettingKey = NumberSettingKey> {
   readonly kind: "slider";
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLInputElement;
@@ -172,12 +191,12 @@ export interface SliderFieldBinding<K extends KnownSettingKey = KnownSettingKey>
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
   readonly persist?: ScalarFieldPersist;
-  readonly commitExtras?: () => Record<string, unknown>;
-  readonly resetExtras?: () => Record<string, unknown>;
+  readonly commitExtras?: () => KnownSettingsPatch;
+  readonly resetExtras?: () => KnownSettingsPatch;
   readonly onPreview?: (val: number) => void;
 }
 
-export interface DebouncedTextFieldBinding<K extends KnownSettingKey = KnownSettingKey> {
+export interface DebouncedTextFieldBinding<K extends PlainStringSettingKey = PlainStringSettingKey> {
   readonly kind: "debounced-text";
   readonly key: K;
   readonly getElement: (elements: SettingsElements) => HTMLTextAreaElement | HTMLInputElement;

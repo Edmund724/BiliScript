@@ -2,7 +2,7 @@ import {
   countConversationHistory,
   pruneConversationHistoryToLimit
 } from "../../chat/conversation-storage.js";
-import type { ChatHistoryMaxCount, Settings, VideoCacheMaxMb } from "../../core/defaults.js";
+import type { ChatHistoryMaxCount, VideoCacheMaxMb } from "../../core/defaults.js";
 import { state } from "../../core/state.js";
 import {
   normalizeChatHistoryMaxCount,
@@ -14,6 +14,7 @@ import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 import { confirmDialog } from "../confirm-dialog.js";
 import { initCustomSelect, setCustomSelectValue } from "../custom-select.js";
 import { setStatus, type SettingsElements } from "./elements.js";
+import type { KnownSettingsPatch } from "./scalar-bindings.js";
 import { saveSettingField } from "./scalar-engine.js";
 
 const MB = 1024 * 1024;
@@ -44,7 +45,7 @@ export function formatVideoCacheUsageText(usage: VideoCacheUsage, limitMb: Video
 }
 
 export interface DataRetentionSettingsController {
-  sync(settings: Partial<Settings>): void;
+  sync(settings: KnownSettingsPatch): void;
   applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void;
   refreshUsage(): Promise<void>;
   dispose(): void;

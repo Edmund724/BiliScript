@@ -451,12 +451,31 @@ const VALIDATION_FIELD_DOM: Record<EditorFieldKey, { control: string; error: str
 export const VALIDATION_FIELD_ORDER: readonly EditorFieldKey[] = ["baseUrl", "apiKey", "model", "models"];
 const HTTP_URL_RE = /^https?:\/\/.+/i;
 
-export function issueForEditorField(
-  field: EditorFieldKey,
-  draft: EditorDraftView,
-  ctx: ProjectionContext,
-  options: { firstSetup: boolean; reconfirmRequired: boolean }
-): EditorFieldIssue | null {
+export interface EditorValidationOptions {
+  firstSetup: boolean;
+  reconfirmRequired: boolean;
+}
+
+export interface IssueForEditorFieldParams {
+  field: EditorFieldKey;
+  draft: EditorDraftView;
+  ctx: ProjectionContext;
+  options: EditorValidationOptions;
+}
+
+export interface ValidateEditorFieldsParams {
+  draft: EditorDraftView;
+  ctx: ProjectionContext;
+  options: EditorValidationOptions;
+  fields?: readonly EditorFieldKey[];
+}
+
+export function issueForEditorField({
+  field,
+  draft,
+  ctx,
+  options
+}: IssueForEditorFieldParams): EditorFieldIssue | null {
   const family = PROVIDER_FAMILY_ROWS[ctx.kind];
   const preset = family.resolvePreset(ctx.presets, draft.presetId);
   if (field === "baseUrl") {
@@ -497,14 +516,14 @@ export function issueForEditorField(
   return null;
 }
 
-export function validateEditorFields(
-  draft: EditorDraftView,
-  ctx: ProjectionContext,
-  options: { firstSetup: boolean; reconfirmRequired: boolean },
-  fields: readonly EditorFieldKey[] = VALIDATION_FIELD_ORDER
-): EditorFieldIssue[] {
+export function validateEditorFields({
+  draft,
+  ctx,
+  options,
+  fields = VALIDATION_FIELD_ORDER
+}: ValidateEditorFieldsParams): EditorFieldIssue[] {
   return fields.flatMap((field) => {
-    const issue = issueForEditorField(field, draft, ctx, options);
+    const issue = issueForEditorField({ field, draft, ctx, options });
     return issue ? [issue] : [];
   });
 }

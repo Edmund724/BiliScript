@@ -1,4 +1,5 @@
 import { isHtmlElement, resolveCreationDocument } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog } from "./confirm-dialog.js";
@@ -149,13 +150,7 @@ export function buildActiveRadioTail({ classPrefix, title, settingsKey }: Active
       } catch (error) {
         if (requestSeqByList.get(listNode) !== reqId) return;
         setActive(listNode, prevActiveId);
-        const message =
-          error instanceof Error && error.message
-            ? error.message
-            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-              ? error.message
-              : "保存选用平台失败";
-        onError(message);
+        onError(readErrorMessage(error, "保存选用平台失败"));
         onActiveChange(prevActiveId, { pending: false, rolledBack: true });
       }
     });
@@ -340,13 +335,7 @@ export function createProviderRow({
             updateEmptyState(listNode, emptyNode);
           }
         } catch (error) {
-          const message =
-            error instanceof Error && error.message
-              ? error.message
-              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-                ? error.message
-                : "删除平台失败";
-          onError(message);
+          onError(readErrorMessage(error, "删除平台失败"));
         } finally {
           deleting = false;
           if (row.isConnected) {

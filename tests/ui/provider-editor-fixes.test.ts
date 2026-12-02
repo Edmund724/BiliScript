@@ -351,8 +351,8 @@ describe("2. 异步防重入锁与 setBusy 禁用覆盖", () => {
       ${buildModelPickerField({ inputClass: "mp-model", placeholder: "m", value: "" })}
     `;
     document.body.appendChild(row);
-    let resolvePicker: ((res: { ok: boolean; models: string[] }) => void) | undefined;
-    const fetchModels = vi.fn(() => new Promise<{ ok: boolean; models: string[] }>((r) => { resolvePicker = r; }));
+    let resolvePicker: ((res: { ok: true; models: string[] }) => void) | undefined;
+    const fetchModels = vi.fn(() => new Promise<{ ok: true; models: string[] }>((r) => { resolvePicker = r; }));
     wireModelPicker(row, {
       inputClass: "mp-model",
       baseUrlClass: "mp-url",

@@ -718,7 +718,12 @@ export class ProviderEditorSession {
   }
 
   private validateFields(fields?: readonly EditorFieldKey[]): EditorFieldIssue[] {
-    return validateEditorFields(this.draft, this.projectionContext(), this.validationOptions(), fields);
+    return validateEditorFields({
+      draft: this.draft,
+      ctx: this.projectionContext(),
+      options: this.validationOptions(),
+      ...(fields !== undefined ? { fields } : {})
+    });
   }
 
   private renderFieldIssues(issues: readonly EditorFieldIssue[], fields?: readonly EditorFieldKey[]): void {
@@ -730,7 +735,16 @@ export class ProviderEditorSession {
     if (!this.validationAttempted) return;
     const dialog = this.getDialog();
     if (!dialog) return;
-    applyFieldIssueDom(dialog, field, issueForEditorField(field, this.draft, this.projectionContext(), this.validationOptions()));
+    applyFieldIssueDom(
+      dialog,
+      field,
+      issueForEditorField({
+        field,
+        draft: this.draft,
+        ctx: this.projectionContext(),
+        options: this.validationOptions()
+      })
+    );
   }
 
   private revalidateFields(fields: readonly EditorFieldKey[]): EditorFieldIssue[] {

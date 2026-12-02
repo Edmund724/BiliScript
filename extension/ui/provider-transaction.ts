@@ -1,17 +1,8 @@
 import { permissionRevokeErrorMessage, revokeOrphanOriginViaBackground } from "../core/host-permissions.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import type { ProviderEditorKind } from "./provider-editor.js";
 import type { ProviderRowItem } from "./provider-row.js";
-
-function readErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
 
 export interface ProviderTransactionFamily {
   list(): Promise<{ ok?: boolean; providers?: ProviderRowItem[]; error?: string }>;

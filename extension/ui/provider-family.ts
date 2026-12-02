@@ -1,8 +1,6 @@
 import {
   DEEPSEEK_ASR_BASE_URL,
-  DEFAULT_SEARCH_PROVIDER_PRESET,
-  type AsrProviderPreset,
-  type SearchProviderPreset
+  DEFAULT_SEARCH_PROVIDER_PRESET
 } from "../core/presets.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../core/search-mode.js";
 import { validateAiProviders } from "../core/validators.js";
@@ -151,7 +149,7 @@ const ASR_FAMILY: FamilyRowDeclaration = {
           model: isDeepSeek ? "" : model,
           supportsTimestamps: isDeepSeek
             ? false
-            : (preset as AsrProviderPreset | null)?.supportsTimestamps !== false,
+            : preset?.supportsTimestamps !== false,
           apiKey: isDeepSeek ? "" : apiKey,
           hasSavedKey
         }
@@ -161,11 +159,11 @@ const ASR_FAMILY: FamilyRowDeclaration = {
 };
 
 function searchKeyRequired(preset: ProviderRowPreset | null): boolean {
-  return (preset as SearchProviderPreset | null)?.access === "free-quota";
+  return preset?.access === "free-quota";
 }
 
 function searchAccessBadge(preset: ProviderRowPreset | null, hasSavedKey: boolean): string {
-  const access = (preset as SearchProviderPreset | null)?.access;
+  const access = preset?.access;
   if (access === "keyless") return hasSavedKey ? "已配 Key" : "免 Key";
   if (access === "free-quota") return "免费额度";
   if (access === "paid") return "付费";
@@ -180,7 +178,7 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
   resolvePreset: (presets, presetId) => presets.find((p) => p.id === presetId) || null,
   displayName: (item, preset) => String(item.name || preset?.name || "自定义"),
   displayModel: (item, preset) => {
-    const note = String(item.statusNote ?? (preset as SearchProviderPreset | null)?.note ?? "");
+    const note = String(item.statusNote ?? preset?.note ?? "");
     const source = String(item.credentialSource || "");
     return [note, source].filter(Boolean).join(" · ");
   },

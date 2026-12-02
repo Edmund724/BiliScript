@@ -28,8 +28,10 @@ import {
 } from "./elements.js";
 import {
   SCALAR_FIELD_BINDINGS,
+  buildSingleSettingPatch,
   normalizeScalarBindingValue,
   syncScalarSideEffects,
+  type KnownSettingsPatch,
   type ScalarBindingRuntimeHooks,
   type ScalarFieldBinding,
   type ScalarFieldPersist
@@ -179,7 +181,7 @@ async function resetPreferences(
 
 export async function saveSettingField(
   elements: SettingsElements,
-  patch: Record<string, unknown>,
+  patch: KnownSettingsPatch,
   persist?: ScalarFieldPersist
 ): Promise<boolean> {
   const statusVerAtStart = getStatusVersion();
@@ -233,17 +235,18 @@ function bindScalarFieldEvents(
       initToggleSwitch(el);
       el.addEventListener("change", () => {
         const val = el.checked;
+        const patch = buildSingleSettingPatch(binding.key, val);
         try {
           binding.onChange?.(val, deps.hooks ?? {}, elements);
         } catch {
         }
         if (binding.patchState !== false) {
-          state.patchSettings({ [binding.key]: val });
+          state.patchSettings(patch);
         }
         binding.onApply?.(val);
         syncScalarSideEffects(binding.key, elements);
         deps.syncSummaries();
-        void saveSettingField(elements, { [binding.key]: val }, binding.persist).then((ok) => {
+        void saveSettingField(elements, patch, binding.persist).then((ok) => {
           if (ok) {
             binding.onSaved?.(val, deps.hooks ?? {}, elements);
           } else if (binding.revertOnPersistError) {
@@ -266,7 +269,10 @@ function bindScalarFieldEvents(
         ...(binding.format !== undefined ? { format: binding.format } : {}),
         onPreview: (val) => {
           if (binding.patchState !== false) {
-            state.patchSettings({ [binding.key]: val, ...(binding.commitExtras?.() ?? {}) });
+            state.patchSettings({
+              ...buildSingleSettingPatch(binding.key, val),
+              ...(binding.commitExtras?.() ?? {})
+            });
           }
           binding.onPreview?.(val);
           deps.syncSummaries();
@@ -275,14 +281,20 @@ function bindScalarFieldEvents(
           deps.syncSummaries();
           void saveSettingField(
             elements,
-            { [binding.key]: val, ...(binding.commitExtras?.() ?? {}) },
+            {
+              ...buildSingleSettingPatch(binding.key, val),
+              ...(binding.commitExtras?.() ?? {})
+            },
             binding.persist
           );
         },
         ...(resetExtras
           ? {
               onReset: (val: number) => {
-                const patch = { [binding.key]: val, ...resetExtras() };
+                const patch: KnownSettingsPatch = {
+                  ...buildSingleSettingPatch(binding.key, val),
+                  ...resetExtras()
+                };
                 if (binding.patchState !== false) {
                   state.patchSettings(patch);
                 }
@@ -298,10 +310,11 @@ function bindScalarFieldEvents(
       const el = binding.getElement(elements);
       const save = (normalizedVal?: string) => {
         const val = normalizedVal ?? normalizeScalarBindingValue(binding, el.value);
+        const patch = buildSingleSettingPatch(binding.key, val);
         if (binding.patchState !== false) {
-          state.patchSettings({ [binding.key]: val });
+          state.patchSettings(patch);
         }
-        void saveSettingField(elements, { [binding.key]: val }).then((ok) => {
+        void saveSettingField(elements, patch).then((ok) => {
           if (ok) binding.onSaved?.(val, deps.hooks ?? {}, elements);
         });
       };

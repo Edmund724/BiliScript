@@ -1,6 +1,7 @@
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 
@@ -167,10 +168,7 @@ function runLinkedCredentialAction(session: ProviderEditorSession): void {
   const handleError = (error: unknown): void => {
     logWarn("[BILISCRIPT] linked credential action failed", error);
     if (session.isOpen()) {
-      session.showStatus(
-        error instanceof Error && error.message ? error.message : "打开关联凭据设置失败",
-        true
-      );
+      session.showStatus(readErrorMessage(error, "打开关联凭据设置失败"), true);
     }
   };
   const ctx: LinkedCredentialActionContext = {

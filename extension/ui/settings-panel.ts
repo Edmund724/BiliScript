@@ -293,7 +293,12 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       ) {
         void Promise.all([loadAiProviders(ctx.providerHost), getSettings()]).then(([providers, settings]) => {
           if (mounted !== ctx || !ctx.host.isConnected) return;
-          renderAiModelSelects(ctx.elements, providers, settings, () => syncSummaries(ctx));
+          renderAiModelSelects({
+            elements: ctx.elements,
+            providers,
+            settings,
+            syncSummaries: () => syncSummaries(ctx)
+          });
         });
       }
       syncSummaries(ctx);
@@ -422,12 +427,22 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     onAiChanged: (providers, { settings: known }) => {
       if (mounted !== ctx) return;
       if (known) {
-        renderAiModelSelects(elements, providers, known, () => syncSummaries(ctx));
+        renderAiModelSelects({
+          elements,
+          providers,
+          settings: known,
+          syncSummaries: () => syncSummaries(ctx)
+        });
         return;
       }
       void getSettings().then((s) => {
         if (mounted !== ctx) return;
-        renderAiModelSelects(elements, providers, s, () => syncSummaries(ctx));
+        renderAiModelSelects({
+          elements,
+          providers,
+          settings: s,
+          syncSummaries: () => syncSummaries(ctx)
+        });
       });
     },
     onSummaryChange: (snapshot) => {

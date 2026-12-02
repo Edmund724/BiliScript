@@ -3,21 +3,12 @@ import { testAsrConnection } from "../asr/provider-test.js";
 import { DEEPSEEK_ASR_BASE_URL } from "../core/presets.js";
 import { listLiveModels, testLiveConnection } from "../live/live-provider-probe.js";
 import { parseSearchProviderType, testSearchConnection } from "../search/provider-test.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { isDeepSeekAsrPreset } from "./ai-credential-link.js";
 import { confirmDialog, isConfirmDialogOpen } from "./confirm-dialog.js";
 import type { ModelPickerFetchResult } from "./model-picker.js";
 import type { ProviderEditorKind, ProviderEditorSession } from "./provider-editor-session.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
-
-function readErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
 
 export interface PlatformProbeIo {
   readonly preflightOrigin: boolean;

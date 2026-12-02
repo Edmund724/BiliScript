@@ -1,4 +1,5 @@
 import { isElementNode, isTagElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { isConfirmDialogOpen } from "./confirm-dialog.js";
@@ -106,13 +107,7 @@ export class FetchModelsController {
         },
         fail: (error) => {
           this.inFlight = false;
-          const message =
-            error instanceof Error && error.message
-              ? error.message
-              : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-                ? error.message
-                : "拉取失败";
-          this.renderError(message);
+          this.renderError(readErrorMessage(error, "拉取失败"));
         }
       }
     );

@@ -2,14 +2,14 @@ import { normalizeAgentBridgePairingCode } from "../agent-bridge/auth.js";
 import { activeById } from "../shared/active-host.js";
 import { isElementNode } from "../shared/cross-doc.js";
 import { ids } from "../shared/dom-ids.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 
-export interface AgentBridgePairDialogSubmitResult {
-  ok: boolean;
-  error?: string;
-}
+export type AgentBridgePairDialogSubmitResult =
+  | { ok: true }
+  | { ok: false; error?: string };
 
 export interface OpenAgentBridgePairDialogOptions {
   pairingWindowOpen?: boolean;
@@ -140,13 +140,7 @@ export function openAgentBridgePairDialog(options: OpenAgentBridgePairDialogOpti
       } catch (error) {
         if (state.generation !== generation) return;
         setBusy(false);
-        const message =
-          error instanceof Error && error.message
-            ? error.message
-            : typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message
-              ? error.message
-              : "配对失败，请重试";
-        setStatus(message, true);
+        setStatus(readErrorMessage(error, "配对失败，请重试"), true);
         input?.focus();
         input?.select();
       }

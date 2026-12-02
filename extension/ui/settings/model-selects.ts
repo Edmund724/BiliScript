@@ -13,7 +13,6 @@ import {
   normalizeIndexTranslateModel,
   normalizeSiliconFlowTranslateModel
 } from "../../ai/subtitle-translate-config.js";
-import type { Settings } from "../../core/defaults.js";
 import {
   hasHostPermissionViaBackground,
   requestProviderOriginsViaBackground
@@ -36,6 +35,7 @@ import {
 } from "../custom-select.js";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { SettingsElements } from "./elements.js";
+import { buildSingleSettingPatch, type KnownSettingsPatch } from "./scalar-bindings.js";
 
 interface ProviderModelSelectGroup {
   provider: ProviderRowItem;
@@ -45,7 +45,7 @@ interface ProviderModelSelectGroup {
 }
 
 export interface ModelSelectBindDeps {
-  savePatch: (elements: SettingsElements, patch: Record<string, unknown>) => Promise<boolean>;
+  savePatch: (elements: SettingsElements, patch: KnownSettingsPatch) => Promise<boolean>;
   loadAiProviders: () => Promise<ProviderRowItem[]>;
   syncSummaries: (elements: SettingsElements) => void;
   setStatus?: (elements: SettingsElements, text: string, isError?: boolean) => void;
@@ -267,7 +267,7 @@ function setSubtitleTranslateSourceValue(
 function renderSubtitleTranslateSelects(
   elements: SettingsElements,
   aiProviders: ProviderRowItem[],
-  s: Partial<Settings>
+  s: KnownSettingsPatch
 ): void {
   const chromeTranslatorSupported = isChromeBuiltInTranslatorSupported();
   syncSubtitleTranslateSourceOptions(elements.subtitleTranslateSource, chromeTranslatorSupported);
@@ -316,20 +316,27 @@ function renderSubtitleTranslateSelects(
   renderProviderModelSelect(elements.subtitleTranslateModel, aiProviders, preferredProviderId, preferredModel);
 }
 
-export function renderAiModelSelects(
-  elements: SettingsElements,
-  providers: ProviderRowItem[],
-  s: Partial<Settings>,
-  syncSummaries?: (elements: SettingsElements) => void
-): void {
-  renderProviderModelSelect(elements.aiDefaultModel, providers, s.defaultModel, s.defaultAiModel);
-  renderSubtitleTranslateSelects(elements, providers, s);
+export interface RenderAiModelSelectsParams {
+  elements: SettingsElements;
+  providers: ProviderRowItem[];
+  settings: KnownSettingsPatch;
+  syncSummaries?: (elements: SettingsElements) => void;
+}
+
+export function renderAiModelSelects({
+  elements,
+  providers,
+  settings,
+  syncSummaries
+}: RenderAiModelSelectsParams): void {
+  renderProviderModelSelect(elements.aiDefaultModel, providers, settings.defaultModel, settings.defaultAiModel);
+  renderSubtitleTranslateSelects(elements, providers, settings);
   syncSummaries?.(elements);
 }
 
 function commitModelSelection(options: {
-  patch: Record<string, string>;
-  prev: Record<string, string>;
+  patch: KnownSettingsPatch;
+  prev: KnownSettingsPatch;
   elements: SettingsElements;
   deps: ModelSelectBindDeps;
   rollback: () => void;
@@ -357,8 +364,14 @@ function bindProviderModelSelect(
     const prevProviderId = String(state.settings?.[providerKey] || "").trim();
     const prevModel = String(state.settings?.[modelKey] || "").trim();
     commitModelSelection({
-      patch: { [providerKey]: providerId, [modelKey]: model },
-      prev: { [providerKey]: prevProviderId, [modelKey]: prevModel },
+      patch: {
+        ...buildSingleSettingPatch(providerKey, providerId),
+        ...buildSingleSettingPatch(modelKey, model)
+      },
+      prev: {
+        ...buildSingleSettingPatch(providerKey, prevProviderId),
+        ...buildSingleSettingPatch(modelKey, prevModel)
+      },
       elements,
       deps,
       rollback: () => {

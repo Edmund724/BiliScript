@@ -20,6 +20,7 @@ import { renderUiIcon } from "../icon-registry.js";
 import { READING_RESET_ICON } from "../reading-icons.js";
 import { SETTINGS_PANEL_DOM_IDS } from "./dom-ids.js";
 import { setStatus, type SettingsElements } from "./elements.js";
+import type { KnownSettingsPatch } from "./scalar-bindings.js";
 
 export interface ShortcutGroupSpec {
   readonly id: string;
@@ -150,7 +151,7 @@ export interface ShortcutsSettingsController {
 }
 
 export interface ShortcutsSettingsDeps {
-  savePatch: (elements: SettingsElements, patch: Record<string, unknown>) => Promise<boolean>;
+  savePatch: (elements: SettingsElements, patch: KnownSettingsPatch) => Promise<boolean>;
   syncSummaries: () => void;
 }
 
