@@ -1238,17 +1238,13 @@
   }
 
   .biliscript-md-graphic-tools {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 2;
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
-    padding: 2px;
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-pill);
-    background: var(--biliscript-reader-popover-bg);
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface-2);
   }
 
   .biliscript-md-graphic-toggle,
@@ -1348,7 +1344,7 @@
     margin: 0;
     border: 0;
     border-radius: 0;
-    padding: 36px 12px 12px;
+    padding: 12px;
     background: transparent;
   }
 
@@ -1385,7 +1381,7 @@
     margin: 0;
     border: 0;
     border-radius: 0;
-    padding: 36px 12px 12px;
+    padding: 12px;
     background: transparent;
   }
 
