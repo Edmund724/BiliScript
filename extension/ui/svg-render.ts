@@ -260,7 +260,9 @@ const URL_BEARING_ATTRS = new Set([
 ]);
 
 const INTERNAL_FRAGMENT_RE = /^#([A-Za-z_][A-Za-z0-9_.:-]*)$/;
-const UNSAFE_CSS_VALUE_RE = /javascript\s*:|vbscript\s*:|expression\s*\(|-moz-binding|behavior\s*:|@import/i;
+const CUSTOM_PROP_NAME_RE = /^--[A-Za-z0-9_-]+$/;
+const UNSAFE_CSS_VALUE_RE =
+  /javascript\s*:|vbscript\s*:|expression\s*\(|-moz-binding|behavior\s*:|@import|(?:-webkit-)?image-set\s*\(|\b(?:image|cross-fade|src|element)\s*\(|(?:https?|data|blob|file|ftp|chrome-extension|moz-extension)\s*:|\/\//i;
 const VIEWPORT_UNIT_RE = /\d(?:v[wh]|vmin|vmax|sv[wh]|lv[wh]|dv[wh])\b/i;
 
 let svgIdSeq = 0;
@@ -291,7 +293,7 @@ function sanitizeCssValue(
   idMap: Map<string, string>
 ): string | null {
   const cleaned = stripControlChars(rawValue).trim();
-  if (!cleaned || UNSAFE_CSS_VALUE_RE.test(cleaned)) {
+  if (!cleaned || cleaned.includes("\\") || UNSAFE_CSS_VALUE_RE.test(cleaned)) {
     return null;
   }
   if (/url\s*\(/i.test(cleaned)) {
@@ -466,7 +468,7 @@ function sanitizeStyleDeclaration(
       continue;
     }
     const prop = rawProp.toLowerCase();
-    const isCustomProp = prop.startsWith("--");
+    const isCustomProp = CUSTOM_PROP_NAME_RE.test(prop);
     if (!isCustomProp && !ALLOWED_CSS_PROPERTIES.has(prop)) {
       continue;
     }
@@ -562,7 +564,7 @@ function readCssRulesWithCleanup(
   }
   const styleEl = targetDoc.createElement("style");
   styleEl.media = "not all";
-  styleEl.textContent = cssText;
+  styleEl.textContent = cssText.replace(/@(?:import\b|\\)[^;{}]*(?:;|$)/gi, "");
   host.appendChild(styleEl);
   try {
     const sheet = styleEl.sheet;
@@ -903,6 +905,7 @@ export function hydrateSvgPlaceholders(root: ParentNode): void {
   for (const block of blocks) {
     const source = readSvgSource(block);
     if (!source.trim()) {
+      markSvgError(block);
       continue;
     }
     const sanitized = sanitizeSvgMarkup(source, resolveNodeDocument(block));

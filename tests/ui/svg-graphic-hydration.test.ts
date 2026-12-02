@@ -143,7 +143,10 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
       "  <image href=\"https://evil.example/track.png\" width=\"10\" height=\"10\"/>",
       "  <a href=\"javascript:alert(3)\"><rect width=\"10\" height=\"10\"/></a>",
       "  <use xlink:href=\"https://evil.example/ext.svg#pwn\"/>",
-      "  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"url(https://evil.example/g.svg#x)\" stroke=\"var(--border)\" onclick=\"alert(4)\" onmouseover=\"alert(5)\"/>",
+      "  <rect x=\"10\" y=\"10\" width=\"80\" height=\"40\" fill=\"url(https://evil.example/g.svg#x)\" mask=\"image-set('https://evil.example/m.png' 1x)\" stroke=\"var(--border)\" onclick=\"alert(4)\" onmouseover=\"alert(5)\"/>",
+      "  <style>",
+      "    rect { --u: \\75rl(https://evil.example/p.png); mask: image-set(\"https://evil.example/track.png\" 1x); filter: cross-fade(50% url(#a), url(#b)); fill: var(--foreground); }",
+      "  </style>",
       "  <circle cx=\"60\" cy=\"60\" r=\"15\" fill=\"currentColor\"/>",
       "</svg>"
     ].join("\n");
@@ -170,7 +173,16 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     expect(rect.getAttribute("onclick")).toBeNull();
     expect(rect.getAttribute("onmouseover")).toBeNull();
     expect(rect.getAttribute("fill")).toBeNull();
+    expect(rect.getAttribute("mask")).toBeNull();
     expect(rect.getAttribute("stroke")).toBe("var(--border)");
+
+    const embeddedStyle = svg.querySelector("style")?.textContent ?? "";
+    expect(embeddedStyle).toContain("fill:var(--foreground)");
+    expect(embeddedStyle).not.toContain("image-set");
+    expect(embeddedStyle).not.toContain("cross-fade");
+    expect(embeddedStyle).not.toContain("--u");
+    expect(embeddedStyle).not.toContain("75rl");
+    expect(embeddedStyle).not.toContain("evil.example");
 
     const svgStyle = svg.getAttribute("style") ?? "";
     expect(svgStyle).toContain("fill:var(--primary)");
@@ -245,7 +257,7 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     expect(style2).not.toContain(id1);
   });
 
-  it("畸形 XML 与非 svg 根节点平稳回退源码块且不阻塞后续合法图表", () => {
+  it("畸形 XML、空围栏与非 svg 根节点平稳回退源码块且不阻塞后续合法图表", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const root = document.createElement("div");
     root.innerHTML = renderMarkdown([
@@ -258,6 +270,10 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
       "```",
       "",
       "```svg",
+      "   ",
+      "```",
+      "",
+      "```svg",
       "<svg viewBox=\"0 0 60 60\"><circle cx=\"30\" cy=\"30\" r=\"20\"/></svg>",
       "```"
     ].join("\n"));
@@ -265,7 +281,7 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     hydrateMarkdownContent(root);
 
     const blocks = Array.from(root.querySelectorAll(".biliscript-md-svg"));
-    expect(blocks).toHaveLength(3);
+    expect(blocks).toHaveLength(4);
 
     expect(blocks[0]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
     expect(blocks[0]!.querySelector(".biliscript-md-svg-fallback")?.textContent).toContain("SVG 渲染失败");
@@ -276,8 +292,12 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     expect(blocks[1]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
     expect(blocks[1]!.querySelector(".biliscript-md-svg-stage")).toBeNull();
 
-    expect(blocks[2]!.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
-    expect(blocks[2]!.querySelector(".biliscript-md-svg-stage svg circle")).not.toBeNull();
+    expect(blocks[2]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
+    expect(blocks[2]!.querySelector(".biliscript-md-svg-fallback")?.textContent).toContain("SVG 渲染失败");
+    expect(blocks[2]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+
+    expect(blocks[3]!.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
+    expect(blocks[3]!.querySelector(".biliscript-md-svg-stage svg circle")).not.toBeNull();
   });
 });
 
