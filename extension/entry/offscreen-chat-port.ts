@@ -44,6 +44,7 @@ import {
   type VideoPlayerControlResult
 } from "../shared/video-player-control.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
@@ -77,6 +78,7 @@ export interface AttachOffscreenChatPortDeps {
     provider: AiProvider;
     signal: AbortSignal;
     webSearch?: WebSearchRuntime;
+    onNotice?: (text: string) => void;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
   resolveCrossVideoTools?: (input: {
     msg: OffscreenChatMessage;
@@ -174,6 +176,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.sessionApprovedTools === undefined ||
       (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
+    (raw.mcpSelection === undefined || isChatMcpSelectionPayload(raw.mcpSelection)) &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.attachments === undefined || (Array.isArray(raw.attachments) && raw.attachments.every(isTextAttachmentPart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
@@ -936,7 +939,8 @@ export function attachOffscreenChatPort(
               msg,
               provider,
               signal: turn.signal,
-              ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {})
+              ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {}),
+              onNotice: (text) => safePostMessage(ackedPort, { type: "notice", data: text })
             })
           : Promise.resolve(undefined),
         deps.resolveCrossVideoTools

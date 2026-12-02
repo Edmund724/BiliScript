@@ -217,6 +217,16 @@ const externalUrlToolLoader = createLazyLoader(async () => {
   };
 });
 
+const mcpGatewayLoader = createLazyLoader(async () => {
+  const [{ createMcpToolsGatewayManager }, { createRuntimeAgentBridgeHostClient }] = await Promise.all([
+    import("../ai/mcp-tools-gateway.js"),
+    import("../agent-bridge/host-client.js")
+  ]);
+  return createMcpToolsGatewayManager({
+    hostClient: createRuntimeAgentBridgeHostClient()
+  });
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === ASR_DECODE_PORT_NAME) {
     lifetime.trackAsrPort(port);
@@ -275,10 +285,10 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       return fn;
     },
-    resolveExtraTools: async ({ provider, signal, webSearch }) => {
+    resolveExtraTools: async ({ msg, provider, signal, webSearch, onNotice }) => {
       const { createReadExternalUrlToolDescriptor, bridgeClient, resolveWebSearchRuntime } =
         await externalUrlToolLoader.load();
-      return [
+      const descriptors = [
         createReadExternalUrlToolDescriptor({
           bridgeClient,
           resolveFallbackSearch: async () => {
@@ -293,6 +303,22 @@ chrome.runtime.onConnect.addListener((port) => {
           }
         })
       ];
+      const selection = msg.mcpSelection;
+      if (!selection?.enabled) {
+        if (mcpGatewayLoader.isLoaded() && msg.conversationId) {
+          const gateway = await mcpGatewayLoader.load();
+          gateway.invalidateConversation(msg.conversationId);
+        }
+        return descriptors;
+      }
+      const gateway = await mcpGatewayLoader.load();
+      const resolved = await gateway.resolveTools({
+        ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+        selection,
+        signal,
+        ...(onNotice ? { onNotice } : {})
+      });
+      return [...descriptors, ...resolved.descriptors];
     },
     resolveCrossVideoTools: async ({ msg, provider, signal }) => {
       const build = await crossVideoLoader.load();

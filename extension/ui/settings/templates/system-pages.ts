@@ -150,6 +150,23 @@ ${buildShortcutsSubpageHtml()}
           </button>
         </div>
       </section>
+
+      <section id="${ids.agentMcpSection}" class="biliscript-set-group" data-settings-section="agent-mcp">
+        <div class="biliscript-set-header-row">
+          <div class="biliscript-set-h">外部 MCP 服务</div>
+          <div class="biliscript-agent-mcp-head-actions">
+            <button id="${ids.agentMcpRefreshBtn}" type="button" class="add-property-btn">刷新</button>
+            <button id="${ids.agentMcpImportJsonBtn}" type="button" class="add-property-btn">JSON 导入</button>
+            <button id="${ids.agentMcpAddBtn}" type="button" class="add-property-btn">添加服务</button>
+          </div>
+        </div>
+        <div class="biliscript-set-card">
+          <div id="${ids.agentMcpOfflineHint}" class="biliscript-set-row biliscript-agent-mcp-empty" role="status">请先连接本地 Agent 后管理外部 MCP 服务</div>
+          <div id="${ids.agentMcpEmpty}" class="biliscript-set-row biliscript-agent-mcp-empty" hidden>暂无外部 MCP 服务</div>
+          <div id="${ids.agentMcpList}" class="biliscript-agent-mcp-list"></div>
+          <div id="${ids.agentMcpEditorHost}" class="biliscript-agent-mcp-editor-host" hidden></div>
+        </div>
+      </section>
     </div>
 
     <div id="${ids.subpageAdvanced}" class="biliscript-settings-view" hidden>

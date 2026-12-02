@@ -11,6 +11,7 @@ import type { ToolApprovalDecision } from "../ai/tool-registry.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type { SearchProvider } from "../search/search-provider-normalize.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
@@ -983,6 +984,7 @@ export type OffscreenChatMessage = Pick<
   };
   playbackCursorSeconds?: number;
   sessionApprovedTools?: string[];
+  mcpSelection?: ChatMcpSelection;
   images?: ImagePart[];
   attachments?: TextAttachmentPart[];
   subtitleBody?: unknown;

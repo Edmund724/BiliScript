@@ -29,7 +29,7 @@ export type SettingsSubpageId =
 
 export type SettingsViewId = "root" | SettingsSubpageId | "agent-address";
 
-export type SettingsOpenTarget = LiveSettingsTarget | "appearance" | "note-export" | "shortcuts";
+export type SettingsOpenTarget = LiveSettingsTarget | "appearance" | "note-export" | "shortcuts" | "agent";
 
 const SETTINGS_VIEW_TITLES: Record<SettingsViewId, string> = {
   root: "设置",
@@ -346,6 +346,9 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     if ((target === "live" || target === "gemini-key") && !isSettingsViewAllowed("live")) {
       return;
     }
+    if (target === "agent" && !isSettingsViewAllowed("agent")) {
+      return;
+    }
     const existing = deps.getMounted();
     const host = existing?.host ?? activeById(ids.readingSettingsHost);
     if (!host) return;
@@ -368,9 +371,14 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
           ? "notes"
           : target === "shortcuts"
             ? "shortcuts"
-            : "live";
-    navigateView(current.host, current.elements, view, { focusOnEnter: target === "shortcuts", animate: false });
-    if (target === "shortcuts") {
+            : target === "agent"
+              ? "agent"
+              : "live";
+    navigateView(current.host, current.elements, view, {
+      focusOnEnter: target === "shortcuts" || target === "agent",
+      animate: false
+    });
+    if (target === "shortcuts" || target === "agent") {
       return;
     }
     const sectionHeading = target === "appearance"

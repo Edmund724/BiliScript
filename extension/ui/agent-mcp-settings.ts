@@ -1,0 +1,1070 @@
+import {
+  createRuntimeAgentBridgeHostClient,
+  type AgentBridgeHostClient
+} from "../agent-bridge/host-client.js";
+import type {
+  AggregatedMcpTool,
+  McpConfigSnapshot,
+  McpServerConfigInput,
+  McpServerHealthEntry,
+  McpServerRuntimeStatus,
+  RedactedMcpServerConfig
+} from "../agent-bridge/host-protocol.js";
+import { bumpChatMcpConfigRevision } from "../chat/mcp-prefs.js";
+import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
+import type { StorageArea } from "../shared/storage-area.js";
+import { renderUiIcon } from "./icon-registry.js";
+import { syncToggleSwitch } from "./toggle-switch.js";
+
+export interface AgentMcpSettingsElements {
+  agentMcpSection: HTMLElement;
+  agentMcpRefreshBtn: HTMLButtonElement;
+  agentMcpImportJsonBtn: HTMLButtonElement;
+  agentMcpAddBtn: HTMLButtonElement;
+  agentMcpOfflineHint: HTMLElement;
+  agentMcpEmpty: HTMLElement;
+  agentMcpList: HTMLElement;
+  agentMcpEditorHost: HTMLElement;
+}
+
+export interface AgentMcpSettingsOptions {
+  hostClient?: AgentBridgeHostClient;
+  localStorage?: StorageArea | null;
+  onStatus: (text: string, isError?: boolean) => void;
+  onConfigChanged?: (snapshot: McpConfigSnapshot) => void;
+}
+
+export interface AgentMcpSettingsController {
+  setBridgeConnected(connected: boolean): void;
+  refresh(options?: { probeHealth?: boolean }): Promise<void>;
+  getSnapshot(): McpConfigSnapshot | null;
+  dispose(): void;
+}
+
+type EditorState =
+  | {
+      kind: "server";
+      mode: "create" | "edit";
+      previousName?: string;
+      name: string;
+      transport: "stdio" | "http" | "sse";
+      command: string;
+      argsText: string;
+      cwd: string;
+      envText: string;
+      url: string;
+      headersText: string;
+      enabled: boolean;
+    }
+  | {
+      kind: "json";
+      rawJson: string;
+      mode: "merge" | "replace";
+    };
+
+export function formatKeyValueLines(
+  record: Record<string, string> | undefined,
+  separator: "=" | ": "
+): string {
+  if (!record) {
+    return "";
+  }
+  return Object.entries(record)
+    .map(([key, value]) => `${key}${separator}${value}`)
+    .join("\n");
+}
+
+export function parseKeyValueLines(
+  rawText: string,
+  separator: "=" | ":",
+  fieldLabel: string
+): Record<string, string> | undefined {
+  const lines = String(rawText || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const line of lines) {
+    const idx = line.indexOf(separator);
+    if (idx <= 0) {
+      throw new Error(`${fieldLabel} 格式无效，请使用每行「键${separator}值」格式`);
+    }
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (!key) {
+      throw new Error(`${fieldLabel} 键名不能为空`);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+export function parseArgsLines(rawText: string): string[] {
+  return String(rawText || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function formatRedactedMcpServersJson(snapshot: McpConfigSnapshot | null): string {
+  const mcpServers = snapshot?.mcpServers ?? {};
+  return JSON.stringify({ mcpServers }, null, 2);
+}
+
+function buildStatusLookup(
+  statuses: readonly McpServerRuntimeStatus[],
+  healthEntries: ReadonlyMap<string, McpServerHealthEntry>
+): Map<string, { status: string; toolCount: number; error?: string }> {
+  const map = new Map<string, { status: string; toolCount: number; error?: string }>();
+  for (const item of statuses) {
+    map.set(item.name, {
+      status: item.status,
+      toolCount: item.toolCount,
+      ...(item.error ? { error: item.error } : {})
+    });
+  }
+  for (const [name, entry] of healthEntries) {
+    map.set(name, {
+      status: entry.status,
+      toolCount: entry.toolCount,
+      ...(entry.error ? { error: entry.error } : {})
+    });
+  }
+  return map;
+}
+
+function formatServerStatusLabel(
+  server: RedactedMcpServerConfig,
+  runtime?: { status: string; toolCount: number; error?: string }
+): { dotState: string; text: string } {
+  if (!server.enabled || runtime?.status === "disabled") {
+    return { dotState: "disabled", text: "已停用" };
+  }
+  const status = runtime?.status || "idle";
+  const toolCount = runtime?.toolCount ?? 0;
+  if (status === "connected") {
+    return {
+      dotState: "connected",
+      text: toolCount > 0 ? `已连接 · ${toolCount} 个工具` : "已连接 · 0 个工具"
+    };
+  }
+  if (status === "error") {
+    return {
+      dotState: "error",
+      text: runtime?.error ? `连接异常 · ${runtime.error}` : "连接异常"
+    };
+  }
+  if (status === "connecting") {
+    return { dotState: "idle", text: "连接中…" };
+  }
+  return {
+    dotState: "idle",
+    text: toolCount > 0 ? `待机 · ${toolCount} 个工具` : "待机"
+  };
+}
+
+function formatServerTargetSummary(server: RedactedMcpServerConfig): string {
+  if (server.transport === "stdio") {
+    const argsText = server.args.length > 0 ? ` ${server.args.join(" ")}` : "";
+    return `${server.command}${argsText}`;
+  }
+  return server.url;
+}
+
+export function bindAgentMcpSettings(
+  elements: AgentMcpSettingsElements,
+  options: AgentMcpSettingsOptions
+): AgentMcpSettingsController {
+  const hostClient = options.hostClient ?? createRuntimeAgentBridgeHostClient();
+  let disposed = false;
+  let bridgeConnected = false;
+  let busy = false;
+  let refreshGeneration = 0;
+  let snapshot: McpConfigSnapshot | null = null;
+  let editor: EditorState | null = null;
+  const expandedServers = new Set<string>();
+  const toolsByServer = new Map<string, AggregatedMcpTool[]>();
+  const healthByServer = new Map<string, McpServerHealthEntry>();
+
+  function setBusy(nextBusy: boolean): void {
+    busy = nextBusy;
+    render();
+  }
+
+  async function notifyConfigMutated(nextSnapshot: McpConfigSnapshot): Promise<void> {
+    snapshot = nextSnapshot;
+    await bumpChatMcpConfigRevision(options.localStorage).catch(() => {});
+    options.onConfigChanged?.(nextSnapshot);
+  }
+
+  function render(): void {
+    if (disposed) {
+      return;
+    }
+    const doc = resolveNodeDocument(elements.agentMcpList);
+    const controlsDisabled = !bridgeConnected || busy;
+    elements.agentMcpRefreshBtn.disabled = controlsDisabled;
+    elements.agentMcpImportJsonBtn.disabled = controlsDisabled || editor !== null;
+    elements.agentMcpAddBtn.disabled = controlsDisabled || editor !== null;
+
+    elements.agentMcpOfflineHint.hidden = bridgeConnected;
+    if (!bridgeConnected) {
+      elements.agentMcpEmpty.hidden = true;
+      elements.agentMcpList.innerHTML = "";
+      elements.agentMcpEditorHost.hidden = true;
+      elements.agentMcpEditorHost.innerHTML = "";
+      return;
+    }
+
+    const servers = snapshot?.servers ?? [];
+    const statusMap = buildStatusLookup(snapshot?.statuses ?? [], healthByServer);
+    elements.agentMcpEmpty.hidden = servers.length > 0 || editor !== null;
+    elements.agentMcpList.innerHTML = "";
+
+    for (const server of servers) {
+      elements.agentMcpList.appendChild(buildServerRow(doc, server, statusMap.get(server.name)));
+    }
+
+    elements.agentMcpEditorHost.innerHTML = "";
+    if (editor) {
+      elements.agentMcpEditorHost.hidden = false;
+      elements.agentMcpEditorHost.appendChild(
+        editor.kind === "json" ? buildJsonEditor(doc, editor) : buildServerEditor(doc, editor)
+      );
+    } else {
+      elements.agentMcpEditorHost.hidden = true;
+    }
+  }
+
+  function buildServerRow(
+    doc: Document,
+    server: RedactedMcpServerConfig,
+    runtime?: { status: string; toolCount: number; error?: string }
+  ): HTMLElement {
+    const item = doc.createElement("div");
+    item.className = "biliscript-agent-mcp-item";
+    item.dataset.mcpServerName = server.name;
+
+    const top = doc.createElement("div");
+    top.className = "biliscript-agent-mcp-top";
+
+    const info = doc.createElement("div");
+    info.className = "biliscript-agent-mcp-info";
+
+    const line = doc.createElement("div");
+    line.className = "provider-row-line";
+
+    const statusInfo = formatServerStatusLabel(server, runtime);
+    const dot = doc.createElement("span");
+    dot.className = "provider-row-dot biliscript-agent-mcp-dot";
+    dot.dataset.state = statusInfo.dotState;
+    dot.setAttribute("aria-hidden", "true");
+
+    const nameEl = doc.createElement("span");
+    nameEl.className = "provider-row-name";
+    nameEl.textContent = server.name;
+
+    const transportBadge = doc.createElement("span");
+    transportBadge.className = "provider-row-badge";
+    transportBadge.textContent = server.transport;
+
+    line.append(dot, nameEl, transportBadge);
+
+    const statusLine = doc.createElement("div");
+    statusLine.className = "biliscript-agent-mcp-meta";
+    statusLine.textContent = statusInfo.text;
+    statusLine.dataset.state = statusInfo.dotState;
+
+    const targetLine = doc.createElement("div");
+    targetLine.className = "biliscript-agent-mcp-target";
+    targetLine.textContent = formatServerTargetSummary(server);
+
+    info.append(line, statusLine, targetLine);
+
+    const controls = doc.createElement("div");
+    controls.className = "biliscript-agent-mcp-controls";
+
+    const toggleLabel = doc.createElement("label");
+    toggleLabel.className = "biliscript-toggle-switch";
+    const toggleInput = doc.createElement("input");
+    toggleInput.type = "checkbox";
+    toggleInput.className = "biliscript-toggle-input";
+    toggleInput.checked = server.enabled;
+    toggleInput.disabled = busy;
+    toggleInput.dataset.mcpAction = "toggle";
+    toggleInput.setAttribute("aria-label", `启用 ${server.name}`);
+    const toggleTrack = doc.createElement("span");
+    toggleTrack.className = "biliscript-toggle-track";
+    toggleTrack.setAttribute("aria-hidden", "true");
+    const toggleThumb = doc.createElement("span");
+    toggleThumb.className = "biliscript-toggle-thumb";
+    toggleTrack.appendChild(toggleThumb);
+    toggleLabel.append(toggleInput, toggleTrack);
+    syncToggleSwitch(toggleInput);
+    toggleInput.addEventListener("change", () => {
+      void handleToggleServer(server.name, toggleInput.checked);
+    });
+
+    const inspectBtn = doc.createElement("button");
+    inspectBtn.type = "button";
+    inspectBtn.className = "biliscript-slash-skill-action-btn";
+    inspectBtn.dataset.mcpAction = "inspect";
+    inspectBtn.disabled = busy || !server.enabled;
+    inspectBtn.setAttribute("aria-label", `检测并查看 ${server.name} 工具`);
+    inspectBtn.setAttribute("title", "检测状态与工具");
+    inspectBtn.innerHTML = renderUiIcon("reset", { size: 15 });
+    inspectBtn.addEventListener("click", () => {
+      void handleInspectServer(server.name);
+    });
+
+    const isExpanded = expandedServers.has(server.name);
+    const expandBtn = doc.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = `biliscript-slash-skill-action-btn biliscript-agent-mcp-expand${isExpanded ? " is-expanded" : ""}`;
+    expandBtn.dataset.mcpAction = "expand";
+    expandBtn.disabled = busy || !server.enabled;
+    expandBtn.setAttribute("aria-label", `${isExpanded ? "收起" : "展开"} ${server.name} 工具清单`);
+    expandBtn.setAttribute("aria-expanded", String(isExpanded));
+    expandBtn.setAttribute("title", isExpanded ? "收起工具清单" : "展开工具清单");
+    expandBtn.innerHTML = renderUiIcon("chevronDown", { size: 15 });
+    expandBtn.addEventListener("click", () => {
+      void handleToggleExpand(server.name);
+    });
+
+    const editBtn = doc.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "biliscript-slash-skill-action-btn";
+    editBtn.dataset.mcpAction = "edit";
+    editBtn.disabled = busy;
+    editBtn.setAttribute("aria-label", `编辑 ${server.name}`);
+    editBtn.setAttribute("title", "编辑");
+    editBtn.innerHTML = renderUiIcon("pencil", { size: 15 });
+    editBtn.addEventListener("click", () => {
+      openServerEditor(server);
+    });
+
+    const deleteBtn = doc.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "biliscript-slash-skill-action-btn is-danger";
+    deleteBtn.dataset.mcpAction = "delete";
+    deleteBtn.disabled = busy;
+    deleteBtn.setAttribute("aria-label", `删除 ${server.name}`);
+    deleteBtn.setAttribute("title", "删除");
+    deleteBtn.innerHTML = renderUiIcon("trash", { size: 15 });
+    deleteBtn.addEventListener("click", () => {
+      void handleDeleteServer(server.name);
+    });
+
+    controls.append(toggleLabel, inspectBtn, expandBtn, editBtn, deleteBtn);
+    top.append(info, controls);
+    item.appendChild(top);
+
+    if (isExpanded) {
+      const toolsWrap = doc.createElement("div");
+      toolsWrap.className = "biliscript-agent-mcp-tools";
+      const discovered = toolsByServer.get(server.name);
+      if (!discovered || discovered.length === 0) {
+        const empty = doc.createElement("div");
+        empty.className = "biliscript-agent-mcp-tools-empty";
+        empty.textContent = server.enabled ? "尚未发现工具" : "服务已停用";
+        toolsWrap.appendChild(empty);
+      } else {
+        for (const tool of discovered) {
+          const toolRow = doc.createElement("div");
+          toolRow.className = "biliscript-agent-mcp-tool-row";
+
+          const toolHead = doc.createElement("div");
+          toolHead.className = "biliscript-agent-mcp-tool-head";
+
+          const toolName = doc.createElement("span");
+          toolName.className = "biliscript-agent-mcp-tool-name";
+          toolName.textContent = tool.toolName;
+
+          const badge = doc.createElement("span");
+          badge.className = "biliscript-agent-mcp-tool-badge";
+          const isReadOnly = tool.annotations?.readOnlyHint === true;
+          badge.dataset.readonly = isReadOnly ? "true" : "false";
+          badge.textContent = isReadOnly ? "只读" : "需审批";
+
+          toolHead.append(toolName, badge);
+          toolRow.appendChild(toolHead);
+
+          if (tool.description) {
+            const desc = doc.createElement("div");
+            desc.className = "biliscript-agent-mcp-tool-desc";
+            desc.textContent = tool.description;
+            toolRow.appendChild(desc);
+          }
+          toolsWrap.appendChild(toolRow);
+        }
+      }
+      item.appendChild(toolsWrap);
+    }
+
+    return item;
+  }
+
+  function buildServerEditor(
+    doc: Document,
+    state: Extract<EditorState, { kind: "server" }>
+  ): HTMLElement {
+    const box = doc.createElement("div");
+    box.className = "biliscript-slash-skill-editor biliscript-agent-mcp-editor";
+    box.dataset.mcpEditor = state.mode;
+
+    const topGrid = doc.createElement("div");
+    topGrid.className = "biliscript-slash-skill-editor-grid";
+
+    const nameField = doc.createElement("label");
+    nameField.className = "biliscript-slash-skill-field";
+    const nameLabel = doc.createElement("span");
+    nameLabel.className = "biliscript-slash-skill-field-label";
+    nameLabel.textContent = "服务名称";
+    const nameInput = doc.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "biliscript-set-input biliscript-agent-mcp-name-input";
+    nameInput.placeholder = "例如：obsidian";
+    nameInput.autocomplete = "off";
+    nameInput.spellcheck = false;
+    nameInput.value = state.name;
+    nameInput.disabled = busy;
+    nameInput.addEventListener("input", () => {
+      state.name = nameInput.value;
+    });
+    nameField.append(nameLabel, nameInput);
+
+    const transportField = doc.createElement("label");
+    transportField.className = "biliscript-slash-skill-field";
+    const transportLabel = doc.createElement("span");
+    transportLabel.className = "biliscript-slash-skill-field-label";
+    transportLabel.textContent = "传输协议";
+    const transportSelect = doc.createElement("select");
+    transportSelect.className = "biliscript-set-select biliscript-agent-mcp-transport-select";
+    transportSelect.disabled = busy;
+    for (const [value, label] of [
+      ["stdio", "stdio 本地进程"],
+      ["http", "Streamable HTTP"],
+      ["sse", "Legacy SSE"]
+    ] as const) {
+      const opt = doc.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      opt.selected = state.transport === value;
+      transportSelect.appendChild(opt);
+    }
+    transportSelect.addEventListener("change", () => {
+      const next = transportSelect.value;
+      if (next === "stdio" || next === "http" || next === "sse") {
+        state.transport = next;
+        render();
+      }
+    });
+    transportField.append(transportLabel, transportSelect);
+    topGrid.append(nameField, transportField);
+    box.appendChild(topGrid);
+
+    if (state.transport === "stdio") {
+      const cmdField = doc.createElement("label");
+      cmdField.className = "biliscript-slash-skill-field";
+      const cmdLabel = doc.createElement("span");
+      cmdLabel.className = "biliscript-slash-skill-field-label";
+      cmdLabel.textContent = "启动命令";
+      const cmdInput = doc.createElement("input");
+      cmdInput.type = "text";
+      cmdInput.className = "biliscript-set-input biliscript-agent-mcp-cmd-input";
+      cmdInput.placeholder = "例如：npx";
+      cmdInput.autocomplete = "off";
+      cmdInput.spellcheck = false;
+      cmdInput.value = state.command;
+      cmdInput.disabled = busy;
+      cmdInput.addEventListener("input", () => {
+        state.command = cmdInput.value;
+      });
+      cmdField.append(cmdLabel, cmdInput);
+      box.appendChild(cmdField);
+
+      const argsField = doc.createElement("label");
+      argsField.className = "biliscript-slash-skill-field";
+      const argsLabel = doc.createElement("span");
+      argsLabel.className = "biliscript-slash-skill-field-label";
+      argsLabel.textContent = "参数（每行一项）";
+      const argsInput = doc.createElement("textarea");
+      argsInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input";
+      argsInput.rows = 3;
+      argsInput.placeholder = "-y\n@modelcontextprotocol/server-filesystem\n/path/to/vault";
+      argsInput.spellcheck = false;
+      argsInput.value = state.argsText;
+      argsInput.disabled = busy;
+      argsInput.addEventListener("input", () => {
+        state.argsText = argsInput.value;
+      });
+      argsField.append(argsLabel, argsInput);
+      box.appendChild(argsField);
+
+      const cwdField = doc.createElement("label");
+      cwdField.className = "biliscript-slash-skill-field";
+      const cwdLabel = doc.createElement("span");
+      cwdLabel.className = "biliscript-slash-skill-field-label";
+      cwdLabel.textContent = "工作目录（可选）";
+      const cwdInput = doc.createElement("input");
+      cwdInput.type = "text";
+      cwdInput.className = "biliscript-set-input";
+      cwdInput.autocomplete = "off";
+      cwdInput.spellcheck = false;
+      cwdInput.value = state.cwd;
+      cwdInput.disabled = busy;
+      cwdInput.addEventListener("input", () => {
+        state.cwd = cwdInput.value;
+      });
+      cwdField.append(cwdLabel, cwdInput);
+      box.appendChild(cwdField);
+
+      const envField = doc.createElement("label");
+      envField.className = "biliscript-slash-skill-field";
+      const envLabel = doc.createElement("span");
+      envLabel.className = "biliscript-slash-skill-field-label";
+      envLabel.textContent = "环境变量（KEY=VALUE，已存密钥保持掩码不改写）";
+      const envInput = doc.createElement("textarea");
+      envInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input biliscript-agent-mcp-env-input";
+      envInput.rows = 3;
+      envInput.placeholder = "NOTION_TOKEN=secret_xxx";
+      envInput.spellcheck = false;
+      envInput.value = state.envText;
+      envInput.disabled = busy;
+      envInput.addEventListener("input", () => {
+        state.envText = envInput.value;
+      });
+      envField.append(envLabel, envInput);
+      box.appendChild(envField);
+    } else {
+      const urlField = doc.createElement("label");
+      urlField.className = "biliscript-slash-skill-field";
+      const urlLabel = doc.createElement("span");
+      urlLabel.className = "biliscript-slash-skill-field-label";
+      urlLabel.textContent = "服务地址";
+      const urlInput = doc.createElement("input");
+      urlInput.type = "text";
+      urlInput.inputMode = "url";
+      urlInput.className = "biliscript-set-input biliscript-agent-mcp-url-input";
+      urlInput.placeholder = "http://127.0.0.1:3000/mcp";
+      urlInput.autocomplete = "off";
+      urlInput.spellcheck = false;
+      urlInput.value = state.url;
+      urlInput.disabled = busy;
+      urlInput.addEventListener("input", () => {
+        state.url = urlInput.value;
+      });
+      urlField.append(urlLabel, urlInput);
+      box.appendChild(urlField);
+
+      const headersField = doc.createElement("label");
+      headersField.className = "biliscript-slash-skill-field";
+      const headersLabel = doc.createElement("span");
+      headersLabel.className = "biliscript-slash-skill-field-label";
+      headersLabel.textContent = "请求头（Header: Value，敏感头保持掩码不改写）";
+      const headersInput = doc.createElement("textarea");
+      headersInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input biliscript-agent-mcp-headers-input";
+      headersInput.rows = 3;
+      headersInput.placeholder = "Authorization: Bearer xxx";
+      headersInput.spellcheck = false;
+      headersInput.value = state.headersText;
+      headersInput.disabled = busy;
+      headersInput.addEventListener("input", () => {
+        state.headersText = headersInput.value;
+      });
+      headersField.append(headersLabel, headersInput);
+      box.appendChild(headersField);
+    }
+
+    const actions = doc.createElement("div");
+    actions.className = "biliscript-slash-skill-editor-actions";
+
+    const cancelBtn = doc.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "biliscript-reading-mini-btn";
+    cancelBtn.textContent = "取消";
+    cancelBtn.disabled = busy;
+    cancelBtn.addEventListener("click", () => {
+      editor = null;
+      render();
+    });
+
+    const saveBtn = doc.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "biliscript-reading-mini-btn is-primary";
+    saveBtn.dataset.mcpAction = "save-server";
+    saveBtn.textContent = "保存";
+    saveBtn.disabled = busy;
+    saveBtn.addEventListener("click", () => {
+      void handleSaveServer(state);
+    });
+
+    actions.append(cancelBtn, saveBtn);
+    box.appendChild(actions);
+
+    box.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) {
+          editor = null;
+          render();
+        }
+      }
+    });
+
+    return box;
+  }
+
+  function buildJsonEditor(
+    doc: Document,
+    state: Extract<EditorState, { kind: "json" }>
+  ): HTMLElement {
+    const box = doc.createElement("div");
+    box.className = "biliscript-slash-skill-editor biliscript-agent-mcp-editor";
+    box.dataset.mcpEditor = "json";
+
+    const jsonField = doc.createElement("label");
+    jsonField.className = "biliscript-slash-skill-field";
+    const jsonLabel = doc.createElement("span");
+    jsonLabel.className = "biliscript-slash-skill-field-label";
+    jsonLabel.textContent = "标准 mcpServers JSON（落盘至宿主机本地，不同步云端）";
+    const jsonInput = doc.createElement("textarea");
+    jsonInput.className = "biliscript-set-textarea biliscript-agent-mcp-mono-input biliscript-agent-mcp-json-input";
+    jsonInput.rows = 8;
+    jsonInput.spellcheck = false;
+    jsonInput.value = state.rawJson;
+    jsonInput.disabled = busy;
+    jsonInput.addEventListener("input", () => {
+      state.rawJson = jsonInput.value;
+    });
+    jsonField.append(jsonLabel, jsonInput);
+    box.appendChild(jsonField);
+
+    const footer = doc.createElement("div");
+    footer.className = "biliscript-agent-mcp-json-footer";
+
+    const modeSelect = doc.createElement("select");
+    modeSelect.className = "biliscript-set-select biliscript-agent-mcp-json-mode";
+    modeSelect.setAttribute("aria-label", "JSON 导入模式");
+    modeSelect.disabled = busy;
+    for (const [value, label] of [
+      ["merge", "合并导入"],
+      ["replace", "覆盖保存"]
+    ] as const) {
+      const opt = doc.createElement("option");
+      opt.value = value;
+      opt.textContent = label;
+      opt.selected = state.mode === value;
+      modeSelect.appendChild(opt);
+    }
+    modeSelect.addEventListener("change", () => {
+      state.mode = modeSelect.value === "replace" ? "replace" : "merge";
+    });
+
+    const actions = doc.createElement("div");
+    actions.className = "biliscript-slash-skill-editor-actions";
+
+    const cancelBtn = doc.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "biliscript-reading-mini-btn";
+    cancelBtn.textContent = "取消";
+    cancelBtn.disabled = busy;
+    cancelBtn.addEventListener("click", () => {
+      editor = null;
+      render();
+    });
+
+    const saveBtn = doc.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "biliscript-reading-mini-btn is-primary";
+    saveBtn.dataset.mcpAction = "save-json";
+    saveBtn.textContent = "保存配置";
+    saveBtn.disabled = busy;
+    saveBtn.addEventListener("click", () => {
+      void handleSaveJson(state);
+    });
+
+    actions.append(cancelBtn, saveBtn);
+    footer.append(modeSelect, actions);
+    box.appendChild(footer);
+
+    box.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) {
+          editor = null;
+          render();
+        }
+      }
+    });
+
+    return box;
+  }
+
+  function openServerEditor(existing?: RedactedMcpServerConfig): void {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    if (!existing) {
+      editor = {
+        kind: "server",
+        mode: "create",
+        name: "",
+        transport: "stdio",
+        command: "",
+        argsText: "",
+        cwd: "",
+        envText: "",
+        url: "",
+        headersText: "",
+        enabled: true
+      };
+    } else if (existing.transport === "stdio") {
+      editor = {
+        kind: "server",
+        mode: "edit",
+        previousName: existing.name,
+        name: existing.name,
+        transport: "stdio",
+        command: existing.command,
+        argsText: existing.args.join("\n"),
+        cwd: existing.cwd || "",
+        envText: formatKeyValueLines(existing.env, "="),
+        url: "",
+        headersText: "",
+        enabled: existing.enabled
+      };
+    } else {
+      editor = {
+        kind: "server",
+        mode: "edit",
+        previousName: existing.name,
+        name: existing.name,
+        transport: existing.transport,
+        command: "",
+        argsText: "",
+        cwd: "",
+        envText: "",
+        url: existing.url,
+        headersText: formatKeyValueLines(existing.headers, ": "),
+        enabled: existing.enabled
+      };
+    }
+    render();
+    elements.agentMcpEditorHost
+      .querySelector<HTMLInputElement>(".biliscript-agent-mcp-name-input")
+      ?.focus({ preventScroll: true });
+  }
+
+  function openJsonEditor(): void {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    editor = {
+      kind: "json",
+      rawJson: formatRedactedMcpServersJson(snapshot),
+      mode: "replace"
+    };
+    render();
+    elements.agentMcpEditorHost
+      .querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-json-input")
+      ?.focus({ preventScroll: true });
+  }
+
+  async function refresh({ probeHealth = false }: { probeHealth?: boolean } = {}): Promise<void> {
+    if (disposed || !bridgeConnected) {
+      render();
+      return;
+    }
+    const gen = ++refreshGeneration;
+    setBusy(true);
+    try {
+      const nextSnapshot = await hostClient.getMcpConfig();
+      if (disposed || gen !== refreshGeneration) {
+        return;
+      }
+      snapshot = nextSnapshot;
+      if (probeHealth && nextSnapshot.servers.length > 0) {
+        const health = await hostClient.checkMcpHealth();
+        if (disposed || gen !== refreshGeneration) {
+          return;
+        }
+        healthByServer.clear();
+        for (const entry of health.servers) {
+          healthByServer.set(entry.name, entry);
+        }
+      }
+    } catch (error) {
+      if (!disposed && gen === refreshGeneration) {
+        options.onStatus(readErrorMessage(error, "读取外部 MCP 配置失败"), true);
+      }
+    } finally {
+      if (!disposed && gen === refreshGeneration) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleToggleServer(name: string, enabled: boolean): Promise<void> {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const nextSnapshot = await hostClient.toggleMcpServer(name, enabled);
+      if (disposed) return;
+      healthByServer.delete(name);
+      if (!enabled) {
+        toolsByServer.delete(name);
+        expandedServers.delete(name);
+      }
+      await notifyConfigMutated(nextSnapshot);
+      options.onStatus(enabled ? `已启用 MCP 服务 ${name}` : `已停用 MCP 服务 ${name}`);
+    } catch (error) {
+      if (!disposed) {
+        options.onStatus(readErrorMessage(error, "切换 MCP 服务状态失败"), true);
+      }
+    } finally {
+      if (!disposed) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleInspectServer(name: string): Promise<void> {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const [health, listed] = await Promise.all([
+        hostClient.checkMcpHealth({ name }),
+        hostClient.listMcpTools({ serverNames: [name] })
+      ]);
+      if (disposed) return;
+      for (const entry of health.servers) {
+        healthByServer.set(entry.name, entry);
+      }
+      toolsByServer.set(
+        name,
+        (listed.tools ?? []).filter((tool) => tool.serverName === name)
+      );
+      expandedServers.add(name);
+      const entry = health.servers.find((item) => item.name === name);
+      if (entry?.healthy) {
+        options.onStatus(`${name} 已连接，发现 ${entry.toolCount} 个工具`);
+      } else {
+        options.onStatus(entry?.error || `${name} 连接失败`, true);
+      }
+    } catch (error) {
+      if (!disposed) {
+        options.onStatus(readErrorMessage(error, `检测 ${name} 失败`), true);
+      }
+    } finally {
+      if (!disposed) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleToggleExpand(name: string): Promise<void> {
+    if (expandedServers.has(name)) {
+      expandedServers.delete(name);
+      render();
+      return;
+    }
+    expandedServers.add(name);
+    if (!toolsByServer.has(name)) {
+      await handleInspectServer(name);
+      return;
+    }
+    render();
+  }
+
+  async function handleDeleteServer(name: string): Promise<void> {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const nextSnapshot = await hostClient.deleteMcpServer(name);
+      if (disposed) return;
+      healthByServer.delete(name);
+      toolsByServer.delete(name);
+      expandedServers.delete(name);
+      if (editor?.kind === "server" && editor.previousName === name) {
+        editor = null;
+      }
+      await notifyConfigMutated(nextSnapshot);
+      options.onStatus(`已删除 MCP 服务 ${name}`);
+    } catch (error) {
+      if (!disposed) {
+        options.onStatus(readErrorMessage(error, `删除 ${name} 失败`), true);
+      }
+    } finally {
+      if (!disposed) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleSaveServer(state: Extract<EditorState, { kind: "server" }>): Promise<void> {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    const name = state.name.trim();
+    if (!name) {
+      options.onStatus("服务名称不能为空", true);
+      return;
+    }
+    let config: McpServerConfigInput;
+    try {
+      if (state.transport === "stdio") {
+        const command = state.command.trim();
+        if (!command) {
+          options.onStatus("stdio 服务必须填写启动命令", true);
+          return;
+        }
+        const args = parseArgsLines(state.argsText);
+        const cwd = state.cwd.trim();
+        const env = parseKeyValueLines(state.envText, "=", "环境变量");
+        config = {
+          transport: "stdio",
+          command,
+          ...(args.length > 0 ? { args } : {}),
+          ...(cwd ? { cwd } : {}),
+          ...(env ? { env } : {}),
+          enabled: state.enabled
+        };
+      } else {
+        const url = state.url.trim();
+        if (!url) {
+          options.onStatus("HTTP / SSE 服务必须填写服务地址", true);
+          return;
+        }
+        const headers = parseKeyValueLines(state.headersText, ":", "请求头");
+        config = {
+          transport: state.transport,
+          url,
+          ...(headers ? { headers } : {}),
+          enabled: state.enabled
+        };
+      }
+    } catch (error) {
+      options.onStatus(readErrorMessage(error, "配置格式无效"), true);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const nextSnapshot = await hostClient.upsertMcpServer({
+        name,
+        config,
+        ...(state.previousName && state.previousName !== name ? { previousName: state.previousName } : {})
+      });
+      if (disposed) return;
+      if (state.previousName) {
+        healthByServer.delete(state.previousName);
+        toolsByServer.delete(state.previousName);
+      }
+      healthByServer.delete(name);
+      toolsByServer.delete(name);
+      editor = null;
+      await notifyConfigMutated(nextSnapshot);
+      options.onStatus(`已保存 MCP 服务 ${name}`);
+    } catch (error) {
+      if (!disposed) {
+        options.onStatus(readErrorMessage(error, "保存 MCP 服务失败"), true);
+      }
+    } finally {
+      if (!disposed) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleSaveJson(state: Extract<EditorState, { kind: "json" }>): Promise<void> {
+    if (busy || !bridgeConnected) {
+      return;
+    }
+    const rawJson = state.rawJson.trim();
+    if (!rawJson) {
+      options.onStatus("配置 JSON 不能为空", true);
+      return;
+    }
+    setBusy(true);
+    try {
+      const nextSnapshot = await hostClient.importMcpConfig({
+        rawJson,
+        mode: state.mode
+      });
+      if (disposed) return;
+      healthByServer.clear();
+      toolsByServer.clear();
+      editor = null;
+      await notifyConfigMutated(nextSnapshot);
+      options.onStatus(
+        state.mode === "replace"
+          ? `已保存 ${nextSnapshot.servers.length} 个外部 MCP 服务`
+          : `已合并导入，当前共 ${nextSnapshot.servers.length} 个外部 MCP 服务`
+      );
+    } catch (error) {
+      if (!disposed) {
+        options.onStatus(readErrorMessage(error, "导入 mcpServers JSON 失败"), true);
+      }
+    } finally {
+      if (!disposed) {
+        setBusy(false);
+      }
+    }
+  }
+
+  const onRefreshClick = () => {
+    void refresh({ probeHealth: true });
+  };
+  const onImportJsonClick = () => {
+    openJsonEditor();
+  };
+  const onAddClick = () => {
+    openServerEditor();
+  };
+
+  elements.agentMcpRefreshBtn.addEventListener("click", onRefreshClick);
+  elements.agentMcpImportJsonBtn.addEventListener("click", onImportJsonClick);
+  elements.agentMcpAddBtn.addEventListener("click", onAddClick);
+  render();
+
+  return {
+    setBridgeConnected(connected: boolean): void {
+      if (disposed) return;
+      const changed = bridgeConnected !== connected;
+      bridgeConnected = connected;
+      if (!connected) {
+        editor = null;
+        render();
+        return;
+      }
+      if (changed || !snapshot) {
+        void refresh();
+      } else {
+        render();
+      }
+    },
+    refresh,
+    getSnapshot: () => snapshot,
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      refreshGeneration += 1;
+      elements.agentMcpRefreshBtn.removeEventListener("click", onRefreshClick);
+      elements.agentMcpImportJsonBtn.removeEventListener("click", onImportJsonClick);
+      elements.agentMcpAddBtn.removeEventListener("click", onAddClick);
+    }
+  };
+}

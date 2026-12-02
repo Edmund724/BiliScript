@@ -1,0 +1,354 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
+import { MCP_SECRET_MASK, type McpConfigSnapshot } from "../../extension/agent-bridge/host-protocol.js";
+import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../extension/chat/mcp-prefs.js";
+import { createChatMcpMenu } from "../../extension/reader/chat-mcp-menu.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
+import { bindAgentMcpSettings, type AgentMcpSettingsElements } from "../../extension/ui/agent-mcp-settings.js";
+
+function createMemoryStorage(): {
+  storage: StorageArea;
+  data: Record<string, unknown>;
+  setSpy: ReturnType<typeof vi.fn>;
+} {
+  const data: Record<string, unknown> = {};
+  const setSpy = vi.fn(async (items: Record<string, unknown>) => {
+    Object.assign(data, items);
+  });
+  const storage: StorageArea = {
+    get: vi.fn(async (keys: string[]) => {
+      const out: Record<string, unknown> = {};
+      keys.forEach((key) => {
+        if (key in data) {
+          out[key] = data[key];
+        }
+      });
+      return out;
+    }),
+    set: setSpy,
+    remove: vi.fn(async (keys: string | string[]) => {
+      const list = Array.isArray(keys) ? keys : [keys];
+      list.forEach((key) => delete data[key]);
+    })
+  };
+  return { storage, data, setSpy };
+}
+
+function makeSnapshot(overrides: Partial<McpConfigSnapshot> = {}): McpConfigSnapshot {
+  return {
+    path: "/home/user/.biliscript/mcp-servers.json",
+    exists: true,
+    secretMask: MCP_SECRET_MASK,
+    servers: [
+      {
+        name: "obsidian",
+        transport: "stdio",
+        enabled: true,
+        command: "npx",
+        args: ["-y", "obsidian-mcp"],
+        env: { OBSIDIAN_API_KEY: MCP_SECRET_MASK },
+        maskedEnvKeys: ["OBSIDIAN_API_KEY"],
+        maskedHeaderKeys: []
+      }
+    ],
+    mcpServers: {
+      obsidian: {
+        command: "npx",
+        args: ["-y", "obsidian-mcp"],
+        env: { OBSIDIAN_API_KEY: MCP_SECRET_MASK },
+        enabled: true
+      }
+    },
+    statuses: [
+      {
+        name: "obsidian",
+        transport: "stdio",
+        enabled: true,
+        status: "connected" as const,
+        toolCount: 4
+      }
+    ],
+    ...overrides
+  };
+}
+
+function mountSettingsDom(): AgentMcpSettingsElements {
+  document.body.innerHTML = `
+    <section id="agentMcpSection">
+      <button id="agentMcpRefreshBtn" type="button">刷新</button>
+      <button id="agentMcpImportJsonBtn" type="button">JSON 导入</button>
+      <button id="agentMcpAddBtn" type="button">添加服务</button>
+      <div id="agentMcpOfflineHint"></div>
+      <div id="agentMcpEmpty" hidden></div>
+      <div id="agentMcpList"></div>
+      <div id="agentMcpEditorHost" hidden></div>
+    </section>
+  `;
+  return {
+    agentMcpSection: document.getElementById("agentMcpSection")!,
+    agentMcpRefreshBtn: document.getElementById("agentMcpRefreshBtn") as HTMLButtonElement,
+    agentMcpImportJsonBtn: document.getElementById("agentMcpImportJsonBtn") as HTMLButtonElement,
+    agentMcpAddBtn: document.getElementById("agentMcpAddBtn") as HTMLButtonElement,
+    agentMcpOfflineHint: document.getElementById("agentMcpOfflineHint")!,
+    agentMcpEmpty: document.getElementById("agentMcpEmpty")!,
+    agentMcpList: document.getElementById("agentMcpList")!,
+    agentMcpEditorHost: document.getElementById("agentMcpEditorHost")!
+  };
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 8; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
+  const syncSetSpy = vi.fn(async () => {});
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    syncSetSpy.mockClear();
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      storage: {
+        sync: { set: syncSetSpy, get: vi.fn(async () => ({})) },
+        local: { set: vi.fn(async () => {}), get: vi.fn(async () => ({})) }
+      }
+    };
+  });
+
+  it("设置页展示脱敏配置、支持启停/工具展开/JSON 导入，且严禁向 chrome.storage.sync 写凭据", async () => {
+    const els = mountSettingsDom();
+    const { storage, data } = createMemoryStorage();
+    const initial = makeSnapshot();
+    const toggled = makeSnapshot({
+      servers: [{ ...initial.servers[0]!, enabled: false }],
+      statuses: [{ ...initial.statuses[0]!, enabled: false, status: "disabled", toolCount: 0 }]
+    });
+    const imported = makeSnapshot({
+      servers: [
+        initial.servers[0]!,
+        {
+          name: "notion",
+          transport: "http",
+          enabled: true,
+          url: "http://127.0.0.1:4100/mcp",
+          headers: { Authorization: MCP_SECRET_MASK },
+          maskedEnvKeys: [],
+          maskedHeaderKeys: ["Authorization"]
+        }
+      ],
+      statuses: [
+        initial.statuses[0]!,
+        { name: "notion", transport: "http", enabled: true, status: "idle", toolCount: 0 }
+      ]
+    });
+
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => initial),
+      importMcpConfig: vi.fn(async () => imported),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(async () => ({ ...toggled, server: toggled.servers[0]! })),
+      checkMcpHealth: vi.fn(async () => ({
+        servers: [
+          {
+            name: "obsidian",
+            transport: "stdio",
+            enabled: true,
+            healthy: true,
+            status: "connected" as const,
+            toolCount: 2
+          }
+        ]
+      })),
+      listMcpTools: vi.fn(async () => ({
+        tools: [
+          {
+            serverName: "obsidian",
+            toolName: "read_note",
+            qualifiedName: "mcp__obsidian__read_note",
+            description: "读取笔记",
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: true }
+          },
+          {
+            serverName: "obsidian",
+            toolName: "write_note",
+            qualifiedName: "mcp__obsidian__write_note",
+            description: "写入笔记",
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: false }
+          }
+        ],
+        servers: [{ name: "obsidian", transport: "stdio", status: "connected" as const, toolCount: 2 }]
+      })),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const statuses: string[] = [];
+    const controller = bindAgentMcpSettings(els, {
+      hostClient,
+      localStorage: storage,
+      onStatus: (text) => statuses.push(text)
+    });
+
+    expect(els.agentMcpOfflineHint.hidden).toBe(false);
+    expect(els.agentMcpImportJsonBtn.disabled).toBe(true);
+
+    controller.setBridgeConnected(true);
+    await flushMicrotasks();
+
+    expect(els.agentMcpOfflineHint.hidden).toBe(true);
+    expect(els.agentMcpList.textContent).toContain("obsidian");
+    expect(els.agentMcpList.textContent).toContain("已连接 · 4 个工具");
+
+    const expandBtn = els.agentMcpList.querySelector<HTMLButtonElement>('[data-mcp-action="expand"]')!;
+    expandBtn.click();
+    await flushMicrotasks();
+
+    expect(els.agentMcpList.textContent).toContain("read_note");
+    expect(els.agentMcpList.textContent).toContain("只读");
+    expect(els.agentMcpList.textContent).toContain("write_note");
+    expect(els.agentMcpList.textContent).toContain("需审批");
+
+    els.agentMcpImportJsonBtn.click();
+    const jsonTextarea = els.agentMcpEditorHost.querySelector<HTMLTextAreaElement>(".biliscript-agent-mcp-json-input")!;
+    expect(jsonTextarea.value).toContain(MCP_SECRET_MASK);
+    jsonTextarea.value = JSON.stringify({
+      mcpServers: {
+        notion: { type: "http", url: "http://127.0.0.1:4100/mcp", headers: { Authorization: "Bearer secret_live_123456" } }
+      }
+    });
+    jsonTextarea.dispatchEvent(new Event("input"));
+    els.agentMcpEditorHost.querySelector<HTMLButtonElement>('[data-mcp-action="save-json"]')!.click();
+    await flushMicrotasks();
+
+    expect(hostClient.importMcpConfig).toHaveBeenCalledTimes(1);
+    expect(els.agentMcpList.textContent).toContain("notion");
+
+    const toggleInput = els.agentMcpList.querySelector<HTMLInputElement>('[data-mcp-action="toggle"]')!;
+    toggleInput.checked = false;
+    toggleInput.dispatchEvent(new Event("change"));
+    await flushMicrotasks();
+
+    expect(hostClient.toggleMcpServer).toHaveBeenCalledWith("obsidian", false);
+    expect(syncSetSpy).not.toHaveBeenCalled();
+    expect(JSON.stringify(data[CHAT_MCP_PREFS_STORAGE_KEY])).not.toContain("secret_live_123456");
+    expect((data[CHAT_MCP_PREFS_STORAGE_KEY] as { configRevision: number }).configRevision).toBe(2);
+    expect(statuses.length).toBeGreaterThan(0);
+
+    controller.dispose();
+  });
+
+  it("对话输入栏 MCP 弹层展示离线引导、服务勾选、工具数与超 12 工具网关提示", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { storage, data } = createMemoryStorage();
+    const onOpenSettings = vi.fn();
+    let connected = false;
+
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () =>
+        makeSnapshot({
+          servers: [
+            {
+              name: "obsidian",
+              transport: "stdio",
+              enabled: true,
+              command: "npx",
+              args: [],
+              maskedEnvKeys: [],
+              maskedHeaderKeys: []
+            },
+            {
+              name: "github",
+              transport: "http",
+              enabled: true,
+              url: "http://127.0.0.1:4200/mcp",
+              maskedEnvKeys: [],
+              maskedHeaderKeys: []
+            }
+          ],
+          statuses: [
+            { name: "obsidian", transport: "stdio", enabled: true, status: "connected" as const, toolCount: 5 },
+            { name: "github", transport: "http", enabled: true, status: "connected" as const, toolCount: 10 }
+          ]
+        })
+      ),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(async () => ({
+        tools: [],
+        servers: [
+          { name: "obsidian", transport: "stdio", status: "connected" as const, toolCount: 5 },
+          { name: "github", transport: "http", status: "connected" as const, toolCount: 10 }
+        ]
+      })),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const menu = createChatMcpMenu({
+      container,
+      storage,
+      hostClient,
+      checkBridgeStatus: async () => connected,
+      onOpenSettings
+    });
+
+    await menu.reloadPrefs();
+    await menu.refresh({ discoverTools: true });
+    expect(container.textContent).toContain("本地 Agent 离线");
+    expect(menu.getSelection()).toBeNull();
+
+    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="open-settings"]')!.click();
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    connected = true;
+    await menu.refresh({ discoverTools: true });
+    expect(container.textContent).toContain("obsidian");
+    expect(container.textContent).toContain("github");
+
+    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="toggle-master"]')!.click();
+    await flushMicrotasks();
+
+    expect(menu.getSelection()).toEqual({
+      enabled: true,
+      serverNames: ["github", "obsidian"],
+      revision: 0
+    });
+    expect(container.querySelector(".chat-mcp-summary-badge")?.textContent).toContain("15 工具");
+    expect(container.querySelector(".chat-mcp-summary-badge")?.textContent).toContain("网关");
+
+    const githubCheckbox = container.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="github"] .chat-mcp-server-checkbox'
+    )!;
+    githubCheckbox.checked = false;
+    githubCheckbox.dispatchEvent(new Event("change"));
+    await flushMicrotasks();
+
+    expect(menu.getSelection()).toEqual({
+      enabled: true,
+      serverNames: ["obsidian"],
+      revision: 0
+    });
+    expect(container.querySelector(".chat-mcp-summary-badge")?.textContent).toContain("5 工具");
+    expect(container.querySelector(".chat-mcp-summary-badge")?.textContent).not.toContain("网关");
+    expect(syncSetSpy).not.toHaveBeenCalled();
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
+      enabled: true,
+      selectedServers: ["obsidian"],
+      configRevision: 0
+    });
+
+    menu.dispose();
+  });
+});

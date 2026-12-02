@@ -31,6 +31,10 @@ import {
   type AgentBridgeSettingsState
 } from "./agent-bridge-settings.js";
 import {
+  bindAgentMcpSettings,
+  type AgentMcpSettingsController
+} from "./agent-mcp-settings.js";
+import {
   bindLiveRoomPermissionSettings,
   type LiveRoomPermissionSettingsController
 } from "./live-room-permission-settings.js";
@@ -107,6 +111,7 @@ interface MountedSettingsHost {
   readonly elements: SettingsElements;
   capabilities: SettingsCapabilities;
   agentBridge: AgentBridgeSettingsController | null;
+  agentMcp: AgentMcpSettingsController | null;
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
   dataRetention: DataRetentionSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
@@ -143,6 +148,10 @@ const navigator = createSettingsNavigator({
     }
     if (view === "live") {
       void mounted?.liveRoomPermission?.refresh();
+    }
+    if (view === "agent") {
+      void mounted?.agentBridge?.refresh();
+      void mounted?.agentMcp?.refresh();
     }
   },
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
@@ -336,6 +345,8 @@ function teardownMountedHost(): void {
   prev.unwatchStorageSync = null;
   prev.agentBridge?.dispose();
   prev.agentBridge = null;
+  prev.agentMcp?.dispose();
+  prev.agentMcp = null;
   prev.liveRoomPermission?.dispose();
   prev.liveRoomPermission = null;
   prev.dataRetention?.dispose();
@@ -360,6 +371,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     elements,
     capabilities,
     agentBridge: null,
+    agentMcp: null,
     liveRoomPermission: null,
     dataRetention: null,
     shortcuts: null,
@@ -400,6 +412,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   });
 
   if (capabilities.agentAvailable) {
+    ctx.agentMcp = bindAgentMcpSettings(elements, {
+      onStatus: (text, isError) => setStatus(elements, text, isError)
+    });
     ctx.agentBridge = bindAgentBridgeSettings(
       elements,
       (text, isError) => setStatus(elements, text, isError),
@@ -411,6 +426,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
         onStateChange: (bridgeState) => {
           if (mounted !== ctx) return;
           ctx.lastAgentBridgeState = bridgeState;
+          ctx.agentMcp?.setBridgeConnected(bridgeState.connected);
           syncSummaries(ctx);
         }
       }
@@ -538,6 +554,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       elements: collectElements(host),
       capabilities,
       agentBridge: null,
+      agentMcp: null,
       liveRoomPermission: null,
       dataRetention: null,
       shortcuts: null,
@@ -582,6 +599,13 @@ export function openNoteExportSettings(): Promise<void> {
 
 export function openShortcutsSettings(): Promise<void> {
   return navigator.openSettingsTarget("shortcuts");
+}
+
+export function openAgentSettings(): Promise<void> {
+  if (!resolveSettingsCapabilities().agentAvailable) {
+    return Promise.resolve();
+  }
+  return navigator.openSettingsTarget("agent");
 }
 
 export { resumeAsrSubtitleFetchAfterSetup, type AiSetupSession, type AiSetupTarget };

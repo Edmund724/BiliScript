@@ -28,6 +28,7 @@ import {
   getSessionApprovedTools,
   syncSessionToolApprovalConversation
 } from "./tool-approval-state.js";
+import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { SlashSkillMeta } from "./conversation-types.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import {
@@ -182,6 +183,7 @@ export interface CreateChatRuntimeDeps {
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
 }
 
@@ -1406,6 +1408,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : undefined;
 
       const sessionApprovedTools = getSessionApprovedTools(activeConversationId);
+      const mcpSelection = deps.getMcpSelection?.() ?? null;
 
       port.postMessage({
         action: "chat",
@@ -1423,6 +1426,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
+        ...(mcpSelection?.enabled ? { mcpSelection } : {}),
         context,
         contextKey,
         prompt: activeOutgoingPrompt || text,

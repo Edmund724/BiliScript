@@ -32,6 +32,7 @@ import {
 } from "./chat-runtime.js";
 import type { SaveNoteActionResult } from "./render/message-actions.js";
 import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ChatMcpSelection } from "./mcp-prefs.js";
 import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import {
@@ -146,6 +147,7 @@ export interface CreateChatTabDomainDeps {
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
+  getMcpSelection?: () => ChatMcpSelection | null;
 }
 
 export interface ChatTabDomain {
@@ -452,6 +454,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.consumeAttachedSlashSkill !== undefined
       ? { consumeAttachedSlashSkill: deps.consumeAttachedSlashSkill }
       : {}),
+    ...(deps.getMcpSelection !== undefined ? { getMcpSelection: deps.getMcpSelection } : {}),
     onEditRollbackReplay: () => replay.render(),
     smoothStream: true
   });

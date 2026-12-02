@@ -92,6 +92,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                     </svg>
                     <span class="chat-tools-item-label">联网搜索</span>
                   </button>
+                  <div id="${ids.readingChatMcpSection}" class="chat-mcp-section"></div>
                 </div>
               </div>
               <button id="${ids.readingChatAttachBtn}" type="button" class="chat-attach-btn" title="添加文本或图片文件" aria-label="添加文件">
