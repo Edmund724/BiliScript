@@ -441,7 +441,8 @@ const fileIntake = createChatInputFileIntake({
   attachBtn: els.attachBtn,
   fileInput: els.fileInput,
   inputImages,
-  inputTextFiles
+  inputTextFiles,
+  onAttachClick: () => popovers.hideToolsMenu({ restoreFocus: false })
 });
 
 function isLiveCompanionAllowed(): boolean {

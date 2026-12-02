@@ -2431,8 +2431,7 @@
     align-items: center;
   }
 
-  .chat-tools-btn,
-  .chat-attach-btn {
+  .chat-tools-btn {
     position: relative;
     flex: 0 0 auto;
     display: inline-flex;
@@ -2449,8 +2448,7 @@
     transition: background 0.15s ease-out, color 0.15s ease-out, transform 100ms ease-out;
   }
 
-  .chat-tools-btn svg,
-  .chat-attach-btn svg {
+  .chat-tools-btn svg {
     width: 15px;
     height: 15px;
   }
@@ -2592,7 +2590,6 @@
   .chat-msg-action-btn:hover:not(:disabled),
   .chat-tools-btn:hover,
   .chat-tools-btn.is-open,
-  .chat-attach-btn:hover,
   .chat-note-pill-main:hover,
   .chat-note-pill-toggle:hover {
     background: var(--biliscript-reader-fill-hover);
@@ -2602,6 +2599,7 @@
   .chat-note-pill-main:focus-visible,
   .chat-note-pill-toggle:focus-visible,
   .chat-note-preset-item:focus-visible,
+  .chat-attach-btn:focus-visible,
   .chat-web-search-pill:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: -2px;
@@ -2696,6 +2694,7 @@
     font-weight: 600;
   }
 
+  .chat-attach-btn,
   .chat-web-search-pill {
     display: flex;
     align-items: center;
@@ -2716,6 +2715,7 @@
     transition: background 0.15s ease-out, color 0.15s ease-out;
   }
 
+  .chat-attach-btn svg,
   .chat-web-search-pill svg {
     flex: 0 0 auto;
     width: 16px;
@@ -2750,6 +2750,7 @@
     color: var(--biliscript-reader-accent);
   }
 
+  .chat-attach-btn:hover,
   .chat-web-search-pill:hover {
     background: var(--select-option-hover-bg, var(--biliscript-reader-surface-2));
   }
@@ -3317,7 +3318,6 @@
   .chat-live-tool-record-details > summary:focus-visible,
   .chat-scroll-bottom:focus-visible,
   .chat-tools-btn:focus-visible,
-  .chat-attach-btn:focus-visible,
   .chat-file-chip-open:focus-visible,
   .chat-file-chip-remove:focus-visible,
   .chat-image-preview:focus-visible,

@@ -107,6 +107,10 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   ${renderUiIcon("plus")}
                 </button>
                 <div id="${ids.readingChatToolsMenu}" class="chat-tools-menu" hidden>
+                  <button id="${ids.readingChatAttachBtn}" type="button" class="chat-attach-btn" title="添加文本或图片文件" aria-label="添加文件">
+                    ${renderUiIcon("paperclip")}
+                    <span class="chat-tools-item-label">添加文件</span>
+                  </button>
                   <button id="${ids.readingChatWebSearchPill}" type="button" class="chat-web-search-pill" title="联网搜索" aria-label="联网搜索" aria-pressed="false">
                     <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
                       <path class="chat-web-search-meridian chat-web-search-meridian-a" d="M12 22C14.209 22 16 17.523 16 12C16 6.477 14.209 2 12 2"></path>
@@ -120,9 +124,6 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   <div id="${ids.readingChatMcpSection}" class="chat-mcp-section"></div>
                 </div>
               </div>
-              <button id="${ids.readingChatAttachBtn}" type="button" class="chat-attach-btn" title="添加文本或图片文件" aria-label="添加文件">
-                ${renderUiIcon("paperclip")}
-              </button>
               <input id="${ids.readingChatFileInput}" type="file" class="chat-file-input" multiple hidden>
               <div id="${ids.readingChatNoteBar}" class="chat-note-bar" hidden></div>
               <div class="chat-model-anchor">

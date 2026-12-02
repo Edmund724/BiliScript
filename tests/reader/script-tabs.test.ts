@@ -101,6 +101,10 @@ describe("统一 文摘面板三标签", () => {
     expect(toolsBtn.querySelector("svg")).not.toBe(null);
     expect(toolsBtn.getAttribute("aria-expanded")).toBe("false");
     expect(toolsMenu.hidden).toBe(true);
+    const attachBtn = document.getElementById(ids.readingChatAttachBtn) as HTMLButtonElement;
+    expect(toolsMenu.contains(attachBtn)).toBe(true);
+    expect(attachBtn.querySelector("svg")).not.toBe(null);
+    expect(attachBtn.textContent?.trim()).toBe("添加文件");
     const searchPill = document.getElementById(ids.readingChatWebSearchPill) as HTMLButtonElement;
     expect(toolsMenu.contains(searchPill)).toBe(true);
     expect(searchPill.querySelector("svg")).not.toBe(null);

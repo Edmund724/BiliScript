@@ -165,15 +165,23 @@ describe("对话输入栏本地纯文本附件（选择/拖拽/粘贴/预览/共
   it("支持点击附件按钮、拖拽与粘贴导入纯文本文件，与图片并存发送并弹出原文预览", async () => {
     await activateChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const toolsBtn = document.getElementById(ids.readingChatToolsBtn) as HTMLButtonElement;
+    const toolsMenu = document.getElementById(ids.readingChatToolsMenu) as HTMLElement;
     const attachBtn = document.getElementById(ids.readingChatAttachBtn) as HTMLButtonElement;
     const fileInput = document.getElementById(ids.readingChatFileInput) as HTMLInputElement;
     const fileStrip = document.getElementById(ids.readingChatFileStrip) as HTMLElement;
     const imageStrip = document.getElementById(ids.readingChatImageStrip) as HTMLElement;
     const inputCard = input.closest<HTMLElement>(".chat-input-card")!;
 
+    expect(toolsMenu.contains(attachBtn)).toBe(true);
+    expect(toolsMenu.hidden).toBe(true);
+    toolsBtn.click();
+    expect(toolsMenu.hidden).toBe(false);
+
     const clickSpy = vi.spyOn(fileInput, "click").mockImplementation(() => {});
     attachBtn.click();
     expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(toolsMenu.hidden).toBe(true);
 
     const codeFile = new File(["export const port = 3000;\n"], "server.ts", { type: "text/typescript" });
     dispatchFileInputChange(fileInput, [codeFile]);

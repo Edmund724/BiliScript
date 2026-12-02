@@ -207,6 +207,7 @@ export interface ChatInputFileIntakeDeps {
   fileInput: HTMLInputElement | null;
   inputImages: Pick<ChatInputImages, "addFiles">;
   inputTextFiles: Pick<ChatInputTextAttachments, "addFiles" | "removeAt">;
+  onAttachClick?: () => void;
 }
 
 export interface ChatInputFileIntake {
@@ -245,6 +246,7 @@ export function createChatInputFileIntake(deps: ChatInputFileIntakeDeps): ChatIn
     const { attachBtn, fileInput, inputCard } = deps;
     if (attachBtn && fileInput) {
       attachBtn.addEventListener("click", () => {
+        deps.onAttachClick?.();
         fileInput.value = "";
         fileInput.click();
       });
