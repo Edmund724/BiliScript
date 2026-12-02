@@ -69,13 +69,18 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
 describe("SW 处理器零 await（手势经 runtime 消息传导的最后一环）", () => {
   it("handleRequestProviderOrigins：入口到 permissions.request 之间零 await", () => {
     const source = readSource("../../extension/core/host-permission-handlers.js");
-    const start = source.indexOf("function handleRequestProviderOrigins(");
-    const request = source.indexOf(".request({ origins })", start);
-    expect(start).toBeGreaterThan(-1);
-    expect(request).toBeGreaterThan(start);
+    const handlerStart = source.indexOf("function handleRequestProviderOrigins(");
+    const delegateCall = source.indexOf("requestWithGestureFallback(", handlerStart);
+    expect(handlerStart).toBeGreaterThan(-1);
+    expect(delegateCall).toBeGreaterThan(handlerStart);
+    expect(source.slice(handlerStart, delegateCall).match(/\bawait\b/g) || [], "SW 入口到委托调用之间不得有 await").toEqual([]);
 
-    const prefix = source.slice(start, request);
-    expect(prefix.match(/\bawait\b/g) || [], "SW 处理器在申请权限前不得有 await").toEqual([]);
+    const helperStart = source.indexOf("function requestWithGestureFallback");
+    const requestCall = source.indexOf("permissions.request(", helperStart);
+    expect(helperStart).toBeGreaterThan(-1);
+    expect(requestCall).toBeGreaterThan(helperStart);
+    const helperPrefix = source.slice(helperStart, requestCall).replace(/\s*await\s*$/, "");
+    expect(helperPrefix.match(/\bawait\b/g) || [], "SW 处理器在申请权限前不得有 await").toEqual([]);
   });
 });
 
