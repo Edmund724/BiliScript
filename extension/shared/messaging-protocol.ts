@@ -7,6 +7,7 @@ import type {
   SearchProviderType
 } from "../core/presets.js";
 import type { AiProvider, CapturedVideoFrame, ImagePart, SubtitleBodyItem } from "../ai/types.js";
+import type { ToolApprovalDecision } from "../ai/tool-registry.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
@@ -932,6 +933,7 @@ export type OffscreenChatMessage = Pick<
     selection?: string;
   };
   playbackCursorSeconds?: number;
+  sessionApprovedTools?: string[];
   images?: ImagePart[];
   subtitleBody?: unknown;
   [key: string]: unknown;
@@ -969,12 +971,19 @@ export type OffscreenVideoFrameResultMessage = {
   error?: string;
 };
 
+export type OffscreenToolApprovalResultMessage = {
+  action: "tool-approval-result";
+  requestId: string;
+  decision: ToolApprovalDecision;
+};
+
 export type OffscreenChatPortMessage =
   | OffscreenChatMessage
   | OffscreenCompactHistoryMessage
   | OffscreenStopMessage
   | OffscreenCostGuardConfirmMessage
-  | OffscreenVideoFrameResultMessage;
+  | OffscreenVideoFrameResultMessage
+  | OffscreenToolApprovalResultMessage;
 
 export type OffscreenAsrPortMessage =
   | {

@@ -1,0 +1,565 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createToolRegistry,
+  createTranscriptRangeReader,
+  formatTranscriptRangeLabel,
+  MAX_TOOL_LOOP_HOPS,
+  MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN,
+  parseTranscriptRangeArgs,
+  parseTranscriptRangeTime,
+  READ_TRANSCRIPT_RANGE_TOOL,
+  READ_TRANSCRIPT_RANGE_TOOL_NAME,
+  readTranscriptRangeFromBody,
+  runToolLoop,
+  type RequestToolApprovalFn,
+  type RunToolLoopInput,
+  type ToolApprovalDecision,
+  type ToolApprovalRequest,
+  type ToolDescriptor,
+  type ToolLoopRequestProfile,
+  type ToolStatusPayload
+} from "../../extension/ai/tool-loop.js";
+import type { ChatMessage } from "../../extension/ai/types.js";
+import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
+import { isAbortedMarkerError } from "../../extension/shared/error-helpers.js";
+
+const PROVIDER = { baseUrl: "https://api.example.com/v1", model: "test-model", apiKey: "sk-test" };
+
+type FetchImpl = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+interface CapturedRequest {
+  tools?: ChatToolDefinition[];
+  messages: ChatMessage[];
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        chunks.forEach((chunk) => controller.enqueue(encoder.encode(chunk)));
+        controller.close();
+      }
+    }),
+    { status: 200 }
+  );
+}
+
+function sseData(delta: unknown, finishReason?: string): string {
+  return `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finishReason }] })}\n\n`;
+}
+
+function makeToolCallRound(callId: string, name: string, args: Record<string, unknown>): string[] {
+  return [
+    sseData({
+      tool_calls: [
+        {
+          index: 0,
+          id: callId,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) }
+        }
+      ]
+    }),
+    sseData({}, "tool_calls")
+  ];
+}
+
+const FINAL_ROUND = [sseData({ content: "最终回答" }), sseData({}, "stop")];
+
+function createScriptedFetch(rounds: string[][]) {
+  const calls: CapturedRequest[] = [];
+  const fetchImpl = vi.fn<FetchImpl>(async (_url, init) => {
+    calls.push(JSON.parse(String(init?.body ?? "{}")));
+    const round = rounds[calls.length - 1] ?? FINAL_ROUND;
+    return sseResponse(round);
+  });
+  return { calls, fetchImpl };
+}
+
+function makeBaseInput(
+  fetchImpl: FetchImpl,
+  overrides: Partial<Omit<RunToolLoopInput, "requestProfile">> & {
+    requestProfile?: Partial<ToolLoopRequestProfile>;
+  } = {}
+): RunToolLoopInput {
+  return {
+    messages: [
+      { role: "system", content: "系统提示词前缀" },
+      { role: "user", content: "开始" }
+    ],
+    maxToolCalls: 5,
+    executeSearch: async () => ({ results: [], platform: "Tavily" }),
+    ...overrides,
+    requestProfile: {
+      provider: PROVIDER,
+      retryDelayMs: 0,
+      includeWebSearchTool: false,
+      fetchImpl,
+      ...overrides.requestProfile
+    }
+  };
+}
+
+function makeCounterTool(
+  name: string,
+  options: {
+    requiresApproval?: boolean;
+    defaultApprovalTitle?: string;
+    defaultApprovalSummary?: string;
+    resolveApproval?: ToolDescriptor<ToolStatusPayload>["resolveApproval"];
+  } = {}
+) {
+  const executeSpy = vi.fn(async ({ rawArguments }: { rawArguments: string }) => ({
+    content: `ok:${name}:${rawArguments}`
+  }));
+  const descriptor: ToolDescriptor<ToolStatusPayload> = {
+    name,
+    definition: {
+      type: "function",
+      function: {
+        name,
+        description: `测试工具 ${name}`,
+        parameters: {
+          type: "object",
+          properties: {
+            step: { type: "number" },
+            mode: { type: "string" }
+          }
+        }
+      }
+    },
+    ...(options.requiresApproval !== undefined ? { requiresApproval: options.requiresApproval } : {}),
+    ...(options.defaultApprovalTitle !== undefined ? { defaultApprovalTitle: options.defaultApprovalTitle } : {}),
+    ...(options.defaultApprovalSummary !== undefined ? { defaultApprovalSummary: options.defaultApprovalSummary } : {}),
+    ...(options.resolveApproval !== undefined ? { resolveApproval: options.resolveApproval } : {}),
+    execute: executeSpy
+  };
+  return { descriptor, executeSpy };
+}
+
+describe("工具注册表与 8 跳工具循环不变量", () => {
+  it("默认 8 跳上限允许连续 8 跳工具执行，且全部请求体 tools 与顶层 system 逐字节一致", async () => {
+    expect(MAX_TOOL_LOOP_HOPS).toBe(8);
+    const { descriptor, executeSpy } = makeCounterTool("probe_step");
+    const rounds = Array.from({ length: 8 }, (_, idx) =>
+      makeToolCallRound(`hop_${idx + 1}`, "probe_step", { step: idx + 1 })
+    );
+    const { calls, fetchImpl } = createScriptedFetch([...rounds, FINAL_ROUND]);
+
+    await runToolLoop(makeBaseInput(fetchImpl, { extraTools: [descriptor] }));
+
+    expect(executeSpy).toHaveBeenCalledTimes(8);
+    expect(calls).toHaveLength(9);
+    const expectedToolsJson = JSON.stringify(calls[0]!.tools);
+    const expectedSystemJson = JSON.stringify(calls[0]!.messages[0]);
+    expect(calls.every((req) => JSON.stringify(req.tools) === expectedToolsJson)).toBe(true);
+    expect(calls.every((req) => JSON.stringify(req.messages[0]) === expectedSystemJson)).toBe(true);
+    expect(calls.every((req) => req.messages.filter((m) => m.role === "system").length === 1)).toBe(true);
+  });
+
+  it("第 9 跳触发 role: tool 软拦截：不执行工具、不改写 tools 声明、不插入 system 消息，允许模型收尾", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("probe_step");
+    const rounds = Array.from({ length: 9 }, (_, idx) =>
+      makeToolCallRound(`hop_${idx + 1}`, "probe_step", { step: idx + 1 })
+    );
+    const { calls, fetchImpl } = createScriptedFetch([...rounds, FINAL_ROUND]);
+
+    await runToolLoop(makeBaseInput(fetchImpl, { extraTools: [descriptor] }));
+
+    expect(executeSpy).toHaveBeenCalledTimes(8);
+    expect(calls).toHaveLength(10);
+    const expectedToolsJson = JSON.stringify(calls[0]!.tools);
+    expect(calls.every((req) => JSON.stringify(req.tools) === expectedToolsJson)).toBe(true);
+    expect(calls.every((req) => req.messages.filter((m) => m.role === "system").length === 1)).toBe(true);
+    const ninthToolReceipt = calls[9]!.messages.find(
+      (m) => m.role === "tool" && m.tool_call_id === "hop_9"
+    );
+    expect(ninthToolReceipt?.content).toContain("8 跳");
+  });
+
+  it("模型无视软拦截继续发第 10 跳时安全收口，不死循环", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("probe_step");
+    const rounds = Array.from({ length: 12 }, (_, idx) =>
+      makeToolCallRound(`hop_${idx + 1}`, "probe_step", { step: idx + 1 })
+    );
+    const { calls, fetchImpl } = createScriptedFetch(rounds);
+
+    const res = await runToolLoop(makeBaseInput(fetchImpl, { extraTools: [descriptor] }));
+
+    expect(executeSpy).toHaveBeenCalledTimes(8);
+    expect(calls).toHaveLength(10);
+    expect(res).toEqual({ done: true, finishReason: "tool_calls" });
+  });
+
+  it("createToolRegistry 校验名称一致性并按注册顺序导出定义", () => {
+    const toolA = makeCounterTool("tool_a").descriptor;
+    const toolB = makeCounterTool("tool_b").descriptor;
+    const registry = createToolRegistry([toolA, toolB]);
+
+    expect(registry.names()).toEqual(["tool_a", "tool_b"]);
+    expect(registry.definitions().map((d) => d.function.name)).toEqual(["tool_a", "tool_b"]);
+    expect(registry.has("tool_a")).toBe(true);
+    expect(registry.get("tool_b")).toBe(toolB);
+    expect(() =>
+      registry.register({
+        ...toolA,
+        name: "mismatch_name"
+      })
+    ).toThrow("不一致");
+  });
+});
+
+describe("内联审批门控三分支、会话记忆与挂起中断", () => {
+  it("允许（allow）：单次放行，同一轮二次调用同类工具再次请求审批", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("write_local_file", {
+      requiresApproval: true,
+      defaultApprovalTitle: "写入本地文件",
+      defaultApprovalSummary: "覆盖导出本地 Markdown 文件"
+    });
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("c1", "write_local_file", { step: 1 }),
+      makeToolCallRound("c2", "write_local_file", { step: 2 }),
+      FINAL_ROUND
+    ]);
+    const approvals: ToolApprovalRequest[] = [];
+    const onApprovalPause = vi.fn();
+    const onApprovalResume = vi.fn();
+    const requestApproval = vi.fn<RequestToolApprovalFn>(async (req) => {
+      approvals.push(req);
+      return "allow";
+    });
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval,
+        onApprovalPause,
+        onApprovalResume
+      })
+    );
+
+    expect(approvals).toHaveLength(2);
+    expect(approvals[0]).toMatchObject({
+      callId: "c1",
+      toolName: "write_local_file",
+      approvalKey: "write_local_file",
+      title: "写入本地文件"
+    });
+    expect(executeSpy).toHaveBeenCalledTimes(2);
+    expect(onApprovalPause).toHaveBeenCalledTimes(2);
+    expect(onApprovalResume).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("本会话始终允许（allow-session）：同会话后续跳与后续轮次免批直跑，清空会话集后重新要求审批", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("write_local_file", {
+      requiresApproval: true,
+      defaultApprovalTitle: "写入本地文件"
+    });
+    const sessionApprovedKeys = new Set<string>();
+    const requestApproval = vi.fn<RequestToolApprovalFn>(async () => "allow-session");
+
+    const turn1 = createScriptedFetch([
+      makeToolCallRound("c1", "write_local_file", { step: 1 }),
+      makeToolCallRound("c2", "write_local_file", { step: 2 }),
+      FINAL_ROUND
+    ]);
+    await runToolLoop(
+      makeBaseInput(turn1.fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval,
+        sessionApprovedKeys
+      })
+    );
+
+    expect(requestApproval).toHaveBeenCalledTimes(1);
+    expect(executeSpy).toHaveBeenCalledTimes(2);
+    expect(sessionApprovedKeys.has("write_local_file")).toBe(true);
+
+    const turn2 = createScriptedFetch([
+      makeToolCallRound("c3", "write_local_file", { step: 3 }),
+      FINAL_ROUND
+    ]);
+    await runToolLoop(
+      makeBaseInput(turn2.fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval,
+        sessionApprovedKeys
+      })
+    );
+
+    expect(requestApproval).toHaveBeenCalledTimes(1);
+    expect(executeSpy).toHaveBeenCalledTimes(3);
+
+    sessionApprovedKeys.clear();
+    const turn3 = createScriptedFetch([
+      makeToolCallRound("c4", "write_local_file", { step: 4 }),
+      FINAL_ROUND
+    ]);
+    await runToolLoop(
+      makeBaseInput(turn3.fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval,
+        sessionApprovedKeys
+      })
+    );
+
+    expect(requestApproval).toHaveBeenCalledTimes(2);
+    expect(executeSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it("拒绝（deny）：不执行工具，向模型回传明确 role: tool 拒绝回执并正常收尾", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("mcp_delete_note", {
+      requiresApproval: true,
+      defaultApprovalTitle: "删除外部笔记"
+    });
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("deny_1", "mcp_delete_note", { step: 1 }),
+      FINAL_ROUND
+    ]);
+    const requestApproval = vi.fn<RequestToolApprovalFn>(async () => "deny");
+
+    const res = await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval
+      })
+    );
+
+    expect(executeSpy).not.toHaveBeenCalled();
+    expect(res).toEqual({ done: true, finishReason: "stop" });
+    const toolReceipt = calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "deny_1");
+    expect(toolReceipt?.content).toContain("拒绝");
+    expect(toolReceipt?.content).toContain("mcp_delete_note");
+  });
+
+  it("动态 resolveApproval 支持同工具按子动作区分免批只读与需批写操作", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("manage_video_notes", {
+      resolveApproval: ({ parsedArgs }) =>
+        parsedArgs?.mode === "export_disk"
+          ? {
+              toolName: "manage_video_notes",
+              approvalKey: "manage_video_notes:export_disk",
+              title: "导出覆盖本地文件",
+              summary: "将笔记写入本地磁盘",
+              riskLevel: "high"
+            }
+          : null
+    });
+    const { fetchImpl } = createScriptedFetch([
+      makeToolCallRound("draft_1", "manage_video_notes", { mode: "edit_draft" }),
+      makeToolCallRound("export_1", "manage_video_notes", { mode: "export_disk" }),
+      FINAL_ROUND
+    ]);
+    const requested: ToolApprovalRequest[] = [];
+    const requestApproval: RequestToolApprovalFn = async (req) => {
+      requested.push(req);
+      return "allow";
+    };
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        extraTools: [descriptor],
+        requestApproval
+      })
+    );
+
+    expect(executeSpy).toHaveBeenCalledTimes(2);
+    expect(requested).toHaveLength(1);
+    expect(requested[0]?.approvalKey).toBe("manage_video_notes:export_disk");
+    expect(requested[0]?.riskLevel).toBe("high");
+  });
+
+  it("挂起等待审批期间触发 abort 立即退出且不执行工具", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("danger_op", { requiresApproval: true });
+    const { fetchImpl } = createScriptedFetch([
+      makeToolCallRound("abort_1", "danger_op", { step: 1 })
+    ]);
+    const controller = new AbortController();
+    const requestApproval: RequestToolApprovalFn = (_req, sig) =>
+      new Promise<ToolApprovalDecision>((_resolve, reject) => {
+        sig?.addEventListener("abort", () => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+        queueMicrotask(() => controller.abort());
+      });
+
+    let caught: unknown;
+    try {
+      await runToolLoop(
+        makeBaseInput(fetchImpl, {
+          extraTools: [descriptor],
+          requestApproval,
+          requestProfile: { signal: controller.signal }
+        })
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(executeSpy).not.toHaveBeenCalled();
+    expect(isAbortedMarkerError(caught) || (caught instanceof Error && caught.name === "AbortError")).toBe(true);
+  });
+
+  it("未提供交互式 requestApproval 时需审批工具默认安全拒绝（fail-closed）", async () => {
+    const { descriptor, executeSpy } = makeCounterTool("danger_op", { requiresApproval: true });
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("fc_1", "danger_op", { step: 1 }),
+      FINAL_ROUND
+    ]);
+
+    await runToolLoop(makeBaseInput(fetchImpl, { extraTools: [descriptor] }));
+
+    expect(executeSpy).not.toHaveBeenCalled();
+    const receipt = calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "fc_1");
+    expect(receipt?.content).toContain("拒绝执行");
+  });
+});
+
+describe("当前视频区间逐字稿精读工具 read_transcript_range", () => {
+  const SAMPLE_BODY = [
+    { from: 0, to: 10, content: "开场引入主题" },
+    { from: 120, to: 128, content: "公式推导第一步：令损失函数 L 等于均方误差" },
+    { from: 128, to: 136, content: "第二步对权重矩阵 W 求偏导得到梯度表达式" },
+    { from: 136, to: 145, content: "第三步引入学习率 eta 并做动量更新" },
+    { from: 240, to: 250, content: "代码参数 batch_size 设为 64，warmup_steps 为 500" },
+    { from: 3720, to: 3730, content: "一小时零两分处的总结结论" }
+  ];
+
+  it("时间参数解析兼容秒数、数字字符串、mm:ss 与 hh:mm:ss，并拦截非法区间", () => {
+    expect(parseTranscriptRangeTime(120)).toBe(120);
+    expect(parseTranscriptRangeTime("120.5")).toBe(120.5);
+    expect(parseTranscriptRangeTime("02:00")).toBe(120);
+    expect(parseTranscriptRangeTime("01:02:03")).toBe(3723);
+    expect(parseTranscriptRangeTime(-1)).toBeNull();
+    expect(parseTranscriptRangeTime("01:99")).toBeNull();
+    expect(parseTranscriptRangeTime("abc")).toBeNull();
+
+    expect(parseTranscriptRangeArgs('{"from":"02:00","to":"04:00"}')).toEqual({ from: 120, to: 240 });
+    expect(parseTranscriptRangeArgs('{"from":120,"to":"01:02:00"}')).toEqual({ from: 120, to: 3720 });
+    expect(() => parseTranscriptRangeArgs('{"from":200,"to":100}')).toThrow("to 不能小于 from");
+    expect(() => parseTranscriptRangeArgs('{"from":"bad","to":10}')).toThrow("from");
+    expect(() => parseTranscriptRangeArgs("not-json")).toThrow("JSON");
+    expect(formatTranscriptRangeLabel(120, 240)).toBe("02:00–04:00");
+    expect(formatTranscriptRangeLabel(120, 3720)).toBe("0:02:00–1:02:00");
+  });
+
+  it("按区间精确命中字幕行，无命中时返回可用区间提示", () => {
+    const hit = readTranscriptRangeFromBody(SAMPLE_BODY, { from: 120, to: 145 });
+    expect(hit.totalMatched).toBe(3);
+    expect(hit.returnedCount).toBe(3);
+    expect(hit.truncated).toBe(false);
+    expect(hit.rangeLabel).toBe("02:00–02:25");
+    expect(hit.content).toContain("[02:00] 公式推导第一步");
+    expect(hit.content).toContain("[02:16] 第三步引入学习率");
+    expect(hit.content).not.toContain("开场引入主题");
+
+    const empty = readTranscriptRangeFromBody(SAMPLE_BODY, { from: 500, to: 600 });
+    expect(empty.totalMatched).toBe(0);
+    expect(empty.content).toContain("暂无字幕内容");
+    expect(empty.content).toContain("0:00:00–1:02:10");
+  });
+
+  it("超长区间按安全字幕行边界截断，绝不断行，并提示准确续读区间", () => {
+    const denseBody = Array.from({ length: 12 }, (_, idx) => ({
+      from: 60 + idx * 10,
+      to: 70 + idx * 10,
+      content: `第${idx + 1}条完整字幕推导内容_${"A".repeat(36)}`
+    }));
+
+    const result = readTranscriptRangeFromBody(denseBody, { from: 60, to: 180 }, { maxChars: 360 });
+
+    expect(result.truncated).toBe(true);
+    expect(result.returnedCount).toBeGreaterThan(0);
+    expect(result.returnedCount).toBeLessThan(12);
+    expect(result.content.length).toBeLessThanOrEqual(360);
+    const returnedLines = result.content
+      .split("\n")
+      .filter((line) => line.startsWith("[0"));
+    expect(returnedLines).toHaveLength(result.returnedCount);
+    expect(returnedLines.every((line) => line.endsWith("A".repeat(36)))).toBe(true);
+    expect(result.nextFrom).toBe(60 + result.returnedCount * 10);
+    expect(result.content).toContain(`from=${result.nextFrom}`);
+    expect(result.content).toContain("to=180");
+    expect(result.content).toContain(READ_TRANSCRIPT_RANGE_TOOL_NAME);
+  });
+
+  it("在 runToolLoop 中默认免批执行、回传思维链区间状态条，超出 2 次调用由 role: tool 软拦截", async () => {
+    expect(MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN).toBe(2);
+    expect(READ_TRANSCRIPT_RANGE_TOOL.function.name).toBe("read_transcript_range");
+
+    const statuses: ToolStatusPayload[] = [];
+    const requestApproval = vi.fn<RequestToolApprovalFn>(async () => "deny");
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("tr_1", "read_transcript_range", { from: "02:00", to: "02:25" }),
+      makeToolCallRound("tr_2", "read_transcript_range", { from: 240, to: 250 }),
+      makeToolCallRound("tr_3", "read_transcript_range", { from: 0, to: 10 }),
+      FINAL_ROUND
+    ]);
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        readTranscriptRange: createTranscriptRangeReader(SAMPLE_BODY),
+        requestApproval,
+        onToolStatus: (payload) => statuses.push(payload)
+      })
+    );
+
+    expect(requestApproval).not.toHaveBeenCalled();
+    expect(calls[0]!.tools?.map((t) => t.function.name)).toEqual(["read_transcript_range"]);
+    const expectedToolsJson = JSON.stringify(calls[0]!.tools);
+    expect(calls.every((req) => JSON.stringify(req.tools) === expectedToolsJson)).toBe(true);
+
+    expect(statuses).toEqual([
+      {
+        tool: "read_transcript_range",
+        status: "searching",
+        query: "02:00–02:25",
+        callId: "tr_1",
+        from: 120,
+        to: 145
+      },
+      {
+        tool: "read_transcript_range",
+        status: "done",
+        query: "02:00–02:25",
+        callId: "tr_1",
+        from: 120,
+        to: 145,
+        resultCount: 3,
+        truncated: false
+      },
+      {
+        tool: "read_transcript_range",
+        status: "searching",
+        query: "04:00–04:10",
+        callId: "tr_2",
+        from: 240,
+        to: 250
+      },
+      {
+        tool: "read_transcript_range",
+        status: "done",
+        query: "04:00–04:10",
+        callId: "tr_2",
+        from: 240,
+        to: 250,
+        resultCount: 1,
+        truncated: false
+      }
+    ]);
+
+    const firstReceipt = calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "tr_1");
+    expect(firstReceipt?.content).toContain("公式推导第一步");
+    const thirdReceipt = calls[3]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "tr_3");
+    expect(thirdReceipt?.content).toContain("上限（2 次）");
+  });
+});

@@ -1,6 +1,7 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "../ai/types.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-registry.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
@@ -75,6 +76,8 @@ export interface ChatAssistantTurn {
   stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
   markTruncated: (text: string) => void;
   applySearchStatus: (msg: ChatToolStatusEvent) => void;
+  showToolApproval?: (request: ToolApprovalRequest, onDecision: (decision: ToolApprovalDecision) => void) => void;
+  cancelToolApproval?: (requestId?: string) => void;
   attachSearchTimelineCard: (turn: HistorySearchTurn) => void;
 }
 
@@ -328,6 +331,18 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       thoughtChain.applySearchStatus(node, msg);
     }
 
+    function showToolApproval(
+      request: ToolApprovalRequest,
+      onDecision: (decision: ToolApprovalDecision) => void
+    ): void {
+      thoughtChain.showToolApproval(node, request, onDecision);
+      scrollToBottom();
+    }
+
+    function cancelToolApproval(requestId?: string): void {
+      thoughtChain.cancelToolApproval(node, requestId);
+    }
+
     function attachSearchTimelineCard(turn: HistorySearchTurn): void {
       thoughtChain.attachHistorySearchToThoughtChain(node, turn);
     }
@@ -354,6 +369,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       stop,
       markTruncated,
       applySearchStatus,
+      showToolApproval,
+      cancelToolApproval,
       attachSearchTimelineCard
     };
   }

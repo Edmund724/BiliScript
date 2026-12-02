@@ -3,6 +3,7 @@ import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { formatClock } from "../../shared/clock-text.js";
+import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type {
   ChatToolStatusEvent,
@@ -13,6 +14,7 @@ import type {
 import type { ChatSearchSource, HistorySearchTurn, HistoryTimelineStep } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThinkingBufferController } from "./thinking-buffer.js";
+import { createToolApprovalCard, type ToolApprovalCardHandle } from "./tool-approval-card.js";
 
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
 const STEP_CHEVRON_ICON_SVG = renderUiIcon("chevronDown");
@@ -56,6 +58,8 @@ function syncSourcesScrollFade(wrap: HTMLElement | null): void {
 export type ThoughtStatus = "searching" | "done" | "failed" | "cancelled";
 export type ThoughtStepKind =
   | "read_subtitles"
+  | "read_transcript_range"
+  | "custom_tool"
   | "capture_video_frame_at_time"
   | "web_search"
   | "video_navigation"
@@ -102,6 +106,7 @@ export interface ThoughtChainState {
   innerEl: HTMLElement;
   announcerEl: HTMLElement;
   steps: ThoughtStepState[];
+  approvalCards: Map<string, ToolApprovalCardHandle>;
   sources: ChatSearchSource[];
   status: ThoughtStatus;
   collapsed: boolean;
@@ -132,6 +137,12 @@ export interface ThoughtChainController {
   collapseOnBodyStart: (node: HTMLDivElement) => void;
   appendThinkingStep: (node: HTMLDivElement | null, text: unknown, forceNewStep: boolean) => ThoughtStepState | null;
   applySearchStatus: (node: HTMLDivElement | null, msg: ChatToolStatusEvent) => void;
+  showToolApproval: (
+    node: HTMLDivElement | null,
+    request: ToolApprovalRequest,
+    onDecision: (decision: ToolApprovalDecision) => void
+  ) => ToolApprovalCardHandle | null;
+  cancelToolApproval: (node: HTMLDivElement | null, requestId?: string) => void;
   completeVideoNavigation: (node: HTMLDivElement | null) => void;
   settleTools: (node: HTMLDivElement | null, status: "failed" | "cancelled") => void;
   takeSearchSources: (node: HTMLDivElement | null) => ChatSearchSource[];
@@ -144,6 +155,10 @@ function resolveToolKind(msg: ChatToolStatusEvent): Exclude<ThoughtStepKind, "th
   switch (msg.tool) {
     case "read_subtitles":
       return "read_subtitles";
+    case "read_transcript_range":
+      return "read_transcript_range";
+    case "custom_tool":
+      return "custom_tool";
     case "capture_video_frame_at_time":
       return "capture_video_frame_at_time";
     case "video_navigation":
@@ -258,6 +273,8 @@ function formatThinkingSeconds(elapsedMs: number): string {
 
 function stepTitleByKind(kind: ThoughtStepKind, status: ThoughtStatus): string {
   if (kind === "read_subtitles") return "读取字幕";
+  if (kind === "read_transcript_range") return "精读逐字稿";
+  if (kind === "custom_tool") return "工具调用";
   if (kind === "capture_video_frame_at_time") return "采样关键帧";
   if (kind === "web_search") return "联网检索";
   if (kind === "video_navigation") return defaultVideoNavLabel("general", status);
@@ -398,6 +415,7 @@ function buildThoughtChainShell(
     innerEl,
     announcerEl,
     steps: [],
+    approvalCards: new Map(),
     sources: [],
     status: "searching",
     collapsed,
@@ -617,9 +635,20 @@ function syncMergedSearchStep(step: ThoughtStepState): void {
   applyStepStatus(step, "done", platformText, `搜索 ${totalCount} 个网页`);
 }
 
+function findPendingApprovalCard(chain: ThoughtChainState): ToolApprovalCardHandle | null {
+  let pending: ToolApprovalCardHandle | null = null;
+  for (const card of chain.approvalCards.values()) {
+    if (card.getState() === "pending") {
+      pending = card;
+    }
+  }
+  return pending;
+}
+
 function syncThoughtChainStatus(chain: ThoughtChainState): void {
+  const pendingApproval = findPendingApprovalCard(chain);
   const running = chain.steps.filter((step) => step.status === "searching");
-  if (running.length > 0) {
+  if (pendingApproval || running.length > 0) {
     chain.status = "searching";
   } else if (chain.steps.some((step) => step.status === "failed")) {
     chain.status = "failed";
@@ -639,12 +668,23 @@ function syncThoughtChainStatus(chain: ThoughtChainState): void {
 
 function updateThoughtChainHeader(chain: ThoughtChainState): void {
   syncThoughtChainStatus(chain);
+  const pendingApproval = findPendingApprovalCard(chain);
+  if (pendingApproval) {
+    const title = pendingApproval.root.querySelector(".chat-tool-approval-title")?.textContent?.trim() || "";
+    chain.summaryEl.textContent = title ? `等待操作确认 · ${title}` : "等待操作确认…";
+    return;
+  }
   const running = chain.steps.filter((step) => step.status === "searching");
   const current = running[running.length - 1];
   if (current) {
     const detail = current.detailEl.textContent?.trim() || "";
     if (current.kind === "read_subtitles") {
       chain.summaryEl.textContent = detail ? `读取字幕 · ${detail}…` : "读取字幕中…";
+    } else if (current.kind === "read_transcript_range") {
+      chain.summaryEl.textContent = detail ? `精读逐字稿 · ${detail}…` : "精读逐字稿中…";
+    } else if (current.kind === "custom_tool") {
+      const title = current.titleEl.textContent?.trim() || "执行工具";
+      chain.summaryEl.textContent = detail ? `${title} · ${detail}…` : `${title}中…`;
     } else if (current.kind === "capture_video_frame_at_time") {
       chain.summaryEl.textContent = detail ? `采样关键帧 · ${detail}…` : "采样关键帧中…";
     } else if (current.kind === "web_search") {
@@ -714,6 +754,35 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
     }
   }
 
+  const transcriptRangeSteps = chain.steps.filter((step) => step.kind === "read_transcript_range");
+  if (transcriptRangeSteps.length > 0) {
+    const doneRangeSteps = transcriptRangeSteps.filter((step) => step.status === "done");
+    if (doneRangeSteps.length === 1 && doneRangeSteps[0]) {
+      const rangeDetail = doneRangeSteps[0].detailEl.textContent?.trim() || "";
+      parts.push(rangeDetail ? `精读 ${rangeDetail}` : "已精读逐字稿");
+    } else if (doneRangeSteps.length > 1) {
+      parts.push(`精读 ${doneRangeSteps.length} 段逐字稿`);
+    } else if (transcriptRangeSteps.some((step) => step.status === "failed")) {
+      parts.push("逐字稿精读失败");
+    } else if (transcriptRangeSteps.some((step) => step.status === "cancelled")) {
+      parts.push("已取消");
+    }
+  }
+
+  const customToolSteps = chain.steps.filter((step) => step.kind === "custom_tool");
+  if (customToolSteps.length > 0) {
+    const doneCustom = customToolSteps.filter((step) => step.status === "done");
+    if (doneCustom.length === 1 && doneCustom[0]) {
+      parts.push(doneCustom[0].titleEl.textContent?.trim() || "已执行工具");
+    } else if (doneCustom.length > 1) {
+      parts.push(`执行 ${doneCustom.length} 次工具`);
+    } else if (customToolSteps.some((step) => step.status === "failed")) {
+      parts.push("工具执行失败");
+    } else if (customToolSteps.some((step) => step.status === "cancelled")) {
+      parts.push("已取消");
+    }
+  }
+
   const explicitSubtitleSteps = chain.steps.filter((step) => step.kind === "read_subtitles" && !step.implicit);
   if (chain.citedSubtitleCount > 0) {
     parts.push(`参考 ${chain.citedSubtitleCount} 处字幕`);
@@ -746,31 +815,49 @@ function announceToolTerminal(
 ): void {
   const isFrame = step.kind === "capture_video_frame_at_time";
   const isSubtitle = step.kind === "read_subtitles";
+  const isTranscriptRange = step.kind === "read_transcript_range";
+  const isCustomTool = step.kind === "custom_tool";
   const isVideoNav = step.kind === "video_navigation";
   const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
+  const rangeDetail = step.detailEl.textContent?.trim() || "";
+  const customTitle = step.titleEl.textContent?.trim() || "工具";
   const text = status === "done"
     ? isFrame
       ? `已获取 ${step.frameCount} 张画面${missing ? `，缺失 ${missing} 张` : ""}`
-      : isSubtitle
-        ? typeof step.resultCount === "number" ? `已读取 ${step.resultCount} 处字幕` : "字幕读取完成"
-        : isVideoNav
-          ? step.titleEl.textContent?.trim() || "视频内容浏览完成"
-          : `搜索完成，共 ${chain.sources.length} 条来源`
+      : isTranscriptRange
+        ? rangeDetail
+          ? `已精读 ${rangeDetail} 逐字稿`
+          : "逐字稿精读完成"
+        : isCustomTool
+          ? `${customTitle}已完成`
+          : isSubtitle
+            ? typeof step.resultCount === "number" ? `已读取 ${step.resultCount} 处字幕` : "字幕读取完成"
+            : isVideoNav
+              ? step.titleEl.textContent?.trim() || "视频内容浏览完成"
+              : `搜索完成，共 ${chain.sources.length} 条来源`
     : status === "failed"
       ? isFrame
         ? "未取到画面，已按文字继续"
-        : isSubtitle
-          ? "字幕读取失败"
-          : isVideoNav
-            ? "视频导航失败"
-            : "搜索失败"
+        : isTranscriptRange
+          ? "逐字稿精读失败"
+          : isCustomTool
+            ? `${customTitle}失败`
+            : isSubtitle
+              ? "字幕读取失败"
+              : isVideoNav
+                ? "视频导航失败"
+                : "搜索失败"
       : isFrame
         ? "画面截取已取消"
-        : isSubtitle
-          ? "字幕读取已取消"
-          : isVideoNav
-            ? "视频导航已取消"
-            : "搜索已取消";
+        : isTranscriptRange
+          ? "逐字稿精读已取消"
+          : isCustomTool
+            ? `${customTitle}已取消`
+            : isSubtitle
+              ? "字幕读取已取消"
+              : isVideoNav
+                ? "视频导航已取消"
+                : "搜索已取消";
   chain.announcerEl.setAttribute("role", status === "failed" ? "alert" : "status");
   chain.announcerEl.setAttribute("aria-live", status === "failed" ? "assertive" : "polite");
   chain.announcerEl.textContent = text;
@@ -966,7 +1053,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (settledNav) {
       updateThoughtChainHeader(chain);
     }
-    if (!chain.steps.some((step) => step.status === "searching")) {
+    if (!chain.steps.some((step) => step.status === "searching") && !findPendingApprovalCard(chain)) {
       setThoughtChainCollapsed(chain, true);
     }
   }
@@ -1290,9 +1377,18 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const runningMeta =
         kind === "capture_video_frame_at_time"
           ? "截取中…"
-          : "读取中…";
+          : kind === "read_transcript_range"
+            ? "精读中…"
+            : kind === "custom_tool"
+              ? "执行中…"
+              : "读取中…";
+      const customStepTitle =
+        msg.tool === "custom_tool"
+          ? (typeof msg.label === "string" && msg.label.trim()) || msg.toolName || "工具调用"
+          : undefined;
       const step = createThoughtStep(kind, detailText, runningMeta, "searching", {
         ...(msg.callId !== undefined ? { callId: msg.callId } : {}),
+        ...(customStepTitle !== undefined ? { title: customStepTitle } : {}),
         collapsible: false,
         collapsed: true,
         doc: resolveNodeDocument(node)
@@ -1375,12 +1471,46 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const failureText =
         kind === "capture_video_frame_at_time"
           ? "未取到画面，已按文字继续"
-          : "字幕读取失败";
+          : kind === "read_transcript_range"
+            ? "逐字稿精读失败"
+            : kind === "custom_tool"
+              ? "执行失败"
+              : "字幕读取失败";
       applyStepStatus(step, msg.status, msg.status === "failed" ? failureText : "已取消");
     } else if (msg.tool === "capture_video_frame_at_time") {
       appendVideoFrameList(step, msg);
       const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
       applyStepStatus(step, "done", `${step.frameCount} 张${missing ? `，缺失 ${missing} 张` : ""}`);
+    } else if (msg.tool === "read_transcript_range") {
+      if (detailText) {
+        step.detailEl.textContent = detailText;
+      }
+      if (typeof msg.resultCount === "number") {
+        step.resultCount = msg.resultCount;
+      } else {
+        delete step.resultCount;
+      }
+      const metaText =
+        typeof msg.resultCount === "number"
+          ? msg.truncated
+            ? `${msg.resultCount} 条（已截断）`
+            : `${msg.resultCount} 条`
+          : "已完成";
+      applyStepStatus(step, "done", metaText);
+    } else if (msg.tool === "custom_tool") {
+      if (detailText) {
+        step.detailEl.textContent = detailText;
+      }
+      if (typeof msg.resultCount === "number") {
+        step.resultCount = msg.resultCount;
+      }
+      const metaText =
+        typeof msg.meta === "string" && msg.meta.trim()
+          ? msg.meta.trim()
+          : typeof msg.resultCount === "number"
+            ? `${msg.resultCount} 项`
+            : "已完成";
+      applyStepStatus(step, "done", metaText);
     } else if (msg.tool === "read_subtitles") {
       if (typeof msg.resultCount === "number") {
         step.resultCount = msg.resultCount;
@@ -1397,6 +1527,69 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
   }
 
+  function showToolApproval(
+    node: HTMLDivElement | null,
+    request: ToolApprovalRequest,
+    onDecision: (decision: ToolApprovalDecision) => void
+  ): ToolApprovalCardHandle | null {
+    if (!node || !node.parentNode || settledSearchTurns.has(node)) {
+      return null;
+    }
+    const chain = ensureThoughtChain(node, { collapsed: false });
+    settleThoughtChainThinking(chain, { autoCollapse: true });
+    const existing = chain.approvalCards.get(request.requestId);
+    if (existing) {
+      existing.dispose();
+      existing.root.remove();
+      chain.approvalCards.delete(request.requestId);
+    }
+    const card = createToolApprovalCard({
+      doc: resolveNodeDocument(node),
+      request,
+      onDecision: (decision) => {
+        updateThoughtChainHeader(chain);
+        onDecision(decision);
+      }
+    });
+    chain.approvalCards.set(request.requestId, card);
+    chain.stepsEl.appendChild(card.root);
+    setThoughtChainCollapsed(chain, false);
+    updateThoughtChainHeader(chain);
+    chain.announcerEl.setAttribute("role", "alert");
+    chain.announcerEl.setAttribute("aria-live", "assertive");
+    chain.announcerEl.textContent = `需要确认：${request.title}`;
+    card.focusPrimary();
+    return card;
+  }
+
+  function cancelToolApproval(node: HTMLDivElement | null, requestId?: string): void {
+    if (!node) {
+      return;
+    }
+    const chain = thoughtChainStates.get(node);
+    if (!chain || chain.approvalCards.size === 0) {
+      return;
+    }
+    let changed = false;
+    if (requestId) {
+      const card = chain.approvalCards.get(requestId);
+      if (card && card.getState() === "pending") {
+        card.settle("cancelled");
+        changed = true;
+      }
+    } else {
+      for (const card of chain.approvalCards.values()) {
+        if (card.getState() === "pending") {
+          card.settle("cancelled");
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      updateThoughtChainHeader(chain);
+    }
+  }
+
   function settleTools(node: HTMLDivElement | null, status: "failed" | "cancelled"): void {
     if (!node) {
       return;
@@ -1407,8 +1600,18 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     if (!chain) {
       return;
     }
+    let settledApproval = false;
+    for (const card of chain.approvalCards.values()) {
+      if (card.getState() === "pending") {
+        card.settle("cancelled");
+        settledApproval = true;
+      }
+    }
     const runningTools = chain.steps.filter((step) => step.kind !== "thinking" && step.status === "searching");
     if (!runningTools.length) {
+      if (settledApproval) {
+        updateThoughtChainHeader(chain);
+      }
       return;
     }
     for (const step of runningTools) {
@@ -1433,7 +1636,11 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
       const failureText =
         step.kind === "capture_video_frame_at_time"
           ? "未取到画面，已按文字继续"
-          : "字幕读取失败";
+          : step.kind === "read_transcript_range"
+            ? "逐字稿精读失败"
+            : step.kind === "custom_tool"
+              ? "执行失败"
+              : "字幕读取失败";
       applyStepStatus(step, status, status === "failed" ? failureText : "已取消");
     }
     const latest = runningTools[runningTools.length - 1];
@@ -1458,6 +1665,10 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     const chain = thoughtChainStates.get(node);
     if (chain) {
       cancelChainThinkingFrames(chain);
+      for (const card of chain.approvalCards.values()) {
+        card.dispose();
+      }
+      chain.approvalCards.clear();
       chain.root.remove();
     }
     thoughtChainStates.delete(node);
@@ -1525,6 +1736,22 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           "read_subtitles",
           item.detail,
           typeof item.resultCount === "number" ? `${item.resultCount} 处` : "已完成",
+          "done",
+          {
+            collapsible: false,
+            collapsed: true,
+            doc
+          }
+        );
+        if (typeof item.resultCount === "number") {
+          step.resultCount = item.resultCount;
+        }
+        built.push(step);
+      } else if (item.kind === "read_transcript_range") {
+        const step = createThoughtStep(
+          "read_transcript_range",
+          item.detail,
+          typeof item.resultCount === "number" ? `${item.resultCount} 条` : "已完成",
           "done",
           {
             collapsible: false,
@@ -1647,7 +1874,7 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         if (!chain) {
           return null;
         }
-      } else if (!chain || chain.steps.length === 0) {
+      } else if (!chain || (chain.steps.length === 0 && chain.approvalCards.size === 0)) {
         return null;
       }
       chain.stoppedWithoutBody = true;
@@ -1659,7 +1886,9 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     }
 
     const chain = thoughtChainStates.get(node);
-    const keepChain = Boolean(chain && chain.steps.some((step) => step.kind !== "thinking"));
+    const keepChain = Boolean(
+      chain && (chain.steps.some((step) => step.kind !== "thinking") || chain.approvalCards.size > 0)
+    );
     if (chain) {
       settleThoughtChainThinking(chain, { stopped: true, autoCollapse: true });
       collapseStepsForOverview(chain);
@@ -1677,6 +1906,8 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
     collapseOnBodyStart,
     appendThinkingStep,
     applySearchStatus,
+    showToolApproval,
+    cancelToolApproval,
     completeVideoNavigation,
     settleTools,
     takeSearchSources,

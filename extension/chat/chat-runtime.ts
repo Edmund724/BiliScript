@@ -22,6 +22,11 @@ import {
   ensureConversationId,
   type ChatSessionMessage
 } from "./chat-state.js";
+import {
+  approveToolForSession,
+  getSessionApprovedTools,
+  syncSessionToolApprovalConversation
+} from "./tool-approval-state.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logError } from "../shared/logging.js";
@@ -186,6 +191,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activePreserveInputDraft = false;
   let lastAckedContextKey: string | null = null;
   const pendingVideoFrames = new Map<string, AbortController>();
+  const pendingApprovalIds = new Set<string>();
   const activeToolCalls = new Set<string>();
   const inFlightCompactions = new Set<string>();
   let activeToolGeneration = 0;
@@ -485,6 +491,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           activeBranch.hasNewOutput = false;
         }
         activeToolCalls.clear();
+        pendingApprovalIds.clear();
         activeTurn?.reset();
         return;
       }
@@ -513,6 +520,45 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.messagesNotice.show(msg.data, 4000);
         }
         return;
+      case "tool-approval-request": {
+        if (!port || !activeTurn) return;
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        const requestPort = port;
+        const requestConvId = activeConversationId;
+        pendingApprovalIds.add(msg.requestId);
+        clearStreamSlowNoticeTimer();
+        deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+        activeTurn.showToolApproval?.(msg, (decision) => {
+          pendingApprovalIds.delete(msg.requestId);
+          if (decision === "allow-session" && requestConvId) {
+            approveToolForSession(requestConvId, msg.approvalKey);
+          }
+          if (activePort === requestPort) {
+            try {
+              requestPort.postMessage({
+                action: "tool-approval-result",
+                requestId: msg.requestId,
+                decision
+              });
+            } catch {
+            }
+            if (!activeToolCalls.size && !pendingApprovalIds.size && !streamFirstTokenReceived) {
+              armStreamSlowNoticeTimer();
+            }
+          }
+        });
+        return;
+      }
+      case "tool-approval-cancel": {
+        if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
+          return;
+        }
+        pendingApprovalIds.delete(msg.requestId);
+        activeTurn?.cancelToolApproval?.(msg.requestId);
+        return;
+      }
       case "tool-status": {
         if (typeof msg.generation === "number" && msg.generation !== activeToolGeneration) {
           return;
@@ -524,7 +570,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
         } else {
           activeToolCalls.delete(activityId);
-          if (!activeToolCalls.size && activePort && !streamFirstTokenReceived) {
+          if (!activeToolCalls.size && !pendingApprovalIds.size && activePort && !streamFirstTokenReceived) {
             armStreamSlowNoticeTimer();
           }
         }
@@ -852,8 +898,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ensureConversationId(generateConversationId());
       }
       activeConversationId = chatSessionState.currentConversationId;
+      syncSessionToolApprovalConversation(activeConversationId);
       activeTurn = branch?.session.turn ?? messageArea.appendAssistantMessage({ source: "live" });
       activeToolCalls.clear();
+      pendingApprovalIds.clear();
       startStreamSlowNoticeTimer();
       if (preserveSnapshotNotice) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
@@ -957,6 +1005,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? rawAnchor
           : undefined;
 
+      const sessionApprovedTools = getSessionApprovedTools(activeConversationId);
+
       port.postMessage({
         action: "chat",
         providerId,
@@ -971,6 +1021,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(nativeVideo ? { nativeVideo } : {}),
         ...(interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
+        ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
         context,
         contextKey,
         prompt: text,
@@ -1018,6 +1069,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeTurnWasNativeVideo = false;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
+    pendingApprovalIds.clear();
     activeToolGeneration = 0;
     if (activePort) {
       try { activePort.disconnect(); } catch {}
@@ -1370,6 +1422,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!activePort) {
       return;
     }
+    pendingApprovalIds.clear();
+    activeTurn?.cancelToolApproval?.();
     setStreamingUiState(true, { stopping: true });
     try {
       activePort.postMessage({ action: "stop" });
@@ -1389,7 +1443,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function armStreamSlowNoticeTimer(): void {
     clearStreamSlowNoticeTimer();
     streamSlowNoticeTimer = window.setTimeout(() => {
-      if (!activePort || streamFirstTokenReceived || activeToolCalls.size > 0) {
+      if (!activePort || streamFirstTokenReceived || activeToolCalls.size > 0 || pendingApprovalIds.size > 0) {
         return;
       }
       deps.ui.messagesNotice.show("模型响应较慢，可能正在思考，请稍候…", 0, { tag: STREAM_SLOW_NOTICE_TAG });
@@ -1459,6 +1513,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     lastResolvedTranscriptMode = null;
     activeExpectedClipSignature = "";
     activeToolCalls.clear();
+    pendingApprovalIds.clear();
     activeToolGeneration = 0;
     sendInFlight = false;
     resolveTurnSettles();

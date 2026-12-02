@@ -45,7 +45,13 @@ import type {
   ConversationSummaryAnchor,
   ImagePart
 } from "./types.js";
-import type { FetchHotCommentsFn } from "./tool-loop.js";
+import {
+  createTranscriptRangeReader,
+  type FetchHotCommentsFn,
+  type RequestToolApprovalFn,
+  type ToolDescriptor,
+  type ToolStatusPayload
+} from "./tool-loop.js";
 
 export type ChatContext = AiContext;
 
@@ -82,6 +88,10 @@ export interface RunLadderChatArgs {
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   fetchHotComments?: FetchHotCommentsFn;
+  extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  requestApproval?: RequestToolApprovalFn;
+  sessionApprovedKeys?: Set<string>;
+  maxToolHops?: number;
 }
 
 export interface RunLadderChatDeps {
@@ -247,7 +257,19 @@ export function runConversationCompaction(input: {
 }
 
 export async function runLadderChat(
-  { msg, provider, port, signal, webSearch, captureCurrentVideoFrame, fetchHotComments }: RunLadderChatArgs,
+  {
+    msg,
+    provider,
+    port,
+    signal,
+    webSearch,
+    captureCurrentVideoFrame,
+    fetchHotComments,
+    extraTools,
+    requestApproval,
+    sessionApprovedKeys,
+    maxToolHops
+  }: RunLadderChatArgs,
   deps: RunLadderChatDeps
 ): Promise<RunLadderChatResult> {
   const streamChat = deps.streamChat ?? _streamChat;
@@ -296,6 +318,15 @@ export async function runLadderChat(
       return {};
     }
 
+    const sharedAgentToolOpts = {
+      ...(extraTools?.length ? { extraTools } : {}),
+      ...(requestApproval !== undefined ? { requestApproval } : {}),
+      ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
+      ...(maxToolHops !== undefined ? { maxToolHops } : {}),
+      ...(pauseIdleTimeout !== undefined ? { onApprovalPause: pauseIdleTimeout } : {}),
+      ...(onActivity !== undefined ? { onApprovalResume: onActivity } : {})
+    };
+
     if (nativeVideoRun.status === "active") {
       await streamChat({
         provider,
@@ -314,12 +345,14 @@ export async function runLadderChat(
         ...(signal !== undefined ? { signal } : {}),
         ...(onActivity !== undefined ? { onActivity } : {}),
         ...(webSearch !== undefined ? { webSearch } : {}),
-        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+        ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+        ...sharedAgentToolOpts
       });
       return {};
     }
 
     const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
+    const readTranscriptRange = rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined;
     const plan = buildBudgetPlan({
       body: rawBody,
       chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []
@@ -360,7 +393,9 @@ export async function runLadderChat(
           ...(onActivity !== undefined ? { onActivity } : {}),
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
+          ...sharedAgentToolOpts
         });
       } catch (e) {
         if (!isOverflowError(e)) {
@@ -473,7 +508,9 @@ export async function runLadderChat(
           ...(webSearch !== undefined ? { webSearch } : {}),
           ...(visual.remainingCaptureFn !== undefined ? { captureCurrentVideoFrame: visual.remainingCaptureFn } : {}),
           ...(visual.initialFramesUsed > 0 ? { initialFramesUsed: visual.initialFramesUsed } : {}),
-          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {})
+          ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+          ...(readTranscriptRange !== undefined ? { readTranscriptRange } : {}),
+          ...sharedAgentToolOpts
         });
       } catch (e) {
         if (!isOverflowError(e)) {

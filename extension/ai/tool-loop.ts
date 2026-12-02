@@ -5,15 +5,19 @@ import {
   type ChatCompletionStreamResult
 } from "./completion.js";
 import { parseToolArgs } from "./adapters/openai.js";
-import { resolveAdapter, type ChatToolDefinition, type NativeWebSearchResult } from "./protocol-adapter.js";
+import {
+  resolveAdapter,
+  type ChatToolDefinition,
+  type NativeWebSearchConfig,
+  type NativeWebSearchResult
+} from "./protocol-adapter.js";
 import {
   canUseDeepSeekOfficialSearchEndpoint,
   executeDeepSeekNativeSearch,
   resolveNativeWebSearchPlan
 } from "./native-web-search.js";
-import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, ProviderRequest, StreamChatEvent } from "./types.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
-import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
+import type { CaptureCurrentVideoFrame, CapturedVideoFrame, ChatMessage, StreamChatEvent } from "./types.js";
+import { isAbortedMarkerError, isAbortNamedError, makeAbortedError } from "../shared/error-helpers.js";
 import { isOverflowError } from "./output-budget.js";
 import { isAgenticMediaProcessingUnsupportedError } from "./youtube-native-video.js";
 import { formatClock } from "../shared/clock-text.js";
@@ -35,6 +39,72 @@ import {
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
+import {
+  createToolRegistry,
+  formatHopLimitInterceptContent,
+  formatToolDeniedContent,
+  MAX_TOOL_LOOP_HOPS,
+  parseToolArgumentsObject,
+  resolveDescriptorApprovalPrompt,
+  type RequestToolApprovalFn,
+  type ToolApprovalDecision,
+  type ToolApprovalPromptSpec,
+  type ToolApprovalRequest,
+  type ToolApprovalRiskLevel,
+  type ToolDescriptor,
+  type ToolExecutionContext,
+  type ToolExecutionOutcome,
+  type ToolRegistry
+} from "./tool-registry.js";
+import {
+  createReadTranscriptRangeToolDescriptor,
+  createTranscriptRangeReader,
+  formatTranscriptRangeLabel,
+  MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN,
+  parseTranscriptRangeArgs,
+  parseTranscriptRangeTime,
+  READ_TRANSCRIPT_RANGE_TOOL,
+  READ_TRANSCRIPT_RANGE_TOOL_NAME,
+  readTranscriptRangeFromBody,
+  TRANSCRIPT_RANGE_MAX_CHARS,
+  type ParsedTranscriptRangeArgs,
+  type ReadTranscriptRangeFn,
+  type ReadTranscriptRangeResult
+} from "./transcript-range-tool.js";
+
+export {
+  createToolRegistry,
+  formatHopLimitInterceptContent,
+  formatToolDeniedContent,
+  MAX_TOOL_LOOP_HOPS,
+  parseToolArgumentsObject,
+  resolveDescriptorApprovalPrompt,
+  createReadTranscriptRangeToolDescriptor,
+  createTranscriptRangeReader,
+  formatTranscriptRangeLabel,
+  MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN,
+  parseTranscriptRangeArgs,
+  parseTranscriptRangeTime,
+  READ_TRANSCRIPT_RANGE_TOOL,
+  READ_TRANSCRIPT_RANGE_TOOL_NAME,
+  readTranscriptRangeFromBody,
+  TRANSCRIPT_RANGE_MAX_CHARS
+};
+
+export type {
+  RequestToolApprovalFn,
+  ToolApprovalDecision,
+  ToolApprovalPromptSpec,
+  ToolApprovalRequest,
+  ToolApprovalRiskLevel,
+  ToolDescriptor,
+  ToolExecutionContext,
+  ToolExecutionOutcome,
+  ToolRegistry,
+  ParsedTranscriptRangeArgs,
+  ReadTranscriptRangeFn,
+  ReadTranscriptRangeResult
+};
 
 export const MAX_CAPTURED_FRAMES_PER_TURN = 6;
 export const MAX_FRAME_TOOL_CALLS_PER_TURN = 2;
@@ -275,6 +345,32 @@ export type ToolStatusPayload =
       expectedCount?: number;
       frames?: CapturedVideoFrame[];
     })
+  | (ToolStatusPayloadBase & {
+      tool: "read_transcript_range";
+      from?: number;
+      to?: number;
+    } & ToolStatusNonDone)
+  | (ToolStatusPayloadBase & {
+      tool: "read_transcript_range";
+      status: "done";
+      from?: number;
+      to?: number;
+      resultCount?: number;
+      truncated?: boolean;
+    })
+  | (ToolStatusPayloadBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+    } & ToolStatusNonDone)
+  | (ToolStatusPayloadBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+      status: "done";
+      resultCount?: number;
+      meta?: string;
+    })
   | (ToolStatusPayloadBase & { tool?: "web_search" } & ToolStatusNonDone)
   | (ToolStatusPayloadBase & {
       tool?: "web_search";
@@ -313,10 +409,17 @@ export interface RunToolLoopInput {
   requestProfile: ToolLoopRequestProfile;
   messages: ChatMessage[];
   maxToolCalls: number;
+  maxToolHops?: number;
   executeSearch: ExecuteSearchFn;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   initialFramesUsed?: number;
   fetchHotComments?: FetchHotCommentsFn;
+  readTranscriptRange?: ReadTranscriptRangeFn;
+  extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  requestApproval?: RequestToolApprovalFn;
+  sessionApprovedKeys?: Set<string>;
+  onApprovalPause?: () => void;
+  onApprovalResume?: () => void;
   onNotice?: (text: string) => void;
   onToolStatus?: (payload: ToolStatusPayload) => void;
   onToolTurn?: (messages: ChatMessage[]) => void;
@@ -410,10 +513,17 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     requestProfile,
     messages,
     maxToolCalls,
+    maxToolHops,
     executeSearch,
     captureCurrentVideoFrame,
     initialFramesUsed,
     fetchHotComments,
+    readTranscriptRange,
+    extraTools = [],
+    requestApproval,
+    sessionApprovedKeys,
+    onApprovalPause,
+    onApprovalResume,
     onNotice,
     onToolStatus,
     onToolTurn
@@ -429,38 +539,28 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     stream = true
   } = requestProfile;
 
-  const initialFrameTools = captureCurrentVideoFrame
-    ? includeHistoricalFrameTool
-      ? [CAPTURE_CURRENT_VIDEO_FRAME_TOOL, CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL]
-      : [CAPTURE_CURRENT_VIDEO_FRAME_TOOL]
-    : [];
-  const otherClientTools: ChatToolDefinition[] = [
-    ...initialFrameTools,
-    ...(fetchHotComments ? [FETCH_HOT_COMMENTS_TOOL] : [])
-  ];
+  const effectiveMaxHops = Math.max(
+    1,
+    Math.floor(Number(maxToolHops ?? MAX_TOOL_LOOP_HOPS)) || MAX_TOOL_LOOP_HOPS
+  );
+  const approvedKeys = sessionApprovedKeys ?? new Set<string>();
+  let approvalSeq = 0;
+
+  let toolCallCount = 0;
+  let retriedWithoutTools = false;
+  let framesUsed = Math.max(
+    0,
+    Math.min(MAX_CAPTURED_FRAMES_PER_TURN, Math.floor(Number(initialFramesUsed) || 0))
+  );
+  let frameCallsUsed = 0;
+  let hotCommentsUsed = false;
+  let hopsUsed = 0;
+  let hopLimitIntercepted = false;
+  let finalText = "";
+
   const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
   const canUseDeepSeekOfficialSearch = webSearchEnabled && canUseDeepSeekOfficialSearchEndpoint(provider);
   const canUseFunctionSearch = hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch;
-  const adapterProtocol = resolveAdapter(provider.protocol).protocol;
-  const nativePlan = webSearchEnabled
-    ? resolveNativeWebSearchPlan({
-        protocol: adapterProtocol,
-        baseUrl: provider.baseUrl,
-        model: provider.model,
-        maxUses: maxToolCalls,
-        hasOtherClientTools: otherClientTools.length > 0,
-        hasThirdPartyFallback: canUseFunctionSearch
-      })
-    : { mode: "third-party" as const };
-
-  let searchMode: "native" | "function-tool" | "none" = !webSearchEnabled
-    ? "none"
-    : nativePlan.mode === "native"
-      ? "native"
-      : canUseFunctionSearch
-        ? "function-tool"
-        : "none";
-  let nativeSearchSeq = 0;
 
   const runEffectiveSearch: ExecuteSearchFn = async (query) => {
     if (canUseDeepSeekOfficialSearch) {
@@ -482,6 +582,309 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
     return executeSearch(query);
   };
+
+  const executeFrameTool = async (
+    isHistoricalFrame: boolean,
+    ctx: ToolExecutionContext<ToolStatusPayload>
+  ): Promise<ToolExecutionOutcome> => {
+    const remainingFrames = MAX_CAPTURED_FRAMES_PER_TURN - framesUsed;
+    if (!captureCurrentVideoFrame) {
+      return { content: "本轮未启用视频截图工具，请基于已有内容作答。" };
+    }
+    if (frameCallsUsed >= MAX_FRAME_TOOL_CALLS_PER_TURN) {
+      return {
+        content: `本轮视频截图工具调用次数已达上限（${MAX_FRAME_TOOL_CALLS_PER_TURN} 次），请基于已有画面作答。`
+      };
+    }
+    if (remainingFrames <= 0) {
+      return {
+        content: `本轮视频截图帧数已达上限（${MAX_CAPTURED_FRAMES_PER_TURN} 帧），请基于已有画面作答。`
+      };
+    }
+
+    let historicalStatusStarted = false;
+    let parsedCurrent: ParsedCurrentFrameArgs | undefined;
+    let parsedHistorical: ParsedHistoricalFrameArgs | undefined;
+    let historicalQuery = "";
+    try {
+      let planned: ExpandFrameTargetsResult | undefined;
+      let requestSpec: HistoricalFrameRequestSpec | undefined;
+      if (isHistoricalFrame) {
+        parsedHistorical = parseHistoricalFrameArgs(ctx.rawArguments);
+        requestSpec = {
+          times: parsedHistorical.times,
+          spanSeconds: parsedHistorical.spanSeconds,
+          maxFrames: remainingFrames,
+          ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
+        };
+        planned = expandAndDedupeFrameTargets(requestSpec);
+        historicalQuery = formatHistoricalStatusQuery(parsedHistorical.times, parsedHistorical.spanSeconds);
+        historicalStatusStarted = true;
+        const firstTargetTime = parsedHistorical.times[0];
+        ctx.emitStatus({
+          status: "searching",
+          tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
+          query: historicalQuery,
+          callId: ctx.call.id,
+          ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
+          targetTimes: [...parsedHistorical.times],
+          ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
+        });
+      } else {
+        parsedCurrent = parseCurrentFrameArgs(ctx.rawArguments);
+      }
+      frameCallsUsed += 1;
+      const requestedDetail: VideoFrameDetail = parsedHistorical?.detail ?? parsedCurrent?.detail ?? "low";
+      const captureResult = isHistoricalFrame
+        ? await captureCurrentVideoFrame(requestSpec)
+        : requestedDetail !== "low"
+          ? await captureCurrentVideoFrame({ detail: requestedDetail })
+          : await captureCurrentVideoFrame();
+      const frameLimit = isHistoricalFrame ? remainingFrames : 1;
+      const frames = (Array.isArray(captureResult) ? captureResult : [captureResult]).slice(0, frameLimit);
+      if (!frames.length) {
+        throw new Error("目标时间点均未截取成功");
+      }
+      framesUsed += frames.length;
+      const actualClocks = frames.map((frame) => formatClock(frame.currentTime, { hours: "auto" }));
+      const provenance = buildVideoFrameProvenance(frames, requestedDetail);
+      const provenanceLine = formatVideoFrameToolProvenanceLine(provenance);
+      const lowQualityNotice =
+        provenance.qualityWarning === "source_below_720p"
+          ? "注意：当前视频源高度低于 720px（source_below_720p），画面源清晰度不足，请勿强行臆测模糊小字。"
+          : "";
+      if (isHistoricalFrame && parsedHistorical && planned) {
+        const historicalTimes = parsedHistorical.times;
+        const firstTargetTime = historicalTimes[0];
+        const completedTargetClocks = planned.targets.map((item) =>
+          formatClock(item.targetTime, { hours: "auto" })
+        );
+        const truncatedTargetClocks = planned.truncatedTargets.map((item) =>
+          formatClock(item.targetTime, { hours: "auto" })
+        );
+        const baseSummary =
+          frames.length >= planned.targets.length
+            ? `已截取目标时间点 ${completedTargetClocks.join("、")} 共 ${frames.length} 张画面，实际时间依次为 ${actualClocks.join("、")}。`
+            : `目标时间点 ${completedTargetClocks.join("、")} 仅成功截取 ${frames.length} 张画面，实际时间依次为 ${actualClocks.join("、")}；其余 ${planned.targets.length - frames.length} 张截取失败。`;
+        const truncationNotice =
+          truncatedTargetClocks.length > 0
+            ? `受本轮最多 ${MAX_CAPTURED_FRAMES_PER_TURN} 帧配额限制，未截取以下时间点：${truncatedTargetClocks.join("、")}。`
+            : "";
+        const summaryText = truncationNotice ? `${baseSummary}${truncationNotice}` : baseSummary;
+        ctx.emitStatus({
+          status: "done",
+          tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
+          query: historicalQuery,
+          callId: ctx.call.id,
+          ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
+          targetTimes: [...historicalTimes],
+          ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {}),
+          resultCount: frames.length,
+          expectedCount: planned.targets.length,
+          frames
+        });
+        const itemLines = frames.map((frame, index) => {
+          const actualClock = actualClocks[index] ?? formatClock(frame.currentTime, { hours: "auto" });
+          const fallbackTarget =
+            planned.targets[index]?.targetTime ??
+            historicalTimes[Math.min(index, historicalTimes.length - 1)] ??
+            frame.currentTime;
+          const targetSec = frame.targetTime ?? fallbackTarget;
+          const anchorSec = frame.anchorTime ?? planned.targets[index]?.anchorTime ?? targetSec;
+          const targetClock = formatClock(targetSec, { hours: "auto" });
+          const anchorClock = formatClock(anchorSec, { hours: "auto" });
+          const targetPart =
+            Math.abs(anchorSec - targetSec) > 1e-6
+              ? `锚点时间 ${anchorClock}（${formatSecondsText(anchorSec)}s），目标时间点 ${targetClock}（${formatSecondsText(targetSec)}s）`
+              : `目标时间点 ${targetClock}（${formatSecondsText(targetSec)}s）`;
+          return `${index + 1}. 第 ${index + 1} 张：${targetPart}，实际截图时间 ${actualClock}（${formatSecondsText(frame.currentTime)}s）`;
+        });
+        return {
+          content: `${summaryText}\n${provenanceLine}`,
+          extraMessages: [
+            {
+              role: "user",
+              content: [
+                `以下是 ${ctx.call.function.name} 工具截取的 ${frames.length} 张视频画面（按时间顺序排列）：`,
+                ...itemLines,
+                "请结合画面回答用户的问题，不要将实际截图时间误述为目标时间点。",
+                ...(lowQualityNotice ? [lowQualityNotice] : [])
+              ].join("\n"),
+              images: frames.map((frame) => frame.image)
+            }
+          ]
+        };
+      }
+      const firstFrame = frames[0];
+      if (!firstFrame) {
+        throw new Error("目标时间点均未截取成功");
+      }
+      const firstClock = actualClocks[0] ?? formatClock(firstFrame.currentTime, { hours: "auto" });
+      return {
+        content: `已截取视频在 ${firstClock} 的画面。\n${provenanceLine}`,
+        extraMessages: [
+          {
+            role: "user",
+            content: [
+              `以下是 ${ctx.call.function.name} 工具在 ${firstClock} 截取的视频画面，请结合画面回答用户的问题。`,
+              ...(lowQualityNotice ? [lowQualityNotice] : [])
+            ].join("\n"),
+            images: [firstFrame.image]
+          }
+        ]
+      };
+    } catch (e) {
+      if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
+        throw e;
+      }
+      const reason = readUnknownErrorMessage(e);
+      const toolContent = `截取视频画面失败：${reason}`;
+      if (historicalStatusStarted && parsedHistorical) {
+        const firstTargetTime = parsedHistorical.times[0];
+        ctx.emitStatus({
+          status: "failed",
+          tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
+          query: historicalQuery,
+          callId: ctx.call.id,
+          ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
+          targetTimes: [...parsedHistorical.times],
+          ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
+        });
+      }
+      ctx.emitNotice(toolContent);
+      return { content: toolContent };
+    }
+  };
+
+  const webSearchDescriptor: ToolDescriptor<ToolStatusPayload> = {
+    name: toolDefinition.function.name,
+    definition: toolDefinition,
+    unavailableActionLabel: "联网",
+    async execute(ctx) {
+      if (!includeWebSearchTool) {
+        return { content: "本轮未启用联网搜索，请基于已有内容作答。" };
+      }
+      if (toolCallCount >= maxToolCalls) {
+        return { content: `本轮的搜索次数已达上限（${maxToolCalls} 次），请基于已有搜索结果作答。` };
+      }
+      toolCallCount += 1;
+      const query = parseToolArgs(ctx.rawArguments).query;
+      ctx.emitStatus({ status: "searching", query, callId: ctx.call.id });
+      try {
+        const outcome = await runEffectiveSearch(query);
+        let toolContent = serializeSearchResults(outcome.results);
+        if (outcome.downgradedFrom) {
+          toolContent = `注：首选 ${outcome.downgradedFrom} 未成功，以下结果来自 ${outcome.platform}。\n${toolContent}`;
+        }
+        ctx.emitStatus({
+          status: "done",
+          query,
+          callId: ctx.call.id,
+          resultCount: outcome.results.length,
+          platform: outcome.platform,
+          sources: outcome.results,
+          ...(outcome.paid ? { paid: true } : {}),
+          ...(outcome.paidFallback ? { paidFallbackNotice: formatPaidFallbackNotice(outcome.paidFallback) } : {})
+        });
+        return { content: toolContent };
+      } catch (e) {
+        if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
+          throw e;
+        }
+        const reason = readUnknownErrorMessage(e);
+        ctx.emitStatus({ status: "failed", query, callId: ctx.call.id });
+        const isQuotaFailure =
+          typeof e === "object" && e !== null && "searchFailureClass" in e && e.searchFailureClass === "quota";
+        ctx.emitNotice(isQuotaFailure ? reason : `联网搜索失败：${reason}`);
+        return { content: `搜索失败：${reason}` };
+      }
+    }
+  };
+
+  const otherDescriptors: ToolDescriptor<ToolStatusPayload>[] = [];
+  if (captureCurrentVideoFrame) {
+    otherDescriptors.push({
+      name: CAPTURE_CURRENT_VIDEO_FRAME_TOOL_NAME,
+      definition: CAPTURE_CURRENT_VIDEO_FRAME_TOOL,
+      unavailableActionLabel: "截取画面",
+      execute: (ctx) => executeFrameTool(false, ctx)
+    });
+    if (includeHistoricalFrameTool) {
+      otherDescriptors.push({
+        name: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
+        definition: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL,
+        unavailableActionLabel: "截取画面",
+        execute: (ctx) => executeFrameTool(true, ctx)
+      });
+    }
+  }
+  if (fetchHotComments) {
+    otherDescriptors.push({
+      name: FETCH_HOT_COMMENTS_TOOL_NAME,
+      definition: FETCH_HOT_COMMENTS_TOOL,
+      unavailableActionLabel: "获取评论",
+      async execute(ctx) {
+        if (hotCommentsUsed) {
+          return { content: "本轮已获取过视频热门评论，请基于已有评论内容作答。" };
+        }
+        hotCommentsUsed = true;
+        try {
+          const outcome = normalizeToolLoopHotCommentsOutcome(await fetchHotComments());
+          if (outcome.status === "fetch_failed") {
+            const reason = outcome.error || "未知错误";
+            ctx.emitNotice(`获取热门评论失败：${reason}`);
+          }
+          return { content: serializeHotComments(outcome) };
+        } catch (e) {
+          if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
+            throw e;
+          }
+          const reason = readUnknownErrorMessage(e);
+          ctx.emitNotice(`获取热门评论失败：${reason}`);
+          return {
+            content: serializeHotComments({
+              comments: [],
+              status: "fetch_failed",
+              error: reason
+            })
+          };
+        }
+      }
+    });
+  }
+  if (readTranscriptRange) {
+    otherDescriptors.push(createReadTranscriptRangeToolDescriptor<ToolStatusPayload>(readTranscriptRange));
+  }
+  for (const descriptor of extraTools) {
+    otherDescriptors.push(descriptor);
+  }
+
+  const registry = createToolRegistry<ToolStatusPayload>([
+    ...(webSearchEnabled ? [webSearchDescriptor] : []),
+    ...otherDescriptors
+  ]);
+
+  const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
+  const adapterProtocol = resolveAdapter(provider.protocol).protocol;
+  const nativePlan = webSearchEnabled
+    ? resolveNativeWebSearchPlan({
+        protocol: adapterProtocol,
+        baseUrl: provider.baseUrl,
+        model: provider.model,
+        maxUses: maxToolCalls,
+        hasOtherClientTools: otherClientTools.length > 0,
+        hasThirdPartyFallback: canUseFunctionSearch
+      })
+    : { mode: "third-party" as const };
+
+  let searchMode: "native" | "function-tool" | "none" = !webSearchEnabled
+    ? "none"
+    : nativePlan.mode === "native"
+      ? "native"
+      : canUseFunctionSearch
+        ? "function-tool"
+        : "none";
+  let nativeSearchSeq = 0;
 
   const emitNativeSearchStatus = (nativeResult: NativeWebSearchResult): void => {
     if (!nativeResult.sources.length && !nativeResult.query) {
@@ -506,17 +909,10 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     });
   };
 
-  let toolCallCount = 0;
-  let retriedWithoutTools = false;
-  let framesUsed = Math.max(
-    0,
-    Math.min(MAX_CAPTURED_FRAMES_PER_TURN, Math.floor(Number(initialFramesUsed) || 0))
-  );
-  let frameCallsUsed = 0;
-  let hotCommentsUsed = false;
-  let finalText = "";
-
-  while (true) {
+  const resolveStaticToolsForCurrentMode = (): {
+    activeNativeWebSearch: NativeWebSearchConfig | undefined;
+    tools: ChatToolDefinition[];
+  } => {
     const activeNativeWebSearch =
       !retriedWithoutTools && searchMode === "native" && nativePlan.mode === "native"
         ? nativePlan.config
@@ -531,6 +927,32 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           ...(searchMode === "function-tool" && webSearchEnabled ? [toolDefinition] : []),
           ...activeOtherTools
         ];
+    return { activeNativeWebSearch, tools };
+  };
+
+  let frozenRoundConfig = resolveStaticToolsForCurrentMode();
+
+  const resolveDisabledToolMessage = (toolName: string): string => {
+    if (toolName === CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME && !includeHistoricalFrameTool) {
+      return "当前站点不支持历史时间点截帧工具，请仅使用 capture_current_video_frame 或基于字幕作答。";
+    }
+    if (toolName === CAPTURE_CURRENT_VIDEO_FRAME_TOOL_NAME || toolName === CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME) {
+      return "本轮未启用视频截图工具，请基于已有内容作答。";
+    }
+    if (toolName === FETCH_HOT_COMMENTS_TOOL_NAME) {
+      return `当前对话没有可获取的视频评论。\n${formatCommentsToolProvenanceLine("disabled")}`;
+    }
+    if (toolName === READ_TRANSCRIPT_RANGE_TOOL_NAME) {
+      return "当前对话没有可精读的视频逐字稿，请基于已有内容作答。";
+    }
+    if (toolName === "web_search" || toolName === toolDefinition.function.name) {
+      return "本轮未启用联网搜索，请基于已有内容作答。";
+    }
+    return `当前未启用工具「${toolName}」，请仅使用已声明的工具或直接基于已有信息作答。`;
+  };
+
+  while (true) {
+    const { activeNativeWebSearch, tools } = frozenRoundConfig;
     const withTools = tools.length > 0;
 
     let roundThinking = "";
@@ -569,27 +991,39 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
       const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
       const retryable = typeof e === "object" && e !== null && "retryable" in e ? Boolean(e.retryable) : false;
-      if (
-        !retryable &&
-        (status === 400 || status === 422)
-      ) {
+      if (!retryable && (status === 400 || status === 422)) {
         if (activeNativeWebSearch) {
           if (canUseFunctionSearch) {
             searchMode = "function-tool";
+            frozenRoundConfig = resolveStaticToolsForCurrentMode();
             continue;
           }
           onNotice?.(thirdPartyFallbackNotice || "当前模型不支持原生联网搜索，且未配置第三方搜索平台，本轮未联网");
           searchMode = "none";
+          frozenRoundConfig = resolveStaticToolsForCurrentMode();
           continue;
         }
         if (withTools && !retriedWithoutTools) {
-          const unavailableActions = [
-            ...(searchMode === "function-tool" && webSearchEnabled ? ["联网"] : []),
-            ...(captureCurrentVideoFrame ? ["截取画面"] : []),
-            ...(fetchHotComments ? ["获取评论"] : [])
-          ];
+          const unavailableActions: string[] = [];
+          const pushLabel = (label: string) => {
+            if (label && !unavailableActions.includes(label)) {
+              unavailableActions.push(label);
+            }
+          };
+          if (searchMode === "function-tool" && webSearchEnabled) {
+            pushLabel("联网");
+          }
+          for (const descriptor of otherDescriptors) {
+            if (descriptor.unavailableActionLabel) {
+              pushLabel(descriptor.unavailableActionLabel);
+            }
+          }
+          if (!unavailableActions.length) {
+            pushLabel("调用工具");
+          }
           onNotice?.(`当前平台不支持工具调用，本轮未${unavailableActions.join("或")}`);
           retriedWithoutTools = true;
+          frozenRoundConfig = resolveStaticToolsForCurrentMode();
           continue;
         }
       }
@@ -614,264 +1048,141 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       ...(thinkingBlocks?.length ? { thinkingBlocks } : {})
     };
     const toolMessages: ChatMessage[] = [];
-    const frameMessages: ChatMessage[] = [];
-    for (const call of toolCalls) {
-      const isCurrentFrame = call.function.name === CAPTURE_CURRENT_VIDEO_FRAME_TOOL_NAME;
-      const isHistoricalFrame = call.function.name === CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME;
-      if (isCurrentFrame || isHistoricalFrame) {
-        if (isHistoricalFrame && !includeHistoricalFrameTool) {
+    const extraMessages: ChatMessage[] = [];
+    const persistedToolOverrides = new Map<number, string>();
+
+    if (hopsUsed >= effectiveMaxHops) {
+      if (hopLimitIntercepted) {
+        return stream ? { done: true, finishReason } : finalText;
+      }
+      hopLimitIntercepted = true;
+      const interceptText = formatHopLimitInterceptContent(effectiveMaxHops);
+      for (const call of toolCalls) {
+        toolMessages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: interceptText
+        });
+      }
+    } else {
+      hopsUsed += 1;
+      for (const call of toolCalls) {
+        if (signal?.aborted) {
+          throw makeAbortedError();
+        }
+        const descriptor = registry.get(call.function.name);
+        if (!descriptor) {
           toolMessages.push({
             role: "tool",
             tool_call_id: call.id,
-            content: "当前站点不支持历史时间点截帧工具，请仅使用 capture_current_video_frame 或基于字幕作答。"
+            content: resolveDisabledToolMessage(call.function.name)
           });
           continue;
         }
-        const remainingFrames = MAX_CAPTURED_FRAMES_PER_TURN - framesUsed;
-        let toolContent: string;
-        if (!captureCurrentVideoFrame) {
-          toolContent = "本轮未启用视频截图工具，请基于已有内容作答。";
-        } else if (frameCallsUsed >= MAX_FRAME_TOOL_CALLS_PER_TURN) {
-          toolContent = `本轮视频截图工具调用次数已达上限（${MAX_FRAME_TOOL_CALLS_PER_TURN} 次），请基于已有画面作答。`;
-        } else if (remainingFrames <= 0) {
-          toolContent = `本轮视频截图帧数已达上限（${MAX_CAPTURED_FRAMES_PER_TURN} 帧），请基于已有画面作答。`;
-        } else {
-          let historicalStatusStarted = false;
-          let parsedCurrent: ParsedCurrentFrameArgs | undefined;
-          let parsedHistorical: ParsedHistoricalFrameArgs | undefined;
-          let historicalQuery = "";
-          try {
-            let planned: ExpandFrameTargetsResult | undefined;
-            let requestSpec: HistoricalFrameRequestSpec | undefined;
-            if (isHistoricalFrame) {
-              parsedHistorical = parseHistoricalFrameArgs(call.function.arguments);
-              requestSpec = {
-                times: parsedHistorical.times,
-                spanSeconds: parsedHistorical.spanSeconds,
-                maxFrames: remainingFrames,
-                ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
-              };
-              planned = expandAndDedupeFrameTargets(requestSpec);
-              historicalQuery = formatHistoricalStatusQuery(parsedHistorical.times, parsedHistorical.spanSeconds);
-              historicalStatusStarted = true;
-              const firstTargetTime = parsedHistorical.times[0];
-              onToolStatus?.({
-                status: "searching",
-                tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
-                query: historicalQuery,
-                callId: call.id,
-                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
-                targetTimes: [...parsedHistorical.times],
-                ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
+        const rawArguments = call.function.arguments;
+        const parsedArgs = parseToolArgumentsObject(rawArguments);
+        const approvalPrompt = resolveDescriptorApprovalPrompt(descriptor, {
+          call,
+          rawArguments,
+          parsedArgs
+        });
+        if (approvalPrompt) {
+          const approvalKey = (approvalPrompt.approvalKey || approvalPrompt.toolName || descriptor.name).trim();
+          if (!approvedKeys.has(approvalKey)) {
+            if (!requestApproval) {
+              toolMessages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: `工具「${descriptor.name}」需要用户确认，但当前环境不支持交互式审批，已拒绝执行。`
               });
-            } else {
-              parsedCurrent = parseCurrentFrameArgs(call.function.arguments);
+              continue;
             }
-            frameCallsUsed += 1;
-            const requestedDetail: VideoFrameDetail = parsedHistorical?.detail ?? parsedCurrent?.detail ?? "low";
-            const captureResult = isHistoricalFrame
-              ? await captureCurrentVideoFrame(requestSpec)
-              : requestedDetail !== "low"
-                ? await captureCurrentVideoFrame({ detail: requestedDetail })
-                : await captureCurrentVideoFrame();
-            const frameLimit = isHistoricalFrame ? remainingFrames : 1;
-            const frames = (Array.isArray(captureResult) ? captureResult : [captureResult]).slice(0, frameLimit);
-            if (!frames.length) {
-              throw new Error("目标时间点均未截取成功");
-            }
-            framesUsed += frames.length;
-            const actualClocks = frames.map((frame) => formatClock(frame.currentTime, { hours: "auto" }));
-            const provenance = buildVideoFrameProvenance(frames, requestedDetail);
-            const provenanceLine = formatVideoFrameToolProvenanceLine(provenance);
-            const lowQualityNotice =
-              provenance.qualityWarning === "source_below_720p"
-                ? "注意：当前视频源高度低于 720px（source_below_720p），画面源清晰度不足，请勿强行臆测模糊小字。"
-                : "";
-            if (isHistoricalFrame && parsedHistorical && planned) {
-              const historicalTimes = parsedHistorical.times;
-              const firstTargetTime = historicalTimes[0];
-              const completedTargetClocks = planned.targets.map((item) =>
-                formatClock(item.targetTime, { hours: "auto" })
-              );
-              const truncatedTargetClocks = planned.truncatedTargets.map((item) =>
-                formatClock(item.targetTime, { hours: "auto" })
-              );
-              const baseSummary =
-                frames.length >= planned.targets.length
-                  ? `已截取目标时间点 ${completedTargetClocks.join("、")} 共 ${frames.length} 张画面，实际时间依次为 ${actualClocks.join("、")}。`
-                  : `目标时间点 ${completedTargetClocks.join("、")} 仅成功截取 ${frames.length} 张画面，实际时间依次为 ${actualClocks.join("、")}；其余 ${planned.targets.length - frames.length} 张截取失败。`;
-              const truncationNotice =
-                truncatedTargetClocks.length > 0
-                  ? `受本轮最多 ${MAX_CAPTURED_FRAMES_PER_TURN} 帧配额限制，未截取以下时间点：${truncatedTargetClocks.join("、")}。`
-                  : "";
-              const summaryText = truncationNotice ? `${baseSummary}${truncationNotice}` : baseSummary;
-              toolContent = `${summaryText}\n${provenanceLine}`;
-              onToolStatus?.({
-                status: "done",
-                tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
-                query: historicalQuery,
-                callId: call.id,
-                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
-                targetTimes: [...historicalTimes],
-                ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {}),
-                resultCount: frames.length,
-                expectedCount: planned.targets.length,
-                frames
-              });
-              const itemLines = frames.map((frame, index) => {
-                const actualClock = actualClocks[index] ?? formatClock(frame.currentTime, { hours: "auto" });
-                const fallbackTarget =
-                  planned.targets[index]?.targetTime ??
-                  historicalTimes[Math.min(index, historicalTimes.length - 1)] ??
-                  frame.currentTime;
-                const targetSec = frame.targetTime ?? fallbackTarget;
-                const anchorSec = frame.anchorTime ?? planned.targets[index]?.anchorTime ?? targetSec;
-                const targetClock = formatClock(targetSec, { hours: "auto" });
-                const anchorClock = formatClock(anchorSec, { hours: "auto" });
-                const targetPart =
-                  Math.abs(anchorSec - targetSec) > 1e-6
-                    ? `锚点时间 ${anchorClock}（${formatSecondsText(anchorSec)}s），目标时间点 ${targetClock}（${formatSecondsText(targetSec)}s）`
-                    : `目标时间点 ${targetClock}（${formatSecondsText(targetSec)}s）`;
-                return `${index + 1}. 第 ${index + 1} 张：${targetPart}，实际截图时间 ${actualClock}（${formatSecondsText(frame.currentTime)}s）`;
-              });
-              frameMessages.push({
-                role: "user",
-                content: [
-                  `以下是 ${call.function.name} 工具截取的 ${frames.length} 张视频画面（按时间顺序排列）：`,
-                  ...itemLines,
-                  "请结合画面回答用户的问题，不要将实际截图时间误述为目标时间点。",
-                  ...(lowQualityNotice ? [lowQualityNotice] : [])
-                ].join("\n"),
-                images: frames.map((frame) => frame.image)
-              });
-            } else {
-              const firstFrame = frames[0];
-              if (!firstFrame) {
-                throw new Error("目标时间点均未截取成功");
+            const request: ToolApprovalRequest = {
+              requestId: `tool-approval-${call.id || descriptor.name}-${++approvalSeq}`,
+              callId: call.id,
+              toolName: approvalPrompt.toolName,
+              approvalKey,
+              title: approvalPrompt.title,
+              summary: approvalPrompt.summary,
+              ...(approvalPrompt.detail !== undefined ? { detail: approvalPrompt.detail } : {}),
+              ...(approvalPrompt.argsPreview !== undefined ? { argsPreview: approvalPrompt.argsPreview } : {}),
+              ...(approvalPrompt.riskLevel !== undefined ? { riskLevel: approvalPrompt.riskLevel } : {})
+            };
+            onApprovalPause?.();
+            let decision: ToolApprovalDecision;
+            try {
+              decision = await requestApproval(request, signal);
+            } catch (error) {
+              if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+                throw error;
               }
-              const firstClock = actualClocks[0] ?? formatClock(firstFrame.currentTime, { hours: "auto" });
-              toolContent = `已截取视频在 ${firstClock} 的画面。\n${provenanceLine}`;
-              frameMessages.push({
-                role: "user",
-                content: [
-                  `以下是 ${call.function.name} 工具在 ${firstClock} 截取的视频画面，请结合画面回答用户的问题。`,
-                  ...(lowQualityNotice ? [lowQualityNotice] : [])
-                ].join("\n"),
-                images: [firstFrame.image]
+              const reason = readUnknownErrorMessage(error);
+              toolMessages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: `工具「${descriptor.name}」审批未完成（${reason}），已取消执行。`
               });
+              continue;
+            } finally {
+              if (!signal?.aborted) {
+                onApprovalResume?.();
+              }
             }
-          } catch (e) {
-            if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
-              throw e;
+            if (signal?.aborted) {
+              throw makeAbortedError();
             }
-            const reason = readUnknownErrorMessage(e);
-            toolContent = `截取视频画面失败：${reason}`;
-            if (historicalStatusStarted && parsedHistorical) {
-              const firstTargetTime = parsedHistorical.times[0];
-              onToolStatus?.({
-                status: "failed",
-                tool: CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL_NAME,
-                query: historicalQuery,
-                callId: call.id,
-                ...(firstTargetTime !== undefined ? { targetTime: firstTargetTime } : {}),
-                targetTimes: [...parsedHistorical.times],
-                ...(parsedHistorical.spanSeconds > 0 ? { spanSeconds: parsedHistorical.spanSeconds } : {})
+            if (decision === "deny") {
+              toolMessages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: formatToolDeniedContent(request)
               });
+              continue;
             }
-            onNotice?.(toolContent);
+            if (decision === "allow-session") {
+              approvedKeys.add(approvalKey);
+            }
           }
         }
-        toolMessages.push({ role: "tool", tool_call_id: call.id, content: toolContent });
-        continue;
-      }
 
-      if (call.function.name === FETCH_HOT_COMMENTS_TOOL_NAME) {
-        let toolContent: string;
-        if (!fetchHotComments) {
-          toolContent = `当前对话没有可获取的视频评论。\n${formatCommentsToolProvenanceLine("disabled")}`;
-        } else if (hotCommentsUsed) {
-          toolContent = "本轮已获取过视频热门评论，请基于已有评论内容作答。";
-        } else {
-          hotCommentsUsed = true;
-          try {
-            const outcome = normalizeToolLoopHotCommentsOutcome(await fetchHotComments());
-            if (outcome.status === "fetch_failed") {
-              const reason = outcome.error || "未知错误";
-              onNotice?.(`获取热门评论失败：${reason}`);
-            }
-            toolContent = serializeHotComments(outcome);
-          } catch (e) {
-            if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
-              throw e;
-            }
-            const reason = readUnknownErrorMessage(e);
-            toolContent = serializeHotComments({
-              comments: [],
-              status: "fetch_failed",
-              error: reason
-            });
-            onNotice?.(`获取热门评论失败：${reason}`);
+        try {
+          const outcome = await descriptor.execute({
+            call,
+            rawArguments,
+            parsedArgs,
+            ...(signal !== undefined ? { signal } : {}),
+            hopIndex: hopsUsed,
+            emitStatus: (payload) => onToolStatus?.(payload),
+            emitNotice: (text) => onNotice?.(text)
+          });
+          const msgIndex = toolMessages.length;
+          toolMessages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: outcome.content
+          });
+          if (outcome.persistedContent !== undefined) {
+            persistedToolOverrides.set(msgIndex, outcome.persistedContent);
           }
+          if (outcome.extraMessages?.length) {
+            extraMessages.push(...outcome.extraMessages);
+          }
+        } catch (error) {
+          if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+            throw error;
+          }
+          const reason = readUnknownErrorMessage(error);
+          toolMessages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: `工具「${descriptor.name}」执行失败：${reason}`
+          });
+          onNotice?.(`工具「${descriptor.name}」执行失败：${reason}`);
         }
-        toolMessages.push({ role: "tool", tool_call_id: call.id, content: toolContent });
-        continue;
       }
-
-      if (!includeWebSearchTool) {
-        toolMessages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: "本轮未启用联网搜索，请基于已有内容作答。"
-        });
-        continue;
-      }
-      if (toolCallCount >= maxToolCalls) {
-        toolMessages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: `本轮的搜索次数已达上限（${maxToolCalls} 次），请基于已有搜索结果作答。`
-        });
-        continue;
-      }
-      toolCallCount += 1;
-
-      const query = parseToolArgs(call.function.arguments).query;
-      onToolStatus?.({ status: "searching", query, callId: call.id });
-      let toolContent: string;
-      try {
-        const outcome = await runEffectiveSearch(query);
-        toolContent = serializeSearchResults(outcome.results);
-        if (outcome.downgradedFrom) {
-          toolContent = `注：首选 ${outcome.downgradedFrom} 未成功，以下结果来自 ${outcome.platform}。\n${toolContent}`;
-        }
-        onToolStatus?.({
-          status: "done",
-          query,
-          callId: call.id,
-          resultCount: outcome.results.length,
-          platform: outcome.platform,
-          sources: outcome.results,
-          ...(outcome.paid ? { paid: true } : {}),
-          ...(outcome.paidFallback ? { paidFallbackNotice: formatPaidFallbackNotice(outcome.paidFallback) } : {})
-        });
-      } catch (e) {
-        if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
-          throw e;
-        }
-        const reason = readUnknownErrorMessage(e);
-        toolContent = `搜索失败：${reason}`;
-        onToolStatus?.({ status: "failed", query, callId: call.id });
-        const isQuotaFailure =
-          typeof e === "object" && e !== null && "searchFailureClass" in e && e.searchFailureClass === "quota";
-        onNotice?.(
-          isQuotaFailure
-            ? reason
-            : `联网搜索失败：${reason}`
-        );
-      }
-      toolMessages.push({ role: "tool", tool_call_id: call.id, content: toolContent });
     }
-    messages.push(assistantMessage, ...toolMessages, ...frameMessages);
+
+    messages.push(assistantMessage, ...toolMessages, ...extraMessages);
 
     const fallbackThinking =
       !roundThinking.trim() && Array.isArray(thinkingBlocks)
@@ -891,7 +1202,10 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
 
     onToolTurn?.([
       persistedAssistantMessage,
-      ...toolMessages.map((m) => ({ ...m, content: m.content.slice(0, TOOL_MESSAGE_MAX_CHARS) }))
+      ...toolMessages.map((m, idx) => ({
+        ...m,
+        content: (persistedToolOverrides.get(idx) ?? m.content).slice(0, TOOL_MESSAGE_MAX_CHARS)
+      }))
     ]);
   }
 }

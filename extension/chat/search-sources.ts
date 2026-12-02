@@ -1,3 +1,4 @@
+import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import type { ChatMessage } from "../ai/types.js";
 import type { ChatSessionMessage } from "./chat-state.js";
 
@@ -151,11 +152,49 @@ function parseFrameDetailFromArguments(argumentsText: unknown): string {
   return "";
 }
 
+function parseHistoryRangeSeconds(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+  return parseClock(trimmed);
+}
+
+function parseTranscriptRangeDetailFromArguments(argumentsText: unknown): string {
+  const parsed = parseJsonObject(argumentsText);
+  const from = parseHistoryRangeSeconds(parsed.from);
+  const to = parseHistoryRangeSeconds(parsed.to);
+  if (from !== null && to !== null && to >= from) {
+    const withHours = shouldUseHoursForRange(from, to);
+    const fmt = (sec: number) => {
+      const text = formatClock(sec, { hours: withHours ? "always" : "never" });
+      if (!withHours && text.includes(":")) {
+        const [mm = "0", ss = "00"] = text.split(":");
+        return `${mm.padStart(2, "0")}:${ss}`;
+      }
+      return text;
+    };
+    return `${fmt(from)}–${fmt(to)}`;
+  }
+  return "";
+}
+
 export type HistoryTimelineStep =
   | { kind: "thinking"; text: string }
   | { kind: "web_search"; queries: string[]; resultCounts: number[]; sources: ChatSearchSource[] }
   | { kind: "capture_video_frame_at_time"; detail: string; count: number }
-  | { kind: "read_subtitles"; detail: string; resultCount?: number };
+  | { kind: "read_subtitles"; detail: string; resultCount?: number }
+  | { kind: "read_transcript_range"; detail: string; resultCount?: number };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
@@ -274,6 +313,11 @@ export function collectHistorySearchTurns(
           pending.timeline.push({
             kind: "read_subtitles",
             detail: parseQueryFromArguments(call.function.arguments)
+          });
+        } else if (name === "read_transcript_range") {
+          pending.timeline.push({
+            kind: "read_transcript_range",
+            detail: parseTranscriptRangeDetailFromArguments(call.function.arguments)
           });
         }
       }
