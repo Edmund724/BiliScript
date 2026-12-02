@@ -21,7 +21,7 @@
   margin: 0;
   transform-origin: top left;
   opacity: 1;
-  transform: scale(1);
+  transform: none;
   transition: opacity 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
               transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)),
               display 160ms allow-discrete;
@@ -145,7 +145,7 @@
     top: -8px;
     z-index: 2;
     padding: 2px 2px var(--biliscript-space-sm);
-    background: var(--biliscript-reader-card);
+    background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-card));
     border-bottom: 1px solid var(--biliscript-reader-border);
     list-style: none;
   }

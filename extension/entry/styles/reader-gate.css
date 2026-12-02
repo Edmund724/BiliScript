@@ -808,6 +808,12 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     box-shadow: 0 8px 30px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.16), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.7);
   }
 
+  :scope#biliscript-reading-view .provider-editor-dialog .custom-select-dropdown,
+  :scope#biliscript-reading-view .provider-editor-dialog .ai-provider-model-dropdown {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   :scope#biliscript-reading-view .provider-editor-fetch-dialog {
     border: none;
     border-radius: var(--biliscript-radius-panel);
