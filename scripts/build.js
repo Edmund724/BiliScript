@@ -42,6 +42,7 @@ const copyFiles = [
   "onboarding.html",
   "entry/offscreen.html",
   "entry/permission-grant.html",
+  ...(targetPlatform === "chromium" ? ["entry/widget-sandbox.html"] : []),
   "entry/theme-init.js",
   "entry/content-resident.iife.js",
   "entry/content-resident.iife.js.map",
@@ -378,6 +379,9 @@ function assertManifestReferences() {
   }
   for (const war of manifest.web_accessible_resources ?? []) {
     refs.push(...(war.resources ?? []));
+  }
+  for (const page of manifest.sandbox?.pages ?? []) {
+    refs.push(page);
   }
 
   const missing = [];

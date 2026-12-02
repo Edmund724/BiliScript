@@ -12,6 +12,7 @@ import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
 import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
 import { hydrateSvg } from "./lazy-svg.js";
+import { hydrateWidget } from "./lazy-widget.js";
 import {
   MATH_BLOCK_ATTR,
   MATH_BLOCK_SELECTOR,
@@ -23,6 +24,10 @@ import {
   SVG_BLOCK_SELECTOR,
   SVG_SOURCE_CLASS,
   SVG_SOURCE_SELECTOR,
+  WIDGET_BLOCK_ATTR,
+  WIDGET_BLOCK_SELECTOR,
+  WIDGET_SOURCE_CLASS,
+  WIDGET_SOURCE_SELECTOR,
 } from "./markdown-block-constants.js";
 
 export {
@@ -34,6 +39,9 @@ export {
   SVG_BLOCK_ATTR,
   SVG_BLOCK_SELECTOR,
   SVG_SOURCE_SELECTOR,
+  WIDGET_BLOCK_ATTR,
+  WIDGET_BLOCK_SELECTOR,
+  WIDGET_SOURCE_SELECTOR,
 };
 
 export const TIMESTAMP_PATTERN = /\b\d{1,3}:\d{2}(?::\d{2})?\b/g;
@@ -42,6 +50,7 @@ const TIMESTAMP_INLINE_CODE_REST_PATTERN = /^[\s,，、;；:：\-–—~～至�
 const MATH_FENCE_LANGS = new Set(["math", "latex", "katex"]);
 const MERMAID_FENCE_LANG = "mermaid";
 const SVG_FENCE_LANG = "svg";
+const WIDGET_FENCE_LANG = "widget";
 
 interface CodeFence {
   lang: string;
@@ -323,6 +332,23 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
         out.push(
           `<div class="biliscript-md-svg biliscript-md-graphic-card" ${SVG_BLOCK_ATTR}="pending">` +
             `<pre class="${SVG_SOURCE_CLASS}"><code>${fence.code}</code></pre></div>`
+        );
+        continue;
+      }
+      if (fenceLang === WIDGET_FENCE_LANG) {
+        if (fence.unclosed) {
+          out.push(
+            `<div class="biliscript-md-widget biliscript-md-graphic-card" ${WIDGET_BLOCK_ATTR}="streaming" data-streaming-open="true" role="status" aria-live="polite" aria-label="正在生成交互微件">` +
+              `<div class="biliscript-md-graphic-skeleton">` +
+              `<div class="biliscript-md-graphic-skeleton-bar"></div>` +
+              `<div class="biliscript-md-graphic-skeleton-canvas"></div>` +
+              `</div></div>`
+          );
+          continue;
+        }
+        out.push(
+          `<div class="biliscript-md-widget biliscript-md-graphic-card" ${WIDGET_BLOCK_ATTR}="pending">` +
+            `<pre class="${WIDGET_SOURCE_CLASS}"><code>${fence.code}</code></pre></div>`
         );
         continue;
       }
@@ -1038,8 +1064,10 @@ export function enhanceMarkdownCodeBlocks(root: ParentNode): void {
     if (
       pre.classList.contains(MERMAID_SOURCE_CLASS) ||
       pre.classList.contains(SVG_SOURCE_CLASS) ||
+      pre.classList.contains(WIDGET_SOURCE_CLASS) ||
       pre.closest(".biliscript-md-mermaid") ||
       pre.closest(".biliscript-md-svg") ||
+      pre.closest(".biliscript-md-widget") ||
       pre.closest(".biliscript-md-code")
     ) {
       continue;
@@ -1081,6 +1109,7 @@ export function hydrateMarkdownContent(root: ParentNode): void {
   enhanceMarkdownTables(root);
   hydrateMermaid(root);
   hydrateSvg(root);
+  hydrateWidget(root);
   hydrateMath(root);
 }
 
@@ -1122,6 +1151,7 @@ export function createMarkdownStreamSession(
       for (const newNode of newNodes) {
         hydrateMermaid(newNode);
         hydrateSvg(newNode);
+        hydrateWidget(newNode);
         hydrateMath(newNode);
       }
       committedCut = toCut;
@@ -1141,6 +1171,7 @@ export function createMarkdownStreamSession(
         for (const newNode of newNodes) {
           hydrateMermaid(newNode);
           hydrateSvg(newNode);
+          hydrateWidget(newNode);
           hydrateMath(newNode);
         }
       }

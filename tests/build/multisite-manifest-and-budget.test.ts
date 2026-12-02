@@ -107,6 +107,8 @@ describe("多站点 Manifest 与多语言文案", () => {
     optional_permissions?: string[];
     host_permissions: string[];
     content_scripts: Array<{ matches: string[]; js: string[]; all_frames?: boolean }>;
+    sandbox?: { pages: string[] };
+    content_security_policy?: { sandbox?: string; extension_pages?: string };
     web_accessible_resources: Array<{ resources: string[]; matches: string[] }>;
     action: { default_title: string };
   }>("extension/manifest.json");
@@ -127,10 +129,21 @@ describe("多站点 Manifest 与多语言文案", () => {
       manifest.content_scripts.some((entry) => entry.matches.includes("https://live.bilibili.com/*"))
     ).toBe(false);
 
+    expect(manifest.sandbox).toEqual({
+      pages: ["entry/widget-sandbox.html"],
+    });
+    expect(manifest.content_security_policy?.sandbox).toContain("sandbox allow-scripts");
+    expect(manifest.content_security_policy?.sandbox).toContain("connect-src 'none'");
+    expect(manifest.content_security_policy?.sandbox).not.toContain("allow-same-origin");
+
     expect(manifest.web_accessible_resources).toEqual([
       {
         resources: ["entry/chunks/pcm-capture-worklet.mjs"],
         matches: ["https://www.bilibili.com/*", "https://live.bilibili.com/*"],
+      },
+      {
+        resources: ["entry/widget-sandbox.html"],
+        matches: ["https://www.bilibili.com/*", "https://www.youtube.com/*"],
       },
     ]);
     expect(manifest.action.default_title).toBe("BiliScript｜视频文摘");
