@@ -85,6 +85,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
           source: "replay",
           historyIndex: index,
           ...(message.images?.length ? { images: message.images } : {}),
+          ...(message.attachments?.length ? { attachments: message.attachments } : {}),
           ...(message.slashSkill ? { slashSkill: message.slashSkill } : {}),
           ...(message.userInput !== undefined ? { userInput: message.userInput } : {})
         });

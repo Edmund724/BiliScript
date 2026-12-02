@@ -2,6 +2,7 @@ import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { findSubtitlePreviewAtTime, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import type {
   VideoPlayerControlCommand,
@@ -81,6 +82,8 @@ export interface ChatTabViewAdapter {
   focusSetupAction?: () => void;
   getInputImageCount: () => number;
   clearInputImages: () => void;
+  getInputAttachmentCount?: () => number;
+  clearInputAttachments?: () => void;
   suggestions: {
     refresh: () => void;
     clear: () => void;
@@ -116,6 +119,8 @@ export interface CreateChatTabDomainDeps {
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
+  getInputAttachments?: () => TextAttachmentPart[];
+  takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   canUsePlayerControlTool?: () => boolean;
@@ -239,6 +244,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     if (!preserveInput) {
       deps.input.value = "";
       deps.view.clearInputImages();
+      deps.view.clearInputAttachments?.();
     }
   }
 
@@ -296,11 +302,13 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     const turnActive = runtime.isTurnActive();
     const hasDraft = Boolean(deps.input.value);
     const imageCount = deps.view.getInputImageCount();
-    if (turnActive || hasDraft || imageCount > 0) {
+    const attachmentCount = deps.view.getInputAttachmentCount?.() ?? 0;
+    if (turnActive || hasDraft || imageCount > 0 || attachmentCount > 0) {
       const risks: string[] = [];
       if (turnActive) risks.push("中断正在生成的回复");
       if (hasDraft) risks.push("清空未发送的草稿");
       if (imageCount > 0) risks.push(`移除 ${imageCount} 张已添加的图片`);
+      if (attachmentCount > 0) risks.push(`移除 ${attachmentCount} 个已添加的文件`);
       const confirmed = await confirmPrompt({
         title: "新建会话",
         message: `新建会话会${risks.join("，")}。`,
@@ -423,6 +431,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getSelectedModel: deps.getSelectedModel,
     ...(deps.getInputImages !== undefined ? { getInputImages: deps.getInputImages } : {}),
     ...(deps.takeInputImages !== undefined ? { takeInputImages: deps.takeInputImages } : {}),
+    ...(deps.getInputAttachments !== undefined ? { getInputAttachments: deps.getInputAttachments } : {}),
+    ...(deps.takeInputAttachments !== undefined ? { takeInputAttachments: deps.takeInputAttachments } : {}),
     ...(deps.canUseVideoFrameTool !== undefined ? { canUseVideoFrameTool: deps.canUseVideoFrameTool } : {}),
     ...(deps.captureCurrentVideoFrame !== undefined ? { captureCurrentVideoFrame: deps.captureCurrentVideoFrame } : {}),
     ...(deps.canUsePlayerControlTool !== undefined ? { canUsePlayerControlTool: deps.canUsePlayerControlTool } : {}),

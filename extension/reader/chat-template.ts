@@ -67,6 +67,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
             </div>
             <div id="${ids.readingChatSkillBar}" class="chat-skill-bar" hidden></div>
             <div id="${ids.readingChatImageStrip}" class="chat-image-strip" hidden></div>
+            <div id="${ids.readingChatFileStrip}" class="chat-file-strip" hidden></div>
             <textarea
               id="${ids.readingChatInput}"
               rows="1"
@@ -91,6 +92,10 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                   </button>
                 </div>
               </div>
+              <button id="${ids.readingChatAttachBtn}" type="button" class="chat-attach-btn" title="添加文本或图片文件" aria-label="添加文件">
+                ${renderUiIcon("paperclip")}
+              </button>
+              <input id="${ids.readingChatFileInput}" type="file" class="chat-file-input" multiple hidden>
               <div id="${ids.readingChatNoteBar}" class="chat-note-bar" hidden></div>
               <div class="chat-model-anchor">
                 <button id="${ids.readingChatModelChip}" type="button" class="chat-model-chip" aria-label="选择模型与思考档位" aria-haspopup="true" aria-controls="${ids.readingChatModelPanel}" aria-expanded="false">

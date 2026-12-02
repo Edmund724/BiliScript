@@ -23,6 +23,7 @@ import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
 import { isStorageArea, type StorageArea } from "../shared/storage-area.js";
 import { parseVideoRef } from "../shared/video-ref.js";
+import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
   HISTORY_STORAGE_KEY,
@@ -143,6 +144,10 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
         if (typeof item.userInput === "string") {
           userMsg.userInput = item.userInput;
         }
+      }
+      const attachments = normalizeTextAttachmentParts(item.attachments);
+      if (attachments) {
+        userMsg.attachments = attachments;
       }
       if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
         userMsg.thoughtSignature = item.thoughtSignature;

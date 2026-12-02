@@ -1,4 +1,5 @@
 import type { ImagePart } from "../../ai/types.js";
+import type { TextAttachmentPart } from "../../shared/text-attachments.js";
 import type { NoteExportTarget } from "../../core/defaults.js";
 import { state } from "../../core/state.js";
 import { normalizeNoteExportTarget } from "../../core/validators.js";
@@ -27,6 +28,8 @@ import {
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type { SlashSkillMeta } from "../conversation-types.js";
+import type { ChatTextViewer } from "../chat-text-viewer.js";
+import { createUserTextAttachmentsStrip } from "./user-attachments.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThoughtChainController } from "./thought-chain.js";
@@ -75,6 +78,7 @@ export interface RenderAssistantMessageOptions {
 export interface MessageActionsDeps {
   messages: HTMLElement;
   imageViewer: ChatImageViewer;
+  textViewer?: ChatTextViewer;
   getTimestampNavDeps: () => TimestampNavDeps;
   onEditUserMessage?: (historyIndex: number, node: HTMLDivElement) => void;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
@@ -100,6 +104,7 @@ export interface RetryActionBarOptions {
 }
 
 export interface AppendUserMessageNodeExtra {
+  attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
   historyIndex?: number;
@@ -386,6 +391,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     images: ImagePart[] = [],
     extra: AppendUserMessageNodeExtra = {}
   ): HTMLDivElement {
+    const attachments = extra.attachments ?? [];
     const doc = resolveNodeDocument(deps.messages);
     const node = doc.createElement("div");
     node.className = "chat-msg chat-msg-user";
@@ -403,6 +409,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
         imageStrip.appendChild(item);
       });
       node.appendChild(imageStrip);
+    }
+    if (attachments.length && deps.textViewer) {
+      node.appendChild(createUserTextAttachmentsStrip(attachments, deps.textViewer, doc));
     }
     const body = doc.createElement("div");
     body.className = "chat-msg-user-body";

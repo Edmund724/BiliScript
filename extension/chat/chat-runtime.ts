@@ -2,6 +2,7 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
@@ -119,6 +120,7 @@ export interface ChatRuntimeUi {
   onTurnFailedRestoreDraft?: (draft: {
     text: string;
     images: ImagePart[];
+    attachments?: TextAttachmentPart[];
     isSetupError: boolean;
     wasNativeVideoTurn?: boolean;
     slashSkill?: SlashSkillMeta;
@@ -149,6 +151,8 @@ export interface CreateChatRuntimeDeps {
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
+  getInputAttachments?: () => TextAttachmentPart[];
+  takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   canUsePlayerControlTool?: () => boolean;
@@ -215,6 +219,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
   let activeUserImages: ImagePart[] = [];
+  let activeUserAttachments: TextAttachmentPart[] = [];
   let activeUserContextKey = "";
   let pendingToolMessages: ChatSessionMessage[] = [];
   let activeTurnCapturedFrames: NoteKeyframeCandidate[] = [];
@@ -229,6 +234,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let acceptanceEpoch = 0;
   let pendingRetryDraft: {
     images: ImagePart[];
+    attachments: TextAttachmentPart[];
     slashSkill?: SlashSkillMeta;
     userInput?: string;
     outgoingPrompt?: string;
@@ -1044,6 +1050,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function retryFailedTurn(
     prompt: string,
     images: ImagePart[],
+    attachments: TextAttachmentPart[] = [],
     extra?: {
       slashSkill?: SlashSkillMeta;
       userInput?: string;
@@ -1059,6 +1066,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     pendingRetryDraft = {
       images: images.map((img) => ({ ...img })),
+      attachments: attachments.map((att) => ({ ...att })),
       ...(extra?.slashSkill ? { slashSkill: extra.slashSkill } : {}),
       ...(extra?.userInput !== undefined ? { userInput: extra.userInput } : {}),
       ...(extra?.outgoingPrompt !== undefined ? { outgoingPrompt: extra.outgoingPrompt } : {}),
@@ -1084,6 +1092,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function retryFailedTurnWithSubtitle(
     prompt: string,
     images: ImagePart[],
+    attachments: TextAttachmentPart[] = [],
     extra?: {
       slashSkill?: SlashSkillMeta;
       userInput?: string;
@@ -1098,7 +1107,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return;
     }
     deps.onDisableNativeVideo?.();
-    retryFailedTurn(prompt, images, extra);
+    retryFailedTurn(prompt, images, attachments, extra);
   }
 
   async function runAcceptance(text: string): Promise<SendVerdict> {
@@ -1138,6 +1147,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : preserveInputDraft
             ? []
             : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
+      const attachmentSnapshot = branched || preserveInputDraft || hasOverrideImages
+        ? []
+        : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
       if (branch?.contextMismatched) {
         const confirmBranchContext = deps.confirmRegenerationContext || ((message: string) => confirmDialog({
           message,
@@ -1180,6 +1192,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const appendedUserNode = messageArea.appendUserMessage(text, {
           source: "live",
           images: imageSnapshot,
+          ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
           ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {})
         });
         activeUserNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
@@ -1199,6 +1212,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             const currentImages = deps.getInputImages();
             if (imagesEqual(currentImages, retryDraft.images)) {
               deps.takeInputImages(currentImages);
+            }
+          }
+          if (retryDraft.attachments.length > 0 && deps.getInputAttachments && deps.takeInputAttachments) {
+            const currentAttachments = deps.getInputAttachments();
+            if (textAttachmentsEqual(currentAttachments, retryDraft.attachments)) {
+              deps.takeInputAttachments(currentAttachments);
             }
           }
         } else {
@@ -1228,8 +1247,18 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             : retryDraft
               ? retryDraft.images
               : deps.takeInputImages?.(imageSnapshot) ?? [];
+      const attachments = branch
+        ? (branch.kind !== "continue-append" && branchUserMsg?.role === "user"
+            ? branchUserMsg.attachments ?? []
+            : [])
+        : hasOverrideImages || preserveInputDraft
+          ? []
+          : retryDraft
+            ? retryDraft.attachments
+            : deps.takeInputAttachments?.(attachmentSnapshot) ?? [];
       if (!branch && !retryDraft && !preserveInputDraft && !hasOverrideImages) {
-        preserveSnapshotNotice ||= (deps.getInputImages?.().length ?? 0) > 0;
+        preserveSnapshotNotice ||=
+          (deps.getInputImages?.().length ?? 0) > 0 || (deps.getInputAttachments?.().length ?? 0) > 0;
       }
 
       setStreamingUiState(true);
@@ -1247,6 +1276,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           }
         : undefined;
       activeUserImages = images;
+      activeUserAttachments = attachments;
       activePreserveInputDraft = preserveInputDraft;
       activeTurnProviderId = providerId;
       activeTurnKind = branch
@@ -1397,6 +1427,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         contextKey,
         prompt: activeOutgoingPrompt || text,
         ...(images.length ? { images } : {}),
+        ...(attachments.length ? { attachments } : {}),
         history: requestHistory
       });
 
@@ -1438,6 +1469,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";
@@ -1668,6 +1700,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           content: activeUserPrompt,
           ...(activeUserSlashSkill ? { slashSkill: activeUserSlashSkill, userInput: activeUserInput } : {}),
           ...(activeUserImages.length ? { images: activeUserImages } : {}),
+          ...(activeUserAttachments.length ? { attachments: activeUserAttachments } : {}),
           ...(activeUserContextKey ? { contextKey: activeUserContextKey } : {})
         },
         ...pendingToolMessages,
@@ -1720,7 +1753,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!streamTurn) {
       return;
     }
-    const isNewTurn = !activeBranch && (Boolean(activeUserPrompt) || activeUserImages.length > 0);
+    const isNewTurn =
+      !activeBranch &&
+      (Boolean(activeUserPrompt) || activeUserImages.length > 0 || activeUserAttachments.length > 0);
     const failedPrompt = activeUserPrompt;
     const failedOutgoingPrompt = activeOutgoingPrompt;
     const failedSlashSkill = activeUserSlashSkill;
@@ -1730,6 +1765,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedClearSummaryAnchor = activeClearSummaryAnchorOnCommit;
     const failedContextOverride = activeContextOverride;
     const failedImages = activeUserImages.map((img) => ({ ...img }));
+    const failedAttachments = activeUserAttachments.map((att) => ({ ...att }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
     const wasNativeVideoTurn = activeTurnWasNativeVideo;
@@ -1750,10 +1786,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
       const onRetry = isNewTurn && !isSetupError
-        ? () => retryFailedTurn(failedPrompt, failedImages, retryExtra)
+        ? () => retryFailedTurn(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
       const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
-        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, retryExtra)
+        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
       turn.fail(displayMessage, {
         ...(onRetry ? { onRetry } : {}),
@@ -1774,6 +1810,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.onTurnFailedRestoreDraft?.({
             text: failedSlashSkill ? failedUserInput : failedPrompt,
             images: failedImages,
+            ...(failedAttachments.length ? { attachments: failedAttachments } : {}),
             isSetupError,
             ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {}),
             ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {})
@@ -1912,6 +1949,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";

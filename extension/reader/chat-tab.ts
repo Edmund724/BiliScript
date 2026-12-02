@@ -55,6 +55,10 @@ import {
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
 import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
+import {
+  createChatInputFileIntake,
+  createChatInputTextAttachments
+} from "../chat/chat-input-attachments.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
@@ -157,6 +161,9 @@ function collectChatTabElements() {
     skillBar: activeById(ids.readingChatSkillBar),
     input: requireChatElement(ids.readingChatInput, "textarea"),
     imageStrip: activeById(ids.readingChatImageStrip),
+    fileStrip: activeById(ids.readingChatFileStrip),
+    attachBtn: activeById(ids.readingChatAttachBtn, "button"),
+    fileInput: activeById(ids.readingChatFileInput, "input"),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
     nativeVideoBar: activeById(ids.readingChatNativeVideoBar),
     nativeVideoToggle: activeById(ids.readingChatNativeVideoToggle, "button"),
@@ -323,6 +330,23 @@ function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: str
   });
 }
 
+const inputTextFiles = createChatInputTextAttachments({
+  strip: els.fileStrip,
+  isStreaming: () => chatDomain.isStreaming(),
+  onReject: (message) => messagesNotice.show(message, 4000),
+  onPendingChange: () => composer.updateSendBtnState(),
+  onChange: () => composer.updateSendBtnState(),
+  focusInput: () => els.input.focus({ preventScroll: true })
+});
+
+const fileIntake = createChatInputFileIntake({
+  inputCard: els.input.closest<HTMLElement>(".chat-input-card"),
+  attachBtn: els.attachBtn,
+  fileInput: els.fileInput,
+  inputImages,
+  inputTextFiles
+});
+
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
@@ -345,13 +369,15 @@ const composer = createReaderChatComposer({
       chatDomain.stopActiveStream();
     }
   },
-  onPasteImage: (e) => inputImages.handlePaste(e),
+  onPasteImage: (e) => fileIntake.handlePaste(e),
   onCancelSubtitleWait: () => chatDomain.cancelSubtitleWait(),
   onNotice: messagesNotice.show,
   isImageProcessing: () => inputImages.isPending(),
   hasInputImages: () => inputImages.count() > 0,
   hasAttachedSkill: () => slashSkillsUi.hasAttachedSkill(),
   onInputKeyDown: (e) => slashSkillsUi.handleInputKeyDown(e),
+  isAttachmentProcessing: () => inputTextFiles.isPending(),
+  hasInputAttachments: () => inputTextFiles.count() > 0,
   prepareManualPrompt: (text) => explainIntentController.buildFollowUpPrompt(text),
   prepareManualSend: (rawText) => {
     const attached = slashSkillsUi.getAttachedSkill();
@@ -454,7 +480,7 @@ const chatDomain = createChatTabDomain({
       noteBar.refresh();
     },
     autosizeInput: composer.autosizeInput,
-    onTurnFailedRestoreDraft: ({ text, images, slashSkill, userInput }) => {
+    onTurnFailedRestoreDraft: ({ text, images, attachments, slashSkill, userInput }) => {
       if (slashSkill && !slashSkillsUi.hasAttachedSkill()) {
         slashSkillsUi.attachSkill(slashSkill, { focusInput: false });
       }
@@ -464,6 +490,9 @@ const chatDomain = createChatTabDomain({
       }
       if (inputImages.count() === 0 && !inputImages.isPending() && images.length > 0) {
         inputImages.restoreImages(images);
+      }
+      if (inputTextFiles.count() === 0 && !inputTextFiles.isPending() && attachments && attachments.length > 0) {
+        inputTextFiles.restoreAttachments(attachments);
       }
       composer.autosizeInput();
     },
@@ -475,6 +504,8 @@ const chatDomain = createChatTabDomain({
     focusSetupAction: () => activeById(ids.readingChatOpenSettings)?.focus({ preventScroll: true }),
     getInputImageCount: () => inputImages.count(),
     clearInputImages: () => inputImages.clear(),
+    getInputAttachmentCount: () => inputTextFiles.count(),
+    clearInputAttachments: () => inputTextFiles.clear(),
     suggestions: {
       refresh: () => {
         suggestionsSlot.refresh();
@@ -556,6 +587,8 @@ const chatDomain = createChatTabDomain({
     imageSupportGate.check(images);
     return images;
   },
+  getInputAttachments: () => inputTextFiles.getAttachments(),
+  takeInputAttachments: (snapshot) => inputTextFiles.takeAttachments(snapshot),
   canUseVideoFrameTool: () => imageSupportGate.supportsImages(),
   executePlayerControl: (command) => playerController.executeCommand(command),
   isNativeVideoActive: isChatNativeVideoActive,
@@ -1009,6 +1042,7 @@ export function deactivateChatTabOverlays(): void {
   popovers.hideHistoryPopover({ focus: "none" });
   chatDomain.closeImageViewer({ restoreFocus: false });
   inputImages.closeViewer(false);
+  inputTextFiles.closeViewer(false);
 }
 
 export function closeChatSession(): void {
@@ -1185,6 +1219,11 @@ function bindEvents(): void {
       inputImages.removeAt(Number(removeBtn.dataset.chatImageRemove));
       return;
     }
+    const removeFileBtn = target?.closest<HTMLElement>("[data-chat-file-remove]");
+    if (removeFileBtn) {
+      inputTextFiles.removeAt(Number(removeFileBtn.dataset.chatFileRemove));
+      return;
+    }
     if (target?.closest<HTMLElement>(`[id="${ids.readingChatOpenSettings}"]`)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1192,32 +1231,7 @@ function bindEvents(): void {
       setupFlow.beginSetup(errorClass, { providerId, mode: "blocked" });
     }
   });
-  const inputCard = els.input.closest<HTMLElement>(".chat-input-card");
-  if (inputCard) {
-    const hasDraggedFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
-    inputCard.addEventListener("dragover", (event) => {
-      if (!hasDraggedFiles(event)) {
-        return;
-      }
-      event.preventDefault();
-    });
-    inputCard.addEventListener("drop", (event) => {
-      if (!hasDraggedFiles(event)) {
-        return;
-      }
-      event.preventDefault();
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (!files.length) {
-        return;
-      }
-      const imageFiles = files.filter((file) => /^image\//i.test(String(file.type || "")));
-      if (!imageFiles.length) {
-        messagesNotice.show("仅支持拖入图片文件", 4000);
-        return;
-      }
-      inputImages.addFiles(imageFiles);
-    });
-  }
+  fileIntake.bind();
 }
 
 function isConversationViewActive(): boolean {

@@ -2,7 +2,9 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "../ai/types.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
+import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
@@ -50,6 +52,7 @@ export interface AppendUserMessageOptions {
   source?: ChatMessageSource;
   messageId?: string;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   slashSkill?: SlashSkillMeta;
   userInput?: string;
   historyIndex?: number;
@@ -102,6 +105,7 @@ export interface ChatStreamRenderer {
 
 export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStreamRenderer {
   const imageViewer = createChatImageViewer();
+  const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
 
   function scrollToBottom(force = false, { instant = false }: { instant?: boolean } = {}): void {
@@ -136,6 +140,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageActions = createMessageActionsController({
     messages: deps.messages,
     imageViewer,
+    textViewer,
     getTimestampNavDeps: deps.getTimestampNavDeps,
     ...(deps.onEditUserMessage !== undefined ? { onEditUserMessage: deps.onEditUserMessage } : {}),
     ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
@@ -399,8 +404,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   const messageArea: ChatMessageArea = {
-    appendUserMessage(text, { source = "live", messageId, images = [], slashSkill, userInput, historyIndex } = {}) {
+    appendUserMessage(
+      text,
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, historyIndex } = {}
+    ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
+        ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),
         ...(historyIndex !== undefined ? { historyIndex } : {})
@@ -438,10 +447,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     closeImageViewer(opts) {
       imageViewer.close(opts?.restoreFocus);
+      textViewer.close(opts?.restoreFocus);
     },
     clear() {
       deps.onClear?.();
       imageViewer.close(false);
+      textViewer.close(false);
       deps.messages.innerHTML = "";
     }
   };

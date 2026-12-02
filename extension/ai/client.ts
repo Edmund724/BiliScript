@@ -16,6 +16,7 @@ import {
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
@@ -34,6 +35,7 @@ interface StreamChatInput {
   history?: unknown[];
   summaryAnchor?: SummaryAnchorLike | null;
   userImages?: ImagePart[];
+  userAttachments?: TextAttachmentPart[];
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   initialFramesUsed?: number;
   port: ChatEventSink;
@@ -56,7 +58,7 @@ interface StreamChatInput {
   onApprovalResume?: () => void;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   let resolvedProvider: ResolvedAiProvider;
@@ -101,6 +103,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       ...(history !== undefined ? { history } : {}),
       ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
       ...(userImages !== undefined ? { images: userImages } : {}),
+      ...(userAttachments !== undefined ? { attachments: userAttachments } : {}),
       ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
       includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveReadTranscriptRange || effectiveExtraTools)
     });

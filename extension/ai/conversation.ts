@@ -23,6 +23,7 @@ import {
 import type { AiContext } from "./types.js";
 export type { AiContext };
 import type { ChapterItem, HotComment, ImagePart } from "./types.js";
+import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {
   isThinkingBlock,
@@ -213,6 +214,10 @@ export function normalizeConversations(
                   if (typeof msg.userInput === "string") {
                     userMsg.userInput = msg.userInput;
                   }
+                }
+                const attachments = normalizeTextAttachmentParts(msg.attachments);
+                if (attachments) {
+                  userMsg.attachments = attachments;
                 }
                 if (typeof msg.thoughtSignature === "string" && msg.thoughtSignature) {
                   userMsg.thoughtSignature = msg.thoughtSignature;

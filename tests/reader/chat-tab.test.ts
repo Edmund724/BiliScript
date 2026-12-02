@@ -2423,19 +2423,22 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     );
   });
 
-  it("拖拽图片入 .chat-input-card 添加附件、非图片给出提示；开启新会话聚焦输入区；切走或关会话清浮层不抢焦点", async () => {
+  it("拖拽文本与二进制文件入 .chat-input-card 分别导入或给出提示；开启新会话聚焦输入区；切走或关会话清浮层不抢焦点", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     const inputCard = input.closest<HTMLElement>(".chat-input-card")!;
+    const fileStrip = document.getElementById(ids.readingChatFileStrip) as HTMLElement;
 
-    const txtDrop = new Event("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(txtDrop, "dataTransfer", {
-      value: { types: ["Files"], files: [new File(["hello"], "note.txt", { type: "text/plain" })] }
+    const pdfDrop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(pdfDrop, "dataTransfer", {
+      value: { types: ["Files"], files: [new File(["%PDF-1.7"], "doc.pdf", { type: "application/pdf" })] }
     });
-    inputCard.dispatchEvent(txtDrop);
-    expect(document.querySelector(".chat-context-notice")?.textContent).toContain("仅支持拖入图片文件");
+    inputCard.dispatchEvent(pdfDrop);
+    await waitFor(() => Boolean(document.querySelector(".chat-context-notice")?.textContent));
+    expect(document.querySelector(".chat-context-notice")?.textContent).toContain("暂不支持 PDF 或 Office 文档");
+    expect(fileStrip.hidden).toBe(true);
 
     const outsideBtn = document.createElement("button");
     document.body.appendChild(outsideBtn);
