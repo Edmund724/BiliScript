@@ -3,6 +3,10 @@ const path = require("path");
 const DEFAULT_PRESETS_PATH = path.join(__dirname, "..", "extension", "core", "presets.ts");
 const LIVE_MATCH_PATTERN = "https://live.bilibili.com/*";
 const FIREFOX_REMOVED_PERMISSIONS = new Set(["offscreen", "tts"]);
+const FIREFOX_REMOVED_WAR_RESOURCES = new Set([
+  "entry/chunks/pcm-capture-worklet.mjs",
+  "entry/widget-sandbox.html",
+]);
 const FIREFOX_EXTENSION_PAGES_CSP = "script-src 'self'";
 
 const FIREFOX_GECKO_SETTINGS = Object.freeze({
@@ -78,6 +82,7 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
   const derived = JSON.parse(JSON.stringify(chromiumManifest));
 
   delete derived.minimum_chrome_version;
+  delete derived.sandbox;
 
   derived.permissions = (derived.permissions ?? []).filter(
     (perm) => !FIREFOX_REMOVED_PERMISSIONS.has(perm)
@@ -102,7 +107,7 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
   derived.web_accessible_resources = (derived.web_accessible_resources ?? [])
     .map((entry) => ({
       ...entry,
-      resources: (entry.resources ?? []).filter((res) => res !== "entry/chunks/pcm-capture-worklet.mjs"),
+      resources: (entry.resources ?? []).filter((res) => !FIREFOX_REMOVED_WAR_RESOURCES.has(res)),
       matches: (entry.matches ?? []).filter((pattern) => pattern !== LIVE_MATCH_PATTERN),
     }))
     .filter((entry) => entry.matches.length > 0 && entry.resources.length > 0);
@@ -126,7 +131,6 @@ function deriveFirefoxManifest(chromiumManifest, { presets, asrPresets } = {}) {
   derived.browser_specific_settings = nextSettings;
 
   derived.content_security_policy = {
-    ...(derived.content_security_policy ?? {}),
     extension_pages:
       derived.content_security_policy?.extension_pages ?? FIREFOX_EXTENSION_PAGES_CSP,
   };

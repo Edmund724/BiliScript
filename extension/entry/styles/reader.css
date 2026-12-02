@@ -1312,11 +1312,42 @@
     display: none;
   }
 
-  .biliscript-md-svg-fallback {
+  .biliscript-md-svg-fallback,
+  .biliscript-md-widget-fallback {
     padding: 8px 12px;
     border-top: 1px solid var(--biliscript-reader-border);
     font-size: var(--biliscript-font-size-sm);
     color: var(--biliscript-reader-faint);
+  }
+
+  .biliscript-md-widget-stage {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  .biliscript-md-widget-frame {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    max-height: 450px;
+    border: 0;
+    background: transparent;
+  }
+
+  .biliscript-md-widget .biliscript-md-widget-src {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 36px 12px 12px;
+    background: transparent;
+  }
+
+  .biliscript-md-widget[data-biliscript-widget="loading"] .biliscript-md-widget-src,
+  .biliscript-md-widget[data-biliscript-widget="done"]:not([data-biliscript-source-open="1"]) .biliscript-md-widget-src,
+  .biliscript-md-widget[data-biliscript-widget="done"][data-biliscript-source-open="1"] .biliscript-md-widget-stage {
+    display: none;
   }
 
   .biliscript-reading-chat-intent {

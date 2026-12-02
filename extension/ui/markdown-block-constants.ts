@@ -10,3 +10,8 @@ export const SVG_BLOCK_ATTR = "data-biliscript-svg";
 export const SVG_BLOCK_SELECTOR = `[${SVG_BLOCK_ATTR}]`;
 export const SVG_SOURCE_CLASS = "biliscript-md-svg-src";
 export const SVG_SOURCE_SELECTOR = `.${SVG_SOURCE_CLASS}`;
+
+export const WIDGET_BLOCK_ATTR = "data-biliscript-widget";
+export const WIDGET_BLOCK_SELECTOR = `[${WIDGET_BLOCK_ATTR}]`;
+export const WIDGET_SOURCE_CLASS = "biliscript-md-widget-src";
+export const WIDGET_SOURCE_SELECTOR = `.${WIDGET_SOURCE_CLASS}`;
