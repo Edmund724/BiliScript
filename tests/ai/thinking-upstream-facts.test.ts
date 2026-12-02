@@ -97,7 +97,6 @@ const DOWNGRADED_HAND_ENTRIES: Array<{ upstreamId: string; presetId: string; pat
 ];
 
 const ADJUDICATED: readonly { presetId: string; model: string; key: string; oldHand: string | null }[] = [
-  { presetId: "qwen", model: "deepseek-v4-flash", key: "alibaba-cn/deepseek-v4-flash", oldHand: "deepseek-hybrid-effort" },
   { presetId: "qwen", model: "deepseek-v4-pro", key: "alibaba-cn/deepseek-v4-pro", oldHand: "deepseek-hybrid-effort" },
   { presetId: "qwen", model: "glm-5.2", key: "alibaba-cn/glm-5.2", oldHand: "glm-hybrid-effort" },
   { presetId: "qwen", model: "glm-5.3", key: "alibaba-cn/glm-5.3", oldHand: "glm-always" },
@@ -119,7 +118,6 @@ const ADJUDICATED: readonly { presetId: string; model: string; key: string; oldH
   { presetId: "qwen", model: "glm-5.1", key: "alibaba-cn/glm-5.1", oldHand: "glm-hybrid-switch" },
   { presetId: "qwen", model: "kimi-k2.5", key: "alibaba-cn/kimi-k2.5", oldHand: "kimi-hybrid-switch" },
   { presetId: "qwen", model: "kimi-k2.6", key: "alibaba-cn/kimi-k2.6", oldHand: "kimi-hybrid-switch" },
-  { presetId: "qwen", model: "kimi/kimi-k2.5", key: "alibaba-cn/kimi/kimi-k2.5", oldHand: null },
   { presetId: "qwen", model: "qwen3.8-flash", key: "alibaba-cn/qwen3.8-flash", oldHand: "qwen-hybrid-switch" },
   { presetId: "qwen", model: "qwen3.8-omni-flash", key: "alibaba-cn/qwen3.8-omni-flash", oldHand: "qwen-hybrid-switch" },
   { presetId: "modelscope", model: "GLM-4.5", key: "modelscope/glm-4.5", oldHand: "glm-hybrid-switch" },
@@ -360,9 +358,9 @@ describe("上游值集 → class 规则（05 号票：每个 effort 档物化成
   });
 });
 
-describe("残留清单裁决（27 行按上游，2026-10-04 用户裁定；决策 #8 后续）", () => {
-  it("27 行逐行按上游投影（7 档全锁，不允许旧手写结论抢答）", () => {
-    expect(ADJUDICATED.length).toBe(27);
+describe("残留清单裁决（25 行按上游，2026-10-04 用户裁定；决策 #8 后续）", () => {
+  it("25 行逐行按上游投影（7 档全锁，不允许旧手写结论抢答）", () => {
+    expect(ADJUDICATED.length).toBe(25);
     for (const row of ADJUDICATED) {
       const fact = lookupThinkingFact(row.key.slice(0, row.key.indexOf("/")), row.model);
       expect(fact, `${row.key} 应有上游事实`).toBeTruthy();
@@ -373,31 +371,37 @@ describe("残留清单裁决（27 行按上游，2026-10-04 用户裁定；决�
     }
   });
 
-  it("04 口径（off/low/high）下与旧手写结论不同的非 override 指派行，恰好是这 27 行的 25 行 + modelscope 上游写法两行 + 点名三处 + clamp 分歧", () => {
+  it("04 口径（off/low/high）下与旧手写结论不同的非 override 指派行，恰好是这 25 行的 23 行 + modelscope 上游写法两行 + 点名三处 + clamp 分歧", () => {
     const divergent = divergentKeys(LEVELS);
     const expected = [
       ...ADJUDICATED.map((row) => row.key).filter((key) => !MODELSCOPE_UPSTREAM_ID_ROWS.includes(key)),
       "modelscope/zhipuai/glm-4.5",
       "modelscope/zhipuai/glm-4.6",
       ...FLIPPED,
-      "alibaba-cn/deepseek-v3.2",
+      "alibaba-cn/antdigital/ling-3.1-flash",
       "alibaba-cn/deepseek-v4-flash-0731",
       "alibaba-cn/glm-5.3-prime",
       "alibaba-cn/kimi-k3",
       "alibaba-cn/kimi-k3.1-pro",
       "alibaba-cn/kimi-k3.1-pro-prime",
+      "alibaba-cn/kimi/kimi-k3.1-pro-highspeed",
+      "alibaba-cn/minimax/minimax-m3",
+      "alibaba-cn/minimax/minimax-m3.1-flash",
       "alibaba-cn/qwen3.8-max",
       "alibaba-cn/qwen4-max",
+      "alibaba-cn/zhipu/glm-5.3-flash",
       "kimi-code-plan-cn/k3.1-pro",
       "kimi-code-plan-cn/k3.1-pro-highspeed",
       "minimax-cn/minimax-m3.1-flash",
+      "stepfun-step-plan/step-5",
       "zhipuai/glm-5.3-flashx-legal"
     ].sort();
     expect([...divergent].sort()).toEqual(expected);
   });
 
-  it("7 档口径下多出的 4 行：旧手写 class 缺 05 号票新增档位写点（清单外的「分歧」与新档位无关）", () => {
+  it("7 档口径下多出的 5 行：旧手写 class 缺 05 号票新增档位写点（清单外的「分歧」与新档位无关）", () => {
     const EXTRA_TIERS: Record<string, string> = {
+      "alibaba-cn/stepfun/step-3.7-flash": "上游含 max；手写 step37-effort 无 max 写点",
       "deepseek/deepseek-v4-flash": "上游 toggle+low-high-max；手写 deepseek-hybrid-effort 无 max 写点",
       "deepseek/deepseek-v4-flash-vision-exp": "同上（同族变体）",
       "deepseek/deepseek-v4-pro": "同上（同族变体）",
@@ -687,7 +691,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
     return [...models].sort();
   };
 
-  it("目录内 306 行零缺口：四家每一行都落 source: \"upstream\"（没有 unknown / fail-closed）", () => {
+  it("目录内 304 行零缺口：四家每一行都落 source: \"upstream\"（没有 unknown / fail-closed）", () => {
     const counts: Record<string, number> = {};
     let unknown: string[] = [];
     let total = 0;
@@ -701,8 +705,8 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       }
     }
     expect(unknown).toEqual([]);
-    expect(counts).toEqual({ openrouter: 253, amd: 8, sensenova: 6, opencodego: 39 });
-    expect(total).toBe(306);
+    expect(counts).toEqual({ openrouter: 250, amd: 8, sensenova: 6, opencodego: 40 });
+    expect(total).toBe(304);
   });
 
   it("上游词表更窄的行：档位被静默改写（amd/Qwen3.8-27B 的 high → medium）", () => {
@@ -757,7 +761,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
     }
   });
 
-  it("off 级联：票面「上游词表含 off」的口径 191 行（159/5/5/22），逐平台钉数", () => {
+  it("off 级联：票面「上游词表含 off」的口径 185 行（153/5/5/22），逐平台钉数", () => {
     const hasOff = (presetId: string): number =>
       modelsOf(presetId).filter((model) => {
         const fact = lookupThinkingFact(UPSTREAM_PROVIDER_BY_PRESET[presetId], model);
@@ -768,11 +772,11 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       amd: hasOff("amd"),
       sensenova: hasOff("sensenova"),
       opencodego: hasOff("opencodego")
-    }).toEqual({ openrouter: 159, amd: 5, sensenova: 5, opencodego: 22 });
-    expect(hasOff("openrouter") + hasOff("amd") + hasOff("sensenova") + hasOff("opencodego")).toBe(191);
+    }).toEqual({ openrouter: 153, amd: 5, sensenova: 5, opencodego: 22 });
+    expect(hasOff("openrouter") + hasOff("amd") + hasOff("sensenova") + hasOff("opencodego")).toBe(185);
   });
 
-  it("off 级联：按「thinkingClass=always + offUnavailable」口径是 235 行（与口径 A 的 191 差异见 18-report）", () => {
+  it("off 级联：按「thinkingClass=always + offUnavailable」口径是 235 行（与口径 A 的 185 差异见 18-report）", () => {
     const cascade = (presetId: string): string[] =>
       modelsOf(presetId).filter((model) => {
         const adjustment = resolveThinkingAdjustment({ presetId, baseUrl: baseUrlOf(presetId), model, level: "off", stream: true });
@@ -784,7 +788,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       sensenova: cascade("sensenova").length,
       opencodego: cascade("opencodego").length
     };
-    expect(counts).toEqual({ openrouter: 190, amd: 8, sensenova: 5, opencodego: 32 });
+    expect(counts).toEqual({ openrouter: 189, amd: 8, sensenova: 5, opencodego: 33 });
     expect(Object.values(counts).reduce((sum, count) => sum + count, 0)).toBe(235);
     const glm = resolveThinkingAdjustment({ presetId: "sensenova", model: "glm-5.2", level: "off", stream: true });
     expect(glm.effectiveLevel).toBe("high");

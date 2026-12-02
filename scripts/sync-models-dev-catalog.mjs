@@ -9,7 +9,7 @@ const MODULE_FILE = "extension/ai/catalog/models-dev-catalog.generated.ts";
 
 const KEEP_FIELDS = ["id", "name", "reasoning", "input", "contextWindow", "maxTokens"];
 
-const EXPECTED_MODEL_COUNT = 591;
+const EXPECTED_MODEL_COUNT = 577;
 
 function fail(message) {
   console.error(`sync-models-dev-catalog: ${message}`);

@@ -346,7 +346,6 @@ describe("无上游平台仍显示今日三档（ollama / custom）", () => {
 
 describe("边界：A' = ∅ 的零档行（openrouter 5 行 + 18 号票新增的 toggle-only 行，fail-closed）", () => {
   const EMPTY: ReadonlyArray<[string, string, string]> = [
-    ["openrouter", OPENROUTER_URL, "google/gemini-2.5-pro"],
     ["openrouter", OPENROUTER_URL, "google/gemini-2.5-pro-preview"],
     ["openrouter", OPENROUTER_URL, "qwen/qwen3-next-80b-a3b-thinking"],
     ["openrouter", OPENROUTER_URL, "anthropic/claude-haiku-4.5"],
