@@ -71,6 +71,7 @@ export interface CreateChatNoteDraftDrawerDeps {
   getNoteExportTarget?: () => NoteExportTarget;
   onNotice?: (message: string, autoHideMs?: number) => void;
   onOpen?: () => void;
+  onClose?: (options: { restoreFocus: boolean }) => void;
   confirm?: (options: ConfirmDialogOptions) => Promise<boolean>;
   dispatchExport?: (options?: DispatchNoteExportOptions) => Promise<DispatchNoteExportResult>;
   copyNote?: typeof copyCurrentVideoNote;
@@ -320,6 +321,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     }
     if (was && restoreFocus) els.triggerBtn?.focus({ preventScroll: true });
     await savePromise;
+    if (was) deps.onClose?.({ restoreFocus });
   }
 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {

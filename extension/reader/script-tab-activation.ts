@@ -2,7 +2,7 @@ import { logWarn } from "../shared/logging.js";
 import { requestUiCommand, subscribeTabIntent } from "./reader-bus.js";
 import { saveReaderScriptTab } from "./script-tab-persistence.js";
 import { createSerialQueue } from "./serial-queue.js";
-import { setReaderActiveScriptTab, type ReaderScriptTab } from "./state.js";
+import { getReaderActiveScriptTab, setReaderActiveScriptTab, type ReaderScriptTab } from "./state.js";
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
@@ -13,20 +13,50 @@ export interface ActivateScriptTabOptions {
 }
 
 const activationQueue = createSerialQueue();
+let noteDraftReturnTab: ReaderScriptTab | null = null;
+
+export function consumeNoteDraftReturnTab(): ReaderScriptTab | null {
+  const tab = noteDraftReturnTab;
+  noteDraftReturnTab = null;
+  return tab;
+}
+
+export function openNoteDraftOverlay(): Promise<void> {
+  return activationQueue.enqueue(async () => {
+    const currentTab = getReaderActiveScriptTab();
+    if (currentTab !== "chat") {
+      noteDraftReturnTab = currentTab;
+      await runActivation("chat", { consumeIntent: false, persist: false, keepNoteDraftReturn: true });
+    }
+    try {
+      const chat = await ensureReaderChatTab();
+      await chat.openNoteDraftDrawer();
+    } catch (error) {
+      logWarn("[BILISCRIPT] open note draft drawer failed", error);
+    }
+  });
+}
 
 export function activateScriptTab(
   tab: ReaderScriptTab,
   { consumeIntent = true, persist = true }: ActivateScriptTabOptions = {}
 ): Promise<void> {
   return activationQueue.enqueue(() =>
-    runActivation(tab, { consumeIntent, persist })
+    runActivation(tab, { consumeIntent, persist, keepNoteDraftReturn: false })
   );
 }
 
 async function runActivation(
   tab: ReaderScriptTab,
-  { consumeIntent, persist }: Required<ActivateScriptTabOptions>
+  {
+    consumeIntent,
+    persist,
+    keepNoteDraftReturn
+  }: Required<ActivateScriptTabOptions> & { keepNoteDraftReturn: boolean }
 ): Promise<void> {
+  if (!keepNoteDraftReturn) {
+    noteDraftReturnTab = null;
+  }
   closeReaderSettingsMode();
   setReaderActiveScriptTab(tab);
   if (persist) {

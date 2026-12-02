@@ -49,6 +49,7 @@ import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.j
 import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
 import { captureTriggerRect, computeRelativeOrigin } from "../ui/trigger-motion.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
+import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";
 import {
   cancelReadingSubtitleAppend,
   ensureReadingSubtitleRenderedUpTo,
@@ -390,6 +391,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
           }
         }
         renderReadingView();
+        void syncNoteDraftTriggerIndicator();
         if (state.clip.subtitleBody.length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
@@ -399,6 +401,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
     case "secondary-subtitle-ready":
       if (state.reader.readingViewOpen) {
         renderReadingView();
+        void syncNoteDraftTriggerIndicator();
         if (state.clip.subtitleBody.length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
@@ -566,6 +569,33 @@ export async function enterReaderMode(
   });
   void nativeVideoState.refresh(() => state.clip);
   void maybeRefreshReaderSubtitleInBackground();
+  void syncNoteDraftTriggerIndicator();
+}
+
+let noteDraftIndicatorSeq = 0;
+
+async function syncNoteDraftTriggerIndicator(): Promise<void> {
+  if (isReaderChatTabLoaded()) return;
+  const btn = activeById(ids.readingChatNoteDraftBtn, "button");
+  const badge = activeById(ids.readingChatNoteDraftBadge);
+  if (!btn) return;
+  const seq = ++noteDraftIndicatorSeq;
+  const bvid = String(state.clip.bvid || "").trim();
+  const url = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "")).trim();
+  const rec = bvid || url
+    ? await loadVideoNoteDraft({ site: state.clip.site, bvid, cid: String(state.clip.cid || "").trim(), url }).catch(() => null)
+    : null;
+  if (seq !== noteDraftIndicatorSeq || isReaderChatTabLoaded()) return;
+  const n = countVideoNoteDraftChars(rec?.markdown ?? "");
+  const has = n > 0;
+  btn.classList.toggle("has-draft", has);
+  const label = has ? `笔记草稿（${n} 字）` : "笔记草稿";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  if (badge) {
+    badge.textContent = "";
+    badge.hidden = !has;
+  }
 }
 
 function setReadingViewInert(readingView: HTMLElement, inert: boolean): void {

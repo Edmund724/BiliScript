@@ -27,8 +27,9 @@ import {
   type ChatDisplaySettingKey
 } from "../reader/chat-display-settings.js";
 import { dispatchChatTabOutsideClick } from "../reader/reader-bus.js";
-import { ids, isReaderViewOpen } from "../reader/state.js";
+import { getReaderActiveScriptTab, ids, isReaderViewOpen } from "../reader/state.js";
 import type { ReaderScriptTab } from "../reader/state.js";
+import { openNoteDraftOverlay } from "../reader/script-tab-activation.js";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
@@ -119,11 +120,11 @@ export function buildUiHtml(): string {
                 <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false">AI 对话</button>
               </div>
               <div class="biliscript-reading-tabs-tools">
-                ${buildOverviewExportButtonHtml()}
                 <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
                   ${renderUiIcon("notebookPen")}
                   <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                 </button>
+                ${buildOverviewExportButtonHtml()}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>
@@ -543,6 +544,12 @@ export function bindUiEvents(): void {
       reportTabIntent(def.name);
     });
   }
+
+  activeById(ids.readingChatNoteDraftBtn)?.addEventListener("click", (event) => {
+    if (getReaderActiveScriptTab() === "chat") return;
+    event.stopImmediatePropagation();
+    void openNoteDraftOverlay();
+  });
 
   const consumeOverlayClick = (event: Event): boolean => {
     if (!state.reader.readingSettingsExpanded || !hasReaderSettingsOverlayOpen()) return false;

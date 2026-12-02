@@ -76,7 +76,7 @@ import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
 
 import { requestSubtitleRefresh, subscribeReaderPresenter, setChatTabOutsideClickHandler } from "./reader-bus.js";
-import { activateScriptTab } from "./script-tab-activation.js";
+import { activateScriptTab, consumeNoteDraftReturnTab } from "./script-tab-activation.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "../shared/logging.js";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
@@ -893,6 +893,13 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
     popovers.hideMoreMenu();
     popovers.hideModelPanel({ restoreFocus: false });
     popovers.hideToolsMenu({ restoreFocus: false });
+  },
+  onClose: ({ restoreFocus }) => {
+    const returnTab = consumeNoteDraftReturnTab();
+    if (!returnTab || !restoreFocus) return;
+    void activateScriptTab(returnTab, { consumeIntent: false, persist: false }).then(() => {
+      activeById(ids.readingChatNoteDraftBtn)?.focus({ preventScroll: true });
+    });
   }
 });
 
@@ -1209,6 +1216,10 @@ export async function ensureChatTabActivated({ consumeIntent = true }: { consume
   if (consumeIntent && !sessionClosed) {
     await explainIntentController.consumeIfPending();
   }
+}
+
+export async function openNoteDraftDrawer(): Promise<void> {
+  await noteDraftDrawer.open();
 }
 
 export function stopChatSpeech(): void {

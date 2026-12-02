@@ -259,20 +259,42 @@
   .biliscript-reading-tabs-tools {
     position: relative;
     grid-column: 3;
-    justify-self: end;
+    justify-self: start;
     display: flex;
     align-items: center;
     gap: 2px;
     z-index: 20;
   }
 
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active, #biliscript-reading-tab-overview.is-active)) .biliscript-reading-tabs-tools,
-  .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-note-draft-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-btn,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-chat.is-active)) #biliscript-reading-chat-more-menu,
   .biliscript-reading-script-panel:not(:has(#biliscript-reading-tab-overview.is-active)) #biliscript-reading-overview-export-btn {
     display: none;
     pointer-events: none;
+  }
+
+  .chat-note-draft-trigger {
+    position: relative;
+  }
+
+  .chat-note-draft-trigger.has-draft {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-note-draft-badge {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--biliscript-reader-accent);
+    box-shadow: 0 0 0 1.5px var(--biliscript-reader-bg);
+    pointer-events: none;
+  }
+
+  .chat-note-draft-badge[hidden] {
+    display: none;
   }
 
   .biliscript-reading-tabs {
