@@ -987,6 +987,50 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
     expect(alwaysEmpty).toHaveBeenCalledTimes(4);
   });
 
+  it("默认退避节奏为 1s / 3s / 5s，且等待期间 abort 立即中止", async () => {
+    vi.useFakeTimers();
+    try {
+      const timestamps: number[] = [];
+      const fetchMock = vi.fn(async () => {
+        timestamps.push(Date.now());
+        return sseResponse(["data: [DONE]\n\n"]);
+      });
+
+      const pending = chatCompletion({
+        provider: PROVIDER,
+        messages: [],
+        stream: true,
+        fetchImpl: fetchMock
+      }).catch((e) => e);
+
+      await vi.runAllTimersAsync();
+      const err = await pending;
+      expect(err.message).toBe("模型未返回任何内容");
+      expect(timestamps).toHaveLength(4);
+      expect(timestamps[1] - timestamps[0]).toBe(1000);
+      expect(timestamps[2] - timestamps[1]).toBe(3000);
+      expect(timestamps[3] - timestamps[2]).toBe(5000);
+
+      const controller = new AbortController();
+      const abortFetch = vi.fn(async () => sseResponse(["data: [DONE]\n\n"]));
+      const abortPending = chatCompletion({
+        provider: PROVIDER,
+        messages: [],
+        stream: true,
+        signal: controller.signal,
+        fetchImpl: abortFetch
+      }).catch((e) => e);
+
+      await vi.advanceTimersByTimeAsync(200);
+      controller.abort();
+      const abortErr = await abortPending;
+      expect(abortErr.aborted).toBe(true);
+      expect(abortFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("HTTP 200 内嵌错误体（OpenAI SSE / 纯 JSON 与 Anthropic 纯 JSON）→ 重试耗尽后透传错误详情", async () => {
     const openaiSseError = vi.fn(async () =>
       sseResponse([`data: ${JSON.stringify({ error: { message: "insufficient_quota" } })}\n\n`])

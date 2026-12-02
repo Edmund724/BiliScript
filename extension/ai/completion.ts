@@ -68,6 +68,30 @@ function defaultRetries(stream: boolean): number {
   return stream ? 3 : 0;
 }
 
+function computeRetryDelayMs(baseDelayMs: number, attempt: number): number {
+  return baseDelayMs * (2 * attempt - 1);
+}
+
+function waitRetryDelay(delayMs: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(makeAbortedError());
+  }
+  if (delayMs <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(makeAbortedError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 interface RetryPayload {
   attempt: number;
   maxRetries: number;
@@ -151,7 +175,7 @@ export async function chatCompletion({
   onEvent,
   onRetry,
   onStreamReset,
-  retryDelayMs = 800,
+  retryDelayMs = 1000,
   fetchImpl = globalThis.fetch
 }: ChatCompletionInput): Promise<ChatCompletionResult> {
   const { baseUrl, model } = validateProviderBasics(provider);
@@ -267,7 +291,7 @@ export async function chatCompletion({
       if (stream && (lastFailure.kind === "stream" || lastFailure.kind === "empty")) {
         onStreamReset?.();
       }
-      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+      await waitRetryDelay(computeRetryDelayMs(retryDelayMs, attempt), signal);
       lastFailure = null;
     }
 
