@@ -64,24 +64,21 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     portalUrl: DEEPSEEK_API_KEY_URL,
     steps: [
       {
-        title: "登录 DeepSeek 开放平台，点击左侧导航中的「API keys」",
-        imageSrc: "./assets/onboarding/deepseek-nav.webp",
-        imageAlt: "DeepSeek 开放平台左侧导航栏，高亮指向 API keys",
-        width: 279,
-        height: 277,
-        boxes: [{ x: 18, y: 126, w: 238, h: 42, rx: 14 }],
-        arrows: [{ from: [212, 212], ctrl: [198, 192], to: [176, 174] }],
-        cursors: [{ x: 158, y: 148 }]
-      },
-      {
-        title: "点击右侧「创建 API key」，复制生成的密钥并粘贴回引导页",
-        imageSrc: "./assets/onboarding/deepseek-create.webp",
-        imageAlt: "DeepSeek API keys 页面，高亮指向右侧创建 API key 按钮",
-        width: 978,
-        height: 252,
-        boxes: [{ x: 844, y: 154, w: 114, h: 40, rx: 20 }],
-        arrows: [{ from: [760, 126], ctrl: [822, 126], to: [868, 150] }],
-        cursors: [{ x: 936, y: 182 }],
+        title: "在左侧点击「API keys」，再点右下角「创建 API key」并立即复制",
+        imageSrc: "./assets/onboarding/deepseek-keys.webp",
+        imageAlt: "DeepSeek 开放平台页面，依次高亮左侧 API keys 与右下创建 API key 按钮",
+        width: 746,
+        height: 279,
+        boxes: [
+          { x: 10, y: 118, w: 236, h: 42, rx: 14 },
+          { x: 609, y: 231, w: 111, h: 37, rx: 18 }
+        ],
+        arrows: [{ from: [248, 156], ctrl: [365, 222], to: [626, 228] }],
+        cursors: [{ x: 696, y: 251 }],
+        badges: [
+          { x: 242, y: 120, text: "1" },
+          { x: 718, y: 233, text: "2" }
+        ],
         note: "API key 仅在创建弹窗中可见一次，请立即复制保存。"
       }
     ]
@@ -131,24 +128,21 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     portalUrl: SILICONFLOW_API_KEY_URL,
     steps: [
       {
-        title: "登录硅基流动控制台，在左侧「账户管理」下点击「API 密钥」",
-        imageSrc: "./assets/onboarding/siliconflow-nav.webp",
-        imageAlt: "硅基流动左侧导航栏，高亮指向账户管理下的 API 密钥",
-        width: 227,
-        height: 694,
-        boxes: [{ x: 12, y: 514, w: 192, h: 38, rx: 8 }],
-        arrows: [{ from: [174, 466], ctrl: [164, 492], to: [142, 510] }],
-        cursors: [{ x: 146, y: 536 }]
-      },
-      {
-        title: "点击「新建 API 密钥」（描述随便填，如 biliscript），创建后立即复制",
-        imageSrc: "./assets/onboarding/siliconflow-create.webp",
-        imageAlt: "硅基流动 API 密钥页面，高亮指向新建 API 密钥按钮",
-        width: 955,
-        height: 283,
-        boxes: [{ x: 18, y: 66, w: 158, h: 42, rx: 10 }],
-        arrows: [{ from: [252, 87], ctrl: [222, 87], to: [184, 87] }],
-        cursors: [{ x: 156, y: 98 }],
+        title: "在左侧「账户管理」点击「API 密钥」，再点上方「新建 API 密钥」（描述随便填，如 biliscript）",
+        imageSrc: "./assets/onboarding/siliconflow-keys.webp",
+        imageAlt: "硅基流动控制台页面，依次高亮左侧 API 密钥与上方新建 API 密钥按钮",
+        width: 629,
+        height: 553,
+        boxes: [
+          { x: 8, y: 508, w: 192, h: 38, rx: 8 },
+          { x: 224, y: 67, w: 156, h: 40, rx: 10 }
+        ],
+        arrows: [{ from: [204, 496], ctrl: [212, 290], to: [244, 111] }],
+        cursors: [{ x: 356, y: 96 }],
+        badges: [
+          { x: 196, y: 510, text: "1" },
+          { x: 378, y: 69, text: "2" }
+        ],
         note: "新建密钥仅在创建成功时展示一次明文，请及时复制保存。"
       }
     ]
