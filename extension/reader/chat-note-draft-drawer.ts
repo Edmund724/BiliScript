@@ -11,7 +11,6 @@ import {
   appendToVideoNoteDraft,
   clearVideoNoteDraft,
   countVideoNoteDraftChars,
-  formatVideoNoteDraftBadge,
   loadVideoNoteDraft,
   resolveVideoNoteDraftKey,
   saveVideoNoteDraft,
@@ -127,8 +126,8 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   };
 
   function syncMeta(): void {
-    const n = countVideoNoteDraftChars(md), has = n > 0, badge = formatVideoNoteDraftBadge(n);
-    if (els.triggerBadge) { els.triggerBadge.textContent = badge; els.triggerBadge.hidden = !badge; }
+    const n = countVideoNoteDraftChars(md), has = n > 0;
+    if (els.triggerBadge) { els.triggerBadge.textContent = ""; els.triggerBadge.hidden = !has; }
     if (els.triggerBtn) {
       els.triggerBtn.classList.toggle("has-draft", has);
       const label = has ? `笔记草稿（${n} 字）` : "笔记草稿";

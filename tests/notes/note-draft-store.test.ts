@@ -13,7 +13,6 @@ import {
   appendToVideoNoteDraft,
   clearVideoNoteDraft,
   countVideoNoteDraftChars,
-  formatVideoNoteDraftBadge,
   listMarkdownSectionHeadings,
   loadVideoNoteDraft,
   replaceVideoNoteDraftSection,
@@ -146,12 +145,7 @@ describe("单视频合成笔记草稿存储（IDB v4 零升库与上下文隔离
     unsubscribe();
   });
 
-  it("纯函数格式化徽标与小节边界解析准确", () => {
-    expect(formatVideoNoteDraftBadge(0)).toBe("");
-    expect(formatVideoNoteDraftBadge(428)).toBe("428");
-    expect(formatVideoNoteDraftBadge(1250)).toBe("1.3k");
-    expect(formatVideoNoteDraftBadge(12400)).toBe("12k");
-
+  it("小节边界解析与定点替换准确", () => {
     const updated = upsertDraftMarkdownSection(
       "## 总览\n第一段\n### 子节\n子节内容\n## 总结\n结尾",
       "总览",

@@ -156,7 +156,9 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       expect(els.triggerBtn.classList.contains("has-draft")).toBe(true);
     });
     expect(els.triggerBadge.hidden).toBe(false);
-    expect(Number(els.triggerBadge.textContent)).toBeGreaterThan(0);
+    expect(els.triggerBadge.textContent).toBe("");
+    expect(els.triggerBtn.title).toMatch(/^笔记草稿（\d+ 字）$/);
+    expect(els.triggerBtn.getAttribute("aria-label")).toBe(els.triggerBtn.title);
 
     await drawer.open();
     expect(els.drawer.hidden).toBe(false);

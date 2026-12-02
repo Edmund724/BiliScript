@@ -598,8 +598,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     --biliscript-tab-gap: 8px;
     --biliscript-tab-pad-x: 4px;
     --biliscript-tab-pad-y: 4px;
-    width: calc(100% - 76px);
-    max-width: 480px;
+    max-width: 100%;
     box-sizing: border-box;
     background: transparent;
     box-shadow: none;
@@ -631,7 +630,6 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
       --biliscript-tab-gap: 4px;
       --biliscript-tab-pad-x: 2px;
       --biliscript-tab-pad-y: 2px;
-      width: calc(100% - 72px);
       gap: var(--biliscript-tab-gap);
       padding: 2px;
     }
