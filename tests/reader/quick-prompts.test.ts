@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
 const mocks = vi.hoisted(() => ({
@@ -60,18 +60,6 @@ async function importModules() {
   resetQuickPromptCacheForTests = cache.resetQuickPromptCacheForTests;
 }
 
-function stubSettings(settings: Record<string, unknown> | null) {
-  const sendMessage = (globalThis.chrome as unknown as { runtime: { sendMessage: Mock } }).runtime.sendMessage;
-  sendMessage.mockImplementation((message: Record<string, unknown>, callback?: (resp: unknown) => void) => {
-    if (message?.type === "get-settings") {
-      callback?.(settings ? { ok: true, settings } : { ok: true });
-      return undefined;
-    }
-    callback?.({ ok: true });
-    return undefined;
-  });
-}
-
 beforeEach(async () => {
   resetModuleState();
   await importModules();
@@ -87,7 +75,6 @@ beforeEach(async () => {
   });
   streamAnswer(ANSWER);
   mocks.providerFetchViaOffscreen.mockResolvedValue({ ok: true });
-  stubSettings(null);
 });
 
 describe("预热成功路径", () => {
@@ -186,13 +173,6 @@ describe("不该发请求的情形", () => {
     await warmUpInitialQuickPrompts({ ...SOURCE, bvid: "", cid: "" });
     expect(mocks.chatCompletion).not.toHaveBeenCalled();
   });
-
-  it("用户配置了自定义初始问题（留空才自动生成）：不调用模型", async () => {
-    stubSettings({ aiInitialQuickPrompts: ["自定义问题一"] });
-    await warmUpInitialQuickPrompts(SOURCE);
-    expect(mocks.chatCompletion).not.toHaveBeenCalled();
-    expect(readCachedQuickPrompts(CONTEXT_KEY)).toBeNull();
-  });
 });
 
 describe("失败静默（渲染侧回落固定三条）", () => {
@@ -213,15 +193,5 @@ describe("失败静默（渲染侧回落固定三条）", () => {
     streamAnswer("抱歉，我无法根据这段字幕生成问题。");
     await warmUpInitialQuickPrompts(SOURCE);
     expect(readCachedQuickPrompts(CONTEXT_KEY)).toBeNull();
-  });
-
-  it("读设置失败（消息异常）：不调用模型", async () => {
-    const sendMessage = (globalThis.chrome as unknown as { runtime: { sendMessage: Mock } }).runtime.sendMessage;
-    sendMessage.mockImplementation((_message: unknown, callback?: (resp: unknown) => void) => {
-      callback?.({ ok: false, error: "存储不可用" });
-      return undefined;
-    });
-    await expect(warmUpInitialQuickPrompts(SOURCE)).resolves.toBeUndefined();
-    expect(mocks.chatCompletion).not.toHaveBeenCalled();
   });
 });

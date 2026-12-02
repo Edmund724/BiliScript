@@ -201,7 +201,6 @@ describe("TTS 后台防御判空与界面门控", () => {
         ok: true,
         settings: {
           enablePlayerAiQuickAction: false,
-          aiInitialQuickPrompts: [],
           speechVoiceVolume: 80
         }
       }),

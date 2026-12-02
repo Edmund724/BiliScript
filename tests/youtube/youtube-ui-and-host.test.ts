@@ -317,7 +317,6 @@ describe("宿主主题 <html dark> 与主题文案通用化", () => {
         asrAutoFallback: false,
         webSearchMaxToolCalls: 3,
         enablePlayerAiQuickAction: false,
-        initialQuickPromptCount: 0,
         speechVoiceVolume: 100,
         downloadFormat: "srt",
         subtitleTranslateModelLabel: "Index-Translate",

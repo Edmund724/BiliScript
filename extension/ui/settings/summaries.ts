@@ -2,7 +2,6 @@ import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   CHROME_TRANSLATOR_PROVIDER_NAME
 } from "../../ai/subtitle-translate-config.js";
-import { MAX_INITIAL_QUICK_PROMPTS } from "../../core/default-prompts.js";
 import { DEFAULT_SETTINGS } from "../../core/defaults.js";
 import { getNotePromptPresetLabel } from "../../notes/note-prompts.js";
 import {
@@ -46,7 +45,6 @@ export interface SettingsSummaryFormValues {
   enablePlayerAiQuickAction: boolean;
   playerAiActionMode?: unknown;
   playerAiAutoExportNote?: boolean;
-  initialQuickPromptCount: number;
   speechVoiceVolume: unknown;
   downloadFormat: unknown;
   noteExportTarget?: unknown;
@@ -117,15 +115,6 @@ function resolveProviderName(
     : providers[0];
   const target = matched ?? providers[0];
   return String(target?.name || target?.model || target?.presetId || "").trim();
-}
-
-export function collectInitialQuickPrompts(
-  elements: Pick<SettingsElements, "aiInitialQuickPrompts">
-): string[] {
-  return Array.from(elements.aiInitialQuickPrompts || [])
-    .map((input) => String(input.value || "").trim())
-    .filter(Boolean)
-    .slice(0, MAX_INITIAL_QUICK_PROMPTS);
 }
 
 const THEME_LABELS: Record<string, string> = {
@@ -213,7 +202,6 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
       promptParts.push("快捷·概览");
     }
   }
-  if (form.initialQuickPromptCount > 0) promptParts.push(`${form.initialQuickPromptCount} 条快捷问题`);
   const aiPrompt = promptParts.join(" · ");
 
   const normalizedFormat = normalizeDownloadFormat(form.downloadFormat);
@@ -299,7 +287,6 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
       overviewAiQuotes: elements.overviewAiQuotes.checked,
       enablePlayerAiQuickAction: elements.enablePlayerAiQuickAction.checked,
       playerAiActionMode: elements.playerAiActionMode.value,
-      initialQuickPromptCount: collectInitialQuickPrompts(elements).length,
       speechVoiceVolume: elements.speechVoiceVolume.value,
       downloadFormat: elements.downloadFormat.value,
       noteExportTarget: elements.noteExportTarget.value,

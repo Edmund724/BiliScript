@@ -1,7 +1,6 @@
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  MAX_INITIAL_QUICK_PROMPTS,
   isLegacyDefaultAiSystemPrompt,
   isLegacyDefaultPlayerAiQuickPrompt
 } from "./current-default-prompts.js";
@@ -273,16 +272,6 @@ export function normalizeAiSystemPrompt(value: unknown): string {
     return DEFAULT_AI_SYSTEM_PROMPT;
   }
   return truncateUtf8ByBytes(normalized, MAX_AI_SYSTEM_PROMPT_BYTES) || DEFAULT_AI_SYSTEM_PROMPT;
-}
-
-export function normalizeAiInitialQuickPrompts(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .map(function (item: unknown) { return toString(item).trim(); })
-    .filter(function (prompt: string) { return Boolean(prompt); })
-    .slice(0, MAX_INITIAL_QUICK_PROMPTS);
 }
 
 export function normalizeDefaultModel(value: unknown): string {

@@ -204,7 +204,6 @@ export function collectElements(host: HTMLElement) {
     slashSkillsList: byIdIn<HTMLElement>(dom.slashSkillsList),
     slashSkillsEmpty: byIdIn<HTMLElement>(dom.slashSkillsEmpty),
     addSlashSkillBtn: byIdIn<HTMLButtonElement>(dom.addSlashSkillBtn),
-    aiInitialQuickPrompts: host.querySelectorAll<HTMLInputElement>(".ai-initial-quick-prompt"),
     aiDefaultModel: byIdIn<HTMLSelectElement>(dom.aiDefaultModel),
     enableCostGuard: byIdIn<HTMLInputElement>(dom.enableCostGuard),
     resetBtn: byIdIn<HTMLButtonElement>(dom.resetBtn),

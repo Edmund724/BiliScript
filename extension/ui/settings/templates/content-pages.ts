@@ -58,17 +58,6 @@ export function buildContentPagesHtml(): string {
         </div>
       </section>
 
-      <section class="biliscript-set-group" data-settings-section="initial-prompt">
-        <div class="biliscript-set-h">对话快捷问题</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-quick-prompts">
-            <input class="ai-initial-quick-prompt" type="text" placeholder="快捷问题 1" />
-            <input class="ai-initial-quick-prompt" type="text" placeholder="快捷问题 2" />
-            <input class="ai-initial-quick-prompt" type="text" placeholder="快捷问题 3" />
-          </div>
-        </div>
-      </section>
-
       <section class="biliscript-set-group" data-settings-section="slash-skills">
         <div class="biliscript-set-header-row">
           <div class="biliscript-set-h">自定义视频 /指令</div>
@@ -76,7 +65,7 @@ export function buildContentPagesHtml(): string {
         </div>
         <div class="biliscript-set-card">
           <div id="${ids.slashSkillsEmpty}" class="biliscript-set-empty" hidden>暂无自定义指令</div>
-          <div id="${ids.slashSkillsList}" class="biliscript-slash-skills-list"></div>
+          <div id="${ids.slashSkillsList}" class="biliscript-slash-skills-list" hidden></div>
         </div>
       </section>
 

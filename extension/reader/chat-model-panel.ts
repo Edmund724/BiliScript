@@ -1,7 +1,4 @@
-import {
-  normalizeAiInitialQuickPrompts,
-  normalizeAiThinkingLevel
-} from "../core/validators.js";
+import { normalizeAiThinkingLevel } from "../core/validators.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import type { ThinkingLevelInput } from "../ai/thinking-levels.js";
@@ -656,7 +653,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
         })),
       aiPrefs: {
         aiSystemPrompt: String(settings?.aiSystemPrompt || "").trim(),
-        aiInitialQuickPrompts: normalizeAiInitialQuickPrompts(settings?.aiInitialQuickPrompts),
         defaultModel: String(settings?.defaultModel || "").trim(),
         defaultAiModel: String(settings?.defaultAiModel || "").trim()
       },

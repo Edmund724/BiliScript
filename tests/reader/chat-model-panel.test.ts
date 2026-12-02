@@ -194,7 +194,6 @@ describe("reload 与持久化状态水合", () => {
         ok: true,
         settings: {
           aiSystemPrompt: "  系统提示  ",
-          aiInitialQuickPrompts: ["快速一"],
           defaultModel: "p3",
           aiThinkingLevel: "low"
         }
@@ -210,7 +209,6 @@ describe("reload 与持久化状态水合", () => {
     expect(chatSessionState.providers.map((p) => p.id)).toEqual(["p1", "p3"]);
     expect(chatSessionState.aiPrefs).toEqual({
       aiSystemPrompt: "系统提示",
-      aiInitialQuickPrompts: ["快速一"],
       defaultModel: "p3",
       defaultAiModel: ""
     });

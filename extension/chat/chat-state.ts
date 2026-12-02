@@ -60,7 +60,6 @@ export type ChatThinkingLevel = ThinkingLevelValue;
 
 export interface ChatSessionPreferences {
   aiSystemPrompt: string;
-  aiInitialQuickPrompts: string[];
   defaultModel?: string;
   defaultAiModel?: string;
 }
@@ -100,8 +99,7 @@ function createInitialChatSessionState(): ChatSessionStateWritable {
     liveContextKey: "",
     liveTabUrl: "",
     aiPrefs: {
-      aiSystemPrompt: "",
-      aiInitialQuickPrompts: []
+      aiSystemPrompt: ""
     },
     asrTranscribingActive: false,
     aiThinkingLevel: "default",

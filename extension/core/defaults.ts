@@ -38,7 +38,6 @@ export interface KnownSettings {
   chatInputGlow: boolean;
   reduceTransparency: boolean;
   aiSystemPrompt: string;
-  aiInitialQuickPrompts: string[];
   defaultModel: string;
   defaultAiModel: string;
   aiThinkingLevel: ThinkingLevelValue;
@@ -127,7 +126,6 @@ export const DEFAULT_SETTINGS: Settings = {
   chatInputGlow: true,
   reduceTransparency: false,
   aiSystemPrompt: "",
-  aiInitialQuickPrompts: [],
   defaultModel: "",
   defaultAiModel: "",
   aiThinkingLevel: "default",

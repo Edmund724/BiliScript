@@ -46,10 +46,10 @@ beforeEach(async () => {
   resetQuickPromptCacheForTests();
   chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
   chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
-  chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["问题一", "问题二"];
   state.clip.setBvid(PAGE_BVID);
   state.clip.setCid(PAGE_CID);
   state.clip.setSubtitleBody([{ from: 0, to: 5, content: "第一句" }]);
+  writeCachedQuickPrompts(PAGE_CACHE_KEY, ["问题一", "问题二"]);
 });
 
 describe("建议区深模块：生命周期、渲染与交互", () => {
@@ -71,7 +71,7 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     expect(container.querySelector(".chat-note-split-pill")).toBe(null);
     expect(chipTexts()).toEqual(["问题一", "问题二"]);
 
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["新问题"];
+    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["新问题"]);
     slot.reset();
 
     expect(chipTexts()).toEqual(["新问题"]);
@@ -79,7 +79,7 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
   });
 
   it("chip 点击：把该 chip 的文案交回 onPick；HTML 走 escapeHtml 不解析且点击交回原文", () => {
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["<b>整段</b>问什么", "问题二"];
+    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["<b>整段</b>问什么", "问题二"]);
     const { container, slot, onPick } = mount();
     slot.reset();
 
@@ -105,7 +105,6 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
       resetChatSessionStateForTests();
       chatSessionStateForTests.providers = [{ id: "p1", name: "平台一", enabled: true }];
       chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
-      chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["问题一"];
       setup();
       const { container, slot, node } = mount();
 
@@ -126,7 +125,7 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
     slot.reset();
     expect(chipTexts()).toEqual(["问题一", "问题二"]);
 
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["更新后"];
+    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["更新后"]);
     slot.refresh();
     expect(chipTexts()).toEqual(["更新后"]);
 
@@ -152,24 +151,19 @@ describe("建议区深模块：生命周期、渲染与交互", () => {
   });
 });
 
-describe("建议区提示词解析（自定义 / 预热缓存 / 固定兜底 / 换片门控）", () => {
-  it("自定义超过三条只保留前三条；自定义留空时优先取当前视频预热结果，否则取固定三条兜底", () => {
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = ["一", "二", "三", "四"];
+describe("建议区提示词解析（预热缓存 / 固定兜底 / 换片门控）", () => {
+  it("无预热缓存时回落固定三条兜底；写入当前视频预热缓存后优先取预热结果且最多三条", () => {
+    resetQuickPromptCacheForTests();
     const { slot, chipTexts } = mount();
     slot.reset();
-    expect(chipTexts()).toEqual(["一", "二", "三"]);
-
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = [];
-    slot.refresh();
     expect(chipTexts()).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
 
-    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["生成一", "生成二", "生成三"]);
+    writeCachedQuickPrompts(PAGE_CACHE_KEY, ["生成一", "生成二", "生成三", "生成四"]);
     slot.refresh();
     expect(chipTexts()).toEqual(["生成一", "生成二", "生成三"]);
   });
 
   it("字幕未就绪或 clip 仍停留在上个视频时，不复用旧视频预热结果，回落固定三条", () => {
-    chatSessionStateForTests.aiPrefs.aiInitialQuickPrompts = [];
     writeCachedQuickPrompts(PAGE_CACHE_KEY, ["上一轮一", "上一轮二", "上一轮三"]);
     chatSessionStateForTests.currentContextKey = PAGE_CACHE_KEY;
     state.clip.setSubtitleBody([]);

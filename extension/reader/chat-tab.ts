@@ -953,7 +953,6 @@ function activateSessionTriggers(): void {
     sync: [
       "aiProviders",
       "aiSystemPrompt",
-      "aiInitialQuickPrompts",
       "defaultModel",
       "defaultAiModel",
       "aiThinkingLevel",

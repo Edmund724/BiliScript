@@ -8,8 +8,6 @@ import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js"
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../extension/notes/template-defaults.js";
 
-const QUICK_PROMPT_CLASS_SELECTOR = ".ai-initial-quick-prompt";
-
 beforeEach(() => {
   resetSettingsPanelState();
 });
@@ -108,14 +106,6 @@ describe("设置抽屉 DOM 词汇表：收集器读取的 id", () => {
 
     expect([...readIds].sort()).toEqual([...declared].sort());
     expect(hostIds(host)).toEqual(declared);
-  });
-
-  it("类选择器不是 id：.ai-initial-quick-prompt 被读取，但不进 id 集合", async () => {
-    const { readIds, classSelectors } = await mountAndRecordCollectorReads();
-
-    expect(classSelectors).toContain(QUICK_PROMPT_CLASS_SELECTOR);
-    expect(declaredIds()).not.toContain(QUICK_PROMPT_CLASS_SELECTOR);
-    expect(readIds.has(QUICK_PROMPT_CLASS_SELECTOR)).toBe(false);
     expect([...readIds].filter((id) => id.includes("."))).toEqual([]);
   });
 });

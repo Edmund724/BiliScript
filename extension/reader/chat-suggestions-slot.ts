@@ -45,10 +45,7 @@ function resolveSuggestionsForCurrentView(): string[] {
   ) {
     return [];
   }
-  return resolveInitialQuickPrompts(
-    chatSessionState.aiPrefs.aiInitialQuickPrompts,
-    readCachedQuickPrompts(currentPageVideoKey())
-  );
+  return resolveInitialQuickPrompts(readCachedQuickPrompts(currentPageVideoKey()));
 }
 
 export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): ChatSuggestionsSlot {

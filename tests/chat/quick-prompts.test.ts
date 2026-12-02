@@ -101,20 +101,15 @@ describe("parseQuickPrompts（模型输出解析：宽容、去噪、限三条�
   });
 });
 
-describe("resolveInitialQuickPrompts（用户自定义 > 生成结果 > 固定兜底）", () => {
-  it("用户配了自定义：自定义优先，长句不截断", () => {
-    const custom = ["整理这期视频的内容，输出结构化总结：主题、核心观点、关键细节、结论与可执行启发。"];
-    expect(resolveInitialQuickPrompts(custom, ["生成一", "生成二"])).toEqual(custom);
+describe("resolveInitialQuickPrompts（生成结果 > 固定兜底）", () => {
+  it("有生成结果：直接采用生成结果", () => {
+    expect(resolveInitialQuickPrompts(["生成一", "生成二"])).toEqual(["生成一", "生成二"]);
+    expect(resolveInitialQuickPrompts(["生成一"])).toEqual(["生成一"]);
   });
 
-  it("自定义为空（留空 = 自动生成）：用生成结果", () => {
-    expect(resolveInitialQuickPrompts([], ["生成一", "生成二"])).toEqual(["生成一", "生成二"]);
-    expect(resolveInitialQuickPrompts(undefined, ["生成一"])).toEqual(["生成一"]);
-  });
-
-  it("自定义与生成都为空：回落固定三条兜底", () => {
-    expect(resolveInitialQuickPrompts([], null)).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
-    expect(resolveInitialQuickPrompts(undefined, undefined)).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
+  it("生成结果为空：回落固定三条兜底", () => {
+    expect(resolveInitialQuickPrompts(null)).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
+    expect(resolveInitialQuickPrompts(undefined)).toEqual(DEFAULT_INITIAL_QUICK_PROMPTS);
     expect(DEFAULT_INITIAL_QUICK_PROMPTS).toHaveLength(MAX_INITIAL_QUICK_PROMPTS);
   });
 });

@@ -139,11 +139,7 @@ function stripPromptLine(line: unknown): string {
     .trim();
 }
 
-export function resolveInitialQuickPrompts(custom: unknown, generated: unknown): string[] {
-  const customList = normalizePromptList(custom);
-  if (customList.length) {
-    return customList;
-  }
+export function resolveInitialQuickPrompts(generated: unknown): string[] {
   const generatedList = normalizePromptList(generated);
   if (generatedList.length) {
     return generatedList;

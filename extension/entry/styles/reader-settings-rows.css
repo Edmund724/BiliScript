@@ -1376,6 +1376,11 @@
     flex-direction: column;
   }
 
+  .biliscript-slash-skills-list[hidden],
+  .biliscript-slash-skills-list:empty {
+    display: none;
+  }
+
   .biliscript-slash-skill-row {
     align-items: center;
     justify-content: space-between;

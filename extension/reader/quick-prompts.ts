@@ -1,7 +1,6 @@
 import { buildContextKey } from "../ai/conversation.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { state } from "../core/state.js";
-import { sendRuntimeMessage } from "../shared/messaging.js";
 import { logWarn } from "../shared/logging.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
@@ -13,7 +12,6 @@ import {
   QUICK_PROMPT_MAX_TOKENS,
   buildQuickPromptExcerpt,
   buildQuickPromptMessages,
-  normalizePromptList,
   parseQuickPrompts
 } from "../chat/quick-prompts.js";
 import { readCachedQuickPrompts, writeCachedQuickPrompts } from "../chat/quick-prompt-cache.js";
@@ -101,13 +99,6 @@ export function warmUpInitialQuickPrompts(source: QuickPromptSource): Promise<vo
 
 async function generate(key: string, site: SiteId, title: string, body: unknown[]): Promise<void> {
   try {
-    const settings = await sendRuntimeMessage({ type: "get-settings" }).catch(() => null);
-    if (!settings?.ok) {
-      return;
-    }
-    if (normalizePromptList(settings.settings?.aiInitialQuickPrompts).length) {
-      return;
-    }
     const provider = await resolveActiveProvider();
     const [{ chatCompletion }, { providerFetchViaOffscreen }] = await Promise.all([
       import("../ai/completion.js"),

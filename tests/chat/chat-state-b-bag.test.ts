@@ -38,14 +38,13 @@ describe("chat-state B 档意图原语", () => {
     it("一次调用落地平台列表 / aiPrefs / 思考档位 / 联网开关四组字段", () => {
       applyProviderPrefs({
         providers: [{ id: "p1", name: "平台一", models: ["m1"] }],
-        aiPrefs: { aiSystemPrompt: "你是助手", aiInitialQuickPrompts: ["总结"], defaultModel: "p1" },
+        aiPrefs: { aiSystemPrompt: "你是助手", defaultModel: "p1" },
         aiThinkingLevel: "high",
         webSearchEnabled: true
       });
       expect(chatSessionState.providers).toEqual([{ id: "p1", name: "平台一", models: ["m1"] }]);
       expect(chatSessionState.aiPrefs).toEqual({
         aiSystemPrompt: "你是助手",
-        aiInitialQuickPrompts: ["总结"],
         defaultModel: "p1"
       });
       expect(chatSessionState.aiThinkingLevel).toBe("high");
@@ -55,7 +54,7 @@ describe("chat-state B 档意图原语", () => {
     it("空列表 / 空偏好整组覆盖（defaultModel 一并清空，不留上次残值）", () => {
       applyProviderPrefs({
         providers: [],
-        aiPrefs: { aiSystemPrompt: "", aiInitialQuickPrompts: [], defaultModel: "" },
+        aiPrefs: { aiSystemPrompt: "", defaultModel: "" },
         aiThinkingLevel: "off",
         webSearchEnabled: false
       });
@@ -71,7 +70,7 @@ describe("chat-state B 档意图原语", () => {
       chatSessionStateForTests.currentContextKey = "video:BV1live|";
       applyProviderPrefs({
         providers: [{ id: "p1" }],
-        aiPrefs: { aiSystemPrompt: "s", aiInitialQuickPrompts: [] },
+        aiPrefs: { aiSystemPrompt: "s" },
         aiThinkingLevel: "low",
         webSearchEnabled: false
       });

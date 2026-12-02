@@ -63,6 +63,7 @@ describe("设置界面自定义视频 /指令 CRUD（仅写本地扩展存储）
     try {
       await controller.load();
       expect(slashSkillsEmpty.hidden).toBe(false);
+      expect(slashSkillsList.hidden).toBe(true);
 
       addSlashSkillBtn.click();
       const cmdInput = slashSkillsList.querySelector<HTMLInputElement>(".biliscript-slash-skill-cmd-input")!;
@@ -99,6 +100,7 @@ describe("设置界面自定义视频 /指令 CRUD（仅写本地扩展存储）
         expect(slashSkillsList.querySelectorAll(".biliscript-slash-skill-row").length).toBe(1);
       });
       expect(slashSkillsEmpty.hidden).toBe(true);
+      expect(slashSkillsList.hidden).toBe(false);
       expect(local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY]).toHaveLength(1);
       expect(syncSetSpy).not.toHaveBeenCalled();
 
@@ -117,6 +119,7 @@ describe("设置界面自定义视频 /指令 CRUD（仅写本地扩展存储）
         expect(slashSkillsList.querySelectorAll(".biliscript-slash-skill-row").length).toBe(0);
       });
       expect(slashSkillsEmpty.hidden).toBe(false);
+      expect(slashSkillsList.hidden).toBe(true);
       expect(local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY]).toEqual([]);
       expect(syncSetSpy).not.toHaveBeenCalled();
     } finally {

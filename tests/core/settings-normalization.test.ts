@@ -117,12 +117,11 @@ describe("normalizeSettings 纯函数", () => {
     expect(normalizeSettings({ ...DEFAULT_SETTINGS, playerAiQuickPrompt: "按章节整理内容" }).playerAiQuickPrompt).toBe("按章节整理内容");
   });
 
-  it("新装缺键：aiSystemPrompt 保持留空，playerAiQuickPrompt 回落默认，初始问题保持空数组", async () => {
+  it("新装缺键：aiSystemPrompt 保持留空，playerAiQuickPrompt 回落默认", async () => {
     const { normalizeSettings } = await loadStoreModule();
     const out = normalizeSettings({ ...DEFAULT_SETTINGS });
     expect(out.aiSystemPrompt).toBe("");
     expect(out.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    expect(out.aiInitialQuickPrompts).toEqual([]);
   });
 
   it("清空保存：aiSystemPrompt 空串保持留空，playerAiQuickPrompt 空串回落当前默认", async () => {
@@ -144,11 +143,8 @@ describe("normalizeSettings 纯函数", () => {
     expect(normalizeSettingField("enableDebugLogs", undefined)).toBe(false);
 
     const patchA = buildDefaultPreferencePatch();
-    const patchB = buildDefaultPreferencePatch();
     expect(patchA.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(patchA.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    expect(patchA.aiInitialQuickPrompts).toEqual([]);
-    expect(patchA.aiInitialQuickPrompts).not.toBe(patchB.aiInitialQuickPrompts);
     expect(patchA).not.toHaveProperty("defaultModel");
     expect(patchA).not.toHaveProperty("liveLowBandwidth");
     expect(patchA).not.toHaveProperty("asrAutoFallback");
@@ -363,21 +359,19 @@ describe("normalizeSettings 是唯一归一化路径", () => {
     expect(syncSetMock.mock.calls[0][0].aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
   });
 
-  it("写路径：清空 aiSystemPrompt 落盘空串，playerAiQuickPrompt 回落当前默认，初始问题清空落空数组", async () => {
+  it("写路径：清空 aiSystemPrompt 落盘空串，playerAiQuickPrompt 回落当前默认", async () => {
     const { saveSettings } = await loadStoreModule();
 
     await saveSettings({
       ...DEFAULT_SETTINGS,
       aiSystemPrompt: "",
-      playerAiQuickPrompt: "",
-      aiInitialQuickPrompts: []
+      playerAiQuickPrompt: ""
     });
 
     expect(syncSetMock).toHaveBeenCalledTimes(1);
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted.aiSystemPrompt).toBe("");
     expect(persisted.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    expect(persisted.aiInitialQuickPrompts).toEqual([]);
   });
 
   it("写路径：笔记导出字段被白名单丢弃，其余键照常落盘", async () => {
@@ -511,7 +505,6 @@ describe("initializeSettingsStorage 安装/更新迁移", () => {
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted.aiSystemPrompt).toBe("");
     expect(persisted.playerAiQuickPrompt).toBe(DEFAULT_PLAYER_AI_QUICK_PROMPT);
-    expect(persisted.aiInitialQuickPrompts).toEqual([]);
     expect(persisted.subtitleTranslateProviderId).toBe("bilibili-index-translate");
     expect(persisted.subtitleTranslateModel).toBe("Index-Translate-35B-A3B");
   });

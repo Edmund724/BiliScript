@@ -21,7 +21,6 @@ import {
   isLegacyDefaultPlayerAiQuickPrompt
 } from "../../extension/core/current-default-prompts.js";
 import {
-  normalizeAiInitialQuickPrompts,
   normalizeAiSystemPrompt,
   normalizePlayerAiQuickPrompt
 } from "../../extension/core/validators.js";
@@ -108,15 +107,5 @@ describe("提示词迁移映射与归一化断言", () => {
     expect(isLegacyDefaultPlayerAiQuickPrompt(DEFAULT_PLAYER_AI_QUICK_PROMPT)).toBe(false);
     expect(isLegacyDefaultPlayerAiQuickPrompt("")).toBe(false);
     expect(isLegacyDefaultPlayerAiQuickPrompt("自定义快捷提示词")).toBe(false);
-  });
-
-  it("normalizeAiInitialQuickPrompts 归一化与条数限制", () => {
-    expect(normalizeAiInitialQuickPrompts([])).toEqual([]);
-    expect(normalizeAiInitialQuickPrompts(null)).toEqual([]);
-    expect(normalizeAiInitialQuickPrompts([" 问题1 ", "", "  问题2  ", "问题3", "问题4"])).toEqual([
-      "问题1",
-      "问题2",
-      "问题3"
-    ]);
   });
 });

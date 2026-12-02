@@ -48,6 +48,7 @@ export function bindSlashSkillsSettings(
 
     const showEmpty = skills.length === 0 && !editor;
     slashSkillsEmpty.hidden = !showEmpty;
+    slashSkillsList.hidden = showEmpty;
 
     for (const skill of skills) {
       if (editor?.mode === "edit" && editor.editingId === skill.id) {

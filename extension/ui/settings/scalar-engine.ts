@@ -36,7 +36,6 @@ import {
   type ScalarFieldBinding,
   type ScalarFieldPersist
 } from "./scalar-bindings.js";
-import { collectInitialQuickPrompts } from "./summaries.js";
 
 export { clearStatusClearTimer, type ScalarBindingRuntimeHooks };
 
@@ -96,13 +95,6 @@ function hydrateScalarField(
   syncScalarSideEffects(binding.key, elements);
 }
 
-function renderInitialQuickPromptInputs(elements: SettingsElements, value: unknown): void {
-  const prompts = Array.isArray(value) ? value : [];
-  elements.aiInitialQuickPrompts.forEach((input, index) => {
-    input.value = String(prompts[index] || "");
-  });
-}
-
 export function hydrateScalarSettings(elements: SettingsElements, settings: Settings): void {
   for (const binding of SCALAR_FIELD_BINDINGS) {
     const rawValue =
@@ -111,7 +103,6 @@ export function hydrateScalarSettings(elements: SettingsElements, settings: Sett
         : settings[binding.key];
     hydrateScalarField(binding, elements, rawValue);
   }
-  renderInitialQuickPromptInputs(elements, settings.aiInitialQuickPrompts);
 }
 
 export function applyScalarStorageChanges(
@@ -347,21 +338,6 @@ function bindScalarSectionActions(
   elements: SettingsElements,
   deps: Pick<ScalarSettingsBindDeps, "syncSummaries" | "reloadSettings">
 ): void {
-  const saveInitialQuickPrompts = () => {
-    const prompts = collectInitialQuickPrompts(elements);
-    state.patchSettings({ aiInitialQuickPrompts: prompts });
-    void saveSettingField(elements, { aiInitialQuickPrompts: prompts });
-  };
-  const debouncedSaveInitialQuickPrompts = debounce(saveInitialQuickPrompts, 400);
-  pendingDebounceCancels.add(debouncedSaveInitialQuickPrompts.cancel);
-  elements.aiInitialQuickPrompts.forEach((input) => {
-    input.addEventListener("input", () => {
-      debouncedSaveInitialQuickPrompts();
-      deps.syncSummaries();
-    });
-    input.addEventListener("blur", () => debouncedSaveInitialQuickPrompts.flush());
-  });
-
   elements.resetBtn.addEventListener("click", () => {
     void resetPreferences(elements, { reloadSettings: deps.reloadSettings });
   });
