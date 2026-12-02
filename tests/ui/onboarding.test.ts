@@ -328,6 +328,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(store.getAiProviders()).toHaveLength(1);
       expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
     });
+    expect(document.getElementById("aiReadyBadge")?.textContent).toBe("已就绪 · DeepSeek");
     expect(store.getAiProviders()[0].presetId).toBe("deepseek");
     expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("sk-deepseek-invalid");
 

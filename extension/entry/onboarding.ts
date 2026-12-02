@@ -998,12 +998,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       enabledAi.find((p) => p.id === settings.defaultModel) ??
       enabledAi[0] ??
       null;
-    const activeAiModel = activeAi ? resolveCatalogModel(activeAi, settings.defaultAiModel) : "";
     const aiReady = Boolean(activeAi && (activeAi.requiresKey === false || activeAi.hasSavedKey));
     if (aiReadyBadge) {
       aiReadyBadge.dataset.ready = aiReady ? "true" : "false";
       aiReadyBadge.textContent = aiReady && activeAi
-        ? `已就绪 · ${activeAi.name}${activeAiModel ? ` (${activeAiModel})` : ""}`
+        ? `已就绪 · ${activeAi.name}`
         : activeAi
           ? "待补充 Key"
           : "未配置";
