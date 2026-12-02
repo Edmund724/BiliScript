@@ -154,6 +154,58 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
   let usage: ChatUsage | undefined;
   const fragments = new Map<number, { id: string; name: string; args: string }>();
   const rawCitations: NormalizedSearchResult[] = [];
+  let sawDataLine = false;
+  const nonDataLines: string[] = [];
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    if (!line.startsWith("data:")) {
+      if (!sawDataLine) {
+        nonDataLines.push(line);
+      }
+      return;
+    }
+    sawDataLine = true;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+
+    const events = parseSsePayload(data);
+    for (const event of events) {
+      switch (event.type) {
+        case "reasoning":
+          onEvent?.({ type: "reasoning", data: event.data });
+          break;
+        case "content":
+          content += event.data;
+          onEvent?.({ type: "token", data: event.data });
+          break;
+        case "tool-call-fragment": {
+          const existing = fragments.get(event.index) || { id: "", name: "", args: "" };
+          if (event.id) existing.id = event.id;
+          if (event.name) existing.name = event.name;
+          existing.args += event.argsFragment;
+          fragments.set(event.index, existing);
+          break;
+        }
+        case "url-citation":
+          rawCitations.push({ title: event.title, url: event.url, snippet: "" });
+          break;
+        case "finish":
+          finishReason = event.reason;
+          break;
+        case "usage":
+          usage = event.usage;
+          break;
+        case "error":
+          throw new Error(`[openai] ${event.message}`);
+        default: {
+          const _exhaustive: never = event;
+          void _exhaustive;
+        }
+      }
+    }
+  };
 
   while (true) {
     if (signal?.aborted) {
@@ -168,43 +220,20 @@ async function drainSseStream({ response, signal, onEvent }: { response: Provide
     buffer = lines.pop() ?? "";
 
     for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
+      processLine(rawLine);
+    }
+  }
 
-      const events = parseSsePayload(data);
-      for (const event of events) {
-        switch (event.type) {
-          case "reasoning":
-            onEvent?.({ type: "reasoning", data: event.data });
-            break;
-          case "content":
-            content += event.data;
-            onEvent?.({ type: "token", data: event.data });
-            break;
-          case "tool-call-fragment": {
-            const existing = fragments.get(event.index) || { id: "", name: "", args: "" };
-            if (event.id) existing.id = event.id;
-            if (event.name) existing.name = event.name;
-            existing.args += event.argsFragment;
-            fragments.set(event.index, existing);
-            break;
-          }
-          case "url-citation":
-            rawCitations.push({ title: event.title, url: event.url, snippet: "" });
-            break;
-          case "finish":
-            finishReason = event.reason;
-            break;
-          case "usage":
-            usage = event.usage;
-            break;
-          default: {
-            const _exhaustive: never = event;
-            void _exhaustive;
-          }
-        }
+  if (buffer.trim()) {
+    processLine(buffer);
+  }
+
+  if (!sawDataLine && nonDataLines.length > 0) {
+    const rawText = nonDataLines.join("\n");
+    const events = parseSsePayload(rawText);
+    for (const event of events) {
+      if (event.type === "error") {
+        throw new Error(`[openai] ${event.message}`);
       }
     }
   }

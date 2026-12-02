@@ -1,6 +1,6 @@
 import { buildMessages } from "./context.js";
 import type { SummaryAnchorLike } from "./compaction.js";
-import { chatCompletion, validateProviderBasics, type ChatCompletionResult } from "./completion.js";
+import { chatCompletion, EMPTY_STREAM_ERROR_MESSAGE, validateProviderBasics, type ChatCompletionResult } from "./completion.js";
 import {
   runToolLoop,
   type FetchHotCommentsFn,
@@ -133,6 +133,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
     flushTokens();
     toolGeneration += 1;
     emittedAnyStreamEvent = false;
+    emittedNoText = true;
     port.postMessage({
       type: "stream-reset",
       ...(hasToolLoop || activeNativeVideo ? { generation: toolGeneration } : {})
@@ -173,7 +174,18 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       },
       onStreamReset: emitStreamReset,
       onRetry: ({ attempt, maxRetries, kind, error }: { attempt: number; maxRetries: number; kind: string; error: Error }) => {
+        if (kind === "empty") {
+          port.postMessage({
+            type: "notice",
+            data: `模型未返回内容，正在重试（${attempt}/${maxRetries}）...`
+          } satisfies ChatPortMessage);
+          return;
+        }
         if (kind === "stream") {
+          port.postMessage({
+            type: "notice",
+            data: `${error.message}，正在重试（${attempt}/${maxRetries}）...`
+          } satisfies ChatPortMessage);
           return;
         }
         port.postMessage({
@@ -306,6 +318,10 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   }
 
   flushTokens();
+  if (emittedNoText && lastFinishReason !== "length") {
+    port.postMessage({ type: "error", error: EMPTY_STREAM_ERROR_MESSAGE } satisfies ChatPortMessage);
+    return;
+  }
   if (lastFinishReason === "length") {
     port.postMessage({ type: "notice", data: TRUNCATED_NOTICE, code: "truncated" } satisfies ChatPortMessage);
   }

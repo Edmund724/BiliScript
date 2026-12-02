@@ -41,7 +41,7 @@ function mockFetch(impl: (input: RequestInfo | URL, init?: RequestInit) => Promi
 
 type InitLike = { body: string; headers: Record<string, string>; method?: string };
 
-type RetryInfo = { attempt: number; maxRetries: number; kind: "fetch" | "http" | "stream"; error: Error };
+type RetryInfo = { attempt: number; maxRetries: number; kind: "fetch" | "http" | "stream" | "empty"; error: Error };
 
 beforeEach(() => {
   vi.useRealTimers();
@@ -127,7 +127,7 @@ describe("请求构造对照表（url / body / headers）", () => {
   it("思考档位经 thinking-profiles 查表：OpenAI gpt-5.1 off→effort none、low/high→effort；未知平台×模型三档不发", async () => {
     const fetchMock = mockFetch(async (_url, init) =>
       JSON.parse(init!.body as string).stream
-        ? sseResponse([])
+        ? sseResponse([sseData({ content: "ok" })])
         : jsonResponse({ choices: [{ message: { content: "" } }] })
     );
     const run = (provider: { baseUrl?: string; model?: string; apiKey?: string }, overrides: Partial<Parameters<typeof chatCompletion>[0]>) =>
@@ -781,9 +781,10 @@ describe("输出上限过大 → 退回保守值重发一次", () => {
   });
 });
 
-describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
-  it("fetch 抛错 → 重试 2 次（共 3 次调用）后成功；onRetry 依次 attempt 1/2，kind=fetch", async () => {
+describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
+  it("fetch 抛错 → 重试 3 次（共 4 次调用）后成功；onRetry 依次 attempt 1/2/3，kind=fetch", async () => {
     const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
       .mockRejectedValueOnce(new Error("Failed to fetch"))
       .mockRejectedValueOnce(new Error("Failed to fetch"))
       .mockResolvedValueOnce(sseResponse([sseData({ content: "ok" })]));
@@ -799,10 +800,11 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
     });
 
     expect(result).toEqual({ done: true, finishReason: null });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(retries).toHaveLength(2);
-    expect(retries[0]).toMatchObject({ attempt: 1, maxRetries: 2, kind: "fetch" });
-    expect(retries[1]).toMatchObject({ attempt: 2, maxRetries: 2, kind: "fetch" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(retries).toHaveLength(3);
+    expect(retries[0]).toMatchObject({ attempt: 1, maxRetries: 3, kind: "fetch" });
+    expect(retries[1]).toMatchObject({ attempt: 2, maxRetries: 3, kind: "fetch" });
+    expect(retries[2]).toMatchObject({ attempt: 3, maxRetries: 3, kind: "fetch" });
     expect(retries[0].error.message).toBe("网络错误：Failed to fetch");
   });
 
@@ -822,10 +824,10 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
     expect(error.message).toBe("网络错误：Failed to fetch");
     expect(error.cause).toBeInstanceOf(Error);
     expect(error.retryable).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("非溢出 HTTP 500 → 重试 2 次（kind=http），耗尽后抛带 status 的错误；非 retryable 4xx（401/403/404）立即抛错不重试", async () => {
+  it("非溢出 HTTP 500 → 重试 3 次（kind=http），耗尽后抛带 status 的错误；非 retryable 4xx（401/403/404）立即抛错不重试", async () => {
     const fetchMock = vi.fn(async () => textResponse("boom", false, 500));
     const retries: RetryInfo[] = [];
 
@@ -841,9 +843,9 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
     expect(error.message).toBe("HTTP 500: [openai] boom");
     expect(error.status).toBe(500);
     expect(error.retryable).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(retries.map((r) => r.kind)).toEqual(["http", "http"]);
-    expect(retries.map((r) => r.attempt)).toEqual([1, 2]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(retries.map((r) => r.kind)).toEqual(["http", "http", "http"]);
+    expect(retries.map((r) => r.attempt)).toEqual([1, 2, 3]);
 
     const unauthorized = vi.fn(async () => textResponse("Unauthorized", false, 401));
     const error401 = await chatCompletion({
@@ -930,7 +932,7 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
 
     expect(result).toEqual({ done: true, finishReason: null });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(retries).toEqual([expect.objectContaining({ attempt: 1, maxRetries: 2, kind: "stream" })]);
+    expect(retries).toEqual([expect.objectContaining({ attempt: 1, maxRetries: 3, kind: "stream" })]);
 
     const alwaysBroken = vi.fn(async () => brokenReader());
     const error = await chatCompletion({
@@ -942,7 +944,88 @@ describe("重试 policy：流式默认 2 次，onRetry 时序", () => {
       onEvent: () => {}
     }).catch((e) => e);
     expect(error.message).toBe("stream closed");
-    expect(alwaysBroken).toHaveBeenCalledTimes(3);
+    expect(alwaysBroken).toHaveBeenCalledTimes(4);
+  });
+
+  it("流式空响应（无正文且非 length）→ kind=empty 重试 3 次；恢复后成功，耗尽后抛「模型未返回任何内容」", async () => {
+    const recoveringFetch = vi.fn()
+      .mockResolvedValueOnce(sseResponse(["data: [DONE]\n\n"]))
+      .mockResolvedValueOnce(sseResponse([sseData({ content: "   " })]))
+      .mockResolvedValueOnce(sseResponse([sseData({ content: "ok" })]));
+    const retries: RetryInfo[] = [];
+    let resetCount = 0;
+
+    const result = await chatCompletion({
+      provider: PROVIDER,
+      messages: [],
+      stream: true,
+      retryDelayMs: 0,
+      fetchImpl: recoveringFetch,
+      onRetry: (info) => retries.push(info),
+      onStreamReset: () => {
+        resetCount += 1;
+      }
+    });
+
+    expect(result).toEqual({ done: true, finishReason: null });
+    expect(recoveringFetch).toHaveBeenCalledTimes(3);
+    expect(resetCount).toBe(2);
+    expect(retries.map((r) => ({ attempt: r.attempt, maxRetries: r.maxRetries, kind: r.kind }))).toEqual([
+      { attempt: 1, maxRetries: 3, kind: "empty" },
+      { attempt: 2, maxRetries: 3, kind: "empty" }
+    ]);
+
+    const alwaysEmpty = vi.fn(async () => sseResponse(["data: [DONE]\n\n"]));
+    const error = await chatCompletion({
+      provider: PROVIDER,
+      messages: [],
+      stream: true,
+      retryDelayMs: 0,
+      fetchImpl: alwaysEmpty
+    }).catch((e) => e);
+    expect(error.message).toBe("模型未返回任何内容");
+    expect(alwaysEmpty).toHaveBeenCalledTimes(4);
+  });
+
+  it("HTTP 200 内嵌错误体（OpenAI SSE / 纯 JSON 与 Anthropic 纯 JSON）→ 重试耗尽后透传错误详情", async () => {
+    const openaiSseError = vi.fn(async () =>
+      sseResponse([`data: ${JSON.stringify({ error: { message: "insufficient_quota" } })}\n\n`])
+    );
+    await expect(
+      chatCompletion({
+        provider: PROVIDER,
+        messages: [],
+        stream: true,
+        retries: 0,
+        fetchImpl: openaiSseError
+      })
+    ).rejects.toThrow("[openai] insufficient_quota");
+
+    const openaiJsonError = vi.fn(async () =>
+      sseResponse([JSON.stringify({ error: { message: "quota exceeded" } })])
+    );
+    await expect(
+      chatCompletion({
+        provider: PROVIDER,
+        messages: [],
+        stream: true,
+        retries: 0,
+        fetchImpl: openaiJsonError
+      })
+    ).rejects.toThrow("[openai] quota exceeded");
+
+    const anthropicJsonError = vi.fn(async () =>
+      sseResponse([JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "credit balance too low" } })])
+    );
+    await expect(
+      chatCompletion({
+        provider: { ...PROVIDER, protocol: "anthropic" },
+        messages: [],
+        stream: true,
+        retries: 0,
+        fetchImpl: anthropicJsonError
+      })
+    ).rejects.toThrow("[anthropic] rate_limit_error: credit balance too low");
   });
 
   it("非流式默认 0 次：!response.ok 直接抛，只调一次 fetch", async () => {

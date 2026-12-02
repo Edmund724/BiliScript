@@ -27,7 +27,25 @@ export type OpenAiSseEvent =
   | { type: "tool-call-fragment"; index: number; id?: string; name?: string; argsFragment: string }
   | { type: "url-citation"; title: string; url: string }
   | { type: "finish"; reason: string }
-  | { type: "usage"; usage: ChatUsage };
+  | { type: "usage"; usage: ChatUsage }
+  | { type: "error"; message: string };
+
+function extractOpenAiErrorMessage(rawError: unknown): string {
+  if (typeof rawError === "string" && rawError.trim()) {
+    return rawError.trim();
+  }
+  if (!isPlainObject(rawError)) {
+    return "未知错误";
+  }
+  const message = typeof rawError.message === "string" ? rawError.message.trim() : "";
+  const type = typeof rawError.type === "string" ? rawError.type.trim() : "";
+  const code = typeof rawError.code === "string" || typeof rawError.code === "number" ? String(rawError.code).trim() : "";
+  if (message) return message;
+  if (type && code) return `${type}: ${code}`;
+  if (type) return type;
+  if (code) return code;
+  return "未知错误";
+}
 
 export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
   const trimmed = String(text || "").trim();
@@ -39,6 +57,9 @@ export function parseSsePayload(text: unknown): OpenAiSseEvent[] {
     const json: unknown = JSON.parse(trimmed);
     if (!isPlainObject(json)) {
       return [];
+    }
+    if (json.error !== undefined && json.error !== null) {
+      return [{ type: "error", message: extractOpenAiErrorMessage(json.error) }];
     }
     const rawChoice = Array.isArray(json.choices) ? json.choices[0] : undefined;
     const choice = isPlainObject(rawChoice) ? rawChoice : undefined;

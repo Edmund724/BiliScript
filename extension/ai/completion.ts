@@ -62,14 +62,16 @@ function makeNetworkError(cause: unknown): NetworkError {
   return error;
 }
 
+export const EMPTY_STREAM_ERROR_MESSAGE = "模型未返回任何内容";
+
 function defaultRetries(stream: boolean): number {
-  return stream ? 2 : 0;
+  return stream ? 3 : 0;
 }
 
 interface RetryPayload {
   attempt: number;
   maxRetries: number;
-  kind: "fetch" | "http" | "stream";
+  kind: "fetch" | "http" | "stream" | "empty";
   error: Error;
 }
 
@@ -258,11 +260,11 @@ export async function chatCompletion({
     }
   };
 
-  let lastFailure: { kind: "fetch" | "http" | "stream"; error: Error } | null = null;
+  let lastFailure: { kind: "fetch" | "http" | "stream" | "empty"; error: Error } | null = null;
   for (let attempt = 0; ; attempt++) {
     if (lastFailure) {
       onRetry?.({ attempt, maxRetries, kind: lastFailure.kind, error: lastFailure.error });
-      if (stream && lastFailure.kind === "stream") {
+      if (stream && (lastFailure.kind === "stream" || lastFailure.kind === "empty")) {
         onStreamReset?.();
       }
       await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
@@ -348,6 +350,14 @@ export async function chatCompletion({
           ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
           ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
         };
+      }
+      if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
+        const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);
+        if (attempt >= maxRetries) {
+          throw error;
+        }
+        lastFailure = { kind: "empty", error };
+        continue;
       }
       return { done: true, finishReason: streamResult.finishReason };
     }

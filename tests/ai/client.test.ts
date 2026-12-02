@@ -123,7 +123,7 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("非溢出可重试 HTTP 错误（500）：重试 notice ×2 后 post error，正常返回（不抛）；401 立即 post error 不重试", async () => {
+  it("非溢出可重试 HTTP 错误（500）：重试 notice ×3 后 post error，正常返回（不抛）；401 立即 post error 不重试", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => textResponse("Server Error", false, 500)));
     const port = makePort();
 
@@ -140,7 +140,7 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0].error).toBe("HTTP 500: [openai] Server Error");
     const notices = port.messages.filter((m) => m.type === "notice");
-    expect(notices).toHaveLength(2);
+    expect(notices).toHaveLength(3);
     expect(notices[0].data).toBe("HTTP 500: [openai] Server Error，正在重试...");
     expect(port.messages.some((m) => m.type === "done")).toBe(false);
 
@@ -175,12 +175,59 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
 
     const notices = port.messages.filter((m) => m.type === "notice");
     expect(notices.map((n) => n.data)).toEqual([
-      "连接中断，正在重新连接（1/2）...",
-      "连接中断，正在重新连接（2/2）..."
+      "连接中断，正在重新连接（1/3）...",
+      "连接中断，正在重新连接（2/3）...",
+      "连接中断，正在重新连接（3/3）..."
     ]);
     const errors = port.messages.filter((m) => m.type === "error");
     expect(errors).toHaveLength(1);
     expect(errors[0].error).toBe("网络错误：Failed to fetch");
+  });
+
+  it("模型空回复（HTTP 200 无正文）：重试 3 次并通知进度，耗尽后 post error 且不发 done", async () => {
+    const fetchMock = vi.fn(async () => sseResponse(["data: [DONE]\n\n"]));
+    vi.stubGlobal("fetch", fetchMock);
+    const port = makePort();
+
+    const result = await runStreamChatWithFakeTimers({
+      provider: PROVIDER,
+      context: { title: "t", subtitleBody: [] },
+      userPrompt: "总结",
+      history: [],
+      port
+    });
+
+    expect(result).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(port.messages.filter((m) => m.type === "notice").map((m) => m.data)).toEqual([
+      "模型未返回内容，正在重试（1/3）...",
+      "模型未返回内容，正在重试（2/3）...",
+      "模型未返回内容，正在重试（3/3）..."
+    ]);
+    expect(port.messages.filter((m) => m.type === "stream-reset")).toHaveLength(3);
+    expect(port.messages.some((m) => m.type === "done")).toBe(false);
+    expect(port.messages.at(-1)).toEqual({ type: "error", error: "模型未返回任何内容" });
+  });
+
+  it("HTTP 200 流内错误（配额不足等）：重试后 post error 透传上游原因", async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([`data: ${JSON.stringify({ error: { message: "You exceeded your current quota" } })}\n\n`])
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const port = makePort();
+
+    const result = await runStreamChatWithFakeTimers({
+      provider: PROVIDER,
+      context: { title: "t", subtitleBody: [] },
+      userPrompt: "总结",
+      history: [],
+      port
+    });
+
+    expect(result).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(port.messages.some((m) => m.type === "done")).toBe(false);
+    expect(port.messages.at(-1)).toEqual({ type: "error", error: "[openai] You exceeded your current quota" });
   });
 
   it("abort：post stopped，无 done / error", async () => {
