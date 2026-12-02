@@ -65,7 +65,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     steps: [
       {
         title: "登录 DeepSeek 开放平台，点击左侧导航中的「API keys」",
-        imageSrc: "./assets/onboarding/deepseek-nav.jpg",
+        imageSrc: "./assets/onboarding/deepseek-nav.webp",
         imageAlt: "DeepSeek 开放平台左侧导航栏，高亮指向 API keys",
         width: 279,
         height: 277,
@@ -75,7 +75,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
       },
       {
         title: "点击右侧「创建 API key」，复制生成的密钥并粘贴回引导页",
-        imageSrc: "./assets/onboarding/deepseek-create.jpg",
+        imageSrc: "./assets/onboarding/deepseek-create.webp",
         imageAlt: "DeepSeek API keys 页面，高亮指向右侧创建 API key 按钮",
         width: 978,
         height: 252,
@@ -89,13 +89,13 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
   {
     id: "modelscope",
     tabLabel: "ModelScope（魔搭）",
-    summary: "填写 ms- 开头的访问令牌，每日签到可领取免费推理积分。",
+    summary: "填写 ms- 开头的访问令牌，每日签到可领取免费推理积分；首次使用需先绑定阿里云账号。",
     portalLabel: "前往 ModelScope 访问令牌页 ↗",
     portalUrl: MODELSCOPE_API_KEY_URL,
     steps: [
       {
         title: "登录后点击右上角头像展开菜单，选择底部的「设置」",
-        imageSrc: "./assets/onboarding/modelscope-menu.jpg",
+        imageSrc: "./assets/onboarding/modelscope-menu.webp",
         imageAlt: "ModelScope 右上角头像下拉菜单，高亮指向底部设置项",
         width: 412,
         height: 442,
@@ -105,7 +105,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
       },
       {
         title: "在左侧进入「访问令牌」，再点击「新建访问令牌」并复制令牌",
-        imageSrc: "./assets/onboarding/modelscope-token.jpg",
+        imageSrc: "./assets/onboarding/modelscope-token.webp",
         imageAlt: "ModelScope 设置页，依次高亮左侧访问令牌与右侧新建访问令牌按钮",
         width: 927,
         height: 399,
@@ -118,7 +118,8 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
         badges: [
           { x: 196, y: 164, text: "1" },
           { x: 392, y: 106, text: "2" }
-        ]
+        ],
+        note: "未绑定阿里云账号直接调用会返回 401，请先在「账号基础信息」中完成绑定。"
       }
     ]
   },
@@ -131,7 +132,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
     steps: [
       {
         title: "登录硅基流动控制台，在左侧「账户管理」下点击「API 密钥」",
-        imageSrc: "./assets/onboarding/siliconflow-nav.jpg",
+        imageSrc: "./assets/onboarding/siliconflow-nav.webp",
         imageAlt: "硅基流动左侧导航栏，高亮指向账户管理下的 API 密钥",
         width: 227,
         height: 694,
@@ -140,8 +141,8 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
         cursors: [{ x: 146, y: 536 }]
       },
       {
-        title: "点击「新建 API 密钥」，创建成功后立即复制密钥",
-        imageSrc: "./assets/onboarding/siliconflow-create.jpg",
+        title: "点击「新建 API 密钥」（描述随便填，如 biliscript），创建后立即复制",
+        imageSrc: "./assets/onboarding/siliconflow-create.webp",
         imageAlt: "硅基流动 API 密钥页面，高亮指向新建 API 密钥按钮",
         width: 955,
         height: 283,
@@ -156,7 +157,27 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ACCENT_STROKE = "#E11D48";
-const ACCENT_FILL = "rgba(225, 29, 72, 0.08)";
+const SPOTLIGHT_SHADE = "rgba(15, 23, 42, 0.24)";
+
+function roundedRectSubpath(box: BoxAnnotation): string {
+  const r = Math.min(box.rx, box.w / 2, box.h / 2);
+  const x0 = box.x;
+  const y0 = box.y;
+  const x1 = box.x + box.w;
+  const y1 = box.y + box.h;
+  return [
+    `M ${x0 + r} ${y0}`,
+    `H ${x1 - r}`,
+    `A ${r} ${r} 0 0 1 ${x1} ${y0 + r}`,
+    `V ${y1 - r}`,
+    `A ${r} ${r} 0 0 1 ${x1 - r} ${y1}`,
+    `H ${x0 + r}`,
+    `A ${r} ${r} 0 0 1 ${x0} ${y1 - r}`,
+    `V ${y0 + r}`,
+    `A ${r} ${r} 0 0 1 ${x0 + r} ${y0}`,
+    "Z"
+  ].join(" ");
+}
 
 export function resolveKeyGuideId(presetId: string | null | undefined): KeyGuideProviderId | null {
   const normalized = typeof presetId === "string" ? presetId.trim() : "";
@@ -192,6 +213,18 @@ function buildAnnotationSvg(step: KeyGuideStep): SVGSVGElement {
 
   const scale = Math.max(0.85, Math.min(1.25, Math.max(step.width, step.height) / 520));
 
+  if (step.boxes.length > 0) {
+    const outer = `M 0 0 H ${step.width} V ${step.height} H 0 Z`;
+    const holes = step.boxes.map(roundedRectSubpath).join(" ");
+    svg.appendChild(
+      svgEl("path", {
+        d: `${outer} ${holes}`,
+        fill: SPOTLIGHT_SHADE,
+        "fill-rule": "evenodd"
+      })
+    );
+  }
+
   for (const box of step.boxes) {
     svg.appendChild(
       svgEl("rect", {
@@ -200,7 +233,7 @@ function buildAnnotationSvg(step: KeyGuideStep): SVGSVGElement {
         width: box.w,
         height: box.h,
         rx: box.rx,
-        fill: ACCENT_FILL,
+        fill: "none",
         stroke: "#FFFFFF",
         "stroke-width": (5 * scale).toFixed(2)
       })
