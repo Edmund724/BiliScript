@@ -431,6 +431,11 @@ const BACKGROUND_FORBIDDEN_STATIC_SOURCES = [
   /(^|\/)subtitle\/selection\.ts$/,
   /(^|\/)asr\/pipeline\.ts$/,
   /(^|\/)youtube\//,
+  /(^|\/)core\/default-prompts\.ts$/,
+  /(^|\/)search\/search-executor\.ts$/,
+  /(^|\/)search\/adapters\//,
+  /(^|\/)shared\/shortcuts\.ts$/,
+  /(^|\/)live\/interpret-subtitle-preferences\.ts$/,
 ];
 const FIREFOX_BACKGROUND_FORBIDDEN_LIVE_SOURCES = [
   /(^|\/)live\/live-session-tracker\.ts$/,

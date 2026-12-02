@@ -57,6 +57,15 @@ import {
 } from "./video-service.js";
 
 const TAB_SNAPSHOT_TIMEOUT_MS = 2000;
+const ERR_UNSUPPORTED_CMD = "不支持的桥接命令";
+const ERR_UNSUPPORTED_TAB = "目标标签页不是支持的视频页（B 站 / YouTube）";
+const ERR_YT_TAB_REQUIRED = "目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试";
+const ERR_EXT_NOT_LOADED = "目标标签页尚未加载扩展，请刷新页面后重试";
+const ERR_FRAME_CAPTURE = "页内视频截帧失败";
+const ERR_SUBTITLE_FETCH = "页内字幕抓取失败";
+const ERR_COMMENTS_FETCH = "页内热门评论抓取失败";
+const ERR_NON_EMPTY_TIMES = "--times 必须是非空的时间点数组";
+const ERR_NON_NEG_SECONDS = "大于或等于 0 的有限秒数";
 const VIDEO_URL_PATTERNS = [
   "https://www.bilibili.com/video/*",
   "https://www.bilibili.com/list/*",
@@ -114,7 +123,7 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "comments":
       return command;
     default:
-      throw new Error("不支持的桥接命令");
+      throw new Error(ERR_UNSUPPORTED_CMD);
   }
 }
 
@@ -302,25 +311,25 @@ function normalizeHistoricalFrameRequest(
   let times: number[];
   if (target.times !== undefined) {
     if (!Array.isArray(target.times) || target.times.length === 0) {
-      throw new Error("--times 必须是非空的时间点数组");
+      throw new Error(ERR_NON_EMPTY_TIMES);
     }
     times = target.times.map((raw) => {
       const value = Number(raw);
       if (!Number.isFinite(value) || value < 0) {
-        throw new Error("--times 必须包含大于或等于 0 的有限秒数");
+        throw new Error(`--times 必须包含${ERR_NON_NEG_SECONDS}`);
       }
       return value;
     });
   } else {
     const targetTime = Number(target.targetTime);
     if (!Number.isFinite(targetTime) || targetTime < 0) {
-      throw new Error("--time 必须是大于或等于 0 的有限秒数");
+      throw new Error(`--time 必须是${ERR_NON_NEG_SECONDS}`);
     }
     times = [targetTime];
   }
   const spanSeconds = target.spanSeconds === undefined ? 0 : Number(target.spanSeconds);
   if (!Number.isFinite(spanSeconds) || spanSeconds < 0) {
-    throw new Error("--span 必须是大于或等于 0 的有限秒数");
+    throw new Error(`--span 必须是${ERR_NON_NEG_SECONDS}`);
   }
   const totalFrames = expandAndDedupeFrameTargets({ times, spanSeconds }).targets.length;
   if (totalFrames > MAX_BRIDGE_FRAMES_PER_REQUEST) {
@@ -330,7 +339,7 @@ function normalizeHistoricalFrameRequest(
   }
   const firstTime = times[0];
   if (firstTime === undefined) {
-    throw new Error("--times 必须是非空的时间点数组");
+    throw new Error(ERR_NON_EMPTY_TIMES);
   }
   return {
     times,
@@ -343,6 +352,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function hasValidOptionalFrameMeta(value: Record<string, unknown>): boolean {
+  return (
+    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
+    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
+    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
+  );
+}
+
 function isAgentBridgeFrame(value: unknown): value is AgentBridgeFramesResult["frames"][number] {
   return (
     isRecord(value) &&
@@ -351,20 +368,12 @@ function isAgentBridgeFrame(value: unknown): value is AgentBridgeFramesResult["f
     typeof value.currentTime === "number" &&
     (value.anchorTime === undefined || typeof value.anchorTime === "number") &&
     (value.detail === undefined || isVideoFrameDetail(value.detail)) &&
-    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
-    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
-    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
+    hasValidOptionalFrameMeta(value)
   );
 }
 
 function isVideoFrameProvenance(value: unknown): value is VideoFrameProvenance {
-  return (
-    isRecord(value) &&
-    isVideoFrameDetail(value.detail) &&
-    (value.sourceResolution === undefined || isVideoFrameResolution(value.sourceResolution)) &&
-    (value.outputResolution === undefined || isVideoFrameResolution(value.outputResolution)) &&
-    (value.qualityWarning === undefined || isVideoFrameQualityWarning(value.qualityWarning))
-  );
+  return isRecord(value) && isVideoFrameDetail(value.detail) && hasValidOptionalFrameMeta(value);
 }
 
 function isAgentBridgeFramesResult(value: unknown): value is AgentBridgeFramesResult {
@@ -491,7 +500,7 @@ export function createAgentBridgeCommandRouter(
     const snapshot = await readTabSnapshot(tab);
     const site = snapshot.site || detectSiteFromUrl(tab.url || "");
     if (!snapshot.bvid) {
-      throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
+      throw new Error(ERR_UNSUPPORTED_TAB);
     }
     switch (site) {
       case "youtube": {
@@ -501,7 +510,7 @@ export function createAgentBridgeCommandRouter(
           cid: snapshot.cid
         });
         if (!ref || ref.site !== "youtube") {
-          throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
+          throw new Error(ERR_UNSUPPORTED_TAB);
         }
         return {
           site: "youtube",
@@ -513,7 +522,7 @@ export function createAgentBridgeCommandRouter(
       case "bilibili": {
         const bvid = parseBvid(snapshot.bvid);
         if (!bvid) {
-          throw new Error("目标标签页不是支持的视频页（B 站 / YouTube）");
+          throw new Error(ERR_UNSUPPORTED_TAB);
         }
         const cid = parseCid(snapshot.cid);
         return {
@@ -548,7 +557,7 @@ export function createAgentBridgeCommandRouter(
             return tabRef !== null && isSameVideoRef(tabRef, parsed.ref);
           });
           if (!match?.id) {
-            throw new Error("目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试");
+            throw new Error(ERR_YT_TAB_REQUIRED);
           }
           const tabTarget = await snapshotTarget(match);
           target = tabTarget.site === "youtube" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
@@ -574,7 +583,7 @@ export function createAgentBridgeCommandRouter(
       }
     } else {
       const [tab] = await host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS });
-      if (!tab) throw new Error("当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标");
+      if (!tab) throw new Error(`当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标`);
       target = await snapshotTarget(tab);
     }
     return attachRequestOptions(target, options);
@@ -646,9 +655,9 @@ export function createAgentBridgeCommandRouter(
       const result = await requestTabResult(
         target.tabId,
         { type: "agent-bridge-frame", bvid: framePair.bvid, cid: framePair.cid, ...detailField },
-        "页内视频截帧失败"
+        ERR_FRAME_CAPTURE
       );
-      if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试当前帧截取");
+      if (!result) throw new Error(`${ERR_EXT_NOT_LOADED}当前帧截取`);
       return finalizeFrameResult(result);
     }
 
@@ -669,9 +678,9 @@ export function createAgentBridgeCommandRouter(
             spanSeconds: historical.spanSeconds,
             ...detailField
           },
-          "页内视频截帧失败"
+          ERR_FRAME_CAPTURE
         );
-        if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试历史截帧");
+        if (!result) throw new Error(`${ERR_EXT_NOT_LOADED}历史截帧`);
         return finalizeFrameResult(result);
       }
       case "bilibili": {
@@ -693,7 +702,7 @@ export function createAgentBridgeCommandRouter(
           const result = await requestTabResult(
             contextTabId,
             { type: "agent-bridge-frame", ...input },
-            "页内视频截帧失败"
+            ERR_FRAME_CAPTURE
           );
           if (result) return finalizeFrameResult(result);
         }
@@ -706,18 +715,59 @@ export function createAgentBridgeCommandRouter(
     }
   };
 
+  type CommentsOutcome = {
+    comments: AgentBridgeComment[];
+    commentsStatus: HotCommentsStatus;
+    commentsError: string | undefined;
+  };
+
+  const buildYoutubeSubtitleResult = (
+    target: ResolvedYoutubeTarget,
+    content: AgentBridgeContentSubtitlesResult,
+    subtitleSource: unknown,
+    commentsOutcome?: CommentsOutcome
+  ): AgentBridgeSubtitlesResult => {
+    const provenance = createEvidenceProvenance({
+      site: "youtube",
+      subtitleSource,
+      trackId: content.subtitle.trackId,
+      language: content.subtitle.language,
+      hasSubtitles: content.subtitle.items.length > 0,
+      items: content.subtitle.items,
+      tags: [],
+      tagsStatus: "unsupported",
+      ...(commentsOutcome
+        ? {
+            commentsStatus: commentsOutcome.commentsStatus,
+            comments: commentsOutcome.comments,
+            commentsError: commentsOutcome.commentsError
+          }
+        : { commentsEnabled: false })
+    });
+    return {
+      video: resolveYoutubeVideo(target.ref, content),
+      pages: [],
+      chapters: content.chapters,
+      subtitle: {
+        ...content.subtitle,
+        items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
+      },
+      provenance
+    };
+  };
+
   const executeYoutube = async (
     command: AgentBridgeVideoCommand,
     target: ResolvedYoutubeTarget
   ): Promise<AgentBridgeFetchResult | AgentBridgeSubtitlesResult | AgentBridgeCommentsResult> => {
     const tabId = target.tabId;
     if (!tabId) {
-      throw new Error("目标 YouTube 视频未在浏览器标签页中打开，请先在浏览器打开该视频页后重试");
+      throw new Error(ERR_YT_TAB_REQUIRED);
     }
     switch (command) {
       case "comments": {
-        const result = await requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败");
-        if (!result) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
+        const result = await requestTabResult(tabId, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH);
+        if (!result) throw new Error(ERR_EXT_NOT_LOADED);
         const comments = result.comments ?? [];
         const commentsStatus = normalizeHotCommentsStatus(
           result.commentsStatus,
@@ -754,45 +804,21 @@ export function createAgentBridgeCommandRouter(
                 },
                 "页内语音转写失败"
               )
-            : await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
-        if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-        const provenance = createEvidenceProvenance({
-          site: "youtube",
-          subtitleSource:
-            command === "transcribe"
-              ? content.subtitle.items.length > 0
-                ? "offscreen_asr"
-                : "none"
-              : content.subtitleSource ?? content.subtitle.source,
-          trackId: content.subtitle.trackId,
-          language: content.subtitle.language,
-          hasSubtitles: content.subtitle.items.length > 0,
-          items: content.subtitle.items,
-          tags: [],
-          tagsStatus: "unsupported",
-          commentsEnabled: false
-        });
-        return {
-          video: resolveYoutubeVideo(target.ref, content),
-          pages: [],
-          chapters: content.chapters,
-          subtitle: {
-            ...content.subtitle,
-            items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
-          },
-          provenance
-        };
+            : await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+        if (!content) throw new Error(ERR_EXT_NOT_LOADED);
+        const subtitleSource =
+          command === "transcribe"
+            ? content.subtitle.items.length > 0
+              ? "offscreen_asr"
+              : "none"
+            : content.subtitleSource ?? content.subtitle.source;
+        return buildYoutubeSubtitleResult(target, content, subtitleSource);
       }
       case "fetch": {
         validateSubtitleRange(target.from, target.to);
-        type CommentsOutcome = {
-          comments: AgentBridgeComment[];
-          commentsStatus: HotCommentsStatus;
-          commentsError: string | undefined;
-        };
         const [content, commentsOutcome] = await Promise.all([
-          requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败"),
-          requestTabResult(tabId, { type: "agent-bridge-comments" }, "页内热门评论抓取失败").then(
+          requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH),
+          requestTabResult(tabId, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH).then(
             (res): CommentsOutcome => {
               if (!res) {
                 return {
@@ -820,38 +846,23 @@ export function createAgentBridgeCommandRouter(
             })
           )
         ]);
-        if (!content) throw new Error("目标标签页尚未加载扩展，请刷新页面后重试");
-        const provenance = createEvidenceProvenance({
-          site: "youtube",
-          subtitleSource: content.subtitleSource ?? content.subtitle.source,
-          trackId: content.subtitle.trackId,
-          language: content.subtitle.language,
-          hasSubtitles: content.subtitle.items.length > 0,
-          items: content.subtitle.items,
-          tags: [],
-          tagsStatus: "unsupported",
-          commentsStatus: commentsOutcome.commentsStatus,
-          comments: commentsOutcome.comments,
-          commentsError: commentsOutcome.commentsError
-        });
+        if (!content) throw new Error(ERR_EXT_NOT_LOADED);
         return {
-          video: resolveYoutubeVideo(target.ref, content),
-          pages: [],
-          chapters: content.chapters,
-          subtitle: {
-            ...content.subtitle,
-            items: filterSubtitleRange(content.subtitle.items, target.from, target.to)
-          },
+          ...buildYoutubeSubtitleResult(
+            target,
+            content,
+            content.subtitleSource ?? content.subtitle.source,
+            commentsOutcome
+          ),
           comments: commentsOutcome.comments,
           commentsStatus: commentsOutcome.commentsStatus,
-          ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {}),
-          provenance
+          ...(commentsOutcome.commentsError ? { commentsError: commentsOutcome.commentsError } : {})
         };
       }
       default: {
         const _exhaustive: never = command;
         void _exhaustive;
-        throw new Error("不支持的桥接命令");
+        throw new Error(ERR_UNSUPPORTED_CMD);
       }
     }
   };
@@ -884,13 +895,13 @@ export function createAgentBridgeCommandRouter(
                 return videoService.getVideoBundle(
                   target,
                   tabId
-                    ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败")
+                    ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH)
                     : undefined
                 );
               }
               case "subtitles": {
                 if (target.tabId) {
-                  const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, "页内字幕抓取失败");
+                  const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
                   if (content) return videoService.completeContentSubtitles(target, content);
                 }
                 return videoService.getSubtitles(target);
@@ -900,7 +911,7 @@ export function createAgentBridgeCommandRouter(
               default: {
                 const _exhaustive: never = parsedCommand;
                 void _exhaustive;
-                throw new Error("不支持的桥接命令");
+                throw new Error(ERR_UNSUPPORTED_CMD);
               }
             }
           default: {
@@ -912,7 +923,7 @@ export function createAgentBridgeCommandRouter(
       default: {
         const _exhaustive: never = parsedCommand;
         void _exhaustive;
-        throw new Error("不支持的桥接命令");
+        throw new Error(ERR_UNSUPPORTED_CMD);
       }
     }
   };

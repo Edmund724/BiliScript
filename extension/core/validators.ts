@@ -1,19 +1,10 @@
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
-  LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4,
-  MAX_INITIAL_QUICK_PROMPTS
-} from "./default-prompts.js";
+  MAX_INITIAL_QUICK_PROMPTS,
+  isLegacyDefaultAiSystemPrompt,
+  isLegacyDefaultPlayerAiQuickPrompt
+} from "./current-default-prompts.js";
 import {
   DEFAULT_SETTINGS,
   type ChatHistoryMaxCount,
@@ -32,20 +23,20 @@ import {
   MAX_OBSIDIAN_FIELD_LENGTH
 } from "../notes/template-defaults.js";
 import {
-  BILINGUAL_DISPLAY_ORDER_OPTIONS,
+  BILINGUAL_DISPLAY_ORDER_VALUES,
   INTERPRET_SUBTITLE_BG_OPACITY_MAX,
   INTERPRET_SUBTITLE_BG_OPACITY_MIN,
   INTERPRET_SUBTITLE_SCALE_MAX,
   INTERPRET_SUBTITLE_SCALE_MIN,
-  LIVE_INTERPRET_DISPLAY_MODE_OPTIONS,
-  LIVE_INTERPRET_TARGET_LANG_OPTIONS,
+  LIVE_INTERPRET_DISPLAY_MODE_VALUES,
+  LIVE_INTERPRET_TARGET_LANG_VALUES,
   normalizeInterpretPositionPreset,
   normalizeInterpretStrokeStyle,
   normalizeInterpretTextColor,
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-preferences.js";
+} from "../live/interpret-subtitle-values.js";
 import type { ShortcutBindings } from "../shared/shortcuts.js";
 
 export function normalizeShortcuts(value: unknown): Partial<ShortcutBindings> {
@@ -102,9 +93,25 @@ export function normalizeReaderPalette(value: unknown): string {
   return value === "editorial" ? value : "flyme";
 }
 
-export const normalizeChatInputGlow = booleanField(true);
+const BOOL_FALSE = booleanField(false);
+const BOOL_TRUE = booleanField(true);
 
-export const normalizeReduceTransparency = booleanField(false);
+function oneOfString<T extends string>(options: readonly T[], value: unknown, fallback: T): T {
+  const normalized = toString(value).trim();
+  return options.find((item) => item === normalized) ?? fallback;
+}
+
+function oneOfNumber<T extends number>(options: readonly T[], value: unknown, fallback: T): T {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+  const parsed = Number(value);
+  return options.find((item) => item === parsed) ?? fallback;
+}
+
+export const normalizeChatInputGlow = BOOL_TRUE;
+
+export const normalizeReduceTransparency = BOOL_FALSE;
 
 export function normalizeDownloadFormat(value: unknown): string {
   if (value === "txt") return "txt";
@@ -172,11 +179,10 @@ export function normalizePlayerAiActionMode(value: unknown): PlayerAiActionMode 
   return "summary";
 }
 
-export const normalizePlayerAiAutoExportNote = booleanField(false);
+export const normalizePlayerAiAutoExportNote = BOOL_FALSE;
 
 export function normalizeNotePromptPreset(value: unknown): NotePromptPreset {
-  const normalized = toString(value).trim();
-  return NOTE_PROMPT_PRESETS.find((preset) => preset === normalized) ?? DEFAULT_SETTINGS.notePromptPreset;
+  return oneOfString(NOTE_PROMPT_PRESETS, value, DEFAULT_SETTINGS.notePromptPreset);
 }
 
 export function normalizeNoteCustomPrompt(value: unknown): string {
@@ -252,15 +258,7 @@ export const normalizeEnablePlayerAiQuickAction = booleanField(false);
 
 export function normalizePlayerAiQuickPrompt(value: unknown): string {
   const normalized = toString(value).trim();
-  if (
-    normalized === LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT ||
-    normalized === LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2 ||
-    normalized === LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3 ||
-    normalized === LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4
-  ) {
-    return DEFAULT_PLAYER_AI_QUICK_PROMPT;
-  }
-  if (!normalized) {
+  if (!normalized || isLegacyDefaultPlayerAiQuickPrompt(normalized)) {
     return DEFAULT_PLAYER_AI_QUICK_PROMPT;
   }
   return normalized;
@@ -271,18 +269,7 @@ export const MAX_SUBTITLE_TRANSLATE_GLOSSARY_BYTES = 4096;
 
 export function normalizeAiSystemPrompt(value: unknown): string {
   const normalized = toString(value).trim();
-  if (
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2 ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3 ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4 ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5 ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6 ||
-    normalized === LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
-  ) {
-    return DEFAULT_AI_SYSTEM_PROMPT;
-  }
-  if (!normalized) {
+  if (!normalized || isLegacyDefaultAiSystemPrompt(normalized)) {
     return DEFAULT_AI_SYSTEM_PROMPT;
   }
   return truncateUtf8ByBytes(normalized, MAX_AI_SYSTEM_PROMPT_BYTES) || DEFAULT_AI_SYSTEM_PROMPT;
@@ -319,11 +306,11 @@ export const normalizeSpeechVoiceVolume = clampedIntField({
   max: 100,
   fallback: DEFAULT_SETTINGS.speechVoiceVolume
 });
-export const normalizeLiveVoicePriority = booleanField(true);
-export const normalizeLiveShareVideoAudio = booleanField(false);
-export const normalizeLiveGeminiNativeSearch = booleanField(false);
-export const normalizeLiveLowBandwidth = booleanField(false);
-export const normalizeEnablePlayerLiveQuickAction = booleanField(true);
+export const normalizeLiveVoicePriority = BOOL_TRUE;
+export const normalizeLiveShareVideoAudio = BOOL_FALSE;
+export const normalizeLiveGeminiNativeSearch = BOOL_FALSE;
+export const normalizeLiveLowBandwidth = BOOL_FALSE;
+export const normalizeEnablePlayerLiveQuickAction = BOOL_TRUE;
 
 export function normalizeSubtitleTranslateProviderId(value: unknown): string {
   return toString(value).trim() || DEFAULT_SETTINGS.subtitleTranslateProviderId;
@@ -342,15 +329,11 @@ export function normalizeSubtitleTranslateGlossary(value: unknown): string {
 }
 
 export function normalizeLiveInterpretTargetLang(value: unknown): LiveInterpretTargetLang {
-  const normalized = toString(value).trim();
-  return LIVE_INTERPRET_TARGET_LANG_OPTIONS.find((option) => option.value === normalized)?.value
-    ?? DEFAULT_SETTINGS.liveInterpretTargetLang;
+  return oneOfString(LIVE_INTERPRET_TARGET_LANG_VALUES, value, DEFAULT_SETTINGS.liveInterpretTargetLang);
 }
 
 export function normalizeLiveInterpretDisplayMode(value: unknown): InterpretSubtitleDisplayMode {
-  const normalized = toString(value).trim();
-  return LIVE_INTERPRET_DISPLAY_MODE_OPTIONS.find((option) => option.value === normalized)?.value
-    ?? DEFAULT_SETTINGS.liveInterpretDisplayMode;
+  return oneOfString(LIVE_INTERPRET_DISPLAY_MODE_VALUES, value, DEFAULT_SETTINGS.liveInterpretDisplayMode);
 }
 
 export const normalizeLiveInterpretFontScale = clampedIntField({
@@ -359,7 +342,7 @@ export const normalizeLiveInterpretFontScale = clampedIntField({
   fallback: DEFAULT_SETTINGS.liveInterpretFontScale
 });
 
-export const normalizeLiveInterpretBlurSecondary = booleanField(false);
+export const normalizeLiveInterpretBlurSecondary = BOOL_FALSE;
 
 export const normalizeLiveInterpretTextColor = normalizeInterpretTextColor;
 
@@ -373,13 +356,13 @@ export const normalizeLiveInterpretBgOpacity = clampedIntField({
 
 export const normalizeLiveInterpretPositionPreset = normalizeInterpretPositionPreset;
 
-export const normalizeLiveInterpretProportionalScale = booleanField(true);
+export const normalizeLiveInterpretProportionalScale = BOOL_TRUE;
 
-export const normalizeLiveInterpretFadeTransition = booleanField(false);
+export const normalizeLiveInterpretFadeTransition = BOOL_FALSE;
 
-export const normalizeWebSearchEnabled = booleanField(true);
+export const normalizeWebSearchEnabled = BOOL_TRUE;
 
-export const normalizeSearchPresetsAutoActivated = booleanField(false);
+export const normalizeSearchPresetsAutoActivated = BOOL_FALSE;
 
 export const normalizeWebSearchMaxToolCalls = clampedIntField({
   min: 1,
@@ -387,9 +370,9 @@ export const normalizeWebSearchMaxToolCalls = clampedIntField({
   fallback: DEFAULT_SETTINGS.webSearchMaxToolCalls
 });
 
-export const normalizeAllowPaidSearchProviders = booleanField(false);
+export const normalizeAllowPaidSearchProviders = BOOL_FALSE;
 
-export const normalizeBilingualSubtitles = booleanField(false);
+export const normalizeBilingualSubtitles = BOOL_FALSE;
 
 export const normalizeReaderFontSizeScale = clampedIntField({
   min: 70,
@@ -412,7 +395,7 @@ export const normalizeChatParagraphSpacing = clampedIntField({
 export const CUSTOM_PANEL_WIDTH_MIN = 400;
 export const CUSTOM_PANEL_WIDTH_MAX = 960;
 
-export const normalizeCustomPanelWidthEnabled = booleanField(false);
+export const normalizeCustomPanelWidthEnabled = BOOL_FALSE;
 
 export const normalizeCustomPanelWidth = clampedIntField({
   min: CUSTOM_PANEL_WIDTH_MIN,
@@ -424,7 +407,7 @@ export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode 
   return value === "popup" ? "popup" : "pip";
 }
 
-export const normalizeAutoOpenReader = booleanField(false);
+export const normalizeAutoOpenReader = BOOL_FALSE;
 
 export function normalizeSecondarySubtitleLang(value: unknown): string {
   const normalized = toString(value).trim();
@@ -435,9 +418,7 @@ export function normalizeSecondarySubtitleLang(value: unknown): string {
 }
 
 export function normalizeBilingualDisplayOrder(value: unknown): BilingualDisplayOrder {
-  const normalized = toString(value).trim();
-  return BILINGUAL_DISPLAY_ORDER_OPTIONS.find((option) => option.value === normalized)?.value
-    ?? DEFAULT_SETTINGS.bilingualDisplayOrder;
+  return oneOfString(BILINGUAL_DISPLAY_ORDER_VALUES, value, DEFAULT_SETTINGS.bilingualDisplayOrder);
 }
 
 const SUBTITLE_SEGMENTATION_STRATEGIES: readonly SubtitleSegmentationStrategy[] = [
@@ -457,21 +438,11 @@ export const CHAT_HISTORY_MAX_COUNT_OPTIONS: readonly ChatHistoryMaxCount[] = [0
 export const VIDEO_CACHE_MAX_MB_OPTIONS: readonly VideoCacheMaxMb[] = [50, 150, 300, 500, 1024];
 
 export function normalizeChatHistoryMaxCount(value: unknown): ChatHistoryMaxCount {
-  if (value === null || value === undefined || value === "") {
-    return DEFAULT_SETTINGS.chatHistoryMaxCount;
-  }
-  const parsed = Number(value);
-  return CHAT_HISTORY_MAX_COUNT_OPTIONS.find((option) => option === parsed)
-    ?? DEFAULT_SETTINGS.chatHistoryMaxCount;
+  return oneOfNumber(CHAT_HISTORY_MAX_COUNT_OPTIONS, value, DEFAULT_SETTINGS.chatHistoryMaxCount);
 }
 
 export function normalizeVideoCacheMaxMb(value: unknown): VideoCacheMaxMb {
-  if (value === null || value === undefined || value === "") {
-    return DEFAULT_SETTINGS.videoCacheMaxMb;
-  }
-  const parsed = Number(value);
-  return VIDEO_CACHE_MAX_MB_OPTIONS.find((option) => option === parsed)
-    ?? DEFAULT_SETTINGS.videoCacheMaxMb;
+  return oneOfNumber(VIDEO_CACHE_MAX_MB_OPTIONS, value, DEFAULT_SETTINGS.videoCacheMaxMb);
 }
 
 export function videoCacheMaxMbToBytes(mb: VideoCacheMaxMb | number): number {

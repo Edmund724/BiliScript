@@ -1,14 +1,8 @@
 import {
   DEFAULT_AI_SYSTEM_PROMPT,
   DEFAULT_PLAYER_AI_QUICK_PROMPT,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
-} from "./default-prompts.js";
+  isLegacyDefaultAiSystemPrompt
+} from "./current-default-prompts.js";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
 import { normalizeAsrLanguage } from "./presets.js";
 import {
@@ -89,22 +83,12 @@ import {
   toString
 } from "./validators.js";
 
-const LEGACY_AI_SYSTEM_PROMPTS = new Set<string>([
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V2,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V3,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
-]);
-
 function normalizeStoredAiSystemPrompt(value: unknown): string {
   const normalized = toString(value).trim();
   if (!normalized) {
     return "";
   }
-  if (LEGACY_AI_SYSTEM_PROMPTS.has(normalized)) {
+  if (isLegacyDefaultAiSystemPrompt(normalized)) {
     return DEFAULT_AI_SYSTEM_PROMPT;
   }
   return truncateUtf8ByBytes(normalized, MAX_AI_SYSTEM_PROMPT_BYTES);

@@ -1,34 +1,16 @@
-export const SHORTCUT_ACTION_IDS = [
-  "toggleReader",
-  "generateOverview",
-  "commandPalette",
-  "subtitleSearch",
-  "openSettings",
-  "toggleTheme",
-  "toggleDetachedWindow",
-  "generateVideoNote",
-  "copyNote",
-  "downloadNote",
-  "exportObsidian"
-] as const;
+import {
+  DEFAULT_SHORTCUTS,
+  SHORTCUT_ACTION_IDS,
+  type ShortcutActionId,
+  type ShortcutBindings
+} from "./shortcut-defaults.js";
 
-export type ShortcutActionId = (typeof SHORTCUT_ACTION_IDS)[number];
-
-export type ShortcutBindings = Record<ShortcutActionId, string>;
-
-export const DEFAULT_SHORTCUTS: Readonly<ShortcutBindings> = Object.freeze({
-  toggleReader: "Alt+B",
-  generateOverview: "Alt+G",
-  commandPalette: "Mod+K",
-  subtitleSearch: "Mod+F",
-  openSettings: "",
-  toggleTheme: "",
-  toggleDetachedWindow: "",
-  generateVideoNote: "",
-  copyNote: "",
-  downloadNote: "",
-  exportObsidian: ""
-});
+export {
+  DEFAULT_SHORTCUTS,
+  SHORTCUT_ACTION_IDS,
+  type ShortcutActionId,
+  type ShortcutBindings
+};
 
 const MODIFIER_KEYS = new Set([
   "Control",

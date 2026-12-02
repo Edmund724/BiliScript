@@ -1,6 +1,6 @@
 import { SEARCH_PROVIDER_PRESETS } from "../core/presets.js";
 import { resolveSearchMode } from "../core/search-mode.js";
-import { resolveSearchChain } from "./search-chain.js";
+import { resolveSearchChain } from "./search-chain-resolve.js";
 import type { SearchProvider } from "./search-provider-normalize.js";
 import type { SearchHealthMap } from "./search-health.js";
 import { cooldownUntilByPresetId } from "./search-health.js";

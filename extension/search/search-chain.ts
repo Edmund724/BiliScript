@@ -1,190 +1,22 @@
-import { type SearchProviderPreset } from "../core/presets.js";
 import { makeAbortError } from "../core/provider-http-shared.js";
-import type { Brand } from "../shared/brand.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
-import { type SearchMode } from "../core/search-mode.js";
 import type { SearchChainCandidate, SearchHealthMessage } from "../shared/messaging-protocol.js";
-import { normalizeSearchProviderOrder, providerOrderRank } from "./search-order.js";
 import { executeWebSearch, isSearchPermissionDeniedError } from "./search-executor.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";
-import type { SearchProvider } from "./search-provider-normalize.js";
 
-export type { SearchChainCandidate };
-
-export type SearchProviderId = Brand<string, "SearchProviderId">;
-export type SearchPresetId = Brand<string, "SearchPresetId">;
-
-export function isSearchProviderId(value: unknown): value is SearchProviderId {
-  return typeof value === "string" && value.length > 0 && value.trim() === value;
-}
-
-export function isSearchPresetId(value: unknown): value is SearchPresetId {
-  return typeof value === "string" && value.length > 0 && value.trim() === value;
-}
-
-export function parseSearchProviderId(value: unknown): SearchProviderId | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return isSearchProviderId(trimmed) ? trimmed : null;
-}
-
-export function parseSearchPresetId(value: unknown): SearchPresetId | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return isSearchPresetId(trimmed) ? trimmed : null;
-}
-
-export interface SearchChainOptions {
-  mode: SearchMode;
-  order?: readonly string[] | null;
-  cooldownUntil?: Record<string, number> | null;
-  allowPaid?: boolean;
-  paidKeys?: Record<string, string> | null;
-  now?: number;
-}
-
-export interface SearchChainResolution {
-  chain: SearchChainCandidate[];
-  emptyCause?: "cooldown";
-}
-
-function buildTrimmedKeyMap<K extends string>(
-  keys: Record<string, string> | null | undefined,
-  parseKey: (raw: unknown) => K | null
-): Map<K, string> {
-  const out = new Map<K, string>();
-  if (!keys) return out;
-  for (const [rawId, rawKey] of Object.entries(keys)) {
-    const id = parseKey(rawId);
-    const trimmedKey = String(rawKey ?? "").trim();
-    if (id && trimmedKey) {
-      out.set(id, trimmedKey);
-    }
-  }
-  return out;
-}
-
-function buildPresetCooldownMap(
-  cooldownUntil: Record<string, number> | null | undefined
-): Map<SearchPresetId, number> {
-  const out = new Map<SearchPresetId, number>();
-  if (!cooldownUntil) return out;
-  for (const [rawId, rawUntil] of Object.entries(cooldownUntil)) {
-    const presetId = parseSearchPresetId(rawId);
-    const until = Number(rawUntil ?? 0);
-    if (presetId && Number.isFinite(until)) {
-      out.set(presetId, until);
-    }
-  }
-  return out;
-}
-
-export interface ResolveSearchChainInput extends SearchChainOptions {
-  providers: ReadonlyArray<SearchProvider>;
-  keys: Record<string, string> | null | undefined;
-  activeId: string | null | undefined;
-  presets: readonly SearchProviderPreset[];
-}
-
-export function resolveSearchChain({
-  providers,
-  keys,
-  activeId,
-  presets,
-  ...options
-}: ResolveSearchChainInput): SearchChainResolution {
-  const presetById = new Map<SearchPresetId, SearchProviderPreset>();
-  for (const preset of presets) {
-    const presetId = parseSearchPresetId(preset.id);
-    if (presetId && !presetById.has(presetId)) presetById.set(presetId, preset);
-  }
-
-  const providerKeys = buildTrimmedKeyMap(keys, parseSearchProviderId);
-  const paidKeysByPreset = buildTrimmedKeyMap(options.paidKeys, parseSearchPresetId);
-  const cooldownByPreset = buildPresetCooldownMap(options.cooldownUntil);
-
-  const knownIds = new Set<SearchProviderId>();
-  for (const record of providers) {
-    const providerId = parseSearchProviderId(record.id);
-    if (providerId) knownIds.add(providerId);
-  }
-  const activeRecordId = parseSearchProviderId(activeId);
-  const mode: SearchMode = options.mode === "single" && activeRecordId !== null && knownIds.has(activeRecordId)
-    ? "single"
-    : "smart";
-  const order = normalizeSearchProviderOrder(options.order, knownIds);
-
-  const qualify = (
-    record: SearchProvider
-  ): { candidate: SearchChainCandidate; providerId: SearchProviderId; presetId: SearchPresetId } | null => {
-    if (record.enabled === false) return null;
-    const providerId = parseSearchProviderId(record.id);
-    const presetId = parseSearchPresetId(record.presetId);
-    if (!providerId || !presetId) return null;
-    const preset = presetById.get(presetId);
-    if (!preset) return null;
-    let apiKey = providerKeys.get(providerId) ?? "";
-    if (preset.access === "paid") {
-      if (mode === "smart" && options.allowPaid !== true) return null;
-      apiKey = paidKeysByPreset.get(presetId) ?? "";
-      if (!apiKey) return null;
-    } else if (preset.access === "free-quota" && !apiKey) {
-      return null;
-    }
-    return {
-      providerId,
-      presetId,
-      candidate: {
-        provider: {
-          id: providerId,
-          presetId,
-          name: record.name,
-          type: record.type,
-          baseUrl: record.baseUrl,
-          access: preset.access
-        },
-        apiKey
-      }
-    };
-  };
-
-  if (mode === "single") {
-    const record = providers.find((item) => parseSearchProviderId(item.id) === activeRecordId);
-    const qualified = record ? qualify(record) : null;
-    return { chain: qualified ? [qualified.candidate] : [] };
-  }
-
-  const ranked: Array<{
-    candidate: SearchChainCandidate;
-    presetId: SearchPresetId;
-    orderIndex: number;
-    defaultIndex: number;
-  }> = [];
-  for (const record of providers) {
-    const qualified = qualify(record);
-    if (!qualified) continue;
-    const [orderIndex, defaultIndex] = providerOrderRank(qualified.providerId, qualified.presetId, order);
-    ranked.push({ candidate: qualified.candidate, presetId: qualified.presetId, orderIndex, defaultIndex });
-  }
-  ranked.sort((a, b) =>
-    a.orderIndex !== b.orderIndex ? a.orderIndex - b.orderIndex : a.defaultIndex - b.defaultIndex
-  );
-
-  const now = Number.isFinite(options.now) ? Number(options.now) : 0;
-  const seen = new Set<SearchPresetId>();
-  const chain: SearchChainCandidate[] = [];
-  let cooledFiltered = false;
-  for (const { candidate, presetId } of ranked) {
-    if (seen.has(presetId)) continue;
-    seen.add(presetId);
-    if ((cooldownByPreset.get(presetId) ?? 0) > now) {
-      cooledFiltered = true;
-      continue;
-    }
-    chain.push(candidate);
-  }
-  return chain.length === 0 && cooledFiltered ? { chain, emptyCause: "cooldown" } : { chain };
-}
+export {
+  isSearchPresetId,
+  isSearchProviderId,
+  parseSearchPresetId,
+  parseSearchProviderId,
+  resolveSearchChain,
+  type ResolveSearchChainInput,
+  type SearchChainCandidate,
+  type SearchChainOptions,
+  type SearchChainResolution,
+  type SearchPresetId,
+  type SearchProviderId
+} from "./search-chain-resolve.js";
 
 export const SEARCH_CHAIN_BUDGET_MS = 30000;
 

@@ -2,8 +2,8 @@ import { sleep } from "../shared/utils.js";
 import { logWarn } from "../shared/logging.js";
 import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
 import { isToastEligibleHostPage } from "../shared/site.js";
-import { DEFAULT_SHORTCUTS } from "../shared/shortcuts.js";
-import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "./default-prompts.js";
+import { DEFAULT_SHORTCUTS } from "../shared/shortcut-defaults.js";
+import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "./current-default-prompts.js";
 import { normalizePlayerAiQuickPrompt } from "./validators.js";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,

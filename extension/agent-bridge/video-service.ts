@@ -78,6 +78,9 @@ interface AsrRuntime {
   language: string;
 }
 
+const ASR_SETTINGS_UI = "请在浏览器扩展「设置 → 语音识别」";
+const ASR_KEY_SCOPE_SUFFIX = "，而非 DSH 或 AI 模型平台）。";
+
 const ACCESS_BLOCKER_CLI_ERRORS: Record<BiliSubtitleAccessBlocker, string> = {
   "upower-exclusive": "该视频为充电专属视频，当前账号无法获取完整音轨，不能进行 ASR 转写",
   "bili-login-required": "未登录 B 站，无法获取视频自带字幕。请在浏览器登录 B 站后重试。"
@@ -316,8 +319,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     if (!runtime.provider) {
       throw new Error(
         manual
-          ? "未配置可用的语音识别平台。请在浏览器扩展「设置 → 语音识别」中添加并选中平台（如硅基流动），填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内，而非 DSH 或 AI 模型平台）。"
-          : "该视频没有可用字幕，且未配置可用的语音识别平台。请在浏览器扩展「设置 → 语音识别」中配置并选中平台后重试。"
+          ? `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如硅基流动），填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
+          : `该视频没有可用字幕，且未配置可用的语音识别平台。${ASR_SETTINGS_UI}中配置并选中平台后重试。`
       );
     }
     const isExplicitlyMissingKey =
@@ -325,16 +328,15 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       (runtime.hasApiKey === undefined &&
         typeof runtime.provider.apiKey === "string" &&
         runtime.provider.apiKey.trim() === "");
+    const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
     if (isExplicitlyMissingKey && !isLocalhostBaseUrl(runtime.provider.baseUrl)) {
-      const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
       throw new Error(
-        `当前激活的语音识别平台「${providerLabel}」缺少 API Key。请在浏览器扩展「设置 → 语音识别」中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内，而非 DSH 或 AI 模型平台）。`
+        `当前激活的语音识别平台「${providerLabel}」缺少 API Key。${ASR_SETTINGS_UI}中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
       );
     }
     if (runtime.hostPermissionGranted === false) {
-      const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
       throw new Error(
-        `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。请在浏览器扩展「设置 → 语音识别」中打开该平台并点击「测试」或「保存」完成授权后重试。`
+        `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。${ASR_SETTINGS_UI}中打开该平台并点击「测试」或「保存」完成授权后重试。`
       );
     }
 
@@ -424,6 +426,49 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     };
   }
 
+  function buildBiliSubtitleResult(
+    resolved: ResolvedVideo,
+    chapters: Chapter[],
+    subtitle: AgentBridgeSubtitle,
+    subtitleSource: unknown,
+    query: AgentBridgeSubtitleQuery,
+    extra?: {
+      timestampsReliable?: boolean;
+      commentsStatus?: HotCommentsStatus;
+      comments?: AgentBridgeComment[];
+      commentsError?: string;
+    }
+  ): AgentBridgeSubtitlesResult {
+    const provenance = createEvidenceProvenance({
+      site: "bilibili",
+      subtitleSource,
+      trackId: subtitle.trackId,
+      language: subtitle.language,
+      hasSubtitles: subtitle.items.length > 0,
+      items: subtitle.items,
+      ...(extra?.timestampsReliable !== undefined ? { timestampsReliable: extra.timestampsReliable } : {}),
+      tags: resolved.video.tags,
+      tagsStatus: resolved.video.tagsStatus,
+      ...(extra?.commentsStatus !== undefined
+        ? {
+            commentsStatus: extra.commentsStatus,
+            comments: extra.comments,
+            commentsError: extra.commentsError
+          }
+        : { commentsEnabled: false })
+    });
+    return {
+      video: resolved.video,
+      pages: resolved.meta.pages,
+      chapters,
+      subtitle: {
+        ...subtitle,
+        items: filterSubtitleRange(subtitle.items, query.from, query.to)
+      },
+      provenance
+    };
+  }
+
   return {
     async getAsrDiagnostics(): Promise<AgentBridgeAsrDiagnostics> {
       const runtime = await getAsrRuntime();
@@ -438,7 +483,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           providerCount,
           hasApiKey: false,
           issue: "no-provider",
-          hint: "未在浏览器扩展中配置或激活语音识别平台。请在浏览器扩展「设置 → 语音识别」添加平台（如硅基流动）、填写 API Key、点击「测试」并保存（ASR Key 需填在扩展内，而非 DSH 或 AI 模型平台）。"
+          hint: `未在浏览器扩展中配置或激活语音识别平台。${ASR_SETTINGS_UI}添加平台（如硅基流动）、填写 API Key、点击「测试」并保存（ASR Key 需填在扩展内${ASR_KEY_SCOPE_SUFFIX}`
         };
       }
       const hasApiKey =
@@ -462,7 +507,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           ...baseFields,
           ready: false,
           issue: "missing-key",
-          hint: `扩展中已选中语音识别平台「${providerName || "当前平台"}」，但尚未保存 API Key。请在浏览器扩展「设置 → 语音识别」中填写 Key 并点击「测试」保存（ASR Key 需填在扩展内，而非 DSH 或 AI 模型平台）。`
+          hint: `扩展中已选中语音识别平台「${providerName || "当前平台"}」，但尚未保存 API Key。${ASR_SETTINGS_UI}中填写 Key 并点击「测试」保存（ASR Key 需填在扩展内${ASR_KEY_SCOPE_SUFFIX}`
         };
       }
       if (runtime.hostPermissionGranted === false) {
@@ -470,7 +515,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           ...baseFields,
           ready: false,
           issue: "permission-denied",
-          hint: `语音识别平台「${providerName || "当前平台"}」尚未授予浏览器域名访问权限。请在浏览器扩展「设置 → 语音识别」点击「测试」或「保存」触发授权弹窗并允许。`
+          hint: `语音识别平台「${providerName || "当前平台"}」尚未授予浏览器域名访问权限。${ASR_SETTINGS_UI}点击「测试」或「保存」触发授权弹窗并允许。`
         };
       }
       if (!autoFallback) {
@@ -497,55 +542,27 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     ): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query.bvid, content.pageIndex, content.cid);
-      const provenance = createEvidenceProvenance({
-        site: "bilibili",
-        subtitleSource: content.subtitleSource ?? content.subtitle.source,
-        trackId: content.subtitle.trackId,
-        language: content.subtitle.language,
-        hasSubtitles: content.subtitle.items.length > 0,
-        items: content.subtitle.items,
-        tags: resolved.video.tags,
-        tagsStatus: resolved.video.tagsStatus,
-        commentsEnabled: false
-      });
-      return {
-        video: resolved.video,
-        pages: resolved.meta.pages,
-        chapters: content.chapters,
-        subtitle: {
-          ...content.subtitle,
-          items: filterSubtitleRange(content.subtitle.items, query.from, query.to)
-        },
-        provenance
-      };
+      return buildBiliSubtitleResult(
+        resolved,
+        content.chapters,
+        content.subtitle,
+        content.subtitleSource ?? content.subtitle.source,
+        query
+      );
     },
 
     async getSubtitles(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
       const { chapters, subtitle, subtitleSource, timestampsReliable } = await loadSubtitleForResolved(resolved);
-      const provenance = createEvidenceProvenance({
-        site: "bilibili",
-        subtitleSource,
-        trackId: subtitle.trackId,
-        language: subtitle.language,
-        hasSubtitles: subtitle.items.length > 0,
-        items: subtitle.items,
-        ...(timestampsReliable !== undefined ? { timestampsReliable } : {}),
-        tags: resolved.video.tags,
-        tagsStatus: resolved.video.tagsStatus,
-        commentsEnabled: false
-      });
-      return {
-        video: resolved.video,
-        pages: resolved.meta.pages,
+      return buildBiliSubtitleResult(
+        resolved,
         chapters,
-        subtitle: {
-          ...subtitle,
-          items: filterSubtitleRange(subtitle.items, query.from, query.to)
-        },
-        provenance
-      };
+        subtitle,
+        subtitleSource,
+        query,
+        timestampsReliable !== undefined ? { timestampsReliable } : undefined
+      );
     },
 
     async transcribeVideo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
@@ -561,29 +578,14 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         language: asr.language,
         items: asr.items
       };
-      const subtitleSource: EvidenceSubtitleSource = asr.items.length > 0 ? "offscreen_asr" : "none";
-      const provenance = createEvidenceProvenance({
-        site: "bilibili",
-        subtitleSource,
-        trackId: subtitle.trackId,
-        language: subtitle.language,
-        hasSubtitles: subtitle.items.length > 0,
-        items: subtitle.items,
-        ...(!asr.supportsTimestamps ? { timestampsReliable: false } : {}),
-        tags: resolved.video.tags,
-        tagsStatus: resolved.video.tagsStatus,
-        commentsEnabled: false
-      });
-      return {
-        video: resolved.video,
-        pages: resolved.meta.pages,
-        chapters: [],
-        subtitle: {
-          ...subtitle,
-          items: filterSubtitleRange(subtitle.items, query.from, query.to)
-        },
-        provenance
-      };
+      return buildBiliSubtitleResult(
+        resolved,
+        [],
+        subtitle,
+        asr.items.length > 0 ? "offscreen_asr" : "none",
+        query,
+        !asr.supportsTimestamps ? { timestampsReliable: false } : undefined
+      );
     },
 
     async getComments(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeCommentsResult> {
@@ -668,33 +670,16 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         commentsTask
       ]);
 
-      const provenance = createEvidenceProvenance({
-        site: "bilibili",
-        subtitleSource,
-        trackId: subtitle.trackId,
-        language: subtitle.language,
-        hasSubtitles: subtitle.items.length > 0,
-        items: subtitle.items,
-        ...(timestampsReliable !== undefined ? { timestampsReliable } : {}),
-        tags: resolved.video.tags,
-        tagsStatus: resolved.video.tagsStatus,
-        commentsStatus,
-        comments,
-        commentsError
-      });
-
       return {
-        video: resolved.video,
-        pages: resolved.meta.pages,
-        chapters,
-        subtitle: {
-          ...subtitle,
-          items: filterSubtitleRange(subtitle.items, query.from, query.to)
-        },
+        ...buildBiliSubtitleResult(resolved, chapters, subtitle, subtitleSource, query, {
+          ...(timestampsReliable !== undefined ? { timestampsReliable } : {}),
+          commentsStatus,
+          comments,
+          ...(commentsError !== undefined ? { commentsError } : {})
+        }),
         comments,
         commentsStatus,
-        ...(commentsError ? { commentsError } : {}),
-        provenance
+        ...(commentsError ? { commentsError } : {})
       };
     }
   };
