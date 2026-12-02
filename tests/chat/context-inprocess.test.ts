@@ -405,7 +405,7 @@ describe("pinned 补水身份短路（工单 04）", () => {
       resolveNetwork,
       url = VIDEO_URL
     }: {
-      resolveNetwork?: (contextRef: unknown) => Promise<Record<string, unknown>>;
+      resolveNetwork?: (contextRef: unknown) => Promise<AiContext>;
       url?: string;
     } = {}
   ) {

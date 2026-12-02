@@ -6,7 +6,7 @@ import {
   listStorageKeysByPrefix,
   parseBvidFromCacheKey
 } from "../core/cache-lru.js";
-import { isL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
+import { parseL1VideoIndexCacheRecord } from "../ai/l1-index-schema.js";
 import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import {
   defaultSubtitleIdbStore,
@@ -68,8 +68,9 @@ function extractAiArtifactPayload(
   const tsPart = timestamp !== undefined ? { timestamp } : {};
 
   if (family === "biliscript_lvs_l1_index_") {
-    return isL1VideoIndexCacheRecord(obj.index)
-      ? { valid: true, payload: obj.index, ...tsPart }
+    const parsed = parseL1VideoIndexCacheRecord(obj.index);
+    return parsed
+      ? { valid: true, payload: parsed, ...tsPart }
       : { valid: false };
   }
   if (family === "biliscript_lvs_analysis_final_" || family === "biliscript_lvs_analysis_") {

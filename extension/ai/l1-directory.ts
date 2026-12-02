@@ -15,15 +15,25 @@ import type {
 import {
   L1_INDEX_CACHE_PREFIX,
   L1_INDEX_SCHEMA_VERSION,
+  isL1ChapterNode,
+  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
-  unwrapL1IndexEnvelope
+  isL1VideoIndexRecordShape,
+  parseL1VideoIndexCacheRecord,
+  unwrapL1IndexEnvelope,
+  type RawL1VideoIndexRecord
 } from "./l1-index-schema.js";
 export {
   L1_INDEX_CACHE_PREFIX,
   L1_INDEX_SCHEMA_VERSION,
+  isL1ChapterNode,
+  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
+  isL1VideoIndexRecordShape,
+  parseL1VideoIndexCacheRecord,
   unwrapL1IndexEnvelope
 };
+export type { RawL1VideoIndexRecord };
 
 export const DEFAULT_L1_MEMORY_MAX_ENTRIES = 16;
 export const DEFAULT_L1_PROMPT_MAX_TOKENS = 1200;

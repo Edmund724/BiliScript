@@ -21,10 +21,16 @@ import {
   type ThinkingLevelValue
 } from "./thinking-levels.js";
 
-const NON_OFF_LEVELS: readonly ThinkingLevel[] = AI_THINKING_LEVELS.filter((level) => level !== "off");
+type NonOffThinkingLevel = Exclude<ThinkingLevel, "off">;
+
+export type ReasoningEffortLevel = "none" | NonOffThinkingLevel;
+
+const NON_OFF_LEVELS: readonly NonOffThinkingLevel[] = AI_THINKING_LEVELS.filter(
+  (level): level is NonOffThinkingLevel => level !== "off"
+);
 
 interface ThinkingVocabularyMembers {
-  reasoningEffort: { readonly kind: "reasoningEffort"; readonly level: string };
+  reasoningEffort: { readonly kind: "reasoningEffort"; readonly level: ReasoningEffortLevel };
   enableThinking: { readonly kind: "enableThinking"; readonly on: boolean };
   thinkingType: { readonly kind: "thinkingType"; readonly type: string };
   noFields: { readonly kind: "noFields" };
@@ -35,7 +41,7 @@ export type ThinkingVocabularyKind = keyof ThinkingVocabularyMembers;
 
 export type ThinkingVocabulary = ThinkingVocabularyMembers[ThinkingVocabularyKind];
 
-export function reasoningEffort(level: string): ThinkingVocabulary {
+export function reasoningEffort(level: ReasoningEffortLevel): ThinkingVocabulary {
   return { kind: "reasoningEffort", level };
 }
 
@@ -262,7 +268,9 @@ export const UPSTREAM_TOGGLE_SHAPES: Readonly<
 export type UpstreamThinkingFact = Pick<ThinkingModelFact, "valuesetId" | "toggle" | "effort" | "off">;
 
 export function upstreamVocabularyOf(fact: UpstreamThinkingFact): readonly ThinkingLevel[] {
-  const tiers = (fact.effort ?? []).filter((tier): tier is ThinkingLevel => isThinkingLevel(tier));
+  const tiers = (fact.effort ?? []).filter(
+    (tier): tier is NonOffThinkingLevel => isThinkingLevel(tier) && tier !== "off"
+  );
   const levels: ThinkingLevel[] = [];
   if (fact.off) {
     levels.push("off");
@@ -273,7 +281,9 @@ export function upstreamVocabularyOf(fact: UpstreamThinkingFact): readonly Think
 
 export function ruleFromUpstreamFact(fact: UpstreamThinkingFact, providerId: string): ClassRule {
   const shape = UPSTREAM_TOGGLE_SHAPES[providerId];
-  const tiers = (fact.effort ?? []).filter((tier): tier is ThinkingLevel => isThinkingLevel(tier));
+  const tiers = (fact.effort ?? []).filter(
+    (tier): tier is NonOffThinkingLevel => isThinkingLevel(tier) && tier !== "off"
+  );
   const off: ThinkingPatch | undefined =
     fact.off === "toggle"
       ? shape

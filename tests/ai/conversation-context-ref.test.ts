@@ -101,6 +101,14 @@ describe("buildAiContextRef 字段表（16 字段单一事实来源）", () => {
     expect(ref.chapters).toBe(chapters);
   });
 
+  it("chapters 含非法元素时过滤脏项并保留合法 ChapterItem", () => {
+    const ref = buildAiContextRef({
+      title: "t",
+      chapters: [null, { title: "缺时间" }, { title: "开场", from: 0, to: 60 }, { title: "非法to", from: 10, to: "bad" }]
+    });
+    expect(ref.chapters).toEqual([{ title: "开场", from: 0, to: 60 }]);
+  });
+
   it("chapters 缺省 → undefined（旧持久化会话 ref 无此字段自然容忍）", () => {
     const ref = buildAiContextRef({ title: "t", bvid: "BV1x" });
     expect(Object.keys(ref)).toEqual(EXPECTED_FIELDS);

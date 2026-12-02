@@ -35,8 +35,8 @@ import type { ChapterItem, SubtitleBodyItem, SubtitleOption } from "../core/stat
 import {
   ANALYSIS_FINAL_PREFIX,
   L1_INDEX_CACHE_PREFIX,
-  isL1VideoIndexCacheRecord,
-  isOverviewShape
+  isOverviewShape,
+  parseL1VideoIndexCacheRecord
 } from "./l1-chapter-index.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { OverviewAnalysis } from "./analysis-validate.js";
@@ -136,19 +136,21 @@ function pickSegmentedTrackForSource(
   return matching[0] ?? null;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function extractValidArtifactPayload<T>(
   payload: unknown,
   field: string,
-  validate: (value: unknown) => value is T
+  parse: (value: unknown) => T | null
 ): T | null {
-  if (validate(payload)) {
-    return payload;
+  const direct = parse(payload);
+  if (direct !== null) {
+    return direct;
   }
-  if (payload && typeof payload === "object") {
-    const nested = (payload as Record<string, unknown>)[field];
-    if (validate(nested)) {
-      return nested;
-    }
+  if (isPlainObject(payload)) {
+    return parse(payload[field]);
   }
   return null;
 }
@@ -158,7 +160,7 @@ function pickBestArtifact<T>(
   storageCid: string,
   preferredMarker: string,
   field: string,
-  validate: (value: unknown) => value is T
+  parse: (value: unknown) => T | null
 ): T | null {
   const sorted = records
     .filter((record) => !record.cid || record.cid === storageCid)
@@ -171,7 +173,7 @@ function pickBestArtifact<T>(
       return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
     });
   for (const record of sorted) {
-    const valid = extractValidArtifactPayload(record.payload, field, validate);
+    const valid = extractValidArtifactPayload(record.payload, field, parse);
     if (valid) {
       return valid;
     }
@@ -192,8 +194,10 @@ async function loadYoutubeCachedArtifacts(
       store.listAiArtifactsByFamilyBvid(ANALYSIS_FINAL_PREFIX, storageBvid)
     ]);
     return {
-      l1Index: pickBestArtifact(l1Records, storageCid, preferredMarker, "index", isL1VideoIndexCacheRecord),
-      analysisFinal: pickBestArtifact(analysisRecords, storageCid, preferredMarker, "analysis", isOverviewShape)
+      l1Index: pickBestArtifact(l1Records, storageCid, preferredMarker, "index", parseL1VideoIndexCacheRecord),
+      analysisFinal: pickBestArtifact(analysisRecords, storageCid, preferredMarker, "analysis", (value) =>
+        isOverviewShape(value) ? value : null
+      )
     };
   } catch {
     return { l1Index: null, analysisFinal: null };
@@ -345,7 +349,7 @@ async function resolveYoutubeCachedContext(ref: AiContext, videoRef: YoutubeVide
   } else if (analysisFinal && Array.isArray(analysisFinal.chapters) && analysisFinal.chapters.length > 0) {
     chapters = analysisFinal.chapters;
   } else if (l1Index && Array.isArray(l1Index.chapters) && l1Index.chapters.length > 0) {
-    chapters = l1Index.chapters as ChapterItem[];
+    chapters = l1Index.chapters.map(({ title, from, to }) => ({ title, from, to }));
   }
 
   const payload = createFetchedContextPayload({

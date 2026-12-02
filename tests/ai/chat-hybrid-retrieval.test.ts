@@ -103,10 +103,12 @@ describe("交互锚点免路由直通（Fast Path）", () => {
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
-    expect(result.mode).toBe("interaction-anchor");
-    expect(result.anchorKind).toBe("explain-selection");
-    expect(result.degraded).toBe(false);
-    expect(result.coreTimestamp).toBe(540);
+    expect(result).toMatchObject({
+      mode: "interaction-anchor",
+      anchorKind: "explain-selection",
+      degraded: false,
+      coreTimestamp: 540
+    });
     expect(result.hybridRetrievalMarkdown).toContain("注意力数值稳定性与 FlashAttention");
     expect(result.hybridRetrievalMarkdown).toContain("→ [9:00] 现在来看板书上的 FlashAttention 分块矩阵计算图解");
     expect(result.hybridRetrievalMarkdown).toContain("划词：「FlashAttention 分块矩阵」");
@@ -127,9 +129,11 @@ describe("交互锚点免路由直通（Fast Path）", () => {
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
-    expect(result.mode).toBe("interaction-anchor");
-    expect(result.anchorKind).toBe("timestamp");
-    expect(result.coreTimestamp).toBe(1260);
+    expect(result).toMatchObject({
+      mode: "interaction-anchor",
+      anchorKind: "timestamp",
+      coreTimestamp: 1260
+    });
     expect(result.hybridRetrievalMarkdown).toContain("WebAssembly SIMD 加速本地词法检索的性能对比图表");
     expect(result.hybridRetrievalMarkdown).toContain("KV Cache 量化与显存回收的工程落地结论");
   });
@@ -168,7 +172,10 @@ describe("交互锚点免路由直通（Fast Path）", () => {
       routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
     });
     expect(routeSpy).not.toHaveBeenCalled();
-    expect(resolved.anchorKind).toBe("playback-cursor");
+    expect(resolved).toMatchObject({
+      mode: "interaction-anchor",
+      anchorKind: "playback-cursor"
+    });
     expect(resolved.hybridRetrievalMarkdown).toContain("FlashAttention 分块矩阵计算图解");
   });
 
@@ -391,9 +398,11 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
     });
 
-    expect(result.mode).toBe("degraded-bm25");
-    expect(result.degraded).toBe(true);
-    expect(result.degradeReason).toBe("router-rate-limited");
+    expect(result).toMatchObject({
+      mode: "degraded-bm25",
+      degraded: true,
+      degradeReason: "router-rate-limited"
+    });
     expect(result.staticDirectoryMarkdown).toContain("视频 L1 章节目录");
     expect(result.hybridRetrievalMarkdown).not.toContain("视频 L1 章节目录");
     expect(result.hybridRetrievalMarkdown).toContain("FlashAttention 分块矩阵计算图解");
@@ -419,9 +428,11 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
     });
 
-    expect(result.mode).toBe("degraded-bm25");
-    expect(result.degraded).toBe(true);
-    expect(result.degradeReason).toBe("router-timeout");
+    expect(result).toMatchObject({
+      mode: "degraded-bm25",
+      degraded: true,
+      degradeReason: "router-timeout"
+    });
     expect(result.hybridRetrievalMarkdown).toContain("KV Cache 量化与显存回收的工程落地结论");
   });
 
@@ -437,9 +448,11 @@ describe("路由频控限流、超时与非预期格式静默降级", () => {
       routeChatCompletion: routeSpy as unknown as typeof import("../../extension/ai/completion.js").chatCompletion
     });
 
-    expect(result.mode).toBe("degraded-bm25");
-    expect(result.degraded).toBe(true);
-    expect(result.degradeReason).toBe("router-invalid-output");
+    expect(result).toMatchObject({
+      mode: "degraded-bm25",
+      degraded: true,
+      degradeReason: "router-invalid-output"
+    });
     expect(result.hybridRetrievalMarkdown).toContain("Softmax 数值稳定性问题");
   });
 
@@ -1090,9 +1103,11 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
     });
 
     expect(routeSpy).not.toHaveBeenCalled();
-    expect(result.mode).toBe("hybrid-single-hop");
-    expect(result.routerBypassed).toBe(true);
-    expect(result.degraded).toBe(false);
+    expect(result).toMatchObject({
+      mode: "hybrid-single-hop",
+      routerBypassed: true,
+      degraded: false
+    });
     expect(result.hybridRetrievalMarkdown).toContain("Marvell AQC113C");
   });
 

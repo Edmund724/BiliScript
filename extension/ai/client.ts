@@ -7,7 +7,7 @@ import {
   resolveNativeVideoRun,
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
-import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, StreamChatEvent } from "./types.js";
+import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
 import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
@@ -54,8 +54,9 @@ interface StreamChatInput {
 export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
+  let resolvedProvider: ResolvedAiProvider;
   try {
-    validateProviderBasics(provider);
+    resolvedProvider = validateProviderBasics(provider);
   } catch (error) {
     port.postMessage({ type: "error", error: readErrorMessage(error) } satisfies ChatPortMessage);
     return;
@@ -66,7 +67,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const nativeVideoRun = resolveNativeVideoRun({
     purpose: "chat",
     site,
-    provider,
+    provider: resolvedProvider,
     ...(nativeVideo !== undefined ? { nativeVideo } : {}),
     contextUrl: context?.url,
     durationSeconds: context?.videoDuration,
@@ -182,7 +183,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       return hasToolLoop
         ? runToolLoop({
             requestProfile: {
-              provider,
+              provider: resolvedProvider,
               stream: true,
               ...nativeRetries,
               ...(signal !== undefined ? { signal } : {}),
@@ -220,7 +221,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             }
           })
         : chatCompletion({
-            provider,
+            provider: resolvedProvider,
             messages,
             stream: true,
             ...nativeRetries,

@@ -8,7 +8,6 @@ import type {
   L0SubtitleLine,
   RetrievalTimeRange
 } from "./long-video-hybrid-types.js";
-import type { ChapterItem } from "./types.js";
 
 const DEFAULT_BM25_K1 = 1.2;
 const DEFAULT_BM25_B = 0.75;
@@ -143,16 +142,19 @@ function normalizeForSimilarity(text: unknown): string {
   return String(text ?? "").toLowerCase().replace(STRIP_FOR_SIM_RE, "");
 }
 
-export function matchChapterByTitle(prompt: unknown, chapters: readonly unknown[]): ChapterItem[] {
+export function matchChapterByTitle<T extends { title?: unknown }>(
+  prompt: unknown,
+  chapters: readonly (T | null | undefined)[] | null | undefined
+): T[] {
   try {
     const needle = normalizeForSimilarity(prompt);
     if (!needle || !Array.isArray(chapters)) return [];
-    const hits: ChapterItem[] = [];
+    const hits: T[] = [];
     for (const chapter of chapters) {
       if (!chapter || typeof chapter !== "object") continue;
-      const title = normalizeForSimilarity((chapter as ChapterItem).title);
+      const title = normalizeForSimilarity(chapter.title);
       if (!title) continue;
-      if (needle.includes(title)) hits.push(chapter as ChapterItem);
+      if (needle.includes(title)) hits.push(chapter);
     }
     return hits;
   } catch {

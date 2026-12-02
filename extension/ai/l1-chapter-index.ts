@@ -30,12 +30,17 @@ import {
   buildL1VideoIndex,
   estimateCompactPromptTokens,
   findL1ChapterForTime,
+  isL1ChapterNode,
+  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
+  isL1VideoIndexRecordShape,
+  parseL1VideoIndexCacheRecord,
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope,
   type BuildL1VideoIndexInput,
   type L1ChapterInput,
   type L1QuoteInput,
+  type RawL1VideoIndexRecord,
   type SerializeL1PromptOptions
 } from "./l1-directory.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
@@ -51,7 +56,10 @@ export {
   buildL1VideoIndex,
   estimateCompactPromptTokens,
   findL1ChapterForTime,
+  isL1ChapterNode,
+  isL1QuoteRef,
   isL1VideoIndexCacheRecord,
+  parseL1VideoIndexCacheRecord,
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope
 };
@@ -81,11 +89,11 @@ const analysisFinalFamily = createAiArtifactFamily<OverviewAnalysis>({
   logFailure: (info) => logError("[BILISCRIPT] failed to save analysis cache after eviction", info)
 });
 
-const l1IndexFamily = createAiArtifactFamily<L1VideoIndexCacheRecord>({
+const l1IndexFamily = createAiArtifactFamily<RawL1VideoIndexRecord>({
   family: L1_INDEX_CACHE_PREFIX,
   payloadField: "index",
   toSourceKey: buildSubtitleSourceKey,
-  validate: isL1VideoIndexCacheRecord,
+  validate: isL1VideoIndexRecordShape,
   logFailure: (info) => logError("[BILISCRIPT] failed to save L1 chapter index cache after eviction", info)
 });
 
@@ -286,7 +294,9 @@ export function createL1IndexCacheStore(options: CreateL1IndexCacheStoreOptions 
     1,
     Math.floor(Number(options.maxMemoryEntries ?? DEFAULT_L1_MEMORY_MAX_ENTRIES) || DEFAULT_L1_MEMORY_MAX_ENTRIES)
   );
-  const persistLoad = options.persistLoad ?? ((key: string) => l1IndexFamily.load(key));
+  const persistLoad =
+    options.persistLoad ??
+    (async (key: string) => parseL1VideoIndexCacheRecord(await l1IndexFamily.load(key)));
   const persistSave =
     options.persistSave ??
     ((key: string, record: L1VideoIndexCacheRecord) =>
@@ -359,9 +369,10 @@ export function createL1IndexCacheStore(options: CreateL1IndexCacheStoreOptions 
         return memHit;
       }
       const persisted = await persistLoad(key);
-      if (persisted && isL1VideoIndexCacheRecord(persisted)) {
-        setMemory(key, persisted);
-        return persisted;
+      const parsed = parseL1VideoIndexCacheRecord(persisted);
+      if (parsed) {
+        setMemory(key, parsed);
+        return parsed;
       }
       return null;
     },
@@ -445,11 +456,11 @@ export async function readCachedClipOverviewArtifacts(
         bvid: identity.bvid,
         cid: identity.cid,
         site: identity.site,
-        validate: isL1VideoIndexCacheRecord
+        validate: isL1VideoIndexRecordShape
       }
     ]);
     const analysisFinal = isOverviewShape(rawAnalysis) ? rawAnalysis : null;
-    const l1Index = isL1VideoIndexCacheRecord(rawL1) ? rawL1 : null;
+    const l1Index = parseL1VideoIndexCacheRecord(rawL1);
     if (l1Index) {
       defaultL1Store.setMemory(identity.l1Key, l1Index);
     }

@@ -12,6 +12,7 @@ import { formatModelListHttpError } from "./http-error.js";
 import { parseToolArgs } from "./openai.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 import type { ChatMessage, ChatToolCall, ChatUsage, StreamVideoNavigationEvent, VideoNavigationPhase } from "../types.js";
+import type { NativeVideoProcessingMode } from "../youtube-native-video.js";
 
 export { parseToolArgs };
 
@@ -217,6 +218,51 @@ function buildGeminiNativeSearch(
   };
 }
 
+export interface GeminiFunctionCallWire {
+  name: string;
+  args: Record<string, unknown>;
+  id?: string;
+}
+
+export interface GeminiFunctionResponseWire {
+  name: string;
+  response: Record<string, unknown>;
+  id?: string;
+}
+
+export type GeminiOutboundPart =
+  | { text: string; thought?: boolean; thoughtSignature?: string }
+  | { functionCall: GeminiFunctionCallWire; thoughtSignature?: string }
+  | { functionResponse: GeminiFunctionResponseWire }
+  | { inlineData: { mimeType: string; data: string } }
+  | { fileData: { fileUri: string; mimeType?: string }; mediaProcessing?: NativeVideoProcessingMode }
+  | { thoughtSignature: string; text?: string; thought?: boolean };
+
+export interface GeminiOutboundContent {
+  role: "user" | "model";
+  parts: GeminiOutboundPart[];
+}
+
+export interface GeminiSystemInstructionWire {
+  parts: Array<{ text: string }>;
+}
+
+export interface GeminiGenerationConfigWire {
+  thinkingConfig?: unknown;
+  maxOutputTokens?: number;
+  temperature?: number;
+  mediaResolution?: string;
+  [tokenParam: string]: unknown;
+}
+
+export type GeminiRequestBodyWire = {
+  contents: GeminiOutboundContent[];
+  systemInstruction?: GeminiSystemInstructionWire;
+  generationConfig?: GeminiGenerationConfigWire;
+  tools?: GeminiToolEntry[];
+  toolConfig?: { functionCallingConfig: { mode: "AUTO" } };
+};
+
 interface PendingCall {
   id?: string;
   name: string;
@@ -227,12 +273,12 @@ export function convertGeminiMessages(
   messages: ChatMessage[],
   model: string
 ): {
-  systemInstruction?: { parts: Array<{ text: string }> };
-  contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }>;
+  systemInstruction?: GeminiSystemInstructionWire;
+  contents: GeminiOutboundContent[];
 } {
   const isG3 = isGemini3OrHigher(model);
 
-  let systemInstruction: { parts: Array<{ text: string }> } | undefined;
+  let systemInstruction: GeminiSystemInstructionWire | undefined;
   let topSystemIdx = -1;
   const firstMsg = messages[0];
   if (firstMsg?.role === "system") {
@@ -242,10 +288,7 @@ export function convertGeminiMessages(
     }
   }
 
-  const intermediateTurns: Array<{
-    role: "user" | "model";
-    parts: Array<Record<string, unknown>>;
-  }> = [];
+  const intermediateTurns: GeminiOutboundContent[] = [];
 
   let pendingCalls: PendingCall[] = [];
   let hasEncounteredNonSystem = false;
@@ -280,23 +323,22 @@ export function convertGeminiMessages(
       }
       pendingCalls = [];
 
-      const parts: Array<Record<string, unknown>> = [];
+      const parts: GeminiOutboundPart[] = [];
 
       if (Array.isArray(msg.parts) && msg.parts.length > 0) {
         for (const rawPart of msg.parts) {
           if (!rawPart || typeof rawPart !== "object") continue;
-          if ("functionCall" in rawPart && rawPart.functionCall && typeof rawPart.functionCall === "object") {
+          if ("functionCall" in rawPart) {
+            if (!rawPart.functionCall || typeof rawPart.functionCall !== "object") continue;
             const rawFc = rawPart.functionCall;
             const fcName = String(rawFc.name || "");
             const fcId = typeof rawFc.id === "string" ? rawFc.id : undefined;
             const fcArgs = typeof rawFc.args === "object" && rawFc.args !== null ? rawFc.args : {};
-            const fc: Record<string, unknown> = {
+            const fc: GeminiFunctionCallWire = {
               name: fcName,
-              args: fcArgs
+              args: fcArgs,
+              ...(isG3 && fcId ? { id: sanitizeGeminiCallId(fcId) } : {})
             };
-            if (isG3 && fcId) {
-              fc.id = sanitizeGeminiCallId(fcId);
-            }
             const thoughtSignature =
               typeof rawPart.thoughtSignature === "string" ? rawPart.thoughtSignature : msg.thoughtSignature;
             parts.push({
@@ -327,7 +369,7 @@ export function convertGeminiMessages(
 
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
         for (const call of msg.tool_calls) {
-          if (parts.some((p) => isPlainObject(p.functionCall) && p.functionCall.id === call.id)) {
+          if (parts.some((p) => "functionCall" in p && p.functionCall.id === call.id)) {
             continue;
           }
           let args: Record<string, unknown> = {};
@@ -337,13 +379,11 @@ export function convertGeminiMessages(
           } catch {
             args = { query: call.function.arguments };
           }
-          const fc: Record<string, unknown> = {
+          const fc: GeminiFunctionCallWire = {
             name: call.function.name,
-            args
+            args,
+            ...(isG3 && call.id ? { id: sanitizeGeminiCallId(call.id) } : {})
           };
-          if (isG3 && call.id) {
-            fc.id = sanitizeGeminiCallId(call.id);
-          }
           parts.push({
             functionCall: fc,
             ...(isG3 && msg.thoughtSignature ? { thoughtSignature: msg.thoughtSignature } : {})
@@ -390,25 +430,31 @@ export function convertGeminiMessages(
         responseObj = { output: msg.content };
       }
 
-      const fr: Record<string, unknown> = {
-        name: matchedCall.name,
-        response: responseObj
-      };
       const resolvedCallId = matchedCall.id || msg.tool_call_id;
-      if (isG3 && resolvedCallId) {
-        fr.id = sanitizeGeminiCallId(resolvedCallId);
-      }
+      const fr: GeminiFunctionResponseWire = {
+        name: matchedCall.name,
+        response: responseObj,
+        ...(isG3 && resolvedCallId ? { id: sanitizeGeminiCallId(resolvedCallId) } : {})
+      };
 
       intermediateTurns.push({
         role: "user",
         parts: [{ functionResponse: fr }]
       });
     } else {
-      const parts: Array<Record<string, unknown>> = [];
+      const parts: GeminiOutboundPart[] = [];
       if (Array.isArray(msg.parts) && msg.parts.length > 0) {
         for (const rawPart of msg.parts) {
           if (!rawPart || typeof rawPart !== "object") continue;
-          if ("thoughtSignature" in rawPart && rawPart.thoughtSignature) {
+          if ("functionCall" in rawPart) {
+            parts.push({
+              ...rawPart,
+              functionCall: {
+                ...rawPart.functionCall,
+                args: rawPart.functionCall.args ?? {}
+              }
+            });
+          } else if ("thoughtSignature" in rawPart && rawPart.thoughtSignature) {
             parts.push({ ...rawPart });
           } else if ("text" in rawPart && typeof rawPart.text === "string") {
             if (rawPart.text !== "") {
@@ -444,7 +490,7 @@ export function convertGeminiMessages(
     throw new Error(`Gemini 工具响应与调用未 1:1 配对: 工具调用 '${unresponded.name}' 缺失响应`);
   }
 
-  const contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }> = [];
+  const contents: GeminiOutboundContent[] = [];
 
   for (const turn of intermediateTurns) {
     const prev = contents[contents.length - 1];
@@ -457,8 +503,8 @@ export function convertGeminiMessages(
 
   for (const content of contents) {
     if (content.role === "user") {
-      const funcResponses: Array<Record<string, unknown>> = [];
-      const others: Array<Record<string, unknown>> = [];
+      const funcResponses: GeminiOutboundPart[] = [];
+      const others: GeminiOutboundPart[] = [];
       for (const part of content.parts) {
         if ("functionResponse" in part) {
           funcResponses.push(part);
@@ -473,12 +519,12 @@ export function convertGeminiMessages(
   return { ...(systemInstruction !== undefined ? { systemInstruction } : {}), contents };
 }
 
-export function buildGeminiRequestBody(request: ChatRequest): Record<string, unknown> {
+export function buildGeminiRequestBody(request: ChatRequest): GeminiRequestBodyWire {
   const { systemInstruction, contents } = convertGeminiMessages(request.messages, request.model);
 
   const wire = request.thinkingWire;
 
-  const generationConfig: Record<string, unknown> = {};
+  const generationConfig: GeminiGenerationConfigWire = {};
   if (wire.fields.thinkingConfig) {
     generationConfig.thinkingConfig = wire.fields.thinkingConfig;
   }
@@ -494,7 +540,7 @@ export function buildGeminiRequestBody(request: ChatRequest): Record<string, unk
 
   const { tools, toolConfig } = toGeminiToolsAndConfig(request.tools, request.nativeWebSearch);
 
-  const body: Record<string, unknown> = {
+  const body: GeminiRequestBodyWire = {
     contents
   };
   if (systemInstruction) {

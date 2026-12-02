@@ -47,6 +47,7 @@ import {
 } from "./youtube-native-video.js";
 import { resolveChapterPlan, flagMissingChapterSummaries, type ChapterPlan } from "./chapter-plan.js";
 import { normalizeL0SubtitleLines } from "./l0-bm25.js";
+import { isL1ChapterNode, isL1QuoteRef } from "./l1-index-schema.js";
 import {
   buildAnalysisFinalCacheKey,
   buildClipOverviewIdentity,
@@ -92,10 +93,6 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-function isNumberArray(value: unknown): value is number[] {
-  return Array.isArray(value) && value.every(isFiniteNumber);
-}
-
 function isAnalysisChapter(value: unknown): value is AnalysisChapter {
   if (!isPlainObject(value)) {
     return false;
@@ -139,36 +136,6 @@ function isStateRelayCard(value: unknown): value is StateRelayCard {
     isStringArray(value.openThreads) &&
     isStringArray(value.recentChapterTitles) &&
     isFiniteNumber(value.collectedQuoteCount)
-  );
-}
-
-function isL1ChapterNode(value: unknown): value is L1ChapterNode {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  return (
-    isFiniteNumber(value.chapterIndex) &&
-    typeof value.title === "string" &&
-    isFiniteNumber(value.from) &&
-    isFiniteNumber(value.to) &&
-    typeof value.coreThesis === "string" &&
-    isStringArray(value.keyEntities) &&
-    isNumberArray(value.quoteLineNumbers) &&
-    (value.startLineNumber === undefined || isFiniteNumber(value.startLineNumber)) &&
-    (value.endLineNumber === undefined || isFiniteNumber(value.endLineNumber)) &&
-    (value.missingSummary === undefined || typeof value.missingSummary === "boolean")
-  );
-}
-
-function isL1QuoteRef(value: unknown): value is L1QuoteRef {
-  if (!isPlainObject(value)) {
-    return false;
-  }
-  return (
-    isFiniteNumber(value.from) &&
-    typeof value.content === "string" &&
-    isFiniteNumber(value.lineNumber) &&
-    (value.chapterIndex === undefined || isFiniteNumber(value.chapterIndex))
   );
 }
 

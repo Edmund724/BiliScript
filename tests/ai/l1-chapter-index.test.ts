@@ -323,6 +323,50 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       expect(unwrapL1IndexEnvelope({ index: { ...validRecord, schemaVersion: 999 } })).toBeNull();
     });
 
+    it("读边界容错过滤非法 chapters/quotes 元素并为缺省数值字段补默认值", () => {
+      const validChapter = {
+        chapterIndex: 0,
+        title: "合法章节",
+        from: 0,
+        to: 120,
+        coreThesis: "要点",
+        keyEntities: ["BM25"],
+        quoteLineNumbers: [1]
+      };
+      const validQuote = {
+        from: 12,
+        content: "合法金句",
+        lineNumber: 1,
+        chapterIndex: 0
+      };
+      const rawRecord = {
+        schemaVersion: L1_INDEX_SCHEMA_VERSION,
+        bvid: "BV1tol1",
+        cid: "2",
+        sourceKey: "id_s1",
+        subtitleSignature: "sig_tol",
+        globalSummary: "容错摘要",
+        chapters: [null, { title: "缺少数值字段" }, validChapter],
+        quotes: ["bad", { from: "x", content: "bad" }, validQuote]
+      };
+
+      const parsed = unwrapL1IndexEnvelope({ index: rawRecord, timestamp: 1 });
+      expect(parsed).toEqual({
+        schemaVersion: L1_INDEX_SCHEMA_VERSION,
+        bvid: "BV1tol1",
+        cid: "2",
+        sourceKey: "id_s1",
+        subtitleSignature: "sig_tol",
+        videoDuration: 120,
+        lineCount: 0,
+        globalSummary: "容错摘要",
+        chapters: [validChapter],
+        quotes: [validQuote],
+        createdAt: 0,
+        updatedAt: 0
+      });
+    });
+
     it("saveAnalysisFinal/loadAnalysisFinal 与 readCachedClipOverviewArtifacts 复用内存 LRU 且不触碰 sync", async () => {
       const clipInput = {
         bvid: "BV1art1",

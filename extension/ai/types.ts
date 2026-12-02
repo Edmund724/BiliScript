@@ -159,6 +159,11 @@ export type ProviderRequest = Pick<
   "baseUrl" | "apiKey" | "model" | "presetId" | "protocol" | "sessionId"
 >;
 
+export type ResolvedAiProvider = Omit<AiProvider, "baseUrl" | "model"> & {
+  baseUrl: string;
+  model: string;
+};
+
 export interface AiContext {
   site?: SiteId;
   title?: string;

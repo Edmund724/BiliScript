@@ -224,7 +224,7 @@ export interface CreateConversationStoreDeps {
   resolveAiConversationRef: (
     contextRef: AiContext,
     purpose: "context" | "page"
-  ) => Promise<Record<string, unknown>>;
+  ) => Promise<AiContext>;
   onConversationChanged: (change: ConversationChange) => void;
   onStreamInterrupted: (opts?: StreamInterruptOptions) => void;
   onContextNotice: (notice: ConversationContextNotice) => void;

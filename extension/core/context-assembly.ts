@@ -184,12 +184,12 @@ export interface InProcessPinnedContextResolverDeps {
   settings?: () => Partial<Settings>;
   url?: () => string;
   fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
-  resolveNetwork: (contextRef: unknown) => Promise<Record<string, unknown>>;
+  resolveNetwork: (contextRef: unknown) => Promise<AiContext>;
 }
 
 export function createInProcessPinnedContextResolver(
   deps: InProcessPinnedContextResolverDeps
-): (contextRef: unknown) => Promise<Record<string, unknown>> {
+): (contextRef: unknown) => Promise<AiContext> {
   const fetchContext = createInProcessContextFetch({
     ...(deps.clip !== undefined ? { clip: deps.clip } : {}),
     ...(deps.settings !== undefined ? { settings: deps.settings } : {}),
@@ -200,15 +200,11 @@ export function createInProcessPinnedContextResolver(
   const getClip = deps.clip || (() => ({}));
   const resolveNetwork = deps.resolveNetwork;
 
-  return async function resolveAiConversationContext(contextRef: unknown): Promise<Record<string, unknown>> {
+  return async function resolveAiConversationContext(contextRef: unknown): Promise<AiContext> {
     if (doesContextRefMatchCurrentClip(contextRef, getClip())) {
       const outcome = await fetchContext({ forceRefresh: true, ifSignature: "" });
-      if (
-        outcome.kind === "payload" &&
-        outcome.payload &&
-        (outcome.payload as { unchanged?: unknown }).unchanged !== true
-      ) {
-        return outcome.payload as Record<string, unknown>;
+      if (outcome.kind === "payload" && !("unchanged" in outcome.payload)) {
+        return outcome.payload;
       }
     }
     return resolveNetwork(contextRef);

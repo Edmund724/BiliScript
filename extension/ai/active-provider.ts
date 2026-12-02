@@ -1,10 +1,10 @@
 import { NO_ACTIVE_MODEL_MESSAGE } from "../core/overview-setup-error.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { resolveCatalogModel } from "../shared/selected-provider.js";
-import type { AiProvider } from "./types.js";
+import type { ResolvedAiProvider } from "./types.js";
 import { isAiProtocol } from "./protocol-vocab.js";
 
-export async function resolveActiveProvider(): Promise<AiProvider> {
+export async function resolveActiveProvider(): Promise<ResolvedAiProvider> {
   const resp = await sendRuntimeMessage({ type: "resolve-ai-provider" });
   if (!resp?.ok) {
     throw new Error(String(resp?.error || "解析 AI 平台配置失败"));

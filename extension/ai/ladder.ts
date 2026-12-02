@@ -422,10 +422,11 @@ export async function runLadderChat(
         ...(deps.routeChatCompletion !== undefined ? { routeChatCompletion: deps.routeChatCompletion } : {}),
         ...(deps.routerTimeoutMs !== undefined ? { routerTimeoutMs: deps.routerTimeoutMs } : {})
       });
+      const coreTimestamp = resolution.mode === "direct-answer" ? undefined : resolution.coreTimestamp;
       const visual = capabilities.supportsHistoricalFrameCapture
         ? await preCaptureVisualFramesIfNeeded({
             userPrompt,
-            ...(resolution.coreTimestamp !== undefined ? { coreTimestamp: resolution.coreTimestamp } : {}),
+            ...(coreTimestamp !== undefined ? { coreTimestamp } : {}),
             ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
             ...(userImages !== undefined ? { userImages } : {}),
             port,

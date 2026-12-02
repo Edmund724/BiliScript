@@ -1,7 +1,7 @@
 import type { CompatQuirk } from "./compat-vocab.js";
 import type { PlatformKey } from "./platform-identity-vocab.js";
 import type { AiProtocol } from "./protocol-vocab.js";
-import type { ClassRule, ThinkingVocabulary } from "./thinking-profiles.js";
+import type { ClassRule, ReasoningEffortLevel, ThinkingVocabulary } from "./thinking-profiles.js";
 import type { ThinkingLevelValue } from "./thinking-levels.js";
 
 export type TokenParam = NonNullable<ClassRule["tokenParam"]>;
@@ -481,7 +481,7 @@ function onThinkingFields(platformId: string | undefined): Record<string, unknow
 
 type VocabularyWireForm =
   | { form: "off" }
-  | { form: "effort"; word: string }
+  | { form: "effort"; word: Exclude<ReasoningEffortLevel, "none"> }
   | { form: "on" }
   | { form: "none" };
 
@@ -542,8 +542,10 @@ function anthropicWireMap(input: AnthropicWireInput): ThinkingWireOutput {
   }
 }
 
-function googleThinkingLevelOf(level: string): "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | null {
+function googleThinkingLevelOf(level: ReasoningEffortLevel): "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | null {
   switch (level) {
+    case "none":
+      return null;
     case "minimal":
       return "MINIMAL";
     case "low":
@@ -554,8 +556,10 @@ function googleThinkingLevelOf(level: string): "MINIMAL" | "LOW" | "MEDIUM" | "H
     case "xhigh":
     case "max":
       return "HIGH";
-    default:
-      return null;
+    default: {
+      const _exhaustive: never = level;
+      return _exhaustive;
+    }
   }
 }
 

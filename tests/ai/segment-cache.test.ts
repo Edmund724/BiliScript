@@ -109,7 +109,11 @@ describe("loadStoredSegmentSummaries：直接枚举分段小结", () => {
     storage.local.getKeys.mockClear();
 
     const loaded = await mod.loadStoredL1Index({ bvid: "BV1l1", cid: "9", subtitleId: "sub-1" });
-    expect(loaded).toEqual(record);
+    expect(loaded).toEqual({
+      ...record,
+      videoDuration: 0,
+      createdAt: 0
+    });
     expect(storage.local.getKeys).toHaveBeenCalled();
     expect(storage.local.get).toHaveBeenCalledWith([l1Key]);
     expect(storage.local.get.mock.calls.some(([keys]) => keys === null)).toBe(false);

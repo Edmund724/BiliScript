@@ -16,7 +16,7 @@ import type {
   NativeWebSearchConfig,
   NativeWebSearchResult
 } from "./protocol-adapter.js";
-import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, StreamChatEvent, ThinkingBlock } from "./types.js";
+import type { ChatMessage, ChatToolCall, ChatUsage, ProviderRequest, ResolvedAiProvider, StreamChatEvent, ThinkingBlock } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import {
   isAgenticMediaProcessingUnsupportedError,
@@ -113,8 +113,8 @@ export interface ChatCompletionInput {
 }
 
 export function validateProviderBasics(
-  provider?: { baseUrl?: unknown; model?: unknown } | null
-): { baseUrl: string; model: string } {
+  provider?: (Omit<ProviderRequest, "baseUrl" | "model"> & { baseUrl?: unknown; model?: unknown }) | null
+): ResolvedAiProvider {
   const baseUrl = String(provider?.baseUrl || "").trim().replace(/\/+$/, "");
   if (!baseUrl) {
     throw new Error("baseUrl 未配置");
@@ -123,7 +123,11 @@ export function validateProviderBasics(
   if (!model) {
     throw new Error("模型未配置");
   }
-  return { baseUrl, model: String(model) };
+  return {
+    ...(provider ?? {}),
+    baseUrl,
+    model: String(model)
+  };
 }
 
 export async function chatCompletion({

@@ -309,6 +309,39 @@ export function resolveConversationStorageKey(rawKey: unknown, contextRef: AiCon
   return String(rawKey || "").trim();
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isChapterItem(value: unknown): value is ChapterItem {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value.title === "string" &&
+    typeof value.from === "number" &&
+    Number.isFinite(value.from) &&
+    (value.to === undefined || (typeof value.to === "number" && Number.isFinite(value.to))) &&
+    (value.source === undefined || typeof value.source === "string")
+  );
+}
+
+export function parseChapterItems(value: unknown): ChapterItem[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  if (value.every(isChapterItem)) {
+    return value;
+  }
+  const items: ChapterItem[] = [];
+  for (const raw of value) {
+    if (isChapterItem(raw)) {
+      items.push(raw);
+    }
+  }
+  return items;
+}
+
 export function buildAiContextRef(context: unknown): AiContext {
   const value = context && typeof context === "object" ? (context as Record<string, unknown>) : {};
   const url = String(value.url || "").trim();
@@ -370,7 +403,7 @@ export function buildAiContextRef(context: unknown): AiContext {
     subtitleLang: String(value.subtitleLang || "").trim(),
     selectedSubtitleId: String(value.selectedSubtitleId || "").trim(),
     selectedSubtitleUrl: String(value.selectedSubtitleUrl || "").trim(),
-    chapters: Array.isArray(value.chapters) ? (value.chapters as ChapterItem[]) : undefined,
+    chapters: parseChapterItems(value.chapters),
     isVideoContext: value.isVideoContext !== false
   };
 }

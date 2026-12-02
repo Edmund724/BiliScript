@@ -9,7 +9,12 @@ import {
 import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
 import { resolveVideoStorageIdentity, type SubtitleIdbStore } from "../subtitle/idb-store.js";
 import type { EvictionFailure, EvictionResult } from "../core/cache-lru.js";
-import { L1_INDEX_CACHE_PREFIX, isL1VideoIndexCacheRecord } from "./l1-index-schema.js";
+import {
+  L1_INDEX_CACHE_PREFIX,
+  isL1VideoIndexRecordShape,
+  parseL1VideoIndexCacheRecord,
+  type RawL1VideoIndexRecord
+} from "./l1-index-schema.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import {
   segmentCacheKeyFields,
@@ -31,11 +36,11 @@ function createSummaryFamily(getStore: () => SubtitleIdbStore) {
 }
 
 function createL1IndexReaderFamily(getStore: () => SubtitleIdbStore) {
-  return createAiArtifactFamilyWithStore<L1VideoIndexCacheRecord>({
+  return createAiArtifactFamilyWithStore<RawL1VideoIndexRecord>({
     family: L1_INDEX_CACHE_PREFIX,
     payloadField: "index",
     toSourceKey: buildSubtitleSourceKey,
-    validate: isL1VideoIndexCacheRecord,
+    validate: isL1VideoIndexRecordShape,
     getStore
   });
 }
@@ -251,8 +256,8 @@ export function createSegmentCacheStoreOps(getStore: () => SubtitleIdbStore) {
         if (!item.key.startsWith(keyPrefix)) {
           continue;
         }
-        const candidate = item.payload;
-        if (!isL1VideoIndexCacheRecord(candidate)) {
+        const candidate = parseL1VideoIndexCacheRecord(item.payload);
+        if (!candidate) {
           continue;
         }
         if (!best || (candidate.updatedAt || 0) >= (best.updatedAt || 0)) {

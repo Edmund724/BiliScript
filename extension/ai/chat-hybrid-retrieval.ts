@@ -369,7 +369,7 @@ function shouldUsePlaybackCursorAnchor(
   if (MACRO_SUMMARY_INTENT_RE.test(prompt)) {
     return false;
   }
-  if (EXPLICIT_CHAPTER_REF_RE.test(prompt) || matchChapterByTitle(prompt, [...chapters]).length > 0) {
+  if (EXPLICIT_CHAPTER_REF_RE.test(prompt) || matchChapterByTitle(prompt, chapters).length > 0) {
     return false;
   }
   return PLAYBACK_DEICTIC_RE.test(prompt) || VISUAL_DEICTIC_RE.test(prompt);
@@ -1428,19 +1428,54 @@ export interface ResolveLongVideoHybridContextInput {
   routerTimeoutMs?: number;
 }
 
-export interface LongVideoHybridResolution {
-  mode: HybridChatMode;
-  anchorKind?: InteractionAnchorKind;
+export type HybridDegradeReason =
+  | ChatRetrievalDegradeReason
+  | "router-timeout"
+  | "router-rate-limited"
+  | "router-error"
+  | "router-invalid-output";
+
+interface LongVideoHybridResolutionBase {
   staticDirectoryMarkdown: string;
   hybridRetrievalMarkdown: string;
   windows: readonly L0ContextWindow[];
   injectedChars: number;
-  degraded: boolean;
-  degradeReason?: ChatRetrievalDegradeReason | "router-timeout" | "router-rate-limited" | "router-error" | "router-invalid-output";
-  coreTimestamp?: number;
-  routerBypassed?: boolean;
   usedLocalFallbackDirectory?: boolean;
 }
+
+export interface InteractionAnchorHybridResolution extends LongVideoHybridResolutionBase {
+  mode: "interaction-anchor";
+  anchorKind: InteractionAnchorKind;
+  degraded: false;
+  coreTimestamp: number;
+}
+
+export interface DirectAnswerHybridResolution extends LongVideoHybridResolutionBase {
+  mode: "direct-answer";
+  windows: readonly [];
+  injectedChars: 0;
+  degraded: false;
+}
+
+export interface HybridSingleHopResolution extends LongVideoHybridResolutionBase {
+  mode: "hybrid-single-hop";
+  degraded: false;
+  coreTimestamp?: number;
+  routerBypassed?: boolean;
+}
+
+export interface DegradedBm25HybridResolution extends LongVideoHybridResolutionBase {
+  mode: "degraded-bm25";
+  degraded: true;
+  degradeReason: HybridDegradeReason;
+  coreTimestamp?: number;
+}
+
+export type LongVideoHybridResolution =
+  | InteractionAnchorHybridResolution
+  | DirectAnswerHybridResolution
+  | HybridSingleHopResolution
+  | DegradedBm25HybridResolution;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
