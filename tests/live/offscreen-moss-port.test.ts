@@ -418,6 +418,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
     port.simulateMessage({
       action: "start",
       videoContext: {
+        kind: "video",
         url: "https://www.bilibili.com/video/BV1/",
         bvid: "BV1",
         cid: "1",
@@ -440,6 +441,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
     const { port, client, ws } = await setup();
 
     const nextContext = {
+      kind: "video",
       url: "https://www.bilibili.com/video/BV2/",
       bvid: "BV2",
       cid: "2",

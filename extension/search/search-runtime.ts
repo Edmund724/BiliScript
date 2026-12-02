@@ -1,12 +1,8 @@
 import { canAttemptNativeWebSearch } from "../ai/native-web-search.js";
 import { withTimeout } from "../shared/error-helpers.js";
+import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type {
-  ResolveSearchProviderResponse,
-  SearchCacheGetMessage,
-  SearchCacheGetResponse,
   SearchCacheMessage,
-  SearchCachePutMessage,
-  SearchCachePutResponse,
   SearchCacheResponse
 } from "../shared/messaging-protocol.js";
 import type { NormalizedSearchResult } from "./adapters/types.js";
@@ -36,11 +32,9 @@ export const SEARCH_COOLDOWN_NOTICE =
 
 const SEARCH_CACHE_READ_TIMEOUT_MS = 1000;
 
-async function searchCacheRequest(message: SearchCacheGetMessage): Promise<SearchCacheGetResponse | null>;
-async function searchCacheRequest(message: SearchCachePutMessage): Promise<SearchCachePutResponse | null>;
 async function searchCacheRequest(message: SearchCacheMessage): Promise<SearchCacheResponse | null> {
   try {
-    const pending = chrome.runtime.sendMessage(message) as Promise<SearchCacheResponse>;
+    const pending = sendRuntimeMessagePromise(message);
     return (await withTimeout(pending, SEARCH_CACHE_READ_TIMEOUT_MS, null)) ?? null;
   } catch {
     return null;
@@ -49,7 +43,7 @@ async function searchCacheRequest(message: SearchCacheMessage): Promise<SearchCa
 
 async function readSearchCache(query: string): Promise<SearchCacheEntryView | null> {
   const response = await searchCacheRequest({ type: "search-cache", op: "get", query });
-  if (!response?.ok || response.hit !== true || !response.entry) return null;
+  if (!response?.ok || !("hit" in response) || response.hit !== true || !response.entry) return null;
   const { results, platform } = response.entry;
   if (!Array.isArray(results) || typeof platform !== "string") return null;
   return { results, platform };
@@ -108,9 +102,9 @@ export async function resolveWebSearchRuntime(
       : { notice };
 
   try {
-    const resp = (await chrome.runtime.sendMessage({
+    const resp = await sendRuntimeMessagePromise({
       type: "resolve-search-provider"
-    })) as ResolveSearchProviderResponse | null;
+    });
     if (!resp?.ok) {
       return fallbackForNotice(SEARCH_NOT_CONFIGURED_NOTICE);
     }

@@ -171,7 +171,8 @@ class FakeWireAdapter implements LiveWireProtocolAdapter {
   }
 }
 
-const sampleContext: MossLiveSessionContext = {
+const sampleContext: Extract<MossLiveSessionContext, { kind: "video" }> = {
+  kind: "video",
   url: "https://www.bilibili.com/video/BV1runtime/",
   bvid: "BV1runtime",
   cid: "10",

@@ -156,7 +156,7 @@ function makeRuntimeDeps(overrides = {}) {
       {
         id: "p1",
         presetId: "custom",
-        type: "openai-transcriptions",
+        type: "openai-transcriptions" as const,
         name: "本地 Whisper",
         baseUrl: "https://asr.example/v1",
         model: "whisper-large-v3",
@@ -238,7 +238,7 @@ describe("get-asr-runtime-config（createAsrRuntimeConfigHandler）", () => {
         {
           id: "asr_ds",
           presetId: "deepseek-asr",
-          type: "deepseek-asr",
+          type: "deepseek-asr" as const,
           name: "DeepSeek",
           baseUrl: "https://api.deepseek.com/v1",
           model: "",

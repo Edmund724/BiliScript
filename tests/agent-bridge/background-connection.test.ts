@@ -392,7 +392,18 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     ws.receive("123");
     ws.receive("[]");
     ws.receive(JSON.stringify({ type: "ping" }));
-    ws.receive(JSON.stringify({ type: "request", id: "req-1", command: "tabs", options: { tabId: 3 } }));
+    ws.receive(JSON.stringify({ type: "request", id: "req-missing-cmd" }));
+    ws.receive(JSON.stringify({ type: "request", id: "req-bad-cmd", command: 123 }));
+    ws.receive(JSON.stringify({ type: "request", id: "req-empty-cmd", command: "" }));
+    ws.receive(
+      JSON.stringify({
+        type: "request",
+        id: "req-1",
+        command: "tabs",
+        options: { tabId: 3 },
+        traceId: "trace-v2"
+      })
+    );
     ws.receive(JSON.stringify({ type: "request", id: "req-2", command: "bad" }));
 
     await vi.waitFor(() => expect(ws.sent).toHaveLength(3));

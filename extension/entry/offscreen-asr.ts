@@ -45,6 +45,7 @@ import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js
 import { logWarn } from "../shared/logging.js";
 import { extractMediaHost } from "../bilibili/media-cdn.js";
 import {
+  isAsrProviderType,
   normalizeAsrProvider,
   resolveActiveAsrProviderId,
   type AsrProvider
@@ -175,7 +176,7 @@ export interface AsrTask {
 export type { AsrDecodePort };
 
 export interface CreateAsrDecodeHandlerDeps {
-  onTaskTerminal: (port: chrome.runtime.Port) => void;
+  onTaskTerminal: (port: AsrDecodePort) => void;
 }
 
 const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
@@ -245,11 +246,11 @@ export function createAsrProbeHandler({ onTaskTerminal }: CreateAsrDecodeHandler
     };
     try {
       const type = String(task.type || "").trim();
-      const adapterEntry = getAsrAdapter(type);
-      if (!adapterEntry) {
+      if (!isAsrProviderType(type)) {
         reply({ ok: false, error: "暂不支持的平台类型：" + type });
         return;
       }
+      const adapterEntry = ASR_ADAPTERS[type];
       const baseUrl = String(task.baseUrl || "").trim();
       if (!baseUrl) {
         reply({ ok: false, error: "请填写 baseUrl" });

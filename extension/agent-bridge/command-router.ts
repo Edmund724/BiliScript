@@ -383,9 +383,11 @@ function parseOffscreenFrameResponse(raw: unknown): AgentBridgeOffscreenFrameRes
   if (!isRecord(raw) || typeof raw.ok !== "boolean") {
     return undefined;
   }
+  if (raw.ok) {
+    return isAgentBridgeFramesResult(raw.result) ? { ok: true, result: raw.result } : undefined;
+  }
   return {
-    ok: raw.ok,
-    ...(isAgentBridgeFramesResult(raw.result) ? { result: raw.result } : {}),
+    ok: false,
     ...(typeof raw.error === "string" ? { error: raw.error } : {})
   };
 }
@@ -405,7 +407,7 @@ async function defaultCaptureOffscreenFrames(
           ...input
         })
       );
-      if (!response?.ok || !response.result) {
+      if (!response?.ok) {
         throw new Error(response?.error || "Offscreen 文档未完成视频截帧");
       }
       return response.result;

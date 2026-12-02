@@ -115,18 +115,21 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
   if (!isRecord(raw) || typeof raw.ok !== "boolean") {
     return undefined;
   }
-  const items = Array.isArray(raw.items)
-    ? raw.items
-        .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.content === "string")
-        .map((item) => ({
-          from: Number(item.from) || 0,
-          to: Number(item.to) || Number(item.from) || 0,
-          content: String(item.content)
-        }))
-    : undefined;
+  if (raw.ok) {
+    if (!Array.isArray(raw.items)) {
+      return undefined;
+    }
+    const items = raw.items
+      .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.content === "string")
+      .map((item) => ({
+        from: Number(item.from) || 0,
+        to: Number(item.to) || Number(item.from) || 0,
+        content: String(item.content)
+      }));
+    return { ok: true, items };
+  }
   return {
-    ok: raw.ok,
-    ...(items ? { items } : {}),
+    ok: false,
     ...(typeof raw.error === "string" ? { error: raw.error } : {}),
     ...(typeof raw.reason === "string" ? { reason: raw.reason } : {})
   };
@@ -146,7 +149,7 @@ async function defaultTranscribe(
         ...(options?.trigger ? { trigger: options.trigger } : {})
       })
     );
-    if (!response?.ok || !response.items) {
+    if (!response?.ok) {
       const error: Error & { reason?: string } = new Error(
         response?.error || "Offscreen 文档未完成语音转写"
       );

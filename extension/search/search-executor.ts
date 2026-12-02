@@ -34,7 +34,7 @@ export function createSearchPermissionDeniedError(url: string): SearchPermission
   );
 }
 
-export function isSearchPermissionDeniedError(error: unknown): error is SearchPermissionDeniedError {
+export function isSearchPermissionDeniedError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if ("permissionDenied" in error && error.permissionDenied === true) return true;
   return error instanceof Error && error.message === HOST_PERMISSION_HINT;

@@ -597,6 +597,7 @@ describe("resolveMossLiveWsUrl & buildMinimalSessionUpdatePayload", () => {
 describe("subtitle-aware session and tool calls", () => {
   it("injects video, part and chapter context into session.update instructions", () => {
     const payload = buildMinimalSessionUpdatePayload({
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/?p=2",
       bvid: "BV1test000000",
       cid: "123",
@@ -620,6 +621,7 @@ describe("subtitle-aware session and tool calls", () => {
 
   it("renders the full-video overview and forbids search/subtitle substitution", () => {
     const payload = buildMinimalSessionUpdatePayload({
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/",
       bvid: "BV1test000000",
       cid: "123",
@@ -648,6 +650,7 @@ describe("subtitle-aware session and tool calls", () => {
 
   it("marks partial coverage as incomplete and lists uncovered ranges", () => {
     const payload = buildMinimalSessionUpdatePayload({
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/",
       bvid: "BV1test000000",
       cid: "123",
@@ -674,6 +677,7 @@ describe("subtitle-aware session and tool calls", () => {
 
   it("states the not-ready status instead of inventing a full-video summary", () => {
     const payload = buildMinimalSessionUpdatePayload({
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/",
       bvid: "BV1test000000",
       cid: "123",
@@ -699,6 +703,7 @@ describe("subtitle-aware session and tool calls", () => {
 
   it("uses backend delegation when no local overview is available", () => {
     const payload = buildMinimalSessionUpdatePayload({
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1test000000/",
       bvid: "BV1test000000",
       cid: "123",
@@ -810,5 +815,28 @@ describe("MOSS-LIVE 音色事件", () => {
     expect(
       parseMossServerJsonEvent({ action: "voice_changed", data: { name: "voice-2" } })
     ).toEqual({ kind: "voice_changed", voiceId: "voice-2" });
+  });
+
+  it("requires explicit kind on videoContext in isMossLiveClientAction", () => {
+    const validVideo = {
+      kind: "video",
+      url: "https://www.bilibili.com/video/BV1test000000/",
+      bvid: "BV1test000000",
+      cid: "123",
+      title: "标题",
+      pageIndex: 1,
+      pageCount: 1,
+      pageTitle: "",
+      chapters: [{ title: "开场", from: 0, to: 10 }]
+    };
+    const { kind: _omitted, ...missingKind } = validVideo;
+    expect(isMossLiveClientAction({ action: "context_update", videoContext: validVideo })).toBe(true);
+    expect(isMossLiveClientAction({ action: "context_update", videoContext: missingKind })).toBe(false);
+    expect(
+      isMossLiveClientAction({
+        action: "context_update",
+        videoContext: { ...validVideo, chapters: [{ title: "缺时间" }] }
+      })
+    ).toBe(false);
   });
 });

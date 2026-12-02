@@ -418,7 +418,7 @@ function formatBudgetResult(
 }
 
 function isLiveRoom(context: MossLiveSessionContext): context is MossLiveRoomContext {
-  return "kind" in context && context.kind === "live-room";
+  return context.kind === "live-room";
 }
 
 export function assembleLiveContextBudget(

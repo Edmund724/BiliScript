@@ -47,12 +47,17 @@ export interface PairAgentBridgeDeps {
   hasPermission?: (url: string) => Promise<boolean>;
 }
 
-interface WireRequest {
+export interface WireRequest {
   type: "request";
   id: string;
-  command?: unknown;
+  command: string;
   options?: unknown;
+  [key: string]: unknown;
 }
+
+export type WireResponse =
+  | { type: "response"; id: string; ok: true; result: unknown }
+  | { type: "response"; id: string; ok: false; error: string };
 
 interface AuthenticatedBridgeSocketOptions {
   url: string;
@@ -60,7 +65,7 @@ interface AuthenticatedBridgeSocketOptions {
   timeoutMs?: number;
   keepAlive: boolean;
   onAuthenticated?: () => void;
-  onRequest?: (request: WireRequest, reply: (payload: unknown) => void) => void;
+  onRequest?: (request: WireRequest, reply: (payload: WireResponse) => void) => void;
   onClose?: (result: AgentBridgeConnectResult, wasAuthenticated: boolean) => void;
 }
 
@@ -77,8 +82,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isWireRequest(value: unknown): value is WireRequest {
-  return isRecord(value) && value.type === "request" && typeof value.id === "string";
+export function isWireRequest(value: unknown): value is WireRequest {
+  return (
+    isRecord(value) &&
+    value.type === "request" &&
+    typeof value.id === "string" &&
+    typeof value.command === "string" &&
+    value.command.length > 0
+  );
 }
 
 function isWireHelloAck(value: unknown): value is AgentBridgeWireHelloAck {
@@ -626,7 +637,7 @@ export function createAgentBridge({
       onClose: (result) => {
         if (session !== created) return;
         session = null;
-        if (result.needsPairing) {
+        if (!result.connected && result.needsPairing) {
           needsPairing = true;
           pairingWindowOpen = result.pairingWindowOpen === true;
           clearReconnectTimer();
@@ -686,7 +697,7 @@ export function createAgentBridge({
         timeoutMs: CONNECTION_TIMEOUT_MS,
         keepAlive: false
       }).ready;
-      if (probed.needsPairing) {
+      if (!probed.connected && probed.needsPairing) {
         needsPairing = true;
         pairingWindowOpen = probed.pairingWindowOpen === true;
       }
@@ -833,10 +844,13 @@ export function createAgentBridge({
   return {
     sync,
     stop,
-    getStatus: () => ({
-      connected: session?.isAuthenticated() === true,
-      ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
-    }),
+    getStatus: (): AgentBridgeConnectResult =>
+      session?.isAuthenticated() === true
+        ? { connected: true }
+        : {
+            connected: false,
+            ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
+          },
     connect,
     pair
   };

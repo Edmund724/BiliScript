@@ -225,6 +225,7 @@ export interface MossLiveOverviewContext {
 }
 
 export interface MossLiveVideoContext {
+  kind: "video";
   url: string;
   bvid: string;
   cid: string;
@@ -250,7 +251,7 @@ export type MossLiveSessionContext = MossLiveVideoContext | MossLiveRoomContext;
 export function isLiveRoomContext(
   context: MossLiveSessionContext | null | undefined
 ): context is MossLiveRoomContext {
-  return Boolean(context && "kind" in context && context.kind === "live-room");
+  return context?.kind === "live-room";
 }
 
 export interface MossLiveVideoIdentity {
@@ -767,6 +768,70 @@ function isMossLiveToolStatusEvent(value: unknown): value is MossLiveToolStatusE
   );
 }
 
+const MOSS_LIVE_OVERVIEW_PHASE_SET: ReadonlySet<string> = new Set<MossLiveOverviewPhase>(
+  MOSS_LIVE_OVERVIEW_PHASES
+);
+
+function isMossLiveVideoChapter(
+  value: unknown
+): value is MossLiveVideoContext["chapters"][number] {
+  return (
+    isPlainRecord(value) &&
+    typeof value.title === "string" &&
+    typeof value.from === "number" &&
+    isOptionalNumber(value.to)
+  );
+}
+
+function isMossLiveOverviewChapter(value: unknown): value is MossLiveOverviewChapter {
+  return (
+    isPlainRecord(value) &&
+    typeof value.from === "number" &&
+    typeof value.to === "number" &&
+    typeof value.time === "string" &&
+    typeof value.title === "string" &&
+    typeof value.summary === "string"
+  );
+}
+
+function isMossLiveOverviewQuote(value: unknown): value is MossLiveOverviewQuote {
+  return (
+    isPlainRecord(value) &&
+    typeof value.from === "number" &&
+    typeof value.time === "string" &&
+    typeof value.content === "string"
+  );
+}
+
+function isMossLiveOverviewContext(value: unknown): value is MossLiveOverviewContext {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value.phase !== "string" || !MOSS_LIVE_OVERVIEW_PHASE_SET.has(value.phase)) {
+    return false;
+  }
+  if (value.coverage !== "complete" && value.coverage !== "partial" && value.coverage !== "none") {
+    return false;
+  }
+  if (typeof value.summary !== "string" || typeof value.statusText !== "string") {
+    return false;
+  }
+  if (!Array.isArray(value.chapters) || !value.chapters.every(isMossLiveOverviewChapter)) {
+    return false;
+  }
+  if (!Array.isArray(value.quotes) || !value.quotes.every(isMossLiveOverviewQuote)) {
+    return false;
+  }
+  if (
+    value.failedRanges !== undefined &&
+    (!Array.isArray(value.failedRanges) ||
+      !value.failedRanges.every(
+        (range) => isPlainRecord(range) && typeof range.from === "number" && typeof range.to === "number"
+      ))
+  ) {
+    return false;
+  }
+  return isOptionalBoolean(value.summaryFailed);
+}
+
 function isMossLiveSessionContext(value: unknown): value is MossLiveSessionContext {
   if (!isPlainRecord(value)) return false;
   if (value.kind === "live-room") {
@@ -777,16 +842,24 @@ function isMossLiveSessionContext(value: unknown): value is MossLiveSessionConte
       typeof value.anchorName === "string"
     );
   }
-  return (
-    typeof value.url === "string" &&
-    typeof value.bvid === "string" &&
-    typeof value.cid === "string" &&
-    typeof value.title === "string" &&
-    typeof value.pageIndex === "number" &&
-    typeof value.pageCount === "number" &&
-    typeof value.pageTitle === "string" &&
-    Array.isArray(value.chapters)
-  );
+  if (value.kind === "video") {
+    return (
+      typeof value.url === "string" &&
+      typeof value.bvid === "string" &&
+      typeof value.cid === "string" &&
+      typeof value.title === "string" &&
+      typeof value.pageIndex === "number" &&
+      typeof value.pageCount === "number" &&
+      typeof value.pageTitle === "string" &&
+      Array.isArray(value.chapters) &&
+      value.chapters.every(isMossLiveVideoChapter) &&
+      (value.overview === undefined ||
+        value.overview === null ||
+        isMossLiveOverviewContext(value.overview)) &&
+      isOptionalString(value.compressedSummaryMarkdown)
+    );
+  }
+  return false;
 }
 
 export function isMossLiveClientAction(value: unknown): value is MossLiveClientAction {

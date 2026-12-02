@@ -292,6 +292,7 @@ class SpyVideoCapture implements PageVideoFrameCaptureSession {
 }
 
 const sampleVideoContext: MossLiveVideoContext = {
+  kind: "video",
   url: "https://www.bilibili.com/video/BV1audio/",
   bvid: "BV1audio",
   cid: "101",

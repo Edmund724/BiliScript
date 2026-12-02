@@ -1686,6 +1686,7 @@ describe("OffscreenMossLiveClient", () => {
 
 describe("OffscreenMossLiveClient page tools and context refresh", () => {
   const context = {
+    kind: "video" as const,
     url: "https://www.bilibili.com/video/BV1test000000/",
     bvid: "BV1test000000",
     cid: "123",
@@ -1800,6 +1801,7 @@ describe("OffscreenMossLiveClient page tools and context refresh", () => {
 
 describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
   const context = {
+    kind: "video" as const,
     url: "https://www.bilibili.com/video/BV1test000000/",
     bvid: "BV1test000000",
     cid: "123",
@@ -1951,6 +1953,7 @@ describe("OffscreenMossLiveClient summarize_video on-demand tool", () => {
 
 describe("OffscreenMossLiveClient native client delegation", () => {
   const context = {
+    kind: "video" as const,
     url: "https://www.bilibili.com/video/BV1test000000/",
     bvid: "BV1test000000",
     cid: "123",

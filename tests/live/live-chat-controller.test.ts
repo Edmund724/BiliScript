@@ -715,6 +715,7 @@ describe("LiveChatController", () => {
     const { controller, fakePort, getAudioCapture, getVideoCapture } = setupTest({
       getVideoElement: () => fakeVideo,
       getVideoContext: () => ({
+        kind: "video",
         url: "https://www.bilibili.com/video/BV1test000000/",
         bvid: "BV1test000000",
         cid: "123",
@@ -1148,6 +1149,7 @@ describe("LiveChatController video context and page tools", () => {
   }
 
   const initialContext: MossLiveVideoContext = {
+    kind: "video",
     url: "https://www.bilibili.com/video/BV1test000000/",
     bvid: "BV1test000000",
     cid: "123",

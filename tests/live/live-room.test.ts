@@ -92,6 +92,7 @@ describe("直播间提示词与工具声明", () => {
 
   it("工具调用的视频身份：直播间与空上下文为 null，视频页保持三元组", () => {
     const video: MossLiveVideoContext = {
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1xx",
       bvid: "BV1xx",
       cid: "7",

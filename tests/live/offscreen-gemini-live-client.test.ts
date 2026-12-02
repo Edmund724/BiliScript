@@ -7,6 +7,7 @@ import {
   GEMINI_LIVE_TURN_COVERAGE,
   OffscreenGeminiLiveClient,
   buildGeminiSetupTools,
+  parseGeminiServerMessage,
   resolveGeminiToolResponseScheduling,
   supportsGeminiClientContentMidSession,
   supportsGeminiNonBlockingTools,
@@ -203,6 +204,7 @@ class FakeAudioContext implements AudioContextLike {
 }
 
 const videoContext: MossLiveVideoContext = {
+  kind: "video",
   url: "https://www.bilibili.com/video/BV1gemini/",
   bvid: "BV1gemini",
   cid: "100",
@@ -1623,5 +1625,29 @@ describe("OffscreenGeminiLiveClient tools, web_search, and native search toggle"
     expect(client.isSpeaking()).toBe(false);
     vi.advanceTimersByTime(1500);
     expect(ws.jsonFrames()).toHaveLength(0);
+  });
+
+  it("leniently narrows inbound server messages while preserving unknown forward-compatible fields", () => {
+    const parsed = parseGeminiServerMessage({
+      futureTopLevel: { version: 2 },
+      sessionResumptionUpdate: { resumable: true, newHandle: "h-2", extraFlag: 42 },
+      serverContent: {
+        outputTranscription: { text: "你好", confidence: 0.99 },
+        interrupted: "not-a-boolean",
+        turnComplete: true,
+        futureContentMeta: "keep"
+      }
+    });
+    expect(parsed.futureTopLevel).toEqual({ version: 2 });
+    expect(parsed.sessionResumptionUpdate).toEqual({
+      resumable: true,
+      newHandle: "h-2",
+      extraFlag: 42
+    });
+    expect(parsed.serverContent).toEqual({
+      outputTranscription: { text: "你好", confidence: 0.99 },
+      turnComplete: true,
+      futureContentMeta: "keep"
+    });
   });
 });

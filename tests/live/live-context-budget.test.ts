@@ -14,8 +14,9 @@ import {
   type MossLiveVideoContext
 } from "../../extension/live/moss-live-protocol.js";
 
-function makeBaseVideo(overrides: Partial<MossLiveVideoContext> = {}): MossLiveVideoContext {
+function makeBaseVideo(overrides: Partial<Omit<MossLiveVideoContext, "kind">> = {}): MossLiveVideoContext {
   return {
+    kind: "video",
     url: "https://www.bilibili.com/video/BV1budget0001/",
     bvid: "BV1budget0001",
     cid: "8888",

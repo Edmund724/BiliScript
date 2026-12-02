@@ -1,5 +1,8 @@
 import { normalizeBaseUrl } from "../core/presets.js";
 import { createProviderStore } from "../core/provider-store.js";
+import type { LiveProviderType } from "./live-protocol-constants.js";
+
+export type { LiveProviderType };
 
 export const LIVE_PROVIDERS_STORAGE = "liveProviders";
 export const LIVE_PROVIDER_KEYS_STORAGE = "liveProviderKeys";
@@ -10,13 +13,15 @@ export const GEMINI_LIVE_FALLBACK_MODELS = [
   "gemini-2.5-flash-native-audio-preview-12-2025"
 ] as const;
 
-const LIVE_PROVIDER_TYPES = new Set(["moss-live", "gemini-live"]);
+function isLiveProviderType(value: string): value is LiveProviderType {
+  return value === "moss-live" || value === "gemini-live";
+}
 
 export interface LiveProvider {
   id: string;
   presetId: string;
   name: string;
-  type: string;
+  type: LiveProviderType;
   baseUrl: string;
   model: string;
   enabled: boolean;
@@ -44,7 +49,7 @@ export function normalizeLiveProvider(item: unknown): LiveProvider | null {
   if (!id) return null;
   const presetId = String(item.presetId || "").trim();
   const type = String(item.type || "").trim() || (presetId === "gemini-live" ? "gemini-live" : "moss-live");
-  if (!LIVE_PROVIDER_TYPES.has(type)) return null;
+  if (!isLiveProviderType(type)) return null;
   const gemini = type === "gemini-live";
   const voiceId = String(item.voiceId || "").trim();
   return {
@@ -75,7 +80,7 @@ export function resolveActiveLiveProviderId(
 export interface LiveProviderPreset {
   id: string;
   name: string;
-  type: string;
+  type: LiveProviderType;
   baseUrl: string;
   model: string;
   requiresKey: boolean;

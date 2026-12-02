@@ -167,7 +167,135 @@ export function resolveGeminiToolResponseScheduling(
   return "WHEN_IDLE";
 }
 
-function withGeminiToolBehavior<T extends Record<string, unknown>>(
+export interface GeminiFunctionDeclarationDto {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: unknown;
+  readonly behavior?: "NON_BLOCKING";
+}
+
+export type GeminiSetupToolDto =
+  | { googleSearch: Record<string, never> }
+  | { functionDeclarations: GeminiFunctionDeclarationDto[] };
+
+export interface GeminiSetupClientMessage {
+  setup: {
+    model: string;
+    generationConfig: { responseModalities: ["AUDIO"] };
+    realtimeInputConfig: { turnCoverage: typeof GEMINI_LIVE_TURN_COVERAGE };
+    systemInstruction: { parts: Array<{ text: string }> };
+    tools: GeminiSetupToolDto[];
+    inputAudioTranscription: Record<string, never>;
+    outputAudioTranscription: Record<string, never>;
+    sessionResumption: { handle?: string };
+  };
+}
+
+export type GeminiRealtimeInputClientMessage =
+  | { realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000"; data: string } } }
+  | { realtimeInput: { video: { mimeType: "image/jpeg"; data: string } } }
+  | { realtimeInput: { text: string } }
+  | { realtimeInput: { audioStreamEnd: true } };
+
+export interface GeminiClientContentClientMessage {
+  clientContent: {
+    turns: Array<{ role: "user"; parts: Array<{ text: string }> }>;
+    turnComplete: true;
+  };
+}
+
+export interface GeminiToolResponsePayloadDto {
+  result?: unknown;
+  factText?: string;
+  spokenBriefing?: string;
+  error?: string;
+}
+
+export interface GeminiFunctionResponseDto {
+  id: string;
+  name: string;
+  response: GeminiToolResponsePayloadDto;
+  scheduling?: GeminiFunctionResponseScheduling;
+}
+
+export interface GeminiToolResponseClientMessage {
+  toolResponse: {
+    functionResponses: GeminiFunctionResponseDto[];
+  };
+}
+
+export type GeminiLiveClientMessage =
+  | GeminiSetupClientMessage
+  | GeminiRealtimeInputClientMessage
+  | GeminiClientContentClientMessage
+  | GeminiToolResponseClientMessage;
+
+export interface GeminiSessionResumptionUpdateDto {
+  resumable?: boolean;
+  newHandle?: string;
+  [key: string]: unknown;
+}
+
+export interface GeminiTranscriptionDto {
+  text?: string;
+  [key: string]: unknown;
+}
+
+export interface GeminiInlineDataDto {
+  mimeType?: string;
+  data?: string;
+  [key: string]: unknown;
+}
+
+export interface GeminiModelTurnPartDto {
+  inlineData?: GeminiInlineDataDto;
+  [key: string]: unknown;
+}
+
+export interface GeminiModelTurnDto {
+  parts?: GeminiModelTurnPartDto[];
+  [key: string]: unknown;
+}
+
+export interface GeminiServerContentDto {
+  interimInputTranscription?: GeminiTranscriptionDto;
+  inputTranscription?: GeminiTranscriptionDto;
+  outputTranscription?: GeminiTranscriptionDto;
+  modelTurn?: GeminiModelTurnDto;
+  interrupted?: boolean;
+  turnComplete?: boolean;
+  interactionStatus?: string;
+  [key: string]: unknown;
+}
+
+export interface GeminiFunctionCallDto {
+  id?: string;
+  name?: string;
+  args?: unknown;
+  [key: string]: unknown;
+}
+
+export interface GeminiToolCallDto {
+  functionCalls?: GeminiFunctionCallDto[];
+  [key: string]: unknown;
+}
+
+export interface GeminiToolCallCancellationDto {
+  ids?: string[];
+  [key: string]: unknown;
+}
+
+export interface GeminiServerMessageDto {
+  error?: unknown;
+  sessionResumptionUpdate?: GeminiSessionResumptionUpdateDto;
+  setupComplete?: unknown;
+  serverContent?: GeminiServerContentDto;
+  toolCall?: GeminiToolCallDto;
+  toolCallCancellation?: GeminiToolCallCancellationDto;
+  [key: string]: unknown;
+}
+
+function withGeminiToolBehavior<T extends GeminiFunctionDeclarationDto>(
   declarations: readonly T[],
   nonBlocking: boolean
 ): Array<T & { behavior?: "NON_BLOCKING" }> {
@@ -180,7 +308,7 @@ export function buildGeminiSetupTools(
   liveGeminiNativeSearch: boolean,
   context?: MossLiveSessionContext | null,
   model: string = DEFAULT_GEMINI_LIVE_MODEL
-): unknown[] {
+): GeminiSetupToolDto[] {
   const nonBlocking = supportsGeminiNonBlockingTools(model);
   if (isLiveRoomContext(context)) {
     return liveGeminiNativeSearch
@@ -234,6 +362,163 @@ function readErrorMessage(raw: Record<string, unknown>): string | null {
   return typeof error?.message === "string" && error.message
     ? error.message
     : "Gemini Live 会话发生未知错误";
+}
+
+function parseGeminiTranscriptionDto(raw: unknown): GeminiTranscriptionDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { text, ...rest } = obj;
+  return {
+    ...rest,
+    ...(typeof text === "string" ? { text } : {})
+  };
+}
+
+function parseGeminiInlineDataDto(raw: unknown): GeminiInlineDataDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { mimeType, data, ...rest } = obj;
+  return {
+    ...rest,
+    ...(typeof mimeType === "string" ? { mimeType } : {}),
+    ...(typeof data === "string" ? { data } : {})
+  };
+}
+
+function parseGeminiModelTurnPartDto(raw: unknown): GeminiModelTurnPartDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { inlineData: rawInlineData, ...rest } = obj;
+  const inlineData = parseGeminiInlineDataDto(rawInlineData);
+  return {
+    ...rest,
+    ...(inlineData !== undefined ? { inlineData } : {})
+  };
+}
+
+function parseGeminiModelTurnDto(raw: unknown): GeminiModelTurnDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { parts: rawParts, ...rest } = obj;
+  const parts = Array.isArray(rawParts)
+    ? rawParts
+        .map(parseGeminiModelTurnPartDto)
+        .filter((part): part is GeminiModelTurnPartDto => part !== undefined)
+    : undefined;
+  return {
+    ...rest,
+    ...(parts !== undefined ? { parts } : {})
+  };
+}
+
+function parseGeminiServerContentDto(raw: unknown): GeminiServerContentDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const {
+    interimInputTranscription: rawInterim,
+    inputTranscription: rawInput,
+    outputTranscription: rawOutput,
+    modelTurn: rawModelTurn,
+    interrupted,
+    turnComplete,
+    interactionStatus,
+    ...rest
+  } = obj;
+  const interimInputTranscription = parseGeminiTranscriptionDto(rawInterim);
+  const inputTranscription = parseGeminiTranscriptionDto(rawInput);
+  const outputTranscription = parseGeminiTranscriptionDto(rawOutput);
+  const modelTurn = parseGeminiModelTurnDto(rawModelTurn);
+  return {
+    ...rest,
+    ...(interimInputTranscription !== undefined ? { interimInputTranscription } : {}),
+    ...(inputTranscription !== undefined ? { inputTranscription } : {}),
+    ...(outputTranscription !== undefined ? { outputTranscription } : {}),
+    ...(modelTurn !== undefined ? { modelTurn } : {}),
+    ...(typeof interrupted === "boolean" ? { interrupted } : {}),
+    ...(typeof turnComplete === "boolean" ? { turnComplete } : {}),
+    ...(typeof interactionStatus === "string" ? { interactionStatus } : {})
+  };
+}
+
+function parseGeminiFunctionCallDto(raw: unknown): GeminiFunctionCallDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { id, name, args, ...rest } = obj;
+  return {
+    ...rest,
+    ...(typeof id === "string" ? { id } : {}),
+    ...(typeof name === "string" ? { name } : {}),
+    ...(args !== undefined ? { args } : {})
+  };
+}
+
+function parseGeminiToolCallDto(raw: unknown): GeminiToolCallDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { functionCalls: rawCalls, ...rest } = obj;
+  const functionCalls = Array.isArray(rawCalls)
+    ? rawCalls
+        .map(parseGeminiFunctionCallDto)
+        .filter((item): item is GeminiFunctionCallDto => item !== undefined)
+    : undefined;
+  return {
+    ...rest,
+    ...(functionCalls !== undefined ? { functionCalls } : {})
+  };
+}
+
+function parseGeminiToolCallCancellationDto(raw: unknown): GeminiToolCallCancellationDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { ids: rawIds, ...rest } = obj;
+  const ids = Array.isArray(rawIds)
+    ? rawIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : undefined;
+  return {
+    ...rest,
+    ...(ids !== undefined ? { ids } : {})
+  };
+}
+
+function parseGeminiSessionResumptionUpdateDto(
+  raw: unknown
+): GeminiSessionResumptionUpdateDto | undefined {
+  const obj = asRecord(raw);
+  if (!obj) return undefined;
+  const { resumable, newHandle, ...rest } = obj;
+  return {
+    ...rest,
+    ...(typeof resumable === "boolean" ? { resumable } : {}),
+    ...(typeof newHandle === "string" ? { newHandle } : {})
+  };
+}
+
+export function parseGeminiServerMessage(raw: Record<string, unknown>): GeminiServerMessageDto {
+  const {
+    sessionResumptionUpdate: rawResumption,
+    serverContent: rawServerContent,
+    toolCall: rawToolCall,
+    toolCallCancellation: rawCancellation,
+    ...rest
+  } = raw;
+  const sessionResumptionUpdate = parseGeminiSessionResumptionUpdateDto(rawResumption);
+  const serverContent = parseGeminiServerContentDto(rawServerContent);
+  const toolCall = parseGeminiToolCallDto(rawToolCall);
+  const toolCallCancellation = parseGeminiToolCallCancellationDto(rawCancellation);
+  return {
+    ...rest,
+    ...(sessionResumptionUpdate !== undefined ? { sessionResumptionUpdate } : {}),
+    ...(serverContent !== undefined ? { serverContent } : {}),
+    ...(toolCall !== undefined ? { toolCall } : {}),
+    ...(toolCallCancellation !== undefined ? { toolCallCancellation } : {})
+  };
+}
+
+function sendGeminiClientMessage(
+  transport: Pick<LiveWireTransport, "sendJson">,
+  payload: GeminiLiveClientMessage
+): boolean {
+  return transport.sendJson(payload);
 }
 
 function extractGeminiSearchQuery(args: unknown): string {
@@ -363,11 +648,11 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
 
   onSocketOpen(context: LiveWireSocketOpenContext): void {
     const videoContext = context.videoContext;
-    this.delegationVideoKey = videoContext && !("kind" in videoContext)
+    this.delegationVideoKey = videoContext?.kind === "video"
       ? `${videoContext.bvid}:${videoContext.cid}:${videoContext.pageIndex}`
       : "";
     context.markContextSent(context.videoContext);
-    context.sendJson({
+    const setupMessage: GeminiSetupClientMessage = {
       setup: {
         model: `models/${this.model.replace(/^models\//, "")}`,
         generationConfig: { responseModalities: ["AUDIO"] },
@@ -382,7 +667,8 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
         outputAudioTranscription: {},
         sessionResumption: context.sessionId ? { handle: context.sessionId } : {}
       }
-    });
+    };
+    context.sendJson(setupMessage);
   }
 
   async handleIncomingData(data: unknown, callbacks: LiveWireRuntimeCallbacks): Promise<void> {
@@ -420,17 +706,17 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       return;
     }
 
-    const resumption = asRecord(raw.sessionResumptionUpdate);
+    const message = parseGeminiServerMessage(raw);
+    const resumption = message.sessionResumptionUpdate;
     if (resumption) {
       const resumable = resumption.resumable === true;
-      const newHandle =
-        typeof resumption.newHandle === "string" ? resumption.newHandle.trim() : "";
+      const newHandle = resumption.newHandle ? resumption.newHandle.trim() : "";
       if (resumable && newHandle) {
         callbacks.updateSessionHandle(newHandle);
       }
     }
 
-    if (raw.setupComplete !== undefined) {
+    if (message.setupComplete !== undefined) {
       if (callbacks.getState() !== "connecting") return;
       callbacks.completeHandshake();
       return;
@@ -438,17 +724,14 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
 
     if (callbacks.getState() !== "connected") return;
 
-    const content = asRecord(raw.serverContent);
-    if (content) {
-      this.handleServerContent(content, callbacks);
+    if (message.serverContent) {
+      this.handleServerContent(message.serverContent, callbacks);
     }
-    const toolCall = asRecord(raw.toolCall);
-    if (toolCall) {
-      this.handleToolCall(toolCall, callbacks);
+    if (message.toolCall) {
+      this.handleToolCall(message.toolCall, callbacks);
     }
-    const cancellation = asRecord(raw.toolCallCancellation);
-    if (cancellation) {
-      this.handleToolCallCancellation(cancellation, callbacks);
+    if (message.toolCallCancellation) {
+      this.handleToolCallCancellation(message.toolCallCancellation, callbacks);
     }
   }
 
@@ -479,11 +762,11 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
   }
 
   private handleServerContent(
-    content: Record<string, unknown>,
+    content: GeminiServerContentDto,
     callbacks: LiveWireRuntimeCallbacks
   ): void {
-    const interimInput = asRecord(content.interimInputTranscription);
-    if (interimInput && typeof interimInput.text === "string" && interimInput.text) {
+    const interimInput = content.interimInputTranscription;
+    if (interimInput?.text) {
       const turn = this.getOrCreateTurn("input", callbacks);
       if (turn) {
         turn.interimInputText = interimInput.text;
@@ -494,8 +777,8 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       }
     }
 
-    const input = asRecord(content.inputTranscription);
-    if (input && typeof input.text === "string" && input.text) {
+    const input = content.inputTranscription;
+    if (input?.text) {
       const turn = this.getOrCreateTurn("input", callbacks);
       if (turn) {
         turn.inputText += input.text;
@@ -504,13 +787,8 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       }
     }
 
-    const output = asRecord(content.outputTranscription);
-    if (
-      !this.awaitingInterruptedTurnSeal &&
-      output &&
-      typeof output.text === "string" &&
-      output.text
-    ) {
+    const output = content.outputTranscription;
+    if (!this.awaitingInterruptedTurnSeal && output?.text) {
       const turn = this.getOrCreateTurn("output", callbacks);
       if (turn) {
         this.pendingBargeInServerAck = false;
@@ -525,8 +803,8 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       }
     }
 
-    const modelTurn = asRecord(content.modelTurn);
-    if (!this.awaitingInterruptedTurnSeal && modelTurn && Array.isArray(modelTurn.parts)) {
+    const modelTurn = content.modelTurn;
+    if (!this.awaitingInterruptedTurnSeal && modelTurn?.parts) {
       this.handleModelTurn(modelTurn.parts, callbacks);
     }
 
@@ -543,8 +821,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     }
 
     if (content.turnComplete === true) {
-      const interactionStatus =
-        typeof content.interactionStatus === "string" ? content.interactionStatus : "";
+      const interactionStatus = content.interactionStatus ?? "";
       if (interactionStatus !== "IN_PROGRESS") {
         if (this.awaitingInterruptedTurnSeal) {
           this.awaitingInterruptedTurnSeal = false;
@@ -559,16 +836,18 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     }
   }
 
-  private handleModelTurn(parts: unknown[], callbacks: LiveWireRuntimeCallbacks): void {
+  private handleModelTurn(
+    parts: readonly GeminiModelTurnPartDto[],
+    callbacks: LiveWireRuntimeCallbacks
+  ): void {
     const turn = this.getOrCreateTurn("output", callbacks);
     if (!turn) return;
     this.pendingBargeInServerAck = false;
     turn.hasOutput = true;
-    for (const rawPart of parts) {
-      const part = asRecord(rawPart);
-      const inlineData = asRecord(part?.inlineData);
-      const mimeType = typeof inlineData?.mimeType === "string" ? inlineData.mimeType : "";
-      const data = typeof inlineData?.data === "string" ? inlineData.data : "";
+    for (const part of parts) {
+      const inlineData = part.inlineData;
+      const mimeType = inlineData?.mimeType ?? "";
+      const data = inlineData?.data ?? "";
       if (!mimeType.startsWith("audio/pcm") || !data) continue;
       const bytes = decodeBase64Bytes(data);
       if (bytes.byteLength === 0) continue;
@@ -676,18 +955,16 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
   }
 
   private handleToolCall(
-    toolCall: Record<string, unknown>,
+    toolCall: GeminiToolCallDto,
     callbacks: LiveWireRuntimeCallbacks
   ): void {
-    const functionCalls = Array.isArray(toolCall.functionCalls) ? toolCall.functionCalls : [];
+    const functionCalls = toolCall.functionCalls ?? [];
     const turnId = this.currentTurn?.turnId ?? `turn-${this.turnCounter}`;
-    for (const rawItem of functionCalls) {
-      const item = asRecord(rawItem);
-      if (!item) continue;
-      const name = typeof item.name === "string" ? item.name.trim() : "";
+    for (const item of functionCalls) {
+      const name = item.name ? item.name.trim() : "";
       if (!name) continue;
       const callId =
-        typeof item.id === "string" && item.id.trim()
+        item.id && item.id.trim()
           ? item.id.trim()
           : `gemini-tool-${++this.toolCallCounter}`;
       const args = item.args ?? {};
@@ -709,11 +986,10 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
   }
 
   private handleToolCallCancellation(
-    cancellation: Record<string, unknown>,
+    cancellation: GeminiToolCallCancellationDto,
     callbacks: LiveWireRuntimeCallbacks
   ): void {
-    const rawIds = Array.isArray(cancellation.ids) ? cancellation.ids : [];
-    const ids = rawIds.filter((id): id is string => typeof id === "string" && id.length > 0);
+    const ids = cancellation.ids ?? [];
     for (const id of ids) {
       this.pendingSyncVideoTaskFacts.delete(id);
       if (this.activeVideoTaskCalls.delete(id)) {
@@ -730,7 +1006,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     _pcmBytes: Uint8Array<ArrayBuffer>,
     transport: LiveWireTransport
   ): boolean {
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: pcmBase64 } }
     });
   }
@@ -740,7 +1016,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     _jpegBytes: Uint8Array<ArrayBuffer>,
     transport: LiveWireTransport
   ): boolean {
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       realtimeInput: { video: { mimeType: "image/jpeg", data: jpegBase64 } }
     });
   }
@@ -751,7 +1027,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     this.awaitingInterruptedTurnSeal = false;
     this.pendingBargeInServerAck = false;
     this.currentTurn = null;
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       realtimeInput: { text }
     });
   }
@@ -765,7 +1041,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     this.awaitingInterruptedTurnSeal = false;
     this.pendingBargeInServerAck = false;
     this.currentTurn = null;
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       clientContent: {
         turns: [{ role: "user", parts: [{ text }] }],
         turnComplete: true
@@ -780,12 +1056,12 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     transport: LiveWireTransport
   ): void {
     if (previousEnabled !== enabled && !enabled && connected) {
-      transport.sendJson({ realtimeInput: { audioStreamEnd: true } });
+      sendGeminiClientMessage(transport, { realtimeInput: { audioStreamEnd: true } });
     }
   }
 
   onVideoContextUpdated(context: MossLiveSessionContext | null): void {
-    const nextVideoKey = context && !("kind" in context)
+    const nextVideoKey = context?.kind === "video"
       ? `${context.bvid}:${context.cid}:${context.pageIndex}`
       : "";
     if (nextVideoKey !== this.delegationVideoKey) {
@@ -800,14 +1076,14 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
 
   private sendVideoTaskResponse(
     delegationId: string,
-    response: Record<string, unknown>,
+    response: GeminiToolResponsePayloadDto,
     scheduling: GeminiFunctionResponseScheduling,
     transport: LiveWireTransport
   ): boolean {
     const name = this.activeVideoTaskCalls.get(delegationId);
     if (!name) return false;
     if (scheduling === "WHEN_IDLE") this.activeVideoTaskCalls.delete(delegationId);
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       toolResponse: {
         functionResponses: [
           {
@@ -851,10 +1127,10 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
       this.activeVideoTaskCalls.delete(delegationId);
       const factText = this.pendingSyncVideoTaskFacts.get(delegationId);
       this.pendingSyncVideoTaskFacts.delete(delegationId);
-      const response: Record<string, unknown> = status === "completed"
+      const response: GeminiToolResponsePayloadDto = status === "completed"
         ? { spokenBriefing: content, ...(factText ? { factText } : {}) }
         : { error: content };
-      return transport.sendJson({
+      return sendGeminiClientMessage(transport, {
         toolResponse: {
           functionResponses: [
             {
@@ -880,7 +1156,7 @@ export class GeminiWireAdapter implements LiveWireProtocolAdapter {
     transport: LiveWireTransport
   ): boolean {
     const scheduling = resolveGeminiToolResponseScheduling(call.name, this.model);
-    return transport.sendJson({
+    return sendGeminiClientMessage(transport, {
       toolResponse: {
         functionResponses: [
           {

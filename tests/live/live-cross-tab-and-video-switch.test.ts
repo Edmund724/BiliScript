@@ -263,6 +263,7 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
   it("换片/分P时保留 MOSS Live 连接并通过 context_update 刷新新视频上下文", async () => {
     const fakePort = new FakePort();
     let latestContext: MossLiveVideoContext = {
+      kind: "video",
       url: "https://www.bilibili.com/video/BV1",
       bvid: "BV1",
       cid: "101",
@@ -304,6 +305,7 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
     expect(controller.getState()).toBe("connected");
 
     latestContext = {
+      kind: "video",
       url: "https://www.bilibili.com/video/BV2",
       bvid: "BV2",
       cid: "202",

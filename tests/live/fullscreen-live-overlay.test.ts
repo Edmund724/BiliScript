@@ -1152,6 +1152,7 @@ describe("live/fullscreen-live-overlay 全屏伴看浮窗", () => {
         text: "旧视频回答"
       });
       overlay.showVideoContextSwitch({
+        kind: "video",
         url: "https://www.bilibili.com/video/BV1/?p=2",
         bvid: "BV1",
         cid: "202",
@@ -1171,6 +1172,7 @@ describe("live/fullscreen-live-overlay 全屏伴看浮窗", () => {
 
       root.querySelector<HTMLButtonElement>(".live-overlay-min-btn")!.click();
       overlay.showVideoContextSwitch({
+        kind: "video",
         url: "https://www.bilibili.com/video/BV1/?p=3",
         bvid: "BV1",
         cid: "303",

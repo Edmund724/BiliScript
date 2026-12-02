@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_LIVE_MODEL,
   isGeminiLiveProvider,
+  normalizeLiveProvider,
   resolveActiveLiveProviderId,
   type LiveProvider
 } from "./live-provider-store.js";
@@ -369,7 +370,17 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
 
   async function loadLiveProvidersList(): Promise<Array<LiveProvider & { hasSavedKey?: boolean }>> {
     const resp = await sendRuntimeMessage({ type: "live-providers-list" });
-    return resp?.ok && Array.isArray(resp.providers) ? resp.providers : [];
+    if (!resp?.ok || !Array.isArray(resp.providers)) return [];
+    const out: Array<LiveProvider & { hasSavedKey?: boolean }> = [];
+    for (const item of resp.providers) {
+      const normalized = normalizeLiveProvider(item);
+      if (!normalized) continue;
+      out.push({
+        ...normalized,
+        ...(typeof item.hasSavedKey === "boolean" ? { hasSavedKey: item.hasSavedKey } : {})
+      });
+    }
+    return out;
   }
 
   const credentialMessageSender: AiCredentialMessageSender = (message) =>
@@ -613,7 +624,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   }
 
   function delegationVideoKey(context: MossLiveSessionContext | null): string {
-    return context && !("kind" in context)
+    return context?.kind === "video"
       ? `${context.bvid}:${context.cid}:${context.pageIndex}`
       : "";
   }

@@ -14,9 +14,13 @@ async function resolveCurrentSearchChain(): Promise<SearchChainCandidate[]> {
   }
 }
 
+export type EnsureSearchChainHostPermissionsResult =
+  | { ok: true; requestedUrls: string[] }
+  | { ok: false; requestedUrls: string[]; error?: string };
+
 export async function ensureSearchChainHostPermissions(
   chain?: readonly SearchChainCandidate[]
-): Promise<{ ok: boolean; requestedUrls: string[]; error?: string }> {
+): Promise<EnsureSearchChainHostPermissionsResult> {
   const candidates = chain ? [...chain] : await resolveCurrentSearchChain();
   const baseUrls: string[] = [];
   for (const candidate of candidates) {
@@ -40,7 +44,9 @@ export async function ensureSearchChainHostPermissions(
   }
   try {
     const result = await requestProviderOriginsViaBackground(missingUrls);
-    return { ok: result.ok, requestedUrls: missingUrls, ...(result.error ? { error: result.error } : {}) };
+    return result.ok
+      ? { ok: true, requestedUrls: missingUrls }
+      : { ok: false, requestedUrls: missingUrls, ...(result.error ? { error: result.error } : {}) };
   } catch (error) {
     const message =
       error instanceof Error

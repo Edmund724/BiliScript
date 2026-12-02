@@ -110,7 +110,7 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
   onSocketOpen(context: LiveWireSocketOpenContext): void {
     const videoContext = context.videoContext;
     this.currentVoiceId = String(context.voiceId || "").trim();
-    this.delegationVideoKey = videoContext && !("kind" in videoContext)
+    this.delegationVideoKey = videoContext?.kind === "video"
       ? `${videoContext.bvid}:${videoContext.cid}:${videoContext.pageIndex}`
       : "";
     const payload: Record<string, unknown> = {
@@ -404,7 +404,7 @@ export class MossWireAdapter implements LiveWireProtocolAdapter {
   }
 
   onVideoContextUpdated(context: MossLiveSessionContext | null): void {
-    const nextVideoKey = context && !("kind" in context)
+    const nextVideoKey = context?.kind === "video"
       ? `${context.bvid}:${context.cid}:${context.pageIndex}`
       : "";
     if (nextVideoKey !== this.delegationVideoKey) {

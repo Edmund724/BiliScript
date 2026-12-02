@@ -71,6 +71,7 @@ describe("createLiveToolsBridge", () => {
   it("projects current video, part and normalized chapters into session context", () => {
     const bridge = createLiveToolsBridge({ getClip: () => makeClip(), getUrl: () => URL });
     expect(bridge.getVideoContext()).toEqual({
+      kind: "video",
       url: URL,
       bvid: "BV1test000000",
       cid: "123",

@@ -467,6 +467,7 @@ class TestTextDecoder {
 }
 
 const sampleVideoContext: MossLiveVideoContext = {
+  kind: "video",
   url: "https://www.bilibili.com/video/BV1bargein/",
   bvid: "BV1bargein",
   cid: "202",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDeepSeekAsrUrl, transcribe } from "../../extension/asr/adapters/deepseek-asr.js";
-import { normalizeAsrProvider } from "../../extension/asr/asr-provider-normalize.js";
+import { normalizeAsrProvider, type AsrProvider } from "../../extension/asr/asr-provider-normalize.js";
 import { buildChunkPlan } from "../../extension/asr/chunker.js";
 import { classifyAsrFailure } from "../../extension/asr/failure-kind.js";
 import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID } from "../../extension/core/presets.js";
@@ -10,7 +10,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function makeProvider(overrides: Record<string, unknown> = {}) {
+function makeProvider(overrides: Partial<AsrProvider> = {}): AsrProvider {
   return {
     id: "asr_ds",
     presetId: DEEPSEEK_ASR_PRESET_ID,

@@ -21,8 +21,7 @@ export function createLoopbackChunkHost(
         const messageListeners = new Set<(msg: unknown) => void>();
         const disconnectListeners = new Set<() => void>();
 
-        const port = {
-          name: "agent-bridge-loopback-asr",
+        const port: AsrDecodePort = {
           onMessage: {
             addListener(listener: (msg: unknown) => void) {
               messageListeners.add(listener);
@@ -39,13 +38,10 @@ export function createLoopbackChunkHost(
               disconnectListeners.delete(listener);
             }
           },
-          disconnect() {
-            sink.fail(new Error("音频解码中断：连接已关闭"));
-          },
           postMessage(rawMsg: unknown) {
             sink.handleMessage(rawMsg);
           }
-        } as unknown as AsrDecodePort;
+        };
 
         void Promise.resolve(
           decode(

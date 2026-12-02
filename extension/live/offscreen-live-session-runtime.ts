@@ -240,7 +240,7 @@ type ActiveRuntimeToolCall =
 
 function videoContextIdentityKey(context: MossLiveSessionContext | null): string {
   if (!context) return "";
-  if ("kind" in context) return `live-room:${context.roomId}`;
+  if (context.kind === "live-room") return `live-room:${context.roomId}`;
   return `video:${context.bvid}:${context.cid}:${context.pageIndex}`;
 }
 

@@ -58,12 +58,14 @@ export interface AgentBridgeWirePairError {
   attemptsLeft?: number;
 }
 
-export interface AgentBridgeConnectResult {
-  connected: boolean;
-  needsPairing?: boolean;
-  pairingWindowOpen?: boolean;
-  bridgeOutdated?: boolean;
-}
+export type AgentBridgeConnectResult =
+  | { connected: true }
+  | {
+      connected: false;
+      needsPairing?: boolean;
+      pairingWindowOpen?: boolean;
+      bridgeOutdated?: boolean;
+    };
 
 export type AgentBridgePairErrorReason =
   | "invalid-code"
@@ -73,12 +75,14 @@ export type AgentBridgePairErrorReason =
   | "unreachable"
   | "verification-failed";
 
-export interface AgentBridgePairResult {
-  connected: boolean;
-  reason?: AgentBridgePairErrorReason;
-  attemptsLeft?: number;
-  error?: string;
-}
+export type AgentBridgePairResult =
+  | { connected: true }
+  | {
+      connected: false;
+      reason: AgentBridgePairErrorReason;
+      attemptsLeft?: number;
+      error: string;
+    };
 
 export interface AgentBridgeTabSnapshot {
   site?: SiteId;
@@ -161,11 +165,9 @@ export interface AgentBridgeOffscreenFrameMessage {
   detail?: VideoFrameDetail;
 }
 
-export interface AgentBridgeOffscreenFrameResponse {
-  ok: boolean;
-  result?: AgentBridgeFramesResult;
-  error?: string;
-}
+export type AgentBridgeOffscreenFrameResponse =
+  | { ok: true; result: AgentBridgeFramesResult }
+  | { ok: false; error?: string };
 
 export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
@@ -174,12 +176,9 @@ export interface AgentBridgeOffscreenAsrMessage {
   trigger?: "auto" | "manual";
 }
 
-export interface AgentBridgeOffscreenAsrResponse {
-  ok: boolean;
-  items?: AgentBridgeSubtitleItem[];
-  error?: string;
-  reason?: string;
-}
+export type AgentBridgeOffscreenAsrResponse =
+  | { ok: true; items: AgentBridgeSubtitleItem[] }
+  | { ok: false; error?: string; reason?: string };
 
 export interface AgentBridgeSubtitleItem {
   from: number;

@@ -7,7 +7,7 @@ const provider = {
   id: "asr-1",
   presetId: "custom",
   name: "ASR",
-  type: "openai-transcriptions",
+  type: "openai-transcriptions" as const,
   baseUrl: "https://asr.example.com",
   model: "whisper-1",
   supportsTimestamps: true,
@@ -434,7 +434,7 @@ describe("Agent Bridge 视频服务", () => {
         provider: {
           id: "asr-1",
           presetId: "custom",
-          type: "openai-transcriptions",
+          type: "openai-transcriptions" as const,
           name: "ASR",
           baseUrl: "https://asr.example.com",
           apiKey: "k",
@@ -468,7 +468,7 @@ describe("Agent Bridge 视频服务", () => {
         provider: {
           id: "asr-2",
           presetId: "custom",
-          type: "openai-transcriptions",
+          type: "openai-transcriptions" as const,
           name: "ASR No TS",
           baseUrl: "https://asr.example.com",
           apiKey: "k",
@@ -505,7 +505,7 @@ describe("Agent Bridge 视频服务", () => {
         provider: {
           id: "asr-manual",
           presetId: "custom",
-          type: "openai-transcriptions",
+          type: "openai-transcriptions" as const,
           name: "ASR",
           baseUrl: "https://asr.example.com",
           apiKey: "k",
@@ -545,7 +545,7 @@ describe("Agent Bridge 视频服务", () => {
         provider: {
           id: "sf",
           presetId: "siliconflow",
-          type: "openai-transcriptions",
+          type: "openai-transcriptions" as const,
           name: "硅基流动",
           baseUrl: "https://api.siliconflow.cn/v1/audio/transcriptions",
           apiKey: "",

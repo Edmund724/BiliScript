@@ -1200,7 +1200,7 @@ export function createFullscreenLiveOverlay(deps: FullscreenLiveOverlayDeps): Fu
   function showVideoContextSwitch(context: MossLiveSessionContext): void {
     ensureMounted();
     clearMessages();
-    const isRoom = "kind" in context;
+    const isRoom = context.kind === "live-room";
     const title = isRoom
       ? context.title || `直播间 ${context.roomId}`
       : context.pageTitle || context.title;

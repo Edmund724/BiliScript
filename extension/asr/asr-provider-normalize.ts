@@ -1,9 +1,10 @@
 import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, normalizeBaseUrl } from "../core/presets.js";
 
-const ASR_PROVIDER_TYPES = new Set([
-  "openai-transcriptions",
-  "deepseek-asr"
-]);
+export type AsrProviderType = "openai-transcriptions" | "deepseek-asr";
+
+export function isAsrProviderType(value: unknown): value is AsrProviderType {
+  return value === "openai-transcriptions" || value === "deepseek-asr";
+}
 
 export function isDeepSeekAsrProvider(
   provider: { type?: unknown; presetId?: unknown; id?: unknown } | null | undefined
@@ -19,7 +20,7 @@ export interface AsrProvider {
   id: string;
   presetId: string;
   name: string;
-  type: string;
+  type: AsrProviderType;
   baseUrl: string;
   model: string;
   supportsTimestamps: boolean;
@@ -33,7 +34,7 @@ export type NormalizedAsrProviderFields = Omit<AsrProvider, "id" | "apiKey" | "l
 export function normalizeAsrProviderFields(item: unknown): NormalizedAsrProviderFields | null {
   if (!item || typeof item !== "object") return null;
   const type = "type" in item ? String(item.type || "").trim() : "";
-  if (!ASR_PROVIDER_TYPES.has(type)) return null;
+  if (!isAsrProviderType(type)) return null;
   const isDeepSeek = type === "deepseek-asr";
   const rawPresetId = "presetId" in item ? item.presetId : undefined;
   const rawName = "name" in item ? item.name : undefined;

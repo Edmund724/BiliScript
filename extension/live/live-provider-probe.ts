@@ -198,9 +198,18 @@ export async function listLiveModels({
   };
 }
 
+export type LiveConnectionTestInput = Omit<Partial<LiveProvider>, "type"> & {
+  type?: string;
+  apiKey?: string;
+};
+
+export type LiveConnectionTestResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
 export async function testLiveConnection(
-  provider?: (Partial<LiveProvider> & { apiKey?: string }) | null
-): Promise<{ ok: boolean; error?: string }> {
+  provider?: LiveConnectionTestInput | null
+): Promise<LiveConnectionTestResult> {
   const baseUrl = String(provider?.baseUrl || "").trim();
   const model = String(provider?.model || "").trim();
   if (!baseUrl) return { ok: false, error: "请填写 API 地址" };

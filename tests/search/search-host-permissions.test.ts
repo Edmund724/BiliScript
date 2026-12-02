@@ -27,7 +27,7 @@ function stubChrome(options: {
         if (msg?.type === "request-provider-origins") {
           cb?.(
             options.requestOk === false
-              ? { ok: false, error: options.requestError || "denied" }
+              ? { ok: false, ...(options.requestError ? { error: options.requestError } : {}) }
               : { ok: true }
           );
           return undefined;
@@ -80,5 +80,20 @@ describe("ensureSearchChainHostPermissions：搜索链域名按需补权", () =>
     const result = await ensureSearchChainHostPermissions();
     expect(result).toEqual({ ok: true, requestedUrls: [] });
     expect(sent.some((m) => m.type === "request-provider-origins")).toBe(false);
+  });
+
+  it("权限被拒绝且无 error 文案时返回 ok: false 并保持 error 可选", async () => {
+    stubChrome({
+      chain: [
+        { provider: { id: "search_exa", presetId: "exa", name: "Exa", type: "exa", baseUrl: "https://api.exa.ai" }, apiKey: "k-exa" }
+      ],
+      grantedUrls: [],
+      requestOk: false
+    });
+    const { ensureSearchChainHostPermissions } = await import("../../extension/search/search-host-permissions.js");
+
+    const result = await ensureSearchChainHostPermissions();
+    expect(result).toEqual({ ok: false, requestedUrls: ["https://api.exa.ai"] });
+    expect("error" in result).toBe(false);
   });
 });

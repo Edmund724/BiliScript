@@ -157,6 +157,7 @@ function projectVideoContext(
 ): MossLiveVideoContext | null {
   if (!clipMatchesPage(clip, url)) return null;
   return {
+    kind: "video",
     url,
     bvid: String(clip.bvid || "").trim(),
     cid: String(clip.cid || "").trim(),
