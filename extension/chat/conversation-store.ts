@@ -51,6 +51,7 @@ import {
 } from "./chat-state.js";
 import {
   isLiveTextToolSummary,
+  normalizeSlashSkillMeta,
   toConversationSummaryItem,
   type ChatSessionAssistantMessage,
   type ChatSessionMessage,
@@ -135,6 +136,13 @@ function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
       const images = normalizeImageParts(item.images);
       if (images) {
         userMsg.images = images;
+      }
+      const slashSkill = normalizeSlashSkillMeta(item.slashSkill);
+      if (slashSkill) {
+        userMsg.slashSkill = slashSkill;
+        if (typeof item.userInput === "string") {
+          userMsg.userInput = item.userInput;
+        }
       }
       if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
         userMsg.thoughtSignature = item.thoughtSignature;

@@ -83,7 +83,10 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
       if (message.role === "user") {
         deps.renderer.messageArea.appendUserMessage(message.content, {
           source: "replay",
-          ...(message.images?.length ? { images: message.images } : {})
+          historyIndex: index,
+          ...(message.images?.length ? { images: message.images } : {}),
+          ...(message.slashSkill ? { slashSkill: message.slashSkill } : {}),
+          ...(message.userInput !== undefined ? { userInput: message.userInput } : {})
         });
       } else if (message.role === "tool" || (Array.isArray(message.tool_calls) && message.tool_calls.length && !String(message.content || "").trim())) {
         continue;

@@ -49,6 +49,12 @@ import { createReaderChatPopovers } from "./chat-popovers.js";
 import { createChatSetupFlow } from "./chat-setup-flow.js";
 import { createChatLiveBridge } from "./chat-live-bridge.js";
 import { createChatInputImages } from "../chat/chat-input-images.js";
+import {
+  CUSTOM_SLASH_SKILLS_STORAGE_KEY,
+  expandSlashSkillTurn,
+  type SlashSkillMeta
+} from "../chat/slash-skills.js";
+import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
@@ -142,6 +148,8 @@ function collectChatTabElements() {
     messages: requireChatElement(ids.readingChatMessages),
     scrollBottomBtn: requireChatElement(ids.readingChatScrollBottomBtn, "button"),
     noteBar: activeById(ids.readingChatNoteBar),
+    slashMenu: activeById(ids.readingChatSlashMenu),
+    skillBar: activeById(ids.readingChatSkillBar),
     input: requireChatElement(ids.readingChatInput, "textarea"),
     imageStrip: activeById(ids.readingChatImageStrip),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
@@ -282,6 +290,34 @@ const inputImages = createChatInputImages({
   focusInput: () => els.input.focus({ preventScroll: true })
 });
 
+const slashSkillsUi = createChatSlashSkillsUi({
+  input: els.input,
+  menu: els.slashMenu,
+  skillBar: els.skillBar,
+  storage: chrome.storage.local,
+  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  onAttachedChange: () => composer.autosizeInput(),
+  onInputMutated: () => composer.autosizeInput(),
+  onMenuOpen: () => {
+    popovers.hideModelPanel({ restoreFocus: false });
+    popovers.hideMoreMenu();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    noteBar.closeMenu();
+  }
+});
+
+function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: string) {
+  const site = chatSessionState.contextData?.site ?? state.clip.site;
+  return expandSlashSkillTurn(skill, userInput, {
+    site,
+    supportsHotComments: getSiteCapabilities(site).supportsHotComments,
+    notePromptPreset: state.settings?.notePromptPreset,
+    noteCustomPrompt: state.settings?.noteCustomPrompt,
+    noteIncludeKeyframes: Boolean(state.settings?.noteIncludeKeyframes),
+    customSkills: slashSkillsUi.getCustomSkills()
+  });
+}
+
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
@@ -309,9 +345,31 @@ const composer = createReaderChatComposer({
   onNotice: messagesNotice.show,
   isImageProcessing: () => inputImages.isPending(),
   hasInputImages: () => inputImages.count() > 0,
+  hasAttachedSkill: () => slashSkillsUi.hasAttachedSkill(),
+  onInputKeyDown: (e) => slashSkillsUi.handleInputKeyDown(e),
   prepareManualPrompt: (text) => explainIntentController.buildFollowUpPrompt(text),
+  prepareManualSend: (rawText) => {
+    const attached = slashSkillsUi.getAttachedSkill();
+    if (!attached) {
+      return null;
+    }
+    const supplement = rawText.trim() ? explainIntentController.buildFollowUpPrompt(rawText) : "";
+    const expanded = expandSlashSkillForCurrentContext(attached, supplement);
+    return {
+      text: expanded.historyContent,
+      options: {
+        slashSkill: expanded.skillMeta,
+        userInput: expanded.userInput,
+        outgoingPrompt: expanded.outgoingPrompt,
+        turnKind: expanded.turnKind,
+        forceWebSearch: expanded.forceWebSearch
+      }
+    };
+  },
   getManualPromptAnchor: () => explainIntentController.getPendingFollowUpAnchor(),
-  onManualPromptAccepted: () => explainIntentController.completePendingFollowUp(),
+  onManualPromptAccepted: () => {
+    explainIntentController.completePendingFollowUp();
+  },
   ...(composerLiveProps.onStartLive
     ? {
         getLiveState: () =>
@@ -369,9 +427,13 @@ const chatDomain = createChatTabDomain({
       noteBar.refresh();
     },
     autosizeInput: composer.autosizeInput,
-    onTurnFailedRestoreDraft: ({ text, images }) => {
-      if (els.input.value.trim() === "" && text) {
-        els.input.value = text;
+    onTurnFailedRestoreDraft: ({ text, images, slashSkill, userInput }) => {
+      if (slashSkill && !slashSkillsUi.hasAttachedSkill()) {
+        slashSkillsUi.attachSkill(slashSkill, { focusInput: false });
+      }
+      const restoreText = slashSkill ? String(userInput ?? "") : text;
+      if (els.input.value.trim() === "" && restoreText) {
+        els.input.value = restoreText;
       }
       if (inputImages.count() === 0 && !inputImages.isPending() && images.length > 0) {
         inputImages.restoreImages(images);
@@ -406,6 +468,9 @@ const chatDomain = createChatTabDomain({
       popovers.hideHistoryPopover({ focus: "none" });
       popovers.hideModelPanel();
       noteBar.closeMenu();
+      slashSkillsUi.closeMenu();
+      slashSkillsUi.clearAttachedSkill();
+      chatDomain.cancelUserMessageEdit();
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
@@ -534,6 +599,9 @@ const chatDomain = createChatTabDomain({
   },
   isLiveActive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
+  expandSlashSkill: (skill, userInput) => expandSlashSkillForCurrentContext(skill, userInput),
+  getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
+  consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   onTurnCommitted: (info) => {
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
@@ -732,7 +800,15 @@ function activateSessionTriggers(): void {
       "playerAiAutoExportNote"
     ]
   });
+  const unwatchCustomSlashSkills = watchStorageKeys((changes) => {
+    if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
+      slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
+    }
+  }, {
+    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY]
+  });
   scope.track(() => {
+    unwatchCustomSlashSkills();
     unwatchNoteSettings();
     unwatchConversations();
     unwatchPresentation();
@@ -749,6 +825,7 @@ function activateSessionTriggers(): void {
   setChatTabOutsideClickHandler((event) => {
     popovers.handleDocumentClick(event);
     noteBar.handleOutsideClick(event);
+    slashSkillsUi.handleOutsideClick(event);
   });
   scope.track(() => setChatTabOutsideClickHandler(null));
 
@@ -764,6 +841,7 @@ function activateSessionTriggers(): void {
   boundWin.addEventListener("pagehide", onWindowUnload);
   const stopHostWatch = onActiveHostChange((ctx) => {
     noteBar.closeMenu();
+    slashSkillsUi.closeMenu();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
     boundWin = ctx.win;
@@ -785,6 +863,12 @@ function deactivateSessionTriggers(): void {
 }
 
 function onWindowEscapeKey(event: KeyboardEvent): void {
+  if (slashSkillsUi.handleEscapeKey(event)) {
+    return;
+  }
+  if (chatDomain.handleUserMessageEditEscape(event)) {
+    return;
+  }
   noteBar.handleEscapeKey(event);
   popovers.handleEscapeKey(event);
 }
@@ -800,6 +884,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     modelPanel.reload(),
     chatDomain.loadConversations(),
     chatDomain.loadContextState(),
+    slashSkillsUi.reloadCustomSkills(),
     isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
   ]);
   if (isStale()) {
@@ -879,6 +964,7 @@ export function stopChatSpeech(): void {
 }
 
 export function deactivateChatTabOverlays(): void {
+  slashSkillsUi.closeMenu();
   noteBar.closeMenu();
   popovers.hideToolsMenu({ restoreFocus: false });
   popovers.hideMoreMenu();
@@ -895,6 +981,8 @@ export function closeChatSession(): void {
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;
   setupFlow.invalidate();
+  slashSkillsUi.clearAttachedSkill();
+  chatDomain.cancelUserMessageEdit();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
   if (!initialized) {
@@ -987,6 +1075,7 @@ function bindEvents(): void {
   }
   eventsBound = true;
   composer.bind();
+  slashSkillsUi.bind();
   scrollFollow.bind();
   const chatDisplaySliders = bindChatDisplaySliders({
     chatLineHeight: {

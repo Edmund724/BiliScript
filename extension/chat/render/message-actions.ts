@@ -19,12 +19,14 @@ import {
 } from "../../ui/note-export-visual.js";
 import {
   READING_COPY_ICON,
+  READING_EDIT_ICON,
   READING_PLAY_ICON,
   READING_RESET_ICON,
   READING_SPEAKER_ICON
 } from "../../ui/reading-icons.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
+import type { SlashSkillMeta } from "../conversation-types.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThoughtChainController } from "./thought-chain.js";
@@ -74,6 +76,7 @@ export interface MessageActionsDeps {
   messages: HTMLElement;
   imageViewer: ChatImageViewer;
   getTimestampNavDeps: () => TimestampNavDeps;
+  onEditUserMessage?: (historyIndex: number, node: HTMLDivElement) => void;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
@@ -96,13 +99,21 @@ export interface RetryActionBarOptions {
   onRetryWithSubtitle?: () => void;
 }
 
+export interface AppendUserMessageNodeExtra {
+  slashSkill?: SlashSkillMeta;
+  userInput?: string;
+  historyIndex?: number;
+}
+
 export interface MessageActionsController {
   appendUserMessageNode: (
     text: string,
     source: MessageSource,
     messageId?: string,
-    images?: ImagePart[]
+    images?: ImagePart[],
+    extra?: AppendUserMessageNodeExtra
   ) => HTMLDivElement;
+  markUserMessageCommitted: (node: HTMLDivElement, historyIndex: number) => void;
   appendAssistantMessageNode: (
     source: MessageSource,
     runId?: string,
@@ -336,16 +347,52 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     return actions;
   }
 
+  function createEditUserMessageButton(node: HTMLDivElement, historyIndex: number, doc: Document): HTMLButtonElement {
+    const button = createActionButton("chat-msg-edit-btn", "编辑消息", READING_EDIT_ICON, doc);
+    button.dataset.historyIndex = String(historyIndex);
+    button.addEventListener("click", () => {
+      const idx = Number(node.dataset.historyIndex);
+      if (Number.isInteger(idx) && idx >= 0) {
+        deps.onEditUserMessage?.(idx, node);
+      }
+    });
+    return button;
+  }
+
+  function markUserMessageCommitted(node: HTMLDivElement, historyIndex: number): void {
+    node.dataset.historyIndex = String(historyIndex);
+    if (!deps.onEditUserMessage) {
+      return;
+    }
+    const actions = node.querySelector<HTMLElement>(".chat-msg-actions");
+    if (!actions) {
+      return;
+    }
+    const existing = actions.querySelector<HTMLButtonElement>(".chat-msg-edit-btn");
+    if (existing) {
+      existing.dataset.historyIndex = String(historyIndex);
+      return;
+    }
+    actions.insertBefore(
+      createEditUserMessageButton(node, historyIndex, resolveNodeDocument(node)),
+      actions.firstChild
+    );
+  }
+
   function appendUserMessageNode(
     text: string,
     source: MessageSource,
     messageId?: string,
-    images: ImagePart[] = []
+    images: ImagePart[] = [],
+    extra: AppendUserMessageNodeExtra = {}
   ): HTMLDivElement {
     const doc = resolveNodeDocument(deps.messages);
     const node = doc.createElement("div");
     node.className = "chat-msg chat-msg-user";
     node.setAttribute("data-message-id", allocateMessageId(messageId));
+    if (extra.historyIndex !== undefined) {
+      node.dataset.historyIndex = String(extra.historyIndex);
+    }
     if (images.length) {
       const imageStrip = doc.createElement("div");
       imageStrip.className = "chat-image-strip chat-msg-user-images";
@@ -359,10 +406,42 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     const body = doc.createElement("div");
     body.className = "chat-msg-user-body";
-    body.textContent = text;
+    if (extra.slashSkill) {
+      body.classList.add("has-slash-skill");
+      const badge = doc.createElement("span");
+      badge.className = "chat-msg-user-skill";
+      badge.dataset.slashSkillId = extra.slashSkill.id;
+      badge.dataset.slashCommand = extra.slashSkill.command;
+
+      const cmd = doc.createElement("span");
+      cmd.className = "chat-msg-user-skill-cmd";
+      cmd.textContent = `/${extra.slashSkill.command}`;
+      badge.appendChild(cmd);
+
+      if (extra.slashSkill.name && extra.slashSkill.name !== `/${extra.slashSkill.command}`) {
+        const name = doc.createElement("span");
+        name.className = "chat-msg-user-skill-name";
+        name.textContent = extra.slashSkill.name;
+        badge.appendChild(name);
+      }
+
+      body.appendChild(badge);
+      const supplement = String(extra.userInput ?? "").trim();
+      if (supplement) {
+        const textNode = doc.createElement("span");
+        textNode.className = "chat-msg-user-text";
+        textNode.textContent = supplement;
+        body.appendChild(textNode);
+      }
+    } else {
+      body.textContent = text;
+    }
     node.appendChild(body);
     const actions = doc.createElement("div");
     actions.className = "chat-msg-actions";
+    if (deps.onEditUserMessage && extra.historyIndex !== undefined) {
+      actions.appendChild(createEditUserMessageButton(node, extra.historyIndex, doc));
+    }
     actions.appendChild(createCopyButton("复制消息", () => text, doc));
     node.appendChild(actions);
     deps.messages.appendChild(node);
@@ -450,6 +529,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
 
   return {
     appendUserMessageNode,
+    markUserMessageCommitted,
     appendAssistantMessageNode,
     createActionBar,
     createRetryActionBar,

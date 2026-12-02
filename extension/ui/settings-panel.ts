@@ -66,6 +66,11 @@ import {
   bindShortcutsSettings,
   type ShortcutsSettingsController
 } from "./settings/shortcuts-settings.js";
+import {
+  bindSlashSkillsSettings,
+  type SlashSkillsSettingsController
+} from "./settings/slash-skills-settings.js";
+import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
 import { createSettingsNavigator } from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
@@ -105,6 +110,7 @@ interface MountedSettingsHost {
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
   dataRetention: DataRetentionSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
+  slashSkills: SlashSkillsSettingsController | null;
   providerHost: ProviderSettingsHost | null;
   lastProviderSnapshot: ProviderSummarySnapshot | null;
   lastAgentBridgeState: AgentBridgeSettingsState | null;
@@ -253,6 +259,7 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   hydrateScalarSettings(ctx.elements, settings);
   ctx.dataRetention?.sync(settings);
   ctx.shortcuts?.sync(settings);
+  void ctx.slashSkills?.load();
   if (ctx.capabilities.agentAvailable) {
     ctx.agentBridge?.sync(settings);
   }
@@ -281,6 +288,7 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       applyScalarStorageChanges(ctx.elements, changes);
       ctx.dataRetention?.applyStorageChanges(changes);
       ctx.shortcuts?.applyStorageChanges(changes);
+      ctx.slashSkills?.applyStorageChanges(changes);
       if (changes.agentBridgeUrl && ctx.capabilities.agentAvailable) {
         ctx.agentBridge?.updateUrl(changes.agentBridgeUrl.newValue);
       }
@@ -312,7 +320,7 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         "shortcuts",
         ...AI_MODEL_EXTERNAL_SYNC_KEYS
       ],
-      local: [AI_PROVIDER_MODELS_LOCAL_KEY]
+      local: [AI_PROVIDER_MODELS_LOCAL_KEY, CUSTOM_SLASH_SKILLS_STORAGE_KEY]
     }
   );
 }
@@ -334,6 +342,8 @@ function teardownMountedHost(): void {
   prev.dataRetention = null;
   prev.shortcuts?.dispose();
   prev.shortcuts = null;
+  prev.slashSkills?.dispose();
+  prev.slashSkills = null;
   prev.providerHost?.dispose();
   prev.providerHost = null;
   prev.lastProviderSnapshot = null;
@@ -353,6 +363,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     liveRoomPermission: null,
     dataRetention: null,
     shortcuts: null,
+    slashSkills: null,
     providerHost: null,
     lastProviderSnapshot: null,
     lastAgentBridgeState: null,
@@ -367,6 +378,9 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   ctx.shortcuts = bindShortcutsSettings(host, elements, {
     savePatch: saveSettingField,
     syncSummaries: () => syncSummaries(ctx)
+  });
+  ctx.slashSkills = bindSlashSkillsSettings(elements, {
+    onStatus: (message, isError) => setStatus(elements, message, isError)
   });
 
   navigator.bindSettingsNavigation(host, elements);
@@ -527,6 +541,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       liveRoomPermission: null,
       dataRetention: null,
       shortcuts: null,
+      slashSkills: null,
       providerHost: null,
       lastProviderSnapshot: null,
       lastAgentBridgeState: null,

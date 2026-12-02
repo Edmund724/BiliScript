@@ -18,12 +18,25 @@ import type { ChatTranscriptMode } from "./protocol.js";
 
 export type { ConversationSummaryAnchor } from "../subtitle/idb-store.js";
 
+export type SlashSkillSource = "builtin" | "custom";
+
+export interface SlashSkillMeta {
+  id: string;
+  command: string;
+  name: string;
+  source: SlashSkillSource;
+}
+
 export interface ChatSessionMessageMeta {
   id?: string;
   contextKey?: string;
 }
 
-export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> & ChatSessionMessageMeta;
+export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
+  ChatSessionMessageMeta & {
+    slashSkill?: SlashSkillMeta;
+    userInput?: string;
+  };
 export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> & ChatSessionMessageMeta;
 export type ChatSessionToolMessage = ToolChatMessage & ChatSessionMessageMeta;
 
@@ -88,6 +101,31 @@ export type ConversationSummaryInput = ConversationSummaryItem | FullSavedConver
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const SLASH_META_COMMAND_RE = /^[\p{L}\p{N}_-]{1,32}$/u;
+
+export function normalizeSlashSkillMeta(raw: unknown): SlashSkillMeta | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const command = String(raw.command ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .toLowerCase();
+  if (!command || !SLASH_META_COMMAND_RE.test(command)) {
+    return undefined;
+  }
+  const source: SlashSkillSource = raw.source === "custom" ? "custom" : "builtin";
+  const id =
+    typeof raw.id === "string" && raw.id.trim()
+      ? raw.id.trim()
+      : `${source}:${command}`;
+  const name =
+    typeof raw.name === "string" && raw.name.trim()
+      ? raw.name.trim().slice(0, 32)
+      : `/${command}`;
+  return { id, command, name, source };
 }
 
 export function isChatToolCall(value: unknown): value is ChatToolCall {

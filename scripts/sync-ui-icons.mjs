@@ -43,7 +43,8 @@ const ICON_SOURCE_MAP = {
   notebookPen: "notebook-pen",
   fileDown: "file-down",
   bookMarked: "book-marked",
-  search: "search"
+  search: "search",
+  pencil: "pencil"
 };
 
 function extractInnerSvg(filePath) {
