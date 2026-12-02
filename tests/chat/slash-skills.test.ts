@@ -51,14 +51,15 @@ function createMemoryStorage(): {
 }
 
 describe("视频专用 /slash 技能核心、模板复用与本地存储", () => {
-  it("内置技能严格限定为 6 个视频高频技能，不含脱片闲聊指令", () => {
+  it("内置技能严格限定为 7 个视频高频技能，不含脱片闲聊指令", () => {
     expect(BUILTIN_SLASH_SKILLS.map((s) => s.command)).toEqual([
       "note",
       "fact-check",
       "code",
       "critique",
       "quiz",
-      "clips"
+      "clips",
+      "generative_ui"
     ]);
     expect(BUILTIN_SLASH_SKILLS.some((s) => s.command === "free")).toBe(false);
   });
@@ -119,6 +120,22 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(expanded.historyContent).toBe("/fact-check 重点查证 05:20 的性能基准数据");
     expect(expanded.outgoingPrompt).toContain("事实核查");
     expect(expanded.outgoingPrompt).toContain("重点查证 05:20 的性能基准数据");
+  });
+
+  it("/generative_ui 展开为交互图解模板并支持补充限定词", () => {
+    const skill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "generative_ui")!;
+    const expanded = expandSlashSkillTurn(skill, "把梯度下降学习率做成滑块模拟", {
+      site: "youtube"
+    });
+    expect(expanded.forceWebSearch).toBe(false);
+    expect(expanded.turnKind).toBe("user");
+    expect(expanded.historyContent).toBe("/generative_ui 把梯度下降学习率做成滑块模拟");
+    expect(expanded.outgoingPrompt).toContain("YouTube 视频");
+    expect(expanded.outgoingPrompt).toContain("`widget`");
+    expect(expanded.outgoingPrompt).toContain("`svg`");
+    expect(expanded.outgoingPrompt).toContain("themechange");
+    expect(expanded.outgoingPrompt).toContain("biliscriptSeek(seconds)");
+    expect(expanded.outgoingPrompt).toContain("把梯度下降学习率做成滑块模拟");
   });
 
   it("前导 / 检测、过滤排序与 token 剥离符合预期", () => {

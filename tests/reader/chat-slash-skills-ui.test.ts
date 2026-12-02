@@ -85,7 +85,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     expect(menu.hidden).toBe(false);
     expect(input.getAttribute("aria-expanded")).toBe("true");
     const items = menu.querySelectorAll<HTMLButtonElement>('[role="option"]');
-    expect(items.length).toBe(7);
+    expect(items.length).toBe(8);
     expect(items[0]?.dataset.slashCommand).toBe("note");
     expect(items[0]?.getAttribute("aria-selected")).toBe("true");
 

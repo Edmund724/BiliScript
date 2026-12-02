@@ -23,7 +23,8 @@ export type BuiltinSlashSkillCommand =
   | "code"
   | "critique"
   | "quiz"
-  | "clips";
+  | "clips"
+  | "generative_ui";
 
 export interface CustomSlashSkill {
   id: string;
@@ -122,6 +123,13 @@ export const BUILTIN_SLASH_SKILLS: readonly SlashSkillDefinition[] = Object.free
     command: "clips",
     name: "精华看点",
     description: "提炼高能片段与时间段",
+    source: "builtin"
+  },
+  {
+    id: "builtin:generative_ui",
+    command: "generative_ui",
+    name: "交互图解",
+    description: "生成可交互微件或矢量图直观讲解视频原理",
     source: "builtin"
   }
 ]);
@@ -451,6 +459,13 @@ export function buildBuiltinSlashSkillTemplate(
         '{"title":"精华看点","highlight":"如果只有 1 分钟，优先看第 2 段……","clips":[{"title":"看点标题","from":65,"to":140,"summary":"1–2 句看点价值说明"}]}',
         "```",
         "3. 确保时间区间紧扣视频真实时间轴且 JSON 严格合法。"
+      ].join("\n");
+    case "generative_ui":
+      return [
+        `请围绕当前${platformVideo}的核心原理、数据结构、公式关系或流程演进，生成一个紧凑直观的交互式可视化图解：`,
+        "1. **优先输出可交互微件（`widget` 代码块）**：提供直观的交互控制（如参数滑块、模式切换、单步推演或 Canvas/SVG 动态演示），帮助观众通过操作理解机制；仅当内容本质上是纯静态解剖/架构/几何关系时改用 `svg` 代码块。",
+        "2. **紧凑内联布局与主题自适应**：面向 360–420px 窄栏设计，控制单行紧凑操作栏且避免外层冗余卡片框与内部纵向滚动条（目标总高 ≤ 420px，严禁 `100vh` / `height: 100%`）；零外部 CDN，全部使用面板语义 CSS 变量并监听 `themechange` 无损重绘。",
+        "3. **联动原片时间轴与精炼说明**：在微件关键阶段或案例节点中按需绑定 `biliscriptSeek(seconds)` 方便观众点击跳回原片对照；微件外仅补充 2–3 句操作指引与核心结论，不在微件内重复大段正文。"
       ].join("\n");
     default: {
       const _exhaustive: never = command;
