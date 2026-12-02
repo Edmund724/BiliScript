@@ -1,4 +1,10 @@
-import { normalizeSiteId, type SiteId } from "../shared/site.js";
+export {
+  DEFAULT_AI_SYSTEM_PROMPT,
+  DEFAULT_INITIAL_QUICK_PROMPTS,
+  DEFAULT_PLAYER_AI_QUICK_PROMPT,
+  MAX_INITIAL_QUICK_PROMPTS,
+  getDefaultAiSystemPrompt
+} from "./current-default-prompts.js";
 
 const PROMPT_PLAYER_SUMMARY_PREFIX = "整理这期视频的内容，输出结构化总结：";
 
@@ -33,21 +39,6 @@ export const LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V4 = [
   "2. 核心脉络：按视频推进顺序分节梳理，关键节点标注时间戳；保留重要事实、关键数据与论证过程，避免车轱辘话和跨章节同义重复",
   "3. 核心启发或行动建议（仅在视频明确提供时给出，无则省略）"
 ].join("\n");
-
-export const DEFAULT_PLAYER_AI_QUICK_PROMPT = [
-  PROMPT_PLAYER_SUMMARY_PREFIX,
-  "1. 核心结论：用 1-2 句话直接点明核心要点或主旨",
-  "2. 核心脉络：按视频推进顺序分节梳理，关键节点标注时间戳；保留重要事实、关键数据与论证过程，避免车轱辘话和跨章节同义重复",
-  "3. 核心启发或行动建议（仅在视频明确提供时给出，无则省略）"
-].join("\n");
-
-export const MAX_INITIAL_QUICK_PROMPTS = 3;
-
-export const DEFAULT_INITIAL_QUICK_PROMPTS = [
-  "用 3 句话总结这个视频",
-  "提炼这个视频的 5 个重点",
-  "按时间顺序整理这期视频的内容"
-];
 
 export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT = [
   `${PROMPT_ROLE_ANALYSIS_ASSISTANT}${PROMPT_EXTRACT_HIGH_VALUE_INFO}`,
@@ -91,7 +82,6 @@ export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4 = [
 ].join("\n");
 
 const V5_ASR_RULE = "- 字幕是语音识别产物，同音错别字多：引用和整理时按上下文修正明显错字，人名、品牌名、专业术语尤须注意；无法确定时保留原文。";
-const V8_ASR_RULE = "- 字幕是语音识别产物，同音错别字多：引用和整理时按上下文静默修正明显错字（人名、品牌名、专业术语尤须注意），无需列举校正清单；无法确定时保留原文。";
 const V5_AD_RULE = "- 广告植入、口播带货、片头片尾客套、重复表达一律过滤，不占用篇幅。";
 const V5_OUTPUT_COMMON = [
   "# 输出要求",
@@ -170,31 +160,3 @@ export const LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7 = [
   ...V6_LENGTH_SECTION,
   ...V5_BOUNDARY_SECTION
 ].join("\n");
-
-function buildDefaultAiSystemPrompt(site: SiteId | unknown = "bilibili"): string {
-  const normalized = normalizeSiteId(site);
-  const platformVideo = normalized === "youtube" ? "YouTube 视频" : "B 站视频";
-  const creatorLabel = normalized === "youtube" ? "频道作者" : "UP 主";
-  return [
-    "# 角色",
-    `${ROLE_VIDEO_PREFIX}${platformVideo}${ROLE_VIDEO_SUFFIX}${ROLE_OUTPUT_SUFFIX}`,
-    "",
-    "# 输入处理规则",
-    V8_ASR_RULE,
-    V5_AD_RULE,
-    "",
-    ...V5_OUTPUT_COMMON,
-    `${ATTRIBUTION_PREFIX}${creatorLabel}${ATTRIBUTION_SUFFIX}`,
-    "- 区分内容类型：资讯、教程类内容直接给出结论、步骤与适用限制；观点、论证、叙事类内容的价值在过程与细节里，切勿压缩成一句「正确的废话」，保留关键论证过程，必要时附时间戳指出值得细看的部分。",
-    "- 简短标注损失：当总结略过了实机演示、画面细节，或抹平了语气、犹豫、反例、个人风格、个人陈述及论证转折与微妙限定等值得回看的内容时，在文末用 1–2 句简短附注点明略过了什么及对应时间戳即可；无明显损失则省略，不要单开冗长的免责段落或泛泛解释 AI 总结的局限。",
-    V6_NO_REPEAT,
-    ...V6_LENGTH_SECTION,
-    ...V5_BOUNDARY_SECTION
-  ].join("\n");
-}
-
-export const DEFAULT_AI_SYSTEM_PROMPT = buildDefaultAiSystemPrompt("bilibili");
-
-export function getDefaultAiSystemPrompt(site?: SiteId | unknown): string {
-  return buildDefaultAiSystemPrompt(site);
-}

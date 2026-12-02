@@ -262,88 +262,72 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
     });
   }
 
-  async function filterMissingOrigins(origins: string[]): Promise<string[]> {
+  async function filterMissingItems<T extends string>(
+    field: "origins" | "permissions",
+    items: T[]
+  ): Promise<T[]> {
     const permissions = host.permissions;
     if (!hasPermissionContains(permissions)) {
-      return origins;
+      return items;
     }
     const checks = await Promise.all(
-      origins.map(async (origin) => {
+      items.map(async (item): Promise<boolean> => {
         try {
-          return (await permissions.contains({ origins: [origin] })) ? null : origin;
+          return !(await permissions.contains({ [field]: [item] }));
         } catch {
-          return origin;
+          return true;
         }
       })
     );
-    return checks.filter((origin): origin is string => origin !== null);
+    return items.filter((_, index) => checks[index]);
   }
 
-  async function filterMissingOptionalPermissions(
-    requested: OptionalApiPermission[]
-  ): Promise<OptionalApiPermission[]> {
+  function requestWithGestureFallback<T extends string>(
+    field: "origins" | "permissions",
+    items: T[],
+    deniedMessage: (missing: T[]) => string,
+    timeoutPrefix: string,
+    formatError: (error: unknown) => string,
+    sendResponse: (response: { ok: true } | { ok: false; error?: string }) => void
+  ): MessageReplyDecision {
     const permissions = host.permissions;
-    if (!hasPermissionContains(permissions)) {
-      return requested;
+    if (!hasPermissionRequest(permissions)) {
+      sendResponse({ ok: false, error: "当前环境不支持申请权限" });
+      return "answered";
     }
-    const checks = await Promise.all(
-      requested.map(async (permission) => {
+    withOkResponse(
+      (async () => {
         try {
-          return (await permissions.contains({ permissions: [permission] })) ? null : permission;
-        } catch {
-          return permission;
+          const granted = await permissions.request({ [field]: items });
+          return granted ? { ok: true } : { ok: false, error: deniedMessage(items) };
+        } catch (error) {
+          if (!isUserGesturePermissionError(error)) {
+            throw error;
+          }
+          const missing = await filterMissingItems(field, items);
+          if (missing.length === 0) {
+            return { ok: true };
+          }
+          const windowsApi = host.windows;
+          if (typeof windowsApi?.create !== "function") {
+            throw error;
+          }
+          return await requestPermissionViaPopup(
+            {
+              origins: field === "origins" ? missing : [],
+              permissions: field === "permissions" ? (missing as unknown as OptionalApiPermission[]) : [],
+              deniedError: deniedMessage(missing),
+              timeoutError: `${timeoutPrefix}：授权超时（${missing.join("、")}）`,
+              formatError
+            },
+            windowsApi
+          );
         }
-      })
+      })(),
+      sendResponse,
+      formatError
     );
-    return checks.filter((permission): permission is OptionalApiPermission => permission !== null);
-  }
-
-  async function resolvePermissionAfterGestureError(
-    origins: string[],
-    originalError: unknown
-  ): Promise<BackgroundResponseOf<"request-provider-origins">> {
-    const missingOrigins = await filterMissingOrigins(origins);
-    if (missingOrigins.length === 0) {
-      return { ok: true };
-    }
-    const windowsApi = host.windows;
-    if (typeof windowsApi?.create !== "function") {
-      throw originalError;
-    }
-    return await requestPermissionViaPopup(
-      {
-        origins: missingOrigins,
-        permissions: [],
-        deniedError: permissionDeniedErrorMessage(missingOrigins),
-        timeoutError: `申请域名权限失败：授权超时（${missingOrigins.join("、")}）`,
-        formatError: formatPermissionRequestError
-      },
-      windowsApi
-    );
-  }
-
-  async function resolveOptionalPermissionAfterGestureError(
-    requested: OptionalApiPermission[],
-    originalError: unknown
-  ): Promise<BackgroundResponseOf<"request-optional-permission">> {
-    const missingPermissions = await filterMissingOptionalPermissions(requested);
-    if (missingPermissions.length === 0) {
-      return { ok: true };
-    }
-    const windowsApi = host.windows;
-    if (typeof windowsApi?.create !== "function") {
-      throw originalError;
-    }
-    return await requestPermissionViaPopup(
-      {
-        origins: [],
-        permissions: missingPermissions,
-        deniedError: optionalPermissionDeniedErrorMessage(missingPermissions),
-        timeoutError: `申请可选权限失败：授权超时（${missingPermissions.join("、")}）`,
-        formatError: formatOptionalPermissionRequestError
-      },
-      windowsApi
-    );
+    return "hold";
   }
 
   function handleRequestProviderOrigins(
@@ -356,33 +340,14 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
       sendResponse({ ok: true });
       return "answered";
     }
-    const permissions = host.permissions;
-    if (!hasPermissionRequest(permissions)) {
-      sendResponse({ ok: false, error: "当前环境不支持申请权限" });
-      return "answered";
-    }
-    withOkResponse(
-      (async () => {
-        try {
-          const requestTask = permissions.request({ origins });
-          const granted = await requestTask;
-          return granted
-            ? { ok: true }
-            : {
-                ok: false,
-                error: permissionDeniedErrorMessage(origins)
-              };
-        } catch (error) {
-          if (!isUserGesturePermissionError(error)) {
-            throw error;
-          }
-          return await resolvePermissionAfterGestureError(origins, error);
-        }
-      })(),
-      sendResponse,
-      formatPermissionRequestError
+    return requestWithGestureFallback(
+      "origins",
+      origins,
+      permissionDeniedErrorMessage,
+      "申请域名权限失败",
+      formatPermissionRequestError,
+      sendResponse
     );
-    return "hold";
   }
 
   function handlePermissionGrantResult(
@@ -479,33 +444,14 @@ export function createHostPermissionHandlers(host: HostPermissionHostAdapter): H
       sendResponse({ ok: false, error: "不支持的可选权限" });
       return "answered";
     }
-    const permissions = host.permissions;
-    if (!hasPermissionRequest(permissions)) {
-      sendResponse({ ok: false, error: "当前环境不支持申请权限" });
-      return "answered";
-    }
-    withOkResponse(
-      (async () => {
-        try {
-          const requestTask = permissions.request({ permissions: [permission] });
-          const granted = await requestTask;
-          return granted
-            ? { ok: true }
-            : {
-                ok: false,
-                error: optionalPermissionDeniedErrorMessage([permission])
-              };
-        } catch (error) {
-          if (!isUserGesturePermissionError(error)) {
-            throw error;
-          }
-          return await resolveOptionalPermissionAfterGestureError([permission], error);
-        }
-      })(),
-      sendResponse,
-      formatOptionalPermissionRequestError
+    return requestWithGestureFallback(
+      "permissions",
+      [permission],
+      optionalPermissionDeniedErrorMessage,
+      "申请可选权限失败",
+      formatOptionalPermissionRequestError,
+      sendResponse
     );
-    return "hold";
   }
 
   function disconnectRejectedPort(port: PermissionGrantKeepalivePort): void {
