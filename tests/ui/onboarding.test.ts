@@ -693,4 +693,58 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     ctrl.dispose();
   });
+
+  it("DeepSeek / ModelScope / 硅基流动按所选平台显示申请教程入口并联动弹窗 Tab", async () => {
+    installOnboardingRuntimeMock();
+    const ctrl = await mountOnboardingPage(document);
+
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    const aiGuideBtn = document.getElementById("aiKeyGuideBtn") as HTMLButtonElement;
+    const asrGuideBtn = document.getElementById("asrKeyGuideBtn") as HTMLButtonElement;
+    const dialog = document.getElementById("keyGuideDialog") as HTMLDialogElement;
+    const closeBtn = document.getElementById("keyGuideCloseBtn") as HTMLButtonElement;
+
+    expect(aiGuideBtn.hidden).toBe(false);
+    expect(asrGuideBtn.hidden).toBe(true);
+
+    aiPreset.value = "openrouter";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(aiGuideBtn.hidden).toBe(true);
+
+    aiPreset.value = "modelscope";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(aiGuideBtn.hidden).toBe(false);
+
+    aiGuideBtn.click();
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(
+      dialog.querySelector('.key-guide-tab[data-guide-provider="modelscope"]')?.getAttribute("aria-selected")
+    ).toBe("true");
+    expect(dialog.querySelectorAll(".key-guide-img")).toHaveLength(2);
+    expect(dialog.querySelectorAll(".key-guide-overlay")).toHaveLength(2);
+
+    const deepseekTab = dialog.querySelector<HTMLButtonElement>('.key-guide-tab[data-guide-provider="deepseek"]')!;
+    deepseekTab.click();
+    expect(deepseekTab.getAttribute("aria-selected")).toBe("true");
+    expect(dialog.querySelector<HTMLAnchorElement>(".key-guide-open-link")?.href).toBe(
+      "https://platform.deepseek.com/api_keys"
+    );
+
+    closeBtn.click();
+    expect(dialog.hasAttribute("open")).toBe(false);
+
+    asrPreset.value = "siliconflow-sensevoice";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrGuideBtn.hidden).toBe(false);
+
+    asrGuideBtn.click();
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(
+      dialog.querySelector('.key-guide-tab[data-guide-provider="siliconflow"]')?.getAttribute("aria-selected")
+    ).toBe("true");
+
+    closeBtn.click();
+    ctrl.dispose();
+  });
 });

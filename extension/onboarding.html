@@ -213,13 +213,20 @@
             <div class="field-group">
               <div class="label-row">
                 <label for="aiApiKeyInput">API Key</label>
-                <a
-                  id="aiCredentialLink"
-                  class="helper-link"
-                  href="https://platform.deepseek.com/api_keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >获取 DeepSeek Key ↗</a>
+                <div class="label-row-actions">
+                  <button
+                    id="aiKeyGuideBtn"
+                    type="button"
+                    class="helper-link helper-link-btn"
+                  >申请教程</button>
+                  <a
+                    id="aiCredentialLink"
+                    class="helper-link"
+                    href="https://platform.deepseek.com/api_keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >获取 DeepSeek Key ↗</a>
+                </div>
               </div>
               <div class="input-with-toggle">
                 <input
@@ -352,14 +359,22 @@
               <div class="field-group">
                 <div class="label-row">
                   <label id="asrApiKeyLabel" for="asrApiKeyInput">API Key</label>
-                  <a
-                    id="asrCredentialLink"
-                    class="helper-link"
-                    href="https://cloud.siliconflow.cn/me/account/ak"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    hidden
-                  >获取硅基流动 Key ↗</a>
+                  <div class="label-row-actions">
+                    <button
+                      id="asrKeyGuideBtn"
+                      type="button"
+                      class="helper-link helper-link-btn"
+                      hidden
+                    >申请教程</button>
+                    <a
+                      id="asrCredentialLink"
+                      class="helper-link"
+                      href="https://cloud.siliconflow.cn/me/account/ak"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      hidden
+                    >获取硅基流动 Key ↗</a>
+                  </div>
                 </div>
                 <div class="input-with-toggle">
                   <input
@@ -518,6 +533,28 @@
         <a href="https://edmund724.github.io/BiliScript/privacy.html" target="_blank" rel="noopener noreferrer">隐私政策</a>
       </nav>
     </footer>
+
+    <dialog id="keyGuideDialog" class="key-guide-dialog" aria-labelledby="keyGuideTitle">
+      <div class="key-guide-surface">
+        <header class="key-guide-header">
+          <h2 id="keyGuideTitle" class="key-guide-title">API Key 申请教程</h2>
+          <button
+            id="keyGuideCloseBtn"
+            type="button"
+            class="onboarding-icon-btn key-guide-close"
+            aria-label="关闭教程"
+            title="关闭"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18"></path>
+              <path d="m6 6 12 12"></path>
+            </svg>
+          </button>
+        </header>
+        <div id="keyGuideTabs" class="key-guide-tabs" role="tablist" aria-label="选择平台"></div>
+        <div id="keyGuideBody" class="key-guide-body"></div>
+      </div>
+    </dialog>
 
     <div id="onboardingAnnouncer" class="visually-hidden" aria-live="polite"></div>
     <script src="./entry/chunks/g-shared.iife.js"></script>

@@ -43,6 +43,7 @@ import {
   setCustomSelectValue
 } from "../ui/custom-select.js";
 import { createModelCombobox, type ModelComboboxClasses } from "../ui/model-picker.js";
+import { createKeyGuideController, resolveKeyGuideId } from "../ui/onboarding-key-guide.js";
 import {
   DEEPSEEK_ASR_ACTIVE_TEXT,
   DEEPSEEK_ASR_PAID_HINT,
@@ -389,6 +390,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const aiApiKeyWarning = byId("aiApiKeyWarning");
   const aiApiKeyError = byId("aiApiKeyError");
   const aiApiKeyToggle = byId("aiApiKeyToggle", "button");
+  const aiKeyGuideBtn = byId("aiKeyGuideBtn", "button");
   const aiCredentialLink = byId("aiCredentialLink", "a");
   const aiDeepSeekAsrShortcut = byId("aiDeepSeekAsrShortcut");
   const aiDeepSeekAsrHint = byId("aiDeepSeekAsrHint");
@@ -421,7 +423,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrApiKeyWarning = byId("asrApiKeyWarning");
   const asrApiKeyError = byId("asrApiKeyError");
   const asrApiKeyToggle = byId("asrApiKeyToggle", "button");
+  const asrKeyGuideBtn = byId("asrKeyGuideBtn", "button");
   const asrCredentialLink = byId("asrCredentialLink", "a");
+  const keyGuideDialog = byId("keyGuideDialog", "dialog");
+  const keyGuideController = keyGuideDialog
+    ? createKeyGuideController(keyGuideDialog, signal)
+    : null;
   const asrAutoFallbackToggle = byId("asrAutoFallbackToggle", "input");
   const asrSaveBtn = byId("asrSaveBtn", "button");
   const asrSaveDirectBtn = byId("asrSaveDirectBtn", "button");
@@ -1052,6 +1059,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         aiCredentialLink.hidden = true;
       }
     }
+    if (aiKeyGuideBtn) {
+      aiKeyGuideBtn.hidden = !keyGuideController || resolveKeyGuideId(preset.id) === null;
+    }
     if (aiApiKeyInput) {
       if (editingAiHasSavedKey && aiPresetSelect?.value === preset.id) {
         aiApiKeyInput.placeholder = "已保存（留空沿用）";
@@ -1115,6 +1125,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       } else {
         asrCredentialLink.hidden = true;
       }
+    }
+    if (asrKeyGuideBtn) {
+      asrKeyGuideBtn.hidden =
+        usesLinkedAiKey || !keyGuideController || resolveKeyGuideId(preset.id) === null;
     }
     if (asrApiKeyInput) {
       if (editingAsrHasSavedKey) {
@@ -1249,6 +1263,24 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
   if (aiApiKeyInput) bindPasswordToggle(aiApiKeyInput, aiApiKeyToggle, signal);
   if (asrApiKeyInput) bindPasswordToggle(asrApiKeyInput, asrApiKeyToggle, signal);
+
+  aiKeyGuideBtn?.addEventListener(
+    "click",
+    () => {
+      const guideId = resolveKeyGuideId(aiPresetSelect?.value);
+      if (guideId) keyGuideController?.open(guideId, aiKeyGuideBtn);
+    },
+    { signal }
+  );
+
+  asrKeyGuideBtn?.addEventListener(
+    "click",
+    () => {
+      const guideId = resolveKeyGuideId(asrPresetSelect?.value);
+      if (guideId) keyGuideController?.open(guideId, asrKeyGuideBtn);
+    },
+    { signal }
+  );
 
   function runGestureFormAction(options: {
     kind: "ai" | "asr";
