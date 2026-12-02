@@ -3,24 +3,22 @@ import {
   filterSlashSkills,
   listAllSlashSkills,
   loadCustomSlashSkills,
+  matchLeadingSlashSkill,
   normalizeCustomSlashSkills,
   resolveSlashSkillDefinition,
   stripLeadingSlashToken,
   type CustomSlashSkill,
+  type MatchedLeadingSlashSkill,
   type SlashSkillDefinition,
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import type { StorageArea } from "../shared/storage-area.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
-
-const DEFAULT_INPUT_PLACEHOLDER = "回车发送，Shift+Enter 换行";
-const SKILL_ATTACHED_PLACEHOLDER = "补充限定说明（可留空直接回车发送）";
 
 export interface CreateChatSlashSkillsUiDeps {
   input: HTMLTextAreaElement;
   menu: HTMLElement | null;
-  skillBar: HTMLElement | null;
+  backdrop?: HTMLElement | null;
   storage?: StorageArea;
   isVideoContextAvailable?: () => boolean;
   onAttachedChange?: () => void;
@@ -36,6 +34,8 @@ export interface ChatSlashSkillsUi {
   getAllSkills: () => SlashSkillDefinition[];
   getAttachedSkill: () => SlashSkillDefinition | null;
   hasAttachedSkill: () => boolean;
+  extractSupplement: (rawText?: string) => string;
+  syncFromInput: () => void;
   attachSkill: (skill: SlashSkillDefinition | SlashSkillMeta, opts?: { focusInput?: boolean }) => void;
   consumeAttachedSkill: (expectedSkillId: string) => boolean;
   clearAttachedSkill: (opts?: { focusInput?: boolean }) => void;
@@ -47,8 +47,10 @@ export interface ChatSlashSkillsUi {
 }
 
 export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): ChatSlashSkillsUi {
-  const { input, menu, skillBar } = deps;
-  const originalPlaceholder = input.getAttribute("placeholder") || DEFAULT_INPUT_PLACEHOLDER;
+  const { input, menu } = deps;
+  const backdrop =
+    deps.backdrop ?? input.parentElement?.querySelector<HTMLElement>(".chat-input-backdrop") ?? null;
+  const editorContainer = input.closest<HTMLElement>(".chat-input-editor");
 
   let customSkills: CustomSlashSkill[] = [];
   let attachedSkill: SlashSkillDefinition | null = null;
@@ -85,6 +87,57 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     }
   }
 
+  function syncBackdropScroll(): void {
+    if (!backdrop) {
+      return;
+    }
+    backdrop.scrollTop = input.scrollTop;
+    backdrop.scrollLeft = input.scrollLeft;
+  }
+
+  function renderBackdrop(matched: MatchedLeadingSlashSkill | null): void {
+    const shouldHighlight = Boolean(matched && !menuOpen);
+    if (!backdrop) {
+      editorContainer?.classList.toggle("has-slash-highlight", false);
+      return;
+    }
+    if (!shouldHighlight || !matched) {
+      backdrop.innerHTML = "";
+      editorContainer?.classList.remove("has-slash-highlight");
+      return;
+    }
+    const doc = resolveNodeDocument(backdrop);
+    backdrop.innerHTML = "";
+
+    const tokenText = input.value.slice(0, matched.tokenEnd);
+    const restText = input.value.slice(matched.tokenEnd);
+
+    const mark = doc.createElement("mark");
+    mark.className = "chat-input-slash-token";
+    mark.dataset.slashSkillId = matched.skill.id;
+    mark.dataset.slashCommand = matched.skill.command;
+    mark.textContent = tokenText;
+
+    backdrop.appendChild(mark);
+    if (restText) {
+      backdrop.appendChild(doc.createTextNode(restText.endsWith("\n") ? `${restText}\u200b` : restText));
+    }
+    editorContainer?.classList.add("has-slash-highlight");
+    syncBackdropScroll();
+  }
+
+  function syncAttachedFromInput(options: { notify?: boolean } = {}): MatchedLeadingSlashSkill | null {
+    const prevId = attachedSkill?.id ?? null;
+    const matched = matchLeadingSlashSkill(input.value, getAllSkills());
+    attachedSkill = matched ? matched.skill : null;
+    renderBackdrop(matched);
+    const nextId = attachedSkill?.id ?? null;
+    if (options.notify !== false && prevId !== nextId) {
+      deps.onAttachedChange?.();
+    }
+    return matched;
+  }
+
   function closeMenu(): void {
     if (!menuOpen && (!menu || menu.hidden)) {
       syncInputAria();
@@ -99,46 +152,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       menu.innerHTML = "";
     }
     syncInputAria();
-  }
-
-  function renderSkillBar(): void {
-    if (!skillBar) {
-      return;
-    }
-    skillBar.innerHTML = "";
-    if (!attachedSkill) {
-      skillBar.hidden = true;
-      input.setAttribute("placeholder", originalPlaceholder);
-      return;
-    }
-    const doc = resolveNodeDocument(skillBar);
-    const pill = doc.createElement("span");
-    pill.className = "chat-skill-pill";
-    pill.dataset.slashSkillId = attachedSkill.id;
-    pill.dataset.slashCommand = attachedSkill.command;
-
-    const cmd = doc.createElement("span");
-    cmd.className = "chat-skill-pill-cmd";
-    cmd.textContent = `/${attachedSkill.command}`;
-
-    const name = doc.createElement("span");
-    name.className = "chat-skill-pill-name";
-    name.textContent = attachedSkill.name;
-
-    const removeBtn = doc.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.className = "chat-skill-pill-remove";
-    removeBtn.setAttribute("aria-label", `移除技能 /${attachedSkill.command}`);
-    removeBtn.setAttribute("title", "移除技能");
-    removeBtn.innerHTML = renderUiIcon("close", { size: 12 });
-    removeBtn.addEventListener("click", () => {
-      clearAttachedSkill({ focusInput: true });
-    });
-
-    pill.append(cmd, name, removeBtn);
-    skillBar.appendChild(pill);
-    skillBar.hidden = false;
-    input.setAttribute("placeholder", SKILL_ATTACHED_PLACEHOLDER);
+    renderBackdrop(matchLeadingSlashSkill(input.value, getAllSkills()));
   }
 
   function renderMenu(): void {
@@ -233,51 +247,82 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     skillOrMeta: SlashSkillDefinition | SlashSkillMeta,
     { focusInput = false }: { focusInput?: boolean } = {}
   ): void {
-    attachedSkill = resolveSlashSkillDefinition(skillOrMeta, customSkills);
-    renderSkillBar();
+    const resolved = resolveSlashSkillDefinition(skillOrMeta, customSkills);
+    const existing = matchLeadingSlashSkill(input.value, getAllSkills());
+    const rest = existing ? existing.supplement : input.value.replace(/^[ \t]+/, "");
+    const prefix = `/${resolved.command} `;
+    dismissedValue = null;
+    closeMenu();
+    input.value = rest ? `${prefix}${rest}` : prefix;
+    attachedSkill = resolved;
+    renderBackdrop({
+      skill: resolved,
+      tokenEnd: prefix.length - 1,
+      prefixEnd: prefix.length,
+      supplement: rest
+    });
     deps.onAttachedChange?.();
+    deps.onInputMutated?.();
     if (focusInput) {
       input.focus({ preventScroll: true });
+      input.setSelectionRange(prefix.length, prefix.length);
     }
   }
 
   function consumeAttachedSkill(expectedSkillId: string): boolean {
-    if (!attachedSkill || attachedSkill.id !== expectedSkillId) {
+    const current = getAttachedSkill();
+    if (!current || current.id !== expectedSkillId) {
       return false;
     }
-    clearAttachedSkill();
+    const matched = matchLeadingSlashSkill(input.value, getAllSkills());
+    if (matched && matched.skill.id === expectedSkillId) {
+      input.value = input.value.slice(matched.prefixEnd);
+    }
+    attachedSkill = null;
+    renderBackdrop(null);
+    deps.onAttachedChange?.();
     return true;
   }
 
   function clearAttachedSkill({ focusInput = false }: { focusInput?: boolean } = {}): void {
-    if (!attachedSkill) {
+    const matched = matchLeadingSlashSkill(input.value, getAllSkills());
+    if (!attachedSkill && !matched) {
       return;
     }
+    if (matched) {
+      input.value = input.value.slice(matched.prefixEnd);
+    }
     attachedSkill = null;
-    renderSkillBar();
+    renderBackdrop(null);
     deps.onAttachedChange?.();
+    deps.onInputMutated?.();
     if (focusInput) {
       input.focus({ preventScroll: true });
+      input.setSelectionRange(0, 0);
     }
   }
 
   function selectSkillFromMenu(skill: SlashSkillDefinition): void {
     const remaining = stripLeadingSlashToken(input.value, activeTriggerEnd);
+    const prefix = `/${skill.command} `;
     dismissedValue = null;
     closeMenu();
-    input.value = remaining;
+    input.value = remaining ? `${prefix}${remaining}` : prefix;
+    syncAttachedFromInput();
     deps.onInputMutated?.();
-    attachSkill(skill, { focusInput: true });
-    input.setSelectionRange(input.value.length, input.value.length);
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(prefix.length, prefix.length);
   }
 
   function syncMenuFromInput(): void {
     if (!menu || !isVideoContextAvailable()) {
       closeMenu();
+      syncAttachedFromInput();
       return;
     }
     if (dismissedValue !== null && input.value === dismissedValue) {
       closeMenu();
+      syncAttachedFromInput();
       return;
     }
     if (dismissedValue !== null && input.value !== dismissedValue) {
@@ -287,6 +332,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     const match = detectLeadingSlashQuery(input.value, selectionStart);
     if (!match) {
       closeMenu();
+      syncAttachedFromInput();
       return;
     }
     const wasOpen = menuOpen;
@@ -298,6 +344,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       deps.onMenuOpen?.();
     }
     renderMenu();
+    syncAttachedFromInput();
   }
 
   function handleInputKeyDown(event: KeyboardEvent): boolean {
@@ -362,15 +409,20 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     }
 
     if (
+      !menuOpen &&
       event.key === "Backspace" &&
-      attachedSkill &&
-      input.value === "" &&
-      input.selectionStart === 0 &&
-      input.selectionEnd === 0
+      input.selectionStart === input.selectionEnd
     ) {
-      event.preventDefault();
-      clearAttachedSkill({ focusInput: true });
-      return true;
+      const caret = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+      const matched = matchLeadingSlashSkill(input.value, getAllSkills());
+      if (matched && (caret === matched.prefixEnd || caret === matched.tokenEnd)) {
+        event.preventDefault();
+        input.value = input.value.slice(matched.prefixEnd);
+        input.setSelectionRange(0, 0);
+        syncAttachedFromInput();
+        deps.onInputMutated?.();
+        return true;
+      }
     }
 
     return false;
@@ -399,23 +451,18 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   }
 
   function setCustomSkills(raw: unknown): void {
+    const prevAttached = attachedSkill;
     customSkills = normalizeCustomSlashSkills(raw);
-    if (attachedSkill?.source === "custom") {
-      const updated = customSkills.find((item) => item.id === attachedSkill?.id);
-      if (updated) {
-        attachedSkill = {
-          id: updated.id,
-          command: updated.command,
-          name: updated.name,
-          description: updated.description,
-          source: "custom",
-          template: updated.template
-        };
-        renderSkillBar();
-      } else {
-        clearAttachedSkill();
+    if (prevAttached?.source === "custom") {
+      const updated = customSkills.find((item) => item.id === prevAttached.id);
+      if (updated && updated.command !== prevAttached.command) {
+        const prevPrefix = `/${prevAttached.command}`;
+        if (input.value.startsWith(prevPrefix)) {
+          input.value = `/${updated.command}${input.value.slice(prevPrefix.length)}`;
+        }
       }
     }
+    syncAttachedFromInput();
     if (menuOpen) {
       syncMenuFromInput();
     }
@@ -424,6 +471,23 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   async function reloadCustomSkills(): Promise<void> {
     const loaded = await loadCustomSlashSkills(deps.storage);
     setCustomSkills(loaded);
+  }
+
+  function getAttachedSkill(): SlashSkillDefinition | null {
+    const matched = matchLeadingSlashSkill(input.value, getAllSkills());
+    if (matched) {
+      return { ...matched.skill };
+    }
+    return attachedSkill ? { ...attachedSkill } : null;
+  }
+
+  function extractSupplement(rawText: string = input.value): string {
+    const matched = matchLeadingSlashSkill(rawText, getAllSkills());
+    return matched ? matched.supplement : rawText;
+  }
+
+  function syncFromInput(): void {
+    syncAttachedFromInput({ notify: true });
   }
 
   function bind(): () => void {
@@ -442,14 +506,20 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
         }
       }
     };
+    const onScroll = (): void => {
+      syncBackdropScroll();
+    };
     input.addEventListener("input", onInput);
     input.addEventListener("click", onClick);
     input.addEventListener("keyup", onKeyUp);
+    input.addEventListener("scroll", onScroll);
     syncInputAria();
+    syncAttachedFromInput({ notify: false });
     return () => {
       input.removeEventListener("input", onInput);
       input.removeEventListener("click", onClick);
       input.removeEventListener("keyup", onKeyUp);
+      input.removeEventListener("scroll", onScroll);
     };
   }
 
@@ -459,8 +529,10 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     setCustomSkills,
     getCustomSkills: () => customSkills.map((item) => ({ ...item })),
     getAllSkills,
-    getAttachedSkill: () => (attachedSkill ? { ...attachedSkill } : null),
-    hasAttachedSkill: () => attachedSkill !== null,
+    getAttachedSkill,
+    hasAttachedSkill: () => getAttachedSkill() !== null,
+    extractSupplement,
+    syncFromInput,
     attachSkill,
     consumeAttachedSkill,
     clearAttachedSkill,

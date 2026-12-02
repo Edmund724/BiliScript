@@ -455,26 +455,16 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     body.className = "chat-msg-user-body";
     if (extra.slashSkill) {
       body.classList.add("has-slash-skill");
-      const badge = doc.createElement("span");
-      badge.className = "chat-msg-user-skill";
-      badge.dataset.slashSkillId = extra.slashSkill.id;
-      badge.dataset.slashCommand = extra.slashSkill.command;
-
       const cmd = doc.createElement("span");
       cmd.className = "chat-msg-user-skill-cmd";
+      cmd.dataset.slashSkillId = extra.slashSkill.id;
+      cmd.dataset.slashCommand = extra.slashSkill.command;
       cmd.textContent = `/${extra.slashSkill.command}`;
-      badge.appendChild(cmd);
+      body.appendChild(cmd);
 
-      if (extra.slashSkill.name && extra.slashSkill.name !== `/${extra.slashSkill.command}`) {
-        const name = doc.createElement("span");
-        name.className = "chat-msg-user-skill-name";
-        name.textContent = extra.slashSkill.name;
-        badge.appendChild(name);
-      }
-
-      body.appendChild(badge);
       const supplement = String(extra.userInput ?? "").trim();
       if (supplement) {
+        body.appendChild(doc.createTextNode(" "));
         const textNode = doc.createElement("span");
         textNode.className = "chat-msg-user-text";
         textNode.textContent = supplement;

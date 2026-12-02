@@ -183,7 +183,6 @@ function collectChatTabElements() {
     scrollBottomBtn: requireChatElement(ids.readingChatScrollBottomBtn, "button"),
     noteBar: activeById(ids.readingChatNoteBar),
     slashMenu: activeById(ids.readingChatSlashMenu),
-    skillBar: activeById(ids.readingChatSkillBar),
     mentionMenu: activeById(ids.readingChatMentionMenu),
     mentionBar: activeById(ids.readingChatMentionBar),
     input: requireChatElement(ids.readingChatInput, "textarea"),
@@ -332,7 +331,6 @@ const inputImages = createChatInputImages({
 const slashSkillsUi = createChatSlashSkillsUi({
   input: els.input,
   menu: els.slashMenu,
-  skillBar: els.skillBar,
   storage: chrome.storage.local,
   isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
   onAttachedChange: () => composer.autosizeInput(),
@@ -395,7 +393,10 @@ const atMentionsUi = createChatAtMentionsUi({
     });
   },
   onAttachedChange: () => composer.autosizeInput(),
-  onInputMutated: () => composer.autosizeInput(),
+  onInputMutated: () => {
+    slashSkillsUi.syncFromInput();
+    composer.autosizeInput();
+  },
   onMenuOpen: () => {
     slashSkillsUi.closeMenu();
     popovers.hideModelPanel({ restoreFocus: false });
@@ -492,7 +493,8 @@ const composer = createReaderChatComposer({
     if (!attached && !attachedMentions.length) {
       return null;
     }
-    const supplement = rawText.trim() ? explainIntentController.buildFollowUpPrompt(rawText) : "";
+    const rawSupplement = attached ? slashSkillsUi.extractSupplement(rawText) : rawText;
+    const supplement = rawSupplement.trim() ? explainIntentController.buildFollowUpPrompt(rawSupplement) : "";
     if (attached) {
       const expanded = expandSlashSkillForCurrentContext(attached, supplement);
       const outgoingPrompt = attachedMentions.length
@@ -527,6 +529,7 @@ const composer = createReaderChatComposer({
       pendingMentionIds = [];
       atMentionsUi.consumeAttachedMentions(consumedIds);
     }
+    slashSkillsUi.syncFromInput();
   },
   ...(composerLiveProps.onStartLive
     ? {
@@ -608,12 +611,14 @@ const chatDomain = createChatTabDomain({
     },
     autosizeInput: composer.autosizeInput,
     onTurnFailedRestoreDraft: ({ text, images, attachments, slashSkill, userInput }) => {
-      if (slashSkill && !slashSkillsUi.hasAttachedSkill()) {
-        slashSkillsUi.attachSkill(slashSkill, { focusInput: false });
-      }
-      const restoreText = slashSkill ? String(userInput ?? "") : text;
-      if (els.input.value.trim() === "" && restoreText) {
-        els.input.value = restoreText;
+      if (els.input.value.trim() === "") {
+        if (slashSkill) {
+          const supplement = String(userInput ?? "").trim();
+          els.input.value = supplement ? `/${slashSkill.command} ${supplement}` : `/${slashSkill.command} `;
+          slashSkillsUi.syncFromInput();
+        } else if (text) {
+          els.input.value = text;
+        }
       }
       if (inputImages.count() === 0 && !inputImages.isPending() && images.length > 0) {
         inputImages.restoreImages(images);

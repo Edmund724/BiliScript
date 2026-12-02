@@ -8,29 +8,35 @@ function setupComposerDom(targetDoc: Document = document) {
   targetDoc.body.innerHTML = `
     <div class="chat-input-card">
       <div id="biliscript-reading-chat-slash-menu" class="chat-slash-menu" role="listbox" aria-label="视频技能菜单" hidden></div>
-      <div id="biliscript-reading-chat-skill-bar" class="chat-skill-bar" hidden></div>
-      <textarea id="biliscript-reading-chat-input" rows="1" placeholder="回车发送，Shift+Enter 换行"></textarea>
+      <div class="chat-input-editor">
+        <div class="chat-input-backdrop" aria-hidden="true"></div>
+        <textarea id="biliscript-reading-chat-input" rows="1" placeholder="聊聊这个视频，@ 引用，/ 调用技能"></textarea>
+      </div>
       <button id="biliscript-reading-chat-send-btn" type="button" disabled></button>
     </div>
   `;
   return {
     menu: targetDoc.getElementById("biliscript-reading-chat-slash-menu") as HTMLElement,
-    skillBar: targetDoc.getElementById("biliscript-reading-chat-skill-bar") as HTMLElement,
+    editor: targetDoc.querySelector(".chat-input-editor") as HTMLElement,
+    backdrop: targetDoc.querySelector(".chat-input-backdrop") as HTMLElement,
     input: targetDoc.getElementById("biliscript-reading-chat-input") as HTMLTextAreaElement,
     sendBtn: targetDoc.getElementById("biliscript-reading-chat-send-btn") as HTMLButtonElement
   };
 }
 
-describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
-  it("键入前导 / 弹出菜单，支持键盘筛选、Enter/Tab 挂载胶囊且不直接发车，支持空补充直接回车发送", async () => {
-    const { menu, skillBar, input, sendBtn } = setupComposerDom();
-    const sendTurn = vi.fn().mockResolvedValue("accepted");
+describe("输入框 /slash 技能浮层与行内高亮交互", () => {
+  it("键入前导 / 弹出菜单，支持键盘筛选、Enter/Tab 行内回填高亮且不直接发车，支持空补充直接回车发送", async () => {
+    const { menu, editor, backdrop, input, sendBtn } = setupComposerDom();
+    const sendTurn = vi.fn().mockImplementation(async () => {
+      input.value = "";
+      return "accepted";
+    });
 
     const onInputMutated = vi.fn();
     const slashUi = createChatSlashSkillsUi({
       input,
       menu,
-      skillBar,
+      backdrop,
       onAttachedChange: () => composer.updateSendBtnState(),
       onInputMutated
     });
@@ -56,7 +62,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
       prepareManualSend: (rawText) => {
         const attached = slashUi.getAttachedSkill();
         if (!attached) return null;
-        const expanded = expandSlashSkillTurn(attached, rawText, {
+        const expanded = expandSlashSkillTurn(attached, slashUi.extractSupplement(rawText), {
           site: "bilibili",
           customSkills: slashUi.getCustomSkills()
         });
@@ -71,7 +77,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
           }
         };
       },
-      onManualPromptAccepted: () => slashUi.clearAttachedSkill()
+      onManualPromptAccepted: () => slashUi.syncFromInput()
     });
 
     composer.bind();
@@ -97,9 +103,9 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     expect(sendTurn).not.toHaveBeenCalled();
     expect(onInputMutated).toHaveBeenCalledTimes(1);
     expect(menu.hidden).toBe(true);
-    expect(input.value).toBe("");
-    expect(skillBar.hidden).toBe(false);
-    expect(skillBar.querySelector(".chat-skill-pill")?.getAttribute("data-slash-command")).toBe("fact-check");
+    expect(input.value).toBe("/fact-check ");
+    expect(editor.classList.contains("has-slash-highlight")).toBe(true);
+    expect(backdrop.querySelector(".chat-input-slash-token")?.textContent).toBe("/fact-check");
     expect(sendBtn.disabled).toBe(false);
     expect(document.activeElement).toBe(input);
 
@@ -113,18 +119,21 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     expect(opts.forceWebSearch).toBe(true);
     expect(opts.outgoingPrompt).toContain("事实核查");
     expect(slashUi.hasAttachedSkill()).toBe(false);
-    expect(skillBar.hidden).toBe(true);
+    expect(editor.classList.contains("has-slash-highlight")).toBe(false);
   });
 
-  it("支持 Tab 选中自定义技能、追加限定词发送、Escape 关闭菜单与点击移除胶囊", async () => {
-    const { menu, skillBar, input, sendBtn } = setupComposerDom();
-    const sendTurn = vi.fn().mockResolvedValue("accepted");
+  it("支持 Tab 选中自定义技能、整块 Backspace 删除、追加限定词同行发送与 Escape 关闭菜单", async () => {
+    const { menu, editor, backdrop, input, sendBtn } = setupComposerDom();
+    const sendTurn = vi.fn().mockImplementation(async () => {
+      input.value = "";
+      return "accepted";
+    });
 
     const onInputMutated = vi.fn();
     const slashUi = createChatSlashSkillsUi({
       input,
       menu,
-      skillBar,
+      backdrop,
       onAttachedChange: () => composer.updateSendBtnState(),
       onInputMutated
     });
@@ -150,7 +159,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
       prepareManualSend: (rawText) => {
         const attached = slashUi.getAttachedSkill();
         if (!attached) return null;
-        const expanded = expandSlashSkillTurn(attached, rawText, {
+        const expanded = expandSlashSkillTurn(attached, slashUi.extractSupplement(rawText), {
           site: "bilibili",
           customSkills: slashUi.getCustomSkills()
         });
@@ -163,7 +172,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
           }
         };
       },
-      onManualPromptAccepted: () => slashUi.clearAttachedSkill()
+      onManualPromptAccepted: () => slashUi.syncFromInput()
     });
     composer.bind();
     slashUi.bind();
@@ -184,15 +193,19 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
     expect(slashUi.getAttachedSkill()?.command).toBe("arch");
+    expect(input.value).toBe("/arch ");
+    expect(editor.classList.contains("has-slash-highlight")).toBe(true);
 
-    const removeBtn = skillBar.querySelector<HTMLButtonElement>(".chat-skill-pill-remove")!;
-    removeBtn.click();
+    // 紧跟在 /arch 后按一次 Backspace 整块删除，并保留后面的正文
+    input.value = "/arch 只看缓存一致性部分";
+    input.setSelectionRange(6, 6);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+    expect(input.value).toBe("只看缓存一致性部分");
     expect(slashUi.hasAttachedSkill()).toBe(false);
-    expect(skillBar.hidden).toBe(true);
-    expect(sendBtn.disabled).toBe(true);
+    expect(editor.classList.contains("has-slash-highlight")).toBe(false);
 
     slashUi.attachSkill({ id: "custom:arch", command: "arch", name: "架构拆解", source: "custom" });
-    input.value = "只看缓存一致性部分";
+    expect(input.value).toBe("/arch 只看缓存一致性部分");
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await Promise.resolve();
     expect(sendTurn).toHaveBeenCalledTimes(1);
@@ -201,13 +214,13 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     expect(sendTurn.mock.calls[0]?.[1]?.outgoingPrompt).toContain("只看缓存一致性部分");
   });
 
-  it("在独立窗口跨文档 DOM 中挂载胶囊与选择菜单无跨文档焦点泄漏", () => {
+  it("在独立窗口跨文档 DOM 中行内高亮与选择菜单无跨文档焦点泄漏", () => {
     const realm = createDetachedRealm();
     try {
-      const { menu, skillBar, input } = setupComposerDom(realm.doc);
+      const { menu, editor, backdrop, input } = setupComposerDom(realm.doc);
       expect(input instanceof window.HTMLTextAreaElement).toBe(false);
 
-      const slashUi = createChatSlashSkillsUi({ input, menu, skillBar });
+      const slashUi = createChatSlashSkillsUi({ input, menu, backdrop });
       slashUi.bind();
 
       input.focus();
@@ -220,9 +233,11 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
       expect(option.ownerDocument).toBe(realm.doc);
       option.click();
 
-      const pill = skillBar.querySelector<HTMLElement>(".chat-skill-pill")!;
-      expect(pill.ownerDocument).toBe(realm.doc);
-      expect(pill.dataset.slashCommand).toBe("clips");
+      const token = backdrop.querySelector<HTMLElement>(".chat-input-slash-token")!;
+      expect(token.ownerDocument).toBe(realm.doc);
+      expect(token.dataset.slashCommand).toBe("clips");
+      expect(editor.classList.contains("has-slash-highlight")).toBe(true);
+      expect(input.value).toBe("/clips ");
       expect(realm.doc.activeElement).toBe(input);
       expect(document.activeElement).not.toBe(input);
     } finally {

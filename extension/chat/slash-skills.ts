@@ -62,6 +62,13 @@ export interface LeadingSlashQueryMatch {
   triggerEnd: number;
 }
 
+export interface MatchedLeadingSlashSkill {
+  skill: SlashSkillDefinition;
+  tokenEnd: number;
+  prefixEnd: number;
+  supplement: string;
+}
+
 export interface SlashSkillExpandContext {
   site?: SiteId | unknown;
   supportsHotComments?: boolean;
@@ -387,6 +394,35 @@ export function detectLeadingSlashQuery(
 export function stripLeadingSlashToken(inputValue: string, triggerEnd: number): string {
   const tail = inputValue.slice(triggerEnd);
   return tail.replace(/^[ \t]+/, "");
+}
+
+export function matchLeadingSlashSkill(
+  inputValue: string,
+  skills: readonly SlashSkillDefinition[]
+): MatchedLeadingSlashSkill | null {
+  if (!inputValue.startsWith("/")) {
+    return null;
+  }
+  const match = inputValue.match(/^\/([^\s/]+)(?=$|\s)/);
+  if (!match) {
+    return null;
+  }
+  const rawCommand = match[1] ?? "";
+  const normalized = rawCommand.toLowerCase();
+  const skill = skills.find((item) => item.command.toLowerCase() === normalized);
+  if (!skill) {
+    return null;
+  }
+  const tokenEnd = 1 + rawCommand.length;
+  const nextChar = inputValue[tokenEnd] ?? "";
+  const prefixEnd = nextChar === " " || nextChar === "\t" ? tokenEnd + 1 : tokenEnd;
+  const supplement = inputValue.slice(tokenEnd).replace(/^[ \t]+/, "");
+  return {
+    skill,
+    tokenEnd,
+    prefixEnd,
+    supplement
+  };
 }
 
 export function formatSlashSkillHistoryContent(

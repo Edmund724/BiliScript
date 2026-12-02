@@ -188,7 +188,7 @@ try {
             <main id="biliscript-reading-chat-messages" class="chat-messages" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px;"></main>
             <footer class="chat-footer" style="padding:12px;">
               <div class="chat-input-card">
-                <textarea id="biliscript-reading-chat-input" rows="1" placeholder="回车发送，Shift+Enter 换行"></textarea>
+                <textarea id="biliscript-reading-chat-input" rows="1" placeholder="聊聊这个视频，@ 引用，/ 调用技能"></textarea>
                 <div id="biliscript-reading-chat-input-bar" class="chat-input-bar">
                   <button id="biliscript-reading-chat-send-btn" type="button" class="chat-send-btn" title="发送" disabled>
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>

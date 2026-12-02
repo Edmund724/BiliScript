@@ -3,7 +3,7 @@ import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../..
 
 function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
   const input = document.createElement("textarea");
-  input.placeholder = "回车发送，Shift+Enter 换行";
+  input.placeholder = "聊聊这个视频，@ 引用，/ 调用技能";
   const sendBtn = document.createElement("button");
   const card = document.createElement("div");
   card.className = "chat-input-card";
@@ -173,7 +173,7 @@ describe("createReaderChatComposer send/stop button logic", () => {
     expect(card.textContent).toContain("正在等待字幕，完成后自动发送");
     expect(sendBtn.disabled).toBe(true);
     expect(input.disabled).toBe(false);
-    expect(input.placeholder).toBe("回车发送，Shift+Enter 换行");
+    expect(input.placeholder).toBe("聊聊这个视频，@ 引用，/ 调用技能");
 
     composer.setSubtitleWaitUi(false);
     expect(card.hidden).toBe(true);

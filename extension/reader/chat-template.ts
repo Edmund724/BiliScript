@@ -91,16 +91,18 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
               <span class="chat-subtitle-wait-text">正在等待字幕，完成后自动发送</span>
               <button type="button" class="chat-subtitle-wait-cancel">取消</button>
             </div>
-            <div id="${ids.readingChatSkillBar}" class="chat-skill-bar" hidden></div>
             <div id="${ids.readingChatMentionBar}" class="chat-skill-bar chat-mention-bar" hidden></div>
             <div id="${ids.readingChatImageStrip}" class="chat-image-strip" hidden></div>
             <div id="${ids.readingChatFileStrip}" class="chat-file-strip" hidden></div>
-            <textarea
-              id="${ids.readingChatInput}"
-              rows="1"
-              placeholder="回车发送，Shift+Enter 换行"
-              autocomplete="off"
-            ></textarea>
+            <div class="chat-input-editor">
+              <div class="chat-input-backdrop" aria-hidden="true"></div>
+              <textarea
+                id="${ids.readingChatInput}"
+                rows="1"
+                placeholder="聊聊这个视频，@ 引用，/ 调用技能"
+                autocomplete="off"
+              ></textarea>
+            </div>
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
                 <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="工具" aria-label="展开工具菜单" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">

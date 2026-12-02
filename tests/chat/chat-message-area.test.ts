@@ -116,6 +116,28 @@ describe("消息区句柄：装配形状与来源语义", () => {
     expect(document.activeElement).toBe(open);
   });
 
+  it("用户消息携带 slashSkill 时同行渲染 /command 与正文，不渲染胶囊与中文名", () => {
+    const deps = makeDeps();
+    const area = areaOf(createChatRuntime(deps));
+    area.appendUserMessage("/generative_ui 稍微讲一讲这个视频", {
+      source: "replay",
+      slashSkill: {
+        id: "builtin:generative_ui",
+        command: "generative_ui",
+        name: "交互图解",
+        source: "builtin"
+      },
+      userInput: "稍微讲一讲这个视频"
+    });
+    const body = deps.messages.querySelector<HTMLElement>(".chat-msg-user-body")!;
+    expect(body.classList.contains("has-slash-skill")).toBe(true);
+    expect(body.querySelector(".chat-msg-user-skill")).toBeNull();
+    expect(body.querySelector(".chat-msg-user-skill-name")).toBeNull();
+    expect(body.querySelector(".chat-msg-user-skill-cmd")?.textContent).toBe("/generative_ui");
+    expect(body.querySelector(".chat-msg-user-text")?.textContent).toBe("稍微讲一讲这个视频");
+    expect(body.textContent).toBe("/generative_ui 稍微讲一讲这个视频");
+  });
+
   it("助手节点形状只有一个主人：live 带流式豁免类 + 光标，replay 不带；live 摘除上一条豁免", () => {
     const deps = makeDeps();
     const runtime = createChatRuntime(deps);

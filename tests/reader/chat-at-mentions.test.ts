@@ -159,7 +159,6 @@ describe("@ 引用浮层与 /slash 技能菜单共存交互", () => {
       <div class="chat-input-card">
         <div id="slash-menu" role="listbox" hidden></div>
         <div id="mention-menu" role="listbox" hidden></div>
-        <div id="skill-bar" hidden></div>
         <div id="mention-bar" hidden></div>
         <textarea id="chat-input"></textarea>
       </div>
@@ -167,7 +166,6 @@ describe("@ 引用浮层与 /slash 技能菜单共存交互", () => {
     const input = document.getElementById("chat-input") as HTMLTextAreaElement;
     const slashMenu = document.getElementById("slash-menu") as HTMLElement;
     const mentionMenu = document.getElementById("mention-menu") as HTMLElement;
-    const skillBar = document.getElementById("skill-bar") as HTMLElement;
     const mentionBar = document.getElementById("mention-bar") as HTMLElement;
 
     const sampleCandidates: AtMentionItem[] = [
@@ -193,7 +191,6 @@ describe("@ 引用浮层与 /slash 技能菜单共存交互", () => {
     const slashUi = createChatSlashSkillsUi({
       input,
       menu: slashMenu,
-      skillBar,
       onMenuOpen: () => mentionsUi.closeMenu()
     });
     mentionsUi = createChatAtMentionsUi({
@@ -227,10 +224,10 @@ describe("@ 引用浮层与 /slash 技能菜单共存交互", () => {
     expect(mentionsUi.isMenuOpen()).toBe(false);
     dispatchKey(input, "Enter");
     expect(slashUi.hasAttachedSkill()).toBe(true);
-    expect(input.value).toBe("");
+    expect(input.value).toBe("/note ");
 
-    input.value = "@并发";
-    input.setSelectionRange(3, 3);
+    input.value = "/note @并发";
+    input.setSelectionRange(9, 9);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
@@ -245,15 +242,16 @@ describe("@ 引用浮层与 /slash 技能菜单共存交互", () => {
     expect(mentionsUi.isMenuOpen()).toBe(false);
     expect(mentionsUi.getAttachedMentions().map((m) => m.id)).toEqual(["tab:12"]);
     expect(mentionBar.hidden).toBe(false);
-    expect(input.value).toBe("");
+    expect(input.value).toBe("/note ");
     expect(slashUi.hasAttachedSkill()).toBe(true);
 
-    input.setSelectionRange(0, 0);
+    input.setSelectionRange(6, 6);
+    dispatchKey(input, "Backspace");
+    expect(input.value).toBe("");
+    expect(slashUi.hasAttachedSkill()).toBe(false);
+    expect(mentionsUi.hasAttachedMentions()).toBe(true);
+
     dispatchKey(input, "Backspace");
     expect(mentionsUi.hasAttachedMentions()).toBe(false);
-    expect(slashUi.hasAttachedSkill()).toBe(true);
-
-    dispatchKey(input, "Backspace");
-    expect(slashUi.hasAttachedSkill()).toBe(false);
   });
 });
