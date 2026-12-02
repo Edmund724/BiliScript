@@ -417,10 +417,16 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
     dispatchChatTabOutsideClick(event);
     if (!state.reader.readingSettingsExpanded || hasReaderSettingsOverlayOpen()) return;
     const scriptPanel = doc.getElementById(ids.readingScriptPanel);
-    const readingHeader = scriptPanel?.querySelector<HTMLElement>(".biliscript-reading-header");
+    if (!scriptPanel) return;
+    const readingHeader = scriptPanel.querySelector<HTMLElement>(".biliscript-reading-header");
     const targetNode = isNode(event.target) ? event.target : null;
-    if (!scriptPanel || readingHeader?.contains(targetNode)) return;
-    if (!scriptPanel.contains(targetNode)) {
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    const hitHeader = Boolean(
+      readingHeader && (path.includes(readingHeader) || readingHeader.contains(targetNode))
+    );
+    if (hitHeader) return;
+    const hitPanel = path.includes(scriptPanel) || scriptPanel.contains(targetNode);
+    if (!hitPanel) {
       closeReaderSettingsMode({ restoreFocus: false });
     }
   };

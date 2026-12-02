@@ -371,6 +371,25 @@ describe("设置与弹层逐层退出", () => {
     expect(mocks.exitReaderShell).not.toHaveBeenCalled();
   });
 
+  it("设置内按钮点击后同步移除自身 DOM 时不误判为外部点击而退出设置", () => {
+    openFromGear();
+    const panel = element(ids.readingSettingsPanel);
+    const list = document.createElement("div");
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "取消";
+    cancelBtn.addEventListener("click", () => {
+      list.innerHTML = "";
+    });
+    list.appendChild(cancelBtn);
+    panel.appendChild(list);
+
+    cancelBtn.click();
+
+    expect(cancelBtn.isConnected).toBe(false);
+    expect(state.reader.readingSettingsExpanded).toBe(true);
+  });
+
   it("子页栈拦截器在返回键与 Esc 时优先退回上级，齿轮与外点仍一步关闭并回调复位", async () => {
     const { registerReaderSettingsBackInterceptor, registerReaderSettingsCloseListener } =
       await import("../../extension/reader/settings-mode.js");

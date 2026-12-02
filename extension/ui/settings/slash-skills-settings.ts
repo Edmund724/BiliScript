@@ -149,11 +149,11 @@ export function bindSlashSkillsSettings(
     cmdWrap.className = "biliscript-slash-skill-field";
     const cmdLabel = doc.createElement("span");
     cmdLabel.className = "biliscript-slash-skill-field-label";
-    cmdLabel.textContent = "指令";
+    cmdLabel.textContent = "触发指令";
     const cmdInput = doc.createElement("input");
     cmdInput.type = "text";
     cmdInput.className = "biliscript-set-input biliscript-slash-skill-cmd-input";
-    cmdInput.placeholder = "例如：paper-read";
+    cmdInput.placeholder = "例如：/paper-read";
     cmdInput.autocomplete = "off";
     cmdInput.spellcheck = false;
     cmdInput.value = state.command;
@@ -167,7 +167,7 @@ export function bindSlashSkillsSettings(
     nameWrap.className = "biliscript-slash-skill-field";
     const nameLabel = doc.createElement("span");
     nameLabel.className = "biliscript-slash-skill-field-label";
-    nameLabel.textContent = "名称";
+    nameLabel.textContent = "显示名称";
     const nameInput = doc.createElement("input");
     nameInput.type = "text";
     nameInput.className = "biliscript-set-input biliscript-slash-skill-name-input";
@@ -187,7 +187,7 @@ export function bindSlashSkillsSettings(
     descWrap.className = "biliscript-slash-skill-field";
     const descLabel = doc.createElement("span");
     descLabel.className = "biliscript-slash-skill-field-label";
-    descLabel.textContent = "简述";
+    descLabel.textContent = "说明";
     const descInput = doc.createElement("input");
     descInput.type = "text";
     descInput.className = "biliscript-set-input biliscript-slash-skill-desc-input";
@@ -209,7 +209,7 @@ export function bindSlashSkillsSettings(
     const tplInput = doc.createElement("textarea");
     tplInput.className = "biliscript-set-textarea biliscript-slash-skill-tpl-input";
     tplInput.rows = 4;
-    tplInput.placeholder = "输入发送给 AI 的视频分析指令模板…";
+    tplInput.placeholder = "输入触发该指令时发送给 AI 的提示词…";
     tplInput.value = state.template;
     tplInput.disabled = busy;
     tplInput.addEventListener("input", () => {
@@ -293,7 +293,7 @@ export function bindSlashSkillsSettings(
       deps.onStatus(`已保存 /${result.saved.command}`);
     } catch {
       if (!disposed) {
-        deps.onStatus("保存自定义指令失败", true);
+        deps.onStatus("保存快捷指令失败", true);
       }
     } finally {
       busy = false;
@@ -318,7 +318,7 @@ export function bindSlashSkillsSettings(
       deps.onStatus(`已删除 /${skill.command}`);
     } catch {
       if (!disposed) {
-        deps.onStatus("删除自定义指令失败", true);
+        deps.onStatus("删除快捷指令失败", true);
       }
     } finally {
       busy = false;

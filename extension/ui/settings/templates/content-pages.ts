@@ -60,11 +60,11 @@ export function buildContentPagesHtml(): string {
 
       <section class="biliscript-set-group" data-settings-section="slash-skills">
         <div class="biliscript-set-header-row">
-          <div class="biliscript-set-h">自定义视频 /指令</div>
+          <div class="biliscript-set-h">对话快捷指令</div>
           <button id="${ids.addSlashSkillBtn}" class="add-property-btn" type="button">+ 添加</button>
         </div>
         <div class="biliscript-set-card">
-          <div id="${ids.slashSkillsEmpty}" class="biliscript-set-empty" hidden>暂无自定义指令</div>
+          <div id="${ids.slashSkillsEmpty}" class="biliscript-set-empty" hidden>暂无快捷指令</div>
           <div id="${ids.slashSkillsList}" class="biliscript-slash-skills-list" hidden></div>
         </div>
       </section>
