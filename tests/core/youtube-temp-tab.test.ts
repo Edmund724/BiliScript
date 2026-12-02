@@ -186,4 +186,100 @@ describe("YouTube 静音非激活临时标签页采集器防泄漏与回收", ()
     await expect(collector.collect("https://example.com/evil")).rejects.toThrow("无效的 YouTube 视频链接");
     expect(createTab).toHaveBeenCalledTimes(1);
   });
+
+  it("createTab 挂起期间被取消或超时，resolve 后立即关闭临时标签页且不留活跃记录", async () => {
+    const storageCancel = makeMemoryStorage();
+    const removeTabCancel = vi.fn(async () => {});
+    let resolveCreateCancel!: (tab: chrome.tabs.Tab) => void;
+    const cancelCollector = createYoutubeTempTabCollector({
+      createTab: vi.fn(() => new Promise<chrome.tabs.Tab>((resolve) => {
+        resolveCreateCancel = resolve;
+      })),
+      updateTab: vi.fn(async () => ({ id: 911 })),
+      removeTab: removeTabCancel,
+      waitForTabComplete: vi.fn(async () => true),
+      ensureContentReady: vi.fn(async () => {}),
+      requestSubtitles: vi.fn(async () => ({ ok: true as const, result: makeYoutubeSubtitlesResult("pendC123456") })),
+      storage: storageCancel
+    });
+
+    const cancelPromise = cancelCollector.collect("https://www.youtube.com/watch?v=pendC123456", {
+      requestId: "req-pending-create",
+      timeoutMs: 10_000
+    });
+    await Promise.resolve();
+    expect(cancelCollector.cancel("req-pending-create")).toBe(true);
+    await expect(cancelPromise).rejects.toThrow("已取消");
+    resolveCreateCancel({ id: 911 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(removeTabCancel).toHaveBeenCalledWith(911);
+    expect(cancelCollector.getActiveTabIds()).toEqual([]);
+
+    vi.useFakeTimers();
+    const removeTabTimeout = vi.fn(async () => {});
+    let resolveCreateTimeout!: (tab: chrome.tabs.Tab) => void;
+    const ensureContentReady = vi.fn(async () => {});
+    const timeoutCollector = createYoutubeTempTabCollector({
+      createTab: vi.fn(() => new Promise<chrome.tabs.Tab>((resolve) => {
+        resolveCreateTimeout = resolve;
+      })),
+      updateTab: vi.fn(async () => ({ id: 912 })),
+      removeTab: removeTabTimeout,
+      waitForTabComplete: vi.fn(async () => true),
+      ensureContentReady,
+      requestSubtitles: vi.fn(async () => ({ ok: true as const, result: makeYoutubeSubtitlesResult("pendT123456") })),
+      storage: makeMemoryStorage()
+    });
+
+    const timeoutPromise = timeoutCollector.collect("https://www.youtube.com/watch?v=pendT123456", {
+      timeoutMs: 300
+    });
+    const handled = expect(timeoutPromise).rejects.toThrow("超时");
+    await vi.advanceTimersByTimeAsync(400);
+    await handled;
+    resolveCreateTimeout({ id: 912 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(removeTabTimeout).toHaveBeenCalledWith(912);
+    expect(ensureContentReady).not.toHaveBeenCalled();
+    expect(timeoutCollector.getActiveTabIds()).toEqual([]);
+  });
+
+  it("排队等待中的请求被外部取消时立即失败且轮到时不打开标签页", async () => {
+    let releaseFirst!: () => void;
+    const createTab = vi.fn(async (props: chrome.tabs.CreateProperties): Promise<chrome.tabs.Tab> => ({
+      id: 921,
+      ...(props.url ? { url: props.url } : {})
+    }));
+    const removeTab = vi.fn(async () => {});
+    const collector = createYoutubeTempTabCollector({
+      createTab,
+      updateTab: vi.fn(async () => ({ id: 921 })),
+      removeTab,
+      waitForTabComplete: vi.fn(() => new Promise<boolean>((resolve) => {
+        releaseFirst = () => resolve(true);
+      })),
+      ensureContentReady: vi.fn(async () => {}),
+      requestSubtitles: vi.fn(async () => ({ ok: true as const, result: makeYoutubeSubtitlesResult("queueA12345") })),
+      storage: makeMemoryStorage()
+    });
+
+    const firstPromise = collector.collect("https://www.youtube.com/watch?v=queueA12345", {
+      requestId: "req-q-1",
+      timeoutMs: 10_000
+    });
+    const secondPromise = collector.collect("https://www.youtube.com/watch?v=queueB12345", {
+      requestId: "req-q-2",
+      timeoutMs: 10_000
+    });
+    expect(collector.cancel("req-q-2")).toBe(true);
+    await expect(secondPromise).rejects.toThrow("已取消");
+
+    releaseFirst();
+    const firstRes = await firstPromise;
+    expect(firstRes.video?.title).toBe("Title queueA12345");
+    expect(createTab).toHaveBeenCalledTimes(1);
+    expect(removeTab).toHaveBeenCalledTimes(1);
+  });
 });

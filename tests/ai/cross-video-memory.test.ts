@@ -586,4 +586,141 @@ describe("runToolLoop 跨视频工具链闭环", () => {
     const rangeToolMsg = lastCallMsgs.find((m) => m.role === "tool" && m.tool_call_id === "c3");
     expect(rangeToolMsg?.content).toContain("开启零拷贝后吞吐量提升 3.4 倍");
   });
+
+  it("当前位于 B 站 P2 时显式查询或精读 P1 不会误命中本地 P2 缓存与主视频字幕", async () => {
+    const p2Body = [{ from: 10, to: 18, content: "这是 P2 缓存里的字幕内容" }];
+    const p1Body = [{ from: 10, to: 18, content: "这是 P1 后台直拉的新字幕" }];
+    const store = makeMemoryStore({
+      pages: [makePageRecord("BV1multi12345", "222", p2Body, 5000)],
+      conversations: [
+        makeConversationMeta({
+          id: "conv_p2",
+          site: "bilibili",
+          bvid: "BV1multi12345",
+          cid: "222",
+          title: "多P课程",
+          url: "https://www.bilibili.com/video/BV1multi12345?p=2",
+          pageIndex: 2,
+          updatedAt: 5000
+        })
+      ]
+    });
+
+    const p1RouteEntries: Array<[string, unknown]> = [
+      [
+        "/x/web-interface/view",
+        {
+          code: 0,
+          data: {
+            bvid: "BV1multi12345",
+            aid: 778899,
+            cid: 111,
+            title: "多P课程",
+            owner: { name: "讲师" },
+            duration: 300,
+            pages: [
+              { cid: 111, page: 1, part: "第一章 基础", duration: 150 },
+              { cid: 222, page: 2, part: "第二章 进阶", duration: 150 }
+            ]
+          }
+        }
+      ],
+      [
+        "/x/player/wbi/v2",
+        {
+          code: 0,
+          data: {
+            subtitle: {
+              subtitles: [{ lan: "zh-CN", lan_doc: "中文", subtitle_url: "https://i0.hdslb.com/p1.json" }]
+            }
+          }
+        }
+      ],
+      ["p1.json", { body: p1Body }]
+    ];
+    const biliTransport = vi.fn(async (url: string) => {
+      const matched = p1RouteEntries.find(([needle]) => url.includes(needle));
+      return matched ? matched[1] : { code: -1 };
+    });
+
+    const runtime = createCrossVideoToolRuntime({
+      store,
+      biliTransport,
+      tabBridge: makeEmptyTabBridge(),
+      currentSite: "bilibili",
+      currentBvid: "BV1multi12345",
+      currentCid: "222",
+      currentUrl: "https://www.bilibili.com/video/BV1multi12345?p=2",
+      currentPageIndex: 2,
+      currentSubtitleBody: p2Body
+    });
+
+    const p1Range = await runtime.readTranscriptRange({
+      from: 0,
+      to: 30,
+      video: "BV1multi12345?p=1"
+    });
+    expect(p1Range.content).toContain("这是 P1 后台直拉的新字幕");
+    expect(p1Range.content).not.toContain("P2 缓存");
+
+    const p2Range = await runtime.readTranscriptRange({
+      from: 0,
+      to: 30,
+      video: "P2"
+    });
+    expect(p2Range.content).toContain("这是 P2 缓存里的字幕内容");
+    expect(biliTransport).toHaveBeenCalledWith(expect.stringContaining("cid=111"));
+  });
+
+  it("跨视频 read_transcript_range 将对话中止 signal 透传至 YouTube Tier 3 临时标签页", async () => {
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | null | undefined;
+    const collectYoutubeTempTab = vi.fn(async (_url: string, opts?: { timeoutMs?: number; signal?: AbortSignal | null }) => {
+      seenSignal = opts?.signal;
+      return {
+        site: "youtube" as const,
+        bvid: encodeVideoStorageBvid("youtube", "sigTest1234"),
+        cid: YOUTUBE_UNIT_CID,
+        pageIndex: 1,
+        video: {
+          site: "youtube" as const,
+          bvid: encodeVideoStorageBvid("youtube", "sigTest1234"),
+          aid: "",
+          cid: YOUTUBE_UNIT_CID,
+          title: "Signal Video",
+          author: "Ch",
+          description: "",
+          uploadDate: "",
+          duration: 60,
+          page: 1,
+          pageCount: 1,
+          tags: [],
+          tagsStatus: "unsupported" as const
+        },
+        chapters: [],
+        subtitle: {
+          source: "youtube" as const,
+          trackId: "en",
+          language: "English",
+          items: [{ from: 5, to: 12, content: "Aborted check line" }]
+        }
+      };
+    });
+
+    const runtime = createCrossVideoToolRuntime({
+      store: makeMemoryStore({}),
+      biliTransport: vi.fn(async () => ({ code: -1 })),
+      signal: controller.signal,
+      provider: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o" },
+      tabBridge: makeEmptyTabBridge({ collectYoutubeTempTab })
+    });
+
+    const result = await runtime.readTranscriptRange({
+      from: 0,
+      to: 20,
+      video: "https://www.youtube.com/watch?v=sigTest1234"
+    });
+    expect(seenSignal).toBe(controller.signal);
+    expect(result.content).toContain("Aborted check line");
+  });
 });

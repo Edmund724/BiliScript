@@ -272,7 +272,7 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       const sameBvidPages = pages.filter((p) => p.bvid === parsed.bvid);
       if (parsed.kind === "bilibili" && parsed.cid) {
         matchedPage = sameBvidPages.find((p) => p.cid === parsed.cid);
-      } else if (parsed.pageIndex && parsed.pageIndex > 1) {
+      } else if (parsed.pageIndex !== undefined) {
         const convForPage = conversations.find((c) => {
           const ref = isPlainRecord(c.contextRef) ? c.contextRef : null;
           const cb = c.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "");

@@ -44,33 +44,44 @@ export function createYoutubeTempTabCollector(deps: YoutubeTempTabDeps): Youtube
     await save();
   };
 
-  const runSingle = async (url: string, timeoutMs: number, reqId?: string): Promise<AgentBridgeContentSubtitlesResult> => {
+  const runSingle = async (
+    url: string,
+    timeoutMs: number,
+    isAborted: () => boolean,
+    markAborted: () => void,
+    bindCancel: (fn: (() => void) | null) => void
+  ): Promise<AgentBridgeContentSubtitlesResult> => {
+    if (isAborted()) throw new Error("临时标签页采集已取消");
     let tabId = 0;
-    let cancelled = false;
     let rejectCancel!: (err: Error) => void;
     const cancelRace = new Promise<never>((_, rej) => {
       rejectCancel = rej;
     });
-    const onCancel = () => {
-      if (cancelled) return;
-      cancelled = true;
-      if (tabId > 0) void close(tabId);
+    bindCancel(() => {
+      markAborted();
       rejectCancel(new Error("临时标签页采集已取消"));
-    };
-    if (reqId) cancels.set(reqId, onCancel);
+    });
 
     const work = async (): Promise<AgentBridgeContentSubtitlesResult> => {
       const tab = await deps.createTab({ url, active: false });
-      tabId = Number(tab?.id || 0);
-      if (!tabId) throw new Error("创建临时标签页失败");
+      const createdId = Number(tab?.id || 0);
+      if (!createdId) throw new Error("创建临时标签页失败");
+      if (isAborted()) {
+        await deps.removeTab(createdId).catch(() => {});
+        throw new Error("临时标签页采集已取消");
+      }
+      tabId = createdId;
       active.add(tabId);
       await save();
-      if (cancelled) throw new Error("临时标签页采集已取消");
+      if (isAborted()) throw new Error("临时标签页采集已取消");
       await deps.updateTab(tabId, { muted: true }).catch(() => {});
+      if (isAborted()) throw new Error("临时标签页采集已取消");
       await deps.waitForTabComplete(tabId, { timeoutMs });
-      if (cancelled) throw new Error("临时标签页采集已取消");
+      if (isAborted()) throw new Error("临时标签页采集已取消");
       await deps.ensureContentReady(tabId);
+      if (isAborted()) throw new Error("临时标签页采集已取消");
       const resp = await deps.requestSubtitles(tabId);
+      if (isAborted()) throw new Error("临时标签页采集已取消");
       if (!resp?.ok || !resp.result) {
         throw new Error((resp && !resp.ok && resp.error) || "临时标签页未采集到字幕");
       }
@@ -81,10 +92,14 @@ export function createYoutubeTempTabCollector(deps: YoutubeTempTabDeps): Youtube
     workPromise.catch(() => {});
     try {
       const res = await withTimeout(Promise.race([workPromise, cancelRace]), timeoutMs);
-      if (!res) throw new Error("YouTube 临时标签页采集超时");
+      if (!res) {
+        markAborted();
+        throw new Error("YouTube 临时标签页采集超时");
+      }
       return res;
     } finally {
-      if (reqId && cancels.get(reqId) === onCancel) cancels.delete(reqId);
+      markAborted();
+      bindCancel(null);
       if (tabId > 0) await close(tabId);
     }
   };
@@ -98,12 +113,49 @@ export function createYoutubeTempTabCollector(deps: YoutubeTempTabDeps): Youtube
       const timeoutMs =
         typeof options.timeoutMs === "number" && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
       const url = `https://www.youtube.com/watch?v=${videoId}`;
-      const run = () => runSingle(url, timeoutMs, options.requestId);
-      const task = queue.then(run, run);
+      const reqId = options.requestId;
+      let aborted = false;
+      let started = false;
+      let onActiveAbort: (() => void) | null = null;
+      let rejectQueued!: (err: Error) => void;
+      const queuedCancelRace = new Promise<never>((_, rej) => {
+        rejectQueued = rej;
+      });
+      const abort = () => {
+        if (aborted) return;
+        aborted = true;
+        if (started) {
+          onActiveAbort?.();
+        } else {
+          rejectQueued(new Error("临时标签页采集已取消"));
+        }
+      };
+      if (reqId) cancels.set(reqId, abort);
+
+      const run = () => {
+        if (aborted) return Promise.reject(new Error("临时标签页采集已取消"));
+        started = true;
+        return runSingle(
+          url,
+          timeoutMs,
+          () => aborted,
+          () => {
+            aborted = true;
+          },
+          (fn) => {
+            onActiveAbort = fn;
+          }
+        );
+      };
+      const queuedTask = queue.then(run, run);
+      queuedTask.catch(() => {});
+      const task = Promise.race([queuedTask, queuedCancelRace]);
       const clear = () => {
+        if (reqId && cancels.get(reqId) === abort) cancels.delete(reqId);
         if (inflight.get(videoId) === task) inflight.delete(videoId);
       };
-      queue = task.then(clear, clear);
+      queue = queuedTask.then(() => undefined, () => undefined);
+      task.then(clear, clear);
       inflight.set(videoId, task);
       return task;
     },

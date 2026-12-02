@@ -91,6 +91,7 @@ export interface CurrentVideoAnchorHint {
   bvid?: string;
   cid?: string;
   url?: string;
+  pageIndex?: number;
 }
 
 const TAB_TARGET_RE = /^tab\s*[:#]\s*(\d+)$/i;

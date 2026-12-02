@@ -12,9 +12,15 @@ let tempTabReqSeq = 0;
 export function buildOffscreenCrossVideoRuntime(input: {
   msg: OffscreenChatMessage;
   provider: AiProvider;
+  signal?: AbortSignal;
 }): CrossVideoToolRuntime {
   const ctx = input.msg.context;
   const site = normalizeSiteId(ctx?.site ?? (ctx?.url ? detectSiteFromUrl(ctx.url) : undefined));
+  const rawPage = (ctx as { pageIndex?: unknown; page?: unknown } | undefined)?.pageIndex
+    ?? (ctx as { page?: unknown } | undefined)?.page;
+  const currentPageIndex = typeof rawPage === "number" && Number.isFinite(rawPage) && rawPage >= 1
+    ? Math.floor(rawPage)
+    : undefined;
   const hostClient = createRuntimeAgentBridgeHostClient((message) =>
     sendRuntimeMessagePromise(message as Parameters<typeof sendRuntimeMessagePromise>[0])
   );
@@ -24,11 +30,13 @@ export function buildOffscreenCrossVideoRuntime(input: {
     biliTransport: bgFetchJson,
     hostClient,
     provider: input.provider,
+    ...(input.signal ? { signal: input.signal } : {}),
     currentSite: site,
     ...(ctx?.bvid ? { currentBvid: ctx.bvid } : {}),
     ...(ctx?.cid ? { currentCid: ctx.cid } : {}),
     ...(ctx?.url ? { currentUrl: ctx.url } : {}),
     ...(ctx?.title ? { currentTitle: ctx.title } : {}),
+    ...(currentPageIndex !== undefined ? { currentPageIndex } : {}),
     ...(Array.isArray(ctx?.subtitleBody) ? { currentSubtitleBody: ctx.subtitleBody } : {}),
     tabBridge: {
       async listTabs() {

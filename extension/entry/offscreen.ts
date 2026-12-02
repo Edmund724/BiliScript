@@ -262,9 +262,9 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       return fn;
     },
-    resolveCrossVideoTools: async ({ msg, provider }) => {
+    resolveCrossVideoTools: async ({ msg, provider, signal }) => {
       const build = await crossVideoLoader.load();
-      return build({ msg, provider });
+      return build({ msg, provider, signal });
     }
   });
 });

@@ -87,6 +87,8 @@ export interface CreateCrossVideoToolRuntimeDeps extends CrossVideoFetcherDeps {
   currentCid?: string;
   currentUrl?: string;
   currentTitle?: string;
+  currentPageIndex?: number;
+  signal?: AbortSignal;
 }
 
 export interface CrossVideoToolRuntime {
@@ -94,9 +96,26 @@ export interface CrossVideoToolRuntime {
   readTranscriptRange: ReadTranscriptRangeFn;
 }
 
+function resolveCurrentPageIndex(current?: { url?: string; pageIndex?: number }): number | undefined {
+  if (typeof current?.pageIndex === "number" && Number.isFinite(current.pageIndex) && current.pageIndex >= 1) {
+    return Math.floor(current.pageIndex);
+  }
+  const rawUrl = String(current?.url ?? "").trim();
+  if (!rawUrl) return undefined;
+  try {
+    const parsedUrl = new URL(rawUrl);
+    const p = Number(parsedUrl.searchParams.get("p") ?? "");
+    if (Number.isFinite(p) && p >= 1) {
+      return Math.floor(p);
+    }
+  } catch {
+  }
+  return undefined;
+}
+
 function isSameAsCurrentVideo(
   rawVideo: string,
-  current?: { site?: SiteId; bvid?: string; cid?: string; url?: string }
+  current?: { site?: SiteId; bvid?: string; cid?: string; url?: string; pageIndex?: number }
 ): boolean {
   const parsed = parseCrossVideoTarget(rawVideo, current);
   if (!parsed || !current) return false;
@@ -106,10 +125,13 @@ function isSameAsCurrentVideo(
   if (parsed.kind === "youtube") {
     return currentSite === "youtube" && (parsed.storageBvid === current.bvid || parsed.videoId === current.bvid);
   }
-  if (parsed.kind === "bilibili") {
+  if (parsed.kind === "bilibili" || parsed.kind === "current-bili-part") {
     if (currentSite !== "bilibili" || parsed.bvid !== current.bvid) return false;
-    if (parsed.cid && current.cid && parsed.cid !== current.cid) return false;
-    if (parsed.pageIndex && parsed.pageIndex > 1) return false;
+    if (parsed.kind === "bilibili" && parsed.cid && current.cid && parsed.cid !== current.cid) return false;
+    if (parsed.pageIndex !== undefined) {
+      const curPage = resolveCurrentPageIndex(current);
+      if (curPage === undefined || curPage !== parsed.pageIndex) return false;
+    }
     return true;
   }
   return false;
@@ -120,7 +142,8 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
     ...(deps.currentSite !== undefined ? { site: deps.currentSite } : {}),
     ...(deps.currentBvid !== undefined ? { bvid: deps.currentBvid } : {}),
     ...(deps.currentCid !== undefined ? { cid: deps.currentCid } : {}),
-    ...(deps.currentUrl !== undefined ? { url: deps.currentUrl } : {})
+    ...(deps.currentUrl !== undefined ? { url: deps.currentUrl } : {}),
+    ...(deps.currentPageIndex !== undefined ? { pageIndex: deps.currentPageIndex } : {})
   };
   const fetcher = createCrossVideoFetcher({
     ...deps,
@@ -298,7 +321,8 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
       return readTranscriptRangeFromBody(mainBody, range);
     }
     const { record } = await fetcher.fetchVideoContext(rawVideo, {
-      preferSubtitles: true
+      preferSubtitles: true,
+      ...(deps.signal ? { signal: deps.signal } : {})
     });
     return readTranscriptRangeFromBody(record.subtitleItems, range, {
       videoLabel: record.title || rawVideo
