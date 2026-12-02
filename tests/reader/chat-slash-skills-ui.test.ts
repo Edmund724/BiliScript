@@ -196,7 +196,6 @@ describe("输入框 /slash 技能浮层与行内高亮交互", () => {
     expect(input.value).toBe("/arch ");
     expect(editor.classList.contains("has-slash-highlight")).toBe(true);
 
-    // 紧跟在 /arch 后按一次 Backspace 整块删除，并保留后面的正文
     input.value = "/arch 只看缓存一致性部分";
     input.setSelectionRange(6, 6);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));

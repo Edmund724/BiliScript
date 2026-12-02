@@ -4027,7 +4027,8 @@
     font: inherit;
     color: var(--biliscript-reader-accent);
     background: var(--biliscript-reader-accent-soft);
-    border-radius: 4px;
+    border-radius: var(--biliscript-radius-xs);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     box-shadow: 0 0 0 2px var(--biliscript-reader-accent-soft);
   }
 

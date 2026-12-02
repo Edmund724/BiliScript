@@ -287,7 +287,7 @@
     right: 5px;
     width: 6px;
     height: 6px;
-    border-radius: 999px;
+    border-radius: var(--biliscript-radius-circle);
     background: var(--biliscript-reader-accent);
     box-shadow: 0 0 0 1.5px var(--biliscript-reader-bg);
     pointer-events: none;
