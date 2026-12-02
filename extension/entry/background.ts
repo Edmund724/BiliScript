@@ -204,23 +204,19 @@ function handleAgentBridgeHostRequest(
   _s: MessageSender,
   reply: Reply<"agent-bridge-host-request">
 ): void {
-  withOkResponse(
-    agentBridge
-      .invokeHost(m.command, m.options as never, {
-        ...(m.timeoutMs !== undefined ? { timeoutMs: m.timeoutMs } : {}),
-        ...(m.requestId !== undefined ? { requestId: m.requestId } : {})
-      })
-      .then((result) => ({ ok: true as const, result })),
-    reply
+  void agentBridge.invokeHost(m.command, m.options as never, m).then(
+    (result) => reply({ ok: true, result }),
+    (err: unknown) => {
+      const e = err as { code?: unknown; aborted?: unknown } | null;
+      const out: { ok: false; error: string; code?: string; aborted?: boolean } = {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err ?? "Error")
+      };
+      if (typeof e?.code === "string") out.code = e.code;
+      if (e?.aborted === true) out.aborted = true;
+      reply(out);
+    }
   );
-}
-
-function handleAgentBridgeHostCancel(
-  m: Msg<"agent-bridge-host-cancel">,
-  _s: MessageSender,
-  reply: Reply<"agent-bridge-host-cancel">
-): void {
-  reply({ ok: true, cancelled: agentBridge.cancelHostRequest(m.requestId) });
 }
 
 const handleSaveSettings = createSaveSettingsHandler({
@@ -567,7 +563,8 @@ const messageHandlerTable = {
   "agent-bridge-test": handleAgentBridgeTest,
   "agent-bridge-pair": handleAgentBridgePair,
   "agent-bridge-host-request": handleAgentBridgeHostRequest,
-  "agent-bridge-host-cancel": handleAgentBridgeHostCancel,
+  "agent-bridge-host-cancel": (m: Msg<"agent-bridge-host-cancel">, _s: MessageSender, reply: Reply<"agent-bridge-host-cancel">) =>
+    reply({ ok: true, cancelled: agentBridge.cancelHostRequest(m.requestId) }),
   "request-provider-origins": hostPermissionHandlers.requestProviderOrigins,
   "check-provider-origin": hostPermissionHandlers.checkProviderOrigin,
   "revoke-provider-origin": hostPermissionHandlers.revokeProviderOrigin,

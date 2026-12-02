@@ -131,6 +131,24 @@ describe("扩展端宿主机桥接 RPC 客户端", () => {
     );
 
     await expect(pending).resolves.toMatchObject({ title: "Example", text: "Hello world" });
+
+    const errorCall = client.callMcpTool({ serverName: "demo", toolName: "fail", arguments: {} });
+    const errFrame = JSON.parse(ws.sent[2]) as { id: string };
+    ws.receive(
+      JSON.stringify({
+        type: "host-response",
+        id: errFrame.id,
+        ok: false,
+        error: "目标命令不存在",
+        code: "UNSUPPORTED_HOST_COMMAND",
+        aborted: true
+      })
+    );
+    await expect(errorCall).rejects.toMatchObject({
+      message: "目标命令不存在",
+      code: "UNSUPPORTED_HOST_COMMAND",
+      aborted: true
+    });
   });
 
   it("支持 AbortSignal 发送 host-cancel 并在连接断开时清理在途请求", async () => {

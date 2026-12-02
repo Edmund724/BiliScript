@@ -1537,6 +1537,7 @@ function createHttpMcpClient(serverConfig, {
   };
   const openLegacySseStream = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
     if (signal?.aborted) throw createAbortError2(signal);
+    const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
     const response = await fetchImpl(serverConfig.url, {
@@ -1593,10 +1594,20 @@ function createHttpMcpClient(serverConfig, {
             return true;
           }
           if (resolvedUrl.protocol !== "http:" && resolvedUrl.protocol !== "https:") {
+            streamController.abort();
             if (!endpointResolved) {
               endpointResolved = true;
               finishEndpointWait();
               rejectEndpoint(new Error("MCP SSE endpoint \u534F\u8BAE\u65E0\u6548"));
+            }
+            return true;
+          }
+          if (resolvedUrl.origin !== baseOrigin) {
+            streamController.abort();
+            if (!endpointResolved) {
+              endpointResolved = true;
+              finishEndpointWait();
+              rejectEndpoint(new Error(`MCP SSE endpoint \u5FC5\u987B\u4E0E\u670D\u52A1\u5730\u5740\u540C\u6E90\uFF08\u62D2\u7EDD\u5F02\u6E90 ${resolvedUrl.origin}\uFF09`));
             }
             return true;
           }

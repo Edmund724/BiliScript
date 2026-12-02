@@ -329,6 +329,7 @@ export function createHttpMcpClient(
 
   const openLegacySseStream = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
     if (signal?.aborted) throw createAbortError(signal);
+    const baseOrigin = new URL(serverConfig.url).origin;
     const streamController = new AbortController();
     sseStreamController = streamController;
     const response = await fetchImpl(serverConfig.url, {
@@ -387,10 +388,20 @@ export function createHttpMcpClient(
             return true;
           }
           if (resolvedUrl.protocol !== "http:" && resolvedUrl.protocol !== "https:") {
+            streamController.abort();
             if (!endpointResolved) {
               endpointResolved = true;
               finishEndpointWait();
               rejectEndpoint(new Error("MCP SSE endpoint 协议无效"));
+            }
+            return true;
+          }
+          if (resolvedUrl.origin !== baseOrigin) {
+            streamController.abort();
+            if (!endpointResolved) {
+              endpointResolved = true;
+              finishEndpointWait();
+              rejectEndpoint(new Error(`MCP SSE endpoint 必须与服务地址同源（拒绝异源 ${resolvedUrl.origin}）`));
             }
             return true;
           }
