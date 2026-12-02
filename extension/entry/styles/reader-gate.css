@@ -163,7 +163,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-r
   grid-column: 1 / -1;
   justify-self: start;
   font-size: var(--biliscript-font-size-sm);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-weight: 500;
   color: var(--biliscript-reader-faint);
 }
@@ -250,10 +250,9 @@ body[data-biliscript-reader-mode="1"],
     0 4px 14px -2px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.06),
     inset 0 1px 0 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.85);
 
-  --biliscript-reader-font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --biliscript-reader-font-sans-medium: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Helvetica Neue", Arial, "PingFang SC", "HarmonyOS_Medium", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --biliscript-reader-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "SimSun", serif;
-  --biliscript-reader-font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --biliscript-reader-font-sans: var(--biliscript-primitive-font-sans);
+  --biliscript-reader-font-serif: var(--biliscript-primitive-font-serif);
+  --biliscript-reader-font-mono: var(--biliscript-primitive-font-mono);
   --biliscript-reader-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --biliscript-reader-ease-out: cubic-bezier(0, 0, 0.2, 1);
   --biliscript-reader-ease-bounce: cubic-bezier(0.3, 1.2, 0.4, 1);
@@ -497,7 +496,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-palette="editorial"
   --biliscript-reader-overlay-bg: rgba(var(--biliscript-primitive-color-paper-50-rgb), 0.94);
   --biliscript-reader-time-color: var(--biliscript-primitive-color-terracotta-600);
   --biliscript-reader-time-bg: rgba(var(--biliscript-primitive-color-terracotta-600-rgb), 0.1);
-  --biliscript-reader-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "SimSun", serif;
   --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-paper-50-rgb), 0.96);
   --biliscript-reader-mist-surface: var(--biliscript-primitive-color-paper-50);
   --biliscript-reader-mist-blobs: none;
@@ -536,7 +534,6 @@ body[data-biliscript-reader-mode="1"][data-biliscript-reader-theme="dark"][data-
   --select-dropdown-shadow: 0 8px 22px -4px rgba(var(--biliscript-primitive-color-black-rgb), 0.42);
   --biliscript-reader-fine-border: inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-white-rgb), 0.12);
   --biliscript-reader-overlay-bg: rgba(var(--biliscript-primitive-color-charcoal-950-rgb), 0.94);
-  --biliscript-reader-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "SimSun", serif;
   --biliscript-reader-topbar-bg: rgba(var(--biliscript-primitive-color-charcoal-950-rgb), 0.96);
   --biliscript-reader-mist-surface: var(--biliscript-primitive-color-charcoal-950);
   --biliscript-reader-mist-blobs: none;
@@ -1343,7 +1340,6 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   :scope#biliscript-reading-view .biliscript-reading-search-count,
   :scope#biliscript-reading-view .biliscript-reading-ov-badge,
   :scope#biliscript-reading-view .chat-thinking-row-value,
-  :scope#biliscript-reading-view .biliscript-set-h,
   :scope#biliscript-reading-view .biliscript-reading-settings-host .biliscript-slider-badge,
   :scope#biliscript-reading-view .biliscript-reading-settings-host .provider-row-badge {
     font-family: var(--biliscript-reader-font-mono);

@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  BILISCRIPT_FONT_MONO,
+  BILISCRIPT_FONT_SANS,
+  BILISCRIPT_FONT_SERIF
+} from "../../extension/shared/font-tokens.js";
 import { readStyleFile, stripCssComments, stripCssCommentsKeepLines } from "./css-token-test-utils.js";
 
 describe("Design Tokens 全局架构与静态审计契约", () => {
@@ -387,6 +392,77 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         expect(editorialLight, `Editorial Light 缺少 ${token}`).toContain(`${token}:`);
         expect(editorialDark, `Editorial Dark 缺少 ${token}`).toContain(`${token}:`);
       }
+    });
+  });
+
+  describe("5. 字体令牌单一事实源与硬编码守卫", () => {
+    it("tokens-primitive.css 与 font-tokens.ts 的 sans/serif/mono 字体栈保持严格一致", () => {
+      const primitiveCss = stripCssComments(readStyleFile("extension/entry/styles/tokens-primitive.css"));
+      expect(primitiveCss).toContain(`--biliscript-primitive-font-sans: ${BILISCRIPT_FONT_SANS};`);
+      expect(primitiveCss).toContain(`--biliscript-primitive-font-serif: ${BILISCRIPT_FONT_SERIF};`);
+      expect(primitiveCss).toContain(`--biliscript-primitive-font-mono: ${BILISCRIPT_FONT_MONO};`);
+    });
+
+    it("reader-gate.css 与 github-markdown-theme.css 统一消费字体原语，且移除废弃的 sans-medium", () => {
+      const gateCss = stripCssComments(readStyleFile("extension/entry/styles/reader-gate.css"));
+      expect(gateCss).toContain("--biliscript-reader-font-sans: var(--biliscript-primitive-font-sans);");
+      expect(gateCss).toContain("--biliscript-reader-font-serif: var(--biliscript-primitive-font-serif);");
+      expect(gateCss).toContain("--biliscript-reader-font-mono: var(--biliscript-primitive-font-mono);");
+      expect(gateCss).not.toContain("--biliscript-reader-font-sans-medium");
+
+      const mdThemeCss = stripCssComments(readStyleFile("extension/entry/styles/github-markdown-theme.css"));
+      expect(mdThemeCss).toContain("--fontStack-monospace: var(--biliscript-reader-font-mono);");
+    });
+
+    it("业务样式表不再出现未收口的硬编码 font-family 与废弃 sans-medium", () => {
+      const styleFiles = [
+        "extension/entry/styles/reader.css",
+        "extension/entry/styles/reader-gate.css",
+        "extension/entry/styles/reader-chat.css",
+        "extension/entry/styles/reader-settings-shell.css",
+        "extension/entry/styles/reader-settings-rows.css",
+        "extension/entry/styles/reader-settings-providers.css",
+        "extension/entry/styles/onboarding.css",
+        "extension/entry/styles/permission-grant.css",
+        "extension/entry/styles/player-ai.css",
+        "extension/entry/styles/playback-rate.css",
+        "extension/entry/styles/bilingual-subtitles.css",
+        "extension/entry/styles/interpret-subtitles.css",
+        "extension/entry/styles/custom-select.css",
+        "extension/entry/styles/toggle-switch.css",
+        "extension/entry/styles/github-markdown-theme.css"
+      ];
+
+      const allowedSpecialValues = new Set([
+        "inherit",
+        'Georgia, "Times New Roman", serif',
+        '"Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif',
+        '"Cambria Math", "STIX Two Math", "Latin Modern Math", math'
+      ]);
+
+      const violations: string[] = [];
+      for (const file of styleFiles) {
+        const css = stripCssCommentsKeepLines(readStyleFile(file));
+        const lines = css.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          if (line.includes("--biliscript-reader-font-sans-medium")) {
+            violations.push(`${file}:${idx + 1} 仍引用已废弃的 --biliscript-reader-font-sans-medium`);
+          }
+          const match = line.match(/font-family\s*:\s*([^;]+);/);
+          if (!match) {
+            return;
+          }
+          const value = match[1].trim();
+          const usesFontToken =
+            value.startsWith("var(--biliscript-reader-font-") ||
+            value.startsWith("var(--biliscript-primitive-font-");
+          if (!usesFontToken && !allowedSpecialValues.has(value)) {
+            violations.push(`${file}:${idx + 1} 硬编码 font-family: ${value}`);
+          }
+        });
+      }
+
+      expect(violations, `发现未收口的 font-family：\n${violations.join("\n")}`).toEqual([]);
     });
   });
 });

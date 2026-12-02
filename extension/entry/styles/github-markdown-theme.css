@@ -11,6 +11,7 @@
   --borderColor-muted: var(--biliscript-reader-border);
   --borderColor-accent-emphasis: var(--biliscript-reader-accent);
   --focus-outlineColor: var(--biliscript-reader-accent);
+  --fontStack-monospace: var(--biliscript-reader-font-mono);
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;

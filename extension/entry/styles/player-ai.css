@@ -1059,7 +1059,7 @@
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   box-shadow: var(--biliscript-live-glass-rim);
   color: var(--biliscript-live-glass-ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--biliscript-primitive-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
   font-size: var(--biliscript-font-size-base, 14px);
   z-index: 99999;
   overflow: hidden;

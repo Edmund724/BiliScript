@@ -94,7 +94,7 @@ body.onboarding-page {
 }
 
 .onboarding-brand-title {
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-md);
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -169,7 +169,7 @@ body.onboarding-page {
   border-radius: var(--biliscript-radius-pill);
   background: var(--biliscript-reader-accent-soft);
   color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-sm);
   font-weight: 600;
 }
@@ -181,10 +181,17 @@ body.onboarding-page {
 
 .onboarding-hero-title {
   margin: 0;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: clamp(22px, 2.6vw, 30px);
   line-height: 1.25;
   letter-spacing: -0.02em;
+}
+
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] .onboarding-hero-title,
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] .section-title {
+  font-family: var(--biliscript-reader-font-serif);
+  font-variant-numeric: lining-nums;
+  font-weight: 600;
 }
 
 .onboarding-card {
@@ -326,7 +333,7 @@ body.onboarding-page {
 
 .svg-text {
   fill: var(--biliscript-reader-text);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
 }
 
 .svg-muted {
@@ -340,7 +347,7 @@ body.onboarding-page {
 
 .visual-title {
   margin: var(--biliscript-space-xs) 0 0;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-md);
   font-weight: 700;
 }
@@ -366,7 +373,7 @@ body.onboarding-page {
 
 .section-title {
   margin: var(--biliscript-space-sm) 0 0;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-xl);
   font-weight: 700;
   line-height: 1.3;
@@ -440,7 +447,7 @@ body.onboarding-page {
   border-radius: var(--biliscript-radius-pill);
   background: var(--biliscript-reader-surface-3, var(--biliscript-reader-surface-2));
   color: var(--biliscript-reader-muted);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-sm);
   font-weight: 600;
 }
@@ -452,7 +459,7 @@ body.onboarding-page {
 
 .card-title {
   margin: 0;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-md);
   font-weight: 700;
 }
@@ -498,7 +505,7 @@ body.onboarding-page {
 
 .field-group label {
   font-size: var(--biliscript-font-size-sm);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-weight: 600;
   color: var(--biliscript-reader-text);
 }
@@ -1109,7 +1116,7 @@ body.onboarding-page {
   border-radius: var(--biliscript-radius-pill);
   font: inherit;
   font-size: var(--biliscript-font-size-base);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -1371,7 +1378,7 @@ body.onboarding-page {
 .confirm-dialog-title {
   margin: 0 0 8px;
   font-size: var(--biliscript-font-size-md);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-weight: 700;
   color: var(--biliscript-reader-text);
 }
@@ -1481,7 +1488,7 @@ body.onboarding-page {
 .key-guide-title {
   margin: 0;
   font-size: var(--biliscript-font-size-lg);
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-weight: 700;
   color: var(--biliscript-reader-text);
 }

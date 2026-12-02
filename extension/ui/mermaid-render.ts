@@ -1,5 +1,6 @@
 import mermaid from "mermaid";
 import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
+import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
 import { logWarnAlways } from "../shared/logging.js";
 import { MERMAID_BLOCK_ATTR, MERMAID_BLOCK_SELECTOR, MERMAID_SOURCE_SELECTOR } from "./markdown-block-constants.js";
 
@@ -15,9 +16,6 @@ interface RenderedDiagram {
 
 const MERMAID_THEME_ATTR = "data-biliscript-mermaid-theme";
 const MERMAID_UNSUPPORTED_MESSAGE = "不支持的图表类型，已显示源码";
-
-const PANEL_FONT_FAMILY =
-  '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif';
 
 const SVG_CACHE_LIMIT = 40;
 const svgCache = new Map<string, RenderedDiagram>();
@@ -38,7 +36,7 @@ function ensureConfigured(theme: string): void {
   mermaid.initialize({
     startOnLoad: false,
     theme: mermaidTheme(theme),
-    fontFamily: PANEL_FONT_FAMILY,
+    fontFamily: BILISCRIPT_FONT_SANS,
     layout: "dagre",
     flowchart: { look: "classic" },
     sequence: { look: "classic" },

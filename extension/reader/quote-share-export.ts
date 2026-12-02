@@ -5,6 +5,7 @@ import {
   getOpenerWindow,
 } from "../shared/active-host.js";
 import { isBlobLike } from "../shared/cross-doc.js";
+import { BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SERIF } from "../shared/font-tokens.js";
 import { logWarn } from "../shared/logging.js";
 
 export type QuotePatternId = "none" | "rays" | "contours" | "soundwaves" | "dots" | "lens";
@@ -425,11 +426,9 @@ function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement | null>
 export const QUOTE_CARD_CANONICAL_WIDTH = 408;
 export const QUOTE_CARD_CANONICAL_HEIGHT = 229.5;
 
-export const QUOTE_CARD_FONT_SERIF =
-  'Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "SimSun", serif';
+export const QUOTE_CARD_FONT_SERIF = BILISCRIPT_FONT_SERIF;
 
-export const QUOTE_CARD_FONT_SANS =
-  '"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif';
+export const QUOTE_CARD_FONT_SANS = BILISCRIPT_FONT_SANS;
 
 const TEXT_INSET_X = QUOTE_CARD_CANONICAL_WIDTH * 0.088;
 const TEXT_INSET_Y = QUOTE_CARD_CANONICAL_WIDTH * 0.083;

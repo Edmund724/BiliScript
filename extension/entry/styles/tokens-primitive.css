@@ -1,4 +1,8 @@
-:root {  --biliscript-primitive-font-size-12: 12px;
+:root {  --biliscript-primitive-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --biliscript-primitive-font-serif: Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif CN", "LXGW Neo ZhiSong", "Songti SC", "STSong", "STZhongsong", "SimSun", serif;
+  --biliscript-primitive-font-mono: "SF Mono", "Cascadia Mono", Consolas, Menlo, "Liberation Mono", ui-monospace, "PingFang SC", "Microsoft YaHei UI", monospace;
+
+  --biliscript-primitive-font-size-12: 12px;
   --biliscript-primitive-font-size-14: 14px;
   --biliscript-primitive-font-size-16: 16px;
   --biliscript-primitive-font-size-18: 18px;

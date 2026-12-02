@@ -1,5 +1,6 @@
 import { state } from "../core/state.js";
 import { resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import { BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
 
 export type WidgetTheme = "light" | "dark";
 
@@ -88,7 +89,9 @@ const WIDGET_TOKEN_SPECS: readonly TokenSpec[] = [
   ["--chart-3", "--biliscript-primitive-color-amber-600", "--biliscript-primitive-color-gemini-amber-dark", "#cc9626", "#fdd663"],
   ["--chart-4", "--biliscript-primitive-color-gemini-purple-light", "--biliscript-primitive-color-gemini-purple-dark", "#9b72cb", "#b388ff"],
   ["--chart-5", "--biliscript-primitive-color-gemini-coral-light", "--biliscript-primitive-color-gemini-coral-dark", "#d96570", "#f28b82"],
-  ["--chart-6", "--biliscript-primitive-color-rose-500", "--biliscript-primitive-color-red-400", "#e04a75", "#f16461"]
+  ["--chart-6", "--biliscript-primitive-color-rose-500", "--biliscript-primitive-color-red-400", "#e04a75", "#f16461"],
+  ["--font-sans", "--biliscript-reader-font-sans", null, BILISCRIPT_FONT_SANS, BILISCRIPT_FONT_SANS],
+  ["--font-mono", "--biliscript-reader-font-mono", null, BILISCRIPT_FONT_MONO, BILISCRIPT_FONT_MONO]
 ];
 
 export const WIDGET_SEMANTIC_TOKEN_NAMES: readonly string[] = WIDGET_TOKEN_SPECS.map(([name]) => name);

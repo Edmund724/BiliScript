@@ -88,7 +88,7 @@ body.grant-page {
 }
 
 .grant-brand-title {
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-sm, 13px);
   font-weight: 600;
   color: var(--biliscript-reader-muted);
@@ -99,11 +99,17 @@ body.grant-page {
 
 .grant-title {
   margin: 0;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-lg, 17px);
   font-weight: 700;
   line-height: 1.35;
   color: var(--biliscript-reader-text);
+}
+
+:root[data-biliscript-onboarding="1"][data-palette="editorial"] .grant-title {
+  font-family: var(--biliscript-reader-font-serif);
+  font-variant-numeric: lining-nums;
+  font-weight: 600;
 }
 
 .grant-reason {
@@ -179,7 +185,7 @@ body.grant-page {
   padding: 0 16px;
   border-radius: var(--biliscript-radius-pill, 999px);
   font: inherit;
-  font-family: var(--biliscript-reader-font-sans-medium);
+  font-family: var(--biliscript-reader-font-sans);
   font-size: var(--biliscript-font-size-base, 14px);
   font-weight: 600;
   cursor: pointer;

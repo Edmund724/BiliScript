@@ -391,7 +391,7 @@
       left: 0;
       width: 5.5em;
       color: var(--biliscript-reader-muted);
-      font-family: var(--biliscript-reader-font-sans-medium);
+      font-family: var(--biliscript-reader-font-sans);
       font-size: var(--biliscript-font-size-sm);
       font-weight: 500;
     }
@@ -494,7 +494,7 @@
     background: transparent;
     color: var(--biliscript-reader-text);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     cursor: pointer;
     text-align: left;
@@ -547,7 +547,7 @@
 
   .biliscript-reading-chat-more-typography .biliscript-set-label {
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     color: var(--biliscript-reader-text);
   }
@@ -562,7 +562,7 @@
     display: inline-block;
     padding: 1px 8px;
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     border-radius: var(--biliscript-radius-pill);
     background: var(--biliscript-reader-surface-3);
@@ -787,7 +787,7 @@
   .chat-thinking-row-value {
     margin-left: auto;
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -849,7 +849,7 @@
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
     font-size: var(--pill-font-size, var(--biliscript-font-size-sm));
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     transition: background 0.15s ease-out, color 0.15s ease-out, border-color 0.15s ease-out;
   }
@@ -1079,7 +1079,7 @@
   .chat-hero-title {
     margin: 8px 0 0;
     font-size: var(--biliscript-font-size-lg);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-text);
   }
@@ -1200,7 +1200,7 @@
     background: none;
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     text-align: left;
     margin-bottom: 0;
@@ -1410,7 +1410,7 @@
   .chat-thought-step-title {
     flex: none;
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
   }
 
@@ -1530,7 +1530,7 @@
     border-radius: var(--btn-radius, var(--biliscript-radius-panel));
     background: var(--biliscript-reader-accent);
     color: var(--biliscript-reader-on-fill);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 600;
     line-height: 1.4;
@@ -1662,7 +1662,7 @@
   .chat-msg-assistant h5,
   .chat-msg-assistant h6 {
     margin: 12px 0 4px;
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     line-height: 1.4;
     text-wrap: balance;
@@ -1712,7 +1712,7 @@
     border: 0;
     border-radius: 0;
     color: var(--biliscript-reader-text);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--biliscript-reader-font-mono);
     font-size: var(--biliscript-font-size-base);
   }
 
@@ -1732,7 +1732,7 @@
     background: transparent;
     color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
     font: inherit;
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1776,7 +1776,7 @@
   }
 
   .chat-timestamp-tooltip-time {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     font-size: var(--biliscript-font-size-sm);
@@ -2043,7 +2043,7 @@
     border-radius: var(--chip-radius, var(--biliscript-radius-pill));
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 600;
     line-height: 1.4;
@@ -3409,7 +3409,7 @@
   .chat-history-popover-title,
   .chat-note-draft-title {
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     color: var(--biliscript-reader-text);
   }
@@ -3588,7 +3588,7 @@
     padding: 8px 8px 2px;
     color: var(--biliscript-reader-faint);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -4139,7 +4139,7 @@
     flex: none;
     min-width: 16px;
     color: var(--biliscript-reader-accent);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     font-size: var(--biliscript-font-size-sm);
     font-variant-numeric: tabular-nums;
@@ -4187,7 +4187,7 @@
 
   .chat-cite {
     color: var(--biliscript-reader-time-color, var(--biliscript-reader-accent));
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     font-size: var(--biliscript-font-size-sm);
     vertical-align: 2px;
@@ -4226,7 +4226,7 @@
   }
 
   .chat-search-preview-title {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-text);
     margin-bottom: 4px;
@@ -4314,7 +4314,7 @@
     flex: 1 1 auto;
     min-width: 0;
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4384,7 +4384,7 @@
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 500;
     line-height: 1.4;
@@ -4603,7 +4603,7 @@
   .chat-mention-group {
     padding: 4px 12px 2px;
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-faint);
   }
@@ -4904,7 +4904,7 @@
   .chat-hero-title {
     font-family: var(--biliscript-reader-font-serif);
     font-variant-numeric: lining-nums;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .chat-timestamp-tooltip,
@@ -5142,7 +5142,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   overflow: auto;
   background: var(--biliscript-reader-surface);
   color: var(--biliscript-reader-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--biliscript-reader-font-mono);
   font-size: var(--biliscript-font-size-sm);
   line-height: 1.55;
   white-space: pre-wrap;

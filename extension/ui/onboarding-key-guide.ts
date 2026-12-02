@@ -5,6 +5,7 @@ import {
   SILICONFLOW_API_KEY_URL,
   SILICONFLOW_ASR_PRESET_ID
 } from "../core/presets.js";
+import { BILISCRIPT_FONT_SANS } from "../shared/font-tokens.js";
 
 export type KeyGuideProviderId = "deepseek" | "modelscope" | "siliconflow";
 
@@ -331,7 +332,7 @@ function buildAnnotationSvg(step: KeyGuideStep): SVGSVGElement {
         fill: "#FFFFFF",
         "font-size": (12 * scale).toFixed(1),
         "font-weight": "700",
-        "font-family": "system-ui, -apple-system, sans-serif"
+        "font-family": BILISCRIPT_FONT_SANS
       });
       label.textContent = badge.text;
       svg.appendChild(label);

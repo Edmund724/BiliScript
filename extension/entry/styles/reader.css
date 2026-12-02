@@ -104,7 +104,7 @@
   }
 
   :where(strong, b, h1, h2, h3, h4, h5, h6) {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
   }
 
   .biliscript-reading-header {
@@ -364,7 +364,7 @@
     border-radius: var(--biliscript-radius-2xl);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     font-size: var(--biliscript-font-size-base);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     text-align: center;
     white-space: nowrap;
@@ -436,7 +436,7 @@
 
   .biliscript-reading-placeholder-title {
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     color: var(--biliscript-reader-text);
     margin-bottom: 8px;
@@ -756,7 +756,7 @@
     border-color: var(--biliscript-reader-accent);
     background: var(--biliscript-reader-accent);
     color: var(--biliscript-reader-on-fill);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -803,7 +803,7 @@
 
   .biliscript-reading-asr-title {
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     color: var(--biliscript-reader-text);
     margin-bottom: 4px;
@@ -854,7 +854,7 @@
     background: var(--biliscript-reader-card);
     color: var(--biliscript-reader-text);
     font-size: var(--btn-font-size, var(--biliscript-font-size-sm));
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     line-height: 1.3;
     white-space: nowrap;
@@ -927,7 +927,7 @@
     padding: 4px 8px;
     border-radius: var(--btn-radius, var(--biliscript-radius-pill));
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     line-height: 1.3;
     white-space: nowrap;
@@ -950,7 +950,7 @@
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     line-height: 1.5;
     cursor: pointer;
@@ -1003,7 +1003,7 @@
 
   .biliscript-reading-explain-card-title {
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     color: var(--biliscript-reader-accent);
   }
@@ -1443,7 +1443,7 @@
   }
 
   .biliscript-nw-title {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-text);
@@ -1479,7 +1479,7 @@
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
@@ -1551,7 +1551,7 @@
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
@@ -1643,7 +1643,7 @@
   .biliscript-nw-clip-title {
     flex: 1 1 auto;
     min-width: 0;
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     font-size: var(--biliscript-font-size-base);
     color: var(--biliscript-reader-text);
@@ -1699,7 +1699,7 @@
   }
 
   .biliscript-nw-quiz-question {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     color: var(--biliscript-reader-text);
     white-space: pre-wrap;
@@ -1784,7 +1784,7 @@
     background: var(--biliscript-reader-surface-3);
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -1838,7 +1838,7 @@
   }
 
   .biliscript-nw-quiz-status {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-text);
   }
@@ -1868,7 +1868,7 @@
     background: var(--biliscript-reader-time-bg);
     color: var(--biliscript-reader-time-color);
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -1981,7 +1981,7 @@
 
   .biliscript-reading-chat-intent-title {
     font-size: var(--biliscript-font-size-base);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     color: var(--biliscript-reader-faint);
   }
@@ -2063,7 +2063,7 @@
     border-radius: var(--chip-radius, var(--biliscript-radius-pill));
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     font-weight: 600;
     line-height: 1.4;
@@ -2166,7 +2166,7 @@
     align-items: center;
     gap: 8px;
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     letter-spacing: 0.06em;
     color: var(--biliscript-reader-faint);
@@ -2175,7 +2175,7 @@
 
   .biliscript-reading-ov-badge {
     font-size: var(--chip-font-size, var(--biliscript-font-size-base));
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     letter-spacing: 0;
     color: var(--biliscript-reader-accent);
@@ -2237,7 +2237,7 @@
   }
 
   .biliscript-reading-ov-chapter-title {
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-md);
     font-size-adjust: from-font;
     font-weight: 500;
@@ -2542,7 +2542,7 @@
     margin: 0;
     padding: 16px 16px 0;
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     line-height: 1.4;
     color: var(--biliscript-reader-text);
@@ -2594,7 +2594,7 @@
     border: 0;
     background: var(--biliscript-reader-accent);
     color: var(--biliscript-reader-on-fill);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -2647,12 +2647,12 @@
 
   math {
     font-size: 0.95em;
-    font-family: inherit;
+    font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
     color: inherit;
   }
 
   math mtext {
-    font-family: var(--biliscript-reader-font-sans, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "HarmonyOS_Regular", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
+    font-family: var(--biliscript-reader-font-sans);
   }
 
   math mo {
@@ -2827,12 +2827,9 @@
   }
 
   .biliscript-reading-ov-h,
-  .markdown-body h1 {
-    font-weight: 700;
-  }
-
-  .biliscript-reading-ov-chapter-title,
-  .markdown-body :is(h2, h3) {
+  .markdown-body :is(h1, h2, h3),
+  .markdown-body :is(h1, h2, h3) :is(strong, b),
+  .biliscript-reading-ov-chapter-title {
     font-weight: 600;
   }
 
@@ -2970,7 +2967,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
   .biliscript-cmd-group {
     padding: 8px 8px 4px;
     font-size: var(--biliscript-font-size-sm);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-faint);
   }
@@ -3013,7 +3010,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
 
   .biliscript-cmd-item-title {
     font-size: var(--biliscript-font-size-base);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
@@ -3220,7 +3217,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
 
   .biliscript-quote-share-title {
     font-size: var(--biliscript-font-size-md);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     color: var(--biliscript-reader-text, var(--biliscript-primitive-color-white));
     margin: 0;
@@ -3337,7 +3334,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
   .biliscript-quote-pattern-btn.is-active {
     background: var(--biliscript-reader-accent-soft);
     color: var(--biliscript-reader-accent);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
@@ -3376,7 +3373,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-size: 2.567cqi;
     font-weight: 600;
     line-height: 1;
@@ -3603,7 +3600,7 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
   .biliscript-quote-action-btn.is-primary {
     background: var(--biliscript-reader-accent);
     color: var(--biliscript-reader-on-fill);
-    font-family: var(--biliscript-reader-font-sans-medium);
+    font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
   }
 
