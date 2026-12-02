@@ -1126,7 +1126,7 @@ describe("provider-editor：预设切换（Modal 内不代申请权限）", () =
 
     select.value = "ollama";
     select.dispatchEvent(new Event("change"));
-    expect(baseUrlInput.value).toBe("http://localhost:11434/v1");
+    expect(baseUrlInput.value).toBe("http://localhost:8080/v1");
     expect(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!.placeholder).toBe("API Key（可选）");
 
     setFieldValue(baseUrlInput, "https://my-proxy.example.com/v1");
@@ -1587,7 +1587,7 @@ describe("provider-editor：原生约束校验属性（:user-invalid CSS 校验�
 
 describe("provider-editor：平台预设走 custom-select（AI/ASR 两侧）", () => {
   it.each([
-    ["AI", "#addAiProviderBtn", "ollama", "http://localhost:11434/v1"],
+    ["AI", "#addAiProviderBtn", "ollama", "http://localhost:8080/v1"],
     ["ASR", "#addAsrProviderBtn", "local-whisper", "http://localhost:8000/v1"]
   ])("%s：原生 select 被组件接管，选项点击写回值并派生 change", async (_label, button, optionValue, expectedBaseUrl) => {
     const { host } = await mountPanel();

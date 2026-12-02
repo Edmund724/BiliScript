@@ -4,17 +4,17 @@ import { anthropicAdapter } from "../../extension/ai/adapters/anthropic.js";
 
 const ANTHROPIC_PRESET_IDS = [
   "deepseek",
-  "qwen",
-  "zhipu",
-  "moonshot",
-  "minimax",
-  "mimo",
-  "opencodego",
-  "openrouter",
-  "stepfun",
   "modelscope",
-  "amd",
+  "opencodego",
+  "moonshot",
+  "zhipu",
+  "qwen",
+  "stepfun",
+  "mimo",
+  "minimax",
+  "openrouter",
   "sensenova",
+  "amd",
   "ollama"
 ];
 
@@ -43,6 +43,6 @@ describe("PRESETS 的 Anthropic 端点组装", () => {
     expect(anthropicEndpointOf("modelscope")).toBe("https://api-inference.modelscope.cn/v1/messages");
     expect(anthropicEndpointOf("amd")).toBe("https://developer.amd.com.cn/radeon/api/v1/messages");
     expect(anthropicEndpointOf("sensenova")).toBe("https://token.sensenova.cn/v1/messages");
-    expect(anthropicEndpointOf("ollama")).toBe("http://localhost:11434/v1/messages");
+    expect(anthropicEndpointOf("ollama")).toBe("http://localhost:8080/v1/messages");
   });
 });

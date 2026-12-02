@@ -17,18 +17,18 @@ const THINKING_GENERATED_MODULE = "extension/ai/catalog/models-dev-thinking.gene
 
 const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["deepseek", "deepseek"],
-  ["qwen", "alibaba-cn"],
-  ["zhipu", "zhipuai"],
-  ["moonshot", "kimi-code-plan-cn"],
-  ["minimax", "minimax-cn"],
-  ["mimo", "xiaomi"],
-  ["opencodego", "opencode-go"],
-  ["openrouter", "openrouter"],
-  ["stepfun", "stepfun-step-plan"],
   ["modelscope", "modelscope"],
-  ["amd", "amd"],
+  ["opencodego", "opencode-go"],
+  ["gemini", "google"],
+  ["moonshot", "kimi-code-plan-cn"],
+  ["zhipu", "zhipuai"],
+  ["qwen", "alibaba-cn"],
+  ["stepfun", "stepfun-step-plan"],
+  ["mimo", "xiaomi"],
+  ["minimax", "minimax-cn"],
+  ["openrouter", "openrouter"],
   ["sensenova", "sensenova"],
-  ["gemini", "google"]
+  ["amd", "amd"]
 ];
 
 function extensionFilesReferencing(pattern: RegExp): string[] {
