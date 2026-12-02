@@ -180,9 +180,8 @@ async function runOnce(
 
   const engine = createTranscriptionEngine({ transcribe, concurrency });
   const t0 = performance.now();
-  for (let i = 0; i < chunks.length; i += 1) {
-    const chunk = chunks[i];
-    engine.push({ index: i, startSec: chunk.startSec, durationSec: chunk.durationSec, wavBlob: chunk.blob });
+  for (const [index, chunk] of chunks.entries()) {
+    engine.push({ index, startSec: chunk.startSec, durationSec: chunk.durationSec, wavBlob: chunk.blob });
   }
   const summary: TranscriptionEngineSummary = await engine.close();
   const wallMs = performance.now() - t0;
@@ -373,8 +372,7 @@ export async function main(): Promise<void> {
     }
 
     const firstWall = levels.find((l) => l.wallMean !== null)?.wallMean ?? null;
-    for (let i = 0; i < levels.length; i += 1) {
-      const l = levels[i];
+    for (const [i, l] of levels.entries()) {
       if (l.wallMean === null) continue;
       if (firstWall !== null) l.speedupVsFirst = firstWall / l.wallMean;
       const prev = levels[i - 1];

@@ -105,8 +105,8 @@ export function sliceWavToChunks(
       const src = i * ratio;
       const i0 = Math.floor(src);
       const frac = src - i0;
-      const s0 = mono[i0];
-      const s1 = i0 + 1 < frames ? mono[i0 + 1] : s0;
+      const s0 = mono[i0] ?? 0;
+      const s1 = mono[i0 + 1] ?? s0;
       samples[i] = s0 + (s1 - s0) * frac;
     }
   }
@@ -144,7 +144,8 @@ function encodeStdWav(mono: Float32Array, sampleRate: number): Uint8Array<ArrayB
   view.setUint32(40, dataSize, true);
 
   for (let i = 0; i < mono.length; i++) {
-    const q = Math.round(mono[i] * 32768);
+    const sample = mono[i] ?? 0;
+    const q = Math.round(sample * 32768);
     view.setInt16(44 + i * 2, q > 32767 ? 32767 : q < -32768 ? -32768 : q, true);
   }
   return new Uint8Array(buffer);
@@ -152,6 +153,8 @@ function encodeStdWav(mono: Float32Array, sampleRate: number): Uint8Array<ArrayB
 
 function readAscii(buf: Uint8Array, offset: number, length: number): string {
   let out = "";
-  for (let i = 0; i < length; i++) out += String.fromCharCode(buf[offset + i]);
+  for (const byte of buf.subarray(offset, offset + length)) {
+    out += String.fromCharCode(byte);
+  }
   return out;
 }

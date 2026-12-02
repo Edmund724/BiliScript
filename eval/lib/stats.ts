@@ -12,15 +12,19 @@ export function summarizeRun(values: Array<number | null>): RunStats {
   return {
     samples,
     mean: samples.length > 0 ? samples.reduce((sum, v) => sum + v, 0) / samples.length : null,
-    median: samples.length > 0 ? medianOf(samples) : null,
+    median: medianOf(samples),
     successCount: samples.length,
     failCount: values.length - samples.length
   };
 }
 
-function medianOf(samples: number[]): number {
+function medianOf(samples: number[]): number | null {
+  if (samples.length === 0) return null;
   const sorted = [...samples].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[mid];
-  return (sorted[mid - 1] + sorted[mid]) / 2;
+  const upper = sorted[mid];
+  if (upper === undefined) return null;
+  if (sorted.length % 2 === 1) return upper;
+  const lower = sorted[mid - 1];
+  return lower === undefined ? upper : (lower + upper) / 2;
 }

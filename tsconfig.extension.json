@@ -6,14 +6,15 @@
   },
   "include": [
     "extension/**/*.ts",
-    "extension/**/*.d.ts"
+    "extension/**/*.d.ts",
+    "eval/**/*.ts",
+    "eval/**/*.d.ts"
   ],
   "exclude": [
     "node_modules",
     "dist",
     "dist-firefox",
     "tests",
-    "eval",
     "extension/entry/content-resident.iife.js",
     "extension/entry/chunks/**/*.js",
     "extension/entry/theme-init.js"

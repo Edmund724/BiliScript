@@ -199,9 +199,8 @@ async function evalModel(
     });
 
     const t0 = performance.now();
-    for (let i = 0; i < chunks.length; i += 1) {
-      const chunk = chunks[i];
-      engine.push({ index: i, startSec: chunk.startSec, durationSec: chunk.durationSec, wavBlob: chunk.blob });
+    for (const [index, chunk] of chunks.entries()) {
+      engine.push({ index, startSec: chunk.startSec, durationSec: chunk.durationSec, wavBlob: chunk.blob });
     }
     const summary: TranscriptionEngineSummary = await engine.close();
     const wallMs = performance.now() - t0;
