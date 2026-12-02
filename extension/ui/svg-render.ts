@@ -648,7 +648,7 @@ function ensureXlinkNamespace(svgSource: string): string {
   if (!/\bxlink:[a-z]/i.test(svgSource) || /\bxmlns:xlink\s*=/i.test(svgSource)) {
     return svgSource;
   }
-  return svgSource.replace(/<svg\b/i, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+  return svgSource.replace(/(<)(svg\b)/i, '$1$2 xmlns:xlink="http://www.w3.org/1999/xlink"');
 }
 
 function parseSvgXml(source: string, targetDoc: Document): Element | null {

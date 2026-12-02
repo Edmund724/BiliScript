@@ -1,3 +1,4 @@
+import { onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isNode } from "../shared/cross-doc.js";
 import { WIDGET_BLOCK_ATTR, WIDGET_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 import {
@@ -5,12 +6,19 @@ import {
   resolveIntersectionObserver
 } from "./viewport-hydrate.js";
 import {
+  WIDGET_MAX_ACTIVE_INSTANCES,
+  disposeAllWidgets,
   hydrateWidgetPlaceholders,
   setWidgetSeekHandler,
   syncMountedWidgetThemes
 } from "./widget-render.js";
 
-export { setWidgetSeekHandler, syncMountedWidgetThemes };
+export {
+  WIDGET_MAX_ACTIVE_INSTANCES,
+  disposeAllWidgets,
+  setWidgetSeekHandler,
+  syncMountedWidgetThemes
+};
 
 const viewportHydrator = createViewportHydrator((block) => {
   hydrateWidgetPlaceholders(block);
@@ -42,5 +50,16 @@ export function hydrateWidget(
   if (pendingBlocks.length === 0) {
     return;
   }
+  onActiveHostChange(handleWidgetHostChange);
   viewportHydrator.schedule(pendingBlocks);
 }
+
+export function resetWidgetHydratorForTests(): void {
+  viewportHydrator.reset();
+}
+
+const handleWidgetHostChange = ({ doc }: { doc: Document }): void => {
+  hydrateWidget(doc);
+};
+
+onActiveHostChange(handleWidgetHostChange);

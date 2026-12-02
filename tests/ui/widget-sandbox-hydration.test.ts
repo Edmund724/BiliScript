@@ -8,6 +8,14 @@ import { appendChatHistory, resetChatSessionStateForTests } from "../../extensio
 import { createConversationReplay } from "../../extension/chat/replay.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
 import { state } from "../../extension/core/state.js";
+import {
+  mountViewInDetachedHost,
+  teardownDetachedViewHost
+} from "../../extension/reader/detached-window.js";
+import {
+  closeReadingView,
+  handleReaderPresenterNotification
+} from "../../extension/reader/lifecycle.js";
 import { applyReadingViewPresentation } from "../../extension/reader/presentation.js";
 import { jumpReadingTarget } from "../../extension/reader/sync.js";
 import { resetActiveReaderHost, setActiveReaderHost } from "../../extension/shared/active-host.js";
@@ -15,6 +23,7 @@ import {
   createMarkdownStreamSession,
   hydrateMarkdownContent,
   renderMarkdown,
+  SVG_BLOCK_ATTR,
   WIDGET_BLOCK_ATTR,
   WIDGET_SOURCE_SELECTOR
 } from "../../extension/ui/markdown.js";
@@ -25,7 +34,10 @@ import {
   WIDGET_MIN_HEIGHT,
   WIDGET_SEMANTIC_TOKEN_NAMES
 } from "../../extension/ui/widget-protocol.js";
+import { resetWidgetHydratorForTests } from "../../extension/ui/lazy-widget.js";
 import {
+  WIDGET_MAX_ACTIVE_INSTANCES,
+  forEachMountedWidget,
   resetWidgetBridgeForTests,
   setWidgetSeekHandler,
   syncMountedWidgetThemes
@@ -40,6 +52,7 @@ import { resetModuleState } from "../setup.js";
 class IOStub {
   static instances: IOStub[] = [];
   readonly targets = new Set<Element>();
+  disconnected = false;
   constructor(private readonly cb: IntersectionObserverCallback) {
     IOStub.instances.push(this);
   }
@@ -50,11 +63,28 @@ class IOStub {
     this.targets.delete(target);
   }
   disconnect(): void {
+    this.disconnected = true;
     this.targets.clear();
   }
   trigger(target: Element, isIntersecting: boolean): void {
     this.cb([{ target, isIntersecting } as IntersectionObserverEntry], this as never);
   }
+}
+
+function triggerObserversFor(target: Element, isIntersecting: boolean): void {
+  for (const obs of Array.from(IOStub.instances)) {
+    if (obs.targets.has(target)) {
+      obs.trigger(target, isIntersecting);
+    }
+  }
+}
+
+function countMountedWidgets(): number {
+  let count = 0;
+  forEachMountedWidget(() => {
+    count += 1;
+  });
+  return count;
 }
 
 function setRect(block: Element, top: number): void {
@@ -116,6 +146,8 @@ interface SandboxBootstrapSession {
   rootEl: HTMLDivElement;
   posted: Array<Record<string, unknown>>;
   sendFromHost: (data: Record<string, unknown>) => void;
+  sendFromOpenerHost: (data: Record<string, unknown>) => void;
+  sendFromUntrustedSource: (data: Record<string, unknown>) => void;
   addWindowListener: (type: string, handler: (event: unknown) => void) => void;
   callSeek: (seconds: unknown) => boolean;
   pressEscape: (target?: EventTarget) => void;
@@ -128,7 +160,10 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
   const posted: Array<Record<string, unknown>> = [];
   const winListeners = new Map<string, Array<(event: unknown) => void>>();
   const docListeners: Array<{ type: string; handler: EventListenerOrEventListenerObject }> = [];
+  const fakeOpener = { name: "opener-host" };
+  const fakeUntrusted = { name: "untrusted-frame" };
   const fakeParent = {
+    opener: fakeOpener,
     postMessage: (msg: Record<string, unknown>) => {
       posted.push(msg);
     }
@@ -195,10 +230,19 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
   );
   boot(fakeWindow, sandboxDoc, { search: "" }, undefined, undefined);
 
-  const sendFromHost = (data: Record<string, unknown>) => {
+  const sendFrom = (source: unknown, data: Record<string, unknown>) => {
     for (const handler of winListeners.get("message") ?? []) {
-      handler({ source: fakeParent, data });
+      handler({ source, data });
     }
+  };
+  const sendFromHost = (data: Record<string, unknown>) => {
+    sendFrom(fakeParent, data);
+  };
+  const sendFromOpenerHost = (data: Record<string, unknown>) => {
+    sendFrom(fakeOpener, data);
+  };
+  const sendFromUntrustedSource = (data: Record<string, unknown>) => {
+    sendFrom(fakeUntrusted, data);
   };
 
   sendFromHost({
@@ -213,6 +257,8 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
     rootEl,
     posted,
     sendFromHost,
+    sendFromOpenerHost,
+    sendFromUntrustedSource,
     addWindowListener: fakeWindow.addEventListener,
     callSeek: (seconds: unknown) => Boolean(fakeWindow.biliscriptSeek?.(seconds)),
     pressEscape: (target: EventTarget = document) => {
@@ -226,6 +272,7 @@ function createMockDetachedHost(): {
   detachedDoc: Document;
   detachedWin: Window;
   focusSpy: ReturnType<typeof vi.fn>;
+  getMessageListenerCount: () => number;
   dispatchMessage: (source: MessageEventSource | null, data: unknown) => void;
 } {
   const detachedDoc = document.implementation.createHTMLDocument("detached");
@@ -234,7 +281,9 @@ function createMockDetachedHost(): {
   const detachedWin = {
     document: detachedDoc,
     closed: false,
+    innerHeight: 800,
     focus: focusSpy,
+    IntersectionObserver: IOStub,
     getComputedStyle: (el: Element) => window.getComputedStyle(el),
     addEventListener: (type: string, handler: EventListener) => {
       if (type === "message") {
@@ -255,6 +304,7 @@ function createMockDetachedHost(): {
     detachedDoc,
     detachedWin,
     focusSpy,
+    getMessageListenerCount: () => messageListeners.size,
     dispatchMessage: (source, data) => {
       const event = new MessageEvent("message", { data, origin: "null", source });
       for (const listener of Array.from(messageListeners)) {
@@ -267,6 +317,7 @@ function createMockDetachedHost(): {
 beforeEach(() => {
   resetModuleState();
   resetChatSessionStateForTests();
+  resetWidgetHydratorForTests();
   resetWidgetBridgeForTests();
   document.body.innerHTML = "";
   IOStub.instances.length = 0;
@@ -278,6 +329,7 @@ afterEach(() => {
     activeSandboxCleanups.pop()?.();
   }
   resetActiveReaderHost();
+  resetWidgetHydratorForTests();
   resetWidgetBridgeForTests();
   document.body.innerHTML = "";
   vi.useRealTimers();
@@ -732,6 +784,25 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
     expect(session.rootEl.querySelector("#freq")).toBe(sliderBefore);
     expect(sliderBefore.value).toBe("8");
     expect(redraws).toEqual([{ theme: "dark", chart1: "#669df6", sliderValue: "8" }]);
+
+    session.sendFromUntrustedSource({
+      type: "biliscript-widget:theme",
+      widgetId: "w-bootstrap-test",
+      theme: "light",
+      tokens: { "--chart-1": "#000000" }
+    });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(redraws).toHaveLength(1);
+
+    session.sendFromOpenerHost({
+      type: "biliscript-widget:theme",
+      widgetId: "w-bootstrap-test",
+      theme: "light",
+      tokens: { "--chart-1": "#4285f4" }
+    });
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(redraws).toHaveLength(2);
+    expect(redraws[1]).toEqual({ theme: "light", chart1: "#4285f4", sliderValue: "8" });
   });
 
   it("biliscriptSeek 校验有限非负秒数，在独立窗口中跨窗口驱动原视频页播放器跳播并静默丢弃非法与伪造消息", () => {
@@ -838,5 +909,234 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
     dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:escape", widgetId });
     const toggleBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")!;
     expect(document.activeElement).toBe(toggleBtn);
+  });
+});
+
+describe("长对话 LRU 休眠保高回收、独立窗口 adoptNode 自愈与拆除零泄漏", () => {
+  it("超出 3 个活跃实例上限时将最久未交互的离屏微件卸载为保高休眠占位，支持点击与滚回视口瞬时唤醒", () => {
+    expect(WIDGET_MAX_ACTIVE_INSTANCES).toBe(3);
+
+    const chatList = document.createElement("div");
+    chatList.className = "chat-messages";
+    chatList.innerHTML = renderMarkdown([
+      "```widget\n<div>w1</div>\n```",
+      "",
+      "```widget\n<div>w2</div>\n```",
+      "",
+      "```widget\n<div>w3</div>\n```",
+      "",
+      "```widget\n<div>w4</div>\n```"
+    ].join("\n"));
+    document.body.appendChild(chatList);
+
+    const blocks = Array.from(chatList.querySelectorAll(".biliscript-md-widget"));
+    setRect(blocks[0]!, 40);
+    setRect(blocks[1]!, 240);
+    setRect(blocks[2]!, 440);
+    setRect(blocks[3]!, window.innerHeight + 400);
+
+    hydrateMarkdownContent(chatList);
+
+    expect(countMountedWidgets()).toBe(3);
+    expect(blocks[3]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("pending");
+
+    const iframe0 = blocks[0]!.querySelector<HTMLIFrameElement>("iframe")!;
+    const id0 = blocks[0]!.getAttribute("data-biliscript-widget-id")!;
+    const win0 = stubFrameWindow(iframe0).fakeWindow;
+    dispatchFrameMessage(win0, { type: "biliscript-widget:ready", widgetId: id0 });
+    dispatchFrameMessage(win0, { type: "biliscript-widget:resize", widgetId: id0, height: 240 });
+
+    const iframe1 = blocks[1]!.querySelector<HTMLIFrameElement>("iframe")!;
+    const id1 = blocks[1]!.getAttribute("data-biliscript-widget-id")!;
+    const win1 = stubFrameWindow(iframe1).fakeWindow;
+    dispatchFrameMessage(win1, { type: "biliscript-widget:ready", widgetId: id1 });
+    dispatchFrameMessage(win1, { type: "biliscript-widget:resize", widgetId: id1, height: 180 });
+
+    const iframe2 = blocks[2]!.querySelector<HTMLIFrameElement>("iframe")!;
+    const id2 = blocks[2]!.getAttribute("data-biliscript-widget-id")!;
+    const win2 = stubFrameWindow(iframe2).fakeWindow;
+    dispatchFrameMessage(win2, { type: "biliscript-widget:ready", widgetId: id2 });
+    dispatchFrameMessage(win2, { type: "biliscript-widget:resize", widgetId: id2, height: 210 });
+
+    setRect(blocks[0]!, -400);
+    triggerObserversFor(blocks[0]!, false);
+    setRect(blocks[3]!, 500);
+    triggerObserversFor(blocks[3]!, true);
+
+    expect(countMountedWidgets()).toBe(3);
+    expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("hibernated");
+    expect(blocks[0]!.querySelector("iframe")).toBeNull();
+    const hibernated0 = blocks[0]!.querySelector<HTMLElement>(".biliscript-md-widget-hibernated")!;
+    expect(hibernated0).not.toBeNull();
+    expect(hibernated0.style.height).toBe("240px");
+    expect(hibernated0.style.minHeight).toBe("240px");
+    expect(blocks[0]!.querySelector(`${WIDGET_SOURCE_SELECTOR} code`)?.textContent).toContain("<div>w1</div>");
+
+    blocks[1]!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    setRect(blocks[2]!, -400);
+    triggerObserversFor(blocks[2]!, false);
+
+    setRect(blocks[0]!, 80);
+    blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-widget-wake-btn")!.click();
+
+    expect(countMountedWidgets()).toBe(3);
+    expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("loading");
+    const restoredIframe0 = blocks[0]!.querySelector<HTMLIFrameElement>("iframe")!;
+    expect(restoredIframe0).not.toBeNull();
+    expect(restoredIframe0.style.height).toBe("240px");
+    const restoredWin0 = stubFrameWindow(restoredIframe0);
+    dispatchFrameMessage(restoredWin0.fakeWindow, { type: "biliscript-widget:ready", widgetId: id0 });
+    expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(restoredWin0.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "biliscript-widget:init", html: "<div>w1</div>\n" }),
+      "*"
+    );
+
+    expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
+    expect(blocks[2]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("hibernated");
+    expect(blocks[2]!.querySelector<HTMLElement>(".biliscript-md-widget-hibernated")?.style.height).toBe("210px");
+
+    setRect(blocks[1]!, -400);
+    triggerObserversFor(blocks[1]!, false);
+    setRect(blocks[2]!, 120);
+    triggerObserversFor(blocks[2]!, true);
+
+    expect(blocks[2]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("loading");
+    expect(blocks[2]!.querySelector<HTMLIFrameElement>("iframe")?.style.height).toBe("210px");
+    expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("hibernated");
+    expect(blocks[1]!.querySelector<HTMLElement>(".biliscript-md-widget-hibernated")?.style.height).toBe("180px");
+  });
+
+  it("独立窗口 adoptNode 搬移与关闭归位后自动重载自愈、维持跳播与主题同步，且零残余监听或观察者", () => {
+    const video = document.createElement("video");
+    const playSpy = vi.fn(async () => {});
+    Object.defineProperty(video, "paused", { get: () => true, configurable: true });
+    Object.defineProperty(video, "play", { value: playSpy, configurable: true });
+    document.body.appendChild(video);
+
+    setWidgetSeekHandler((seconds) => {
+      jumpReadingTarget(seconds);
+    });
+
+    const readingView = document.createElement("div");
+    readingView.id = "biliscript-reading-view";
+    readingView.dataset.theme = "light";
+    readingView.innerHTML = renderMarkdown([
+      "```svg",
+      "<svg viewBox=\"0 0 100 40\"><rect width=\"80\" height=\"20\" fill=\"currentColor\"/></svg>",
+      "```",
+      "",
+      "```widget",
+      "<button type=\"button\">跳播</button>",
+      "```"
+    ].join("\n"));
+    const rootHost = document.createElement("div");
+    rootHost.id = "biliscript-root";
+    rootHost.appendChild(readingView);
+    document.body.appendChild(rootHost);
+
+    const svgBlock = readingView.querySelector(".biliscript-md-svg")!;
+    const widgetBlock = readingView.querySelector(".biliscript-md-widget")!;
+    setRect(svgBlock, 20);
+    setRect(widgetBlock, 100);
+    hydrateMarkdownContent(readingView);
+
+    expect(svgBlock.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
+    const iframe = widgetBlock.querySelector<HTMLIFrameElement>("iframe")!;
+    const widgetId = widgetBlock.getAttribute("data-biliscript-widget-id")!;
+    const openerStub = stubFrameWindow(iframe);
+    dispatchFrameMessage(openerStub.fakeWindow, { type: "biliscript-widget:ready", widgetId });
+    expect(widgetBlock.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
+
+    const { detachedDoc, detachedWin, getMessageListenerCount, dispatchMessage } = createMockDetachedHost();
+    state.reader.setTheme("dark");
+    readingView.dataset.theme = "dark";
+    mountViewInDetachedHost(
+      readingView,
+      { window: detachedWin, document: detachedDoc, actualMode: "pip" },
+      { title: "独立窗口测试" }
+    );
+
+    expect(readingView.ownerDocument).toBe(detachedDoc);
+    expect(svgBlock.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
+    expect(getMessageListenerCount()).toBe(1);
+
+    const detachedStub = stubFrameWindow(iframe);
+    dispatchMessage(detachedStub.fakeWindow, { type: "biliscript-widget:ready", widgetId });
+    expect(detachedStub.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "biliscript-widget:init",
+        widgetId,
+        theme: "dark",
+        html: "<button type=\"button\">跳播</button>\n"
+      }),
+      "*"
+    );
+
+    dispatchMessage(detachedStub.fakeWindow, { type: "biliscript-widget:seek", widgetId, seconds: 48 });
+    expect(video.currentTime).toBe(48);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    state.reader.setTheme("light");
+    applyReadingViewPresentation();
+    expect(detachedStub.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "biliscript-widget:theme", widgetId, theme: "light" }),
+      "*"
+    );
+
+    const observersBeforeClose = Array.from(IOStub.instances);
+    teardownDetachedViewHost({
+      readingView,
+      rootId: "biliscript-root",
+      closeWindow: false,
+      detachedDoc
+    });
+
+    expect(getMessageListenerCount()).toBe(0);
+    expect(observersBeforeClose.every((obs) => obs.disconnected)).toBe(true);
+    expect(readingView.ownerDocument).toBe(document);
+    expect(svgBlock.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
+
+    const redockedStub = stubFrameWindow(iframe);
+    dispatchFrameMessage(redockedStub.fakeWindow, { type: "biliscript-widget:ready", widgetId });
+    expect(redockedStub.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "biliscript-widget:init",
+        widgetId,
+        theme: "light",
+        html: "<button type=\"button\">跳播</button>\n"
+      }),
+      "*"
+    );
+
+    dispatchFrameMessage(redockedStub.fakeWindow, { type: "biliscript-widget:seek", widgetId, seconds: 64 });
+    expect(video.currentTime).toBe(64);
+  });
+
+  it("切换视频分 P 与关闭文摘面板时清理全部活跃沙箱实例、握手定时器与消息监听", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("IntersectionObserver", undefined);
+
+    const view = document.createElement("div");
+    view.id = "biliscript-reading-view";
+    view.innerHTML = renderMarkdown("```widget\n<div>part-1</div>\n```");
+    document.body.appendChild(view);
+    hydrateMarkdownContent(view);
+    expect(countMountedWidgets()).toBe(1);
+
+    handleReaderPresenterNotification({ kind: "reset" });
+    expect(countMountedWidgets()).toBe(0);
+    expect(view.querySelector("iframe")).toBeNull();
+
+    vi.advanceTimersByTime(WIDGET_HANDSHAKE_TIMEOUT_MS + 200);
+    expect(view.querySelector(".biliscript-md-widget-fallback")).toBeNull();
+
+    view.innerHTML = renderMarkdown("```widget\n<div>part-2</div>\n```");
+    hydrateMarkdownContent(view);
+    expect(countMountedWidgets()).toBe(1);
+
+    closeReadingView();
+    expect(countMountedWidgets()).toBe(0);
+    expect(view.querySelector("iframe")).toBeNull();
   });
 });
