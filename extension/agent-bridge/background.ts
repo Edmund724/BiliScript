@@ -11,6 +11,13 @@ import {
   type AgentBridgePairingChallengeStep
 } from "./auth.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
+import type {
+  AgentBridgeHostCallOptions,
+  AgentBridgeHostCommand,
+  AgentBridgeHostRequestOf,
+  AgentBridgeHostResponseOf,
+  AgentBridgeWireHostResponse
+} from "./host-protocol.js";
 import {
   AGENT_BRIDGE_ALARM,
   AGENT_BRIDGE_PROTOCOL,
@@ -27,6 +34,8 @@ import {
 const RECONNECT_BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 const CONNECTION_TIMEOUT_MS = 3000;
 const PAIRING_TIMEOUT_MS = 8000;
+const BRIDGE_OFFLINE_ERROR = "本地 Agent Bridge 未连接";
+const HOST_CANCELLED_ERROR = "请求已取消";
 
 export interface AgentBridgeDeps {
   getConfig: () => Promise<{ enabled: boolean; url: string }>;
@@ -75,6 +84,13 @@ interface AuthenticatedBridgeSession {
   readonly ready: Promise<AgentBridgeConnectResult>;
   isAuthenticated: () => boolean;
   isClosed: () => boolean;
+  getCapabilities: () => string[];
+  sendHostRequest: <C extends AgentBridgeHostCommand>(
+    command: C,
+    options?: AgentBridgeHostRequestOf<C>,
+    callOptions?: AgentBridgeHostCallOptions
+  ) => Promise<AgentBridgeHostResponseOf<C>>;
+  cancelHostRequest: (requestId: string) => boolean;
   dispose: () => void;
 }
 
@@ -126,6 +142,15 @@ function isWirePairComplete(value: unknown): value is AgentBridgeWirePairComplet
 
 function isWirePairError(value: unknown): value is AgentBridgeWirePairError {
   return isRecord(value) && value.type === "pair-error";
+}
+
+function isWireHostResponse(value: unknown): value is AgentBridgeWireHostResponse {
+  return (
+    isRecord(value) &&
+    value.type === "host-response" &&
+    typeof value.id === "string" &&
+    typeof value.ok === "boolean"
+  );
 }
 
 function defaultHasBridgePermission(url: string): Promise<boolean> {
@@ -194,6 +219,9 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
       ready: Promise.resolve({ connected: false }),
       isAuthenticated: () => false,
       isClosed: () => true,
+      getCapabilities: () => [],
+      sendHostRequest: () => Promise.reject(new Error(BRIDGE_OFFLINE_ERROR)),
+      cancelHostRequest: () => false,
       dispose: () => {}
     };
   }
@@ -205,6 +233,18 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
   let receivedMessage = false;
   let verifyingAck = false;
   let helloSession: AgentBridgeHelloSession | null = null;
+  let hostCapabilities: string[] = [];
+  let hostRequestSeq = 0;
+  const pendingHostRequests = new Map<
+    string,
+    {
+      resolve: (value: unknown) => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout> | null;
+      signal?: AbortSignal;
+      onAbort?: () => void;
+    }
+  >();
   let readySettled = false;
   let settleReady!: (result: AgentBridgeConnectResult) => void;
   const ready = new Promise<AgentBridgeConnectResult>((resolve) => {
@@ -215,6 +255,21 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     if (readySettled) return;
     readySettled = true;
     settleReady(result);
+  };
+
+  const takePendingHost = (id: string) => {
+    const entry = pendingHostRequests.get(id);
+    if (!entry) return null;
+    pendingHostRequests.delete(id);
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.signal?.removeEventListener("abort", entry.onAbort!);
+    return entry;
+  };
+
+  const rejectPendingHostRequests = (message: string): void => {
+    for (const id of pendingHostRequests.keys()) {
+      takePendingHost(id)?.reject(new Error(message));
+    }
   };
 
   let timeout: ReturnType<typeof setTimeout> | null = setTimeout(
@@ -240,6 +295,7 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     const wasAuthenticated = authenticated;
     authenticated = false;
     clearTimer();
+    rejectPendingHostRequests("本地 Agent Bridge 连接已断开");
     detachAndCloseSocket(active);
     if (!disposed) {
       onClose?.(result, wasAuthenticated);
@@ -313,6 +369,9 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         }
         clearTimer();
         authenticated = true;
+        hostCapabilities = Array.isArray(parsed.capabilities)
+          ? parsed.capabilities.filter((item): item is string => typeof item === "string")
+          : [];
         if (!keepAlive) {
           closed = true;
           detachAndCloseSocket(active);
@@ -322,6 +381,22 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         onAuthenticated?.();
         resolveReady({ connected: true });
       })();
+      return;
+    }
+
+    if (isWireHostResponse(parsed)) {
+      const pending = takePendingHost(parsed.id);
+      if (!pending) return;
+      if (parsed.ok) {
+        pending.resolve(parsed.result);
+      } else {
+        pending.reject(
+          Object.assign(new Error(parsed.error || "Bridge host error"), {
+            ...(typeof parsed.code === "string" ? { code: parsed.code } : {}),
+            ...(parsed.aborted ? { aborted: true } : {})
+          })
+        );
+      }
       return;
     }
 
@@ -348,12 +423,60 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     closeWithResult({ connected: false });
   }
 
+  const cancelHostRequest = (id: string): boolean => {
+    const entry = takePendingHost(id);
+    if (!entry) return false;
+    sendJson({ type: "host-cancel", id });
+    entry.reject(Object.assign(new Error(HOST_CANCELLED_ERROR), { aborted: true }));
+    return true;
+  };
+
+  const sendHostRequest = <C extends AgentBridgeHostCommand>(
+    command: C,
+    opts?: AgentBridgeHostRequestOf<C>,
+    call?: AgentBridgeHostCallOptions
+  ): Promise<AgentBridgeHostResponseOf<C>> => {
+    if (closed || !authenticated || active.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(BRIDGE_OFFLINE_ERROR));
+    }
+    const signal = call?.signal;
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(HOST_CANCELLED_ERROR));
+    }
+    const id = call?.requestId || `h-${Date.now()}-${++hostRequestSeq}`;
+    const ms = call?.timeoutMs && Number.isFinite(call.timeoutMs) && call.timeoutMs > 0 ? call.timeoutMs : 60000;
+    return new Promise<AgentBridgeHostResponseOf<C>>((resolve, reject) => {
+      const onAbort = () => cancelHostRequest(id);
+      const timer = setTimeout(() => {
+        if (!takePendingHost(id)) return;
+        sendJson({ type: "host-cancel", id });
+        reject(new Error(`Bridge timeout: ${command} (${ms}ms)`));
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      pendingHostRequests.set(id, {
+        resolve: resolve as (v: unknown) => void,
+        reject,
+        timer,
+        ...(signal ? { signal, onAbort } : {})
+      });
+      try {
+        sendJson({ type: "host-request", id, command, ...(opts !== undefined ? { options: opts } : {}) });
+      } catch (e) {
+        takePendingHost(id);
+        reject(e instanceof Error ? e : new Error(getErrorMessage(e)));
+      }
+    });
+  };
+
   return {
     url,
     token,
     ready,
     isAuthenticated: () => !closed && authenticated && active.readyState === WebSocket.OPEN,
     isClosed: () => closed || active.readyState === WebSocket.CLOSED,
+    getCapabilities: () => hostCapabilities.slice(),
+    sendHostRequest,
+    cancelHostRequest,
     dispose: () => {
       disposed = true;
       closeWithResult({ connected: false });
@@ -852,6 +975,17 @@ export function createAgentBridge({
             ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
           },
     connect,
-    pair
+    pair,
+    invokeHost: <C extends AgentBridgeHostCommand>(
+      command: C,
+      options?: AgentBridgeHostRequestOf<C>,
+      callOptions?: AgentBridgeHostCallOptions
+    ): Promise<AgentBridgeHostResponseOf<C>> =>
+      session?.isAuthenticated()
+        ? session.sendHostRequest(command, options, callOptions)
+        : Promise.reject(new Error(BRIDGE_OFFLINE_ERROR)),
+    cancelHostRequest: (requestId: string): boolean =>
+      session?.isAuthenticated() ? session.cancelHostRequest(requestId) : false,
+    getHostCapabilities: (): string[] => (session?.isAuthenticated() ? session.getCapabilities() : [])
   };
 }

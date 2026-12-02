@@ -32,7 +32,36 @@ import {
   SUBTITLE_INLINE_MAX_BYTES,
   SUPPORTED_MCP_PROTOCOL_VERSIONS
 } from "./constants.mjs";
-import { startDaemon } from "./daemon.mjs";
+import { createDaemon, startDaemon } from "./daemon.mjs";
+import {
+  DEFAULT_WEB_FETCH_MAX_CHARS,
+  DEFAULT_WEB_FETCH_TIMEOUT_MS,
+  extractReadableHtml,
+  fetchExternalWebPage,
+  fetchPublicVideoSubtitles,
+  isBlockedHostname,
+  isBlockedIpAddress,
+  MAX_WEB_FETCH_CHARS,
+  validateAndResolvePublicUrl
+} from "./host-fetch.mjs";
+import {
+  ALLOWED_HOST_COMMANDS,
+  createHostCommandRouter,
+  HOST_BRIDGE_CAPABILITIES,
+  HOST_BRIDGE_PROTOCOL_VERSION
+} from "./host-router.mjs";
+import { createHttpMcpClient } from "./mcp-client-http.mjs";
+import { createStdioMcpClient } from "./mcp-client-stdio.mjs";
+import {
+  createMcpConfigStore,
+  MCP_SECRET_MASK,
+  mcpServersConfigPath
+} from "./mcp-config.mjs";
+import {
+  buildQualifiedMcpToolName,
+  createMcpHub,
+  normalizeToolAnnotations
+} from "./mcp-hub.mjs";
 import {
   applySubtitleSpillover,
   expandFrameTargets,
@@ -83,7 +112,29 @@ export {
   normalizePairingCode,
   connectWebSocket,
   requestDaemon,
+  createDaemon,
   startDaemon,
+  createHostCommandRouter,
+  createMcpConfigStore,
+  createMcpHub,
+  createStdioMcpClient,
+  createHttpMcpClient,
+  buildQualifiedMcpToolName,
+  normalizeToolAnnotations,
+  mcpServersConfigPath,
+  MCP_SECRET_MASK,
+  ALLOWED_HOST_COMMANDS,
+  HOST_BRIDGE_CAPABILITIES,
+  HOST_BRIDGE_PROTOCOL_VERSION,
+  DEFAULT_WEB_FETCH_TIMEOUT_MS,
+  DEFAULT_WEB_FETCH_MAX_CHARS,
+  MAX_WEB_FETCH_CHARS,
+  isBlockedIpAddress,
+  isBlockedHostname,
+  validateAndResolvePublicUrl,
+  extractReadableHtml,
+  fetchExternalWebPage,
+  fetchPublicVideoSubtitles,
   writeFrameFiles,
   formatSubtitleClock,
   parseTimestampSeconds,
@@ -504,7 +555,13 @@ async function main() {
   const args = process.argv.slice(2);
   if (args[0] === "--daemon") {
     try {
-      await startDaemon();
+      const handle = await createDaemon({ exitOnIdle: true });
+      const shutdown = () => {
+        void handle.close().finally(() => process.exit(0));
+        setTimeout(() => process.exit(0), 2500).unref();
+      };
+      process.once("SIGTERM", shutdown);
+      process.once("SIGINT", shutdown);
     } catch (error) {
       if (error.code !== "EADDRINUSE") {
         console.error(JSON.stringify({ ok: false, error: error.message }));

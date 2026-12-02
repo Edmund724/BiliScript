@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
-import path3 from "node:path";
+import { spawn as spawn2 } from "node:child_process";
+import path4 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
@@ -194,14 +194,3239 @@ function decryptPairedAgentToken(encKey, ivHex, ciphertextHex, clientNonce, serv
   decipher.setAuthTag(authTag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
+function redactSecretText(text, secrets) {
+  let out = String(text ?? "");
+  const nonEmpty = [];
+  for (const secret of secrets) {
+    const trimmed = typeof secret === "string" ? secret.trim() : "";
+    if (trimmed.length >= 8) nonEmpty.push(trimmed);
+  }
+  nonEmpty.sort((left, right) => right.length - left.length);
+  for (const secret of nonEmpty) {
+    out = out.replaceAll(secret, "[redacted]");
+  }
+  return out;
+}
 
-import { randomBytes as randomBytes5 } from "node:crypto";
+import { randomBytes as randomBytes6 } from "node:crypto";
+
+import { createHash as createHash3, randomBytes as randomBytes4 } from "node:crypto";
+import http2 from "node:http";
+
+import { lookup as dnsLookupCallback } from "node:dns";
+import { lookup as dnsLookupAsync } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+var DEFAULT_WEB_FETCH_TIMEOUT_MS = 15e3;
+var MAX_WEB_FETCH_TIMEOUT_MS = 3e4;
+var DEFAULT_WEB_FETCH_MAX_CHARS = 32e3;
+var MAX_WEB_FETCH_CHARS = 32e3;
+var MAX_WEB_FETCH_RAW_BYTES = 2 * 1024 * 1024;
+var MAX_WEB_FETCH_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
+var MAX_REDIRECTS = 5;
+var DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var BLOCKED_HOSTNAMES =  new Set([
+  "localhost",
+  "localhost.localdomain",
+  "ip6-localhost",
+  "ip6-loopback",
+  "metadata",
+  "metadata.google.internal",
+  "metadata.goog",
+  "instance-data",
+  "instance-data.ec2.internal"
+]);
+var BLOCKED_HOSTNAME_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".localdomain",
+  ".arpa",
+  ".home.arpa"
+];
+var ALLOWED_TEXT_CONTENT_TYPES = [
+  "text/",
+  "application/json",
+  "application/ld+json",
+  "application/xml",
+  "application/xhtml+xml",
+  "application/rss+xml",
+  "application/atom+xml",
+  "application/javascript",
+  "application/x-javascript",
+  "application/ecmascript",
+  "application/yaml",
+  "application/x-yaml",
+  "application/toml"
+];
+var YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+var BVID_RE = /^BV[0-9A-Za-z]{10}$/;
+function createAbortError(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    reason.aborted = true;
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+function parseIpv4ToInt(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 255) return null;
+    value = (value << 8 | num) >>> 0;
+  }
+  return value >>> 0;
+}
+function isBlockedIpv4Int(num) {
+  const a = num >>> 24 & 255;
+  const b = num >>> 16 & 255;
+  const c = num >>> 8 & 255;
+  if (a === 0) return true;
+  if (a === 10) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 88 && c === 99) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+function parseIpv6Groups(rawIp) {
+  const withoutZone = rawIp.split("%")[0].toLowerCase();
+  const hasDoubleColon = withoutZone.includes("::");
+  if (hasDoubleColon && withoutZone.indexOf("::") !== withoutZone.lastIndexOf("::")) {
+    return null;
+  }
+  const expandSide = (side) => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const groups = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token.includes(".")) {
+        if (i !== tokens.length - 1) return null;
+        const ipv4 = parseIpv4ToInt(token);
+        if (ipv4 === null) return null;
+        groups.push(ipv4 >>> 16 & 65535, ipv4 & 65535);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        groups.push(parseInt(token, 16));
+      }
+    }
+    return groups;
+  };
+  if (!hasDoubleColon) {
+    const groups = expandSide(withoutZone);
+    return groups && groups.length === 8 ? groups : null;
+  }
+  const [leftRaw, rightRaw] = withoutZone.split("::");
+  const left = expandSide(leftRaw);
+  const right = expandSide(rightRaw);
+  if (!left || !right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 1) return null;
+  return [...left, ...new Array(missing).fill(0), ...right];
+}
+function isBlockedIpAddress(rawIp) {
+  const cleaned = String(rawIp || "").trim().replace(/^\[|\]$/g, "");
+  const version = net.isIP(cleaned);
+  if (version === 4) {
+    const num = parseIpv4ToInt(cleaned);
+    return num === null ? true : isBlockedIpv4Int(num);
+  }
+  if (version === 6) {
+    const g = parseIpv6Groups(cleaned);
+    if (!g) return true;
+    const isAllZeroPrefix = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
+    if (isAllZeroPrefix && g[5] === 0) return true;
+    if (isAllZeroPrefix && g[5] === 65535) {
+      const embeddedIpv4 = (g[6] << 16 | g[7]) >>> 0;
+      return isBlockedIpv4Int(embeddedIpv4);
+    }
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 65535 && g[5] === 0) return true;
+    if (g[0] === 100 && g[1] === 65435) return true;
+    if (g[0] === 256 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+    if (g[0] === 8193 && g[1] === 3512) return true;
+    if (g[0] === 8194) {
+      const embeddedIpv4 = (g[1] << 16 | g[2]) >>> 0;
+      return isBlockedIpv4Int(embeddedIpv4);
+    }
+    if ((g[0] & 65024) === 64512) return true;
+    if ((g[0] & 65472) === 65152) return true;
+    if ((g[0] & 65472) === 65216) return true;
+    if ((g[0] & 65280) === 65280) return true;
+    return false;
+  }
+  return true;
+}
+function isBlockedHostname(rawHost) {
+  const host = String(rawHost || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) return true;
+  if (BLOCKED_HOSTNAMES.has(host)) return true;
+  if (BLOCKED_HOSTNAME_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
+  if (net.isIP(host)) return isBlockedIpAddress(host);
+  return false;
+}
+async function validateAndResolvePublicUrl(rawUrl, { dnsLookup = dnsLookupAsync, allowedHosts = null } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new Error("URL \u683C\u5F0F\u65E0\u6548");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`\u4EC5\u5141\u8BB8\u6293\u53D6\u516C\u7F51 http/https \u94FE\u63A5\uFF0C\u5DF2\u62D2\u7EDD\u534F\u8BAE: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("\u4E0D\u5141\u8BB8\u6293\u53D6\u5305\u542B\u5185\u5D4C\u51ED\u636E\u7684 URL");
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!hostname) {
+    throw new Error("URL \u7F3A\u5C11\u4E3B\u673A\u540D");
+  }
+  if (allowedHosts && !allowedHosts(hostname)) {
+    throw new Error(`\u76EE\u6807\u57DF\u540D\u4E0D\u5728\u5141\u8BB8\u5217\u8868\u4E2D: ${hostname}`);
+  }
+  if (isBlockedHostname(hostname)) {
+    throw new Error(`\u5B89\u5168\u7B56\u7565\u62E6\u622A\uFF1A\u7981\u6B62\u6293\u53D6\u73AF\u56DE\u3001\u79C1\u7F51\u6216\u4FDD\u7559\u5730\u5740\uFF08${hostname}\uFF09`);
+  }
+  const ipVersion = net.isIP(hostname);
+  if (ipVersion) {
+    return {
+      parsed,
+      hostname,
+      address: hostname,
+      family: ipVersion
+    };
+  }
+  let records;
+  try {
+    records = await dnsLookup(hostname, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`\u57DF\u540D\u89E3\u6790\u5931\u8D25: ${hostname}`);
+  }
+  const list = Array.isArray(records) ? records : records ? [records] : [];
+  if (list.length === 0) {
+    throw new Error(`\u57DF\u540D\u672A\u89E3\u6790\u5230\u6709\u6548\u5730\u5740: ${hostname}`);
+  }
+  for (const record of list) {
+    if (!record?.address || isBlockedIpAddress(record.address)) {
+      throw new Error(`\u5B89\u5168\u7B56\u7565\u62E6\u622A\uFF1A\u57DF\u540D ${hostname} \u89E3\u6790\u5230\u4E86\u79C1\u7F51\u3001\u73AF\u56DE\u6216\u4E91\u5143\u6570\u636E\u5730\u5740`);
+    }
+  }
+  const selected = list[0];
+  return {
+    parsed,
+    hostname,
+    address: selected.address,
+    family: selected.family || net.isIP(selected.address)
+  };
+}
+function isAllowedTextContentType(contentType) {
+  const normalized = String(contentType || "").split(";")[0].trim().toLowerCase();
+  if (!normalized) return true;
+  return ALLOWED_TEXT_CONTENT_TYPES.some(
+    (prefix) => prefix.endsWith("/") ? normalized.startsWith(prefix) : normalized === prefix
+  );
+}
+function createPinnedLookup(pinnedAddress, pinnedFamily) {
+  return (hostname, options, callback) => {
+    const cb = typeof options === "function" ? options : callback;
+    const opts = typeof options === "object" && options !== null ? options : {};
+    if (opts.all) {
+      cb(null, [{ address: pinnedAddress, family: pinnedFamily }]);
+      return;
+    }
+    cb(null, pinnedAddress, pinnedFamily);
+  };
+}
+function defaultRawHttpRequest(resolved, { headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError(signal));
+      return;
+    }
+    const client = resolved.parsed.protocol === "https:" ? https : http;
+    let settled = false;
+    let req = null;
+    let activeStream = null;
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (error) {
+        try {
+          activeStream?.destroy();
+        } catch {
+        }
+        try {
+          req?.destroy();
+        } catch {
+        }
+        reject(error);
+      } else {
+        resolve(result);
+      }
+    };
+    const onAbort = () => {
+      finish(createAbortError(signal));
+    };
+    const timer = setTimeout(() => {
+      finish(new Error(`\u6293\u53D6\u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
+    }, timeoutMs);
+    timer.unref?.();
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const requestOptions = {
+      protocol: resolved.parsed.protocol,
+      hostname: resolved.hostname,
+      port: resolved.parsed.port || void 0,
+      path: `${resolved.parsed.pathname}${resolved.parsed.search}`,
+      method: "GET",
+      headers: {
+        "user-agent": DEFAULT_USER_AGENT,
+        "accept-encoding": "gzip, deflate, br",
+        ...headers
+      },
+      lookup: resolved.address ? createPinnedLookup(resolved.address, resolved.family) : dnsLookupCallback,
+      ...resolved.parsed.protocol === "https:" ? { servername: resolved.hostname } : {}
+    };
+    req = client.request(requestOptions, (res) => {
+      const status = res.statusCode || 0;
+      const responseHeaders = res.headers || {};
+      if (status >= 300 && status < 400 && responseHeaders.location) {
+        res.resume();
+        finish(null, {
+          status,
+          headers: responseHeaders,
+          body: "",
+          redirectLocation: String(responseHeaders.location)
+        });
+        return;
+      }
+      const contentType = String(responseHeaders["content-type"] || "");
+      if (requireTextContentType && !isAllowedTextContentType(contentType)) {
+        res.destroy();
+        finish(new Error(`\u4E0D\u652F\u6301\u6293\u53D6\u975E\u6587\u672C\u7C7B\u578B\u5185\u5BB9: ${contentType.split(";")[0].trim()}`));
+        return;
+      }
+      const contentLength = Number(responseHeaders["content-length"]);
+      if (Number.isFinite(contentLength) && contentLength > maxRawBytes) {
+        res.destroy();
+        finish(new Error(`\u54CD\u5E94\u4F53\u8D85\u8FC7\u6700\u5927\u5141\u8BB8\u5927\u5C0F\uFF08${maxRawBytes} \u5B57\u8282\uFF09`));
+        return;
+      }
+      let rawBytes = 0;
+      let decompressedBytes = 0;
+      const chunks = [];
+      const encoding = String(responseHeaders["content-encoding"] || "").trim().toLowerCase();
+      let decoder = null;
+      if (encoding === "gzip" || encoding === "x-gzip") {
+        decoder = createGunzip();
+      } else if (encoding === "deflate") {
+        decoder = createInflate();
+      } else if (encoding === "br") {
+        decoder = createBrotliDecompress();
+      }
+      res.on("data", (chunk) => {
+        rawBytes += chunk.length;
+        if (rawBytes > maxRawBytes) {
+          finish(new Error(`\u54CD\u5E94\u4F53\u8D85\u8FC7\u6700\u5927\u5141\u8BB8\u5927\u5C0F\uFF08${maxRawBytes} \u5B57\u8282\uFF09`));
+          return;
+        }
+        if (decoder) {
+          decoder.write(chunk);
+        } else {
+          decompressedBytes += chunk.length;
+          if (decompressedBytes > maxDecompressedBytes) {
+            finish(new Error("\u89E3\u538B\u540E\u54CD\u5E94\u4F53\u8D85\u8FC7\u6700\u5927\u5141\u8BB8\u5927\u5C0F"));
+            return;
+          }
+          chunks.push(chunk);
+        }
+      });
+      res.on("error", (error) => finish(error));
+      if (decoder) {
+        activeStream = decoder;
+        decoder.on("data", (chunk) => {
+          decompressedBytes += chunk.length;
+          if (decompressedBytes > maxDecompressedBytes) {
+            finish(new Error("\u89E3\u538B\u540E\u54CD\u5E94\u4F53\u8D85\u8FC7\u6700\u5927\u5141\u8BB8\u5927\u5C0F"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        decoder.on("error", (error) => finish(error));
+        decoder.on("end", () => {
+          finish(null, {
+            status,
+            headers: responseHeaders,
+            body: Buffer.concat(chunks).toString("utf8")
+          });
+        });
+        res.on("end", () => decoder.end());
+      } else {
+        activeStream = res;
+        res.on("end", () => {
+          finish(null, {
+            status,
+            headers: responseHeaders,
+            body: Buffer.concat(chunks).toString("utf8")
+          });
+        });
+      }
+    });
+    req.on("error", (error) => finish(error));
+    req.end();
+  });
+}
+async function fetchPublicTextWithRedirects(rawUrl, {
+  headers = {},
+  timeoutMs = DEFAULT_WEB_FETCH_TIMEOUT_MS,
+  maxRawBytes = MAX_WEB_FETCH_RAW_BYTES,
+  maxDecompressedBytes = MAX_WEB_FETCH_DECOMPRESSED_BYTES,
+  signal,
+  dnsLookup = dnsLookupAsync,
+  rawRequest = defaultRawHttpRequest,
+  allowedHosts = null,
+  requireTextContentType = true
+} = {}) {
+  let currentUrl = String(rawUrl || "").trim();
+  const startedAt = Date.now();
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (signal?.aborted) throw createAbortError(signal);
+    const remainingMs = Math.max(100, timeoutMs - (Date.now() - startedAt));
+    const resolved = await validateAndResolvePublicUrl(currentUrl, { dnsLookup, allowedHosts });
+    if (signal?.aborted) throw createAbortError(signal);
+    const response = await rawRequest(resolved, {
+      headers,
+      timeoutMs: remainingMs,
+      maxRawBytes,
+      maxDecompressedBytes,
+      signal,
+      requireTextContentType
+    });
+    if (response.redirectLocation) {
+      if (hop >= MAX_REDIRECTS) {
+        throw new Error(`\u91CD\u5B9A\u5411\u6B21\u6570\u8D85\u8FC7\u4E0A\u9650\uFF08\u6700\u591A ${MAX_REDIRECTS} \u6B21\uFF09`);
+      }
+      currentUrl = new URL(response.redirectLocation, resolved.parsed.toString()).toString();
+      continue;
+    }
+    return {
+      finalUrl: resolved.parsed.toString(),
+      status: response.status,
+      headers: response.headers || {},
+      body: response.body || ""
+    };
+  }
+  throw new Error(`\u91CD\u5B9A\u5411\u6B21\u6570\u8D85\u8FC7\u4E0A\u9650\uFF08\u6700\u591A ${MAX_REDIRECTS} \u6B21\uFF09`);
+}
+var NAMED_HTML_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  mdash: "\u2014",
+  ndash: "\u2013",
+  hellip: "\u2026",
+  copy: "\xA9",
+  reg: "\xAE",
+  trade: "\u2122"
+};
+function decodeHtmlEntities(input) {
+  return String(input || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (full, entity) => {
+    const lower = entity.toLowerCase();
+    if (lower.startsWith("#x")) {
+      const code = parseInt(lower.slice(2), 16);
+      return Number.isFinite(code) && code > 0 && code <= 1114111 ? String.fromCodePoint(code) : full;
+    }
+    if (lower.startsWith("#")) {
+      const code = parseInt(lower.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 1114111 ? String.fromCodePoint(code) : full;
+    }
+    return Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, lower) ? NAMED_HTML_ENTITIES[lower] : full;
+  });
+}
+function stripTagsToText(html) {
+  const withBreaks = html.replace(/<(?:br|hr)\s*\/?>/gi, "\n").replace(/<\/(?:p|div|section|article|main|h[1-6]|li|tr|blockquote|pre|dt|dd|figcaption)>/gi, "\n").replace(/<(?:td|th)\b[^>]*>/gi, "	").replace(/<[^>]+>/g, " ");
+  const decoded = decodeHtmlEntities(withBreaks);
+  return decoded.replace(/\r\n/g, "\n").replace(/[ \t\f\v]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function extractReadableHtml(html) {
+  const source = String(html || "");
+  const titleMatch = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, " ").trim() : "";
+  const sanitized = source.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|template|svg|iframe|canvas)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const articleMatch = sanitized.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+  const mainMatch = sanitized.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const bodyMatch = sanitized.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  const candidates = [articleMatch?.[1], mainMatch?.[1], bodyMatch?.[1], sanitized].filter(Boolean);
+  let chosen = candidates[candidates.length - 1] || "";
+  for (const candidate of candidates) {
+    const plain = stripTagsToText(candidate);
+    if (plain.length >= 200) {
+      chosen = candidate;
+      break;
+    }
+  }
+  const withoutChrome = chosen.replace(/<(nav|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const cleanedText = stripTagsToText(withoutChrome);
+  const fallbackText = stripTagsToText(chosen);
+  const text = cleanedText.length >= 100 ? cleanedText : fallbackText;
+  return { title, text };
+}
+function clampFetchTimeoutMs(raw) {
+  if (raw === void 0 || raw === null) return DEFAULT_WEB_FETCH_TIMEOUT_MS;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 500) return DEFAULT_WEB_FETCH_TIMEOUT_MS;
+  return Math.min(MAX_WEB_FETCH_TIMEOUT_MS, Math.floor(value));
+}
+function clampMaxChars(raw) {
+  if (raw === void 0 || raw === null) return DEFAULT_WEB_FETCH_MAX_CHARS;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1) return DEFAULT_WEB_FETCH_MAX_CHARS;
+  return Math.min(MAX_WEB_FETCH_CHARS, Math.floor(value));
+}
+async function fetchExternalWebPage(options = {}, { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest } = {}) {
+  const requestedUrl = String(options.url || "").trim();
+  if (!requestedUrl) {
+    throw new Error("\u8BF7\u63D0\u4F9B\u8981\u6293\u53D6\u7684\u7F51\u9875 URL");
+  }
+  const timeoutMs = clampFetchTimeoutMs(options.timeoutMs);
+  const maxChars = clampMaxChars(options.maxChars);
+  const offset = Number.isInteger(Number(options.offset)) && Number(options.offset) > 0 ? Number(options.offset) : 0;
+  const response = await fetchPublicTextWithRedirects(requestedUrl, {
+    headers: {
+      accept: "text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.5"
+    },
+    timeoutMs,
+    signal,
+    dnsLookup,
+    rawRequest,
+    requireTextContentType: true
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`\u6293\u53D6\u5916\u90E8\u7F51\u9875\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+  }
+  const contentType = String(response.headers["content-type"] || "text/plain");
+  const lowerType = contentType.split(";")[0].trim().toLowerCase();
+  let title = "";
+  let fullText = "";
+  if (lowerType === "text/html" || lowerType === "application/xhtml+xml" || !lowerType && /<html\b|<body\b/i.test(response.body)) {
+    const extracted = extractReadableHtml(response.body);
+    title = extracted.title;
+    fullText = extracted.text;
+  } else {
+    fullText = response.body.replace(/\r\n/g, "\n").trim();
+  }
+  const totalChars = fullText.length;
+  const sliced = offset < totalChars ? fullText.slice(offset, offset + maxChars) : "";
+  const truncated = offset + sliced.length < totalChars;
+  return {
+    url: response.finalUrl,
+    requestedUrl,
+    status: response.status,
+    contentType: lowerType || "text/plain",
+    title,
+    text: sliced,
+    totalChars,
+    offset,
+    returnedChars: sliced.length,
+    truncated,
+    nextOffset: truncated ? offset + sliced.length : null
+  };
+}
+function extractYoutubeVideoId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  if (YOUTUBE_ID_RE.test(raw)) return raw;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "youtu.be") {
+      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+      if (YOUTUBE_ID_RE.test(id)) return id;
+    }
+    if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      const cleanPath = parsed.pathname.replace(/\/+$/, "");
+      if (cleanPath === "/watch") {
+        const v = String(parsed.searchParams.get("v") || "").trim();
+        if (YOUTUBE_ID_RE.test(v)) return v;
+      }
+      const shortsMatch = cleanPath.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/);
+      if (shortsMatch?.[1]) return shortsMatch[1];
+    }
+  } catch {
+  }
+  return "";
+}
+function extractBiliTarget(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  if (BVID_RE.test(raw)) {
+    return { bvid: raw, pageIndex: 1 };
+  }
+  const match = raw.match(/(BV[0-9A-Za-z]{10})/);
+  if (!match?.[1]) return null;
+  let pageIndex = 1;
+  try {
+    const parsed = new URL(raw);
+    const p = Number(parsed.searchParams.get("p"));
+    if (Number.isInteger(p) && p > 0) pageIndex = p;
+  } catch {
+  }
+  return { bvid: match[1], pageIndex };
+}
+function extractJsonObjectAfterMarker(source, marker) {
+  const idx = source.indexOf(marker);
+  if (idx < 0) return null;
+  const start = source.indexOf("{", idx + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(source.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+function parseDescriptionChapters(description, duration) {
+  const lines = String(description || "").split(/\r?\n/);
+  const points = [];
+  for (const line of lines) {
+    const match = line.trim().match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s+[-–—:]?\s*(.+)$/);
+    if (!match) continue;
+    const hours = match[1] ? Number(match[1]) : 0;
+    const mins = Number(match[2]);
+    const secs = Number(match[3]);
+    if (mins >= 60 || secs >= 60) continue;
+    const from = hours * 3600 + mins * 60 + secs;
+    const title = match[4].trim();
+    if (!title) continue;
+    if (points.length === 0 || from >= points[points.length - 1].from) {
+      points.push({ from, title });
+    }
+  }
+  if (points.length < 2) return [];
+  return points.map((point, index) => {
+    const nextFrom = index + 1 < points.length ? points[index + 1].from : Math.max(duration || 0, point.from);
+    return {
+      title: point.title,
+      from: point.from,
+      to: Math.max(point.from, nextFrom),
+      source: "description"
+    };
+  });
+}
+function parseYoutubeJson3Subtitle(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return [];
+  }
+  const events = Array.isArray(parsed?.events) ? parsed.events : [];
+  const items = [];
+  for (const event of events) {
+    if (!Array.isArray(event?.segs)) continue;
+    const content = event.segs.map((seg) => typeof seg?.utf8 === "string" ? seg.utf8 : "").join("").replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
+    if (!content) continue;
+    const startMs = Number(event.tStartMs);
+    const durMs = Number(event.dDurationMs);
+    const from = Number.isFinite(startMs) && startMs >= 0 ? Math.round(startMs) / 1e3 : 0;
+    const to = Number.isFinite(durMs) && durMs > 0 ? Math.round(startMs + durMs) / 1e3 : from + 2;
+    items.push({ from, to, content });
+  }
+  return items;
+}
+function parseYoutubeXmlSubtitle(rawText) {
+  const items = [];
+  const tagRe = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
+  let match = tagRe.exec(rawText);
+  while (match) {
+    const attrs = match[1] || "";
+    const startMatch = attrs.match(/\bstart="([^"]+)"/i);
+    const durMatch = attrs.match(/\bdur="([^"]+)"/i);
+    const from = Number(startMatch?.[1]);
+    const dur = Number(durMatch?.[1]);
+    const content = decodeHtmlEntities(match[2] || "").replace(/<[^>]+>/g, " ").replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
+    if (content && Number.isFinite(from) && from >= 0) {
+      const to = Number.isFinite(dur) && dur > 0 ? Math.round((from + dur) * 1e3) / 1e3 : from + 2;
+      items.push({ from: Math.round(from * 1e3) / 1e3, to, content });
+    }
+    match = tagRe.exec(rawText);
+  }
+  return items;
+}
+function selectPreferredYoutubeTrack(tracks, preferredLanguage) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  const preferred = String(preferredLanguage || "").trim().toLowerCase();
+  const scoreTrack = (track) => {
+    const lang = String(track.languageCode || "").trim().toLowerCase();
+    const isAuto = String(track.kind || "").trim().toLowerCase() === "asr";
+    let score = isAuto ? 0 : 100;
+    if (preferred) {
+      if (lang === preferred) score += 50;
+      else if (lang.startsWith(`${preferred}-`) || preferred.startsWith(`${lang}-`)) score += 30;
+    } else {
+      if (lang === "zh-hans" || lang === "zh-cn" || lang === "zh") score += 25;
+      else if (lang.startsWith("zh")) score += 20;
+      else if (lang === "en" || lang.startsWith("en-")) score += 15;
+    }
+    return score;
+  };
+  return tracks.slice().sort((a, b) => scoreTrack(b) - scoreTrack(a))[0];
+}
+function isYoutubeHost(hostname) {
+  return hostname === "youtube.com" || hostname.endsWith(".youtube.com") || hostname === "youtu.be";
+}
+function isBilibiliPublicHost(hostname) {
+  return hostname === "bilibili.com" || hostname.endsWith(".bilibili.com") || hostname.endsWith(".hdslb.com");
+}
+function formatUploadDateFromEpoch(epochSec) {
+  const num = Number(epochSec);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return new Date(num * 1e3).toISOString().slice(0, 10);
+}
+async function fetchYoutubePublicSubtitles(videoId, { language = "", timeoutMs, signal, dnsLookup, rawRequest }) {
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`;
+  const page = await fetchPublicTextWithRedirects(watchUrl, {
+    headers: {
+      accept: "text/html,application/xhtml+xml",
+      "accept-language": language ? `${language},en;q=0.8` : "zh-CN,zh;q=0.9,en;q=0.8",
+      cookie: "CONSENT=YES+cb.20210328-17-p0.en+FX+667"
+    },
+    timeoutMs,
+    signal,
+    dnsLookup,
+    rawRequest,
+    allowedHosts: isYoutubeHost,
+    requireTextContentType: true
+  });
+  if (page.status < 200 || page.status >= 300) {
+    throw new Error(`\u62C9\u53D6 YouTube \u89C6\u9891\u9875\u5931\u8D25\uFF08HTTP ${page.status}\uFF09`);
+  }
+  const playerResponse = extractJsonObjectAfterMarker(page.body, "var ytInitialPlayerResponse =") || extractJsonObjectAfterMarker(page.body, "ytInitialPlayerResponse =");
+  if (!playerResponse || typeof playerResponse !== "object") {
+    throw new Error("\u672A\u80FD\u4ECE YouTube \u9875\u9762\u63D0\u53D6\u516C\u5F00\u89C6\u9891\u5143\u6570\u636E\uFF0C\u53EF\u80FD\u53D7\u98CE\u63A7\u9650\u5236");
+  }
+  const details = playerResponse.videoDetails || {};
+  const microformat = playerResponse.microformat?.playerMicroformatRenderer || {};
+  const duration = Number(details.lengthSeconds) || 0;
+  const description = String(details.shortDescription || "");
+  const video = {
+    site: "youtube",
+    bvid: videoId,
+    aid: "",
+    cid: `yt:${videoId}`,
+    title: String(details.title || ""),
+    author: String(details.author || ""),
+    description,
+    uploadDate: String(microformat.publishDate || microformat.uploadDate || ""),
+    duration,
+    page: 1,
+    pageCount: 1,
+    tags: [],
+    tagsStatus: "unsupported"
+  };
+  const chapters = parseDescriptionChapters(description, duration);
+  const rawTracks = Array.isArray(playerResponse.captions?.playerCaptionsTracklistRenderer?.captionTracks) ? playerResponse.captions.playerCaptionsTracklistRenderer.captionTracks : [];
+  const availableTracks = rawTracks.map((track, index) => {
+    const isAuto = String(track?.kind || "").trim().toLowerCase() === "asr";
+    const lang = String(track?.languageCode || "").trim();
+    const name = String(track?.name?.simpleText || track?.name?.runs?.map((r) => r?.text || "").join("") || lang);
+    const vssId = String(track?.vssId || lang || index).replace(/[^A-Za-z0-9._-]+/g, "-");
+    return {
+      trackId: `${isAuto ? "yt-auto" : "yt-cc"}-${vssId}`,
+      language: lang,
+      name,
+      isAuto,
+      baseUrl: String(track?.baseUrl || "").trim()
+    };
+  });
+  const chosen = selectPreferredYoutubeTrack(rawTracks, language);
+  if (!chosen || !chosen.baseUrl) {
+    return {
+      site: "youtube",
+      video,
+      pages: [],
+      chapters,
+      subtitle: {
+        source: "none",
+        trackId: "",
+        language: "",
+        items: []
+      },
+      availableTracks: availableTracks.map(({ baseUrl: _drop, ...rest }) => rest),
+      reason: "no-public-subtitles"
+    };
+  }
+  const chosenIndex = rawTracks.indexOf(chosen);
+  const chosenMeta = availableTracks[chosenIndex] || availableTracks[0];
+  let trackUrl;
+  try {
+    const parsedTrack = new URL(chosen.baseUrl.startsWith("//") ? `https:${chosen.baseUrl}` : chosen.baseUrl);
+    parsedTrack.searchParams.set("fmt", "json3");
+    trackUrl = parsedTrack.toString();
+  } catch {
+    throw new Error("YouTube \u5B57\u5E55\u8F68\u5730\u5740\u65E0\u6548");
+  }
+  const subtitleRes = await fetchPublicTextWithRedirects(trackUrl, {
+    headers: { accept: "application/json,text/xml,*/*;q=0.5" },
+    timeoutMs,
+    signal,
+    dnsLookup,
+    rawRequest,
+    allowedHosts: isYoutubeHost,
+    requireTextContentType: true
+  });
+  if (subtitleRes.status < 200 || subtitleRes.status >= 300) {
+    return {
+      site: "youtube",
+      video,
+      pages: [],
+      chapters,
+      subtitle: {
+        source: "none",
+        trackId: chosenMeta.trackId,
+        language: chosenMeta.language,
+        items: []
+      },
+      availableTracks: availableTracks.map(({ baseUrl: _drop, ...rest }) => rest),
+      reason: `subtitle-fetch-http-${subtitleRes.status}`
+    };
+  }
+  const trimmed = subtitleRes.body.trim();
+  const items = trimmed.startsWith("{") ? parseYoutubeJson3Subtitle(trimmed) : parseYoutubeXmlSubtitle(trimmed);
+  return {
+    site: "youtube",
+    video,
+    pages: [],
+    chapters,
+    subtitle: {
+      source: items.length > 0 ? chosenMeta.isAuto ? "youtube-auto" : "youtube-cc" : "none",
+      trackId: chosenMeta.trackId,
+      language: chosenMeta.language,
+      items
+    },
+    availableTracks: availableTracks.map(({ baseUrl: _drop, ...rest }) => rest),
+    ...items.length === 0 ? { reason: "empty-subtitle-body" } : {}
+  };
+}
+async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, { language = "", timeoutMs, signal, dnsLookup, rawRequest }) {
+  const viewRes = await fetchPublicTextWithRedirects(
+    `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+    {
+      headers: {
+        accept: "application/json",
+        referer: `https://www.bilibili.com/video/${bvid}`
+      },
+      timeoutMs,
+      signal,
+      dnsLookup,
+      rawRequest,
+      allowedHosts: isBilibiliPublicHost,
+      requireTextContentType: true
+    }
+  );
+  if (viewRes.status < 200 || viewRes.status >= 300) {
+    throw new Error(`\u62C9\u53D6 B \u7AD9\u89C6\u9891\u4FE1\u606F\u5931\u8D25\uFF08HTTP ${viewRes.status}\uFF09`);
+  }
+  let viewJson;
+  try {
+    viewJson = JSON.parse(viewRes.body);
+  } catch {
+    throw new Error("B \u7AD9\u89C6\u9891\u4FE1\u606F\u54CD\u5E94\u4E0D\u662F\u6709\u6548 JSON");
+  }
+  if (viewJson?.code !== 0 || !viewJson?.data) {
+    throw new Error(String(viewJson?.message || "B \u7AD9\u516C\u5F00\u89C6\u9891\u4FE1\u606F\u83B7\u53D6\u5931\u8D25"));
+  }
+  const data = viewJson.data;
+  const rawPages = Array.isArray(data.pages) ? data.pages : [];
+  const pages = rawPages.map((p, idx) => ({
+    cid: String(p?.cid || ""),
+    page: Number(p?.page) || idx + 1,
+    part: String(p?.part || ""),
+    duration: Number(p?.duration) || 0
+  }));
+  const targetPage = pages.find((p) => p.page === pageIndex) || pages[0] || {
+    cid: String(data.cid || ""),
+    page: 1,
+    part: "",
+    duration: Number(data.duration) || 0
+  };
+  const video = {
+    site: "bilibili",
+    bvid: String(data.bvid || bvid),
+    aid: String(data.aid || ""),
+    cid: targetPage.cid || String(data.cid || ""),
+    title: String(data.title || ""),
+    author: String(data.owner?.name || ""),
+    description: String(data.desc || ""),
+    uploadDate: formatUploadDateFromEpoch(data.pubdate),
+    duration: targetPage.duration || Number(data.duration) || 0,
+    page: targetPage.page,
+    pageCount: pages.length || 1,
+    tags: [],
+    tagsStatus: "unavailable"
+  };
+  let rawSubtitles = [];
+  if (video.cid) {
+    try {
+      const playerRes = await fetchPublicTextWithRedirects(
+        `https://api.bilibili.com/x/player/v2?bvid=${encodeURIComponent(video.bvid)}&cid=${encodeURIComponent(video.cid)}`,
+        {
+          headers: {
+            accept: "application/json",
+            referer: `https://www.bilibili.com/video/${video.bvid}`
+          },
+          timeoutMs,
+          signal,
+          dnsLookup,
+          rawRequest,
+          allowedHosts: isBilibiliPublicHost,
+          requireTextContentType: true
+        }
+      );
+      if (playerRes.status >= 200 && playerRes.status < 300) {
+        const playerJson = JSON.parse(playerRes.body);
+        if (Array.isArray(playerJson?.data?.subtitle?.subtitles)) {
+          rawSubtitles = playerJson.data.subtitle.subtitles;
+        }
+      }
+    } catch {
+    }
+  }
+  const availableTracks = rawSubtitles.map((track, idx) => ({
+    trackId: String(track?.id_str || track?.id || `bili-${idx}`),
+    language: String(track?.lan || ""),
+    name: String(track?.lan_doc || track?.lan || ""),
+    isAuto: Boolean(track?.ai_type),
+    subtitleUrl: String(track?.subtitle_url || "").trim()
+  }));
+  const preferred = String(language || "").trim().toLowerCase();
+  const chosen = availableTracks.find((t) => preferred && t.language.toLowerCase() === preferred && t.subtitleUrl) || availableTracks.find((t) => t.subtitleUrl) || null;
+  if (!chosen) {
+    return {
+      site: "bilibili",
+      video,
+      pages,
+      chapters: [],
+      subtitle: {
+        source: "none",
+        trackId: "",
+        language: "",
+        items: []
+      },
+      availableTracks: availableTracks.map(({ subtitleUrl: _drop, ...rest }) => rest),
+      reason: "no-public-subtitles"
+    };
+  }
+  const normalizedUrl = chosen.subtitleUrl.startsWith("//") ? `https:${chosen.subtitleUrl}` : chosen.subtitleUrl;
+  const subRes = await fetchPublicTextWithRedirects(normalizedUrl, {
+    headers: { accept: "application/json" },
+    timeoutMs,
+    signal,
+    dnsLookup,
+    rawRequest,
+    allowedHosts: isBilibiliPublicHost,
+    requireTextContentType: true
+  });
+  let items = [];
+  if (subRes.status >= 200 && subRes.status < 300) {
+    try {
+      const parsed = JSON.parse(subRes.body);
+      if (Array.isArray(parsed?.body)) {
+        items = parsed.body.filter((entry) => typeof entry?.content === "string" && entry.content.trim()).map((entry) => ({
+          from: Number(entry.from) || 0,
+          to: Number(entry.to) || Number(entry.from) || 0,
+          content: String(entry.content).trim()
+        }));
+      }
+    } catch {
+    }
+  }
+  return {
+    site: "bilibili",
+    video,
+    pages,
+    chapters: [],
+    subtitle: {
+      source: items.length > 0 ? "bilibili-cc" : "none",
+      trackId: chosen.trackId,
+      language: chosen.language,
+      items
+    },
+    availableTracks: availableTracks.map(({ subtitleUrl: _drop, ...rest }) => rest),
+    ...items.length === 0 ? { reason: "empty-subtitle-body" } : {}
+  };
+}
+async function fetchPublicVideoSubtitles(options = {}, { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest } = {}) {
+  const input = String(options.url || options.videoId || options.bvid || "").trim();
+  if (!input) {
+    throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684\u89C6\u9891\u94FE\u63A5\u3001YouTube \u89C6\u9891 ID \u6216 B \u7AD9 BV \u53F7");
+  }
+  const timeoutMs = clampFetchTimeoutMs(options.timeoutMs);
+  const language = typeof options.language === "string" ? options.language.trim() : "";
+  const bili = extractBiliTarget(input);
+  if (bili) {
+    return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest });
+  }
+  const ytId = extractYoutubeVideoId(input);
+  if (ytId) {
+    return fetchYoutubePublicSubtitles(ytId, { language, timeoutMs, signal, dnsLookup, rawRequest });
+  }
+  throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 YouTube \u6216 B \u7AD9\u516C\u5F00\u89C6\u9891\u94FE\u63A5 / ID");
+}
+
+import { createHash } from "node:crypto";
+
+var DEFAULT_CONNECT_TIMEOUT_MS = 15e3;
+var DEFAULT_CALL_TIMEOUT_MS = 6e4;
+var MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+var MAX_TOOL_LIST_PAGES = 20;
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function createAbortError2(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    reason.aborted = true;
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+function createLinkedSignal(timeoutMs, externalSignal) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => {
+    controller.abort(createAbortError2(externalSignal));
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(createAbortError2(externalSignal));
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timer = timeoutMs > 0 ? setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
+  }, timeoutMs) : null;
+  timer?.unref?.();
+  return {
+    signal: controller.signal,
+    controller,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      if (timer) clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  };
+}
+async function readBoundedText(response, maxBytes = MAX_RESPONSE_BYTES) {
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error("MCP HTTP \u54CD\u5E94\u4F53\u79EF\u8D85\u8FC7\u4E0A\u9650");
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {
+        });
+        throw new Error("MCP HTTP \u54CD\u5E94\u4F53\u79EF\u8D85\u8FC7\u4E0A\u9650");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+function parseSseBlock(block) {
+  const lines = block.split(/\r?\n/);
+  let eventName = "message";
+  const dataLines = [];
+  for (const line of lines) {
+    if (!line || line.startsWith(":")) continue;
+    const colon = line.indexOf(":");
+    const field = colon >= 0 ? line.slice(0, colon) : line;
+    let value = colon >= 0 ? line.slice(colon + 1) : "";
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") {
+      eventName = value || "message";
+    } else if (field === "data") {
+      dataLines.push(value);
+    }
+  }
+  if (dataLines.length === 0) return null;
+  return { event: eventName, data: dataLines.join("\n") };
+}
+async function consumeSseStream(response, onEvent, { maxBytes = MAX_RESPONSE_BYTES, unbounded = false } = {}) {
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      if (!unbounded) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          throw new Error("MCP SSE \u54CD\u5E94\u4F53\u79EF\u8D85\u8FC7\u4E0A\u9650");
+        }
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let separatorMatch = buffer.match(/\r?\n\r?\n/);
+      while (separatorMatch && separatorMatch.index !== void 0) {
+        const block = buffer.slice(0, separatorMatch.index);
+        buffer = buffer.slice(separatorMatch.index + separatorMatch[0].length);
+        const parsed = parseSseBlock(block);
+        if (parsed) {
+          const stop = onEvent(parsed);
+          if (stop === true) {
+            await reader.cancel().catch(() => {
+            });
+            return;
+          }
+        }
+        separatorMatch = buffer.match(/\r?\n\r?\n/);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const parsed = parseSseBlock(buffer);
+      if (parsed) onEvent(parsed);
+    }
+  } finally {
+    await reader.cancel().catch(() => {
+    });
+    reader.releaseLock();
+  }
+}
+function extractMatchingJsonRpc(parsed, expectedId) {
+  if (Array.isArray(parsed)) {
+    return parsed.find((item) => isPlainObject(item) && item.id === expectedId) || null;
+  }
+  if (isPlainObject(parsed) && parsed.id === expectedId) {
+    return parsed;
+  }
+  return null;
+}
+function unwrapJsonRpcResponse(message) {
+  if (message.error) {
+    const error = new Error(String(message.error?.message || "MCP \u670D\u52A1\u7AEF\u8FD4\u56DE\u9519\u8BEF"));
+    if (typeof message.error?.code === "number") error.code = message.error.code;
+    throw error;
+  }
+  return message.result;
+}
+function createHttpMcpClient(serverConfig, {
+  fetchImpl = globalThis.fetch,
+  clientInfo = { name: "biliscript-bridge", version: "1.0.0" },
+  onClose
+} = {}) {
+  let mode = serverConfig.transport === "sse" ? "sse" : "streamable";
+  let connected = false;
+  let closed = false;
+  let connectingPromise = null;
+  let nextId = 1;
+  let sessionId = null;
+  let protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+  let serverInfo = null;
+  let capabilities = {};
+  let sseEndpointUrl = null;
+  let sseStreamController = null;
+  const ssePending =  new Map();
+  const activeControllers =  new Set();
+  const buildHeaders = (extra = {}) => {
+    const headers = {};
+    if (serverConfig.headers) {
+      for (const [key, value] of Object.entries(serverConfig.headers)) {
+        headers[key] = value;
+      }
+    }
+    if (sessionId) {
+      headers["mcp-session-id"] = sessionId;
+    }
+    if (connected && protocolVersion) {
+      headers["mcp-protocol-version"] = protocolVersion;
+    }
+    for (const [key, value] of Object.entries(extra)) {
+      headers[key] = value;
+    }
+    return headers;
+  };
+  const rejectSsePending = (message) => {
+    for (const [id, entry] of ssePending) {
+      ssePending.delete(id);
+      if (entry.timer) clearTimeout(entry.timer);
+      if (entry.signal && entry.onAbort) {
+        entry.signal.removeEventListener("abort", entry.onAbort);
+      }
+      entry.reject(new Error(message));
+    }
+  };
+  const postCancellationBestEffort = (targetUrl, requestId, reason) => {
+    const cancelController = new AbortController();
+    const timer = setTimeout(() => cancelController.abort(), 1500);
+    timer.unref?.();
+    void fetchImpl(targetUrl, {
+      method: "POST",
+      headers: buildHeaders({
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream"
+      }),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId, reason }
+      }),
+      signal: cancelController.signal
+    }).then((res) => res.body?.cancel?.().catch(() => {
+    })).catch(() => {
+    }).finally(() => clearTimeout(timer));
+  };
+  const postStreamable = async (payload, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
+    if (signal?.aborted) throw createAbortError2(signal);
+    const linked = createLinkedSignal(timeoutMs, signal);
+    activeControllers.add(linked.controller);
+    try {
+      const response = await fetchImpl(serverConfig.url, {
+        method: "POST",
+        headers: buildHeaders({
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        }),
+        body: JSON.stringify(payload),
+        signal: linked.signal
+      });
+      const returnedSessionId = response.headers.get("mcp-session-id");
+      if (returnedSessionId && returnedSessionId.trim()) {
+        sessionId = returnedSessionId.trim();
+      }
+      if (!expectResponse && (response.status === 202 || response.status === 204 || response.status === 200)) {
+        await response.body?.cancel?.().catch(() => {
+        });
+        return null;
+      }
+      if (!response.ok) {
+        const errBody = await readBoundedText(response, 4096).catch(() => "");
+        const error = new Error(
+          `MCP HTTP \u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${response.status}\uFF09${errBody ? `: ${errBody.slice(0, 200)}` : ""}`
+        );
+        error.httpStatus = response.status;
+        throw error;
+      }
+      const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("text/event-stream")) {
+        let matched2 = null;
+        await consumeSseStream(response, (event) => {
+          let parsed2;
+          try {
+            parsed2 = JSON.parse(event.data);
+          } catch {
+            return false;
+          }
+          const hit = extractMatchingJsonRpc(parsed2, payload.id);
+          if (hit) {
+            matched2 = hit;
+            return true;
+          }
+          return false;
+        });
+        if (!matched2) {
+          throw new Error("MCP SSE \u54CD\u5E94\u6D41\u672A\u8FD4\u56DE\u5BF9\u5E94\u8BF7\u6C42\u7684 JSON-RPC \u7ED3\u679C");
+        }
+        return unwrapJsonRpcResponse(matched2);
+      }
+      const bodyText = await readBoundedText(response);
+      if (!bodyText.trim()) {
+        if (!expectResponse) return null;
+        throw new Error("MCP HTTP \u54CD\u5E94\u4E3A\u7A7A");
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(bodyText);
+      } catch {
+        throw new Error("MCP HTTP \u54CD\u5E94\u4E0D\u662F\u6709\u6548\u7684 JSON");
+      }
+      const matched = extractMatchingJsonRpc(parsed, payload.id);
+      if (!matched) {
+        throw new Error("MCP HTTP \u54CD\u5E94\u7F3A\u5C11\u5339\u914D\u7684 JSON-RPC id");
+      }
+      return unwrapJsonRpcResponse(matched);
+    } catch (error) {
+      if (expectResponse && (signal?.aborted || linked.didTimeout())) {
+        postCancellationBestEffort(
+          serverConfig.url,
+          payload.id,
+          signal?.aborted ? "cancelled" : "timeout"
+        );
+      }
+      if (signal?.aborted) {
+        throw createAbortError2(signal);
+      }
+      if (linked.didTimeout()) {
+        throw new Error(`MCP HTTP \u8BF7\u6C42\u8D85\u65F6\uFF08${payload.method}\uFF0C${timeoutMs}ms\uFF09`);
+      }
+      throw error;
+    } finally {
+      activeControllers.delete(linked.controller);
+      linked.cleanup();
+    }
+  };
+  const openLegacySseStream = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
+    if (signal?.aborted) throw createAbortError2(signal);
+    const streamController = new AbortController();
+    sseStreamController = streamController;
+    const response = await fetchImpl(serverConfig.url, {
+      method: "GET",
+      headers: buildHeaders({ accept: "text/event-stream" }),
+      signal: streamController.signal
+    });
+    if (!response.ok) {
+      await response.body?.cancel?.().catch(() => {
+      });
+      throw new Error(`MCP SSE \u8FDE\u63A5\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+    }
+    let resolveEndpoint;
+    let rejectEndpoint;
+    let endpointResolved = false;
+    const endpointPromise = new Promise((resolve, reject) => {
+      resolveEndpoint = resolve;
+      rejectEndpoint = reject;
+    });
+    const onAbort = () => {
+      if (!endpointResolved) {
+        streamController.abort();
+        rejectEndpoint(createAbortError2(signal));
+      }
+    };
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      if (!endpointResolved) {
+        streamController.abort();
+        rejectEndpoint(new Error(`\u7B49\u5F85 MCP SSE endpoint \u4E8B\u4EF6\u8D85\u65F6\uFF08${timeoutMs}ms\uFF09`));
+      }
+    }, timeoutMs);
+    timer.unref?.();
+    const finishEndpointWait = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+    void consumeSseStream(
+      response,
+      (event) => {
+        if (event.event === "endpoint") {
+          const rawEndpoint = event.data.trim();
+          let resolvedUrl;
+          try {
+            resolvedUrl = new URL(rawEndpoint, serverConfig.url);
+          } catch {
+            if (!endpointResolved) {
+              endpointResolved = true;
+              finishEndpointWait();
+              rejectEndpoint(new Error("MCP SSE endpoint \u5730\u5740\u65E0\u6548"));
+            }
+            return true;
+          }
+          if (resolvedUrl.protocol !== "http:" && resolvedUrl.protocol !== "https:") {
+            if (!endpointResolved) {
+              endpointResolved = true;
+              finishEndpointWait();
+              rejectEndpoint(new Error("MCP SSE endpoint \u534F\u8BAE\u65E0\u6548"));
+            }
+            return true;
+          }
+          sseEndpointUrl = resolvedUrl.toString();
+          if (!endpointResolved) {
+            endpointResolved = true;
+            finishEndpointWait();
+            resolveEndpoint(sseEndpointUrl);
+          }
+          return false;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(event.data);
+        } catch {
+          return false;
+        }
+        const messages = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of messages) {
+          if (!isPlainObject(item) || !Object.prototype.hasOwnProperty.call(item, "id")) continue;
+          const entry = ssePending.get(item.id);
+          if (!entry) continue;
+          try {
+            entry.resolve(unwrapJsonRpcResponse(item));
+          } catch (error) {
+            entry.reject(error);
+          }
+        }
+        return false;
+      },
+      { unbounded: true }
+    ).catch(() => {
+    }).finally(() => {
+      if (!endpointResolved) {
+        endpointResolved = true;
+        finishEndpointWait();
+        rejectEndpoint(new Error("MCP SSE \u8FDE\u63A5\u5728\u6536\u5230 endpoint \u524D\u5DF2\u65AD\u5F00"));
+      }
+      if (sseStreamController === streamController) {
+        sseStreamController = null;
+        sseEndpointUrl = null;
+        connected = false;
+        rejectSsePending("MCP SSE \u8FDE\u63A5\u5DF2\u65AD\u5F00");
+        onClose?.();
+      }
+    });
+    return endpointPromise;
+  };
+  const sendLegacySseRequest = async (method, params, { expectResponse = true, timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => {
+    if (signal?.aborted) throw createAbortError2(signal);
+    if (!sseEndpointUrl) throw new Error("MCP SSE \u901A\u9053\u5C1A\u672A\u5C31\u7EEA");
+    const id = expectResponse ? nextId++ : void 0;
+    const payload = {
+      jsonrpc: "2.0",
+      ...expectResponse ? { id } : {},
+      method,
+      ...params !== void 0 ? { params } : {}
+    };
+    if (!expectResponse) {
+      const linked = createLinkedSignal(Math.min(timeoutMs, 5e3), signal);
+      try {
+        const res = await fetchImpl(sseEndpointUrl, {
+          method: "POST",
+          headers: buildHeaders({ "content-type": "application/json" }),
+          body: JSON.stringify(payload),
+          signal: linked.signal
+        });
+        await res.body?.cancel?.().catch(() => {
+        });
+      } finally {
+        linked.cleanup();
+      }
+      return null;
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        ssePending.delete(id);
+        if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
+      };
+      const finishResolve = (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const finishReject = (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        postCancellationBestEffort(sseEndpointUrl, id, "cancelled");
+        finishReject(createAbortError2(signal));
+      };
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        if (settled) return;
+        postCancellationBestEffort(sseEndpointUrl, id, "timeout");
+        finishReject(new Error(`MCP SSE \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
+      }, timeoutMs) : null;
+      timer?.unref?.();
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      ssePending.set(id, {
+        resolve: finishResolve,
+        reject: finishReject,
+        timer,
+        signal,
+        onAbort
+      });
+      const postLinked = createLinkedSignal(timeoutMs, signal);
+      activeControllers.add(postLinked.controller);
+      void fetchImpl(sseEndpointUrl, {
+        method: "POST",
+        headers: buildHeaders({
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        }),
+        body: JSON.stringify(payload),
+        signal: postLinked.signal
+      }).then(async (res) => {
+        if (!res.ok) {
+          const errBody = await readBoundedText(res, 2048).catch(() => "");
+          finishReject(new Error(`MCP SSE POST \u5931\u8D25\uFF08HTTP ${res.status}\uFF09${errBody ? `: ${errBody.slice(0, 200)}` : ""}`));
+          return;
+        }
+        if (res.status === 202 || res.status === 204) {
+          await res.body?.cancel?.().catch(() => {
+          });
+          return;
+        }
+        const contentType = String(res.headers.get("content-type") || "").toLowerCase();
+        if (contentType.includes("application/json")) {
+          const text = await readBoundedText(res);
+          if (!text.trim()) return;
+          const parsed = JSON.parse(text);
+          const matched = extractMatchingJsonRpc(parsed, id);
+          if (matched) {
+            try {
+              finishResolve(unwrapJsonRpcResponse(matched));
+            } catch (error) {
+              finishReject(error);
+            }
+          }
+        } else {
+          await res.body?.cancel?.().catch(() => {
+          });
+        }
+      }).catch((error) => {
+        if (!settled) {
+          finishReject(signal?.aborted ? createAbortError2(signal) : error);
+        }
+      }).finally(() => {
+        activeControllers.delete(postLinked.controller);
+        postLinked.cleanup();
+      });
+    });
+  };
+  const applyInitResult = (initResult) => {
+    if (isPlainObject(initResult)) {
+      if (typeof initResult.protocolVersion === "string" && initResult.protocolVersion.trim()) {
+        protocolVersion = initResult.protocolVersion.trim();
+      }
+      serverInfo = isPlainObject(initResult.serverInfo) ? initResult.serverInfo : null;
+      capabilities = isPlainObject(initResult.capabilities) ? initResult.capabilities : {};
+    }
+  };
+  const initializeStreamable = async ({ timeoutMs, signal }) => {
+    const id = nextId++;
+    const initResult = await postStreamable(
+      {
+        jsonrpc: "2.0",
+        id,
+        method: "initialize",
+        params: {
+          protocolVersion: SUPPORTED_MCP_PROTOCOL_VERSIONS[0],
+          capabilities: {},
+          clientInfo
+        }
+      },
+      { expectResponse: true, timeoutMs, signal }
+    );
+    applyInitResult(initResult);
+    connected = true;
+    await postStreamable(
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { expectResponse: false, timeoutMs: Math.min(timeoutMs, 5e3), signal }
+    ).catch(() => {
+    });
+    return { protocolVersion, serverInfo, capabilities, mode: "streamable" };
+  };
+  const initializeLegacySse = async ({ timeoutMs, signal }) => {
+    await openLegacySseStream({ timeoutMs, signal });
+    try {
+      const initResult = await sendLegacySseRequest(
+        "initialize",
+        {
+          protocolVersion: SUPPORTED_MCP_PROTOCOL_VERSIONS[0],
+          capabilities: {},
+          clientInfo
+        },
+        { expectResponse: true, timeoutMs, signal }
+      );
+      applyInitResult(initResult);
+      connected = true;
+      await sendLegacySseRequest("notifications/initialized", void 0, {
+        expectResponse: false,
+        timeoutMs: Math.min(timeoutMs, 5e3),
+        signal
+      }).catch(() => {
+      });
+      return { protocolVersion, serverInfo, capabilities, mode: "sse" };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  };
+  const connect = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
+    if (closed) closed = false;
+    if (connected) {
+      return { protocolVersion, serverInfo, capabilities, mode };
+    }
+    if (connectingPromise) return connectingPromise;
+    connectingPromise = (async () => {
+      if (mode === "sse") {
+        return initializeLegacySse({ timeoutMs, signal });
+      }
+      try {
+        return await initializeStreamable({ timeoutMs, signal });
+      } catch (error) {
+        const status = error?.httpStatus;
+        if (serverConfig.transport !== "sse" && (status === 404 || status === 405 || status === 400)) {
+          mode = "sse";
+          return initializeLegacySse({ timeoutMs, signal });
+        }
+        throw error;
+      }
+    })().finally(() => {
+      connectingPromise = null;
+    });
+    return connectingPromise;
+  };
+  const sendRpc = async (method, params, options) => {
+    await connect(options);
+    if (mode === "sse") {
+      return sendLegacySseRequest(method, params, { expectResponse: true, ...options });
+    }
+    const id = nextId++;
+    return postStreamable(
+      {
+        jsonrpc: "2.0",
+        id,
+        method,
+        ...params !== void 0 ? { params } : {}
+      },
+      { expectResponse: true, ...options }
+    );
+  };
+  const ping = async ({ timeoutMs = 5e3, signal } = {}) => {
+    try {
+      await sendRpc("ping", {}, { timeoutMs, signal });
+      return true;
+    } catch (error) {
+      if (error?.code === -32601) {
+        await sendRpc("tools/list", {}, { timeoutMs, signal });
+        return true;
+      }
+      throw error;
+    }
+  };
+  const listTools = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, signal } = {}) => {
+    const tools = [];
+    let cursor;
+    for (let page = 0; page < MAX_TOOL_LIST_PAGES; page += 1) {
+      const result = await sendRpc("tools/list", cursor ? { cursor } : {}, { timeoutMs, signal });
+      if (Array.isArray(result?.tools)) {
+        tools.push(...result.tools);
+      }
+      const nextCursor = typeof result?.nextCursor === "string" && result.nextCursor.trim() ? result.nextCursor.trim() : "";
+      if (!nextCursor) break;
+      cursor = nextCursor;
+    }
+    return tools;
+  };
+  const callTool = async (name, args = {}, { timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS, signal } = {}) => sendRpc(
+    "tools/call",
+    {
+      name,
+      arguments: isPlainObject(args) ? args : {}
+    },
+    { timeoutMs, signal }
+  );
+  const close = async () => {
+    closed = true;
+    connected = false;
+    for (const controller of activeControllers) {
+      controller.abort();
+    }
+    activeControllers.clear();
+    if (sseStreamController) {
+      const activeSse = sseStreamController;
+      sseStreamController = null;
+      sseEndpointUrl = null;
+      activeSse.abort();
+    }
+    rejectSsePending("MCP HTTP \u8FDE\u63A5\u5DF2\u5173\u95ED");
+    if (mode === "streamable" && sessionId) {
+      const closingSessionId = sessionId;
+      sessionId = null;
+      const deleteController = new AbortController();
+      const timer = setTimeout(() => deleteController.abort(), 1500);
+      timer.unref?.();
+      try {
+        const res = await fetchImpl(serverConfig.url, {
+          method: "DELETE",
+          headers: buildHeaders({ "mcp-session-id": closingSessionId }),
+          signal: deleteController.signal
+        });
+        await res.body?.cancel?.().catch(() => {
+        });
+      } catch {
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+  return {
+    get transport() {
+      return mode;
+    },
+    connect,
+    ping,
+    listTools,
+    callTool,
+    close,
+    isConnected: () => connected,
+    getSessionId: () => sessionId,
+    getServerInfo: () => serverInfo
+  };
+}
+
+import { spawn } from "node:child_process";
+var DEFAULT_CONNECT_TIMEOUT_MS2 = 15e3;
+var DEFAULT_CALL_TIMEOUT_MS2 = 6e4;
+var DEFAULT_KILL_GRACE_MS = 1200;
+var MAX_STDOUT_BUFFER_BYTES = 8 * 1024 * 1024;
+var MAX_STDERR_TAIL_BYTES = 4096;
+var MAX_TOOL_LIST_PAGES2 = 20;
+function createAbortError3(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error) {
+    reason.aborted = true;
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason ? reason : "\u8BF7\u6C42\u5DF2\u53D6\u6D88");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+function isPlainObject2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function forceKillProcessTree(child) {
+  const pid = child?.pid;
+  if (!pid) return Promise.resolve();
+  if (process.platform === "win32") {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guard);
+        try {
+          child.kill("SIGKILL");
+        } catch {
+        }
+        resolve();
+      };
+      const guard = setTimeout(done, 2e3);
+      guard.unref?.();
+      try {
+        const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true
+        });
+        killer.once("exit", done);
+        killer.once("error", done);
+      } catch {
+        done();
+      }
+    });
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+    }
+  }
+  return Promise.resolve();
+}
+function terminateChildProcess(child, killGraceMs = DEFAULT_KILL_GRACE_MS) {
+  if (!child) return Promise.resolve();
+  const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+  try {
+    child.stdin?.end();
+  } catch {
+  }
+  if (alreadyExited) {
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(graceTimer);
+      child.off("exit", finish);
+      child.off("close", finish);
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve();
+    };
+    child.once("exit", finish);
+    child.once("close", finish);
+    if (process.platform !== "win32" && child.pid) {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+        }
+      }
+    } else {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+      }
+    }
+    const graceTimer = setTimeout(() => {
+      void forceKillProcessTree(child).finally(() => {
+        const finalTimer = setTimeout(finish, 300);
+        finalTimer.unref?.();
+      });
+    }, Math.max(50, killGraceMs));
+    graceTimer.unref?.();
+  });
+}
+function createStdioMcpClient(serverConfig, {
+  killGraceMs = DEFAULT_KILL_GRACE_MS,
+  clientInfo = { name: "biliscript-bridge", version: "1.0.0" },
+  onClose
+} = {}) {
+  let child = null;
+  let connected = false;
+  let connectingPromise = null;
+  let closingPromise = null;
+  let nextId = 1;
+  let stdoutBuffer = "";
+  let stderrTail = "";
+  let serverInfo = null;
+  let protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+  let capabilities = {};
+  const pending =  new Map();
+  const rejectAllPending = (message) => {
+    for (const [id, entry] of pending) {
+      pending.delete(id);
+      if (entry.timer) clearTimeout(entry.timer);
+      if (entry.signal && entry.onAbort) {
+        entry.signal.removeEventListener("abort", entry.onAbort);
+      }
+      entry.reject(new Error(message));
+    }
+  };
+  const writeMessage = (payload) => {
+    if (!child || !child.stdin || child.stdin.destroyed || child.stdin.writableEnded) {
+      throw new Error("MCP stdio \u5B50\u8FDB\u7A0B\u8F93\u5165\u6D41\u4E0D\u53EF\u7528");
+    }
+    child.stdin.write(`${JSON.stringify(payload)}
+`);
+  };
+  const sendNotification = (method, params) => {
+    try {
+      writeMessage({
+        jsonrpc: "2.0",
+        method,
+        ...params !== void 0 ? { params } : {}
+      });
+    } catch {
+    }
+  };
+  const sendRequest = (method, params, { timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS2, signal } = {}) => {
+    if (signal?.aborted) {
+      return Promise.reject(createAbortError3(signal));
+    }
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      return Promise.reject(new Error("MCP stdio \u5B50\u8FDB\u7A0B\u672A\u8FD0\u884C"));
+    }
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        pending.delete(id);
+        if (timer) clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        sendNotification("notifications/cancelled", { requestId: id, reason: "cancelled" });
+        reject(createAbortError3(signal));
+      };
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        sendNotification("notifications/cancelled", { requestId: id, reason: "timeout" });
+        reject(new Error(`MCP \u8BF7\u6C42\u8D85\u65F6\uFF08${method}\uFF0C${timeoutMs}ms\uFF09`));
+      }, timeoutMs) : null;
+      timer?.unref?.();
+      if (signal) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      pending.set(id, {
+        resolve: (value) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(value);
+        },
+        reject: (error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(error);
+        },
+        timer,
+        signal,
+        onAbort
+      });
+      try {
+        writeMessage({
+          jsonrpc: "2.0",
+          id,
+          method,
+          ...params !== void 0 ? { params } : {}
+        });
+      } catch (error) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(error);
+        }
+      }
+    });
+  };
+  const handleStdoutLine = (rawLine) => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line.trim()) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!isPlainObject2(parsed)) return;
+    if (!Object.prototype.hasOwnProperty.call(parsed, "id") || parsed.id === null || parsed.id === void 0) {
+      return;
+    }
+    const entry = pending.get(parsed.id);
+    if (!entry) return;
+    if (parsed.error) {
+      const errMessage = String(parsed.error?.message || "MCP \u670D\u52A1\u7AEF\u8FD4\u56DE\u9519\u8BEF");
+      const error = new Error(errMessage);
+      if (typeof parsed.error?.code === "number") error.code = parsed.error.code;
+      entry.reject(error);
+      return;
+    }
+    entry.resolve(parsed.result);
+  };
+  const spawnAndInitialize = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS2, signal } = {}) => {
+    if (signal?.aborted) throw createAbortError3(signal);
+    const mergedEnv = serverConfig.env ? { ...process.env, ...serverConfig.env } : { ...process.env };
+    const spawned = spawn(serverConfig.command, serverConfig.args || [], {
+      cwd: serverConfig.cwd,
+      env: mergedEnv,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      detached: process.platform !== "win32"
+    });
+    child = spawned;
+    stdoutBuffer = "";
+    stderrTail = "";
+    spawned.stdout.setEncoding("utf8");
+    spawned.stdout.on("data", (chunk) => {
+      if (child !== spawned) return;
+      stdoutBuffer += chunk;
+      if (Buffer.byteLength(stdoutBuffer, "utf8") > MAX_STDOUT_BUFFER_BYTES) {
+        stdoutBuffer = "";
+        void close();
+        return;
+      }
+      let newlineIndex = stdoutBuffer.indexOf("\n");
+      while (newlineIndex >= 0) {
+        const line = stdoutBuffer.slice(0, newlineIndex);
+        stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
+        handleStdoutLine(line);
+        newlineIndex = stdoutBuffer.indexOf("\n");
+      }
+    });
+    spawned.stderr.setEncoding("utf8");
+    spawned.stderr.on("data", (chunk) => {
+      stderrTail = `${stderrTail}${chunk}`.slice(-MAX_STDERR_TAIL_BYTES);
+    });
+    spawned.on("error", (error) => {
+      if (child !== spawned) return;
+      connected = false;
+      const suffix = stderrTail.trim() ? `\uFF08stderr: ${stderrTail.trim().slice(-200)}\uFF09` : "";
+      rejectAllPending(`MCP stdio \u542F\u52A8\u5931\u8D25: ${error.message}${suffix}`);
+    });
+    spawned.on("exit", (code, exitSignal) => {
+      if (child !== spawned) return;
+      connected = false;
+      child = null;
+      const reason = exitSignal ? `signal ${exitSignal}` : `code ${code ?? "unknown"}`;
+      const suffix = stderrTail.trim() ? `\uFF08stderr: ${stderrTail.trim().slice(-200)}\uFF09` : "";
+      rejectAllPending(`MCP stdio \u5B50\u8FDB\u7A0B\u5DF2\u9000\u51FA\uFF08${reason}\uFF09${suffix}`);
+      onClose?.();
+    });
+    try {
+      const initResult = await sendRequest(
+        "initialize",
+        {
+          protocolVersion: SUPPORTED_MCP_PROTOCOL_VERSIONS[0],
+          capabilities: {},
+          clientInfo
+        },
+        { timeoutMs, signal }
+      );
+      if (isPlainObject2(initResult)) {
+        if (typeof initResult.protocolVersion === "string" && initResult.protocolVersion.trim()) {
+          protocolVersion = initResult.protocolVersion.trim();
+        }
+        serverInfo = isPlainObject2(initResult.serverInfo) ? initResult.serverInfo : null;
+        capabilities = isPlainObject2(initResult.capabilities) ? initResult.capabilities : {};
+      }
+      sendNotification("notifications/initialized");
+      connected = true;
+      return {
+        protocolVersion,
+        serverInfo,
+        capabilities
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  };
+  const connect = async (options = {}) => {
+    if (connected && child && child.exitCode === null && child.signalCode === null) {
+      return { protocolVersion, serverInfo, capabilities };
+    }
+    if (connectingPromise) return connectingPromise;
+    connectingPromise = spawnAndInitialize(options).finally(() => {
+      connectingPromise = null;
+    });
+    return connectingPromise;
+  };
+  const ping = async ({ timeoutMs = 5e3, signal } = {}) => {
+    await connect({ timeoutMs, signal });
+    try {
+      await sendRequest("ping", {}, { timeoutMs, signal });
+      return true;
+    } catch (error) {
+      if (error?.code === -32601) {
+        await sendRequest("tools/list", {}, { timeoutMs, signal });
+        return true;
+      }
+      throw error;
+    }
+  };
+  const listTools = async ({ timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS2, signal } = {}) => {
+    await connect({ timeoutMs, signal });
+    const tools = [];
+    let cursor;
+    for (let page = 0; page < MAX_TOOL_LIST_PAGES2; page += 1) {
+      const result = await sendRequest(
+        "tools/list",
+        cursor ? { cursor } : {},
+        { timeoutMs, signal }
+      );
+      if (Array.isArray(result?.tools)) {
+        tools.push(...result.tools);
+      }
+      const nextCursor = typeof result?.nextCursor === "string" && result.nextCursor.trim() ? result.nextCursor.trim() : "";
+      if (!nextCursor) break;
+      cursor = nextCursor;
+    }
+    return tools;
+  };
+  const callTool = async (name, args = {}, { timeoutMs = serverConfig.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS2, signal } = {}) => {
+    await connect({ timeoutMs, signal });
+    return sendRequest(
+      "tools/call",
+      {
+        name,
+        arguments: isPlainObject2(args) ? args : {}
+      },
+      { timeoutMs, signal }
+    );
+  };
+  const close = () => {
+    if (closingPromise) return closingPromise;
+    const activeChild = child;
+    child = null;
+    connected = false;
+    rejectAllPending("MCP stdio \u8FDE\u63A5\u5DF2\u5173\u95ED");
+    closingPromise = terminateChildProcess(activeChild, killGraceMs).finally(() => {
+      closingPromise = null;
+    });
+    return closingPromise;
+  };
+  return {
+    transport: "stdio",
+    connect,
+    ping,
+    listTools,
+    callTool,
+    close,
+    isConnected: () => connected && child !== null && child.exitCode === null && child.signalCode === null,
+    getPid: () => child?.pid ?? null,
+    getServerInfo: () => serverInfo
+  };
+}
+
+import { randomBytes as randomBytes2 } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync as mkdirSync2,
+  readFileSync as readFileSync2,
+  renameSync,
+  unlinkSync,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import path2 from "node:path";
+var MCP_SECRET_MASK = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+var MCP_SERVERS_FILENAME = "mcp-servers.json";
+var MAX_SERVER_NAME_LENGTH = 128;
+var MAX_SERVER_COUNT = 128;
+var FORBIDDEN_SERVER_NAMES =  new Set(["__proto__", "constructor", "prototype"]);
+var SENSITIVE_HEADER_RE = /(?:auth|token|key|secret|cookie|pass|pwd|bearer|cred|session|signature)/i;
+function isPlainObject3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function mcpServersConfigPath(customPath) {
+  const trimmed = typeof customPath === "string" ? customPath.trim() : "";
+  if (trimmed) return path2.resolve(trimmed);
+  const envPath = String(process.env.BILISCRIPT_MCP_SERVERS_PATH || "").trim();
+  if (envPath) return path2.resolve(envPath);
+  return path2.join(homedir2(), ".biliscript", MCP_SERVERS_FILENAME);
+}
+function isValidServerName(name) {
+  if (typeof name !== "string") return false;
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > MAX_SERVER_NAME_LENGTH) return false;
+  if (FORBIDDEN_SERVER_NAMES.has(trimmed)) return false;
+  if (/[\r\n\0]/.test(trimmed)) return false;
+  return true;
+}
+function isSensitiveHeaderName(name) {
+  return SENSITIVE_HEADER_RE.test(String(name || ""));
+}
+function normalizeStringMap(raw, fieldLabel, existingMap, { maskAll = false, maskPredicate = null } = {}) {
+  if (raw === void 0 || raw === null) return void 0;
+  if (!isPlainObject3(raw)) {
+    throw new Error(`${fieldLabel} \u5FC5\u987B\u662F\u952E\u503C\u5BF9\u5BF9\u8C61`);
+  }
+  const result = {};
+  for (const [rawKey, rawValue] of Object.entries(raw)) {
+    const key = String(rawKey).trim();
+    if (!key || FORBIDDEN_SERVER_NAMES.has(key)) {
+      throw new Error(`${fieldLabel} \u5305\u542B\u65E0\u6548\u952E\u540D`);
+    }
+    if (typeof rawValue !== "string") {
+      throw new Error(`${fieldLabel}.${key} \u5FC5\u987B\u662F\u5B57\u7B26\u4E32`);
+    }
+    const isSensitive = maskAll || (maskPredicate ? maskPredicate(key) : false);
+    if (isSensitive && rawValue === MCP_SECRET_MASK) {
+      if (existingMap && Object.prototype.hasOwnProperty.call(existingMap, key)) {
+        result[key] = existingMap[key];
+      } else {
+        throw new Error(`${fieldLabel}.${key} \u4F7F\u7528\u4E86\u8131\u654F\u5360\u4F4D\u7B26\uFF0C\u4F46\u539F\u914D\u7F6E\u4E2D\u4E0D\u5B58\u5728\u8BE5\u952E`);
+      }
+    } else {
+      result[key] = rawValue;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : void 0;
+}
+function normalizeTimeoutMs(raw) {
+  if (raw === void 0 || raw === null) return void 0;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1e3 || value > 3e5) {
+    throw new Error("timeoutMs \u5FC5\u987B\u662F 1000 \u5230 300000 \u4E4B\u95F4\u7684\u6709\u9650\u6BEB\u79D2\u6570");
+  }
+  return Math.floor(value);
+}
+function resolveEnabledFlag(raw, fallback = true) {
+  if (typeof raw.enabled === "boolean") return raw.enabled;
+  if (typeof raw.disabled === "boolean") return !raw.disabled;
+  return fallback;
+}
+function detectTransport(raw) {
+  const explicit = typeof raw.type === "string" ? raw.type.trim().toLowerCase() : typeof raw.transport === "string" ? raw.transport.trim().toLowerCase() : "";
+  const hasCommand = typeof raw.command === "string" && raw.command.trim().length > 0;
+  const hasUrl = typeof raw.url === "string" && raw.url.trim().length > 0;
+  if (explicit === "stdio") {
+    if (!hasCommand) throw new Error("stdio \u7C7B\u578B\u670D\u52A1\u5FC5\u987B\u63D0\u4F9B\u975E\u7A7A command");
+    return "stdio";
+  }
+  if (explicit === "http" || explicit === "streamable-http" || explicit === "streamable_http" || explicit === "sse") {
+    if (!hasUrl) throw new Error(`${explicit} \u7C7B\u578B\u670D\u52A1\u5FC5\u987B\u63D0\u4F9B\u6709\u6548\u7684 url`);
+    return explicit === "sse" ? "sse" : "http";
+  }
+  if (explicit) {
+    throw new Error(`\u4E0D\u652F\u6301\u7684 MCP \u4F20\u8F93\u7C7B\u578B: ${explicit}`);
+  }
+  if (hasCommand && hasUrl) {
+    throw new Error("\u670D\u52A1\u914D\u7F6E\u4E0D\u80FD\u540C\u65F6\u5305\u542B command \u548C url");
+  }
+  if (hasCommand) return "stdio";
+  if (hasUrl) return "http";
+  throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u63D0\u4F9B command\uFF08stdio\uFF09\u6216 url\uFF08http/sse\uFF09");
+}
+function normalizeServerEntry(raw, existing = null) {
+  if (!isPlainObject3(raw)) {
+    throw new Error("\u670D\u52A1\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
+  }
+  const transport = detectTransport(raw);
+  const enabled = resolveEnabledFlag(raw, existing ? existing.enabled !== false : true);
+  const timeoutMs = normalizeTimeoutMs(raw.timeoutMs);
+  if (transport === "stdio") {
+    const command = String(raw.command).trim();
+    let args = [];
+    if (raw.args !== void 0) {
+      if (!Array.isArray(raw.args) || !raw.args.every((item) => typeof item === "string")) {
+        throw new Error("args \u5FC5\u987B\u662F\u5B57\u7B26\u4E32\u6570\u7EC4");
+      }
+      args = raw.args.slice();
+    }
+    const cwd = raw.cwd !== void 0 && raw.cwd !== null ? String(raw.cwd).trim() : void 0;
+    if (cwd !== void 0 && !cwd) {
+      throw new Error("cwd \u4E0D\u80FD\u4E3A\u7A7A\u5B57\u7B26\u4E32");
+    }
+    const env = normalizeStringMap(raw.env, "env", existing?.env, { maskAll: true });
+    return {
+      transport: "stdio",
+      enabled,
+      command,
+      args,
+      ...cwd ? { cwd } : {},
+      ...env ? { env } : {},
+      ...timeoutMs !== void 0 ? { timeoutMs } : {}
+    };
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(String(raw.url).trim());
+  } catch {
+    throw new Error("url \u683C\u5F0F\u65E0\u6548");
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new Error("MCP \u670D\u52A1 url \u4EC5\u652F\u6301 http \u6216 https \u534F\u8BAE");
+  }
+  const headers = normalizeStringMap(raw.headers, "headers", existing?.headers, {
+    maskPredicate: isSensitiveHeaderName
+  });
+  return {
+    transport,
+    enabled,
+    url: parsedUrl.toString(),
+    ...headers ? { headers } : {},
+    ...timeoutMs !== void 0 ? { timeoutMs } : {}
+  };
+}
+function toDiskEntry(entry) {
+  if (entry.transport === "stdio") {
+    return {
+      command: entry.command,
+      ...entry.args.length > 0 ? { args: entry.args } : {},
+      ...entry.cwd ? { cwd: entry.cwd } : {},
+      ...entry.env && Object.keys(entry.env).length > 0 ? { env: entry.env } : {},
+      ...entry.timeoutMs !== void 0 ? { timeoutMs: entry.timeoutMs } : {},
+      ...entry.enabled === false ? { enabled: false } : {}
+    };
+  }
+  return {
+    ...entry.transport === "sse" ? { type: "sse" } : {},
+    url: entry.url,
+    ...entry.headers && Object.keys(entry.headers).length > 0 ? { headers: entry.headers } : {},
+    ...entry.timeoutMs !== void 0 ? { timeoutMs: entry.timeoutMs } : {},
+    ...entry.enabled === false ? { enabled: false } : {}
+  };
+}
+function redactServerEntry(name, entry) {
+  const maskedEnvKeys = [];
+  let env;
+  if (entry.env && Object.keys(entry.env).length > 0) {
+    env = {};
+    for (const [key, value] of Object.entries(entry.env)) {
+      if (value.length > 0) {
+        env[key] = MCP_SECRET_MASK;
+        maskedEnvKeys.push(key);
+      } else {
+        env[key] = "";
+      }
+    }
+  }
+  const maskedHeaderKeys = [];
+  let headers;
+  if (entry.headers && Object.keys(entry.headers).length > 0) {
+    headers = {};
+    for (const [key, value] of Object.entries(entry.headers)) {
+      if (isSensitiveHeaderName(key) && value.length > 0) {
+        headers[key] = MCP_SECRET_MASK;
+        maskedHeaderKeys.push(key);
+      } else {
+        headers[key] = value;
+      }
+    }
+  }
+  if (entry.transport === "stdio") {
+    return {
+      name,
+      transport: "stdio",
+      enabled: entry.enabled !== false,
+      command: entry.command,
+      args: entry.args.slice(),
+      ...entry.cwd ? { cwd: entry.cwd } : {},
+      ...env ? { env } : {},
+      ...entry.timeoutMs !== void 0 ? { timeoutMs: entry.timeoutMs } : {},
+      maskedEnvKeys,
+      maskedHeaderKeys
+    };
+  }
+  return {
+    name,
+    transport: entry.transport,
+    enabled: entry.enabled !== false,
+    url: entry.url,
+    ...headers ? { headers } : {},
+    ...entry.timeoutMs !== void 0 ? { timeoutMs: entry.timeoutMs } : {},
+    maskedEnvKeys,
+    maskedHeaderKeys
+  };
+}
+function toRedactedMcpServersRecord(servers) {
+  const out = {};
+  for (const [name, entry] of Object.entries(servers)) {
+    const redacted = redactServerEntry(name, entry);
+    if (redacted.transport === "stdio") {
+      out[name] = {
+        command: redacted.command,
+        ...redacted.args.length > 0 ? { args: redacted.args } : {},
+        ...redacted.cwd ? { cwd: redacted.cwd } : {},
+        ...redacted.env ? { env: redacted.env } : {},
+        ...redacted.timeoutMs !== void 0 ? { timeoutMs: redacted.timeoutMs } : {},
+        enabled: redacted.enabled
+      };
+    } else {
+      out[name] = {
+        type: redacted.transport,
+        url: redacted.url,
+        ...redacted.headers ? { headers: redacted.headers } : {},
+        ...redacted.timeoutMs !== void 0 ? { timeoutMs: redacted.timeoutMs } : {},
+        enabled: redacted.enabled
+      };
+    }
+  }
+  return out;
+}
+function extractRawSecretsFromServers(servers) {
+  const secrets = [];
+  for (const entry of Object.values(servers || {})) {
+    if (entry?.env) {
+      for (const value of Object.values(entry.env)) {
+        if (typeof value === "string" && value.trim().length >= 8) {
+          secrets.push(value.trim());
+        }
+      }
+    }
+    if (entry?.headers) {
+      for (const [key, value] of Object.entries(entry.headers)) {
+        if (isSensitiveHeaderName(key) && typeof value === "string" && value.trim().length >= 8) {
+          secrets.push(value.trim());
+        }
+      }
+    }
+  }
+  return secrets;
+}
+function parseRawConfigObject(raw, existingServers = {}) {
+  let root = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      throw new Error("\u914D\u7F6E JSON \u4E0D\u80FD\u4E3A\u7A7A");
+    }
+    try {
+      root = JSON.parse(trimmed);
+    } catch {
+      throw new Error("mcpServers JSON \u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u8BED\u6CD5");
+    }
+  }
+  if (!isPlainObject3(root)) {
+    throw new Error("\u914D\u7F6E\u9876\u5C42\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
+  }
+  const sourceMap = Object.prototype.hasOwnProperty.call(root, "mcpServers") ? root.mcpServers : root;
+  if (!isPlainObject3(sourceMap)) {
+    throw new Error("mcpServers \u5B57\u6BB5\u5FC5\u987B\u662F\u5BF9\u8C61\u6620\u5C04");
+  }
+  const entries = Object.entries(sourceMap);
+  if (entries.length > MAX_SERVER_COUNT) {
+    throw new Error(`\u6700\u591A\u652F\u6301\u914D\u7F6E ${MAX_SERVER_COUNT} \u4E2A\u5916\u90E8 MCP \u670D\u52A1`);
+  }
+  const servers = {};
+  for (const [rawName, rawEntry] of entries) {
+    const name = String(rawName).trim();
+    if (!isValidServerName(name)) {
+      throw new Error(`\u65E0\u6548\u7684\u670D\u52A1\u540D\u79F0: ${String(rawName)}`);
+    }
+    servers[name] = normalizeServerEntry(rawEntry, existingServers[name] || null);
+  }
+  return servers;
+}
+function writeAtomicJsonFile(filePath, payload) {
+  const dir = path2.dirname(filePath);
+  mkdirSync2(dir, { recursive: true, mode: 448 });
+  const serialized = `${JSON.stringify(payload, null, 2)}
+`;
+  const tempPath = path2.join(dir, `.${path2.basename(filePath)}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`);
+  writeFileSync2(tempPath, serialized, { encoding: "utf8", mode: 384 });
+  try {
+    renameSync(tempPath, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(tempPath);
+    } catch {
+    }
+    writeFileSync2(filePath, serialized, { encoding: "utf8", mode: 384 });
+    if (error?.code && error.code !== "EPERM" && error.code !== "EXDEV" && error.code !== "EEXIST") {
+      throw error;
+    }
+  }
+  try {
+    chmodSync(filePath, 384);
+  } catch {
+  }
+}
+function createMcpConfigStore({ configPath } = {}) {
+  const resolvePath = () => mcpServersConfigPath(configPath);
+  const loadRaw = () => {
+    const filePath = resolvePath();
+    if (!existsSync(filePath)) {
+      return { path: filePath, exists: false, servers: {} };
+    }
+    const content = readFileSync2(filePath, "utf8");
+    if (!content.trim()) {
+      return { path: filePath, exists: true, servers: {} };
+    }
+    const servers = parseRawConfigObject(content, {});
+    return { path: filePath, exists: true, servers };
+  };
+  const saveRaw = (servers) => {
+    const filePath = resolvePath();
+    const mcpServers = {};
+    for (const [name, entry] of Object.entries(servers)) {
+      mcpServers[name] = toDiskEntry(entry);
+    }
+    writeAtomicJsonFile(filePath, { mcpServers });
+    return filePath;
+  };
+  const buildRedactedSnapshot = (filePath, servers, exists = true) => ({
+    path: filePath,
+    exists,
+    secretMask: MCP_SECRET_MASK,
+    servers: Object.entries(servers).map(([name, entry]) => redactServerEntry(name, entry)),
+    mcpServers: toRedactedMcpServersRecord(servers)
+  });
+  const getRedactedConfig = () => {
+    const { path: filePath, exists, servers } = loadRaw();
+    return buildRedactedSnapshot(filePath, servers, exists);
+  };
+  const importConfig = (input, { mode = "merge" } = {}) => {
+    if (mode !== "merge" && mode !== "replace") {
+      throw new Error("\u5BFC\u5165\u6A21\u5F0F\u4EC5\u652F\u6301 merge \u6216 replace");
+    }
+    const current = loadRaw();
+    const incoming = parseRawConfigObject(input, current.servers);
+    const nextServers = mode === "replace" ? incoming : { ...current.servers, ...incoming };
+    if (Object.keys(nextServers).length > MAX_SERVER_COUNT) {
+      throw new Error(`\u6700\u591A\u652F\u6301\u914D\u7F6E ${MAX_SERVER_COUNT} \u4E2A\u5916\u90E8 MCP \u670D\u52A1`);
+    }
+    const filePath = saveRaw(nextServers);
+    return {
+      snapshot: buildRedactedSnapshot(filePath, nextServers, true),
+      changedNames: Array.from( new Set([...Object.keys(current.servers), ...Object.keys(nextServers)])),
+      rawServers: nextServers
+    };
+  };
+  const upsertServer = ({ name, config, previousName } = {}) => {
+    const targetName = String(name || "").trim();
+    if (!isValidServerName(targetName)) {
+      throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 MCP \u670D\u52A1\u540D\u79F0");
+    }
+    const prevName = previousName !== void 0 && previousName !== null ? String(previousName).trim() : "";
+    if (prevName && !isValidServerName(prevName)) {
+      throw new Error("previousName \u683C\u5F0F\u65E0\u6548");
+    }
+    const current = loadRaw();
+    const lookupName = prevName && current.servers[prevName] ? prevName : targetName;
+    const existing = current.servers[lookupName] || null;
+    const normalized = normalizeServerEntry(config, existing);
+    const nextServers = { ...current.servers };
+    if (prevName && prevName !== targetName) {
+      delete nextServers[prevName];
+    }
+    nextServers[targetName] = normalized;
+    if (Object.keys(nextServers).length > MAX_SERVER_COUNT) {
+      throw new Error(`\u6700\u591A\u652F\u6301\u914D\u7F6E ${MAX_SERVER_COUNT} \u4E2A\u5916\u90E8 MCP \u670D\u52A1`);
+    }
+    const filePath = saveRaw(nextServers);
+    const changedNames = prevName && prevName !== targetName ? [prevName, targetName] : [targetName];
+    return {
+      server: redactServerEntry(targetName, normalized),
+      snapshot: buildRedactedSnapshot(filePath, nextServers, true),
+      changedNames,
+      rawServers: nextServers
+    };
+  };
+  const deleteServer = (rawName) => {
+    const name = String(rawName || "").trim();
+    if (!isValidServerName(name)) {
+      throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 MCP \u670D\u52A1\u540D\u79F0");
+    }
+    const current = loadRaw();
+    const existed = Object.prototype.hasOwnProperty.call(current.servers, name);
+    const nextServers = { ...current.servers };
+    delete nextServers[name];
+    const filePath = saveRaw(nextServers);
+    return {
+      deleted: existed,
+      name,
+      snapshot: buildRedactedSnapshot(filePath, nextServers, true),
+      rawServers: nextServers
+    };
+  };
+  const toggleServer = (rawName, enabled) => {
+    const name = String(rawName || "").trim();
+    if (!isValidServerName(name)) {
+      throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 MCP \u670D\u52A1\u540D\u79F0");
+    }
+    if (typeof enabled !== "boolean") {
+      throw new Error("enabled \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+    }
+    const current = loadRaw();
+    const existing = current.servers[name];
+    if (!existing) {
+      throw new Error(`\u672A\u627E\u5230 MCP \u670D\u52A1: ${name}`);
+    }
+    const updated = { ...existing, enabled };
+    const nextServers = { ...current.servers, [name]: updated };
+    const filePath = saveRaw(nextServers);
+    return {
+      server: redactServerEntry(name, updated),
+      snapshot: buildRedactedSnapshot(filePath, nextServers, true),
+      rawServers: nextServers
+    };
+  };
+  return {
+    getPath: resolvePath,
+    loadRaw,
+    getRedactedConfig,
+    importConfig,
+    upsertServer,
+    deleteServer,
+    toggleServer
+  };
+}
+
+var DEFAULT_SERVER_IDLE_MS = 3 * 60 * 1e3;
+var DEFAULT_CALL_TIMEOUT_MS3 = 6e4;
+var MAX_CALL_TIMEOUT_MS = 3e5;
+function isPlainObject4(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function hashConfigEntry(entry) {
+  return createHash("sha256").update(JSON.stringify(entry)).digest("hex");
+}
+function sanitizeIdentifierToken(raw) {
+  const token = String(raw || "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  return token || "item";
+}
+function buildQualifiedMcpToolName(serverName, toolName, usedNames =  new Set()) {
+  const safeServer = sanitizeIdentifierToken(serverName);
+  const safeTool = sanitizeIdentifierToken(toolName);
+  const base = `mcp__${safeServer}__${safeTool}`;
+  if (!usedNames.has(base)) {
+    usedNames.add(base);
+    return base;
+  }
+  const digest = createHash("sha256").update(`${serverName}\0${toolName}`).digest("hex").slice(0, 6);
+  let candidate = `${base}_${digest}`;
+  let suffix = 2;
+  while (usedNames.has(candidate)) {
+    candidate = `${base}_${digest}_${suffix}`;
+    suffix += 1;
+  }
+  usedNames.add(candidate);
+  return candidate;
+}
+function normalizeToolAnnotations(raw) {
+  const source = isPlainObject4(raw) ? raw : {};
+  const annotations = {
+    readOnlyHint: source.readOnlyHint === true
+  };
+  if (typeof source.destructiveHint === "boolean") {
+    annotations.destructiveHint = source.destructiveHint;
+  }
+  if (typeof source.idempotentHint === "boolean") {
+    annotations.idempotentHint = source.idempotentHint;
+  }
+  if (typeof source.openWorldHint === "boolean") {
+    annotations.openWorldHint = source.openWorldHint;
+  }
+  if (typeof source.title === "string" && source.title.trim()) {
+    annotations.title = source.title.trim();
+  }
+  return annotations;
+}
+function normalizeInputSchema(raw) {
+  if (isPlainObject4(raw)) {
+    return raw;
+  }
+  return { type: "object", properties: {} };
+}
+function clampTimeoutMs(raw, fallback = DEFAULT_CALL_TIMEOUT_MS3) {
+  if (raw === void 0 || raw === null) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 500) return fallback;
+  return Math.min(MAX_CALL_TIMEOUT_MS, Math.floor(value));
+}
+function createMcpHub({
+  configPath,
+  fetchImpl = globalThis.fetch,
+  killGraceMs,
+  serverIdleMs = DEFAULT_SERVER_IDLE_MS
+} = {}) {
+  const store = createMcpConfigStore({ configPath });
+  const runtimes =  new Map();
+  let qualifiedIndex =  new Map();
+  let activeCalls = 0;
+  const sanitizeErrorMessage = (error, rawServers) => {
+    const message = String(error?.message || error || "\u5916\u90E8 MCP \u8C03\u7528\u5931\u8D25");
+    const secrets = extractRawSecretsFromServers(rawServers);
+    return secrets.length > 0 ? redactSecretText(message, secrets) : message;
+  };
+  const clearIdleTimer = (runtime) => {
+    if (runtime.idleTimer) {
+      clearTimeout(runtime.idleTimer);
+      runtime.idleTimer = null;
+    }
+  };
+  const touchRuntime = (name, runtime) => {
+    runtime.lastUsedAt = Date.now();
+    clearIdleTimer(runtime);
+    if (!Number.isFinite(serverIdleMs) || serverIdleMs <= 0) return;
+    runtime.idleTimer = setTimeout(() => {
+      if (runtime.inFlight > 0) return;
+      void disconnectServer(name);
+    }, serverIdleMs);
+    runtime.idleTimer.unref?.();
+  };
+  const disconnectServer = async (name) => {
+    const runtime = runtimes.get(name);
+    if (!runtime) return;
+    runtimes.delete(name);
+    clearIdleTimer(runtime);
+    try {
+      await runtime.client.close();
+    } catch {
+    }
+  };
+  const reconcileRuntimes = async (rawServers, changedNames = []) => {
+    const toClose = new Set(changedNames);
+    for (const [name, runtime] of runtimes) {
+      const nextEntry = rawServers[name];
+      if (!nextEntry || nextEntry.enabled === false) {
+        toClose.add(name);
+      } else if (hashConfigEntry(nextEntry) !== runtime.configHash) {
+        toClose.add(name);
+      }
+    }
+    await Promise.all(Array.from(toClose, (name) => disconnectServer(name)));
+  };
+  const ensureClient = async (name, entry, { timeoutMs, signal } = {}) => {
+    const configHash = hashConfigEntry(entry);
+    let runtime = runtimes.get(name);
+    if (runtime && runtime.configHash !== configHash) {
+      await disconnectServer(name);
+      runtime = null;
+    }
+    if (!runtime) {
+      const client = entry.transport === "stdio" ? createStdioMcpClient(entry, {
+        ...killGraceMs !== void 0 ? { killGraceMs } : {},
+        onClose: () => {
+          const current = runtimes.get(name);
+          if (current?.client === client) {
+            clearIdleTimer(current);
+            current.status = "disconnected";
+            runtimes.delete(name);
+          }
+        }
+      }) : createHttpMcpClient(entry, {
+        fetchImpl,
+        onClose: () => {
+          const current = runtimes.get(name);
+          if (current?.client === client) {
+            clearIdleTimer(current);
+            current.status = "disconnected";
+            runtimes.delete(name);
+          }
+        }
+      });
+      runtime = {
+        client,
+        configHash,
+        status: "connecting",
+        serverInfo: null,
+        toolCount: 0,
+        lastError: null,
+        lastCheckedAt: null,
+        lastUsedAt: Date.now(),
+        inFlight: 0,
+        idleTimer: null
+      };
+      runtimes.set(name, runtime);
+    }
+    const info = await runtime.client.connect({ timeoutMs, signal });
+    runtime.status = "connected";
+    runtime.serverInfo = info?.serverInfo ?? runtime.client.getServerInfo?.() ?? null;
+    runtime.lastError = null;
+    touchRuntime(name, runtime);
+    return runtime;
+  };
+  const buildRuntimeSummary = (name, entry) => {
+    if (entry.enabled === false) {
+      return {
+        name,
+        transport: entry.transport,
+        enabled: false,
+        status: "disabled",
+        toolCount: 0
+      };
+    }
+    const runtime = runtimes.get(name);
+    if (!runtime) {
+      return {
+        name,
+        transport: entry.transport,
+        enabled: true,
+        status: "idle",
+        toolCount: 0
+      };
+    }
+    return {
+      name,
+      transport: runtime.client.transport || entry.transport,
+      enabled: true,
+      status: runtime.client.isConnected() ? "connected" : runtime.status,
+      toolCount: runtime.toolCount,
+      ...runtime.serverInfo ? { serverInfo: runtime.serverInfo } : {},
+      ...runtime.lastError ? { error: runtime.lastError } : {},
+      ...runtime.lastCheckedAt ? { lastCheckedAt: runtime.lastCheckedAt } : {}
+    };
+  };
+  const getConfig = () => {
+    const raw = store.loadRaw();
+    const snapshot = store.getRedactedConfig();
+    return {
+      ...snapshot,
+      statuses: Object.entries(raw.servers).map(([name, entry]) => buildRuntimeSummary(name, entry))
+    };
+  };
+  const importConfig = async (options = {}) => {
+    const payload = options.rawJson !== void 0 ? options.rawJson : options.mcpServers !== void 0 ? { mcpServers: options.mcpServers } : options.config;
+    const mode = options.mode === "replace" ? "replace" : "merge";
+    const result = store.importConfig(payload, { mode });
+    await reconcileRuntimes(result.rawServers, result.changedNames);
+    return {
+      ...result.snapshot,
+      statuses: Object.entries(result.rawServers).map(([name, entry]) => buildRuntimeSummary(name, entry))
+    };
+  };
+  const upsertServer = async (options = {}) => {
+    const result = store.upsertServer(options);
+    await reconcileRuntimes(result.rawServers, result.changedNames);
+    return {
+      server: result.server,
+      ...result.snapshot,
+      statuses: Object.entries(result.rawServers).map(([name, entry]) => buildRuntimeSummary(name, entry))
+    };
+  };
+  const deleteServer = async (options = {}) => {
+    const result = store.deleteServer(options.name);
+    await disconnectServer(result.name);
+    return {
+      deleted: result.deleted,
+      name: result.name,
+      ...result.snapshot,
+      statuses: Object.entries(result.rawServers).map(([name, entry]) => buildRuntimeSummary(name, entry))
+    };
+  };
+  const toggleServer = async (options = {}) => {
+    const result = store.toggleServer(options.name, options.enabled);
+    if (!options.enabled) {
+      await disconnectServer(result.server.name);
+    }
+    return {
+      server: result.server,
+      ...result.snapshot,
+      statuses: Object.entries(result.rawServers).map(([name, entry]) => buildRuntimeSummary(name, entry))
+    };
+  };
+  const checkHealth = async (options = {}, { signal } = {}) => {
+    const { servers: rawServers } = store.loadRaw();
+    const targetName = typeof options.name === "string" && options.name.trim() ? options.name.trim() : "";
+    const names = targetName ? [targetName] : Object.keys(rawServers);
+    if (targetName && !Object.prototype.hasOwnProperty.call(rawServers, targetName)) {
+      throw new Error(`\u672A\u627E\u5230 MCP \u670D\u52A1: ${targetName}`);
+    }
+    const timeoutMs = clampTimeoutMs(options.timeoutMs, 15e3);
+    const results = await Promise.all(
+      names.map(async (name) => {
+        const entry = rawServers[name];
+        if (entry.enabled === false) {
+          await disconnectServer(name);
+          return {
+            name,
+            transport: entry.transport,
+            enabled: false,
+            healthy: false,
+            status: "disabled",
+            toolCount: 0
+          };
+        }
+        const startedAt = Date.now();
+        activeCalls += 1;
+        try {
+          const runtime = await ensureClient(name, entry, { timeoutMs, signal });
+          runtime.inFlight += 1;
+          try {
+            await runtime.client.ping({ timeoutMs, signal });
+            const tools = await runtime.client.listTools({ timeoutMs, signal });
+            runtime.toolCount = tools.length;
+            runtime.lastCheckedAt = Date.now();
+            runtime.lastError = null;
+            touchRuntime(name, runtime);
+            return {
+              name,
+              transport: runtime.client.transport || entry.transport,
+              enabled: true,
+              healthy: true,
+              status: "connected",
+              toolCount: tools.length,
+              latencyMs: Date.now() - startedAt,
+              ...runtime.serverInfo ? { serverInfo: runtime.serverInfo } : {}
+            };
+          } finally {
+            runtime.inFlight = Math.max(0, runtime.inFlight - 1);
+          }
+        } catch (error) {
+          const safeError = sanitizeErrorMessage(error, rawServers);
+          const existing = runtimes.get(name);
+          if (existing) {
+            existing.status = "error";
+            existing.lastError = safeError;
+            existing.lastCheckedAt = Date.now();
+          }
+          return {
+            name,
+            transport: entry.transport,
+            enabled: true,
+            healthy: false,
+            status: "error",
+            toolCount: 0,
+            latencyMs: Date.now() - startedAt,
+            error: safeError
+          };
+        } finally {
+          activeCalls = Math.max(0, activeCalls - 1);
+        }
+      })
+    );
+    return { servers: results };
+  };
+  const listTools = async (options = {}, { signal } = {}) => {
+    const { servers: rawServers } = store.loadRaw();
+    await reconcileRuntimes(rawServers);
+    const filterServers = Array.isArray(options.serverNames) && options.serverNames.length > 0 ? new Set(options.serverNames.map((item) => String(item).trim()).filter(Boolean)) : null;
+    const timeoutMs = clampTimeoutMs(options.timeoutMs, 15e3);
+    const enabledEntries = Object.entries(rawServers).filter(
+      ([name, entry]) => entry.enabled !== false && (!filterServers || filterServers.has(name))
+    );
+    const perServerResults = await Promise.all(
+      enabledEntries.map(async ([name, entry]) => {
+        activeCalls += 1;
+        try {
+          const runtime = await ensureClient(name, entry, { timeoutMs, signal });
+          runtime.inFlight += 1;
+          try {
+            const tools = await runtime.client.listTools({ timeoutMs, signal });
+            runtime.toolCount = tools.length;
+            runtime.lastCheckedAt = Date.now();
+            runtime.lastError = null;
+            touchRuntime(name, runtime);
+            return {
+              name,
+              transport: runtime.client.transport || entry.transport,
+              status: "connected",
+              tools,
+              ...runtime.serverInfo ? { serverInfo: runtime.serverInfo } : {}
+            };
+          } finally {
+            runtime.inFlight = Math.max(0, runtime.inFlight - 1);
+          }
+        } catch (error) {
+          const safeError = sanitizeErrorMessage(error, rawServers);
+          const existing = runtimes.get(name);
+          if (existing) {
+            existing.status = "error";
+            existing.lastError = safeError;
+            existing.lastCheckedAt = Date.now();
+          }
+          return {
+            name,
+            transport: entry.transport,
+            status: "error",
+            tools: [],
+            error: safeError
+          };
+        } finally {
+          activeCalls = Math.max(0, activeCalls - 1);
+        }
+      })
+    );
+    const usedNames =  new Set();
+    const aggregated = [];
+    const nextIndex =  new Map();
+    const serverStatuses = [];
+    for (const entry of perServerResults) {
+      serverStatuses.push({
+        name: entry.name,
+        transport: entry.transport,
+        status: entry.status,
+        toolCount: entry.tools.length,
+        ...entry.serverInfo ? { serverInfo: entry.serverInfo } : {},
+        ...entry.error ? { error: entry.error } : {}
+      });
+      for (const rawTool of entry.tools) {
+        if (!isPlainObject4(rawTool) || typeof rawTool.name !== "string" || !rawTool.name.trim()) {
+          continue;
+        }
+        const toolName = rawTool.name.trim();
+        const qualifiedName = buildQualifiedMcpToolName(entry.name, toolName, usedNames);
+        const normalized = {
+          serverName: entry.name,
+          toolName,
+          qualifiedName,
+          description: typeof rawTool.description === "string" ? rawTool.description : "",
+          inputSchema: normalizeInputSchema(rawTool.inputSchema),
+          annotations: normalizeToolAnnotations(rawTool.annotations)
+        };
+        aggregated.push(normalized);
+        nextIndex.set(qualifiedName, { serverName: entry.name, toolName });
+      }
+    }
+    if (!filterServers) {
+      qualifiedIndex = nextIndex;
+    } else {
+      for (const [key, value] of nextIndex) {
+        qualifiedIndex.set(key, value);
+      }
+    }
+    return {
+      tools: aggregated,
+      servers: serverStatuses
+    };
+  };
+  const callTool = async (options = {}, { signal } = {}) => {
+    const { servers: rawServers } = store.loadRaw();
+    let serverName = typeof options.serverName === "string" ? options.serverName.trim() : "";
+    let toolName = typeof options.toolName === "string" ? options.toolName.trim() : "";
+    const qualifiedName = typeof options.qualifiedName === "string" ? options.qualifiedName.trim() : "";
+    if ((!serverName || !toolName) && qualifiedName) {
+      let resolved = qualifiedIndex.get(qualifiedName);
+      if (!resolved) {
+        await listTools({}, { signal });
+        resolved = qualifiedIndex.get(qualifiedName);
+      }
+      if (resolved) {
+        serverName = resolved.serverName;
+        toolName = resolved.toolName;
+      }
+    }
+    if (!serverName || !toolName) {
+      throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 serverName \u4E0E toolName\uFF08\u6216\u5DF2\u53D1\u73B0\u7684 qualifiedName\uFF09");
+    }
+    const entry = rawServers[serverName];
+    if (!entry) {
+      throw new Error(`\u672A\u627E\u5230 MCP \u670D\u52A1: ${serverName}`);
+    }
+    if (entry.enabled === false) {
+      throw new Error(`MCP \u670D\u52A1 ${serverName} \u5F53\u524D\u5DF2\u505C\u7528`);
+    }
+    const timeoutMs = clampTimeoutMs(options.timeoutMs, entry.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS3);
+    const args = isPlainObject4(options.arguments) ? options.arguments : {};
+    const startedAt = Date.now();
+    activeCalls += 1;
+    let runtime = null;
+    try {
+      runtime = await ensureClient(serverName, entry, { timeoutMs, signal });
+      runtime.inFlight += 1;
+      const result = await runtime.client.callTool(toolName, args, { timeoutMs, signal });
+      touchRuntime(serverName, runtime);
+      const content = Array.isArray(result?.content) ? result.content : [];
+      return {
+        serverName,
+        toolName,
+        qualifiedName: qualifiedName || buildQualifiedMcpToolName(serverName, toolName,  new Set()),
+        content,
+        ...result && Object.prototype.hasOwnProperty.call(result, "structuredContent") ? { structuredContent: result.structuredContent } : {},
+        isError: result?.isError === true,
+        durationMs: Date.now() - startedAt
+      };
+    } catch (error) {
+      if (error?.aborted) {
+        throw error;
+      }
+      throw new Error(sanitizeErrorMessage(error, rawServers));
+    } finally {
+      if (runtime) {
+        runtime.inFlight = Math.max(0, runtime.inFlight - 1);
+      }
+      activeCalls = Math.max(0, activeCalls - 1);
+    }
+  };
+  const closeAll = async () => {
+    const names = Array.from(runtimes.keys());
+    await Promise.all(names.map((name) => disconnectServer(name)));
+    qualifiedIndex.clear();
+  };
+  return {
+    getPath: store.getPath,
+    getConfig,
+    importConfig,
+    upsertServer,
+    deleteServer,
+    toggleServer,
+    checkHealth,
+    listTools,
+    callTool,
+    closeAll,
+    getActiveCallCount: () => activeCalls,
+    getActiveServerNames: () => Array.from(runtimes.keys()),
+    getServerPid: (name) => runtimes.get(name)?.client.getPid?.() ?? null
+  };
+}
+
+var HOST_BRIDGE_PROTOCOL_VERSION = 1;
+var ALLOWED_HOST_COMMANDS = [
+  "host.capabilities",
+  "mcp.config.get",
+  "mcp.config.import",
+  "mcp.server.upsert",
+  "mcp.server.delete",
+  "mcp.server.toggle",
+  "mcp.server.health",
+  "mcp.tools.list",
+  "mcp.tools.call",
+  "web.fetch",
+  "video.publicSubtitles"
+];
+var HOST_BRIDGE_CAPABILITIES = [
+  "host-rpc-v1",
+  "mcp-hub",
+  "web-fetch",
+  "public-subtitles"
+];
+function createHostCommandRouter({
+  mcpConfigPath,
+  mcpHub,
+  fetchImpl,
+  dnsLookup,
+  rawRequest,
+  killGraceMs,
+  serverIdleMs
+} = {}) {
+  const hub = mcpHub || createMcpHub({
+    configPath: mcpConfigPath,
+    ...fetchImpl ? { fetchImpl } : {},
+    ...killGraceMs !== void 0 ? { killGraceMs } : {},
+    ...serverIdleMs !== void 0 ? { serverIdleMs } : {}
+  });
+  const inFlight =  new Map();
+  const requestKey = (ownerKey, requestId) => `${ownerKey}:${requestId}`;
+  const execute = async (command, options = {}, { ownerKey = "local", requestId = "", signal: externalSignal } = {}) => {
+    const cmd = String(command || "").trim();
+    if (!ALLOWED_HOST_COMMANDS.includes(cmd)) {
+      const error = new Error(`\u4E0D\u652F\u6301\u7684\u5BBF\u4E3B\u673A\u6865\u63A5\u547D\u4EE4: ${cmd}`);
+      error.code = "UNSUPPORTED_HOST_COMMAND";
+      throw error;
+    }
+    const controller = new AbortController();
+    const onExternalAbort = () => {
+      controller.abort(externalSignal.reason);
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort(externalSignal.reason);
+      } else {
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+    const key = requestId ? requestKey(ownerKey, requestId) : "";
+    if (key) {
+      inFlight.set(key, { ownerKey, controller });
+    }
+    const execContext = { signal: controller.signal };
+    const fetchDeps = {
+      signal: controller.signal,
+      ...dnsLookup ? { dnsLookup } : {},
+      ...rawRequest ? { rawRequest } : {}
+    };
+    try {
+      switch (cmd) {
+        case "host.capabilities":
+          return {
+            version: HOST_BRIDGE_PROTOCOL_VERSION,
+            capabilities: HOST_BRIDGE_CAPABILITIES.slice(),
+            commands: ALLOWED_HOST_COMMANDS.slice(),
+            mcpConfigPath: hub.getPath()
+          };
+        case "mcp.config.get":
+          return hub.getConfig();
+        case "mcp.config.import":
+          return await hub.importConfig(options || {});
+        case "mcp.server.upsert":
+          return await hub.upsertServer(options || {});
+        case "mcp.server.delete":
+          return await hub.deleteServer(options || {});
+        case "mcp.server.toggle":
+          return await hub.toggleServer(options || {});
+        case "mcp.server.health":
+          return await hub.checkHealth(options || {}, execContext);
+        case "mcp.tools.list":
+          return await hub.listTools(options || {}, execContext);
+        case "mcp.tools.call":
+          return await hub.callTool(options || {}, execContext);
+        case "web.fetch":
+          return await fetchExternalWebPage(options || {}, fetchDeps);
+        case "video.publicSubtitles":
+          return await fetchPublicVideoSubtitles(options || {}, fetchDeps);
+        default:
+          throw new Error(`\u4E0D\u652F\u6301\u7684\u5BBF\u4E3B\u673A\u6865\u63A5\u547D\u4EE4: ${cmd}`);
+      }
+    } finally {
+      if (key) {
+        inFlight.delete(key);
+      }
+      if (externalSignal) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+  };
+  const cancel = (ownerKey, requestId) => {
+    const entry = inFlight.get(requestKey(ownerKey, requestId));
+    if (!entry) return false;
+    entry.controller.abort(new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+    return true;
+  };
+  const cancelOwner = (ownerKey) => {
+    for (const [key, entry] of inFlight) {
+      if (entry.ownerKey !== ownerKey) continue;
+      inFlight.delete(key);
+      entry.controller.abort(new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u5BBF\u4E3B\u673A\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+    }
+  };
+  const close = async () => {
+    for (const [key, entry] of inFlight) {
+      inFlight.delete(key);
+      entry.controller.abort(new Error("\u672C\u5730 Bridge \u5DF2\u5173\u95ED"));
+    }
+    await hub.closeAll();
+  };
+  return {
+    hub,
+    execute,
+    cancel,
+    cancelOwner,
+    close,
+    getActiveCount: () => inFlight.size + hub.getActiveCallCount()
+  };
+}
 
 import { createHash as createHash2, randomBytes as randomBytes3 } from "node:crypto";
-import http from "node:http";
-
-import { createHash, randomBytes as randomBytes2 } from "node:crypto";
-import net from "node:net";
+import net2 from "node:net";
 function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
   const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
   const extended = body.length < 126 ? 0 : body.length <= 65535 ? 2 : 8;
@@ -212,7 +3437,7 @@ function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
   if (extended === 8) header.writeBigUInt64BE(BigInt(body.length), 2);
   if (!masked) return Buffer.concat([header, body]);
   const maskOffset = 2 + extended;
-  const mask = randomBytes2(4);
+  const mask = randomBytes3(4);
   mask.copy(header, maskOffset);
   const encoded = Buffer.allocUnsafe(body.length);
   for (let index = 0; index < body.length; index += 1) encoded[index] = body[index] ^ mask[index % 4];
@@ -359,8 +3584,8 @@ function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs
       reject(signal.reason instanceof Error ? signal.reason : new Error("\u8FDE\u63A5\u5DF2\u53D6\u6D88"));
       return;
     }
-    const key = randomBytes2(16).toString("base64");
-    const socket = net.connect(port, HOST);
+    const key = randomBytes3(16).toString("base64");
+    const socket = net2.connect(port, HOST);
     let buffer = Buffer.alloc(0);
     let settled = false;
     const onAbort = () => {
@@ -403,7 +3628,7 @@ function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs
         return;
       }
       const accept = lines.find((line) => line.toLowerCase().startsWith("sec-websocket-accept:"));
-      const expected = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+      const expected = createHash2("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
       if (accept?.split(":", 2)[1].trim() !== expected) {
         finish(new Error("\u672C\u5730 Bridge \u63E1\u624B\u6821\u9A8C\u5931\u8D25"));
         return;
@@ -506,8 +3731,24 @@ async function createDaemon({
   pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
-  onHandshakeFailure
+  onHandshakeFailure,
+  mcpConfigPath,
+  mcpHub,
+  hostFetchImpl,
+  hostDnsLookup,
+  hostRawRequest,
+  mcpKillGraceMs,
+  mcpServerIdleMs
 } = {}) {
+  const hostRouter = createHostCommandRouter({
+    mcpConfigPath,
+    mcpHub,
+    fetchImpl: hostFetchImpl,
+    dnsLookup: hostDnsLookup,
+    rawRequest: hostRawRequest,
+    killGraceMs: mcpKillGraceMs,
+    serverIdleMs: mcpServerIdleMs
+  });
   const resolvedIdleMs = idleMs !== void 0 ? Number(idleMs) : Number(process.env.BILISCRIPT_BRIDGE_IDLE_MS || DEFAULT_IDLE_MS);
   const resolvedPairingTtlMs = Number.isFinite(pairingTtlMs) && pairingTtlMs > 0 ? pairingTtlMs : PAIRING_WINDOW_TTL_MS;
   const effectiveResolveAgentToken = typeof resolveAgentToken === "function" ? resolveAgentToken : () => agentToken !== void 0 ? agentToken : ensureAgentToken();
@@ -561,7 +3802,7 @@ async function createDaemon({
       attemptsLeft: record.attemptsLeft
     };
   };
-  const server = http.createServer((_request, response) => {
+  const server = http2.createServer((_request, response) => {
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
   });
@@ -595,7 +3836,7 @@ async function createDaemon({
       return Promise.reject(error);
     }
     return new Promise((resolve, reject) => {
-      const requestId = `${process.pid}-${++sequence}-${randomBytes3(6).toString("hex")}`;
+      const requestId = `${process.pid}-${++sequence}-${randomBytes4(6).toString("hex")}`;
       const timeoutMs = requestTimeoutMs(command);
       const timer = timeoutMs > 0 ? setTimeout(() => {
         session.pending.delete(requestId);
@@ -926,7 +4167,7 @@ async function createDaemon({
       socket.destroy();
       return;
     }
-    const accept = createHash2("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    const accept = createHash3("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
     socket.write([
       "HTTP/1.1 101 Switching Protocols",
       "Upgrade: websocket",
@@ -938,6 +4179,7 @@ async function createDaemon({
     const peer = new WebSocketPeer(socket, { initialData: head });
     if (role.role === "extension") {
       const session = {
+        id: `${process.pid}-ext-${++sequence}`,
         peer,
         authenticated: false,
         authenticating: false,
@@ -1013,7 +4255,8 @@ async function createDaemon({
           peer.sendJSON({
             type: "hello-ack",
             nonce: message.nonce,
-            hmac: computeAgentServerAck(currentAgentToken, message.nonce)
+            hmac: computeAgentServerAck(currentAgentToken, message.nonce),
+            capabilities: HOST_BRIDGE_CAPABILITIES
           });
           extensions.add(session);
           flushWaitingRequests();
@@ -1041,7 +4284,7 @@ async function createDaemon({
           failPairingAndClose("invalid-request", currentPairing.attemptsLeft);
           return;
         }
-        const serverNonce = randomBytes3(32).toString("hex");
+        const serverNonce = randomBytes4(32).toString("hex");
         session.pairing = {
           pairRef: currentPairing,
           clientNonce: message.clientNonce,
@@ -1145,6 +4388,44 @@ async function createDaemon({
           void verifyHello(message);
           return;
         }
+        if (message?.type === "host-cancel" && typeof message.id === "string") {
+          lastActivity = Date.now();
+          hostRouter.cancel(session.id, message.id);
+          return;
+        }
+        if (message?.type === "host-request" && typeof message.id === "string" && typeof message.command === "string") {
+          lastActivity = Date.now();
+          activeRequests += 1;
+          void hostRouter.execute(message.command, message.options, {
+            ownerKey: session.id,
+            requestId: message.id
+          }).then((result) => {
+            lastActivity = Date.now();
+            if (!session.closed) {
+              peer.sendJSON({
+                type: "host-response",
+                id: message.id,
+                ok: true,
+                result
+              });
+            }
+          }).catch((error) => {
+            lastActivity = Date.now();
+            if (!session.closed) {
+              peer.sendJSON({
+                type: "host-response",
+                id: message.id,
+                ok: false,
+                error: String(error?.message || "\u5BBF\u4E3B\u673A\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25"),
+                ...error?.code ? { code: String(error.code) } : {},
+                ...error?.aborted ? { aborted: true } : {}
+              });
+            }
+          }).finally(() => {
+            activeRequests = Math.max(0, activeRequests - 1);
+          });
+          return;
+        }
         if (message?.type !== "response" || typeof message.id !== "string") return;
         const pending = session.pending.get(message.id);
         if (!pending) return;
@@ -1161,6 +4442,7 @@ async function createDaemon({
         session.closed = true;
         session.pairing = null;
         clearHandshakeTimer();
+        hostRouter.cancelOwner(session.id);
         if (!extensions.has(session)) return;
         extensions.delete(session);
         for (const [publicTabId, entry] of tabRoutes) {
@@ -1239,20 +4521,22 @@ async function createDaemon({
   }, 2e4);
   heartbeat.unref();
   let idleTimer = null;
+  let idleShuttingDown = false;
   if (exitOnIdle && Number.isFinite(resolvedIdleMs) && resolvedIdleMs > 0) {
     const idleCheckMs = Math.max(50, Math.min(1e3, Math.floor(resolvedIdleMs / 2)));
     idleTimer = setInterval(() => {
-      if (activeRequests > 0 || waitingRequests.length > 0 || Date.now() - lastActivity < resolvedIdleMs) return;
+      if (idleShuttingDown || activeRequests > 0 || waitingRequests.length > 0 || hostRouter.getActiveCount() > 0 || Date.now() - lastActivity < resolvedIdleMs) {
+        return;
+      }
+      idleShuttingDown = true;
       clearInterval(heartbeat);
       clearInterval(idleTimer);
       if (graceTimer) {
         clearTimeout(graceTimer);
         graceTimer = null;
       }
-      for (const client of clients) client.close();
-      for (const session of extensions) session.peer.close();
-      server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 500).unref();
+      void close().finally(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2500).unref();
     }, idleCheckMs);
     idleTimer.unref();
   }
@@ -1265,6 +4549,7 @@ async function createDaemon({
     }
     failWaitingRequests("\u672C\u5730 Bridge \u5DF2\u5173\u95ED");
     for (const session of extensions) {
+      hostRouter.cancelOwner(session.id);
       for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
         session.pending.delete(requestId);
@@ -1272,20 +4557,21 @@ async function createDaemon({
       }
       session.pending.clear();
     }
+    void hostRouter.close();
   };
   server.on("close", cleanupTimersAndPending);
   const close = () => {
     if (closingPromise) return closingPromise;
-    closingPromise = new Promise((resolve) => {
+    closingPromise = (async () => {
       cleanupTimersAndPending();
       for (const client of clients) client.close();
       for (const session of extensions) session.peer.close();
+      await hostRouter.close();
       if (!server.listening) {
-        resolve();
         return;
       }
-      server.close(() => resolve());
-    });
+      await new Promise((resolve) => server.close(() => resolve()));
+    })();
     return closingPromise;
   };
   await new Promise((resolve, reject) => {
@@ -1295,11 +4581,17 @@ async function createDaemon({
   return {
     server,
     executeLocal,
+    executeHost: (command, options, callOptions) => {
+      lastActivity = Date.now();
+      return hostRouter.execute(command, options, callOptions);
+    },
+    hostRouter,
     startPairing,
     getDiagnostics: () => ({
       extensionCount: extensions.size,
       lastHandshakeFailure,
-      pairingWindowOpen: Boolean(getActivePairing())
+      pairingWindowOpen: Boolean(getActivePairing()),
+      mcpActiveServers: hostRouter.hub.getActiveServerNames()
     }),
     close
   };
@@ -1309,10 +4601,10 @@ async function startDaemon(options = {}) {
   return handle.server;
 }
 
-import { randomBytes as randomBytes4 } from "node:crypto";
-import { mkdirSync as mkdirSync2, mkdtempSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { randomBytes as randomBytes5 } from "node:crypto";
+import { mkdirSync as mkdirSync3, mkdtempSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path2 from "node:path";
+import path3 from "node:path";
 function formatSubtitleClock(seconds, withHours = false) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const second = total % 60;
@@ -1719,13 +5011,13 @@ function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0
     selectedFrames: selected,
     requestedDetail: detail
   });
-  const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-frames-"));
-  mkdirSync2(outputDirectory, { recursive: true });
-  const batchId = `${Date.now()}-${randomBytes4(4).toString("hex")}`;
+  const outputDirectory = out ? path3.resolve(out) : mkdtempSync(path3.join(tmpdir2(), "biliscript-frames-"));
+  mkdirSync3(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes5(4).toString("hex")}`;
   const bvid = String(result.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
   const written = selected.map((frame, index) => {
-    const filePath = path2.join(outputDirectory, `${bvid}-${batchId}-${index + 1}.jpg`);
-    writeFileSync2(filePath, frame.bytes, { flag: "wx" });
+    const filePath = path3.join(outputDirectory, `${bvid}-${batchId}-${index + 1}.jpg`);
+    writeFileSync3(filePath, frame.bytes, { flag: "wx" });
     return {
       path: filePath,
       anchorTime: frame.anchorTime,
@@ -1782,14 +5074,14 @@ function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_INLINE_
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
   const withHours = maxTo >= 3600;
   const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
-  const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-subtitles-"));
-  mkdirSync2(outputDirectory, { recursive: true });
-  const batchId = `${Date.now()}-${randomBytes4(4).toString("hex")}`;
+  const outputDirectory = out ? path3.resolve(out) : mkdtempSync(path3.join(tmpdir2(), "biliscript-subtitles-"));
+  mkdirSync3(outputDirectory, { recursive: true });
+  const batchId = `${Date.now()}-${randomBytes5(4).toString("hex")}`;
   const bvid = String(result?.video?.bvid || result?.bvid || "video").replace(/[^0-9A-Za-z_-]/g, "_");
   const page = Number(result?.video?.page);
   const pagePart = Number.isInteger(page) && page > 0 ? `-p${page}` : "";
-  const filePath = path2.join(outputDirectory, `${bvid}${pagePart}-${batchId}.txt`);
-  writeFileSync2(filePath, lines.length ? `${lines.join("\n")}
+  const filePath = path3.join(outputDirectory, `${bvid}${pagePart}-${batchId}.txt`);
+  writeFileSync3(filePath, lines.length ? `${lines.join("\n")}
 ` : "", { encoding: "utf8", flag: "wx" });
   const { items: _items, ...subtitleMeta } = subtitle;
   return {
@@ -2050,7 +5342,7 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
   });
   return new Promise((resolve, reject) => {
     let settled = false;
-    const id = randomBytes5(12).toString("hex");
+    const id = randomBytes6(12).toString("hex");
     const cleanup = () => {
       if (timer) clearTimeout(timer);
       if (signal) signal.removeEventListener("abort", onAbort);
@@ -2180,7 +5472,7 @@ var TRANSCRIBE_MCP_ANNOTATIONS = {
   openWorldHint: true
 };
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
-function isPlainObject(value) {
+function isPlainObject5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function assertAllowedKeys(obj, allowedKeys, context) {
@@ -2372,7 +5664,7 @@ function projectDshSchemaNode(node) {
   if (Array.isArray(node)) {
     return node.map((item) => projectDshSchemaNode(item));
   }
-  if (!isPlainObject(node)) {
+  if (!isPlainObject5(node)) {
     return node;
   }
   const projected = {};
@@ -2547,7 +5839,7 @@ async function executeBridgeTool(name, rawArgs, transport, {
   invalidArgsMessage = void 0
 } = {}) {
   const args = rawArgs === void 0 ? {} : rawArgs;
-  if (!isPlainObject(args)) {
+  if (!isPlainObject5(args)) {
     throw new McpParamError(invalidArgsMessage || `${name} \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61`);
   }
   const tool = BRIDGE_TOOL_BY_NAME.get(name);
@@ -2655,7 +5947,7 @@ async function runCommand(command, options, { port = configuredPort() } = {}) {
     });
   } catch (error) {
     if (error.remote) throw error;
-    const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
+    const child = spawn2(process.execPath, [SCRIPT_PATH, "--daemon"], {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
@@ -2692,7 +5984,7 @@ function startMcpServer({
     const { id, method, params } = message;
     try {
       if (method === "initialize") {
-        if (params !== void 0 && !isPlainObject(params)) {
+        if (params !== void 0 && !isPlainObject5(params)) {
           throw new McpParamError("initialize \u53C2\u6570\u5FC5\u987B\u662F\u5BF9\u8C61");
         }
         const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
@@ -2718,7 +6010,7 @@ function startMcpServer({
         return;
       }
       if (method === "tools/call") {
-        if (!isPlainObject(params) || typeof params.name !== "string" || !params.name) {
+        if (!isPlainObject5(params) || typeof params.name !== "string" || !params.name) {
           throw new McpParamError("tools/call \u5FC5\u987B\u63D0\u4F9B\u5B57\u7B26\u4E32\u7C7B\u578B\u7684 name");
         }
         const result = await executeMcpToolCall(params.name, params.arguments, executeDaemon);
@@ -2760,7 +6052,7 @@ function startMcpServer({
         writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
         return;
       }
-      if (!isPlainObject(parsed)) {
+      if (!isPlainObject5(parsed)) {
         writeMessage({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
         return;
       }
@@ -3012,7 +6304,13 @@ async function main() {
   const args = process.argv.slice(2);
   if (args[0] === "--daemon") {
     try {
-      await startDaemon();
+      const handle = await createDaemon({ exitOnIdle: true });
+      const shutdown = () => {
+        void handle.close().finally(() => process.exit(0));
+        setTimeout(() => process.exit(0), 2500).unref();
+      };
+      process.once("SIGTERM", shutdown);
+      process.once("SIGINT", shutdown);
     } catch (error) {
       if (error.code !== "EADDRINUSE") {
         console.error(JSON.stringify({ ok: false, error: error.message }));
@@ -3103,14 +6401,21 @@ async function main() {
     process.exitCode = 1;
   }
 }
-var invokedAsScript = process.argv[1] && pathToFileURL(path3.resolve(process.argv[1])).href === import.meta.url;
+var invokedAsScript = process.argv[1] && pathToFileURL(path4.resolve(process.argv[1])).href === import.meta.url;
 if (invokedAsScript) void main();
 export {
+  ALLOWED_HOST_COMMANDS,
   DEFAULT_FRAME_TIMEOUT_MS,
+  DEFAULT_WEB_FETCH_MAX_CHARS,
+  DEFAULT_WEB_FETCH_TIMEOUT_MS,
   FRAME_DEDUPE_TOLERANCE_SECONDS,
+  HOST_BRIDGE_CAPABILITIES,
+  HOST_BRIDGE_PROTOCOL_VERSION,
   MAX_CLI_FRAMES,
   MAX_FRAME_SPAN_SECONDS,
   MAX_MCP_FRAMES,
+  MAX_WEB_FETCH_CHARS,
+  MCP_SECRET_MASK,
   MCP_SUBTITLE_BUCKET_SECONDS,
   MCP_SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_PREVIEW_MAX_BYTES,
@@ -3120,17 +6425,27 @@ export {
   SUBTITLE_INLINE_MAX_BYTES,
   agentTokenPath,
   applySubtitleSpillover,
+  buildQualifiedMcpToolName,
   computeAgentClientProof,
   computeAgentServerAck,
   computePairingClientProof,
   computePairingServerProof,
   connectWebSocket,
+  createDaemon,
+  createHostCommandRouter,
+  createHttpMcpClient,
+  createMcpConfigStore,
+  createMcpHub,
   createPairingKeyPair,
+  createStdioMcpClient,
   decryptPairedAgentToken,
   derivePairingKeys,
   encryptPairedAgentToken,
   ensureAgentToken,
   expandFrameTargets,
+  extractReadableHtml,
+  fetchExternalWebPage,
+  fetchPublicVideoSubtitles,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatMcpFrameContent,
@@ -3138,13 +6453,18 @@ export {
   formatPairingCode,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
+  isBlockedHostname,
+  isBlockedIpAddress,
+  mcpServersConfigPath,
   normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
   normalizePairingCode,
+  normalizeToolAnnotations,
   parseCliArgs,
   parseTimestampSeconds,
   requestDaemon,
   startDaemon,
   startMcpServer,
+  validateAndResolvePublicUrl,
   writeFrameFiles
 };
