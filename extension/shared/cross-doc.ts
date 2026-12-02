@@ -180,8 +180,16 @@ export function prefersActiveReducedMotion(target?: Node | null): boolean {
   }
 }
 
-export function requireActiveById<T extends HTMLElement = HTMLElement>(id: string): T {
-  const node = activeById<T>(id);
+export function requireActiveById(id: string): HTMLElement;
+export function requireActiveById<K extends keyof HTMLElementTagNameMap>(
+  id: string,
+  tag: K
+): HTMLElementTagNameMap[K];
+export function requireActiveById(
+  id: string,
+  tag?: keyof HTMLElementTagNameMap
+): HTMLElement {
+  const node = tag !== undefined ? activeById(id, tag) : activeById(id);
   if (!node) {
     throw new Error(`Missing node: ${id}`);
   }

@@ -2,32 +2,30 @@ import { buildContextKey } from "../ai/conversation.js";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { state } from "../core/state.js";
-import type { Brand } from "../shared/brand.js";
+import {
+  isContextKey,
+  parseContextKey,
+  type Brand,
+  type ContextKey
+} from "../shared/brand.js";
 import { stripThinkBlocks } from "../ui/markdown.js";
 import {
   getCapturedFramesForMessage,
   type NoteKeyframeCandidate
 } from "./turn-frame-cache.js";
 
+export type { ContextKey };
+export { isContextKey, parseContextKey };
+
 export type ClipSignature = Brand<string, "ClipSignature">;
-export type ContextKey = Brand<string, "ContextKey">;
 
 export function isClipSignature(value: unknown): value is ClipSignature {
-  return typeof value === "string" && value.length > 0 && value.trim() === value;
-}
-
-export function isContextKey(value: unknown): value is ContextKey {
   return typeof value === "string" && value.length > 0 && value.trim() === value;
 }
 
 export function parseClipSignature(value: string | null | undefined): ClipSignature | null {
   const trimmed = String(value || "").trim();
   return isClipSignature(trimmed) ? trimmed : null;
-}
-
-export function parseContextKey(value: string | null | undefined): ContextKey | null {
-  const trimmed = String(value || "").trim();
-  return isContextKey(trimmed) ? trimmed : null;
 }
 
 export interface SessionVideoNoteRecord {

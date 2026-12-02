@@ -3,6 +3,13 @@ export type { Milliseconds, Seconds } from "./brand.js";
 
 export type SubtitleFetchState = "idle" | "loading" | "ready" | "error" | "empty";
 
+export interface SitePageMetadata {
+  title: string;
+  author: string;
+  uploadDate: string;
+  description: string;
+}
+
 export type NoSubtitleReason =
   | null
   | "upower-exclusive"

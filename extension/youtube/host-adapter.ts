@@ -1,5 +1,6 @@
 import { isYoutubeWatchPage } from "../shared/site.js";
 import { formatLocalDate } from "../shared/utils.js";
+import type { SitePageMetadata } from "../shared/video-dto.js";
 
 export const YOUTUBE_WATCH_FLEXY_SELECTOR = "ytd-watch-flexy";
 
@@ -319,13 +320,6 @@ export function getYoutubeVideoElement(doc: Document = document): HTMLVideoEleme
   return best;
 }
 
-export interface YoutubePageMetadata {
-  title: string;
-  author: string;
-  uploadDate: string;
-  description: string;
-}
-
 const YOUTUBE_TITLE_SELECTORS = [
   "ytd-watch-metadata h1 yt-formatted-string",
   "#title h1 yt-formatted-string",
@@ -354,7 +348,7 @@ function queryFirstNonEmptyText(doc: Document, selectors: readonly string[]): st
   return "";
 }
 
-export function readYoutubePageMetadata(doc: Document = document): YoutubePageMetadata {
+export function readYoutubePageMetadata(doc: Document = document): SitePageMetadata {
   const domTitle = queryFirstNonEmptyText(doc, YOUTUBE_TITLE_SELECTORS);
   const metaTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() || "";
   const title = domTitle || metaTitle || doc.title.replace(/\s*-\s*YouTube$/i, "").trim();

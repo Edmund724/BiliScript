@@ -1,4 +1,5 @@
 import { formatLocalDate } from "../shared/utils.js";
+import type { SitePageMetadata } from "../shared/video-dto.js";
 import {
   ANY_PLAYER_HOST_SELECTOR,
   BILI_HOST_SELECTORS,
@@ -472,17 +473,10 @@ export function createBiliHostAdapter(): BiliHostAdapter {
 
 export const biliHostAdapter: BiliHostAdapter = createBiliHostAdapter();
 
-export interface BiliPageMetadata {
-  title: string;
-  author: string;
-  uploadDate: string;
-  description: string;
-}
-
 const BILI_DESCRIPTION_SELECTOR =
   ".desc-info-text, .video-desc .desc-info-text, .video-info-detail .text, .basic-desc-info";
 
-export function readBiliPageMetadata(doc: Document = document): BiliPageMetadata {
+export function readBiliPageMetadata(doc: Document = document): SitePageMetadata {
   const titleNode = querySelectorFallback(
     BILI_HOST_SELECTORS.videoTitles,
     doc,

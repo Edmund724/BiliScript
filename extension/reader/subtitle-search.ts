@@ -240,10 +240,10 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   }
 
   function updateSearchControls(): void {
-    const clearBtn = activeById<HTMLButtonElement>(ids.readingSearchClearBtn);
+    const clearBtn = activeById(ids.readingSearchClearBtn, "button");
     const countNode = activeById(ids.readingSearchCount);
-    const prev = activeById<HTMLButtonElement>(ids.readingSearchPrevBtn);
-    const next = activeById<HTMLButtonElement>(ids.readingSearchNextBtn);
+    const prev = activeById(ids.readingSearchPrevBtn, "button");
+    const next = activeById(ids.readingSearchNextBtn, "button");
     if (clearBtn) {
       clearBtn.hidden = !query;
     }

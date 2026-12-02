@@ -87,7 +87,7 @@ export function buildOverviewExportButtonHtml(): string {
 }
 
 export function syncOverviewExportButton(options: { visible?: boolean; target?: unknown } = {}): void {
-  const button = activeById<HTMLButtonElement>(ids.readingOverviewExportBtn);
+  const button = activeById(ids.readingOverviewExportBtn, "button");
   if (!button) {
     return;
   }
@@ -108,7 +108,7 @@ function buildOverviewNativeVideoBarContentHtml(): string {
 }
 
 export function syncOverviewNativeVideoBar(nativeVideo?: NativeVideoStateSnapshot): void {
-  const bar = activeById<HTMLElement>(ids.readingOverviewNativeVideoBar);
+  const bar = activeById(ids.readingOverviewNativeVideoBar);
   if (!bar) {
     return;
   }
@@ -151,11 +151,11 @@ export function bindReadingOverviewEvents(): void {
   readingOverviewBody.addEventListener("click", (event) => {
     withReader("overview click", (reader) => reader.onReadingOverviewClick(event));
   });
-  const exportBtn = activeById<HTMLButtonElement>(ids.readingOverviewExportBtn);
+  const exportBtn = activeById(ids.readingOverviewExportBtn, "button");
   exportBtn?.addEventListener("click", (event) => {
     withReader("overview export click", (reader) => reader.onReadingOverviewClick(event));
   });
-  const nativeVideoBar = activeById<HTMLElement>(ids.readingOverviewNativeVideoBar);
+  const nativeVideoBar = activeById(ids.readingOverviewNativeVideoBar);
   nativeVideoBar?.addEventListener("click", (event) => {
     const target = event.target instanceof Element
       ? event.target.closest('[data-overview-action="toggle-native-video"]')

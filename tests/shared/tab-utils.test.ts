@@ -45,4 +45,22 @@ describe("shared/tab-utils sendMessageToTab", () => {
 
     await expect(sendMessageToTab(9, { type: "agent-bridge-subtitles" })).rejects.toThrow("tab closed");
   });
+
+  it("无 lastError 但回包为空/原始值/数组时兜底返回 { ok: false }", async () => {
+    const sendMessage = vi
+      .fn()
+      .mockImplementationOnce((_tabId: number, _message: unknown, cb: (resp: unknown) => void) => cb(undefined))
+      .mockImplementationOnce((_tabId: number, _message: unknown, cb: (resp: unknown) => void) => cb(null))
+      .mockImplementationOnce((_tabId: number, _message: unknown, cb: (resp: unknown) => void) => cb("bad"))
+      .mockImplementationOnce((_tabId: number, _message: unknown, cb: (resp: unknown) => void) => cb([]));
+    vi.stubGlobal("chrome", {
+      runtime: { lastError: null },
+      tabs: { sendMessage }
+    });
+
+    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
+    await expect(sendMessageToTab(7, { type: "reader-close" })).resolves.toEqual({ ok: false });
+  });
 });

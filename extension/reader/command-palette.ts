@@ -224,7 +224,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       ...shortcutKbdProp(shortcuts, "subtitleSearch"),
       run: async () => {
         await activateScriptTab("subtitle", { consumeIntent: false });
-        const input = activeById<HTMLInputElement>(ids.readingSearchInput);
+        const input = activeById(ids.readingSearchInput, "input");
         input?.focus({ preventScroll: true });
         input?.select();
       }

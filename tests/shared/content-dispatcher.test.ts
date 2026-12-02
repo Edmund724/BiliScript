@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 
 const SLOT_KEY = "__BILISCRIPT_CONTENT_SCRIPT_DISPATCHER__";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("shared/messaging 页内分发原语", () => {
   beforeEach(() => {
@@ -26,5 +31,51 @@ describe("shared/messaging 页内分发原语", () => {
     const message = { type: "reader-enter" as const, readerUrl: "https://www.bilibili.com/video/BV1?biliscript_reader=1" };
     expect(dispatchContentScriptMessage(message, sendResponse)).toBe(true);
     expect(dispatcher).toHaveBeenCalledWith(message, sendResponse);
+  });
+});
+
+describe("shared/messaging 空回包兜底与 offload 闭合", () => {
+  it("sendRuntimeMessage 透传对象回包并对空值/原始值/数组回包兜底为 { ok: false }", async () => {
+    const { sendRuntimeMessage, sendOffloadMessage } = await import("../../extension/shared/messaging.js");
+    const sendMessage = vi.fn((_msg: unknown, cb: (resp: unknown) => void) => {
+      cb({ ok: true, ruleId: 9 });
+    });
+    vi.stubGlobal("chrome", { runtime: { lastError: null, sendMessage } });
+
+    await expect(sendOffloadMessage({ type: "offload-task", taskType: "asr-decode-prepare" })).resolves.toEqual({
+      ok: true,
+      ruleId: 9
+    });
+
+    sendMessage.mockImplementationOnce((_msg: unknown, cb: (resp: unknown) => void) => cb(undefined));
+    await expect(sendRuntimeMessage({ type: "get-settings" })).resolves.toEqual({ ok: false });
+
+    sendMessage.mockImplementationOnce((_msg: unknown, cb: (resp: unknown) => void) => cb(null));
+    await expect(sendRuntimeMessage({ type: "get-settings" })).resolves.toEqual({ ok: false });
+
+    sendMessage.mockImplementationOnce((_msg: unknown, cb: (resp: unknown) => void) => cb("bad"));
+    await expect(sendRuntimeMessage({ type: "get-settings" })).resolves.toEqual({ ok: false });
+
+    sendMessage.mockImplementationOnce((_msg: unknown, cb: (resp: unknown) => void) => cb([]));
+    await expect(sendRuntimeMessage({ type: "get-settings" })).resolves.toEqual({ ok: false });
+  });
+
+  it("sendRuntimeMessagePromise 透传对象回包并对空值/数组回包兜底为 { ok: false }", async () => {
+    const { sendRuntimeMessagePromise } = await import("../../extension/shared/messaging.js");
+    const sendMessage = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, enabled: true })
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([]);
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+
+    await expect(sendRuntimeMessagePromise({ type: "get-debug-log-gate" })).resolves.toEqual({
+      ok: true,
+      enabled: true
+    });
+    await expect(sendRuntimeMessagePromise({ type: "get-debug-log-gate" })).resolves.toEqual({ ok: false });
+    await expect(sendRuntimeMessagePromise({ type: "get-debug-log-gate" })).resolves.toEqual({ ok: false });
+    await expect(sendRuntimeMessagePromise({ type: "get-debug-log-gate" })).resolves.toEqual({ ok: false });
   });
 });

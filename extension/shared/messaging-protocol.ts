@@ -714,11 +714,20 @@ export type SearchHealthMessage = {
 };
 export type SearchHealthResponse = { ok: true } | { ok: false; error?: string };
 
-export type OffloadTaskMessage = {
+export type OffloadAsrDecodePrepareMessage = {
   type: "offload-task";
-  taskType?: string;
-  [key: string]: unknown;
+  taskType: "asr-decode-prepare";
 };
+
+export type OffloadAsrDecodeCleanupMessage = {
+  type: "offload-task";
+  taskType: "asr-decode-cleanup";
+  ruleId?: number;
+};
+
+export type OffloadTaskMessage =
+  | OffloadAsrDecodePrepareMessage
+  | OffloadAsrDecodeCleanupMessage;
 export type OffloadTaskResponse =
   | { ok: true; ruleId?: number }
   | { ok: false; error?: string };
@@ -1387,7 +1396,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   }),
   "offload-task": registerBackgroundMessage<OffloadTaskMessage, OffloadTaskResponse>({
     reply: "branch",
-    shape: (message) => isOptStr(message.taskType)
+    shape: (message) =>
+      message.taskType === "asr-decode-prepare"
+      || (message.taskType === "asr-decode-cleanup" && isOptFinite(message.ruleId))
   }),
   "offscreen-request-close": registerBackgroundMessage<
     OffscreenRequestCloseMessage,

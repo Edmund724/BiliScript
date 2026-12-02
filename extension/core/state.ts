@@ -80,26 +80,53 @@ type ReaderSetters = {
 export type ReaderState = Readonly<ReaderBusinessState> & ReaderInternalState & ReaderSetters;
 type ReaderStateWritable = ReaderBusinessState & ReaderInternalState & ReaderSetters;
 
-function bindAutoSetters<T extends object>(
+type StripPrefix<K extends string, Prefix extends string> =
+  Prefix extends ""
+    ? K
+    : K extends `${Prefix}${infer Rest}`
+      ? Rest
+      : K;
+
+type SetterName<K extends string, Prefix extends string> =
+  StripPrefix<K, Prefix> extends ""
+    ? never
+    : `set${Capitalize<StripPrefix<K, Prefix>>}`;
+
+type AutoSetters<
+  T extends object,
+  Skip extends keyof T,
+  Prefix extends string = ""
+> = {
+  [K in Exclude<keyof T & string, Skip> as T[K] extends (...args: never[]) => unknown
+    ? never
+    : SetterName<K, Prefix>]: (value: T[K]) => void;
+};
+
+function bindAutoSetters<
+  T extends object,
+  const Skip extends readonly (keyof NoInfer<T> & string)[],
+  const Prefix extends string = ""
+>(
   target: T,
-  skip: readonly string[],
-  stripPrefix = ""
-): T {
-  const record = target as Record<string, unknown>;
-  for (const prop of Object.keys(record)) {
-    if (skip.includes(prop) || typeof record[prop] === "function") {
+  skip: Skip,
+  stripPrefix?: Prefix
+): T & AutoSetters<T, Skip[number], Prefix> {
+  const skipSet = new Set<string>(skip);
+  const prefix = stripPrefix ?? "";
+  for (const prop of Object.keys(target)) {
+    if (skipSet.has(prop) || typeof Reflect.get(target, prop) === "function") {
       continue;
     }
-    const base = stripPrefix && prop.startsWith(stripPrefix) ? prop.slice(stripPrefix.length) : prop;
+    const base = prefix && prop.startsWith(prefix) ? prop.slice(prefix.length) : prop;
     const firstChar = base[0];
     if (!firstChar) {
       continue;
     }
-    record["set" + firstChar.toUpperCase() + base.slice(1)] = function (this: Record<string, unknown>, value: unknown) {
-      this[prop] = value;
-    };
+    Reflect.set(target, "set" + firstChar.toUpperCase() + base.slice(1), function (this: object, value: unknown) {
+      Reflect.set(this, prop, value);
+    });
   }
-  return target;
+  return target as T & AutoSetters<T, Skip[number], Prefix>;
 }
 
 const localReaderState = bindAutoSetters(
@@ -121,7 +148,7 @@ const localReaderState = bindAutoSetters(
   },
   ["readingShellState", "readingViewOpen", "readingDetached", "readingVideoEl", "readingDocumentClickBound"],
   "reading"
-) as unknown as ReaderStateWritable;
+) satisfies ReaderStateWritable;
 
 type ClipBusinessState = {
   site: SiteId;
@@ -216,76 +243,78 @@ type ClipSetters = {
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
 
-const localClipState = bindAutoSetters(
-  {
-    site: detectActiveSite(),
-    currentUrl: typeof location !== "undefined" ? location.href : "",
-    fetchRunId: 0,
-    acquisitionVersion: 0,
-    processingVersion: 0,
-    bvid: "",
-    aid: "",
-    cid: "",
-    cidSource: "",
-    pageIndex: 1,
-    pageCount: 0,
-    pageTitle: "",
-    videoDuration: 0,
-    description: "",
-    title: "",
-    author: "",
-    uploadDate: "",
-    tags: [] as string[],
-    tagsStatus: (detectActiveSite() === "youtube" ? "unsupported" : "empty") as VideoTagsStatus,
-    youtubeIsLiveNow: false,
-    youtubeIsPrivate: false,
-    youtubeIsUnlisted: false,
-    youtubePlayabilityStatus: "",
-    youtubePlayabilityReason: "",
-    subtitles: [] as SubtitleOption[],
-    selectedSubtitleId: "",
-    selectedSubtitleUrl: "",
-    selectedSubtitleLang: "",
-    subtitleBody: [] as SubtitleBodyItem[],
-    subtitleFetchState: "idle" as SubtitleFetchState,
-    noSubtitleReason: null as NoSubtitleReason,
-    noSubtitleDetail: "",
-    secondarySubtitle: emptySecondarySubtitle(),
-    chapters: [] as ChapterItem[],
-    hotComments: [] as HotComment[],
-    hotCommentsStatus: "empty" as HotCommentsStatus,
-    hotCommentsNotice: "",
-    markdown: "",
-    srt: "",
-    txt: "",
-    currentClipSignature: "",
-    advanceSubtitleVersions(scope: "both" | "processing" = "both") {
-      if (scope === "both") {
-        this.acquisitionVersion += 1;
-      }
-      this.processingVersion += 1;
-      return {
-        acquisitionVersion: this.acquisitionVersion,
-        processingVersion: this.processingVersion
-      };
-    },
-    markSecondarySubtitleLoading({ id, url }: { id: string; url: string }) {
-      this.secondarySubtitle = { id, url, body: [], state: "loading" };
-    },
-    applySecondarySubtitle({ id, url, body }: { id: string; url: string; body: SubtitleBodyItem[] }) {
-      this.secondarySubtitle = { id, url, body, state: "ready" };
-    },
-    markSecondarySubtitleError(target?: { id: string; url: string }) {
-      this.secondarySubtitle = target
-        ? { id: target.id, url: target.url, body: [], state: "error" }
-        : { ...this.secondarySubtitle, body: [], state: "error" };
-    },
-    clearSecondarySubtitle() {
-      this.secondarySubtitle = emptySecondarySubtitle();
+const localClipTarget = {
+  site: detectActiveSite(),
+  currentUrl: typeof location !== "undefined" ? location.href : "",
+  fetchRunId: 0,
+  acquisitionVersion: 0,
+  processingVersion: 0,
+  bvid: "",
+  aid: "",
+  cid: "",
+  cidSource: "",
+  pageIndex: 1,
+  pageCount: 0,
+  pageTitle: "",
+  videoDuration: 0,
+  description: "",
+  title: "",
+  author: "",
+  uploadDate: "",
+  tags: [] as string[],
+  tagsStatus: (detectActiveSite() === "youtube" ? "unsupported" : "empty") as VideoTagsStatus,
+  youtubeIsLiveNow: false,
+  youtubeIsPrivate: false,
+  youtubeIsUnlisted: false,
+  youtubePlayabilityStatus: "",
+  youtubePlayabilityReason: "",
+  subtitles: [] as SubtitleOption[],
+  selectedSubtitleId: "",
+  selectedSubtitleUrl: "",
+  selectedSubtitleLang: "",
+  subtitleBody: [] as SubtitleBodyItem[],
+  subtitleFetchState: "idle" as SubtitleFetchState,
+  noSubtitleReason: null as NoSubtitleReason,
+  noSubtitleDetail: "",
+  secondarySubtitle: emptySecondarySubtitle(),
+  chapters: [] as ChapterItem[],
+  hotComments: [] as HotComment[],
+  hotCommentsStatus: "empty" as HotCommentsStatus,
+  hotCommentsNotice: "",
+  markdown: "",
+  srt: "",
+  txt: "",
+  currentClipSignature: "",
+  advanceSubtitleVersions(scope: "both" | "processing" = "both") {
+    if (scope === "both") {
+      this.acquisitionVersion += 1;
     }
+    this.processingVersion += 1;
+    return {
+      acquisitionVersion: this.acquisitionVersion,
+      processingVersion: this.processingVersion
+    };
   },
+  markSecondarySubtitleLoading({ id, url }: { id: string; url: string }) {
+    this.secondarySubtitle = { id, url, body: [], state: "loading" };
+  },
+  applySecondarySubtitle({ id, url, body }: { id: string; url: string; body: SubtitleBodyItem[] }) {
+    this.secondarySubtitle = { id, url, body, state: "ready" };
+  },
+  markSecondarySubtitleError(target?: { id: string; url: string }) {
+    this.secondarySubtitle = target
+      ? { id: target.id, url: target.url, body: [], state: "error" }
+      : { ...this.secondarySubtitle, body: [], state: "error" };
+  },
+  clearSecondarySubtitle() {
+    this.secondarySubtitle = emptySecondarySubtitle();
+  }
+};
+
+const localClipState = bindAutoSetters(
+  localClipTarget,
   ["acquisitionVersion", "processingVersion", "secondarySubtitle"]
-) as unknown as ClipStateWritable;
+) satisfies ClipStateWritable;
 
 type UiBusinessState = {
   uiEventsBound: boolean;
@@ -308,18 +337,20 @@ type UiSetters = {
 export type UiState = Readonly<UiBusinessState> & UiSetters;
 type UiStateWritable = UiBusinessState & UiSetters;
 
+const localUiTarget = {
+  uiEventsBound: false,
+  runtimeEventsBound: false,
+  settingsWatcherBound: false,
+  normalPageStateGuardBound: false,
+  urlWatcherStarted: false,
+  statusText: "准备就绪，点击“刷新抓取”开始。",
+  setEventsBound(value: boolean) { this.uiEventsBound = value; }
+};
+
 const localUiState = bindAutoSetters(
-  {
-    uiEventsBound: false,
-    runtimeEventsBound: false,
-    settingsWatcherBound: false,
-    normalPageStateGuardBound: false,
-    urlWatcherStarted: false,
-    statusText: "准备就绪，点击“刷新抓取”开始。",
-    setEventsBound(value: boolean) { this.uiEventsBound = value; }
-  },
+  localUiTarget,
   ["uiEventsBound"]
-) as unknown as UiStateWritable;
+) satisfies UiStateWritable;
 
 export interface State {
   settings: Settings;

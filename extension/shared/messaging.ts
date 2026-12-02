@@ -8,6 +8,13 @@ import type {
   SendResponse
 } from "./messaging-protocol.js";
 
+function normalizeMessageResponse<R>(resp: unknown): R {
+  if (typeof resp === "object" && resp !== null && !Array.isArray(resp)) {
+    return resp as R;
+  }
+  return { ok: false } as R;
+}
+
 export function sendRuntimeMessage<M extends BackgroundMessage | ContentScriptMessage>(
   message: M
 ): Promise<ResponseOf<M>> {
@@ -18,7 +25,7 @@ export function sendRuntimeMessage<M extends BackgroundMessage | ContentScriptMe
           reject(new Error(chrome.runtime.lastError.message));
           return;
         }
-        resolve(resp as ResponseOf<M>);
+        resolve(normalizeMessageResponse<ResponseOf<M>>(resp));
       });
     } catch (error) {
       reject(error);
@@ -29,7 +36,7 @@ export function sendRuntimeMessage<M extends BackgroundMessage | ContentScriptMe
 export async function sendRuntimeMessagePromise<M extends BackgroundMessage | ContentScriptMessage>(
   message: M
 ): Promise<ResponseOf<M>> {
-  return (await chrome.runtime.sendMessage(message)) as ResponseOf<M>;
+  return normalizeMessageResponse<ResponseOf<M>>(await chrome.runtime.sendMessage(message));
 }
 
 export function sendOffloadMessage(

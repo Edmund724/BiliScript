@@ -20,7 +20,11 @@ export interface ActiveHostContract {
   setActiveReaderHost(doc: Document, win: Window): void;
   resetActiveReaderHost(): void;
   onActiveHostChange(listener: (ctx: ActiveHostContext) => void): () => void;
-  activeById<T extends HTMLElement = HTMLElement>(id: string): T | null;
+  activeById(id: string): HTMLElement | null;
+  activeById<K extends keyof HTMLElementTagNameMap>(
+    id: string,
+    tag: K
+  ): HTMLElementTagNameMap[K] | null;
 }
 
 export interface DetachedWindowOpenOptions {

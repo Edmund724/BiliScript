@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 type ActiveHostModule = typeof import("../../extension/shared/active-host.js");
 
@@ -222,5 +223,30 @@ describe("active-host 主/子宿主上下文与跨实例共享", () => {
       { doc: foreignDoc, win: foreignWin, detached: true },
       { doc: document, win: window, detached: false }
     ]);
+  });
+
+  it("activeById 按小写 tagName 校验跨文档节点并在标签不匹配时返回 null", async () => {
+    const activeHost = await import("../../extension/shared/active-host.js");
+    const realm = createDetachedRealm();
+    try {
+      const btn = realm.doc.createElement("button");
+      btn.id = "detached-action-btn";
+      const input = realm.doc.createElement("input");
+      input.id = "detached-input";
+      realm.doc.body.append(btn, input);
+
+      activeHost.setActiveReaderHost(realm.doc, realm.win);
+
+      expect(btn instanceof window.HTMLButtonElement).toBe(false);
+      expect(activeHost.activeById("detached-action-btn")).toBe(btn);
+      expect(activeHost.activeById("detached-action-btn", "button")).toBe(btn);
+      expect(activeHost.activeById("detached-action-btn", "input")).toBeNull();
+      expect(activeHost.activeById("detached-input", "input")).toBe(input);
+      expect(activeHost.activeById("detached-input", "button")).toBeNull();
+      expect(activeHost.activeById("missing-id", "button")).toBeNull();
+    } finally {
+      activeHost.resetActiveReaderHost();
+      realm.close();
+    }
   });
 });

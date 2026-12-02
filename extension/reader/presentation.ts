@@ -202,7 +202,7 @@ export function applyReadingViewPresentation() {
   applyReduceTransparency(readingView);
   refreshThemeButton();
   syncNoteExportIconButton(
-    activeById<HTMLButtonElement>(ids.readingOverviewExportBtn),
+    activeById(ids.readingOverviewExportBtn, "button"),
     state.settings?.noteExportTarget
   );
   if (activeDoc !== openerDoc) {

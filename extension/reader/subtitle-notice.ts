@@ -10,12 +10,13 @@ export const SUBTITLE_NOTICE_AUTO_HIDE_MS = 6000;
 export const YOUTUBE_CAPTIONS_UNAVAILABLE_NOTICE =
   "未能获取该 YouTube 视频的字幕正文，请在视频播放器底部开启原生 CC 字幕开关后重试。";
 
-type NoticeNode = HTMLElement & { __biliscriptNoticeTimer?: number | undefined };
+const noticeTimers = new WeakMap<HTMLElement, number>();
 
-function cancelAutoHide(node: NoticeNode): void {
-  if (node.__biliscriptNoticeTimer !== undefined) {
-    clearTimeout(node.__biliscriptNoticeTimer);
-    delete node.__biliscriptNoticeTimer;
+function cancelAutoHide(node: HTMLElement): void {
+  const timer = noticeTimers.get(node);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    noticeTimers.delete(node);
   }
 }
 
@@ -31,7 +32,7 @@ export function resolveNoSubtitleNoticeText(
 }
 
 export function showSubtitleNotice(text: string | number | null | undefined): void {
-  const node = activeById<NoticeNode>(ids.readingSubtitleNotice);
+  const node = activeById(ids.readingSubtitleNotice);
   if (!node) {
     return;
   }
@@ -42,11 +43,14 @@ export function showSubtitleNotice(text: string | number | null | undefined): vo
   if (!next) {
     return;
   }
-  node.__biliscriptNoticeTimer = window.setTimeout(() => {
-    delete node.__biliscriptNoticeTimer;
-    node.textContent = "";
-    node.hidden = true;
-  }, SUBTITLE_NOTICE_AUTO_HIDE_MS);
+  noticeTimers.set(
+    node,
+    window.setTimeout(() => {
+      noticeTimers.delete(node);
+      node.textContent = "";
+      node.hidden = true;
+    }, SUBTITLE_NOTICE_AUTO_HIDE_MS)
+  );
 }
 
 export function showNoSubtitleNotice(

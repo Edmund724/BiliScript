@@ -110,7 +110,7 @@ export const subtitleToolbar: SubtitleToolbar = createSubtitleToolbar({
 subtitleToolbar.bindEvents();
 
 const subtitleSearch = createSubtitleSearch({
-  getSearchInput: () => activeById<HTMLInputElement>(ids.readingSearchInput),
+  getSearchInput: () => activeById(ids.readingSearchInput, "input"),
   getSubtitleList: () => activeById(ids.readingSubtitleList),
   flushReadingSubtitleToIndex: (itemIndex) => readerPorts.flushReadingSubtitleToIndex(itemIndex),
   noteManualReaderInteraction: () => noteManualReaderInteraction()
@@ -176,7 +176,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   },
   openOverviewSettings: () => {
     openReaderSettingsMode();
-    activeById<HTMLButtonElement>(SETTINGS_PANEL_DOM_IDS.openAiPromptBtn)?.click();
+    activeById(SETTINGS_PANEL_DOM_IDS.openAiPromptBtn, "button")?.click();
   },
   now: () => Date.now(),
   setInterval: (...args) => setInterval(...args),

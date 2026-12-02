@@ -28,6 +28,13 @@ export async function waitForTabComplete(
   }
 }
 
+function normalizeTabResponse<R>(resp: unknown): R {
+  if (typeof resp === "object" && resp !== null && !Array.isArray(resp)) {
+    return resp as R;
+  }
+  return { ok: false } as R;
+}
+
 export function sendMessageToTab<M extends ContentScriptMessage>(
   tabId: number,
   message: M
@@ -39,7 +46,7 @@ export function sendMessageToTab<M extends ContentScriptMessage>(
           reject(new Error(chrome.runtime.lastError.message));
           return;
         }
-        resolve(resp as ResponseOf<M>);
+        resolve(normalizeTabResponse<ResponseOf<M>>(resp));
       });
     } catch (error) {
       reject(error);

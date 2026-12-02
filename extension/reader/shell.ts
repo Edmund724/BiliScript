@@ -247,7 +247,7 @@ function clearDetachedNotice(readingView?: HTMLElement | null): void {
   const view = readingView ?? findReadingViewAcrossHosts();
   const notice =
     view?.querySelector<HTMLElement>(`#${DETACHED_NOTICE_ID}`) ??
-    activeById<HTMLElement>(DETACHED_NOTICE_ID) ??
+    activeById(DETACHED_NOTICE_ID) ??
     getOpenerDocument().getElementById(DETACHED_NOTICE_ID);
   if (!notice) {
     return;
@@ -264,7 +264,7 @@ function showDetachedNotice(readingView: HTMLElement | null, text: string): void
   }
   let notice =
     view.querySelector<HTMLElement>(`#${DETACHED_NOTICE_ID}`) ??
-    activeById<HTMLElement>(DETACHED_NOTICE_ID);
+    activeById(DETACHED_NOTICE_ID);
   if (!notice) {
     const ownerDoc = view.ownerDocument || getActiveReaderDocument();
     notice = ownerDoc.createElement("p");

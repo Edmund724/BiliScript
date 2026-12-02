@@ -147,7 +147,7 @@ const SUBTITLE_TRACK_FIELD_LABEL = "字幕轨";
 const YOUTUBE_AUTO_TRANSLATE_GROUP_LABEL = "自动翻译";
 
 function findTrackValueById(trackId: string): string {
-  const select = activeById<HTMLSelectElement>(ids.readingSubtitleSelect);
+  const select = activeById(ids.readingSubtitleSelect, "select");
   if (!select) {
     return "";
   }
@@ -220,7 +220,7 @@ export function renderReadingSubtitleTrackPicker(
   selectFacts: () => SubtitleToolbarFacts = selectSubtitleToolbarFacts,
   context?: SubtitleToolbarContext
 ): void {
-  const select = activeById<HTMLSelectElement>(ids.readingSubtitleSelect);
+  const select = activeById(ids.readingSubtitleSelect, "select");
   if (!select) {
     return;
   }
@@ -456,7 +456,7 @@ function buildColumnHead(text: string, doc: Document): HTMLElement {
 }
 
 function ensureBilingualCard(): BilingualCardNodes | null {
-  const mainSelect = activeById<HTMLSelectElement>(ids.readingSubtitleSelect);
+  const mainSelect = activeById(ids.readingSubtitleSelect, "select");
   const pickerWrapper = mainSelect?.closest<HTMLElement>(".biliscript-reading-track-picker") ?? null;
   if (!mainSelect || !pickerWrapper) {
     return null;
@@ -804,7 +804,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   const toolbar =
     (toolbarOrDeps && "bindEvents" in toolbarOrDeps ? toolbarOrDeps : toolbarOrDeps?.toolbar) ?? activeSubtitleToolbar;
   toolbar?.bindEvents();
-  const readingSearchInput = requireActiveById<HTMLInputElement>(ids.readingSearchInput);
+  const readingSearchInput = requireActiveById(ids.readingSearchInput, "input");
   const SEARCH_DEBOUNCE_MS = 180;
   let searchDebounceTimer: number | null = null;
   const searchRefresh = () => {
@@ -873,7 +873,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
       return;
     }
     if (isReadingSubtitleBodyVisible()) {
-      const input = activeById<HTMLInputElement>(ids.readingSearchInput);
+      const input = activeById(ids.readingSearchInput, "input");
       if (!input) {
         return;
       }
@@ -893,7 +893,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
       void import("./script-tab-activation.js")
         .then(({ activateScriptTab }) => activateScriptTab("subtitle", { consumeIntent: false }))
         .then(() => {
-          const input = activeById<HTMLInputElement>(ids.readingSearchInput);
+          const input = activeById(ids.readingSearchInput, "input");
           input?.focus({ preventScroll: true });
           input?.select();
         })

@@ -136,8 +136,23 @@ export function onActiveHostChange(
   return unsubscribe;
 }
 
-export function activeById<T extends HTMLElement = HTMLElement>(id: string): T | null {
-  return getActiveReaderDocument().getElementById(id) as T | null;
+export function activeById(id: string): HTMLElement | null;
+export function activeById<K extends keyof HTMLElementTagNameMap>(
+  id: string,
+  tag: K
+): HTMLElementTagNameMap[K] | null;
+export function activeById(
+  id: string,
+  tag?: keyof HTMLElementTagNameMap
+): HTMLElement | null {
+  const el = getActiveReaderDocument().getElementById(id);
+  if (!el) {
+    return null;
+  }
+  if (tag !== undefined) {
+    return typeof el.tagName === "string" && el.tagName.toLowerCase() === tag ? el : null;
+  }
+  return el;
 }
 
 export function registerDetachedModeSwitchHandler(handler: DetachedModeSwitchHandler | null): () => void {

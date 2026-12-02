@@ -11,15 +11,10 @@ import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { normalizeHotCommentsStatus } from "../shared/video-dto.js";
+import { normalizeHotCommentsStatus, type SitePageMetadata } from "../shared/video-dto.js";
 import { readYoutubePageMetadata } from "../youtube/host-adapter.js";
 
-export interface SitePageMetadata {
-  title: string;
-  author: string;
-  uploadDate: string;
-  description: string;
-}
+export type { SitePageMetadata } from "../shared/video-dto.js";
 
 export function readSitePageMetadata(
   site: SiteId,

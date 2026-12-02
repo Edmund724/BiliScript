@@ -186,8 +186,8 @@ export function refreshDetachButton(
   detached = isReaderDetached(),
   detachedMode: DetachedWindowMode | null = detached ? state.reader.readingDetachedMode : null
 ): void {
-  const button = activeById<HTMLButtonElement>(DETACH_BTN_ID);
-  const closeBtn = activeById<HTMLButtonElement>(ids.readingCloseBtn);
+  const button = activeById(DETACH_BTN_ID, "button");
+  const closeBtn = activeById(ids.readingCloseBtn, "button");
   if (button) {
     const label = detached ? "归位回页面" : "弹出独立窗口";
     button.innerHTML = detached ? READING_HEADER_ICONS.redock : READING_HEADER_ICONS.detach;
@@ -495,7 +495,7 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
 
 export function bindUiEvents(): void {
   const readingView = activeById(ids.readingView);
-  const readingDetachBtn = activeById<HTMLButtonElement>(DETACH_BTN_ID);
+  const readingDetachBtn = activeById(DETACH_BTN_ID, "button");
   const readingCloseBtn = activeById(ids.readingCloseBtn);
   const readingThemeSelect = activeById(ids.readingThemeSelect);
   const readingSettingsToggleBtn = activeById(ids.readingSettingsBtn);

@@ -43,6 +43,19 @@ export function toReadableText(value: unknown, fallback = ""): string {
   return text;
 }
 
+export function readErrorMessage(error: unknown, fallback: string): string;
+export function readErrorMessage(error: unknown, fallback?: undefined): string | undefined;
+export function readErrorMessage(error: unknown, fallback?: string): string | undefined;
+export function readErrorMessage(error: unknown, fallback?: string): string | undefined {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (isErrorObject(error) && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export function getErrorMessage(error: unknown, fallback = "未知错误"): string {
   if (isErrorObject(error)) {
     const code = toReadableText(error.code, "");

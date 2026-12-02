@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   isAbortedMarkerError,
   isAbortNamedError,
-  isCancelledError
+  isCancelledError,
+  readErrorMessage
 } from "../../extension/shared/error-helpers.js";
 
 describe("isAbortedMarkerError：只认 aborted === true", () => {
@@ -93,5 +94,30 @@ describe("isCancelledError：只认 cancelled === true", () => {
     expect(isCancelledError(undefined)).toBe(false);
     expect(isCancelledError("cancelled")).toBe(false);
     expect(isCancelledError(0)).toBe(false);
+  });
+});
+
+describe("readErrorMessage：无 fallback 与有 fallback 重载", () => {
+  it("从 Error 实例与跨 realm 错误对象提取非空 message", () => {
+    expect(readErrorMessage(new Error("boom"))).toBe("boom");
+    expect(readErrorMessage({ message: "plain failure" })).toBe("plain failure");
+    expect(readErrorMessage(new Error("boom"), "兜底")).toBe("boom");
+    expect(readErrorMessage({ message: "plain failure" }, "兜底")).toBe("plain failure");
+  });
+
+  it("空 message / 非字符串 message / 原始值在无 fallback 时返回 undefined，有 fallback 时返回 fallback", () => {
+    expect(readErrorMessage(new Error(""))).toBeUndefined();
+    expect(readErrorMessage({ message: "" })).toBeUndefined();
+    expect(readErrorMessage({ message: 404 })).toBeUndefined();
+    expect(readErrorMessage(null)).toBeUndefined();
+    expect(readErrorMessage(undefined)).toBeUndefined();
+    expect(readErrorMessage("raw text")).toBeUndefined();
+
+    const withFallback: string = readErrorMessage(new Error(""), "保存失败");
+    expect(withFallback).toBe("保存失败");
+    expect(readErrorMessage({ message: "" }, "保存失败")).toBe("保存失败");
+    expect(readErrorMessage({ message: 404 }, "保存失败")).toBe("保存失败");
+    expect(readErrorMessage(null, "保存失败")).toBe("保存失败");
+    expect(readErrorMessage("raw text", "")).toBe("");
   });
 });

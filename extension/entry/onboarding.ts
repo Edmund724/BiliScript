@@ -208,49 +208,63 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let colorSchemeMedia: MediaQueryList | null = null;
   let onColorSchemeChange: (() => void) | null = null;
 
-  const byId = <T extends HTMLElement>(id: string): T | null => doc.getElementById(id) as T | null;
+  function byId(id: string): HTMLElement | null;
+  function byId<K extends keyof HTMLElementTagNameMap>(
+    id: string,
+    tag: K
+  ): HTMLElementTagNameMap[K] | null;
+  function byId(id: string, tag?: keyof HTMLElementTagNameMap): HTMLElement | null {
+    const el = doc.getElementById(id);
+    if (!el) {
+      return null;
+    }
+    if (tag !== undefined) {
+      return typeof el.tagName === "string" && el.tagName.toLowerCase() === tag ? el : null;
+    }
+    return el;
+  }
 
-  const versionEl = byId<HTMLElement>("onboardingVersion");
-  const themeBtn = byId<HTMLButtonElement>("onboardingThemeBtn");
+  const versionEl = byId("onboardingVersion");
+  const themeBtn = byId("onboardingThemeBtn", "button");
 
-  const aiForm = byId<HTMLFormElement>("onboardingAiForm");
-  const aiReadyBadge = byId<HTMLElement>("aiReadyBadge");
-  const aiPresetSelect = byId<HTMLSelectElement>("aiPresetSelect");
-  const aiProtocolSelect = byId<HTMLSelectElement>("aiProtocolSelect");
-  const aiBaseUrlInput = byId<HTMLInputElement>("aiBaseUrlInput");
-  const aiBaseUrlError = byId<HTMLElement>("aiBaseUrlError");
-  const aiApiKeyInput = byId<HTMLInputElement>("aiApiKeyInput");
-  const aiApiKeyError = byId<HTMLElement>("aiApiKeyError");
-  const aiApiKeyToggle = byId<HTMLButtonElement>("aiApiKeyToggle");
-  const aiCredentialLink = byId<HTMLAnchorElement>("aiCredentialLink");
-  const aiDeepSeekAsrShortcut = byId<HTMLElement>("aiDeepSeekAsrShortcut");
-  const aiDeepSeekAsrHint = byId<HTMLElement>("aiDeepSeekAsrHint");
-  const aiDeepSeekAsrBtn = byId<HTMLButtonElement>("aiDeepSeekAsrBtn");
-  const aiModelInput = byId<HTMLInputElement>("aiModelInput");
-  const aiModelError = byId<HTMLElement>("aiModelError");
-  const aiModelDropdownToggle = byId<HTMLButtonElement>("aiModelDropdownToggle");
-  const aiModelDropdown = byId<HTMLElement>("aiModelDropdown");
-  const aiFetchModelsBtn = byId<HTMLButtonElement>("aiFetchModelsBtn");
-  const aiTestBtn = byId<HTMLButtonElement>("aiTestBtn");
-  const aiSaveBtn = byId<HTMLButtonElement>("aiSaveBtn");
-  const aiStatus = byId<HTMLElement>("aiStatus");
+  const aiForm = byId("onboardingAiForm", "form");
+  const aiReadyBadge = byId("aiReadyBadge");
+  const aiPresetSelect = byId("aiPresetSelect", "select");
+  const aiProtocolSelect = byId("aiProtocolSelect", "select");
+  const aiBaseUrlInput = byId("aiBaseUrlInput", "input");
+  const aiBaseUrlError = byId("aiBaseUrlError");
+  const aiApiKeyInput = byId("aiApiKeyInput", "input");
+  const aiApiKeyError = byId("aiApiKeyError");
+  const aiApiKeyToggle = byId("aiApiKeyToggle", "button");
+  const aiCredentialLink = byId("aiCredentialLink", "a");
+  const aiDeepSeekAsrShortcut = byId("aiDeepSeekAsrShortcut");
+  const aiDeepSeekAsrHint = byId("aiDeepSeekAsrHint");
+  const aiDeepSeekAsrBtn = byId("aiDeepSeekAsrBtn", "button");
+  const aiModelInput = byId("aiModelInput", "input");
+  const aiModelError = byId("aiModelError");
+  const aiModelDropdownToggle = byId("aiModelDropdownToggle", "button");
+  const aiModelDropdown = byId("aiModelDropdown");
+  const aiFetchModelsBtn = byId("aiFetchModelsBtn", "button");
+  const aiTestBtn = byId("aiTestBtn", "button");
+  const aiSaveBtn = byId("aiSaveBtn", "button");
+  const aiStatus = byId("aiStatus");
 
-  const asrForm = byId<HTMLFormElement>("onboardingAsrForm");
-  const asrReadyBadge = byId<HTMLElement>("asrReadyBadge");
-  const asrPresetSelect = byId<HTMLSelectElement>("asrPresetSelect");
-  const asrLinkedHint = byId<HTMLElement>("asrLinkedHint");
-  const asrModelInput = byId<HTMLInputElement>("asrModelInput");
-  const asrModelError = byId<HTMLElement>("asrModelError");
-  const asrBaseUrlInput = byId<HTMLInputElement>("asrBaseUrlInput");
-  const asrBaseUrlError = byId<HTMLElement>("asrBaseUrlError");
-  const asrApiKeyInput = byId<HTMLInputElement>("asrApiKeyInput");
-  const asrApiKeyError = byId<HTMLElement>("asrApiKeyError");
-  const asrApiKeyToggle = byId<HTMLButtonElement>("asrApiKeyToggle");
-  const asrCredentialLink = byId<HTMLAnchorElement>("asrCredentialLink");
-  const asrAutoFallbackToggle = byId<HTMLInputElement>("asrAutoFallbackToggle");
-  const asrTestBtn = byId<HTMLButtonElement>("asrTestBtn");
-  const asrSaveBtn = byId<HTMLButtonElement>("asrSaveBtn");
-  const asrStatus = byId<HTMLElement>("asrStatus");
+  const asrForm = byId("onboardingAsrForm", "form");
+  const asrReadyBadge = byId("asrReadyBadge");
+  const asrPresetSelect = byId("asrPresetSelect", "select");
+  const asrLinkedHint = byId("asrLinkedHint");
+  const asrModelInput = byId("asrModelInput", "input");
+  const asrModelError = byId("asrModelError");
+  const asrBaseUrlInput = byId("asrBaseUrlInput", "input");
+  const asrBaseUrlError = byId("asrBaseUrlError");
+  const asrApiKeyInput = byId("asrApiKeyInput", "input");
+  const asrApiKeyError = byId("asrApiKeyError");
+  const asrApiKeyToggle = byId("asrApiKeyToggle", "button");
+  const asrCredentialLink = byId("asrCredentialLink", "a");
+  const asrAutoFallbackToggle = byId("asrAutoFallbackToggle", "input");
+  const asrTestBtn = byId("asrTestBtn", "button");
+  const asrSaveBtn = byId("asrSaveBtn", "button");
+  const asrStatus = byId("asrStatus");
 
   if (versionEl) {
     const version = globalThis.chrome?.runtime?.getManifest?.()?.version || "";

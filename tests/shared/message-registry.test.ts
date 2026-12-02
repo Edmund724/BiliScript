@@ -232,5 +232,13 @@ describe("SW 消息注册表：payload 最小 schema 判据", () => {
     expect(segmentCache({ type: "segment-cache", op: "save-summary", summary: "ok" })).toBe(true);
     expect(segmentCache({ type: "segment-cache", op: "save-summary" })).toBe(false);
     expect(segmentCache({ type: "segment-cache", op: "load-summary", context: [] })).toBe(false);
+
+    const offloadTask = shapeOf("offload-task");
+    expect(offloadTask({ type: "offload-task", taskType: "asr-decode-prepare" })).toBe(true);
+    expect(offloadTask({ type: "offload-task", taskType: "asr-decode-cleanup" })).toBe(true);
+    expect(offloadTask({ type: "offload-task", taskType: "asr-decode-cleanup", ruleId: 32001 })).toBe(true);
+    expect(offloadTask({ type: "offload-task", taskType: "asr-decode-cleanup", ruleId: "bad" })).toBe(false);
+    expect(offloadTask({ type: "offload-task", taskType: "unknown-task" })).toBe(false);
+    expect(offloadTask({ type: "offload-task" })).toBe(false);
   });
 });

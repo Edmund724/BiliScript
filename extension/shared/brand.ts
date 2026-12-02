@@ -6,6 +6,7 @@ export type VideoKey = Brand<string, "VideoKey">;
 export type SourceKey = Brand<string, "SourceKey">;
 export type TrackKey = Brand<string, "TrackKey">;
 export type ConversationId = Brand<string, "ConversationId">;
+export type ContextKey = Brand<string, "ContextKey">;
 export type Bvid = Brand<string, "Bvid">;
 export type Cid = Brand<string, "Cid">;
 export type YoutubeVideoId = Brand<string, "YoutubeVideoId">;
@@ -96,6 +97,18 @@ export function parseConversationId(value: unknown): ConversationId | null {
   }
   const trimmed = value.trim();
   return isConversationId(trimmed) ? trimmed : null;
+}
+
+export function isContextKey(value: unknown): value is ContextKey {
+  return isNonEmptyTrimmedString(value);
+}
+
+export function parseContextKey(value: unknown): ContextKey | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return isContextKey(trimmed) ? trimmed : null;
 }
 
 export function isBvid(value: unknown): value is Bvid {

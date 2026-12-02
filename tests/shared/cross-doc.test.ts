@@ -70,10 +70,14 @@ describe("cross-doc 跨文档与跨 Realm 工具", () => {
 
     const panel = realm.doc.createElement("div");
     panel.id = "detached-panel";
-    realm.doc.body.appendChild(panel);
+    const actionBtn = realm.doc.createElement("button");
+    actionBtn.id = "detached-btn";
+    realm.doc.body.append(panel, actionBtn);
     activeHost.setActiveReaderHost(realm.doc, realm.win);
 
     expect(crossDoc.requireActiveById("detached-panel")).toBe(panel);
+    expect(crossDoc.requireActiveById("detached-btn", "button")).toBe(actionBtn);
+    expect(() => crossDoc.requireActiveById("detached-panel", "button")).toThrow("Missing node: detached-panel");
     expect(() => crossDoc.requireActiveById("missing-node")).toThrow("Missing node: missing-node");
 
     const getComputedSpy = vi.spyOn(realm.win, "getComputedStyle").mockReturnValue({

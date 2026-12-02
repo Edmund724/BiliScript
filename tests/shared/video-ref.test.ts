@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isBvid,
   isCid,
+  isContextKey,
   isConversationId,
   isSourceKey,
   isTrackKey,
@@ -9,6 +10,7 @@ import {
   isYoutubeVideoId,
   parseBvid,
   parseCid,
+  parseContextKey,
   parseConversationId,
   parseSourceKey,
   parseTrackKey,
@@ -48,7 +50,7 @@ import {
   trackTranslatedSlotId
 } from "../../extension/subtitle/source-key.js";
 import { resolveHighlightVideoKey } from "../../extension/notes/highlights-store.js";
-import { generateConversationId } from "../../extension/ai/conversation.js";
+import { buildContextKey, generateConversationId } from "../../extension/ai/conversation.js";
 
 const BILI_BVID = "BV1xx411c7mD";
 const BILI_CID = "987654321";
@@ -135,6 +137,14 @@ describe("shared/brand 品牌类型守卫与解析器", () => {
     expect(parseConversationId(" conv_123 ")).toBe("conv_123");
     expect(parseConversationId("")).toBeNull();
     expect(parseConversationId({})).toBeNull();
+
+    expect(isContextKey("video:BV1abc|101")).toBe(true);
+    expect(isContextKey("video:youtube:dQw4w9WgXcQ")).toBe(true);
+    expect(isContextKey(" video:BV1abc|101")).toBe(false);
+    expect(parseContextKey(" video:BV1abc|101 ")).toBe("video:BV1abc|101");
+    expect(parseContextKey("")).toBeNull();
+    expect(parseContextKey("   ")).toBeNull();
+    expect(parseContextKey(null)).toBeNull();
   });
 
   it("既有生产者输出全部通过对应品牌守卫校验", () => {
@@ -150,6 +160,8 @@ describe("shared/brand 品牌类型守卫与解析器", () => {
     expect(isTrackKey(trackTranslatedSlotId(sourceKey, "zh-CN"))).toBe(true);
 
     expect(isConversationId(generateConversationId())).toBe(true);
+    expect(isContextKey(buildContextKey({ bvid: BILI_BVID, cid: BILI_CID }))).toBe(true);
+    expect(isContextKey(buildContextKey({ site: "youtube", bvid: YT_ID }))).toBe(true);
   });
 });
 
