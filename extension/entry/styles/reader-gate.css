@@ -598,7 +598,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     --biliscript-tab-gap: 8px;
     --biliscript-tab-pad-x: 4px;
     --biliscript-tab-pad-y: 4px;
-    max-width: 100%;
+    width: 100%;
+    max-width: 480px;
     box-sizing: border-box;
     background: transparent;
     box-shadow: none;
