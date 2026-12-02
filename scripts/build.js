@@ -47,7 +47,7 @@ const copyFiles = [
   "entry/content-resident.iife.js.map",
 ];
 
-const copyDirs = ["icons", "entry/chunks", "_locales"];
+const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 
 const BACKGROUND_JS_MAX_KB = 300;
 
@@ -594,7 +594,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 4500000 : 4950000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 4650000 : 5050000;
 
 function printDistSummary() {
   const files = [];
