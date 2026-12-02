@@ -346,7 +346,10 @@ describe("runToolLoop 工具调用循环", () => {
 
     const content = capture.calls[1].messages.find((m) => m.role === "tool")!.content;
     expect(JSON.parse(content)).toHaveLength(1);
-    const done = capture.statuses.find((s) => s.status === "done" && s.tool !== "capture_video_frame_at_time")!;
+    const done = capture.statuses.find(
+      (s): s is Extract<ToolStatusPayload, { status: "done"; tool?: "web_search" }> =>
+        s.status === "done" && (s.tool === "web_search" || s.tool === undefined)
+    )!;
     expect(done.resultCount).toBe(10);
     expect(done.sources).toBe(results);
   });

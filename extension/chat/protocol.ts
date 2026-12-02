@@ -10,6 +10,7 @@ import type {
   StreamStoppedEvent,
   StreamTokenEvent
 } from "../ai/types.js";
+import type { ToolApprovalRequest } from "../ai/tool-registry.js";
 import type { ChatSearchSource } from "./search-sources.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 
@@ -110,13 +111,56 @@ export type ChatVideoNavigationToolStatusEvent =
         status: "done";
       });
 
+export type ChatReadTranscriptRangeToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "read_transcript_range";
+      from?: number;
+      to?: number;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "read_transcript_range";
+      status: "done";
+      from?: number;
+      to?: number;
+      resultCount?: number;
+      truncated?: boolean;
+    });
+
+export type ChatGenericToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "custom_tool";
+      toolName: string;
+      label?: string;
+      status: "done";
+      resultCount?: number;
+      meta?: string;
+    });
+
 export type ChatToolStatusEvent =
   | ChatReadSubtitlesToolStatusEvent
+  | ChatReadTranscriptRangeToolStatusEvent
+  | ChatGenericToolStatusEvent
   | ChatVideoFrameToolStatusEvent
   | ChatVideoNavigationToolStatusEvent
   | ChatWebSearchToolStatusEvent;
 
 export type ToolStatusMessage = ChatToolStatusEvent;
+
+export interface ChatToolApprovalRequestEvent extends ToolApprovalRequest {
+  type: "tool-approval-request";
+  generation?: number;
+}
+
+export interface ChatToolApprovalCancelEvent {
+  type: "tool-approval-cancel";
+  requestId: string;
+  generation?: number;
+}
 
 export interface ChatVideoFrameRequestEvent {
   type: "video-frame-request";
@@ -161,6 +205,8 @@ export type ChatPortMessage =
   | (PortStreamResetEvent & ChatReceipt)
   | (ChatToolTurnEvent & ChatReceipt)
   | (ChatToolStatusEvent & ChatReceipt)
+  | (ChatToolApprovalRequestEvent & ChatReceipt)
+  | (ChatToolApprovalCancelEvent & ChatReceipt)
   | (ChatVideoFrameRequestEvent & ChatReceipt)
   | (ChatVideoFrameCancelEvent & ChatReceipt)
   | (StreamDoneEvent & ChatReceipt)
@@ -177,6 +223,8 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "stream-reset": true,
   "tool-turn": true,
   "tool-status": true,
+  "tool-approval-request": true,
+  "tool-approval-cancel": true,
   "video-frame-request": true,
   "video-frame-cancel": true,
   done: true,

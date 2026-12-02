@@ -1,7 +1,15 @@
 import { buildMessages } from "./context.js";
 import type { SummaryAnchorLike } from "./compaction.js";
 import { chatCompletion, validateProviderBasics, type ChatCompletionResult } from "./completion.js";
-import { runToolLoop, type FetchHotCommentsFn, type ToolStatusPayload, type ToolLoopSearchOutcome } from "./tool-loop.js";
+import {
+  runToolLoop,
+  type FetchHotCommentsFn,
+  type ReadTranscriptRangeFn,
+  type RequestToolApprovalFn,
+  type ToolDescriptor,
+  type ToolLoopSearchOutcome,
+  type ToolStatusPayload
+} from "./tool-loop.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import {
   resolveNativeVideoRun,
@@ -39,9 +47,16 @@ interface StreamChatInput {
     executeSearch: (query: string) => Promise<ToolLoopSearchOutcome>;
   };
   fetchHotComments?: FetchHotCommentsFn;
+  readTranscriptRange?: ReadTranscriptRangeFn;
+  extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  requestApproval?: RequestToolApprovalFn;
+  sessionApprovedKeys?: Set<string>;
+  maxToolHops?: number;
+  onApprovalPause?: () => void;
+  onApprovalResume?: () => void;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, history, summaryAnchor, userImages, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, readTranscriptRange, extraTools, requestApproval, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port, signal, onActivity, thinkingLevel, webSearch }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!port) return;
 
   let resolvedProvider: ResolvedAiProvider;
@@ -74,6 +89,8 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const effectiveIncludeHistoricalFrameTool =
     !activeNativeVideo && capabilities.supportsHistoricalFrameCapture;
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+  const effectiveReadTranscriptRange = !activeNativeVideo ? readTranscriptRange : undefined;
+  const effectiveExtraTools = Array.isArray(extraTools) && extraTools.length > 0 ? extraTools : undefined;
 
   const buildTurnMessages = (nativePayload: NativeVideoContextPayload | undefined) => {
     return buildMessages({
@@ -85,7 +102,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       ...(summaryAnchor !== undefined ? { summaryAnchor } : {}),
       ...(userImages !== undefined ? { images: userImages } : {}),
       ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
-      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments)
+      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveReadTranscriptRange || effectiveExtraTools)
     });
   };
 
@@ -104,7 +121,9 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   let lastFinishReason: string | null = null;
   let emittedNoText = true;
   let emittedAnyStreamEvent = false;
-  const hasToolLoop = Boolean(webSearch || effectiveCaptureFrame || effectiveFetchHotComments);
+  const hasToolLoop = Boolean(
+    webSearch || effectiveCaptureFrame || effectiveFetchHotComments || effectiveReadTranscriptRange || effectiveExtraTools
+  );
   let toolGeneration = 0;
   const emitStreamReset = () => {
     onActivity?.();
@@ -188,12 +207,27 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             },
             messages: messages.slice(),
             maxToolCalls: webSearch?.maxToolCalls ?? 1,
+            ...(maxToolHops !== undefined ? { maxToolHops } : {}),
             executeSearch: webSearch?.executeSearch ?? (async () => {
               throw new Error("本轮未启用联网搜索");
             }),
             ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
             ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
             ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+            ...(effectiveReadTranscriptRange !== undefined ? { readTranscriptRange: effectiveReadTranscriptRange } : {}),
+            ...(effectiveExtraTools !== undefined ? { extraTools: effectiveExtraTools } : {}),
+            ...(requestApproval !== undefined
+              ? {
+                  requestApproval: (request, reqSignal) => {
+                    flushTokens();
+                    emittedAnyStreamEvent = true;
+                    return requestApproval(request, reqSignal);
+                  }
+                }
+              : {}),
+            ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
+            ...(onApprovalPause !== undefined ? { onApprovalPause } : {}),
+            ...(onApprovalResume !== undefined ? { onApprovalResume } : {}),
             onNotice: (text) => {
               onActivity?.();
               flushTokens();

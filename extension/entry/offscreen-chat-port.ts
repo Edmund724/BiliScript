@@ -1,5 +1,6 @@
 import { bgFetchJson } from "../bilibili/gateway-core.js";
 import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
+import { makeAbortedError } from "../shared/error-helpers.js";
 import { logInfo, shouldDebugLog } from "../shared/logging.js";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
@@ -27,11 +28,18 @@ import {
   isVideoFrameResolution,
   normalizeVideoFrameResolution
 } from "../shared/video-frame-detail.js";
+import type {
+  ToolApprovalDecision,
+  ToolApprovalRequest,
+  ToolDescriptor,
+  ToolStatusPayload
+} from "../ai/tool-loop.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
 import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
   OffscreenCompactHistoryMessage,
+  OffscreenToolApprovalResultMessage,
   OffscreenVideoFrameResultMessage
 } from "../shared/messaging-protocol.js";
 import type {
@@ -54,6 +62,11 @@ export interface AttachOffscreenChatPortDeps {
   patchSummaryAnchor?: (
     input: PatchConversationSummaryAnchorInput
   ) => Promise<PatchConversationSummaryAnchorResult>;
+  resolveExtraTools?: (input: {
+    msg: OffscreenChatMessage;
+    provider: AiProvider;
+    signal: AbortSignal;
+  }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
   streamIdleTimeoutMs?: number;
 }
 
@@ -134,6 +147,8 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.videoFrameToolEnabled === undefined || typeof raw.videoFrameToolEnabled === "boolean") &&
     (raw.playbackCursorSeconds === undefined ||
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
+    (raw.sessionApprovedTools === undefined ||
+      (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
@@ -180,6 +195,20 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
         ...(typeof raw.error === "string" ? { error: raw.error } : {})
       };
       return result;
+    }
+    case "tool-approval-result": {
+      if (
+        typeof raw.requestId !== "string" ||
+        (raw.decision !== "allow" && raw.decision !== "allow-session" && raw.decision !== "deny")
+      ) {
+        return null;
+      }
+      const approvalResult: OffscreenToolApprovalResultMessage = {
+        action: "tool-approval-result",
+        requestId: raw.requestId,
+        decision: raw.decision
+      };
+      return approvalResult;
     }
     case "compact-history": {
       const batchMessages = Array.isArray(raw.batchMessages)
@@ -320,6 +349,14 @@ interface PendingVideoFrame {
   reject: (error: Error) => void;
 }
 
+interface PendingToolApproval {
+  requestId: string;
+  generation: number;
+  port: PostMessagePort;
+  resolve: (decision: ToolApprovalDecision) => void;
+  reject: (error: Error) => void;
+}
+
 interface TurnHandle {
   readonly generation: number;
   readonly signal: AbortSignal;
@@ -331,6 +368,10 @@ interface TurnHandle {
     targetPort: PostMessagePort,
     request?: VideoFrameCaptureRequest
   ): Promise<CapturedVideoFrame | CapturedVideoFrame[]>;
+  requestToolApproval(
+    targetPort: PostMessagePort,
+    request: ToolApprovalRequest
+  ): Promise<ToolApprovalDecision>;
   finish(): void;
 }
 
@@ -360,6 +401,7 @@ class TurnSession {
   private activeController: AbortController | null = null;
   private pendingCostGuard: PendingCostGuard | null = null;
   private pendingVideoFrame: PendingVideoFrame | null = null;
+  private pendingToolApproval: PendingToolApproval | null = null;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
 
@@ -381,6 +423,7 @@ class TurnSession {
       pauseIdleTimeout: () => this.pauseIdleTimeout(generation),
       askCostGuard: (targetPort, message) => this.askCostGuard(generation, targetPort, message),
       requestVideoFrame: (targetPort, request) => this.requestVideoFrame(generation, targetPort, request),
+      requestToolApproval: (targetPort, request) => this.requestToolApproval(generation, targetPort, request),
       finish: () => this.finish(generation)
     };
   }
@@ -404,6 +447,12 @@ class TurnSession {
       this.pendingVideoFrame = null;
       safePostMessage(pending.port, { type: "video-frame-cancel", requestId: pending.requestId });
       pending.reject(new Error("截图请求已中止"));
+    }
+    if (this.pendingToolApproval) {
+      const pending = this.pendingToolApproval;
+      this.pendingToolApproval = null;
+      safePostMessage(pending.port, { type: "tool-approval-cancel", requestId: pending.requestId });
+      pending.reject(makeAbortedError());
     }
     if (this.activeController && !this.activeController.signal.aborted) {
       this.activeController.abort();
@@ -514,6 +563,50 @@ class TurnSession {
     } else {
       pending.reject(new Error("截图回执缺少图片或播放时间"));
     }
+  }
+
+  requestToolApproval(
+    generation: number,
+    targetPort: PostMessagePort,
+    request: ToolApprovalRequest
+  ): Promise<ToolApprovalDecision> {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent(generation) || this.pendingToolApproval) {
+        reject(new Error("当前无法发起工具审批请求"));
+        return;
+      }
+      this.pauseIdleTimeout(generation);
+      this.pendingToolApproval = {
+        requestId: request.requestId,
+        generation,
+        port: targetPort,
+        resolve,
+        reject
+      };
+      try {
+        targetPort.postMessage({
+          type: "tool-approval-request",
+          ...request
+        });
+      } catch (error) {
+        this.pendingToolApproval = null;
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  resolveToolApproval(msg: OffscreenToolApprovalResultMessage): void {
+    if (this.pendingToolApproval?.requestId !== msg.requestId) {
+      return;
+    }
+    const pending = this.pendingToolApproval;
+    this.pendingToolApproval = null;
+    if (!this.isCurrent(pending.generation)) {
+      pending.reject(makeAbortedError());
+      return;
+    }
+    this.armIdleTimeout(pending.generation, pending.port);
+    pending.resolve(msg.decision);
   }
 
   private finish(generation: number): void {
@@ -630,6 +723,9 @@ export function attachOffscreenChatPort(
       case "video-frame-result":
         session.resolveVideoFrame(msg);
         return;
+      case "tool-approval-result":
+        session.resolveToolApproval(msg);
+        return;
       case "chat":
         break;
       default: {
@@ -726,6 +822,17 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
+      const extraTools = deps.resolveExtraTools
+        ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
+        : undefined;
+      if (!turn.isCurrent()) {
+        return;
+      }
+      const sessionApprovedKeys = new Set<string>(
+        Array.isArray(msg.sessionApprovedTools)
+          ? msg.sessionApprovedTools.map((item) => String(item || "").trim()).filter(Boolean)
+          : []
+      );
 
       await runLadderChat(
         {
@@ -746,7 +853,10 @@ export function attachOffscreenChatPort(
                     status: normalizeHotCommentsStatus(chatContext.hotCommentsStatus, chatContext.hotComments ?? [])
                   })
                 }
-              : {})
+              : {}),
+          ...(extraTools?.length ? { extraTools } : {}),
+          requestApproval: (request) => turn.requestToolApproval(ackedPort, request),
+          sessionApprovedKeys
         },
         {
           askCostGuard: (costPort, message) => turn.askCostGuard(costPort, message),

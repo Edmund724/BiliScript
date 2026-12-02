@@ -61,12 +61,14 @@
   height: 0;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-live-tool-records::-webkit-scrollbar {
+#biliscript-reading-view .biliscript-reading-chat .chat-live-tool-records::-webkit-scrollbar,
+#biliscript-reading-view .biliscript-reading-chat .chat-tool-approval-args::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-#biliscript-reading-view .biliscript-reading-chat .chat-live-tool-records::-webkit-scrollbar-thumb {
+#biliscript-reading-view .biliscript-reading-chat .chat-live-tool-records::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat .chat-tool-approval-args::-webkit-scrollbar-thumb {
   background: var(--biliscript-reader-border);
   border-radius: var(--biliscript-radius-pill);
 }
@@ -1329,6 +1331,7 @@
   }
 
   .chat-thought-step[data-step-kind="read_subtitles"] .chat-thought-step-dot,
+  .chat-thought-step[data-step-kind="read_transcript_range"] .chat-thought-step-dot,
   .chat-thought-step[data-step-kind="capture_video_frame_at_time"] .chat-thought-step-dot {
     background: var(--biliscript-reader-accent);
   }
@@ -3588,8 +3591,173 @@
     word-break: break-word;
   }
 
+  .chat-tool-approval-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.5;
+  }
+
+  .chat-tool-approval-card:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
+  }
+
+  .chat-tool-approval-card[data-approval-state="pending"] {
+    border-color: color-mix(in srgb, var(--biliscript-reader-accent) 45%, var(--biliscript-reader-border));
+  }
+
+  .chat-tool-approval-card[data-risk-level="high"][data-approval-state="pending"] {
+    border-color: color-mix(in srgb, var(--biliscript-reader-danger) 50%, var(--biliscript-reader-border));
+  }
+
+  .chat-tool-approval-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .chat-tool-approval-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-tool-approval-card[data-risk-level="high"] .chat-tool-approval-icon {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-tool-approval-icon svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+
+  .chat-tool-approval-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans-medium);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-tool-approval-badge {
+    flex: none;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-tool-approval-card[data-approval-state="allowed"] .chat-tool-approval-badge,
+  .chat-tool-approval-card[data-approval-state="allowed-session"] .chat-tool-approval-badge {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-tool-approval-card[data-approval-state="denied"] .chat-tool-approval-badge {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-tool-approval-summary,
+  .chat-tool-approval-detail {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    word-break: break-word;
+  }
+
+  .chat-tool-approval-args {
+    margin: 0;
+    padding: 8px;
+    max-height: 120px;
+    overflow: auto;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-sm, 8px);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .chat-tool-approval-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .chat-tool-approval-actions[hidden] {
+    display: none !important;
+  }
+
+  .chat-tool-approval-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-sm, 8px);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-family: var(--biliscript-reader-font-sans-medium);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 500;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+  }
+
+  .chat-tool-approval-btn:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    border-color: var(--biliscript-reader-accent);
+  }
+
+  .chat-tool-approval-btn:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
+  }
+
+  .chat-tool-approval-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .chat-tool-approval-btn-primary {
+    border-color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-tool-approval-btn-primary:hover:not(:disabled) {
+    background: var(--biliscript-reader-accent-soft);
+    border-color: var(--biliscript-reader-accent);
+  }
+
+  .chat-tool-approval-btn-deny:hover:not(:disabled) {
+    border-color: var(--biliscript-reader-danger);
+    color: var(--biliscript-reader-danger);
+  }
+
   @supports (-moz-appearance: none) {
-    .chat-live-tool-records {
+    .chat-live-tool-records,
+    .chat-tool-approval-args {
       scrollbar-width: thin;
       scrollbar-color: var(--biliscript-reader-border) transparent;
     }
@@ -3624,7 +3792,8 @@
     .chat-timestamp-link,
     .chat-history-clear-btn,
     .chat-history-remove,
-    .chat-msg-retry-subtitle-btn {
+    .chat-msg-retry-subtitle-btn,
+    .chat-tool-approval-btn {
       transition: none;
     }
 
