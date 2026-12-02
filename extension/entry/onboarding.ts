@@ -246,7 +246,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrApiKeyInput = byId<HTMLInputElement>("asrApiKeyInput");
   const asrApiKeyError = byId<HTMLElement>("asrApiKeyError");
   const asrApiKeyToggle = byId<HTMLButtonElement>("asrApiKeyToggle");
-  const asrWebsiteLink = byId<HTMLAnchorElement>("asrWebsiteLink");
   const asrCredentialLink = byId<HTMLAnchorElement>("asrCredentialLink");
   const asrAutoFallbackToggle = byId<HTMLInputElement>("asrAutoFallbackToggle");
   const asrTestBtn = byId<HTMLButtonElement>("asrTestBtn");
@@ -513,9 +512,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         asrLinkedHint.hidden = true;
         asrLinkedHint.textContent = "";
       }
-    }
-    if (asrWebsiteLink) {
-      asrWebsiteLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;
     }
     if (asrCredentialLink) {
       asrCredentialLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;

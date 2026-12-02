@@ -242,15 +242,12 @@ describe("字段投影：经对外接口观测初始渲染与联动重投影", (
     expect(noteNode.textContent).toContain("按秒计费");
 
     const presetSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
-    const websiteLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-model-website-link")!;
     const keyLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-apikey-link")!;
-    expect(websiteLink.hidden).toBe(true);
+    expect(dialog.querySelector(".provider-editor-model-website-link")).toBeNull();
     expect(keyLink.hidden).toBe(true);
 
     presetSelect.value = "siliconflow-sensevoice";
     presetSelect.dispatchEvent(new Event("change"));
-    expect(websiteLink.hidden).toBe(false);
-    expect(websiteLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/models");
     expect(keyLink.hidden).toBe(false);
     expect(keyLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/me/account/ak");
 

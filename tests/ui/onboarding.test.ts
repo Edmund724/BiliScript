@@ -138,23 +138,18 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
       "https://modelscope.cn/my/settings/token"
     );
-    expect((document.getElementById("asrCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
-      "https://cloud.siliconflow.cn/me/account/ak"
-    );
-    const asrWebsiteLink = document.getElementById("asrWebsiteLink") as HTMLAnchorElement;
-    expect(asrWebsiteLink).not.toBeNull();
-    expect(asrWebsiteLink.hidden).toBe(false);
-    expect(asrWebsiteLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/models");
-    expect(asrWebsiteLink.getAttribute("target")).toBe("_blank");
-    expect(asrWebsiteLink.getAttribute("rel")).toBe("noopener noreferrer");
+    const asrCredentialLink = document.getElementById("asrCredentialLink") as HTMLAnchorElement;
+    expect(asrCredentialLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/me/account/ak");
+    expect(asrCredentialLink.hidden).toBe(false);
+    expect(document.getElementById("asrWebsiteLink")).toBeNull();
 
     const asrPresetSelect = document.getElementById("asrPresetSelect") as HTMLSelectElement;
     asrPresetSelect.value = "local-whisper";
     asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrWebsiteLink.hidden).toBe(true);
+    expect(asrCredentialLink.hidden).toBe(true);
     asrPresetSelect.value = "siliconflow-sensevoice";
     asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrWebsiteLink.hidden).toBe(false);
+    expect(asrCredentialLink.hidden).toBe(false);
 
     const footerLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".onboarding-footer a"));
     expect(footerLinks.map((a) => a.getAttribute("href"))).toEqual([

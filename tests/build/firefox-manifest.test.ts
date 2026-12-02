@@ -48,7 +48,7 @@ function expectedOfficialHttpsOriginsFromPresets(): string[] {
 }
 
 describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
-  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 10 域合并为 24 个常驻域", () => {
+  it("实时同步 core/presets.ts 的官方 HTTPS 预设并与既有 11 域合并为 24 个常驻域", () => {
     const derived = deriveFirefoxManifest(chromiumManifest, {
       presets: PRESETS,
       asrPresets: ASR_PROVIDER_PRESETS,

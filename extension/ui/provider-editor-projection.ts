@@ -6,7 +6,6 @@ import {
   MODELSCOPE_API_KEY_URL,
   SILICONFLOW_API_KEY_URL,
   SILICONFLOW_ASR_PRESET_ID,
-  SILICONFLOW_WEBSITE_URL,
   presetBaseUrlForProtocol
 } from "../core/presets.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
@@ -290,16 +289,13 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     project: (scope, draft) => {
       if (scope.family.modelSource !== "input") return {};
       if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
-        return { value: "", hidden: true, required: false, linkHidden: true };
+        return { value: "", hidden: true, required: false };
       }
-      return { value: draft.model, hidden: false, required: true, linkHidden: !isSiliconFlowAsrScope(scope) };
+      return { value: draft.model, hidden: false, required: true };
     },
     html: (projection) =>
       `<div class="provider-editor-field"${projection.hidden ? " hidden" : ""}>
-          <div class="provider-editor-label-row">
-            <label class="provider-editor-label" for="provider-editor-model">模型</label>
-            <a class="provider-editor-shortcut-link provider-editor-model-website-link" href="${SILICONFLOW_WEBSITE_URL}" target="_blank" rel="noopener noreferrer"${projection.linkHidden !== false ? " hidden" : ""}>硅基流动官网 ↗</a>
-          </div>
+          <label class="provider-editor-label" for="provider-editor-model">模型</label>
           ${buildModelPickerField({
             inputClass: "provider-editor-model",
             inputId: "provider-editor-model",
@@ -313,8 +309,6 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (!input) return;
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
-      const link = dialog.querySelector<HTMLAnchorElement>(".provider-editor-model-website-link");
-      if (link) link.hidden = projection.linkHidden !== false;
       input.value = projection.value ?? "";
       input.required = projection.required === true;
     }

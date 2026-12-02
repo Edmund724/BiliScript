@@ -28,7 +28,8 @@
     "https://*.bilivideo.cn/*",
     "https://*.akamaized.net/*",
     "https://api.tavily.com/*",
-    "https://api.firecrawl.dev/*"
+    "https://api.firecrawl.dev/*",
+    "https://api.deepseek.com/*"
   ],
   "optional_host_permissions": [
     "http://*/*",

@@ -13,7 +13,6 @@ export interface AsrProviderPreset {
 }
 
 export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
-export const SILICONFLOW_WEBSITE_URL = "https://cloud.siliconflow.cn/models" as const;
 export const SILICONFLOW_API_KEY_URL = "https://cloud.siliconflow.cn/me/account/ak" as const;
 export const MODELSCOPE_API_KEY_URL = "https://modelscope.cn/my/settings/token" as const;
 export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as const;

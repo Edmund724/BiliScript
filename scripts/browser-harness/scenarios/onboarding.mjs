@@ -260,12 +260,14 @@ try {
 
   const onboardingChecks = await onboardingCdp.evaluate(`(() => ({
     hasWebSearchToggle: Boolean(document.getElementById("webSearchToggle")),
-    asrWebsiteHref: document.getElementById("asrWebsiteLink")?.getAttribute("href") || ""
+    hasAsrWebsiteLink: Boolean(document.getElementById("asrWebsiteLink")),
+    asrCredentialHref: document.getElementById("asrCredentialLink")?.getAttribute("href") || ""
   }))()`);
   check(
-    "onboarding-search-card-removed-and-asr-website-link",
+    "onboarding-search-card-removed-and-asr-key-link",
     onboardingChecks?.hasWebSearchToggle === false &&
-      onboardingChecks?.asrWebsiteHref === "https://cloud.siliconflow.cn/models",
+      onboardingChecks?.hasAsrWebsiteLink === false &&
+      onboardingChecks?.asrCredentialHref === "https://cloud.siliconflow.cn/me/account/ak",
     onboardingChecks
   );
 

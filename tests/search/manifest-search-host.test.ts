@@ -3,13 +3,14 @@ import { describe, expect, it } from "vitest";
 
 const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
 
-describe("manifest：搜索平台域名权限（免 Key 静态声明，其余按需申请）", () => {
-  it("host_permissions 包含内置免 Key 搜索域名（Tavily / Firecrawl），不包含非免 Key 或已下线域名", () => {
-    const keylessSearchOrigins = [
+describe("manifest：搜索与官方预设常驻域名权限（其余按需申请）", () => {
+  it("host_permissions 包含内置免 Key 搜索域名（Tavily / Firecrawl）与官方 DeepSeek，不包含其余可选或已下线域名", () => {
+    const staticOrigins = [
       "https://api.tavily.com/*",
-      "https://api.firecrawl.dev/*"
+      "https://api.firecrawl.dev/*",
+      "https://api.deepseek.com/*"
     ];
-    for (const origin of keylessSearchOrigins) {
+    for (const origin of staticOrigins) {
       expect(manifest.host_permissions).toContain(origin);
     }
 
@@ -18,7 +19,6 @@ describe("manifest：搜索平台域名权限（免 Key 静态声明，其余按
       "https://open.feedcoopapi.com/*",
       "https://api.anysearch.com/*",
       "https://search.parallel.ai/*",
-      "https://api.deepseek.com/*",
       "https://api.search.brave.com/*"
     ];
     for (const origin of optionalOrRemovedSearchOrigins) {
