@@ -54,7 +54,15 @@ import {
   expandSlashSkillTurn,
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
+import {
+  buildMentionInjectedOutgoingPrompt,
+  collectAtMentionCandidates,
+  formatMentionDisplayText,
+  type BiliVideoPartItem
+} from "../chat/at-mentions.js";
 import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
+import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
+import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
@@ -150,6 +158,8 @@ function collectChatTabElements() {
     noteBar: activeById(ids.readingChatNoteBar),
     slashMenu: activeById(ids.readingChatSlashMenu),
     skillBar: activeById(ids.readingChatSkillBar),
+    mentionMenu: activeById(ids.readingChatMentionMenu),
+    mentionBar: activeById(ids.readingChatMentionBar),
     input: requireChatElement(ids.readingChatInput, "textarea"),
     imageStrip: activeById(ids.readingChatImageStrip),
     sendBtn: requireChatElement(ids.readingChatSendBtn, "button"),
@@ -299,6 +309,66 @@ const slashSkillsUi = createChatSlashSkillsUi({
   onAttachedChange: () => composer.autosizeInput(),
   onInputMutated: () => composer.autosizeInput(),
   onMenuOpen: () => {
+    atMentionsUi.closeMenu();
+    popovers.hideModelPanel({ restoreFocus: false });
+    popovers.hideMoreMenu();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    noteBar.closeMenu();
+  }
+});
+
+let pendingMentionIds: string[] = [];
+
+async function loadCurrentBiliPartsForMentions(): Promise<BiliVideoPartItem[]> {
+  if (state.clip.site !== "bilibili" || !state.clip.bvid || (state.clip.pageCount || 1) <= 1) {
+    return [];
+  }
+  const resp = await sendRuntimeMessage({
+    type: "fetch-json",
+    url: `https://api.bilibili.com/x/player/pagelist?bvid=${encodeURIComponent(state.clip.bvid)}`
+  }).catch(() => null);
+  const rawList =
+    resp?.ok && resp.data && typeof resp.data === "object" && Array.isArray((resp.data as { data?: unknown }).data)
+      ? ((resp.data as { data: unknown[] }).data)
+      : [];
+  return rawList
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      cid: String(item.cid ?? "").trim(),
+      page: Number(item.page ?? 0) || 0,
+      part: String(item.part ?? "").trim(),
+      duration: Number(item.duration ?? 0) || 0
+    }))
+    .filter((item) => item.page > 0);
+}
+
+const atMentionsUi = createChatAtMentionsUi({
+  input: els.input,
+  menu: els.mentionMenu,
+  mentionBar: els.mentionBar,
+  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  loadCandidates: () => {
+    const store = resolveActiveSubtitleStore();
+    return collectAtMentionCandidates({
+      currentSite: state.clip.site,
+      currentBvid: state.clip.bvid,
+      currentCid: state.clip.cid,
+      currentPageIndex: state.clip.pageIndex,
+      currentTitle: state.clip.title,
+      listPageRecords: () => store.listPageRecords(),
+      listConversationMetas: () => store.listConversationMetas(),
+      listNoteHighlights: () => store.listNoteHighlights(),
+      listOpenTabs: async () => {
+        const resp = await sendRuntimeMessage({ type: "cross-video-tab", op: "list" }).catch(() => null);
+        return resp?.ok && Array.isArray(resp.tabs) ? resp.tabs : [];
+      },
+      listCurrentBiliParts: loadCurrentBiliPartsForMentions
+    });
+  },
+  onAttachedChange: () => composer.autosizeInput(),
+  onInputMutated: () => composer.autosizeInput(),
+  onMenuOpen: () => {
+    slashSkillsUi.closeMenu();
     popovers.hideModelPanel({ restoreFocus: false });
     popovers.hideMoreMenu();
     popovers.hideToolsMenu({ restoreFocus: false });
@@ -345,30 +415,59 @@ const composer = createReaderChatComposer({
   onNotice: messagesNotice.show,
   isImageProcessing: () => inputImages.isPending(),
   hasInputImages: () => inputImages.count() > 0,
-  hasAttachedSkill: () => slashSkillsUi.hasAttachedSkill(),
-  onInputKeyDown: (e) => slashSkillsUi.handleInputKeyDown(e),
+  hasAttachedSkill: () => slashSkillsUi.hasAttachedSkill() || atMentionsUi.hasAttachedMentions(),
+  onInputKeyDown: (e) => {
+    if (atMentionsUi.isMenuOpen()) {
+      return atMentionsUi.handleInputKeyDown(e);
+    }
+    if (slashSkillsUi.isMenuOpen()) {
+      return slashSkillsUi.handleInputKeyDown(e);
+    }
+    return atMentionsUi.handleInputKeyDown(e) || slashSkillsUi.handleInputKeyDown(e);
+  },
   prepareManualPrompt: (text) => explainIntentController.buildFollowUpPrompt(text),
   prepareManualSend: (rawText) => {
     const attached = slashSkillsUi.getAttachedSkill();
-    if (!attached) {
+    const attachedMentions = atMentionsUi.getAttachedMentions();
+    pendingMentionIds = attachedMentions.map((item) => item.id);
+    if (!attached && !attachedMentions.length) {
       return null;
     }
     const supplement = rawText.trim() ? explainIntentController.buildFollowUpPrompt(rawText) : "";
-    const expanded = expandSlashSkillForCurrentContext(attached, supplement);
+    if (attached) {
+      const expanded = expandSlashSkillForCurrentContext(attached, supplement);
+      const outgoingPrompt = attachedMentions.length
+        ? buildMentionInjectedOutgoingPrompt(expanded.outgoingPrompt, attachedMentions)
+        : expanded.outgoingPrompt;
+      const displayUserInput = attachedMentions.length
+        ? formatMentionDisplayText(expanded.userInput, attachedMentions)
+        : expanded.userInput;
+      return {
+        text: expanded.historyContent,
+        options: {
+          slashSkill: expanded.skillMeta,
+          userInput: displayUserInput,
+          outgoingPrompt,
+          turnKind: expanded.turnKind,
+          forceWebSearch: expanded.forceWebSearch
+        }
+      };
+    }
     return {
-      text: expanded.historyContent,
+      text: formatMentionDisplayText(supplement || rawText, attachedMentions),
       options: {
-        slashSkill: expanded.skillMeta,
-        userInput: expanded.userInput,
-        outgoingPrompt: expanded.outgoingPrompt,
-        turnKind: expanded.turnKind,
-        forceWebSearch: expanded.forceWebSearch
+        outgoingPrompt: buildMentionInjectedOutgoingPrompt(supplement, attachedMentions)
       }
     };
   },
   getManualPromptAnchor: () => explainIntentController.getPendingFollowUpAnchor(),
   onManualPromptAccepted: () => {
     explainIntentController.completePendingFollowUp();
+    if (pendingMentionIds.length) {
+      const consumedIds = pendingMentionIds;
+      pendingMentionIds = [];
+      atMentionsUi.consumeAttachedMentions(consumedIds);
+    }
   },
   ...(composerLiveProps.onStartLive
     ? {
@@ -470,6 +569,8 @@ const chatDomain = createChatTabDomain({
       noteBar.closeMenu();
       slashSkillsUi.closeMenu();
       slashSkillsUi.clearAttachedSkill();
+      atMentionsUi.closeMenu();
+      atMentionsUi.clearAttachedMentions();
       chatDomain.cancelUserMessageEdit();
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
@@ -700,6 +801,7 @@ function activateSessionTriggers(): void {
     pendingQuickActionRetry = null;
     setupFlow.invalidate();
     deactivateChatTabOverlays();
+    atMentionsUi.invalidateCache();
     dismissConfirmDialog();
     lists.settlePendingDeletion();
     chatDomain.handleHostClipChanged();
@@ -826,6 +928,7 @@ function activateSessionTriggers(): void {
     popovers.handleDocumentClick(event);
     noteBar.handleOutsideClick(event);
     slashSkillsUi.handleOutsideClick(event);
+    atMentionsUi.handleOutsideClick(event);
   });
   scope.track(() => setChatTabOutsideClickHandler(null));
 
@@ -842,6 +945,7 @@ function activateSessionTriggers(): void {
   const stopHostWatch = onActiveHostChange((ctx) => {
     noteBar.closeMenu();
     slashSkillsUi.closeMenu();
+    atMentionsUi.closeMenu();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
     boundWin = ctx.win;
@@ -863,6 +967,9 @@ function deactivateSessionTriggers(): void {
 }
 
 function onWindowEscapeKey(event: KeyboardEvent): void {
+  if (atMentionsUi.handleEscapeKey(event)) {
+    return;
+  }
   if (slashSkillsUi.handleEscapeKey(event)) {
     return;
   }
@@ -965,6 +1072,7 @@ export function stopChatSpeech(): void {
 
 export function deactivateChatTabOverlays(): void {
   slashSkillsUi.closeMenu();
+  atMentionsUi.closeMenu();
   noteBar.closeMenu();
   popovers.hideToolsMenu({ restoreFocus: false });
   popovers.hideMoreMenu();
@@ -982,6 +1090,7 @@ export function closeChatSession(): void {
   pendingQuickActionRetry = null;
   setupFlow.invalidate();
   slashSkillsUi.clearAttachedSkill();
+  atMentionsUi.clearAttachedMentions();
   chatDomain.cancelUserMessageEdit();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
@@ -1076,6 +1185,7 @@ function bindEvents(): void {
   eventsBound = true;
   composer.bind();
   slashSkillsUi.bind();
+  atMentionsUi.bind();
   scrollFollow.bind();
   const chatDisplaySliders = bindChatDisplaySliders({
     chatLineHeight: {

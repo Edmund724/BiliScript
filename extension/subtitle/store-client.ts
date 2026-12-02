@@ -247,7 +247,13 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
         () => fallbackStore.getPageRecord(bvid, cid),
         "读取字幕页缓存失败"
       ),
-    listPageRecords: () => fallbackStore.listPageRecords(),
+    listPageRecords: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "list-pages" },
+        (response) => (Array.isArray(response.pages) ? response.pages : []),
+        () => fallbackStore.listPageRecords(),
+        "读取已缓存视频列表失败"
+      ),
     getRawTrack: (bvid, cid, trackKey) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-raw", bvid, cid, trackKey },

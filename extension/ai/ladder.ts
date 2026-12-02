@@ -48,6 +48,7 @@ import type {
 import {
   createTranscriptRangeReader,
   type FetchHotCommentsFn,
+  type ReadTranscriptRangeFn,
   type RequestToolApprovalFn,
   type ToolDescriptor,
   type ToolStatusPayload
@@ -88,6 +89,7 @@ export interface RunLadderChatArgs {
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   fetchHotComments?: FetchHotCommentsFn;
+  readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
   requestApproval?: RequestToolApprovalFn;
   sessionApprovedKeys?: Set<string>;
@@ -265,6 +267,7 @@ export async function runLadderChat(
     webSearch,
     captureCurrentVideoFrame,
     fetchHotComments,
+    readTranscriptRange: customReadTranscriptRange,
     extraTools,
     requestApproval,
     sessionApprovedKeys,
@@ -352,7 +355,8 @@ export async function runLadderChat(
     }
 
     const rawBody = Array.isArray(msg.context?.subtitleBody) ? msg.context.subtitleBody : [];
-    const readTranscriptRange = rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined;
+    const readTranscriptRange =
+      customReadTranscriptRange ?? (rawBody.length > 0 ? createTranscriptRangeReader(rawBody) : undefined);
     const plan = buildBudgetPlan({
       body: rawBody,
       chapters: Array.isArray(msg.context?.chapters) ? msg.context.chapters : []

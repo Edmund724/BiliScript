@@ -64,7 +64,8 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "content-style-insert": "branch",
   "content-style-remove": "branch",
   "content-style-read": "branch",
-  "content-chunk-load": "branch"
+  "content-chunk-load": "branch",
+  "cross-video-tab": "async"
 };
 
 const SHAPE_REGISTERED_TYPES = [
@@ -82,6 +83,7 @@ const SHAPE_REGISTERED_TYPES = [
   "content-style-insert",
   "content-style-read",
   "content-style-remove",
+  "cross-video-tab",
   "download-note-artifact",
   "fetch-json",
   "get-ai-provider-key",

@@ -182,6 +182,11 @@ const geminiLiveLoader =
         return OffscreenGeminiLiveClient;
       });
 
+const crossVideoLoader = createLazyLoader(async () => {
+  const mod = await import("./offscreen-cross-video.js");
+  return mod.buildOffscreenCrossVideoRuntime;
+});
+
 const ladderLoader = createLazyLoader(async () => {
   const mod = await import("../ai/ladder.js");
   return {
@@ -256,6 +261,10 @@ chrome.runtime.onConnect.addListener((port) => {
         throw new Error("对话摘要压缩模块未加载");
       }
       return fn;
+    },
+    resolveCrossVideoTools: async ({ msg, provider }) => {
+      const build = await crossVideoLoader.load();
+      return build({ msg, provider });
     }
   });
 });

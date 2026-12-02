@@ -29,6 +29,7 @@ import {
   normalizeVideoFrameResolution
 } from "../shared/video-frame-detail.js";
 import type {
+  ReadTranscriptRangeFn,
   ToolApprovalDecision,
   ToolApprovalRequest,
   ToolDescriptor,
@@ -67,6 +68,19 @@ export interface AttachOffscreenChatPortDeps {
     provider: AiProvider;
     signal: AbortSignal;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
+  resolveCrossVideoTools?: (input: {
+    msg: OffscreenChatMessage;
+    provider: AiProvider;
+    signal: AbortSignal;
+  }) =>
+    | Promise<{
+        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
+        readTranscriptRange?: ReadTranscriptRangeFn;
+      }>
+    | {
+        descriptors: readonly ToolDescriptor<ToolStatusPayload>[];
+        readTranscriptRange?: ReadTranscriptRangeFn;
+      };
   streamIdleTimeoutMs?: number;
 }
 
@@ -822,9 +836,14 @@ export function attachOffscreenChatPort(
         return;
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
-      const extraTools = deps.resolveExtraTools
-        ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
-        : undefined;
+      const [extraToolsFromDeps, crossVideoBundle] = await Promise.all([
+        deps.resolveExtraTools ? deps.resolveExtraTools({ msg, provider, signal: turn.signal }) : Promise.resolve(undefined),
+        deps.resolveCrossVideoTools ? deps.resolveCrossVideoTools({ msg, provider, signal: turn.signal }) : Promise.resolve(undefined)
+      ]);
+      const extraTools = [
+        ...(crossVideoBundle?.descriptors ?? []),
+        ...(extraToolsFromDeps ?? [])
+      ];
       if (!turn.isCurrent()) {
         return;
       }
@@ -854,7 +873,8 @@ export function attachOffscreenChatPort(
                   })
                 }
               : {}),
-          ...(extraTools?.length ? { extraTools } : {}),
+          ...(crossVideoBundle?.readTranscriptRange ? { readTranscriptRange: crossVideoBundle.readTranscriptRange } : {}),
+          ...(extraTools.length ? { extraTools } : {}),
           requestApproval: (request) => turn.requestToolApproval(ackedPort, request),
           sessionApprovedKeys
         },

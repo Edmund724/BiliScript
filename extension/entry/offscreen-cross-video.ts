@@ -1,0 +1,74 @@
+import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.js";
+import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/cross-video-tools.js";
+import type { AiProvider } from "../ai/types.js";
+import { bgFetchJson } from "../bilibili/gateway-core.js";
+import { sendRuntimeMessagePromise } from "../shared/messaging.js";
+import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";
+import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";
+import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
+
+let tempTabReqSeq = 0;
+
+export function buildOffscreenCrossVideoRuntime(input: {
+  msg: OffscreenChatMessage;
+  provider: AiProvider;
+}): CrossVideoToolRuntime {
+  const ctx = input.msg.context;
+  const site = normalizeSiteId(ctx?.site ?? (ctx?.url ? detectSiteFromUrl(ctx.url) : undefined));
+  const hostClient = createRuntimeAgentBridgeHostClient((message) =>
+    sendRuntimeMessagePromise(message as Parameters<typeof sendRuntimeMessagePromise>[0])
+  );
+
+  return createCrossVideoToolRuntime({
+    store: defaultSubtitleIdbStore,
+    biliTransport: bgFetchJson,
+    hostClient,
+    provider: input.provider,
+    currentSite: site,
+    ...(ctx?.bvid ? { currentBvid: ctx.bvid } : {}),
+    ...(ctx?.cid ? { currentCid: ctx.cid } : {}),
+    ...(ctx?.url ? { currentUrl: ctx.url } : {}),
+    ...(ctx?.title ? { currentTitle: ctx.title } : {}),
+    ...(Array.isArray(ctx?.subtitleBody) ? { currentSubtitleBody: ctx.subtitleBody } : {}),
+    tabBridge: {
+      async listTabs() {
+        const resp = await sendRuntimeMessagePromise({ type: "cross-video-tab", op: "list" });
+        return resp?.ok && Array.isArray(resp.tabs) ? resp.tabs : [];
+      },
+      async getTabSubtitles(tabId) {
+        const resp = await sendRuntimeMessagePromise({ type: "cross-video-tab", op: "subtitles", tabId });
+        return resp?.ok && resp.subtitles ? resp.subtitles : null;
+      },
+      async collectYoutubeTempTab(url, options) {
+        const signal = options?.signal;
+        if (signal?.aborted) {
+          throw new Error("临时标签页采集已取消");
+        }
+        const requestId = `yt-temp-${Date.now()}-${++tempTabReqSeq}`;
+        const onAbort = () => {
+          void sendRuntimeMessagePromise({
+            type: "cross-video-tab",
+            op: "yt-temp-cancel",
+            requestId
+          }).catch(() => {});
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        try {
+          const resp = await sendRuntimeMessagePromise({
+            type: "cross-video-tab",
+            op: "yt-temp",
+            url,
+            ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+            requestId
+          });
+          if (!resp?.ok) {
+            throw new Error(resp?.error || "临时标签页采集失败");
+          }
+          return resp.contentSubtitles ?? null;
+        } finally {
+          signal?.removeEventListener("abort", onAbort);
+        }
+      }
+    }
+  });
+}
