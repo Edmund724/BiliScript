@@ -29,6 +29,11 @@ import { activateScriptTab } from "./script-tab-activation.js";
 import { requestUiCommand } from "./reader-bus.js";
 import { jumpReadingTarget } from "./sync.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerExit
+} from "../ui/trigger-motion.js";
 import { ensureReaderShell } from "./lazy-shell.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
@@ -448,6 +453,7 @@ interface PaletteRuntime {
   items: CommandPaletteItem[];
   activeIndex: number;
   statusTimer: ReturnType<typeof setTimeout> | null;
+  returnFocusEl: HTMLElement | null;
 }
 
 let runtime: PaletteRuntime | null = null;
@@ -567,7 +573,7 @@ async function executeActiveItem(rt: PaletteRuntime, index: number): Promise<voi
       showPaletteStatus(rt, feedback.trim());
       rt.statusTimer = setTimeout(() => {
         rt.statusTimer = null;
-        closeCommandPalette();
+        closeCommandPalette({ restoreFocus: false });
       }, 650);
       return;
     }
@@ -575,7 +581,7 @@ async function executeActiveItem(rt: PaletteRuntime, index: number): Promise<voi
     showPaletteStatus(rt, "执行失败，请重试");
     return;
   }
-  closeCommandPalette();
+  closeCommandPalette({ restoreFocus: false });
 }
 
 function ensurePaletteDom(): PaletteRuntime {
@@ -641,7 +647,8 @@ function ensurePaletteDom(): PaletteRuntime {
     statusEl,
     items: [],
     activeIndex: 0,
-    statusTimer: null
+    statusTimer: null,
+    returnFocusEl: null
   };
 
   const isOutsideDialog = (event: PointerEvent): boolean => {
@@ -662,6 +669,12 @@ function ensurePaletteDom(): PaletteRuntime {
       closeCommandPalette();
     }
     pressedOutside = false;
+  });
+
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    closeCommandPalette({ restoreFocus: true });
   });
 
   dialog.addEventListener("close", () => {
@@ -814,6 +827,13 @@ export function openCommandPalette(): void {
   rt.activeIndex = rt.items.length > 0 ? 0 : -1;
   renderList(rt);
 
+  const wasOpen = isDialogOpen(rt.dialog) && rt.dialog.getAttribute("data-biliscript-closing") !== "1";
+  cancelTriggerExit(rt.dialog);
+  if (!wasOpen) {
+    const active = resolveNodeDocument(rt.dialog).activeElement;
+    rt.returnFocusEl =
+      isElementNode(active) && !rt.dialog.contains(active) ? (active as HTMLElement) : null;
+  }
   if (!isDialogOpen(rt.dialog)) {
     if (isNativeModalDialog(rt.dialog)) {
       rt.dialog.showModal();
@@ -826,44 +846,79 @@ export function openCommandPalette(): void {
       }
     }
   }
+  if (!wasOpen) {
+    animateTriggerEnter({
+      target: rt.dialog,
+      trigger: null,
+      fallbackOrigin: "top center",
+      fromScale: 0.97,
+      durationMs: 160
+    });
+  }
   rt.input.focus({ preventScroll: true });
 }
 
-export function closeCommandPalette(): void {
+export function closeCommandPalette(options: { restoreFocus?: boolean; immediate?: boolean } = {}): void {
   if (!runtime) {
     return;
   }
-  if (runtime.statusTimer !== null) {
-    clearTimeout(runtime.statusTimer);
-    runtime.statusTimer = null;
+  const rt = runtime;
+  const { restoreFocus = true, immediate = false } = options;
+  if (rt.statusTimer !== null) {
+    clearTimeout(rt.statusTimer);
+    rt.statusTimer = null;
   }
   unbindFallbackEsc();
-  try {
-    if (isDialogOpen(runtime.dialog)) {
-      if (typeof runtime.dialog.close === "function") {
-        runtime.dialog.close();
-      } else {
-        runtime.dialog.removeAttribute("open");
+  const targetFocus = rt.returnFocusEl;
+  rt.returnFocusEl = null;
+  const finish = () => {
+    try {
+      if (isDialogOpen(rt.dialog)) {
+        if (typeof rt.dialog.close === "function") {
+          rt.dialog.close();
+        } else {
+          rt.dialog.removeAttribute("open");
+        }
+      }
+    } catch {
+      try {
+        rt.dialog.removeAttribute("open");
+      } catch {
       }
     }
-  } catch {
     try {
-      runtime.dialog.removeAttribute("open");
+      if (restoreFocus && !isDialogOpen(rt.dialog) && targetFocus?.isConnected) {
+        targetFocus.focus({ preventScroll: true });
+      }
     } catch {
     }
+  };
+  if (immediate || !isDialogOpen(rt.dialog)) {
+    cancelTriggerExit(rt.dialog);
+    finish();
+    return;
   }
+  animateTriggerExit({
+    target: rt.dialog,
+    host: rt.dialog,
+    trigger: null,
+    fallbackOrigin: "top center",
+    toScale: 0.97,
+    durationMs: 110,
+    onFinish: finish
+  });
 }
 
 export function toggleCommandPalette(): void {
   if (isCommandPaletteOpen()) {
-    closeCommandPalette();
+    closeCommandPalette({ restoreFocus: true });
   } else {
     openCommandPalette();
   }
 }
 
 export function disposeCommandPalette(): void {
-  closeCommandPalette();
+  closeCommandPalette({ restoreFocus: false, immediate: true });
   stopPaletteHostWatch?.();
   stopPaletteHostWatch = null;
   if (runtime) {

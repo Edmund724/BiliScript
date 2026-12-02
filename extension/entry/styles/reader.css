@@ -309,7 +309,7 @@
     pointer-events: none;
     z-index: 0;
     transform: translateX(0);
-    transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
+    transition: transform 240ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .biliscript-reading-tabs[data-active-tab="subtitle"]::before,
@@ -382,6 +382,14 @@
 
   .biliscript-reading-tab-body.is-active {
     animation: biliscript-tab-body-in var(--biliscript-reader-duration-base, 250ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .biliscript-reading-tab-body.is-active[data-tab-dir="forward"] {
+    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .biliscript-reading-tab-body.is-active[data-tab-dir="backward"] {
+    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .biliscript-reading-subtitle.is-track-switching {
@@ -811,7 +819,8 @@
     position: absolute;
     left: 50%;
     bottom: 14px;
-    transform: translateX(-50%);
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px);
     z-index: 6;
     border: 1px solid var(--biliscript-reader-border);
     padding: 8px 16px;
@@ -826,7 +835,8 @@
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     box-shadow: 0 6px 22px rgba(var(--biliscript-primitive-color-black-rgb), 0.14);
-    transition: transform 100ms ease-out, background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+    transition: opacity 120ms ease-out, transform 150ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 120ms ease-out, background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+    transition-behavior: allow-discrete;
   }
 
   .biliscript-reading-follow-sep {
@@ -851,7 +861,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    animation: biliscript-follow-pill-in var(--biliscript-reader-duration-fast, 160ms) var(--biliscript-reader-ease-out, cubic-bezier(0, 0, 0.2, 1));
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  @starting-style {
+    :scope[data-biliscript-reader-follow="manual"] .biliscript-reading-follow-btn {
+      opacity: 0;
+      transform: translateX(-50%) translateY(6px);
+    }
   }
 
   .biliscript-reading-tab-body.is-transcribing .biliscript-reading-follow-btn {
@@ -2770,7 +2788,8 @@
       transform: none;
     }
 
-    .biliscript-reading-tabs::before {
+    .biliscript-reading-tabs::before,
+    .biliscript-reading-follow-btn {
       transition: none;
     }
 
@@ -2781,12 +2800,19 @@
     }
 
     .biliscript-reading-tab-body.is-active,
+    .biliscript-reading-tab-body.is-active[data-tab-dir],
     .biliscript-reading-subtitle.is-track-switching,
     .biliscript-reading-explain-card-skeleton-line,
     .biliscript-reading-asr-fill,
     :scope[data-biliscript-reader-follow="manual"] .biliscript-reading-follow-btn,
-    .biliscript-reading-ov-fill {
+    .biliscript-reading-ov-fill,
+    .biliscript-reading-icon-btn.is-copied svg,
+    .biliscript-reading-ov-quote-copy.is-copied svg {
       animation: none;
+    }
+
+    .biliscript-reading-explain-card-dot {
+      animation-duration: 6s;
     }
   }
 }
@@ -2848,6 +2874,25 @@ dialog.biliscript-cmd-palette::backdrop {
   -webkit-backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+}
+
+dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
+  opacity: 0;
+  transition: opacity 110ms ease-out;
+}
+
+@starting-style {
+  dialog.biliscript-cmd-palette[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.biliscript-cmd-palette::backdrop {
+    transition: none;
+  }
 }
 
 @scope (.biliscript-cmd-palette) {
@@ -3713,6 +3758,28 @@ dialog.biliscript-cmd-palette::backdrop {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes biliscript-tab-body-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes biliscript-tab-body-in-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
   }
 }
 

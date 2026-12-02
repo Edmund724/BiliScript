@@ -3,6 +3,11 @@ import { onActiveHostChange } from "../shared/active-host.js";
 import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener, writeActiveClipboardText } from "../shared/cross-doc.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
+import {
+  animateTriggerEnter,
+  animateTriggerExit,
+  cancelTriggerExit
+} from "../ui/trigger-motion.js";
 
 const CLOSE_ICON = renderUiIcon("close", { size: 16 });
 const COPY_ICON = renderUiIcon("copy", { size: 14 });
@@ -29,12 +34,28 @@ export function createChatTextViewer(): ChatTextViewer {
     stopHostWatch = null;
     safeRemoveListener(boundKeyDownDoc, "keydown", onKeydown, true);
     boundKeyDownDoc = null;
-    try {
-      if (dialog.isConnected && dialog.open && typeof dialog.close === "function") dialog.close();
-      dialog.removeAttribute("open");
-      dialog.remove();
-      if (restoreFocus && !overlay && target?.isConnected) target.focus({ preventScroll: true });
-    } catch {}
+    const card = dialog.querySelector<HTMLElement>(".chat-text-viewer-card");
+    const finish = () => {
+      try {
+        if (dialog.isConnected && dialog.open && typeof dialog.close === "function") dialog.close();
+        dialog.removeAttribute("open");
+        dialog.remove();
+        if (restoreFocus && !overlay && target?.isConnected) target.focus({ preventScroll: true });
+      } catch {}
+    };
+    if (card) {
+      animateTriggerExit({
+        target: card,
+        host: dialog,
+        trigger: target,
+        fallbackOrigin: "bottom right",
+        toScale: 0.9,
+        durationMs: 130,
+        onFinish: finish
+      });
+    } else {
+      finish();
+    }
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -75,10 +96,24 @@ export function createChatTextViewer(): ChatTextViewer {
     dialog.addEventListener("close", () => close(true));
     dialog.addEventListener("click", (e) => { if (e.target === dialog) close(true); });
 
-    (trigger.closest<HTMLElement>("#biliscript-reading-view") || doc.body).appendChild(dialog);
+    const host = trigger.closest<HTMLElement>("#biliscript-reading-view") || doc.body;
+    host.querySelectorAll<HTMLElement>('.chat-text-viewer[data-biliscript-closing="1"]').forEach((el) => {
+      cancelTriggerExit(el);
+    });
+    host.appendChild(dialog);
     overlay = dialog;
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
+    const card = dialog.querySelector<HTMLElement>(".chat-text-viewer-card");
+    if (card) {
+      animateTriggerEnter({
+        target: card,
+        trigger,
+        fallbackOrigin: "bottom right",
+        fromScale: 0.9,
+        durationMs: 190
+      });
+    }
     boundKeyDownDoc = doc;
     doc.addEventListener("keydown", onKeydown, true);
     stopHostWatch = onActiveHostChange(() => close(false));

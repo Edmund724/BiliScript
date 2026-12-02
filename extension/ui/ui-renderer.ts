@@ -209,6 +209,22 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
   if (tab === "chat") {
     ensureReaderChatStyles();
   }
+  let prevTab: ReaderScriptTab | null = null;
+  for (const def of SCRIPT_TAB_DEFS) {
+    const button = activeById(def.buttonId);
+    if (button?.classList.contains("is-active")) {
+      prevTab = def.name;
+      break;
+    }
+  }
+  const prevIndex = prevTab ? SCRIPT_TAB_DEFS.findIndex((def) => def.name === prevTab) : -1;
+  const nextIndex = SCRIPT_TAB_DEFS.findIndex((def) => def.name === tab);
+  const dir =
+    prevIndex >= 0 && nextIndex >= 0 && prevIndex !== nextIndex
+      ? nextIndex > prevIndex
+        ? "forward"
+        : "backward"
+      : null;
   for (const def of SCRIPT_TAB_DEFS) {
     const button = activeById(def.buttonId);
     const body = activeById(def.bodyId);
@@ -224,8 +240,14 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
     button.setAttribute("aria-selected", active ? "true" : "false");
     body.classList.toggle("is-active", active);
     if (active) {
+      if (dir) {
+        body.setAttribute("data-tab-dir", dir);
+      } else {
+        body.removeAttribute("data-tab-dir");
+      }
       body.removeAttribute("hidden");
     } else {
+      body.removeAttribute("data-tab-dir");
       body.setAttribute("hidden", "");
     }
   }

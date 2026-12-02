@@ -178,13 +178,27 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
   pointer-events: none;
+  opacity: 1;
   transform: translateX(-50%);
+  transition: opacity 140ms ease-out, transform 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@starting-style {
+  .biliscript-interpret-notice {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .biliscript-interpret-subtitle-overlay,
-  .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] [data-subtitle-role="secondary"] {
+  .biliscript-interpret-subtitle-overlay[data-blur-secondary="true"] [data-subtitle-role="secondary"],
+  .biliscript-interpret-notice {
     transition: none;
+  }
+
+  .biliscript-interpret-subtitle-overlay[data-fade-transition="true"].is-fading-in {
+    animation: none;
   }
 }
 

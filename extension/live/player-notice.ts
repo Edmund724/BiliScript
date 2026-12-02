@@ -4,6 +4,7 @@ import {
   findVideoPlayerContainer
 } from "../bilibili/host-selectors.js";
 import { state } from "../core/state.js";
+import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
 import { detectActiveSite } from "../shared/site.js";
 import { ensureInterpretSubtitleStyles } from "../shared/style-injector.js";
 import { findYoutubePlayerHost } from "../youtube/host-adapter.js";
@@ -29,6 +30,43 @@ export function createPlayerNoticeHost(
 ): PlayerNoticeHost {
   let noticeEl: HTMLElement | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let exitAnim: Animation | null = null;
+
+  function cancelExit(): void {
+    try {
+      exitAnim?.cancel();
+    } catch {}
+    exitAnim = null;
+  }
+
+  function removeNotice(el: HTMLElement): void {
+    cancelExit();
+    if (!prefersActiveReducedMotion(el) && typeof el.animate === "function") {
+      try {
+        const anim = el.animate(
+          [
+            { opacity: 1, transform: "translate(-50%, 0)" },
+            { opacity: 0, transform: "translate(-50%, 4px)" }
+          ],
+          { duration: 110, easing: "ease-out", fill: "forwards" }
+        );
+        exitAnim = anim;
+        anim.addEventListener(
+          "finish",
+          () => {
+            if (exitAnim !== anim) return;
+            exitAnim = null;
+            el.remove();
+            if (noticeEl === el) noticeEl = null;
+          },
+          { once: true }
+        );
+        return;
+      } catch {}
+    }
+    el.remove();
+    if (noticeEl === el) noticeEl = null;
+  }
 
   function show(message: string, autoHideMs = 6000): void {
     const host = getHost();
@@ -36,6 +74,7 @@ export function createPlayerNoticeHost(
     ensureInterpretSubtitleStyles();
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = null;
+    cancelExit();
     if (!noticeEl) {
       noticeEl = document.createElement("div");
       noticeEl.className = "biliscript-interpret-notice";
@@ -47,8 +86,7 @@ export function createPlayerNoticeHost(
     if (autoHideMs > 0) {
       noticeTimer = setTimeout(() => {
         noticeTimer = null;
-        noticeEl?.remove();
-        noticeEl = null;
+        if (noticeEl) removeNotice(noticeEl);
       }, autoHideMs);
     }
   }
@@ -56,6 +94,7 @@ export function createPlayerNoticeHost(
   function dispose(): void {
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = null;
+    cancelExit();
     noticeEl?.remove();
     noticeEl = null;
   }

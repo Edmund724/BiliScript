@@ -27,10 +27,23 @@ import {
 import { chatSessionState } from "../chat/chat-state.js";
 import type { SaveNoteActionResult } from "../chat/render/message-actions.js";
 import { CHAT_MARKDOWN_OPTIONS } from "../chat/render/token-stream.js";
-import { resolveNodeDocument, resolveNodeWindow, setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
+import {
+  isElementNode,
+  prefersActiveReducedMotion,
+  resolveNodeDocument,
+  resolveNodeWindow,
+  setInnerHtmlPreservingOpenerRealm
+} from "../shared/cross-doc.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { confirmDialog, type ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import { hydrateMarkdownContent, renderMarkdownStripped } from "../ui/markdown.js";
+import {
+  animateNavFadeIn,
+  cancelNavTransition,
+  NAV_ENTER_EASING,
+  runHorizontalLayerTransition,
+  supportsWebAnimations
+} from "../ui/nav-motion.js";
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
@@ -153,8 +166,60 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     linkifyAssistantTimestamps(p, deps.getTimestampNavDeps());
   }
 
+  let activeModeAnim: Animation | null = null;
+
+  function collectVisibleChatSiblings(drawer: HTMLElement): HTMLElement[] {
+    const parent = drawer.parentElement;
+    if (!parent) return [];
+    const result: HTMLElement[] = [];
+    for (const child of Array.from(parent.children)) {
+      if (
+        isElementNode(child) &&
+        child !== drawer &&
+        !(child as HTMLElement).hidden &&
+        !child.classList.contains("chat-history-popover")
+      ) {
+        result.push(child as HTMLElement);
+      }
+    }
+    return result;
+  }
+
+  function clearDrawerClosingState(drawer: HTMLElement): void {
+    drawer.removeAttribute("data-biliscript-closing");
+    drawer.inert = false;
+  }
+
+  function animateModePanel(panel: HTMLElement | null, direction: "forward" | "backward"): void {
+    try {
+      activeModeAnim?.cancel();
+    } catch {}
+    activeModeAnim = null;
+    if (!panel || !supportsWebAnimations(panel)) return;
+    if (prefersActiveReducedMotion(panel)) {
+      activeModeAnim = animateNavFadeIn(panel, 120);
+      return;
+    }
+    const fromX = direction === "forward" ? 8 : -8;
+    try {
+      activeModeAnim = panel.animate(
+        [
+          { opacity: 0, transform: `translateX(${fromX}px)` },
+          { opacity: 1, transform: "translateX(0)" }
+        ],
+        { duration: 150, easing: NAV_ENTER_EASING }
+      );
+    } catch {
+      activeModeAnim = null;
+    }
+  }
+
   function syncMode(): void {
     const ed = mode === "edit";
+    const modeGroup = els.previewModeBtn?.parentElement ?? els.editModeBtn?.parentElement ?? null;
+    if (modeGroup?.classList.contains("chat-note-draft-mode-group")) {
+      modeGroup.setAttribute("data-mode", mode);
+    }
     els.previewModeBtn?.classList.toggle("is-active", !ed);
     els.previewModeBtn?.setAttribute("aria-selected", String(!ed));
     els.editModeBtn?.classList.toggle("is-active", ed);
@@ -201,31 +266,74 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   }
 
   async function open(options?: { mode?: NoteDraftDrawerMode }): Promise<void> {
-    if (!els.drawer) return;
+    const drawer = els.drawer;
+    if (!drawer) return;
+    const wasOpen = !drawer.hidden;
     deps.onOpen?.();
     await refresh();
     mode = options?.mode ?? (md.trim() ? "preview" : "edit");
-    els.drawer.hidden = false;
+    const scope = drawer.parentElement;
+    if (scope) cancelNavTransition(scope);
+    clearDrawerClosingState(drawer);
+    drawer.hidden = false;
     els.triggerBtn?.setAttribute("aria-expanded", "true");
     els.triggerBtn?.classList.add("is-active");
     syncExportTarget(); syncMeta(); syncMode();
+    if (!wasOpen && scope && supportsWebAnimations(drawer)) {
+      runHorizontalLayerTransition({
+        scope,
+        direction: "forward",
+        incoming: [{ el: drawer, distancePx: 20 }],
+        title: drawer.querySelector<HTMLElement>(".chat-note-draft-title"),
+        durationEnterMs: 200,
+        durationExitMs: 110,
+        enterDelayMs: 0
+      });
+    }
     (mode === "edit" ? els.editorEl : els.backBtn)?.focus({ preventScroll: true });
   }
 
   async function close({ restoreFocus = true }: { restoreFocus?: boolean } = {}): Promise<void> {
-    if (!els.drawer) return;
-    const was = !els.drawer.hidden;
-    await flushPendingSave();
-    els.drawer.hidden = true;
+    const drawer = els.drawer;
+    if (!drawer) return;
+    const was = !drawer.hidden;
+    const savePromise = flushPendingSave();
+    const scope = drawer.parentElement;
+    if (scope) cancelNavTransition(scope);
+    clearDrawerClosingState(drawer);
+    drawer.hidden = true;
     els.triggerBtn?.setAttribute("aria-expanded", "false");
     els.triggerBtn?.classList.remove("is-active");
+    if (was && scope && supportsWebAnimations(drawer)) {
+      drawer.setAttribute("data-biliscript-closing", "1");
+      drawer.inert = true;
+      const incomingSiblings = collectVisibleChatSiblings(drawer);
+      runHorizontalLayerTransition({
+        scope,
+        direction: "backward",
+        outgoing: [{ el: drawer, distancePx: 20 }],
+        incoming: incomingSiblings.map((el) => ({ el, distancePx: 14 })),
+        durationEnterMs: 190,
+        durationExitMs: 110,
+        enterDelayMs: 20,
+        onExitDone: () => clearDrawerClosingState(drawer)
+      });
+    }
     if (was && restoreFocus) els.triggerBtn?.focus({ preventScroll: true });
+    await savePromise;
   }
 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {
+    const prev = mode;
     if (mode === "edit" && next === "preview") await flushPendingSave();
     mode = next;
     syncMode();
+    if (prev !== next) {
+      animateModePanel(
+        next === "edit" ? els.editorEl : els.previewEl,
+        next === "edit" ? "forward" : "backward"
+      );
+    }
     if (focus) (next === "edit" ? els.editorEl : els.previewModeBtn)?.focus({ preventScroll: true });
   }
 

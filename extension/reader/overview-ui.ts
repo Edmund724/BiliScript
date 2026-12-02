@@ -3,6 +3,7 @@ import { activeById, getActiveReaderWindow } from "../shared/active-host.js";
 import {
   isElementNode,
   isHtmlButton,
+  prefersActiveReducedMotion,
   requireActiveById,
   resolveNodeWindow,
   writeActiveClipboardText,
@@ -185,13 +186,36 @@ export function updateGeneratingStripText(text: string): boolean {
   return false;
 }
 
+const lastOverviewPhaseByBody = new WeakMap<HTMLElement, string>();
+
 export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   syncOverviewNativeVideoBar(snapshot.nativeVideo);
   const body = activeById(ids.readingOverviewBody);
   if (!body) {
     return;
   }
+  const prevPhase = lastOverviewPhaseByBody.get(body);
+  lastOverviewPhaseByBody.set(body, snapshot.phase);
   body.innerHTML = buildOverviewBodyHtml(snapshot);
+  if (
+    prevPhase &&
+    prevPhase !== snapshot.phase &&
+    (snapshot.phase === "ready" || snapshot.phase === "partial") &&
+    !prefersActiveReducedMotion(body)
+  ) {
+    const target = body.querySelector<HTMLElement>(".biliscript-reading-ov-sections") ?? body;
+    if (typeof target.animate === "function") {
+      try {
+        target.animate(
+          [
+            { opacity: 0, transform: "translateY(6px)" },
+            { opacity: 1, transform: "translateY(0)" }
+          ],
+          { duration: 160, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
+        );
+      } catch {}
+    }
+  }
   syncOverviewExportButton({
     visible: snapshot.phase === "ready" || snapshot.phase === "partial"
   });

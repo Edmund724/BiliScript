@@ -1579,6 +1579,23 @@
     transform: rotate(180deg);
   }
 
+  .biliscript-agent-mcp-tools-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 140ms ease-out;
+  }
+
+  .biliscript-agent-mcp-tools-collapse.is-expanded {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .biliscript-agent-mcp-tools-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
   .biliscript-agent-mcp-tools {
     display: flex;
     flex-direction: column;
@@ -1640,6 +1657,16 @@
 
   .biliscript-agent-mcp-editor-host {
     border-top: 1px solid var(--biliscript-reader-border);
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 150ms ease-out, transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  @starting-style {
+    .biliscript-agent-mcp-editor-host {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
   }
 
   .biliscript-agent-mcp-mono-input {
@@ -1675,6 +1702,9 @@
     .biliscript-shortcut-key-btn,
     .biliscript-shortcut-clear-btn,
     .biliscript-shortcut-reset-btn,
+    .biliscript-agent-mcp-expand svg,
+    .biliscript-agent-mcp-tools-collapse,
+    .biliscript-agent-mcp-editor-host,
     .biliscript-range-input::-webkit-slider-thumb {
       transition: none;
     }

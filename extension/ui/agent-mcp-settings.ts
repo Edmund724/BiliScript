@@ -223,10 +223,25 @@ export function bindAgentMcpSettings(
     const servers = snapshot?.servers ?? [];
     const statusMap = buildStatusLookup(snapshot?.statuses ?? [], healthByServer);
     elements.agentMcpEmpty.hidden = servers.length > 0 || editor !== null;
-    elements.agentMcpList.innerHTML = "";
 
-    for (const server of servers) {
-      elements.agentMcpList.appendChild(buildServerRow(doc, server, statusMap.get(server.name)));
+    const existingRows = Array.from(
+      elements.agentMcpList.children
+    ).filter((node): node is HTMLElement =>
+      node instanceof HTMLElement || (node.nodeType === 1 && (node as HTMLElement).classList?.contains("biliscript-agent-mcp-item"))
+    );
+    const canReuseRows =
+      existingRows.length === servers.length &&
+      servers.every((server, index) => existingRows[index]?.dataset.mcpServerName === server.name);
+
+    if (canReuseRows) {
+      servers.forEach((server, index) => {
+        updateServerRow(doc, existingRows[index]!, server, statusMap.get(server.name));
+      });
+    } else {
+      elements.agentMcpList.innerHTML = "";
+      for (const server of servers) {
+        elements.agentMcpList.appendChild(buildServerRow(doc, server, statusMap.get(server.name)));
+      }
     }
 
     elements.agentMcpEditorHost.innerHTML = "";
@@ -240,6 +255,110 @@ export function bindAgentMcpSettings(
     }
   }
 
+  const rowServerMap = new WeakMap<HTMLElement, RedactedMcpServerConfig>();
+
+  function fillToolsContainer(
+    doc: Document,
+    toolsWrap: HTMLElement,
+    server: RedactedMcpServerConfig,
+    isExpanded: boolean
+  ): void {
+    toolsWrap.innerHTML = "";
+    if (!isExpanded) {
+      return;
+    }
+    const discovered = toolsByServer.get(server.name);
+    if (!discovered || discovered.length === 0) {
+      const empty = doc.createElement("div");
+      empty.className = "biliscript-agent-mcp-tools-empty";
+      empty.textContent = server.enabled ? "尚未发现工具" : "服务已停用";
+      toolsWrap.appendChild(empty);
+      return;
+    }
+    for (const tool of discovered) {
+      const toolRow = doc.createElement("div");
+      toolRow.className = "biliscript-agent-mcp-tool-row";
+
+      const toolHead = doc.createElement("div");
+      toolHead.className = "biliscript-agent-mcp-tool-head";
+
+      const toolName = doc.createElement("span");
+      toolName.className = "biliscript-agent-mcp-tool-name";
+      toolName.textContent = tool.toolName;
+
+      const badge = doc.createElement("span");
+      badge.className = "biliscript-agent-mcp-tool-badge";
+      const isReadOnly = tool.annotations?.readOnlyHint === true;
+      badge.dataset.readonly = isReadOnly ? "true" : "false";
+      badge.textContent = isReadOnly ? "只读" : "需审批";
+
+      toolHead.append(toolName, badge);
+      toolRow.appendChild(toolHead);
+
+      if (tool.description) {
+        const desc = doc.createElement("div");
+        desc.className = "biliscript-agent-mcp-tool-desc";
+        desc.textContent = tool.description;
+        toolRow.appendChild(desc);
+      }
+      toolsWrap.appendChild(toolRow);
+    }
+  }
+
+  function updateServerRow(
+    doc: Document,
+    item: HTMLElement,
+    server: RedactedMcpServerConfig,
+    runtime?: { status: string; toolCount: number; error?: string }
+  ): void {
+    rowServerMap.set(item, server);
+    const statusInfo = formatServerStatusLabel(server, runtime);
+    const dot = item.querySelector<HTMLElement>(".biliscript-agent-mcp-dot");
+    if (dot) dot.dataset.state = statusInfo.dotState;
+    const badge = item.querySelector<HTMLElement>(".provider-row-badge");
+    if (badge) badge.textContent = server.transport;
+    const statusLine = item.querySelector<HTMLElement>(".biliscript-agent-mcp-meta");
+    if (statusLine) {
+      statusLine.textContent = statusInfo.text;
+      statusLine.dataset.state = statusInfo.dotState;
+    }
+    const targetLine = item.querySelector<HTMLElement>(".biliscript-agent-mcp-target");
+    if (targetLine) targetLine.textContent = formatServerTargetSummary(server);
+
+    const toggleInput = item.querySelector<HTMLInputElement>('[data-mcp-action="toggle"]');
+    if (toggleInput) {
+      toggleInput.checked = server.enabled;
+      toggleInput.disabled = busy;
+      syncToggleSwitch(toggleInput);
+    }
+    const inspectBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="inspect"]');
+    if (inspectBtn) inspectBtn.disabled = busy || !server.enabled;
+
+    const isExpanded = expandedServers.has(server.name);
+    const expandBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="expand"]');
+    if (expandBtn) {
+      expandBtn.classList.toggle("is-expanded", isExpanded);
+      expandBtn.disabled = busy || !server.enabled;
+      expandBtn.setAttribute("aria-label", `${isExpanded ? "收起" : "展开"} ${server.name} 工具清单`);
+      expandBtn.setAttribute("aria-expanded", String(isExpanded));
+      expandBtn.setAttribute("title", isExpanded ? "收起工具清单" : "展开工具清单");
+    }
+    const editBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="edit"]');
+    if (editBtn) editBtn.disabled = busy;
+    const deleteBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="delete"]');
+    if (deleteBtn) deleteBtn.disabled = busy;
+
+    const collapse = item.querySelector<HTMLElement>(".biliscript-agent-mcp-tools-collapse");
+    if (collapse) {
+      collapse.classList.toggle("is-expanded", isExpanded);
+      collapse.setAttribute("aria-hidden", String(!isExpanded));
+    }
+    const toolsWrap = item.querySelector<HTMLElement>(".biliscript-agent-mcp-tools");
+    if (toolsWrap) {
+      fillToolsContainer(doc, toolsWrap, server, isExpanded);
+    }
+  }
+
   function buildServerRow(
     doc: Document,
     server: RedactedMcpServerConfig,
@@ -248,6 +367,7 @@ export function bindAgentMcpSettings(
     const item = doc.createElement("div");
     item.className = "biliscript-agent-mcp-item";
     item.dataset.mcpServerName = server.name;
+    rowServerMap.set(item, server);
 
     const top = doc.createElement("div");
     top.className = "biliscript-agent-mcp-top";
@@ -344,7 +464,7 @@ export function bindAgentMcpSettings(
     editBtn.setAttribute("title", "编辑");
     editBtn.innerHTML = renderUiIcon("pencil", { size: 15 });
     editBtn.addEventListener("click", () => {
-      openServerEditor(server);
+      openServerEditor(rowServerMap.get(item) ?? server);
     });
 
     const deleteBtn = doc.createElement("button");
@@ -363,47 +483,17 @@ export function bindAgentMcpSettings(
     top.append(info, controls);
     item.appendChild(top);
 
-    if (isExpanded) {
-      const toolsWrap = doc.createElement("div");
-      toolsWrap.className = "biliscript-agent-mcp-tools";
-      const discovered = toolsByServer.get(server.name);
-      if (!discovered || discovered.length === 0) {
-        const empty = doc.createElement("div");
-        empty.className = "biliscript-agent-mcp-tools-empty";
-        empty.textContent = server.enabled ? "尚未发现工具" : "服务已停用";
-        toolsWrap.appendChild(empty);
-      } else {
-        for (const tool of discovered) {
-          const toolRow = doc.createElement("div");
-          toolRow.className = "biliscript-agent-mcp-tool-row";
-
-          const toolHead = doc.createElement("div");
-          toolHead.className = "biliscript-agent-mcp-tool-head";
-
-          const toolName = doc.createElement("span");
-          toolName.className = "biliscript-agent-mcp-tool-name";
-          toolName.textContent = tool.toolName;
-
-          const badge = doc.createElement("span");
-          badge.className = "biliscript-agent-mcp-tool-badge";
-          const isReadOnly = tool.annotations?.readOnlyHint === true;
-          badge.dataset.readonly = isReadOnly ? "true" : "false";
-          badge.textContent = isReadOnly ? "只读" : "需审批";
-
-          toolHead.append(toolName, badge);
-          toolRow.appendChild(toolHead);
-
-          if (tool.description) {
-            const desc = doc.createElement("div");
-            desc.className = "biliscript-agent-mcp-tool-desc";
-            desc.textContent = tool.description;
-            toolRow.appendChild(desc);
-          }
-          toolsWrap.appendChild(toolRow);
-        }
-      }
-      item.appendChild(toolsWrap);
-    }
+    const collapse = doc.createElement("div");
+    collapse.className = `biliscript-agent-mcp-tools-collapse${isExpanded ? " is-expanded" : ""}`;
+    collapse.setAttribute("aria-hidden", String(!isExpanded));
+    const inner = doc.createElement("div");
+    inner.className = "biliscript-agent-mcp-tools-inner";
+    const toolsWrap = doc.createElement("div");
+    toolsWrap.className = "biliscript-agent-mcp-tools";
+    fillToolsContainer(doc, toolsWrap, server, isExpanded);
+    inner.appendChild(toolsWrap);
+    collapse.appendChild(inner);
+    item.appendChild(collapse);
 
     return item;
   }

@@ -1,6 +1,11 @@
 import { state } from "../core/state.js";
 import { activeById } from "../shared/active-host.js";
-import { isElementNode, isHtmlElement, resolveNodeDocument } from "../shared/cross-doc.js";
+import {
+  isElementNode,
+  isHtmlElement,
+  prefersActiveReducedMotion,
+  resolveNodeDocument
+} from "../shared/cross-doc.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
@@ -174,20 +179,47 @@ function renderCard(): void {
     quoteEl.textContent = card.selection;
   }
   const contentEl = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-content");
+  const prevPhase = contentEl?.dataset.explainPhase;
   if (contentEl) {
+    contentEl.dataset.explainPhase = card.phase;
     contentEl.innerHTML = `${bodyHtml}${noticeHtml}`;
     hydrateMarkdownContent(contentEl);
   }
   const existingFooter = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-foot");
+  let newlyAddedFooter: HTMLElement | null = null;
   if (showAskChat) {
     if (!existingFooter) {
       const footer = resolveNodeDocument(dialog).createElement("footer");
       footer.className = "biliscript-reading-explain-card-foot";
       footer.innerHTML = `<button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="ask-chat">去对话追问</button>`;
       dialog.appendChild(footer);
+      newlyAddedFooter = footer;
     }
   } else {
     existingFooter?.remove();
+  }
+
+  if (
+    !pendingCardEnterAnimation &&
+    contentEl &&
+    prevPhase &&
+    prevPhase !== card.phase &&
+    !prefersActiveReducedMotion(contentEl) &&
+    typeof contentEl.animate === "function"
+  ) {
+    try {
+      contentEl.animate(
+        [
+          { opacity: 0, transform: "translateY(4px)" },
+          { opacity: 1, transform: "translateY(0)" }
+        ],
+        { duration: 150, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
+      );
+      newlyAddedFooter?.animate(
+        [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 150, easing: "ease-out" }
+      );
+    } catch {}
   }
 
   if (pendingCardEnterAnimation) {

@@ -974,6 +974,11 @@
     .provider-editor-host .ai-provider-model-toggle svg {
       transition: none;
     }
+
+    .provider-editor-model-result[data-state="loading"],
+    .provider-editor-fetch-spinner {
+      animation-duration: 6s;
+    }
   }
 }
 

@@ -2140,10 +2140,23 @@
     display: flex;
     align-items: center;
     margin: 0 0 8px;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 130ms ease-out, transform 140ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 130ms ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  @starting-style {
+    .chat-player-loop-bar {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
 
   .chat-player-loop-bar[hidden] {
-    display: none !important;
+    display: none;
+    opacity: 0;
+    transform: translateY(4px);
   }
 
   .chat-player-loop-pill {
@@ -2217,9 +2230,25 @@
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-surface-2);
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 130ms ease-out, transform 140ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 130ms ease-out;
+    transition-behavior: allow-discrete;
   }
 
-  .chat-live-status[hidden],
+  @starting-style {
+    .chat-live-status {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  .chat-live-status[hidden] {
+    display: none;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
   .chat-live-status-actions button[hidden] {
     display: none !important;
   }
@@ -2375,7 +2404,17 @@
     box-shadow: var(--biliscript-reader-shadow);
     color: var(--biliscript-reader-muted);
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 130ms ease-out, transform 150ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 130ms ease-out, background 0.15s, color 0.15s;
+    transition-behavior: allow-discrete;
+  }
+
+  @starting-style {
+    .chat-scroll-bottom {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
 
   .chat-thinking-reset:not([data-writes="false"]):hover,
@@ -2964,6 +3003,17 @@
     color: var(--biliscript-reader-muted);
     font-size: var(--biliscript-font-size-base);
     line-height: 1.35;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 130ms ease-out, transform 140ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 130ms ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  @starting-style {
+    .chat-subtitle-wait {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
 
   .chat-subtitle-wait .chat-notice-spinner {
@@ -3394,6 +3444,7 @@
   }
 
   .chat-note-draft-mode-group {
+    position: relative;
     margin-left: auto;
     display: inline-flex;
     align-items: center;
@@ -3405,7 +3456,31 @@
     border: 1px solid var(--biliscript-reader-border);
   }
 
+  .chat-note-draft-mode-group::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 12px) / 2);
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface);
+    pointer-events: none;
+    z-index: 0;
+    transform: translateX(0);
+    transition: transform 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .chat-note-draft-mode-group[data-mode="edit"]::before,
+  .chat-note-draft-mode-group:has(.chat-note-draft-mode-btn:last-child.is-active)::before {
+    transform: translateX(calc(100% + 4px));
+  }
+
   .chat-note-draft-mode-btn {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 0;
     border: 0;
     min-height: 28px;
     padding: 0 12px;
@@ -3415,12 +3490,13 @@
     color: var(--biliscript-reader-muted);
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
+    white-space: nowrap;
     cursor: pointer;
-    transition: background 150ms ease-out, color 150ms ease-out;
+    transition: color 150ms ease-out;
   }
 
   .chat-note-draft-mode-btn.is-active {
-    background: var(--biliscript-reader-surface);
+    background: transparent;
     color: var(--biliscript-reader-text);
     font-weight: 600;
   }
@@ -3598,13 +3674,23 @@
     border-top: 1px solid var(--biliscript-reader-border);
   }
 
+  .chat-scroll-bottom[hidden] {
+    display: none;
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  .chat-subtitle-wait[hidden] {
+    display: none;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
   .chat-thought-step-detail:empty,
   .chat-thought-step-body:empty,
   .chat-thinking-text:empty,
   .chat-live-tool-record:has(.chat-live-tool-record-details[open]) .chat-live-tool-record-summary,
-  .chat-scroll-bottom[hidden],
   .chat-note-bar[hidden],
-  .chat-subtitle-wait[hidden],
   .chat-image-strip[hidden],
   .chat-file-strip[hidden],
   .chat-send-btn .chat-stop-icon,
@@ -3613,14 +3699,20 @@
   .chat-send-btn.is-stop .chat-send-icon,
   .chat-send-btn.is-live .chat-send-icon,
   .chat-send-btn.is-connecting .chat-send-icon,
-  .chat-history-popover[hidden],
-  .chat-note-draft-drawer[hidden],
+  .chat-history-popover[hidden]:not([data-biliscript-closing="1"]),
+  .chat-note-draft-drawer[hidden]:not([data-biliscript-closing="1"]),
   .chat-note-draft-preview[hidden],
   .chat-note-draft-editor[hidden],
   :scope:has(> .chat-history-popover:not([hidden])) > :not(.chat-history-popover),
   :scope:has(> .chat-note-draft-drawer:not([hidden])) > :not(.chat-note-draft-drawer),
   .chat-model-panel-foot:has(> .chat-thinking-row[hidden]):has(> .chat-thinking-hint[hidden]) {
     display: none;
+  }
+
+  .chat-history-popover[data-biliscript-closing="1"],
+  .chat-note-draft-drawer[data-biliscript-closing="1"] {
+    display: flex;
+    pointer-events: none;
   }
 
   .chat-history-clear-btn {
@@ -4720,7 +4812,15 @@
     .chat-note-preset-menu,
     .chat-note-preset-menu[hidden],
     .chat-slash-menu,
-    .chat-slash-menu[hidden] {
+    .chat-slash-menu[hidden],
+    .chat-player-loop-bar,
+    .chat-player-loop-bar[hidden],
+    .chat-live-status,
+    .chat-live-status[hidden],
+    .chat-scroll-bottom,
+    .chat-scroll-bottom[hidden],
+    .chat-subtitle-wait,
+    .chat-subtitle-wait[hidden] {
       transition: none;
       transform: none;
     }
@@ -4739,6 +4839,7 @@
     .chat-timestamp-link,
     .chat-history-clear-btn,
     .chat-history-remove,
+    .chat-note-draft-mode-group::before,
     .chat-msg-retry-subtitle-btn,
     .chat-tool-approval-btn {
       transition: none;
@@ -4760,9 +4861,16 @@
     .chat-web-search-pill.is-spinning-on .chat-web-search-meridian,
     .chat-web-search-pill.is-spinning-off .chat-web-search-meridian,
     .chat-image-skeleton,
+    .chat-file-chip.is-pending,
     .chat-msg-cursor,
     .chat-msg-cursor i {
       animation: none;
+    }
+
+    .chat-context-notice .chat-notice-spinner,
+    .chat-subtitle-wait .chat-notice-spinner,
+    .chat-send-btn.is-connecting .chat-spinner-icon {
+      animation-duration: 6s;
     }
   }
 }
@@ -4823,13 +4931,15 @@ dialog.chat-text-viewer::backdrop {
   background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.56);
 }
 
-dialog.chat-image-viewer[data-biliscript-closing="1"]::backdrop {
+dialog.chat-image-viewer[data-biliscript-closing="1"]::backdrop,
+dialog.chat-text-viewer[data-biliscript-closing="1"]::backdrop {
   opacity: 0;
   transition: opacity 140ms ease-out;
 }
 
 @starting-style {
-  dialog.chat-image-viewer[open]::backdrop {
+  dialog.chat-image-viewer[open]::backdrop,
+  dialog.chat-text-viewer[open]::backdrop {
     opacity: 0;
   }
 }
@@ -4903,6 +5013,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 @media (prefers-reduced-motion: reduce) {
   dialog.chat-image-viewer::backdrop,
+  dialog.chat-text-viewer::backdrop,
   .chat-image-viewer-close {
     transition: none;
   }

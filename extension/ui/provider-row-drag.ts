@@ -1,6 +1,7 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isElementNode,
+  prefersActiveReducedMotion,
   resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow,
@@ -63,12 +64,53 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     } catch {}
   };
 
+  const activeRowAnims = new WeakMap<HTMLElement, Animation>();
+
+  const captureRowTops = (rows: readonly HTMLElement[]): Map<HTMLElement, number> => {
+    const tops = new Map<HTMLElement, number>();
+    if (prefersActiveReducedMotion(listNode)) return tops;
+    for (const row of rows) {
+      if (typeof row.animate === "function") {
+        tops.set(row, row.getBoundingClientRect().top);
+      }
+    }
+    return tops;
+  };
+
+  const animateRowFlip = (
+    rows: readonly HTMLElement[],
+    beforeTops: Map<HTMLElement, number>,
+    skipRow?: HTMLElement | null
+  ): void => {
+    if (beforeTops.size === 0 || prefersActiveReducedMotion(listNode)) return;
+    for (const row of rows) {
+      if (row === skipRow || typeof row.animate !== "function") continue;
+      const prevTop = beforeTops.get(row);
+      if (prevTop === undefined) continue;
+      const dy = prevTop - row.getBoundingClientRect().top;
+      if (Math.abs(dy) < 1) continue;
+      try {
+        activeRowAnims.get(row)?.cancel();
+      } catch {}
+      try {
+        const anim = row.animate(
+          [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
+          { duration: 160, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
+        );
+        activeRowAnims.set(row, anim);
+      } catch {}
+    }
+  };
+
   const restore = (ids: readonly string[]): void => {
-    const byId = new Map(recordRows().map((row) => [row.dataset.providerId || "", row]));
+    const rows = recordRows();
+    const beforeTops = captureRowTops(rows);
+    const byId = new Map(rows.map((row) => [row.dataset.providerId || "", row]));
     ids.forEach((id) => {
       const row = byId.get(id);
       if (row) listNode.appendChild(row);
     });
+    animateRowFlip(recordRows(), beforeTops);
   };
 
   function detachActiveListeners(): void {
@@ -106,7 +148,8 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
   }
 
   function moveTo(current: DragSession, clientY: number): void {
-    const others = recordRows().filter((row) => row !== current.row);
+    const allRows = recordRows();
+    const others = allRows.filter((row) => row !== current.row);
     let before: HTMLElement | null = null;
     for (const row of others) {
       const rect = row.getBoundingClientRect();
@@ -115,11 +158,17 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
         break;
       }
     }
+    const unchanged = before
+      ? current.row.nextElementSibling === before
+      : listNode.lastElementChild === current.row;
+    if (unchanged) return;
+    const beforeTops = captureRowTops(allRows);
     if (before) {
       listNode.insertBefore(current.row, before);
     } else if (listNode.lastElementChild !== current.row) {
       listNode.appendChild(current.row);
     }
+    animateRowFlip(recordRows(), beforeTops, current.row);
   }
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -197,12 +246,14 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
       return;
     }
     event.preventDefault();
+    const beforeTops = captureRowTops(rows);
     if (delta < 0) {
       listNode.insertBefore(row, targetRow);
     } else {
       const afterTarget = targetRow.nextElementSibling;
       listNode.insertBefore(row, afterTarget);
     }
+    animateRowFlip(recordRows(), beforeTops);
     handle.focus({ preventScroll: true });
     const liveNode = ensureLiveStatusNode(listNode);
     if (liveNode) {

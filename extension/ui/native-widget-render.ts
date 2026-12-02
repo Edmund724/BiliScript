@@ -13,6 +13,7 @@ import {
 } from "../shared/active-host.js";
 import {
   isElementNode,
+  prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
   setInnerHtmlPreservingOpenerRealm
@@ -938,9 +939,36 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
     nextBtn.disabled = currentIndex >= data.cards.length - 1;
   };
 
+  let cardAnim: Animation | null = null;
+
+  const animateCardSurface = (keyframes: Keyframe[], duration: number): void => {
+    try {
+      cardAnim?.cancel();
+    } catch {}
+    cardAnim = null;
+    if (prefersActiveReducedMotion(cardSurface) || typeof cardSurface.animate !== "function") {
+      return;
+    }
+    try {
+      cardAnim = cardSurface.animate(keyframes, {
+        duration,
+        easing: "cubic-bezier(0.32, 0.72, 0, 1)"
+      });
+    } catch {
+      cardAnim = null;
+    }
+  };
+
   const toggleFlip = (): void => {
     flipped = !flipped;
     renderCurrentCard();
+    animateCardSurface(
+      [
+        { opacity: 0.45, transform: "scale(0.985)" },
+        { opacity: 1, transform: "scale(1)" }
+      ],
+      140
+    );
   };
 
   const stepCard = (delta: number): void => {
@@ -951,6 +979,13 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
     currentIndex = next;
     flipped = false;
     renderCurrentCard();
+    animateCardSurface(
+      [
+        { opacity: 0, transform: `translateX(${delta > 0 ? 12 : -12}px)` },
+        { opacity: 1, transform: "translateX(0)" }
+      ],
+      160
+    );
   };
 
   tsBtn.addEventListener("click", async (event) => {

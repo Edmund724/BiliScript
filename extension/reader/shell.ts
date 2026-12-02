@@ -59,6 +59,7 @@ import {
 import { closeScriptHost, openScriptHost } from "./script-host.js";
 import type { PlayerAiActionMode } from "../core/defaults.js";
 import { detectActiveSite } from "../shared/site.js";
+import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
 
 export { isReaderShellIntact };
 
@@ -165,7 +166,7 @@ interface ReaderExitDomain {
 }
 
 function waitForReaderExitTransition(readingView: HTMLElement): Promise<void> {
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+  if (prefersActiveReducedMotion(readingView)) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {

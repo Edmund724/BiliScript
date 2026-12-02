@@ -1,4 +1,5 @@
 import {
+  prefersActiveReducedMotion,
   resolveNodeDocument,
   resolveNodeWindow,
   writeActiveClipboardText
@@ -81,6 +82,21 @@ export function ensureGraphicCardToolbar(
       block.removeAttribute(GRAPHIC_SOURCE_OPEN_ATTR);
     }
     syncToggleButton(toggleBtn, nextOpen, showSourceLabel, showGraphicLabel);
+    if (!prefersActiveReducedMotion(block)) {
+      const target = nextOpen
+        ? block.querySelector<HTMLElement>("pre")
+        : block.querySelector<HTMLElement>(
+            ".biliscript-md-mermaid-svg, .biliscript-md-svg-host, .biliscript-md-widget-host, .biliscript-nw-root"
+          );
+      if (target && typeof target.animate === "function") {
+        try {
+          target.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 140,
+            easing: "ease-out"
+          });
+        } catch {}
+      }
+    }
   });
 
   const copyBtn = doc.createElement("button");

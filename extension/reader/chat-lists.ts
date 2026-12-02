@@ -5,7 +5,8 @@ import {
   buildConversationTitleDisplay
 } from "../ai/conversation.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
-import { isElementNode, isHtmlButton } from "../shared/cross-doc.js";
+import { isElementNode, isHtmlButton, prefersActiveReducedMotion } from "../shared/cross-doc.js";
+import { animateNavFadeIn, NAV_ENTER_EASING, supportsWebAnimations } from "../ui/nav-motion.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { chatSessionState } from "../chat/chat-state.js";
 import { readConversationById } from "../chat/conversation-storage.js";
@@ -122,6 +123,34 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     openLiveHistoryRecords = null;
   }
 
+  let activeListTransition: Animation | null = null;
+
+  function animateHistoryListNavigation(direction: "forward" | "backward"): void {
+    try {
+      activeListTransition?.cancel();
+    } catch {}
+    activeListTransition = null;
+    if (!supportsWebAnimations(historyList)) {
+      return;
+    }
+    if (prefersActiveReducedMotion(historyList)) {
+      activeListTransition = animateNavFadeIn(historyList, 120);
+      return;
+    }
+    const fromX = direction === "forward" ? 14 : -14;
+    try {
+      activeListTransition = historyList.animate(
+        [
+          { opacity: 0, transform: `translateX(${fromX}px)` },
+          { opacity: 1, transform: "translateX(0)" }
+        ],
+        { duration: 180, easing: NAV_ENTER_EASING }
+      );
+    } catch {
+      activeListTransition = null;
+    }
+  }
+
   function exitLiveHistoryDetail(): boolean {
     if (!openLiveHistoryId) {
       return false;
@@ -130,6 +159,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     clearOpenLiveHistoryState();
     renderHistoryList();
     historyList.scrollTop = liveHistoryReturnScrollTop;
+    animateHistoryListNavigation("backward");
     focusHistoryOpen(returnId);
     return true;
   }
@@ -155,6 +185,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       const seq = ++liveDetailSeq;
       renderHistoryList();
       historyList.scrollTop = 0;
+      animateHistoryListNavigation("forward");
       historyList.querySelector<HTMLButtonElement>(".chat-live-history-back")?.focus({ preventScroll: true });
       void Promise.resolve(loadLiveHistoryById(id))
         .then((hydrated) => {

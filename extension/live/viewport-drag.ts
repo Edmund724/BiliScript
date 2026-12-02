@@ -1,3 +1,5 @@
+import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
+
 export const VIEWPORT_DRAG_SAFE_GAP_PX = 16;
 
 export type ViewportDragEdge = "left" | "right";
@@ -175,7 +177,7 @@ export function bindViewportDrag(options: ViewportDragOptions): ViewportDragHand
       }, safeGap);
       currentOffset = snapped;
       const visualDeltaX = previousLeft - snapped.left;
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      const reduceMotion = prefersActiveReducedMotion(targetEl);
       snapAnimation?.cancel();
       snapAnimation = null;
       if (!reduceMotion && visualDeltaX !== 0 && typeof targetEl.animate === "function") {

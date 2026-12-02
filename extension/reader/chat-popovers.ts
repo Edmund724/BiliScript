@@ -1,4 +1,9 @@
 import { isElementNode } from "../shared/cross-doc.js";
+import {
+  cancelNavTransition,
+  runHorizontalLayerTransition,
+  supportsWebAnimations
+} from "../ui/nav-motion.js";
 import { ids } from "./state.js";
 
 export type HistoryExitFocus = "trigger" | "input" | "none";
@@ -44,17 +49,74 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
     element?.focus({ preventScroll: true });
   }
 
+  function collectVisibleChatSiblings(): HTMLElement[] {
+    const parent = historyPopover.parentElement;
+    if (!parent) return [];
+    const result: HTMLElement[] = [];
+    for (const child of Array.from(parent.children)) {
+      if (
+        isElementNode(child) &&
+        child !== historyPopover &&
+        !(child as HTMLElement).hidden &&
+        !child.classList.contains("chat-note-draft-drawer")
+      ) {
+        result.push(child as HTMLElement);
+      }
+    }
+    return result;
+  }
+
+  function clearHistoryClosingState(): void {
+    historyPopover.removeAttribute("data-biliscript-closing");
+    historyPopover.inert = false;
+  }
+
   function setHistoryHidden(hidden: boolean, focus: HistoryExitFocus = "none"): void {
     const wasOpen = !historyPopover.hidden;
+    const scope = historyPopover.parentElement;
+    if (scope) {
+      cancelNavTransition(scope);
+    }
+    clearHistoryClosingState();
     historyPopover.hidden = hidden;
     deps.historyBtn.setAttribute("aria-expanded", String(!hidden));
     if (!hidden) {
+      if (!wasOpen && scope && supportsWebAnimations(historyPopover)) {
+        runHorizontalLayerTransition({
+          scope,
+          direction: "forward",
+          incoming: [{ el: historyPopover, distancePx: 20 }],
+          title: historyPopover.querySelector<HTMLElement>(".chat-history-popover-title"),
+          durationEnterMs: 200,
+          durationExitMs: 110,
+          enterDelayMs: 0
+        });
+      }
       focusWithoutScroll(deps.historyBackBtn);
     } else {
       if (wasOpen) {
         deps.cancelPendingSwitch?.();
-        deps.resetLiveHistoryDetail?.();
         deps.settlePendingDeletion();
+        if (scope && supportsWebAnimations(historyPopover)) {
+          historyPopover.setAttribute("data-biliscript-closing", "1");
+          historyPopover.inert = true;
+          const incomingSiblings = collectVisibleChatSiblings();
+          runHorizontalLayerTransition({
+            scope,
+            direction: "backward",
+            outgoing: [{ el: historyPopover, distancePx: 20 }],
+            incoming: incomingSiblings.map((el) => ({ el, distancePx: 14 })),
+            durationEnterMs: 190,
+            durationExitMs: 110,
+            enterDelayMs: 20,
+            onExitDone: () => {
+              clearHistoryClosingState();
+              deps.resetLiveHistoryDetail?.();
+            }
+          });
+        } else {
+          deps.resetLiveHistoryDetail?.();
+        }
       }
       if (wasOpen && focus === "trigger") {
         focusWithoutScroll(deps.historyExitFocusEl ?? deps.historyBtn);
