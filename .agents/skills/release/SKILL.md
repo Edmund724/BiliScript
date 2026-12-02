@@ -64,7 +64,10 @@ Draft the Chinese release notes matching the structure of `gh release view $last
 
 - **Tag**: `v<version>`
 - **Title**: `v<version> — <一句话核心变更摘要>`
-- **Body**: Opening summary paragraph, thematic bullet sections (`## ...`) covering user-facing features and fixes grounded in `$lastTag..HEAD` commits, and `## 升级方式` referencing `BiliScript-v<version>-Chromium.zip`, `BiliScript-v<version>-Firefox.zip`, `BiliScript-v<version>-Source.zip`, Edge Add-ons store, and Firefox Add-ons (AMO).
+- **Body**: Opening summary paragraph, thematic bullet sections (`## ...`) covering user-facing features and fixes grounded in `$lastTag..HEAD` commits, and `## 升级方式` with three clean bullets:
+  - **Edge 应用商店**: store auto-update / install only.
+  - **Firefox Add-ons（AMO）**: AMO store link (`https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/`) and auto-update only (no ZIP/manual instructions here).
+  - **手动安装**: unified bullet covering `BiliScript-v<version>-Chromium.zip` (Chromium / Edge unpacked overwrite), `BiliScript-v<version>-Firefox.zip` (Firefox temporary add-on), and `BiliScript-v<version>-Source.zip` (reproducible source archive).
 - **Audience & Style (User-Facing, Plain Chinese)**:
   - Write for everyday extension users, not developers. Never copy commit messages or expose internal engineering jargon (e.g., IndexedDB schema/tables, RPC, O(1), WeakRef, offscreen DOM, BM25/RRF, Base64, Prompt Caching breakpoints, `storage.sync` 8KB, internal template/variable names).
   - Translate every technical improvement into tangible user outcomes: what is new, where to find it, and how it feels better (e.g., cleaner single-file notes with embedded video screenshots, more accurate long-video answers, lower memory usage, smoother multi-tab sync, longer conversations without losing context).
