@@ -341,7 +341,7 @@
                 </div>
                 <span id="asrReadyBadge" class="status-pill" data-ready="false">可选</span>
               </div>
-              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认复用左侧 DeepSeek Key，也可改选硅基流动免费模型。</p>
+              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认复用左侧 DeepSeek Key，也可改选硅基流动部分免费 ASR 模型。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -393,17 +393,40 @@
                 <div class="advanced-body">
                   <div class="field-group">
                     <label for="asrModelInput">转写模型 <span aria-hidden="true">*</span></label>
-                    <input
-                      id="asrModelInput"
-                      name="asrModel"
-                      type="text"
-                      autocomplete="off"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      data-error="asrModelError"
-                      required
-                    />
+                    <div class="model-input-row">
+                      <div class="model-picker-wrapper">
+                        <input
+                          id="asrModelInput"
+                          name="asrModel"
+                          type="text"
+                          autocomplete="off"
+                          autocorrect="off"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          data-error="asrModelError"
+                          required
+                        />
+                        <button
+                          id="asrModelDropdownToggle"
+                          type="button"
+                          class="model-picker-toggle"
+                          title="展开并拉取可用转写模型"
+                          aria-label="展开并拉取可用转写模型"
+                          aria-haspopup="listbox"
+                          aria-expanded="false"
+                          aria-controls="asrModelDropdown"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                        </button>
+                        <ul
+                          id="asrModelDropdown"
+                          class="model-picker-dropdown"
+                          role="listbox"
+                          aria-label="可用转写模型列表"
+                          hidden
+                        ></ul>
+                      </div>
+                    </div>
                     <span id="asrModelError" class="field-error" hidden></span>
                   </div>
 

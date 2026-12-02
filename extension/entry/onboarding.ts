@@ -30,6 +30,7 @@ import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protoco
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
+import { listAsrModels } from "../asr/provider-models.js";
 import { testAsrConnection } from "../asr/provider-test.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
@@ -88,6 +89,16 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   sensenova: ["deepseek-v4.1-flash"],
   ollama: ["qwen3:8b"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro"]
+};
+
+const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
+  [SILICONFLOW_ASR_PRESET_ID]: [
+    "XingChenAGI/XingChenASR-V3.2",
+    "XingChenAGI/XingChenASR-Diarize-V3.0",
+    "XingChenAGI/XingChenASR-V3.2-Ultra",
+    "FunAudioLLM/SenseVoiceSmall"
+  ],
+  "local-whisper": ["whisper-large-v3"]
 };
 
 const AI_ENDPOINT_SUFFIX_RE = /(\/(?:chat\/completions|completions|messages|responses|models))+\/?$/i;
@@ -320,7 +331,7 @@ function formatAiPresetOptionLabel(preset: AiProviderPreset): string {
 
 function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
   if (preset.id === DEEPSEEK_ASR_PRESET_ID) return `${preset.name}（默认，复用左侧 Key）`;
-  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（多数模型免费，需填 Key）`;
+  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（部分 ASR 模型免费，需填 Key）`;
   return preset.name;
 }
 
@@ -400,6 +411,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrAdvancedSummaryMeta = byId("asrAdvancedSummaryMeta");
   const asrModelInput = byId("asrModelInput", "input");
   const asrModelError = byId("asrModelError");
+  const asrModelDropdownToggle = byId("asrModelDropdownToggle", "button");
+  const asrModelDropdown = byId("asrModelDropdown");
   const asrBaseUrlInput = byId("asrBaseUrlInput", "input");
   const asrBaseUrlHint = byId("asrBaseUrlHint");
   const asrBaseUrlError = byId("asrBaseUrlError");
@@ -468,6 +481,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let aiModelEdited = false;
   let liveModelFetchSeq = 0;
   let fetchedAiModelsKey = "";
+  let liveAsrModelFetchSeq = 0;
+  let fetchedAsrModelsKey = "";
   let aiPermissionHintSeq = 0;
   let asrPermissionHintSeq = 0;
   let retryAiAction: (() => void) | null = null;
@@ -500,6 +515,35 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         })
       : null;
 
+  const asrModelCombobox =
+    asrModelInput && asrModelDropdownToggle && asrModelDropdown
+      ? createModelCombobox({
+          input: asrModelInput,
+          toggle: asrModelDropdownToggle,
+          dropdown: asrModelDropdown,
+          classes: ONBOARDING_MODEL_COMBOBOX_CLASSES,
+          searchPlaceholder: "搜索转写模型...",
+          searchAriaLabel: "搜索转写模型",
+          emptyMessage: "暂无推荐模型，填写 API Key 后展开下拉自动拉取",
+          bindToggleClick: false,
+          focusInputOnSelect: true,
+          onArrowDownOpen: () => {
+            openAsrModelDropdown();
+          },
+          onSelect: () => {
+            clearAsrRecoveryUi();
+            setFieldIssue(asrModelInput, asrModelError, null);
+            syncAsrAdvancedSummary();
+          },
+          onInput: () => {
+            clearAsrRecoveryUi();
+            setFieldIssue(asrModelInput, asrModelError, null);
+            syncAsrAdvancedSummary();
+          },
+          signal
+        })
+      : null;
+
   const providerTransactions = createProviderTransactions({
     families: {
       ai: {
@@ -523,6 +567,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     disposed = true;
     mountAbort.abort();
     aiModelCombobox?.dispose();
+    asrModelCombobox?.dispose();
     closeAllCustomSelects();
     unwatch?.();
     if (onColorSchemeChange) {
@@ -862,6 +907,100 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
   }, { signal });
 
+  function buildAsrFetchFingerprint(presetId: string, baseUrl: string, apiKey: string): string {
+    return `${presetId}|${baseUrl}|${apiKey ? `k:${apiKey.length}:${apiKey.slice(0, 6)}` : editingAsrId}`;
+  }
+
+  function populateAsrModelSuggestions(presetId: string, extraModels: readonly string[] = []): void {
+    const models = [...new Set([...extraModels, ...(SUGGESTED_ASR_MODELS[presetId] ?? [])].filter(Boolean))];
+    asrModelCombobox?.setOptions(models);
+  }
+
+  function canReuseSavedAsrKey(): boolean {
+    const savedBaseUrl = normalizeBaseUrl(asrProviders.find((p) => p.id === editingAsrId)?.baseUrl);
+    return Boolean(editingAsrId && editingAsrHasSavedKey && normalizeBaseUrl(asrBaseUrlInput?.value) === savedBaseUrl);
+  }
+
+  function openAsrModelDropdown(): void {
+    if (!asrModelCombobox) return;
+    const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+    const baseUrl = normalizeBaseUrl(asrBaseUrlInput?.value);
+    const apiKey = String(asrApiKeyInput?.value || "").trim();
+    const hasCredential = preset.requiresKey === false || Boolean(apiKey) || canReuseSavedAsrKey();
+
+    if (!hasCredential || !isValidHttpUrl(baseUrl)) {
+      asrModelCombobox.open();
+      return;
+    }
+
+    const fingerprint = buildAsrFetchFingerprint(preset.id, baseUrl, apiKey);
+    if (fetchedAsrModelsKey === fingerprint) {
+      asrModelCombobox.open();
+      return;
+    }
+
+    const permissionUrls = baseUrl ? [baseUrl] : [];
+    const permissionPromise =
+      permissionUrls.length > 0 ? requestProviderOriginsViaBackground(permissionUrls) : null;
+
+    const seq = ++liveAsrModelFetchSeq;
+    clearAsrRecoveryUi();
+    asrModelCombobox.renderMessage("正在拉取可用转写模型…", "loading");
+
+    const task = permissionPromise
+      ? permissionPromise.then((perm) => {
+          if (disposed || seq !== liveAsrModelFetchSeq) return;
+          if (!perm.ok) {
+            populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
+            asrModelCombobox.close(false);
+            showPermissionDenied("asr", permissionUrls, perm.error, () => openAsrModelDropdown());
+            return;
+          }
+          void syncPermissionHint("asr", baseUrl);
+          return runAsrLiveFetch();
+        })
+      : runAsrLiveFetch();
+
+    async function runAsrLiveFetch(): Promise<void> {
+      const res = await listAsrModels({
+        baseUrl,
+        apiKey,
+        ...(editingAsrId ? { providerId: editingAsrId } : {})
+      });
+      if (disposed || seq !== liveAsrModelFetchSeq) return;
+      if (!res.ok) {
+        populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
+        setStatusLine(asrStatus, res.error || "拉取转写模型失败，已展示推荐模型", "error");
+        return;
+      }
+      const models = [...new Set(res.models.map((m) => String(m || "").trim()).filter(Boolean))];
+      fetchedAsrModelsKey = fingerprint;
+      if (models.length === 0) {
+        populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
+        return;
+      }
+      asrModelCombobox?.setOptions(models);
+      setStatusLine(asrStatus, `已拉取 ${models.length} 个可用转写模型`, "neutral");
+    }
+
+    void task.catch((error) => {
+      if (disposed || seq !== liveAsrModelFetchSeq) return;
+      populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
+      const msg = error instanceof Error ? error.message : "";
+      setStatusLine(asrStatus, msg || "拉取转写模型失败，已展示推荐模型", "error");
+    });
+  }
+
+  asrModelDropdownToggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!asrModelCombobox) return;
+    if (asrModelCombobox.isOpen()) {
+      asrModelCombobox.close(false);
+    } else {
+      openAsrModelDropdown();
+    }
+  }, { signal });
+
   function syncAiDeepSeekAsrShortcut(): void {
     if (!aiDeepSeekAsrShortcut) return;
     const presetId = aiPresetSelect?.value || DEFAULT_AI_PRESET_ID;
@@ -986,6 +1125,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         asrApiKeyInput.placeholder = meta?.placeholder || "填写 API Key";
       }
     }
+    populateAsrModelSuggestions(preset.id, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
     syncAsrAdvancedSummary();
     syncAsrKeyWarning();
     syncAsrBaseUrlHint();
@@ -1069,6 +1209,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (preferredAsr) {
       editingAsrId = String(preferredAsr.id || "");
       editingAsrHasSavedKey = Boolean(preferredAsr.hasSavedKey);
+      fetchedAsrModelsKey = "";
       const presetId = String(preferredAsr.presetId || DEFAULT_ASR_PRESET_ID);
       if (asrPresetSelect) {
         setCustomSelectValue(asrPresetSelect, ASR_PROVIDER_PRESETS.some((p) => p.id === presetId) ? presetId : "custom");
@@ -1573,15 +1714,18 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }, { signal });
 
   asrPresetSelect?.addEventListener("change", () => {
+    asrModelCombobox?.close(false);
     const presetId = asrPresetSelect.value;
     const matched = asrProviders.find((p) => p.presetId === presetId);
     editingAsrId = matched?.id ?? "";
     editingAsrHasSavedKey = Boolean(matched?.hasSavedKey);
+    fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     syncAsrPresetMetadata(presetId, { updateFields: true });
     if (matched) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = matched.baseUrl;
       if (asrModelInput) asrModelInput.value = matched.model || resolveAsrPreset(presetId).model;
+      populateAsrModelSuggestions(presetId, asrModelInput?.value ? [asrModelInput.value.trim()] : []);
       syncAsrAdvancedSummary();
       syncAsrBaseUrlHint();
       void syncPermissionHint(
@@ -1600,6 +1744,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }, { signal });
 
   asrBaseUrlInput?.addEventListener("input", () => {
+    fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
     syncAsrAdvancedSummary();
@@ -1614,6 +1759,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }, { signal });
 
   asrApiKeyInput?.addEventListener("input", () => {
+    fetchedAsrModelsKey = "";
     clearAsrRecoveryUi();
     setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
     syncAsrKeyWarning();

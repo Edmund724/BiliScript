@@ -240,7 +240,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const siliconflowOptionText = Array.from(asrPreset.options).find(
       (o) => o.value === "siliconflow-sensevoice"
     )?.textContent;
-    expect(siliconflowOptionText).toContain("免费");
+    expect(siliconflowOptionText).toContain("部分 ASR 模型免费");
     expect(siliconflowOptionText).toContain("Key");
 
     expect(document.getElementById("onboardingHeroTitle")?.textContent).toContain("YouTube");
@@ -391,6 +391,65 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     matched[0].click();
     expect(modelInput.value).toBe("deepseek-model-9");
+    expect(dropdown.hidden).toBe(true);
+
+    ctrl.dispose();
+  });
+
+  it("ASR 转写模型下拉支持推荐列表选择并在填写 Key 后自动拉取可选转写模型", async () => {
+    const store = installOnboardingRuntimeMock({
+      fetchedModels: [
+        "XingChenAGI/XingChenASR-V3.2",
+        "XingChenAGI/XingChenASR-Diarize-V3.0",
+        "FunAudioLLM/SenseVoiceSmall"
+      ]
+    });
+    const ctrl = await mountOnboardingPage(document);
+
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    asrPreset.value = "siliconflow-sensevoice";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+
+    const toggle = document.getElementById("asrModelDropdownToggle") as HTMLButtonElement;
+    const dropdown = document.getElementById("asrModelDropdown") as HTMLElement;
+    const modelInput = document.getElementById("asrModelInput") as HTMLInputElement;
+    const apiKeyInput = document.getElementById("asrApiKeyInput") as HTMLInputElement;
+
+    expect(toggle.querySelector("svg path")?.getAttribute("d")).toBe("m6 9 6 6 6-6");
+
+    toggle.click();
+    expect(dropdown.hidden).toBe(false);
+    expect(store.requestFn).not.toHaveBeenCalled();
+    expect(dropdown.querySelectorAll(".model-picker-option").length).toBeGreaterThanOrEqual(3);
+    toggle.click();
+    expect(dropdown.hidden).toBe(true);
+
+    apiKeyInput.value = "sk-sf-models-test";
+    apiKeyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    toggle.click();
+
+    await waitForFast(() => {
+      const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).map(
+        (el) => el.dataset.model
+      );
+      expect(options).toEqual([
+        "XingChenAGI/XingChenASR-V3.2",
+        "XingChenAGI/XingChenASR-Diarize-V3.0",
+        "FunAudioLLM/SenseVoiceSmall"
+      ]);
+    });
+    expect(store.requestFn).toHaveBeenCalled();
+    expect(
+      store.sentMessages.some(
+        (m) => m.type === "provider-http" && String(m.url || "").includes("/models?sub_type=speech-to-text")
+      )
+    ).toBe(true);
+
+    const secondOption = dropdown.querySelector<HTMLElement>(
+      '.model-picker-option[data-model="XingChenAGI/XingChenASR-Diarize-V3.0"]'
+    )!;
+    secondOption.click();
+    expect(modelInput.value).toBe("XingChenAGI/XingChenASR-Diarize-V3.0");
     expect(dropdown.hidden).toBe(true);
 
     ctrl.dispose();
