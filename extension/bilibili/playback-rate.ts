@@ -31,10 +31,13 @@ interface HostBinding {
   decreaseBtn: HTMLButtonElement;
   increaseBtn: HTMLButtonElement;
   scope: DisposableContext;
+  openScope: DisposableContext | null;
   closeTimer: number;
   isOpen: boolean;
   isPointerInside: boolean;
   isDraggingSlider: boolean;
+  isKeyboardFocus: boolean;
+  pointerFocusPending: boolean;
   originalTitle: string | null;
   originalResultText: string;
 }
@@ -237,6 +240,82 @@ function clearCloseTimer(binding: HostBinding): void {
   }
 }
 
+function disposeOpenScope(binding: HostBinding): void {
+  if (!binding.openScope) return;
+  binding.openScope.dispose();
+  binding.openScope = null;
+}
+
+function isPointInsideRect(x: number, y: number, rect: DOMRect): boolean {
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    x >= rect.left &&
+    x <= rect.right &&
+    y >= rect.top &&
+    y <= rect.bottom
+  );
+}
+
+function isPointInsideBinding(binding: HostBinding, x: number, y: number): boolean | null {
+  const hostRect = binding.host.getBoundingClientRect();
+  const popoverRect = binding.popover.getBoundingClientRect();
+  if (hostRect.width <= 0 && popoverRect.width <= 0) {
+    return null;
+  }
+  return isPointInsideRect(x, y, hostRect) || isPointInsideRect(x, y, popoverRect);
+}
+
+function forceClosePopover(binding: HostBinding): void {
+  binding.isPointerInside = false;
+  binding.isDraggingSlider = false;
+  binding.isKeyboardFocus = false;
+  binding.pointerFocusPending = false;
+  binding.popover.removeAttribute("data-dragging");
+  setPopoverOpen(binding, false);
+}
+
+function attachOpenScope(binding: HostBinding): void {
+  if (binding.openScope || binding.scope.isDisposed()) return;
+  const openScope = binding.scope.createChild();
+  binding.openScope = openScope;
+
+  openScope.addListener(document, "pointerover", (e: Event) => {
+    if (binding.isDraggingSlider) return;
+    const target = e.target;
+    if (target instanceof Node && binding.host.contains(target)) return;
+    binding.isPointerInside = false;
+    schedulePopoverClose(binding);
+  });
+
+  openScope.addListener(
+    document,
+    "pointerdown",
+    (e: Event) => {
+      const target = e.target;
+      if (target instanceof Node && binding.host.contains(target)) return;
+      forceClosePopover(binding);
+    },
+    { capture: true }
+  );
+
+  openScope.addListener(document, "mouseleave", () => {
+    if (binding.isDraggingSlider) return;
+    binding.isPointerInside = false;
+    schedulePopoverClose(binding);
+  });
+
+  openScope.addListener(window, "blur", () => {
+    forceClosePopover(binding);
+  });
+
+  openScope.addListener(document, "visibilitychange", () => {
+    if (document.hidden) {
+      forceClosePopover(binding);
+    }
+  });
+}
+
 function setPopoverOpen(binding: HostBinding, open: boolean): void {
   clearCloseTimer(binding);
   if (open) {
@@ -248,15 +327,27 @@ function setPopoverOpen(binding: HostBinding, open: boolean): void {
   binding.isOpen = open;
   binding.popover.setAttribute("data-open", open ? "true" : "false");
   binding.host.setAttribute("data-biliscript-rate-open", open ? "true" : "false");
+  if (open) {
+    attachOpenScope(binding);
+  } else {
+    disposeOpenScope(binding);
+    binding.isKeyboardFocus = false;
+    binding.pointerFocusPending = false;
+    if (
+      document.activeElement instanceof HTMLElement &&
+      binding.popover.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+  }
 }
 
 function schedulePopoverClose(binding: HostBinding): void {
   clearCloseTimer(binding);
-  if (binding.isDraggingSlider || binding.isPointerInside) return;
+  if (binding.isDraggingSlider || binding.isPointerInside || binding.isKeyboardFocus) return;
   binding.closeTimer = binding.scope.setTimeout(() => {
     binding.closeTimer = 0;
-    if (binding.isDraggingSlider || binding.isPointerInside) return;
-    if (binding.popover.contains(document.activeElement)) return;
+    if (binding.isDraggingSlider || binding.isPointerInside || binding.isKeyboardFocus) return;
     setPopoverOpen(binding, false);
   }, CLOSE_DELAY_MS);
 }
@@ -421,10 +512,13 @@ function bindHost(host: HTMLElement): HostBinding | null {
     decreaseBtn,
     increaseBtn,
     scope,
+    openScope: null,
     closeTimer: 0,
     isOpen: false,
     isPointerInside: false,
     isDraggingSlider: false,
+    isKeyboardFocus: false,
+    pointerFocusPending: false,
     originalTitle,
     originalResultText
   };
@@ -436,6 +530,16 @@ function bindHost(host: HTMLElement): HostBinding | null {
   const stopBubble = (e: Event): void => {
     e.stopPropagation();
   };
+
+  scope.addListener(
+    host,
+    "pointerdown",
+    () => {
+      binding.pointerFocusPending = true;
+      binding.isKeyboardFocus = false;
+    },
+    { capture: true }
+  );
 
   scope.addListener(popover, "click", stopBubble);
   scope.addListener(popover, "dblclick", stopBubble);
@@ -455,12 +559,10 @@ function bindHost(host: HTMLElement): HostBinding | null {
     if (key === "Escape") {
       e.stopPropagation();
       setPopoverOpen(binding, false);
-      if (document.activeElement instanceof HTMLElement && popover.contains(document.activeElement)) {
-        document.activeElement.blur();
-      }
       return;
     }
     if (
+      key === "Tab" ||
       key === "ArrowLeft" ||
       key === "ArrowRight" ||
       key === "ArrowUp" ||
@@ -469,7 +571,11 @@ function bindHost(host: HTMLElement): HostBinding | null {
       key === "End" ||
       key === " "
     ) {
-      e.stopPropagation();
+      binding.isKeyboardFocus = true;
+      binding.pointerFocusPending = false;
+      if (key !== "Tab") {
+        e.stopPropagation();
+      }
     }
   });
 
@@ -484,12 +590,20 @@ function bindHost(host: HTMLElement): HostBinding | null {
   });
 
   scope.addListener(host, "focusin", () => {
+    if (binding.pointerFocusPending) {
+      binding.pointerFocusPending = false;
+      binding.isKeyboardFocus = false;
+    } else {
+      binding.isKeyboardFocus = true;
+    }
     setPopoverOpen(binding, true);
   });
 
   scope.addListener(host, "focusout", (e: Event) => {
     const nextTarget = "relatedTarget" in e ? e.relatedTarget : null;
     if (nextTarget instanceof Node && host.contains(nextTarget)) return;
+    binding.isKeyboardFocus = false;
+    binding.pointerFocusPending = false;
     if (binding.isDraggingSlider || binding.isPointerInside) return;
     setPopoverOpen(binding, false);
   });
@@ -501,10 +615,25 @@ function bindHost(host: HTMLElement): HostBinding | null {
     toggleQuickRate();
   });
 
-  const endSliderDrag = (): void => {
+  const endSliderDrag = (e?: Event): void => {
+    binding.pointerFocusPending = false;
     if (!binding.isDraggingSlider) return;
     binding.isDraggingSlider = false;
     binding.popover.removeAttribute("data-dragging");
+    if (
+      e &&
+      "clientX" in e &&
+      "clientY" in e &&
+      typeof e.clientX === "number" &&
+      typeof e.clientY === "number" &&
+      Number.isFinite(e.clientX) &&
+      Number.isFinite(e.clientY)
+    ) {
+      const inside = isPointInsideBinding(binding, e.clientX, e.clientY);
+      if (inside !== null) {
+        binding.isPointerInside = inside;
+      }
+    }
     if (!binding.isPointerInside) {
       schedulePopoverClose(binding);
     }
@@ -528,7 +657,9 @@ function bindHost(host: HTMLElement): HostBinding | null {
 
   scope.addListener(sliderEl, "pointerup", endSliderDrag);
   scope.addListener(sliderEl, "pointercancel", endSliderDrag);
+  scope.addListener(sliderEl, "lostpointercapture", endSliderDrag);
   scope.addListener(window, "pointerup", endSliderDrag);
+  scope.addListener(window, "pointercancel", endSliderDrag);
 
   scope.addListener(sliderEl, "input", () => {
     applyPlaybackRate(Number(sliderEl.value));
@@ -567,6 +698,7 @@ function bindHost(host: HTMLElement): HostBinding | null {
 
 function unbindHost(binding: HostBinding): void {
   clearCloseTimer(binding);
+  disposeOpenScope(binding);
   binding.scope.dispose();
   binding.popover.remove();
   binding.host.removeAttribute(ENHANCED_ATTR);

@@ -190,6 +190,93 @@ describe("bilibili/playback-rate 播放器增强倍速面板模块", () => {
     expect(popover.getAttribute("data-open")).toBe("false");
   });
 
+  it("鼠标点击预设按钮获得焦点后移开指针，面板应自动关闭并释放内部焦点", () => {
+    startPlaybackRateButtons();
+
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const preset2 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="2"]')!;
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    preset2.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    preset2.focus();
+    preset2.click();
+    window.dispatchEvent(new Event("pointerup"));
+    expect(document.activeElement).toBe(preset2);
+
+    nativeRateBtn.dispatchEvent(new Event("pointerleave"));
+    vi.advanceTimersByTime(180);
+    expect(popover.getAttribute("data-open")).toBe("false");
+    expect(popover.contains(document.activeElement)).toBe(false);
+  });
+
+  it("键盘聚焦进入面板时指针离开保持展开，按 Escape 或失焦后关闭", () => {
+    startPlaybackRateButtons();
+
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const preset2 = nativeRateBtn.querySelector<HTMLButtonElement>('[data-rate-preset="2"]')!;
+
+    preset2.focus();
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    nativeRateBtn.dispatchEvent(new Event("pointerleave"));
+    vi.advanceTimersByTime(500);
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    popover.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(popover.getAttribute("data-open")).toBe("false");
+  });
+
+  it("拖拽滑块到面板外松手且未收到 pointerleave 时，按指针坐标校准并在延时后关闭", () => {
+    startPlaybackRateButtons();
+
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const slider = nativeRateBtn.querySelector<HTMLInputElement>(".biliscript-rate-slider")!;
+
+    vi.spyOn(nativeRateBtn, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 400, 48, 24)
+    );
+    vi.spyOn(popover, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, 260, 280, 128)
+    );
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    slider.focus();
+
+    const upOutside = new MouseEvent("pointerup", { bubbles: true, clientX: 500, clientY: 100 });
+    slider.dispatchEvent(upOutside);
+
+    vi.advanceTimersByTime(180);
+    expect(popover.getAttribute("data-open")).toBe("false");
+  });
+
+  it("pointerleave 丢失时，指针移到外部元素、点击外部或窗口失焦均可关闭面板", () => {
+    startPlaybackRateButtons();
+
+    const popover = nativeRateBtn.querySelector<HTMLElement>(".biliscript-rate-popover")!;
+    const outsideEl = document.createElement("div");
+    document.body.appendChild(outsideEl);
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+
+    outsideEl.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    vi.advanceTimersByTime(180);
+    expect(popover.getAttribute("data-open")).toBe("false");
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+    outsideEl.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(popover.getAttribute("data-open")).toBe("false");
+
+    nativeRateBtn.dispatchEvent(new Event("pointerenter"));
+    expect(popover.getAttribute("data-open")).toBe("true");
+    window.dispatchEvent(new Event("blur"));
+    expect(popover.getAttribute("data-open")).toBe("false");
+  });
+
   it("调用 stopPlaybackRateButtons 时移除面板并恢复原生入口属性", () => {
     startPlaybackRateButtons();
     expect(nativeRateBtn.querySelector(".biliscript-rate-popover")).not.toBeNull();
