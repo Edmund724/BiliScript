@@ -37,6 +37,7 @@ import {
   type VideoFrameDetail
 } from "../shared/video-frame-detail.js";
 import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/video-dto.js";
+import type { ExternalUrlFetchVia } from "../shared/external-content.js";
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain.js";
 import {
@@ -357,6 +358,21 @@ export type ToolStatusPayload =
       to?: number;
       resultCount?: number;
       truncated?: boolean;
+    })
+  | (ToolStatusPayloadBase & {
+      tool: "read_external_url";
+      url?: string;
+      domain?: string;
+    } & ToolStatusNonDone)
+  | (ToolStatusPayloadBase & {
+      tool: "read_external_url";
+      status: "done";
+      url?: string;
+      domain?: string;
+      title?: string;
+      via?: ExternalUrlFetchVia;
+      truncated?: boolean;
+      sources?: NormalizedSearchResult[];
     })
   | (ToolStatusPayloadBase & {
       tool: "custom_tool";
@@ -944,6 +960,9 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
     if (toolName === READ_TRANSCRIPT_RANGE_TOOL_NAME) {
       return "当前对话没有可精读的视频逐字稿，请基于已有内容作答。";
+    }
+    if (toolName === "read_external_url") {
+      return "当前对话未启用外链深读工具，请基于已有内容作答。";
     }
     if (toolName === "web_search" || toolName === toolDefinition.function.name) {
       return "本轮未启用联网搜索，请基于已有内容作答。";
