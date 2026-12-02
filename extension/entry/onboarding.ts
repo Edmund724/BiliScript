@@ -6,9 +6,12 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
+  DEEPSEEK_API_KEY_URL,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
+  MODELSCOPE_API_KEY_URL,
   PRESETS,
+  SILICONFLOW_ASR_PRESET_ID,
   normalizeBaseUrl,
   presetBaseUrlForProtocol,
   type AiProviderPreset,
@@ -23,13 +26,12 @@ import {
   resolveReaderThemeMode,
   writeThemeSnapshot
 } from "../shared/host-theme.js";
-import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { hasHostPermissionViaBackground, requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { fetchProviderModels, resolveAiModelListTarget } from "../ai/provider-models.js";
 import { testAiProviderConnection } from "../ai/provider-test.js";
 import { normalizeAsrProvider, resolveActiveAsrProviderId } from "../asr/asr-provider-normalize.js";
 import { testAsrConnection } from "../asr/provider-test.js";
-import { ensureSearchChainHostPermissions, resolveWebSearchOptIn } from "../search/opt-in-notice.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -66,7 +68,7 @@ const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
 };
 
 const DEFAULT_AI_PRESET_ID = "modelscope";
-const DEFAULT_ASR_PRESET_ID = "siliconflow-sensevoice";
+const DEFAULT_ASR_PRESET_ID = SILICONFLOW_ASR_PRESET_ID;
 
 const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   modelscope: [
@@ -74,7 +76,7 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
     "ZhipuAI/GLM-4.6",
     "Qwen/Qwen3-30B-A3B-Instruct-2507"
   ],
-  deepseek: ["deepseek-chat", "deepseek-reasoner"],
+  deepseek: ["deepseek-flash", "deepseek-v4-pro"],
   qwen: ["qwen-plus", "qwen-max", "qwen-turbo"],
   zhipu: ["glm-4-plus", "glm-4-flash"],
   moonshot: ["kimi-k2-0905-preview"],
@@ -91,12 +93,12 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
 
 const PRESET_CREDENTIAL_LINKS: Readonly<Record<string, { href: string; label: string; placeholder: string }>> = {
   modelscope: {
-    href: "https://modelscope.cn/my/myaccesstoken",
+    href: MODELSCOPE_API_KEY_URL,
     label: "获取 ModelScope ms- Token ↗",
     placeholder: "ms- 开头的 SDK Token"
   },
   deepseek: {
-    href: "https://platform.deepseek.com/api_keys",
+    href: DEEPSEEK_API_KEY_URL,
     label: "获取 DeepSeek Key ↗",
     placeholder: "sk-..."
   },
@@ -244,15 +246,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const asrApiKeyInput = byId<HTMLInputElement>("asrApiKeyInput");
   const asrApiKeyError = byId<HTMLElement>("asrApiKeyError");
   const asrApiKeyToggle = byId<HTMLButtonElement>("asrApiKeyToggle");
+  const asrWebsiteLink = byId<HTMLAnchorElement>("asrWebsiteLink");
   const asrCredentialLink = byId<HTMLAnchorElement>("asrCredentialLink");
   const asrAutoFallbackToggle = byId<HTMLInputElement>("asrAutoFallbackToggle");
   const asrTestBtn = byId<HTMLButtonElement>("asrTestBtn");
   const asrSaveBtn = byId<HTMLButtonElement>("asrSaveBtn");
   const asrStatus = byId<HTMLElement>("asrStatus");
-
-  const searchReadyBadge = byId<HTMLElement>("searchReadyBadge");
-  const webSearchToggle = byId<HTMLInputElement>("webSearchToggle");
-  const searchStatus = byId<HTMLElement>("searchStatus");
 
   if (versionEl) {
     const version = globalThis.chrome?.runtime?.getManifest?.()?.version || "";
@@ -298,7 +297,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let editingAsrHasSavedKey = false;
   let aiBaseUrlEdited = false;
   let aiModelEdited = false;
-  let searchBusy = false;
+  let liveModelFetchSeq = 0;
 
   const aiModelCombobox =
     aiModelInput && aiModelDropdownToggle && aiModelDropdown
@@ -379,11 +378,53 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   }
 
   if (asrAutoFallbackToggle) initToggleSwitch(asrAutoFallbackToggle);
-  if (webSearchToggle) initToggleSwitch(webSearchToggle);
 
   function populateAiModelSuggestions(presetId: string, extraModels: readonly string[] = []): void {
     const models = [...new Set([...extraModels, ...(SUGGESTED_AI_MODELS[presetId] ?? [])].filter(Boolean))];
     aiModelCombobox?.setOptions(models);
+  }
+
+  function setLiveAiModels(models: readonly string[], presetId: string): void {
+    const normalized = [...new Set(models.map((m) => String(m || "").trim()).filter(Boolean))];
+    if (normalized.length === 0) {
+      populateAiModelSuggestions(presetId);
+      return;
+    }
+    aiModelCombobox?.setOptions(normalized);
+    if (aiModelInput && normalized[0]) {
+      const current = aiModelInput.value.trim();
+      if (!current || (!aiModelEdited && !normalized.includes(current))) {
+        aiModelInput.value = normalized[0];
+        setFieldIssue(aiModelInput, aiModelError, null);
+      }
+    }
+  }
+
+  async function maybeAutoFetchLiveAiModels(presetId: string): Promise<void> {
+    const seq = ++liveModelFetchSeq;
+    const preset = resolveAiPreset(presetId);
+    const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
+    const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
+    if (!baseUrl) return;
+    if (preset.requiresKey !== false && !editingAiHasSavedKey) return;
+    const target = resolveAiModelListTarget({ baseUrl, protocol, preset });
+    if (target.permissionBaseUrls.length === 0) return;
+    const permissionChecks = await Promise.all(
+      target.permissionBaseUrls.map((url) => hasHostPermissionViaBackground(url).catch(() => false))
+    );
+    if (disposed || seq !== liveModelFetchSeq || !permissionChecks.every(Boolean)) return;
+    const res = await fetchProviderModels({
+      baseUrl,
+      apiKey: "",
+      ...(editingAiId ? { providerId: editingAiId } : {}),
+      protocol,
+      preset
+    });
+    if (disposed || seq !== liveModelFetchSeq) return;
+    if (aiPresetSelect && aiPresetSelect.value !== presetId) return;
+    if (res.ok && (res.models?.length ?? 0) > 0) {
+      setLiveAiModels(res.models ?? [], presetId);
+    }
   }
 
   function syncAiDeepSeekAsrShortcut(): void {
@@ -473,6 +514,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         asrLinkedHint.textContent = "";
       }
     }
+    if (asrWebsiteLink) {
+      asrWebsiteLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;
+    }
     if (asrCredentialLink) {
       asrCredentialLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;
     }
@@ -521,17 +565,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           ? "待补充 Key"
           : "可选";
     }
-
-    const searchEnabled = settings.webSearchEnabled === true;
-    const searchAck = settings.searchOptInNoticeAcknowledged === true;
-    if (searchReadyBadge) {
-      searchReadyBadge.dataset.ready = searchEnabled && searchAck ? "true" : "false";
-      searchReadyBadge.textContent = !searchEnabled
-        ? "已关闭"
-        : searchAck
-          ? "已开启（已授权）"
-          : "已开启（待首次确认）";
-    }
   }
 
   function hydrateForms(): void {
@@ -558,6 +591,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       const selectedPreset = aiPresetSelect?.value || presetId;
       syncAiPresetMetadata(selectedPreset, { updateBaseUrl: false, updateProtocol: false, updateModel: false });
       populateAiModelSuggestions(selectedPreset, models);
+      void maybeAutoFetchLiveAiModels(selectedPreset);
     } else {
       editingAiId = "";
       editingAiHasSavedKey = false;
@@ -590,11 +624,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrAutoFallbackToggle) {
       asrAutoFallbackToggle.checked = currentSettings.asrAutoFallback !== false;
       syncToggleSwitch(asrAutoFallbackToggle);
-    }
-
-    if (webSearchToggle) {
-      webSearchToggle.checked = currentSettings.webSearchEnabled === true;
-      syncToggleSwitch(webSearchToggle);
     }
   }
 
@@ -695,6 +724,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiBaseUrlInput) setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
     if (aiModelInput) setFieldIssue(aiModelInput, aiModelError, null);
     setStatusLine(aiStatus, "");
+    void maybeAutoFetchLiveAiModels(presetId);
   }, { signal });
 
   aiProtocolSelect?.addEventListener("change", () => {
@@ -838,6 +868,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   aiFetchModelsBtn?.addEventListener("click", () => {
     const draft = validateAiDraft(false);
     if (!draft.ok) return;
+    const seq = ++liveModelFetchSeq;
     const preset = draft.preset;
     const target = resolveAiModelListTarget({
       baseUrl: draft.baseUrl,
@@ -858,16 +889,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           protocol: draft.protocol,
           preset
         });
+        if (disposed || seq !== liveModelFetchSeq) return;
         if (!res.ok) {
           setStatusLine(aiStatus, res.error || "拉取模型失败", "error");
           return;
         }
         const models = res.models ?? [];
-        populateAiModelSuggestions(preset.id, models);
-        if (aiModelInput && !aiModelInput.value.trim() && models[0]) {
-          aiModelInput.value = models[0];
-          setFieldIssue(aiModelInput, aiModelError, null);
-        }
+        setLiveAiModels(models, preset.id);
         setStatusLine(aiStatus, `已获取 ${models.length} 个可用模型`, "success");
       }
     });
@@ -1161,58 +1189,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     void sendRuntimeMessage({ type: "save-settings", settings: { asrAutoFallback: checked } });
   }, { signal });
 
-  webSearchToggle?.addEventListener("change", () => {
-    if (searchBusy) return;
-    const targetEnabled = webSearchToggle.checked;
-    searchBusy = true;
-    void (async () => {
-      try {
-        if (!targetEnabled) {
-          await sendRuntimeMessage({ type: "save-settings", settings: { webSearchEnabled: false } });
-          currentSettings = { ...currentSettings, webSearchEnabled: false };
-          renderReadiness(currentSettings, aiProviders, asrProviders);
-          setStatusLine(searchStatus, "已关闭联网搜索");
-          return;
-        }
-
-        const wasAcknowledged = currentSettings.searchOptInNoticeAcknowledged === true;
-        await sendRuntimeMessage({ type: "save-settings", settings: { webSearchEnabled: true } });
-        const optInResult = await resolveWebSearchOptIn(true, { mountHost: doc.body });
-        if (optInResult === "granted") {
-          if (wasAcknowledged) {
-            await ensureSearchChainHostPermissions().catch(() => null);
-          }
-          currentSettings = {
-            ...currentSettings,
-            webSearchEnabled: true,
-            searchOptInNoticeAcknowledged: true
-          };
-          webSearchToggle.checked = true;
-          syncToggleSwitch(webSearchToggle);
-          renderReadiness(currentSettings, aiProviders, asrProviders);
-          setStatusLine(searchStatus, "联网搜索已授权开启", "success");
-          return;
-        }
-
-        currentSettings = { ...currentSettings, webSearchEnabled: false };
-        webSearchToggle.checked = false;
-        syncToggleSwitch(webSearchToggle);
-        renderReadiness(currentSettings, aiProviders, asrProviders);
-        setStatusLine(searchStatus, "已取消授权，联网搜索保持关闭");
-      } catch (error) {
-        const msg =
-          error instanceof Error
-            ? error.message
-            : error && typeof error === "object" && "message" in error && typeof error.message === "string"
-              ? error.message
-              : "";
-        setStatusLine(searchStatus, msg || "更新联网搜索状态失败", "error");
-      } finally {
-        searchBusy = false;
-      }
-    })();
-  }, { signal });
-
   unwatch = watchStorageKeys(
     () => {
       void refresh();
@@ -1225,8 +1201,6 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         "defaultAiModel",
         "activeAsrProviderId",
         "asrAutoFallback",
-        "webSearchEnabled",
-        "searchOptInNoticeAcknowledged",
         "readerTheme",
         "readerThemeUserSet",
         "readerPalette"

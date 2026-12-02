@@ -14,7 +14,6 @@ import {
 } from "../ai/compaction.js";
 import { buildContextKey, generateConversationId } from "../ai/conversation.js";
 import { confirmDialog } from "../ui/confirm-dialog.js";
-import { resolveWebSearchOptIn, SEARCH_OPT_IN_DECLINED_NOTICE } from "../search/opt-in-notice.js";
 import {
   appendChatHistory,
   applyConversationIdentity,
@@ -807,11 +806,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       deps.ui.removeCenteredState();
       deps.ui.removeSuggestions();
-      const optIn = await resolveWebSearchOptIn(chatSessionState.webSearchEnabled);
-      if (epoch !== acceptanceEpoch || optIn === "view-destroyed") {
-        return "blocked";
-      }
-      const webSearchEnabled = optIn === "granted";
+      const webSearchEnabled = chatSessionState.webSearchEnabled === true;
       let preserveSnapshotNotice = false;
       if (!branched) {
         messageArea.clearUncommittedFailedTurns?.();
@@ -871,9 +866,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       startStreamSlowNoticeTimer();
       if (preserveSnapshotNotice) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
-      }
-      if (optIn === "declined") {
-        deps.ui.inputNotice.show(SEARCH_OPT_IN_DECLINED_NOTICE, 4000);
       }
       streamFirstTokenReceived = false;
 

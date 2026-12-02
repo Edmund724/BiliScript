@@ -9,7 +9,7 @@ import { hydrateMarkdownContent, renderMarkdown } from "../ui/markdown.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
-import { resolveWebSearchOptIn } from "../search/opt-in-notice.js";
+import { getSettings } from "../core/runtime.js";
 import { resolveWebSearchRuntime, type WebSearchRuntime } from "../search/search-runtime.js";
 import { logWarn } from "../shared/logging.js";
 import { ids } from "./state.js";
@@ -258,12 +258,12 @@ function startExplainRequest(): void {
     try {
       const provider = await resolveActiveProvider();
       const { explainSelection } = await import("../ai/explain.js");
-      const optIn = await resolveWebSearchOptIn();
-      if (optIn === "view-destroyed" || runId !== card.runId) {
+      const settings = await getSettings();
+      if (runId !== card.runId) {
         return;
       }
       let webSearch: WebSearchRuntime | undefined;
-      if (optIn === "granted") {
+      if (settings.webSearchEnabled !== false) {
         const resolved = await resolveWebSearchRuntime({ signal: controller?.signal ?? null, provider });
         webSearch = resolved.runtime;
         if (!webSearch && resolved.notice && runId === card.runId) {

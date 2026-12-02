@@ -16,7 +16,7 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
     expect(manifest.permissions).toContain("declarativeNetRequest");
   });
 
-  it("站内域保持既有最窄集合（直播间与本机 Agent 权限改为按需申请）", () => {
+  it("站内域与内置免 Key 搜索域保持既有最窄集合（直播间与本机 Agent 权限改为按需申请）", () => {
     expect(manifest.host_permissions).toEqual([
       "https://www.bilibili.com/*",
       "https://www.youtube.com/*",
@@ -25,7 +25,9 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
       "https://*.hdslb.com/*",
       "https://*.bilivideo.com/*",
       "https://*.bilivideo.cn/*",
-      "https://*.akamaized.net/*"
+      "https://*.akamaized.net/*",
+      "https://api.tavily.com/*",
+      "https://api.firecrawl.dev/*"
     ]);
   });
 });

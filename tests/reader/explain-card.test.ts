@@ -303,7 +303,7 @@ describe("面板内解释卡片", () => {
         sendMessage: (msg: { type?: string }, cb?: (r: unknown) => void) => {
           const payload =
             msg?.type === "get-settings"
-              ? { ok: true, settings: { webSearchEnabled: true, searchOptInNoticeAcknowledged: true } }
+              ? { ok: true, settings: { webSearchEnabled: true } }
               : msg?.type === "resolve-search-provider"
                 ? {
                     ok: true,
@@ -338,16 +338,35 @@ describe("面板内解释卡片", () => {
     vi.unstubAllGlobals();
   });
 
-  it("toggle 关（默认设置）：解释请求不带 webSearch（无联网字段）", async () => {
+  it("webSearchEnabled 为 false 时：解释请求不带 webSearch（无联网字段）", async () => {
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        getURL: (path: string) => `chrome-extension://test/${path}`,
+        sendMessage: (msg: { type?: string }, cb?: (r: unknown) => void) => {
+          const payload =
+            msg?.type === "get-settings"
+              ? { ok: true, settings: { webSearchEnabled: false } }
+              : { ok: true };
+          if (typeof cb === "function") {
+            cb(payload);
+            return undefined;
+          }
+          return Promise.resolve(payload);
+        }
+      }
+    });
+
     selectInItem(1, "工具");
     explainBtn().click();
     await vi.waitFor(() => expect(aiMock.explainSelection.mock.calls.length).toBeGreaterThan(0));
     const args = aiMock.explainSelection.mock.calls[0][0] as { webSearch?: unknown };
     expect(args.webSearch).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 
-  function stubOptInChrome(
-    acknowledged: boolean,
+  function stubSearchChrome(
+    webSearchEnabled: boolean,
     chain: Array<Record<string, unknown>> | null = [
       {
         provider: { id: "p", name: "Tavily", type: "tavily", baseUrl: "https://api.tavily.com" },
@@ -364,7 +383,7 @@ describe("面板内解释卡片", () => {
           sent.push(msg);
           const payload =
             msg?.type === "get-settings"
-              ? { ok: true, settings: { webSearchEnabled: true, searchOptInNoticeAcknowledged: acknowledged } }
+              ? { ok: true, settings: { webSearchEnabled } }
               : msg?.type === "resolve-search-provider"
                 ? (chain ? { ok: true, chain, maxToolCalls: 2 } : { ok: true })
                 : { ok: true };
@@ -379,75 +398,23 @@ describe("面板内解释卡片", () => {
     return sent;
   }
 
-  it("位未置位 + 开关开：解析搜索运行时之前先弹说明；同意 → 写位并继续带联网运行时", async () => {
-    const sent = stubOptInChrome(false);
+  it("默认开启联网搜索时不弹确认框，直接解析搜索运行时并随解释请求发送", async () => {
+    const sent = stubSearchChrome(true);
 
     selectInItem(1, "工具");
     explainBtn().click();
-    await vi.waitFor(() => expect(document.querySelector(".confirm-dialog")).not.toBeNull());
-    const dialog = document.querySelector<HTMLElement>(".confirm-dialog")!;
-    expect(dialog.querySelector(".confirm-dialog-title")!.textContent).toBe("允许联网搜索？");
-    const message = dialog.querySelector(".confirm-dialog-message")!.textContent!;
-    expect(message).toContain("联网搜索会把查询词发往内置的免 Key 服务");
-    expect(message).toContain("关闭搜索开关可随时撤回");
-    expect(message).toContain("删除对应平台记录可停止向其发送查询");
-    expect(dialog.querySelector(".confirm-dialog-cancel")!.textContent).toBe("关闭联网搜索");
-    expect(dialog.querySelector(".confirm-dialog-confirm")!.textContent).toBe("允许并继续");
-    const probesBefore = sent.filter((m) => m.type === "resolve-search-provider");
-    expect(probesBefore).toHaveLength(1);
-    expect(probesBefore[0]).not.toHaveProperty("query");
-    expect(aiMock.explainSelection).not.toHaveBeenCalled();
-
-    dialog.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
-
     await vi.waitFor(() => expect(aiMock.explainSelection.mock.calls.length).toBeGreaterThan(0));
-    const args = aiMock.explainSelection.mock.calls[0][0] as { webSearch?: { maxToolCalls: number } };
-    expect(args.webSearch).toMatchObject({ maxToolCalls: 2 });
-    expect(sent).toContainEqual({ type: "save-settings", settings: { searchOptInNoticeAcknowledged: true } });
-
-    vi.unstubAllGlobals();
-  });
-
-  it("位未置位 + 开关开：拒绝 → 不带 webSearch、关闭联网偏好，解释照常发起", async () => {
-    const sent = stubOptInChrome(false);
-
-    selectInItem(1, "工具");
-    explainBtn().click();
-    await vi.waitFor(() => expect(document.querySelector(".confirm-dialog")).not.toBeNull());
-    document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
-
-    await vi.waitFor(() => expect(aiMock.explainSelection.mock.calls.length).toBeGreaterThan(0));
-    const args = aiMock.explainSelection.mock.calls[0][0] as { webSearch?: unknown };
-    expect(args.webSearch).toBeUndefined();
-    expect(sent).toContainEqual({ type: "save-settings", settings: { webSearchEnabled: false } });
-    expect(
-      sent.some((m) => m.type === "save-settings" && (m.settings as Record<string, unknown>)?.searchOptInNoticeAcknowledged)
-    ).toBe(false);
-    expect(sent.filter((m) => m.type === "resolve-search-provider")).toHaveLength(1);
-
-    vi.unstubAllGlobals();
-  });
-
-  it("授权中关闭阅读视图：不写偏好，也不继续发起解释生成", async () => {
-    const sent = stubOptInChrome(false);
-
-    selectInItem(1, "工具");
-    explainBtn().click();
-    await vi.waitFor(() => expect(document.querySelector(".confirm-dialog")).not.toBeNull());
-    reader.closeReadingView();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
 
     expect(document.querySelector(".confirm-dialog")).toBeNull();
-    expect(reader.isReaderExplainCardOpen()).toBe(false);
-    expect(aiMock.explainSelection).not.toHaveBeenCalled();
+    const args = aiMock.explainSelection.mock.calls[0][0] as { webSearch?: { maxToolCalls: number } };
+    expect(args.webSearch).toMatchObject({ maxToolCalls: 2 });
     expect(sent.some((m) => m.type === "save-settings")).toBe(false);
+
     vi.unstubAllGlobals();
   });
 
-  it("授权通过但搜索链为空：平台可用性在卡片 notice 单独反馈，解释照常完成", async () => {
-    stubOptInChrome(true, null);
+  it("开启联网但搜索链为空：平台可用性在卡片 notice 单独反馈，解释照常完成", async () => {
+    stubSearchChrome(true, null);
 
     selectInItem(1, "工具");
     explainBtn().click();

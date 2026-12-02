@@ -73,7 +73,6 @@ export interface KnownSettings {
   webSearchMaxToolCalls: number;
   allowPaidSearchProviders: boolean;
   searchPresetsAutoActivated: boolean;
-  searchOptInNoticeAcknowledged: boolean;
   bilingualSubtitles: boolean;
   secondarySubtitleLang: string;
   bilingualDisplayOrder: BilingualDisplayOrder;
@@ -159,11 +158,10 @@ export const DEFAULT_SETTINGS: Settings = {
   asrAutoFallback: true,
   asrLanguage: "auto",
   activeSearchProviderId: "",
-  webSearchEnabled: false,
+  webSearchEnabled: true,
   webSearchMaxToolCalls: 5,
   allowPaidSearchProviders: false,
   searchPresetsAutoActivated: false,
-  searchOptInNoticeAcknowledged: false,
   bilingualSubtitles: false,
   secondarySubtitleLang: "en-US",
   bilingualDisplayOrder: "original-first",

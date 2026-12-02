@@ -694,9 +694,6 @@ describe("划词解释与快捷提问站点参数化", () => {
     vi.doMock("../../extension/ai/active-provider.js", () => ({
       resolveActiveProvider: vi.fn(async () => PROVIDER)
     }));
-    vi.doMock("../../extension/search/opt-in-notice.js", () => ({
-      resolveWebSearchOptIn: vi.fn(async () => "declined")
-    }));
     vi.doMock("../../extension/search/search-runtime.js", () => ({
       resolveWebSearchRuntime: vi.fn(async () => ({}))
     }));
@@ -727,7 +724,6 @@ describe("划词解释与快捷提问站点参数化", () => {
     document.body.innerHTML = "";
     vi.doUnmock("../../extension/ai/explain.js");
     vi.doUnmock("../../extension/ai/active-provider.js");
-    vi.doUnmock("../../extension/search/opt-in-notice.js");
     vi.doUnmock("../../extension/search/search-runtime.js");
     vi.resetModules();
   });

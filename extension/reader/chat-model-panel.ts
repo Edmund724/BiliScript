@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import type { ThinkingLevelInput } from "../ai/thinking-levels.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { ensureSearchChainHostPermissions } from "../search/opt-in-notice.js";
+import { ensureSearchChainHostPermissions } from "../search/search-host-permissions.js";
 import type { GetSettingsResponse } from "../shared/messaging-protocol.js";
 import {
   getActiveReaderWindow,
@@ -667,7 +667,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
       aiThinkingLevel: normalizeAiThinkingLevel(
         settings?.aiThinkingLevel ?? storedPrefs[THINKING_LEVEL_KEY] ?? DEFAULT_SETTINGS.aiThinkingLevel
       ),
-      webSearchEnabled: Boolean(settings?.webSearchEnabled)
+      webSearchEnabled: settings?.webSearchEnabled !== false
     });
     explicitlyCleared = false;
     syncCatalogFromState({ preferredProviderId, persistFallback: true, force: true });

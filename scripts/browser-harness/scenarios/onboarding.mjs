@@ -244,9 +244,6 @@ try {
     const key = document.getElementById("aiApiKeyInput");
     key.value = "sk-harness-onboarding-e2e";
     key.dispatchEvent(new Event("input", { bubbles: true }));
-    const model = document.getElementById("aiModelInput");
-    model.value = "deepseek-chat";
-    model.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await clickCenter(onboardingCdp, "#aiSaveBtn");
 
@@ -261,24 +258,16 @@ try {
   );
   check("onboarding-ai-saved", Boolean(aiSaved && aiSaved.includes("DeepSeek")), { badge: aiSaved });
 
-  await clickCenter(onboardingCdp, "#webSearchToggle + .biliscript-toggle-track");
-  await waitFor(
-    "opt-in 确认弹窗出现",
-    async () => onboardingCdp.evaluate("Boolean(document.querySelector('.confirm-dialog-confirm'))"),
-    { timeoutMs: 8000 }
+  const onboardingChecks = await onboardingCdp.evaluate(`(() => ({
+    hasWebSearchToggle: Boolean(document.getElementById("webSearchToggle")),
+    asrWebsiteHref: document.getElementById("asrWebsiteLink")?.getAttribute("href") || ""
+  }))()`);
+  check(
+    "onboarding-search-card-removed-and-asr-website-link",
+    onboardingChecks?.hasWebSearchToggle === false &&
+      onboardingChecks?.asrWebsiteHref === "https://cloud.siliconflow.cn/models",
+    onboardingChecks
   );
-  await clickCenter(onboardingCdp, ".confirm-dialog-confirm");
-  const searchSaved = await waitFor(
-    "联网搜索授权开启",
-    async () =>
-      onboardingCdp.evaluate(`(() => {
-        const badge = document.getElementById("searchReadyBadge");
-        const toggle = document.getElementById("webSearchToggle");
-        return badge?.dataset.ready === "true" && toggle?.checked ? badge.textContent : null;
-      })()`),
-    { timeoutMs: 8000 }
-  );
-  check("onboarding-web-search-opt-in", Boolean(searchSaved), { badge: searchSaved });
 
   const consoleErrors = onboardingLogs.consoleLog.filter((e) => e.type === "error" || e.type === "exception");
   check("onboarding-zero-csp-console-errors", consoleErrors.length === 0 && cspViolations.length === 0, {
@@ -335,7 +324,7 @@ try {
         const pill = document.getElementById("biliscript-reading-chat-web-search-pill");
         const modelText = (modelBtn?.textContent || "").trim();
         const pillActive = Boolean(pill?.classList.contains("is-active"));
-        return modelText.includes("deepseek-chat") && pillActive ? { modelText, pillActive } : null;
+        return modelText.includes("deepseek-flash") && pillActive ? { modelText, pillActive } : null;
       })()`),
     { timeoutMs: 10000 }
   );
@@ -388,20 +377,18 @@ try {
       reopenedCdp.evaluate(`(() => {
         const aiBadge = document.getElementById("aiReadyBadge");
         const model = document.getElementById("aiModelInput");
-        const searchBadge = document.getElementById("searchReadyBadge");
         if (aiBadge?.dataset.ready !== "true") return null;
         return {
           aiBadge: aiBadge.textContent,
           model: model?.value,
-          searchBadge: searchBadge?.textContent,
-          searchReady: searchBadge?.dataset.ready
+          hasWebSearchToggle: Boolean(document.getElementById("webSearchToggle"))
         };
       })()`),
     { timeoutMs: 10000 }
   );
   check(
     "reopened-onboarding-preserves-config",
-    reopenedState?.model === "deepseek-chat" && reopenedState?.searchReady === "true",
+    reopenedState?.model === "deepseek-flash" && reopenedState?.hasWebSearchToggle === false,
     reopenedState
   );
   await screenshot(reopenedCdp, path.join(OUT_DIR, "04-onboarding-reopened.png"));

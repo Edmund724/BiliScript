@@ -235,7 +235,7 @@
                 <a
                   id="aiCredentialLink"
                   class="helper-link"
-                  href="https://modelscope.cn/my/myaccesstoken"
+                  href="https://modelscope.cn/my/settings/token"
                   target="_blank"
                   rel="noopener noreferrer"
                 >获取 ModelScope ms- Token ↗</a>
@@ -330,7 +330,16 @@
               <p id="asrLinkedHint" class="cta-note" hidden></p>
 
               <div class="field-group">
-                <label for="asrModelInput">转写模型 <span aria-hidden="true">*</span></label>
+                <div class="label-row">
+                  <label for="asrModelInput">转写模型 <span aria-hidden="true">*</span></label>
+                  <a
+                    id="asrWebsiteLink"
+                    class="helper-link-btn"
+                    href="https://cloud.siliconflow.cn/models"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >硅基流动官网 ↗</a>
+                </div>
                 <input
                   id="asrModelInput"
                   name="asrModel"
@@ -367,7 +376,7 @@
                   <a
                     id="asrCredentialLink"
                     class="helper-link"
-                    href="https://cloud.siliconflow.cn/account/ak"
+                    href="https://cloud.siliconflow.cn/me/account/ak"
                     target="_blank"
                     rel="noopener noreferrer"
                   >获取硅基流动 Key ↗</a>
@@ -415,27 +424,6 @@
               </div>
               <p id="asrStatus" class="card-status" role="status" aria-live="polite"></p>
             </form>
-
-            <section class="onboarding-card setup-card" aria-labelledby="searchCardTitle">
-              <div class="card-head">
-                <h3 id="searchCardTitle" class="card-title">免 Key 联网搜索</h3>
-                <span id="searchReadyBadge" class="status-pill" data-ready="false">已关闭</span>
-              </div>
-
-              <div class="biliscript-set-check biliscript-toggle-row onboarding-toggle-row">
-                <span class="biliscript-toggle-text">开启联网搜索（内置 Tavily / Firecrawl / AnySearch / Parallel）</span>
-                <label class="biliscript-toggle-switch">
-                  <input
-                    id="webSearchToggle"
-                    type="checkbox"
-                    class="biliscript-toggle-input"
-                    aria-label="开启免 Key 联网搜索"
-                  />
-                  <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-                </label>
-              </div>
-              <p id="searchStatus" class="card-status" role="status" aria-live="polite"></p>
-            </section>
           </div>
         </div>
       </section>

@@ -286,50 +286,37 @@ describe("normalizeSettings：两个一次性状态位", () => {
     }
   });
 
-  it("searchOptInNoticeAcknowledged：缺省/脏值回落 false，显式 true 保留", async () => {
-    const { normalizeSettings } = await loadStoreModule();
-    expect(DEFAULT_SETTINGS.searchOptInNoticeAcknowledged).toBe(false);
-    expect(normalizeSettings({}).searchOptInNoticeAcknowledged).toBe(false);
-    expect(normalizeSettings({ searchOptInNoticeAcknowledged: true }).searchOptInNoticeAcknowledged).toBe(true);
-    for (const dirty of ["true", 1, 0, null, undefined, {}]) {
-      expect(
-        normalizeSettings({ searchOptInNoticeAcknowledged: dirty }).searchOptInNoticeAcknowledged,
-        `脏值 ${JSON.stringify(dirty)} 应回落 false`
-      ).toBe(false);
-    }
-  });
-
-  it("写路径：两个状态位在白名单内且经归一化落盘", async () => {
+  it("写路径：searchPresetsAutoActivated 在白名单内且经归一化落盘", async () => {
     const { saveSettings } = await loadStoreModule();
 
-    await saveSettings({ searchPresetsAutoActivated: true, searchOptInNoticeAcknowledged: "yes" });
+    await saveSettings({ searchPresetsAutoActivated: true });
 
     expect(syncSetMock).toHaveBeenCalledTimes(1);
     const persisted = syncSetMock.mock.calls[0][0];
     expect(persisted).toHaveProperty("searchPresetsAutoActivated", true);
-    expect(persisted).toHaveProperty("searchOptInNoticeAcknowledged", false);
   });
 
-  it("normalizeSearchPresetsAutoActivated / normalizeSearchOptInNoticeAcknowledged 与 normalizeWebSearchEnabled 同型", async () => {
+  it("normalizeSearchPresetsAutoActivated 与 normalizeWebSearchEnabled 的默认布尔语义", async () => {
     const {
       normalizeSearchPresetsAutoActivated,
-      normalizeSearchOptInNoticeAcknowledged,
       normalizeWebSearchEnabled
     } = await import("../../extension/core/validators.js");
 
-    for (const normalize of [
-      normalizeSearchPresetsAutoActivated,
-      normalizeSearchOptInNoticeAcknowledged,
-      normalizeWebSearchEnabled
-    ]) {
-      expect(normalize(true)).toBe(true);
-      expect(normalize(false)).toBe(false);
-      expect(normalize(undefined)).toBe(false);
-      expect(normalize("true")).toBe(false);
-      expect(normalize(1)).toBe(false);
-      expect(normalize(null)).toBe(false);
-      expect(normalize({})).toBe(false);
-    }
+    expect(normalizeSearchPresetsAutoActivated(true)).toBe(true);
+    expect(normalizeSearchPresetsAutoActivated(false)).toBe(false);
+    expect(normalizeSearchPresetsAutoActivated(undefined)).toBe(false);
+    expect(normalizeSearchPresetsAutoActivated("true")).toBe(false);
+    expect(normalizeSearchPresetsAutoActivated(1)).toBe(false);
+    expect(normalizeSearchPresetsAutoActivated(null)).toBe(false);
+    expect(normalizeSearchPresetsAutoActivated({})).toBe(false);
+
+    expect(normalizeWebSearchEnabled(true)).toBe(true);
+    expect(normalizeWebSearchEnabled(false)).toBe(false);
+    expect(normalizeWebSearchEnabled(undefined)).toBe(true);
+    expect(normalizeWebSearchEnabled("true")).toBe(true);
+    expect(normalizeWebSearchEnabled(1)).toBe(true);
+    expect(normalizeWebSearchEnabled(null)).toBe(true);
+    expect(normalizeWebSearchEnabled({})).toBe(true);
   });
 });
 

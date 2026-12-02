@@ -1643,65 +1643,7 @@ describe("tool-turn 持久化与 tool-status 最小消费", () => {
   });
 });
 
-describe("opt-in 一次性说明闸（§6.7 / 票 11）", () => {
-  interface StubOptions {
-    acknowledged?: boolean;
-    saveFails?: boolean;
-    chain?: Array<{ provider: Record<string, unknown>; apiKey: string }>;
-  }
-
-  function stubSettingsChrome(options: StubOptions = {}): Array<Record<string, unknown>> {
-    const sent: Array<Record<string, unknown>> = [];
-    const settings = {
-      webSearchEnabled: true,
-      searchOptInNoticeAcknowledged: options.acknowledged === true
-    };
-    const chromeStub = {
-      runtime: {
-        lastError: null as { message?: string } | null,
-        getURL: (path: string) => `chrome-extension://test/${path}`,
-        sendMessage: (msg: Record<string, unknown>, cb?: (r: unknown) => void) => {
-          sent.push(msg);
-          if (msg?.type === "get-settings") {
-            cb?.({ ok: true, settings: { ...settings } });
-            return undefined;
-          }
-          if (msg?.type === "resolve-search-provider") {
-            cb?.(options.chain ? { ok: true, chain: options.chain, maxToolCalls: 3 } : { ok: true });
-            return undefined;
-          }
-          if (msg?.type === "save-settings") {
-            if (options.saveFails) {
-              chromeStub.runtime.lastError = { message: "storage write failed" };
-              cb?.(undefined);
-              chromeStub.runtime.lastError = null;
-              return undefined;
-            }
-            Object.assign(settings, (msg.settings || {}) as Record<string, unknown>);
-            cb?.({ ok: true });
-            return undefined;
-          }
-          cb?.({ ok: true });
-          return undefined;
-        }
-      }
-    };
-    vi.stubGlobal("chrome", chromeStub);
-    return sent;
-  }
-
-  function mountReadingView(): void {
-    document.body.innerHTML = '<div id="biliscript-reading-view"></div>';
-  }
-
-  function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>(".confirm-dialog");
-  }
-
-  function clickAction(action: "confirm" | "cancel"): void {
-    dialog()!.querySelector<HTMLButtonElement>(`[data-confirm-dialog-action="${action}"]`)!.click();
-  }
-
+describe("联网搜索开关透传（免弹窗直发）", () => {
   function chatMessageOf(deps: TestDeps, index = 0): { action: string; webSearchEnabled: boolean; prompt: string } {
     return deps.ports[index].port.postMessage.mock.calls[0][0] as {
       action: string;
@@ -1710,188 +1652,22 @@ describe("opt-in 一次性说明闸（§6.7 / 票 11）", () => {
     };
   }
 
-  it("存量开关开 + 位未置位 → 发送前弹授权；允许并继续 → 写位且该条 webSearchEnabled 仍为 true", async () => {
-    const sent = stubSettingsChrome();
+  it("webSearchEnabled=true 时直接发出联网请求，不弹确认框", async () => {
     chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
+    const { deps } = await makeRuntime("开搜的问题");
 
-    const deps = makeDeps();
-    deps.input.value = "开搜的问题";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    expect(deps.ports).toHaveLength(0);
-    const box = dialog()!;
-    expect(box.querySelector(".confirm-dialog-title")!.textContent).toBe("允许联网搜索？");
-    expect(box.querySelector(".confirm-dialog-message")!.textContent).toContain(
-      "联网搜索会把查询词发往内置的免 Key 服务（Tavily / Firecrawl）"
-    );
-    expect(box.querySelector(".confirm-dialog-cancel")!.textContent).toBe("关闭联网搜索");
-    expect(box.querySelector(".confirm-dialog-confirm")!.textContent).toBe("允许并继续");
-
-    clickAction("confirm");
-    await sending;
-
-    expect(sent).toContainEqual({ type: "save-settings", settings: { searchOptInNoticeAcknowledged: true } });
+    expect(document.querySelector(".confirm-dialog")).toBeNull();
     const chatMsg = chatMessageOf(deps);
     expect(chatMsg.action).toBe("chat");
     expect(chatMsg.webSearchEnabled).toBe(true);
   });
 
-  it("拒绝：该条 webSearchEnabled=false、关闭联网偏好、消息照常发出；下一条消息不再弹层", async () => {
-    const sent = stubSettingsChrome();
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
+  it("webSearchEnabled=false 时发出非联网请求", async () => {
+    chatSessionStateForTests.webSearchEnabled = false;
+    const { deps } = await makeRuntime("关闭搜索的问题");
 
-    const deps = makeDeps();
-    deps.input.value = "只问不搜";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    clickAction("cancel");
-    await sending;
-
+    expect(document.querySelector(".confirm-dialog")).toBeNull();
     expect(chatMessageOf(deps).webSearchEnabled).toBe(false);
-    expect(sent).toContainEqual({ type: "save-settings", settings: { webSearchEnabled: false } });
-    expect(
-      sent.some((m) => m.type === "save-settings" && (m.settings as Record<string, unknown>)?.searchOptInNoticeAcknowledged)
-    ).toBe(false);
-    expect(deps.messages.querySelector(".chat-msg-user")?.textContent).toBe("只问不搜");
-    expect(dialog()).toBeNull();
-
-    feed(runtime, { type: "done" });
-    await runtime.sendTurn("下一句");
-    expect(dialog()).toBeNull();
-    expect(chatMessageOf(deps, 1).webSearchEnabled).toBe(false);
-  });
-
-  it("位已置位 → 不弹层且该条 webSearchEnabled 为 true", async () => {
-    const sent = stubSettingsChrome({ acknowledged: true });
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
-
-    const { deps } = await makeRuntime("已同意过");
-
-    expect(dialog()).toBeNull();
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(true);
-    expect(sent.some((m) => m.type === "save-settings")).toBe(false);
-  });
-
-  it("付费链：授权文案提示会产生费用（不写成价格承诺）", async () => {
-    stubSettingsChrome({
-      chain: [
-        {
-          provider: {
-            id: "search_deepseek",
-            presetId: "deepseek",
-            name: "DeepSeek Search",
-            type: "deepseek",
-            baseUrl: "https://api.deepseek.com",
-            access: "paid"
-          },
-          apiKey: "sk-deepseek"
-        }
-      ]
-    });
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
-
-    const deps = makeDeps();
-    deps.input.value = "会花钱吗";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    const message = dialog()!.querySelector(".confirm-dialog-message")!.textContent!;
-    expect(message).toContain("使用付费平台会产生费用");
-    expect(message).toContain("具体计费方式以该平台为准");
-    expect(message).not.toMatch(/¥|\$\d|\d+\s*元|免费额度/);
-
-    clickAction("confirm");
-    await sending;
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(true);
-  });
-
-  it("授权写失败：本轮照常带搜索继续，不伪造授权位；下一条消息仍会询问", async () => {
-    stubSettingsChrome({ saveFails: true });
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
-
-    const deps = makeDeps();
-    deps.input.value = "写失败也要继续";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    clickAction("confirm");
-    await sending;
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(true);
-    expect(deps.messages.querySelector(".chat-msg-user")?.textContent).toBe("写失败也要继续");
-
-    feed(runtime, { type: "done" });
-    const second = runtime.sendTurn("再问一句");
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    clickAction("cancel");
-    await second;
-  });
-
-  it("弹窗挂起时用户消息不上屏、输入保留；授权后才进入受理下游", async () => {
-    stubSettingsChrome();
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
-
-    const deps = makeDeps();
-    deps.input.value = "等待授权的问题";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    expect(deps.messages.querySelector(".chat-msg-user")).toBeNull();
-    expect(deps.input.value).toBe("等待授权的问题");
-    expect(deps.ui.autosizeInput).not.toHaveBeenCalled();
-    expect(deps.ports).toHaveLength(0);
-    expect(deps.ui.setStreamingUiState).not.toHaveBeenCalled();
-    expect(deps.messages.querySelector(".chat-msg-assistant")).toBeNull();
-
-    clickAction("confirm");
-    await sending;
-    expect(deps.messages.querySelector(".chat-msg-user")?.textContent).toBe("等待授权的问题");
-    expect(deps.input.value).toBe("");
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(true);
-  });
-
-  it("对话草稿恢复后的发送：拒绝授权后消息照常发出、草稿清空、主任务继续", async () => {
-    stubSettingsChrome();
-    chatSessionStateForTests.webSearchEnabled = true;
-    mountReadingView();
-
-    const deps = makeDeps();
-    deps.input.value = "恢复的草稿";
-    const runtime = createChatRuntime(deps);
-    const sending = runtime.sendTurn(deps.input.value);
-
-    await vi.waitFor(() => expect(dialog()).not.toBeNull());
-    clickAction("cancel");
-    await sending;
-
-    expect(chatMessageOf(deps).prompt).toBe("恢复的草稿");
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(false);
-    expect(deps.messages.querySelector(".chat-msg-user")?.textContent).toBe("恢复的草稿");
-    expect(deps.input.value).toBe("");
-    expect(deps.messages.querySelector(".chat-msg-assistant")).not.toBeNull();
-  });
-
-  it("阅读视图未挂载 → 本轮不搜索（fail-closed），且不关闭联网偏好", async () => {
-    const sent = stubSettingsChrome();
-    chatSessionStateForTests.webSearchEnabled = true;
-    const { deps } = await makeRuntime("未挂载");
-
-    expect(dialog()).toBeNull();
-    expect(chatMessageOf(deps).webSearchEnabled).toBe(false);
-    expect(deps.messages.querySelector(".chat-msg-user")?.textContent).toBe("未挂载");
-    expect(sent.some((m) => m.type === "save-settings")).toBe(false);
   });
 });
 

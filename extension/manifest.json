@@ -26,7 +26,9 @@
     "https://*.hdslb.com/*",
     "https://*.bilivideo.com/*",
     "https://*.bilivideo.cn/*",
-    "https://*.akamaized.net/*"
+    "https://*.akamaized.net/*",
+    "https://api.tavily.com/*",
+    "https://api.firecrawl.dev/*"
   ],
   "optional_host_permissions": [
     "http://*/*",

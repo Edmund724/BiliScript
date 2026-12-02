@@ -12,12 +12,17 @@ export interface AsrProviderPreset {
   requiresKey?: boolean;
 }
 
+export const SILICONFLOW_ASR_PRESET_ID = "siliconflow-sensevoice" as const;
+export const SILICONFLOW_WEBSITE_URL = "https://cloud.siliconflow.cn/models" as const;
+export const SILICONFLOW_API_KEY_URL = "https://cloud.siliconflow.cn/me/account/ak" as const;
+export const MODELSCOPE_API_KEY_URL = "https://modelscope.cn/my/settings/token" as const;
+export const DEEPSEEK_API_KEY_URL = "https://platform.deepseek.com/api_keys" as const;
 export const DEEPSEEK_ASR_PRESET_ID = "deepseek-asr" as const;
 export const DEEPSEEK_ASR_BASE_URL = "https://api.deepseek.com/v1" as const;
 
 export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   {
-    id: "siliconflow-sensevoice",
+    id: SILICONFLOW_ASR_PRESET_ID,
     name: "SiliconFlow 硅基流动",
     type: "openai-transcriptions",
     baseUrl: "https://api.siliconflow.cn/v1",

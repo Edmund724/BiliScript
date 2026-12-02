@@ -19,8 +19,7 @@ function installOnboardingRuntimeMock(initial: {
     readerThemeUserSet: false,
     readerPalette: "flyme",
     asrAutoFallback: true,
-    webSearchEnabled: false,
-    searchOptInNoticeAcknowledged: false,
+    webSearchEnabled: true,
     defaultModel: "",
     defaultAiModel: "",
     activeAsrProviderId: "",
@@ -136,6 +135,26 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe(
       "XingChenAGI/XingChenASR-V3.2"
     );
+    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
+      "https://modelscope.cn/my/settings/token"
+    );
+    expect((document.getElementById("asrCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
+      "https://cloud.siliconflow.cn/me/account/ak"
+    );
+    const asrWebsiteLink = document.getElementById("asrWebsiteLink") as HTMLAnchorElement;
+    expect(asrWebsiteLink).not.toBeNull();
+    expect(asrWebsiteLink.hidden).toBe(false);
+    expect(asrWebsiteLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/models");
+    expect(asrWebsiteLink.getAttribute("target")).toBe("_blank");
+    expect(asrWebsiteLink.getAttribute("rel")).toBe("noopener noreferrer");
+
+    const asrPresetSelect = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    asrPresetSelect.value = "local-whisper";
+    asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrWebsiteLink.hidden).toBe(true);
+    asrPresetSelect.value = "siliconflow-sensevoice";
+    asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrWebsiteLink.hidden).toBe(false);
 
     const footerLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".onboarding-footer a"));
     expect(footerLinks.map((a) => a.getAttribute("href"))).toEqual([
@@ -190,38 +209,69 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ctrl.dispose();
   });
 
-  it("开启免 Key 联网搜索时必须走现有 opt-in 授权确认弹窗闭环", async () => {
-    const store = installOnboardingRuntimeMock();
+  it("引导页不展示联网搜索开关卡片（联网搜索改为默认开启）", async () => {
+    installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
-    const toggle = document.getElementById("webSearchToggle") as HTMLInputElement;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(document.getElementById("webSearchToggle")).toBeNull();
+    expect(document.getElementById("searchReadyBadge")).toBeNull();
+
+    ctrl.dispose();
+  });
+
+  it("DeepSeek 预设默认使用最新模型，拉取模型后以实时列表替换静态预设且不混入过时模型", async () => {
+    installOnboardingRuntimeMock({
+      aiProviders: [
+        {
+          id: "p_ds",
+          presetId: "deepseek",
+          name: "DeepSeek",
+          baseUrl: "https://api.deepseek.com/anthropic",
+          models: ["deepseek-chat"],
+          requiresKey: true,
+          enabled: true,
+          protocol: "anthropic"
+        }
+      ],
+      aiKeys: { p_ds: "sk-ds-saved" },
+      fetchedModels: ["deepseek-flash", "deepseek-v4-pro"]
+    });
+    const ctrl = await mountOnboardingPage(document);
+
+    const modelInput = document.getElementById("aiModelInput") as HTMLInputElement;
+    const dropdown = document.getElementById("aiModelDropdown") as HTMLElement;
+    const toggle = document.getElementById("aiModelDropdownToggle") as HTMLButtonElement;
 
     await waitForFast(() => {
-      expect(document.querySelector(".confirm-dialog")).not.toBeNull();
+      if (dropdown.hidden) toggle.click();
+      const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).map(
+        (el) => el.dataset.model
+      );
+      expect(options).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
     });
-    expect(store.getSettings().searchOptInNoticeAcknowledged).toBe(false);
 
-    (document.querySelector(".confirm-dialog-cancel") as HTMLButtonElement).click();
-    await waitForFast(() => {
-      expect(toggle.checked).toBe(false);
-    });
-    expect(store.getSettings().webSearchEnabled).toBe(false);
-    expect(store.getSettings().searchOptInNoticeAcknowledged).toBe(false);
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    aiPreset.value = "modelscope";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
+      "https://modelscope.cn/my/settings/token"
+    );
+    aiPreset.value = "deepseek";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
+      "https://platform.deepseek.com/api_keys"
+    );
+    expect(modelInput.value).toBe("deepseek-flash");
 
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change", { bubbles: true }));
     await waitForFast(() => {
-      expect(document.querySelector(".confirm-dialog")).not.toBeNull();
+      if (dropdown.hidden) toggle.click();
+      const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).map(
+        (el) => el.dataset.model
+      );
+      expect(options).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+      expect(options).not.toContain("deepseek-chat");
+      expect(options).not.toContain("deepseek-reasoner");
     });
-    (document.querySelector(".confirm-dialog-confirm") as HTMLButtonElement).click();
-    await waitForFast(() => {
-      expect(store.getSettings().searchOptInNoticeAcknowledged).toBe(true);
-      expect(document.getElementById("searchReadyBadge")?.getAttribute("data-ready")).toBe("true");
-    });
-    expect(store.getSettings().webSearchEnabled).toBe(true);
-    expect(document.getElementById("searchReadyBadge")?.getAttribute("data-ready")).toBe("true");
 
     ctrl.dispose();
   });

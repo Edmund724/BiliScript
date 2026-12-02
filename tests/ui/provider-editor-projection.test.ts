@@ -32,7 +32,8 @@ const AI_PRESETS: ProviderRowPreset[] = [
     protocol: "anthropic",
     protocolBaseUrls: { anthropic: "https://api.deepseek.com/anthropic" }
   },
-  { id: "ollama", name: "Ollama (本地)", baseUrl: "http://localhost:11434/v1", requiresKey: false }
+  { id: "ollama", name: "Ollama (本地)", baseUrl: "http://localhost:11434/v1", requiresKey: false },
+  { id: "modelscope", name: "ModelScope", baseUrl: "https://api-inference.modelscope.cn/v1", requiresKey: true }
 ];
 
 const ASR_PRESETS: ProviderRowPreset[] = [
@@ -205,6 +206,14 @@ describe("字段投影：经对外接口观测初始渲染与联动重投影", (
       presets: [
         ...ASR_PRESETS,
         {
+          id: "siliconflow-sensevoice",
+          name: "SiliconFlow 硅基流动",
+          type: "openai-transcriptions",
+          baseUrl: "https://api.siliconflow.cn/v1",
+          model: "XingChenAGI/XingChenASR-V3.2",
+          requiresKey: true
+        },
+        {
           id: "deepseek-asr",
           name: "DeepSeek",
           type: "deepseek-asr",
@@ -231,6 +240,22 @@ describe("字段投影：经对外接口观测初始渲染与联动重投影", (
     expect(modelField.hidden).toBe(true);
     expect(noteNode.hidden).toBe(false);
     expect(noteNode.textContent).toContain("按秒计费");
+
+    const presetSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    const websiteLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-model-website-link")!;
+    const keyLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-apikey-link")!;
+    expect(websiteLink.hidden).toBe(true);
+    expect(keyLink.hidden).toBe(true);
+
+    presetSelect.value = "siliconflow-sensevoice";
+    presetSelect.dispatchEvent(new Event("change"));
+    expect(websiteLink.hidden).toBe(false);
+    expect(websiteLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/models");
+    expect(keyLink.hidden).toBe(false);
+    expect(keyLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/me/account/ak");
+
+    presetSelect.value = "deepseek-asr";
+    presetSelect.dispatchEvent(new Event("change"));
 
     fireClick(dialog.querySelector(".provider-editor-save"));
     await flushMicrotasks();
@@ -281,6 +306,32 @@ describe("字段投影：经对外接口观测初始渲染与联动重投影", (
     expect(dialog.querySelector<HTMLElement>(".provider-editor-catalog-empty")!.hidden).toBe(true);
     expect(document.getElementById("provider-editor-error-models")!.hidden).toBe(true);
     expect(dialog.querySelector<HTMLElement>(".provider-editor-status")!.hidden).toBe(true);
+  });
+
+  it("AI 平台编辑器按预设动态展示 ModelScope 与 DeepSeek 的获取 Key 跳转链接", () => {
+    mountView();
+    openProviderEditor({
+      kind: "ai",
+      presetId: "modelscope",
+      presets: AI_PRESETS,
+      onSave: async () => ({ ok: true })
+    });
+
+    const dialog = document.querySelector<HTMLElement>(".provider-editor-dialog")!;
+    const presetSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!;
+    const keyLink = dialog.querySelector<HTMLAnchorElement>(".provider-editor-apikey-link")!;
+
+    expect(keyLink.hidden).toBe(false);
+    expect(keyLink.getAttribute("href")).toBe("https://modelscope.cn/my/settings/token");
+
+    presetSelect.value = "deepseek";
+    presetSelect.dispatchEvent(new Event("change"));
+    expect(keyLink.hidden).toBe(false);
+    expect(keyLink.getAttribute("href")).toBe("https://platform.deepseek.com/api_keys");
+
+    presetSelect.value = "custom";
+    presetSelect.dispatchEvent(new Event("change"));
+    expect(keyLink.hidden).toBe(true);
   });
 });
 

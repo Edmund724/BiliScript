@@ -2,6 +2,7 @@ import {
   CHROME_TRANSLATOR_PROVIDER_ID,
   isChromeBuiltInTranslatorSupported
 } from "../../../ai/subtitle-translate-config.js";
+import { SILICONFLOW_API_KEY_URL } from "../../../core/presets.js";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "../../../notes/note-prompts.js";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../../notes/template-defaults.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
@@ -142,6 +143,7 @@ export function buildContentPagesHtml(): string {
                 placeholder="填写硅基流动 API Key"
               />
               <button id="${ids.subtitleTranslateSiliconFlowKeySaveBtn}" class="biliscript-reading-mini-btn" type="button">保存</button>
+              <a class="biliscript-reading-mini-btn biliscript-set-inline-link" href="${SILICONFLOW_API_KEY_URL}" target="_blank" rel="noopener noreferrer">获取 Key ↗</a>
             </div>
           </div>
           <div class="biliscript-set-row">

@@ -104,7 +104,7 @@ function createInitialChatSessionState(): ChatSessionStateWritable {
     },
     asrTranscribingActive: false,
     aiThinkingLevel: "default",
-    webSearchEnabled: false,
+    webSearchEnabled: true,
     selectedModelValue: ""
   };
 }

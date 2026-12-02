@@ -13,11 +13,12 @@ describe("normalizeSettings：联网搜索标量", () => {
     expect(normalizeSettings({ activeSearchProviderId: null }).activeSearchProviderId).toBe("");
   });
 
-  it("webSearchEnabled 仅显式 true 开，缺失/非法回落 false", async () => {
+  it("webSearchEnabled 默认开启（缺失/非 false 回落 true，显式 false 保留关闭）", async () => {
     const { normalizeSettings } = await import("../../extension/core/settings-store.js");
     expect(normalizeSettings({ webSearchEnabled: true }).webSearchEnabled).toBe(true);
-    expect(normalizeSettings({}).webSearchEnabled).toBe(false);
-    expect(normalizeSettings({ webSearchEnabled: "yes" }).webSearchEnabled).toBe(false);
+    expect(normalizeSettings({ webSearchEnabled: false }).webSearchEnabled).toBe(false);
+    expect(normalizeSettings({}).webSearchEnabled).toBe(true);
+    expect(normalizeSettings({ webSearchEnabled: "yes" }).webSearchEnabled).toBe(true);
   });
 
   it("webSearchMaxToolCalls 夹取 1–20，四舍五入取整，非法回落 5", async () => {

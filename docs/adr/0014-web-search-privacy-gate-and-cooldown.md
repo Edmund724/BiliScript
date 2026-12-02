@@ -1,14 +1,14 @@
-# ADR-0014：联网搜索隐私授权闸、哈希缓存跨上下文共享与 SW 持久化冷却
+# ADR-0014：联网搜索默认开启、退订清理、哈希缓存跨上下文共享与 SW 持久化冷却
 
 > 状态：有效
 
-联网搜索模块（`extension/search/`）会将视频外检索词发往第三方搜索引擎，且运行于随时可能休眠回收的后台上下文，故确立**显式隐私授权与跃迁退订清理**、**查询哈希缓存跨上下文共享**及**存储态引擎健康冷却与付费门控**三项边界。
+联网搜索模块（`extension/search/`）会将视频外检索词发往内置免 Key 搜索引擎或用户配置的搜索平台，且运行于随时可能休眠回收的后台上下文，故确立**免 Key 域名随包声明与 `true -> false` 跃迁退订清理**、**查询哈希缓存跨上下文共享**及**存储态引擎健康冷却与付费门控**三项边界。
 
 ## 已定决策
 
-### 1. 强交互隐私授权闸与 `true -> false` 跃迁清理
+### 1. 默认开启、免 Key 静态权限与 `true -> false` 跃迁清理
 
-- 首次启用联网搜索必须经显式授权确认弹窗（`search/opt-in-notice.ts`）：弹窗取消或随视图卸载时不写入拒签偏好；若用户已明确拒签，忽略调用方传来的陈旧 `enabled = true`。
+- 联网搜索默认开启（`webSearchEnabled: true`），内置免 Key 搜索域（`https://api.tavily.com/*`、`https://api.firecrawl.dev/*`）随包声明在 `manifest.json` 的 `host_permissions` 中，首启无需二次弹窗确认；用户在对话输入区点击联网开关即可随时关闭或重新开启（重新开启时若链上含非内置自定义/Exa 域，按需申请缺失域名权限）。
 - 缓存与排序孤儿 ID 清理（`search/search-opt-out.ts`、`search-provider-deletion.ts`）仅在 `webSearchEnabled` 发生 **`true -> false` 状态跃迁**或用户删除搜索平台记录时触发，避免无关的全量设置保存误清空有效缓存。
 
 ### 2. 查询词哈希落盘与跨上下文缓存共享（`extension/search/search-cache.ts`）

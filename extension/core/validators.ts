@@ -377,11 +377,9 @@ export const normalizeLiveInterpretProportionalScale = booleanField(true);
 
 export const normalizeLiveInterpretFadeTransition = booleanField(false);
 
-export const normalizeWebSearchEnabled = booleanField(false);
+export const normalizeWebSearchEnabled = booleanField(true);
 
 export const normalizeSearchPresetsAutoActivated = booleanField(false);
-
-export const normalizeSearchOptInNoticeAcknowledged = booleanField(false);
 
 export const normalizeWebSearchMaxToolCalls = clampedIntField({
   min: 1,

@@ -1,6 +1,14 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
-import { DEEPSEEK_ASR_BASE_URL, presetBaseUrlForProtocol } from "../core/presets.js";
+import {
+  DEEPSEEK_API_KEY_URL,
+  DEEPSEEK_ASR_BASE_URL,
+  MODELSCOPE_API_KEY_URL,
+  SILICONFLOW_API_KEY_URL,
+  SILICONFLOW_ASR_PRESET_ID,
+  SILICONFLOW_WEBSITE_URL,
+  presetBaseUrlForProtocol
+} from "../core/presets.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { buildModelPickerField } from "./model-picker.js";
@@ -47,6 +55,9 @@ export interface FieldProjection {
   hidden?: boolean;
   text?: string;
   checked?: boolean;
+  linkHidden?: boolean;
+  linkHref?: string;
+  linkLabel?: string;
 }
 
 export type ProjectionFieldKey =
@@ -75,6 +86,23 @@ interface FieldSpec {
   html(projection: FieldProjection, scope: ProjectionScope): string;
   apply(dialog: HTMLElement, projection: FieldProjection, scope: ProjectionScope): void;
   input?: { draftKey: DraftInputKey; selector: string };
+}
+
+function isSiliconFlowAsrScope(scope: ProjectionScope): boolean {
+  return scope.ctx.kind === "asr" && scope.preset?.id === SILICONFLOW_ASR_PRESET_ID;
+}
+
+function resolveApiKeyCredentialLink(scope: ProjectionScope): { href: string; label: string } | null {
+  if (isSiliconFlowAsrScope(scope)) {
+    return { href: SILICONFLOW_API_KEY_URL, label: "获取硅基流动 Key ↗" };
+  }
+  if (scope.ctx.kind === "ai" && scope.preset?.id === "modelscope") {
+    return { href: MODELSCOPE_API_KEY_URL, label: "获取 ModelScope Key ↗" };
+  }
+  if (scope.ctx.kind === "ai" && scope.preset?.id === "deepseek") {
+    return { href: DEEPSEEK_API_KEY_URL, label: "获取 DeepSeek Key ↗" };
+  }
+  return null;
 }
 
 function scopeOf(draft: EditorDraftView, ctx: ProjectionContext): ProjectionScope {
@@ -214,23 +242,29 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     input: { draftKey: "apiKey", selector: ".provider-editor-apikey" },
     project: (scope, draft) => {
       if (usesAiCredentialReference(scope.ctx.kind, scope.preset?.id)) {
-        return { hidden: true, required: false };
+        return { hidden: true, required: false, linkHidden: true };
       }
       const keyRequired = scope.family.isKeyRequired(scope.preset);
       const placeholder =
         scope.ctx.reconfirmKey && keyRequired
           ? KEY_RECONFIRM_MESSAGE
           : scope.family.apiKeyPlaceholder(scope.preset, scope.ctx.hasSavedKey);
+      const credentialLink = resolveApiKeyCredentialLink(scope);
       const projection: FieldProjection = {
         placeholder,
-        required: keyRequired && !scope.ctx.hasSavedKey
+        required: keyRequired && !scope.ctx.hasSavedKey,
+        linkHidden: !credentialLink,
+        ...(credentialLink ? { linkHref: credentialLink.href, linkLabel: credentialLink.label } : {})
       };
       if (scope.ctx.kind !== "ai") projection.value = draft.apiKey;
       return projection;
     },
     html: (projection) =>
       `<div class="provider-editor-field" ${projection.hidden ? "hidden" : ""}>
-          <label class="provider-editor-label" for="provider-editor-apikey">API Key</label>
+          <div class="provider-editor-label-row">
+            <label class="provider-editor-label" for="provider-editor-apikey">API Key</label>
+            <a class="provider-editor-helper-link provider-editor-apikey-link" href="${escapeHtml(projection.linkHref ?? "")}" target="_blank" rel="noopener noreferrer"${projection.linkHidden !== false ? " hidden" : ""}>${escapeHtml(projection.linkLabel ?? "")}</a>
+          </div>
           <input class="provider-editor-apikey" id="provider-editor-apikey" type="password" placeholder="${escapeHtml(projection.placeholder ?? "")}" autocomplete="off" ${projection.required ? "required" : ""} />
           <p class="provider-editor-field-error" id="provider-editor-error-apikey" hidden></p>
         </div>`,
@@ -239,6 +273,12 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
       if (!input) return;
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
+      const link = dialog.querySelector<HTMLAnchorElement>(".provider-editor-apikey-link");
+      if (link) {
+        link.hidden = projection.linkHidden !== false;
+        if (projection.linkHref) link.setAttribute("href", projection.linkHref);
+        if (projection.linkLabel) link.textContent = projection.linkLabel;
+      }
       input.placeholder = projection.placeholder ?? "";
       input.required = projection.required === true;
       if (projection.value !== undefined && input.value !== projection.value) input.value = projection.value;
@@ -250,28 +290,31 @@ const FIELDS: Record<ProjectionFieldKey, FieldSpec> = {
     project: (scope, draft) => {
       if (scope.family.modelSource !== "input") return {};
       if (scope.ctx.kind === "asr" && isDeepSeekAsrPreset(scope.preset)) {
-        return { value: "", hidden: true, required: false };
+        return { value: "", hidden: true, required: false, linkHidden: true };
       }
-      return { value: draft.model, hidden: false, required: true };
+      return { value: draft.model, hidden: false, required: true, linkHidden: !isSiliconFlowAsrScope(scope) };
     },
     html: (projection) =>
-      fieldBlock(
-        "模型",
-        buildModelPickerField({
-          inputClass: "provider-editor-model",
-          inputId: "provider-editor-model",
-          placeholder: "模型名",
-          value: projection.value ?? ""
-        }),
-        "provider-editor-model",
-        "provider-editor-error-model",
-        projection.hidden === true
-      ),
+      `<div class="provider-editor-field"${projection.hidden ? " hidden" : ""}>
+          <div class="provider-editor-label-row">
+            <label class="provider-editor-label" for="provider-editor-model">模型</label>
+            <a class="provider-editor-shortcut-link provider-editor-model-website-link" href="${SILICONFLOW_WEBSITE_URL}" target="_blank" rel="noopener noreferrer"${projection.linkHidden !== false ? " hidden" : ""}>硅基流动官网 ↗</a>
+          </div>
+          ${buildModelPickerField({
+            inputClass: "provider-editor-model",
+            inputId: "provider-editor-model",
+            placeholder: "模型名",
+            value: projection.value ?? ""
+          })}
+          <p class="provider-editor-field-error" id="provider-editor-error-model" hidden></p>
+        </div>`,
     apply: (dialog, projection) => {
       const input = dialog.querySelector<HTMLInputElement>(".provider-editor-model");
       if (!input) return;
       const field = input.closest<HTMLElement>(".provider-editor-field");
       if (field) field.hidden = projection.hidden === true;
+      const link = dialog.querySelector<HTMLAnchorElement>(".provider-editor-model-website-link");
+      if (link) link.hidden = projection.linkHidden !== false;
       input.value = projection.value ?? "";
       input.required = projection.required === true;
     }
