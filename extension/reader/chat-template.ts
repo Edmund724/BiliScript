@@ -89,6 +89,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                     </svg>
                     <span class="chat-tools-item-label">联网搜索</span>
                   </button>
+                  <div id="${ids.readingChatMcpSection}" class="chat-mcp-section"></div>
                 </div>
               </div>
               <div id="${ids.readingChatNoteBar}" class="chat-note-bar" hidden></div>

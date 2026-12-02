@@ -55,6 +55,8 @@ import {
   type SlashSkillMeta
 } from "../chat/slash-skills.js";
 import { createChatSlashSkillsUi } from "./chat-slash-skills-ui.js";
+import { createChatMcpMenu } from "./chat-mcp-menu.js";
+import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
 import { createScrollFollowController } from "./chat-scroll-follow.js";
 import { createImageSupportGate } from "../chat/image-support.js";
@@ -130,6 +132,7 @@ function collectChatTabElements() {
     webSearchPill: activeById(ids.readingChatWebSearchPill),
     toolsBtn: activeById(ids.readingChatToolsBtn, "button"),
     toolsMenu: activeById(ids.readingChatToolsMenu),
+    mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
@@ -304,6 +307,16 @@ const slashSkillsUi = createChatSlashSkillsUi({
     popovers.hideToolsMenu({ restoreFocus: false });
     noteBar.closeMenu();
   }
+});
+
+const chatMcpMenu = createChatMcpMenu({
+  container: els.mcpSection,
+  storage: chrome.storage.local,
+  onOpenSettings: () => {
+    popovers.hideToolsMenu({ restoreFocus: false });
+    liveBridge.openChatSettings("agent");
+  },
+  onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });
 
 function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: string) {
@@ -602,6 +615,7 @@ const chatDomain = createChatTabDomain({
   expandSlashSkill: (skill, userInput) => expandSlashSkillForCurrentContext(skill, userInput),
   getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
+  getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
@@ -639,7 +653,10 @@ const popovers = createReaderChatPopovers({
   cancelPendingSwitch: () => lists.cancelPendingSwitch(),
   exitLiveHistoryDetail: () => lists.exitLiveHistoryDetail(),
   resetLiveHistoryDetail: () => lists.resetLiveHistoryDetail(),
-  renderModelPanel: () => modelPanel.renderPanel()
+  renderModelPanel: () => modelPanel.renderPanel(),
+  onToolsMenuOpen: () => {
+    void chatMcpMenu.refresh({ discoverTools: true });
+  }
 });
 
 const modelPanel = createReaderChatModelPanel({
@@ -804,8 +821,11 @@ function activateSessionTriggers(): void {
     if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
       slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
     }
+    if (CHAT_MCP_PREFS_STORAGE_KEY in changes) {
+      chatMcpMenu.applyStorageChanges(changes);
+    }
   }, {
-    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY]
+    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY]
   });
   scope.track(() => {
     unwatchCustomSlashSkills();
@@ -885,6 +905,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     chatDomain.loadConversations(),
     chatDomain.loadContextState(),
     slashSkillsUi.reloadCustomSkills(),
+    chatMcpMenu.reloadPrefs(),
     isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
   ]);
   if (isStale()) {
@@ -912,6 +933,7 @@ async function restoreChatSession(): Promise<void> {
     liveBridge.bindHooksIfSupported();
   }
   await modelPanel.reload().catch(() => null);
+  void chatMcpMenu.reloadPrefs();
   if (isStale()) {
     return;
   }

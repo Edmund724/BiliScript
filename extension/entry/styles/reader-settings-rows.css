@@ -1490,6 +1490,171 @@
     gap: var(--biliscript-space-sm);
   }
 
+  .biliscript-agent-mcp-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .biliscript-agent-mcp-empty {
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-base);
+  }
+
+  .biliscript-agent-mcp-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .biliscript-agent-mcp-list > :not(:last-child) {
+    border-bottom: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-agent-mcp-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+  }
+
+  .biliscript-agent-mcp-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .biliscript-agent-mcp-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .biliscript-agent-mcp-dot[data-state="connected"] {
+    background: var(--biliscript-reader-success);
+  }
+
+  .biliscript-agent-mcp-dot[data-state="error"] {
+    background: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-mcp-meta {
+    padding-left: var(--biliscript-space-lg);
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-agent-mcp-meta[data-state="error"] {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-mcp-target {
+    padding-left: var(--biliscript-space-lg);
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-agent-mcp-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .biliscript-agent-mcp-expand svg {
+    transition: transform 150ms ease-out;
+  }
+
+  .biliscript-agent-mcp-expand.is-expanded svg {
+    transform: rotate(180deg);
+  }
+
+  .biliscript-agent-mcp-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 0 4px var(--biliscript-space-lg);
+    border-top: 1px dashed var(--biliscript-reader-border);
+  }
+
+  .biliscript-agent-mcp-tools-empty {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-agent-mcp-tool-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0;
+  }
+
+  .biliscript-agent-mcp-tool-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .biliscript-agent-mcp-tool-name {
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 600;
+    color: var(--biliscript-reader-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-agent-mcp-tool-badge {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
+    font-size: var(--biliscript-font-size-sm);
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-agent-mcp-tool-badge[data-readonly="true"] {
+    background: var(--biliscript-reader-accent-soft);
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-agent-mcp-tool-desc {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-agent-mcp-editor-host {
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-agent-mcp-mono-input {
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .biliscript-agent-mcp-json-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--biliscript-space-sm);
+    flex-wrap: wrap;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .provider-row-remove:active,
     .add-property-btn:active:not(:disabled),

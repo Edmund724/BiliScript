@@ -199,6 +199,16 @@ const ladderLoader = createLazyLoader(async () => {
   };
 });
 
+const mcpGatewayLoader = createLazyLoader(async () => {
+  const [{ createMcpToolsGatewayManager }, { createRuntimeAgentBridgeHostClient }] = await Promise.all([
+    import("../ai/mcp-tools-gateway.js"),
+    import("../agent-bridge/host-client.js")
+  ]);
+  return createMcpToolsGatewayManager({
+    hostClient: createRuntimeAgentBridgeHostClient()
+  });
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === ASR_DECODE_PORT_NAME) {
     lifetime.trackAsrPort(port);
@@ -256,6 +266,24 @@ chrome.runtime.onConnect.addListener((port) => {
         throw new Error("对话摘要压缩模块未加载");
       }
       return fn;
+    },
+    resolveExtraTools: async ({ msg, signal, onNotice }) => {
+      const selection = msg.mcpSelection;
+      if (!selection?.enabled) {
+        if (mcpGatewayLoader.isLoaded() && msg.conversationId) {
+          const gateway = await mcpGatewayLoader.load();
+          gateway.invalidateConversation(msg.conversationId);
+        }
+        return [];
+      }
+      const gateway = await mcpGatewayLoader.load();
+      const resolved = await gateway.resolveTools({
+        ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+        selection,
+        signal,
+        ...(onNotice ? { onNotice } : {})
+      });
+      return resolved.descriptors;
     }
   });
 });

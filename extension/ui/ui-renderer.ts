@@ -257,8 +257,9 @@ function resolveSettingsTargetAction(
       return (mod) => mod.openNoteExportSettings();
     case "shortcuts":
       return (mod) => mod.openShortcutsSettings();
-    case "asr":
     case "agent":
+      return (mod) => mod.openAgentSettings();
+    case "asr":
     case "agent-address":
     case undefined:
       return null;

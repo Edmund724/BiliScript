@@ -35,6 +35,7 @@ import type {
   ToolStatusPayload
 } from "../ai/tool-loop.js";
 import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
 import type {
   OffscreenChatMessage,
   OffscreenChatPortMessage,
@@ -66,6 +67,7 @@ export interface AttachOffscreenChatPortDeps {
     msg: OffscreenChatMessage;
     provider: AiProvider;
     signal: AbortSignal;
+    onNotice?: (text: string) => void;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
   streamIdleTimeoutMs?: number;
 }
@@ -149,6 +151,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.sessionApprovedTools === undefined ||
       (Array.isArray(raw.sessionApprovedTools) && raw.sessionApprovedTools.every((item) => typeof item === "string"))) &&
+    (raw.mcpSelection === undefined || isChatMcpSelectionPayload(raw.mcpSelection)) &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
@@ -823,7 +826,12 @@ export function attachOffscreenChatPort(
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
       const extraTools = deps.resolveExtraTools
-        ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
+        ? await deps.resolveExtraTools({
+            msg,
+            provider,
+            signal: turn.signal,
+            onNotice: (text) => ackedPort.postMessage({ type: "notice", data: text })
+          })
         : undefined;
       if (!turn.isCurrent()) {
         return;
