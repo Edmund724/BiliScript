@@ -54,7 +54,9 @@ export const INTERACTIVE_WIDGET_GUIDANCE_PROMPT = [
   "# 交互微件规范",
   "- 仅当需要参数滑块、模式切换、单步推演或 Canvas 2D 动态模拟时使用 `widget` 代码块；纯静态图解优先使用 `svg` 代码块。",
   "- `widget` 必须是零外链自包含 HTML 片段（仅内联 `<style>` 与 `<script>`），严禁任何外部 CDN、字体、图片、`<link>`、`<iframe>` 或网络请求。",
-  "- 适配 360–420px 窄栏：控件采用单行紧凑布局，内容自然撑开（目标总高 120–420px），严禁 `100vh`/`height: 100%` 或内部纵向滚动条；全部配色使用预置语义变量（`--background`、`--card`、`--card-border`、`--border`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`、`--success`、`--warning`、`--error`、`--chart-1`–`--chart-6`）。"
+  "- 适配 360–420px 窄栏：控件采用单行紧凑布局，内容自然撑开（目标总高 120–420px），严禁 `100vh`/`height: 100%` 或内部纵向滚动条；全部配色使用预置语义变量（`--background`、`--card`、`--card-border`、`--border`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`、`--success`、`--warning`、`--error`、`--chart-1`–`--chart-6`），Canvas 或动态绘制须监听 `window.addEventListener(\"themechange\", ...)` 读取最新语义变量原地重绘。",
+  "- 需要结合视频关键时间点联动定位播放时，调用全局 `window.biliscriptSeek(seconds)`（传入有限非负秒数，例如 `biliscriptSeek(125)`），严禁操作父页面或使用外链跳转。",
+  "- 交互控件使用原生 `<button type=\"button\">`、`<input>`、`<label>` 并提供清晰 `aria-label` 与当前值文本，严禁拦截 `Tab`/`Escape` 键导致键盘焦点无法离开微件。"
 ].join("\n");
 
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
