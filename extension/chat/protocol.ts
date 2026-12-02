@@ -11,9 +11,12 @@ import type {
   StreamTokenEvent
 } from "../ai/types.js";
 import type { ToolApprovalRequest } from "../ai/tool-registry.js";
+import type { ExternalUrlFetchVia } from "../shared/external-content.js";
 import type { ChatSearchSource } from "./search-sources.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
+
+export type { ExternalUrlFetchVia };
 
 export const OFFSCREEN_CHAT_PORT_NAME = "offscreen-chat" as const;
 
@@ -127,6 +130,23 @@ export type ChatReadTranscriptRangeToolStatusEvent =
       truncated?: boolean;
     });
 
+export type ChatReadExternalUrlToolStatusEvent =
+  | (ChatToolStatusBase & {
+      tool: "read_external_url";
+      url?: string;
+      domain?: string;
+    } & ChatToolStatusNonDone)
+  | (ChatToolStatusBase & {
+      tool: "read_external_url";
+      status: "done";
+      url?: string;
+      domain?: string;
+      title?: string;
+      via?: ExternalUrlFetchVia;
+      truncated?: boolean;
+      sources?: ChatToolStatusSource[];
+    });
+
 export type ChatGenericToolStatusEvent =
   | (ChatToolStatusBase & {
       tool: "custom_tool";
@@ -145,6 +165,7 @@ export type ChatGenericToolStatusEvent =
 export type ChatToolStatusEvent =
   | ChatReadSubtitlesToolStatusEvent
   | ChatReadTranscriptRangeToolStatusEvent
+  | ChatReadExternalUrlToolStatusEvent
   | ChatGenericToolStatusEvent
   | ChatVideoFrameToolStatusEvent
   | ChatVideoNavigationToolStatusEvent

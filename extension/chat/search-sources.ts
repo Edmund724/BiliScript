@@ -1,4 +1,9 @@
 import { formatClock, parseClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import {
+  extractExternalUrlDisplayDomain,
+  parsePersistedExternalUrlReceipt,
+  type ExternalUrlFetchVia
+} from "../shared/external-content.js";
 import type { ChatMessage } from "../ai/types.js";
 import type { ChatSessionMessage } from "./chat-state.js";
 
@@ -189,12 +194,30 @@ function parseTranscriptRangeDetailFromArguments(argumentsText: unknown): string
   return "";
 }
 
+function parseExternalUrlCallMeta(argumentsText: unknown): { url: string; domain: string; detail: string } {
+  const parsed = parseJsonObject(argumentsText);
+  const url = typeof parsed.url === "string" ? parsed.url.trim() : "";
+  const domain = extractExternalUrlDisplayDomain(url);
+  const path = typeof parsed.path === "string" ? parsed.path.trim() : "";
+  const detail = domain && path ? `${domain}/${path}` : domain || url;
+  return { url, domain, detail };
+}
+
 export type HistoryTimelineStep =
   | { kind: "thinking"; text: string }
   | { kind: "web_search"; queries: string[]; resultCounts: number[]; sources: ChatSearchSource[] }
   | { kind: "capture_video_frame_at_time"; detail: string; count: number }
   | { kind: "read_subtitles"; detail: string; resultCount?: number }
-  | { kind: "read_transcript_range"; detail: string; resultCount?: number };
+  | { kind: "read_transcript_range"; detail: string; resultCount?: number }
+  | {
+      kind: "read_external_url";
+      detail: string;
+      url: string;
+      domain: string;
+      title?: string;
+      via?: ExternalUrlFetchVia;
+      sources: ChatSearchSource[];
+    };
 
 export interface HistorySearchTurn {
   assistantIndex: number;
@@ -210,6 +233,11 @@ interface PendingSearchCallRef {
   resolved: boolean;
 }
 
+interface PendingExternalUrlCallRef {
+  step: Extract<HistoryTimelineStep, { kind: "read_external_url" }>;
+  resolved: boolean;
+}
+
 interface PendingTurnState {
   queries: string[];
   resultCounts: number[];
@@ -217,6 +245,8 @@ interface PendingTurnState {
   timeline: HistoryTimelineStep[];
   searchCallsById: Map<string, PendingSearchCallRef>;
   pendingSearchCalls: PendingSearchCallRef[];
+  externalUrlCallsById: Map<string, PendingExternalUrlCallRef>;
+  pendingExternalUrlCalls: PendingExternalUrlCallRef[];
 }
 
 function getOrAppendSearchTimelineStep(
@@ -252,9 +282,36 @@ export function collectHistorySearchTurns(
         return;
       }
       const callId = typeof message.tool_call_id === "string" ? message.tool_call_id : "";
+      let extRef: PendingExternalUrlCallRef | undefined = callId
+        ? pending.externalUrlCallsById.get(callId)
+        : undefined;
       let ref: PendingSearchCallRef | undefined = callId ? pending.searchCallsById.get(callId) : undefined;
-      if (!ref && !callId) {
+      if (!ref && !extRef && !callId) {
         ref = pending.pendingSearchCalls.find((candidate) => !candidate.resolved);
+        if (!ref) {
+          extRef = pending.pendingExternalUrlCalls.find((candidate) => !candidate.resolved);
+        }
+      }
+      if (extRef && !extRef.resolved) {
+        extRef.resolved = true;
+        const receipt = parsePersistedExternalUrlReceipt(message.content, extRef.step.url);
+        if (receipt) {
+          extRef.step.url = receipt.url;
+          extRef.step.domain = receipt.domain;
+          extRef.step.title = receipt.title;
+          extRef.step.detail = receipt.title || receipt.domain || extRef.step.detail;
+          if (receipt.via) {
+            extRef.step.via = receipt.via;
+          }
+          const source: ChatSearchSource = {
+            title: receipt.title,
+            url: receipt.url,
+            snippet: receipt.snippet
+          };
+          extRef.step.sources.push(source);
+          pending.sources.push(source);
+        }
+        return;
       }
       if (ref && !ref.resolved) {
         ref.resolved = true;
@@ -282,7 +339,9 @@ export function collectHistorySearchTurns(
           sources: [],
           timeline: [],
           searchCallsById: new Map(),
-          pendingSearchCalls: []
+          pendingSearchCalls: [],
+          externalUrlCallsById: new Map(),
+          pendingExternalUrlCalls: []
         };
       }
       if (typeof message.thinking === "string" && message.thinking.trim()) {
@@ -319,6 +378,21 @@ export function collectHistorySearchTurns(
             kind: "read_transcript_range",
             detail: parseTranscriptRangeDetailFromArguments(call.function.arguments)
           });
+        } else if (name === "read_external_url") {
+          const meta = parseExternalUrlCallMeta(call.function.arguments);
+          const step: Extract<HistoryTimelineStep, { kind: "read_external_url" }> = {
+            kind: "read_external_url",
+            detail: meta.detail,
+            url: meta.url,
+            domain: meta.domain,
+            sources: []
+          };
+          pending.timeline.push(step);
+          const extRef: PendingExternalUrlCallRef = { step, resolved: false };
+          if (call.id) {
+            pending.externalUrlCallsById.set(call.id, extRef);
+          }
+          pending.pendingExternalUrlCalls.push(extRef);
         }
       }
       return;

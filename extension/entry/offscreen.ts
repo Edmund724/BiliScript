@@ -199,6 +199,19 @@ const ladderLoader = createLazyLoader(async () => {
   };
 });
 
+const externalUrlToolLoader = createLazyLoader(async () => {
+  const [toolMod, bridgeMod, searchMod] = await Promise.all([
+    import("../ai/external-url-tool.js"),
+    import("../agent-bridge/host-client.js"),
+    import("../search/search-runtime.js")
+  ]);
+  return {
+    createReadExternalUrlToolDescriptor: toolMod.createReadExternalUrlToolDescriptor,
+    bridgeClient: bridgeMod.createRuntimeAgentBridgeHostClient(),
+    resolveWebSearchRuntime: searchMod.resolveWebSearchRuntime
+  };
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === ASR_DECODE_PORT_NAME) {
     lifetime.trackAsrPort(port);
@@ -256,6 +269,25 @@ chrome.runtime.onConnect.addListener((port) => {
         throw new Error("对话摘要压缩模块未加载");
       }
       return fn;
+    },
+    resolveExtraTools: async ({ provider, signal, webSearch }) => {
+      const { createReadExternalUrlToolDescriptor, bridgeClient, resolveWebSearchRuntime } =
+        await externalUrlToolLoader.load();
+      return [
+        createReadExternalUrlToolDescriptor({
+          bridgeClient,
+          resolveFallbackSearch: async () => {
+            if (webSearch && !webSearch.nativeOnly) {
+              return webSearch.executeSearch;
+            }
+            const resolved = await resolveWebSearchRuntime({ signal, provider });
+            if (resolved.runtime && !resolved.runtime.nativeOnly) {
+              return resolved.runtime.executeSearch;
+            }
+            return null;
+          }
+        })
+      ];
     }
   });
 });

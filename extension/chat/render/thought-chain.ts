@@ -3,6 +3,7 @@ import { resolveNodeDocument } from "../../shared/cross-doc.js";
 import { READING_CHEVRON_DOWN_ICON } from "../../ui/reading-icons.js";
 import { renderUiIcon } from "../../ui/icon-registry.js";
 import { formatClock } from "../../shared/clock-text.js";
+import { formatExternalUrlViaLabel } from "../../shared/external-content.js";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "../../ai/tool-registry.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
 import type {
@@ -19,6 +20,7 @@ import { createToolApprovalCard, type ToolApprovalCardHandle } from "./tool-appr
 const THINKING_ICON_SVG = renderUiIcon("sparkle");
 const STEP_CHEVRON_ICON_SVG = renderUiIcon("chevronDown");
 const STEP_SEARCH_ICON_SVG = renderUiIcon("search");
+const STEP_EXTERNAL_LINK_ICON_SVG = renderUiIcon("externalLink");
 const STEP_VIDEO_NAV_TRANSCRIPT_ICON_SVG = renderUiIcon("bookMarked");
 const STEP_VIDEO_NAV_FRAMES_ICON_SVG = renderUiIcon("play");
 const STEP_VIDEO_NAV_GENERAL_ICON_SVG = renderUiIcon("sparkle");
@@ -59,6 +61,7 @@ export type ThoughtStatus = "searching" | "done" | "failed" | "cancelled";
 export type ThoughtStepKind =
   | "read_subtitles"
   | "read_transcript_range"
+  | "read_external_url"
   | "custom_tool"
   | "capture_video_frame_at_time"
   | "web_search"
@@ -157,6 +160,8 @@ function resolveToolKind(msg: ChatToolStatusEvent): Exclude<ThoughtStepKind, "th
       return "read_subtitles";
     case "read_transcript_range":
       return "read_transcript_range";
+    case "read_external_url":
+      return "read_external_url";
     case "custom_tool":
       return "custom_tool";
     case "capture_video_frame_at_time":
@@ -274,6 +279,7 @@ function formatThinkingSeconds(elapsedMs: number): string {
 function stepTitleByKind(kind: ThoughtStepKind, status: ThoughtStatus): string {
   if (kind === "read_subtitles") return "读取字幕";
   if (kind === "read_transcript_range") return "精读逐字稿";
+  if (kind === "read_external_url") return "读取外链";
   if (kind === "custom_tool") return "工具调用";
   if (kind === "capture_video_frame_at_time") return "采样关键帧";
   if (kind === "web_search") return "联网检索";
@@ -297,6 +303,13 @@ function syncStepMarker(step: ThoughtStepState): void {
     const icon = doc.createElement("span");
     icon.className = "chat-thought-step-icon";
     icon.innerHTML = STEP_SEARCH_ICON_SVG;
+    step.markerEl.appendChild(icon);
+    return;
+  }
+  if (step.kind === "read_external_url") {
+    const icon = doc.createElement("span");
+    icon.className = "chat-thought-step-icon";
+    icon.innerHTML = STEP_EXTERNAL_LINK_ICON_SVG;
     step.markerEl.appendChild(icon);
     return;
   }
@@ -682,6 +695,8 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
       chain.summaryEl.textContent = detail ? `读取字幕 · ${detail}…` : "读取字幕中…";
     } else if (current.kind === "read_transcript_range") {
       chain.summaryEl.textContent = detail ? `精读逐字稿 · ${detail}…` : "精读逐字稿中…";
+    } else if (current.kind === "read_external_url") {
+      chain.summaryEl.textContent = detail ? `读取外链 · ${detail}…` : "读取外链中…";
     } else if (current.kind === "custom_tool") {
       const title = current.titleEl.textContent?.trim() || "执行工具";
       chain.summaryEl.textContent = detail ? `${title} · ${detail}…` : `${title}中…`;
@@ -743,14 +758,30 @@ function updateThoughtChainHeader(chain: ThoughtChainState): void {
 
   const searchSteps = chain.steps.filter((step) => step.kind === "web_search");
   if (searchSteps.length > 0) {
-    if (chain.sources.length > 0) {
-      parts.push(`联网检索 ${chain.sources.length} 条`);
+    const searchCount = searchSteps.reduce((sum, step) => sum + (step.resultCount ?? 0), 0);
+    if (searchCount > 0) {
+      parts.push(`联网检索 ${searchCount} 条`);
     } else if (searchSteps.some((step) => step.status === "failed")) {
       parts.push("搜索失败");
     } else if (searchSteps.some((step) => step.status === "cancelled")) {
       parts.push("已取消");
     } else {
       parts.push("联网检索 0 条");
+    }
+  }
+
+  const externalUrlSteps = chain.steps.filter((step) => step.kind === "read_external_url");
+  if (externalUrlSteps.length > 0) {
+    const doneExt = externalUrlSteps.filter((step) => step.status === "done");
+    if (doneExt.length === 1 && doneExt[0]) {
+      const extDetail = doneExt[0].detailEl.textContent?.trim() || "";
+      parts.push(extDetail ? `已读外链 · ${extDetail}` : "已读外链");
+    } else if (doneExt.length > 1) {
+      parts.push(`已读 ${doneExt.length} 个外链`);
+    } else if (externalUrlSteps.some((step) => step.status === "failed")) {
+      parts.push("外链读取失败");
+    } else if (externalUrlSteps.some((step) => step.status === "cancelled")) {
+      parts.push("已取消");
     }
   }
 
@@ -816,6 +847,7 @@ function announceToolTerminal(
   const isFrame = step.kind === "capture_video_frame_at_time";
   const isSubtitle = step.kind === "read_subtitles";
   const isTranscriptRange = step.kind === "read_transcript_range";
+  const isExternalUrl = step.kind === "read_external_url";
   const isCustomTool = step.kind === "custom_tool";
   const isVideoNav = step.kind === "video_navigation";
   const missing = Math.max(0, step.expectedFrameCount - step.frameCount);
@@ -828,36 +860,44 @@ function announceToolTerminal(
         ? rangeDetail
           ? `已精读 ${rangeDetail} 逐字稿`
           : "逐字稿精读完成"
-        : isCustomTool
-          ? `${customTitle}已完成`
-          : isSubtitle
-            ? typeof step.resultCount === "number" ? `已读取 ${step.resultCount} 处字幕` : "字幕读取完成"
-            : isVideoNav
-              ? step.titleEl.textContent?.trim() || "视频内容浏览完成"
-              : `搜索完成，共 ${chain.sources.length} 条来源`
+        : isExternalUrl
+          ? rangeDetail
+            ? `已读取外链：${rangeDetail}`
+            : "外链读取完成"
+          : isCustomTool
+            ? `${customTitle}已完成`
+            : isSubtitle
+              ? typeof step.resultCount === "number" ? `已读取 ${step.resultCount} 处字幕` : "字幕读取完成"
+              : isVideoNav
+                ? step.titleEl.textContent?.trim() || "视频内容浏览完成"
+                : `搜索完成，共 ${chain.sources.length} 条来源`
     : status === "failed"
       ? isFrame
         ? "未取到画面，已按文字继续"
         : isTranscriptRange
           ? "逐字稿精读失败"
-          : isCustomTool
-            ? `${customTitle}失败`
-            : isSubtitle
-              ? "字幕读取失败"
-              : isVideoNav
-                ? "视频导航失败"
-                : "搜索失败"
+          : isExternalUrl
+            ? "外链读取失败"
+            : isCustomTool
+              ? `${customTitle}失败`
+              : isSubtitle
+                ? "字幕读取失败"
+                : isVideoNav
+                  ? "视频导航失败"
+                  : "搜索失败"
       : isFrame
         ? "画面截取已取消"
         : isTranscriptRange
           ? "逐字稿精读已取消"
-          : isCustomTool
-            ? `${customTitle}已取消`
-            : isSubtitle
-              ? "字幕读取已取消"
-              : isVideoNav
-                ? "视频导航已取消"
-                : "搜索已取消";
+          : isExternalUrl
+            ? "外链读取已取消"
+            : isCustomTool
+              ? `${customTitle}已取消`
+              : isSubtitle
+                ? "字幕读取已取消"
+                : isVideoNav
+                  ? "视频导航已取消"
+                  : "搜索已取消";
   chain.announcerEl.setAttribute("role", status === "failed" ? "alert" : "status");
   chain.announcerEl.setAttribute("aria-live", status === "failed" ? "assertive" : "polite");
   chain.announcerEl.textContent = text;
@@ -1233,7 +1273,15 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         ? formatVideoFrameDetail(msg)
         : msg.tool === "video_navigation"
           ? resolveVideoNavDetail(msg)
-          : String(msg.query || "");
+          : msg.tool === "read_external_url"
+            ? msg.status === "done"
+              ? (typeof msg.title === "string" && msg.title.trim()) ||
+                (typeof msg.domain === "string" && msg.domain.trim()) ||
+                String(msg.query || "")
+              : String(msg.query || "") ||
+                (typeof msg.domain === "string" ? msg.domain.trim() : "") ||
+                (typeof msg.url === "string" ? msg.url.trim() : "")
+            : String(msg.query || "");
 
     if (msg.tool === "video_navigation") {
       const phase = msg.phase ?? "general";
@@ -1473,9 +1521,11 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           ? "未取到画面，已按文字继续"
           : kind === "read_transcript_range"
             ? "逐字稿精读失败"
-            : kind === "custom_tool"
-              ? "执行失败"
-              : "字幕读取失败";
+            : kind === "read_external_url"
+              ? "外链读取失败"
+              : kind === "custom_tool"
+                ? "执行失败"
+                : "字幕读取失败";
       applyStepStatus(step, msg.status, msg.status === "failed" ? failureText : "已取消");
     } else if (msg.tool === "capture_video_frame_at_time") {
       appendVideoFrameList(step, msg);
@@ -1496,6 +1546,34 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
             ? `${msg.resultCount} 条（已截断）`
             : `${msg.resultCount} 条`
           : "已完成";
+      applyStepStatus(step, "done", metaText);
+    } else if (msg.tool === "read_external_url") {
+      if (detailText) {
+        step.detailEl.textContent = detailText;
+      }
+      const viaLabel = formatExternalUrlViaLabel(msg.via);
+      const metaText = viaLabel
+        ? msg.truncated
+          ? `${viaLabel} · 已截断`
+          : viaLabel
+        : msg.truncated
+          ? "已截断"
+          : "已完成";
+      const resolvedSources: ChatSearchSource[] =
+        Array.isArray(msg.sources) && msg.sources.length > 0
+          ? msg.sources
+          : msg.url
+            ? [
+                {
+                  title: msg.title || msg.domain || msg.url,
+                  url: msg.url,
+                  snippet: ""
+                }
+              ]
+            : [];
+      if (resolvedSources.length > 0) {
+        appendStepSources(chain, step, resolvedSources);
+      }
       applyStepStatus(step, "done", metaText);
     } else if (msg.tool === "custom_tool") {
       if (detailText) {
@@ -1638,9 +1716,11 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
           ? "未取到画面，已按文字继续"
           : step.kind === "read_transcript_range"
             ? "逐字稿精读失败"
-            : step.kind === "custom_tool"
-              ? "执行失败"
-              : "字幕读取失败";
+            : step.kind === "read_external_url"
+              ? "外链读取失败"
+              : step.kind === "custom_tool"
+                ? "执行失败"
+                : "字幕读取失败";
       applyStepStatus(step, status, status === "failed" ? failureText : "已取消");
     }
     const latest = runningTools[runningTools.length - 1];
@@ -1761,6 +1841,23 @@ export function createThoughtChainController(deps: ThoughtChainDeps): ThoughtCha
         );
         if (typeof item.resultCount === "number") {
           step.resultCount = item.resultCount;
+        }
+        built.push(step);
+      } else if (item.kind === "read_external_url") {
+        const viaLabel = formatExternalUrlViaLabel(item.via);
+        const step = createThoughtStep(
+          "read_external_url",
+          item.title || item.domain || item.detail,
+          viaLabel || "已完成",
+          "done",
+          {
+            collapsible: false,
+            collapsed: true,
+            doc
+          }
+        );
+        if (item.sources.length) {
+          appendStepSources(chain, step, item.sources);
         }
         built.push(step);
       }

@@ -13,7 +13,8 @@ import {
 import { resolveNativeVideoRun } from "../ai/youtube-native-video.js";
 import {
   resolveWebSearchRuntime,
-  SEARCH_NOT_CONFIGURED_NOTICE
+  SEARCH_NOT_CONFIGURED_NOTICE,
+  type WebSearchRuntime
 } from "../search/search-runtime.js";
 import type {
   AiProvider,
@@ -73,6 +74,7 @@ export interface AttachOffscreenChatPortDeps {
     msg: OffscreenChatMessage;
     provider: AiProvider;
     signal: AbortSignal;
+    webSearch?: WebSearchRuntime;
   }) => Promise<readonly ToolDescriptor<ToolStatusPayload>[]> | readonly ToolDescriptor<ToolStatusPayload>[];
   streamIdleTimeoutMs?: number;
 }
@@ -913,7 +915,12 @@ export function attachOffscreenChatPort(
       }
       const isNativeVideoActive = nativeVideoRun.status === "active";
       const resolvedExtraTools = deps.resolveExtraTools
-        ? await deps.resolveExtraTools({ msg, provider, signal: turn.signal })
+        ? await deps.resolveExtraTools({
+            msg,
+            provider,
+            signal: turn.signal,
+            ...(effectiveWebSearch ? { webSearch: effectiveWebSearch } : {})
+          })
         : [];
       if (!turn.isCurrent()) {
         return;
