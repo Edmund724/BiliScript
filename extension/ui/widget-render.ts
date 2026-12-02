@@ -9,7 +9,6 @@ import {
 } from "../shared/cross-doc.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import {
-  GRAPHIC_SOURCE_OPEN_ATTR,
   GRAPHIC_TOOLS_CLASS,
   ensureGraphicCardToolbar
 } from "./graphic-card-shell.js";
@@ -378,8 +377,7 @@ function hibernateWidgetInstance(widgetId: string): void {
   }
   appendHibernatedPlaceholder(block, lockedHeight);
   ensureGraphicCardToolbar(block, {
-    getSource: () => readWidgetSource(block),
-    canToggleSource: true
+    getSource: () => readWidgetSource(block)
   });
   observeWidgetLifecycle(block);
 }
@@ -430,7 +428,6 @@ function markWidgetFallback(block: Element, message: string, detail = ""): void 
   block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
-  block.removeAttribute(GRAPHIC_SOURCE_OPEN_ATTR);
   const note = doc.createElement("div");
   note.className = WIDGET_FALLBACK_CLASS;
   const trimmedDetail = detail.trim();
@@ -438,8 +435,7 @@ function markWidgetFallback(block: Element, message: string, detail = ""): void 
   block.appendChild(note);
   block.setAttribute(WIDGET_BLOCK_ATTR, "error");
   ensureGraphicCardToolbar(block, {
-    getSource: () => readWidgetSource(block),
-    canToggleSource: false
+    getSource: () => readWidgetSource(block)
   });
 }
 
@@ -549,8 +545,7 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
     }
     record.block.setAttribute(WIDGET_BLOCK_ATTR, "done");
     ensureGraphicCardToolbar(record.block, {
-      getSource: () => readWidgetSource(record.block),
-      canToggleSource: true
+      getSource: () => readWidgetSource(record.block)
     });
     return;
   }
@@ -626,7 +621,6 @@ function mountWidgetSandbox(block: Element): void {
   block.querySelector(`:scope > .${WIDGET_STAGE_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_HIBERNATED_CLASS}`)?.remove();
   block.querySelector(`:scope > .${WIDGET_FALLBACK_CLASS}`)?.remove();
-  block.removeAttribute(GRAPHIC_SOURCE_OPEN_ATTR);
   block.appendChild(stage);
   block.setAttribute(WIDGET_BLOCK_ATTR, "loading");
 

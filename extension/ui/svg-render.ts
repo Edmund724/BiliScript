@@ -1,8 +1,5 @@
 import { isElementNode, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
-import {
-  GRAPHIC_SOURCE_OPEN_ATTR,
-  ensureGraphicCardToolbar
-} from "./graphic-card-shell.js";
+import { ensureGraphicCardToolbar } from "./graphic-card-shell.js";
 import {
   SVG_BLOCK_ATTR,
   SVG_BLOCK_SELECTOR,
@@ -870,12 +867,10 @@ function mountSvg(block: Element, svgElement: SVGSVGElement): void {
   stage.appendChild(svgElement);
   block.querySelector(`:scope > .${SVG_STAGE_CLASS}`)?.remove();
   block.querySelector(`:scope > .${SVG_FALLBACK_CLASS}`)?.remove();
-  block.removeAttribute(GRAPHIC_SOURCE_OPEN_ATTR);
   block.appendChild(stage);
   block.setAttribute(SVG_BLOCK_ATTR, "done");
   ensureGraphicCardToolbar(block, {
-    getSource: () => readSvgSource(block),
-    canToggleSource: true
+    getSource: () => readSvgSource(block)
   });
 }
 
@@ -883,15 +878,13 @@ function markSvgError(block: Element): void {
   const doc = resolveNodeDocument(block);
   block.querySelector(`:scope > .${SVG_STAGE_CLASS}`)?.remove();
   block.querySelector(`:scope > .${SVG_FALLBACK_CLASS}`)?.remove();
-  block.removeAttribute(GRAPHIC_SOURCE_OPEN_ATTR);
   const note = doc.createElement("div");
   note.className = SVG_FALLBACK_CLASS;
   note.textContent = SVG_FALLBACK_MESSAGE;
   block.appendChild(note);
   block.setAttribute(SVG_BLOCK_ATTR, "error");
   ensureGraphicCardToolbar(block, {
-    getSource: () => readSvgSource(block),
-    canToggleSource: false
+    getSource: () => readSvgSource(block)
   });
 }
 

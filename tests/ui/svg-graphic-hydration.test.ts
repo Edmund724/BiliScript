@@ -286,7 +286,7 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
     expect(blocks[0]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
     expect(blocks[0]!.querySelector(".biliscript-md-svg-fallback")?.textContent).toContain("SVG 渲染失败");
     expect(blocks[0]!.querySelector(`${SVG_SOURCE_SELECTOR} code`)?.textContent).toContain("<rect width=\"50\"");
-    expect(blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+    expect(blocks[0]!.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
     expect(blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")).not.toBeNull();
 
     expect(blocks[1]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
@@ -294,15 +294,15 @@ describe("SVG 1.1 白名单清洗、多图 ID 与 CSSOM 样式前缀隔离", () 
 
     expect(blocks[2]!.getAttribute(SVG_BLOCK_ATTR)).toBe("error");
     expect(blocks[2]!.querySelector(".biliscript-md-svg-fallback")?.textContent).toContain("SVG 渲染失败");
-    expect(blocks[2]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+    expect(blocks[2]!.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
 
     expect(blocks[3]!.getAttribute(SVG_BLOCK_ATTR)).toBe("done");
     expect(blocks[3]!.querySelector(".biliscript-md-svg-stage svg circle")).not.toBeNull();
   });
 });
 
-describe("源码切换、一键复制、朗读过滤与独立窗口跨文档行为", () => {
-  it("卡片角落支持切换查看原始 SVG 源码与复制代码，朗读提取自动跳过图形外壳与源码", async () => {
+describe("一键复制、朗读过滤与独立窗口跨文档行为", () => {
+  it("卡片底部仅保留统一复制图标按钮，朗读提取自动跳过图形外壳与源码", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", {
@@ -317,21 +317,10 @@ describe("源码切换、一键复制、朗读过滤与独立窗口跨文档行�
     hydrateMarkdownContent(root);
 
     const block = root.querySelector(".biliscript-md-svg")!;
-    const toggleBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")!;
     const copyBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")!;
 
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(toggleBtn.getAttribute("aria-label")).toBe("查看源码");
-    expect(block.getAttribute("data-biliscript-source-open")).toBeNull();
-
-    toggleBtn.click();
-    expect(block.getAttribute("data-biliscript-source-open")).toBe("1");
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(toggleBtn.getAttribute("aria-label")).toBe("查看图形");
-
-    toggleBtn.click();
-    expect(block.getAttribute("data-biliscript-source-open")).toBeNull();
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
+    expect(block.lastElementChild?.classList.contains("biliscript-md-graphic-tools")).toBe(true);
 
     copyBtn.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${svgSource}\n`));
@@ -339,7 +328,6 @@ describe("源码切换、一键复制、朗读过滤与独立窗口跨文档行�
     const spoken = speechTextFromElement(root);
     expect(spoken).toContain("前文说明");
     expect(spoken).toContain("后文总结");
-    expect(spoken).not.toContain("源码");
     expect(spoken).not.toContain("viewBox");
     expect(spoken).not.toContain("代码块，已跳过");
   });

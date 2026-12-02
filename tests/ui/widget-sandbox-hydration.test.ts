@@ -489,7 +489,7 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
     expect(block.querySelector("iframe")).toBeNull();
     expect(block.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("当前宿主安全策略已限制交互脚本");
     expect(block.querySelector(`${WIDGET_SOURCE_SELECTOR} code`)?.textContent).toContain("<canvas id=\"c\">");
-    expect(block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+    expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
     expect(block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")).not.toBeNull();
   });
 
@@ -519,7 +519,7 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
     expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("error");
     expect(blocks[0]!.querySelector("iframe")).toBeNull();
     expect(blocks[0]!.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("ReferenceError: boom");
-    expect(blocks[0]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+    expect(blocks[0]!.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
 
     expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("error");
     expect(blocks[1]!.querySelector("iframe")).toBeNull();
@@ -571,7 +571,7 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
     expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("error");
     expect(blocks[1]!.querySelector("iframe")).toBeNull();
     expect(blocks[1]!.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("交互微件运行异常");
-    expect(blocks[1]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+    expect(blocks[1]!.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
   });
 });
 
@@ -600,7 +600,7 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     expect(WIDGET_SEMANTIC_TOKEN_NAMES.every((name) => WIDGET_SANDBOX_CSS.includes(`${name}:`))).toBe(true);
   });
 
-  it("支持查看/复制源码切换，朗读提取跳过微件框架与源码，历史回放无状态重绘", async () => {
+  it("支持复制源码，朗读提取跳过微件框架与源码，历史回放无状态重绘", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", {
@@ -635,14 +635,9 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     const { fakeWindow } = stubFrameWindow(iframe);
     dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:ready", widgetId });
 
-    const toggleBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")!;
     const copyBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")!;
-
-    toggleBtn.click();
-    expect(block.getAttribute("data-biliscript-source-open")).toBe("1");
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
-    toggleBtn.click();
-    expect(block.getAttribute("data-biliscript-source-open")).toBeNull();
+    expect(block.querySelector(".biliscript-md-graphic-toggle")).toBeNull();
+    expect(block.lastElementChild?.classList.contains("biliscript-md-graphic-tools")).toBe(true);
 
     copyBtn.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${widgetSource}\n`));
@@ -907,8 +902,8 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
     expect(document.activeElement).toBe(outsideBtn);
 
     dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:escape", widgetId });
-    const toggleBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")!;
-    expect(document.activeElement).toBe(toggleBtn);
+    const copyBtn = block.querySelector<HTMLButtonElement>(".biliscript-md-graphic-copy")!;
+    expect(document.activeElement).toBe(copyBtn);
   });
 });
 
