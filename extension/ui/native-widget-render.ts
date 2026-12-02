@@ -58,11 +58,12 @@ interface ActiveWidgetEntry {
 const activeEntries = new Set<ActiveWidgetEntry>();
 const blockDisposers = new WeakMap<Element, () => void>();
 
+function disposeWidgetBlock(block: Element): void {
+  blockDisposers.get(block)?.();
+}
+
 function registerWidgetDisposer(block: Element, dispose: () => void): void {
-  const prev = blockDisposers.get(block);
-  if (prev) {
-    prev();
-  }
+  disposeWidgetBlock(block);
   const entry: ActiveWidgetEntry = {
     block,
     dispose: () => {
@@ -83,6 +84,10 @@ export function cleanupDisconnectedNativeWidgets(): void {
       entry.dispose();
     }
   }
+}
+
+export function getActiveNativeWidgetDisposerCountForTests(): number {
+  return activeEntries.size;
 }
 
 export function resetNativeWidgetsForTests(): void {
@@ -297,25 +302,27 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
     });
   };
 
-  const disposeSubscription = (): void => {
-    unsubscribeController?.();
+  const detachSubscription = (): void => {
+    const unsub = unsubscribeController;
     unsubscribeController = null;
     boundController = null;
+    unsub?.();
   };
 
   const ensureSubscription = (): VideoPlayerController | null => {
     const latest = getActiveVideoPlayerController();
     if (latest !== boundController) {
-      disposeSubscription();
+      disposeWidgetBlock(block);
       if (latest) {
         boundController = latest;
         unsubscribeController = latest.subscribeRangeState((nextState) => {
           if (!block.isConnected) {
-            disposeSubscription();
+            disposeWidgetBlock(block);
             return;
           }
           applyRangeState(nextState);
         });
+        registerWidgetDisposer(block, detachSubscription);
         applyRangeState(latest.getRangeState());
       } else {
         applyRangeState({ mode: "idle" });
@@ -455,11 +462,11 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
   });
 
   stage.appendChild(list);
+  disposeWidgetBlock(block);
   block.querySelector(".biliscript-nw-stage")?.remove();
   block.appendChild(stage);
 
   ensureSubscription();
-  registerWidgetDisposer(block, disposeSubscription);
 }
 
 function renderQuizWidget(block: Element, data: NativeQuizData): void {
@@ -777,9 +784,9 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
 
   updateScoreSummary();
   stage.appendChild(listWrap);
+  disposeWidgetBlock(block);
   block.querySelector(".biliscript-nw-stage")?.remove();
   block.appendChild(stage);
-  registerWidgetDisposer(block, () => {});
 }
 
 function renderCardsWidget(block: Element, data: NativeCardsData): void {
@@ -964,6 +971,9 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   });
 
   cardSurface.addEventListener("keydown", (event) => {
+    if (isElementNode(event.target) && event.target.closest("button")) {
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       toggleFlip();
@@ -984,6 +994,13 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   prevBtn.addEventListener("click", () => stepCard(-1));
   nextBtn.addEventListener("click", () => stepCard(1));
 
+  const clearExportTimer = (): void => {
+    if (exportTimer) {
+      resolveNodeWindow(block).clearTimeout(exportTimer);
+      exportTimer = 0;
+    }
+  };
+
   exportBtn.addEventListener("click", () => {
     setAlertText(alertEl, "");
     try {
@@ -991,32 +1008,27 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
       const filename = buildAnkiTsvFilename(data, state.clip.title);
       triggerCrossDocTsvDownload(exportBtn, tsv, filename);
       const win = resolveNodeWindow(exportBtn);
-      if (exportTimer) {
-        win.clearTimeout(exportTimer);
-      }
+      disposeWidgetBlock(block);
       setInnerHtmlPreservingOpenerRealm(exportIcon, CHECK_ICON);
       exportLabel.textContent = "已导出";
       exportBtn.classList.add("is-exported");
       exportTimer = win.setTimeout(() => {
         exportTimer = 0;
+        disposeWidgetBlock(block);
         setInnerHtmlPreservingOpenerRealm(exportIcon, DOWNLOAD_ICON);
         exportLabel.textContent = "导出 Anki";
         exportBtn.classList.remove("is-exported");
       }, EXPORT_FEEDBACK_MS);
+      registerWidgetDisposer(block, clearExportTimer);
     } catch {
       setAlertText(alertEl, "导出 Anki 文件失败，请稍后重试。");
     }
   });
 
   renderCurrentCard();
+  disposeWidgetBlock(block);
   block.querySelector(".biliscript-nw-stage")?.remove();
   block.appendChild(stage);
-  registerWidgetDisposer(block, () => {
-    if (exportTimer) {
-      resolveNodeWindow(block).clearTimeout(exportTimer);
-      exportTimer = 0;
-    }
-  });
 }
 
 function renderFallbackWidget(block: Element, lines: readonly string[]): void {
@@ -1045,9 +1057,9 @@ function renderFallbackWidget(block: Element, lines: readonly string[]): void {
     block.setAttribute(NATIVE_WIDGET_BLOCK_ATTR, "error");
   }
 
+  disposeWidgetBlock(block);
   block.querySelector(".biliscript-nw-stage")?.remove();
   block.appendChild(stage);
-  registerWidgetDisposer(block, () => {});
 }
 
 function readKind(block: Element): NativeWidgetKind | null {

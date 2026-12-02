@@ -17,7 +17,10 @@ import {
   NATIVE_WIDGET_KIND_ATTR,
   renderMarkdown
 } from "../../extension/ui/markdown.js";
-import { resetNativeWidgetsForTests } from "../../extension/ui/native-widget-render.js";
+import {
+  getActiveNativeWidgetDisposerCountForTests,
+  resetNativeWidgetsForTests
+} from "../../extension/ui/native-widget-render.js";
 import {
   buildAnkiTsvFilename,
   formatAnkiTsv,
@@ -459,6 +462,16 @@ describe("biliscript-cards 抽认卡无障碍翻面与 Anki .tsv 导出", () => 
     await vi.waitFor(() => expect(harness.video.currentTime).toBe(75));
     expect(surface.getAttribute("aria-pressed")).toBe("false");
 
+    const tsEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    tsBtn.dispatchEvent(tsEnter);
+    expect(tsEnter.defaultPrevented).toBe(false);
+    expect(surface.getAttribute("aria-pressed")).toBe("false");
+
+    const tsSpace = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    tsBtn.dispatchEvent(tsSpace);
+    expect(tsSpace.defaultPrevented).toBe(false);
+    expect(surface.getAttribute("aria-pressed")).toBe("false");
+
     surface.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
     expect(surface.getAttribute("aria-pressed")).toBe("true");
     expect(bodyEl.textContent).toBe("每个变量仅赋值一次");
@@ -642,5 +655,60 @@ describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤�
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(unsubscribeSpies.length).toBe(1);
     expect(unsubscribeSpies[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it("无订阅的 quiz / fallback / 空闲 cards 不滞留全局强引用，clips 断连后自动移出注册表", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.useFakeTimers();
+    const harness = createFakeVideo(300);
+    const controller = createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1leak:1"
+    });
+    unregisterPlayer = registerActiveVideoPlayerController(controller);
+
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:leak-check");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-quiz",
+      '{"questions":[{"question":"Q1","options":["A","B"],"answer":[0]}]}',
+      "```",
+      "",
+      "```biliscript-cards",
+      '{"cards":[{"front":"F1","back":"B1"}]}',
+      "```",
+      "",
+      "```biliscript-clips",
+      "not-valid-json {{{",
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    expect(getActiveNativeWidgetDisposerCountForTests()).toBe(0);
+
+    root.querySelector<HTMLButtonElement>(".biliscript-nw-anki-export")!.click();
+    expect(getActiveNativeWidgetDisposerCountForTests()).toBe(1);
+    vi.advanceTimersByTime(2000);
+    expect(getActiveNativeWidgetDisposerCountForTests()).toBe(0);
+
+    const clipsHost = document.createElement("div");
+    clipsHost.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      '{"clips":[{"title":"段1","from":10,"to":30}]}',
+      "```"
+    ].join("\n"));
+    document.body.appendChild(clipsHost);
+    hydrateMarkdownContent(clipsHost);
+    expect(getActiveNativeWidgetDisposerCountForTests()).toBe(1);
+
+    clipsHost.remove();
+    await controller.startAbLoop({ from: 10, to: 30 });
+    expect(getActiveNativeWidgetDisposerCountForTests()).toBe(0);
+    vi.useRealTimers();
   });
 });
