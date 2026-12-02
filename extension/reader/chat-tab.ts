@@ -296,7 +296,8 @@ const slashSkillsUi = createChatSlashSkillsUi({
   skillBar: els.skillBar,
   storage: chrome.storage.local,
   isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
-  onAttachedChange: () => composer.updateSendBtnState(),
+  onAttachedChange: () => composer.autosizeInput(),
+  onInputMutated: () => composer.autosizeInput(),
   onMenuOpen: () => {
     popovers.hideModelPanel({ restoreFocus: false });
     popovers.hideMoreMenu();
@@ -367,7 +368,6 @@ const composer = createReaderChatComposer({
   },
   getManualPromptAnchor: () => explainIntentController.getPendingFollowUpAnchor(),
   onManualPromptAccepted: () => {
-    slashSkillsUi.clearAttachedSkill();
     explainIntentController.completePendingFollowUp();
   },
   ...(composerLiveProps.onStartLive
@@ -601,6 +601,7 @@ const chatDomain = createChatTabDomain({
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
   expandSlashSkill: (skill, userInput) => expandSlashSkillForCurrentContext(skill, userInput),
   getAvailableSlashSkills: () => slashSkillsUi.getAllSkills(),
+  consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   onTurnCommitted: (info) => {
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,

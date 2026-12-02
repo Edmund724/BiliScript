@@ -27,9 +27,7 @@ function createFakePort() {
     postMessage(message: unknown) {
       posted.push(message);
     },
-    disconnect() {
-      disconnectListeners.slice().forEach((fn) => fn());
-    },
+    disconnect() {},
     onMessage: {
       addListener(fn) {
         messageListeners.push(fn);
@@ -50,7 +48,52 @@ function createFakePort() {
   return port;
 }
 
-function createRuntimeHarness(targetDoc: Document = document) {
+function createSkillSlotFixture(initialSkillId: string | null) {
+  let attachedSkillId = initialSkillId;
+  const consumeAttachedSlashSkill = vi.fn((expectedId: string) => {
+    if (attachedSkillId !== expectedId) {
+      return false;
+    }
+    attachedSkillId = null;
+    return true;
+  });
+  return {
+    get: () => attachedSkillId,
+    set: (next: string | null) => {
+      attachedSkillId = next;
+    },
+    consumeAttachedSlashSkill
+  };
+}
+
+function createControllablePassGate() {
+  let blocker: Promise<void> | null = null;
+  let release: (() => void) | null = null;
+  const ensureCurrentContextForSend = vi.fn(async () => {
+    if (blocker) {
+      await blocker;
+    }
+    return { pass: true as const };
+  });
+  return {
+    ensureCurrentContextForSend,
+    hold() {
+      blocker = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+    release() {
+      release?.();
+      blocker = null;
+      release = null;
+    }
+  };
+}
+
+function createRuntimeHarness(
+  targetDoc: Document = document,
+  overrides: Partial<Parameters<typeof createChatRuntime>[0]> = {}
+) {
   targetDoc.body.innerHTML = `
     <div id="messages"></div>
     <textarea id="input"></textarea>
@@ -59,6 +102,8 @@ function createRuntimeHarness(targetDoc: Document = document) {
   const input = targetDoc.getElementById("input") as HTMLTextAreaElement;
   const ports: ReturnType<typeof createFakePort>[] = [];
   const persistCalls: Array<{ transcriptMode?: string; clearSummaryAnchor?: boolean } | undefined> = [];
+  const ensureCurrentContextForSend = vi.fn(async () => ({ pass: true as const }));
+  const onEditRollbackReplay = vi.fn();
 
   const runtime = createChatRuntime({
     messages,
@@ -79,7 +124,7 @@ function createRuntimeHarness(targetDoc: Document = document) {
       showSetupBlockedState: vi.fn(),
       autosizeInput: vi.fn()
     },
-    ensureCurrentContextForSend: async () => ({ pass: true }),
+    ensureCurrentContextForSend,
     getProviderId: () => "p1",
     getSelectedModel: () => "gpt-4o",
     getTimestampNavDeps: () => ({
@@ -98,10 +143,12 @@ function createRuntimeHarness(targetDoc: Document = document) {
         site: "bilibili",
         supportsHotComments: true,
         notePromptPreset: "general"
-      })
+      }),
+    onEditRollbackReplay,
+    ...overrides
   });
 
-  return { messages, input, ports, persistCalls, runtime };
+  return { messages, input, ports, persistCalls, ensureCurrentContextForSend, onEditRollbackReplay, runtime };
 }
 
 beforeEach(() => {
@@ -362,5 +409,295 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     } finally {
       realm.close();
     }
+  });
+
+  it("跨视频编辑历史消息透传原视频上下文、保留会话身份并屏蔽当前页原生视频与截帧工具", async () => {
+    const confirmRegenerationContext = vi.fn(() => true);
+    const canUseVideoFrameTool = vi.fn(async () => true);
+    const getNativeVideoPayload = vi.fn(() => ({
+      enabled: true,
+      videoUrl: "https://www.youtube.com/watch?v=othervideo"
+    }));
+    const getPlaybackCursorSeconds = vi.fn(() => 99);
+    const { messages, ports, ensureCurrentContextForSend, runtime } = createRuntimeHarness(document, {
+      confirmRegenerationContext,
+      canUseVideoFrameTool,
+      getNativeVideoPayload,
+      getPlaybackCursorSeconds
+    });
+
+    const originalContext = {
+      site: "bilibili" as const,
+      bvid: "BV1origin",
+      cid: "111",
+      title: "原视频",
+      url: "https://www.bilibili.com/video/BV1origin",
+      isVideoContext: true,
+      subtitleBody: [{ from: 0, to: 10, content: "原视频字幕" }]
+    };
+    const newPageContext = {
+      site: "bilibili" as const,
+      bvid: "BV1other",
+      cid: "222",
+      title: "另一页视频",
+      url: "https://www.bilibili.com/video/BV1other",
+      isVideoContext: true,
+      subtitleBody: [{ from: 0, to: 10, content: "另一页字幕" }]
+    };
+
+    applyContextToMain(newPageContext, "video:BV1other|222");
+    chatSessionStateForTests.liveContextData = { ...newPageContext };
+    chatSessionStateForTests.liveContextKey = "video:BV1other|222";
+
+    const convId = "conv-cross-video" as ConversationId;
+    applyConversationIdentity({
+      id: convId,
+      meta: {
+        id: convId,
+        title: "原视频",
+        contextKey: "video:BV1origin|111",
+        contextTitle: "原视频",
+        contextUrl: "https://www.bilibili.com/video/BV1origin",
+        isVideoContext: true,
+        pinnedContext: false,
+        resolvedContext: originalContext
+      },
+      history: [
+        { role: "user", content: "原视频第一问", contextKey: "video:BV1origin|111" },
+        { role: "assistant", content: "原视频第一答" }
+      ]
+    });
+
+    const replay = createConversationReplay({
+      renderer: runtime,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const userNode = messages.querySelector<HTMLDivElement>(".chat-msg-user")!;
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+    const textarea = userNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    textarea.value = "改写原视频问题";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!.click();
+
+    await vi.waitFor(() => {
+      expect(ports.length).toBe(1);
+    });
+
+    expect(confirmRegenerationContext).toHaveBeenCalledTimes(1);
+    expect(ensureCurrentContextForSend).not.toHaveBeenCalled();
+    expect(chatSessionState.currentConversationId).toBe(convId);
+
+    const payload = ports[0]!.posted[0] as {
+      context: { bvid?: string; title?: string };
+      contextKey: string;
+      nativeVideo?: unknown;
+      playbackCursorSeconds?: number;
+      videoFrameToolEnabled?: boolean;
+    };
+    expect(payload.contextKey).toBe("video:BV1origin|111");
+    expect(payload.context.bvid).toBe("BV1origin");
+    expect(payload.context.title).toBe("原视频");
+    expect(payload.nativeVideo).toBeUndefined();
+    expect(payload.playbackCursorSeconds).toBeUndefined();
+    expect(payload.videoFrameToolEnabled).toBeUndefined();
+    expect(canUseVideoFrameTool).not.toHaveBeenCalled();
+  });
+
+  it("编辑重发异步等待期间切换会话时不会用旧会话数据回滚覆盖新会话", async () => {
+    let resolveGate!: (val: { pass: false; kind: "cancelled" }) => void;
+    const gatePromise = new Promise<{ pass: false; kind: "cancelled" }>((resolve) => {
+      resolveGate = resolve;
+    });
+    const { messages, onEditRollbackReplay, runtime } = createRuntimeHarness(document, {
+      ensureCurrentContextForSend: () => gatePromise
+    });
+
+    const oldConvId = "conv-old" as ConversationId;
+    const newConvId = "conv-new" as ConversationId;
+    applyConversationIdentity({
+      id: oldConvId,
+      meta: {
+        id: oldConvId,
+        title: "旧会话",
+        contextKey: "video:BV1test|100",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        pinnedContext: true,
+        resolvedContext: { ...chatSessionState.contextData! }
+      },
+      history: [
+        { role: "user", content: "旧问1", contextKey: "video:BV1test|100" },
+        { role: "assistant", content: "旧答1" }
+      ]
+    });
+
+    const replay = createConversationReplay({
+      renderer: runtime,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const userNode = messages.querySelector<HTMLDivElement>(".chat-msg-user")!;
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+    const textarea = userNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    textarea.value = "改写旧问";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!.click();
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    applyConversationIdentity({
+      id: newConvId,
+      meta: {
+        id: newConvId,
+        title: "新会话",
+        contextKey: "video:BV1test|100",
+        isVideoContext: true,
+        pinnedContext: true
+      },
+      history: [
+        { role: "user", content: "新会话提问", contextKey: "video:BV1test|100" },
+        { role: "assistant", content: "新会话回答" }
+      ]
+    });
+
+    resolveGate({ pass: false, kind: "cancelled" });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(chatSessionState.currentConversationId).toBe(newConvId);
+    expect(chatSessionState.chatHistory.map((m) => m.content)).toEqual(["新会话提问", "新会话回答"]);
+    expect(onEditRollbackReplay).not.toHaveBeenCalled();
+  });
+
+  it("失败重试同步按技能 ID 消费输入框胶囊；异步等待期间用户换挂其他技能不会被误清", async () => {
+    const skillSlot = createSkillSlotFixture("builtin:code");
+    const gate = createControllablePassGate();
+    const restoredDrafts: Array<{ slashSkill?: { id: string }; userInput?: string }> = [];
+    const { messages, input, ports, runtime } = createRuntimeHarness(document, {
+      ensureCurrentContextForSend: gate.ensureCurrentContextForSend,
+      consumeAttachedSlashSkill: skillSlot.consumeAttachedSlashSkill,
+      ui: {
+        setStreamingUiState: vi.fn(),
+        messagesNotice: { show: vi.fn(), clear: vi.fn() },
+        inputNotice: { show: vi.fn(), clear: vi.fn() },
+        hideHistoryPopover: vi.fn(),
+        removeCenteredState: vi.fn(),
+        removeSuggestions: vi.fn(),
+        showSetupBlockedState: vi.fn(),
+        autosizeInput: vi.fn(),
+        onTurnFailedRestoreDraft: (draft) => {
+          restoredDrafts.push(draft);
+          skillSlot.set(draft.slashSkill?.id ?? skillSlot.get());
+          input.value = draft.userInput ?? "";
+        }
+      }
+    });
+
+    const codeExpanded = expandSlashSkillTurn(
+      { id: "builtin:code", command: "code", name: "代码提取", source: "builtin" },
+      "只要并发部分",
+      { site: "bilibili" }
+    );
+    input.value = "只要并发部分";
+    await runtime.sendTurn(codeExpanded.historyContent, {
+      slashSkill: codeExpanded.skillMeta,
+      userInput: codeExpanded.userInput,
+      outgoingPrompt: codeExpanded.outgoingPrompt
+    });
+    expect(skillSlot.get()).toBeNull();
+    expect(ports.length).toBe(1);
+
+    ports[0]!.emit({ type: "error", error: "网络超时" });
+    expect(skillSlot.get()).toBe("builtin:code");
+    expect(input.value).toBe("只要并发部分");
+    expect(restoredDrafts).toHaveLength(1);
+
+    const retryBtn = messages.querySelector<HTMLButtonElement>(".chat-msg-retry-btn")!;
+    retryBtn.click();
+    await vi.waitFor(() => {
+      expect(ports.length).toBe(2);
+    });
+    expect(skillSlot.get()).toBeNull();
+    expect(input.value).toBe("");
+    ports[1]!.emit({ type: "token", data: "重试成功" });
+    ports[1]!.emit({ type: "done" });
+
+    skillSlot.set("builtin:clips");
+    input.value = "";
+    gate.hold();
+    const pendingSend = runtime.sendTurn("/clips", {
+      slashSkill: { id: "builtin:clips", command: "clips", name: "精华看点", source: "builtin" },
+      userInput: "",
+      outgoingPrompt: "提炼看点"
+    });
+    skillSlot.set("builtin:quiz");
+    gate.release();
+    await pendingSend;
+
+    expect(skillSlot.consumeAttachedSlashSkill).toHaveBeenLastCalledWith("builtin:clips");
+    expect(skillSlot.get()).toBe("builtin:quiz");
+  });
+
+  it("空正文已停止轮次点击继续生成（continue-empty）时同样展开原用户消息的 /slash 技能模板", async () => {
+    const { messages, ports, runtime } = createRuntimeHarness();
+    const convId = "conv-continue-empty" as ConversationId;
+    applyConversationIdentity({
+      id: convId,
+      meta: {
+        id: convId,
+        title: "测试视频",
+        contextKey: "video:BV1test|100",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        pinnedContext: true,
+        resolvedContext: { ...chatSessionState.contextData! }
+      },
+      history: [
+        {
+          role: "user",
+          content: "/note 重点总结结论",
+          slashSkill: { id: "builtin:note", command: "note", name: "视频笔记", source: "builtin" },
+          userInput: "重点总结结论",
+          contextKey: "video:BV1test|100"
+        },
+        {
+          role: "assistant",
+          content: "",
+          thinking: "思考中中断",
+          stopped: true
+        }
+      ]
+    });
+
+    const replay = createConversationReplay({
+      renderer: runtime,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const continueBtn = messages.querySelector<HTMLButtonElement>(".chat-msg-continue-btn")!;
+    continueBtn.click();
+
+    await vi.waitFor(() => {
+      expect(ports.length).toBe(1);
+    });
+    const payload = ports[0]!.posted[0] as { prompt: string; turnKind: string };
+    expect(payload.turnKind).toBe("video-note");
+    expect(payload.prompt).toContain("Markdown 视频笔记");
+    expect(payload.prompt).toContain("重点总结结论");
+    expect(payload.prompt).not.toBe("/note 重点总结结论");
   });
 });

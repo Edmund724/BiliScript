@@ -26,11 +26,13 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     const { menu, skillBar, input, sendBtn } = setupComposerDom();
     const sendTurn = vi.fn().mockResolvedValue("accepted");
 
+    const onInputMutated = vi.fn();
     const slashUi = createChatSlashSkillsUi({
       input,
       menu,
       skillBar,
-      onAttachedChange: () => composer.updateSendBtnState()
+      onAttachedChange: () => composer.updateSendBtnState(),
+      onInputMutated
     });
     slashUi.setCustomSkills([
       {
@@ -93,6 +95,7 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     expect(sendTurn).not.toHaveBeenCalled();
+    expect(onInputMutated).toHaveBeenCalledTimes(1);
     expect(menu.hidden).toBe(true);
     expect(input.value).toBe("");
     expect(skillBar.hidden).toBe(false);
@@ -117,11 +120,13 @@ describe("输入框 /slash 技能浮层与上方挂载胶囊交互", () => {
     const { menu, skillBar, input, sendBtn } = setupComposerDom();
     const sendTurn = vi.fn().mockResolvedValue("accepted");
 
+    const onInputMutated = vi.fn();
     const slashUi = createChatSlashSkillsUi({
       input,
       menu,
       skillBar,
-      onAttachedChange: () => composer.updateSendBtnState()
+      onAttachedChange: () => composer.updateSendBtnState(),
+      onInputMutated
     });
     slashUi.setCustomSkills([
       {

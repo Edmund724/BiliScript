@@ -58,6 +58,12 @@ export type { ChatTurnKind, ChatTranscriptMode };
 
 export const TURN_SETTLE_FALLBACK_MS = 4000;
 
+export interface TurnContextOverride {
+  context: AiContext | null;
+  contextKey: string;
+  contextMismatched: boolean;
+}
+
 export interface SendTurnOptions {
   preserveInputDraft?: boolean;
   interactionAnchor?: InteractionAnchorHint;
@@ -69,6 +75,7 @@ export interface SendTurnOptions {
   outgoingPrompt?: string;
   forceWebSearch?: boolean;
   overrideImages?: ImagePart[];
+  overrideContext?: TurnContextOverride;
   clearSummaryAnchorOnCommit?: boolean;
 }
 
@@ -156,6 +163,7 @@ export interface CreateChatRuntimeDeps {
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
+  consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
   onEditRollbackReplay?: () => void;
 }
 
@@ -184,6 +192,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let activeUserInput = "";
   let activeForceWebSearch = false;
   let activeClearSummaryAnchorOnCommit = false;
+  let activeContextOverride: TurnContextOverride | undefined = undefined;
   let activeUserNode: HTMLDivElement | null = null;
   let activeTurnProviderId = "";
   let activeTurnKind: ChatTurnKind = "user";
@@ -211,6 +220,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     outgoingPrompt?: string;
     forceWebSearch?: boolean;
     turnKind?: ChatTurnKind;
+    overrideContext?: TurnContextOverride;
     clearSummaryAnchorOnCommit?: boolean;
   } | null = null;
   let pendingSendOptions: SendTurnOptions | null = null;
@@ -750,7 +760,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     messageArea.setRegenerationDisabled(true);
     const sendPrompt = kind === "continue-append" ? "继续" : userPrompt;
     const branchUser = originalHistory[userIndex];
-    if (kind === "regenerate" && branchUser?.role === "user" && branchUser.slashSkill && deps.expandSlashSkill) {
+    if (
+      (kind === "regenerate" || kind === "continue-empty") &&
+      branchUser?.role === "user" &&
+      branchUser.slashSkill &&
+      deps.expandSlashSkill
+    ) {
       const expanded = deps.expandSlashSkill(branchUser.slashSkill, branchUser.userInput ?? "");
       pendingSendOptions = {
         outgoingPrompt: expanded.outgoingPrompt,
@@ -830,6 +845,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     let sendOpts: SendTurnOptions = {
       preserveInputDraft: true,
       overrideImages: payload.images.map((img) => ({ ...img })),
+      overrideContext: {
+        context: branchContext.context ? { ...branchContext.context } : null,
+        contextKey: branchContext.contextKey,
+        contextMismatched: branchContext.contextMismatched
+      },
       clearSummaryAnchorOnCommit: plan.shouldClearSummaryAnchor
     };
 
@@ -861,6 +881,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return false;
     }
 
+    const editEpoch = acceptanceEpoch;
+    const isStillSameConversation = (): boolean =>
+      editEpoch === acceptanceEpoch &&
+      chatSessionState.currentConversationId === initialConversationId;
+
     if (plan.shouldClearSummaryAnchor && originalMeta) {
       const nextMeta = { ...originalMeta };
       delete nextMeta.summaryAnchor;
@@ -875,16 +900,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ).catch(() => {});
     }
 
+    if (!isStillSameConversation()) {
+      return false;
+    }
+
     messageArea.removeMessagesFrom?.(payload.node);
 
     const verdict = await sendTurn(historyContent, sendOpts);
     if (verdict !== "accepted") {
+      if (!isStillSameConversation()) {
+        return false;
+      }
       applyConversationIdentity({
         ...(originalMeta ? { meta: originalMeta } : {}),
         history: originalHistory
       });
       if (originalHistory.length > 0) {
         await Promise.resolve(deps.store.persistCurrent()).catch(() => {});
+      }
+      if (!isStillSameConversation()) {
+        return false;
       }
       deps.onEditRollbackReplay?.();
       return false;
@@ -906,6 +941,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
+      overrideContext?: TurnContextOverride;
       clearSummaryAnchorOnCommit?: boolean;
     }
   ): void {
@@ -919,6 +955,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...(extra?.outgoingPrompt !== undefined ? { outgoingPrompt: extra.outgoingPrompt } : {}),
       ...(extra?.forceWebSearch ? { forceWebSearch: true } : {}),
       ...(extra?.turnKind ? { turnKind: extra.turnKind } : {}),
+      ...(extra?.overrideContext ? { overrideContext: extra.overrideContext } : {}),
       ...(extra?.clearSummaryAnchorOnCommit ? { clearSummaryAnchorOnCommit: true } : {})
     };
     messageArea.setRegenerationDisabled(true);
@@ -944,6 +981,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       outgoingPrompt?: string;
       forceWebSearch?: boolean;
       turnKind?: ChatTurnKind;
+      overrideContext?: TurnContextOverride;
       clearSummaryAnchorOnCommit?: boolean;
     }
   ): void {
@@ -974,6 +1012,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       const branch = activeBranch;
       const branched = branch !== null;
+      const effectiveContextOverride: TurnContextOverride | undefined = branch
+        ? {
+            context: branch.context,
+            contextKey: branch.contextKey,
+            contextMismatched: branch.contextMismatched
+          }
+        : (sendOptions?.overrideContext ?? retryDraft?.overrideContext);
       const inputSnapshot = deps.input.value;
       const overrideImages = sendOptions?.overrideImages;
       const hasOverrideImages = Array.isArray(overrideImages);
@@ -996,7 +1041,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           return "blocked";
         }
       }
-      const outcome = branch?.contextMismatched
+      const outcome = effectiveContextOverride?.contextMismatched
         ? { pass: true as const }
         : await deps.ensureCurrentContextForSend();
       if (epoch !== acceptanceEpoch) {
@@ -1006,7 +1051,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
       const currentMeta = chatSessionState.currentConversationMeta;
-      if (!branched && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
+      if (!branched && !effectiveContextOverride && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
         clearConversationIdentity();
       }
 
@@ -1033,6 +1078,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         } else if (retryDraft) {
           if (deps.input.value === text || (effectiveSlashSkill && deps.input.value.trim() === effectiveUserInput)) {
             deps.input.value = "";
+            if (effectiveSlashSkill) {
+              deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
+            }
+            deps.ui.autosizeInput();
+          } else if (effectiveSlashSkill && deps.input.value.trim() === "") {
+            deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
             deps.ui.autosizeInput();
           }
           if (retryDraft.images.length > 0 && deps.getInputImages && deps.takeInputImages) {
@@ -1045,6 +1096,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           preserveSnapshotNotice = deps.input.value !== inputSnapshot;
           if (!preserveSnapshotNotice) {
             deps.input.value = "";
+          }
+          if (effectiveSlashSkill) {
+            const consumedSkill = deps.consumeAttachedSlashSkill?.(effectiveSlashSkill.id);
+            if (consumedSkill === false) {
+              preserveSnapshotNotice = true;
+            }
           }
           deps.ui.autosizeInput();
         }
@@ -1073,6 +1130,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       activeUserInput = effectiveUserInput;
       activeForceWebSearch = effectiveForceWebSearch;
       activeClearSummaryAnchorOnCommit = effectiveClearSummaryAnchorOnCommit;
+      activeContextOverride = effectiveContextOverride
+        ? {
+            context: effectiveContextOverride.context ? { ...effectiveContextOverride.context } : null,
+            contextKey: effectiveContextOverride.contextKey,
+            contextMismatched: effectiveContextOverride.contextMismatched
+          }
+        : undefined;
       activeUserImages = images;
       activePreserveInputDraft = preserveInputDraft;
       activeTurnProviderId = providerId;
@@ -1124,16 +1188,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       });
 
       const context = {
-        ...(branch?.context || chatSessionState.contextData),
+        ...(effectiveContextOverride?.context || chatSessionState.contextData),
         aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
       };
       const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
-      const contextKey = branch?.contextKey || String(chatSessionState.currentContextKey || "").trim();
+      const contextKey = effectiveContextOverride?.contextKey || String(chatSessionState.currentContextKey || "").trim();
       activeUserContextKey = contextKey;
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
+      const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
       const rawNativeVideo =
-        !branch?.contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
+        !contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
       const nativeVideo: NativeVideoContextPayload | undefined =
         rawNativeVideo?.enabled && rawNativeVideo.videoUrl ? rawNativeVideo : undefined;
       const wasNativeVideoTurn = Boolean(nativeVideo);
@@ -1148,14 +1213,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           delete context.subtitleBody;
         }
       }
-      const rawPlaybackCursor = !branch?.contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
+      const rawPlaybackCursor = !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
           ? rawPlaybackCursor
           : undefined;
       const videoFrameToolEnabled =
         !wasNativeVideoTurn &&
-        !branch?.contextMismatched &&
+        !contextMismatched &&
         sameLiveVideo &&
         await deps.canUseVideoFrameTool?.() === true;
       if (epoch !== acceptanceEpoch) {
@@ -1248,6 +1313,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeUserInput = "";
     activeForceWebSearch = false;
     activeClearSummaryAnchorOnCommit = false;
+    activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
     activePreserveInputDraft = false;
@@ -1539,6 +1605,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedForceWebSearch = activeForceWebSearch;
     const failedTurnKind = activeTurnKind;
     const failedClearSummaryAnchor = activeClearSummaryAnchorOnCommit;
+    const failedContextOverride = activeContextOverride;
     const failedImages = activeUserImages.map((img) => ({ ...img }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
@@ -1551,6 +1618,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
       ...(failedForceWebSearch ? { forceWebSearch: true } : {}),
       ...(failedTurnKind !== "user" ? { turnKind: failedTurnKind } : {}),
+      ...(failedContextOverride ? { overrideContext: failedContextOverride } : {}),
       ...(failedClearSummaryAnchor ? { clearSummaryAnchorOnCommit: true } : {})
     };
     endStream(streamTurn, (turn) => {
@@ -1716,6 +1784,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeUserInput = "";
     activeForceWebSearch = false;
     activeClearSummaryAnchorOnCommit = false;
+    activeContextOverride = undefined;
     activeUserNode = null;
     activeUserImages = [];
     activePreserveInputDraft = false;

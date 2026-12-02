@@ -131,6 +131,7 @@ export interface CreateChatTabDomainDeps {
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
+  consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
 }
 
 export interface ChatTabDomain {
@@ -427,6 +428,9 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
     ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
     ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
+    ...(deps.consumeAttachedSlashSkill !== undefined
+      ? { consumeAttachedSlashSkill: deps.consumeAttachedSlashSkill }
+      : {}),
     onEditRollbackReplay: () => replay.render(),
     smoothStream: true
   });

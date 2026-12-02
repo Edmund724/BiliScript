@@ -63,29 +63,36 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(BUILTIN_SLASH_SKILLS.some((s) => s.command === "free")).toBe(false);
   });
 
-  it("/note 技能与既有 buildVideoNotePrompt 模板完全同源复用，零重复维护", () => {
+  it.each([
+    { preset: "general" as const, customPrompt: "" },
+    { preset: "tutorial" as const, customPrompt: "" },
+    { preset: "course" as const, customPrompt: "" },
+    { preset: "opinion" as const, customPrompt: "" },
+    { preset: "custom" as const, customPrompt: "只保留核心公式和代码" }
+  ])("/note 技能与既有 buildVideoNotePrompt（$preset 预设）完全同源复用，零重复维护", ({ preset, customPrompt }) => {
     const noteSkill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "note")!;
-    for (const preset of ["general", "tutorial", "course", "opinion", "custom"] as const) {
-      const ctx = {
-        site: "bilibili" as const,
-        supportsHotComments: true,
-        notePromptPreset: preset,
-        noteCustomPrompt: preset === "custom" ? "只保留核心公式和代码" : "",
-        noteIncludeKeyframes: true
-      };
-      const expected = buildVideoNotePrompt({
-        preset: ctx.notePromptPreset,
-        customPrompt: ctx.noteCustomPrompt,
-        site: ctx.site,
-        supportsHotComments: ctx.supportsHotComments,
-        includeKeyframes: ctx.noteIncludeKeyframes
-      });
-      const expanded = expandSlashSkillTurn(noteSkill, "", ctx);
-      expect(expanded.outgoingPrompt).toBe(expected);
-      expect(expanded.historyContent).toBe("/note");
-      expect(expanded.turnKind).toBe("video-note");
-    }
+    const ctx = {
+      site: "bilibili" as const,
+      supportsHotComments: true,
+      notePromptPreset: preset,
+      noteCustomPrompt: customPrompt,
+      noteIncludeKeyframes: true
+    };
+    const expected = buildVideoNotePrompt({
+      preset: ctx.notePromptPreset,
+      customPrompt: ctx.noteCustomPrompt,
+      site: ctx.site,
+      supportsHotComments: ctx.supportsHotComments,
+      includeKeyframes: ctx.noteIncludeKeyframes
+    });
+    const expanded = expandSlashSkillTurn(noteSkill, "", ctx);
+    expect(expanded.outgoingPrompt).toBe(expected);
+    expect(expanded.historyContent).toBe("/note");
+    expect(expanded.turnKind).toBe("video-note");
+  });
 
+  it("/note 技能带补充限定词时在同源笔记模板后追加补充要求并保留清晰历史标识", () => {
+    const noteSkill = BUILTIN_SLASH_SKILLS.find((s) => s.command === "note")!;
     const withNote = expandSlashSkillTurn(noteSkill, "只针对后半段并发锁部分", {
       site: "youtube",
       supportsHotComments: false,
@@ -142,9 +149,11 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
       },
       local.area
     );
-    expect(added.ok).toBe(true);
-    if (!added.ok) return;
-    expect(added.saved.command).toBe("paper-read");
+    expect(added).toMatchObject({
+      ok: true,
+      saved: { command: "paper-read", name: "论文精读" }
+    });
+    const savedId = (added as { ok: true; saved: { id: string } }).saved.id;
     expect(Array.isArray(local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY])).toBe(true);
 
     const collision = await upsertCustomSlashSkill(
@@ -161,7 +170,7 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
 
     const updated = await upsertCustomSlashSkill(
       {
-        id: added.saved.id,
+        id: savedId,
         command: "paper-read",
         name: "论文速读",
         description: "更新后的简述",
@@ -175,7 +184,7 @@ describe("视频专用 /slash 技能核心、模板复用与本地存储", () =>
     expect(loaded[0]?.name).toBe("论文速读");
     expect(loaded[0]?.template).toBe("更新后的模板正文");
 
-    const afterDelete = await deleteCustomSlashSkill(added.saved.id, local.area);
+    const afterDelete = await deleteCustomSlashSkill(savedId, local.area);
     expect(afterDelete).toEqual([]);
   });
 

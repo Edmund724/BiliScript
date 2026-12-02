@@ -24,6 +24,7 @@ export interface CreateChatSlashSkillsUiDeps {
   storage?: StorageArea;
   isVideoContextAvailable?: () => boolean;
   onAttachedChange?: () => void;
+  onInputMutated?: () => void;
   onMenuOpen?: () => void;
 }
 
@@ -36,6 +37,7 @@ export interface ChatSlashSkillsUi {
   getAttachedSkill: () => SlashSkillDefinition | null;
   hasAttachedSkill: () => boolean;
   attachSkill: (skill: SlashSkillDefinition | SlashSkillMeta, opts?: { focusInput?: boolean }) => void;
+  consumeAttachedSkill: (expectedSkillId: string) => boolean;
   clearAttachedSkill: (opts?: { focusInput?: boolean }) => void;
   closeMenu: () => void;
   isMenuOpen: () => boolean;
@@ -239,6 +241,14 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     }
   }
 
+  function consumeAttachedSkill(expectedSkillId: string): boolean {
+    if (!attachedSkill || attachedSkill.id !== expectedSkillId) {
+      return false;
+    }
+    clearAttachedSkill();
+    return true;
+  }
+
   function clearAttachedSkill({ focusInput = false }: { focusInput?: boolean } = {}): void {
     if (!attachedSkill) {
       return;
@@ -256,6 +266,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     dismissedValue = null;
     closeMenu();
     input.value = remaining;
+    deps.onInputMutated?.();
     attachSkill(skill, { focusInput: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }
@@ -451,6 +462,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     getAttachedSkill: () => (attachedSkill ? { ...attachedSkill } : null),
     hasAttachedSkill: () => attachedSkill !== null,
     attachSkill,
+    consumeAttachedSkill,
     clearAttachedSkill,
     closeMenu,
     isMenuOpen: () => menuOpen,
