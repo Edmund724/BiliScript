@@ -230,8 +230,14 @@ async function defaultPatchSummaryAnchorViaBackground(
   if (!resp?.ok || !("updated" in resp)) {
     return { updated: false };
   }
+  if (resp.updated) {
+    return {
+      updated: true,
+      summaryAnchor: resp.summaryAnchor ?? input.summaryAnchor
+    };
+  }
   return {
-    updated: Boolean(resp.updated),
+    updated: false,
     ...(resp.summaryAnchor ? { summaryAnchor: resp.summaryAnchor } : {})
   };
 }
@@ -594,8 +600,7 @@ export function attachOffscreenChatPort(
             ? { expectedBoundaryContent: msg.expectedBoundaryContent }
             : {})
         });
-        const resolvedAnchor: ConversationSummaryAnchor | undefined =
-          patchResult.summaryAnchor ?? (patchResult.updated ? anchor : undefined);
+        const resolvedAnchor: ConversationSummaryAnchor | undefined = patchResult.summaryAnchor;
         safePostMessage(port, {
           type: "compact-history-result",
           conversationId,

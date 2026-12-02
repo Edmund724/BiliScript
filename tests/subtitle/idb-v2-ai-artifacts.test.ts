@@ -445,8 +445,11 @@ describe("视频级联动清理（多 P 防误删与 clearVideoCache 全清）",
       trackKey: "id_1",
       items: [{ from: 0, to: 1, content: "a1" }]
     });
-    expect(evict1.evictedIds).toEqual([buildSubtitlePageId("BV1multi", "p1")]);
-    expect(evict1.evictedArtifactKeys).toBeUndefined();
+    expect(evict1).toMatchObject({
+      ok: true,
+      evictedIds: [buildSubtitlePageId("BV1multi", "p1")]
+    });
+    expect(evict1).not.toHaveProperty("evictedArtifactKeys");
     expect(await store.listAiArtifactsByBvid("BV1multi")).toHaveLength(2);
 
     const evict2 = await store.putRawTrack({
@@ -455,8 +458,11 @@ describe("视频级联动清理（多 P 防误删与 clearVideoCache 全清）",
       trackKey: "id_1",
       items: [{ from: 0, to: 1, content: "b1" }]
     });
-    expect(evict2.evictedIds).toEqual([buildSubtitlePageId("BV1solo", "s1")]);
-    expect(evict2.evictedArtifactKeys).toEqual(["biliscript_lvs_analysis_final_BV1solo_s1_id_1_sig"]);
+    expect(evict2).toMatchObject({
+      ok: true,
+      evictedIds: [buildSubtitlePageId("BV1solo", "s1")],
+      evictedArtifactKeys: ["biliscript_lvs_analysis_final_BV1solo_s1_id_1_sig"]
+    });
     expect(await store.listAiArtifactsByBvid("BV1solo")).toEqual([]);
 
     const evict3 = await store.putRawTrack({
@@ -465,11 +471,15 @@ describe("视频级联动清理（多 P 防误删与 clearVideoCache 全清）",
       trackKey: "id_1",
       items: [{ from: 0, to: 1, content: "c1" }]
     });
-    expect(evict3.evictedIds).toEqual([buildSubtitlePageId("BV1multi", "p2")]);
-    expect(evict3.evictedArtifactKeys?.sort()).toEqual([
-      "biliscript_lvs_l1_index_BV1multi_p1_id_1_sig",
-      "biliscript_lvs_l1_index_BV1multi_p2_id_1_sig"
-    ]);
+    expect(evict3).toMatchObject({
+      ok: true,
+      evictedIds: [buildSubtitlePageId("BV1multi", "p2")],
+      evictedArtifactKeys: expect.arrayContaining([
+        "biliscript_lvs_l1_index_BV1multi_p1_id_1_sig",
+        "biliscript_lvs_l1_index_BV1multi_p2_id_1_sig"
+      ])
+    });
+    expect(evict3.ok && evict3.evictedArtifactKeys).toHaveLength(2);
     expect(await store.listAiArtifactsByBvid("BV1multi")).toEqual([]);
   });
 

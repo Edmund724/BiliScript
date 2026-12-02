@@ -401,36 +401,6 @@ function toPersistedOrdinaryConversation(
   };
 }
 
-function serializeLiveTextToolRecord(record: LiveTextToolRecord): Record<string, unknown> {
-  const base: Record<string, unknown> = {
-    callId: record.callId,
-    source: record.source,
-    status: record.status,
-    objective: record.objective,
-    summary: record.summary,
-    markdown: record.markdown,
-    startedAt: record.startedAt,
-    ...(record.video ? { video: { ...record.video } } : {})
-  };
-  switch (record.status) {
-    case "completed":
-      base.endedAt = record.endedAt;
-      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
-      return base;
-    case "failed":
-      base.endedAt = record.endedAt;
-      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
-      base.error = record.error;
-      return base;
-    case "running":
-      return base;
-    default: {
-      const _exhaustive: never = record;
-      return _exhaustive;
-    }
-  }
-}
-
 function extractImagesForAtomicWrite(
   conversations: readonly StoredConversation[]
 ): {
@@ -728,7 +698,7 @@ export async function saveLiveTextToolRecordEntry(
   const targetStorage = resolveDefaultLocalStorage(options.storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
   const res = await store.upsertLiveTextToolItemAtomic({
-    record: serializeLiveTextToolRecord(record)
+    record
   });
   if (!res.summary) {
     return null;

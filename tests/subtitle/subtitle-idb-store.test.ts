@@ -506,7 +506,8 @@ describe("抗干扰内容签名与双阈值 LRU 淘汰", () => {
     const largeC = makeLargeBody("C");
     const probeStore = createSubtitleIdbStore({ indexedDB: null, maxEntries: 100, maxBytes: 100 * 1024 * 1024 });
     const probeWrite = await probeStore.putRawTrack({ bvid: BVID, cid: "probe", trackKey: "id:probe", items: largeA });
-    const singleBytes = probeWrite.estimatedBytes ?? 20_000;
+    expect(probeWrite.ok).toBe(true);
+    const singleBytes = (probeWrite.ok && probeWrite.estimatedBytes) || 20_000;
 
     let byteClock = 5000;
     const byteStore = createSubtitleIdbStore({

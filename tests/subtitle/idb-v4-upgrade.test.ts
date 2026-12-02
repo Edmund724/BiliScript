@@ -317,10 +317,10 @@ describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
       transcriptMode: "full",
       summaryAnchor: { summaryText: "前情摘要", upToIndex: 2 }
     });
-    const restoredMsgs = restoredChat?.messages as Array<Record<string, unknown>>;
-    expect(restoredMsgs[1].tool_calls).toEqual(v3ChatConv.messages[1].tool_calls);
-    expect(restoredMsgs[1].thinkingBlocks).toEqual(v3ChatConv.messages[1].thinkingBlocks);
-    expect(restoredMsgs[1].thoughtSignature).toBe("gem_sig_123");
+    const restoredMsgs = restoredChat?.messages ?? [];
+    expect(restoredMsgs[1]?.tool_calls).toEqual(v3ChatConv.messages[1].tool_calls);
+    expect(restoredMsgs[1]?.thinkingBlocks).toEqual(v3ChatConv.messages[1].thinkingBlocks);
+    expect(restoredMsgs[1]?.thoughtSignature).toBe("gem_sig_123");
 
     const restoredLive = await store.getConversation("live:BV1upg001:101");
     expect(isLiveTextToolHistoryEntry(restoredLive)).toBe(true);
@@ -476,9 +476,11 @@ describe("附图零静默淘汰（>80 MB Blob）、RPC 桥接与划词高亮 150
         mime: "image/png",
         blob: makeBigBlob(idx)
       });
-      expect(res.ok).toBe(true);
-      expect(res.evictedIds).toEqual([]);
-      expect(res.estimatedBytes).toBe(blobSize);
+      expect(res).toEqual({
+        ok: true,
+        evictedIds: [],
+        estimatedBytes: blobSize
+      });
     }
 
     const imgRecords = databases.get(dbName)!.stores.get(CHAT_IMAGES_IDB_STORE)!.records;

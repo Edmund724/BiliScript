@@ -1,4 +1,5 @@
 import type { SubtitleBodyItem, SubtitleWord } from "../shared/video-dto.js";
+import type { ChatToolCall, ThinkingBlock } from "../ai/types.js";
 import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
 import {
   isTrackKey,
@@ -15,6 +16,7 @@ import {
   normalizeLiveTextToolHistoryEntry,
   normalizeLiveTextToolRecord
 } from "../live/live-text-tool-history.js";
+import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import {
   normalizeSiteId,
   resolveVideoStorageKey,
@@ -307,12 +309,17 @@ export interface PutChatImageInput {
   lastUsedAt?: number;
 }
 
-export interface ChatImageWriteResult {
-  ok: boolean;
-  evictedIds: string[];
-  estimatedBytes?: number;
-  error?: Error;
-}
+export type ChatImageWriteResult =
+  | {
+      ok: true;
+      evictedIds: string[];
+      estimatedBytes?: number;
+    }
+  | {
+      ok: false;
+      evictedIds: string[];
+      error: Error;
+    };
 
 export interface PruneChatImagesInput {
   validConversationIds: readonly string[];
@@ -375,20 +382,30 @@ export interface PutAiArtifactInput<TPayload = unknown> {
   lastUsedAt?: number;
 }
 
-export interface SubtitleStoreWriteResult {
-  ok: boolean;
-  evictedIds: string[];
-  evictedArtifactKeys?: string[];
-  estimatedBytes?: number;
-  error?: Error;
-}
+export type SubtitleStoreWriteResult =
+  | {
+      ok: true;
+      evictedIds: string[];
+      evictedArtifactKeys?: string[];
+      estimatedBytes?: number;
+    }
+  | {
+      ok: false;
+      evictedIds: string[];
+      error: Error;
+    };
 
-export interface AiArtifactWriteResult {
-  ok: boolean;
-  evictedKeys: string[];
-  estimatedBytes?: number;
-  error?: Error;
-}
+export type AiArtifactWriteResult =
+  | {
+      ok: true;
+      evictedKeys: string[];
+      estimatedBytes?: number;
+    }
+  | {
+      ok: false;
+      evictedKeys: string[];
+      error: Error;
+    };
 
 export interface ClearVideoResult {
   removedPageIds: string[];
@@ -452,7 +469,6 @@ export interface ConversationMetaRecord {
   recordCount: number;
   hasImages: boolean;
   transcriptMode?: "full" | "hybrid";
-  [key: string]: unknown;
 }
 
 export interface ConversationSummaryAnchor {
@@ -465,15 +481,64 @@ export interface ConversationSummaryAnchor {
   boundaryHash?: string;
 }
 
+export interface PersistedConversationImageEntry {
+  mime: string;
+  data?: string;
+  idbRef?: string;
+}
+
+export interface PersistedConversationMessage {
+  id?: string;
+  role: string;
+  content?: string;
+  contextKey?: string;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ChatToolCall[];
+  images?: PersistedConversationImageEntry[];
+  thinking?: string;
+  thinkingBlocks?: ThinkingBlock[];
+  thoughtSignature?: string;
+  stopped?: boolean;
+}
+
 export type ConversationMessagesRecord =
-  | { id: ConversationId; kind: "chat"; messages: unknown[]; summaryAnchor?: ConversationSummaryAnchor; updatedAt: number }
-  | { id: ConversationId; kind: "live-text-tool"; records: unknown[]; updatedAt: number };
+  | {
+      id: ConversationId;
+      kind: "chat";
+      messages: PersistedConversationMessage[];
+      summaryAnchor?: ConversationSummaryAnchor;
+      updatedAt: number;
+    }
+  | {
+      id: ConversationId;
+      kind: "live-text-tool";
+      records: SettledLiveTextToolRecord[];
+      updatedAt: number;
+    };
 
 export interface PersistedConversationRecord {
   id: string;
-  updatedAt: number;
+  kind?: "chat" | "live-text-tool";
+  contextKey?: string;
+  site?: SiteId;
+  bvid?: string;
+  cid?: string;
+  aid?: string;
+  title?: string;
+  contextTitle?: string;
+  contextUrl?: string;
+  isVideoContext?: boolean;
+  contextRef?: unknown;
   createdAt?: number;
-  [key: string]: unknown;
+  updatedAt: number;
+  messageCount?: number;
+  recordCount?: number;
+  hasImages?: boolean;
+  transcriptMode?: "full" | "hybrid";
+  messages?: PersistedConversationMessage[];
+  records?: SettledLiveTextToolRecord[];
+  summaryAnchor?: ConversationSummaryAnchor | null;
 }
 
 export interface PruneConversationsResult {
@@ -493,7 +558,7 @@ export interface UpsertConversationAtomicResult {
 }
 
 export interface UpsertLiveTextToolItemAtomicInput {
-  record: Record<string, unknown>;
+  record: LiveTextToolRecord;
   maxRecordsPerVideo?: number;
 }
 
@@ -508,10 +573,15 @@ export interface PatchConversationSummaryAnchorInput {
   expectedBoundaryContent?: string;
 }
 
-export interface PatchConversationSummaryAnchorResult {
-  updated: boolean;
-  summaryAnchor?: ConversationSummaryAnchor;
-}
+export type PatchConversationSummaryAnchorResult =
+  | {
+      updated: true;
+      summaryAnchor: ConversationSummaryAnchor;
+    }
+  | {
+      updated: false;
+      summaryAnchor?: ConversationSummaryAnchor;
+    };
 
 export interface DeleteConversationAtomicResult {
   removedIds: string[];

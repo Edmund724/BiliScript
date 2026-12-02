@@ -1,4 +1,5 @@
 import { defineStorageMessageFamily } from "../core/storage-message-family.js";
+import { normalizeLiveTextToolRecord } from "../live/live-text-tool-history.js";
 import {
   chatImageToDataUrl,
   defaultSubtitleIdbStore,
@@ -272,8 +273,12 @@ export function createSubtitleCacheHandler(
         if (!m.liveTextToolRecord || typeof m.liveTextToolRecord !== "object") {
           return fail("缺少伴看记录写入参数");
         }
+        const normalized = normalizeLiveTextToolRecord(m.liveTextToolRecord);
+        if (!normalized) {
+          return ok({ summary: null });
+        }
         const res = await store.upsertLiveTextToolItemAtomic({
-          record: m.liveTextToolRecord,
+          record: normalized,
           ...(m.maxRecordsPerVideo !== undefined ? { maxRecordsPerVideo: m.maxRecordsPerVideo } : {})
         });
         return ok({ summary: res.summary });

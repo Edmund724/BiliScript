@@ -110,8 +110,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       trackKey: "new-track",
       items: READONLY_RAW_ITEMS
     });
-    expect(rawWrite.ok).toBe(false);
-    expect(rawWrite.error?.message).toBe("Extension context invalidated");
+    expect(rawWrite).toMatchObject({
+      ok: false,
+      evictedIds: [],
+      error: expect.objectContaining({ message: "Extension context invalidated" })
+    });
     await expect(fallbackStore.getRawTrack(BVID, "new-cid", "new-track")).resolves.toBeNull();
 
     const segWrite = await rpcStore.putSegmentedTrack({
@@ -121,8 +124,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       segmentationSig: SEG_SIG,
       items: READONLY_RAW_ITEMS
     });
-    expect(segWrite.ok).toBe(false);
-    expect(segWrite.error?.message).toBe("Extension context invalidated");
+    expect(segWrite).toMatchObject({
+      ok: false,
+      evictedIds: [],
+      error: expect.objectContaining({ message: "Extension context invalidated" })
+    });
     await expect(
       fallbackStore.getSegmentedTrack(BVID, "new-cid", "new-track", SEG_SIG)
     ).resolves.toBeNull();
@@ -135,8 +141,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       translationSig: TR_SIG,
       items: READONLY_TRANSLATED_ITEMS
     });
-    expect(trWrite.ok).toBe(false);
-    expect(trWrite.error?.message).toBe("Extension context invalidated");
+    expect(trWrite).toMatchObject({
+      ok: false,
+      evictedIds: [],
+      error: expect.objectContaining({ message: "Extension context invalidated" })
+    });
     await expect(
       fallbackStore.getTranslatedTrack(BVID, "new-cid", "new-track", "zh-CN", TR_SIG)
     ).resolves.toBeNull();
@@ -192,9 +201,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       cid: CID,
       payload: { text: "should not fall back" }
     });
-    expect(aiWrite.ok).toBe(false);
-    expect(aiWrite.evictedKeys).toEqual([]);
-    expect(aiWrite.error?.message).toBe("Could not establish connection");
+    expect(aiWrite).toMatchObject({
+      ok: false,
+      evictedKeys: [],
+      error: expect.objectContaining({ message: "Could not establish connection" })
+    });
     await expect(fallbackStore.getAiArtifact(newKey)).resolves.toBeNull();
     await expect(fallbackStore.getAiArtifact(AI_KEY)).resolves.not.toBeNull();
   });
@@ -229,8 +240,11 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       trackKey: "t2",
       items: READONLY_RAW_ITEMS
     });
-    expect(writeRes.ok).toBe(false);
-    expect(writeRes.error?.message).toBe("IDB transaction aborted");
+    expect(writeRes).toMatchObject({
+      ok: false,
+      evictedIds: [],
+      error: expect.objectContaining({ message: "IDB transaction aborted" })
+    });
   });
 
   it("仅在无 SW 托管（unhandled）时按既定策略回落 fallbackStore", async () => {
@@ -337,5 +351,78 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
       removedArtifactKeys: [],
       removedLegacyKeys: []
     });
+  });
+
+  it("upsert-live-text-tool-item-atomic 与 patch-conversation-summary-anchor 经 SW RPC 边界归一化与判别返回一致", async () => {
+    const remoteStore = createSubtitleIdbStore({ indexedDB: null });
+    const handler = createSubtitleCacheHandler(remoteStore);
+    const sendMessage = vi.fn(
+      (message: unknown, callback?: (response: SubtitleCacheResponse) => void) => {
+        handler(message as SubtitleCacheMessage, {}, (resp) => callback?.(resp));
+      }
+    );
+    (globalThis.chrome.runtime as unknown as { sendMessage: typeof sendMessage }).sendMessage =
+      sendMessage;
+
+    const rpcStore = resolveActiveSubtitleStore();
+    const liveRes = await rpcStore.upsertLiveTextToolItemAtomic({
+      record: {
+        callId: "call_rpc_1",
+        source: "moss",
+        status: "completed",
+        objective: "总结视频",
+        summary: "摘要",
+        markdown: "# 摘要",
+        startedAt: 1000,
+        endedAt: 2000,
+        video: {
+          bvid: BVID,
+          cid: CID,
+          pageIndex: 1,
+          title: "测试视频",
+          url: `https://www.bilibili.com/video/${BVID}/`
+        }
+      }
+    });
+    expect(liveRes.summary).toMatchObject({
+      id: `live:${BVID}:${CID}`,
+      kind: "live-text-tool",
+      recordCount: 1
+    });
+
+    const invalidResp = await new Promise<SubtitleCacheResponse>((resolve) => {
+      handler(
+        {
+          type: "subtitle-cache",
+          op: "upsert-live-text-tool-item-atomic",
+          liveTextToolRecord: { status: "running", callId: "incomplete" }
+        },
+        {},
+        resolve
+      );
+    });
+    expect(invalidResp).toEqual({ ok: true, handled: true, summary: null });
+
+    await remoteStore.putConversation({
+      id: "conv_patch_rpc",
+      kind: "chat",
+      updatedAt: 2000,
+      messages: [
+        { id: "m1", role: "user", content: "问" },
+        { id: "m2", role: "assistant", content: "答" }
+      ]
+    });
+    const anchor = { coveredMessageCount: 2, text: "已压缩", updatedAt: 3000 };
+    const patchOk = await rpcStore.patchConversationSummaryAnchor({
+      id: "conv_patch_rpc",
+      summaryAnchor: anchor
+    });
+    expect(patchOk).toEqual({ updated: true, summaryAnchor: anchor });
+
+    const patchMissing = await rpcStore.patchConversationSummaryAnchor({
+      id: "conv_not_exist",
+      summaryAnchor: anchor
+    });
+    expect(patchMissing).toEqual({ updated: false });
   });
 });

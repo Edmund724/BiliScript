@@ -46,17 +46,22 @@ const DEFAULT_TRANSLATION_MODEL = "Index-Translate-35B-A3B";
 
 export type TranslationProtocolMode = "boundary-v3" | "cc-json";
 
-export interface TranslatedTrackSourceSpec {
-  isAsrSource: boolean;
-  selectedSubtitleId?: string;
-  selectedSubtitleUrl?: string;
-  selectedSubtitleLang?: string;
-  trackLan?: string;
-  origin?: SubtitleTrackOrigin;
-  kind?: string;
-  source?: string;
-  targetLang: string;
-}
+export type TranslatedTrackSourceSpec =
+  | {
+      isAsrSource: true;
+      targetLang: string;
+    }
+  | {
+      isAsrSource: false;
+      selectedSubtitleId: string;
+      selectedSubtitleUrl: string;
+      selectedSubtitleLang: string;
+      trackLan?: string;
+      origin?: SubtitleTrackOrigin;
+      kind?: string;
+      source?: string;
+      targetLang: string;
+    };
 
 export type TranslatedTrackSourceTrackLike = Omit<SubtitleTrackCandidate, "site">;
 
@@ -338,9 +343,9 @@ export function createTranslatedTrackSession(
   const source = options.source;
   const targetLang = String(source.targetLang || "").trim();
   const canonicalTargetLang = toCanonicalTargetLangBcp47(targetLang);
-  const selectedId = String(source.selectedSubtitleId || "").trim();
-  const selectedUrl = String(source.selectedSubtitleUrl || "").trim();
-  const selectedLang = String(source.selectedSubtitleLang || "").trim();
+  const selectedId = source.isAsrSource ? "" : String(source.selectedSubtitleId || "").trim();
+  const selectedUrl = source.isAsrSource ? "" : String(source.selectedSubtitleUrl || "").trim();
+  const selectedLang = source.isAsrSource ? "" : String(source.selectedSubtitleLang || "").trim();
   const trackLan = source.isAsrSource ? "asr-zh" : String(source.trackLan || "").trim();
 
   const rawSourceKey: string = source.isAsrSource

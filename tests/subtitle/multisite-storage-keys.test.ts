@@ -751,10 +751,13 @@ describe("AI 产物、segment 缓存、L1 索引与跨站 LRU 淘汰（零串扰
       kind: "youtube-auto",
       items: [{ from: 0, to: 2, content: "yt B" }]
     });
-    expect(evictPageRes.evictedIds).toEqual([`${BILI_ID}:${BILI_CID}`]);
-    expect(evictPageRes.evictedArtifactKeys).toEqual([
-      `biliscript_lvs_l1_index_${BILI_ID}_${BILI_CID}_id_zh_sig_b`
-    ]);
+    expect(evictPageRes).toMatchObject({
+      ok: true,
+      evictedIds: [`${BILI_ID}:${BILI_CID}`],
+      evictedArtifactKeys: [
+        `biliscript_lvs_l1_index_${BILI_ID}_${BILI_CID}_id_zh_sig_b`
+      ]
+    });
     expect(await store.getRawTrack(YT_ID_LEADING_UNDERSCORE, YOUTUBE_UNIT_CID, "id_en")).toEqual([
       { from: 0, to: 2, content: "yt A" }
     ]);

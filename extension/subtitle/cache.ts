@@ -231,7 +231,7 @@ async function wrapStoreWrite(
     if (res.ok) {
       return { ok: true };
     }
-    const err = new CacheWriteError(res.error?.message || fallbackErrorMessage, res.error);
+    const err = new CacheWriteError(res.error.message || fallbackErrorMessage, res.error);
     if (logFailure) {
       logError(logFailure.message, { ...logFailure.meta, error: err.message });
     }

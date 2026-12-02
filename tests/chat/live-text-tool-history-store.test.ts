@@ -86,7 +86,7 @@ function seedCurrentConversation() {
 import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
 
 async function stored() {
-  return (await resolveActiveSubtitleStore().listConversations()) as Array<Record<string, unknown>>;
+  return resolveActiveSubtitleStore().listConversations();
 }
 
 beforeEach(async () => {

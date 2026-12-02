@@ -9,10 +9,12 @@ import {
   type AiArtifactWriteResult,
   type ChatImageRecord,
   type ChatImageWriteResult,
+  type PatchConversationSummaryAnchorResult,
   type PutChatImageInput,
   type SubtitleIdbStore,
   type SubtitleStoreWriteResult
 } from "./idb-store.js";
+import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import {
   configureSubtitleCacheStoreForTests,
   getSubtitleStoreOverrideForTests,
@@ -204,6 +206,36 @@ async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutCha
     };
   }
   return input;
+}
+
+function toWireLiveTextToolRecord(record: LiveTextToolRecord): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    callId: record.callId,
+    source: record.source,
+    status: record.status,
+    objective: record.objective,
+    summary: record.summary,
+    markdown: record.markdown,
+    startedAt: record.startedAt,
+    ...(record.video ? { video: { ...record.video } } : {})
+  };
+  switch (record.status) {
+    case "completed":
+      base.endedAt = record.endedAt;
+      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
+      return base;
+    case "failed":
+      base.endedAt = record.endedAt;
+      if (record.durationMs !== undefined) base.durationMs = record.durationMs;
+      base.error = record.error;
+      return base;
+    case "running":
+      return base;
+    default: {
+      const _exhaustive: never = record;
+      return _exhaustive;
+    }
+  }
 }
 
 function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): SubtitleIdbStore {
@@ -572,7 +604,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
         {
           type: "subtitle-cache",
           op: "upsert-live-text-tool-item-atomic",
-          liveTextToolRecord: input.record,
+          liveTextToolRecord: toWireLiveTextToolRecord(input.record),
           ...(input.maxRecordsPerVideo !== undefined ? { maxRecordsPerVideo: input.maxRecordsPerVideo } : {})
         },
         (response) => ({ summary: response.summary ?? null }),
@@ -593,10 +625,16 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
             ? { expectedBoundaryContent: input.expectedBoundaryContent }
             : {})
         },
-        (response) => ({
-          updated: Boolean(response.updated),
-          ...(response.summaryAnchor ? { summaryAnchor: response.summaryAnchor } : {})
-        }),
+        (response): PatchConversationSummaryAnchorResult =>
+          response.updated
+            ? {
+                updated: true,
+                summaryAnchor: response.summaryAnchor ?? input.summaryAnchor
+              }
+            : {
+                updated: false,
+                ...(response.summaryAnchor ? { summaryAnchor: response.summaryAnchor } : {})
+              },
         () => fallbackStore.patchConversationSummaryAnchor(input),
         "更新会话摘要锚点失败"
       ),
