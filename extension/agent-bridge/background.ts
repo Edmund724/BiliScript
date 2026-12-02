@@ -229,13 +229,13 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
   let hostRequestSeq = 0;
   const pendingHostRequests = new Map<
     string,
-    {
-      resolve: (value: unknown) => void;
-      reject: (error: Error) => void;
-      timer: ReturnType<typeof setTimeout> | null;
-      signal: AbortSignal | undefined;
-      onAbort: (() => void) | undefined;
-    }
+    [
+      (value: unknown) => void,
+      (error: Error) => void,
+      ReturnType<typeof setTimeout>,
+      AbortSignal | undefined,
+      () => void
+    ]
   >();
   let readySettled = false;
   let settleReady!: (result: AgentBridgeConnectResult) => void;
@@ -253,8 +253,8 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     const entry = pendingHostRequests.get(id);
     if (!entry) return null;
     pendingHostRequests.delete(id);
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.signal?.removeEventListener("abort", entry.onAbort!);
+    clearTimeout(entry[2]);
+    entry[3]?.removeEventListener("abort", entry[4]);
     return entry;
   };
 
@@ -282,7 +282,7 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     authenticated = false;
     clearTimer();
     for (const id of pendingHostRequests.keys()) {
-      takePendingHost(id)?.reject(new Error("本地 Agent Bridge 连接已断开"));
+      takePendingHost(id)?.[1](new Error("本地 Agent Bridge 连接已断开"));
     }
     detachAndCloseSocket(active);
     if (!disposed) {
@@ -377,12 +377,12 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
       if (!pending) return;
       const resp = parsed as AgentBridgeWireHostResponse;
       if (resp.ok) {
-        pending.resolve(resp.result);
+        pending[0](resp.result);
       } else {
         const err: Error & { code?: string; aborted?: boolean } = new Error(resp.error || "Bridge host error");
         if (typeof resp.code === "string") err.code = resp.code;
         if (resp.aborted) err.aborted = true;
-        pending.reject(err);
+        pending[1](err);
       }
       return;
     }
@@ -410,13 +410,15 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     closeWithResult({ connected: false });
   }
 
+  const isReady = () => !closed && authenticated && active.readyState === WebSocket.OPEN;
+
   const cancelHostRequest = (id: string): boolean => {
     const entry = takePendingHost(id);
     if (!entry) return false;
     sendJson({ type: "host-cancel", id });
     const err: Error & { aborted?: boolean } = new Error(HOST_CANCELLED_ERROR);
     err.aborted = true;
-    entry.reject(err);
+    entry[1](err);
     return true;
   };
 
@@ -425,7 +427,7 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     opts?: AgentBridgeHostRequestOf<C>,
     call?: AgentBridgeHostCallOptions
   ): Promise<AgentBridgeHostResponseOf<C>> => {
-    if (closed || !authenticated || active.readyState !== WebSocket.OPEN) return rejectBridgeOffline();
+    if (!isReady()) return rejectBridgeOffline();
     const signal = call?.signal;
     if (signal?.aborted) {
       return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(HOST_CANCELLED_ERROR));
@@ -440,7 +442,7 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         reject(new Error(`Bridge timeout: ${command} (${ms}ms)`));
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
-      pendingHostRequests.set(id, { resolve: resolve as (v: unknown) => void, reject, timer, signal, onAbort });
+      pendingHostRequests.set(id, [resolve as (v: unknown) => void, reject, timer, signal, onAbort]);
       sendJson({ type: "host-request", id, command, options: opts });
     });
   };
@@ -449,7 +451,7 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
     url,
     token,
     ready,
-    isAuthenticated: () => !closed && authenticated && active.readyState === WebSocket.OPEN,
+    isAuthenticated: isReady,
     isClosed: () => closed || active.readyState === WebSocket.CLOSED,
     getCapabilities: () => hostCapabilities.slice(),
     sendHostRequest,
@@ -941,11 +943,13 @@ export function createAgentBridge({
       return { connected: true };
     });
 
+  const activeSession = () => (session?.isAuthenticated() ? session : null);
+
   return {
     sync,
     stop,
     getStatus: (): AgentBridgeConnectResult =>
-      session?.isAuthenticated() === true
+      activeSession()
         ? { connected: true }
         : {
             connected: false,
@@ -958,9 +962,8 @@ export function createAgentBridge({
       options?: AgentBridgeHostRequestOf<C>,
       callOptions?: AgentBridgeHostCallOptions
     ): Promise<AgentBridgeHostResponseOf<C>> =>
-      session?.isAuthenticated() ? session.sendHostRequest(command, options, callOptions) : rejectBridgeOffline(),
-    cancelHostRequest: (requestId: string): boolean =>
-      session?.isAuthenticated() ? session.cancelHostRequest(requestId) : false,
-    getHostCapabilities: (): string[] => (session?.isAuthenticated() ? session.getCapabilities() : [])
+      activeSession()?.sendHostRequest(command, options, callOptions) ?? rejectBridgeOffline(),
+    cancelHostRequest: (requestId: string): boolean => activeSession()?.cancelHostRequest(requestId) ?? false,
+    getHostCapabilities: (): string[] => activeSession()?.getCapabilities() ?? []
   };
 }
