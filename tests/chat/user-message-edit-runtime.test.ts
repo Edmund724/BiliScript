@@ -9,7 +9,7 @@ import {
   resetChatSessionStateForTests
 } from "../../extension/chat/chat-state.js";
 import { createConversationReplay } from "../../extension/chat/replay.js";
-import { expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
+import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
 import type { ConversationId } from "../../extension/shared/brand.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
@@ -240,12 +240,15 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     editBtn.click();
 
     expect(secondUserNode.classList.contains("is-editing")).toBe(true);
+    expect(secondUserNode.querySelector(".chat-msg-edit-box")).toBeNull();
+    expect(secondUserNode.querySelector("select")).toBeNull();
+    expect(secondUserNode.querySelector(".chat-msg-user-body.chat-msg-edit-bubble")).not.toBeNull();
     const textarea = secondUserNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
-    expect(textarea.value).toBe("只看前半段");
-    expect(secondUserNode.querySelector(".chat-skill-pill")?.getAttribute("data-slash-command")).toBe("code");
+    expect(textarea.value).toBe("/code 只看前半段");
+    expect(secondUserNode.querySelector(".chat-input-slash-token")?.getAttribute("data-slash-command")).toBe("code");
     expect(secondUserNode.querySelectorAll(".chat-msg-edit-images .chat-image-item").length).toBe(1);
 
-    textarea.value = "只看后半段并发锁";
+    textarea.value = "/code 只看后半段并发锁";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
 
     const submitBtn = secondUserNode.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!;
@@ -699,5 +702,82 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     expect(payload.prompt).toContain("Markdown 视频笔记");
     expect(payload.prompt).toContain("重点总结结论");
     expect(payload.prompt).not.toBe("/note 重点总结结论");
+  });
+
+  it("编辑气泡内直接通过 / 触发技能菜单、选择与移除技能，不渲染下拉选择器与外框", async () => {
+    const { messages, ports, runtime } = createRuntimeHarness(document, {
+      getAvailableSlashSkills: () => BUILTIN_SLASH_SKILLS.slice()
+    });
+    const convId = "conv-edit-slash" as ConversationId;
+    applyConversationIdentity({
+      id: convId,
+      meta: {
+        id: convId,
+        title: "测试视频",
+        contextKey: "video:BV1test|100",
+        contextTitle: "测试视频",
+        contextUrl: "https://www.bilibili.com/video/BV1test",
+        isVideoContext: true,
+        pinnedContext: true,
+        resolvedContext: { ...chatSessionState.contextData! }
+      },
+      history: [
+        { role: "user", content: "原始问题", contextKey: "video:BV1test|100" },
+        { role: "assistant", content: "原始回答" }
+      ]
+    });
+
+    const replay = createConversationReplay({
+      renderer: runtime,
+      updateLayout: vi.fn(),
+      clearSuggestions: vi.fn()
+    });
+    replay.render();
+    await replay.inFlight;
+
+    const userNode = messages.querySelector<HTMLDivElement>(".chat-msg-user")!;
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+
+    expect(userNode.querySelector("select")).toBeNull();
+    expect(userNode.querySelector(".chat-msg-edit-box")).toBeNull();
+    expect(userNode.querySelector(".chat-msg-user-body.chat-msg-edit-bubble")).not.toBeNull();
+    expect(userNode.querySelector(".chat-msg-edit-actions")).not.toBeNull();
+
+    const textarea = userNode.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    const menu = userNode.querySelector<HTMLDivElement>(".chat-msg-edit-slash-menu")!;
+    expect(menu.hidden).toBe(true);
+
+    textarea.value = "/co";
+    textarea.setSelectionRange(3, 3);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(menu.hidden).toBe(false);
+    expect(menu.querySelector(".chat-slash-item")?.getAttribute("data-slash-command")).toBe("code");
+
+    const escMenu = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    textarea.dispatchEvent(escMenu);
+    expect(menu.hidden).toBe(true);
+    expect(userNode.classList.contains("is-editing")).toBe(true);
+
+    textarea.value = "/cod";
+    textarea.setSelectionRange(4, 4);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(menu.hidden).toBe(false);
+
+    const enterSelect = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    textarea.dispatchEvent(enterSelect);
+    expect(menu.hidden).toBe(true);
+    expect(textarea.value).toBe("/code ");
+    expect(userNode.querySelector(".chat-input-slash-token")?.getAttribute("data-slash-command")).toBe("code");
+
+    textarea.value = "/code 仅保留异步部分";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    userNode.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!.click();
+
+    await vi.waitFor(() => {
+      expect(ports.length).toBe(1);
+    });
+    const sent = ports[0]!.posted[0] as { prompt: string };
+    expect(sent.prompt).toContain("提取并拼合");
+    expect(sent.prompt).toContain("仅保留异步部分");
   });
 });

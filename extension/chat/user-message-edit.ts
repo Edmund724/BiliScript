@@ -3,15 +3,19 @@ import {
   type SummaryAnchorLike
 } from "../ai/compaction.js";
 import type { ImagePart } from "../ai/types.js";
-import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { isElementNode, resolveNodeDocument } from "../shared/cross-doc.js";
 import type {
   ChatSessionMessage,
   ChatSessionUserMessage,
   SlashSkillMeta
 } from "./conversation-types.js";
 import {
+  detectLeadingSlashQuery,
+  filterSlashSkills,
+  matchLeadingSlashSkill,
+  stripLeadingSlashToken,
   toSlashSkillMeta,
+  type MatchedLeadingSlashSkill,
   type SlashSkillDefinition
 } from "./slash-skills.js";
 
@@ -74,13 +78,16 @@ interface ActiveEditSession {
   originalChildren: ChildNode[];
   triggerBtn: HTMLButtonElement | null;
   submitting: boolean;
+  cleanup: () => void;
   restoreDom: () => void;
+  handleEscapeKey: (event: KeyboardEvent) => boolean;
 }
 
 export function createUserMessageEditController(
   deps: CreateUserMessageEditControllerDeps
 ): UserMessageEditController {
   let activeSession: ActiveEditSession | null = null;
+  let slashMenuSeq = 0;
 
   function cancel({ restoreFocus = false }: { restoreFocus?: boolean } = {}): boolean {
     const session = activeSession;
@@ -88,6 +95,7 @@ export function createUserMessageEditController(
       return false;
     }
     activeSession = null;
+    session.cleanup();
     session.restoreDom();
     if (restoreFocus && session.triggerBtn?.isConnected) {
       session.triggerBtn.focus({ preventScroll: true });
@@ -115,12 +123,35 @@ export function createUserMessageEditController(
     const triggerBtn = node.querySelector<HTMLButtonElement>(".chat-msg-edit-btn");
     const originalChildren = Array.from(node.childNodes);
 
-    let draftSkill: SlashSkillMeta | null = message.slashSkill ? { ...message.slashSkill } : null;
+    const availableSkills = deps.getAvailableSkills?.() ?? [];
+    const matchableSkills: SlashSkillDefinition[] = availableSkills.slice();
+    if (
+      message.slashSkill &&
+      !matchableSkills.some(
+        (item) =>
+          item.id === message.slashSkill?.id ||
+          item.command.toLowerCase() === message.slashSkill?.command.toLowerCase()
+      )
+    ) {
+      matchableSkills.push({
+        id: message.slashSkill.id,
+        command: message.slashSkill.command,
+        name: message.slashSkill.name,
+        description: "",
+        source: message.slashSkill.source
+      });
+    }
+
     let draftImages: ImagePart[] = Array.isArray(message.images)
       ? message.images.map((img) => ({ ...img }))
       : [];
     const initialText = message.slashSkill
-      ? String(message.userInput ?? "")
+      ? (() => {
+          const supplement = String(message.userInput ?? "");
+          return supplement
+            ? `/${message.slashSkill.command} ${supplement}`
+            : `/${message.slashSkill.command}`;
+        })()
       : String(message.content ?? "");
 
     const restoreDom = (): void => {
@@ -129,55 +160,38 @@ export function createUserMessageEditController(
       originalChildren.forEach((child) => node.appendChild(child));
     };
 
-    const form = doc.createElement("div");
-    form.className = "chat-msg-edit-box";
-    form.setAttribute("role", "region");
-    form.setAttribute("aria-label", "编辑消息");
-
-    const skillRow = doc.createElement("div");
-    skillRow.className = "chat-msg-edit-skill-row";
-    form.appendChild(skillRow);
-
     const imageRow = doc.createElement("div");
-    imageRow.className = "chat-image-strip chat-msg-edit-images";
-    form.appendChild(imageRow);
+    imageRow.className = "chat-image-strip chat-msg-user-images chat-msg-edit-images";
+
+    const bubble = doc.createElement("div");
+    bubble.className = "chat-msg-user-body chat-msg-edit-bubble";
+    bubble.setAttribute("role", "region");
+    bubble.setAttribute("aria-label", "编辑消息");
+
+    const editor = doc.createElement("div");
+    editor.className = "chat-input-editor chat-msg-edit-editor";
+
+    const backdrop = doc.createElement("div");
+    backdrop.className = "chat-input-backdrop chat-msg-edit-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
 
     const textarea = doc.createElement("textarea");
     textarea.className = "chat-msg-edit-textarea";
-    textarea.rows = 2;
+    textarea.rows = 1;
     textarea.value = initialText;
-    textarea.placeholder = draftSkill ? "补充限定条件（可留空直接重发）" : "修改提问内容…";
+    textarea.placeholder = "修改提问内容…";
     textarea.setAttribute("aria-label", "编辑提问内容");
-    form.appendChild(textarea);
 
-    const footer = doc.createElement("div");
-    footer.className = "chat-msg-edit-footer";
+    editor.append(backdrop, textarea);
+    bubble.appendChild(editor);
 
-    const availableSkills = deps.getAvailableSkills?.() ?? [];
-    let skillSelect: HTMLSelectElement | null = null;
-    if (availableSkills.length > 0) {
-      skillSelect = doc.createElement("select");
-      skillSelect.className = "chat-msg-edit-skill-select";
-      skillSelect.setAttribute("aria-label", "选择视频技能");
-      const noneOpt = doc.createElement("option");
-      noneOpt.value = "";
-      noneOpt.textContent = "无技能";
-      skillSelect.appendChild(noneOpt);
-      for (const skill of availableSkills) {
-        const opt = doc.createElement("option");
-        opt.value = skill.id;
-        opt.textContent = `/${skill.command} ${skill.name}`;
-        skillSelect.appendChild(opt);
-      }
-      if (draftSkill && !availableSkills.some((item) => item.id === draftSkill?.id)) {
-        const customOpt = doc.createElement("option");
-        customOpt.value = draftSkill.id;
-        customOpt.textContent = `/${draftSkill.command} ${draftSkill.name}`;
-        skillSelect.appendChild(customOpt);
-      }
-      skillSelect.value = draftSkill?.id ?? "";
-      footer.appendChild(skillSelect);
-    }
+    const slashMenuId = `biliscript-chat-msg-edit-slash-menu-${++slashMenuSeq}`;
+    const slashMenu = doc.createElement("div");
+    slashMenu.id = slashMenuId;
+    slashMenu.className = "chat-slash-menu chat-msg-edit-slash-menu";
+    slashMenu.setAttribute("role", "listbox");
+    slashMenu.hidden = true;
+    bubble.appendChild(slashMenu);
 
     const actions = doc.createElement("div");
     actions.className = "chat-msg-edit-actions";
@@ -193,8 +207,262 @@ export function createUserMessageEditController(
     submitBtn.textContent = "重新发送";
 
     actions.append(cancelBtn, submitBtn);
-    footer.appendChild(actions);
-    form.appendChild(footer);
+
+    let menuOpen = false;
+    let filteredSkills: SlashSkillDefinition[] = [];
+    let activeIndex = 0;
+    let activeTriggerEnd = 0;
+    let dismissedValue: string | null = null;
+
+    const optionIdFor = (index: number): string => `${slashMenuId}-opt-${index}`;
+
+    const syncInputAria = (): void => {
+      if (!availableSkills.length) {
+        return;
+      }
+      textarea.setAttribute("aria-autocomplete", "list");
+      textarea.setAttribute("aria-controls", slashMenuId);
+      textarea.setAttribute("aria-expanded", menuOpen ? "true" : "false");
+      if (
+        menuOpen &&
+        filteredSkills.length > 0 &&
+        activeIndex >= 0 &&
+        activeIndex < filteredSkills.length
+      ) {
+        textarea.setAttribute("aria-activedescendant", optionIdFor(activeIndex));
+      } else {
+        textarea.removeAttribute("aria-activedescendant");
+      }
+    };
+
+    const syncBackdropScroll = (): void => {
+      backdrop.scrollTop = textarea.scrollTop;
+      backdrop.scrollLeft = textarea.scrollLeft;
+    };
+
+    const renderBackdrop = (matched: MatchedLeadingSlashSkill | null): void => {
+      const shouldHighlight = Boolean(matched && !menuOpen);
+      if (!shouldHighlight || !matched) {
+        backdrop.innerHTML = "";
+        editor.classList.remove("has-slash-highlight");
+        return;
+      }
+      backdrop.innerHTML = "";
+      const tokenText = textarea.value.slice(0, matched.tokenEnd);
+      const restText = textarea.value.slice(matched.tokenEnd);
+
+      const mark = doc.createElement("mark");
+      mark.className = "chat-input-slash-token";
+      mark.dataset.slashSkillId = matched.skill.id;
+      mark.dataset.slashCommand = matched.skill.command;
+      mark.textContent = tokenText;
+
+      backdrop.appendChild(mark);
+      if (restText) {
+        backdrop.appendChild(
+          doc.createTextNode(restText.endsWith("\n") ? `${restText}\u200b` : restText)
+        );
+      }
+      editor.classList.add("has-slash-highlight");
+      syncBackdropScroll();
+    };
+
+    const resolveDraft = (): {
+      matched: MatchedLeadingSlashSkill | null;
+      slashSkill: SlashSkillMeta | null;
+      text: string;
+    } => {
+      const matched = matchLeadingSlashSkill(textarea.value, matchableSkills);
+      if (matched) {
+        return {
+          matched,
+          slashSkill: toSlashSkillMeta(matched.skill),
+          text: matched.supplement.trim()
+        };
+      }
+      return {
+        matched: null,
+        slashSkill: null,
+        text: textarea.value.trim()
+      };
+    };
+
+    const updateMenuPlacement = (): void => {
+      const bubbleRect = bubble.getBoundingClientRect();
+      const scrollHost = bubble.closest<HTMLElement>(".chat-messages");
+      const hostRect = scrollHost?.getBoundingClientRect();
+      const topLimit = hostRect ? hostRect.top : 0;
+      const bottomLimit = hostRect
+        ? hostRect.bottom
+        : (doc.defaultView?.innerHeight ?? 0);
+      if (bottomLimit <= topLimit && bubbleRect.height === 0) {
+        slashMenu.classList.add("is-below");
+        return;
+      }
+      const spaceAbove = Math.max(0, bubbleRect.top - topLimit);
+      const spaceBelow = Math.max(0, bottomLimit - bubbleRect.bottom);
+      const preferAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+      slashMenu.classList.toggle("is-below", !preferAbove);
+    };
+
+    const closeSlashMenu = (): void => {
+      if (!menuOpen && slashMenu.hidden) {
+        syncInputAria();
+        return;
+      }
+      menuOpen = false;
+      filteredSkills = [];
+      activeIndex = 0;
+      activeTriggerEnd = 0;
+      slashMenu.hidden = true;
+      slashMenu.innerHTML = "";
+      syncInputAria();
+      renderBackdrop(resolveDraft().matched);
+    };
+
+    const setActiveIndex = (nextIndex: number): void => {
+      if (!filteredSkills.length) {
+        return;
+      }
+      activeIndex =
+        ((nextIndex % filteredSkills.length) + filteredSkills.length) %
+        filteredSkills.length;
+      const items = slashMenu.querySelectorAll<HTMLButtonElement>(".chat-slash-item");
+      items.forEach((item, idx) => {
+        const active = idx === activeIndex;
+        item.classList.toggle("is-active", active);
+        item.setAttribute("aria-selected", active ? "true" : "false");
+        if (active && typeof item.scrollIntoView === "function") {
+          item.scrollIntoView({ block: "nearest" });
+        }
+      });
+      syncInputAria();
+    };
+
+    const selectSkillFromMenu = (skill: SlashSkillDefinition): void => {
+      const remaining = stripLeadingSlashToken(textarea.value, activeTriggerEnd);
+      const prefix = `/${skill.command} `;
+      dismissedValue = null;
+      closeSlashMenu();
+      textarea.value = remaining ? `${prefix}${remaining}` : prefix;
+      syncControls();
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(prefix.length, prefix.length);
+    };
+
+    const renderSlashMenu = (): void => {
+      slashMenu.innerHTML = "";
+      if (!filteredSkills.length) {
+        const empty = doc.createElement("div");
+        empty.className = "chat-slash-empty";
+        empty.setAttribute("role", "status");
+        empty.textContent = "未找到匹配的视频技能";
+        slashMenu.appendChild(empty);
+        updateMenuPlacement();
+        slashMenu.hidden = false;
+        syncInputAria();
+        return;
+      }
+
+      filteredSkills.forEach((skill, index) => {
+        const isSelected = index === activeIndex;
+        const item = doc.createElement("button");
+        item.type = "button";
+        item.id = optionIdFor(index);
+        item.className = isSelected ? "chat-slash-item is-active" : "chat-slash-item";
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", isSelected ? "true" : "false");
+        item.dataset.slashSkillId = skill.id;
+        item.dataset.slashCommand = skill.command;
+
+        const main = doc.createElement("span");
+        main.className = "chat-slash-item-main";
+
+        const cmd = doc.createElement("span");
+        cmd.className = "chat-slash-item-cmd";
+        cmd.textContent = `/${skill.command}`;
+
+        const name = doc.createElement("span");
+        name.className = "chat-slash-item-name";
+        name.textContent = skill.name;
+
+        main.append(cmd, name);
+        item.appendChild(main);
+
+        if (skill.description) {
+          const desc = doc.createElement("span");
+          desc.className = "chat-slash-item-desc";
+          desc.textContent = skill.description;
+          item.appendChild(desc);
+        }
+
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+        });
+        item.addEventListener("mousemove", () => {
+          if (activeIndex !== index) {
+            setActiveIndex(index);
+          }
+        });
+        item.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          selectSkillFromMenu(skill);
+        });
+
+        slashMenu.appendChild(item);
+      });
+
+      updateMenuPlacement();
+      slashMenu.hidden = false;
+      syncInputAria();
+    };
+
+    const syncSlashMenuFromInput = (): void => {
+      if (!availableSkills.length || session.submitting) {
+        closeSlashMenu();
+        return;
+      }
+      if (dismissedValue !== null && textarea.value === dismissedValue) {
+        closeSlashMenu();
+        return;
+      }
+      if (dismissedValue !== null && textarea.value !== dismissedValue) {
+        dismissedValue = null;
+      }
+      const selectionStart =
+        typeof textarea.selectionStart === "number"
+          ? textarea.selectionStart
+          : textarea.value.length;
+      const match = detectLeadingSlashQuery(textarea.value, selectionStart);
+      if (!match) {
+        closeSlashMenu();
+        return;
+      }
+      filteredSkills = filterSlashSkills(availableSkills, match.query);
+      activeTriggerEnd = match.triggerEnd;
+      activeIndex = 0;
+      menuOpen = true;
+      renderSlashMenu();
+    };
+
+    const onDocMouseDown = (event: Event): void => {
+      if (!menuOpen) {
+        return;
+      }
+      if (
+        isElementNode(event.target) &&
+        (slashMenu.contains(event.target) || textarea.contains(event.target))
+      ) {
+        return;
+      }
+      closeSlashMenu();
+    };
+
+    const cleanup = (): void => {
+      doc.removeEventListener("mousedown", onDocMouseDown);
+      closeSlashMenu();
+    };
 
     const session: ActiveEditSession = {
       historyIndex,
@@ -202,59 +470,30 @@ export function createUserMessageEditController(
       originalChildren,
       triggerBtn,
       submitting: false,
-      restoreDom
+      cleanup,
+      restoreDom,
+      handleEscapeKey: (event) => {
+        if (menuOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissedValue = textarea.value;
+          closeSlashMenu();
+          textarea.focus({ preventScroll: true });
+          return true;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return cancel({ restoreFocus: true });
+      }
     };
 
     const syncControls = (): void => {
-      const canSubmit = !session.submitting && (Boolean(textarea.value.trim()) || Boolean(draftSkill));
+      const { matched, slashSkill, text } = resolveDraft();
+      renderBackdrop(matched);
+      const canSubmit = !session.submitting && (Boolean(text) || Boolean(slashSkill));
       submitBtn.disabled = !canSubmit;
       cancelBtn.disabled = session.submitting;
       textarea.disabled = session.submitting;
-      if (skillSelect) {
-        skillSelect.disabled = session.submitting;
-      }
-      textarea.placeholder = draftSkill ? "补充限定条件（可留空直接重发）" : "修改提问内容…";
-    };
-
-    const renderSkillRow = (): void => {
-      skillRow.innerHTML = "";
-      if (!draftSkill) {
-        skillRow.hidden = true;
-        return;
-      }
-      skillRow.hidden = false;
-      const pill = doc.createElement("span");
-      pill.className = "chat-skill-pill";
-      pill.dataset.slashSkillId = draftSkill.id;
-      pill.dataset.slashCommand = draftSkill.command;
-
-      const cmd = doc.createElement("span");
-      cmd.className = "chat-skill-pill-cmd";
-      cmd.textContent = `/${draftSkill.command}`;
-
-      const name = doc.createElement("span");
-      name.className = "chat-skill-pill-name";
-      name.textContent = draftSkill.name;
-
-      const removeBtn = doc.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "chat-skill-pill-remove";
-      removeBtn.setAttribute("aria-label", `移除技能 /${draftSkill.command}`);
-      removeBtn.setAttribute("title", "移除技能");
-      removeBtn.innerHTML = renderUiIcon("close", { size: 12 });
-      removeBtn.addEventListener("click", () => {
-        if (session.submitting) return;
-        draftSkill = null;
-        if (skillSelect) {
-          skillSelect.value = "";
-        }
-        renderSkillRow();
-        syncControls();
-        textarea.focus({ preventScroll: true });
-      });
-
-      pill.append(cmd, name, removeBtn);
-      skillRow.appendChild(pill);
     };
 
     const renderImageRow = (): void => {
@@ -295,10 +534,11 @@ export function createUserMessageEditController(
       if (session.submitting || activeSession !== session) {
         return;
       }
-      const text = textarea.value.trim();
-      if (!text && !draftSkill) {
+      const { slashSkill, text } = resolveDraft();
+      if (!text && !slashSkill) {
         return;
       }
+      closeSlashMenu();
       session.submitting = true;
       syncControls();
       try {
@@ -306,11 +546,12 @@ export function createUserMessageEditController(
           historyIndex,
           node,
           text,
-          slashSkill: draftSkill ? { ...draftSkill } : null,
+          slashSkill,
           images: draftImages.map((img) => ({ ...img }))
         });
         if (activeSession === session) {
           activeSession = null;
+          cleanup();
           if (!accepted && node.isConnected) {
             restoreDom();
           }
@@ -323,25 +564,90 @@ export function createUserMessageEditController(
       }
     };
 
-    skillSelect?.addEventListener("change", () => {
-      const selectedId = skillSelect?.value ?? "";
-      if (!selectedId) {
-        draftSkill = null;
-      } else {
-        const found = availableSkills.find((item) => item.id === selectedId);
-        if (found) {
-          draftSkill = toSlashSkillMeta(found);
-        }
-      }
-      renderSkillRow();
+    textarea.addEventListener("input", () => {
+      syncSlashMenuFromInput();
       syncControls();
     });
-
-    textarea.addEventListener("input", syncControls);
+    textarea.addEventListener("click", () => {
+      if (textarea.value.startsWith("/")) {
+        syncSlashMenuFromInput();
+      }
+    });
+    textarea.addEventListener("keyup", (event) => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        if (textarea.value.startsWith("/") || menuOpen) {
+          syncSlashMenuFromInput();
+        }
+      }
+    });
+    textarea.addEventListener("scroll", syncBackdropScroll);
     textarea.addEventListener("keydown", (event) => {
-      if (event.isComposing) {
+      if (event.isComposing || event.keyCode === 229) {
         return;
       }
+      if (menuOpen) {
+        if (event.key === "ArrowDown" && filteredSkills.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(activeIndex + 1);
+          return;
+        }
+        if (event.key === "ArrowUp" && filteredSkills.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(activeIndex - 1);
+          return;
+        }
+        if (event.key === "Home" && filteredSkills.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(0);
+          return;
+        }
+        if (event.key === "End" && filteredSkills.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          setActiveIndex(filteredSkills.length - 1);
+          return;
+        }
+        if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+          const chosen = filteredSkills[activeIndex];
+          if (chosen) {
+            event.preventDefault();
+            event.stopPropagation();
+            selectSkillFromMenu(chosen);
+            return;
+          }
+          closeSlashMenu();
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissedValue = textarea.value;
+          closeSlashMenu();
+          return;
+        }
+      }
+
+      if (
+        !menuOpen &&
+        event.key === "Backspace" &&
+        textarea.selectionStart === textarea.selectionEnd
+      ) {
+        const caret =
+          typeof textarea.selectionStart === "number"
+            ? textarea.selectionStart
+            : textarea.value.length;
+        const matched = matchLeadingSlashSkill(textarea.value, matchableSkills);
+        if (matched && (caret === matched.prefixEnd || caret === matched.tokenEnd)) {
+          event.preventDefault();
+          textarea.value = textarea.value.slice(matched.prefixEnd);
+          textarea.setSelectionRange(0, 0);
+          syncControls();
+          return;
+        }
+      }
+
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -363,13 +669,15 @@ export function createUserMessageEditController(
       void submitEdit();
     });
 
-    renderSkillRow();
+    doc.addEventListener("mousedown", onDocMouseDown);
+
     renderImageRow();
+    syncInputAria();
     syncControls();
 
     node.innerHTML = "";
     node.classList.add("is-editing");
-    node.appendChild(form);
+    node.append(imageRow, bubble, actions);
     activeSession = session;
 
     textarea.focus({ preventScroll: true });
@@ -381,9 +689,7 @@ export function createUserMessageEditController(
     if (event.key !== "Escape" || !activeSession || activeSession.submitting) {
       return false;
     }
-    event.preventDefault();
-    event.stopPropagation();
-    return cancel({ restoreFocus: true });
+    return activeSession.handleEscapeKey(event);
   }
 
   return {

@@ -699,6 +699,10 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     box-shadow: var(--biliscript-reader-card-highlight);
   }
 
+  :scope#biliscript-reading-view .chat-msg-user-body.chat-msg-edit-bubble:focus-within {
+    box-shadow: inset 0 0 0 1px var(--biliscript-reader-accent), var(--biliscript-reader-card-highlight);
+  }
+
   :scope#biliscript-reading-view .chat-chip {
     background: var(--biliscript-reader-card);
     box-shadow: var(--biliscript-reader-card-highlight);
@@ -1291,6 +1295,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   }
 
   :scope#biliscript-reading-view .chat-input-card:focus-within,
+  :scope#biliscript-reading-view .chat-msg-user-body.chat-msg-edit-bubble:focus-within,
   :scope#biliscript-reading-view .biliscript-reading-search:focus-within,
   :scope#biliscript-reading-view .biliscript-reading-ov-chapter.is-active,
   :scope#biliscript-reading-view .biliscript-reading-ov-chapter.is-active:hover,
