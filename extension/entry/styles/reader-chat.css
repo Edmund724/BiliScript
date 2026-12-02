@@ -2092,6 +2092,76 @@
     display: none !important;
   }
 
+  .chat-player-loop-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    margin: 0 0 8px;
+  }
+
+  .chat-player-loop-bar[hidden] {
+    display: none !important;
+  }
+
+  .chat-player-loop-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.35;
+  }
+
+  .chat-player-loop-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-player-loop-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-player-loop-sep {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-player-loop-exit {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
+    background: transparent;
+    color: var(--biliscript-reader-accent);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease-out;
+  }
+
+  .chat-player-loop-exit:hover {
+    background: var(--biliscript-reader-accent-soft);
+  }
+
   .chat-live-status {
     flex: 0 0 auto;
     display: flex;
@@ -2847,6 +2917,7 @@
 
   .chat-chip:focus-visible,
   .chat-timestamp-link:focus-visible,
+  .chat-player-loop-exit:focus-visible,
   .chat-live-status-actions button:focus-visible,
   .chat-live-tool-record-details > summary:focus-visible,
   .chat-scroll-bottom:focus-visible,
