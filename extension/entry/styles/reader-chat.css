@@ -99,6 +99,16 @@
   corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 
+#biliscript-reading-view .biliscript-reading-chat .chat-input-backdrop::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+#biliscript-reading-view .biliscript-reading-chat .chat-input-backdrop::-webkit-scrollbar-thumb,
+#biliscript-reading-view .biliscript-reading-chat .chat-input-backdrop::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 @scope (#biliscript-reading-view) {
   .biliscript-reading-tab-body:has(> .biliscript-reading-chat) {
     padding-top: 12px;
@@ -4004,16 +4014,6 @@
     overflow-x: hidden;
     pointer-events: none;
     user-select: none;
-  }
-
-  .chat-input-backdrop::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .chat-input-backdrop::-webkit-scrollbar-thumb,
-  .chat-input-backdrop::-webkit-scrollbar-track {
-    background: transparent;
   }
 
   @supports (-moz-appearance: none) {
