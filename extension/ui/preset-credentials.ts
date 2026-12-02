@@ -1,0 +1,100 @@
+import {
+  DEEPSEEK_API_KEY_URL,
+  MODELSCOPE_API_KEY_URL,
+  SILICONFLOW_API_KEY_URL,
+  SILICONFLOW_ASR_PRESET_ID
+} from "../core/presets.js";
+
+export interface PresetCredentialMeta {
+  href: string;
+  label: string;
+  placeholder: string;
+  inputLabel?: string;
+}
+
+export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredentialMeta>> = {
+  deepseek: {
+    href: DEEPSEEK_API_KEY_URL,
+    label: "获取 DeepSeek Key ↗",
+    placeholder: "sk-..."
+  },
+  qwen: {
+    href: "https://bailian.console.aliyun.com/?apiKey=1#/api-key",
+    label: "获取通义千问 Key ↗",
+    placeholder: "sk-..."
+  },
+  zhipu: {
+    href: "https://www.bigmodel.cn/usercenter/proj-mgmt/apikeys",
+    label: "获取智谱 GLM Key ↗",
+    placeholder: "填写智谱 API Key"
+  },
+  moonshot: {
+    href: "https://www.kimi.com/code/console",
+    label: "获取 Kimi Key ↗",
+    placeholder: "sk-..."
+  },
+  minimax: {
+    href: "https://platform.minimax.cn/console/keys",
+    label: "获取 MiniMax Key ↗",
+    placeholder: "填写 MiniMax API Key"
+  },
+  mimo: {
+    href: "https://platform.xiaomimimo.com/#/console/api-keys",
+    label: "获取小米 MiMo Key ↗",
+    placeholder: "sk-..."
+  },
+  opencodego: {
+    href: "https://opencode.ai/console",
+    label: "获取 Opencode Go Key ↗",
+    placeholder: "填写 Opencode Go API Key"
+  },
+  openrouter: {
+    href: "https://openrouter.ai/keys",
+    label: "获取 OpenRouter Key ↗",
+    placeholder: "sk-or-..."
+  },
+  stepfun: {
+    href: "https://platform.stepfun.com/interface-key",
+    label: "获取 Stepfun Key ↗",
+    placeholder: "填写 Stepfun API Key"
+  },
+  modelscope: {
+    href: MODELSCOPE_API_KEY_URL,
+    label: "获取 ModelScope Key ↗",
+    placeholder: "ms-..."
+  },
+  amd: {
+    href: "https://developer.amd.com.cn/radeon/tokenfactory",
+    label: "获取 AMD Radeon Cloud Key ↗",
+    placeholder: "rc-..."
+  },
+  sensenova: {
+    href: "https://platform.sensenova.cn/console/keys",
+    label: "获取 SenseNova Key ↗",
+    placeholder: "填写 SenseNova API Key"
+  },
+  gemini: {
+    href: "https://aistudio.google.com/apikey",
+    label: "获取 Gemini Key ↗",
+    placeholder: "AIza..."
+  }
+};
+
+export const ASR_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredentialMeta>> = {
+  [SILICONFLOW_ASR_PRESET_ID]: {
+    href: SILICONFLOW_API_KEY_URL,
+    label: "获取硅基流动 Key ↗",
+    placeholder: "sk-...",
+    inputLabel: "硅基流动 API Key"
+  }
+};
+
+export function resolvePresetCredentialMeta(
+  kind: "ai" | "asr",
+  presetId: string | null | undefined
+): PresetCredentialMeta | null {
+  const id = typeof presetId === "string" ? presetId.trim() : "";
+  if (!id) return null;
+  const table = kind === "ai" ? AI_PRESET_CREDENTIAL_META : ASR_PRESET_CREDENTIAL_META;
+  return table[id] ?? null;
+}

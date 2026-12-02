@@ -1,13 +1,10 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { usesAiCredentialReference } from "../core/ai-credential-reference.js";
 import {
-  DEEPSEEK_API_KEY_URL,
   DEEPSEEK_ASR_BASE_URL,
-  MODELSCOPE_API_KEY_URL,
-  SILICONFLOW_API_KEY_URL,
-  SILICONFLOW_ASR_PRESET_ID,
   presetBaseUrlForProtocol
 } from "../core/presets.js";
+import { resolvePresetCredentialMeta } from "./preset-credentials.js";
 import { PROTOCOL_ADAPTERS, PROTOCOL_OPTIONS, resolveAdapter, type AiProtocol } from "../ai/protocol-adapter.js";
 import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
 import { buildModelPickerField } from "./model-picker.js";
@@ -87,21 +84,10 @@ interface FieldSpec {
   input?: { draftKey: DraftInputKey; selector: string };
 }
 
-function isSiliconFlowAsrScope(scope: ProjectionScope): boolean {
-  return scope.ctx.kind === "asr" && scope.preset?.id === SILICONFLOW_ASR_PRESET_ID;
-}
-
 function resolveApiKeyCredentialLink(scope: ProjectionScope): { href: string; label: string } | null {
-  if (isSiliconFlowAsrScope(scope)) {
-    return { href: SILICONFLOW_API_KEY_URL, label: "获取硅基流动 Key ↗" };
-  }
-  if (scope.ctx.kind === "ai" && scope.preset?.id === "modelscope") {
-    return { href: MODELSCOPE_API_KEY_URL, label: "获取 ModelScope Key ↗" };
-  }
-  if (scope.ctx.kind === "ai" && scope.preset?.id === "deepseek") {
-    return { href: DEEPSEEK_API_KEY_URL, label: "获取 DeepSeek Key ↗" };
-  }
-  return null;
+  if (scope.ctx.kind !== "ai" && scope.ctx.kind !== "asr") return null;
+  const meta = resolvePresetCredentialMeta(scope.ctx.kind, scope.preset?.id);
+  return meta ? { href: meta.href, label: meta.label } : null;
 }
 
 function scopeOf(draft: EditorDraftView, ctx: ProjectionContext): ProjectionScope {

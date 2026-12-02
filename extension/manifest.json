@@ -29,7 +29,9 @@
     "https://*.akamaized.net/*",
     "https://api.tavily.com/*",
     "https://api.firecrawl.dev/*",
-    "https://api.deepseek.com/*"
+    "https://api.deepseek.com/*",
+    "https://api-inference.modelscope.cn/*",
+    "https://api.siliconflow.cn/*"
   ],
   "optional_host_permissions": [
     "http://*/*",

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PRESETS } from "../../extension/core/presets.js";
+import { AI_PRESET_CREDENTIAL_META } from "../../extension/ui/preset-credentials.js";
+import { ASR_MSG_PROBE_RESULT, ASR_PROBE_ACTION } from "../../extension/asr/protocol.js";
 import { mountOnboardingPage } from "../../extension/entry/onboarding.js";
 import { resetUiState, waitForFast } from "../helpers/reset-ui-state.js";
 
@@ -13,6 +16,10 @@ function installOnboardingRuntimeMock(initial: {
   aiKeys?: Record<string, string>;
   asrKeys?: Record<string, string>;
   fetchedModels?: string[];
+  aiProbeResult?: { ok: true } | { ok: false; status?: number; body?: string; error?: string };
+  asrProbeResult?: { ok: true } | { ok: false; error?: string };
+  hostPermissionContains?: boolean | ((origins: string[]) => boolean);
+  hostPermissionRequest?: boolean | ((origins: string[]) => boolean);
 } = {}) {
   let settings: Record<string, unknown> = {
     readerTheme: "light",
@@ -30,9 +37,11 @@ function installOnboardingRuntimeMock(initial: {
   const aiKeys = { ...(initial.aiKeys || {}) };
   const asrKeys = { ...(initial.asrKeys || {}) };
   const sentMessages: Array<Record<string, unknown>> = [];
+  const asrProbeTasks: Array<Record<string, unknown>> = [];
 
   const runtime = globalThis.chrome.runtime as unknown as {
     sendMessage: (msg: Record<string, unknown>, cb?: (resp: unknown) => void) => Promise<unknown> | void;
+    connect: (info?: { name?: string }) => unknown;
   };
   runtime.sendMessage = vi.fn((msg: Record<string, unknown>, cb?: (resp: unknown) => void) => {
     sentMessages.push(msg);
@@ -50,6 +59,8 @@ function installOnboardingRuntimeMock(initial: {
           hasSavedKey: Boolean(aiKeys[String(p.id)])
         }))
       };
+    } else if (msg.type === "get-ai-provider-key") {
+      reply = { ok: true, apiKey: aiKeys[String(msg.providerId || "")] ?? "" };
     } else if (msg.type === "ai-providers-save") {
       const incoming = Array.isArray(msg.providers) ? (msg.providers as Array<Record<string, unknown>>) : [];
       aiProviders = incoming.map((p) => {
@@ -67,6 +78,8 @@ function installOnboardingRuntimeMock(initial: {
           hasSavedKey: Boolean(asrKeys[String(p.id)])
         }))
       };
+    } else if (msg.type === "get-asr-provider-key") {
+      reply = { ok: true, apiKey: asrKeys[String(msg.providerId || "")] ?? "" };
     } else if (msg.type === "asr-providers-save") {
       const incoming = Array.isArray(msg.providers) ? (msg.providers as Array<Record<string, unknown>>) : [];
       asrProviders = incoming.map((p) => {
@@ -76,15 +89,48 @@ function installOnboardingRuntimeMock(initial: {
         return { ...rest, hasSavedKey: Boolean(asrKeys[String(p.id)]) };
       });
       reply = { ok: true, providers: asrProviders };
+    } else if (msg.type === "ensure-offscreen-chat") {
+      reply = { ok: true };
     } else if (msg.type === "resolve-search-provider") {
       reply = { ok: true, chain: [{ provider: { id: "tavily", access: "keyless" } }] };
     } else if (msg.type === "provider-http") {
-      const models = initial.fetchedModels ?? [];
-      reply = {
-        ok: true,
-        status: 200,
-        body: JSON.stringify({ data: models.map((id) => ({ id })) })
-      };
+      const url = String(msg.url || "");
+      if (/\/models(?:$|\?)/.test(url)) {
+        const models = initial.fetchedModels ?? [];
+        reply = {
+          ok: true,
+          status: 200,
+          body: JSON.stringify({ data: models.map((id) => ({ id })) })
+        };
+      } else if (initial.aiProbeResult && !initial.aiProbeResult.ok) {
+        reply = initial.aiProbeResult.error
+          ? { ok: false, error: initial.aiProbeResult.error }
+          : {
+              ok: true,
+              status: initial.aiProbeResult.status ?? 401,
+              body: initial.aiProbeResult.body ?? JSON.stringify({ error: { message: "Invalid API Key" } })
+            };
+      } else if (/\/messages(?:$|\?)/.test(url)) {
+        reply = {
+          ok: true,
+          status: 200,
+          body: JSON.stringify({
+            id: "msg_probe",
+            type: "message",
+            role: "assistant",
+            content: [{ type: "text", text: "pong" }]
+          })
+        };
+      } else {
+        reply = {
+          ok: true,
+          status: 200,
+          body: JSON.stringify({
+            choices: [{ message: { role: "assistant", content: "pong" } }],
+            candidates: [{ content: { parts: [{ text: "pong" }] } }]
+          })
+        };
+      }
     }
 
     if (typeof cb === "function") {
@@ -94,9 +140,55 @@ function installOnboardingRuntimeMock(initial: {
     return Promise.resolve(reply);
   });
 
+  runtime.connect = vi.fn(() => {
+    const messageListeners: Array<(msg: unknown) => void> = [];
+    const disconnectListeners: Array<() => void> = [];
+    return {
+      onMessage: {
+        addListener: (fn: (msg: unknown) => void) => {
+          messageListeners.push(fn);
+        }
+      },
+      onDisconnect: {
+        addListener: (fn: () => void) => {
+          disconnectListeners.push(fn);
+        }
+      },
+      postMessage: (msg: Record<string, unknown>) => {
+        if (msg.action === ASR_PROBE_ACTION) {
+          asrProbeTasks.push((msg.task as Record<string, unknown>) || {});
+          const probeRes = initial.asrProbeResult ?? { ok: true };
+          queueMicrotask(() => {
+            const payload = probeRes.ok
+              ? { type: ASR_MSG_PROBE_RESULT, ok: true }
+              : { type: ASR_MSG_PROBE_RESULT, ok: false, error: probeRes.error || "转写探测失败" };
+            for (const listener of messageListeners) listener(payload);
+          });
+        }
+      },
+      disconnect: vi.fn()
+    };
+  });
+
+  const containsFn = vi.fn(async (query: { origins?: string[] }) => {
+    const origins = query?.origins ?? [];
+    if (typeof initial.hostPermissionContains === "function") {
+      return initial.hostPermissionContains(origins);
+    }
+    return initial.hostPermissionContains ?? true;
+  });
+
+  const requestFn = vi.fn(async (query: { origins?: string[] }) => {
+    const origins = query?.origins ?? [];
+    if (typeof initial.hostPermissionRequest === "function") {
+      return initial.hostPermissionRequest(origins);
+    }
+    return initial.hostPermissionRequest ?? true;
+  });
+
   (globalThis.chrome as unknown as { permissions: unknown }).permissions = {
-    request: vi.fn(async () => true),
-    contains: vi.fn(async () => true)
+    request: requestFn,
+    contains: containsFn
   };
 
   return {
@@ -105,7 +197,10 @@ function installOnboardingRuntimeMock(initial: {
     getAiKeys: () => aiKeys,
     getAsrProviders: () => asrProviders,
     getAsrKeys: () => asrKeys,
-    sentMessages
+    sentMessages,
+    asrProbeTasks,
+    containsFn,
+    requestFn
   };
 }
 
@@ -120,36 +215,80 @@ beforeEach(() => {
 });
 
 describe("onboarding.html 与引导页配置读写同步", () => {
-  it("包含三部分引导结构、GitHub Pages 外链与默认 ModelScope / XingChenASR-V3.2 预设", async () => {
+  it("默认双卡均为 DeepSeek，标注 ModelScope 与硅基流动免费说明，覆盖 YouTube 文案与全部 13 家获取链接", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
-    expect(document.getElementById("aiPresetSelect") instanceof HTMLSelectElement).toBe(true);
-    expect((document.getElementById("aiPresetSelect") as HTMLSelectElement).value).toBe("modelscope");
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    expect(aiPreset.value).toBe("deepseek");
+    expect((document.getElementById("aiProtocolSelect") as HTMLSelectElement).value).toBe("anthropic");
     expect((document.getElementById("aiBaseUrlInput") as HTMLInputElement).value).toBe(
-      "https://api-inference.modelscope.cn/v1"
+      "https://api.deepseek.com/anthropic"
     );
-    expect((document.getElementById("asrPresetSelect") as HTMLSelectElement).value).toBe(
-      "siliconflow-sensevoice"
-    );
-    expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe(
-      "XingChenAGI/XingChenASR-V3.2"
-    );
-    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
-      "https://modelscope.cn/my/settings/token"
-    );
-    const asrCredentialLink = document.getElementById("asrCredentialLink") as HTMLAnchorElement;
-    expect(asrCredentialLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/me/account/ak");
-    expect(asrCredentialLink.hidden).toBe(false);
-    expect(document.getElementById("asrWebsiteLink")).toBeNull();
+    expect((document.getElementById("aiAdvancedDetails") as HTMLDetailsElement).open).toBe(false);
+    expect(asrPreset.value).toBe("deepseek-asr");
+    expect((document.getElementById("asrAdvancedDetails") as HTMLDetailsElement).hidden).toBe(true);
+    expect(document.getElementById("aiFetchModelsBtn")).toBeNull();
+    expect(document.getElementById("aiTestBtn")).toBeNull();
+    expect(document.getElementById("asrTestBtn")).toBeNull();
 
-    const asrPresetSelect = document.getElementById("asrPresetSelect") as HTMLSelectElement;
-    asrPresetSelect.value = "local-whisper";
-    asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrCredentialLink.hidden).toBe(true);
-    asrPresetSelect.value = "siliconflow-sensevoice";
-    asrPresetSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrCredentialLink.hidden).toBe(false);
+    const modelscopeOptionText = Array.from(aiPreset.options).find((o) => o.value === "modelscope")?.textContent;
+    expect(modelscopeOptionText).toContain("免费");
+    expect(modelscopeOptionText).toContain("Key");
+
+    const siliconflowOptionText = Array.from(asrPreset.options).find(
+      (o) => o.value === "siliconflow-sensevoice"
+    )?.textContent;
+    expect(siliconflowOptionText).toContain("免费");
+    expect(siliconflowOptionText).toContain("Key");
+
+    expect(document.getElementById("onboardingHeroTitle")?.textContent).toContain("YouTube");
+    expect(document.getElementById("onboardingTryTitle")?.textContent).toContain("YouTube");
+    expect((document.getElementById("tryYoutubeBtn") as HTMLAnchorElement).getAttribute("href")).toBe(
+      "https://www.youtube.com/"
+    );
+
+    const aiCredLink = document.getElementById("aiCredentialLink") as HTMLAnchorElement;
+    for (const preset of PRESETS) {
+      aiPreset.value = preset.id;
+      aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+      const expected = AI_PRESET_CREDENTIAL_META[preset.id];
+      if (expected) {
+        expect(aiCredLink.hidden, `${preset.id} 应展示获取链接`).toBe(false);
+        expect(aiCredLink.getAttribute("href")).toBe(expected.href);
+      } else {
+        expect(aiCredLink.hidden, `${preset.id} 不应展示获取链接`).toBe(true);
+      }
+      expect((document.getElementById("aiAdvancedDetails") as HTMLDetailsElement).open).toBe(preset.id === "custom");
+    }
+
+    const asrKeyLabel = document.getElementById("asrApiKeyLabel") as HTMLLabelElement;
+    const asrKeyInput = document.getElementById("asrApiKeyInput") as HTMLInputElement;
+    const asrCredLink = document.getElementById("asrCredentialLink") as HTMLAnchorElement;
+    const asrAdvanced = document.getElementById("asrAdvancedDetails") as HTMLDetailsElement;
+
+    asrPreset.value = "siliconflow-sensevoice";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("硅基流动 API Key");
+    expect(asrCredLink.hidden).toBe(false);
+    expect(asrCredLink.getAttribute("href")).toBe("https://cloud.siliconflow.cn/me/account/ak");
+    expect(asrAdvanced.hidden).toBe(false);
+    expect(asrAdvanced.open).toBe(false);
+
+    asrPreset.value = "local-whisper";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("API Key（可选）");
+    expect(asrKeyInput.placeholder).toContain("本地服务可留空");
+    expect(asrCredLink.hidden).toBe(true);
+    expect(asrAdvanced.open).toBe(true);
+
+    asrPreset.value = "custom";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("转写服务 API Key");
+    expect(asrKeyInput.placeholder).toBe("填写 API Key");
+    expect(asrCredLink.hidden).toBe(true);
+    expect(asrAdvanced.open).toBe(true);
 
     const footerLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".onboarding-footer a"));
     expect(footerLinks.map((a) => a.getAttribute("href"))).toEqual([
@@ -165,109 +304,219 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ctrl.dispose();
   });
 
-  it("在引导页保存 ModelScope 与硅基流动配置后同步落盘并展示就绪状态", async () => {
-    const store = installOnboardingRuntimeMock();
+  it("验证并保存闭环：AI 与 ASR 探测通过后落盘；探测失败时露出跳过验证直接保存逃生舱", async () => {
+    const store = installOnboardingRuntimeMock({
+      aiProbeResult: { ok: false, status: 401, body: JSON.stringify({ error: { message: "bad key" } }) }
+    });
     const ctrl = await mountOnboardingPage(document);
 
     const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
-    const aiModel = document.getElementById("aiModelInput") as HTMLInputElement;
     const aiForm = document.getElementById("onboardingAiForm") as HTMLFormElement;
+    const aiSaveDirectBtn = document.getElementById("aiSaveDirectBtn") as HTMLButtonElement;
 
-    aiKey.value = "ms-test-token-123";
-    aiModel.value = "Qwen/Qwen3-235B-A22B-Instruct-2507";
+    aiKey.value = "sk-deepseek-invalid";
     aiForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 
+    await waitForFast(() => {
+      expect(aiSaveDirectBtn.hidden).toBe(false);
+    });
+    expect(store.getAiProviders()).toHaveLength(0);
+    expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("false");
+
+    aiSaveDirectBtn.click();
     await waitForFast(() => {
       expect(store.getAiProviders()).toHaveLength(1);
       expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
     });
-    expect(store.getAiProviders()[0].presetId).toBe("modelscope");
-    expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("ms-test-token-123");
-    expect(store.getSettings().defaultModel).toBe(store.getAiProviders()[0].id);
-    expect(store.getSettings().defaultAiModel).toBe("Qwen/Qwen3-235B-A22B-Instruct-2507");
-    expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
+    expect(store.getAiProviders()[0].presetId).toBe("deepseek");
+    expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("sk-deepseek-invalid");
+
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    asrPreset.value = "siliconflow-sensevoice";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
 
     const asrKey = document.getElementById("asrApiKeyInput") as HTMLInputElement;
     const asrForm = document.getElementById("onboardingAsrForm") as HTMLFormElement;
-    asrKey.value = "sf-test-key-456";
+    asrKey.value = "sk-sf-valid-456";
     asrForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 
     await waitForFast(() => {
       expect(store.getAsrProviders()).toHaveLength(1);
       expect(document.getElementById("asrReadyBadge")?.getAttribute("data-ready")).toBe("true");
     });
+    expect(store.asrProbeTasks).toHaveLength(1);
     expect(store.getAsrProviders()[0].model).toBe("XingChenAGI/XingChenASR-V3.2");
-    expect(store.getAsrKeys()[String(store.getAsrProviders()[0].id)]).toBe("sf-test-key-456");
-    expect(store.getSettings().activeAsrProviderId).toBe(store.getAsrProviders()[0].id);
-    expect(document.getElementById("asrReadyBadge")?.getAttribute("data-ready")).toBe("true");
+    expect(store.getAsrKeys()[String(store.getAsrProviders()[0].id)]).toBe("sk-sf-valid-456");
 
     ctrl.dispose();
   });
 
-  it("引导页不展示联网搜索开关卡片（联网搜索改为默认开启）", async () => {
+  it("点开模型下拉时自动拉取实时模型（无单独按钮），未填 Key 时不申请域名权限", async () => {
+    const fetchedModels = Array.from({ length: 12 }, (_, i) =>
+      i === 0 ? "deepseek-flash" : `deepseek-model-${i + 1}`
+    );
+    const store = installOnboardingRuntimeMock({ fetchedModels });
+    const ctrl = await mountOnboardingPage(document);
+
+    const toggle = document.getElementById("aiModelDropdownToggle") as HTMLButtonElement;
+    const dropdown = document.getElementById("aiModelDropdown") as HTMLElement;
+    const modelInput = document.getElementById("aiModelInput") as HTMLInputElement;
+    const apiKeyInput = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+
+    toggle.click();
+    expect(dropdown.hidden).toBe(false);
+    expect(store.requestFn).not.toHaveBeenCalled();
+    expect(dropdown.querySelectorAll(".model-picker-option").length).toBeGreaterThanOrEqual(2);
+    toggle.click();
+    expect(dropdown.hidden).toBe(true);
+
+    apiKeyInput.value = "sk-ds-valid";
+    apiKeyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    toggle.click();
+
+    await waitForFast(() => {
+      const searchInput = dropdown.querySelector<HTMLInputElement>(".model-picker-search-input");
+      expect(searchInput).not.toBeNull();
+    });
+    expect(store.requestFn).toHaveBeenCalled();
+
+    const searchInput = dropdown.querySelector<HTMLInputElement>(".model-picker-search-input")!;
+    searchInput.value = "model-9";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    const matched = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).filter(
+      (el) => !el.hidden
+    );
+    expect(matched.map((el) => el.dataset.model)).toEqual(["deepseek-model-9"]);
+
+    matched[0].click();
+    expect(modelInput.value).toBe("deepseek-model-9");
+    expect(dropdown.hidden).toBe(true);
+
+    ctrl.dispose();
+  });
+
+  it("Key 串填软提醒支持一键切平台并保留已填 Key，Base URL 误带路径后缀支持一键裁剪", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
-    expect(document.getElementById("webSearchToggle")).toBeNull();
-    expect(document.getElementById("searchReadyBadge")).toBeNull();
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    const aiKeyWarning = document.getElementById("aiApiKeyWarning") as HTMLElement;
+
+    aiKey.value = "ms-user-token-999";
+    aiKey.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(aiKeyWarning.hidden).toBe(false);
+    expect(aiKeyWarning.textContent).toContain("ModelScope");
+
+    const switchBtn = aiKeyWarning.querySelector<HTMLButtonElement>("button")!;
+    switchBtn.click();
+    expect(aiPreset.value).toBe("modelscope");
+    expect(aiKey.value).toBe("ms-user-token-999");
+    expect(aiKeyWarning.hidden).toBe(true);
+
+    const aiBaseUrl = document.getElementById("aiBaseUrlInput") as HTMLInputElement;
+    const aiBaseUrlHint = document.getElementById("aiBaseUrlHint") as HTMLElement;
+    aiBaseUrl.value = "https://api.example.com/v1/chat/completions";
+    aiBaseUrl.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(aiBaseUrlHint.hidden).toBe(false);
+
+    aiBaseUrlHint.querySelector<HTMLButtonElement>("button")!.click();
+    expect(aiBaseUrl.value).toBe("https://api.example.com/v1");
+    expect(aiBaseUrlHint.hidden).toBe(true);
 
     ctrl.dispose();
   });
 
-  it("DeepSeek 预设默认使用最新模型，拉取模型后以实时列表替换静态预设且不混入过时模型", async () => {
-    installOnboardingRuntimeMock({
-      aiProviders: [
-        {
-          id: "p_ds",
-          presetId: "deepseek",
-          name: "DeepSeek",
-          baseUrl: "https://api.deepseek.com/anthropic",
-          models: ["deepseek-chat"],
-          requiresKey: true,
-          enabled: true,
-          protocol: "anthropic"
-        }
-      ],
-      aiKeys: { p_ds: "sk-ds-saved" },
-      fetchedModels: ["deepseek-flash", "deepseek-v4-pro"]
+  it("DeepSeek 快捷按钮在上方已填 Key 时联动保存 AI 配置并启用转写；未填 Key 时聚焦输入框报错", async () => {
+    const store = installOnboardingRuntimeMock();
+    const ctrl = await mountOnboardingPage(document);
+
+    const shortcut = document.getElementById("aiDeepSeekAsrShortcut") as HTMLElement;
+    const btn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    expect(shortcut.hidden).toBe(false);
+
+    btn.click();
+    expect(aiKey.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById("aiStatus")?.getAttribute("data-error")).toBe("true");
+    expect(store.getAsrProviders()).toHaveLength(0);
+
+    aiKey.value = "sk-ds-combo-key";
+    aiKey.dispatchEvent(new Event("input", { bubbles: true }));
+    btn.click();
+
+    await waitForFast(() => {
+      expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
+      expect(document.getElementById("asrReadyBadge")?.getAttribute("data-ready")).toBe("true");
+      expect(btn.disabled).toBe(true);
+    });
+    expect(store.getAiProviders()).toHaveLength(1);
+    expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("sk-ds-combo-key");
+    expect(store.getAsrProviders()).toHaveLength(1);
+    expect(store.getAsrProviders()[0].presetId).toBe("deepseek-asr");
+
+    ctrl.dispose();
+  });
+
+  it("未预授权域名展示前置权限提示，拒绝授权后展示就地重新请求权限恢复入口", async () => {
+    let allowRequest = false;
+    const store = installOnboardingRuntimeMock({
+      hostPermissionContains: (origins) => origins.some((o) => o.includes("deepseek.com")),
+      hostPermissionRequest: () => allowRequest
     });
     const ctrl = await mountOnboardingPage(document);
 
-    const modelInput = document.getElementById("aiModelInput") as HTMLInputElement;
-    const dropdown = document.getElementById("aiModelDropdown") as HTMLElement;
-    const toggle = document.getElementById("aiModelDropdownToggle") as HTMLButtonElement;
-
-    await waitForFast(() => {
-      if (dropdown.hidden) toggle.click();
-      const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).map(
-        (el) => el.dataset.model
-      );
-      expect(options).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
-    });
-
     const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
-    aiPreset.value = "modelscope";
-    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
-    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
-      "https://modelscope.cn/my/settings/token"
-    );
-    aiPreset.value = "deepseek";
-    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
-    expect((document.getElementById("aiCredentialLink") as HTMLAnchorElement).getAttribute("href")).toBe(
-      "https://platform.deepseek.com/api_keys"
-    );
-    expect(modelInput.value).toBe("deepseek-flash");
+    const permHint = document.getElementById("aiPermissionHint") as HTMLElement;
+    const retryBtn = document.getElementById("aiRetryPermissionBtn") as HTMLButtonElement;
 
+    aiPreset.value = "openrouter";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
     await waitForFast(() => {
-      if (dropdown.hidden) toggle.click();
-      const options = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).map(
-        (el) => el.dataset.model
-      );
-      expect(options).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
-      expect(options).not.toContain("deepseek-chat");
-      expect(options).not.toContain("deepseek-reasoner");
+      expect(permHint.hidden).toBe(false);
+      expect(permHint.textContent).toContain("openrouter.ai");
     });
 
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    aiKey.value = "sk-or-test-123";
+    (document.getElementById("onboardingAiForm") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { cancelable: true, bubbles: true })
+    );
+
+    await waitForFast(() => {
+      expect(retryBtn.hidden).toBe(false);
+    });
+    expect(store.getAiProviders()).toHaveLength(0);
+
+    allowRequest = true;
+    retryBtn.click();
+    await waitForFast(() => {
+      expect(store.getAiProviders()).toHaveLength(1);
+      expect(retryBtn.hidden).toBe(true);
+    });
+
+    ctrl.dispose();
+  });
+
+  it("存在未保存 Key 草稿时拦截离开与实测跳转链接", async () => {
+    installOnboardingRuntimeMock();
+    const ctrl = await mountOnboardingPage(document);
+
+    const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
+    aiKey.value = "sk-unsaved-draft";
+
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const tryBtn = document.getElementById("tryBilibiliBtn") as HTMLAnchorElement;
+    const clickEvt = new MouseEvent("click", { cancelable: true, bubbles: true });
+    tryBtn.dispatchEvent(clickEvt);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(clickEvt.defaultPrevented).toBe(true);
+
+    confirmSpy.mockRestore();
     ctrl.dispose();
   });
 
@@ -293,67 +542,23 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ffCtrl.dispose();
   });
 
-  it("表单校验未通过时不提前触发域名权限申请（拉取/测试/保存五处一致）", async () => {
-    installOnboardingRuntimeMock();
-    const requestMock = (globalThis.chrome as unknown as { permissions: { request: ReturnType<typeof vi.fn> } })
-      .permissions.request;
+  it("表单校验未通过时不提前触发域名权限申请", async () => {
+    const store = installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
-    (document.getElementById("aiFetchModelsBtn") as HTMLButtonElement).click();
-    (document.getElementById("aiTestBtn") as HTMLButtonElement).click();
     (document.getElementById("onboardingAiForm") as HTMLFormElement).dispatchEvent(
       new Event("submit", { cancelable: true, bubbles: true })
     );
-    (document.getElementById("asrTestBtn") as HTMLButtonElement).click();
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    asrPreset.value = "siliconflow-sensevoice";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
     (document.getElementById("onboardingAsrForm") as HTMLFormElement).dispatchEvent(
       new Event("submit", { cancelable: true, bubbles: true })
     );
 
-    expect(requestMock).not.toHaveBeenCalled();
+    expect(store.requestFn).not.toHaveBeenCalled();
     expect(document.getElementById("aiApiKeyInput")?.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById("asrApiKeyInput")?.getAttribute("aria-invalid")).toBe("true");
-
-    ctrl.dispose();
-  });
-
-  it("模型输入框接入 createModelCombobox：拉取模型后可展开搜索并回填选中项", async () => {
-    const fetchedModels = Array.from({ length: 12 }, (_, i) =>
-      i === 0 ? "Qwen/Qwen3-235B-A22B-Instruct-2507" : `vendor/model-${i + 1}`
-    );
-    installOnboardingRuntimeMock({ fetchedModels });
-    const ctrl = await mountOnboardingPage(document);
-
-    const toggle = document.getElementById("aiModelDropdownToggle") as HTMLButtonElement;
-    const dropdown = document.getElementById("aiModelDropdown") as HTMLElement;
-    const modelInput = document.getElementById("aiModelInput") as HTMLInputElement;
-    const apiKeyInput = document.getElementById("aiApiKeyInput") as HTMLInputElement;
-    const fetchBtn = document.getElementById("aiFetchModelsBtn") as HTMLButtonElement;
-
-    toggle.click();
-    expect(dropdown.hidden).toBe(false);
-    expect(dropdown.querySelectorAll(".model-picker-option").length).toBeGreaterThanOrEqual(3);
-    toggle.click();
-    expect(dropdown.hidden).toBe(true);
-
-    apiKeyInput.value = "ms-test-key";
-    fetchBtn.click();
-    await waitForFast(() => {
-      expect(document.getElementById("aiStatus")?.textContent).toBe("已获取 12 个可用模型");
-    });
-
-    toggle.click();
-    const searchInput = dropdown.querySelector<HTMLInputElement>(".model-picker-search-input")!;
-    expect(searchInput).not.toBeNull();
-    searchInput.value = "model-9";
-    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-    const matched = Array.from(dropdown.querySelectorAll<HTMLElement>(".model-picker-option")).filter(
-      (el) => !el.hidden
-    );
-    expect(matched.map((el) => el.dataset.model)).toEqual(["vendor/model-9"]);
-
-    matched[0].click();
-    expect(modelInput.value).toBe("vendor/model-9");
-    expect(dropdown.hidden).toBe(true);
 
     ctrl.dispose();
   });
@@ -400,7 +605,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     ctrl.dispose();
   });
 
-  it("平台预设 / 接口协议 / 转写平台接入 custom-select，全页下拉箭头与设置回退样式统一为 14px chevron", async () => {
+  it("平台预设 / 接口协议 / 转写平台接入 custom-select，下拉箭头统一为 14px chevron", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
@@ -418,32 +623,6 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(arrowPath).toBe(modelArrowPath);
     }
 
-    const presetWrapper = document.getElementById("aiPresetSelect")!.closest(".custom-select-wrapper")!;
-    const presetTrigger = presetWrapper.querySelector<HTMLButtonElement>(".custom-select-trigger")!;
-    const presetDropdown = presetWrapper.querySelector<HTMLElement>(".custom-select-dropdown")!;
-    presetTrigger.click();
-    expect(presetDropdown.hidden).toBe(false);
-    const searchInput = presetDropdown.querySelector<HTMLInputElement>(".custom-select-search-input");
-    expect(searchInput).not.toBeNull();
-
-    const deepseekOption = presetDropdown.querySelector<HTMLElement>(
-      '.custom-select-option[data-value="deepseek"]'
-    )!;
-    deepseekOption.click();
-    expect(presetDropdown.hidden).toBe(true);
-    expect((document.getElementById("aiPresetSelect") as HTMLSelectElement).value).toBe("deepseek");
-    expect(presetTrigger.querySelector(".custom-select-value")?.textContent).toBe("DeepSeek");
-    expect((document.getElementById("aiProtocolSelect") as HTMLSelectElement).value).toBe("anthropic");
-    expect(
-      document
-        .getElementById("aiProtocolSelect")!
-        .closest(".custom-select-wrapper")!
-        .querySelector(".custom-select-value")?.textContent
-    ).toContain("Anthropic");
-    expect((document.getElementById("aiBaseUrlInput") as HTMLInputElement).value).toBe(
-      "https://api.deepseek.com/anthropic"
-    );
-
     const onboardingCss = readFileSync(join(process.cwd(), "extension", "entry", "styles", "onboarding.css"), "utf8");
     const shellCss = readFileSync(
       join(process.cwd(), "extension", "entry", "styles", "reader-settings-shell.css"),
@@ -451,42 +630,6 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     );
     expect(onboardingCss).not.toMatch(/linear-gradient\(45deg,/);
     expect(shellCss).not.toMatch(/linear-gradient\(45deg,/);
-
-    ctrl.dispose();
-  });
-
-  it("选择官方 DeepSeek AI 时展示按秒付费提示与一键配置按钮，点击后配置并选用 DeepSeek ASR", async () => {
-    const store = installOnboardingRuntimeMock();
-    const ctrl = await mountOnboardingPage(document);
-
-    const shortcut = document.getElementById("aiDeepSeekAsrShortcut") as HTMLElement;
-    const hint = document.getElementById("aiDeepSeekAsrHint") as HTMLElement;
-    const btn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
-    expect(shortcut.hidden).toBe(true);
-
-    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
-    aiPreset.value = "deepseek";
-    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
-
-    expect(shortcut.hidden).toBe(false);
-    expect(hint.textContent).toContain("按秒付费");
-    expect(hint.textContent).toContain("$0.116/小时");
-    expect(btn.disabled).toBe(false);
-
-    btn.click();
-    await waitForFast(() => {
-      expect(hint.textContent).toContain("已配置并选用 DeepSeek 语音转写");
-      expect(btn.disabled).toBe(true);
-    });
-    expect(store.getAsrProviders()).toHaveLength(1);
-    expect(store.getAsrProviders()[0]).toMatchObject({
-      presetId: "deepseek-asr",
-      type: "deepseek-asr",
-      supportsTimestamps: false
-    });
-    expect(store.getSettings().activeAsrProviderId).toBe(store.getAsrProviders()[0].id);
-    expect((document.getElementById("asrPresetSelect") as HTMLSelectElement).value).toBe("deepseek-asr");
-    expect(document.getElementById("aiStatus")?.textContent).toBe("请点击「保存 AI 配置」使 DeepSeek API Key 生效");
 
     ctrl.dispose();
   });

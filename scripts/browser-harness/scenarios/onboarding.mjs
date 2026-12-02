@@ -138,6 +138,15 @@ function installSwFixtures(handle) {
         payload = subtitleBody;
       } else if (/x\/v2\/reply\/main/.test(url)) {
         payload = { code: 0, message: "0", data: { replies: [] } };
+      } else if (/api\.deepseek\.com\/.*\/messages/.test(url)) {
+        payload = {
+          id: "msg_harness_probe",
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "pong" }]
+        };
+      } else if (/api\.deepseek\.com\/.*\/models/.test(url)) {
+        payload = { data: [{ id: "deepseek-flash" }, { id: "deepseek-v4-pro" }] };
       }
       if (payload !== null) {
         await cdp.send("Fetch.fulfillRequest", {
@@ -219,10 +228,9 @@ try {
 
   check(
     "onboarding-initial-defaults",
-    initialHydration?.aiPreset === "modelscope" &&
-      initialHydration?.aiBaseUrl === "https://api-inference.modelscope.cn/v1" &&
-      initialHydration?.asrPreset === "siliconflow-sensevoice" &&
-      initialHydration?.asrModel === "XingChenAGI/XingChenASR-V3.2",
+    initialHydration?.aiPreset === "deepseek" &&
+      initialHydration?.aiBaseUrl === "https://api.deepseek.com/anthropic" &&
+      initialHydration?.asrPreset === "deepseek-asr",
     initialHydration
   );
 
@@ -236,6 +244,14 @@ try {
   );
 
   await screenshot(onboardingCdp, path.join(OUT_DIR, "01-onboarding-initial.png"));
+
+  const worker = createWorkerSession({
+    pageCdp: onboardingCdp,
+    browser,
+    onReconnect: installSwFixtures
+  });
+  await worker.ensureAlive();
+  cdps.push(worker.handle.cdp);
 
   await onboardingCdp.evaluate(`(() => {
     const preset = document.getElementById("aiPresetSelect");
@@ -258,16 +274,34 @@ try {
   );
   check("onboarding-ai-saved", Boolean(aiSaved && aiSaved.includes("DeepSeek")), { badge: aiSaved });
 
-  const onboardingChecks = await onboardingCdp.evaluate(`(() => ({
-    hasWebSearchToggle: Boolean(document.getElementById("webSearchToggle")),
-    hasAsrWebsiteLink: Boolean(document.getElementById("asrWebsiteLink")),
-    asrCredentialHref: document.getElementById("asrCredentialLink")?.getAttribute("href") || ""
-  }))()`);
+  const onboardingChecks = await onboardingCdp.evaluate(`(() => {
+    const initialAsrKeyHidden = getComputedStyle(
+      document.getElementById("asrApiKeyInput").closest(".field-group")
+    ).display === "none";
+    const aiDirectBtnHidden = getComputedStyle(document.getElementById("aiSaveDirectBtn")).display === "none";
+    const asrDirectBtnHidden = getComputedStyle(document.getElementById("asrSaveDirectBtn")).display === "none";
+    const asrWrapper = document.getElementById("asrPresetSelect").closest(".custom-select-wrapper");
+    asrWrapper?.querySelector(".custom-select-trigger")?.click();
+    asrWrapper?.querySelector('.custom-select-option[data-value="siliconflow-sensevoice"]')?.click();
+    return {
+      initialAsrKeyHidden,
+      aiDirectBtnHidden,
+      asrDirectBtnHidden,
+      hasWebSearchToggle: Boolean(document.getElementById("webSearchToggle")),
+      hasAsrWebsiteLink: Boolean(document.getElementById("asrWebsiteLink")),
+      asrCredentialHref: document.getElementById("asrCredentialLink")?.getAttribute("href") || "",
+      asrKeyLabel: document.getElementById("asrApiKeyLabel")?.textContent || ""
+    };
+  })()`);
   check(
     "onboarding-search-card-removed-and-asr-key-link",
-    onboardingChecks?.hasWebSearchToggle === false &&
+    onboardingChecks?.initialAsrKeyHidden === true &&
+      onboardingChecks?.aiDirectBtnHidden === true &&
+      onboardingChecks?.asrDirectBtnHidden === true &&
+      onboardingChecks?.hasWebSearchToggle === false &&
       onboardingChecks?.hasAsrWebsiteLink === false &&
-      onboardingChecks?.asrCredentialHref === "https://cloud.siliconflow.cn/me/account/ak",
+      onboardingChecks?.asrCredentialHref === "https://cloud.siliconflow.cn/me/account/ak" &&
+      onboardingChecks?.asrKeyLabel === "硅基流动 API Key",
     onboardingChecks
   );
 
@@ -280,13 +314,7 @@ try {
 
   const videoPage = await attachPage(browser);
   cdps.push(videoPage.cdp);
-  const worker = createWorkerSession({
-    pageCdp: videoPage.cdp,
-    browser,
-    onReconnect: installSwFixtures
-  });
   await worker.ensureAlive();
-  cdps.push(worker.handle.cdp);
 
   await videoPage.cdp.send("Fetch.enable", {
     patterns: [{ urlPattern: "https://www.bilibili.com/video/*", requestStage: "Request" }]

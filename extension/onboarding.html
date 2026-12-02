@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <script src="./entry/theme-init.js"></script>
-    <title>欢迎使用 BiliScript｜B站视频文摘</title>
+    <title>欢迎使用 BiliScript｜视频文摘</title>
     <link rel="icon" type="image/png" href="./icons/icon32.png" />
     <link rel="stylesheet" href="./entry/styles/tokens-primitive.css" />
     <link rel="stylesheet" href="./entry/styles/reader-gate.css" />
@@ -27,7 +27,7 @@
           <rect x="34" y="84" width="60" height="9" rx="4.5" fill="#fff" />
           <rect x="34" y="100" width="38" height="9" rx="4.5" fill="#fff" opacity=".55" />
         </svg>
-        <span class="onboarding-brand-title">BiliScript｜B站视频文摘</span>
+        <span class="onboarding-brand-title">BiliScript｜视频文摘</span>
         <span id="onboardingVersion" class="onboarding-version-pill"></span>
       </div>
       <div class="onboarding-topbar-actions">
@@ -53,7 +53,7 @@
     <main class="onboarding-shell">
       <section class="onboarding-hero" aria-labelledby="onboardingHeroTitle">
         <span class="onboarding-step-badge">1 · 固定扩展与唤起文摘面板</span>
-        <h1 id="onboardingHeroTitle" class="onboarding-hero-title">固定扩展图标，在任意 B 站视频页展开文摘面板</h1>
+        <h1 id="onboardingHeroTitle" class="onboarding-hero-title">固定扩展图标，在任意 B 站或 YouTube 视频页展开文摘面板</h1>
 
         <div class="onboarding-visual-grid">
           <article class="onboarding-card visual-card">
@@ -174,7 +174,7 @@
               </svg>
             </div>
             <h2 class="visual-title">右侧展开「文摘面板」</h2>
-            <p class="visual-copy">点击视频工具栏右侧粉色「文摘」按钮，边看视频边精读字幕、生成 AI 概览与多模态对话。</p>
+            <p class="visual-copy">点击 B 站或 YouTube 视频页的「文摘」按钮，边看视频边精读字幕、生成 AI 概览与多模态对话。</p>
           </article>
         </div>
       </section>
@@ -195,38 +195,19 @@
         </div>
 
         <div class="setup-grid">
-          <form id="onboardingAiForm" class="onboarding-card setup-card" aria-labelledby="aiCardTitle" novalidate>
+          <form id="onboardingAiForm" class="onboarding-card setup-card setup-card--primary" aria-labelledby="aiCardTitle" novalidate>
             <div class="card-head">
-              <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
+              <div class="card-title-group">
+                <span class="card-role-tag card-role-tag--primary">主配置</span>
+                <h3 id="aiCardTitle" class="card-title">总结与对话 AI 平台</h3>
+              </div>
               <span id="aiReadyBadge" class="status-pill" data-ready="false">未配置</span>
             </div>
-
-            <div class="field-row-2">
-              <div class="field-group">
-                <label for="aiPresetSelect">平台预设</label>
-                <select id="aiPresetSelect" name="aiPreset"></select>
-              </div>
-              <div class="field-group">
-                <label for="aiProtocolSelect">接口协议</label>
-                <select id="aiProtocolSelect" name="aiProtocol"></select>
-              </div>
-            </div>
+            <p class="card-subtitle">自带字幕的视频配完此项即可总结、对话与选区讲解。</p>
 
             <div class="field-group">
-              <label for="aiBaseUrlInput">API 地址 <span aria-hidden="true">*</span></label>
-              <input
-                id="aiBaseUrlInput"
-                name="aiBaseUrl"
-                type="url"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="none"
-                spellcheck="false"
-                placeholder="https://api-inference.modelscope.cn/v1"
-                data-error="aiBaseUrlError"
-                required
-              />
-              <span id="aiBaseUrlError" class="field-error" hidden></span>
+              <label for="aiPresetSelect">平台预设</label>
+              <select id="aiPresetSelect" name="aiPreset"></select>
             </div>
 
             <div class="field-group">
@@ -235,10 +216,10 @@
                 <a
                   id="aiCredentialLink"
                   class="helper-link"
-                  href="https://modelscope.cn/my/settings/token"
+                  href="https://platform.deepseek.com/api_keys"
                   target="_blank"
                   rel="noopener noreferrer"
-                >获取 ModelScope ms- Token ↗</a>
+                >获取 DeepSeek Key ↗</a>
               </div>
               <div class="input-with-toggle">
                 <input
@@ -249,7 +230,7 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  placeholder="ms- 开头的 SDK Token"
+                  placeholder="sk-..."
                   data-error="aiApiKeyError"
                 />
                 <button
@@ -260,6 +241,7 @@
                   aria-label="显示 API Key"
                 >显示</button>
               </div>
+              <div id="aiApiKeyWarning" class="field-warning" role="status" aria-live="polite" hidden></div>
               <span id="aiApiKeyError" class="field-error" hidden></span>
             </div>
 
@@ -280,7 +262,7 @@
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    placeholder="例如 Qwen/Qwen3-235B-A22B-Instruct-2507"
+                    placeholder="例如 deepseek-flash"
                     data-error="aiModelError"
                     required
                   />
@@ -288,8 +270,8 @@
                     id="aiModelDropdownToggle"
                     type="button"
                     class="model-picker-toggle"
-                    title="选择可用模型"
-                    aria-label="选择可用模型"
+                    title="展开并拉取可用模型"
+                    aria-label="展开并拉取可用模型"
                     aria-haspopup="listbox"
                     aria-expanded="false"
                     aria-controls="aiModelDropdown"
@@ -304,24 +286,62 @@
                     hidden
                   ></ul>
                 </div>
-                <button id="aiFetchModelsBtn" type="button" class="btn-secondary">拉取模型</button>
               </div>
               <span id="aiModelError" class="field-error" hidden></span>
             </div>
 
+            <details id="aiAdvancedDetails" class="advanced-details">
+              <summary class="advanced-summary">
+                <span class="advanced-summary-title">高级参数（预设已自动填好）</span>
+                <span id="aiAdvancedSummaryMeta" class="advanced-summary-meta"></span>
+              </summary>
+              <div class="advanced-body">
+                <div class="field-group">
+                  <label for="aiProtocolSelect">接口协议</label>
+                  <select id="aiProtocolSelect" name="aiProtocol"></select>
+                </div>
+
+                <div class="field-group">
+                  <label for="aiBaseUrlInput">API 地址 <span aria-hidden="true">*</span></label>
+                  <input
+                    id="aiBaseUrlInput"
+                    name="aiBaseUrl"
+                    type="url"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    placeholder="https://api.deepseek.com/anthropic"
+                    data-error="aiBaseUrlError"
+                    required
+                  />
+                  <div id="aiBaseUrlHint" class="field-warning" role="status" aria-live="polite" hidden></div>
+                  <span id="aiBaseUrlError" class="field-error" hidden></span>
+                </div>
+              </div>
+            </details>
+
             <div class="card-actions">
-              <button id="aiTestBtn" type="button" class="btn-secondary">测试连接</button>
-              <button id="aiSaveBtn" type="submit" class="btn-primary">保存 AI 配置</button>
+              <button id="aiSaveBtn" type="submit" class="btn-primary">验证并保存</button>
+              <button id="aiSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
             </div>
-            <p id="aiStatus" class="card-status" role="status" aria-live="polite"></p>
+            <p id="aiPermissionHint" class="permission-hint" hidden></p>
+            <div class="card-status-row">
+              <p id="aiStatus" class="card-status" role="status" aria-live="polite"></p>
+              <button id="aiRetryPermissionBtn" type="button" class="inline-action-btn" hidden>重新请求权限</button>
+            </div>
           </form>
 
           <div class="setup-side-column">
-            <form id="onboardingAsrForm" class="onboarding-card setup-card" aria-labelledby="asrCardTitle" novalidate>
+            <form id="onboardingAsrForm" class="onboarding-card setup-card setup-card--secondary" aria-labelledby="asrCardTitle" novalidate>
               <div class="card-head">
-                <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
+                <div class="card-title-group">
+                  <span class="card-role-tag">无字幕时使用</span>
+                  <h3 id="asrCardTitle" class="card-title">无字幕语音转写（ASR）</h3>
+                </div>
                 <span id="asrReadyBadge" class="status-pill" data-ready="false">可选</span>
               </div>
+              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认复用左侧 DeepSeek Key，也可改选硅基流动免费模型。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
@@ -330,46 +350,15 @@
               <p id="asrLinkedHint" class="cta-note" hidden></p>
 
               <div class="field-group">
-                <label for="asrModelInput">转写模型 <span aria-hidden="true">*</span></label>
-                <input
-                  id="asrModelInput"
-                  name="asrModel"
-                  type="text"
-                  autocomplete="off"
-                  autocorrect="off"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  data-error="asrModelError"
-                  required
-                />
-                <span id="asrModelError" class="field-error" hidden></span>
-              </div>
-
-              <div class="field-group">
-                <label for="asrBaseUrlInput">转写 API 地址 <span aria-hidden="true">*</span></label>
-                <input
-                  id="asrBaseUrlInput"
-                  name="asrBaseUrl"
-                  type="url"
-                  autocomplete="off"
-                  autocorrect="off"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  data-error="asrBaseUrlError"
-                  required
-                />
-                <span id="asrBaseUrlError" class="field-error" hidden></span>
-              </div>
-
-              <div class="field-group">
                 <div class="label-row">
-                  <label for="asrApiKeyInput">硅基流动 API Key</label>
+                  <label id="asrApiKeyLabel" for="asrApiKeyInput">API Key</label>
                   <a
                     id="asrCredentialLink"
                     class="helper-link"
                     href="https://cloud.siliconflow.cn/me/account/ak"
                     target="_blank"
                     rel="noopener noreferrer"
+                    hidden
                   >获取硅基流动 Key ↗</a>
                 </div>
                 <div class="input-with-toggle">
@@ -381,7 +370,7 @@
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    placeholder="填写 SiliconFlow API Key"
+                    placeholder="填写 API Key"
                     data-error="asrApiKeyError"
                   />
                   <button
@@ -392,8 +381,50 @@
                     aria-label="显示 API Key"
                   >显示</button>
                 </div>
+                <div id="asrApiKeyWarning" class="field-warning" role="status" aria-live="polite" hidden></div>
                 <span id="asrApiKeyError" class="field-error" hidden></span>
               </div>
+
+              <details id="asrAdvancedDetails" class="advanced-details">
+                <summary class="advanced-summary">
+                  <span class="advanced-summary-title">转写模型与 API 地址（预设已自动填好）</span>
+                  <span id="asrAdvancedSummaryMeta" class="advanced-summary-meta"></span>
+                </summary>
+                <div class="advanced-body">
+                  <div class="field-group">
+                    <label for="asrModelInput">转写模型 <span aria-hidden="true">*</span></label>
+                    <input
+                      id="asrModelInput"
+                      name="asrModel"
+                      type="text"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      data-error="asrModelError"
+                      required
+                    />
+                    <span id="asrModelError" class="field-error" hidden></span>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="asrBaseUrlInput">转写 API 地址 <span aria-hidden="true">*</span></label>
+                    <input
+                      id="asrBaseUrlInput"
+                      name="asrBaseUrl"
+                      type="url"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      data-error="asrBaseUrlError"
+                      required
+                    />
+                    <div id="asrBaseUrlHint" class="field-warning" role="status" aria-live="polite" hidden></div>
+                    <span id="asrBaseUrlError" class="field-error" hidden></span>
+                  </div>
+                </div>
+              </details>
 
               <div class="biliscript-set-check biliscript-toggle-row onboarding-toggle-row">
                 <span class="biliscript-toggle-text">无字幕视频自动语音转写</span>
@@ -410,10 +441,14 @@
               </div>
 
               <div class="card-actions">
-                <button id="asrTestBtn" type="button" class="btn-secondary">测试连接</button>
-                <button id="asrSaveBtn" type="submit" class="btn-primary">保存转写配置</button>
+                <button id="asrSaveBtn" type="submit" class="btn-primary">验证并保存</button>
+                <button id="asrSaveDirectBtn" type="button" class="btn-secondary" hidden>跳过验证直接保存</button>
               </div>
-              <p id="asrStatus" class="card-status" role="status" aria-live="polite"></p>
+              <p id="asrPermissionHint" class="permission-hint" hidden></p>
+              <div class="card-status-row">
+                <p id="asrStatus" class="card-status" role="status" aria-live="polite"></p>
+                <button id="asrRetryPermissionBtn" type="button" class="inline-action-btn" hidden>重新请求权限</button>
+              </div>
             </form>
           </div>
         </div>
@@ -423,7 +458,7 @@
         <div class="onboarding-card cta-card">
           <div class="cta-copy">
             <span class="onboarding-step-badge">3 · 立即体验</span>
-            <h2 id="onboardingTryTitle" class="section-title">前往 B 站视频页实测「文摘面板」</h2>
+            <h2 id="onboardingTryTitle" class="section-title">前往 B 站或 YouTube 视频页实测「文摘面板」</h2>
             <p class="cta-note">未配置 Key 也可直接使用字幕精读、时间轴跳转、多格式导出与内置字幕翻译。</p>
           </div>
           <div class="cta-actions">
@@ -441,6 +476,13 @@
               target="_blank"
               rel="noopener noreferrer"
             >打开 B 站首页</a>
+            <a
+              id="tryYoutubeBtn"
+              class="btn-secondary btn-cta"
+              href="https://www.youtube.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >打开 YouTube</a>
           </div>
         </div>
       </section>

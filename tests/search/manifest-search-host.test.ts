@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
 
 describe("manifest：搜索与官方预设常驻域名权限（其余按需申请）", () => {
-  it("host_permissions 包含内置免 Key 搜索域名（Tavily / Firecrawl）与官方 DeepSeek，不包含其余可选或已下线域名", () => {
+  it("host_permissions 包含内置免 Key 搜索域名（Tavily / Firecrawl）与默认推荐平台（DeepSeek / ModelScope / SiliconFlow），不包含其余可选或已下线域名", () => {
     const staticOrigins = [
       "https://api.tavily.com/*",
       "https://api.firecrawl.dev/*",
-      "https://api.deepseek.com/*"
+      "https://api.deepseek.com/*",
+      "https://api-inference.modelscope.cn/*",
+      "https://api.siliconflow.cn/*"
     ];
     for (const origin of staticOrigins) {
       expect(manifest.host_permissions).toContain(origin);

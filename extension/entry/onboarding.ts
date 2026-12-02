@@ -6,10 +6,8 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from "../core/defaults.js";
 import {
   ASR_PROVIDER_PRESETS,
-  DEEPSEEK_API_KEY_URL,
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
-  MODELSCOPE_API_KEY_URL,
   PRESETS,
   SILICONFLOW_ASR_PRESET_ID,
   normalizeBaseUrl,
@@ -17,6 +15,7 @@ import {
   type AiProviderPreset,
   type AsrProviderPreset
 } from "../core/presets.js";
+import { resolvePresetCredentialMeta } from "../ui/preset-credentials.js";
 import {
   normalizeReaderPalette,
   validateAiProviders
@@ -67,8 +66,8 @@ const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
   countClass: "model-picker-count"
 };
 
-const DEFAULT_AI_PRESET_ID = "modelscope";
-const DEFAULT_ASR_PRESET_ID = SILICONFLOW_ASR_PRESET_ID;
+const DEFAULT_AI_PRESET_ID = "deepseek";
+const DEFAULT_ASR_PRESET_ID = DEEPSEEK_ASR_PRESET_ID;
 
 const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   modelscope: [
@@ -91,23 +90,115 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro"]
 };
 
-const PRESET_CREDENTIAL_LINKS: Readonly<Record<string, { href: string; label: string; placeholder: string }>> = {
-  modelscope: {
-    href: MODELSCOPE_API_KEY_URL,
-    label: "获取 ModelScope ms- Token ↗",
-    placeholder: "ms- 开头的 SDK Token"
-  },
-  deepseek: {
-    href: DEEPSEEK_API_KEY_URL,
-    label: "获取 DeepSeek Key ↗",
-    placeholder: "sk-..."
-  },
-  gemini: {
-    href: "https://aistudio.google.com/apikey",
-    label: "获取 Gemini Key ↗",
-    placeholder: "AIza..."
+const AI_ENDPOINT_SUFFIX_RE = /(\/(?:chat\/completions|completions|messages|responses|models))+\/?$/i;
+const ASR_ENDPOINT_SUFFIX_RE = /(\/(?:audio\/transcriptions|transcriptions|audio\/translations))+\/?$/i;
+const CONSOLE_URL_PATH_RE = /\/(?:api[_-]?keys?|apikeys?|console|my\/settings|account\/ak|tokenfactory)(?:\/|$)/i;
+
+interface KeyMismatchWarning {
+  message: string;
+  switchPresetId?: string;
+  switchLabel?: string;
+}
+
+interface BaseUrlSuggestion {
+  message: string;
+  suggestedUrl?: string;
+}
+
+function detectKeyMismatchWarning(
+  kind: "ai" | "asr",
+  presetId: string,
+  rawKey: string
+): KeyMismatchWarning | null {
+  const key = rawKey.trim();
+  if (key.length < 4) return null;
+  if (kind === "ai") {
+    if (presetId === "modelscope" && /^sk-/i.test(key)) {
+      return {
+        message: "检测到 sk- 开头（常见于 DeepSeek 或硅基流动），ModelScope 需填写 ms- 开头的 Key。",
+        switchPresetId: "deepseek",
+        switchLabel: "切到 DeepSeek"
+      };
+    }
+    if (presetId === "deepseek" && /^ms[-_]/i.test(key)) {
+      return {
+        message: "检测到 ms- 开头（像是 ModelScope Key），是否要切换到 ModelScope？",
+        switchPresetId: "modelscope",
+        switchLabel: "切到 ModelScope"
+      };
+    }
+    if (presetId === "deepseek" && /^AIza/.test(key)) {
+      return {
+        message: "检测到 AIza 开头（像是 Gemini Key），是否要切换到 Gemini？",
+        switchPresetId: "gemini",
+        switchLabel: "切到 Gemini"
+      };
+    }
+    if (presetId === "gemini" && /^(?:sk-|ms[-_]|rc-)/i.test(key)) {
+      return {
+        message: "Gemini 官方 Key 通常以 AIza 开头，请确认是否选错平台。"
+      };
+    }
+    return null;
   }
-};
+
+  if (presetId === SILICONFLOW_ASR_PRESET_ID) {
+    if (/^ms[-_]/i.test(key)) {
+      return {
+        message: "检测到 ms- 开头（像是 ModelScope Key），此处需填写硅基流动 API Key。"
+      };
+    }
+    if (/^AIza/.test(key)) {
+      return {
+        message: "检测到 AIza 开头（像是 Gemini Key），此处需填写硅基流动 API Key。"
+      };
+    }
+  }
+  return null;
+}
+
+function detectBaseUrlSuggestion(kind: "ai" | "asr", rawUrl: string): BaseUrlSuggestion | null {
+  const trimmed = normalizeBaseUrl(rawUrl);
+  if (!trimmed || !isValidHttpUrl(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const suffixRe = kind === "ai" ? AI_ENDPOINT_SUFFIX_RE : ASR_ENDPOINT_SUFFIX_RE;
+    if (suffixRe.test(parsed.pathname)) {
+      const strippedPath = parsed.pathname.replace(suffixRe, "");
+      const suggestedUrl = normalizeBaseUrl(`${parsed.origin}${strippedPath}`);
+      return {
+        message:
+          kind === "ai"
+            ? `API 地址只需填到前缀（无需包含具体接口路径），建议改为 ${suggestedUrl}`
+            : `转写 API 地址只需填到前缀（无需包含 /audio/transcriptions），建议改为 ${suggestedUrl}`,
+        suggestedUrl
+      };
+    }
+    if (CONSOLE_URL_PATH_RE.test(parsed.pathname) || CONSOLE_URL_PATH_RE.test(parsed.hash)) {
+      return {
+        message: "这看起来是控制台网页链接，不是 API 接口地址，请确认后填写。"
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractUrlHost(rawUrl: string): string {
+  const trimmed = normalizeBaseUrl(rawUrl);
+  if (!trimmed) return "";
+  try {
+    return new URL(trimmed).host;
+  } catch {
+    return "";
+  }
+}
+
+function formatProtocolShortLabel(protocol: AiProtocol): string {
+  const opt = PROTOCOL_OPTIONS.find((item) => item.value === protocol);
+  return opt?.label ?? protocol;
+}
 
 function applyRootAppearance(settings: Partial<Settings>): void {
   const root = document.documentElement;
@@ -149,6 +240,32 @@ function setStatusLine(
   el.textContent = message;
   el.dataset.error = tone === "error" ? "true" : "false";
   el.dataset.success = tone === "success" ? "true" : "false";
+}
+
+function renderInlineWarning(
+  doc: Document,
+  container: HTMLElement | null,
+  message: string | null,
+  action?: { label: string; onClick: () => void }
+): void {
+  if (!container) return;
+  container.innerHTML = "";
+  if (!message) {
+    container.hidden = true;
+    return;
+  }
+  const text = doc.createElement("span");
+  text.textContent = message;
+  container.appendChild(text);
+  if (action) {
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "inline-action-btn";
+    btn.textContent = action.label;
+    btn.addEventListener("click", action.onClick);
+    container.appendChild(btn);
+  }
+  container.hidden = false;
 }
 
 function bindPasswordToggle(
@@ -195,6 +312,26 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+function formatAiPresetOptionLabel(preset: AiProviderPreset): string {
+  if (preset.id === DEFAULT_AI_PRESET_ID) return `${preset.name}（推荐）`;
+  if (preset.id === "modelscope") return `${preset.name}（免费额度，需填 Key）`;
+  return preset.name;
+}
+
+function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
+  if (preset.id === DEEPSEEK_ASR_PRESET_ID) return `${preset.name}（默认，复用左侧 Key）`;
+  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（多数模型免费，需填 Key）`;
+  return preset.name;
+}
+
+function formatAsrKeyLabel(preset: AsrProviderPreset): string {
+  const meta = resolvePresetCredentialMeta("asr", preset.id);
+  if (meta?.inputLabel) return meta.inputLabel;
+  if (preset.requiresKey === false) return "API Key（可选）";
+  if (preset.id === "custom") return "转写服务 API Key";
+  return `${preset.name} API Key`;
+}
+
 export interface OnboardingController {
   refresh(): Promise<void>;
   dispose(): void;
@@ -203,6 +340,7 @@ export interface OnboardingController {
 export async function mountOnboardingPage(doc: Document = document): Promise<OnboardingController> {
   const mountAbort = new AbortController();
   const { signal } = mountAbort;
+  const win = doc.defaultView ?? window;
   let disposed = false;
   let unwatch: (() => void) | null = null;
   let colorSchemeMedia: MediaQueryList | null = null;
@@ -232,8 +370,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const aiPresetSelect = byId("aiPresetSelect", "select");
   const aiProtocolSelect = byId("aiProtocolSelect", "select");
   const aiBaseUrlInput = byId("aiBaseUrlInput", "input");
+  const aiBaseUrlHint = byId("aiBaseUrlHint");
   const aiBaseUrlError = byId("aiBaseUrlError");
+  const aiAdvancedDetails = byId("aiAdvancedDetails", "details");
+  const aiAdvancedSummaryMeta = byId("aiAdvancedSummaryMeta");
   const aiApiKeyInput = byId("aiApiKeyInput", "input");
+  const aiApiKeyWarning = byId("aiApiKeyWarning");
   const aiApiKeyError = byId("aiApiKeyError");
   const aiApiKeyToggle = byId("aiApiKeyToggle", "button");
   const aiCredentialLink = byId("aiCredentialLink", "a");
@@ -244,27 +386,41 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   const aiModelError = byId("aiModelError");
   const aiModelDropdownToggle = byId("aiModelDropdownToggle", "button");
   const aiModelDropdown = byId("aiModelDropdown");
-  const aiFetchModelsBtn = byId("aiFetchModelsBtn", "button");
-  const aiTestBtn = byId("aiTestBtn", "button");
   const aiSaveBtn = byId("aiSaveBtn", "button");
+  const aiSaveDirectBtn = byId("aiSaveDirectBtn", "button");
+  const aiPermissionHint = byId("aiPermissionHint");
   const aiStatus = byId("aiStatus");
+  const aiRetryPermissionBtn = byId("aiRetryPermissionBtn", "button");
 
   const asrForm = byId("onboardingAsrForm", "form");
   const asrReadyBadge = byId("asrReadyBadge");
   const asrPresetSelect = byId("asrPresetSelect", "select");
   const asrLinkedHint = byId("asrLinkedHint");
+  const asrAdvancedDetails = byId("asrAdvancedDetails", "details");
+  const asrAdvancedSummaryMeta = byId("asrAdvancedSummaryMeta");
   const asrModelInput = byId("asrModelInput", "input");
   const asrModelError = byId("asrModelError");
   const asrBaseUrlInput = byId("asrBaseUrlInput", "input");
+  const asrBaseUrlHint = byId("asrBaseUrlHint");
   const asrBaseUrlError = byId("asrBaseUrlError");
+  const asrApiKeyLabel = byId("asrApiKeyLabel");
   const asrApiKeyInput = byId("asrApiKeyInput", "input");
+  const asrApiKeyWarning = byId("asrApiKeyWarning");
   const asrApiKeyError = byId("asrApiKeyError");
   const asrApiKeyToggle = byId("asrApiKeyToggle", "button");
   const asrCredentialLink = byId("asrCredentialLink", "a");
   const asrAutoFallbackToggle = byId("asrAutoFallbackToggle", "input");
-  const asrTestBtn = byId("asrTestBtn", "button");
   const asrSaveBtn = byId("asrSaveBtn", "button");
+  const asrSaveDirectBtn = byId("asrSaveDirectBtn", "button");
+  const asrPermissionHint = byId("asrPermissionHint");
   const asrStatus = byId("asrStatus");
+  const asrRetryPermissionBtn = byId("asrRetryPermissionBtn", "button");
+
+  const ctaNavLinks = [
+    byId("tryBilibiliBtn", "a"),
+    byId("skipToBilibiliBtn", "a"),
+    byId("tryYoutubeBtn", "a")
+  ].filter((el): el is HTMLAnchorElement => Boolean(el));
 
   if (versionEl) {
     const version = globalThis.chrome?.runtime?.getManifest?.()?.version || "";
@@ -311,6 +467,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   let aiBaseUrlEdited = false;
   let aiModelEdited = false;
   let liveModelFetchSeq = 0;
+  let fetchedAiModelsKey = "";
+  let aiPermissionHintSeq = 0;
+  let asrPermissionHintSeq = 0;
+  let retryAiAction: (() => void) | null = null;
+  let retryAsrAction: (() => void) | null = null;
 
   const aiModelCombobox =
     aiModelInput && aiModelDropdownToggle && aiModelDropdown
@@ -319,9 +480,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           toggle: aiModelDropdownToggle,
           dropdown: aiModelDropdown,
           classes: ONBOARDING_MODEL_COMBOBOX_CLASSES,
-          searchAriaLabel: "搜索可用模型",
-          emptyMessage: "暂无推荐模型，请直接输入或点击「拉取模型」",
+          searchPlaceholder: "搜索模型...",
+          searchAriaLabel: "搜索模型",
+          emptyMessage: "暂无推荐模型，填写 API Key 后展开下拉自动拉取",
+          bindToggleClick: false,
           focusInputOnSelect: true,
+          onArrowDownOpen: () => {
+            openAiModelDropdown();
+          },
           onSelect: () => {
             aiModelEdited = true;
             setFieldIssue(aiModelInput, aiModelError, null);
@@ -365,10 +531,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   };
 
   if (aiPresetSelect) {
-    aiPresetSelect.innerHTML = PRESETS.map((preset) => {
-      const label = preset.id === DEFAULT_AI_PRESET_ID ? `${preset.name}（推荐免费额度）` : preset.name;
-      return `<option value="${preset.id}">${label}</option>`;
-    }).join("");
+    aiPresetSelect.innerHTML = PRESETS.map(
+      (preset) => `<option value="${preset.id}">${formatAiPresetOptionLabel(preset)}</option>`
+    ).join("");
     setCustomSelectValue(aiPresetSelect, DEFAULT_AI_PRESET_ID);
     initCustomSelect(aiPresetSelect, "custom-select-wrapper");
   }
@@ -377,20 +542,189 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     aiProtocolSelect.innerHTML = PROTOCOL_OPTIONS.map(
       (opt) => `<option value="${opt.value}">${opt.label}</option>`
     ).join("");
-    setCustomSelectValue(aiProtocolSelect, "openai");
+    setCustomSelectValue(aiProtocolSelect, resolveAdapter(resolveAiPreset(DEFAULT_AI_PRESET_ID).protocol).protocol);
     initCustomSelect(aiProtocolSelect, "custom-select-wrapper");
   }
 
   if (asrPresetSelect) {
-    asrPresetSelect.innerHTML = ASR_PROVIDER_PRESETS.map((preset) => {
-      const label = preset.id === DEFAULT_ASR_PRESET_ID ? `${preset.name}（推荐）` : preset.name;
-      return `<option value="${preset.id}">${label}</option>`;
-    }).join("");
+    asrPresetSelect.innerHTML = ASR_PROVIDER_PRESETS.map(
+      (preset) => `<option value="${preset.id}">${formatAsrPresetOptionLabel(preset)}</option>`
+    ).join("");
     setCustomSelectValue(asrPresetSelect, DEFAULT_ASR_PRESET_ID);
     initCustomSelect(asrPresetSelect, "custom-select-wrapper");
   }
 
   if (asrAutoFallbackToggle) initToggleSwitch(asrAutoFallbackToggle);
+
+  function hasUnsavedDraft(): boolean {
+    const aiKey = String(aiApiKeyInput?.value || "").trim();
+    const asrKey = String(asrApiKeyInput?.value || "").trim();
+    return Boolean(aiKey || asrKey);
+  }
+
+  function clearAiRecoveryUi(): void {
+    if (aiSaveDirectBtn) aiSaveDirectBtn.hidden = true;
+    if (aiRetryPermissionBtn) aiRetryPermissionBtn.hidden = true;
+    retryAiAction = null;
+  }
+
+  function clearAsrRecoveryUi(): void {
+    if (asrSaveDirectBtn) asrSaveDirectBtn.hidden = true;
+    if (asrRetryPermissionBtn) asrRetryPermissionBtn.hidden = true;
+    retryAsrAction = null;
+  }
+
+  function showPermissionDenied(
+    kind: "ai" | "asr",
+    urls: readonly string[],
+    rawError: string | undefined,
+    onRetry: () => void
+  ): void {
+    const host = extractUrlHost(urls[0] || "");
+    const statusEl = kind === "ai" ? aiStatus : asrStatus;
+    const retryBtn = kind === "ai" ? aiRetryPermissionBtn : asrRetryPermissionBtn;
+    const message =
+      rawError && rawError !== "域名权限未授予"
+        ? rawError
+        : host
+          ? `已取消 ${host} 权限授权，无法发送请求`
+          : "域名权限未授予，无法发送请求";
+    setStatusLine(statusEl, message, "error");
+    if (kind === "ai") {
+      retryAiAction = onRetry;
+    } else {
+      retryAsrAction = onRetry;
+    }
+    if (retryBtn) retryBtn.hidden = false;
+  }
+
+  async function syncPermissionHint(kind: "ai" | "asr", baseUrl: string): Promise<void> {
+    const hintEl = kind === "ai" ? aiPermissionHint : asrPermissionHint;
+    if (!hintEl) return;
+    const seq = kind === "ai" ? ++aiPermissionHintSeq : ++asrPermissionHintSeq;
+    const normalized = normalizeBaseUrl(baseUrl);
+    const host = extractUrlHost(normalized);
+    if (!normalized || !host || !isValidHttpUrl(normalized)) {
+      hintEl.hidden = true;
+      hintEl.textContent = "";
+      return;
+    }
+    const granted = await hasHostPermissionViaBackground(normalized).catch(() => true);
+    if (disposed) return;
+    if ((kind === "ai" && seq !== aiPermissionHintSeq) || (kind === "asr" && seq !== asrPermissionHintSeq)) {
+      return;
+    }
+    if (granted) {
+      hintEl.hidden = true;
+      hintEl.textContent = "";
+      return;
+    }
+    hintEl.textContent = isFirefox
+      ? `首次连接 ${host} 时将打开授权确认页，点击允许后继续。`
+      : `首次连接 ${host} 时浏览器会弹出权限确认，点击「允许」后继续。`;
+    hintEl.hidden = false;
+  }
+
+  function syncAiAdvancedSummary(): void {
+    const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
+    const host = extractUrlHost(aiBaseUrlInput?.value || "");
+    if (aiAdvancedSummaryMeta) {
+      const protoLabel = formatProtocolShortLabel(protocol);
+      aiAdvancedSummaryMeta.textContent = host ? `${protoLabel} · ${host}` : protoLabel;
+    }
+  }
+
+  function syncAsrAdvancedSummary(): void {
+    const model = String(asrModelInput?.value || "").trim();
+    const host = extractUrlHost(asrBaseUrlInput?.value || "");
+    if (asrAdvancedSummaryMeta) {
+      const parts = [model, host].filter(Boolean);
+      asrAdvancedSummaryMeta.textContent = parts.join(" · ");
+    }
+  }
+
+  function syncAiKeyWarning(): void {
+    const presetId = aiPresetSelect?.value || DEFAULT_AI_PRESET_ID;
+    const warning = detectKeyMismatchWarning("ai", presetId, aiApiKeyInput?.value || "");
+    renderInlineWarning(
+      doc,
+      aiApiKeyWarning,
+      warning?.message ?? null,
+      warning?.switchPresetId && warning.switchLabel
+        ? {
+            label: warning.switchLabel,
+            onClick: () => {
+              const preservedKey = aiApiKeyInput?.value || "";
+              if (aiPresetSelect) {
+                setCustomSelectValue(aiPresetSelect, warning.switchPresetId!);
+                applyAiPresetSelection(warning.switchPresetId!, preservedKey);
+              }
+            }
+          }
+        : undefined
+    );
+  }
+
+  function syncAsrKeyWarning(): void {
+    const presetId = asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID;
+    const warning = detectKeyMismatchWarning("asr", presetId, asrApiKeyInput?.value || "");
+    renderInlineWarning(doc, asrApiKeyWarning, warning?.message ?? null);
+  }
+
+  function syncAiBaseUrlHint(): void {
+    const suggestion = detectBaseUrlSuggestion("ai", aiBaseUrlInput?.value || "");
+    renderInlineWarning(
+      doc,
+      aiBaseUrlHint,
+      suggestion?.message ?? null,
+      suggestion?.suggestedUrl
+        ? {
+            label: "自动裁剪",
+            onClick: () => {
+              if (!aiBaseUrlInput || !suggestion.suggestedUrl) return;
+              aiBaseUrlInput.value = suggestion.suggestedUrl;
+              aiBaseUrlEdited = true;
+              setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
+              syncAiAdvancedSummary();
+              syncAiBaseUrlHint();
+              syncAiDeepSeekAsrShortcut();
+              void syncPermissionHint("ai", aiBaseUrlInput.value);
+            }
+          }
+        : undefined
+    );
+  }
+
+  function syncAsrBaseUrlHint(): void {
+    const suggestion = detectBaseUrlSuggestion("asr", asrBaseUrlInput?.value || "");
+    renderInlineWarning(
+      doc,
+      asrBaseUrlHint,
+      suggestion?.message ?? null,
+      suggestion?.suggestedUrl
+        ? {
+            label: "自动裁剪",
+            onClick: () => {
+              if (!asrBaseUrlInput || !suggestion.suggestedUrl) return;
+              asrBaseUrlInput.value = suggestion.suggestedUrl;
+              setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
+              syncAsrAdvancedSummary();
+              syncAsrBaseUrlHint();
+              void syncPermissionHint("asr", asrBaseUrlInput.value);
+            }
+          }
+        : undefined
+    );
+  }
+
+  function buildAiFetchFingerprint(
+    presetId: string,
+    protocol: AiProtocol,
+    baseUrl: string,
+    apiKey: string
+  ): string {
+    return `${presetId}|${protocol}|${baseUrl}|${apiKey ? `k:${apiKey.length}:${apiKey.slice(0, 6)}` : editingAiId}`;
+  }
 
   function populateAiModelSuggestions(presetId: string, extraModels: readonly string[] = []): void {
     const models = [...new Set([...extraModels, ...(SUGGESTED_AI_MODELS[presetId] ?? [])].filter(Boolean))];
@@ -436,9 +770,97 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (disposed || seq !== liveModelFetchSeq) return;
     if (aiPresetSelect && aiPresetSelect.value !== presetId) return;
     if (res.ok && (res.models?.length ?? 0) > 0) {
+      fetchedAiModelsKey = buildAiFetchFingerprint(presetId, protocol, baseUrl, "");
       setLiveAiModels(res.models ?? [], presetId);
     }
   }
+
+  function canReuseSavedAiKey(): boolean {
+    const savedBaseUrl = normalizeBaseUrl(aiProviders.find((p) => p.id === editingAiId)?.baseUrl);
+    return Boolean(editingAiId && editingAiHasSavedKey && normalizeBaseUrl(aiBaseUrlInput?.value) === savedBaseUrl);
+  }
+
+  function openAiModelDropdown(): void {
+    if (!aiModelCombobox) return;
+    const preset = resolveAiPreset(aiPresetSelect?.value || DEFAULT_AI_PRESET_ID);
+    const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
+    const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
+    const apiKey = String(aiApiKeyInput?.value || "").trim();
+    const hasCredential = preset.requiresKey === false || Boolean(apiKey) || canReuseSavedAiKey();
+
+    if (!hasCredential || !isValidHttpUrl(baseUrl)) {
+      aiModelCombobox.open();
+      return;
+    }
+
+    const fingerprint = buildAiFetchFingerprint(preset.id, protocol, baseUrl, apiKey);
+    if (fetchedAiModelsKey === fingerprint) {
+      aiModelCombobox.open();
+      return;
+    }
+
+    const target = resolveAiModelListTarget({ baseUrl, protocol, preset });
+    const permissionUrls = target.permissionBaseUrls.filter(Boolean);
+    const permissionPromise =
+      permissionUrls.length > 0 ? requestProviderOriginsViaBackground(permissionUrls) : null;
+
+    const seq = ++liveModelFetchSeq;
+    clearAiRecoveryUi();
+    aiModelCombobox.renderMessage("正在拉取可用模型…", "loading");
+
+    const task = permissionPromise
+      ? permissionPromise.then((perm) => {
+          if (disposed || seq !== liveModelFetchSeq) return;
+          if (!perm.ok) {
+            populateAiModelSuggestions(preset.id);
+            aiModelCombobox.close(false);
+            showPermissionDenied("ai", permissionUrls, perm.error, () => openAiModelDropdown());
+            return;
+          }
+          void syncPermissionHint("ai", baseUrl);
+          return runLiveFetch();
+        })
+      : runLiveFetch();
+
+    async function runLiveFetch(): Promise<void> {
+      const res = await fetchProviderModels({
+        baseUrl,
+        apiKey,
+        ...(editingAiId ? { providerId: editingAiId } : {}),
+        protocol,
+        preset
+      });
+      if (disposed || seq !== liveModelFetchSeq) return;
+      if (!res.ok) {
+        populateAiModelSuggestions(preset.id);
+        setStatusLine(aiStatus, res.error || "拉取模型失败，已展示推荐模型", "error");
+        return;
+      }
+      const models = res.models ?? [];
+      fetchedAiModelsKey = fingerprint;
+      setLiveAiModels(models, preset.id);
+      if (models.length > 0) {
+        setStatusLine(aiStatus, `已拉取 ${models.length} 个可用模型`, "neutral");
+      }
+    }
+
+    void task.catch((error) => {
+      if (disposed || seq !== liveModelFetchSeq) return;
+      populateAiModelSuggestions(preset.id);
+      const msg = error instanceof Error ? error.message : "";
+      setStatusLine(aiStatus, msg || "拉取模型失败，已展示推荐模型", "error");
+    });
+  }
+
+  aiModelDropdownToggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!aiModelCombobox) return;
+    if (aiModelCombobox.isOpen()) {
+      aiModelCombobox.close(false);
+    } else {
+      openAiModelDropdown();
+    }
+  }, { signal });
 
   function syncAiDeepSeekAsrShortcut(): void {
     if (!aiDeepSeekAsrShortcut) return;
@@ -463,7 +885,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }
   }
 
-  function syncAiPresetMetadata(presetId: string, options: { updateBaseUrl?: boolean; updateProtocol?: boolean; updateModel?: boolean } = {}): void {
+  function syncAiPresetMetadata(
+    presetId: string,
+    options: { updateBaseUrl?: boolean; updateProtocol?: boolean; updateModel?: boolean; updateAdvancedOpen?: boolean } = {}
+  ): void {
     const preset = resolveAiPreset(presetId);
     const protocol: AiProtocol = options.updateProtocol
       ? resolveAdapter(preset.protocol).protocol
@@ -475,7 +900,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       aiBaseUrlInput.value = presetBaseUrlForProtocol(preset, protocol);
       aiBaseUrlEdited = false;
     }
-    const meta = PRESET_CREDENTIAL_LINKS[preset.id];
+    if (options.updateAdvancedOpen !== false && aiAdvancedDetails) {
+      aiAdvancedDetails.open = preset.id === "custom";
+    }
+    const meta = resolvePresetCredentialMeta("ai", preset.id);
     if (aiCredentialLink) {
       if (meta) {
         aiCredentialLink.href = meta.href;
@@ -498,20 +926,29 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (options.updateModel && aiModelInput && !aiModelEdited) {
       aiModelInput.value = SUGGESTED_AI_MODELS[preset.id]?.[0] ?? "";
     }
+    syncAiAdvancedSummary();
+    syncAiKeyWarning();
+    syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
+    void syncPermissionHint("ai", aiBaseUrlInput?.value || "");
   }
 
-  function syncAsrPresetMetadata(presetId: string, options: { updateFields?: boolean } = {}): void {
+  function syncAsrPresetMetadata(
+    presetId: string,
+    options: { updateFields?: boolean; updateAdvancedOpen?: boolean } = {}
+  ): void {
     const preset = resolveAsrPreset(presetId);
     const usesLinkedAiKey = usesAiCredentialReference("asr", preset.id);
     if (options.updateFields) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
       if (asrModelInput) asrModelInput.value = preset.model;
     }
-    const modelGroup = asrModelInput?.closest<HTMLElement>(".field-group");
-    if (modelGroup) modelGroup.hidden = usesLinkedAiKey;
-    const baseUrlGroup = asrBaseUrlInput?.closest<HTMLElement>(".field-group");
-    if (baseUrlGroup) baseUrlGroup.hidden = usesLinkedAiKey;
+    if (asrAdvancedDetails) {
+      asrAdvancedDetails.hidden = usesLinkedAiKey;
+      if (!usesLinkedAiKey && options.updateAdvancedOpen !== false) {
+        asrAdvancedDetails.open = preset.id === "custom" || preset.id === "local-whisper";
+      }
+    }
     const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
     if (apiKeyGroup) apiKeyGroup.hidden = usesLinkedAiKey;
     if (asrLinkedHint) {
@@ -520,15 +957,25 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         asrLinkedHint.hidden = false;
         asrLinkedHint.textContent =
           cred.status === "ok"
-            ? "已复用上方 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
-            : `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在上方 AI 模型卡片配置官方 DeepSeek。`;
+            ? "已复用左侧 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+            : `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在左侧配置并保存官方 DeepSeek，或直接填完左侧 Key 后点下方保存。`;
       } else {
         asrLinkedHint.hidden = true;
         asrLinkedHint.textContent = "";
       }
     }
+    if (asrApiKeyLabel) {
+      asrApiKeyLabel.textContent = formatAsrKeyLabel(preset);
+    }
+    const meta = resolvePresetCredentialMeta("asr", preset.id);
     if (asrCredentialLink) {
-      asrCredentialLink.hidden = preset.id !== DEFAULT_ASR_PRESET_ID;
+      if (meta) {
+        asrCredentialLink.href = meta.href;
+        asrCredentialLink.textContent = meta.label;
+        asrCredentialLink.hidden = false;
+      } else {
+        asrCredentialLink.hidden = true;
+      }
     }
     if (asrApiKeyInput) {
       if (editingAsrHasSavedKey) {
@@ -536,9 +983,13 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       } else if (preset.requiresKey === false) {
         asrApiKeyInput.placeholder = "API Key（本地服务可留空）";
       } else {
-        asrApiKeyInput.placeholder = "填写 SiliconFlow API Key";
+        asrApiKeyInput.placeholder = meta?.placeholder || "填写 API Key";
       }
     }
+    syncAsrAdvancedSummary();
+    syncAsrKeyWarning();
+    syncAsrBaseUrlHint();
+    void syncPermissionHint("asr", usesLinkedAiKey ? DEEPSEEK_ASR_BASE_URL : asrBaseUrlInput?.value || "");
   }
 
   function renderReadiness(settings: Settings, aiList: ProviderListEntry[], asrList: AsrProviderListEntry[]): void {
@@ -598,6 +1049,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (aiModelInput) aiModelInput.value = activeModel;
       aiBaseUrlEdited = false;
       aiModelEdited = Boolean(activeModel);
+      fetchedAiModelsKey = "";
       const selectedPreset = aiPresetSelect?.value || presetId;
       syncAiPresetMetadata(selectedPreset, { updateBaseUrl: false, updateProtocol: false, updateModel: false });
       populateAiModelSuggestions(selectedPreset, models);
@@ -605,6 +1057,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     } else {
       editingAiId = "";
       editingAiHasSavedKey = false;
+      fetchedAiModelsKey = "";
       if (aiPresetSelect) setCustomSelectValue(aiPresetSelect, DEFAULT_AI_PRESET_ID);
       syncAiPresetMetadata(DEFAULT_AI_PRESET_ID, { updateBaseUrl: true, updateProtocol: true, updateModel: true });
     }
@@ -658,11 +1111,14 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   if (asrApiKeyInput) bindPasswordToggle(asrApiKeyInput, asrApiKeyToggle, signal);
 
   function runGestureFormAction(options: {
+    kind: "ai" | "asr";
     button: HTMLButtonElement | null;
+    extraDisable?: HTMLButtonElement | null;
     statusEl: HTMLElement | null;
     pendingMessage: string;
     fallbackError: string;
     permissionUrls?: readonly string[];
+    onRetryPermission?: () => void;
     run: () => Promise<void>;
     onFinally?: () => void;
   }): void {
@@ -670,12 +1126,20 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const permissionPromise: Promise<{ ok: boolean; error?: string }> | null =
       urls.length > 0 ? requestProviderOriginsViaBackground(urls) : null;
     if (options.button) options.button.disabled = true;
+    if (options.extraDisable) options.extraDisable.disabled = true;
     setStatusLine(options.statusEl, options.pendingMessage);
     const task = permissionPromise
       ? permissionPromise.then((perm) => {
           if (!perm.ok) {
-            setStatusLine(options.statusEl, perm.error || "域名权限未授予", "error");
+            if (options.onRetryPermission) {
+              showPermissionDenied(options.kind, urls, perm.error, options.onRetryPermission);
+            } else {
+              setStatusLine(options.statusEl, perm.error || "域名权限未授予", "error");
+            }
             return;
+          }
+          if (urls[0]) {
+            void syncPermissionHint(options.kind, urls[0]);
           }
           return options.run();
         })
@@ -692,6 +1156,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       })
       .finally(() => {
         if (options.button) options.button.disabled = false;
+        if (options.extraDisable) options.extraDisable.disabled = false;
         options.onFinally?.();
       });
   }
@@ -707,8 +1172,8 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     }).catch(() => {});
   }, { signal });
 
-  colorSchemeMedia = typeof window.matchMedia === "function"
-    ? window.matchMedia("(prefers-color-scheme: dark)")
+  colorSchemeMedia = typeof win.matchMedia === "function"
+    ? win.matchMedia("(prefers-color-scheme: dark)")
     : null;
   onColorSchemeChange = () => {
     const mode = resolveReaderThemeMode(currentSettings);
@@ -718,23 +1183,52 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
   };
   colorSchemeMedia?.addEventListener?.("change", onColorSchemeChange);
 
-  aiPresetSelect?.addEventListener("change", () => {
+  win.addEventListener("beforeunload", (event) => {
+    if (!hasUnsavedDraft()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }, { signal });
+
+  for (const link of ctaNavLinks) {
+    link.addEventListener("click", (event) => {
+      if (!hasUnsavedDraft()) return;
+      const leave = typeof win.confirm === "function"
+        ? win.confirm("填写的 API Key 尚未保存，直接离开不会生效。确定仍要前往吗？")
+        : true;
+      if (!leave) {
+        event.preventDefault();
+        if (aiApiKeyInput?.value.trim()) {
+          aiApiKeyInput.focus();
+        } else if (asrApiKeyInput?.value.trim()) {
+          asrApiKeyInput.focus();
+        }
+      }
+    }, { signal });
+  }
+
+  function applyAiPresetSelection(presetId: string, preservedKey = ""): void {
     aiModelCombobox?.close(false);
-    const presetId = aiPresetSelect.value;
     const matched = aiProviders.find((p) => p.presetId === presetId);
     editingAiId = matched?.id ?? "";
     editingAiHasSavedKey = Boolean(matched?.hasSavedKey);
     aiBaseUrlEdited = false;
     aiModelEdited = false;
+    fetchedAiModelsKey = "";
+    clearAiRecoveryUi();
     syncAiPresetMetadata(presetId, { updateBaseUrl: true, updateProtocol: true, updateModel: true });
     if (aiApiKeyInput) {
-      aiApiKeyInput.value = "";
+      aiApiKeyInput.value = preservedKey;
       setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
     }
+    syncAiKeyWarning();
     if (aiBaseUrlInput) setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
     if (aiModelInput) setFieldIssue(aiModelInput, aiModelError, null);
     setStatusLine(aiStatus, "");
     void maybeAutoFetchLiveAiModels(presetId);
+  }
+
+  aiPresetSelect?.addEventListener("change", () => {
+    applyAiPresetSelection(aiPresetSelect.value);
   }, { signal });
 
   aiProtocolSelect?.addEventListener("change", () => {
@@ -742,94 +1236,50 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (!aiBaseUrlEdited && aiBaseUrlInput) {
       aiBaseUrlInput.value = presetBaseUrlForProtocol(preset, aiProtocolSelect.value);
     }
+    fetchedAiModelsKey = "";
+    clearAiRecoveryUi();
+    syncAiAdvancedSummary();
+    syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
+    void syncPermissionHint("ai", aiBaseUrlInput?.value || "");
   }, { signal });
 
   aiBaseUrlInput?.addEventListener("input", () => {
     aiBaseUrlEdited = true;
+    fetchedAiModelsKey = "";
+    clearAiRecoveryUi();
     setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
+    syncAiAdvancedSummary();
+    syncAiBaseUrlHint();
     syncAiDeepSeekAsrShortcut();
+    void syncPermissionHint("ai", aiBaseUrlInput.value);
   }, { signal });
 
-  aiDeepSeekAsrBtn?.addEventListener("click", () => {
-    runGestureFormAction({
-      button: aiDeepSeekAsrBtn,
-      statusEl: aiStatus,
-      pendingMessage: "正在配置并选用 DeepSeek 语音转写…",
-      fallbackError: "配置 DeepSeek 语音转写失败",
-      permissionUrls: [DEEPSEEK_ASR_BASE_URL],
-      run: async () => {
-        const existing = findDeepSeekAsrProvider(asrProviders);
-        let providerId = String(existing?.id || "").trim();
-        if (!providerId) {
-          const saveRes = await providerTransactions.upsertProvider(
-            "asr",
-            { id: "", baseUrl: DEEPSEEK_ASR_BASE_URL, model: "" },
-            {
-              matchExisting: (list) => findDeepSeekAsrProvider(list) ?? undefined,
-              buildUpsert: (matched, id) => {
-                const normalized = normalizeAsrProvider({
-                  ...buildDeepSeekAsrQuickUpsert(matched),
-                  id
-                });
-                if (!normalized) {
-                  return { ok: false, error: "转写配置格式不合法" };
-                }
-                return {
-                  ok: true,
-                  upsert: { ...normalized, apiKey: "", hasSavedKey: false }
-                };
-              }
-            }
-          );
-          if (!saveRes.ok || !saveRes.providerId) {
-            setStatusLine(
-              aiStatus,
-              saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "配置 DeepSeek 语音转写失败"),
-              "error"
-            );
-            return;
-          }
-          providerId = saveRes.providerId;
-          asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
-        }
-        await sendRuntimeMessage({
-          type: "save-settings",
-          settings: { activeAsrProviderId: providerId }
-        });
-        currentSettings = { ...currentSettings, activeAsrProviderId: providerId };
-        editingAsrId = providerId;
-        editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
-        if (asrPresetSelect) {
-          setCustomSelectValue(asrPresetSelect, DEEPSEEK_ASR_PRESET_ID);
-          syncAsrPresetMetadata(DEEPSEEK_ASR_PRESET_ID, { updateFields: true });
-        }
-        renderReadiness(currentSettings, aiProviders, asrProviders);
-        syncAiDeepSeekAsrShortcut();
-        const hasSavedAiKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
-        if (hasSavedAiKey) {
-          setStatusLine(aiStatus, "");
-        } else {
-          setStatusLine(aiStatus, "请点击「保存 AI 配置」使 DeepSeek API Key 生效", "success");
-        }
-      },
-      onFinally: () => {
-        syncAiDeepSeekAsrShortcut();
-      }
-    });
-  }, { signal });
   aiApiKeyInput?.addEventListener("input", () => {
+    fetchedAiModelsKey = "";
+    clearAiRecoveryUi();
     setFieldIssue(aiApiKeyInput, aiApiKeyError, null);
+    syncAiKeyWarning();
   }, { signal });
 
-  function validateAiDraft(requireModel: boolean): {
+  aiRetryPermissionBtn?.addEventListener("click", () => {
+    retryAiAction?.();
+  }, { signal });
+
+  asrRetryPermissionBtn?.addEventListener("click", () => {
+    retryAsrAction?.();
+  }, { signal });
+
+  interface AiDraft {
     ok: boolean;
     preset: AiProviderPreset;
     protocol: AiProtocol;
     baseUrl: string;
     apiKey: string;
     model: string;
-  } {
+  }
+
+  function validateAiDraft(requireModel: boolean): AiDraft {
     const preset = resolveAiPreset(aiPresetSelect?.value || DEFAULT_AI_PRESET_ID);
     const protocol = resolveAdapter(aiProtocolSelect?.value).protocol;
     const baseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
@@ -840,16 +1290,18 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (aiBaseUrlInput) {
       if (!baseUrl) {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, "请填写 API 地址");
+        if (aiAdvancedDetails) aiAdvancedDetails.open = true;
         firstInvalid ??= aiBaseUrlInput;
       } else if (!isValidHttpUrl(baseUrl)) {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, "API 地址需以 http:// 或 https:// 开头");
+        if (aiAdvancedDetails) aiAdvancedDetails.open = true;
         firstInvalid ??= aiBaseUrlInput;
       } else {
         setFieldIssue(aiBaseUrlInput, aiBaseUrlError, null);
       }
     }
 
-    const canReuseSavedKey = Boolean(editingAiId && editingAiHasSavedKey && aiBaseUrlInput?.value.trim() === aiProviders.find((p) => p.id === editingAiId)?.baseUrl);
+    const canReuseSavedKey = canReuseSavedAiKey();
     if (aiApiKeyInput) {
       if (preset.requiresKey !== false && !apiKey && !canReuseSavedKey) {
         setFieldIssue(aiApiKeyInput, aiApiKeyError, `平台「${preset.name}」需要填写 API Key`);
@@ -861,7 +1313,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
 
     if (aiModelInput) {
       if (requireModel && !model) {
-        setFieldIssue(aiModelInput, aiModelError, "请填写或拉取至少一个模型");
+        setFieldIssue(aiModelInput, aiModelError, "请填写或选择至少一个模型");
         firstInvalid ??= aiModelInput;
       } else {
         setFieldIssue(aiModelInput, aiModelError, null);
@@ -875,137 +1327,250 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     return { ok: true, preset, protocol, baseUrl, apiKey, model };
   }
 
-  aiFetchModelsBtn?.addEventListener("click", () => {
-    const draft = validateAiDraft(false);
-    if (!draft.ok) return;
-    const seq = ++liveModelFetchSeq;
-    const preset = draft.preset;
-    const target = resolveAiModelListTarget({
-      baseUrl: draft.baseUrl,
-      protocol: draft.protocol,
-      preset
-    });
-    runGestureFormAction({
-      button: aiFetchModelsBtn,
-      statusEl: aiStatus,
-      pendingMessage: "正在拉取可用模型…",
-      fallbackError: "拉取模型失败",
-      permissionUrls: target.permissionBaseUrls,
-      run: async () => {
-        const res = await fetchProviderModels({
-          baseUrl: draft.baseUrl,
-          apiKey: draft.apiKey,
-          ...(editingAiId ? { providerId: editingAiId } : {}),
-          protocol: draft.protocol,
-          preset
-        });
-        if (disposed || seq !== liveModelFetchSeq) return;
-        if (!res.ok) {
-          setStatusLine(aiStatus, res.error || "拉取模型失败", "error");
-          return;
+  async function persistAiDraft(
+    draft: AiDraft
+  ): Promise<{ ok: true; providerId: string; savedName: string } | { ok: false; error: string; permissionDenied?: boolean }> {
+    let savedName = draft.preset.name;
+    const saveRes = await providerTransactions.upsertProvider(
+      "ai",
+      { id: editingAiId, baseUrl: draft.baseUrl },
+      {
+        matchExisting: (list) =>
+          list.find((p) => p.presetId === draft.preset.id && normalizeBaseUrl(p.baseUrl) === draft.baseUrl),
+        buildUpsert: (existing, providerId) => {
+          const existingModels = existing ? normalizeProviderModels(existing) : [];
+          const models = [...new Set([draft.model, ...existingModels].filter(Boolean))];
+          savedName = String(existing?.name || draft.preset.name);
+          const upsert: ProviderRowItem = {
+            id: providerId,
+            presetId: draft.preset.id,
+            name: savedName,
+            baseUrl: draft.baseUrl,
+            models,
+            requiresKey: draft.preset.requiresKey !== false,
+            enabled: true,
+            protocol: draft.protocol,
+            apiKey: draft.apiKey,
+            hasSavedKey: Boolean(existing?.hasSavedKey)
+          };
+          const validation = validateAiProviders([upsert]);
+          if (!validation.ok) {
+            return { ok: false, error: validation.message || "AI 平台配置不合法" };
+          }
+          return { ok: true, upsert };
         }
-        const models = res.models ?? [];
-        setLiveAiModels(models, preset.id);
-        setStatusLine(aiStatus, `已获取 ${models.length} 个可用模型`, "success");
       }
+    );
+    if (!saveRes.ok || !saveRes.providerId) {
+      return {
+        ok: false,
+        error: saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "保存 AI 平台失败"),
+        permissionDenied: Boolean(saveRes.permissionDenied)
+      };
+    }
+    const providerId = saveRes.providerId;
+    await sendRuntimeMessage({
+      type: "save-settings",
+      settings: { defaultModel: providerId, defaultAiModel: draft.model }
     });
-  }, { signal });
+    aiProviders = (saveRes.providers ?? []) as ProviderListEntry[];
+    currentSettings = { ...currentSettings, defaultModel: providerId, defaultAiModel: draft.model };
+    editingAiId = providerId;
+    editingAiHasSavedKey = Boolean(aiProviders.find((p) => p.id === providerId)?.hasSavedKey);
+    if (aiApiKeyInput) {
+      aiApiKeyInput.value = "";
+      aiApiKeyInput.placeholder = editingAiHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
+    }
+    syncAiKeyWarning();
+    renderReadiness(currentSettings, aiProviders, asrProviders);
+    syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID, { updateAdvancedOpen: false });
+    syncAiDeepSeekAsrShortcut();
+    void syncPermissionHint("ai", draft.baseUrl);
+    return { ok: true, providerId, savedName };
+  }
 
-  aiTestBtn?.addEventListener("click", () => {
+  function submitAiForm(skipVerify: boolean): void {
     const draft = validateAiDraft(true);
     if (!draft.ok) return;
+    clearAiRecoveryUi();
     runGestureFormAction({
-      button: aiTestBtn,
+      kind: "ai",
+      button: skipVerify ? aiSaveDirectBtn : aiSaveBtn,
+      extraDisable: skipVerify ? aiSaveBtn : aiSaveDirectBtn,
       statusEl: aiStatus,
-      pendingMessage: "正在测试连接…",
-      fallbackError: "连接失败",
+      pendingMessage: skipVerify ? "正在保存 AI 平台配置…" : "正在验证连接并保存…",
+      fallbackError: skipVerify ? "保存失败" : "连接验证失败",
       permissionUrls: draft.baseUrl ? [draft.baseUrl] : [],
+      onRetryPermission: () => submitAiForm(skipVerify),
       run: async () => {
-        const result = await testAiProviderConnection({
-          ...(editingAiId ? { providerId: editingAiId } : {}),
-          baseUrl: draft.baseUrl,
-          apiKey: draft.apiKey,
-          model: draft.model,
-          protocol: draft.protocol,
-          presetId: draft.preset.id
-        });
-        if (result.ok) {
-          setStatusLine(aiStatus, "连接成功", "success");
-        } else {
-          setStatusLine(aiStatus, result.error || "连接失败", "error");
+        if (!skipVerify) {
+          const testRes = await testAiProviderConnection({
+            ...(editingAiId ? { providerId: editingAiId } : {}),
+            baseUrl: draft.baseUrl,
+            apiKey: draft.apiKey,
+            model: draft.model,
+            protocol: draft.protocol,
+            presetId: draft.preset.id
+          });
+          if (!testRes.ok) {
+            setStatusLine(aiStatus, testRes.error || "连接失败，请检查 Key、模型或网络后重试", "error");
+            if (aiSaveDirectBtn) aiSaveDirectBtn.hidden = false;
+            return;
+          }
         }
+        const persisted = await persistAiDraft(draft);
+        if (!persisted.ok) {
+          if (persisted.permissionDenied) {
+            showPermissionDenied("ai", [draft.baseUrl], persisted.error, () => submitAiForm(skipVerify));
+          } else {
+            setStatusLine(aiStatus, persisted.error, "error");
+          }
+          return;
+        }
+        setStatusLine(
+          aiStatus,
+          skipVerify
+            ? `已保存 ${persisted.savedName}（${draft.model}），文摘面板可直接使用`
+            : `验证通过并已保存 ${persisted.savedName}（${draft.model}），文摘面板可直接使用`,
+          "success"
+        );
       }
     });
-  }, { signal });
+  }
 
   aiForm?.addEventListener("submit", (event) => {
     event.preventDefault();
-    const draft = validateAiDraft(true);
-    if (!draft.ok) return;
-    let savedName = draft.preset.name;
-    runGestureFormAction({
-      button: aiSaveBtn,
-      statusEl: aiStatus,
-      pendingMessage: "正在保存 AI 平台配置…",
-      fallbackError: "保存失败",
-      run: async () => {
-        const saveRes = await providerTransactions.upsertProvider(
-          "ai",
-          { id: editingAiId, baseUrl: draft.baseUrl },
-          {
-            matchExisting: (list) =>
-              list.find((p) => p.presetId === draft.preset.id && normalizeBaseUrl(p.baseUrl) === draft.baseUrl),
-            buildUpsert: (existing, providerId) => {
-              const existingModels = existing ? normalizeProviderModels(existing) : [];
-              const models = [...new Set([draft.model, ...existingModels].filter(Boolean))];
-              savedName = String(existing?.name || draft.preset.name);
-              const upsert: ProviderRowItem = {
-                id: providerId,
-                presetId: draft.preset.id,
-                name: savedName,
-                baseUrl: draft.baseUrl,
-                models,
-                requiresKey: draft.preset.requiresKey !== false,
-                enabled: true,
-                protocol: draft.protocol,
-                apiKey: draft.apiKey,
-                hasSavedKey: Boolean(existing?.hasSavedKey)
-              };
-              const validation = validateAiProviders([upsert]);
-              if (!validation.ok) {
-                return { ok: false, error: validation.message || "AI 平台配置不合法" };
-              }
-              return { ok: true, upsert };
+    submitAiForm(false);
+  }, { signal });
+
+  aiSaveDirectBtn?.addEventListener("click", () => {
+    submitAiForm(true);
+  }, { signal });
+
+  async function enableDeepSeekAsrProvider(): Promise<
+    { ok: true; providerId: string } | { ok: false; error: string; permissionDenied?: boolean }
+  > {
+    const existing = findDeepSeekAsrProvider(asrProviders);
+    let providerId = String(existing?.id || "").trim();
+    if (!providerId) {
+      const saveRes = await providerTransactions.upsertProvider(
+        "asr",
+        { id: "", baseUrl: DEEPSEEK_ASR_BASE_URL, model: "" },
+        {
+          matchExisting: (list) => findDeepSeekAsrProvider(list) ?? undefined,
+          buildUpsert: (matched, id) => {
+            const normalized = normalizeAsrProvider({
+              ...buildDeepSeekAsrQuickUpsert(matched),
+              id
+            });
+            if (!normalized) {
+              return { ok: false, error: "转写配置格式不合法" };
             }
+            return {
+              ok: true,
+              upsert: { ...normalized, apiKey: "", hasSavedKey: false }
+            };
           }
-        );
-        if (!saveRes.ok || !saveRes.providerId) {
-          setStatusLine(
-            aiStatus,
-            saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "保存 AI 平台失败"),
-            "error"
-          );
+        }
+      );
+      if (!saveRes.ok || !saveRes.providerId) {
+        return {
+          ok: false,
+          error: saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "配置 DeepSeek 语音转写失败"),
+          permissionDenied: Boolean(saveRes.permissionDenied)
+        };
+      }
+      providerId = saveRes.providerId;
+      asrProviders = (saveRes.providers ?? []) as AsrProviderListEntry[];
+    }
+    const asrAutoFallback = asrAutoFallbackToggle ? asrAutoFallbackToggle.checked : true;
+    await sendRuntimeMessage({
+      type: "save-settings",
+      settings: { activeAsrProviderId: providerId, asrAutoFallback }
+    });
+    currentSettings = { ...currentSettings, activeAsrProviderId: providerId, asrAutoFallback };
+    editingAsrId = providerId;
+    editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
+    if (asrPresetSelect) {
+      setCustomSelectValue(asrPresetSelect, DEEPSEEK_ASR_PRESET_ID);
+      syncAsrPresetMetadata(DEEPSEEK_ASR_PRESET_ID, { updateFields: true });
+    }
+    renderReadiness(currentSettings, aiProviders, asrProviders);
+    syncAiDeepSeekAsrShortcut();
+    return { ok: true, providerId };
+  }
+
+  function triggerDeepSeekAsrShortcut(): void {
+    const hasSavedOfficialKey = resolveAiCredentialReference("deepseek-asr", aiProviders).status === "ok";
+    const typedAiKey = String(aiApiKeyInput?.value || "").trim();
+    if (!hasSavedOfficialKey && !typedAiKey) {
+      if (aiApiKeyInput) {
+        setFieldIssue(aiApiKeyInput, aiApiKeyError, "请先填写 DeepSeek API Key");
+        aiApiKeyInput.focus();
+      }
+      setStatusLine(aiStatus, "请先填写上方 DeepSeek API Key，再一键启用语音转写", "error");
+      return;
+    }
+
+    let draftToSave: AiDraft | null = null;
+    if (!hasSavedOfficialKey || typedAiKey) {
+      const aiDraft = validateAiDraft(true);
+      if (!aiDraft.ok) return;
+      draftToSave = aiDraft;
+    }
+
+    clearAiRecoveryUi();
+    const permissionUrls = draftToSave?.baseUrl
+      ? [...new Set([draftToSave.baseUrl, DEEPSEEK_ASR_BASE_URL])]
+      : [DEEPSEEK_ASR_BASE_URL];
+
+    runGestureFormAction({
+      kind: "ai",
+      button: aiDeepSeekAsrBtn,
+      statusEl: aiStatus,
+      pendingMessage: draftToSave
+        ? "正在保存 DeepSeek AI 配置并启用语音转写…"
+        : "正在配置并选用 DeepSeek 语音转写…",
+      fallbackError: "配置 DeepSeek 语音转写失败",
+      permissionUrls,
+      onRetryPermission: () => triggerDeepSeekAsrShortcut(),
+      run: async () => {
+        if (draftToSave) {
+          const persistedAi = await persistAiDraft(draftToSave);
+          if (!persistedAi.ok) {
+            if (persistedAi.permissionDenied) {
+              showPermissionDenied("ai", permissionUrls, persistedAi.error, () => triggerDeepSeekAsrShortcut());
+            } else {
+              setStatusLine(aiStatus, persistedAi.error, "error");
+            }
+            return;
+          }
+        }
+        const enabled = await enableDeepSeekAsrProvider();
+        if (!enabled.ok) {
+          if (enabled.permissionDenied) {
+            showPermissionDenied("ai", permissionUrls, enabled.error, () => triggerDeepSeekAsrShortcut());
+          } else {
+            setStatusLine(aiStatus, enabled.error, "error");
+          }
           return;
         }
-        const providerId = saveRes.providerId;
-        await sendRuntimeMessage({
-          type: "save-settings",
-          settings: { defaultModel: providerId, defaultAiModel: draft.model }
-        });
-        aiProviders = (saveRes.providers ?? []) as ProviderListEntry[];
-        currentSettings = { ...currentSettings, defaultModel: providerId, defaultAiModel: draft.model };
-        editingAiId = providerId;
-        editingAiHasSavedKey = Boolean(aiProviders.find((p) => p.id === providerId)?.hasSavedKey);
-        if (aiApiKeyInput) {
-          aiApiKeyInput.value = "";
-          aiApiKeyInput.placeholder = editingAiHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
-        }
-        renderReadiness(currentSettings, aiProviders, asrProviders);
-        syncAsrPresetMetadata(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
+        setStatusLine(
+          aiStatus,
+          draftToSave
+            ? "已保存 DeepSeek AI 配置并启用语音转写，两项均已就绪"
+            : "已配置并选用 DeepSeek 语音转写",
+          "success"
+        );
+      },
+      onFinally: () => {
         syncAiDeepSeekAsrShortcut();
-        setStatusLine(aiStatus, `已保存 ${savedName}（${draft.model}），文摘面板可直接使用`, "success");
       }
     });
+  }
+
+  aiDeepSeekAsrBtn?.addEventListener("click", () => {
+    triggerDeepSeekAsrShortcut();
   }, { signal });
 
   asrPresetSelect?.addEventListener("change", () => {
@@ -1013,31 +1578,58 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const matched = asrProviders.find((p) => p.presetId === presetId);
     editingAsrId = matched?.id ?? "";
     editingAsrHasSavedKey = Boolean(matched?.hasSavedKey);
+    clearAsrRecoveryUi();
     syncAsrPresetMetadata(presetId, { updateFields: true });
     if (matched) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = matched.baseUrl;
       if (asrModelInput) asrModelInput.value = matched.model || resolveAsrPreset(presetId).model;
+      syncAsrAdvancedSummary();
+      syncAsrBaseUrlHint();
+      void syncPermissionHint(
+        "asr",
+        usesAiCredentialReference("asr", presetId) ? DEEPSEEK_ASR_BASE_URL : matched.baseUrl
+      );
     }
     if (asrApiKeyInput) {
       asrApiKeyInput.value = "";
       setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
     }
+    syncAsrKeyWarning();
     if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
     if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
     setStatusLine(asrStatus, "");
   }, { signal });
 
-  asrBaseUrlInput?.addEventListener("input", () => setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null), { signal });
-  asrModelInput?.addEventListener("input", () => setFieldIssue(asrModelInput, asrModelError, null), { signal });
-  asrApiKeyInput?.addEventListener("input", () => setFieldIssue(asrApiKeyInput, asrApiKeyError, null), { signal });
+  asrBaseUrlInput?.addEventListener("input", () => {
+    clearAsrRecoveryUi();
+    setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
+    syncAsrAdvancedSummary();
+    syncAsrBaseUrlHint();
+    void syncPermissionHint("asr", asrBaseUrlInput.value);
+  }, { signal });
 
-  function validateAsrDraft(): {
+  asrModelInput?.addEventListener("input", () => {
+    clearAsrRecoveryUi();
+    setFieldIssue(asrModelInput, asrModelError, null);
+    syncAsrAdvancedSummary();
+  }, { signal });
+
+  asrApiKeyInput?.addEventListener("input", () => {
+    clearAsrRecoveryUi();
+    setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+    syncAsrKeyWarning();
+  }, { signal });
+
+  interface AsrDraft {
     ok: boolean;
     preset: AsrProviderPreset;
     baseUrl: string;
     model: string;
     apiKey: string;
-  } {
+    needsLinkedAiSave?: AiDraft;
+  }
+
+  function validateAsrDraft(): AsrDraft {
     const preset = resolveAsrPreset(asrPresetSelect?.value || DEFAULT_ASR_PRESET_ID);
     if (usesAiCredentialReference("asr", preset.id)) {
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
@@ -1045,11 +1637,34 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
       const cred = resolveAiCredentialReference("deepseek-asr", aiProviders);
       if (cred.status !== "ok") {
+        const aiPresetId = aiPresetSelect?.value || DEFAULT_AI_PRESET_ID;
+        const aiProtocol = resolveAdapter(aiProtocolSelect?.value).protocol;
+        const aiBaseUrl = normalizeBaseUrl(aiBaseUrlInput?.value);
+        const typedAiKey = String(aiApiKeyInput?.value || "").trim();
+        if (
+          typedAiKey &&
+          isOfficialDeepSeekAiDraft({ presetId: aiPresetId, baseUrl: aiBaseUrl, protocol: aiProtocol }, PRESETS)
+        ) {
+          const aiDraft = validateAiDraft(true);
+          if (aiDraft.ok) {
+            return {
+              ok: true,
+              preset,
+              baseUrl: DEEPSEEK_ASR_BASE_URL,
+              model: "",
+              apiKey: "",
+              needsLinkedAiSave: aiDraft
+            };
+          }
+        }
         setStatusLine(
           asrStatus,
-          `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在上方 AI 模型卡片配置官方 DeepSeek`,
+          `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在左侧配置并保存官方 DeepSeek`,
           "error"
         );
+        if (aiApiKeyInput && isOfficialDeepSeekAiDraft({ presetId: aiPresetId, baseUrl: aiBaseUrl, protocol: aiProtocol }, PRESETS)) {
+          aiApiKeyInput.focus();
+        }
         return { ok: false, preset, baseUrl: DEEPSEEK_ASR_BASE_URL, model: "", apiKey: "" };
       }
       return { ok: true, preset, baseUrl: DEEPSEEK_ASR_BASE_URL, model: "", apiKey: "" };
@@ -1062,6 +1677,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrBaseUrlInput) {
       if (!baseUrl || !isValidHttpUrl(baseUrl)) {
         setFieldIssue(asrBaseUrlInput, asrBaseUrlError, "请填写合法的 http(s):// 转写 API 地址");
+        if (asrAdvancedDetails) asrAdvancedDetails.open = true;
         firstInvalid ??= asrBaseUrlInput;
       } else {
         setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
@@ -1070,6 +1686,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrModelInput) {
       if (!model) {
         setFieldIssue(asrModelInput, asrModelError, "请填写转写模型名");
+        if (asrAdvancedDetails) asrAdvancedDetails.open = true;
         firstInvalid ??= asrModelInput;
       } else {
         setFieldIssue(asrModelInput, asrModelError, null);
@@ -1090,44 +1707,53 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     return { ok: true, preset, baseUrl, model, apiKey };
   }
 
-  asrTestBtn?.addEventListener("click", () => {
+  function submitAsrForm(skipVerify: boolean): void {
     const draft = validateAsrDraft();
     if (!draft.ok) return;
-    runGestureFormAction({
-      button: asrTestBtn,
-      statusEl: asrStatus,
-      pendingMessage: "正在测试转写服务…",
-      fallbackError: "转写连接失败",
-      permissionUrls: draft.baseUrl ? [draft.baseUrl] : [],
-      run: async () => {
-        const res = await testAsrConnection({
-          id: editingAsrId || undefined,
-          type: draft.preset.type,
-          baseUrl: draft.baseUrl,
-          model: draft.model,
-          apiKey: draft.apiKey
-        });
-        if (res.ok) {
-          setStatusLine(asrStatus, "转写服务连接成功", "success");
-        } else {
-          setStatusLine(asrStatus, res.error || "转写连接失败", "error");
-        }
-      }
-    });
-  }, { signal });
-
-  asrForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const draft = validateAsrDraft();
-    if (!draft.ok) return;
+    clearAsrRecoveryUi();
     let savedName = draft.preset.name;
     let savedModel = draft.model;
+    const permissionUrls = draft.needsLinkedAiSave?.baseUrl
+      ? [...new Set([draft.needsLinkedAiSave.baseUrl, draft.baseUrl].filter(Boolean))]
+      : draft.baseUrl
+        ? [draft.baseUrl]
+        : [];
+
     runGestureFormAction({
-      button: asrSaveBtn,
+      kind: "asr",
+      button: skipVerify ? asrSaveDirectBtn : asrSaveBtn,
+      extraDisable: skipVerify ? asrSaveBtn : asrSaveDirectBtn,
       statusEl: asrStatus,
-      pendingMessage: "正在保存转写配置…",
-      fallbackError: "保存失败",
+      pendingMessage: skipVerify ? "正在保存转写配置…" : "正在验证转写连接并保存…",
+      fallbackError: skipVerify ? "保存失败" : "转写连接验证失败",
+      permissionUrls,
+      onRetryPermission: () => submitAsrForm(skipVerify),
       run: async () => {
+        if (draft.needsLinkedAiSave) {
+          const persistedAi = await persistAiDraft(draft.needsLinkedAiSave);
+          if (!persistedAi.ok) {
+            if (persistedAi.permissionDenied) {
+              showPermissionDenied("asr", permissionUrls, persistedAi.error, () => submitAsrForm(skipVerify));
+            } else {
+              setStatusLine(asrStatus, persistedAi.error, "error");
+            }
+            return;
+          }
+        }
+        if (!skipVerify) {
+          const probeRes = await testAsrConnection({
+            id: editingAsrId || undefined,
+            type: draft.preset.type,
+            baseUrl: draft.baseUrl,
+            model: draft.model,
+            apiKey: draft.apiKey
+          });
+          if (!probeRes.ok) {
+            setStatusLine(asrStatus, probeRes.error || "转写连接验证失败", "error");
+            if (asrSaveDirectBtn) asrSaveDirectBtn.hidden = false;
+            return;
+          }
+        }
         const saveRes = await providerTransactions.upsertProvider(
           "asr",
           { id: editingAsrId, baseUrl: draft.baseUrl, model: draft.model },
@@ -1161,11 +1787,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           }
         );
         if (!saveRes.ok || !saveRes.providerId) {
-          setStatusLine(
-            asrStatus,
-            saveRes.error || (saveRes.permissionDenied ? "域名权限未授予" : "保存转写平台失败"),
-            "error"
-          );
+          if (saveRes.permissionDenied) {
+            showPermissionDenied("asr", permissionUrls, saveRes.error, () => submitAsrForm(skipVerify));
+          } else {
+            setStatusLine(asrStatus, saveRes.error || "保存转写平台失败", "error");
+          }
           return;
         }
         const providerId = saveRes.providerId;
@@ -1178,19 +1804,36 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
         currentSettings = { ...currentSettings, activeAsrProviderId: providerId, asrAutoFallback };
         editingAsrId = providerId;
         editingAsrHasSavedKey = Boolean(asrProviders.find((p) => p.id === providerId)?.hasSavedKey);
+        const currentAsrMeta = resolvePresetCredentialMeta("asr", draft.preset.id);
         if (asrApiKeyInput) {
           asrApiKeyInput.value = "";
-          asrApiKeyInput.placeholder = editingAsrHasSavedKey ? "已保存（留空沿用）" : "填写 API Key";
+          asrApiKeyInput.placeholder = editingAsrHasSavedKey
+            ? "已保存（留空沿用）"
+            : draft.preset.requiresKey === false
+              ? "API Key（本地服务可留空）"
+              : currentAsrMeta?.placeholder || "填写 API Key";
         }
+        syncAsrKeyWarning();
         renderReadiness(currentSettings, aiProviders, asrProviders);
         syncAiDeepSeekAsrShortcut();
+        void syncPermissionHint("asr", draft.baseUrl);
+        const label = savedModel ? `${savedName}（${savedModel}）` : savedName;
         setStatusLine(
           asrStatus,
-          savedModel ? `已保存 ${savedName}（${savedModel}）` : `已保存 ${savedName}`,
+          skipVerify ? `已保存 ${label}` : `验证通过并已保存 ${label}`,
           "success"
         );
       }
     });
+  }
+
+  asrForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitAsrForm(false);
+  }, { signal });
+
+  asrSaveDirectBtn?.addEventListener("click", () => {
+    submitAsrForm(true);
   }, { signal });
 
   asrAutoFallbackToggle?.addEventListener("change", () => {
