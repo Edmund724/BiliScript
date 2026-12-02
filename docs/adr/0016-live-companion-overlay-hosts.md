@@ -20,6 +20,7 @@
 
 - **入口分流与无 `bvid` 会话身份**：B 站直播间（`live.bilibili.com/<房间号>` 及 `/blanc/<房间号>` 同源内嵌播放器）无 `bvid`/`cid`、无字幕与章节。`entry/content.ts` 命中 `isLiveRoomPage()` 时直接按需加载 `g-live-room` 经典 IIFE 分组（含 `live/live-room-entry.ts` 与 `live/live-room-settings.ts`，详见 [ADR-0004](0004-content-two-round-build-and-reader-gate.md)；视频页永不加载，Firefox 下直接退出，见 [ADR-0017](0017-firefox-desktop-compatibility.md)），**不挂载文摘面板、阅读壳、字幕与文本对话链路**。会话身份为房间号（`MossLiveRoomContext`，注入房间标题与主播名，不抓弹幕，换房即新会话、不持久化）。
 - **页面工具封禁与就地设置**：直播间不暴露视频页专属工具（Gemini 仅声明联网搜索；MOSS 通过系统提示词声明不可用并在客户端 `executeTool` 硬拒绝执行）。点击浮窗设置键或失败卡入口时直接就地打开轻量伴看设置弹窗完成平台与密钥配置并重连。
+- **快捷按钮开关与视频页同源**：直播间控制栏启动按钮由 `enablePlayerLiveQuickAction` 门控，与视频页播放器伴看按钮共用同一设置；关闭时不挂载并移除既有按钮，`chrome.storage.sync` 变更即时生效，重新开启后恢复挂载。
 
 ## 考虑过的方案
 

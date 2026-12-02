@@ -170,6 +170,53 @@ describe("直播间伴看开关按钮", () => {
     host.remove();
   });
 
+  it("enablePlayerLiveQuickAction 关闭时直播间不挂载伴看按钮，storage 变更即时移除与恢复", async () => {
+    const host = document.createElement("div");
+    host.id = "live-player";
+    const controllerBar = document.createElement("div");
+    controllerBar.className = "live-web-player-controller";
+    const rightArea = document.createElement("div");
+    rightArea.className = "right-area";
+    const controls = document.createElement("div");
+    controls.className = "ext-nodes";
+    rightArea.appendChild(controls);
+    controllerBar.appendChild(rightArea);
+    host.appendChild(controllerBar);
+    document.body.appendChild(host);
+
+    let settingEnabled = false;
+    vi.mocked(chrome.runtime.sendMessage).mockImplementation((rawMessage: unknown, callback?: (resp: unknown) => void) => {
+      const message = rawMessage as { type?: string } | null;
+      if (message?.type === "get-settings") {
+        callback?.({ ok: true, settings: { enablePlayerLiveQuickAction: settingEnabled } });
+        return undefined;
+      }
+      callback?.({ ok: true });
+      return undefined;
+    });
+
+    await startLiveRoomCompanion();
+    expect(host.querySelector(".biliscript-live-room-toggle")).toBeNull();
+    stopLiveRoomCompanion();
+
+    settingEnabled = true;
+    await startLiveRoomCompanion();
+    expect(host.querySelector(".biliscript-live-room-toggle")).not.toBeNull();
+
+    const storageListener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0] as (
+      changes: Record<string, { newValue: unknown }>,
+      areaName: string
+    ) => void;
+    storageListener({ enablePlayerLiveQuickAction: { newValue: false } }, "sync");
+    expect(host.querySelector(".biliscript-live-room-toggle")).toBeNull();
+
+    storageListener({ enablePlayerLiveQuickAction: { newValue: true } }, "sync");
+    expect(host.querySelector(".biliscript-live-room-toggle")).not.toBeNull();
+
+    stopLiveRoomCompanion();
+    host.remove();
+  });
+
   it("直播间伴看开关 250ms 防连点节流，且 aria-label 与 data-tooltip 随连接状态同步", async () => {
     vi.useFakeTimers();
     try {

@@ -1,6 +1,8 @@
 import { state } from "../core/state.js";
+import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
 import { ensurePlayerAiStyles } from "../shared/style-injector.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { parseLiveRoomId } from "../bilibili/video-id-shared.js";
 import {
   LIVE_ROOM_PLAYER_HOST_SELECTOR,
@@ -152,6 +154,11 @@ function syncToggleButton(liveState: string): void {
 }
 
 function mountToggleButton(): void {
+  if (!state.settings.enablePlayerLiveQuickAction) {
+    toggleButton?.remove();
+    toggleButton = null;
+    return;
+  }
   const host = findPlayerHost() || document.body;
   if (!toggleButton) {
     toggleButton = document.createElement("button");
@@ -212,6 +219,22 @@ export async function startLiveRoomCompanion(): Promise<void> {
   roomScope = scope;
 
   mountToggleButton();
+  scope.track(
+    watchStorageKeys(
+      (changes) => {
+        const change = changes.enablePlayerLiveQuickAction;
+        if (!change) return;
+        state.patchSettings({
+          enablePlayerLiveQuickAction:
+            change.newValue === undefined
+              ? DEFAULT_SETTINGS.enablePlayerLiveQuickAction
+              : Boolean(change.newValue)
+        });
+        mountToggleButton();
+      },
+      { sync: ["enablePlayerLiveQuickAction"] }
+    )
+  );
   observePlayerContainer({
     containerSelector: LIVE_ROOM_PLAYER_HOST_SELECTOR,
     signal: scope.signal,
