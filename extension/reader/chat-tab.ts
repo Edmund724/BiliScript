@@ -315,12 +315,10 @@ const composer = createReaderChatComposer({
   ...(composerLiveProps.onStartLive
     ? {
         getLiveState: () =>
-          isLiveCompanionAllowed() && composerLiveProps.getLiveState
-            ? composerLiveProps.getLiveState()
-            : "idle",
+          isLiveCompanionAllowed() ? composerLiveProps.getLiveState() : "idle",
         onStartLive: () => {
           if (isLiveCompanionAllowed()) {
-            composerLiveProps.onStartLive?.();
+            composerLiveProps.onStartLive();
           }
         }
       }

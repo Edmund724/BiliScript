@@ -1,4 +1,4 @@
-import type { StorageArea } from "../chat/conversation-store.js";
+import type { StorageArea } from "../shared/storage-area.js";
 import { formatClock } from "../shared/clock-text.js";
 import type { LiveTextToolVideo } from "./live-text-tool-history.js";
 

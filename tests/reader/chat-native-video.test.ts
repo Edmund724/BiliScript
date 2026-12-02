@@ -12,7 +12,7 @@ import {
 } from "../../extension/reader/overview-ui.js";
 import { buildChatTabBodyHtml } from "../../extension/reader/chat-template.js";
 import { createSendGate } from "../../extension/chat/send-gate.js";
-import { createChatRuntime, type ChatPort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
 import {
   chatSessionState,
   chatSessionStateForTests,
@@ -46,8 +46,8 @@ const SAMPLE_IMAGE: ImagePart = {
 function createMockChatPortFactory(state: {
   mode: "done" | "error";
   postedPayloads: Array<Record<string, unknown>>;
-}): () => Promise<ChatPort> {
-  return vi.fn(async (): Promise<ChatPort> => {
+}): () => Promise<ChatRuntimePort> {
+  return vi.fn(async (): Promise<ChatRuntimePort> => {
     const msgListeners: Array<(msg: unknown) => void> = [];
     return {
       name: "offscreen-chat",

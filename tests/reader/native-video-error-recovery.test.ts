@@ -3,7 +3,7 @@ import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
 import type { AiProvider, ImagePart } from "../../extension/ai/types.js";
 import { MISSING_PROVIDER_KEY_MESSAGE } from "../../extension/core/overview-setup-error.js";
 import type { ClipState, NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../../extension/core/state.js";
-import { createChatRuntime, type ChatPort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort, type CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
@@ -89,7 +89,7 @@ function createScriptedChatPortFactory(
 ) {
   const postedPayloads: Array<Record<string, unknown>> = [];
   let callIndex = 0;
-  const connectPort = vi.fn(async (): Promise<ChatPort> => {
+  const connectPort = vi.fn(async (): Promise<ChatRuntimePort> => {
     const step = script[callIndex] ?? { kind: "done", reply: "默认回复" };
     callIndex += 1;
     const msgListeners: Array<(msg: unknown) => void> = [];

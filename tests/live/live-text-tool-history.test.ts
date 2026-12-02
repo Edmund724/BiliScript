@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeConversations } from "../../extension/ai/conversation.js";
 import { resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
-import type { StorageArea } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
   LIVE_TEXT_TOOL_TEXT_LIMITS,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,

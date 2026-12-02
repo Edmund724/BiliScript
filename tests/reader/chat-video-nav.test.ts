@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChatStreamRenderer } from "../../extension/chat/chat-stream-render.js";
-import { createChatRuntime, type ChatPort } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
 import {
   chatSessionState,
   chatSessionStateForTests,
@@ -216,7 +216,7 @@ describe("Agentic video navigation progress card UI", () => {
         seek: () => null,
         getSubtitlePreview: () => null
       }),
-      connectPort: vi.fn(async (): Promise<ChatPort> => ({
+      connectPort: vi.fn(async (): Promise<ChatRuntimePort> => ({
         name: "offscreen-chat",
         postMessage: vi.fn(),
         disconnect: vi.fn(),

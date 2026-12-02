@@ -100,13 +100,13 @@ function acceptSecondary(runId?: number) {
 }
 
 function loadSecondary(overrides: { forceRefresh?: boolean; runId?: number } = {}) {
-  return fetcher.loadSecondarySubtitle(
-    EN_TRACK.subtitleUrl,
-    EN_TRACK.lanDoc,
-    overrides.runId,
-    EN_TRACK.id,
-    overrides.forceRefresh
-  );
+  return fetcher.loadSecondarySubtitle({
+    url: EN_TRACK.subtitleUrl,
+    lang: EN_TRACK.lanDoc,
+    subtitleId: EN_TRACK.id,
+    ...(overrides.runId !== undefined ? { runId: overrides.runId } : {}),
+    ...(overrides.forceRefresh !== undefined ? { forceRefresh: overrides.forceRefresh } : {})
+  });
 }
 
 beforeEach(async () => {
@@ -230,7 +230,7 @@ describe("loadSecondarySubtitle（副轨装载）", () => {
   });
 
   it("URL 为空 ⇒ 直接抛，且不产生任何乐观写入", async () => {
-    await expect(fetcher.loadSecondarySubtitle("", "English", undefined, "sub-en")).rejects.toThrow(
+    await expect(fetcher.loadSecondarySubtitle({ url: "", lang: "English", subtitleId: "sub-en" })).rejects.toThrow(
       "字幕 URL 为空。"
     );
     expect(state.clip.secondarySubtitle.state).toBe("idle");

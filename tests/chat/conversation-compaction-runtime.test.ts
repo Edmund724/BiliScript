@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChatRuntime, type ChatPort } from "../../extension/chat/chat-runtime.js";
+import { createChatRuntime, type ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
 import {
   applyContextToMain,
   applyConversationIdentity,
   chatSessionState,
   resetChatSessionStateForTests
 } from "../../extension/chat/chat-state.js";
-import { createConversationStore, type StorageArea } from "../../extension/chat/conversation-store.js";
+import { createConversationStore } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import { patchConversationSummaryAnchorEntry, readConversationById } from "../../extension/chat/conversation-storage.js";
 import { normalizeConversations } from "../../extension/ai/conversation.js";
 import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
@@ -41,7 +42,7 @@ function makeMemoryStorage(): StorageArea {
 }
 
 interface MockRuntimePort {
-  port: ChatPort;
+  port: ChatRuntimePort;
   sent: Array<Record<string, unknown>>;
   emit: (msg: unknown) => void;
   disconnected: () => boolean;
@@ -52,7 +53,7 @@ function createMockRuntimePort(): MockRuntimePort {
   const listeners: Array<(msg: unknown) => void> = [];
   const disconnectListeners: Array<() => void> = [];
   let isDisconnected = false;
-  const port: ChatPort = {
+  const port: ChatRuntimePort = {
     name: "offscreen-chat",
     postMessage(message: unknown) {
       sent.push(message as Record<string, unknown>);

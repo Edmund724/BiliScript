@@ -66,13 +66,13 @@ describe("主轨就绪后的副轨自动装载（接线）", () => {
     lifecycle.handleReaderPresenterNotification({ kind: "subtitle-ready" });
 
     await vi.waitFor(() => expect(lazy.loadSecondarySubtitle).toHaveBeenCalledTimes(1));
-    expect(lazy.loadSecondarySubtitle).toHaveBeenCalledWith(
-      EN_TRACK.subtitleUrl,
-      EN_TRACK.lanDoc,
-      3,
-      EN_TRACK.id,
-      false
-    );
+    expect(lazy.loadSecondarySubtitle).toHaveBeenCalledWith({
+      url: EN_TRACK.subtitleUrl,
+      lang: EN_TRACK.lanDoc,
+      runId: 3,
+      subtitleId: EN_TRACK.id,
+      forceRefresh: false
+    });
   });
 
   it("双语关 ⇒ 通知链不装载（零行为差）", async () => {
@@ -121,12 +121,12 @@ describe("主轨就绪后的副轨自动装载（接线）", () => {
     releaseChain();
 
     await vi.waitFor(() => expect(lazy.loadSecondarySubtitle).toHaveBeenCalledTimes(1));
-    expect(lazy.loadSecondarySubtitle).toHaveBeenCalledWith(
-      EN_TRACK.subtitleUrl,
-      EN_TRACK.lanDoc,
-      3,
-      EN_TRACK.id,
-      false
-    );
+    expect(lazy.loadSecondarySubtitle).toHaveBeenCalledWith({
+      url: EN_TRACK.subtitleUrl,
+      lang: EN_TRACK.lanDoc,
+      runId: 3,
+      subtitleId: EN_TRACK.id,
+      forceRefresh: false
+    });
   });
 });

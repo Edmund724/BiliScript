@@ -18,7 +18,7 @@ import {
 } from "./chat-state.js";
 import {
   createChatRuntime,
-  type ChatPort,
+  type ChatRuntimePort,
   type ChatRuntimeUi,
   type ChatTurnKind,
   type CommittedChatTurnInfo,
@@ -26,13 +26,13 @@ import {
   type SendVerdict
 } from "./chat-runtime.js";
 import type { SaveNoteActionResult } from "./render/message-actions.js";
+import type { StorageArea } from "../shared/storage-area.js";
 import {
   createConversationStore,
   type ConversationChange,
   type ConversationContextNotice,
   type ConversationDeletion,
   type LoadContextStateOptions,
-  type StorageArea,
   type StreamInterruptOptions
 } from "./conversation-store.js";
 import { createContextLoad, isPinnedContextStrict } from "./context-load.js";
@@ -116,7 +116,7 @@ export interface CreateChatTabDomainDeps {
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
   onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
-  connectPort: () => Promise<ChatPort> | ChatPort;
+  connectPort: () => Promise<ChatRuntimePort> | ChatRuntimePort;
   getSpeechVolume?: () => number | undefined;
   isLiveActive?: () => boolean;
   syncDebounceMs?: number;

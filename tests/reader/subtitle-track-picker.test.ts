@@ -16,7 +16,19 @@ const lazy = vi.hoisted(() => ({
 
 vi.mock("../../extension/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
-    loadSubtitle: async (url: string, lang: string, runId: number, subtitleId: string, forceRefresh: boolean) => {
+    loadSubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = "",
+      forceRefresh = false
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+      forceRefresh?: boolean;
+    }) => {
       const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
       await new Promise((resolve) => setTimeout(resolve, 20));
       await acceptSubtitle({
@@ -42,7 +54,17 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
         ...(options.runId !== undefined ? { runId: options.runId } : {})
       });
     },
-    loadSecondarySubtitle: async (url: string, lang: string, runId: number, subtitleId: string) => {
+    loadSecondarySubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = ""
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+    }) => {
       lazy.secondaryCalls.push({ url, lang, runId, id: subtitleId });
       const { acceptSecondarySubtitle } = await import("../../extension/subtitle/commit.js");
       await acceptSecondarySubtitle({
@@ -572,12 +594,12 @@ describe("切轨只装载，不直调渲染（2f974c5 防回焊锁的对应物�
     await vi.waitFor(() => {
       expect(loadSubtitle).toHaveBeenCalledTimes(1);
     });
-    expect(loadSubtitle).toHaveBeenCalledWith(
-      "https://sub/ai-en.json",
-      "English",
-      runIdAtDispatch,
-      "2121827445538866944"
-    );
+    expect(loadSubtitle).toHaveBeenCalledWith({
+      url: "https://sub/ai-en.json",
+      lang: "English",
+      runId: runIdAtDispatch,
+      subtitleId: "2121827445538866944"
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(gate).not.toHaveBeenCalled();
   });
@@ -805,7 +827,12 @@ describe("08 选轨控件：壳重建（forceRecreate）后的接线", () => {
 
     selectViaList("日本語");
     await vi.waitFor(() => expect(loadSubtitle).toHaveBeenCalledTimes(2));
-    expect(loadSubtitle).toHaveBeenLastCalledWith(JA.subtitleUrl, "日本語", state.clip.fetchRunId, JA.id);
+    expect(loadSubtitle).toHaveBeenLastCalledWith({
+      url: JA.subtitleUrl,
+      lang: "日本語",
+      runId: state.clip.fetchRunId,
+      subtitleId: JA.id
+    });
   });
 });
 

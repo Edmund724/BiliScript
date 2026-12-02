@@ -21,18 +21,9 @@ import {
   type LiveProviderType
 } from "./live-protocol-constants.js";
 import type { LiveSessionTakeoverMessage } from "../shared/messaging-protocol.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 
 export const MOSS_LIVE_WS_RULE_ID = 9002;
-
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return String(error);
-}
 
 export function extractDomainFromUrl(url: string): string {
   try {
@@ -376,7 +367,7 @@ export class LiveSessionTracker {
       if (ruleInstalledForSession) {
         await releaseRuleHoldIfOwned();
       }
-      return { ok: false, error: readErrorMessage(error) };
+      return { ok: false, error: readErrorMessage(error, String(error)) };
     }
   }
 
@@ -401,7 +392,7 @@ export class LiveSessionTracker {
       await clearAuthRule();
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: readErrorMessage(error) };
+      return { ok: false, error: readErrorMessage(error, String(error)) };
     }
   }
 
@@ -419,7 +410,7 @@ export class LiveSessionTracker {
       await clearAuthRule();
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: readErrorMessage(error) };
+      return { ok: false, error: readErrorMessage(error, String(error)) };
     }
   }
 }

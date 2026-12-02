@@ -127,7 +127,13 @@ describe("noSubtitleReason 清除点", () => {
     const unsortedBody = [SUBTITLE_BODY[2], SUBTITLE_BODY[0], SUBTITLE_BODY[1]];
     await storageHost.seedCacheEntry(subtitleCacheKey(), unsortedBody);
 
-    await fetcher.loadSubtitle("https://example.com/sub.json", "中文", 0, "track-1", false);
+    await fetcher.loadSubtitle({
+      url: "https://example.com/sub.json",
+      lang: "中文",
+      runId: 0,
+      subtitleId: "track-1",
+      forceRefresh: false
+    });
 
     expect(clipState.subtitleFetchState).toBe("ready");
     expect(clipState.subtitleBody).toEqual(SUBTITLE_BODY);
@@ -149,7 +155,13 @@ describe("noSubtitleReason 清除点", () => {
     clipState.setNoSubtitleDetail("（错误详情：HTTP 401）");
     vi.mocked(fetchBodyMock).mockResolvedValue({ body: SUBTITLE_BODY });
 
-    await fetcher.loadSubtitle("https://example.com/sub.json", "中文", 0, "track-1", true);
+    await fetcher.loadSubtitle({
+      url: "https://example.com/sub.json",
+      lang: "中文",
+      runId: 0,
+      subtitleId: "track-1",
+      forceRefresh: true
+    });
 
     expect(clipState.subtitleFetchState).toBe("ready");
     expect(clipState.subtitleBody).toEqual(SUBTITLE_BODY);
@@ -176,7 +188,13 @@ describe("loadSubtitle 缓存边界行为（重构前后不变）", () => {
     });
     vi.mocked(fetchBodyMock).mockResolvedValue({ body: SUBTITLE_BODY });
 
-    await fetcher.loadSubtitle("https://example.com/sub.json", "中文", 0, "track-1", true);
+    await fetcher.loadSubtitle({
+      url: "https://example.com/sub.json",
+      lang: "中文",
+      runId: 0,
+      subtitleId: "track-1",
+      forceRefresh: true
+    });
     setSubtitleCacheWriteInterceptorForTests(null);
 
     expect(acceptSubtitle).toHaveBeenCalledTimes(1);
@@ -192,7 +210,13 @@ describe("loadSubtitle 缓存边界行为（重构前后不变）", () => {
     await storageHost.seedCacheEntry(subtitleCacheKey(), [{ from: 0, to: 10, content: "过短" }]);
     vi.mocked(fetchBodyMock).mockResolvedValue({ body: SUBTITLE_BODY });
 
-    await fetcher.loadSubtitle("https://example.com/sub.json", "中文", 0, "track-1", false);
+    await fetcher.loadSubtitle({
+      url: "https://example.com/sub.json",
+      lang: "中文",
+      runId: 0,
+      subtitleId: "track-1",
+      forceRefresh: false
+    });
 
     expect(clipState.subtitleBody).toEqual(SUBTITLE_BODY);
     expect(clipState.subtitleFetchState).toBe("ready");
@@ -207,7 +231,13 @@ describe("loadSubtitle 缓存边界行为（重构前后不变）", () => {
     vi.mocked(fetchBodyMock).mockRejectedValue(new Error("HTTP 500"));
 
     await expect(
-      fetcher.loadSubtitle("https://example.com/sub.json", "中文", 0, "track-1", false)
+      fetcher.loadSubtitle({
+        url: "https://example.com/sub.json",
+        lang: "中文",
+        runId: 0,
+        subtitleId: "track-1",
+        forceRefresh: false
+      })
     ).rejects.toThrow("HTTP 500");
 
     expect(storageHost.hasEntry(subtitleCacheKey())).toBe(false);

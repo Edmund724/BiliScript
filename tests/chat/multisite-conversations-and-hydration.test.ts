@@ -98,9 +98,9 @@ import {
   createConversationStore,
   isPinnedYoutubeCacheEvicted,
   needsConversationPageHydration,
-  type CreateConversationStoreDeps,
-  type StorageArea
+  type CreateConversationStoreDeps
 } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
   YOUTUBE_CACHE_EVICTED_SEND_NOTICE,
   createSendGate

@@ -1,3 +1,5 @@
+import type { StorageArea } from "../shared/storage-area.js";
+
 export const AGENT_BRIDGE_TOKEN_STORAGE_KEY = "agentBridgeToken" as const;
 export const AGENT_BRIDGE_ORIGIN_PATTERN = "ws://127.0.0.1/*" as const;
 export const AGENT_BRIDGE_CLIENT_PROOF_PREFIX = "biliscript-client:" as const;
@@ -307,7 +309,7 @@ export async function createAgentBridgePairingSession(code: string): Promise<Age
 }
 
 export async function getStoredAgentBridgeToken(
-  storage: Pick<chrome.storage.StorageArea, "get"> | undefined = globalThis.chrome?.storage?.local
+  storage: Pick<StorageArea, "get"> | undefined = globalThis.chrome?.storage?.local
 ): Promise<string | null> {
   if (!storage || typeof storage.get !== "function") {
     return null;
@@ -323,7 +325,7 @@ export async function getStoredAgentBridgeToken(
 
 export async function setAgentBridgeToken(
   rawToken: unknown,
-  storage: Pick<chrome.storage.StorageArea, "set"> | undefined = globalThis.chrome?.storage?.local
+  storage: Pick<StorageArea, "set"> | undefined = globalThis.chrome?.storage?.local
 ): Promise<string> {
   const normalized = normalizeAgentBridgeTokenInput(rawToken);
   if (!normalized) {

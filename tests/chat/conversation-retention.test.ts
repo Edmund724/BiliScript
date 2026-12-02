@@ -8,7 +8,8 @@ import {
   pruneConversationHistoryToLimit,
   saveConversationEntry
 } from "../../extension/chat/conversation-storage.js";
-import { createConversationStore, type StorageArea } from "../../extension/chat/conversation-store.js";
+import { createConversationStore } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests

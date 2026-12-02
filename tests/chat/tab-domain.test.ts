@@ -15,7 +15,7 @@ import {
   type ChatSessionContextSnapshot
 } from "../../extension/chat/chat-state.js";
 import type { ContextFetchOutcome } from "../../extension/core/context-assembly.js";
-import type { ChatPort } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
 import { createReaderChatFeedback } from "../../extension/reader/chat-notices.js";
 
 function makeSnapshot(overrides: Partial<ChatSessionContextSnapshot> = {}): ChatSessionContextSnapshot {
@@ -36,7 +36,7 @@ function makeSnapshot(overrides: Partial<ChatSessionContextSnapshot> = {}): Chat
 function makePort() {
   const messageListeners: Array<(msg: unknown) => void> = [];
   const disconnectListeners: Array<() => void> = [];
-  const port: ChatPort = {
+  const port: ChatRuntimePort = {
     name: "offscreen-chat",
     postMessage: vi.fn(),
     disconnect: vi.fn(),

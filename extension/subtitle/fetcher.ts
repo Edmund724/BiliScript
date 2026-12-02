@@ -104,13 +104,13 @@ export async function tryLoadSubtitleCandidates(
         url: item.subtitleUrl
       });
       const target = resolveTrackTarget(item);
-      await loadSubtitle(
-        target.url,
-        target.lang,
+      await loadSubtitle({
+        url: target.url,
+        lang: target.lang,
         runId,
-        target.id,
+        subtitleId: target.id,
         forceRefresh
-      );
+      });
       return item;
     } catch (error) {
       lastError = error;
@@ -821,7 +821,12 @@ function notifyCacheSaveFailed(): void {
   logWarn(`[BILISCRIPT] ${CACHE_SAVE_FAILED_MESSAGE}`);
 }
 
-export interface LoadSubtitleOptions {
+export interface LoadSubtitleArgs {
+  url: string;
+  lang: string;
+  runId?: number;
+  subtitleId?: string;
+  forceRefresh?: boolean;
   preferTimedtextPot?: boolean;
 }
 
@@ -831,14 +836,14 @@ function createTrackBodyLoader({
   videoId,
   url,
   lang,
-  options
+  preferTimedtextPot
 }: {
   videoRef: VideoRef | null;
   site: SiteId;
   videoId: string;
   url: string;
   lang: string;
-  options?: LoadSubtitleOptions;
+  preferTimedtextPot?: boolean;
 }): (() => Promise<SubtitleBodyItem[]>) | undefined {
   const effectiveSite: SiteId = videoRef ? videoRef.site : site;
   const effectiveVideoId = videoRef?.site === "youtube" ? videoRef.videoId : videoId;
@@ -851,7 +856,7 @@ function createTrackBodyLoader({
           videoId: effectiveVideoId,
           trackUrl: url,
           lang,
-          ...(options?.preferTimedtextPot ? { preferTimedtextPot: true } : {})
+          ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
         });
     default: {
       const _exhaustive: never = effectiveSite;
@@ -876,14 +881,14 @@ export async function isYoutubeCoarseTranscriptLoaded(videoId: string, url: stri
   }
 }
 
-export async function loadSubtitle(
-  url: string,
-  lang: string,
-  runId: number = state.clip.fetchRunId,
-  subtitleId: string = "",
-  forceRefresh: boolean = false,
-  options?: LoadSubtitleOptions
-): Promise<void> {
+export async function loadSubtitle({
+  url,
+  lang,
+  runId = state.clip.fetchRunId,
+  subtitleId = "",
+  forceRefresh = false,
+  preferTimedtextPot = false
+}: LoadSubtitleArgs): Promise<void> {
   if (!url) {
     throw new Error("字幕 URL 为空。");
   }
@@ -915,7 +920,7 @@ export async function loadSubtitle(
   const effectiveForceRefresh =
     forceRefresh ||
     (youtubeVideoId !== null &&
-      Boolean(options?.preferTimedtextPot) &&
+      preferTimedtextPot &&
       (await isYoutubeCoarseTranscriptLoaded(youtubeVideoId, url)));
   const fetchBody = createTrackBodyLoader({
     videoRef: clipRef,
@@ -923,7 +928,7 @@ export async function loadSubtitle(
     videoId: activeVideoId,
     url,
     lang,
-    ...(options !== undefined ? { options } : {})
+    ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
   });
   await loadTrackBody<SubtitleBodyItem>(
     {
@@ -1011,14 +1016,14 @@ export async function loadAsrSubtitle({
   throw new Error("语音转写字幕加载失败。");
 }
 
-export async function loadSecondarySubtitle(
-  url: string,
-  lang: string,
-  runId: number = state.clip.fetchRunId,
-  subtitleId: string = "",
-  forceRefresh: boolean = false,
-  options?: LoadSubtitleOptions
-): Promise<void> {
+export async function loadSecondarySubtitle({
+  url,
+  lang,
+  runId = state.clip.fetchRunId,
+  subtitleId = "",
+  forceRefresh = false,
+  preferTimedtextPot = false
+}: LoadSubtitleArgs): Promise<void> {
   if (!url) {
     throw new Error("字幕 URL 为空。");
   }
@@ -1040,7 +1045,7 @@ export async function loadSecondarySubtitle(
       videoId: activeVideoId,
       url,
       lang,
-      ...(options !== undefined ? { options } : {})
+      ...(preferTimedtextPot ? { preferTimedtextPot: true } : {})
     });
     await loadTrackBody<SubtitleBodyItem>(
       {

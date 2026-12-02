@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatPort, RunLadderChatArgs, RunLadderChatDeps } from "../../extension/ai/ladder.js";
+import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../extension/ai/ladder.js";
 import { HOST_INVALID_ORIGIN_HINT, HOST_PERMISSION_HINT } from "../../extension/core/host-permissions.js";
 import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "../../extension/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
@@ -197,7 +197,7 @@ describe("attachOffscreenChatPort 多端口并发 AI 对话隔离", () => {
 
   it("双端口同时流式总结互不中止、回吐各自隔离且附带对应 cachedContextKey", async () => {
     const activeRuns: Array<{
-      port: ChatPort;
+      port: ChatEventSink;
       signal: AbortSignal | null;
       resolve: () => void;
     }> = [];
@@ -483,8 +483,8 @@ describe("attachOffscreenChatPort 截帧协议与断连容错", () => {
   });
 
   it("断连后 ladder 的迟到回执不抛 disconnected port 错误", async () => {
-    let ladderPort: ChatPort | null = null;
-    runLadderChatMock.mockImplementation(async ({ port }: { port: ChatPort }) => {
+    let ladderPort: ChatEventSink | null = null;
+    runLadderChatMock.mockImplementation(async ({ port }: { port: ChatEventSink }) => {
       ladderPort = port;
       await new Promise(() => {});
     });

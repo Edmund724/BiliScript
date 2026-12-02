@@ -24,9 +24,9 @@ import {
 } from "../../extension/chat/conversation-storage.js";
 import {
   createConversationStore,
-  type CreateConversationStoreDeps,
-  type StorageArea
+  type CreateConversationStoreDeps
 } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
   chatSessionState,
   resetChatSessionStateForTests

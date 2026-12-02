@@ -26,6 +26,7 @@ import {
 } from "../shared/cross-doc.js";
 import { trySetPointerCapture } from "../shared/dom-utils.js";
 import { escapeHtml } from "../shared/string-utils.js";
+import type { StorageArea } from "../shared/storage-area.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import {
   SELECTED_PROVIDER_KEY,
@@ -53,11 +54,6 @@ import {
 
 export const THINKING_LEVEL_KEY = "biliscript_ai_thinking_level";
 export { SELECTED_PROVIDER_KEY, MODEL_OPTION_SEPARATOR, buildModelOptionValue, parseModelOptionValue };
-
-export interface ProviderPrefsStorage {
-  get(keys: string[]): Promise<Record<string, unknown>>;
-  set(items: Record<string, unknown>): Promise<void>;
-}
 
 export type ChatSetupTarget = {
   errorClass: OverviewSetupErrorClass;
@@ -148,7 +144,7 @@ export interface CreateReaderChatModelPanelDeps {
   thinkingRowValue: HTMLElement;
   thinkingHint?: HTMLElement | null;
   webSearchPill?: HTMLElement | null;
-  storage?: ProviderPrefsStorage;
+  storage?: StorageArea;
   hidePanel: () => void;
   openSettings: () => void;
   pickLevel?: (level: ThinkingLevelInput) => void;

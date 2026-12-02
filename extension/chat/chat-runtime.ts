@@ -23,8 +23,9 @@ import {
   type ChatSessionMessage
 } from "./chat-state.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { logError } from "../shared/logging.js";
-import type { ChatPortMessage, ChatTranscriptMode, ChatTurnKind } from "./protocol.js";
+import { isChatPortMessage, type ChatPortMessage, type ChatTranscriptMode, type ChatTurnKind } from "./protocol.js";
 import type { GateOutcome } from "./send-gate.js";
 import type { ChatNoticeSlot } from "../reader/chat-notices.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -48,16 +49,6 @@ export type SendVerdict = "accepted" | "blocked" | "ignored";
 
 export type { ChatTurnKind, ChatTranscriptMode };
 
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return String(error);
-}
-
 export const TURN_SETTLE_FALLBACK_MS = 4000;
 
 export interface SendTurnOptions {
@@ -68,7 +59,7 @@ export interface SendTurnOptions {
   expectedClipSignature?: string;
 }
 
-export interface ChatPort {
+export interface ChatRuntimePort {
   name: string;
   postMessage(message: unknown): void;
   disconnect(): void;
@@ -133,7 +124,7 @@ export interface CreateChatRuntimeDeps {
   onDisableNativeVideo?: () => void;
   getPlaybackCursorSeconds?: () => number | undefined;
   getTimestampNavDeps: () => TimestampNavDeps;
-  connectPort: () => Promise<ChatPort> | ChatPort;
+  connectPort: () => Promise<ChatRuntimePort> | ChatRuntimePort;
   isCostGuardEnabled?: () => boolean;
   confirmCostGuard?: (message: string) => boolean | Promise<boolean>;
   confirmRegenerationContext?: (message: string) => boolean | Promise<boolean>;
@@ -151,7 +142,7 @@ export interface CreateChatRuntimeDeps {
 }
 
 export function createChatRuntime(deps: CreateChatRuntimeDeps) {
-  let activePort: ChatPort | null = null;
+  let activePort: ChatRuntimePort | null = null;
   type BranchKind = "regenerate" | "continue-empty" | "continue-append";
   interface ActiveBranch {
     kind: BranchKind;
@@ -364,7 +355,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     onClear: () => speech.stop(),
     isRegenerationDisabled: () => isTurnActive() || activeBranch !== null
   });
-  function dispatchChatPortMessage(msg: ChatPortMessage | null | undefined, port: ChatPort | null): void {
+  function dispatchChatPortMessage(msg: ChatPortMessage | null | undefined, port: ChatRuntimePort | null): void {
     if (!msg) return;
     if (typeof msg.cachedContextKey === "string" && msg.cachedContextKey) {
       lastAckedContextKey = msg.cachedContextKey;
@@ -452,7 +443,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               port.postMessage({
                 action: "video-frame-result",
                 requestId: msg.requestId,
-                error: readErrorMessage(error)
+                error: readErrorMessage(error, String(error))
               });
             } catch {}
           } finally {
@@ -878,7 +869,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       port.onMessage.addListener((msg) => {
         if (activePort !== port) return;
-        dispatchChatPortMessage(msg as ChatPortMessage, port);
+        if (!isChatPortMessage(msg)) return;
+        dispatchChatPortMessage(msg, port);
       });
 
       port.onDisconnect.addListener(() => {
@@ -994,7 +986,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       logError("[chat-runtime] runAcceptance 失败：", err);
       const streamTurn = activeTurn;
       if (streamTurn) {
-        showAssistantError(streamTurn, readErrorMessage(err));
+        showAssistantError(streamTurn, readErrorMessage(err, String(err)));
       } else {
         resetStreamState();
         setStreamingUiState(false);
@@ -1067,7 +1059,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     inFlightCompactions.add(dedupeKey);
     void (async () => {
-      let compactPort: ChatPort | null = null;
+      let compactPort: ChatRuntimePort | null = null;
       let settled = false;
       const cleanup = () => {
         if (settled) {
@@ -1085,10 +1077,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       try {
         compactPort = await deps.connectPort();
         compactPort.onMessage.addListener((rawMsg) => {
-          const msg = rawMsg as ChatPortMessage | null;
-          if (!msg || msg.type !== "compact-history-result" || msg.conversationId !== conversationId) {
+          if (!isChatPortMessage(rawMsg) || rawMsg.type !== "compact-history-result" || rawMsg.conversationId !== conversationId) {
             return;
           }
+          const msg = rawMsg;
           if (msg.ok && msg.summaryAnchor) {
             const nextAnchor = msg.summaryAnchor;
             const currentMeta = chatSessionState.currentConversationMeta;

@@ -10,6 +10,7 @@ import {
 } from "./chat-state.js";
 import type { ChatSessionContextSnapshot } from "./chat-state.js";
 import type { ContextFetch, ContextFetchOutcome } from "../core/context-assembly.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import type { LoadContextStateOptions, StreamInterruptOptions } from "./conversation-store.js";
 
 export const NO_TAB_MESSAGE = "找不到当前标签页。";
@@ -36,16 +37,6 @@ export interface CreateContextLoadDeps {
 
 export interface ContextLoad {
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
-}
-
-function readErrorMessage(error: unknown): string | undefined {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-    return error.message;
-  }
-  return undefined;
 }
 
 function isUnchangedPayload(payload: unknown): payload is { unchanged: true } {

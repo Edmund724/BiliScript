@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatPort, ChatPortMessage } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort, ChatPortMessage } from "../../extension/chat/chat-runtime.js";
+import { isChatPortMessage } from "../../extension/chat/protocol.js";
 
 vi.mock("../../extension/ui/lazy-mermaid.js", () => ({
   hydrateMermaid: vi.fn()
@@ -85,7 +86,7 @@ function makeDeps() {
     connectPort: vi.fn(async () => {
       const session = makePort();
       ports.push(session);
-      return session.port as unknown as ChatPort;
+      return session.port as unknown as ChatRuntimePort;
     })
   };
 }
@@ -496,4 +497,42 @@ describe("工单 07：稳定提交游标增量维护，已提交节点保持身�
     expect(stableCallText).not.toContain("段落一内容较为简短");
   });
 });
+
+describe("isChatPortMessage：O(1) 顶层 type 守卫", () => {
+  it("接受已知顶层事件 type 且拒绝非对象、未知 type 与原型属性", () => {
+    expect(isChatPortMessage({ type: "token", data: "hi" })).toBe(true);
+    expect(isChatPortMessage({ type: "token-batch", data: ["a", "b"] })).toBe(true);
+    expect(isChatPortMessage({ type: "compact-history-result", conversationId: "c1", ok: true, updated: false })).toBe(true);
+
+    expect(isChatPortMessage(null)).toBe(false);
+    expect(isChatPortMessage(undefined)).toBe(false);
+    expect(isChatPortMessage("token")).toBe(false);
+    expect(isChatPortMessage({})).toBe(false);
+    expect(isChatPortMessage({ type: 123 })).toBe(false);
+    expect(isChatPortMessage({ type: "unknown-event" })).toBe(false);
+    expect(isChatPortMessage({ type: "toString" })).toBe(false);
+    expect(isChatPortMessage({ type: "__proto__" })).toBe(false);
+  });
+
+  it("port.onMessage 收到非法载荷时直接忽略且不中断后续合法流式帧", async () => {
+    const { deps, runtime } = await makeRuntime();
+    const raf = holdRaf();
+    const sessions = runtimePorts.get(runtime);
+    const active = sessions?.[sessions.length - 1];
+    expect(active).toBeDefined();
+
+    for (const listener of active!.listeners.message) {
+      listener(null);
+      listener("bad");
+      listener({ type: "unknown-event", data: "ignored" });
+    }
+
+    feed(runtime, { type: "token", data: "正常内容" });
+    raf.mock.calls[raf.mock.calls.length - 1][0](0);
+    feed(runtime, { type: "done" });
+
+    expect(assistantNode(deps).textContent).toContain("正常内容");
+  });
+});
+
 

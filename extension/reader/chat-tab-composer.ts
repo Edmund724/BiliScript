@@ -24,10 +24,21 @@ export interface SendViaInputBoxOptions {
   interactionAnchor?: InteractionAnchorHint;
 }
 
-export interface ReaderChatComposerDeps {
-  els?: ReaderChatComposerEls;
-  input?: HTMLTextAreaElement;
-  sendBtn?: HTMLButtonElement;
+export type ReaderChatComposerControls =
+  | { els: ReaderChatComposerEls; input?: never; sendBtn?: never }
+  | { els?: never; input: HTMLTextAreaElement; sendBtn: HTMLButtonElement };
+
+export type ReaderChatComposerLiveProps =
+  | {
+      getLiveState: () => "idle" | "connecting" | "connected" | "failure";
+      onStartLive: () => void;
+    }
+  | {
+      getLiveState?: never;
+      onStartLive?: never;
+    };
+
+export interface ReaderChatComposerBaseDeps {
   chatRuntime: ReaderChatComposerRuntime;
   onPasteImage?: (event: ClipboardEvent) => void;
   onCancelSubtitleWait?: () => void;
@@ -37,9 +48,11 @@ export interface ReaderChatComposerDeps {
   prepareManualPrompt?: (text: string) => string;
   getManualPromptAnchor?: () => InteractionAnchorHint | undefined;
   onManualPromptAccepted?: () => void;
-  getLiveState?: () => "idle" | "connecting" | "connected" | "failure";
-  onStartLive?: () => void;
 }
+
+export type ReaderChatComposerDeps = ReaderChatComposerBaseDeps &
+  ReaderChatComposerControls &
+  ReaderChatComposerLiveProps;
 
 export interface ReaderChatComposer {
   bind: () => void;
@@ -53,13 +66,7 @@ export interface ReaderChatComposer {
 }
 
 export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderChatComposer {
-  const rawInput = deps.els?.input ?? deps.input;
-  const rawSendBtn = deps.els?.sendBtn ?? deps.sendBtn;
-  if (!rawInput || !rawSendBtn) {
-    throw new Error("Missing chat composer controls");
-  }
-  const input: HTMLTextAreaElement = rawInput;
-  const sendBtn: HTMLButtonElement = rawSendBtn;
+  const { input, sendBtn } = deps.els ? deps.els : deps;
   const { chatRuntime, onPasteImage } = deps;
   const inputCard = input.closest(".chat-input-card");
   const waitCard = inputCard?.querySelector<HTMLElement>(".chat-subtitle-wait") ?? null;

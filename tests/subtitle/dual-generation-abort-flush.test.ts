@@ -318,7 +318,12 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     setSubtitle.mockClear();
     clearSubtitles.mockClear();
 
-    await loadSubtitle("https://sub.test/ja.json", "日语", clipState.fetchRunId, "cc-ja");
+    await loadSubtitle({
+      url: "https://sub.test/ja.json",
+      lang: "日语",
+      runId: clipState.fetchRunId,
+      subtitleId: "cc-ja"
+    });
 
     expect(clipState.acquisitionVersion).toBe(versionsBefore.acquisitionVersion + 1);
     expect(clipState.processingVersion).toBe(versionsBefore.processingVersion + 1);

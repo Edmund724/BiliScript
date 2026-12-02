@@ -34,7 +34,7 @@ import {
 } from "../../extension/ai/subtitle-context.js";
 import { runToolLoop } from "../../extension/ai/tool-loop.js";
 import { streamChat } from "../../extension/ai/client.js";
-import { runLadderChat, type ChatPort, type StreamChatArgs } from "../../extension/ai/ladder.js";
+import { runLadderChat, type ChatEventSink, type StreamChatArgs } from "../../extension/ai/ladder.js";
 import { buildQuickPromptMessages } from "../../extension/chat/quick-prompts.js";
 import type { ChatPortMessage } from "../../extension/chat/protocol.js";
 import type { ChatCompletionInput } from "../../extension/ai/completion.js";
@@ -79,7 +79,7 @@ function sseData(delta: unknown, finishReason?: string): string {
   return `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finishReason }] })}\n\n`;
 }
 
-function makePort(): ChatPort & { messages: ChatPortMessage[] } {
+function makePort(): ChatEventSink & { messages: ChatPortMessage[] } {
   const messages: ChatPortMessage[] = [];
   return {
     messages,

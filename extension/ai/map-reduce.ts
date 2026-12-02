@@ -14,7 +14,7 @@ import type {
   SubtitleBodyItem
 } from "./types.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
-import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
+import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 
 const MAX_ITEM_CHARS = 4000;
 
@@ -143,7 +143,7 @@ interface OrchestrateMapReduceInput {
   provider: ProviderRequest;
   context?: MapReduceContext | null;
   plan?: BudgetPlan | null;
-  port?: ChatPort | null;
+  port?: ChatEventSink | null;
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
   onProgress?: (notice: string) => void;

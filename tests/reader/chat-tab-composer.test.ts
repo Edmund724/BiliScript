@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createReaderChatComposer } from "../../extension/reader/chat-tab-composer.js";
+import { createReaderChatComposer, type ReaderChatComposerBaseDeps } from "../../extension/reader/chat-tab-composer.js";
 
-function setupComposer(overrides: Partial<Parameters<typeof createReaderChatComposer>[0]> = {}) {
+function setupComposer(overrides: Partial<ReaderChatComposerBaseDeps> = {}) {
   const input = document.createElement("textarea");
   input.placeholder = "回车发送，Shift+Enter 换行";
   const sendBtn = document.createElement("button");

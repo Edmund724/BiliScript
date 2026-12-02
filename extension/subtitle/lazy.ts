@@ -4,31 +4,20 @@ import type {
   AsrTranslationArgs,
   AsrTranslationResult
 } from "./asr-translation.js";
+import type { LoadSubtitleArgs } from "./fetcher.js";
+
+export type { LoadSubtitleArgs };
 
 export interface SummarizeChain {
   refreshClip(options?: { forceRefresh?: boolean }): Promise<void>;
-  loadSubtitle(
-    url: string,
-    lang: string,
-    runId?: number,
-    subtitleId?: string,
-    forceRefresh?: boolean,
-    options?: { preferTimedtextPot?: boolean }
-  ): Promise<void>;
+  loadSubtitle(args: LoadSubtitleArgs): Promise<void>;
   loadAsrSubtitle(options?: {
     runId?: number;
     sourceLabel?: string;
     allowTranscribe?: boolean;
     force?: boolean;
   }): Promise<void>;
-  loadSecondarySubtitle(
-    url: string,
-    lang: string,
-    runId?: number,
-    subtitleId?: string,
-    forceRefresh?: boolean,
-    options?: { preferTimedtextPot?: boolean }
-  ): Promise<void>;
+  loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;
   resetClipState(options?: { keepFetchState?: boolean }): void;
   ensureAsrTranslation(args: AsrTranslationArgs): Promise<AsrTranslationResult>;

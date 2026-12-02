@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
-import type { CreateConversationStoreDeps, StorageArea } from "../../extension/chat/conversation-store.js";
+import type { CreateConversationStoreDeps } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import {
   toConversationSummaryItem,
   type ChatConversationSummaryItem,

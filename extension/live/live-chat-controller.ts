@@ -22,6 +22,7 @@ import {
   type LiveProvider
 } from "./live-provider-store.js";
 import type { LiveFailureKind } from "./live-session-tracker.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import type { LiveSessionPrepareResponse } from "../shared/messaging-protocol.js";
 import {
   isOfficialAiCredentialEndpoint,
@@ -76,21 +77,6 @@ export type LiveChatStateSnapshot =
   | { kind: "failure"; error: string; failureKind?: LiveFailureKind };
 
 export const DEFAULT_LIVE_DUCK_RATIO = 0.2;
-
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof error.message === "string"
-  ) {
-    return error.message;
-  }
-  return "";
-}
 
 const CONFIG_FAILURE_KINDS = new Set<LiveFailureKind>([
   "provider-unconfigured",

@@ -201,7 +201,13 @@ function startNativeSecondaryLoad(target: SecondaryTarget, forceRefresh: boolean
     let error: unknown = null;
     try {
       const chain = await ensureSummarizeChain();
-      await chain.loadSecondarySubtitle(target.url, target.lang, expectedRunId, target.id, forceRefresh);
+      await chain.loadSecondarySubtitle({
+        url: target.url,
+        lang: target.lang,
+        runId: expectedRunId,
+        subtitleId: target.id,
+        forceRefresh
+      });
     } catch (failure) {
       error = failure;
       logWarn("[BILISCRIPT] failed to load secondary subtitle", failure);
@@ -343,26 +349,26 @@ function startYoutubeOfficialSecondaryLoad(
       const chain = await ensureSummarizeChain();
       if (needsRestoreMain) {
         const sourceTarget = resolveTrackTarget(official.sourceTrack, currentTracks());
-        await chain.loadSubtitle(
-          sourceTarget.url,
-          sourceTarget.lang,
-          expectedRunId,
-          sourceTarget.id,
-          false,
-          { preferTimedtextPot: true }
-        );
+        await chain.loadSubtitle({
+          url: sourceTarget.url,
+          lang: sourceTarget.lang,
+          runId: expectedRunId,
+          subtitleId: sourceTarget.id,
+          forceRefresh: false,
+          preferTimedtextPot: true
+        });
         mainRestored = true;
         contextKey = currentContextKey();
         activeContext = contextKey;
         fallbackKey = buildYoutubeFallbackKey(official.targetLang);
       }
-      await chain.loadSecondarySubtitle(
-        official.target.url,
-        official.target.lang,
-        expectedRunId,
-        official.target.id,
+      await chain.loadSecondarySubtitle({
+        url: official.target.url,
+        lang: official.target.lang,
+        runId: expectedRunId,
+        subtitleId: official.target.id,
         forceRefresh
-      );
+      });
     } catch (failure) {
       error = failure;
       if (!mainRestored) {
@@ -545,7 +551,12 @@ async function activateAiTranslationRefineInternal(options?: {
   ) {
     const target = resolveTrackTarget(foreignTrack, tracks);
     const chain = await ensureSummarizeChain();
-    await chain.loadSubtitle(target.url, target.lang, clipState.fetchRunId, target.id);
+    await chain.loadSubtitle({
+      url: target.url,
+      lang: target.lang,
+      runId: clipState.fetchRunId,
+      subtitleId: target.id
+    });
     contextKey = currentContextKey();
   } else {
     await triggerSubtitleSessionBoundary("processing-switch");

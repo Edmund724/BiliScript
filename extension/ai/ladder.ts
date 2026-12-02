@@ -25,7 +25,7 @@ import {
   type InteractionAnchorHint
 } from "./chat-hybrid-retrieval.js";
 import type { chatCompletion as ChatCompletionFn } from "./completion.js";
-import type { ChatPort, ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+import type { ChatEventSink, ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
 import type { WebSearchRuntime } from "../search/search-runtime.js";
 import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
@@ -67,7 +67,7 @@ export interface RunLadderChatResult {
 }
 
 export type ChatProvider = AiProvider;
-export type { ChatPort, ChatTranscriptMode, ChatTurnKind, BudgetPlan, WebSearchRuntime };
+export type { ChatEventSink, ChatTranscriptMode, ChatTurnKind, BudgetPlan, WebSearchRuntime };
 
 export type StreamChatFn = typeof _streamChat;
 export type StreamChatArgs = Parameters<typeof _streamChat>[0];
@@ -77,7 +77,7 @@ export type ResolveFollowupContextFn = typeof _resolveFollowupContext;
 export interface RunLadderChatArgs {
   msg: ChatMsg;
   provider: AiProvider;
-  port: ChatPort;
+  port: ChatEventSink;
   signal: AbortSignal | null;
   webSearch?: WebSearchRuntime;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
@@ -89,7 +89,7 @@ export interface RunLadderChatDeps {
   orchestrateMapReduce?: typeof _orchestrateMapReduce;
   resolveFollowupContext?: typeof _resolveFollowupContext;
   buildBudgetPlan?: typeof _buildBudgetPlan;
-  askCostGuard: (port: ChatPort, message: string) => Promise<unknown>;
+  askCostGuard: (port: ChatEventSink, message: string) => Promise<unknown>;
   onTranscriptMode?: (mode: ChatTranscriptMode) => void;
   onActivity?: () => void;
   pauseIdleTimeout?: () => void;
@@ -137,7 +137,7 @@ async function preCaptureVisualFramesIfNeeded(input: {
   coreTimestamp?: number;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   userImages?: ImagePart[];
-  port: ChatPort;
+  port: ChatEventSink;
   signal: AbortSignal | null;
   onActivity?: () => void;
 }): Promise<{

@@ -3,7 +3,7 @@ import {
   runLadderChat,
   type BudgetPlan,
   type ChatMsg,
-  type ChatPort,
+  type ChatEventSink,
   type OrchestrateMapReduceFn,
   type ResolveFollowupContextFn,
   type RunLadderChatDeps,
@@ -17,7 +17,7 @@ import type { ChatMessage } from "../../extension/ai/types.js";
 
 type MapReduceResult = Awaited<ReturnType<OrchestrateMapReduceFn>>;
 
-function makePort(): ChatPort & { messages: ChatPortMessage[] } {
+function makePort(): ChatEventSink & { messages: ChatPortMessage[] } {
   const messages: ChatPortMessage[] = [];
   return {
     messages,

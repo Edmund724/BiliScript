@@ -1,6 +1,7 @@
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities, type SiteId } from "../shared/site.js";
@@ -177,21 +178,6 @@ export interface InterpretSessionController {
 export const CHUNK_DURATION_SEC = TRANSLATION_CHUNK_SEC;
 export { PAUSE_TIMEOUT_MS };
 
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof error.message === "string"
-  ) {
-    return error.message;
-  }
-  return "";
-}
-
 export function createInterpretSessionController(
   ports: InterpretSessionControllerPorts = {}
 ): InterpretSessionController {
@@ -227,20 +213,25 @@ export function createInterpretSessionController(
     (async (target) => {
       const chain = await ensureSummarizeChain();
       const isYoutube = state.clip.site === "youtube";
-      await chain.loadSubtitle(
-        target.url,
-        target.lang,
-        clipState.fetchRunId,
-        target.id,
-        false,
-        isYoutube ? { preferTimedtextPot: true } : undefined
-      );
+      await chain.loadSubtitle({
+        url: target.url,
+        lang: target.lang,
+        runId: clipState.fetchRunId,
+        subtitleId: target.id,
+        forceRefresh: false,
+        ...(isYoutube ? { preferTimedtextPot: true } : {})
+      });
     });
   const loadNativeSecondaryTrack =
     ports.media?.loadNativeSecondaryTrack ??
     (async (target) => {
       const chain = await ensureSummarizeChain();
-      await chain.loadSecondarySubtitle(target.url, target.lang, clipState.fetchRunId, target.id);
+      await chain.loadSecondarySubtitle({
+        url: target.url,
+        lang: target.lang,
+        runId: clipState.fetchRunId,
+        subtitleId: target.id
+      });
     });
 
   let stateVal: InterpretSessionState = "idle";

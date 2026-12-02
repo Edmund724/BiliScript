@@ -8,21 +8,11 @@ import {
   type NativeVideoContextPayload
 } from "./youtube-native-video.js";
 import type { AiContext, AiProvider, CaptureCurrentVideoFrame, ImagePart, ResolvedAiProvider, StreamChatEvent } from "./types.js";
-import type { ChatPort, ChatPortMessage } from "../chat/protocol.js";
+import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
 import { isOverflowError, resolveEmptyTextRetryBudget } from "./output-budget.js";
-import { isAbortedMarkerError } from "../shared/error-helpers.js";
-
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && error.message !== undefined && error.message !== null) {
-    return String(error.message);
-  }
-  return String(error);
-}
+import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
 
@@ -38,7 +28,7 @@ interface StreamChatInput {
   userImages?: ImagePart[];
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   initialFramesUsed?: number;
-  port: ChatPort;
+  port: ChatEventSink;
   signal?: AbortSignal | null;
   onActivity?: () => void;
   thinkingLevel?: ThinkingLevelInput;
@@ -58,7 +48,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   try {
     resolvedProvider = validateProviderBasics(provider);
   } catch (error) {
-    port.postMessage({ type: "error", error: readErrorMessage(error) } satisfies ChatPortMessage);
+    port.postMessage({ type: "error", error: readErrorMessage(error, String(error)) } satisfies ChatPortMessage);
     return;
   }
 
@@ -274,7 +264,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       return;
     }
     flushTokens();
-    port.postMessage({ type: "error", error: readErrorMessage(e) } satisfies ChatPortMessage);
+    port.postMessage({ type: "error", error: readErrorMessage(e, String(e)) } satisfies ChatPortMessage);
     return;
   }
 

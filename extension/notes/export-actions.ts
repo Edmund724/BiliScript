@@ -9,6 +9,7 @@ import { createSecondaryLineResolver } from "../subtitle/alignment.js";
 import { sanitizeFileName } from "../shared/string-utils.js";
 import type { SiteId } from "../shared/site.js";
 import { formatLocalDate } from "../shared/utils.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { stripThinkBlocks } from "../ui/markdown.js";
 import { loadVideoHighlights, resolveHighlightVideoKey } from "./highlights-store.js";
@@ -61,16 +62,6 @@ function cleanVideoPageUrl(rawUrl: string): string {
   } catch {
     return rawUrl;
   }
-}
-
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-    return error.message;
-  }
-  return "";
 }
 
 function resolveEffectiveNoteInput(
@@ -418,7 +409,7 @@ export async function dispatchNoteExport(
       } catch (error) {
         logWarn("[BILISCRIPT] background download-note-artifact failed, falling back to blob", error);
         shouldFallbackToBlob = true;
-        bgError = readErrorMessage(error);
+        bgError = readErrorMessage(error, "");
       }
 
       if (shouldFallbackToBlob) {

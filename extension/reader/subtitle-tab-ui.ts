@@ -350,16 +350,21 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
             allowTranscribe: true
           });
         } else if (state.clip.site === "youtube") {
-          await chain.loadSubtitle(
-            target.url,
-            target.lang,
-            expectedRunId,
-            target.id,
-            false,
-            { preferTimedtextPot: true }
-          );
+          await chain.loadSubtitle({
+            url: target.url,
+            lang: target.lang,
+            runId: expectedRunId,
+            subtitleId: target.id,
+            forceRefresh: false,
+            preferTimedtextPot: true
+          });
         } else {
-          await chain.loadSubtitle(target.url, target.lang, expectedRunId, target.id);
+          await chain.loadSubtitle({
+            url: target.url,
+            lang: target.lang,
+            runId: expectedRunId,
+            subtitleId: target.id
+          });
         }
         switched = true;
       } catch (error) {

@@ -169,7 +169,34 @@ export type ChatPortMessage =
   | (ChatCostGuardEvent & ChatReceipt)
   | (ChatCompactHistoryResultEvent & ChatReceipt);
 
-export interface ChatPort {
+const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
+  token: true,
+  "token-batch": true,
+  reasoning: true,
+  notice: true,
+  "stream-reset": true,
+  "tool-turn": true,
+  "tool-status": true,
+  "video-frame-request": true,
+  "video-frame-cancel": true,
+  done: true,
+  stopped: true,
+  error: true,
+  "cost-guard": true,
+  "compact-history-result": true
+};
+
+export function isChatPortMessage(value: unknown): value is ChatPortMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string" &&
+    Object.prototype.hasOwnProperty.call(CHAT_PORT_MESSAGE_TYPES, value.type)
+  );
+}
+
+export interface ChatEventSink {
   postMessage(message: ChatPortMessage): void;
 }
 

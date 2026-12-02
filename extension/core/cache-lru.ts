@@ -30,7 +30,7 @@ export interface EvictionFailure {
 }
 
 export class CacheWriteError extends Error {
-  cause?: unknown;
+  override cause?: unknown;
   constructor(message: string, cause?: unknown) {
     super(message);
     this.name = "CacheWriteError";

@@ -17,7 +17,19 @@ const lazy = vi.hoisted(() => ({
 
 vi.mock("../../extension/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
-    loadSubtitle: async (url: string, lang: string, runId: number, subtitleId: string, forceRefresh: boolean) => {
+    loadSubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = "",
+      forceRefresh = false
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+      forceRefresh?: boolean;
+    }) => {
       const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
       await new Promise((resolve) => setTimeout(resolve, 20));
       await acceptSubtitle({
@@ -29,13 +41,19 @@ vi.mock("../../extension/subtitle/lazy.js", () => ({
         skipHotComments: true
       });
     },
-    loadSecondarySubtitle: async (
-      url: string,
-      lang: string,
-      runId: number,
-      subtitleId: string,
-      forceRefresh: boolean
-    ) => {
+    loadSecondarySubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = "",
+      forceRefresh = false
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+      forceRefresh?: boolean;
+    }) => {
       lazy.secondaryCalls.push([url, lang, runId, subtitleId, forceRefresh]);
       const { clipState } = await import("../../extension/core/state.js");
       clipState.markSecondarySubtitleLoading({ id: subtitleId, url });

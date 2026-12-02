@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatPort } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
 
 let createChatRuntime: typeof import("../../extension/chat/chat-runtime.js").createChatRuntime;
 let chatSessionState: typeof import("../../extension/chat/chat-state.js").chatSessionState;
@@ -69,7 +69,7 @@ function makeRuntime() {
     connectPort: vi.fn(async () => {
       const session = makePort();
       ports.push(session);
-      return session.port as unknown as ChatPort;
+      return session.port as unknown as ChatRuntimePort;
     })
   };
   return { runtime: createChatRuntime(deps), deps, ports };

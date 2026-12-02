@@ -41,7 +41,7 @@ import {
   type ConversationSummaryItem,
   type OrdinaryConversation
 } from "./conversation-types.js";
-import type { StorageArea } from "./conversation-store.js";
+import type { StorageArea } from "../shared/storage-area.js";
 
 export type StoredConversation = ReturnType<typeof normalizeConversations>[number];
 export const HISTORY_STORAGE_KEY = "biliscript_ai_conversations_v1";
@@ -102,13 +102,13 @@ function resolveDefaultLocalStorage(storage?: StorageArea): StorageArea | undefi
   if (storage) {
     return storage;
   }
-  return typeof chrome !== "undefined" ? (chrome.storage?.local as StorageArea | undefined) : undefined;
+  return typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
 }
 
 export async function resolveChatHistoryMaxCount(syncStorage?: StorageArea): Promise<number> {
   const sync =
     syncStorage ||
-    (typeof chrome !== "undefined" ? (chrome.storage?.sync as StorageArea | undefined) : undefined);
+    (typeof chrome !== "undefined" ? chrome.storage?.sync : undefined);
   if (!sync?.get) {
     return 0;
   }

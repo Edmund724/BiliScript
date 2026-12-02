@@ -24,15 +24,37 @@ const CHAIN_PROGRESS = { total: 4, done: 2, failed: 0 };
 
 vi.mock("../../extension/subtitle/lazy.js", () => ({
   ensureSummarizeChain: vi.fn(async () => ({
-    loadSubtitle: async (url: string, lang: string, runId: number, id: string) => {
-      lazy.primaryCalls.push([url, lang, runId, id]);
+    loadSubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = ""
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+    }) => {
+      lazy.primaryCalls.push([url, lang, runId, subtitleId]);
       const { clipState } = await import("../../extension/core/state.js");
-      clipState.setSelectedSubtitleId(id);
+      clipState.setSelectedSubtitleId(subtitleId);
       clipState.setSelectedSubtitleUrl(url);
       clipState.setSelectedSubtitleLang(lang);
     },
-    loadSecondarySubtitle: async (url: string, lang: string, runId: number, id: string, forceRefresh: boolean) => {
-      lazy.nativeCalls.push([url, lang, runId, id, forceRefresh]);
+    loadSecondarySubtitle: async ({
+      url,
+      lang,
+      runId = 0,
+      subtitleId = "",
+      forceRefresh = false
+    }: {
+      url: string;
+      lang: string;
+      runId?: number;
+      subtitleId?: string;
+      forceRefresh?: boolean;
+    }) => {
+      lazy.nativeCalls.push([url, lang, runId, subtitleId, forceRefresh]);
       if (lazy.nativeMode === "pend") {
         await new Promise<void>((resolve) => {
           lazy.nativeGates.push(resolve);

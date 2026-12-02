@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import type { ChatPort, CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort, CommittedChatTurnInfo } from "../../extension/chat/chat-runtime.js";
 import { createChatRuntime } from "../../extension/chat/chat-runtime.js";
 import { resetChatSessionStateForTests } from "../../extension/chat/chat-state.js";
 import { state } from "../../extension/core/state.js";
@@ -66,7 +66,7 @@ function makeRuntimeDeps(onTurnCommitted: (info: CommittedChatTurnInfo) => void)
         }
       };
       ports.push(port);
-      return port as unknown as ChatPort;
+      return port as unknown as ChatRuntimePort;
     })
   };
 }

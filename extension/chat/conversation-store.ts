@@ -18,8 +18,10 @@ import {
 } from "../ai/context-resolver.js";
 import { isLiveTextToolHistoryEntry } from "../live/live-text-tool-history.js";
 import { parseConversationId, type ConversationId } from "../shared/brand.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import { isStorageArea, type StorageArea } from "../shared/storage-area.js";
 import { parseVideoRef } from "../shared/video-ref.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
@@ -188,12 +190,6 @@ export interface ConversationMeta {
   summaryAnchor?: ConversationSummaryAnchor;
 }
 
-export interface StorageArea {
-  get(keys: string[]): Promise<Record<string, unknown>>;
-  set(items: Record<string, unknown>): Promise<void>;
-  remove?(keys: string | string[]): Promise<void>;
-}
-
 export interface LoadContextStateOptions {
   forceRefresh?: boolean;
   silent?: boolean;
@@ -296,7 +292,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     }
   }
   const { loadContextState, resolveAiConversationRef, onConversationChanged, onStreamInterrupted, onContextNotice } = deps;
-  const storage = deps.storage || (typeof chrome !== "undefined" && (chrome?.storage?.local as StorageArea)) || undefined;
+  const storage = deps.storage || (typeof chrome !== "undefined" ? chrome.storage?.local : undefined);
   const confirmClearAll = deps.confirmClearAll || ((message: string) => confirmDialog({ message, confirmText: "清空", danger: true }));
   const clientId = deps.clientId;
   let applySeq = 0;
@@ -349,7 +345,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       const payload = await resolveAiConversationRef(contextRef, "page");
       response = { ok: true, payload };
     } catch (error: unknown) {
-      response = { ok: false, error: readErrorMessage(error) };
+      response = { ok: false, error: readErrorMessage(error, String(error || "")) };
     }
     if (!response.ok || !response.payload) {
       return false;
@@ -748,7 +744,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       contextRef
     ).catch((error: unknown) => ({
       ok: false,
-      error: readErrorMessage(error),
+      error: readErrorMessage(error, String(error || "")),
       ...(isYoutubeCacheEvictedError(error) ? { code: YOUTUBE_CACHE_EVICTED } : {})
     }));
     if (isStaleHydrate()) {
@@ -800,7 +796,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     } catch (error: unknown) {
       return {
         ok: false,
-        error: readErrorMessage(error),
+        error: readErrorMessage(error, String(error || "")),
         ...(isYoutubeCacheEvictedError(error) ? { code: YOUTUBE_CACHE_EVICTED } : {})
       };
     }
@@ -875,27 +871,6 @@ export interface ApplyConversationSyncSignalOptions {
   onCurrentUpdated?: () => void;
 }
 
-function readErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" && error.message) {
-    return error.message;
-  }
-  return String(error || "");
-}
-
-function isStorageAreaLike(value: unknown): value is StorageArea {
-  return Boolean(
-    value &&
-      typeof value === "object" &&
-      "get" in value &&
-      typeof value.get === "function" &&
-      "set" in value &&
-      typeof value.set === "function"
-  );
-}
-
 const CONVERSATION_SYNC_OPS: Record<ConversationSyncSignal["op"], true> = {
   clear: true,
   delete: true,
@@ -917,7 +892,7 @@ export async function applyConversationSyncSignal(
   if (!isPlainRecord(rawSignal)) {
     return false;
   }
-  const opts: ApplyConversationSyncSignalOptions = isStorageAreaLike(storageOrOptions)
+  const opts: ApplyConversationSyncSignalOptions = isStorageArea(storageOrOptions)
     ? { storage: storageOrOptions }
     : (storageOrOptions ?? {});
   const localClientId = opts.clientId || getTabClientId();

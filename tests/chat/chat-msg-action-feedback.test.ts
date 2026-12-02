@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
-import type { ChatPort } from "../../extension/chat/chat-runtime.js";
+import type { ChatRuntimePort } from "../../extension/chat/chat-runtime.js";
 import {
   READING_NOTE_DOWNLOAD_ICON,
   READING_NOTE_OBSIDIAN_ICON
@@ -64,7 +64,7 @@ function makeDeps() {
         }
       };
       ports.push(port);
-      return port as unknown as ChatPort;
+      return port as unknown as ChatRuntimePort;
     })
   };
 }

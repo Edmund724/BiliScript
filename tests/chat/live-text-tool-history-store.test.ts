@@ -8,9 +8,9 @@ import {
 } from "../../extension/chat/chat-state.js";
 import {
   createConversationStore,
-  type CreateConversationStoreDeps,
-  type StorageArea
+  type CreateConversationStoreDeps
 } from "../../extension/chat/conversation-store.js";
+import type { StorageArea } from "../../extension/shared/storage-area.js";
 import { isLiveTextToolSummary, toConversationSummaryItem } from "../../extension/chat/conversation-types.js";
 import {
   persistLiveTextToolRecord,
