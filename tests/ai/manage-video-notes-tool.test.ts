@@ -70,6 +70,30 @@ function makeTextRound(text: string): string[] {
   return [sseData({ content: text }), sseData({}, "stop")];
 }
 
+function createFakeOffscreenPort(onNoteRequest: (requestId: string, emit: (msg: unknown) => void) => void) {
+  const listeners: Array<(msg: unknown) => Promise<void> | void> = [];
+  const posted: Array<Record<string, unknown>> = [];
+  const emit = (msg: unknown) => Promise.all(listeners.map((fn) => fn(msg)));
+  const port = {
+    name: "offscreen-chat",
+    postMessage: vi.fn((msg: Record<string, unknown>) => {
+      posted.push(msg);
+      if (msg.type === "note-tool-request" && typeof msg.requestId === "string") {
+        onNoteRequest(msg.requestId, (reply) => {
+          void emit(reply);
+        });
+      }
+    }),
+    onMessage: {
+      addListener: (fn: (msg: unknown) => Promise<void> | void) => listeners.push(fn)
+    },
+    onDisconnect: {
+      addListener: vi.fn()
+    }
+  } as unknown as chrome.runtime.Port;
+  return { port, posted, emit };
+}
+
 describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => {
   beforeEach(() => {
     const fakeIdb = createFakeIdbEnvironment();
@@ -305,45 +329,27 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
     expect(parseFlexibleTimestampSeconds("42.5s")).toBe(42.5);
     expect(parseFlexibleTimestampSeconds("invalid")).toBeNull();
 
-    const listeners: Array<(msg: unknown) => void> = [];
-    const posted: Array<Record<string, unknown>> = [];
-    const fakePort = {
-      name: "offscreen-chat",
-      postMessage: vi.fn((msg: Record<string, unknown>) => {
-        posted.push(msg);
-        if (msg.type === "note-tool-request" && typeof msg.requestId === "string") {
-          queueMicrotask(() => {
-            for (const listener of listeners) {
-              listener({
-                action: "note-tool-result",
-                requestId: msg.requestId,
-                ok: true,
-                content: "已写入草稿 12 字",
-                meta: "12 字"
-              });
-            }
-          });
-        }
-      }),
-      onMessage: {
-        addListener: (fn: (msg: unknown) => void) => listeners.push(fn)
-      },
-      onDisconnect: {
-        addListener: vi.fn()
-      }
-    } as unknown as chrome.runtime.Port;
+    const { port: fakePort, posted, emit } = createFakeOffscreenPort((requestId, reply) => {
+      queueMicrotask(() => {
+        reply({
+          action: "note-tool-result",
+          requestId,
+          ok: true,
+          content: "已写入草稿 12 字",
+          meta: "12 字"
+        });
+      });
+    });
 
     vi.stubGlobal("chrome", {
       runtime: {
         lastError: null,
         sendMessage: vi.fn(async (msg: { type?: string }) => {
-          if (msg.type === "resolve-ai-provider") {
-            return { ok: true, provider: PROVIDER, apiKey: "sk-test" };
-          }
-          if (msg.type === "check-provider-origin") {
-            return { granted: true, status: "granted" };
-          }
-          return { ok: true };
+          const table: Record<string, unknown> = {
+            "resolve-ai-provider": { ok: true, provider: PROVIDER, apiKey: "sk-test" },
+            "check-provider-origin": { granted: true, status: "granted" }
+          };
+          return table[msg.type ?? ""] ?? { ok: true };
         })
       },
       permissions: {
@@ -377,20 +383,18 @@ describe("manage_video_notes 聚合工具、分级审批与高亮去重", () => 
       }
     });
 
-    for (const listener of listeners) {
-      await listener({
-        action: "chat",
-        context: {
-          site: "bilibili",
-          bvid: "BV1off00001",
-          cid: "900",
-          subtitleBody: [{ from: 0, to: 3, content: "字幕" }]
-        },
-        contextKey: "video:BV1off00001|900",
-        prompt: "帮我追加到草稿",
-        noteExportTarget: "download"
-      });
-    }
+    await emit({
+      action: "chat",
+      context: {
+        site: "bilibili",
+        bvid: "BV1off00001",
+        cid: "900",
+        subtitleBody: [{ from: 0, to: 3, content: "字幕" }]
+      },
+      contextKey: "video:BV1off00001|900",
+      prompt: "帮我追加到草稿",
+      noteExportTarget: "download"
+    });
 
     expect(executedOutcome).toBe("已写入草稿 12 字");
     expect(posted.some((m) => m.type === "note-tool-request" && m.action === "append_draft")).toBe(true);

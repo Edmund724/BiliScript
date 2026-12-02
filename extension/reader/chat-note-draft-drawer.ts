@@ -184,6 +184,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
   async function refresh(): Promise<void> {
     const id = ++seq, target = deps.getDraftTarget(), r = resolveVideoNoteDraftKey(target);
     if (!r) {
+      await flushPendingSave();
       curKey = ""; md = ""; frames = [];
       if (els.editorEl && !dirty) els.editorEl.value = "";
       syncMeta();

@@ -693,6 +693,9 @@ class TurnSession {
         });
       } catch (error) {
         this.pendingNoteTools.delete(requestId);
+        if (this.pendingNoteTools.size === 0) {
+          this.armIdleTimeout(generation, targetPort);
+        }
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
@@ -708,7 +711,9 @@ class TurnSession {
       pending.reject(makeAbortedError());
       return;
     }
-    this.armIdleTimeout(pending.generation, pending.port);
+    if (this.pendingNoteTools.size === 0) {
+      this.armIdleTimeout(pending.generation, pending.port);
+    }
     pending.resolve({
       ok: msg.ok,
       content: typeof msg.content === "string" ? msg.content : msg.error || (msg.ok ? "已完成" : "执行失败"),

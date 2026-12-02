@@ -76,7 +76,7 @@ export const MANAGE_VIDEO_NOTES_TOOL: ChatToolDefinition = {
       properties: {
         action: { type: "string", enum: Object.keys(ACTION_LABELS) },
         text: { type: "string" },
-        timestamp: { type: ["number", "string"] },
+        timestamp: { type: "number", minimum: 0, description: "Video timestamp in seconds (mm:ss accepted)" },
         source: { type: "string", enum: ["subtitle", "overview"] },
         heading: { type: "string" },
         content: { type: "string" },
