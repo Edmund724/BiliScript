@@ -116,8 +116,8 @@ describe("createConversationReplay（历史回放事务）", () => {
       "assistant:replay",
       "assistant1:finish"
     ]);
-    expect(messageArea.appendUserMessage).toHaveBeenNthCalledWith(1, "问一", { source: "replay" });
-    expect(messageArea.appendUserMessage).toHaveBeenNthCalledWith(2, "问二", { source: "replay" });
+    expect(messageArea.appendUserMessage).toHaveBeenNthCalledWith(1, "问一", { source: "replay", historyIndex: 0 });
+    expect(messageArea.appendUserMessage).toHaveBeenNthCalledWith(2, "问二", { source: "replay", historyIndex: 2 });
     expect(messageArea.appendAssistantMessage).toHaveBeenNthCalledWith(1, { source: "replay" });
     expect(turns[0].finish).toHaveBeenCalledWith({ raw: "答一", userPrompt: "问一", sources: [], historyIndex: 1 });
     expect(turns[1].finish).toHaveBeenCalledWith({ raw: "答二", userPrompt: "问二", sources: [], historyIndex: 3 });
@@ -150,7 +150,7 @@ describe("createConversationReplay（历史回放事务）", () => {
     replay.render();
     await flushTurn();
 
-    expect(messageArea.appendUserMessage).toHaveBeenCalledWith("看图", { source: "replay", images });
+    expect(messageArea.appendUserMessage).toHaveBeenCalledWith("看图", { source: "replay", historyIndex: 0, images });
   });
 
   it("搜索回合对位：tool 消息本体不渲染，时间线卡经回合句柄插在回答之前（finish 先于挂卡）", async () => {

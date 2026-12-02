@@ -496,6 +496,13 @@ export interface PersistedConversationMessage {
   tool_call_id?: string;
   tool_calls?: ChatToolCall[];
   images?: PersistedConversationImageEntry[];
+  slashSkill?: {
+    id: string;
+    command: string;
+    name: string;
+    source: "builtin" | "custom";
+  };
+  userInput?: string;
   thinking?: string;
   thinkingBlocks?: ThinkingBlock[];
   thoughtSignature?: string;

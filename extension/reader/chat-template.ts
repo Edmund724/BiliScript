@@ -59,11 +59,13 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
             ${READING_CHEVRON_DOWN_ICON}
           </button>
           <div class="chat-input-card">
+            <div id="${ids.readingChatSlashMenu}" class="chat-slash-menu" role="listbox" aria-label="视频技能菜单" hidden></div>
             <div class="chat-subtitle-wait" role="status" aria-live="polite" hidden>
               <span class="chat-notice-spinner" aria-hidden="true"></span>
               <span class="chat-subtitle-wait-text">正在等待字幕，完成后自动发送</span>
               <button type="button" class="chat-subtitle-wait-cancel">取消</button>
             </div>
+            <div id="${ids.readingChatSkillBar}" class="chat-skill-bar" hidden></div>
             <div id="${ids.readingChatImageStrip}" class="chat-image-strip" hidden></div>
             <textarea
               id="${ids.readingChatInput}"

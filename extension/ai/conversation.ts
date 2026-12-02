@@ -27,6 +27,7 @@ import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import {
   isThinkingBlock,
   normalizeChatToolCall,
+  normalizeSlashSkillMeta,
   type ChatSessionAssistantMessage,
   type ChatSessionMessage,
   type ChatSessionMessageMeta,
@@ -205,6 +206,13 @@ export function normalizeConversations(
                 const images = normalizeImageParts(msg.images);
                 if (images) {
                   userMsg.images = images;
+                }
+                const slashSkill = normalizeSlashSkillMeta(msg.slashSkill);
+                if (slashSkill) {
+                  userMsg.slashSkill = slashSkill;
+                  if (typeof msg.userInput === "string") {
+                    userMsg.userInput = msg.userInput;
+                  }
                 }
                 if (typeof msg.thoughtSignature === "string" && msg.thoughtSignature) {
                   userMsg.thoughtSignature = msg.thoughtSignature;

@@ -2,6 +2,7 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "../ai/types.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
+import type { SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
@@ -15,6 +16,7 @@ export interface ChatStreamRendererDeps {
   messages: HTMLElement;
   getTimestampNavDeps: () => TimestampNavDeps;
   smoothStream?: boolean;
+  onEditUserMessage?: (historyIndex: number, node: HTMLDivElement) => void;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
   onSaveNote?: (
@@ -43,8 +45,19 @@ export interface BeginInPlaceTurnOptions {
   thinking?: string;
 }
 
+export interface AppendUserMessageOptions {
+  source?: ChatMessageSource;
+  messageId?: string;
+  images?: ImagePart[];
+  slashSkill?: SlashSkillMeta;
+  userInput?: string;
+  historyIndex?: number;
+}
+
 export interface ChatMessageArea {
-  appendUserMessage: (text: string, opts?: { source?: ChatMessageSource; messageId?: string; images?: ImagePart[] }) => HTMLDivElement | void;
+  appendUserMessage: (text: string, opts?: AppendUserMessageOptions) => HTMLDivElement | void;
+  markUserMessageCommitted?: (node: HTMLDivElement, historyIndex: number) => void;
+  removeMessagesFrom?: (node: HTMLDivElement) => void;
   appendAssistantMessage: (opts?: { source?: ChatMessageSource; runId?: string; messageId?: string }) => ChatAssistantTurn;
   beginInPlaceTurn: (node: HTMLDivElement, options: BeginInPlaceTurnOptions) => ChatInPlaceSession;
   setRegenerationDisabled: (disabled: boolean) => void;
@@ -121,6 +134,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     messages: deps.messages,
     imageViewer,
     getTimestampNavDeps: deps.getTimestampNavDeps,
+    ...(deps.onEditUserMessage !== undefined ? { onEditUserMessage: deps.onEditUserMessage } : {}),
     ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
     ...(deps.onContinue !== undefined ? { onContinue: deps.onContinue } : {}),
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
@@ -368,8 +382,26 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   const messageArea: ChatMessageArea = {
-    appendUserMessage(text, { source = "live", messageId, images = [] } = {}) {
-      return messageActions.appendUserMessageNode(text, source, messageId, images);
+    appendUserMessage(text, { source = "live", messageId, images = [], slashSkill, userInput, historyIndex } = {}) {
+      return messageActions.appendUserMessageNode(text, source, messageId, images, {
+        ...(slashSkill ? { slashSkill } : {}),
+        ...(userInput !== undefined ? { userInput } : {}),
+        ...(historyIndex !== undefined ? { historyIndex } : {})
+      });
+    },
+    markUserMessageCommitted(node, historyIndex) {
+      messageActions.markUserMessageCommitted(node, historyIndex);
+    },
+    removeMessagesFrom(node) {
+      if (node.parentNode !== deps.messages) {
+        return;
+      }
+      let cursor: Element | null = node;
+      while (cursor) {
+        const next: Element | null = cursor.nextElementSibling;
+        cursor.remove();
+        cursor = next;
+      }
     },
     appendAssistantMessage({ source = "live", runId, messageId } = {}) {
       return createTurnHandle(messageActions.appendAssistantMessageNode(source, runId, messageId));

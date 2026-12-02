@@ -1371,6 +1371,125 @@
     }
   }
 
+  .biliscript-slash-skills-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .biliscript-slash-skill-row {
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--biliscript-space-sm);
+  }
+
+  .biliscript-slash-skill-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .biliscript-slash-skill-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--biliscript-space-sm);
+    min-width: 0;
+  }
+
+  .biliscript-slash-skill-cmd {
+    flex: 0 0 auto;
+    font-family: var(--biliscript-reader-font-mono);
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 600;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-slash-skill-name {
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 500;
+    color: var(--biliscript-reader-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-slash-skill-desc {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .biliscript-slash-skill-actions {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .biliscript-slash-skill-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--btn-radius, var(--biliscript-radius-pill));
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    cursor: pointer;
+    transition: background 120ms ease-out, color 120ms ease-out;
+  }
+
+  .biliscript-slash-skill-action-btn:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-slash-skill-action-btn.is-danger:hover:not(:disabled) {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-slash-skill-action-btn:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
+  }
+
+  .biliscript-slash-skill-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+    padding: var(--biliscript-space-md);
+  }
+
+  .biliscript-slash-skill-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--biliscript-space-sm);
+  }
+
+  .biliscript-slash-skill-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .biliscript-slash-skill-field-label {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-slash-skill-editor-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--biliscript-space-sm);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .provider-row-remove:active,
     .add-property-btn:active:not(:disabled),

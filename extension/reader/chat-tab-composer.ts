@@ -45,7 +45,10 @@ export interface ReaderChatComposerBaseDeps {
   onNotice?: (message: string, autoHideMs?: number) => void;
   isImageProcessing?: () => boolean;
   hasInputImages?: () => boolean;
+  hasAttachedSkill?: () => boolean;
+  onInputKeyDown?: (event: KeyboardEvent) => boolean;
   prepareManualPrompt?: (text: string) => string;
+  prepareManualSend?: (text: string) => { text: string; options?: SendTurnOptions } | null;
   getManualPromptAnchor?: () => InteractionAnchorHint | undefined;
   onManualPromptAccepted?: () => void;
 }
@@ -80,6 +83,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
   function updateSendBtnState(): void {
     const isStreaming = sendBtn.classList.contains("is-stop");
     const hasText = Boolean(input.value.trim());
+    const hasSkill = deps.hasAttachedSkill?.() ?? false;
+    const canSend = hasText || hasSkill;
     const hasImages = deps.hasInputImages?.() ?? false;
     const imageProcessing = deps.isImageProcessing?.() ?? false;
     const liveState = deps.getLiveState?.() ?? "idle";
@@ -94,7 +99,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!hasText && !hasImages && !imageProcessing && liveState === "connecting") {
+    if (!canSend && !hasImages && !imageProcessing && liveState === "connecting") {
       sendBtn.classList.add("is-connecting");
       sendBtn.disabled = true;
       sendBtn.setAttribute("aria-busy", "true");
@@ -103,7 +108,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!hasText && !hasImages && !imageProcessing && liveState === "idle" && deps.onStartLive) {
+    if (!canSend && !hasImages && !imageProcessing && liveState === "idle" && deps.onStartLive) {
       sendBtn.classList.add("is-live");
       sendBtn.disabled = subtitleWaitActive;
       sendBtn.setAttribute("aria-label", "开启实时伴看");
@@ -115,7 +120,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (imageProcessing) {
       sendBtn.disabled = true;
       sendBtn.setAttribute("title", IMAGE_PROCESSING_NOTICE);
-    } else if (hasText) {
+    } else if (canSend) {
       sendBtn.disabled = subtitleWaitActive;
       sendBtn.setAttribute("title", "发送");
     } else {
@@ -179,7 +184,7 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
     if (deps.isImageProcessing?.()) {
       return IMAGE_PROCESSING_NOTICE;
     }
-    if (!text.trim() && deps.hasInputImages?.()) {
+    if (!text.trim() && !(deps.hasAttachedSkill?.() ?? false) && deps.hasInputImages?.()) {
       return IMAGE_TEXT_REQUIRED_NOTICE;
     }
     return null;
@@ -232,13 +237,26 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       deps.onNotice?.(blockReason, 3000);
       return;
     }
-    if (!input.value.trim()) {
+    const hasSkill = deps.hasAttachedSkill?.() ?? false;
+    if (!input.value.trim() && !hasSkill) {
       return;
     }
     const interactionAnchor = deps.getManualPromptAnchor?.();
-    const outgoing = deps.prepareManualPrompt ? deps.prepareManualPrompt(input.value) : input.value;
-    const verdict = interactionAnchor
-      ? await chatRuntime.sendTurn(outgoing, { interactionAnchor })
+    const prepared = deps.prepareManualSend?.(input.value);
+    const outgoing = prepared
+      ? prepared.text
+      : deps.prepareManualPrompt
+        ? deps.prepareManualPrompt(input.value)
+        : input.value;
+    const sendOptions: SendTurnOptions | undefined =
+      prepared?.options || interactionAnchor
+        ? {
+            ...(prepared?.options ?? {}),
+            ...(interactionAnchor ? { interactionAnchor } : {})
+          }
+        : undefined;
+    const verdict = sendOptions
+      ? await chatRuntime.sendTurn(outgoing, sendOptions)
       : await chatRuntime.sendTurn(outgoing);
     if (verdict === "accepted") {
       deps.onManualPromptAccepted?.();
@@ -256,6 +274,9 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       deps.onCancelSubtitleWait?.();
     });
     input.addEventListener("keydown", (e) => {
+      if (deps.onInputKeyDown?.(e)) {
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         void sendFromUi();

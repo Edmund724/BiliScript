@@ -83,6 +83,8 @@ export const ids = {
   readingChatHistoryBackBtn: "biliscript-reading-chat-history-back-btn",
   readingChatInput: "biliscript-reading-chat-input",
   readingChatInputBar: "biliscript-reading-chat-input-bar",
+  readingChatSlashMenu: "biliscript-reading-chat-slash-menu",
+  readingChatSkillBar: "biliscript-reading-chat-skill-bar",
   readingChatImageStrip: "biliscript-reading-chat-image-strip",
   readingChatSendBtn: "biliscript-reading-chat-send-btn"
 };

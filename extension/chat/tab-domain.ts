@@ -26,6 +26,8 @@ import {
   type SendVerdict
 } from "./chat-runtime.js";
 import type { SaveNoteActionResult } from "./render/message-actions.js";
+import type { SlashSkillMeta } from "./conversation-types.js";
+import type { ExpandedSlashSkillTurn, SlashSkillDefinition } from "./slash-skills.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import {
   createConversationStore,
@@ -127,6 +129,8 @@ export interface CreateChatTabDomainDeps {
   ) => Promise<SaveNoteActionResult | boolean | void> | SaveNoteActionResult | boolean | void;
   getNoteExportTarget?: () => NoteExportTarget;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
+  expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
+  getAvailableSlashSkills?: () => SlashSkillDefinition[];
 }
 
 export interface ChatTabDomain {
@@ -135,6 +139,8 @@ export interface ChatTabDomain {
   settleTurn: () => Promise<void>;
   isTurnActive: () => boolean;
   isStreaming: () => boolean;
+  cancelUserMessageEdit: (opts?: { restoreFocus?: boolean }) => boolean;
+  handleUserMessageEditEscape: (event: KeyboardEvent) => boolean;
   cancelSubtitleWait: () => void;
   isNoSubtitleBlocked: () => boolean;
   clearNoSubtitleBlock: () => void;
@@ -419,6 +425,9 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onSaveNote !== undefined ? { onSaveNote: deps.onSaveNote } : {}),
     ...(deps.getNoteExportTarget !== undefined ? { getNoteExportTarget: deps.getNoteExportTarget } : {}),
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
+    ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
+    ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
+    onEditRollbackReplay: () => replay.render(),
     smoothStream: true
   });
   const replay = createConversationReplay({
@@ -465,6 +474,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     settleTurn: runtime.settleTurn,
     isTurnActive: runtime.isTurnActive,
     isStreaming: runtime.isStreaming,
+    cancelUserMessageEdit: runtime.cancelUserMessageEdit,
+    handleUserMessageEditEscape: runtime.handleUserMessageEditEscape,
     cancelSubtitleWait: sendGate.cancel,
     isNoSubtitleBlocked: sendGate.isNoSubtitleBlocked,
     clearNoSubtitleBlock: sendGate.clearNoSubtitleBlock,
