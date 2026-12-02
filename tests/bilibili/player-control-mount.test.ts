@@ -30,6 +30,21 @@ describe("bilibili/player-control-mount 控制栏锚点解析与两段式局部�
     const bottomRight = document.createElement("div");
     bottomRight.className = "bpx-player-control-bottom-right";
     host.appendChild(bottomRight);
+    expect(resolveControlBarPlacement({ host })).toBeNull();
+
+    const extOnlyNode = document.createElement("div");
+    extOnlyNode.className = "bpx-player-ctrl-btn biliscript-subtitle-fallback-host";
+    extOnlyNode.setAttribute("data-biliscript-extension-node", "enhanced-subtitle-host");
+    bottomRight.appendChild(extOnlyNode);
+    const hiddenRate = document.createElement("div");
+    hiddenRate.className = "bpx-player-ctrl-btn bpx-player-ctrl-playbackrate";
+    hiddenRate.style.display = "none";
+    bottomRight.appendChild(hiddenRate);
+    expect(resolveControlBarPlacement({ host })).toBeNull();
+
+    const volumeBtn = document.createElement("div");
+    volumeBtn.className = "bpx-player-ctrl-btn bpx-player-ctrl-volume";
+    bottomRight.appendChild(volumeBtn);
     expect(resolveControlBarPlacement({ host })).toEqual({
       kind: "prepend",
       parent: bottomRight

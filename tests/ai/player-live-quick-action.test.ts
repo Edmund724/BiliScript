@@ -15,6 +15,24 @@ function hasMessageType(message: unknown, type: string): boolean {
   return typeof message === "object" && message !== null && "type" in message && message.type === type;
 }
 
+function attachBiliControlBar(container: HTMLElement): {
+  controlWrap: HTMLDivElement;
+  controlBottomRight: HTMLDivElement;
+  qualityBtn: HTMLDivElement;
+} {
+  const controlWrap = document.createElement("div");
+  controlWrap.className = "bpx-player-control-wrap";
+  const controlBottomRight = document.createElement("div");
+  controlBottomRight.className = "bpx-player-control-bottom-right";
+  const qualityBtn = document.createElement("div");
+  qualityBtn.className = "bpx-player-ctrl-btn bpx-player-ctrl-quality";
+  qualityBtn.textContent = "1080P";
+  controlBottomRight.appendChild(qualityBtn);
+  controlWrap.appendChild(controlBottomRight);
+  container.appendChild(controlWrap);
+  return { controlWrap, controlBottomRight, qualityBtn };
+}
+
 describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   let playerContainer: HTMLElement;
   let mockLiveSession: {
@@ -190,6 +208,45 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     stopPlayerAiQuickAction();
   });
 
+  it("页面加载期仅有空控制栏骨架或无原生按钮时，不提前挂载伴看按钮，待原生按钮出现后再挂载并随卸载清理", async () => {
+    const controlWrap = document.createElement("div");
+    controlWrap.className = "bpx-player-control-wrap";
+    const controlBottomRight = document.createElement("div");
+    controlBottomRight.className = "bpx-player-control-bottom-right";
+    controlWrap.appendChild(controlBottomRight);
+    playerContainer.appendChild(controlWrap);
+
+    const {
+      schedulePlayerAiQuickActionSync,
+      startPlayerAiQuickActionObserver,
+      stopPlayerAiQuickAction
+    } = await import("../../extension/ai/player-ai.js");
+
+    startPlayerAiQuickActionObserver();
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
+
+    const qualityBtn = document.createElement("div");
+    qualityBtn.className = "bpx-player-ctrl-btn bpx-player-ctrl-quality";
+    qualityBtn.textContent = "1080P";
+    controlBottomRight.appendChild(qualityBtn);
+    await vi.advanceTimersByTimeAsync(32);
+
+    const liveWrap = document.getElementById("biliscript-player-live-quick-action-wrap");
+    expect(liveWrap).not.toBeNull();
+    expect(liveWrap?.nextElementSibling).toBe(qualityBtn);
+
+    qualityBtn.remove();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
+
+    stopPlayerAiQuickAction();
+  });
+
   it("YouTube 侧点击独立字幕按钮打开仿原生菜单，不启动伴看或创建伴看浮窗", async () => {
     reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     const { state } = await import("../../extension/core/state.js");
@@ -237,6 +294,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("非全屏下点击伴看按钮：直接启动独立伴看会话，不打开文摘面板，也不初始化 AI 对话 tab", async () => {
+    attachBiliControlBar(playerContainer);
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
 
     schedulePlayerAiQuickActionSync(0);
@@ -254,6 +312,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("player-ai 最外层启动异常进入浮窗失败卡且不泄露凭据", async () => {
+    attachBiliControlBar(playerContainer);
     const syncState = vi.fn();
     mockOverlay.syncState = syncState;
     mockLiveSession.startLiveCompanion.mockRejectedValue(new Error("启动失败：AIza-outer-secret"));
@@ -272,6 +331,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("全屏下点击伴看按钮：直接启动独立伴看会话，不打开文摘面板，也不初始化 AI 对话 tab", async () => {
+    attachBiliControlBar(playerContainer);
     playerContainer.setAttribute("data-screen", "web");
 
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
@@ -291,6 +351,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("伴看开启与关闭时实时伴看快捷按钮同步高亮态（is-active）与无障碍属性", async () => {
+    attachBiliControlBar(playerContainer);
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
     const { syncPlayerLiveQuickActionState } = await import("../../extension/live/player-live-toggle.js");
 
@@ -319,6 +380,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("伴看已处于开启状态下再次点击伴看按钮：调用独立会话 stopLiveCompanion 关闭伴看", async () => {
+    attachBiliControlBar(playerContainer);
     const { schedulePlayerAiQuickActionSync } = await import("../../extension/ai/player-ai.js");
     const { syncPlayerLiveQuickActionState } = await import("../../extension/live/player-live-toggle.js");
 
@@ -339,6 +401,7 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
   });
 
   it("AI 按钮提交期间不阻塞伴看按钮；伴看按钮 250ms 节流且连接中保持可点以支持取消", async () => {
+    attachBiliControlBar(playerContainer);
     const sendMessage = vi.mocked(chrome.runtime.sendMessage);
     let resolveAiAction!: (res: unknown) => void;
     sendMessage.mockImplementation((message: unknown, callback?: (res: unknown) => void) => {

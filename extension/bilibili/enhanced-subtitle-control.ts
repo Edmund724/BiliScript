@@ -1,4 +1,8 @@
-import { observePlayerContainer } from "./player-control-mount.js";
+import {
+  isControlBarElementVisible,
+  isControlBarReady,
+  observePlayerContainer
+} from "./player-control-mount.js";
 import { BILI_HOST_SELECTORS, PLAYBACK_RATE_CONTAINER_SELECTOR } from "./host-adapter.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { state } from "../core/state.js";
@@ -15,12 +19,6 @@ const FALLBACK_NODE_VALUE = "enhanced-subtitle-host";
 const SUBTITLE_RESULT_CLASS = "bpx-player-ctrl-subtitle-result";
 const MENU_ID = "biliscript-interpret-menu";
 const CLOSE_DELAY_MS = 180;
-const FALLBACK_READY_ANCHOR_SELECTOR = [
-  ".bpx-player-ctrl-playbackrate",
-  BILI_HOST_SELECTORS.playerVolumeControl,
-  BILI_HOST_SELECTORS.playerQualityControl,
-  ".bpx-player-ctrl-btn:not([data-biliscript-extension-node]):not(.bpx-player-ctrl-subtitle)"
-].join(", ");
 
 type PlayerInterpretModule = typeof import("../live/player-interpret.js");
 const playerInterpretLoader = createLazyLoader<PlayerInterpretModule>(
@@ -53,48 +51,6 @@ let fullscreenTimer = 0;
 let rAFScheduled = false;
 
 const hostBindings = new Map<HTMLElement, SubtitleHostBinding>();
-
-function isNativeHostVisible(el: HTMLElement): boolean {
-  if (!el.isConnected || el.hidden) {
-    return false;
-  }
-  if (el.classList.contains("bpx-state-disabled")) {
-    return false;
-  }
-  if (el.style.display === "none" || el.style.visibility === "hidden") {
-    return false;
-  }
-  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
-    const computed = window.getComputedStyle(el);
-    if (
-      computed.display === "none" ||
-      computed.visibility === "hidden" ||
-      computed.opacity === "0"
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isControlBarReadyForFallback(controlBar: HTMLElement): boolean {
-  if (!isNativeHostVisible(controlBar)) {
-    return false;
-  }
-  const anchors = controlBar.querySelectorAll<HTMLElement>(FALLBACK_READY_ANCHOR_SELECTOR);
-  for (const anchor of anchors) {
-    if (
-      anchor.closest("[data-biliscript-extension-node]") ||
-      anchor.classList.contains("bpx-player-ctrl-subtitle")
-    ) {
-      continue;
-    }
-    if (isNativeHostVisible(anchor)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function removeFallbackHost(fallbackEl: HTMLElement | null): void {
   if (!fallbackEl) {
@@ -315,7 +271,7 @@ function syncHosts(): void {
         ".bpx-player-ctrl-subtitle:not([data-biliscript-extension-node])"
       )
     );
-    const visibleNative = nativeSubtitles.find((el) => isNativeHostVisible(el)) ?? null;
+    const visibleNative = nativeSubtitles.find((el) => isControlBarElementVisible(el)) ?? null;
     const fallbackEl = bar.querySelector<HTMLElement>(
       `[data-biliscript-extension-node="${FALLBACK_NODE_VALUE}"]`
     );
@@ -324,7 +280,7 @@ function syncHosts(): void {
       removeFallbackHost(fallbackEl);
       desiredHosts.add(visibleNative);
       bindHost(visibleNative, false);
-    } else if (isControlBarReadyForFallback(bar)) {
+    } else if (isControlBarReady(bar, { excludeSubtitle: true })) {
       const nextFallback = ensureFallbackHost(bar);
       desiredHosts.add(nextFallback);
       bindHost(nextFallback, true);

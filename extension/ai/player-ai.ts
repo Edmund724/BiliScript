@@ -2,7 +2,6 @@ import { buildPlayerAiQuickActionIconSvg, buildPlayerLiveQuickActionIconSvg } fr
 import { bindPanelPreloadOnButton } from "../ui/panel-preload.js";
 import {
   createThrottledLiveToggleHandler,
-  isControlBarLiveToggleMounted,
   mountControlBarLiveToggle,
   syncPlayerLiveToggleButton
 } from "../live/player-live-toggle.js";
@@ -22,6 +21,7 @@ import { ensurePlayerAiStyles, removePlayerAiStyles } from "../shared/style-inje
 import {
   DEFAULT_PLAYER_CONTAINER_SELECTOR,
   applyControlBarPlacement,
+  isControlBarElementVisible,
   isControlBarItemMounted,
   observePlayerContainer,
   resolveControlBarPlacement
@@ -199,10 +199,14 @@ function isPlayerLiveQuickActionMountedStable(playerHost: HTMLElement): boolean 
     }
     const liveWrap = document.getElementById("biliscript-player-live-quick-action-wrap");
     const liveButton = document.getElementById("biliscript-player-live-quick-action");
+    const placement = resolveControlBarPlacement({ host: playerHost });
+    if (!placement) {
+      return !liveWrap && !liveButton;
+    }
     if (!liveWrap || !liveButton || !liveWrap.isConnected || !liveWrap.contains(liveButton)) {
       return false;
     }
-    return isControlBarLiveToggleMounted(liveWrap, playerHost, { fallbackToHost: true });
+    return isControlBarItemMounted(liveWrap, placement);
   }
 }
 
@@ -227,15 +231,18 @@ function resolvePlayerInterpretQuickActionPlacement(playerHost: HTMLElement) {
       parent: rightControls
     };
   }
-  const volumeNode = playerHost.querySelector(BILI_HOST_SELECTORS.playerVolumeControl);
-  if (volumeNode?.parentElement instanceof HTMLElement) {
+  const volumeNode = playerHost.querySelector<HTMLElement>(BILI_HOST_SELECTORS.playerVolumeControl);
+  if (
+    volumeNode?.parentElement instanceof HTMLElement &&
+    isControlBarElementVisible(volumeNode)
+  ) {
     return {
       kind: "before" as const,
       parent: volumeNode.parentElement,
       reference: volumeNode
     };
   }
-  return resolveControlBarPlacement({ host: playerHost, fallbackToHost: true });
+  return resolveControlBarPlacement({ host: playerHost });
 }
 
 function isPlayerInterpretQuickActionMountedStable(playerHost: HTMLElement): boolean {
@@ -428,7 +435,8 @@ function mountPlayerLiveQuickAction(playerHost: HTMLElement): void {
     if (
       !isPlayerLiveQuickActionEnabled() ||
       !supportsLiveCompanion() ||
-      !getActiveSiteCapabilities().supportsLiveCompanion
+      !getActiveSiteCapabilities().supportsLiveCompanion ||
+      !resolveControlBarPlacement({ host: playerHost })
     ) {
       document.getElementById("biliscript-player-live-quick-action-wrap")?.remove();
       document.getElementById("biliscript-player-live-quick-action")?.remove();
@@ -473,7 +481,7 @@ function mountPlayerLiveQuickAction(playerHost: HTMLElement): void {
       iconWrap.replaceChildren(liveButton);
     }
 
-    mountControlBarLiveToggle(liveWrap, playerHost, { fallbackToHost: true });
+    mountControlBarLiveToggle(liveWrap, playerHost);
   }
 }
 

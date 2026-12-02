@@ -10,6 +10,57 @@ export const DEFAULT_PLAYER_CONTAINER_SELECTOR = PLAYER_PRIMARY_SELECTOR;
 
 const LIVE_ROOM_EXT_NODES_SELECTOR = BILI_HOST_SELECTORS.liveRoomExtNodes;
 const QUALITY_LABEL_PATTERN = /清晰度|4K|1080P|720P|480P|360P|超清|高清|高码率/i;
+const NATIVE_CONTROL_BAR_BUTTON_SELECTOR = [
+  ".bpx-player-ctrl-playbackrate",
+  BILI_HOST_SELECTORS.playerVolumeControl,
+  BILI_HOST_SELECTORS.playerQualityControl,
+  ".bpx-player-ctrl-btn:not([data-biliscript-extension-node])"
+].join(", ");
+
+export function isControlBarElementVisible(el: HTMLElement): boolean {
+  if (!el.isConnected || el.hidden) {
+    return false;
+  }
+  if (el.classList.contains("bpx-state-disabled")) {
+    return false;
+  }
+  if (el.style.display === "none" || el.style.visibility === "hidden") {
+    return false;
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    const computed = window.getComputedStyle(el);
+    if (
+      computed.display === "none" ||
+      computed.visibility === "hidden" ||
+      computed.opacity === "0"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function isControlBarReady(
+  controlBar: HTMLElement,
+  options: { excludeSubtitle?: boolean } = {}
+): boolean {
+  if (!isControlBarElementVisible(controlBar)) {
+    return false;
+  }
+  const anchors = controlBar.querySelectorAll<HTMLElement>(NATIVE_CONTROL_BAR_BUTTON_SELECTOR);
+  for (const anchor of anchors) {
+    if (anchor.closest("[data-biliscript-extension-node]")) {
+      continue;
+    }
+    if (options.excludeSubtitle && anchor.classList.contains("bpx-player-ctrl-subtitle")) {
+      continue;
+    }
+    if (isControlBarElementVisible(anchor)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export type ControlBarPlacement =
   | { kind: "before"; parent: HTMLElement; reference: Element }
@@ -105,7 +156,11 @@ export function resolveControlBarPlacement(
   }
 
   const qualityNode = findQualityControlNode(host, allowDocumentFallback);
-  if (qualityNode && qualityNode.parentElement instanceof HTMLElement) {
+  if (
+    qualityNode instanceof HTMLElement &&
+    qualityNode.parentElement instanceof HTMLElement &&
+    isControlBarElementVisible(qualityNode)
+  ) {
     return {
       kind: "before",
       parent: qualityNode.parentElement,
@@ -114,7 +169,7 @@ export function resolveControlBarPlacement(
   }
 
   const bottomRight = findControlBottomRightNode(host, allowDocumentFallback);
-  if (bottomRight) {
+  if (bottomRight && isControlBarReady(bottomRight)) {
     return { kind: "prepend", parent: bottomRight };
   }
 
