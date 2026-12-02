@@ -15,6 +15,12 @@ const FALLBACK_NODE_VALUE = "enhanced-subtitle-host";
 const SUBTITLE_RESULT_CLASS = "bpx-player-ctrl-subtitle-result";
 const MENU_ID = "biliscript-interpret-menu";
 const CLOSE_DELAY_MS = 180;
+const FALLBACK_READY_ANCHOR_SELECTOR = [
+  ".bpx-player-ctrl-playbackrate",
+  BILI_HOST_SELECTORS.playerVolumeControl,
+  BILI_HOST_SELECTORS.playerQualityControl,
+  ".bpx-player-ctrl-btn:not([data-biliscript-extension-node]):not(.bpx-player-ctrl-subtitle)"
+].join(", ");
 
 type PlayerInterpretModule = typeof import("../live/player-interpret.js");
 const playerInterpretLoader = createLazyLoader<PlayerInterpretModule>(
@@ -69,6 +75,37 @@ function isNativeHostVisible(el: HTMLElement): boolean {
     }
   }
   return true;
+}
+
+function isControlBarReadyForFallback(controlBar: HTMLElement): boolean {
+  if (!isNativeHostVisible(controlBar)) {
+    return false;
+  }
+  const anchors = controlBar.querySelectorAll<HTMLElement>(FALLBACK_READY_ANCHOR_SELECTOR);
+  for (const anchor of anchors) {
+    if (
+      anchor.closest("[data-biliscript-extension-node]") ||
+      anchor.classList.contains("bpx-player-ctrl-subtitle")
+    ) {
+      continue;
+    }
+    if (isNativeHostVisible(anchor)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function removeFallbackHost(fallbackEl: HTMLElement | null): void {
+  if (!fallbackEl) {
+    return;
+  }
+  const fbBinding = hostBindings.get(fallbackEl);
+  if (fbBinding) {
+    unbindHost(fbBinding);
+  } else {
+    fallbackEl.remove();
+  }
 }
 
 function clearCloseTimer(binding: SubtitleHostBinding): void {
@@ -284,20 +321,15 @@ function syncHosts(): void {
     );
 
     if (visibleNative) {
-      if (fallbackEl) {
-        const fbBinding = hostBindings.get(fallbackEl);
-        if (fbBinding) {
-          unbindHost(fbBinding);
-        } else {
-          fallbackEl.remove();
-        }
-      }
+      removeFallbackHost(fallbackEl);
       desiredHosts.add(visibleNative);
       bindHost(visibleNative, false);
-    } else {
+    } else if (isControlBarReadyForFallback(bar)) {
       const nextFallback = ensureFallbackHost(bar);
       desiredHosts.add(nextFallback);
       bindHost(nextFallback, true);
+    } else {
+      removeFallbackHost(fallbackEl);
     }
   }
 

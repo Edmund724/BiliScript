@@ -141,6 +141,51 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     expect(lateNative.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
   });
 
+  it("播放器控制栏处于加载期空骨架或仅含扩展节点/隐藏原生按钮时，不提前插入补位字幕按钮，待原生按钮就绪后再补位", async () => {
+    const container = document.createElement("div");
+    container.className = "bpx-player-container";
+    const controlWrap = document.createElement("div");
+    controlWrap.className = "bpx-player-control-wrap";
+    const rightBar = document.createElement("div");
+    rightBar.className = "bpx-player-control-bottom-right";
+
+    const extWrap = document.createElement("div");
+    extWrap.className = "bpx-player-ctrl-btn biliscript-player-live-quick-action-wrap";
+    extWrap.setAttribute("data-biliscript-extension-node", "live-quick-action");
+    rightBar.appendChild(extWrap);
+
+    const hiddenRate = document.createElement("div");
+    hiddenRate.className = "bpx-player-ctrl-btn bpx-player-ctrl-playbackrate";
+    hiddenRate.style.display = "none";
+    rightBar.appendChild(hiddenRate);
+
+    controlWrap.appendChild(rightBar);
+    container.appendChild(controlWrap);
+    document.body.appendChild(container);
+
+    const mod = await import("../../extension/bilibili/enhanced-subtitle-control.js");
+    mod.startEnhancedSubtitleControl();
+
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+
+    hiddenRate.style.display = "";
+    await vi.advanceTimersByTimeAsync(32);
+
+    const fallback = rightBar.querySelector<HTMLElement>(
+      '[data-biliscript-extension-node="enhanced-subtitle-host"]'
+    );
+    expect(fallback).not.toBeNull();
+    expect(hiddenRate.nextElementSibling).toBe(fallback);
+
+    hiddenRate.remove();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+  });
+
   it("异步读取存储期间调用 stop/dispose 不会在旧回调落地后误启动，且彻底释放容器观察器", async () => {
     const pending: { resolve?: (value: Record<string, unknown>) => void } = {};
     vi.spyOn(chrome.storage.sync, "get").mockImplementationOnce(
