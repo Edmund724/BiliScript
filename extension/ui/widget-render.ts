@@ -156,10 +156,11 @@ function resolveSandboxFrameUrl(widgetId: string): string | null {
   }
 }
 
-function sendInitToWidget(record: MountedWidgetRecord): void {
+function sendInitToWidget(record: MountedWidgetRecord): boolean {
   const targetWindow = record.iframe.contentWindow;
   if (!targetWindow) {
-    return;
+    markWidgetFallback(record.block, WIDGET_RUNTIME_ERROR_MESSAGE);
+    return false;
   }
   const snapshot = readHostWidgetThemeSnapshot(record.block);
   const payload: HostToWidgetInitMessage = {
@@ -171,8 +172,10 @@ function sendInitToWidget(record: MountedWidgetRecord): void {
   };
   try {
     targetWindow.postMessage(payload, "*");
+    return true;
   } catch {
     markWidgetFallback(record.block, WIDGET_RUNTIME_ERROR_MESSAGE);
+    return false;
   }
 }
 
@@ -197,7 +200,9 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
   if (msg.type === "biliscript-widget:ready") {
     clearHandshakeTimer(record);
     record.ready = true;
-    sendInitToWidget(record);
+    if (!sendInitToWidget(record)) {
+      return;
+    }
     record.block.setAttribute(WIDGET_BLOCK_ATTR, "done");
     ensureGraphicCardToolbar(record.block, {
       getSource: () => readWidgetSource(record.block),
@@ -245,10 +250,15 @@ function mountWidgetSandbox(block: Element): void {
   iframe.style.height = `${WIDGET_DEFAULT_HEIGHT}px`;
 
   const sandboxUrl = resolveSandboxFrameUrl(widgetId);
-  if (sandboxUrl) {
-    iframe.src = sandboxUrl;
-  } else {
-    iframe.srcdoc = buildWidgetSandboxDocument(widgetId);
+  try {
+    if (sandboxUrl) {
+      iframe.src = sandboxUrl;
+    } else {
+      iframe.srcdoc = buildWidgetSandboxDocument(widgetId);
+    }
+  } catch {
+    markWidgetFallback(block, WIDGET_TIMEOUT_MESSAGE);
+    return;
   }
 
   stage.appendChild(iframe);

@@ -23,6 +23,7 @@ import {
 import { resetWidgetBridgeForTests } from "../../extension/ui/widget-render.js";
 import {
   buildWidgetSandboxDocument,
+  WIDGET_SANDBOX_BOOTSTRAP_JS,
   WIDGET_SANDBOX_CSS
 } from "../../extension/ui/widget-sandbox-doc.js";
 import { resetModuleState } from "../setup.js";
@@ -80,6 +81,73 @@ function dispatchFrameMessage(source: MessageEventSource | null, data: unknown):
       source
     })
   );
+}
+
+function stubFirstIframeSrcdocThrow(): void {
+  const originalCreateElement = document.createElement.bind(document);
+  let iframeCount = 0;
+  vi.spyOn(document, "createElement").mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+    const el = originalCreateElement(tagName, options);
+    if (tagName.toLowerCase() === "iframe") {
+      iframeCount += 1;
+      if (iframeCount === 1) {
+        Object.defineProperty(el, "srcdoc", {
+          set() {
+            throw new TypeError("This document requires 'TrustedHTML' assignment.");
+          },
+          configurable: true
+        });
+      }
+    }
+    return el;
+  }) as typeof document.createElement);
+}
+
+function runSandboxBootstrapMount(html: string): {
+  rootEl: HTMLDivElement;
+  posted: Array<Record<string, unknown>>;
+} {
+  const posted: Array<Record<string, unknown>> = [];
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const fakeParent = {
+    postMessage: (msg: Record<string, unknown>) => {
+      posted.push(msg);
+    }
+  };
+  const fakeWindow = {
+    parent: fakeParent,
+    addEventListener: (type: string, handler: (event: unknown) => void) => {
+      const list = listeners.get(type) ?? [];
+      list.push(handler);
+      listeners.set(type, list);
+    }
+  };
+  const rootEl = document.createElement("div");
+  rootEl.id = "root";
+  document.body.appendChild(rootEl);
+  document.documentElement.setAttribute("data-widget-id", "w-bootstrap-test");
+  try {
+    const boot = new Function("window", "document", "location", "ResizeObserver", "requestAnimationFrame", WIDGET_SANDBOX_BOOTSTRAP_JS);
+    boot(fakeWindow, document, { search: "" }, undefined, undefined);
+    for (const handler of listeners.get("message") ?? []) {
+      handler({
+        source: fakeParent,
+        data: {
+          type: "biliscript-widget:init",
+          widgetId: "w-bootstrap-test",
+          theme: "dark",
+          tokens: { "--primary": "#3d9bff" },
+          html
+        }
+      });
+    }
+  } finally {
+    document.documentElement.removeAttribute("data-widget-id");
+    document.documentElement.removeAttribute("data-theme");
+    document.documentElement.classList.remove("dark");
+    document.documentElement.style.removeProperty("--primary");
+  }
+  return { rootEl, posted };
 }
 
 beforeEach(() => {
@@ -287,16 +355,78 @@ describe("Firefox srcdoc 超时回退、运行时异常回退与空围栏闭合"
     expect(blocks[1]!.querySelector("iframe")).toBeNull();
     expect(blocks[1]!.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("交互微件内容为空");
   });
+
+  it("srcdoc 赋值被 Trusted Types 同步抛错时平稳回退且不阻塞后续微件，init postMessage 抛错不覆写为 done", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.stubGlobal("chrome", {
+      runtime: {
+        getURL: (p: string) => `moz-extension://firefox-uuid/${p}`
+      }
+    });
+    stubFirstIframeSrcdocThrow();
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```widget",
+      "<div>blocked-by-trusted-types</div>",
+      "```",
+      "",
+      "```widget",
+      "<div>postmessage-fail</div>",
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const blocks = Array.from(root.querySelectorAll(".biliscript-md-widget"));
+    expect(blocks[0]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("error");
+    expect(blocks[0]!.querySelector("iframe")).toBeNull();
+    expect(blocks[0]!.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("当前宿主安全策略已限制交互脚本");
+
+    expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("loading");
+    const secondIframe = blocks[1]!.querySelector<HTMLIFrameElement>("iframe")!;
+    const secondWidgetId = blocks[1]!.getAttribute("data-biliscript-widget-id")!;
+    const throwingWindow = {
+      postMessage: vi.fn(() => {
+        throw new Error("DataCloneError");
+      })
+    } as unknown as Window;
+    Object.defineProperty(secondIframe, "contentWindow", {
+      value: throwingWindow,
+      configurable: true
+    });
+
+    dispatchFrameMessage(throwingWindow, { type: "biliscript-widget:ready", widgetId: secondWidgetId });
+
+    expect(blocks[1]!.getAttribute(WIDGET_BLOCK_ATTR)).toBe("error");
+    expect(blocks[1]!.querySelector("iframe")).toBeNull();
+    expect(blocks[1]!.querySelector(".biliscript-md-widget-fallback")?.textContent).toContain("交互微件运行异常");
+    expect(blocks[1]!.querySelector<HTMLButtonElement>(".biliscript-md-graphic-toggle")?.hidden).toBe(true);
+  });
 });
 
 describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放与静态提示词", () => {
-  it("extension/entry/widget-sandbox.html 零外链 CDN、样式表在 2–3KB 预算内且覆盖全部 17 个语义变量", () => {
+  it("extension/entry/widget-sandbox.html 零外链 CDN、样式表在 2–3KB 预算内且仅执行 JS 类型脚本", () => {
     const htmlOnDisk = readFileSync(resolve(process.cwd(), "extension/entry/widget-sandbox.html"), "utf8").trim();
     expect(htmlOnDisk).toBe(buildWidgetSandboxDocument());
     expect(htmlOnDisk).not.toMatch(/https?:\/\//i);
     expect(htmlOnDisk).toContain("connect-src 'none'");
     expect(htmlOnDisk).toContain("default-src 'none'");
     expect(new TextEncoder().encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(3072);
+
+    const { rootEl, posted } = runSandboxBootstrapMount(
+      '<script type="application/json" id="payload">{"answer":42}</script>' +
+        '<script type="application/json" src="https://evil.example/data.json"></script>' +
+        '<iframe src="https://evil.example"></iframe>' +
+        '<div id="out"></div>' +
+        '<script type="application/javascript">document.getElementById("out").textContent=String(JSON.parse(document.getElementById("payload").textContent).answer)</script>'
+    );
+    expect(rootEl.querySelector("#payload")?.textContent).toBe('{"answer":42}');
+    expect(rootEl.querySelector("script[src]")).toBeNull();
+    expect(rootEl.querySelector("iframe")).toBeNull();
+    expect(rootEl.querySelector("#out")?.textContent).toBe("42");
+    expect(posted.some((m) => m.type === "biliscript-widget:error")).toBe(false);
+    expect(posted.some((m) => m.type === "biliscript-widget:ready")).toBe(true);
     expect(WIDGET_SEMANTIC_TOKEN_NAMES.every((name) => WIDGET_SANDBOX_CSS.includes(`${name}:`))).toBe(true);
   });
 
