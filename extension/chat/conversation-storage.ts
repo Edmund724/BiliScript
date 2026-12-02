@@ -266,30 +266,19 @@ async function hydrateRawConversations(
       if (!msg || typeof msg !== "object") {
         continue;
       }
-      const images = "images" in msg ? msg.images : undefined;
-      if (Array.isArray(images)) {
-        for (const entry of images) {
-          if (isPersistedImageRef(entry)) {
+      for (const [list, isRef, isInline] of [
+        ["images" in msg ? msg.images : undefined, isPersistedImageRef, isInlineImagePart],
+        ["attachments" in msg ? msg.attachments : undefined, isPersistedTextAttachmentRef, isTextAttachmentPart]
+      ] as const) {
+        if (!Array.isArray(list)) continue;
+        for (const entry of list) {
+          if (isRef(entry)) {
             const refId = entry.idbRef.trim();
             if (!seenRefs.has(refId)) {
               seenRefs.add(refId);
               refsToFetch.push(refId);
             }
-          } else if (isInlineImagePart(entry)) {
-            hasLegacyInlineImages = true;
-          }
-        }
-      }
-      const attachments = "attachments" in msg ? msg.attachments : undefined;
-      if (Array.isArray(attachments)) {
-        for (const entry of attachments) {
-          if (isPersistedTextAttachmentRef(entry)) {
-            const refId = entry.idbRef.trim();
-            if (!seenRefs.has(refId)) {
-              seenRefs.add(refId);
-              refsToFetch.push(refId);
-            }
-          } else if (isTextAttachmentPart(entry)) {
+          } else if (isInline(entry)) {
             hasLegacyInlineImages = true;
           }
         }

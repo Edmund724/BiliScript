@@ -39,6 +39,7 @@ interface FakePort {
   name: string;
   postMessage: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
+  emit: (msg: unknown) => void;
   onMessage: { addListener: (fn: (msg: unknown) => void) => void };
   onDisconnect: { addListener: (fn: () => void) => void };
 }
@@ -62,11 +63,15 @@ function stubChrome(): void {
     "subtitle-cache": () => ({ handled: false })
   });
   chromeStub.runtime.connect = vi.fn(() => {
+    const messageListeners: Array<(msg: unknown) => void> = [];
     const port: FakePort = {
       name: "offscreen-chat",
       postMessage: vi.fn(),
       disconnect: vi.fn(),
-      onMessage: { addListener: () => {} },
+      emit: (msg: unknown) => {
+        messageListeners.forEach((fn) => fn(msg));
+      },
+      onMessage: { addListener: (fn) => { messageListeners.push(fn); } },
       onDisconnect: { addListener: () => {} }
     };
     ports.push(port);
@@ -355,5 +360,67 @@ describe("对话输入栏本地纯文本附件（选择/拖拽/粘贴/预览/共
 
     fileStrip.querySelector<HTMLButtonElement>(".chat-file-chip-remove")!.click();
     expect(fileStrip.querySelectorAll(".chat-file-chip")).toHaveLength(1);
+  });
+
+  it("继续生成（continue-append）不重复注入文本附件，重新生成（regenerate）正常重新携带原附件", async () => {
+    await activateChat();
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const fileInput = document.getElementById(ids.readingChatFileInput) as HTMLInputElement;
+    const fileStrip = document.getElementById(ids.readingChatFileStrip) as HTMLElement;
+    const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
+
+    dispatchFileInputChange(fileInput, [new File(["export const ok = 1;\n"], "app.ts", { type: "text/typescript" })]);
+    await vi.waitFor(() => {
+      expect(fileStrip.querySelectorAll(".chat-file-chip:not(.is-pending)")).toHaveLength(1);
+    });
+
+    input.value = "请分析代码";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(1);
+      expect(ports[0]!.postMessage).toHaveBeenCalledTimes(1);
+    });
+
+    ports[0]!.emit({ type: "token", data: "前半段分析" });
+    ports[0]!.emit({ type: "stopped" });
+    await vi.waitFor(() => {
+      expect(messages.querySelector<HTMLButtonElement>(".chat-msg-continue-btn")).not.toBeNull();
+    });
+
+    messages.querySelector<HTMLButtonElement>(".chat-msg-continue-btn")!.click();
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(2);
+      expect(ports[1]!.postMessage).toHaveBeenCalledTimes(1);
+    });
+    const continuePayload = ports[1]!.postMessage.mock.calls[0]![0] as {
+      prompt: string;
+      attachments?: Array<{ name: string }>;
+      history: Array<{ role: string; attachments?: Array<{ name: string }> }>;
+    };
+    expect(continuePayload.prompt).toBe("继续");
+    expect(continuePayload.attachments).toBeUndefined();
+    expect(continuePayload.history[0]?.attachments?.map((a) => a.name)).toEqual(["app.ts"]);
+
+    ports[1]!.emit({ type: "token", data: "，后半段完成" });
+    ports[1]!.emit({ type: "done" });
+    await vi.waitFor(() => {
+      const regenBtn = messages.querySelector<HTMLButtonElement>(".chat-msg-regenerate-btn");
+      expect(regenBtn).not.toBeNull();
+      expect(regenBtn?.disabled).toBe(false);
+    });
+
+    messages.querySelector<HTMLButtonElement>(".chat-msg-regenerate-btn")!.click();
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(3);
+      expect(ports[2]!.postMessage).toHaveBeenCalledTimes(1);
+    });
+    const regenPayload = ports[2]!.postMessage.mock.calls[0]![0] as {
+      prompt: string;
+      attachments?: Array<{ name: string }>;
+      history: unknown[];
+    };
+    expect(regenPayload.prompt).toBe("请分析代码");
+    expect(regenPayload.attachments?.map((a) => a.name)).toEqual(["app.ts"]);
+    expect(regenPayload.history).toEqual([]);
   });
 });

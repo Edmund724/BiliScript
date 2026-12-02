@@ -864,7 +864,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             ? retryDraft.images
             : deps.takeInputImages?.(imageSnapshot) ?? [];
       const attachments = branch
-        ? (branchUserMsg?.role === "user" ? branchUserMsg.attachments ?? [] : [])
+        ? (branch.kind !== "continue-append" && branchUserMsg?.role === "user"
+            ? branchUserMsg.attachments ?? []
+            : [])
         : preserveInputDraft
           ? []
           : retryDraft

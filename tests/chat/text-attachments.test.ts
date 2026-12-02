@@ -147,6 +147,9 @@ describe("纯文本附件解析与校验护栏", () => {
     const emptyFile = new File([""], "empty.txt", { type: "text/plain" });
     await expect(readTextAttachmentFile(emptyFile)).rejects.toThrow(/为空文件/);
 
+    const bomOnlyFile = new File([new Uint8Array([0xef, 0xbb, 0xbf])], "bom-only.txt", { type: "text/plain" });
+    await expect(readTextAttachmentFile(bomOnlyFile)).rejects.toThrow(/为空文件/);
+
     const pdfFile = new File(["%PDF-1.7\n1 0 obj"], "slides.pdf", { type: "application/pdf" });
     await expect(readTextAttachmentFile(pdfFile)).rejects.toThrow(/暂不支持 PDF 或 Office 文档/);
 

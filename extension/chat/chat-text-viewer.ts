@@ -1,14 +1,6 @@
-import {
-  formatAttachmentByteSize,
-  type TextAttachmentPart
-} from "../shared/text-attachments.js";
+import { formatAttachmentByteSize, type TextAttachmentPart } from "../shared/text-attachments.js";
 import { onActiveHostChange } from "../shared/active-host.js";
-import {
-  resolveNodeDocument,
-  resolveNodeWindow,
-  safeRemoveListener,
-  writeActiveClipboardText
-} from "../shared/cross-doc.js";
+import { resolveNodeDocument, resolveNodeWindow, safeRemoveListener, writeActiveClipboardText } from "../shared/cross-doc.js";
 import { flashCopyFailure, flashCopySuccess } from "../ui/copy-feedback.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 
@@ -29,9 +21,7 @@ export function createChatTextViewer(): ChatTextViewer {
 
   function close(restoreFocus = true): void {
     const dialog = overlay;
-    if (!dialog) {
-      return;
-    }
+    if (!dialog) return;
     overlay = null;
     const target = returnFocus;
     returnFocus = null;
@@ -40,33 +30,18 @@ export function createChatTextViewer(): ChatTextViewer {
     safeRemoveListener(boundKeyDownDoc, "keydown", onKeydown, true);
     boundKeyDownDoc = null;
     try {
-      if (dialog.isConnected && dialog.open && typeof dialog.close === "function") {
-        dialog.close();
-      }
-    } catch {
-    }
-    try {
+      if (dialog.isConnected && dialog.open && typeof dialog.close === "function") dialog.close();
       dialog.removeAttribute("open");
       dialog.remove();
-    } catch {
-    }
-    try {
-      if (restoreFocus && !overlay && target?.isConnected) {
-        target.focus({ preventScroll: true });
-      }
-    } catch {
-    }
+      if (restoreFocus && !overlay && target?.isConnected) target.focus({ preventScroll: true });
+    } catch {}
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (!overlay?.isConnected) {
-      return;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-    }
+    if (!overlay?.isConnected || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
   }
 
   function open(attachment: TextAttachmentPart, trigger: HTMLElement): void {
@@ -76,41 +51,15 @@ export function createChatTextViewer(): ChatTextViewer {
     const dialog = doc.createElement("dialog");
     dialog.className = "chat-text-viewer";
     dialog.setAttribute("aria-label", `预览附件：${attachment.name}`);
+    dialog.innerHTML =
+      `<div class="chat-text-viewer-card"><div class="chat-text-viewer-head"><div class="chat-text-viewer-title-group"><span class="chat-text-viewer-icon" aria-hidden="true">${FILE_ICON}</span><span class="chat-text-viewer-name"></span><span class="chat-text-viewer-meta"></span></div><div class="chat-text-viewer-actions"><button type="button" class="chat-text-viewer-action-btn" aria-label="复制附件原文" title="复制原文">${COPY_ICON}</button><button type="button" class="chat-text-viewer-action-btn chat-text-viewer-close" aria-label="关闭附件预览" title="关闭">${CLOSE_ICON}</button></div></div><pre class="chat-text-viewer-body" tabindex="0"><code></code></pre></div>`;
 
-    const card = doc.createElement("div");
-    card.className = "chat-text-viewer-card";
+    const nameEl = dialog.querySelector<HTMLElement>(".chat-text-viewer-name")!;
+    nameEl.textContent = nameEl.title = attachment.name;
+    dialog.querySelector<HTMLElement>(".chat-text-viewer-meta")!.textContent = formatAttachmentByteSize(attachment.byteLength);
+    dialog.querySelector("code")!.textContent = attachment.content;
 
-    const header = doc.createElement("div");
-    header.className = "chat-text-viewer-head";
-
-    const titleGroup = doc.createElement("div");
-    titleGroup.className = "chat-text-viewer-title-group";
-
-    const icon = doc.createElement("span");
-    icon.className = "chat-text-viewer-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = FILE_ICON;
-
-    const nameEl = doc.createElement("span");
-    nameEl.className = "chat-text-viewer-name";
-    nameEl.textContent = attachment.name;
-    nameEl.title = attachment.name;
-
-    const metaEl = doc.createElement("span");
-    metaEl.className = "chat-text-viewer-meta";
-    metaEl.textContent = formatAttachmentByteSize(attachment.byteLength);
-
-    titleGroup.append(icon, nameEl, metaEl);
-
-    const actions = doc.createElement("div");
-    actions.className = "chat-text-viewer-actions";
-
-    const copyBtn = doc.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "chat-text-viewer-action-btn";
-    copyBtn.setAttribute("aria-label", "复制附件原文");
-    copyBtn.title = "复制原文";
-    copyBtn.innerHTML = COPY_ICON;
+    const copyBtn = dialog.querySelector<HTMLButtonElement>(".chat-text-viewer-action-btn")!;
     copyBtn.addEventListener("click", async () => {
       try {
         await writeActiveClipboardText(attachment.content, resolveNodeWindow(copyBtn));
@@ -120,54 +69,19 @@ export function createChatTextViewer(): ChatTextViewer {
       }
     });
 
-    const closeBtn = doc.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "chat-text-viewer-action-btn chat-text-viewer-close";
-    closeBtn.setAttribute("aria-label", "关闭附件预览");
-    closeBtn.title = "关闭";
-    closeBtn.innerHTML = CLOSE_ICON;
+    const closeBtn = dialog.querySelector<HTMLButtonElement>(".chat-text-viewer-close")!;
     closeBtn.addEventListener("click", () => close(true));
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); e.stopPropagation(); close(true); });
+    dialog.addEventListener("close", () => close(true));
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) close(true); });
 
-    actions.append(copyBtn, closeBtn);
-    header.append(titleGroup, actions);
-
-    const body = doc.createElement("pre");
-    body.className = "chat-text-viewer-body";
-    body.tabIndex = 0;
-    const code = doc.createElement("code");
-    code.textContent = attachment.content;
-    body.appendChild(code);
-
-    card.append(header, body);
-    dialog.appendChild(card);
-
-    dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-    });
-    dialog.addEventListener("close", () => {
-      close(true);
-    });
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) {
-        close(true);
-      }
-    });
-
-    const host = trigger.closest<HTMLElement>("#biliscript-reading-view") || doc.body;
-    host.appendChild(dialog);
+    (trigger.closest<HTMLElement>("#biliscript-reading-view") || doc.body).appendChild(dialog);
     overlay = dialog;
-    if (typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else {
-      dialog.setAttribute("open", "");
-    }
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
     boundKeyDownDoc = doc;
     doc.addEventListener("keydown", onKeydown, true);
-    stopHostWatch = onActiveHostChange(() => {
-      close(false);
-    });
+    stopHostWatch = onActiveHostChange(() => close(false));
     closeBtn.focus({ preventScroll: true });
   }
 
