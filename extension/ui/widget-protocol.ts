@@ -11,6 +11,13 @@ export interface HostToWidgetInitMessage {
   tokens: Record<string, string>;
 }
 
+export interface HostToWidgetThemeMessage {
+  type: "biliscript-widget:theme";
+  widgetId: string;
+  theme: WidgetTheme;
+  tokens: Record<string, string>;
+}
+
 export interface WidgetReadyMessage {
   type: "biliscript-widget:ready";
   widgetId: string;
@@ -28,10 +35,23 @@ export interface WidgetErrorMessage {
   message: string;
 }
 
+export interface WidgetSeekMessage {
+  type: "biliscript-widget:seek";
+  widgetId: string;
+  seconds: number;
+}
+
+export interface WidgetEscapeMessage {
+  type: "biliscript-widget:escape";
+  widgetId: string;
+}
+
 export type WidgetToHostMessage =
   | WidgetReadyMessage
   | WidgetResizeMessage
-  | WidgetErrorMessage;
+  | WidgetErrorMessage
+  | WidgetSeekMessage
+  | WidgetEscapeMessage;
 
 export interface WidgetThemeSnapshot {
   theme: WidgetTheme;
@@ -80,6 +100,13 @@ export function clampWidgetHeight(height: unknown): number | null {
   return Math.min(WIDGET_MAX_HEIGHT, Math.max(WIDGET_MIN_HEIGHT, Math.ceil(height)));
 }
 
+export function parseWidgetSeekSeconds(seconds: unknown): number | null {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    return null;
+  }
+  return seconds === 0 ? 0 : seconds;
+}
+
 export function parseWidgetToHostMessage(data: unknown): WidgetToHostMessage | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return null;
@@ -105,6 +132,16 @@ export function parseWidgetToHostMessage(data: unknown): WidgetToHostMessage | n
       widgetId,
       message: typeof candidate.message === "string" ? candidate.message : "交互微件运行异常"
     };
+  }
+  if (type === "biliscript-widget:seek") {
+    const seconds = parseWidgetSeekSeconds(candidate.seconds);
+    if (seconds === null) {
+      return null;
+    }
+    return { type, widgetId, seconds };
+  }
+  if (type === "biliscript-widget:escape") {
+    return { type, widgetId };
   }
   return null;
 }

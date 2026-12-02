@@ -9,6 +9,7 @@ import {
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
 import {
   GRAPHIC_SOURCE_OPEN_ATTR,
+  GRAPHIC_TOOLS_CLASS,
   ensureGraphicCardToolbar
 } from "./graphic-card-shell.js";
 import {
@@ -22,7 +23,8 @@ import {
   clampWidgetHeight,
   parseWidgetToHostMessage,
   readHostWidgetThemeSnapshot,
-  type HostToWidgetInitMessage
+  type HostToWidgetInitMessage,
+  type HostToWidgetThemeMessage
 } from "./widget-protocol.js";
 import { buildWidgetSandboxDocument } from "./widget-sandbox-doc.js";
 
@@ -46,9 +48,22 @@ export interface MountedWidgetRecord {
   height: number;
 }
 
+export type WidgetSeekHandler = (seconds: number, record: MountedWidgetRecord) => void;
+
 const mountedInstances = new Map<string, MountedWidgetRecord>();
 const windowListeners = new Map<Window, (event: MessageEvent) => void>();
+let widgetSeekHandler: WidgetSeekHandler | null = null;
 let widgetIdSeq = 0;
+
+export function setWidgetSeekHandler(handler: WidgetSeekHandler | null): () => void {
+  const previous = widgetSeekHandler;
+  widgetSeekHandler = handler;
+  return () => {
+    if (widgetSeekHandler === handler) {
+      widgetSeekHandler = previous;
+    }
+  };
+}
 
 function nextWidgetId(): string {
   return `biliscript-widget-${++widgetIdSeq}`;
@@ -179,6 +194,42 @@ function sendInitToWidget(record: MountedWidgetRecord): boolean {
   }
 }
 
+function returnFocusToWidgetCard(block: Element): void {
+  const toolbarBtn = block.querySelector<HTMLButtonElement>(
+    `:scope > .${GRAPHIC_TOOLS_CLASS} button:not([hidden]):not([disabled])`
+  );
+  if (toolbarBtn) {
+    toolbarBtn.focus({ preventScroll: true });
+    return;
+  }
+  if (isHtmlElement(block)) {
+    if (!block.hasAttribute("tabindex")) {
+      block.setAttribute("tabindex", "-1");
+    }
+    block.focus({ preventScroll: true });
+  }
+}
+
+function sendThemeToWidget(record: MountedWidgetRecord): boolean {
+  const targetWindow = record.iframe.contentWindow;
+  if (!targetWindow) {
+    return false;
+  }
+  const snapshot = readHostWidgetThemeSnapshot(record.block);
+  const payload: HostToWidgetThemeMessage = {
+    type: "biliscript-widget:theme",
+    widgetId: record.widgetId,
+    theme: snapshot.theme,
+    tokens: snapshot.tokens
+  };
+  try {
+    targetWindow.postMessage(payload, "*");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function handleWidgetMessageEvent(event: MessageEvent): void {
   const msg = parseWidgetToHostMessage(event.data);
   if (!msg) {
@@ -221,6 +272,22 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
     if (isHtmlElement(record.block)) {
       record.block.dataset.biliscriptWidgetHeight = String(clamped);
     }
+    return;
+  }
+
+  if (msg.type === "biliscript-widget:seek") {
+    if (!widgetSeekHandler) {
+      return;
+    }
+    try {
+      widgetSeekHandler(msg.seconds, record);
+    } catch {
+    }
+    return;
+  }
+
+  if (msg.type === "biliscript-widget:escape") {
+    returnFocusToWidgetCard(record.block);
     return;
   }
 
@@ -305,6 +372,23 @@ export function forEachMountedWidget(visitor: (record: MountedWidgetRecord) => v
   }
 }
 
+export function syncMountedWidgetThemes(root?: ParentNode | null): number {
+  pruneDisconnectedInstances();
+  let synced = 0;
+  for (const record of Array.from(mountedInstances.values())) {
+    if (!record.ready) {
+      continue;
+    }
+    if (root && !root.contains(record.block)) {
+      continue;
+    }
+    if (sendThemeToWidget(record)) {
+      synced += 1;
+    }
+  }
+  return synced;
+}
+
 export function hydrateWidgetPlaceholders(root: ParentNode): void {
   pruneDisconnectedInstances();
   const blocks = Array.from(
@@ -328,6 +412,7 @@ export function resetWidgetBridgeForTests(): void {
     clearHandshakeTimer(record);
   }
   mountedInstances.clear();
+  widgetSeekHandler = null;
   for (const [win, listener] of Array.from(windowListeners.entries())) {
     safeRemoveListener(win, "message", listener);
     windowListeners.delete(win);

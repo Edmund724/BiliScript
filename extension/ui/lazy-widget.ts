@@ -4,7 +4,13 @@ import {
   createViewportHydrator,
   resolveIntersectionObserver
 } from "./viewport-hydrate.js";
-import { hydrateWidgetPlaceholders } from "./widget-render.js";
+import {
+  hydrateWidgetPlaceholders,
+  setWidgetSeekHandler,
+  syncMountedWidgetThemes
+} from "./widget-render.js";
+
+export { setWidgetSeekHandler, syncMountedWidgetThemes };
 
 const viewportHydrator = createViewportHydrator((block) => {
   hydrateWidgetPlaceholders(block);
