@@ -29,6 +29,11 @@ import {
   type SummaryAnchorLike
 } from "./compaction.js";
 import { normalizeImageParts } from "./conversation.js";
+import {
+  formatAttachedFilesXml,
+  normalizeTextAttachmentParts,
+  type TextAttachmentPart
+} from "../shared/text-attachments.js";
 import { buildSubtitlePrompt } from "./subtitle-prompt.js";
 import type {
   AiContext,
@@ -74,6 +79,7 @@ interface BuildMessagesInput {
   systemPrompt?: unknown;
   includeToolHistory?: boolean;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   nativeVideo?: NativeVideoContextPayload | null;
   playbackCursorSeconds?: number;
 }
@@ -212,9 +218,14 @@ function projectHistoryMessage(raw: unknown, includeToolHistory: boolean): ChatM
   if (role === "tool") return null;
   if (role === "assistant" && !item.content && item.tool_calls != null) return null;
   if (role === "user" && typeof item.content === "string") {
+    const attachedBlock = formatAttachedFilesXml(normalizeTextAttachmentParts(item.attachments));
+    const trimmedContent = item.content.trim();
+    const content = attachedBlock
+      ? (trimmedContent ? `${attachedBlock}\n\n${item.content}` : attachedBlock)
+      : item.content;
     return {
       role: "user",
-      content: item.content,
+      content,
       ...pickUserOptionalFields(item)
     };
   }
@@ -261,6 +272,7 @@ function replaceEarlierImages(historyMessages: ChatMessage[], hasCurrentImages: 
 export function formatDynamicTurnUserContent(input: {
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;
+  attachedFilesMarkdown?: string;
   userPrompt: string;
 }): string {
   const blocks: string[] = [];
@@ -269,6 +281,9 @@ export function formatDynamicTurnUserContent(input: {
   }
   if (input.frameContextNote?.trim()) {
     blocks.push(`<video_frame_context>\n${input.frameContextNote.trim()}\n</video_frame_context>`);
+  }
+  if (input.attachedFilesMarkdown?.trim()) {
+    blocks.push(input.attachedFilesMarkdown.trim());
   }
   const trimmedPrompt = input.userPrompt.trim();
   if (trimmedPrompt || blocks.length === 0) {
@@ -337,7 +352,7 @@ export function attachNativeVideoToFirstUserMessage(
   return next;
 }
 
-export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
+export function buildMessages({ context, userPrompt, history, summaryAnchor, systemPrompt, includeToolHistory, images, attachments, nativeVideo, playbackCursorSeconds }: BuildMessagesInput = {}): ChatMessage[] {
   const ctx = context || {};
   const site = resolveContextSite(ctx);
   const sections: string[] = [];
@@ -442,13 +457,20 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
     historyMessages = [...buildSummaryAnchorTurnPair(anchorText), ...historyMessages];
   }
 
+  const attachedFilesMarkdown = formatAttachedFilesXml(normalizeTextAttachmentParts(attachments));
+  const trimmedPrompt = String(userPrompt || "").trim();
+  const nativeVideoUserContent = attachedFilesMarkdown
+    ? (trimmedPrompt ? `${attachedFilesMarkdown}\n\n${trimmedPrompt}` : attachedFilesMarkdown)
+    : trimmedPrompt;
+
   const userMessage: ChatMessage = {
     role: "user",
     content: activeNativeVideo
-      ? String(userPrompt || "").trim()
+      ? nativeVideoUserContent
       : formatDynamicTurnUserContent({
           hybridRetrievalMarkdown: hybridRetrieval,
           frameContextNote: String(ctx.frameContextNote || ""),
+          ...(attachedFilesMarkdown ? { attachedFilesMarkdown } : {}),
           userPrompt: String(userPrompt || "")
         })
   };

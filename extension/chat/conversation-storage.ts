@@ -18,6 +18,17 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { fnv1a32 } from "../shared/text-primitives.js";
+import {
+  computeChatTextAttachmentId,
+  decodeTextAttachmentFromBase64,
+  encodeTextAttachmentToBlob,
+  isPersistedTextAttachmentRef,
+  isTextAttachmentPart,
+  normalizeTextAttachmentMime,
+  sanitizeTextAttachmentName,
+  type PersistedTextAttachmentEntry,
+  type TextAttachmentPart
+} from "../shared/text-attachments.js";
 import type {
   ChatImageRecord,
   PatchConversationSummaryAnchorInput,
@@ -252,19 +263,35 @@ async function hydrateRawConversations(
       continue;
     }
     for (const msg of messages) {
-      const images = typeof msg === "object" && msg !== null && "images" in msg ? msg.images : undefined;
-      if (!Array.isArray(images)) {
+      if (!msg || typeof msg !== "object") {
         continue;
       }
-      for (const entry of images) {
-        if (isPersistedImageRef(entry)) {
-          const refId = entry.idbRef.trim();
-          if (!seenRefs.has(refId)) {
-            seenRefs.add(refId);
-            refsToFetch.push(refId);
+      const images = "images" in msg ? msg.images : undefined;
+      if (Array.isArray(images)) {
+        for (const entry of images) {
+          if (isPersistedImageRef(entry)) {
+            const refId = entry.idbRef.trim();
+            if (!seenRefs.has(refId)) {
+              seenRefs.add(refId);
+              refsToFetch.push(refId);
+            }
+          } else if (isInlineImagePart(entry)) {
+            hasLegacyInlineImages = true;
           }
-        } else if (isInlineImagePart(entry)) {
-          hasLegacyInlineImages = true;
+        }
+      }
+      const attachments = "attachments" in msg ? msg.attachments : undefined;
+      if (Array.isArray(attachments)) {
+        for (const entry of attachments) {
+          if (isPersistedTextAttachmentRef(entry)) {
+            const refId = entry.idbRef.trim();
+            if (!seenRefs.has(refId)) {
+              seenRefs.add(refId);
+              refsToFetch.push(refId);
+            }
+          } else if (isTextAttachmentPart(entry)) {
+            hasLegacyInlineImages = true;
+          }
         }
       }
     }
@@ -334,36 +361,76 @@ async function hydrateRawConversations(
         return msg;
       }
       const rawImages = "images" in msg ? msg.images : undefined;
-      if (!Array.isArray(rawImages)) {
+      const rawAttachments = "attachments" in msg ? msg.attachments : undefined;
+      if (!Array.isArray(rawImages) && !Array.isArray(rawAttachments)) {
         return msg;
       }
-      let msgHasRef = false;
-      const hydratedImages: ImagePart[] = [];
-      for (const entry of rawImages) {
-        if (isPersistedImageRef(entry)) {
-          msgHasRef = true;
-          const refId = entry.idbRef.trim();
-          const hit = resolvedById.get(refId);
-          if (hit) {
-            const mime = hit.mime.trim() || entry.mime.trim();
-            hydratedImages.push({ mime, data: hit.data });
+      let msgChanged = false;
+      const nextMsg: Record<string, unknown> = { ...msg };
+
+      if (Array.isArray(rawImages)) {
+        let msgHasImageRef = false;
+        const hydratedImages: ImagePart[] = [];
+        for (const entry of rawImages) {
+          if (isPersistedImageRef(entry)) {
+            msgHasImageRef = true;
+            const refId = entry.idbRef.trim();
+            const hit = resolvedById.get(refId);
+            if (hit) {
+              const mime = hit.mime.trim() || entry.mime.trim();
+              hydratedImages.push({ mime, data: hit.data });
+            } else if (isInlineImagePart(entry)) {
+              hydratedImages.push({ mime: entry.mime, data: entry.data });
+            }
           } else if (isInlineImagePart(entry)) {
             hydratedImages.push({ mime: entry.mime, data: entry.data });
           }
-        } else if (isInlineImagePart(entry)) {
-          hydratedImages.push({ mime: entry.mime, data: entry.data });
+        }
+        if (msgHasImageRef) {
+          msgChanged = true;
+          if (hydratedImages.length > 0) {
+            nextMsg.images = hydratedImages;
+          } else {
+            delete nextMsg.images;
+          }
         }
       }
-      if (!msgHasRef) {
+
+      if (Array.isArray(rawAttachments)) {
+        let msgHasAttachmentRef = false;
+        const hydratedAttachments: TextAttachmentPart[] = [];
+        for (const entry of rawAttachments) {
+          if (isPersistedTextAttachmentRef(entry)) {
+            msgHasAttachmentRef = true;
+            const refId = entry.idbRef.trim();
+            const hit = resolvedById.get(refId);
+            const content = hit ? decodeTextAttachmentFromBase64(hit.data) : null;
+            if (hit && content !== null) {
+              const name = sanitizeTextAttachmentName(hit.name || entry.name);
+              const mime = normalizeTextAttachmentMime(name, hit.mime || entry.mime);
+              const byteLength = hit.byteLength > 0 ? hit.byteLength : entry.byteLength;
+              hydratedAttachments.push({ name, mime, content, byteLength });
+            } else if (isTextAttachmentPart(entry)) {
+              hydratedAttachments.push(entry);
+            }
+          } else if (isTextAttachmentPart(entry)) {
+            hydratedAttachments.push(entry);
+          }
+        }
+        if (msgHasAttachmentRef) {
+          msgChanged = true;
+          if (hydratedAttachments.length > 0) {
+            nextMsg.attachments = hydratedAttachments;
+          } else {
+            delete nextMsg.attachments;
+          }
+        }
+      }
+
+      if (!msgChanged) {
         return msg;
       }
       convChanged = true;
-      const nextMsg: Record<string, unknown> = { ...msg };
-      if (hydratedImages.length > 0) {
-        nextMsg.images = hydratedImages;
-      } else {
-        delete nextMsg.images;
-      }
       return nextMsg;
     });
     return convChanged ? { ...item, messages: nextMessages } : item;
@@ -377,7 +444,10 @@ async function hydrateRawConversations(
 }
 
 type PersistedChatSessionMessage =
-  | (Omit<ChatSessionUserMessage, "images"> & { images?: PersistedImageEntry[] })
+  | (Omit<ChatSessionUserMessage, "images" | "attachments"> & {
+      images?: PersistedImageEntry[];
+      attachments?: PersistedTextAttachmentEntry[];
+    })
   | Exclude<ChatSessionMessage, ChatSessionUserMessage>;
 
 function toPersistedOrdinaryConversation(
@@ -421,38 +491,81 @@ function extractImagesForAtomicWrite(
     const nextMessages: PersistedChatSessionMessage[] = [];
 
     for (const msg of conv.messages) {
-      if (msg.role !== "user" || !Array.isArray(msg.images) || msg.images.length === 0) {
+      if (msg.role !== "user") {
         nextMessages.push(msg);
         continue;
       }
+      const hasImages = Array.isArray(msg.images) && msg.images.length > 0;
+      const hasAttachments = Array.isArray(msg.attachments) && msg.attachments.length > 0;
+      if (!hasImages && !hasAttachments) {
+        nextMessages.push(msg);
+        continue;
+      }
+
       const nextImages: PersistedImageEntry[] = [];
-      for (const img of msg.images) {
-        if (!isInlineImagePart(img)) {
-          continue;
-        }
-        const mime = img.mime.trim();
-        const idbRef = computeChatImageId(conv.id, mime, img.data);
-        nextImages.push({ mime, idbRef });
-        if (!seenImageIds.has(idbRef)) {
-          seenImageIds.add(idbRef);
-          images.push({
-            id: idbRef,
-            conversationId: conv.id,
-            bvid,
-            mime,
-            data: img.data,
-            createdAt: conv.createdAt,
-            updatedAt: conv.updatedAt,
-            lastUsedAt: now
-          });
+      if (hasImages && msg.images) {
+        for (const img of msg.images) {
+          if (!isInlineImagePart(img)) {
+            continue;
+          }
+          const mime = img.mime.trim();
+          const idbRef = computeChatImageId(conv.id, mime, img.data);
+          nextImages.push({ mime, idbRef });
+          if (!seenImageIds.has(idbRef)) {
+            seenImageIds.add(idbRef);
+            images.push({
+              id: idbRef,
+              conversationId: conv.id,
+              bvid,
+              mime,
+              kind: "image",
+              data: img.data,
+              createdAt: conv.createdAt,
+              updatedAt: conv.updatedAt,
+              lastUsedAt: now
+            });
+          }
         }
       }
-      if (nextImages.length > 0) {
-        nextMessages.push({ ...msg, images: nextImages });
-      } else {
-        const { images: _dropped, ...stripped } = msg;
-        nextMessages.push(stripped);
+
+      const nextAttachments: PersistedTextAttachmentEntry[] = [];
+      if (hasAttachments && msg.attachments) {
+        for (const att of msg.attachments) {
+          if (!isTextAttachmentPart(att)) {
+            continue;
+          }
+          const name = sanitizeTextAttachmentName(att.name);
+          const mime = normalizeTextAttachmentMime(name, att.mime);
+          const blob = encodeTextAttachmentToBlob({ name, mime, content: att.content });
+          if (blob.size === 0) {
+            continue;
+          }
+          const idbRef = computeChatTextAttachmentId(conv.id, name, mime, att.content);
+          nextAttachments.push({ name, mime, byteLength: blob.size, idbRef });
+          if (!seenImageIds.has(idbRef)) {
+            seenImageIds.add(idbRef);
+            images.push({
+              id: idbRef,
+              conversationId: conv.id,
+              bvid,
+              mime,
+              name,
+              kind: "text",
+              blob,
+              createdAt: conv.createdAt,
+              updatedAt: conv.updatedAt,
+              lastUsedAt: now
+            });
+          }
+        }
       }
+
+      const { images: _droppedImages, attachments: _droppedAttachments, ...baseUserMsg } = msg;
+      nextMessages.push({
+        ...baseUserMsg,
+        ...(nextImages.length > 0 ? { images: nextImages } : {}),
+        ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {})
+      });
     }
 
     persisted.push(toPersistedOrdinaryConversation(conv, nextMessages));

@@ -31,6 +31,7 @@ import {
   type VideoRef
 } from "../shared/video-ref.js";
 import { isAsrVariantSourceKey } from "./source-key.js";
+import type { PersistedTextAttachmentEntry } from "../shared/text-attachments.js";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
 export const SUBTITLE_IDB_VERSION = 4;
@@ -61,6 +62,7 @@ export const NOTE_HIGHLIGHTS_INDEX_UPDATED_AT = "by_updatedAt";
 
 export const STORE_META_IDB_STORE = "store_meta";
 export const VIDEO_CACHE_LEDGER_META_KEY = "video_cache_ledger";
+export const CHAT_ATTACHMENTS_LEDGER_META_KEY = "chat_attachments_ledger";
 export const LEGACY_LOCAL_MIGRATION_DONE_META_KEY = "biliscript_idb_v2_migration_done";
 export const CONVERSATIONS_V1_MIGRATED_META_KEY = "conversations_v1_migrated";
 
@@ -269,11 +271,15 @@ export interface AiArtifactRecord<TPayload = unknown> {
   lastUsedAt: number;
 }
 
+export type ChatAttachmentKind = "image" | "text";
+
 export interface StoredChatImageRecord {
   id: string;
   conversationId: string;
   bvid: string;
   mime: string;
+  name?: string;
+  kind?: ChatAttachmentKind;
   blob: Blob;
   byteLength: number;
   createdAt: number;
@@ -285,6 +291,8 @@ export interface ChatImageRecord {
   conversationId: string;
   bvid: string;
   mime: string;
+  name?: string;
+  kind?: ChatAttachmentKind;
   data: string;
   blob?: Blob;
   byteLength: number;
@@ -301,12 +309,28 @@ export interface PutChatImageInput {
   cid?: string;
   site?: SiteId;
   mime: string;
+  name?: string;
+  kind?: ChatAttachmentKind;
   data?: string;
   dataUrl?: string;
   blob?: Blob;
   createdAt?: number;
   updatedAt?: number;
   lastUsedAt?: number;
+}
+
+export interface ChatAttachmentsUsage {
+  totalBytes: number;
+  imageBytes: number;
+  textBytes: number;
+  totalCount: number;
+  imageCount: number;
+  textCount: number;
+}
+
+export interface ChatAttachmentsLedgerRecord extends ChatAttachmentsUsage {
+  key: typeof CHAT_ATTACHMENTS_LEDGER_META_KEY;
+  updatedAt: number;
 }
 
 export type ChatImageWriteResult =
@@ -496,6 +520,7 @@ export interface PersistedConversationMessage {
   tool_call_id?: string;
   tool_calls?: ChatToolCall[];
   images?: PersistedConversationImageEntry[];
+  attachments?: PersistedTextAttachmentEntry[];
   thinking?: string;
   thinkingBlocks?: ThinkingBlock[];
   thoughtSignature?: string;
@@ -663,6 +688,7 @@ export interface SubtitleIdbStore {
   clearAllChatImages(): Promise<string[]>;
   listChatImagesByConversationId(conversationId: string): Promise<ChatImageRecord[]>;
   listAllChatImages(): Promise<ChatImageRecord[]>;
+  getChatAttachmentsUsage(): Promise<ChatAttachmentsUsage>;
 
   getVideoCacheUsage(): Promise<VideoCacheUsage>;
   syncVideoCacheMaxBytes(maxBytes: number): void;
@@ -972,6 +998,48 @@ function applyLedgerDelta(
   };
 }
 
+function inferChatAttachmentKind(record: { id?: unknown; kind?: unknown }): ChatAttachmentKind {
+  return record.kind === "text" || record.kind === "image"
+    ? record.kind
+    : String(record.id || "").trim().startsWith("txt_")
+      ? "text"
+      : "image";
+}
+
+function buildChatAttachmentsLedger(
+  imageBytes: number,
+  textBytes: number,
+  imageCount: number,
+  textCount: number,
+  ts: number
+): ChatAttachmentsLedgerRecord {
+  const ib = Math.max(0, imageBytes);
+  const tb = Math.max(0, textBytes);
+  const ic = Math.max(0, Math.floor(imageCount));
+  const tc = Math.max(0, Math.floor(textCount));
+  return {
+    key: CHAT_ATTACHMENTS_LEDGER_META_KEY,
+    totalBytes: ib + tb,
+    imageBytes: ib,
+    textBytes: tb,
+    totalCount: ic + tc,
+    imageCount: ic,
+    textCount: tc,
+    updatedAt: ts
+  };
+}
+
+function normalizeChatAttachmentsLedger(raw: unknown, ts: number): ChatAttachmentsLedgerRecord | null {
+  if (!isPlainObject(raw) || raw.key !== CHAT_ATTACHMENTS_LEDGER_META_KEY) return null;
+  return buildChatAttachmentsLedger(
+    Number(raw.imageBytes) || 0,
+    Number(raw.textBytes) || 0,
+    Number(raw.imageCount) || 0,
+    Number(raw.textCount) || 0,
+    Number(raw.updatedAt) || ts
+  );
+}
+
 function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
   if (!isPlainObject(raw)) return null;
   const bvid = String(raw.bvid || "").trim();
@@ -1178,11 +1246,15 @@ function normalizeStoredChatImage(raw: unknown): StoredChatImageRecord | null {
   if (!blob || blob.size === 0) return null;
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
+  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : undefined;
+  const kind = raw.kind === "text" || raw.kind === "image" ? raw.kind : undefined;
   return {
     id,
     conversationId,
     bvid: typeof raw.bvid === "string" ? raw.bvid.trim() : "",
     mime,
+    ...(name !== undefined ? { name } : {}),
+    ...(kind !== undefined ? { kind } : {}),
     blob,
     byteLength: blob.size,
     createdAt,
@@ -1298,6 +1370,8 @@ async function hydrateChatImageRecord(stored: StoredChatImageRecord | null): Pro
     conversationId: stored.conversationId,
     bvid: stored.bvid,
     mime: stored.mime,
+    ...(stored.name !== undefined ? { name: stored.name } : {}),
+    ...(stored.kind !== undefined ? { kind: stored.kind } : {}),
     data,
     blob: stored.blob,
     byteLength: stored.byteLength,
@@ -2055,14 +2129,124 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     return normalizeLedger(await idbReq(metaStore.get(VIDEO_CACHE_LEDGER_META_KEY)), ts);
   }
 
-  async function deleteChatImagesForConvIdsInTx(imgStore: IDBObjectStore, convIds: readonly string[]): Promise<string[]> {
+  type AttachmentDelta = [number, number, number, number];
+  const addDelta = (d: AttachmentDelta, rec: Pick<StoredChatImageRecord, "id" | "kind" | "byteLength">, sign: 1 | -1): void => {
+    if (inferChatAttachmentKind(rec) === "text") {
+      d[1] += sign * rec.byteLength;
+      d[3] += sign;
+    } else {
+      d[0] += sign * rec.byteLength;
+      d[2] += sign;
+    }
+  };
+
+  async function readChatAttachmentsLedgerInTx(
+    metaStore: IDBObjectStore,
+    imgStore: IDBObjectStore,
+    ts: number
+  ): Promise<ChatAttachmentsLedgerRecord> {
+    const existing = normalizeChatAttachmentsLedger(await idbReq(metaStore.get(CHAT_ATTACHMENTS_LEDGER_META_KEY)), ts);
+    if (existing) return existing;
+    const d: AttachmentDelta = [0, 0, 0, 0];
+    await walkCursor(imgStore, undefined, (c) => {
+      const rec = normalizeStoredChatImage(c.value);
+      if (rec) addDelta(d, rec, 1);
+    });
+    return buildChatAttachmentsLedger(d[0], d[1], d[2], d[3], ts);
+  }
+
+  const commitAttachmentDelta = (
+    metaStore: IDBObjectStore,
+    ledger: ChatAttachmentsLedgerRecord,
+    d: AttachmentDelta,
+    ts: number
+  ): void => {
+    if (d[0] || d[1] || d[2] || d[3]) {
+      metaStore.put(
+        buildChatAttachmentsLedger(
+          ledger.imageBytes + d[0],
+          ledger.textBytes + d[1],
+          ledger.imageCount + d[2],
+          ledger.textCount + d[3],
+          ts
+        )
+      );
+    }
+  };
+
+  function resolveChatImageRecord(
+    rawImg: PutChatImageInput | null | undefined,
+    defaultConvId: string,
+    ts: number
+  ): { record: StoredChatImageRecord; fallbackData: string } | null {
+    const id = String(rawImg?.id || "").trim();
+    const conversationId = String(rawImg?.conversationId || defaultConvId).trim();
+    const rawBvid = String(rawImg?.bvid ?? "").trim();
+    const bvid = rawImg?.videoRef
+      ? toVideoStorageIdentity(rawImg.videoRef).bvid
+      : rawBvid
+        ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid
+        : "";
+    let mime = typeof rawImg?.mime === "string" ? rawImg.mime.trim() : "";
+    const name = typeof rawImg?.name === "string" && rawImg.name.trim() ? rawImg.name.trim() : undefined;
+    const kind = rawImg?.kind === "text" || rawImg?.kind === "image" ? rawImg.kind : undefined;
+    let blob: Blob | null = null;
+    let fallbackData = "";
+    const rawBlob = rawImg?.blob;
+    if (isBlobLike(rawBlob) && rawBlob.size > 0) {
+      blob = rawBlob;
+      if (!mime) mime = rawBlob.type || "application/octet-stream";
+    } else {
+      const rawStr = typeof rawImg?.dataUrl === "string" && rawImg.dataUrl ? rawImg.dataUrl : typeof rawImg?.data === "string" ? rawImg.data : "";
+      if (rawStr) {
+        const parts = chatImageDataUrlToParts(rawStr, mime);
+        mime = parts.mime || mime;
+        fallbackData = parts.data;
+        if (parts.data) blob = base64ToChatImageBlob(parts.data, mime);
+      }
+    }
+    if (!id || !conversationId || !mime || !blob || blob.size === 0) return null;
+    return {
+      fallbackData,
+      record: {
+        id,
+        conversationId,
+        bvid,
+        mime,
+        ...(name !== undefined ? { name } : {}),
+        ...(kind !== undefined ? { kind } : {}),
+        blob,
+        byteLength: blob.size,
+        createdAt: posTs(rawImg?.createdAt, ts),
+        updatedAt: posTs(rawImg?.updatedAt, ts)
+      }
+    };
+  }
+
+  async function deleteChatImagesForConvIdsInTx(
+    imgStore: IDBObjectStore,
+    convIds: readonly string[],
+    metaStore?: IDBObjectStore,
+    ts?: number
+  ): Promise<string[]> {
     const removed = new Set<string>();
     const idx = imgStore.index(CHAT_IMAGES_INDEX_CONVERSATION_ID);
     for (const convId of convIds) {
       await walkKeyCursor(idx, convId, (pk) => { removed.add(String(pk)); });
     }
     const list = Array.from(removed);
+    if (list.length === 0) return list;
+    const nowTs = ts ?? now();
+    const d: AttachmentDelta = [0, 0, 0, 0];
+    const ledger = metaStore ? await readChatAttachmentsLedgerInTx(metaStore, imgStore, nowTs) : null;
+    if (metaStore) {
+      for (const id of list) {
+        const existing = normalizeStoredChatImage(await idbReq(imgStore.get(id)));
+        if (existing) addDelta(d, existing, -1);
+      }
+    }
     for (const id of list) imgStore.delete(id);
+    if (metaStore && ledger) commitAttachmentDelta(metaStore, ledger, d, nowTs);
     return list;
   }
 
@@ -2874,50 +3058,29 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
     putChatImage: (input) =>
       enqueue(async (): Promise<ChatImageWriteResult> => {
-        const cleanId = String(input?.id || "").trim();
-        const cleanConvId = String(input?.conversationId || "").trim();
-        const rawBvid = String(input?.bvid ?? "").trim();
-        const cleanBvid = input?.videoRef
-          ? toVideoStorageIdentity(input.videoRef).bvid
-          : rawBvid
-            ? resolveVideoStorageIdentity(rawBvid, input?.cid, input?.site).bvid
-            : "";
-        let cleanMime = typeof input?.mime === "string" ? input.mime.trim() : "";
-        let blob: Blob | null = null;
-        if (isBlobLike(input?.blob) && input.blob.size > 0) {
-          blob = input.blob;
-          if (!cleanMime) cleanMime = blob.type || "application/octet-stream";
-        } else {
-          const rawStr = typeof input?.dataUrl === "string" && input.dataUrl ? input.dataUrl : typeof input?.data === "string" ? input.data : "";
-          if (rawStr) {
-            const parts = chatImageDataUrlToParts(rawStr, cleanMime);
-            cleanMime = parts.mime || cleanMime;
-            if (parts.data) blob = base64ToChatImageBlob(parts.data, cleanMime);
-          }
-        }
-        if (!cleanId || !cleanConvId || !cleanMime || !blob || blob.size === 0) {
+        const ts = now();
+        const resolved = resolveChatImageRecord(input, "", ts);
+        if (!resolved) {
           return { ok: false, evictedIds: [], error: new Error("Invalid chat_image id, conversationId, mime or data") };
         }
+        const rec = resolved.record;
         try {
           if (writeInterceptor) {
-            await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: cleanBvid, cid: "", trackKey: cleanId, key: cleanId, conversationId: cleanConvId });
+            await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: rec.bvid, cid: "", trackKey: rec.id, key: rec.id, conversationId: rec.conversationId });
           }
-          const ts = now();
-          await withTx(CHAT_IMAGES_IDB_STORE, "readwrite", async (tx) => {
+          await withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
             const store = tx.objectStore(CHAT_IMAGES_IDB_STORE);
-            const existing = normalizeStoredChatImage(await idbReq(store.get(cleanId)));
-            store.put({
-              id: cleanId,
-              conversationId: cleanConvId,
-              bvid: cleanBvid,
-              mime: cleanMime,
-              blob,
-              byteLength: blob.size,
-              createdAt: posTs(input.createdAt, posTs(existing?.createdAt, ts)),
-              updatedAt: posTs(input.updatedAt, ts)
-            } satisfies StoredChatImageRecord);
+            const metaStore = tx.objectStore(STORE_META_IDB_STORE);
+            const ledger = await readChatAttachmentsLedgerInTx(metaStore, store, ts);
+            const existing = normalizeStoredChatImage(await idbReq(store.get(rec.id)));
+            const d: AttachmentDelta = [0, 0, 0, 0];
+            if (existing) addDelta(d, existing, -1);
+            const nextRec: StoredChatImageRecord = { ...rec, createdAt: posTs(input?.createdAt, posTs(existing?.createdAt, ts)) };
+            addDelta(d, nextRec, 1);
+            store.put(nextRec);
+            commitAttachmentDelta(metaStore, ledger, d, ts);
           });
-          return { ok: true, evictedIds: [], estimatedBytes: blob.size };
+          return { ok: true, evictedIds: [], estimatedBytes: rec.byteLength };
         } catch (err) {
           return { ok: false, evictedIds: [], error: toErr(err) };
         }
@@ -2927,9 +3090,18 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const uniqueIds = cleanIdList(ids);
         if (uniqueIds.length > 0) {
-          await withTx(CHAT_IMAGES_IDB_STORE, "readwrite", async (tx) => {
+          const ts = now();
+          await withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
             const s = tx.objectStore(CHAT_IMAGES_IDB_STORE);
-            for (const id of uniqueIds) s.delete(id);
+            const metaStore = tx.objectStore(STORE_META_IDB_STORE);
+            const ledger = await readChatAttachmentsLedgerInTx(metaStore, s, ts);
+            const d: AttachmentDelta = [0, 0, 0, 0];
+            for (const id of uniqueIds) {
+              const existing = normalizeStoredChatImage(await idbReq(s.get(id)));
+              if (existing) addDelta(d, existing, -1);
+              s.delete(id);
+            }
+            commitAttachmentDelta(metaStore, ledger, d, ts);
           });
         }
         return uniqueIds;
@@ -2939,8 +3111,14 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const uniqueConvIds = cleanIdList(conversationIds);
         if (uniqueConvIds.length === 0) return [];
-        return withTx(CHAT_IMAGES_IDB_STORE, "readwrite", (tx) =>
-          deleteChatImagesForConvIdsInTx(tx.objectStore(CHAT_IMAGES_IDB_STORE), uniqueConvIds)
+        const ts = now();
+        return withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", (tx) =>
+          deleteChatImagesForConvIdsInTx(
+            tx.objectStore(CHAT_IMAGES_IDB_STORE),
+            uniqueConvIds,
+            tx.objectStore(STORE_META_IDB_STORE),
+            ts
+          )
         );
       }),
 
@@ -2948,31 +3126,41 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(() => {
         const validConvIds = new Set(cleanIdList(input?.validConversationIds));
         const keepIds = Array.isArray(input?.keepImageIds) ? new Set(cleanIdList(input.keepImageIds)) : null;
-        return withTx(CHAT_IMAGES_IDB_STORE, "readwrite", async (tx) => {
+        const ts = now();
+        return withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
+          const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
+          const metaStore = tx.objectStore(STORE_META_IDB_STORE);
+          const ledger = await readChatAttachmentsLedgerInTx(metaStore, imgStore, ts);
+          const d: AttachmentDelta = [0, 0, 0, 0];
           const removed: string[] = [];
-          await walkCursor(tx.objectStore(CHAT_IMAGES_IDB_STORE), undefined, (c) => {
+          await walkCursor(imgStore, undefined, (c) => {
             if (!isPlainObject(c.value)) return;
             const id = typeof c.value.id === "string" ? c.value.id.trim() : "";
             const convId = typeof c.value.conversationId === "string" ? c.value.conversationId.trim() : "";
             if (id && (!convId || !validConvIds.has(convId) || (keepIds !== null && !keepIds.has(id)))) {
+              const existing = normalizeStoredChatImage(c.value);
+              if (existing) addDelta(d, existing, -1);
               c.delete();
               removed.push(id);
             }
           });
+          commitAttachmentDelta(metaStore, ledger, d, ts);
           return removed;
         });
       }),
 
     clearAllChatImages: () =>
-      enqueue(() =>
-        withTx(CHAT_IMAGES_IDB_STORE, "readwrite", async (tx) => {
+      enqueue(() => {
+        const ts = now();
+        return withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
           const store = tx.objectStore(CHAT_IMAGES_IDB_STORE);
           const ids: string[] = [];
           await walkKeyCursor(store, undefined, (pk) => { ids.push(String(pk)); });
           store.clear();
+          tx.objectStore(STORE_META_IDB_STORE).put(buildChatAttachmentsLedger(0, 0, 0, 0, ts));
           return ids;
-        })
-      ),
+        });
+      }),
 
     listChatImagesByConversationId: (conversationId) =>
       enqueue(async () => {
@@ -2990,6 +3178,19 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           collectCursor(tx.objectStore(CHAT_IMAGES_IDB_STORE), undefined, normalizeStoredChatImage)
         );
         return (await Promise.all(stored.map(hydrateChatImageRecord))).filter((r): r is ChatImageRecord => r !== null);
+      }),
+
+    getChatAttachmentsUsage: () =>
+      enqueue(async () => {
+        const ts = now();
+        const { key: _k, updatedAt: _u, ...usage } = await withTx([CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readonly", (tx) =>
+          readChatAttachmentsLedgerInTx(
+            tx.objectStore(STORE_META_IDB_STORE),
+            tx.objectStore(CHAT_IMAGES_IDB_STORE),
+            ts
+          )
+        );
+        return usage;
       }),
 
     getVideoCacheUsage: () => enqueue(() => computeVideoCacheUsage()),
@@ -3081,32 +3282,36 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const cleanIds = cleanIdList(ids);
         if (cleanIds.length === 0) return [];
-        await withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE], "readwrite", async (tx) => {
+        const ts = now();
+        await withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           for (const id of cleanIds) { metaStore.delete(id); msgStore.delete(id); }
-          await deleteChatImagesForConvIdsInTx(tx.objectStore(CHAT_IMAGES_IDB_STORE), cleanIds);
+          await deleteChatImagesForConvIdsInTx(tx.objectStore(CHAT_IMAGES_IDB_STORE), cleanIds, tx.objectStore(STORE_META_IDB_STORE), ts);
         });
         return cleanIds;
       }),
 
     clearAllConversations: () =>
-      enqueue(() =>
-        withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE], "readwrite", async (tx) => {
+      enqueue(() => {
+        const ts = now();
+        return withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
           const removed: string[] = [];
           await walkKeyCursor(metaStore, undefined, (pk) => { removed.push(String(pk)); });
           metaStore.clear();
           tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).clear();
           tx.objectStore(CHAT_IMAGES_IDB_STORE).clear();
+          tx.objectStore(STORE_META_IDB_STORE).put(buildChatAttachmentsLedger(0, 0, 0, 0, ts));
           return removed;
-        })
-      ),
+        });
+      }),
 
     pruneConversationsToLimit: (maxCount) =>
       enqueue(() => {
         const limit = Math.floor(Number(maxCount));
-        return withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE], "readwrite", async (tx) => {
+        const ts = now();
+        return withTx([CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE], "readwrite", async (tx) => {
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
           const metas = sortByUpdatedDesc(
             await collectCursor(metaStore, undefined, normalizeConversationMetaRecord)
@@ -3116,7 +3321,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const removedIds = chatMetas.slice(limit).map((m) => m.id);
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           for (const id of removedIds) { metaStore.delete(id); msgStore.delete(id); }
-          await deleteChatImagesForConvIdsInTx(tx.objectStore(CHAT_IMAGES_IDB_STORE), removedIds);
+          await deleteChatImagesForConvIdsInTx(tx.objectStore(CHAT_IMAGES_IDB_STORE), removedIds, tx.objectStore(STORE_META_IDB_STORE), ts);
           return { removedIds, keptCount: metas.length - removedIds.length };
         });
       }),
@@ -3128,52 +3333,31 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const ts = now();
         const preparedImages: StoredChatImageRecord[] = [];
         for (const rawImg of Array.isArray(input?.images) ? input.images : []) {
-          const cleanId = String(rawImg?.id || "").trim();
-          const cleanConvId = String(rawImg?.conversationId || split.meta.id).trim();
-          const rawBvid = String(rawImg?.bvid ?? "").trim();
-          const cleanBvid = rawImg?.videoRef
-            ? toVideoStorageIdentity(rawImg.videoRef).bvid
-            : rawBvid
-              ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid
-              : "";
-          let cleanMime = typeof rawImg?.mime === "string" ? rawImg.mime.trim() : "";
-          let blob: Blob | null = null;
-          const rawBlob = rawImg?.blob;
-          if (isBlobLike(rawBlob) && rawBlob.size > 0) {
-            blob = rawBlob;
-            if (!cleanMime) cleanMime = rawBlob.type || "application/octet-stream";
-          } else {
-            const rawStr = typeof rawImg?.dataUrl === "string" && rawImg.dataUrl ? rawImg.dataUrl : typeof rawImg?.data === "string" ? rawImg.data : "";
-            if (rawStr) {
-              const parts = chatImageDataUrlToParts(rawStr, cleanMime);
-              cleanMime = parts.mime || cleanMime;
-              if (parts.data) blob = base64ToChatImageBlob(parts.data, cleanMime);
-            }
-          }
-          if (!cleanId || !cleanConvId || !cleanMime || !blob || blob.size === 0) continue;
-          const resolvedBlob = blob;
+          const resolved = resolveChatImageRecord(rawImg, split.meta.id, ts);
+          if (!resolved) continue;
+          const rec = resolved.record;
           if (writeInterceptor) {
-            await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: cleanBvid, cid: "", trackKey: cleanId, key: cleanId, conversationId: cleanConvId });
+            await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: rec.bvid, cid: "", trackKey: rec.id, key: rec.id, conversationId: rec.conversationId });
           }
-          preparedImages.push({
-            id: cleanId,
-            conversationId: cleanConvId,
-            bvid: cleanBvid,
-            mime: cleanMime,
-            blob: resolvedBlob,
-            byteLength: resolvedBlob.size,
-            createdAt: posTs(rawImg.createdAt, ts),
-            updatedAt: posTs(rawImg.updatedAt, ts)
-          });
+          preparedImages.push(rec);
         }
 
         const activeImageIds = new Set<string>();
         if (split.body.kind === "chat") {
           for (const msg of split.body.messages) {
-            if (!isPlainObject(msg) || !Array.isArray(msg.images)) continue;
-            for (const entry of msg.images) {
-              if (isPlainObject(entry) && typeof entry.idbRef === "string" && entry.idbRef.trim()) {
-                activeImageIds.add(entry.idbRef.trim());
+            if (!isPlainObject(msg)) continue;
+            if (Array.isArray(msg.images)) {
+              for (const entry of msg.images) {
+                if (isPlainObject(entry) && typeof entry.idbRef === "string" && entry.idbRef.trim()) {
+                  activeImageIds.add(entry.idbRef.trim());
+                }
+              }
+            }
+            if (Array.isArray(msg.attachments)) {
+              for (const entry of msg.attachments) {
+                if (isPlainObject(entry) && typeof entry.idbRef === "string" && entry.idbRef.trim()) {
+                  activeImageIds.add(entry.idbRef.trim());
+                }
               }
             }
           }
@@ -3181,12 +3365,13 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
         const limit = Math.floor(Number(input?.maxCount ?? 0));
         return withTx(
-          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE],
+          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE],
           "readwrite",
           async (tx) => {
             const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
             const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
             const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
+            const storeMeta = tx.objectStore(STORE_META_IDB_STORE);
 
             const explicitlyClearedAnchor = input?.conversation?.summaryAnchor === null;
             if (split.body.kind === "chat" && !explicitlyClearedAnchor) {
@@ -3222,13 +3407,18 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               }
             }
 
+            let attachmentLedger: ChatAttachmentsLedgerRecord | null = null;
+            const ensureAttachmentLedger = async () =>
+              (attachmentLedger ??= await readChatAttachmentsLedgerInTx(storeMeta, imgStore, ts));
+            const d: AttachmentDelta = [0, 0, 0, 0];
+
             for (const img of preparedImages) {
+              await ensureAttachmentLedger();
               const existingImg = normalizeStoredChatImage(await idbReq(imgStore.get(img.id)));
-              imgStore.put({
-                ...img,
-                createdAt: posTs(existingImg?.createdAt, img.createdAt),
-                updatedAt: img.updatedAt
-              });
+              if (existingImg) addDelta(d, existingImg, -1);
+              const nextRec: StoredChatImageRecord = { ...img, createdAt: posTs(existingImg?.createdAt, img.createdAt) };
+              addDelta(d, nextRec, 1);
+              imgStore.put(nextRec);
             }
 
             if (split.body.kind === "chat") {
@@ -3237,8 +3427,17 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
                 const key = String(pk);
                 if (!activeImageIds.has(key)) staleImgIds.push(key);
               });
-              for (const imgId of staleImgIds) imgStore.delete(imgId);
+              if (staleImgIds.length > 0) {
+                await ensureAttachmentLedger();
+                for (const imgId of staleImgIds) {
+                  const existingImg = normalizeStoredChatImage(await idbReq(imgStore.get(imgId)));
+                  if (existingImg) addDelta(d, existingImg, -1);
+                  imgStore.delete(imgId);
+                }
+              }
             }
+
+            if (attachmentLedger) commitAttachmentDelta(storeMeta, attachmentLedger, d, ts);
 
             await Promise.all([
               idbReq(metaStore.put(split.meta)),
@@ -3257,7 +3456,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
                   metaStore.delete(id);
                   msgStore.delete(id);
                 }
-                await deleteChatImagesForConvIdsInTx(imgStore, prunedIds);
+                await deleteChatImagesForConvIdsInTx(imgStore, prunedIds, storeMeta, ts);
               }
             }
 
@@ -3376,8 +3575,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const cleanIds = cleanIdList(ids);
         if (cleanIds.length === 0) return { removedIds: [], removedImageIds: [] };
+        const ts = now();
         return withTx(
-          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE],
+          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE],
           "readwrite",
           async (tx) => {
             const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
@@ -3388,7 +3588,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
             const removedImageIds = await deleteChatImagesForConvIdsInTx(
               tx.objectStore(CHAT_IMAGES_IDB_STORE),
-              cleanIds
+              cleanIds,
+              tx.objectStore(STORE_META_IDB_STORE),
+              ts
             );
             return { removedIds: cleanIds, removedImageIds };
           }
@@ -3396,9 +3598,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       }),
 
     clearConversationsAtomic: () =>
-      enqueue(() =>
-        withTx(
-          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE],
+      enqueue(() => {
+        const ts = now();
+        return withTx(
+          [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE],
           "readwrite",
           async (tx) => {
             const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
@@ -3410,10 +3613,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             metaStore.clear();
             tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).clear();
             imgStore.clear();
+            tx.objectStore(STORE_META_IDB_STORE).put(buildChatAttachmentsLedger(0, 0, 0, 0, ts));
             return { removedIds, removedImageIds };
           }
-        )
-      ),
+        );
+      }),
 
     migrateLegacyConversationsAtomic: (input) =>
       enqueue(async () => {
@@ -3422,50 +3626,18 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const preparedImages: StoredChatImageRecord[] = [];
         const failedInlineById = new Map<string, { mime: string; data: string }>();
         for (const rawImg of Array.isArray(input?.images) ? input.images : []) {
-          const cleanId = String(rawImg?.id || "").trim();
-          const cleanConvId = String(rawImg?.conversationId || "").trim();
-          const rawBvid = String(rawImg?.bvid ?? "").trim();
-          const cleanBvid = rawImg?.videoRef
-            ? toVideoStorageIdentity(rawImg.videoRef).bvid
-            : rawBvid
-              ? resolveVideoStorageIdentity(rawBvid, rawImg?.cid, rawImg?.site).bvid
-              : "";
-          let cleanMime = typeof rawImg?.mime === "string" ? rawImg.mime.trim() : "";
-          let blob: Blob | null = null;
-          let fallbackData = "";
-          const rawBlob = rawImg?.blob;
-          if (isBlobLike(rawBlob) && rawBlob.size > 0) {
-            blob = rawBlob;
-            if (!cleanMime) cleanMime = rawBlob.type || "application/octet-stream";
-          } else {
-            const rawStr = typeof rawImg?.dataUrl === "string" && rawImg.dataUrl ? rawImg.dataUrl : typeof rawImg?.data === "string" ? rawImg.data : "";
-            if (rawStr) {
-              const parts = chatImageDataUrlToParts(rawStr, cleanMime);
-              cleanMime = parts.mime || cleanMime;
-              fallbackData = parts.data;
-              if (parts.data) blob = base64ToChatImageBlob(parts.data, cleanMime);
-            }
-          }
-          if (!cleanId || !cleanConvId || !cleanMime || !blob || blob.size === 0) continue;
-          const resolvedBlob = blob;
+          const resolved = resolveChatImageRecord(rawImg, "", ts);
+          if (!resolved) continue;
+          const rec = resolved.record;
           if (writeInterceptor) {
             try {
-              await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: cleanBvid, cid: "", trackKey: cleanId, key: cleanId, conversationId: cleanConvId });
+              await writeInterceptor({ op: "put-chat-image", pageId: "", bvid: rec.bvid, cid: "", trackKey: rec.id, key: rec.id, conversationId: rec.conversationId });
             } catch {
-              if (fallbackData) failedInlineById.set(cleanId, { mime: cleanMime, data: fallbackData });
+              if (resolved.fallbackData) failedInlineById.set(rec.id, { mime: rec.mime, data: resolved.fallbackData });
               continue;
             }
           }
-          preparedImages.push({
-            id: cleanId,
-            conversationId: cleanConvId,
-            bvid: cleanBvid,
-            mime: cleanMime,
-            blob: resolvedBlob,
-            byteLength: resolvedBlob.size,
-            createdAt: posTs(rawImg.createdAt, ts),
-            updatedAt: posTs(rawImg.updatedAt, ts)
-          });
+          preparedImages.push(rec);
         }
 
         return withTx(
@@ -3480,8 +3652,16 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
             const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
             const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
-            for (const img of preparedImages) {
-              imgStore.put(img);
+            if (preparedImages.length > 0) {
+              const ledger = await readChatAttachmentsLedgerInTx(storeMeta, imgStore, ts);
+              const d: AttachmentDelta = [0, 0, 0, 0];
+              for (const img of preparedImages) {
+                const existingImg = normalizeStoredChatImage(await idbReq(imgStore.get(img.id)));
+                if (existingImg) addDelta(d, existingImg, -1);
+                addDelta(d, img, 1);
+                imgStore.put(img);
+              }
+              commitAttachmentDelta(storeMeta, ledger, d, ts);
             }
             let importedCount = 0;
             for (const rec of records) {
@@ -3604,7 +3784,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         const tx = openTx(db, storesToClear, "readwrite");
         for (const s of storesToClear) tx.objectStore(s).clear();
         if (db.objectStoreNames.contains(STORE_META_IDB_STORE)) {
-          tx.objectStore(STORE_META_IDB_STORE).put(createEmptyLedger(now()));
+          const ts = now();
+          tx.objectStore(STORE_META_IDB_STORE).put(createEmptyLedger(ts));
+          tx.objectStore(STORE_META_IDB_STORE).put(buildChatAttachmentsLedger(0, 0, 0, 0, ts));
         }
         await idbTxDone(tx);
       });

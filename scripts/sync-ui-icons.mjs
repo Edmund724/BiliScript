@@ -42,6 +42,8 @@ const ICON_SOURCE_MAP = {
   plus: "plus",
   notebookPen: "notebook-pen",
   fileDown: "file-down",
+  fileText: "file-text",
+  paperclip: "paperclip",
   bookMarked: "book-marked",
   search: "search"
 };

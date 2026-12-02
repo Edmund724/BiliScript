@@ -4,6 +4,7 @@ import { logInfo, shouldDebugLog } from "../shared/logging.js";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 import { normalizeHotCommentsStatus } from "../shared/video-dto.js";
+import { isTextAttachmentPart } from "../shared/text-attachments.js";
 import {
   checkHostPermissionFromOffscreen,
   HOST_INVALID_ORIGIN_HINT,
@@ -135,6 +136,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.playbackCursorSeconds === undefined ||
       (typeof raw.playbackCursorSeconds === "number" && Number.isFinite(raw.playbackCursorSeconds))) &&
     (raw.images === undefined || (Array.isArray(raw.images) && raw.images.every(isImagePart))) &&
+    (raw.attachments === undefined || (Array.isArray(raw.attachments) && raw.attachments.every(isTextAttachmentPart))) &&
     (raw.interactionAnchor === undefined || isInteractionAnchorPayload(raw.interactionAnchor)) &&
     (raw.nativeVideo === undefined || isNativeVideoContextPayload(raw.nativeVideo))
   );

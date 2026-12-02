@@ -2,6 +2,7 @@ import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
+import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { InteractionAnchorHint } from "../ai/chat-hybrid-retrieval.js";
@@ -90,6 +91,7 @@ export interface ChatRuntimeUi {
   onTurnFailedRestoreDraft?: (draft: {
     text: string;
     images: ImagePart[];
+    attachments?: TextAttachmentPart[];
     isSetupError: boolean;
     wasNativeVideoTurn?: boolean;
   }) => void;
@@ -118,6 +120,8 @@ export interface CreateChatRuntimeDeps {
   getSelectedModel: () => string;
   getInputImages?: () => ImagePart[];
   takeInputImages?: (snapshot: ImagePart[]) => ImagePart[];
+  getInputAttachments?: () => TextAttachmentPart[];
+  takeInputAttachments?: (snapshot: TextAttachmentPart[]) => TextAttachmentPart[];
   canUseVideoFrameTool?: () => Promise<boolean>;
   captureCurrentVideoFrame?: CaptureCurrentVideoFrame;
   getNativeVideoPayload?: () => NativeVideoContextPayload | null;
@@ -169,6 +173,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let lastResolvedTranscriptMode: { conversationId: string; mode: ChatTranscriptMode } | null = null;
   let activeExpectedClipSignature = "";
   let activeUserImages: ImagePart[] = [];
+  let activeUserAttachments: TextAttachmentPart[] = [];
   let activeUserContextKey = "";
   let pendingToolMessages: ChatSessionMessage[] = [];
   let activeTurnCapturedFrames: NoteKeyframeCandidate[] = [];
@@ -181,7 +186,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   let stopWhenPortReady = false;
   let settleWatchdogTimer = 0;
   let acceptanceEpoch = 0;
-  let pendingRetryDraft: { images: ImagePart[] } | null = null;
+  let pendingRetryDraft: { images: ImagePart[]; attachments: TextAttachmentPart[] } | null = null;
   let pendingSendOptions: SendTurnOptions | null = null;
   let activePreserveInputDraft = false;
   let lastAckedContextKey: string | null = null;
@@ -718,11 +723,18 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return a.length === b.length && a.every((item, index) => item.mime === b[index]?.mime && item.data === b[index]?.data);
   }
 
-  function retryFailedTurn(prompt: string, images: ImagePart[]): void {
+  function retryFailedTurn(
+    prompt: string,
+    images: ImagePart[],
+    attachments: TextAttachmentPart[] = []
+  ): void {
     if (isTurnActive()) {
       return;
     }
-    pendingRetryDraft = { images: images.map((img) => ({ ...img })) };
+    pendingRetryDraft = {
+      images: images.map((img) => ({ ...img })),
+      attachments: attachments.map((att) => ({ ...att }))
+    };
     messageArea.setRegenerationDisabled(true);
     void sendTurnInternal(prompt)
       .then((verdict) => {
@@ -737,12 +749,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       });
   }
 
-  function retryFailedTurnWithSubtitle(prompt: string, images: ImagePart[]): void {
+  function retryFailedTurnWithSubtitle(
+    prompt: string,
+    images: ImagePart[],
+    attachments: TextAttachmentPart[] = []
+  ): void {
     if (isTurnActive()) {
       return;
     }
     deps.onDisableNativeVideo?.();
-    retryFailedTurn(prompt, images);
+    retryFailedTurn(prompt, images, attachments);
   }
 
   async function runAcceptance(text: string): Promise<SendVerdict> {
@@ -769,6 +785,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const imageSnapshot = branched || preserveInputDraft
         ? []
         : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
+      const attachmentSnapshot = branched || preserveInputDraft
+        ? []
+        : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
       if (branch?.contextMismatched) {
         const confirmBranchContext = deps.confirmRegenerationContext || ((message: string) => confirmDialog({
           message,
@@ -801,7 +820,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let preserveSnapshotNotice = false;
       if (!branched) {
         messageArea.clearUncommittedFailedTurns?.();
-        const appendedUserNode = messageArea.appendUserMessage(text, { source: "live", images: imageSnapshot });
+        const appendedUserNode = messageArea.appendUserMessage(text, {
+          source: "live",
+          images: imageSnapshot,
+          ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {})
+        });
         activeUserNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
         if (preserveInputDraft) {
         } else if (retryDraft) {
@@ -813,6 +836,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             const currentImages = deps.getInputImages();
             if (imagesEqual(currentImages, retryDraft.images)) {
               deps.takeInputImages(currentImages);
+            }
+          }
+          if (retryDraft.attachments.length > 0 && deps.getInputAttachments && deps.takeInputAttachments) {
+            const currentAttachments = deps.getInputAttachments();
+            if (textAttachmentsEqual(currentAttachments, retryDraft.attachments)) {
+              deps.takeInputAttachments(currentAttachments);
             }
           }
         } else {
@@ -834,13 +863,22 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : retryDraft
             ? retryDraft.images
             : deps.takeInputImages?.(imageSnapshot) ?? [];
+      const attachments = branch
+        ? (branchUserMsg?.role === "user" ? branchUserMsg.attachments ?? [] : [])
+        : preserveInputDraft
+          ? []
+          : retryDraft
+            ? retryDraft.attachments
+            : deps.takeInputAttachments?.(attachmentSnapshot) ?? [];
       if (!branch && !retryDraft && !preserveInputDraft) {
-        preserveSnapshotNotice ||= (deps.getInputImages?.().length ?? 0) > 0;
+        preserveSnapshotNotice ||=
+          (deps.getInputImages?.().length ?? 0) > 0 || (deps.getInputAttachments?.().length ?? 0) > 0;
       }
 
       setStreamingUiState(true);
       activeUserPrompt = text;
       activeUserImages = images;
+      activeUserAttachments = attachments;
       activePreserveInputDraft = preserveInputDraft;
       activeTurnProviderId = providerId;
       activeTurnKind = branch ? "user" : (sendOptions?.turnKind ?? "user");
@@ -975,6 +1013,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         contextKey,
         prompt: text,
         ...(images.length ? { images } : {}),
+        ...(attachments.length ? { attachments } : {}),
         history: requestHistory
       });
 
@@ -1010,6 +1049,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeUserPrompt = "";
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";
@@ -1237,6 +1277,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           role: "user",
           content: activeUserPrompt,
           ...(activeUserImages.length ? { images: activeUserImages } : {}),
+          ...(activeUserAttachments.length ? { attachments: activeUserAttachments } : {}),
           ...(activeUserContextKey ? { contextKey: activeUserContextKey } : {})
         },
         ...pendingToolMessages,
@@ -1283,9 +1324,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!streamTurn) {
       return;
     }
-    const isNewTurn = !activeBranch && (Boolean(activeUserPrompt) || activeUserImages.length > 0);
+    const isNewTurn =
+      !activeBranch &&
+      (Boolean(activeUserPrompt) || activeUserImages.length > 0 || activeUserAttachments.length > 0);
     const failedPrompt = activeUserPrompt;
     const failedImages = activeUserImages.map((img) => ({ ...img }));
+    const failedAttachments = activeUserAttachments.map((att) => ({ ...att }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
     const wasNativeVideoTurn = activeTurnWasNativeVideo;
@@ -1298,10 +1342,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
       const onRetry = isNewTurn && !isSetupError
-        ? () => retryFailedTurn(failedPrompt, failedImages)
+        ? () => retryFailedTurn(failedPrompt, failedImages, failedAttachments)
         : undefined;
       const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
-        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages)
+        ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, failedAttachments)
         : undefined;
       turn.fail(displayMessage, {
         ...(onRetry ? { onRetry } : {}),
@@ -1322,6 +1366,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           deps.ui.onTurnFailedRestoreDraft?.({
             text: failedPrompt,
             images: failedImages,
+            ...(failedAttachments.length ? { attachments: failedAttachments } : {}),
             isSetupError,
             ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {})
           });
@@ -1450,6 +1495,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeUserPrompt = "";
     activeUserNode = null;
     activeUserImages = [];
+    activeUserAttachments = [];
     activePreserveInputDraft = false;
     activeUserContextKey = "";
     activeTurnProviderId = "";

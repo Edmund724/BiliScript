@@ -1,7 +1,9 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import type { ImagePart } from "../ai/types.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import { createChatImageViewer } from "./chat-image-viewer.js";
+import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { ChatToolStatusEvent } from "./protocol.js";
 import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
@@ -44,7 +46,15 @@ export interface BeginInPlaceTurnOptions {
 }
 
 export interface ChatMessageArea {
-  appendUserMessage: (text: string, opts?: { source?: ChatMessageSource; messageId?: string; images?: ImagePart[] }) => HTMLDivElement | void;
+  appendUserMessage: (
+    text: string,
+    opts?: {
+      source?: ChatMessageSource;
+      messageId?: string;
+      images?: ImagePart[];
+      attachments?: TextAttachmentPart[];
+    }
+  ) => HTMLDivElement | void;
   appendAssistantMessage: (opts?: { source?: ChatMessageSource; runId?: string; messageId?: string }) => ChatAssistantTurn;
   beginInPlaceTurn: (node: HTMLDivElement, options: BeginInPlaceTurnOptions) => ChatInPlaceSession;
   setRegenerationDisabled: (disabled: boolean) => void;
@@ -86,6 +96,7 @@ export interface ChatStreamRenderer {
 
 export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStreamRenderer {
   const imageViewer = createChatImageViewer();
+  const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
 
   function scrollToBottom(force = false, { instant = false }: { instant?: boolean } = {}): void {
@@ -120,6 +131,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageActions = createMessageActionsController({
     messages: deps.messages,
     imageViewer,
+    textViewer,
     getTimestampNavDeps: deps.getTimestampNavDeps,
     ...(deps.onRegenerate !== undefined ? { onRegenerate: deps.onRegenerate } : {}),
     ...(deps.onContinue !== undefined ? { onContinue: deps.onContinue } : {}),
@@ -368,8 +380,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   const messageArea: ChatMessageArea = {
-    appendUserMessage(text, { source = "live", messageId, images = [] } = {}) {
-      return messageActions.appendUserMessageNode(text, source, messageId, images);
+    appendUserMessage(text, { source = "live", messageId, images = [], attachments = [] } = {}) {
+      return messageActions.appendUserMessageNode(text, source, messageId, images, attachments);
     },
     appendAssistantMessage({ source = "live", runId, messageId } = {}) {
       return createTurnHandle(messageActions.appendAssistantMessageNode(source, runId, messageId));
@@ -389,10 +401,12 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     },
     closeImageViewer(opts) {
       imageViewer.close(opts?.restoreFocus);
+      textViewer.close(opts?.restoreFocus);
     },
     clear() {
       deps.onClear?.();
       imageViewer.close(false);
+      textViewer.close(false);
       deps.messages.innerHTML = "";
     }
   };

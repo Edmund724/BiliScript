@@ -19,6 +19,7 @@ import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import type {
   AiArtifactFamily,
   AiArtifactRecord,
+  ChatAttachmentsUsage,
   ChatImageRecord,
   ConversationMetaRecord,
   ConversationSummaryAnchor,
@@ -29,6 +30,7 @@ import type {
   SubtitleTrackStorageKind,
   VideoCacheUsage
 } from "../subtitle/idb-store.js";
+import type { TextAttachmentPart } from "./text-attachments.js";
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -423,6 +425,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "delete-chat-images-by-conversations": { conversationIds: string[] };
   "prune-chat-images": { validConversationIds: string[]; keepImageIds?: string[] };
   "clear-chat-images": Record<never, never>;
+  "get-chat-attachments-usage": Record<never, never>;
   "get-video-cache-usage": Record<never, never>;
   "set-video-cache-limit": { maxBytes: number };
   "get-conversation": { id: string };
@@ -504,6 +507,7 @@ export type SubtitleCacheResponsePayloadMap = {
   "delete-chat-images-by-conversations": { removedIds: string[] };
   "prune-chat-images": { removedIds: string[] };
   "clear-chat-images": { removedIds: string[] };
+  "get-chat-attachments-usage": { usage: ChatAttachmentsUsage };
   "get-video-cache-usage": { usage: VideoCacheUsage };
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
   "get-conversation": { conversation: PersistedConversationRecord | null };
@@ -933,6 +937,7 @@ export type OffscreenChatMessage = Pick<
   };
   playbackCursorSeconds?: number;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   subtitleBody?: unknown;
   [key: string]: unknown;
 };

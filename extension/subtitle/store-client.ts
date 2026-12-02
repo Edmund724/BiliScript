@@ -163,6 +163,8 @@ function fromWireChatImage(wire: WireChatImageRecord | null | undefined): ChatIm
     conversationId: wire.conversationId,
     bvid: wire.bvid,
     mime,
+    ...(wire.name !== undefined ? { name: wire.name } : {}),
+    ...(wire.kind !== undefined ? { kind: wire.kind } : {}),
     data: parts.data,
     blob,
     byteLength: wire.byteLength || blob.size,
@@ -183,6 +185,8 @@ async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutCha
       ...(input.cid !== undefined ? { cid: input.cid } : {}),
       ...(input.site !== undefined ? { site: input.site } : {}),
       mime,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.kind !== undefined ? { kind: input.kind } : {}),
       dataUrl: chatImageToDataUrl(mime, b64),
       ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
       ...(input.updatedAt !== undefined ? { updatedAt: input.updatedAt } : {})
@@ -200,6 +204,8 @@ async function toWirePutChatImageInput(input: PutChatImageInput): Promise<PutCha
       ...(input.cid !== undefined ? { cid: input.cid } : {}),
       ...(input.site !== undefined ? { site: input.site } : {}),
       mime: input.mime,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.kind !== undefined ? { kind: input.kind } : {}),
       dataUrl: input.data.startsWith("data:") ? input.data : chatImageToDataUrl(input.mime, input.data),
       ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
       ...(input.updatedAt !== undefined ? { updatedAt: input.updatedAt } : {})
@@ -477,6 +483,21 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
     },
     listChatImagesByConversationId: (conversationId) => fallbackStore.listChatImagesByConversationId(conversationId),
     listAllChatImages: () => fallbackStore.listAllChatImages(),
+    getChatAttachmentsUsage: () =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "get-chat-attachments-usage" },
+        (response) =>
+          response.usage ?? {
+            totalBytes: 0,
+            imageBytes: 0,
+            textBytes: 0,
+            totalCount: 0,
+            imageCount: 0,
+            textCount: 0
+          },
+        () => fallbackStore.getChatAttachmentsUsage(),
+        "读取对话附件占用失败"
+      ),
 
     getVideoCacheUsage: () =>
       callSubtitleStoreRpcOrFallback(

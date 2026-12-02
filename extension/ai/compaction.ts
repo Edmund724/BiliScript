@@ -1,5 +1,6 @@
 import type { chatCompletion as ChatCompletionFn } from "./completion.js";
 import type { ChatMessage, ConversationSummaryAnchor, ProviderRequest } from "./types.js";
+import { formatAttachedFilesXml, normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 
 export const COMPACT_TRIGGER_TURNS = 12;
 export const COMPACT_BATCH_TURNS = 8;
@@ -233,18 +234,24 @@ function sanitizeMessageForCompaction(raw: {
   role?: unknown;
   content?: unknown;
   images?: unknown;
+  attachments?: unknown;
 }): CompactionBatchMessage | null {
   if (raw.role !== "user" && raw.role !== "assistant") {
     return null;
   }
   const rawText = typeof raw.content === "string" ? raw.content.trim() : "";
+  const attachedFiles = raw.role === "user" ? normalizeTextAttachmentParts(raw.attachments) : undefined;
+  const attachedBlock = formatAttachedFilesXml(attachedFiles);
+  const combinedText = attachedBlock
+    ? (rawText ? `${attachedBlock}\n\n${rawText}` : attachedBlock)
+    : rawText;
   const hasImages = Array.isArray(raw.images) && raw.images.length > 0;
-  if (!rawText && !hasImages) {
+  if (!combinedText && !hasImages) {
     return null;
   }
-  const clipped = rawText.length > COMPACTION_MSG_MAX_CHARS
-    ? `${rawText.slice(0, COMPACTION_MSG_MAX_CHARS)}…`
-    : rawText;
+  const clipped = combinedText.length > COMPACTION_MSG_MAX_CHARS
+    ? `${combinedText.slice(0, COMPACTION_MSG_MAX_CHARS)}…`
+    : combinedText;
   const suffix = hasImages ? (clipped ? " [附带图片]" : "[附带图片]") : "";
   return {
     role: raw.role,
@@ -258,6 +265,7 @@ export function planConversationCompaction(
     role?: unknown;
     content?: unknown;
     images?: unknown;
+    attachments?: unknown;
     tool_calls?: unknown;
   }[],
   currentAnchor?: SummaryAnchorLike | null

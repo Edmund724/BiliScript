@@ -2,6 +2,7 @@ import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { SiteId } from "../shared/site.js";
+import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type {
   VideoFrameDetail,
   VideoFrameQualityWarning,
@@ -106,6 +107,7 @@ export interface UserChatMessage {
   role: "user";
   content: string;
   images?: ImagePart[];
+  attachments?: TextAttachmentPart[];
   thoughtSignature?: string;
   parts?: ChatMessagePart[];
 }

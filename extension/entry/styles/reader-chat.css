@@ -2268,7 +2268,8 @@
     align-items: center;
   }
 
-  .chat-tools-btn {
+  .chat-tools-btn,
+  .chat-attach-btn {
     position: relative;
     flex: 0 0 auto;
     display: inline-flex;
@@ -2285,9 +2286,14 @@
     transition: background 0.15s ease-out, color 0.15s ease-out, transform 100ms ease-out;
   }
 
-  .chat-tools-btn svg {
+  .chat-tools-btn svg,
+  .chat-attach-btn svg {
     width: 15px;
     height: 15px;
+  }
+
+  .chat-file-input {
+    display: none;
   }
 
   .chat-tools-anchor:has(.chat-web-search-pill.is-active) .chat-tools-btn {
@@ -2422,6 +2428,7 @@
   .chat-msg-action-btn:hover:not(:disabled),
   .chat-tools-btn:hover,
   .chat-tools-btn.is-open,
+  .chat-attach-btn:hover,
   .chat-note-pill-main:hover,
   .chat-note-pill-toggle:hover {
     background: var(--biliscript-reader-fill-hover);
@@ -2619,7 +2626,8 @@
     background: var(--chat-input-bg, var(--biliscript-reader-surface));
   }
 
-  .chat-input-card:focus-within {
+  .chat-input-card:focus-within,
+  .chat-input-card.is-drag-over {
     border-color: var(--chat-input-focus-border, var(--biliscript-reader-accent));
     box-shadow: var(--chat-input-focus-ring, 0 0 0 2px var(--biliscript-reader-accent-soft));
   }
@@ -2748,6 +2756,106 @@
     color: var(--biliscript-reader-text);
   }
 
+  .chat-file-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chat-msg-user-files {
+    justify-content: flex-end;
+    margin-bottom: 8px;
+  }
+
+  .chat-file-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 32px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-panel-inner, 12px);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    overflow: hidden;
+  }
+
+  .chat-file-chip.is-pending {
+    animation: biliscript-chat-image-pending 1s ease-in-out infinite alternate;
+  }
+
+  .chat-file-chip-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.15s ease-out;
+  }
+
+  .chat-file-chip-open:hover:not(:disabled) {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  .chat-file-chip-open:disabled {
+    cursor: default;
+  }
+
+  .chat-file-chip-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .chat-file-chip-name {
+    min-width: 0;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .chat-file-chip-size {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    white-space: nowrap;
+  }
+
+  .chat-file-chip-remove {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--biliscript-reader-border);
+    background: transparent;
+    color: var(--biliscript-reader-muted);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.15s ease-out, color 0.15s ease-out;
+  }
+
+  .chat-file-chip-remove:hover {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-text);
+  }
+
   .chat-input-bar {
     display: flex;
     align-items: center;
@@ -2839,6 +2947,9 @@
   .chat-live-tool-record-details > summary:focus-visible,
   .chat-scroll-bottom:focus-visible,
   .chat-tools-btn:focus-visible,
+  .chat-attach-btn:focus-visible,
+  .chat-file-chip-open:focus-visible,
+  .chat-file-chip-remove:focus-visible,
   .chat-image-preview:focus-visible,
   .chat-image-remove:focus-visible,
   .chat-send-btn:focus-visible {
@@ -3075,6 +3186,7 @@
   .chat-note-bar[hidden],
   .chat-subtitle-wait[hidden],
   .chat-image-strip[hidden],
+  .chat-file-strip[hidden],
   .chat-send-btn .chat-stop-icon,
   .chat-send-btn .chat-live-icon,
   .chat-send-btn .chat-spinner-icon,
@@ -3778,6 +3890,166 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
   .chat-image-viewer-close:active {
     transform: none;
+  }
+}
+
+dialog.chat-text-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 24px;
+  box-sizing: border-box;
+  background: transparent;
+}
+
+dialog.chat-text-viewer[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.chat-text-viewer::backdrop {
+  background: rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.56);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(6px));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(6px));
+}
+
+.chat-text-viewer-card {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(80vh, 100%);
+  border: 1px solid var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-panel, 20px);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+  background: var(--biliscript-reader-surface, var(--biliscript-reader-card));
+  color: var(--biliscript-reader-text);
+  overflow: hidden;
+  box-shadow: var(--biliscript-reader-shadow, 0 12px 32px rgba(var(--biliscript-primitive-color-black-rgb, 0, 0, 0), 0.22));
+}
+
+.chat-text-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface-2);
+}
+
+.chat-text-viewer-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-text-viewer-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--biliscript-reader-muted);
+}
+
+.chat-text-viewer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--biliscript-font-size-base);
+  font-weight: 600;
+}
+
+.chat-text-viewer-meta {
+  flex: 0 0 auto;
+  color: var(--biliscript-reader-muted);
+  font-size: var(--biliscript-font-size-sm);
+  white-space: nowrap;
+}
+
+.chat-text-viewer-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-text-viewer-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--biliscript-radius-pill);
+  background: transparent;
+  color: var(--biliscript-reader-muted);
+  cursor: pointer;
+  transition: background 0.15s ease-out, color 0.15s ease-out;
+}
+
+.chat-text-viewer-action-btn:hover {
+  background: var(--biliscript-reader-fill-hover);
+  color: var(--biliscript-reader-text);
+}
+
+.chat-text-viewer-action-btn:focus-visible {
+  outline: 2px solid var(--biliscript-reader-accent);
+  outline-offset: 2px;
+}
+
+.chat-text-viewer-body {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: var(--biliscript-font-size-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-text-viewer-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chat-text-viewer-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-text-viewer-body::-webkit-scrollbar-thumb {
+  background: var(--biliscript-reader-border);
+  border-radius: 3px;
+}
+
+@supports (-moz-appearance: none) {
+  .chat-text-viewer-body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--biliscript-reader-border) transparent;
+  }
+}
+
+#biliscript-reading-view[data-biliscript-reduce-transparency="1"] dialog.chat-text-viewer::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  dialog.chat-text-viewer::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

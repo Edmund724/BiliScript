@@ -1,4 +1,5 @@
 import type { ImagePart } from "../../ai/types.js";
+import type { TextAttachmentPart } from "../../shared/text-attachments.js";
 import type { NoteExportTarget } from "../../core/defaults.js";
 import { state } from "../../core/state.js";
 import { normalizeNoteExportTarget } from "../../core/validators.js";
@@ -25,6 +26,8 @@ import {
 } from "../../ui/reading-icons.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../../ui/timestamp-nav.js";
 import { createChatImageViewButton, type ChatImageViewer } from "../chat-image-viewer.js";
+import type { ChatTextViewer } from "../chat-text-viewer.js";
+import { createUserTextAttachmentsStrip } from "./user-attachments.js";
 import type { ChatSearchSource } from "../search-sources.js";
 import type { SourcePreviewController } from "./source-preview.js";
 import type { ThoughtChainController } from "./thought-chain.js";
@@ -73,6 +76,7 @@ export interface RenderAssistantMessageOptions {
 export interface MessageActionsDeps {
   messages: HTMLElement;
   imageViewer: ChatImageViewer;
+  textViewer?: ChatTextViewer;
   getTimestampNavDeps: () => TimestampNavDeps;
   onRegenerate?: (historyIndex: number, node: HTMLDivElement) => void;
   onContinue?: (historyIndex: number, node: HTMLDivElement) => void;
@@ -101,7 +105,8 @@ export interface MessageActionsController {
     text: string,
     source: MessageSource,
     messageId?: string,
-    images?: ImagePart[]
+    images?: ImagePart[],
+    attachments?: TextAttachmentPart[]
   ) => HTMLDivElement;
   appendAssistantMessageNode: (
     source: MessageSource,
@@ -340,7 +345,8 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     text: string,
     source: MessageSource,
     messageId?: string,
-    images: ImagePart[] = []
+    images: ImagePart[] = [],
+    attachments: TextAttachmentPart[] = []
   ): HTMLDivElement {
     const doc = resolveNodeDocument(deps.messages);
     const node = doc.createElement("div");
@@ -356,6 +362,9 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
         imageStrip.appendChild(item);
       });
       node.appendChild(imageStrip);
+    }
+    if (attachments.length && deps.textViewer) {
+      node.appendChild(createUserTextAttachmentsStrip(attachments, deps.textViewer, doc));
     }
     const body = doc.createElement("div");
     body.className = "chat-msg-user-body";

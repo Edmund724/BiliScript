@@ -12,6 +12,7 @@ import { runCostGuard } from "./cost-guard.js";
 import { acquireSwKeepalive as _acquireSwKeepalive, type SwKeepaliveHandle } from "./sw-keepalive.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
+import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { loadL1IndexViaProxy } from "./segment-cache-proxy.js";
 import { clearL0Bm25Cache, resolveCachedL0SubtitleLines } from "./l0-bm25.js";
 export { clearL0Bm25Cache };
@@ -59,6 +60,7 @@ export interface ChatMsg {
   transcriptMode?: ChatTranscriptMode;
   nativeVideo?: NativeVideoContextPayload;
   images?: unknown;
+  attachments?: unknown;
   [key: string]: unknown;
 }
 
@@ -272,6 +274,7 @@ export async function runLadderChat(
     const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
 
     const userImages = normalizeImageParts(msg.images);
+    const userAttachments = normalizeTextAttachmentParts(msg.attachments);
     const interactionAnchor = asInteractionAnchorHint(msg.interactionAnchor);
     const playbackCursorSeconds =
       typeof msg.playbackCursorSeconds === "number" && Number.isFinite(msg.playbackCursorSeconds) && msg.playbackCursorSeconds >= 0
@@ -309,6 +312,7 @@ export async function runLadderChat(
         history: rawHistory,
         ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
         ...(userImages !== undefined ? { userImages } : {}),
+        ...(userAttachments !== undefined ? { userAttachments } : {}),
         ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
         port,
         ...(signal !== undefined ? { signal } : {}),
@@ -354,6 +358,7 @@ export async function runLadderChat(
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(userImages !== undefined ? { userImages } : {}),
+          ...(userAttachments !== undefined ? { userAttachments } : {}),
           ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
           ...(signal !== undefined ? { signal } : {}),
@@ -466,6 +471,7 @@ export async function runLadderChat(
           history: rawHistory,
           ...(msg.summaryAnchor !== undefined ? { summaryAnchor: msg.summaryAnchor } : {}),
           ...(visual.finalUserImages !== undefined ? { userImages: visual.finalUserImages } : {}),
+          ...(userAttachments !== undefined ? { userAttachments } : {}),
           ...(msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel } : {}),
           port,
           ...(signal !== undefined ? { signal } : {}),
