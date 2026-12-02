@@ -1258,7 +1258,8 @@ describe("YouTube 当前帧独占截帧门控与热评禁用（tool-loop / clien
       "capture_current_video_frame",
       "capture_video_frame_at_time",
       "fetch_hot_comments",
-      "read_transcript_range"
+      "read_transcript_range",
+      "manage_video_notes"
     ]);
   });
 });
