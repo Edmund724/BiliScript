@@ -64,6 +64,43 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
     const before = prefix.replace(/\s*await\s*$/, "");
     expect(before.match(/\bawait\b/g) || [], "申请权限之前不得有先行 await").toEqual([]);
   });
+
+  it("概览错误条「允许权限并重试」click → grantOverviewPermission → requestProviderOriginsViaBackground 之间零先行 await", () => {
+    const uiSource = readSource("../../extension/reader/overview-ui.js");
+    const bindStart = uiSource.indexOf("export function bindReadingOverviewEvents(");
+    const clickListenerStart = uiSource.indexOf('readingOverviewBody.addEventListener("click"', bindStart);
+    const fastPathCall = uiSource.indexOf("onReadingOverviewClick(event)", clickListenerStart);
+    expect(bindStart).toBeGreaterThan(-1);
+    expect(clickListenerStart).toBeGreaterThan(bindStart);
+    expect(fastPathCall).toBeGreaterThan(clickListenerStart);
+    const clickSlice = uiSource.slice(clickListenerStart, fastPathCall);
+    expect(clickSlice.match(/\basync\b|\bawait\b/g) || [], "概览 click 监听快路径不得引入 async/await").toEqual([]);
+
+    const onClickStart = uiSource.indexOf("export function onReadingOverviewClick(");
+    const grantBranch = uiSource.indexOf('action === "grant-permission"', onClickStart);
+    const grantCall = uiSource.indexOf("currentActions?.grantPermission?.()", grantBranch);
+    expect(onClickStart).toBeGreaterThan(-1);
+    expect(grantBranch).toBeGreaterThan(onClickStart);
+    expect(grantCall).toBeGreaterThan(grantBranch);
+    expect(
+      uiSource.slice(onClickStart, grantCall).match(/\bawait\b/g) || [],
+      "onReadingOverviewClick 入口到 grantPermission 调用之间不得有 await"
+    ).toEqual([]);
+
+    const coordSource = readSource("../../extension/reader/overview-coordinator.js");
+    const fnStart = coordSource.indexOf("function grantOverviewPermission(");
+    const reqCall = coordSource.indexOf("requestProviderOriginsViaBackground", fnStart);
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(reqCall).toBeGreaterThan(fnStart);
+    expect(
+      coordSource.slice(Math.max(0, fnStart - 12), fnStart),
+      "grantOverviewPermission 必须为同步函数（非 async）"
+    ).not.toMatch(/\basync\b/);
+    expect(
+      coordSource.slice(fnStart, reqCall).match(/\bawait\b/g) || [],
+      "grantOverviewPermission 调用权限申请入口之前不得有 await"
+    ).toEqual([]);
+  });
 });
 
 describe("SW 处理器零 await（手势经 runtime 消息传导的最后一环）", () => {

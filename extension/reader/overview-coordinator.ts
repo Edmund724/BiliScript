@@ -28,6 +28,14 @@ import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import {
+  getHostPermissionGateStatus,
+  HOST_IPC_ERROR_HINT,
+  permissionDeniedErrorMessage,
+  requestProviderOriginsViaBackground,
+  toPermissionMatchPattern,
+  type ProviderOriginsProxyResult
+} from "../core/host-permissions.js";
+import {
   getErrorMessage,
   isAbortedMarkerError,
   isAbortNamedError,
@@ -89,6 +97,8 @@ export type ReaderOverviewSnapshot =
       readonly analysis: OverviewAnalysis | null;
       readonly errorText: string;
       readonly nativeVideoFailed?: boolean;
+      readonly permissionOrigin?: string;
+      readonly grantingPermission?: boolean;
     })
   | (ReaderOverviewSnapshotBase & {
       readonly phase: "cancelled";
@@ -157,6 +167,7 @@ export interface CreateOverviewCoordinatorDeps {
   };
   openTranscribeSettings?: () => void;
   openOverviewSettings?: () => void;
+  requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
   now(): number;
   setInterval: typeof setInterval;
   clearInterval: typeof clearInterval;
@@ -202,6 +213,8 @@ type ReaderOverviewInternalState =
       aiChapters: boolean;
       errorText: string;
       nativeVideoFailed?: boolean;
+      permissionOrigin?: string;
+      grantingPermission?: boolean;
       generatedFor: string;
     }
   | {
@@ -245,6 +258,8 @@ export function createOverviewCoordinator(
       analysis: overview.analysis,
       errorText: overview.phase === "error" || overview.phase === "cancelled" ? overview.errorText : "",
       nativeVideoFailed: overview.phase === "error" ? Boolean(overview.nativeVideoFailed) : false,
+      permissionOrigin: overview.phase === "error" ? (overview.permissionOrigin ?? "") : "",
+      grantingPermission: overview.phase === "error" ? Boolean(overview.grantingPermission) : false,
       switchedFromNativeVideo: overview.phase === "empty" ? Boolean(overview.switchedFromNativeVideo) : false
     });
   }
@@ -675,9 +690,11 @@ export function createOverviewCoordinator(
   ): Promise<void> {
     const context = buildOverviewContext();
     const wasNativeVideoRun = Boolean(context.nativeVideo?.enabled);
+    let resolvedPermissionOrigin: string | null = null;
     try {
       const { runOverviewAnalysis } = await deps.loadAnalysis();
       const provider = await deps.resolveProvider();
+      resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
       const analysis = await runOverviewAnalysis(
         {
           provider,
@@ -737,18 +754,83 @@ export function createOverviewCoordinator(
       stopWaitTicker();
       const rawErrorText = getErrorMessage(error, "概览生成失败");
       const isSetupError = classifyOverviewSetupError(rawErrorText) !== null;
-      const nativeVideoFailed = wasNativeVideoRun && !isSetupError;
+      const permissionDenied =
+        !isSetupError &&
+        Boolean(resolvedPermissionOrigin) &&
+        getHostPermissionGateStatus(error) === "denied";
+      const nativeVideoFailed = wasNativeVideoRun && !isSetupError && !permissionDenied;
       overview = {
         phase: "error",
         analysis: overview.analysis,
         aiChapters: overview.aiChapters,
         errorText: nativeVideoFailed ? formatNativeVideoRuntimeError(error) : rawErrorText,
         ...(nativeVideoFailed ? { nativeVideoFailed: true } : {}),
+        ...(permissionDenied && resolvedPermissionOrigin
+          ? { permissionOrigin: resolvedPermissionOrigin, grantingPermission: false }
+          : {}),
         generatedFor: overview.generatedFor
       };
       renderIfOpen();
       notifyOverviewChanged();
     }
+  }
+
+  function grantOverviewPermission(): void {
+    if (overview.phase !== "error" || !overview.permissionOrigin || overview.grantingPermission) {
+      return;
+    }
+    const origin = overview.permissionOrigin;
+    const snapshotKey = currentOverviewKey();
+    const snapshotEpoch = taskEpoch;
+    const requestPromise = (deps.requestHostPermissions ?? requestProviderOriginsViaBackground)([origin]);
+    overview = {
+      ...overview,
+      grantingPermission: true
+    };
+    renderIfOpen();
+    notifyOverviewChanged();
+
+    void requestPromise.then(
+      (result) => {
+        if (
+          !deps.isReadingViewOpen() ||
+          currentOverviewKey() !== snapshotKey ||
+          taskEpoch !== snapshotEpoch ||
+          overview.phase !== "error"
+        ) {
+          return;
+        }
+        if (result?.ok) {
+          void triggerReaderOverviewGeneration({ forceRefresh: true });
+          return;
+        }
+        overview = {
+          ...overview,
+          grantingPermission: false,
+          permissionOrigin: origin,
+          errorText: result?.error || permissionDeniedErrorMessage([origin])
+        };
+        renderIfOpen();
+        notifyOverviewChanged();
+      },
+      () => {
+        if (
+          !deps.isReadingViewOpen() ||
+          currentOverviewKey() !== snapshotKey ||
+          taskEpoch !== snapshotEpoch ||
+          overview.phase !== "error"
+        ) {
+          return;
+        }
+        const { permissionOrigin: _omitOrigin, grantingPermission: _omitGranting, ...rest } = overview;
+        overview = {
+          ...rest,
+          errorText: HOST_IPC_ERROR_HINT
+        };
+        renderIfOpen();
+        notifyOverviewChanged();
+      }
+    );
   }
 
   async function retryOverviewWithSubtitle(): Promise<void> {
@@ -856,7 +938,13 @@ export function createOverviewCoordinator(
           phase: "error",
           analysis: overview.analysis,
           errorText: overview.errorText,
-          ...(overview.nativeVideoFailed ? { nativeVideoFailed: true } : {})
+          ...(overview.nativeVideoFailed ? { nativeVideoFailed: true } : {}),
+          ...(overview.permissionOrigin
+            ? {
+                permissionOrigin: overview.permissionOrigin,
+                grantingPermission: Boolean(overview.grantingPermission)
+              }
+            : {})
         };
       case "cancelled":
         return {
@@ -883,6 +971,9 @@ export function createOverviewCoordinator(
     },
     retry: () => {
       void triggerReaderOverviewGeneration({ forceRefresh: true, manual: true });
+    },
+    grantPermission: () => {
+      grantOverviewPermission();
     },
     retryWithSubtitle: () => {
       void retryOverviewWithSubtitle();

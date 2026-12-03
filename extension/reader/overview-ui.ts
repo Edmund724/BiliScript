@@ -44,6 +44,7 @@ import type { ReaderOverviewSnapshot } from "./overview-coordinator.js";
 export interface OverviewUiActions {
   generate?: () => void;
   retry: () => void;
+  grantPermission?: () => void;
   retryWithSubtitle?: () => void;
   cancel: () => void;
   setup: (errorClass: OverviewSetupErrorClass) => void;
@@ -150,6 +151,10 @@ export function bindReadingOverviewEvents(): void {
     onReadingOverviewKeyDown(event);
   });
   readingOverviewBody.addEventListener("click", (event) => {
+    if (registeredActions) {
+      onReadingOverviewClick(event);
+      return;
+    }
     withReader("overview click", (reader) => reader.onReadingOverviewClick(event));
   });
   const exportBtn = activeById(ids.readingOverviewExportBtn, "button");
@@ -471,6 +476,15 @@ function buildErrorStrip(snapshot: Extract<ReaderOverviewSnapshot, { phase: "err
       </div>
     `;
   }
+  if (snapshot.permissionOrigin) {
+    const granting = Boolean(snapshot.grantingPermission);
+    return `
+      <div class="biliscript-reading-ov-strip is-error" role="alert">
+        <span class="biliscript-reading-ov-strip-text">概览生成失败：${escapeHtml(snapshot.errorText || "未知错误")}</span>
+        <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="grant-permission"${granting ? " disabled" : ""}>${granting ? "等待授权…" : "允许权限并重试"}</button>
+      </div>
+    `;
+  }
   if (snapshot.nativeVideoFailed) {
     return `
       <div class="biliscript-reading-ov-strip is-error" role="alert">
@@ -644,6 +658,10 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     }
     if (action === "retry-failed" || action === "retry" || action === "refresh") {
       currentActions?.retry();
+      return;
+    }
+    if (action === "grant-permission") {
+      currentActions?.grantPermission?.();
       return;
     }
     if (action === "retry-with-subtitle") {
