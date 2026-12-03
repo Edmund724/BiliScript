@@ -50,7 +50,7 @@ function stubOffscreenChromeHost(provider: AiProvider = OFFICIAL_GEMINI_PROVIDER
   const resolveResp = (msg: { type?: string }) =>
     msg?.type === "resolve-ai-provider"
       ? { ok: true, provider, apiKey: provider.apiKey }
-      : msg?.type === "check-host-permission"
+      : msg?.type === "check-provider-origin" || msg?.type === "check-host-permission"
         ? { ok: true, granted: true, status: "granted" }
         : { ok: true };
   vi.stubGlobal("chrome", {

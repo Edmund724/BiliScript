@@ -36,7 +36,9 @@ import { createFmp4AdtsStream } from "../asr/adts.js";
 import {
   checkHostPermissionFromOffscreen,
   HOST_INVALID_ORIGIN_HINT,
-  HOST_PERMISSION_HINT
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT,
+  type HostPermissionResult
 } from "../core/host-permissions.js";
 import { ASR_CONCURRENCY } from "../shared/offscreen-constants.js";
 import { base64ToBytes } from "../shared/bytes.js";
@@ -221,9 +223,12 @@ function isAudioContextConstructor(value: unknown): value is new () => AudioCont
 }
 
 function resolveAsrPermissionFailure(
-  permission: { granted: boolean; status: "granted" | "denied" | "invalid-origin" },
+  permission: Extract<HostPermissionResult, { granted: false }>,
   provider: AsrProvider
 ): { message: string; kind: ReturnType<typeof classifyAsrFailure> } {
+  if (permission.status === "ipc-error") {
+    return { message: HOST_IPC_ERROR_HINT, kind: "asr-unknown" };
+  }
   if (permission.status === "invalid-origin") {
     return { message: HOST_INVALID_ORIGIN_HINT, kind: "no-asr-config" };
   }

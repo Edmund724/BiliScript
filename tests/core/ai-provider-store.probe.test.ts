@@ -228,7 +228,7 @@ describe("testAiProviderConnection Key 代查", () => {
 });
 
 describe("testAiProviderConnection 无页面侧权限预检（未授权由 SW 代发通道拦下）", () => {
-  it("SW 回 HOST_PERMISSION_HINT → 可操作文案经「无法连接：」包装透传，页面侧不读 chrome.permissions", async () => {
+  it("SW 回 HOST_PERMISSION_HINT → 可操作文案原样透传（不冠「无法连接：」前缀），页面侧不读 chrome.permissions", async () => {
     installProxyBus(() => ({ ok: false, error: "该平台域名未授权，请在保存时允许权限" }));
     const contains = vi.fn(async () => false);
     stubChrome({ permissions: { contains } });
@@ -241,7 +241,7 @@ describe("testAiProviderConnection 无页面侧权限预检（未授权由 SW �
       model: "gpt"
     });
 
-    expect(resp).toEqual({ ok: false, error: "无法连接：该平台域名未授权，请在保存时允许权限" });
+    expect(resp).toEqual({ ok: false, error: "该平台域名未授权，请在保存时允许权限" });
     expect(contains).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
   });

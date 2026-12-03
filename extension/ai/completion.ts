@@ -22,6 +22,7 @@ import {
   isAgenticMediaProcessingUnsupportedError,
   type NativeVideoMediaResolution
 } from "./youtube-native-video.js";
+import { isHostPermissionGateError } from "../core/host-permissions.js";
 import type { ProviderHttpResponseLike, ProviderStreamTransport } from "../core/provider-http-shared.js";
 
 interface HttpError extends Error {
@@ -302,6 +303,9 @@ export async function chatCompletion({
     } catch (e) {
       if (signal?.aborted || isAbortedMarkerError(e) || isAbortNamedError(e)) {
         throw makeAbortedError();
+      }
+      if (isHostPermissionGateError(e)) {
+        throw e instanceof Error ? e : new Error(String(readCauseText(e)));
       }
       const error = makeNetworkError(e);
       if (attempt >= maxRetries) {

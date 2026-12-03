@@ -69,14 +69,18 @@ export interface MinimalChromeHost {
 
 export function installMinimalChromeHost(options: MinimalChromeHostOptions = {}): MinimalChromeHost {
   const fallback = "fallback" in options ? options.fallback : UNREGISTERED;
+  const replies: RuntimeReplies = {
+    "check-provider-origin": () => ({ granted: true, status: "granted" }),
+    ...(options.replies ?? {})
+  };
   const sendMessage =
     options.replyStyle === "both"
       ? vi.fn((message: unknown, callback?: (response: unknown) => void) => {
-          const reply = replyFor(options.replies ?? {}, fallback, message);
+          const reply = replyFor(replies, fallback, message);
           callback?.(reply);
           return Promise.resolve(reply);
         })
-      : vi.fn(async (message: unknown) => replyFor(options.replies ?? {}, fallback, message));
+      : vi.fn(async (message: unknown) => replyFor(replies, fallback, message));
 
   const onConnectListeners: Array<(port: chrome.runtime.Port) => void> = [];
   const storage = options.storage ? createMemoryStorageArea() : null;

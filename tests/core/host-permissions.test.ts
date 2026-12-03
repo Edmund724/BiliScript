@@ -23,7 +23,14 @@ import {
   normalizeOptionalApiPermission,
   collectOptionalApiPermissions,
   checkOptionalPermissionViaBackground,
-  requestOptionalPermissionViaBackground
+  requestOptionalPermissionViaBackground,
+  HOST_PERMISSION_HINT,
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  hostPermissionErrorMessage,
+  makeHostPermissionGateError,
+  getHostPermissionGateStatus,
+  isHostPermissionGateError
 } from "../../extension/core/host-permissions.js";
 
 beforeEach(() => {
@@ -206,14 +213,14 @@ describe("checkHostPermission / hasHostPermission（探针/模型列表的权限
     expect(contains).not.toHaveBeenCalled();
   });
 
-  it("无 chrome.permissions 实现按非扩展测试环境放行；contains 抛错时 fail-closed 返回 denied", async () => {
+  it("无 chrome.permissions 实现按非扩展测试环境放行；contains 抛错时收敛为 ipc-error", async () => {
     expect(await hasHostPermission("https://api.openai.com/v1", undefined)).toBe(true);
     const throwing = vi.fn(async () => {
       throw new Error("no permissions API");
     });
     expect(await checkHostPermission("https://api.openai.com/v1", throwing)).toEqual({
       granted: false,
-      status: "denied"
+      status: "ipc-error"
     });
     expect(await hasHostPermission("https://api.openai.com/v1", throwing)).toBe(false);
   });
@@ -263,23 +270,53 @@ describe("checkHostPermissionViaBackground / hasHostPermissionViaBackground（co
     expect(await hasHostPermissionViaBackground("oops")).toBe(false);
   });
 
-  it("已授权 → true；origin 合法但无回包 / 非扩展环境 → 按已授权处理（不阻塞既有路径）", async () => {
+  it("已授权 → true；缺字段回包（undefined / { ok: false } / { ok: true }）与抛错 → ipc-error；非扩展环境放行", async () => {
     const granted = vi.fn((_message: unknown, callback?: (resp: unknown) => void) => {
       callback?.({ granted: true, status: "granted" });
       return undefined;
     });
     vi.stubGlobal("chrome", { runtime: { sendMessage: granted } });
-    expect(await hasHostPermissionViaBackground("https://api.openai.com/v1")).toBe(true);
+    expect(await checkHostPermissionViaBackground("https://api.openai.com/v1")).toEqual({
+      granted: true,
+      status: "granted"
+    });
 
-    const unanswered = vi.fn((_message: unknown, callback?: (resp: unknown) => void) => {
-      callback?.(undefined);
+    for (const malformed of [undefined, null, { ok: false }, { ok: true }, { granted: "yes" }]) {
+      const sendMessage = vi.fn((_message: unknown, callback?: (resp: unknown) => void) => {
+        callback?.(malformed);
+        return undefined;
+      });
+      vi.stubGlobal("chrome", { runtime: { sendMessage } });
+      expect(await checkHostPermissionViaBackground("https://api.openai.com/v1")).toEqual({
+        granted: false,
+        status: "ipc-error"
+      });
+    }
+
+    const swIpcError = vi.fn((_message: unknown, callback?: (resp: unknown) => void) => {
+      callback?.({ granted: false, status: "ipc-error" });
       return undefined;
     });
-    vi.stubGlobal("chrome", { runtime: { sendMessage: unanswered } });
-    expect(await hasHostPermissionViaBackground("https://api.openai.com/v1")).toBe(true);
+    vi.stubGlobal("chrome", { runtime: { sendMessage: swIpcError } });
+    expect(await checkHostPermissionViaBackground("https://api.openai.com/v1")).toEqual({
+      granted: false,
+      status: "ipc-error"
+    });
+
+    const throwing = vi.fn(() => {
+      throw new Error("Extension context invalidated.");
+    });
+    vi.stubGlobal("chrome", { runtime: { sendMessage: throwing } });
+    expect(await checkHostPermissionViaBackground("https://api.openai.com/v1")).toEqual({
+      granted: false,
+      status: "ipc-error"
+    });
 
     vi.stubGlobal("chrome", {});
-    expect(await hasHostPermissionViaBackground("https://api.openai.com/v1")).toBe(true);
+    expect(await checkHostPermissionViaBackground("https://api.openai.com/v1")).toEqual({
+      granted: true,
+      status: "granted"
+    });
   });
 });
 
@@ -310,12 +347,17 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("已授权 → true；消息抛错 fail-closed 返回 denied；无回包与非扩展环境保持兼容", async () => {
+  it("已授权 → true；消息抛错与缺字段回包均收敛为 ipc-error；仅非扩展环境放行", async () => {
     vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(async () => ({ granted: true, status: "granted" })) } });
     expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);
 
-    vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(async () => undefined) } });
-    expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);
+    for (const malformed of [undefined, { ok: false }, { ok: true }]) {
+      vi.stubGlobal("chrome", { runtime: { sendMessage: vi.fn(async () => malformed) } });
+      expect(await checkHostPermissionFromOffscreen("https://api.openai.com/v1")).toEqual({
+        granted: false,
+        status: "ipc-error"
+      });
+    }
 
     vi.stubGlobal("chrome", {
       runtime: {
@@ -326,12 +368,31 @@ describe("checkHostPermissionFromOffscreen / hasHostPermissionFromOffscreen（of
     });
     expect(await checkHostPermissionFromOffscreen("https://api.openai.com/v1")).toEqual({
       granted: false,
-      status: "denied"
+      status: "ipc-error"
     });
     expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(false);
 
     vi.stubGlobal("chrome", {});
     expect(await hasHostPermissionFromOffscreen("https://api.openai.com/v1")).toBe(true);
+  });
+
+  it("门禁错误映射与守卫：同时识别进程内标记错误与跨进程序列化冻结文案", () => {
+    expect(hostPermissionErrorMessage("denied")).toBe(HOST_PERMISSION_HINT);
+    expect(hostPermissionErrorMessage("invalid-origin")).toBe(HOST_INVALID_ORIGIN_HINT);
+    expect(hostPermissionErrorMessage("ipc-error")).toBe(HOST_IPC_ERROR_HINT);
+
+    for (const status of ["denied", "invalid-origin", "ipc-error"] as const) {
+      const branded = makeHostPermissionGateError(status);
+      expect(getHostPermissionGateStatus(branded)).toBe(status);
+      expect(isHostPermissionGateError(branded)).toBe(true);
+
+      const plain = new Error(hostPermissionErrorMessage(status));
+      expect(getHostPermissionGateStatus(plain)).toBe(status);
+      expect(isHostPermissionGateError(plain)).toBe(true);
+    }
+
+    expect(getHostPermissionGateStatus(new Error("Failed to fetch"))).toBeNull();
+    expect(isHostPermissionGateError(new Error("Failed to fetch"))).toBe(false);
   });
 });
 

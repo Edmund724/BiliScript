@@ -3,11 +3,64 @@ import type { CheckProviderOriginMessage, CheckProviderOriginResponse } from "..
 
 export const HOST_PERMISSION_HINT = "该平台域名未授权，请在保存时允许权限";
 export const HOST_INVALID_ORIGIN_HINT = "请求地址不合法，请检查平台 baseUrl 配置";
+export const HOST_IPC_ERROR_HINT = "扩展后台连接中断（可能刚完成更新），请刷新当前页面后重试";
 
-export type HostPermissionStatus = "granted" | "denied" | "invalid-origin";
+export type HostPermissionStatus = "granted" | "denied" | "invalid-origin" | "ipc-error";
+export type HostPermissionFailureStatus = Exclude<HostPermissionStatus, "granted">;
 export type HostPermissionResult =
   | { granted: true; status: "granted" }
-  | { granted: false; status: "denied" | "invalid-origin" };
+  | { granted: false; status: HostPermissionFailureStatus };
+
+export function hostPermissionErrorMessage(status: HostPermissionFailureStatus): string {
+  switch (status) {
+    case "invalid-origin":
+      return HOST_INVALID_ORIGIN_HINT;
+    case "ipc-error":
+      return HOST_IPC_ERROR_HINT;
+    case "denied":
+      return HOST_PERMISSION_HINT;
+    default: {
+      const _exhaustive: never = status;
+      return _exhaustive;
+    }
+  }
+}
+
+export interface HostPermissionGateError extends Error {
+  readonly hostPermissionStatus: HostPermissionFailureStatus;
+}
+
+export function makeHostPermissionGateError(status: HostPermissionFailureStatus): HostPermissionGateError {
+  return Object.assign(new Error(hostPermissionErrorMessage(status)), {
+    hostPermissionStatus: status
+  });
+}
+
+export function getHostPermissionGateStatus(error: unknown): HostPermissionFailureStatus | null {
+  if (error && typeof error === "object" && "hostPermissionStatus" in error) {
+    const status = (error as { hostPermissionStatus?: unknown }).hostPermissionStatus;
+    if (status === "denied" || status === "invalid-origin" || status === "ipc-error") {
+      return status;
+    }
+  }
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+        ? error.message
+        : typeof error === "string"
+          ? error
+          : "";
+  const trimmed = message.trim();
+  if (trimmed === HOST_PERMISSION_HINT) return "denied";
+  if (trimmed === HOST_INVALID_ORIGIN_HINT) return "invalid-origin";
+  if (trimmed === HOST_IPC_ERROR_HINT) return "ipc-error";
+  return null;
+}
+
+export function isHostPermissionGateError(error: unknown): boolean {
+  return getHostPermissionGateStatus(error) !== null;
+}
 
 export const PERMISSION_GRANT_PAGE_PATH = "entry/permission-grant.html" as const;
 export const PERMISSION_GRANT_KEEPALIVE_PORT_NAME = "permission-grant-keepalive" as const;
@@ -250,7 +303,7 @@ export async function checkHostPermission(
       ? { granted: true, status: "granted" }
       : { granted: false, status: "denied" };
   } catch {
-    return { granted: false, status: "denied" };
+    return { granted: false, status: "ipc-error" };
   }
 }
 
@@ -272,15 +325,21 @@ async function checkProviderOriginViaSW(target: unknown, send: CheckProviderOrig
   }
   try {
     const resp = await send({ type: "check-provider-origin", origin });
-    if (resp?.granted === false) {
-      return {
-        granted: false,
-        status: resp.status === "invalid-origin" ? "invalid-origin" : "denied"
-      };
+    if (resp?.granted === true) {
+      return { granted: true, status: "granted" };
     }
-    return { granted: true, status: "granted" };
+    if (resp?.granted === false) {
+      if (resp.status === "invalid-origin") {
+        return { granted: false, status: "invalid-origin" };
+      }
+      if (resp.status === "ipc-error") {
+        return { granted: false, status: "ipc-error" };
+      }
+      return { granted: false, status: "denied" };
+    }
+    return { granted: false, status: "ipc-error" };
   } catch {
-    return { granted: false, status: "denied" };
+    return { granted: false, status: "ipc-error" };
   }
 }
 

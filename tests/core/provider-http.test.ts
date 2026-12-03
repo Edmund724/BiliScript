@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT
+} from "../../extension/core/host-permissions.js";
 
 type ProxyResponse = { ok: boolean; status?: number; body?: string; error?: string };
 type ProxyResponder = (message: unknown) => ProxyResponse | undefined;
@@ -36,10 +41,10 @@ describe("handleProviderHttpRequest（SW 侧代发）", () => {
   it("URL 非法（空 / 非 http(s)）→ 拒绝，不发 fetch", async () => {
     const { handleProviderHttpRequest } = await loadModule();
 
-    expect(await handleProviderHttpRequest({ url: "" })).toEqual({ ok: false, error: "请求地址不合法" });
+    expect(await handleProviderHttpRequest({ url: "" })).toEqual({ ok: false, error: HOST_INVALID_ORIGIN_HINT });
     expect(await handleProviderHttpRequest({ url: "chrome-extension://x/y" })).toEqual({
       ok: false,
-      error: "请求地址不合法"
+      error: HOST_INVALID_ORIGIN_HINT
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -53,7 +58,26 @@ describe("handleProviderHttpRequest（SW 侧代发）", () => {
       method: "POST"
     });
 
-    expect(resp).toEqual({ ok: false, error: "该平台域名未授权，请在保存时允许权限" });
+    expect(resp).toEqual({ ok: false, error: HOST_PERMISSION_HINT });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("权限查询 API 抛错（ipc-error）→ 返回后台连接中断提示，不发 fetch", async () => {
+    stubChrome({
+      permissions: {
+        contains: vi.fn(async () => {
+          throw new Error("permissions API disconnected");
+        })
+      }
+    });
+    const { handleProviderHttpRequest } = await loadModule();
+
+    const resp = await handleProviderHttpRequest({
+      url: "https://api.example.com/v1/chat/completions",
+      method: "POST"
+    });
+
+    expect(resp).toEqual({ ok: false, error: HOST_IPC_ERROR_HINT });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

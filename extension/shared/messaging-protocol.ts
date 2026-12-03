@@ -189,10 +189,10 @@ export type CheckProviderOriginMessage = {
   type: "check-provider-origin";
   origin?: unknown;
 };
-export type CheckProviderOriginStatus = "granted" | "denied" | "invalid-origin";
+export type CheckProviderOriginStatus = "granted" | "denied" | "invalid-origin" | "ipc-error";
 export type CheckProviderOriginResponse =
   | { granted: true; status: "granted" }
-  | { granted: false; status: "denied" | "invalid-origin" };
+  | { granted: false; status: "denied" | "invalid-origin" | "ipc-error" };
 export type RevokeProviderOriginMessage = {
   type: "revoke-provider-origin";
   origin?: unknown;

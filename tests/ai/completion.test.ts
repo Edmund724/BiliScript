@@ -827,6 +827,40 @@ describe("重试 policy：流式默认 3 次，onRetry 时序", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it("本地宿主权限门禁错误（denied / invalid-origin / ipc-error）→ 原样重抛不加「网络错误：」前缀且不重试", async () => {
+    const {
+      HOST_INVALID_ORIGIN_HINT,
+      HOST_IPC_ERROR_HINT,
+      HOST_PERMISSION_HINT,
+      makeHostPermissionGateError
+    } = await import("../../extension/core/host-permissions.js");
+
+    const cases = [
+      { error: makeHostPermissionGateError("denied"), expected: HOST_PERMISSION_HINT },
+      { error: makeHostPermissionGateError("invalid-origin"), expected: HOST_INVALID_ORIGIN_HINT },
+      { error: makeHostPermissionGateError("ipc-error"), expected: HOST_IPC_ERROR_HINT },
+      { error: new Error(HOST_PERMISSION_HINT), expected: HOST_PERMISSION_HINT },
+      { error: new Error(HOST_IPC_ERROR_HINT), expected: HOST_IPC_ERROR_HINT }
+    ];
+
+    for (const item of cases) {
+      const fetchMock = vi.fn(async () => {
+        throw item.error;
+      });
+      const thrown = await chatCompletion({
+        provider: PROVIDER,
+        messages: [],
+        stream: true,
+        retryDelayMs: 0,
+        fetchImpl: fetchMock
+      }).catch((e) => e);
+
+      expect(thrown.message).toBe(item.expected);
+      expect(thrown.message.startsWith("网络错误：")).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("非溢出 HTTP 500 → 重试 3 次（kind=http），耗尽后抛带 status 的错误；非 retryable 4xx（401/403/404）立即抛错不重试", async () => {
     const fetchMock = vi.fn(async () => textResponse("boom", false, 500));
     const retries: RetryInfo[] = [];

@@ -8,8 +8,7 @@ import { normalizeHotCommentsStatus } from "../shared/video-dto.js";
 import { isTextAttachmentPart } from "../shared/text-attachments.js";
 import {
   checkHostPermissionFromOffscreen,
-  HOST_INVALID_ORIGIN_HINT,
-  HOST_PERMISSION_HINT
+  hostPermissionErrorMessage
 } from "../core/host-permissions.js";
 import { resolveNativeVideoRun } from "../ai/youtube-native-video.js";
 import {
@@ -388,7 +387,7 @@ async function resolveAuthorizedAiProvider(input: {
   if (!permission.granted) {
     return {
       ok: false,
-      error: permission.status === "invalid-origin" ? HOST_INVALID_ORIGIN_HINT : HOST_PERMISSION_HINT
+      error: hostPermissionErrorMessage(permission.status)
     };
   }
   const apiKey = String(resp.apiKey || "").trim();
