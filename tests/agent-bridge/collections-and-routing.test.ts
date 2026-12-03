@@ -840,4 +840,18 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
     expect(res.items.find((i) => i.bvid === "BV1favonly003")?.sourceLabel).toBe("自建收藏夹");
     expect(res.scopeNotice).toContain("不含订阅的 UGC 合集");
   });
+
+  it("在 queryBiliCollections 与 router.execute('collections') 入口快速拒绝非法参数且不发网络请求", async () => {
+    const recordedUrls: string[] = [];
+    const transport = createFullCollectionsTransport({ loggedIn: true, recordedUrls });
+    const router = createCollectionsTestRouter(transport);
+
+    await expect(queryBiliCollections(transport, { source: "bogus" })).rejects.toThrow(/source 必须是/);
+    await expect(router.execute("collections", { source: "bogus" })).rejects.toThrow(/source 必须是/);
+    await expect(router.execute("collections", { order: "invalid" })).rejects.toThrow(/order 必须是/);
+    await expect(router.execute("collections", { page: 0 })).rejects.toThrow(/page 必须是/);
+    await expect(router.execute("collections", { pageSize: -5 })).rejects.toThrow(/pageSize 必须是/);
+    await expect(router.execute("collections", { includeInvalid: "yes" })).rejects.toThrow(/includeInvalid 必须是/);
+    expect(recordedUrls).toEqual([]);
+  });
 });

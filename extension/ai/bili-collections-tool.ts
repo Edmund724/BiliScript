@@ -1,9 +1,9 @@
 import {
+  parseCollectionsQueryInput,
   queryBiliCollections,
   type CollectionOrder,
   type CollectionsQueryInput,
-  type CollectionsQueryResult,
-  type CollectionsSource
+  type CollectionsQueryResult
 } from "../bilibili/collections-api.js";
 import type { JsonTransport } from "../bilibili/gateway-core.js";
 import { formatClock } from "../shared/clock-text.js";
@@ -14,9 +14,6 @@ import type { ToolStatusPayload } from "./tool-loop.js";
 
 export const READ_BILI_COLLECTIONS_TOOL_NAME = "read_bili_collections";
 export const MAX_READ_BILI_COLLECTIONS_CALLS_PER_TURN = 4;
-
-const VALID_SOURCES = new Set<CollectionsSource>(["watchlater", "folders", "folder", "all"]);
-const VALID_ORDERS = new Set<CollectionOrder>(["mtime", "pubtime", "view"]);
 
 export const READ_BILI_COLLECTIONS_TOOL: ChatToolDefinition = {
   type: "function",
@@ -72,60 +69,6 @@ function formatDateYmd(unixSeconds?: number): string {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-function parseCollectionsToolArgs(parsedArgs: Record<string, unknown> | null): CollectionsQueryInput {
-  if (!parsedArgs) return {};
-  const input: CollectionsQueryInput = {};
-  if (parsedArgs.source !== undefined) {
-    const source = String(parsedArgs.source).trim() as CollectionsSource;
-    if (!VALID_SOURCES.has(source)) {
-      throw new Error('source 必须是 "watchlater"、"folders"、"folder" 或 "all"');
-    }
-    input.source = source;
-  }
-  if (parsedArgs.folder !== undefined) {
-    if (typeof parsedArgs.folder !== "string") {
-      throw new Error("folder 必须是字符串");
-    }
-    const folder = parsedArgs.folder.trim();
-    if (folder) input.folder = folder;
-  }
-  if (parsedArgs.keyword !== undefined) {
-    if (typeof parsedArgs.keyword !== "string") {
-      throw new Error("keyword 必须是字符串");
-    }
-    const keyword = parsedArgs.keyword.trim();
-    if (keyword) input.keyword = keyword;
-  }
-  if (parsedArgs.order !== undefined) {
-    const order = String(parsedArgs.order).trim() as CollectionOrder;
-    if (!VALID_ORDERS.has(order)) {
-      throw new Error('order 必须是 "mtime"、"pubtime" 或 "view"');
-    }
-    input.order = order;
-  }
-  if (parsedArgs.page !== undefined) {
-    const page = Number(parsedArgs.page);
-    if (!Number.isFinite(page) || page < 1) {
-      throw new Error("page 必须是大于等于 1 的整数");
-    }
-    input.page = Math.floor(page);
-  }
-  if (parsedArgs.pageSize !== undefined) {
-    const pageSize = Number(parsedArgs.pageSize);
-    if (!Number.isFinite(pageSize) || pageSize < 1) {
-      throw new Error("pageSize 必须是正整数");
-    }
-    input.pageSize = Math.floor(pageSize);
-  }
-  if (parsedArgs.includeInvalid !== undefined) {
-    if (typeof parsedArgs.includeInvalid !== "boolean") {
-      throw new Error("includeInvalid 必须是布尔值");
-    }
-    input.includeInvalid = parsedArgs.includeInvalid;
-  }
-  return input;
 }
 
 function buildStatusQuerySummary(input: CollectionsQueryInput): string {
@@ -256,7 +199,6 @@ export function formatCollectionsResultForTool(result: CollectionsQueryResult): 
 
 export interface CreateReadBiliCollectionsToolOptions {
   transport: JsonTransport;
-  execute?: (input: CollectionsQueryInput) => Promise<CollectionsQueryResult>;
 }
 
 export function createReadBiliCollectionsToolDescriptor(
@@ -278,7 +220,7 @@ export function createReadBiliCollectionsToolDescriptor(
 
       let input: CollectionsQueryInput;
       try {
-        input = parseCollectionsToolArgs(ctx.parsedArgs);
+        input = parseCollectionsQueryInput(ctx.parsedArgs);
       } catch (error) {
         return {
           content: `read_bili_collections 参数无效：${error instanceof Error ? error.message : String(error)}`
@@ -297,9 +239,7 @@ export function createReadBiliCollectionsToolDescriptor(
       });
 
       try {
-        const result = options.execute
-          ? await options.execute(input)
-          : await queryBiliCollections(options.transport, input);
+        const result = await queryBiliCollections(options.transport, input);
         ctx.emitStatus({
           tool: "custom_tool",
           toolName: READ_BILI_COLLECTIONS_TOOL_NAME,

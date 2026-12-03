@@ -54,7 +54,7 @@ describe("open_video AI tool descriptor", () => {
       makeExecContext({ video: "BV1xx411c7mD", time: "01:30", active: true }, statuses)
     );
 
-    expect(execute).toHaveBeenCalledWith({ video: "BV1xx411c7mD", time: "01:30", active: true });
+    expect(execute).toHaveBeenCalledWith({ video: "BV1xx411c7mD", time: 90, active: true });
     expect(outcome.content).toContain("已复用现有标签页");
     expect(outcome.content).toContain("BV1xx411c7mD");
     expect(outcome.content).toContain("页内无刷新跳转");
@@ -139,8 +139,10 @@ describe("open_video AI tool descriptor", () => {
     }));
 
     const descriptor = createOpenVideoToolDescriptor({ execute });
-    const badOutcome = await descriptor.execute(makeExecContext({ video: "" }, statuses));
-    expect(badOutcome.content).toContain("参数无效");
+    expect((await descriptor.execute(makeExecContext({ video: "" }, statuses))).content).toContain("参数无效");
+    expect((await descriptor.execute(makeExecContext({ video: "BV1xx411c7mD", page: 0 }, statuses))).content).toContain("参数无效");
+    expect((await descriptor.execute(makeExecContext({ video: "BV1xx411c7mD", time: "12:99" }, statuses))).content).toContain("参数无效");
+    expect((await descriptor.execute(makeExecContext({ video: "BV1xx411c7mD", active: "true" }, statuses))).content).toContain("参数无效");
     expect(execute).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
   });

@@ -87,6 +87,8 @@ export const BILI_LOGIN_REQUIRED_ERROR =
 export const DEFAULT_COLLECTIONS_PAGE_SIZE = 20;
 export const MAX_COLLECTIONS_PAGE_SIZE = 50;
 const API = "https://api.bilibili.com";
+const VALID_SOURCES = new Set<CollectionsSource>(["watchlater", "folders", "folder", "all"]);
+const VALID_ORDERS = new Set<CollectionOrder>(["mtime", "pubtime", "view"]);
 const INVALID_TITLES = new Set(["已失效视频", "稿件已失效"]);
 const ALL_NOTICE =
   "原生跨夹搜索覆盖稍后再看与全部自建收藏夹，不含订阅的 UGC 合集；如需查订阅合集请先列出目录并指定对应目录。";
@@ -104,14 +106,80 @@ const tryUrl = (raw: string) => {
   }
 };
 
-export const clampCollectionsPageSize = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.min(50, Math.floor(Number(v))) : 20);
+const clampCollectionsPageSize = (v: unknown) =>
+  Number.isFinite(Number(v)) && Number(v) >= 1
+    ? Math.min(MAX_COLLECTIONS_PAGE_SIZE, Math.floor(Number(v)))
+    : DEFAULT_COLLECTIONS_PAGE_SIZE;
 
-export const truncateIntroSnippet = (v: unknown) => {
+function parseFiniteNumericOption(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value);
+  return Number.NaN;
+}
+
+export function parseCollectionsQueryInput(raw: unknown): CollectionsQueryInput {
+  if (raw == null) return {};
+  if (!isRec(raw)) {
+    throw new Error("片单查询参数必须是对象");
+  }
+  const input: CollectionsQueryInput = {};
+  if (raw.source !== undefined) {
+    const source = typeof raw.source === "string" ? raw.source.trim() : "";
+    if (!VALID_SOURCES.has(source as CollectionsSource)) {
+      throw new Error('source 必须是 "watchlater"、"folders"、"folder" 或 "all"');
+    }
+    input.source = source as CollectionsSource;
+  }
+  if (raw.folder !== undefined) {
+    if (typeof raw.folder !== "string") {
+      throw new Error("folder 必须是字符串");
+    }
+    const folder = raw.folder.trim();
+    if (folder) input.folder = folder;
+  }
+  if (raw.keyword !== undefined) {
+    if (typeof raw.keyword !== "string") {
+      throw new Error("keyword 必须是字符串");
+    }
+    const keyword = raw.keyword.trim();
+    if (keyword) input.keyword = keyword;
+  }
+  if (raw.order !== undefined) {
+    const order = typeof raw.order === "string" ? raw.order.trim() : "";
+    if (!VALID_ORDERS.has(order as CollectionOrder)) {
+      throw new Error('order 必须是 "mtime"、"pubtime" 或 "view"');
+    }
+    input.order = order as CollectionOrder;
+  }
+  if (raw.page !== undefined) {
+    const page = parseFiniteNumericOption(raw.page);
+    if (!Number.isFinite(page) || page < 1) {
+      throw new Error("page 必须是大于等于 1 的整数");
+    }
+    input.page = Math.floor(page);
+  }
+  if (raw.pageSize !== undefined) {
+    const pageSize = parseFiniteNumericOption(raw.pageSize);
+    if (!Number.isFinite(pageSize) || pageSize < 1) {
+      throw new Error("pageSize 必须是正整数");
+    }
+    input.pageSize = clampCollectionsPageSize(pageSize);
+  }
+  if (raw.includeInvalid !== undefined) {
+    if (typeof raw.includeInvalid !== "boolean") {
+      throw new Error("includeInvalid 必须是布尔值");
+    }
+    input.includeInvalid = raw.includeInvalid;
+  }
+  return input;
+}
+
+const truncateIntroSnippet = (v: unknown) => {
   const s = String(v ?? "").replace(/\s+/g, " ").trim();
   return !s || s === "-" ? undefined : s.length <= 140 ? s : `${s.slice(0, 139)}…`;
 };
 
-export const isWatchlaterUrl = (raw: string) => {
+const isWatchlaterUrl = (raw: string) => {
   const u = tryUrl(raw);
   return Boolean(u && /^(www\.)?bilibili\.com$/i.test(u.hostname) && /^\/(list\/)?watchlater\/?$/i.test(u.pathname));
 };
@@ -126,9 +194,7 @@ function parseFavUrl(raw: string): { fid: string; ftype: "create" | "collect" | 
   return /^\d+$/.test(fid) ? { fid, ftype: sp.get("ftype")?.trim().toLowerCase() === "collect" ? "collect" : "create" } : null;
 }
 
-export const isPublicFavlistUrl = (raw?: string) => Boolean(raw && parseFavUrl(raw));
-
-export function detectCollectionsTarget(input: CollectionsQueryInput): { source: CollectionsSource; folder?: string } {
+function detectCollectionsTarget(input: CollectionsQueryInput): { source: CollectionsSource; folder?: string } {
   const f = typeof input.folder === "string" ? input.folder.trim() : "";
   const k = typeof input.keyword === "string" ? input.keyword.trim() : "";
   if (f && isWatchlaterUrl(f)) return { source: "watchlater" };
@@ -177,15 +243,15 @@ function mapVideo(r: Record<string, unknown>, sourceLabel: string, wl: boolean):
   };
 }
 
-export const matchesCollectionKeyword = (it: CollectionVideoItem, kw: string) => {
+const matchesCollectionKeyword = (it: CollectionVideoItem, kw: string) => {
   const q = kw.trim().toLowerCase();
   return !q || [it.title, it.author, it.introSnippet || ""].some((s) => s.toLowerCase().includes(q));
 };
 
-export const buildCollectionsFollowupHint = (n: number) =>
+const buildCollectionsFollowupHint = (n: number) =>
   n > 0 ? "可对候选 bvid 查字幕/上下文。" : "可调整关键词或切换来源。";
 
-export const fetchWatchlaterItems = async (t: JsonTransport) =>
+const fetchWatchlaterItems = async (t: JsonTransport) =>
   recs(unwrap(await t(`${API}/x/v2/history/toview/web`), "稍后再看").list).map((r) => mapVideo(r, "稍后再看", true));
 
 function folderBase(r: Record<string, unknown> | null, kind: CollectionFolderKind, fb?: CollectionFolderSummary, fid?: string) {
@@ -376,7 +442,11 @@ async function queryAll(t: JsonTransport, ctx: Ctx) {
   return pageRes("all", ctx, items, merged.length, wl.inv + fa.inv, hasMore || fav.more, { order: ctx.order, scopeNotice: ALL_NOTICE });
 }
 
-export async function queryBiliCollections(t: JsonTransport, input: CollectionsQueryInput = {}): Promise<CollectionsQueryResult> {
+export async function queryBiliCollections(
+  t: JsonTransport,
+  rawInput: CollectionsQueryInput | Record<string, unknown> = {}
+): Promise<CollectionsQueryResult> {
+  const input = parseCollectionsQueryInput(rawInput);
   const target = detectCollectionsTarget(input);
   const url = target.source === "folder" && target.folder ? parseFavUrl(target.folder) : null;
   const id = await probeBiliAccountIdentity(t);
@@ -385,10 +455,10 @@ export async function queryBiliCollections(t: JsonTransport, input: CollectionsQ
 
   const ctx: Ctx = {
     account,
-    keyword: typeof input.keyword === "string" ? input.keyword.trim() : "",
-    order: input.order === "pubtime" || input.order === "view" ? input.order : "mtime",
-    page: pos(input.page) ?? 1,
-    pageSize: clampCollectionsPageSize(input.pageSize),
+    keyword: input.keyword ?? "",
+    order: input.order ?? "mtime",
+    page: input.page ?? 1,
+    pageSize: input.pageSize ?? DEFAULT_COLLECTIONS_PAGE_SIZE,
     includeInvalid: input.includeInvalid === true
   };
 

@@ -243,4 +243,35 @@ describe("文摘面板对话 read_bili_collections 工具循环（#71）", () =>
     expect(folderItemsText).toContain("还有更多（下一页 page=2）");
     expect(folderItemsText).toContain("订阅合集由扩展侧本地筛选与排序");
   });
+
+  it("拒绝非法 source / order / page / pageSize / includeInvalid 参数且不消耗本轮配额", async () => {
+    const transport = vi.fn(createCollectionsTransport());
+    const descriptor = createReadBiliCollectionsToolDescriptor({ transport });
+    const statuses: ToolStatusPayload[] = [];
+    const makeCtx = (parsedArgs: Record<string, unknown> | null, id: string) => ({
+      call: {
+        id,
+        type: "function" as const,
+        function: { name: READ_BILI_COLLECTIONS_TOOL_NAME, arguments: JSON.stringify(parsedArgs ?? {}) }
+      },
+      rawArguments: JSON.stringify(parsedArgs ?? {}),
+      parsedArgs,
+      hopIndex: 0,
+      emitNotice: () => {},
+      emitStatus: (payload: ToolStatusPayload) => statuses.push(payload)
+    });
+
+    expect((await descriptor.execute(makeCtx({ source: "bogus" }, "bad-0"))).content).toMatch(/参数无效.*source 必须是/);
+    expect((await descriptor.execute(makeCtx({ order: "latest" }, "bad-1"))).content).toMatch(/参数无效.*order 必须是/);
+    expect((await descriptor.execute(makeCtx({ page: 0 }, "bad-2"))).content).toMatch(/参数无效.*page 必须是/);
+    expect((await descriptor.execute(makeCtx({ pageSize: -1 }, "bad-3"))).content).toMatch(/参数无效.*pageSize 必须是/);
+    expect((await descriptor.execute(makeCtx({ includeInvalid: "true" }, "bad-4"))).content).toMatch(/参数无效.*includeInvalid 必须是/);
+
+    expect(transport).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+
+    const okOutcome = await descriptor.execute(makeCtx({ source: "watchlater", keyword: "光照" }, "ok-1"));
+    expect(okOutcome.content).toContain("BV1graphics01");
+    expect(statuses.map((s) => s.status)).toEqual(["searching", "done"]);
+  });
 });

@@ -1,9 +1,4 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "../bilibili/account-probe.js";
-import type {
-  CollectionOrder,
-  CollectionsQueryInput,
-  CollectionsSource
-} from "../bilibili/collections-api.js";
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offscreen-host.js";
@@ -61,7 +56,7 @@ import {
 } from "./protocol.js";
 import {
   openOrFocusVideoTab,
-  type OpenVideoInput
+  parseOpenVideoInput
 } from "./open-video.js";
 import {
   createAgentBridgeVideoService,
@@ -148,49 +143,6 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     default:
       throw new Error(ERR_UNSUPPORTED_CMD);
   }
-}
-
-function parseOpenCommandOptions(rawOptions: unknown): OpenVideoInput {
-  const o = parseBridgeRequestOptions(rawOptions);
-  return {
-    video: typeof o.video === "string" ? o.video : typeof o.bvid === "string" ? o.bvid : "",
-    ...(o.page !== undefined ? { page: o.page as number } : {}),
-    ...(o.time !== undefined ? { time: o.time as number | string } : {}),
-    ...(o.active !== undefined ? { active: o.active as boolean } : {})
-  };
-}
-
-function parseCollectionsCommandOptions(rawOptions: unknown): CollectionsQueryInput {
-  const options = parseBridgeRequestOptions(rawOptions);
-  const input: CollectionsQueryInput = {};
-  if (typeof options.source === "string" && options.source.trim()) {
-    input.source = options.source.trim() as CollectionsSource;
-  }
-  if (typeof options.folder === "string" && options.folder.trim()) {
-    input.folder = options.folder.trim();
-  }
-  if (typeof options.keyword === "string" && options.keyword.trim()) {
-    input.keyword = options.keyword.trim();
-  }
-  if (typeof options.order === "string" && options.order.trim()) {
-    input.order = options.order.trim() as CollectionOrder;
-  }
-  if (options.page !== undefined) {
-    const page = Number(options.page);
-    if (Number.isFinite(page) && page >= 1) {
-      input.page = Math.floor(page);
-    }
-  }
-  if (options.pageSize !== undefined) {
-    const pageSize = Number(options.pageSize);
-    if (Number.isFinite(pageSize) && pageSize >= 1) {
-      input.pageSize = Math.floor(pageSize);
-    }
-  }
-  if (options.includeInvalid === true) {
-    input.includeInvalid = true;
-  }
-  return input;
 }
 
 type ParsedTarget =
@@ -999,9 +951,12 @@ export function createAgentBridgeCommandRouter(
       case "tabs":
         return listTabs();
       case "collections":
-        return host.queryCollections(parseCollectionsCommandOptions(options));
+        return host.queryCollections(parseBridgeRequestOptions(options));
       case "open":
-        return openOrFocusVideoTab(parseOpenCommandOptions(options), { host, transport });
+        return openOrFocusVideoTab(
+          parseOpenVideoInput(parseBridgeRequestOptions(options), { allowBvidAlias: true }),
+          { host, transport }
+        );
       case "frame":
         return captureFrames(options);
       case "fetch":

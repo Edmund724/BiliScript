@@ -132,7 +132,7 @@ export interface AgentBridgeStatusResult {
 }
 
 export type { OpenVideoInput, OpenVideoResult } from "./open-video.js";
-export type AgentBridgeCollectionsOptions = CollectionsQueryInput;
+export type AgentBridgeCollectionsOptions = CollectionsQueryInput | Record<string, unknown>;
 export type AgentBridgeCollectionsResult = CollectionsQueryResult;
 
 export interface AgentBridgeRequestOptions {

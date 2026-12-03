@@ -1,7 +1,8 @@
 import {
-  parseOpenVideoTimeSeconds,
+  parseOpenVideoInput,
   type OpenVideoInput,
-  type OpenVideoResult
+  type OpenVideoResult,
+  type ParsedOpenVideoInput
 } from "../agent-bridge/open-video.js";
 import { formatClock } from "../shared/clock-text.js";
 import { isAbortedMarkerError, isAbortNamedError } from "../shared/error-helpers.js";
@@ -47,46 +48,13 @@ export const OPEN_VIDEO_TOOL: ChatToolDefinition = {
   }
 };
 
-function parseOpenVideoToolArgs(parsedArgs: Record<string, unknown> | null): OpenVideoInput {
-  if (!parsedArgs || typeof parsedArgs.video !== "string" || !parsedArgs.video.trim()) {
-    throw new Error("video 必须是非空字符串");
-  }
-  const input: OpenVideoInput = {
-    video: parsedArgs.video.trim()
-  };
-  if (parsedArgs.page !== undefined) {
-    const page = Number(parsedArgs.page);
-    if (!Number.isInteger(page) || page < 1) {
-      throw new Error("page 必须是大于等于 1 的整数");
-    }
-    input.page = page;
-  }
-  if (parsedArgs.time !== undefined) {
-    if (typeof parsedArgs.time !== "number" && typeof parsedArgs.time !== "string") {
-      throw new Error("time 必须是非负秒数或 mm:ss / hh:mm:ss 字符串");
-    }
-    parseOpenVideoTimeSeconds(parsedArgs.time);
-    input.time = parsedArgs.time;
-  }
-  if (parsedArgs.active !== undefined) {
-    if (typeof parsedArgs.active !== "boolean") {
-      throw new Error("active 必须是布尔值");
-    }
-    input.active = parsedArgs.active;
-  }
-  return input;
-}
-
-function buildStatusQuerySummary(input: OpenVideoInput): string {
+function buildStatusQuerySummary(input: ParsedOpenVideoInput): string {
   const parts: string[] = [input.video];
   if (input.page !== undefined && input.page > 1) {
     parts.push(`P${input.page}`);
   }
-  if (input.time !== undefined) {
-    const seconds = parseOpenVideoTimeSeconds(input.time);
-    if (seconds !== undefined) {
-      parts.push(formatClock(seconds, { hours: "auto" }));
-    }
+  if (input.timeSec !== undefined) {
+    parts.push(formatClock(input.timeSec, { hours: "auto" }));
   }
   return parts.join(" · ");
 }
@@ -120,16 +88,22 @@ export function createOpenVideoToolDescriptor(
         };
       }
 
-      let input: OpenVideoInput;
+      let parsed: ParsedOpenVideoInput;
       try {
-        input = parseOpenVideoToolArgs(ctx.parsedArgs);
+        parsed = parseOpenVideoInput(ctx.parsedArgs);
       } catch (error) {
         return {
           content: `open_video 参数无效：${error instanceof Error ? error.message : String(error)}`
         };
       }
 
-      const querySummary = buildStatusQuerySummary(input);
+      const querySummary = buildStatusQuerySummary(parsed);
+      const input: OpenVideoInput = {
+        video: parsed.video,
+        ...(parsed.page !== undefined ? { page: parsed.page } : {}),
+        ...(parsed.timeSec !== undefined ? { time: parsed.timeSec } : {}),
+        active: parsed.active
+      };
       callsUsed += 1;
       ctx.emitStatus({
         tool: "custom_tool",

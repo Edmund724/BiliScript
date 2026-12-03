@@ -10,6 +10,13 @@ export interface OpenVideoInput {
   active?: boolean;
 }
 
+export interface ParsedOpenVideoInput {
+  video: string;
+  page?: number;
+  timeSec?: number;
+  active: boolean;
+}
+
 export interface OpenVideoResult {
   site: SiteId;
   videoId: string;
@@ -64,6 +71,53 @@ export function parseOpenVideoTimeSeconds(time?: number | string): number | unde
     if (!m[1] || min < 60) return h * 3600 + min * 60 + Number(m[3]);
   }
   throw new Error(ERR_TIME);
+}
+
+export function parseOpenVideoInput(
+  raw: unknown,
+  opts?: { allowBvidAlias?: boolean }
+): ParsedOpenVideoInput {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("video 必须是非空字符串");
+  }
+  const rec = raw as Record<string, unknown>;
+  const videoCandidate = rec.video !== undefined ? rec.video : opts?.allowBvidAlias ? rec.bvid : undefined;
+  if (typeof videoCandidate !== "string" || !videoCandidate.trim()) {
+    throw new Error("video 必须是非空字符串");
+  }
+  const parsed: ParsedOpenVideoInput = {
+    video: videoCandidate.trim(),
+    active: true
+  };
+  if (rec.page !== undefined) {
+    const page =
+      typeof rec.page === "number" || (typeof rec.page === "string" && rec.page.trim() !== "")
+        ? Number(rec.page)
+        : Number.NaN;
+    if (!Number.isInteger(page) || page < 1) {
+      throw new Error("page 必须是大于等于 1 的整数");
+    }
+    parsed.page = page;
+  }
+  if (rec.time !== undefined) {
+    if (typeof rec.time !== "number" && typeof rec.time !== "string") {
+      throw new Error("time 必须是非负秒数或 mm:ss / hh:mm:ss 字符串");
+    }
+    const timeSec = parseOpenVideoTimeSeconds(rec.time);
+    if (timeSec !== undefined) parsed.timeSec = timeSec;
+  } else if (rec.timeSec !== undefined) {
+    if (typeof rec.timeSec !== "number" || !Number.isFinite(rec.timeSec) || rec.timeSec < 0) {
+      throw new Error(ERR_TIME);
+    }
+    parsed.timeSec = rec.timeSec;
+  }
+  if (rec.active !== undefined) {
+    if (typeof rec.active !== "boolean") {
+      throw new Error("active 必须是布尔值");
+    }
+    parsed.active = rec.active;
+  }
+  return parsed;
 }
 
 async function resolveAid(aid: string, transport: JsonTransport): Promise<Bvid> {
@@ -152,15 +206,12 @@ export function buildCanonicalVideoUrl(params: {
 }
 
 export async function openOrFocusVideoTab(
-  input: OpenVideoInput,
+  rawInput: OpenVideoInput | ParsedOpenVideoInput,
   deps: { host: OpenVideoHostAdapter; transport?: JsonTransport }
 ): Promise<OpenVideoResult> {
-  if (input.active !== undefined && typeof input.active !== "boolean") throw new Error("active 必须是布尔值");
-  if (input.page !== undefined && (!Number.isInteger(input.page) || input.page < 1)) throw new Error("page 必须是正整数");
-  const active = input.active !== false;
-  const timeSec = parseOpenVideoTimeSeconds(input.time);
-  const target = await resolveOpenVideoTarget(input.video, deps.transport ?? bgFetchJson);
-  const page = target.site === "bilibili" ? (input.page ?? target.urlPage) : undefined;
+  const { video, page: inputPage, timeSec, active } = parseOpenVideoInput(rawInput);
+  const target = await resolveOpenVideoTarget(video, deps.transport ?? bgFetchJson);
+  const page = target.site === "bilibili" ? (inputPage ?? target.urlPage) : undefined;
   const url = buildCanonicalVideoUrl({
     site: target.site,
     videoId: target.videoId,

@@ -3,7 +3,7 @@ import { createAgentBridgeCommandRouter } from "../../extension/agent-bridge/com
 import {
   buildCanonicalVideoUrl,
   openOrFocusVideoTab,
-  parseOpenVideoTimeSeconds,
+  parseOpenVideoInput,
   resolveOpenVideoTarget,
   type OpenVideoHostAdapter
 } from "../../extension/agent-bridge/open-video.js";
@@ -127,18 +127,48 @@ function createMockHost(initialTabs: chrome.tabs.Tab[] = []) {
 }
 
 describe("open-video target parsing & canonical URL", () => {
-  it("parses non-negative seconds and mm:ss / hh:mm:ss timestamps", () => {
-    expect(parseOpenVideoTimeSeconds(undefined)).toBeUndefined();
-    expect(parseOpenVideoTimeSeconds(0)).toBe(0);
-    expect(parseOpenVideoTimeSeconds(95.5)).toBe(95.5);
-    expect(parseOpenVideoTimeSeconds("42")).toBe(42);
-    expect(parseOpenVideoTimeSeconds("02:15")).toBe(135);
-    expect(parseOpenVideoTimeSeconds("1:02:03")).toBe(3723);
+  it("normalizes video/bvid alias, page, timestamp formats, and active through parseOpenVideoInput", () => {
+    expect(parseOpenVideoInput({ video: " BV1xx411c7mD " })).toEqual({
+      video: "BV1xx411c7mD",
+      active: true
+    });
+    expect(
+      parseOpenVideoInput({ bvid: "BV1xx411c7mD", page: 2, time: "02:15", active: false }, { allowBvidAlias: true })
+    ).toEqual({
+      video: "BV1xx411c7mD",
+      page: 2,
+      timeSec: 135,
+      active: false
+    });
+    expect(parseOpenVideoInput({ video: "dQw4w9WgXcQ", time: 0 })).toEqual({
+      video: "dQw4w9WgXcQ",
+      timeSec: 0,
+      active: true
+    });
+    expect(parseOpenVideoInput({ video: "dQw4w9WgXcQ", time: 95.5 })).toEqual({
+      video: "dQw4w9WgXcQ",
+      timeSec: 95.5,
+      active: true
+    });
+    expect(parseOpenVideoInput({ video: "dQw4w9WgXcQ", time: "42" })).toEqual({
+      video: "dQw4w9WgXcQ",
+      timeSec: 42,
+      active: true
+    });
+    expect(parseOpenVideoInput({ video: "dQw4w9WgXcQ", time: "1:02:03" })).toEqual({
+      video: "dQw4w9WgXcQ",
+      timeSec: 3723,
+      active: true
+    });
 
-    expect(() => parseOpenVideoTimeSeconds(-1)).toThrow();
-    expect(() => parseOpenVideoTimeSeconds(Number.NaN)).toThrow();
-    expect(() => parseOpenVideoTimeSeconds("12:99")).toThrow();
-    expect(() => parseOpenVideoTimeSeconds("abc")).toThrow();
+    expect(() => parseOpenVideoInput({ bvid: "BV1xx411c7mD" })).toThrow(/video/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", page: 0 })).toThrow(/page/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", page: 1.5 })).toThrow(/page/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", time: -1 })).toThrow(/time/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", time: Number.NaN })).toThrow(/time/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", time: "12:99" })).toThrow(/time/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", time: "abc" })).toThrow(/time/);
+    expect(() => parseOpenVideoInput({ video: "BV1xx411c7mD", active: "false" })).toThrow(/active/);
   });
 
   it("resolves Bilibili BV/av/list URLs and YouTube ID/watch/youtu.be/shorts URLs", async () => {
