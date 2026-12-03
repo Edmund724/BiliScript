@@ -3744,6 +3744,21 @@ function isNoActiveVideoTabError(error) {
   const message = String(error?.message || "");
   return message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F B \u7AD9\u89C6\u9891\u9875") || message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F\u652F\u6301\u7684\u89C6\u9891\u9875");
 }
+function isPublicFavlistUrl(rawFolder) {
+  const trimmed = String(rawFolder || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
+    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
+    const id = String(
+      parsed.searchParams.get("season_id") || parsed.searchParams.get("fid") || parsed.searchParams.get("media_id") || ""
+    ).trim();
+    return /^\d+$/.test(id);
+  } catch {
+    return false;
+  }
+}
 function createRemoteError(message, { extensionOnline } = {}) {
   const error = new Error(message);
   error.remote = true;
@@ -4062,11 +4077,12 @@ async function createDaemon({
       }
       const probed = await probeExtensionAccounts(onlineSessions2);
       const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
-      if (loggedIn.length === 0) {
+      const candidates2 = loggedIn.length > 0 ? loggedIn : isPublicFavlistUrl(options?.folder) ? onlineSessions2 : [];
+      if (candidates2.length === 0) {
         throw new Error("\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u4F46\u6240\u6709\u5728\u7EBF\u6D4F\u89C8\u5668\u5B9E\u4F8B\u5747\u672A\u767B\u5F55 B \u7AD9\uFF0C\u8BF7\u5728\u4EFB\u4E00\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u540E\u91CD\u8BD5\u3002");
       }
       let lastError2 = null;
-      for (const session of loggedIn) {
+      for (const session of candidates2) {
         if (!extensions.has(session)) continue;
         try {
           return await sendExtensionRequest(session, command, options);

@@ -131,11 +131,24 @@ function parseCollectionsToolArgs(parsedArgs: Record<string, unknown> | null): C
 function buildStatusQuerySummary(input: CollectionsQueryInput): string {
   const parts: string[] = [];
   if (input.source === "folders") parts.push("收藏目录");
-  else if (input.source === "all") parts.push("跨源片单");
+  else if (input.source === "all" || (!input.source && !input.folder && input.keyword)) parts.push("跨源片单");
   else if (input.folder) parts.push(input.folder);
   else parts.push("稍后再看");
   if (input.keyword) parts.push(`「${input.keyword}」`);
   return parts.join(" ");
+}
+
+function formatFolderKindLabel(kind: "created_folder" | "collected_folder" | "collected_season"): string {
+  if (kind === "created_folder") return "自建收藏夹";
+  if (kind === "collected_folder") return "订阅收藏夹";
+  return "订阅合集";
+}
+
+function formatOrderLabel(order?: CollectionOrder): string {
+  if (order === "pubtime") return "最新投稿";
+  if (order === "view") return "最多播放";
+  if (order === "mtime") return "最近收藏";
+  return "";
 }
 
 export function formatCollectionsResultForTool(result: CollectionsQueryResult): string {
@@ -145,7 +158,11 @@ export function formatCollectionsResultForTool(result: CollectionsQueryResult): 
     headerParts.push(`B 站账号：${result.account.uname}（mid: ${result.account.mid}）`);
   }
   if (result.folderInfo) {
-    headerParts.push(`目标片单：${result.folderInfo.title}（ID: ${result.folderInfo.id}，共 ${result.folderInfo.mediaCount} 项）`);
+    const kindLabel = formatFolderKindLabel(result.folderInfo.kind);
+    const ownerPart = result.folderInfo.ownerName ? ` · UP: ${result.folderInfo.ownerName}` : "";
+    headerParts.push(
+      `目标片单：${result.folderInfo.title}（${kindLabel} · ID: ${result.folderInfo.id} · 共 ${result.folderInfo.mediaCount} 项${ownerPart}）`
+    );
   } else if (result.source === "watchlater") {
     headerParts.push("来源：稍后再看");
   } else if (result.source === "folders") {
@@ -164,14 +181,10 @@ export function formatCollectionsResultForTool(result: CollectionsQueryResult): 
   if (result.candidates && result.candidates.length > 0) {
     lines.push(`匹配到多个候选目录（共 ${result.candidates.length} 个），请指定具体编号或完整标题：`);
     for (const folder of result.candidates) {
-      const kindLabel =
-        folder.kind === "created_folder"
-          ? "自建收藏夹"
-          : folder.kind === "collected_folder"
-            ? "订阅收藏夹"
-            : "订阅合集";
+      const kindLabel = formatFolderKindLabel(folder.kind);
       const visibility = folder.isPrivate ? "私密" : "公开";
-      lines.push(`- [${folder.id}] ${folder.title}（${kindLabel} · ${visibility} · ${folder.mediaCount} 项）`);
+      const ownerPart = folder.ownerName ? ` · UP: ${folder.ownerName}` : "";
+      lines.push(`- [${folder.id}] ${folder.title}（${kindLabel} · ${visibility} · ${folder.mediaCount} 项${ownerPart}）`);
     }
     return lines.join("\n");
   }
@@ -179,12 +192,7 @@ export function formatCollectionsResultForTool(result: CollectionsQueryResult): 
   if (result.folders) {
     lines.push(`共 ${result.folders.length} 个目录：`);
     for (const folder of result.folders) {
-      const kindLabel =
-        folder.kind === "created_folder"
-          ? "自建收藏夹"
-          : folder.kind === "collected_folder"
-            ? "订阅收藏夹"
-            : "订阅合集";
+      const kindLabel = formatFolderKindLabel(folder.kind);
       const visibility = folder.isPrivate ? "私密" : "公开";
       const ownerPart = folder.ownerName ? ` · UP: ${folder.ownerName}` : "";
       lines.push(`- [${folder.id}] ${folder.title}（${kindLabel} · ${visibility} · ${folder.mediaCount} 项${ownerPart}）`);
@@ -195,6 +203,10 @@ export function formatCollectionsResultForTool(result: CollectionsQueryResult): 
   const metaSummary: string[] = [
     `第 ${result.page} 页（本页 ${result.items.length} 条 / 共 ${result.totalCount} 条，每页上限 ${result.pageSize}）`
   ];
+  const orderLabel = formatOrderLabel(result.order);
+  if (orderLabel) {
+    metaSummary.push(`排序：${orderLabel}`);
+  }
   if (result.filteredInvalidCount > 0) {
     metaSummary.push(`已自动隐藏 ${result.filteredInvalidCount} 条失效视频`);
   }
@@ -295,7 +307,11 @@ export function createReadBiliCollectionsToolDescriptor(
           status: "done",
           query: querySummary,
           callId: ctx.call.id,
-          resultCount: result.folders ? result.folders.length : result.items.length
+          resultCount: result.folders
+            ? result.folders.length
+            : result.candidates
+              ? result.candidates.length
+              : result.items.length
         });
         return {
           content: formatCollectionsResultForTool(result)
