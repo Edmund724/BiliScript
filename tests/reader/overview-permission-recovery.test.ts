@@ -9,8 +9,10 @@ import {
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT,
   makeHostPermissionGateError,
+  type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../../extension/core/host-permissions.js";
+import { MISSING_PROVIDER_KEY_MESSAGE, NO_ACTIVE_PROVIDER_MESSAGE } from "../../extension/core/overview-setup-error.js";
 
 const BODY: SubtitleBodyItem[] = [
   { from: 0, to: 10, content: "大家好" },
@@ -29,6 +31,16 @@ const PROVIDER_A = {
   name: "平台 A",
   baseUrl: "https://api.alpha.example:8443/v1",
   model: "alpha-1",
+  enabled: true,
+  hasSavedKey: true
+} as unknown as AiProvider;
+
+const PROVIDER_B = {
+  id: "prov-b",
+  presetId: "custom",
+  name: "平台 B",
+  baseUrl: "https://api.beta.example/v1",
+  model: "beta-1",
   enabled: true,
   hasSavedKey: true
 } as unknown as AiProvider;
@@ -70,11 +82,14 @@ function seedClip() {
 async function createHarness(options: {
   autoGenerate?: boolean;
   overviewTabActive?: boolean;
+  getActiveDocument?: () => Document | null;
+  onActiveDocumentChange?: (listener: () => void) => () => void;
 } = {}) {
-  const [readerState, overviewUi, coordinatorMod] = await Promise.all([
+  const [readerState, overviewUi, coordinatorMod, settingsMode] = await Promise.all([
     import("../../extension/reader/state.js"),
     import("../../extension/reader/overview-ui.js"),
-    import("../../extension/reader/overview-coordinator.js")
+    import("../../extension/reader/overview-coordinator.js"),
+    import("../../extension/reader/settings-mode.js")
   ]);
 
   const clip = seedClip();
@@ -85,6 +100,10 @@ async function createHarness(options: {
   const resolveProvider = vi.fn(async () => PROVIDER_A);
   const requestHostPermissions = vi.fn<(origins: string[]) => Promise<ProviderOriginsProxyResult>>(async () => ({
     ok: true
+  }));
+  const checkHostPermission = vi.fn<(origin: string) => Promise<HostPermissionResult>>(async () => ({
+    granted: false,
+    status: "denied"
   }));
 
   let actions: OverviewUiActions = {
@@ -104,6 +123,7 @@ async function createHarness(options: {
       sections: { summary: true, chapters: true, quotes: true }
     }),
     isReadingViewOpen: () => readingViewOpen,
+    isOverviewTabActive: () => overviewTabActive,
     resolveProvider,
     loadAnalysis: async () =>
       ({ runOverviewAnalysis }) as unknown as Promise<typeof import("../../extension/ai/analysis.js")>,
@@ -113,9 +133,16 @@ async function createHarness(options: {
       overviewUi.registerOverviewUiActions(registered);
     },
     requestHostPermissions,
+    checkHostPermission,
+    ...(options.getActiveDocument ? { getActiveDocument: options.getActiveDocument } : {}),
+    ...(options.onActiveDocumentChange ? { onActiveDocumentChange: options.onActiveDocumentChange } : {}),
     now: () => 0,
     setInterval: (() => 1) as unknown as typeof setInterval,
     clearInterval: (() => {}) as unknown as typeof clearInterval
+  });
+
+  const unsubscribeSettingsClosed = settingsMode.onReaderSettingsClosed(() => {
+    void coordinator.recheckPermission();
   });
 
   const bodyEl = () => document.getElementById(readerState.ids.readingOverviewBody) as HTMLElement;
@@ -123,12 +150,14 @@ async function createHarness(options: {
   return {
     clip,
     coordinator,
+    settingsMode,
     get actions() {
       return actions;
     },
     runOverviewAnalysis: runOverviewAnalysis as Mock,
     resolveProvider: resolveProvider as Mock,
     requestHostPermissions: requestHostPermissions as Mock,
+    checkHostPermission: checkHostPermission as Mock,
     bodyEl,
     setReadingViewOpen: (open: boolean) => {
       readingViewOpen = open;
@@ -139,7 +168,11 @@ async function createHarness(options: {
     setOverviewTabActive: (next: boolean) => {
       overviewTabActive = next;
     },
-    getOverviewTabActive: () => overviewTabActive
+    getOverviewTabActive: () => overviewTabActive,
+    cleanup: () => {
+      unsubscribeSettingsClosed();
+      coordinator.dispose();
+    }
   };
 }
 
@@ -319,5 +352,242 @@ describe("概览错误条就地一键授权闭环 (#77)", () => {
     if (snap.phase === "error") {
       expect(snap.permissionOrigin).toBe("https://api.alpha.example/*");
     }
+    h.cleanup();
+  });
+});
+
+function setDocVisibility(doc: Document, visibilityState: "visible" | "hidden"): void {
+  Object.defineProperty(doc, "visibilityState", {
+    value: visibilityState,
+    configurable: true
+  });
+  Object.defineProperty(doc, "hidden", {
+    value: visibilityState === "hidden",
+    configurable: true
+  });
+}
+
+describe("设置面板关闭与标签页切回可见时的自动权限复核恢复 (#78)", () => {
+  it("设置面板关闭且当前平台已获权：处于概览页签或开启自动生成时以 forceRefresh: true 续跑；否则静默回 idle", async () => {
+    const h = await createHarness({ autoGenerate: false, overviewTabActive: true });
+    h.runOverviewAnalysis
+      .mockRejectedValueOnce(makeHostPermissionGateError("denied"))
+      .mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    await h.coordinator.trigger({ manual: true });
+    expect(h.coordinator.getPhase()).toBe("error");
+
+    h.checkHostPermission.mockResolvedValueOnce({ granted: true, status: "granted" });
+    h.settingsMode.openReaderSettingsMode();
+    h.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+
+    await vi.waitFor(() => {
+      expect(h.coordinator.getPhase()).toBe("ready");
+    });
+    expect(h.runOverviewAnalysis).toHaveBeenCalledTimes(2);
+    expect(h.runOverviewAnalysis.mock.calls[1][0]).toMatchObject({ forceRefresh: true });
+    h.cleanup();
+
+    const hIdle = await createHarness({ autoGenerate: false, overviewTabActive: false });
+    hIdle.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await hIdle.coordinator.trigger({ manual: true });
+    expect(hIdle.coordinator.getPhase()).toBe("error");
+
+    hIdle.checkHostPermission.mockResolvedValueOnce({ granted: true, status: "granted" });
+    hIdle.settingsMode.openReaderSettingsMode();
+    hIdle.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+
+    await vi.waitFor(() => {
+      expect(hIdle.coordinator.getPhase()).toBe("idle");
+    });
+    expect(hIdle.runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    expect(hIdle.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBeNull();
+    hIdle.cleanup();
+  });
+
+  it("设置面板关闭后全部启用平台被删空或目标平台缺 Key：概览页签/自动生成下过渡到「去设置」，否则回 idle", async () => {
+    const h = await createHarness({ autoGenerate: true, overviewTabActive: true });
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger();
+
+    h.resolveProvider.mockRejectedValue(new Error(NO_ACTIVE_PROVIDER_MESSAGE));
+    h.settingsMode.openReaderSettingsMode();
+    h.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+
+    await vi.waitFor(() => {
+      const setupBtn = h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="setup"]');
+      expect(setupBtn).not.toBeNull();
+      expect(setupBtn?.textContent).toBe("去设置");
+      expect(setupBtn?.dataset.setupClass).toBe("no-provider");
+    });
+    h.cleanup();
+
+    const hIdle = await createHarness({ autoGenerate: false, overviewTabActive: false });
+    hIdle.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await hIdle.coordinator.trigger({ manual: true });
+
+    hIdle.resolveProvider.mockRejectedValueOnce(new Error(MISSING_PROVIDER_KEY_MESSAGE));
+    hIdle.settingsMode.openReaderSettingsMode();
+    hIdle.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+
+    await vi.waitFor(() => {
+      expect(hIdle.coordinator.getPhase()).toBe("idle");
+    });
+    hIdle.cleanup();
+  });
+
+  it("设置面板将默认模型切换至另一未授权平台后关闭：同步更新 permissionOrigin 并重置提示，点击申请新平台域名", async () => {
+    const h = await createHarness();
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger();
+
+    h.requestHostPermissions.mockResolvedValueOnce({
+      ok: false,
+      error: "未授权 https://api.alpha.example/*，操作已中止"
+    });
+    h.actions.grantPermission?.();
+    await vi.waitFor(() => {
+      const snap = h.coordinator.getSnapshot();
+      expect(snap.phase === "error" && snap.errorText.includes("api.alpha.example")).toBe(true);
+    });
+
+    h.resolveProvider.mockResolvedValue(PROVIDER_B);
+    h.checkHostPermission.mockResolvedValueOnce({ granted: false, status: "denied" });
+    h.settingsMode.openReaderSettingsMode();
+    h.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+
+    await vi.waitFor(() => {
+      const snap = h.coordinator.getSnapshot();
+      expect(snap.phase).toBe("error");
+      if (snap.phase === "error") {
+        expect(snap.permissionOrigin).toBe("https://api.beta.example/*");
+        expect(snap.errorText).toBe(HOST_PERMISSION_HINT);
+      }
+    });
+
+    h.requestHostPermissions.mockResolvedValueOnce({ ok: true });
+    h.runOverviewAnalysis.mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    const grantBtn = h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="grant-permission"]')!;
+    grantBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(h.requestHostPermissions).toHaveBeenLastCalledWith(["https://api.beta.example/*"]);
+    h.cleanup();
+  });
+
+  it("设置关闭未改配或切回可见但仍未授权同一域名：不改写状态、不触发重跑且零 DOM 重绘闪烁", async () => {
+    const h = await createHarness();
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger();
+
+    const originalButton = h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="grant-permission"]')!;
+    const notifySpy = vi.fn();
+    h.coordinator.subscribe(notifySpy);
+
+    h.checkHostPermission.mockResolvedValue({ granted: false, status: "denied" });
+    h.settingsMode.openReaderSettingsMode();
+    h.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    setDocVisibility(document, "visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(h.runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    expect(notifySpy).not.toHaveBeenCalled();
+    expect(h.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBe(originalButton);
+    h.cleanup();
+  });
+
+  it("复核遭遇 ipc-error：清除 permissionOrigin、更新后台连接中断提示并退化为普通「重试」", async () => {
+    const h = await createHarness();
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger();
+
+    h.checkHostPermission.mockResolvedValueOnce({ granted: false, status: "ipc-error" });
+    await h.coordinator.recheckPermission();
+
+    const snap = h.coordinator.getSnapshot();
+    expect(snap.phase).toBe("error");
+    if (snap.phase === "error") {
+      expect(snap.permissionOrigin).toBeUndefined();
+      expect(snap.errorText).toBe(HOST_IPC_ERROR_HINT);
+    }
+    expect(h.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBeNull();
+    expect(h.bodyEl().querySelector('[data-overview-action="retry"]')?.textContent).toBe("重试");
+    h.cleanup();
+  });
+
+  it("就地授权挂起期间（grantingPermission === true）触发 visibilitychange 跳过复核，不抢跑弹窗回执", async () => {
+    const h = await createHarness();
+    const pendingGrant = createDeferred<ProviderOriginsProxyResult>();
+    h.requestHostPermissions.mockReturnValueOnce(pendingGrant.promise);
+    h.runOverviewAnalysis
+      .mockRejectedValueOnce(makeHostPermissionGateError("denied"))
+      .mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    await h.coordinator.trigger();
+
+    h.actions.grantPermission?.();
+    setDocVisibility(document, "visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(h.checkHostPermission).not.toHaveBeenCalled();
+
+    pendingGrant.resolve({ ok: true });
+    await vi.waitFor(() => {
+      expect(h.coordinator.getPhase()).toBe("ready");
+    });
+    h.cleanup();
+  });
+
+  it("visibilitychange 按需挂载、独立小窗切换宿主文档时迁移卸载旧文档监听，离开报错态或销毁后零泄漏", async () => {
+    const openerDoc = document;
+    const detachedDoc = document.implementation.createHTMLDocument("detached");
+    let currentDoc: Document = openerDoc;
+    const hostListeners = new Set<() => void>();
+
+    const openerAdd = vi.spyOn(openerDoc, "addEventListener");
+    const openerRemove = vi.spyOn(openerDoc, "removeEventListener");
+    const detachedAdd = vi.spyOn(detachedDoc, "addEventListener");
+    const detachedRemove = vi.spyOn(detachedDoc, "removeEventListener");
+
+    const h = await createHarness({
+      getActiveDocument: () => currentDoc,
+      onActiveDocumentChange: (listener) => {
+        hostListeners.add(listener);
+        return () => hostListeners.delete(listener);
+      }
+    });
+
+    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(0);
+
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger();
+    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
+
+    currentDoc = detachedDoc;
+    for (const listener of [...hostListeners]) {
+      listener();
+    }
+    expect(openerRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
+    expect(detachedAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
+
+    h.checkHostPermission.mockResolvedValueOnce({ granted: true, status: "granted" });
+    h.runOverviewAnalysis.mockResolvedValueOnce(SAMPLE_ANALYSIS);
+    setDocVisibility(detachedDoc, "visible");
+    detachedDoc.dispatchEvent(new Event("visibilitychange"));
+
+    await vi.waitFor(() => {
+      expect(h.coordinator.getPhase()).toBe("ready");
+    });
+    expect(detachedRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
+    expect(hostListeners.size).toBe(0);
+
+    h.cleanup();
+    openerAdd.mockRestore();
+    openerRemove.mockRestore();
+    detachedAdd.mockRestore();
+    detachedRemove.mockRestore();
   });
 });

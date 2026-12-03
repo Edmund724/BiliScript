@@ -28,13 +28,18 @@ import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import {
+  checkHostPermissionViaBackground,
   getHostPermissionGateStatus,
+  HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT,
   permissionDeniedErrorMessage,
   requestProviderOriginsViaBackground,
   toPermissionMatchPattern,
+  type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../core/host-permissions.js";
+import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
 import {
   getErrorMessage,
   isAbortedMarkerError,
@@ -109,9 +114,11 @@ export type ReaderOverviewSnapshot =
 export interface ReaderOverviewCoordinator {
   trigger(options?: { forceRefresh?: boolean; manual?: boolean }): Promise<void>;
   retryWithSubtitle(): Promise<void>;
+  recheckPermission(): Promise<void>;
   cancel(): void;
   subscribe(listener: () => void): () => void;
   reset(): void;
+  dispose(): void;
   getPhase(): ReaderOverviewPhase;
   getSnapshot(): ReaderOverviewSnapshot;
   render(): void;
@@ -167,7 +174,11 @@ export interface CreateOverviewCoordinatorDeps {
   };
   openTranscribeSettings?: () => void;
   openOverviewSettings?: () => void;
+  isOverviewTabActive?: () => boolean;
   requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
+  checkHostPermission?: (origin: string) => Promise<HostPermissionResult>;
+  getActiveDocument?: () => Document | null;
+  onActiveDocumentChange?: (listener: () => void) => () => void;
   now(): number;
   setInterval: typeof setInterval;
   clearInterval: typeof clearInterval;
@@ -251,6 +262,70 @@ export function createOverviewCoordinator(
   let taskEpoch = 0;
   const changeListeners = new Set<() => void>();
   let lastNotifiedSignature = "";
+  let visibilityDoc: Document | null = null;
+  let activeHostUnsubscribe: (() => void) | null = null;
+  let disposed = false;
+
+  function defaultGetActiveDocument(): Document | null {
+    return typeof document !== "undefined" ? getActiveReaderDocument() : null;
+  }
+
+  function defaultOnActiveDocumentChange(listener: () => void): () => void {
+    return onActiveHostChange(() => {
+      listener();
+    });
+  }
+
+  function handleVisibilityChange(): void {
+    if (disposed || !visibilityDoc) {
+      return;
+    }
+    if (visibilityDoc.visibilityState !== "visible" || visibilityDoc.hidden === true) {
+      return;
+    }
+    void recheckOverviewPermission();
+  }
+
+  function detachPermissionVisibilityListener(): void {
+    if (visibilityDoc) {
+      visibilityDoc.removeEventListener("visibilitychange", handleVisibilityChange);
+      visibilityDoc = null;
+    }
+    if (activeHostUnsubscribe) {
+      activeHostUnsubscribe();
+      activeHostUnsubscribe = null;
+    }
+  }
+
+  function syncPermissionVisibilityListener(): void {
+    const shouldListen =
+      !disposed &&
+      deps.isReadingViewOpen() &&
+      overview.phase === "error" &&
+      Boolean(overview.permissionOrigin);
+    if (!shouldListen) {
+      detachPermissionVisibilityListener();
+      return;
+    }
+    const nextDoc = deps.getActiveDocument ? deps.getActiveDocument() : defaultGetActiveDocument();
+    if (!nextDoc) {
+      detachPermissionVisibilityListener();
+      return;
+    }
+    if (visibilityDoc !== nextDoc) {
+      if (visibilityDoc) {
+        visibilityDoc.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      visibilityDoc = nextDoc;
+      visibilityDoc.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+    if (!activeHostUnsubscribe) {
+      const subscribeHost = deps.onActiveDocumentChange ?? defaultOnActiveDocumentChange;
+      activeHostUnsubscribe = subscribeHost(() => {
+        syncPermissionVisibilityListener();
+      });
+    }
+  }
 
   function overviewChangeSignature(): string {
     return JSON.stringify({
@@ -265,6 +340,7 @@ export function createOverviewCoordinator(
   }
 
   function notifyOverviewChanged(): void {
+    syncPermissionVisibilityListener();
     const signature = overviewChangeSignature();
     if (signature === lastNotifiedSignature) return;
     lastNotifiedSignature = signature;
@@ -408,6 +484,7 @@ export function createOverviewCoordinator(
   }
 
   function renderReadingOverviewNow(): void {
+    syncPermissionVisibilityListener();
     renderReadingOverview(getReaderOverviewSnapshot());
   }
 
@@ -487,6 +564,7 @@ export function createOverviewCoordinator(
     if (overview.generatedFor && overview.generatedFor !== currentOverviewKey()) {
       dropOverviewProduct();
     }
+    syncPermissionVisibilityListener();
   }
 
   function waitingNoteText(): string {
@@ -833,6 +911,104 @@ export function createOverviewCoordinator(
     );
   }
 
+  async function recheckOverviewPermission(): Promise<void> {
+    if (disposed || !deps.isReadingViewOpen()) {
+      return;
+    }
+    if (overview.phase !== "error" || !overview.permissionOrigin) {
+      return;
+    }
+    if (overview.grantingPermission) {
+      return;
+    }
+    const snapshotKey = currentOverviewKey();
+    const snapshotEpoch = taskEpoch;
+    const prevOrigin = overview.permissionOrigin;
+
+    const isStillCurrent = (): boolean =>
+      !disposed &&
+      deps.isReadingViewOpen() &&
+      currentOverviewKey() === snapshotKey &&
+      taskEpoch === snapshotEpoch &&
+      overview.phase === "error" &&
+      Boolean(overview.permissionOrigin) &&
+      !overview.grantingPermission;
+
+    const resumeOrResetIdle = (): void => {
+      if (Boolean(deps.isOverviewTabActive?.()) || currentOverviewConfig().autoGenerate) {
+        void triggerReaderOverviewGeneration({ forceRefresh: true });
+        return;
+      }
+      dropOverviewProduct();
+      renderIfOpen();
+      notifyOverviewChanged();
+    };
+
+    let resolvedOrigin: string | null = null;
+    let providerResolved = false;
+    try {
+      const provider = await deps.resolveProvider();
+      resolvedOrigin = toPermissionMatchPattern(provider?.baseUrl);
+      providerResolved = true;
+    } catch {
+      providerResolved = false;
+    }
+
+    if (!isStillCurrent()) {
+      return;
+    }
+
+    if (!providerResolved) {
+      resumeOrResetIdle();
+      return;
+    }
+
+    const checkPermission = deps.checkHostPermission ?? checkHostPermissionViaBackground;
+    const permission = await checkPermission(resolvedOrigin ?? "");
+
+    if (!isStillCurrent()) {
+      return;
+    }
+
+    if (permission.granted) {
+      resumeOrResetIdle();
+      return;
+    }
+
+    if (permission.status === "ipc-error") {
+      const { permissionOrigin: _omitOrigin, grantingPermission: _omitGranting, ...rest } = overview;
+      overview = {
+        ...rest,
+        errorText: HOST_IPC_ERROR_HINT
+      };
+      renderIfOpen();
+      notifyOverviewChanged();
+      return;
+    }
+
+    if (permission.status === "invalid-origin") {
+      const { permissionOrigin: _omitOrigin, grantingPermission: _omitGranting, ...rest } = overview;
+      overview = {
+        ...rest,
+        errorText: HOST_INVALID_ORIGIN_HINT
+      };
+      renderIfOpen();
+      notifyOverviewChanged();
+      return;
+    }
+
+    if (resolvedOrigin && resolvedOrigin !== prevOrigin) {
+      overview = {
+        ...overview,
+        permissionOrigin: resolvedOrigin,
+        grantingPermission: false,
+        errorText: HOST_PERMISSION_HINT
+      };
+      renderIfOpen();
+      notifyOverviewChanged();
+    }
+  }
+
   async function retryOverviewWithSubtitle(): Promise<void> {
     if (overview.phase === "generating") {
       return;
@@ -880,6 +1056,7 @@ export function createOverviewCoordinator(
   function resetReaderOverviewState(): void {
     taskEpoch += 1;
     stopWaitTicker();
+    detachPermissionVisibilityListener();
     cancelRequested = false;
     pendingManualOverview = false;
     overview = {
@@ -889,6 +1066,13 @@ export function createOverviewCoordinator(
       generatedFor: ""
     };
     notifyOverviewChanged();
+  }
+
+  function disposeOverviewCoordinator(): void {
+    disposed = true;
+    stopWaitTicker();
+    detachPermissionVisibilityListener();
+    changeListeners.clear();
   }
 
   function getReaderOverviewPhase(): ReaderOverviewPhase {
@@ -1025,9 +1209,11 @@ export function createOverviewCoordinator(
   return {
     trigger: triggerReaderOverviewGeneration,
     retryWithSubtitle: retryOverviewWithSubtitle,
+    recheckPermission: recheckOverviewPermission,
     cancel: cancelReaderOverview,
     subscribe: subscribeOverviewChanges,
     reset: resetReaderOverviewState,
+    dispose: disposeOverviewCoordinator,
     getPhase: getReaderOverviewPhase,
     getSnapshot: getReaderOverviewSnapshot,
     render: renderReadingOverviewNow,
