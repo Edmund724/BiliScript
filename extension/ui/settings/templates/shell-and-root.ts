@@ -49,13 +49,6 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openLiveSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">实时伴看</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.liveSettingsSummary}" class="biliscript-entry-summary-text">未配置</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
           <button id="${ids.openAsrSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
             <span class="biliscript-set-label">语音转写</span>
             <span class="biliscript-entry-summary">
@@ -67,6 +60,13 @@ export function buildSettingsRootViewHtml(): string {
             <span class="biliscript-set-label">联网搜索</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.searchSettingsSummary}" class="biliscript-entry-summary-text">智能回退</span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </button>
+          <button id="${ids.openLiveSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span class="biliscript-set-label">实时伴看</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.liveSettingsSummary}" class="biliscript-entry-summary-text">未配置</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
