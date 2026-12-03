@@ -1,7 +1,13 @@
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { ProviderHttpMessage, ProviderHttpResponse } from "../shared/messaging-protocol.js";
 import { withTimeout } from "../shared/error-helpers.js";
-import { extractOriginFromBaseUrl, HOST_PERMISSION_HINT, hasHostPermission } from "./host-permissions.js";
+import {
+  checkHostPermission,
+  extractOriginFromBaseUrl,
+  getHostPermissionGateStatus,
+  hostPermissionErrorMessage,
+  makeHostPermissionGateError
+} from "./host-permissions.js";
 import {
   buildProviderFetchInit,
   buildProviderRequestPayload,
@@ -25,10 +31,11 @@ export async function handleProviderHttpRequest({
 }: ProviderHttpRequestMessage): Promise<ProviderHttpRequestResult> {
   const target = resolveRequestTarget(url, extractOriginFromBaseUrl);
   if (!target) {
-    return { ok: false, error: "请求地址不合法" };
+    return { ok: false, error: hostPermissionErrorMessage("invalid-origin") };
   }
-  if (!(await hasHostPermission(target))) {
-    return { ok: false, error: HOST_PERMISSION_HINT };
+  const permission = await checkHostPermission(target);
+  if (!permission.granted) {
+    return { ok: false, error: hostPermissionErrorMessage(permission.status) };
   }
   const controller = new AbortController();
   const timeoutError = new Error("请求超时，请检查 baseUrl 或稍后重试");
@@ -57,6 +64,10 @@ async function providerFetchViaBackgroundImpl(input: RequestInfo | URL, init?: R
   }
   const resp = await raceWithAbort(sendRuntimeMessage({ type: "provider-http", ...payload }), init?.signal);
   if (!resp?.ok) {
+    const gateStatus = getHostPermissionGateStatus(resp?.error);
+    if (gateStatus) {
+      throw makeHostPermissionGateError(gateStatus);
+    }
     throw new Error(resp?.error || "请求失败");
   }
   return new Response(resp.body ?? "", { status: normalizeResponseStatus(resp.status) });

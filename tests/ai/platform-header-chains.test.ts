@@ -88,7 +88,11 @@ function stubOffscreenRelay() {
   vi.stubGlobal("chrome", {
     runtime: {
       lastError: null,
-      sendMessage: vi.fn((_message: unknown, callback?: (resp?: unknown) => void) => {
+      sendMessage: vi.fn((message: unknown, callback?: (resp?: unknown) => void) => {
+        if ((message as { type?: unknown } | null)?.type === "check-provider-origin") {
+          callback?.({ granted: true, status: "granted" });
+          return undefined;
+        }
         callback?.({ ok: true });
         return undefined;
       }),
@@ -124,7 +128,11 @@ describe("概览链整轮一个会话 id", () => {
     let requestIndex = -1;
     installChromeHost({
       runtime: {
-        sendMessage: vi.fn((_message: unknown, callback?: (resp?: unknown) => void) => {
+        sendMessage: vi.fn((message: unknown, callback?: (resp?: unknown) => void) => {
+          if ((message as { type?: unknown } | null)?.type === "check-provider-origin") {
+            callback?.({ granted: true, status: "granted" });
+            return undefined;
+          }
           callback?.({ ok: true });
           return undefined;
         }),

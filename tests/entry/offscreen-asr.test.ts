@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "../../extension/asr/protocol.js";
 import { bytesToBase64 } from "../../extension/shared/bytes.js";
 import { formatAsrFailureDetail } from "../../extension/core/asr-failure-notice.js";
-import { HOST_INVALID_ORIGIN_HINT, HOST_PERMISSION_HINT } from "../../extension/core/host-permissions.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT
+} from "../../extension/core/host-permissions.js";
 import { resolveAsrProvider, type AsrRuntimeConfig } from "../../extension/entry/offscreen-asr.js";
 import {
   installMinimalChromeHost,
@@ -362,15 +366,20 @@ describe("ASR 转写链 host 权限预检", () => {
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it("无回包（旧 SW 不认识这条消息）→ fail-open，不新造拦截面", async () => {
+  it("无回包或非标回包（ipc-error）→ 按普通运行时错误上报，不归类为 no-asr-config 且不下载音频", async () => {
     await loadOffscreen();
-    checkReply = undefined;
+    for (const malformed of [undefined, { ok: false }]) {
+      checkReply = malformed;
+      const { payload } = await runDecodeTask();
 
-    const { payload } = await runDecodeTask();
-
-    expect(payload).toEqual({ type: "error", error: expect.stringContaining("音频下载失败"), kind: "asr-media" });
-    expect(payload.code).toBeUndefined();
-    expect(fetchMock).toHaveBeenCalled();
+      expect(payload).toEqual({
+        type: "error",
+        error: HOST_IPC_ERROR_HINT,
+        kind: "asr-unknown"
+      });
+      expect(payload.code).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
   });
 
   it("ASR provider.baseUrl 非法 → 显式报 no-asr-config，不发 check-provider-origin 也不下载音频", async () => {
@@ -505,14 +514,19 @@ describe("探针走真链路：host 权限预检与实际转写同源", () => {
     expect(probe.fetchMock).not.toHaveBeenCalled();
   });
 
-  it("无回包（旧 SW 不认识这条消息）→ fail-open 放行，探针照常打请求", async () => {
+  it("无回包或非标回包（ipc-error）→ 按普通运行时错误上报，不产出 no-asr-config 且不打请求", async () => {
     await loadOffscreen();
     probe.setCheckReply(undefined);
 
     const { payload } = await probe.runProbe();
 
-    expect(payload).toMatchObject({ type: "probe-result", ok: true });
-    expect(probe.fetchMock).toHaveBeenCalled();
+    expect(payload).toEqual({
+      type: "probe-result",
+      ok: false,
+      error: HOST_IPC_ERROR_HINT,
+      kind: "asr-unknown"
+    });
+    expect(probe.fetchMock).not.toHaveBeenCalled();
   });
 
   it("探针不读运行时配置：Key 随任务过来，不经 get-asr-runtime-config", async () => {

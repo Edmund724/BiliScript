@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { HOST_PERMISSION_HINT } from "../../extension/core/host-permissions.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT
+} from "../../extension/core/host-permissions.js";
 import { isRetryableNetworkError } from "../../extension/shared/error-helpers.js";
 
 type Reply = { ok: boolean; status?: number; chunk?: string; done?: boolean; error?: string; accepted?: boolean };
@@ -225,14 +229,14 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
     await expect(reader.read()).rejects.toThrow("network error");
   });
 
-  it("首条回吐 ok:false → 抛原始文案（交 completion 包装成「网络错误：…」）", async () => {
+  it("首条回吐 ok:false → 抛原始文案", async () => {
     const { providerFetchViaOffscreen } = await loadModule();
 
     const pending = providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" });
     await vi.waitFor(() => expect(lastPort).toBeTruthy());
-    lastPort!.send({ ok: false, error: "请求地址不合法" });
+    lastPort!.send({ ok: false, error: HOST_INVALID_ORIGIN_HINT });
 
-    await expect(pending).rejects.toThrow("请求地址不合法");
+    await expect(pending).rejects.toThrow(HOST_INVALID_ORIGIN_HINT);
   });
 
   it("done 后断开端口（offscreen 侧不留悬挂监听）", async () => {
@@ -284,11 +288,32 @@ describe("providerFetchViaOffscreen（content 侧）", () => {
 
     await expect(
       providerFetchViaOffscreen("chrome-extension://x/y", { method: "POST" })
-    ).rejects.toThrow("请求地址不合法");
+    ).rejects.toThrow(HOST_INVALID_ORIGIN_HINT);
 
     expect(ensureCalls).toBe(0);
     expect(connected).toHaveLength(0);
     expect(sentRuntimeMessages).toEqual([]);
+  });
+
+  it("权限代查 IPC 异常（缺字段回包或通道断开）→ 抛后台连接中断提示，不发 ensure / 不连端口", async () => {
+    const { providerFetchViaOffscreen } = await loadModule();
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        sendMessage: vi.fn((_message: unknown, callback?: (resp?: unknown) => void) => {
+          callback?.({ ok: false });
+          return Promise.resolve({ ok: false });
+        })
+      }
+    });
+
+    await expect(
+      providerFetchViaOffscreen("https://api.example.com/v1/messages", { method: "POST" })
+    ).rejects.toThrow(HOST_IPC_ERROR_HINT);
+
+    expect(ensureCalls).toBe(0);
+    expect(connected).toHaveLength(0);
   });
 
   it("host 权限已授权 → 照旧 ensure + connect（预检不改变成功路径）", async () => {
@@ -712,7 +737,7 @@ describe("attachProviderHttpPort（offscreen 侧）", () => {
     await vi.waitFor(() => expect(port.posted).toHaveLength(2));
     expect(port.posted).toEqual([
       { ok: true, accepted: true },
-      { ok: false, error: "请求地址不合法" }
+      { ok: false, error: HOST_INVALID_ORIGIN_HINT }
     ]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -735,6 +760,30 @@ describe("attachProviderHttpPort（offscreen 侧）", () => {
       type: "check-provider-origin",
       origin: "https://api.example.com/*"
     });
+  });
+
+  it("offscreen 侧二次权限校验遭遇 IPC 异常 → 先回接管确认再返回后台连接中断提示，不发 fetch", async () => {
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        sendMessage: vi.fn(async () => {
+          throw new Error("Could not establish connection");
+        })
+      }
+    });
+    const { attachProviderHttpPort } = await loadModule();
+    const port = makeFakePort("provider-http-offscreen");
+
+    attachProviderHttpPort(port as unknown as chrome.runtime.Port);
+    port.send({ action: "provider-http", url: "https://api.example.com/v1/messages", method: "POST" });
+
+    await vi.waitFor(() => expect(port.posted).toHaveLength(2));
+    expect(port.posted).toEqual([
+      { ok: true, accepted: true },
+      { ok: false, error: HOST_IPC_ERROR_HINT }
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("fetch 抛错 → { ok:false, error }（文案经 completion 包装成「网络错误：…」）", async () => {

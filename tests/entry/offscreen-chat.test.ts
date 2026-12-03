@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../extension/ai/ladder.js";
-import { HOST_INVALID_ORIGIN_HINT, HOST_PERMISSION_HINT } from "../../extension/core/host-permissions.js";
+import {
+  HOST_INVALID_ORIGIN_HINT,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT
+} from "../../extension/core/host-permissions.js";
 import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "../../extension/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../extension/entry/offscreen-subtitle-slot.js";
 import {
@@ -899,17 +903,17 @@ describe("attachOffscreenChatPort 字幕槽、turnKind、鉴权预检与搜索 n
 
     events.length = 0;
     checkReply = undefined;
-    const failOpen = attachDirectPort();
-    await failOpen.send(msg);
-    expect(runLadderChatMock).toHaveBeenCalledTimes(2);
-    expect(postedTypes(failOpen)).toContain("done");
+    const ipcMissing = attachDirectPort();
+    await ipcMissing.send(msg);
+    expect(runLadderChatMock).toHaveBeenCalledTimes(1);
+    expect(postedErrors(ipcMissing)).toEqual([expect.objectContaining({ error: HOST_IPC_ERROR_HINT })]);
 
     events.length = 0;
     providerBaseUrl = "not-a-url";
     checkReply = { granted: true, status: "granted" };
     const invalidOrigin = attachDirectPort();
     await invalidOrigin.send(msg);
-    expect(runLadderChatMock).toHaveBeenCalledTimes(2);
+    expect(runLadderChatMock).toHaveBeenCalledTimes(1);
     expect(events).not.toContain("msg:check-provider-origin");
     expect(postedErrors(invalidOrigin)).toEqual([expect.objectContaining({ error: HOST_INVALID_ORIGIN_HINT })]);
   });

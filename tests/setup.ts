@@ -48,6 +48,14 @@ function stubChromeApi() {
           callback?.({ ok: true, styles });
           return undefined;
         }
+        if (
+          message &&
+          typeof message === "object" &&
+          (message as { type?: unknown }).type === "check-provider-origin"
+        ) {
+          callback?.({ granted: true, status: "granted" });
+          return undefined;
+        }
         callback?.({ ok: true });
         return undefined;
       }),

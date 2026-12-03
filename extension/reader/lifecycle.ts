@@ -43,6 +43,7 @@ import {
   projectReaderSettingsMode,
   openReaderSettingsMode,
   closeReaderSettingsMode,
+  onReaderSettingsClosed,
   focusWithoutScroll
 } from "./settings-mode.js";
 import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
@@ -142,6 +143,7 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   nativeVideo: nativeVideoState,
   ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
   isReadingViewOpen: () => state.reader.readingViewOpen,
+  isOverviewTabActive: () => getReaderActiveScriptTab() === "overview",
   resolveProvider: () => resolveActiveProvider(),
   loadAnalysis: () => import("../ai/analysis.js"),
   confirm: (options) =>
@@ -189,6 +191,10 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   clearInterval: (...args) => clearInterval(...args)
 });
 export { overviewCoordinator };
+
+onReaderSettingsClosed(() => {
+  void overviewCoordinator.recheckPermission();
+});
 
 nativeVideoState.subscribe(() => {
   if (state.reader.readingViewOpen) {

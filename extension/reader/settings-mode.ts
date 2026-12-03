@@ -25,6 +25,14 @@ type SettingsCloseListener = () => void;
 let settingsReturnFocus: HTMLElement | null = null;
 let settingsBackInterceptor: SettingsBackInterceptor | null = null;
 let settingsCloseListener: SettingsCloseListener | null = null;
+const settingsClosedObservers = new Set<SettingsCloseListener>();
+
+export function onReaderSettingsClosed(listener: SettingsCloseListener): () => void {
+  settingsClosedObservers.add(listener);
+  return () => {
+    settingsClosedObservers.delete(listener);
+  };
+}
 
 export function registerReaderSettingsBackInterceptor(
   interceptor: SettingsBackInterceptor | null
@@ -195,6 +203,12 @@ export function closeReaderSettingsMode({ restoreFocus = true }: { restoreFocus?
     onExitSettled: () => closeListener?.()
   });
   invalidateReaderSetupFlows("all");
+  for (const observer of [...settingsClosedObservers]) {
+    try {
+      observer();
+    } catch {
+    }
+  }
   if (restoreFocus) {
     const returnTarget = settingsReturnFocus?.isConnected ? settingsReturnFocus : null;
     if (returnTarget) {

@@ -3,7 +3,9 @@ import {
   checkHostPermissionFromOffscreen,
   checkHostPermissionViaBackground,
   extractOriginFromBaseUrl,
-  HOST_PERMISSION_HINT
+  getHostPermissionGateStatus,
+  hostPermissionErrorMessage,
+  makeHostPermissionGateError
 } from "./host-permissions.js";
 import {
   buildProviderFetchInit,
@@ -103,7 +105,7 @@ async function providerFetchViaOffscreenImpl(
   }
   const permission = await checkHostPermissionViaBackground(payload.url);
   if (!permission.granted) {
-    throw new Error(permission.status === "invalid-origin" ? "请求地址不合法" : HOST_PERMISSION_HINT);
+    throw makeHostPermissionGateError(permission.status);
   }
 
   let attempt = 0;
@@ -350,7 +352,8 @@ function openProviderStream(
         }
         settled = true;
         releasePort();
-        reject(new Error(message));
+        const gateStatus = getHostPermissionGateStatus(message);
+        reject(gateStatus ? makeHostPermissionGateError(gateStatus) : new Error(message));
         return;
       }
       if ("accepted" in reply && reply.accepted) {
@@ -502,7 +505,10 @@ async function forwardProviderRequest(
 ): Promise<void> {
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
-    safePostMessage(port, { ok: false, error: "请求地址不合法" } satisfies OffscreenProviderHttpPortReply);
+    safePostMessage(port, {
+      ok: false,
+      error: hostPermissionErrorMessage("invalid-origin")
+    } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   const permission = await checkHostPermissionFromOffscreen(target);
@@ -514,7 +520,7 @@ async function forwardProviderRequest(
       port,
       {
         ok: false,
-        error: permission.status === "invalid-origin" ? "请求地址不合法" : HOST_PERMISSION_HINT
+        error: hostPermissionErrorMessage(permission.status)
       } satisfies OffscreenProviderHttpPortReply
     );
     return;
