@@ -34,6 +34,10 @@ function createHostStub(overrides: Partial<AgentBridgeHostAdapter> = {}): AgentB
     captureOffscreenFrames: vi.fn(async () => {
       throw new Error("unexpected captureOffscreenFrames");
     }),
+    createTab: vi.fn(async (props) => ({ id: 999, windowId: 1, url: props.url, active: props.active !== false }) as chrome.tabs.Tab),
+    updateTab: vi.fn(async (tabId, props) => ({ id: tabId, windowId: 1, url: props.url, active: props.active }) as chrome.tabs.Tab),
+    focusWindow: vi.fn(async () => {}),
+    seekTabVideo: vi.fn(async () => false),
     ...overrides
   };
 }

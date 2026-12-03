@@ -34,6 +34,12 @@ const COLLECTIONS_MCP_ANNOTATIONS = {
   openWorldHint: true
 };
 
+const OPEN_VIDEO_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false
+};
+
 const VALID_COLLECTIONS_SOURCES = new Set(["watchlater", "folders", "folder", "all"]);
 const VALID_COLLECTIONS_ORDERS = new Set(["mtime", "pubtime", "view"]);
 
@@ -278,6 +284,12 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
         default: false,
         description: "是否保留已失效视频条目（默认 false，隐藏失效条目并在摘要统计数量）。"
       };
+    case "active":
+      return {
+        type: "boolean",
+        default: true,
+        description: "是否激活目标标签页并置顶浏览器窗口（默认 true；传 false 仅后台静默打开不抢焦点）。"
+      };
     default:
       throw new Error(`未知工具参数定义：${paramName}`);
   }
@@ -298,7 +310,7 @@ function projectDshSchemaNode(node) {
   return projected;
 }
 
-function buildObjectSchema(paramKeys, { surface, maxFrames }) {
+function buildObjectSchema(paramKeys, { surface, maxFrames, required }) {
   const properties = {};
   for (const paramName of paramKeys) {
     properties[paramName] = buildParamSchema(paramName, { surface, maxFrames });
@@ -306,6 +318,7 @@ function buildObjectSchema(paramKeys, { surface, maxFrames }) {
   const schema = {
     type: "object",
     properties,
+    ...(Array.isArray(required) && required.length > 0 ? { required } : {}),
     additionalProperties: false
   };
   return surface === "dsh" ? projectDshSchemaNode(schema) : schema;
@@ -504,6 +517,41 @@ const BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     }
+  },
+  {
+    name: "biliscript_open",
+    command: "open",
+    paramKeys: ["video", "page", "time", "active"],
+    required: ["video"],
+    annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
+    errorFallback: "打开视频失败",
+    description: "通过已连接的浏览器扩展受控打开或定位 B 站 / YouTube 视频播放页（仅允许双站视频白名单，拒绝非视频页与第三方外链）。若目标视频已在某浏览器标签页打开，自动路由至该实例复用标签页并在同分 P 时页内无刷新跳播至指定时间点；不会原地覆盖其他视频标签页。",
+    parseArgs: (args) => {
+      if (typeof args.video !== "string" || !args.video.trim()) {
+        throw new McpParamError("video 必须是非空字符串");
+      }
+      const options = { video: args.video.trim() };
+      if (args.page !== undefined) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page 必须是大于等于 1 的整数");
+        }
+        options.page = args.page;
+      }
+      if (args.time !== undefined) {
+        const parsedTime = parseTimestampSeconds(args.time);
+        if (parsedTime === null) {
+          throw new McpParamError("time 不是有效时间（支持非负秒数或 mm:ss / hh:mm:ss）");
+        }
+        options.time = parsedTime;
+      }
+      if (args.active !== undefined) {
+        if (typeof args.active !== "boolean") {
+          throw new McpParamError("active 必须是布尔值");
+        }
+        options.active = args.active;
+      }
+      return { options, daemonOptions: options };
+    }
   }
 ].map((entry) => ({
   ...entry,
@@ -515,7 +563,11 @@ const BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.na
 export const MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
-  inputSchema: buildObjectSchema(entry.paramKeys, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
+  inputSchema: buildObjectSchema(entry.paramKeys, {
+    surface: "mcp",
+    maxFrames: MAX_MCP_FRAMES,
+    required: entry.required
+  }),
   annotations: entry.annotations
 }));
 
@@ -523,7 +575,11 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return BRIDGE_TOOL_CATALOG.map((entry) => ({
     name: entry.name,
     description: resolveDescription(entry.description, { surface: "dsh", maxFrames }),
-    parameters: buildObjectSchema(entry.paramKeys, { surface: "dsh", maxFrames })
+    parameters: buildObjectSchema(entry.paramKeys, {
+      surface: "dsh",
+      maxFrames,
+      required: entry.required
+    })
   }));
 }
 

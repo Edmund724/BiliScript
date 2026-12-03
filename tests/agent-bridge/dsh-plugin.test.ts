@@ -281,14 +281,21 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       "biliscript_subtitles",
       "biliscript_transcribe",
       "biliscript_comments",
-      "biliscript_frame"
+      "biliscript_frame",
+      "biliscript_collections",
+      "biliscript_open"
     ]);
     for (const tool of registeredTools.values()) {
       assertSupportedDshSchema(tool.parameters, `${tool.name}.parameters`);
       assertSupportedDshSchema(tool.output.schema, `${tool.name}.output.schema`);
-      expect(tool.isConcurrencySafe?.({})).toBe(tool.name !== "biliscript_transcribe");
+      expect(tool.isConcurrencySafe?.({})).toBe(
+        tool.name !== "biliscript_transcribe" && tool.name !== "biliscript_open"
+      );
     }
     expect(registeredTools.get("biliscript_transcribe")?.presentCall?.({ video: "BV1dsh000001" })).toMatchObject({
+      kind: "write"
+    });
+    expect(registeredTools.get("biliscript_open")?.presentCall?.({ video: "BV1dsh000001" })).toMatchObject({
       kind: "write"
     });
 

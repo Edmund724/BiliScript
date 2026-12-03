@@ -168,6 +168,8 @@ function buildCallTitle(toolName, args) {
             : "稍后再看";
       return `检索 B 站片单（${label}）`;
     }
+    case "biliscript_open":
+      return `打开视频（${target}）`;
     default:
       return toolName;
   }
@@ -264,6 +266,8 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
 
   return specs.map((spec) => {
     const isTranscribe = spec.name === "biliscript_transcribe";
+    const isOpen = spec.name === "biliscript_open";
+    const isWriteTool = isTranscribe || isOpen;
     const isFrame = spec.name === "biliscript_frame";
     const executeBody = spec.name === "biliscript_status"
       ? executeStatus
@@ -277,10 +281,10 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       parameters: spec.parameters,
       output: jsonOutput,
       ...(isFrame ? { timeoutMs: config.frameTimeoutMs + 5000 } : {}),
-      isConcurrencySafe: () => !isTranscribe,
+      isConcurrencySafe: () => !isWriteTool,
       presentCall: (args) => ({
         card: "generic",
-        kind: isTranscribe ? "write" : "read",
+        kind: isWriteTool ? "write" : "read",
         title: buildCallTitle(spec.name, args)
       }),
       execute: (rawArgs, exec) => wrapExecution(() => executeBody(rawArgs, exec)),

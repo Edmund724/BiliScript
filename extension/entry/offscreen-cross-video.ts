@@ -1,6 +1,7 @@
 import { createRuntimeAgentBridgeHostClient } from "../agent-bridge/host-client.js";
 import { createReadBiliCollectionsToolDescriptor } from "../ai/bili-collections-tool.js";
 import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/cross-video-tools.js";
+import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
 import type { AiProvider } from "../ai/types.js";
 import { bgFetchJson } from "../bilibili/gateway-core.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
@@ -84,7 +85,23 @@ export function buildOffscreenCrossVideoRuntime(input: {
   return {
     descriptors: [
       ...crossVideo.descriptors,
-      createReadBiliCollectionsToolDescriptor({ transport: bgFetchJson })
+      createReadBiliCollectionsToolDescriptor({ transport: bgFetchJson }),
+      createOpenVideoToolDescriptor({
+        async execute(openInput) {
+          const resp = await sendRuntimeMessagePromise({
+            type: "cross-video-tab",
+            op: "open",
+            video: openInput.video,
+            ...(openInput.page !== undefined ? { page: openInput.page } : {}),
+            ...(openInput.time !== undefined ? { time: openInput.time } : {}),
+            ...(openInput.active !== undefined ? { active: openInput.active } : {})
+          });
+          if (!resp?.ok || !resp.opened) {
+            throw new Error(resp && !resp.ok && resp.error ? resp.error : "打开视频失败");
+          }
+          return resp.opened;
+        }
+      })
     ],
     readTranscriptRange: crossVideo.readTranscriptRange
   };
