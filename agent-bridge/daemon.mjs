@@ -67,7 +67,26 @@ function extractTargetBvid(value) {
         const ytId = String(parsed.searchParams.get("v") || "").trim();
         if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
       }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
     }
+  } catch {
+  }
+  return "";
+}
+
+function detectTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
   } catch {
   }
   return "";
@@ -199,11 +218,13 @@ export async function createDaemon({
       ? 1500
       : command === "tabs"
         ? 6000
-        : command === "collections"
-          ? 20000
-          : command === "frame"
-            ? frameTimeoutMs
-            : 0;
+        : command === "open"
+          ? 15000
+          : command === "collections"
+            ? 20000
+            : command === "frame"
+              ? frameTimeoutMs
+              : 0;
 
   const probeExtensionAccounts = async (onlineSessions) => {
     const settled = await Promise.allSettled(
@@ -360,6 +381,75 @@ export async function createDaemon({
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
+    }
+
+    if (command === "open") {
+      const onlineSessions = Array.from(extensions);
+      if (onlineSessions.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions.length === 1) {
+        return sendExtensionRequest(onlineSessions[0], command, options);
+      }
+      const { bySession } = await aggregateTabsWithSessions();
+      const targetVideo = options?.video ?? options?.bvid;
+      const targetId = extractTargetBvid(targetVideo);
+      const matchingActive = [];
+      const matchingOther = [];
+      const remaining = [];
+      for (const session of onlineSessions) {
+        const sessionTabs = bySession.get(session) || [];
+        const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+        if (matchingTabs.some((tab) => tab?.active === true)) {
+          matchingActive.push(session);
+        } else if (matchingTabs.length > 0) {
+          matchingOther.push(session);
+        } else {
+          remaining.push(session);
+        }
+      }
+      const orderedRemaining = [];
+      if (remaining.length > 0) {
+        const targetSite = detectTargetSite(targetVideo);
+        const loggedInSet = new Set();
+        if (targetSite === "bilibili") {
+          const probed = await probeExtensionAccounts(remaining);
+          for (const entry of probed) {
+            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
+          }
+        }
+        const rankSession = (session) => {
+          const sessionTabs = bySession.get(session) || [];
+          const hasActive = sessionTabs.some((tab) => tab?.active === true);
+          const hasAny = sessionTabs.length > 0;
+          const isLoggedIn = loggedInSet.has(session);
+          if (targetSite === "bilibili") {
+            if (isLoggedIn && hasActive) return 0;
+            if (isLoggedIn) return 1;
+            if (hasActive) return 2;
+            if (hasAny) return 3;
+            return 4;
+          }
+          if (hasActive) return 0;
+          if (hasAny) return 1;
+          return 2;
+        };
+        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
+      }
+      const candidates = [...matchingActive, ...matchingOther, ...orderedRemaining];
+      let lastError = null;
+      for (const session of candidates) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
     }
 
     if (command === "collections") {

@@ -34,7 +34,12 @@ import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "../shared/logging.js";
 import { createAgentBridge, probeAgentBridgeConnection } from "../agent-bridge/background.js";
 import { createAgentBridgeCommandRouter } from "../agent-bridge/command-router.js";
-import { AGENT_BRIDGE_ALARM, AGENT_BRIDGE_TOKEN_STORAGE_KEY, type AgentBridgeSubtitlesResult } from "../agent-bridge/protocol.js";
+import {
+  AGENT_BRIDGE_ALARM,
+  AGENT_BRIDGE_TOKEN_STORAGE_KEY,
+  type AgentBridgeSubtitlesResult,
+  type OpenVideoResult
+} from "../agent-bridge/protocol.js";
 import { createYoutubeTempTabCollector } from "../core/youtube-temp-tab.js";
 import {
   attachLiveRoomPermissionListeners,
@@ -212,6 +217,17 @@ function handleCrossVideoTab(
       }
       if (message.op === "yt-temp-cancel") {
         return { ok: true, cancelled: ytTempTab.cancel(message.requestId) };
+      }
+      if (message.op === "open") {
+        return {
+          ok: true,
+          opened: (await bridgeRouter.execute("open", {
+            video: message.video,
+            ...(message.page !== undefined ? { page: message.page } : {}),
+            ...(message.time !== undefined ? { time: message.time } : {}),
+            ...(message.active !== undefined ? { active: message.active } : {})
+          })) as OpenVideoResult
+        };
       }
       return {
         ok: true,

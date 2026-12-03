@@ -140,6 +140,7 @@ declare namespace chrome {
   namespace tabs {
     interface Tab {
       id?: number;
+      windowId?: number;
       active?: boolean;
       status?: string;
       url?: string;
@@ -153,6 +154,7 @@ declare namespace chrome {
 
     interface UpdateProperties {
       url?: string;
+      active?: boolean;
       muted?: boolean;
     }
 
@@ -249,6 +251,7 @@ declare namespace chrome {
     }
 
     function create(createData?: CreateData): Promise<Window>;
+    function update(windowId: number, updateInfo: { focused?: boolean }): Promise<Window>;
     function remove(windowId: number): Promise<void>;
     const onRemoved: OnRemovedEvent;
   }

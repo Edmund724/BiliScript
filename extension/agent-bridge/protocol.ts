@@ -131,6 +131,7 @@ export interface AgentBridgeStatusResult {
   biliAccount?: BiliAccountIdentity;
 }
 
+export type { OpenVideoInput, OpenVideoResult } from "./open-video.js";
 export type AgentBridgeCollectionsOptions = CollectionsQueryInput;
 export type AgentBridgeCollectionsResult = CollectionsQueryResult;
 

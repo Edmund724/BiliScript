@@ -49,7 +49,7 @@ var DEFAULT_IDLE_MS = 5 * 60 * 1e3;
 var DEFAULT_EXTENSION_GRACE_MS = 35 * 1e3;
 var EXTENSION_OFFLINE_ERROR = "\u6269\u5C55\u672A\u8FDE\u63A5\uFF0C\u8BF7\u5728\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D";
 var EXTENSION_ORIGIN_PATTERN = /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections"];
+var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"];
 
 function configuredPort() {
   const port = Number(process.env.BILISCRIPT_BRIDGE_PORT || DEFAULT_PORT);
@@ -3717,7 +3717,25 @@ function extractTargetBvid(value) {
         const ytId = String(parsed.searchParams.get("v") || "").trim();
         if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
       }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
     }
+  } catch {
+  }
+  return "";
+}
+function detectTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
   } catch {
   }
   return "";
@@ -3826,7 +3844,7 @@ async function createDaemon({
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "collections" ? 2e4 : command === "frame" ? frameTimeoutMs : 0;
+  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "open" ? 15e3 : command === "collections" ? 2e4 : command === "frame" ? frameTimeoutMs : 0;
   const probeExtensionAccounts = async (onlineSessions) => {
     const settled = await Promise.allSettled(
       onlineSessions.map(async (session) => {
@@ -3963,6 +3981,74 @@ async function createDaemon({
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
+    }
+    if (command === "open") {
+      const onlineSessions2 = Array.from(extensions);
+      if (onlineSessions2.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions2.length === 1) {
+        return sendExtensionRequest(onlineSessions2[0], command, options);
+      }
+      const { bySession: bySession2 } = await aggregateTabsWithSessions();
+      const targetVideo = options?.video ?? options?.bvid;
+      const targetId = extractTargetBvid(targetVideo);
+      const matchingActive = [];
+      const matchingOther = [];
+      const remaining = [];
+      for (const session of onlineSessions2) {
+        const sessionTabs = bySession2.get(session) || [];
+        const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+        if (matchingTabs.some((tab) => tab?.active === true)) {
+          matchingActive.push(session);
+        } else if (matchingTabs.length > 0) {
+          matchingOther.push(session);
+        } else {
+          remaining.push(session);
+        }
+      }
+      const orderedRemaining = [];
+      if (remaining.length > 0) {
+        const targetSite = detectTargetSite(targetVideo);
+        const loggedInSet =  new Set();
+        if (targetSite === "bilibili") {
+          const probed = await probeExtensionAccounts(remaining);
+          for (const entry of probed) {
+            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
+          }
+        }
+        const rankSession = (session) => {
+          const sessionTabs = bySession2.get(session) || [];
+          const hasActive = sessionTabs.some((tab) => tab?.active === true);
+          const hasAny = sessionTabs.length > 0;
+          const isLoggedIn = loggedInSet.has(session);
+          if (targetSite === "bilibili") {
+            if (isLoggedIn && hasActive) return 0;
+            if (isLoggedIn) return 1;
+            if (hasActive) return 2;
+            if (hasAny) return 3;
+            return 4;
+          }
+          if (hasActive) return 0;
+          if (hasAny) return 1;
+          return 2;
+        };
+        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
+      }
+      const candidates2 = [...matchingActive, ...matchingOther, ...orderedRemaining];
+      let lastError2 = null;
+      for (const session of candidates2) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError2 = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
     }
     if (command === "collections") {
       const onlineSessions2 = Array.from(extensions);
@@ -5531,6 +5617,11 @@ var COLLECTIONS_MCP_ANNOTATIONS = {
   destructiveHint: false,
   openWorldHint: true
 };
+var OPEN_VIDEO_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false
+};
 var VALID_COLLECTIONS_SOURCES =  new Set(["watchlater", "folders", "folder", "all"]);
 var VALID_COLLECTIONS_ORDERS =  new Set(["mtime", "pubtime", "view"]);
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
@@ -5759,6 +5850,12 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
         default: false,
         description: "\u662F\u5426\u4FDD\u7559\u5DF2\u5931\u6548\u89C6\u9891\u6761\u76EE\uFF08\u9ED8\u8BA4 false\uFF0C\u9690\u85CF\u5931\u6548\u6761\u76EE\u5E76\u5728\u6458\u8981\u7EDF\u8BA1\u6570\u91CF\uFF09\u3002"
       };
+    case "active":
+      return {
+        type: "boolean",
+        default: true,
+        description: "\u662F\u5426\u6FC0\u6D3B\u76EE\u6807\u6807\u7B7E\u9875\u5E76\u7F6E\u9876\u6D4F\u89C8\u5668\u7A97\u53E3\uFF08\u9ED8\u8BA4 true\uFF1B\u4F20 false \u4EC5\u540E\u53F0\u9759\u9ED8\u6253\u5F00\u4E0D\u62A2\u7126\u70B9\uFF09\u3002"
+      };
     default:
       throw new Error(`\u672A\u77E5\u5DE5\u5177\u53C2\u6570\u5B9A\u4E49\uFF1A${paramName}`);
   }
@@ -5777,7 +5874,7 @@ function projectDshSchemaNode(node) {
   }
   return projected;
 }
-function buildObjectSchema(paramKeys, { surface, maxFrames }) {
+function buildObjectSchema(paramKeys, { surface, maxFrames, required }) {
   const properties = {};
   for (const paramName of paramKeys) {
     properties[paramName] = buildParamSchema(paramName, { surface, maxFrames });
@@ -5785,6 +5882,7 @@ function buildObjectSchema(paramKeys, { surface, maxFrames }) {
   const schema = {
     type: "object",
     properties,
+    ...Array.isArray(required) && required.length > 0 ? { required } : {},
     additionalProperties: false
   };
   return surface === "dsh" ? projectDshSchemaNode(schema) : schema;
@@ -5979,6 +6077,41 @@ var BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     }
+  },
+  {
+    name: "biliscript_open",
+    command: "open",
+    paramKeys: ["video", "page", "time", "active"],
+    required: ["video"],
+    annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
+    errorFallback: "\u6253\u5F00\u89C6\u9891\u5931\u8D25",
+    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53D7\u63A7\u6253\u5F00\u6216\u5B9A\u4F4D B \u7AD9 / YouTube \u89C6\u9891\u64AD\u653E\u9875\uFF08\u4EC5\u5141\u8BB8\u53CC\u7AD9\u89C6\u9891\u767D\u540D\u5355\uFF0C\u62D2\u7EDD\u975E\u89C6\u9891\u9875\u4E0E\u7B2C\u4E09\u65B9\u5916\u94FE\uFF09\u3002\u82E5\u76EE\u6807\u89C6\u9891\u5DF2\u5728\u67D0\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6253\u5F00\uFF0C\u81EA\u52A8\u8DEF\u7531\u81F3\u8BE5\u5B9E\u4F8B\u590D\u7528\u6807\u7B7E\u9875\u5E76\u5728\u540C\u5206 P \u65F6\u9875\u5185\u65E0\u5237\u65B0\u8DF3\u64AD\u81F3\u6307\u5B9A\u65F6\u95F4\u70B9\uFF1B\u4E0D\u4F1A\u539F\u5730\u8986\u76D6\u5176\u4ED6\u89C6\u9891\u6807\u7B7E\u9875\u3002",
+    parseArgs: (args) => {
+      if (typeof args.video !== "string" || !args.video.trim()) {
+        throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
+      }
+      const options = { video: args.video.trim() };
+      if (args.page !== void 0) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570");
+        }
+        options.page = args.page;
+      }
+      if (args.time !== void 0) {
+        const parsedTime = parseTimestampSeconds(args.time);
+        if (parsedTime === null) {
+          throw new McpParamError("time \u4E0D\u662F\u6709\u6548\u65F6\u95F4\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09");
+        }
+        options.time = parsedTime;
+      }
+      if (args.active !== void 0) {
+        if (typeof args.active !== "boolean") {
+          throw new McpParamError("active \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+        }
+        options.active = args.active;
+      }
+      return { options, daemonOptions: options };
+    }
   }
 ].map((entry) => ({
   ...entry,
@@ -5988,14 +6121,22 @@ var BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.name
 var MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
-  inputSchema: buildObjectSchema(entry.paramKeys, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
+  inputSchema: buildObjectSchema(entry.paramKeys, {
+    surface: "mcp",
+    maxFrames: MAX_MCP_FRAMES,
+    required: entry.required
+  }),
   annotations: entry.annotations
 }));
 function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return BRIDGE_TOOL_CATALOG.map((entry) => ({
     name: entry.name,
     description: resolveDescription(entry.description, { surface: "dsh", maxFrames }),
-    parameters: buildObjectSchema(entry.paramKeys, { surface: "dsh", maxFrames })
+    parameters: buildObjectSchema(entry.paramKeys, {
+      surface: "dsh",
+      maxFrames,
+      required: entry.required
+    })
   }));
 }
 async function executeBridgeTool(name, rawArgs, transport, {
@@ -6261,7 +6402,7 @@ function parsePortValue(value) {
 }
 function parseCliArgs(args) {
   const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"].includes(command)) return null;
   if (command === "pair") {
     let force = false;
     let port2;
@@ -6377,6 +6518,83 @@ function parseCliArgs(args) {
         return null;
       }
     }
+    return {
+      command,
+      options: options2,
+      ...port2 !== void 0 ? { port: port2 } : {}
+    };
+  }
+  if (command === "open") {
+    const options2 = {};
+    let port2;
+    let hasActiveFlag = false;
+    for (let index = 1; index < args.length; index += 1) {
+      const token = args[index];
+      if (!token.startsWith("--")) {
+        if (options2.video !== void 0) {
+          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        }
+        options2.video = token;
+        continue;
+      }
+      if (token === "--background") {
+        if (hasActiveFlag) {
+          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+        }
+        options2.active = false;
+        hasActiveFlag = true;
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        if (token === "--port") {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        }
+        return null;
+      }
+      index += 1;
+      if (token === "--port") {
+        if (port2 !== void 0) return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        port2 = parsedPort;
+      } else if (token === "--video" || token === "--bvid") {
+        if (options2.video !== void 0) {
+          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        }
+        options2.video = value;
+      } else if (token === "--page") {
+        const page = Number(value);
+        if (!Number.isInteger(page) || page < 1) {
+          return { command, error: "--page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570" };
+        }
+        options2.page = page;
+      } else if (token === "--time") {
+        const parsedTime = parseTimestampSeconds(value);
+        if (parsedTime === null) {
+          return { command, error: "--time \u5FC5\u987B\u662F\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss \u683C\u5F0F" };
+        }
+        options2.time = parsedTime;
+      } else if (token === "--active") {
+        if (hasActiveFlag) {
+          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+        }
+        if (value === "true") {
+          options2.active = true;
+        } else if (value === "false") {
+          options2.active = false;
+        } else {
+          return { command, error: "--active \u5FC5\u987B\u662F true \u6216 false" };
+        }
+        hasActiveFlag = true;
+      } else {
+        return null;
+      }
+    }
+    if (typeof options2.video !== "string" || !options2.video.trim()) {
+      return { command, error: "open \u547D\u4EE4\u5FC5\u987B\u6307\u5B9A\u76EE\u6807\u89C6\u9891\uFF08--video <ID/URL>\u3001--bvid <ID/URL> \u6216\u4F4D\u7F6E\u53C2\u6570\uFF09" };
+    }
+    options2.video = options2.video.trim();
     return {
       command,
       options: options2,
@@ -6561,7 +6779,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...parsed?.command ? { command: parsed.command } : {},
-      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;

@@ -347,7 +347,7 @@ function parsePortValue(value) {
 
 export function parseCliArgs(args) {
   const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"].includes(command)) return null;
   if (command === "pair") {
     let force = false;
     let port;
@@ -463,6 +463,83 @@ export function parseCliArgs(args) {
         return null;
       }
     }
+    return {
+      command,
+      options,
+      ...(port !== undefined ? { port } : {})
+    };
+  }
+  if (command === "open") {
+    const options = {};
+    let port;
+    let hasActiveFlag = false;
+    for (let index = 1; index < args.length; index += 1) {
+      const token = args[index];
+      if (!token.startsWith("--")) {
+        if (options.video !== undefined) {
+          return { command, error: "open 只能指定一个目标视频" };
+        }
+        options.video = token;
+        continue;
+      }
+      if (token === "--background") {
+        if (hasActiveFlag) {
+          return { command, error: "--background 与 --active 不能重复或同时指定" };
+        }
+        options.active = false;
+        hasActiveFlag = true;
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        if (token === "--port") {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        return null;
+      }
+      index += 1;
+      if (token === "--port") {
+        if (port !== undefined) return { command, error: "--port 不能重复指定" };
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        port = parsedPort;
+      } else if (token === "--video" || token === "--bvid") {
+        if (options.video !== undefined) {
+          return { command, error: "open 只能指定一个目标视频" };
+        }
+        options.video = value;
+      } else if (token === "--page") {
+        const page = Number(value);
+        if (!Number.isInteger(page) || page < 1) {
+          return { command, error: "--page 必须是大于等于 1 的整数" };
+        }
+        options.page = page;
+      } else if (token === "--time") {
+        const parsedTime = parseTimestampSeconds(value);
+        if (parsedTime === null) {
+          return { command, error: "--time 必须是非负秒数或 mm:ss / hh:mm:ss 格式" };
+        }
+        options.time = parsedTime;
+      } else if (token === "--active") {
+        if (hasActiveFlag) {
+          return { command, error: "--background 与 --active 不能重复或同时指定" };
+        }
+        if (value === "true") {
+          options.active = true;
+        } else if (value === "false") {
+          options.active = false;
+        } else {
+          return { command, error: "--active 必须是 true 或 false" };
+        }
+        hasActiveFlag = true;
+      } else {
+        return null;
+      }
+    }
+    if (typeof options.video !== "string" || !options.video.trim()) {
+      return { command, error: "open 命令必须指定目标视频（--video <ID/URL>、--bvid <ID/URL> 或位置参数）" };
+    }
+    options.video = options.video.trim();
     return {
       command,
       options,
@@ -649,7 +726,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
