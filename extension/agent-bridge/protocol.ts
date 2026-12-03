@@ -1,3 +1,8 @@
+import type {
+  BiliAccountIdentity,
+  CollectionsQueryInput,
+  CollectionsQueryResult
+} from "../bilibili/collections-api.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
 import type { SiteId } from "../shared/site.js";
@@ -123,7 +128,12 @@ export interface AgentBridgeAsrDiagnostics {
 
 export interface AgentBridgeStatusResult {
   asr?: AgentBridgeAsrDiagnostics;
+  biliAccount?: BiliAccountIdentity;
 }
+
+export type { OpenVideoInput, OpenVideoResult } from "./open-video.js";
+export type AgentBridgeCollectionsOptions = CollectionsQueryInput;
+export type AgentBridgeCollectionsResult = CollectionsQueryResult;
 
 export interface AgentBridgeRequestOptions {
   tabId?: number;
@@ -180,6 +190,15 @@ export interface AgentBridgeOffscreenAsrMessage {
 export type AgentBridgeOffscreenAsrResponse =
   | { ok: true; items: AgentBridgeSubtitleItem[] }
   | { ok: false; error?: string; reason?: string };
+
+export interface AgentBridgeOffscreenCollectionsMessage {
+  type: "agent-bridge-offscreen-collections";
+  options: AgentBridgeCollectionsOptions;
+}
+
+export type AgentBridgeOffscreenCollectionsResponse =
+  | { ok: true; result: AgentBridgeCollectionsResult }
+  | { ok: false; error?: string };
 
 export interface AgentBridgeSubtitleItem {
   from: number;

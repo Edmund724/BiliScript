@@ -1,7 +1,7 @@
 ---
 name: biliscript
 disable-model-invocation: true
-description: 通过本机 BiliScript 浏览器扩展读取 B 站与 YouTube 视频字幕、热门评论和关键帧，用于视频总结、问答、内容分析与多模态理解。用户要求分析 B 站或 YouTube 视频、BV 号、视频链接，或查看当前视频的字幕、评论、画面时使用。
+description: 通过本机 BiliScript 浏览器扩展检索 B 站稍后再看与收藏夹/订阅合集、读取 B 站与 YouTube 视频字幕/热门评论/关键帧，以及受控打开或跳播标准视频页。用户要求筛片、分析 B 站或 YouTube 视频、BV 号、视频链接、打开视频或查看当前视频的字幕/评论/画面时使用。
 ---
 
 # BiliScript
@@ -12,17 +12,26 @@ description: 通过本机 BiliScript 浏览器扩展读取 B 站与 YouTube 视�
 
 - 用户已在 Chrome 或 Edge 安装 BiliScript，并在「设置 → 本地 Agent」开启连接或点击「去连接」。
 - 本机可运行 Node.js。无原生字幕的视频需要自动转写时，用户需在扩展设置中开启「无字幕时自动生成字幕」并配置语音识别平台。
-- **冷启动自动等待重连**：本地 Bridge Daemon 默认监听 `127.0.0.1:18492`（可用 `--port <n>` 或 `BILISCRIPT_BRIDGE_PORT` 覆盖），空闲 5 分钟（300 秒）后自动退出。任意 CLI 命令均会按需拉起 Daemon；`tabs`、`fetch`、`subtitles`、`transcribe`、`comments`、`frame` 与 `status --wait` 在冷启动时会自动进入最长 **35 秒**的宽限等待队列，扩展断开后会先按 **1s → 2s → 4s → 8s** 指数退避重连并每 **30 秒**周期唤醒，接通后立即执行已排队请求。`status`（无 `--wait`）立即返回当前状态；显式等待重连可使用 `status --wait`。
+- **冷启动自动等待重连**：本地 Bridge Daemon 默认监听 `127.0.0.1:18492`（可用 `--port <n>` 或 `BILISCRIPT_BRIDGE_PORT` 覆盖），空闲 5 分钟（300 秒）后自动退出。任意 CLI 命令均会按需拉起 Daemon；`tabs`、`collections`、`open`、`fetch`、`subtitles`、`transcribe`、`comments`、`frame` 与 `status --wait` 在冷启动时会自动进入最长 **35 秒**的宽限等待队列，扩展断开后会先按 **1s → 2s → 4s → 8s** 指数退避重连并每 **30 秒**周期唤醒，接通后立即执行已排队请求。`status`（无 `--wait`）立即返回当前状态；显式等待重连可使用 `status --wait`。
 - **无需重复配置 MCP**：已加载本 Skill 的编程 Agent 直接使用内置 CLI 即可，无需在同一客户端重复配置 BiliScript MCP Server（MCP 仅面向不支持 Skill 的纯对话桌面客户端）。
 
 ## 工作流
 
 以下命令中的 `<skill-dir>` 替换为本技能所在目录的绝对路径。
 
-### 1. 目标选择
+### 1. 目标选择与个人片单筛选
 
-按已知条件选择最短入口：
+按已知条件选择最短入口（推荐「片单筛选 → 后台无头精读 → 按需受控打开」三段式工作流）：
 
+- **检索 B 站个人片单（稍后再看 / 自建收藏夹 / 订阅收藏夹与合集 / 他人公开收藏夹链接）**：
+
+```bash
+node "<skill-dir>/scripts/biliscript.mjs" collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <1..50>] [--include-invalid]
+```
+
+  - 多浏览器在线时自动探测并优选已登录 B 站的扩展实例，在返回结果中回显账号 `mid` 与昵称；不在本机保存任何 B 站 Cookie。
+  - `--folder` 支持数字编号、收藏夹标题一步直达（唯一命中直出明细，多命中返回候选目录）或完整个人空间收藏夹/稍后再看链接；`--source all` 一跳并发检索稍后再看与全部自建收藏夹。
+  - 筛出候选视频后，先用第 2 步 `fetch` / `subtitles` / `transcribe` 后台无头核验内容与关键时间点，不要盲目打开大量标签页。
 - **已知视频 ID 或链接**：直接跳至第 2 步并传入 `--bvid <ID/URL>`（或等价别名 `--video <ID/URL>`）。B 站支持 BV 号、带 `?p=` 分 P 参数的链接（含未打开标签页后台直拉）；YouTube 支持 `youtube.com/watch?v=...`、`youtu.be/...` 或 11 位视频 ID，且要求目标视频已在浏览器标签页中打开。
 - **分析当前活动视频标签页**（B 站或 YouTube）：直接跳至第 2 步并省略目标参数。
 - **需要从多个已打开标签页中选择**：先列出当前视频标签页（Daemon 快照超时 6 秒）：
@@ -75,6 +84,17 @@ node "<skill-dir>/scripts/biliscript.mjs" frame [--tab <id>|--bvid <ID/URL>|--vi
 - 调用 Agent 自身的图片读取工具逐张打开 `frames[].path` 核验真实画面，结合 `currentTime` 描述画面细节并与字幕、评论交叉印证。
 
 **完成判据**：所有目标 `frames[].path` 均已通过图片读取工具实际查看，视觉观察与 `currentTime`、字幕及章节证据交叉核验完毕后输出最终回答。
+
+### 4. 按需受控打开或跳播标准视频页
+
+仅当用户明确要求观看某支视频、或跳转到指定分 P / 关键秒数时调用：
+
+```bash
+node "<skill-dir>/scripts/biliscript.mjs" open <BV/av/YouTube-ID/URL> [--page <n>] [--time <sec|mm:ss|hh:mm:ss>] [--background]
+```
+
+- 严格白名单解析 B 站（BV/av/视频链接）与 YouTube（11 位 ID/观看链接），统一构造标准单视频播放页，拒绝非视频页与第三方外链。
+- 跨在线浏览器实例优先复用已打开的同视频标签页（同分 P 且传入 `--time` 时优先页内无刷新跳播，跨分 P 或未就绪时更新地址）；默认前台激活并置顶浏览器窗口，传入 `--background`（或 `--active false`）静默后台开页不抢焦点。
 
 ## 结果与错误处理
 

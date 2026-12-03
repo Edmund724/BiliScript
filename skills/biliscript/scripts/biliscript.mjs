@@ -49,7 +49,7 @@ var DEFAULT_IDLE_MS = 5 * 60 * 1e3;
 var DEFAULT_EXTENSION_GRACE_MS = 35 * 1e3;
 var EXTENSION_OFFLINE_ERROR = "\u6269\u5C55\u672A\u8FDE\u63A5\uFF0C\u8BF7\u5728\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D";
 var EXTENSION_ORIGIN_PATTERN = /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"];
+var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"];
 
 function configuredPort() {
   const port = Number(process.env.BILISCRIPT_BRIDGE_PORT || DEFAULT_PORT);
@@ -3717,7 +3717,25 @@ function extractTargetBvid(value) {
         const ytId = String(parsed.searchParams.get("v") || "").trim();
         if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
       }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
     }
+  } catch {
+  }
+  return "";
+}
+function detectTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
   } catch {
   }
   return "";
@@ -3725,6 +3743,21 @@ function extractTargetBvid(value) {
 function isNoActiveVideoTabError(error) {
   const message = String(error?.message || "");
   return message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F B \u7AD9\u89C6\u9891\u9875") || message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F\u652F\u6301\u7684\u89C6\u9891\u9875");
+}
+function isPublicFavlistUrl(rawFolder) {
+  const trimmed = String(rawFolder || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
+    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
+    const id = String(
+      parsed.searchParams.get("season_id") || parsed.searchParams.get("fid") || parsed.searchParams.get("media_id") || ""
+    ).trim();
+    return /^\d+$/.test(id);
+  } catch {
+    return false;
+  }
 }
 function createRemoteError(message, { extensionOnline } = {}) {
   const error = new Error(message);
@@ -3826,15 +3859,32 @@ async function createDaemon({
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "open" ? 15e3 : command === "collections" ? 2e4 : command === "frame" ? frameTimeoutMs : 0;
+  const probeExtensionAccounts = async (onlineSessions) => {
+    const settled = await Promise.allSettled(
+      onlineSessions.map(async (session) => {
+        const result = await sendExtensionRequest(session, "status", void 0);
+        const bili = result && typeof result === "object" ? result.biliAccount : void 0;
+        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
+        return {
+          session,
+          biliAccount: isLogin ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() } : { isLogin: false }
+        };
+      })
+    );
+    return settled.filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session)).map((entry) => entry.value);
+  };
   const resolveStatusPayload = async () => {
     const base = daemonStatus("status", extensions.size > 0);
-    const firstSession = extensions.values().next().value;
-    if (!firstSession) return base;
+    const onlineSessions = Array.from(extensions);
+    if (onlineSessions.length === 0) return base;
     try {
-      const extStatus = await sendExtensionRequest(firstSession, "status", void 0);
-      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
-        return { ...base, asr: extStatus.asr };
+      const extStatus = await sendExtensionRequest(onlineSessions[0], "status", void 0);
+      if (extStatus && typeof extStatus === "object") {
+        const extra = {};
+        if (extStatus.asr && typeof extStatus.asr === "object") extra.asr = extStatus.asr;
+        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") extra.biliAccount = extStatus.biliAccount;
+        if (Object.keys(extra).length > 0) return { ...base, ...extra };
       }
     } catch {
     }
@@ -3946,6 +3996,102 @@ async function createDaemon({
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
+    }
+    if (command === "open") {
+      const onlineSessions2 = Array.from(extensions);
+      if (onlineSessions2.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions2.length === 1) {
+        return sendExtensionRequest(onlineSessions2[0], command, options);
+      }
+      const { bySession: bySession2 } = await aggregateTabsWithSessions();
+      const targetVideo = options?.video ?? options?.bvid;
+      const targetId = extractTargetBvid(targetVideo);
+      const matchingActive = [];
+      const matchingOther = [];
+      const remaining = [];
+      for (const session of onlineSessions2) {
+        const sessionTabs = bySession2.get(session) || [];
+        const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+        if (matchingTabs.some((tab) => tab?.active === true)) {
+          matchingActive.push(session);
+        } else if (matchingTabs.length > 0) {
+          matchingOther.push(session);
+        } else {
+          remaining.push(session);
+        }
+      }
+      const orderedRemaining = [];
+      if (remaining.length > 0) {
+        const targetSite = detectTargetSite(targetVideo);
+        const loggedInSet =  new Set();
+        if (targetSite === "bilibili") {
+          const probed = await probeExtensionAccounts(remaining);
+          for (const entry of probed) {
+            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
+          }
+        }
+        const rankSession = (session) => {
+          const sessionTabs = bySession2.get(session) || [];
+          const hasActive = sessionTabs.some((tab) => tab?.active === true);
+          const hasAny = sessionTabs.length > 0;
+          const isLoggedIn = loggedInSet.has(session);
+          if (targetSite === "bilibili") {
+            if (isLoggedIn && hasActive) return 0;
+            if (isLoggedIn) return 1;
+            if (hasActive) return 2;
+            if (hasAny) return 3;
+            return 4;
+          }
+          if (hasActive) return 0;
+          if (hasAny) return 1;
+          return 2;
+        };
+        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
+      }
+      const candidates2 = [...matchingActive, ...matchingOther, ...orderedRemaining];
+      let lastError2 = null;
+      for (const session of candidates2) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError2 = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
+    }
+    if (command === "collections") {
+      const onlineSessions2 = Array.from(extensions);
+      if (onlineSessions2.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions2.length === 1) {
+        return sendExtensionRequest(onlineSessions2[0], command, options);
+      }
+      const probed = await probeExtensionAccounts(onlineSessions2);
+      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
+      const candidates2 = loggedIn.length > 0 ? loggedIn : isPublicFavlistUrl(options?.folder) ? onlineSessions2 : [];
+      if (candidates2.length === 0) {
+        throw new Error("\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u4F46\u6240\u6709\u5728\u7EBF\u6D4F\u89C8\u5668\u5B9E\u4F8B\u5747\u672A\u767B\u5F55 B \u7AD9\uFF0C\u8BF7\u5728\u4EFB\u4E00\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u540E\u91CD\u8BD5\u3002");
+      }
+      let lastError2 = null;
+      for (const session of candidates2) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError2 = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
     }
     if (options?.tabId !== void 0) {
       const requestedTabId = Number(options.tabId);
@@ -5482,6 +5628,18 @@ var TRANSCRIBE_MCP_ANNOTATIONS = {
   destructiveHint: false,
   openWorldHint: true
 };
+var COLLECTIONS_MCP_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: true
+};
+var OPEN_VIDEO_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false
+};
+var VALID_COLLECTIONS_SOURCES =  new Set(["watchlater", "folders", "folder", "all"]);
+var VALID_COLLECTIONS_ORDERS =  new Set(["mtime", "pubtime", "view"]);
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
 function isPlainObject5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -5667,6 +5825,53 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
         default: "low",
         description: '\u53EF\u9009\u753B\u9762\u6E05\u6670\u5EA6\u6863\u4F4D\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C\u957F\u8FB9\u4E0A\u9650 960px\uFF0C\u7701 token\uFF09\u6216 "high"\uFF08\u957F\u8FB9\u4E0A\u9650 1920px\u3001\u9AD8\u8D28\u91CF JPEG\uFF0C\u4E0D\u653E\u5927\u4F4E\u6E05\u539F\u56FE\uFF1B\u82E5\u6E90\u89C6\u9891\u9AD8\u5EA6\u4F4E\u4E8E 720px\uFF0C\u4F1A\u5728 provenance \u4E2D\u9644\u5E26 qualityWarning: "source_below_720p"\uFF09\u3002'
       };
+    case "source":
+      return {
+        type: "string",
+        enum: ["watchlater", "folders", "folder", "all"],
+        description: "B \u7AD9\u7247\u5355\u6765\u6E90\uFF1Awatchlater\uFF08\u7A0D\u540E\u518D\u770B\uFF09\u3001folders\uFF08\u81EA\u5EFA\u4E0E\u8BA2\u9605\u6536\u85CF\u5939/\u5408\u96C6\u76EE\u5F55\uFF09\u3001folder\uFF08\u6307\u5B9A\u6536\u85CF\u5939/\u5408\u96C6\uFF09\u3001all\uFF08\u8DE8\u6E90\u641C\u7D22\uFF09\u3002"
+      };
+    case "folder":
+      return {
+        type: "string",
+        description: "\u53EF\u9009\u6536\u85CF\u5939/\u5408\u96C6\u7F16\u53F7\u3001\u6807\u9898\u6587\u672C\uFF0C\u6216\u5B8C\u6574\u7684 B \u7AD9\u7A0D\u540E\u518D\u770B/\u4E2A\u4EBA\u7A7A\u95F4\u6536\u85CF\u5939\u94FE\u63A5\u3002"
+      };
+    case "keyword":
+      return {
+        type: "string",
+        description: "\u53EF\u9009\u7B5B\u9009\u5173\u952E\u8BCD\uFF08\u6309\u6807\u9898\u3001UP \u4E3B\u4E0E\u7B80\u4ECB\u5339\u914D\uFF09\u3002"
+      };
+    case "order":
+      return {
+        type: "string",
+        enum: ["mtime", "pubtime", "view"],
+        description: "\u53EF\u9009\u6392\u5E8F\u65B9\u5F0F\uFF1Amtime\uFF08\u6700\u8FD1\u6536\u85CF\uFF09\u3001pubtime\uFF08\u6700\u65B0\u6295\u7A3F\uFF09\u3001view\uFF08\u6700\u591A\u64AD\u653E\uFF09\u3002"
+      };
+    case "page":
+      return {
+        type: "integer",
+        minimum: 1,
+        description: "\u9875\u7801\uFF08\u4ECE 1 \u5F00\u59CB\uFF0C\u9ED8\u8BA4 1\uFF09\u3002"
+      };
+    case "pageSize":
+      return {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "\u6BCF\u9875\u8FD4\u56DE\u6761\u6570\uFF08\u9ED8\u8BA4 20\uFF0C\u786C\u4E0A\u9650\u94B3\u5236\u4E3A 50\uFF09\u3002"
+      };
+    case "includeInvalid":
+      return {
+        type: "boolean",
+        default: false,
+        description: "\u662F\u5426\u4FDD\u7559\u5DF2\u5931\u6548\u89C6\u9891\u6761\u76EE\uFF08\u9ED8\u8BA4 false\uFF0C\u9690\u85CF\u5931\u6548\u6761\u76EE\u5E76\u5728\u6458\u8981\u7EDF\u8BA1\u6570\u91CF\uFF09\u3002"
+      };
+    case "active":
+      return {
+        type: "boolean",
+        default: true,
+        description: "\u662F\u5426\u6FC0\u6D3B\u76EE\u6807\u6807\u7B7E\u9875\u5E76\u7F6E\u9876\u6D4F\u89C8\u5668\u7A97\u53E3\uFF08\u9ED8\u8BA4 true\uFF1B\u4F20 false \u4EC5\u540E\u53F0\u9759\u9ED8\u6253\u5F00\u4E0D\u62A2\u7126\u70B9\uFF09\u3002"
+      };
     default:
       throw new Error(`\u672A\u77E5\u5DE5\u5177\u53C2\u6570\u5B9A\u4E49\uFF1A${paramName}`);
   }
@@ -5685,7 +5890,7 @@ function projectDshSchemaNode(node) {
   }
   return projected;
 }
-function buildObjectSchema(paramKeys, { surface, maxFrames }) {
+function buildObjectSchema(paramKeys, { surface, maxFrames, required }) {
   const properties = {};
   for (const paramName of paramKeys) {
     properties[paramName] = buildParamSchema(paramName, { surface, maxFrames });
@@ -5693,6 +5898,7 @@ function buildObjectSchema(paramKeys, { surface, maxFrames }) {
   const schema = {
     type: "object",
     properties,
+    ...Array.isArray(required) && required.length > 0 ? { required } : {},
     additionalProperties: false
   };
   return surface === "dsh" ? projectDshSchemaNode(schema) : schema;
@@ -5831,6 +6037,97 @@ var BRIDGE_TOOL_CATALOG = [
         detail: parsed.detail
       });
     }
+  },
+  {
+    name: "biliscript_collections",
+    command: "collections",
+    paramKeys: ["source", "folder", "keyword", "order", "page", "pageSize", "includeInvalid"],
+    annotations: COLLECTIONS_MCP_ANNOTATIONS,
+    errorFallback: "\u83B7\u53D6 B \u7AD9\u7247\u5355\u5931\u8D25",
+    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53EA\u8BFB\u68C0\u7D22\u5F53\u524D\u767B\u5F55\u8D26\u53F7\u7684 B \u7AD9\u300C\u7A0D\u540E\u518D\u770B\u300D\u3001\u81EA\u5EFA\u6536\u85CF\u5939\u4E0E\u8BA2\u9605\u6536\u85CF\u5939/\u5408\u96C6\uFF08\u4E0D\u843D\u76D8\u8D26\u53F7\u51ED\u636E\uFF0C\u591A\u6D4F\u89C8\u5668\u5728\u7EBF\u65F6\u81EA\u52A8\u4F18\u9009\u5DF2\u767B\u5F55 B \u7AD9\u7684\u5B9E\u4F8B\u5E76\u56DE\u663E\u8D26\u53F7 mid \u4E0E\u6635\u79F0\uFF09\u3002\u652F\u6301\u5173\u952E\u8BCD\u7B5B\u9009\u3001\u6392\u5E8F\u3001\u5206\u9875\uFF08\u6BCF\u9875\u4E0A\u9650 50\uFF09\u4E0E\u5931\u6548\u89C6\u9891\u8FC7\u6EE4\uFF1B\u7B5B\u51FA\u5019\u9009 bvid \u540E\u53EF\u63A5\u7EED biliscript_fetch / biliscript_subtitles / biliscript_transcribe \u65E0\u5934\u7CBE\u8BFB\u3002",
+    parseArgs: (args) => {
+      const options = {};
+      if (args.source !== void 0) {
+        if (typeof args.source !== "string" || !VALID_COLLECTIONS_SOURCES.has(args.source.trim())) {
+          throw new McpParamError('source \u5FC5\u987B\u662F "watchlater"\u3001"folders"\u3001"folder" \u6216 "all"');
+        }
+        options.source = args.source.trim();
+      }
+      if (args.folder !== void 0) {
+        if (typeof args.folder !== "string") {
+          throw new McpParamError("folder \u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
+        }
+        const trimmed = args.folder.trim();
+        if (trimmed) options.folder = trimmed;
+      }
+      if (args.keyword !== void 0) {
+        if (typeof args.keyword !== "string") {
+          throw new McpParamError("keyword \u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
+        }
+        const trimmed = args.keyword.trim();
+        if (trimmed) options.keyword = trimmed;
+      }
+      if (args.order !== void 0) {
+        if (typeof args.order !== "string" || !VALID_COLLECTIONS_ORDERS.has(args.order.trim())) {
+          throw new McpParamError('order \u5FC5\u987B\u662F "mtime"\u3001"pubtime" \u6216 "view"');
+        }
+        options.order = args.order.trim();
+      }
+      if (args.page !== void 0) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570");
+        }
+        options.page = args.page;
+      }
+      if (args.pageSize !== void 0) {
+        if (typeof args.pageSize !== "number" || !Number.isInteger(args.pageSize) || args.pageSize < 1) {
+          throw new McpParamError("pageSize \u5FC5\u987B\u662F\u6B63\u6574\u6570");
+        }
+        options.pageSize = Math.min(50, args.pageSize);
+      }
+      if (args.includeInvalid !== void 0) {
+        if (typeof args.includeInvalid !== "boolean") {
+          throw new McpParamError("includeInvalid \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+        }
+        if (args.includeInvalid) options.includeInvalid = true;
+      }
+      return { options, daemonOptions: nonEmptyRecord(options) };
+    }
+  },
+  {
+    name: "biliscript_open",
+    command: "open",
+    paramKeys: ["video", "page", "time", "active"],
+    required: ["video"],
+    annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
+    errorFallback: "\u6253\u5F00\u89C6\u9891\u5931\u8D25",
+    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53D7\u63A7\u6253\u5F00\u6216\u5B9A\u4F4D B \u7AD9 / YouTube \u89C6\u9891\u64AD\u653E\u9875\uFF08\u4EC5\u5141\u8BB8\u53CC\u7AD9\u89C6\u9891\u767D\u540D\u5355\uFF0C\u62D2\u7EDD\u975E\u89C6\u9891\u9875\u4E0E\u7B2C\u4E09\u65B9\u5916\u94FE\uFF09\u3002\u82E5\u76EE\u6807\u89C6\u9891\u5DF2\u5728\u67D0\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6253\u5F00\uFF0C\u81EA\u52A8\u8DEF\u7531\u81F3\u8BE5\u5B9E\u4F8B\u590D\u7528\u6807\u7B7E\u9875\u5E76\u5728\u540C\u5206 P \u65F6\u9875\u5185\u65E0\u5237\u65B0\u8DF3\u64AD\u81F3\u6307\u5B9A\u65F6\u95F4\u70B9\uFF1B\u4E0D\u4F1A\u539F\u5730\u8986\u76D6\u5176\u4ED6\u89C6\u9891\u6807\u7B7E\u9875\u3002",
+    parseArgs: (args) => {
+      if (typeof args.video !== "string" || !args.video.trim()) {
+        throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
+      }
+      const options = { video: args.video.trim() };
+      if (args.page !== void 0) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570");
+        }
+        options.page = args.page;
+      }
+      if (args.time !== void 0) {
+        const parsedTime = parseTimestampSeconds(args.time);
+        if (parsedTime === null) {
+          throw new McpParamError("time \u4E0D\u662F\u6709\u6548\u65F6\u95F4\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09");
+        }
+        options.time = parsedTime;
+      }
+      if (args.active !== void 0) {
+        if (typeof args.active !== "boolean") {
+          throw new McpParamError("active \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+        }
+        options.active = args.active;
+      }
+      return { options, daemonOptions: options };
+    }
   }
 ].map((entry) => ({
   ...entry,
@@ -5840,9 +6137,24 @@ var BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.name
 var MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
-  inputSchema: buildObjectSchema(entry.paramKeys, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
+  inputSchema: buildObjectSchema(entry.paramKeys, {
+    surface: "mcp",
+    maxFrames: MAX_MCP_FRAMES,
+    required: entry.required
+  }),
   annotations: entry.annotations
 }));
+function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
+  return BRIDGE_TOOL_CATALOG.map((entry) => ({
+    name: entry.name,
+    description: resolveDescription(entry.description, { surface: "dsh", maxFrames }),
+    parameters: buildObjectSchema(entry.paramKeys, {
+      surface: "dsh",
+      maxFrames,
+      required: entry.required
+    })
+  }));
+}
 async function executeBridgeTool(name, rawArgs, transport, {
   maxFrames = MAX_MCP_FRAMES,
   surfaceLabel = "MCP",
@@ -6106,7 +6418,7 @@ function parsePortValue(value) {
 }
 function parseCliArgs(args) {
   const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"].includes(command)) return null;
   if (command === "pair") {
     let force = false;
     let port2;
@@ -6171,6 +6483,137 @@ function parseCliArgs(args) {
     return {
       command,
       ...wait ? { options: { wait: true } } : {},
+      ...port2 !== void 0 ? { port: port2 } : {}
+    };
+  }
+  if (command === "collections") {
+    const options2 = {};
+    let port2;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--include-invalid") {
+        options2.includeInvalid = true;
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        if (flag === "--port") {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        }
+        return null;
+      }
+      index += 1;
+      if (flag === "--port") {
+        if (port2 !== void 0) return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        port2 = parsedPort;
+      } else if (flag === "--source") {
+        if (!["watchlater", "folders", "folder", "all"].includes(value)) {
+          return { command, error: "--source \u5FC5\u987B\u662F watchlater\u3001folders\u3001folder \u6216 all" };
+        }
+        options2.source = value;
+      } else if (flag === "--folder") {
+        options2.folder = value;
+      } else if (flag === "--keyword") {
+        options2.keyword = value;
+      } else if (flag === "--order") {
+        if (!["mtime", "pubtime", "view"].includes(value)) {
+          return { command, error: "--order \u5FC5\u987B\u662F mtime\u3001pubtime \u6216 view" };
+        }
+        options2.order = value;
+      } else if (flag === "--page") {
+        const page = Number(value);
+        if (!Number.isInteger(page) || page < 1) return { command, error: "--page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570" };
+        options2.page = page;
+      } else if (flag === "--page-size" || flag === "--pageSize") {
+        const pageSize = Number(value);
+        if (!Number.isInteger(pageSize) || pageSize < 1) return { command, error: "--page-size \u5FC5\u987B\u662F\u6B63\u6574\u6570" };
+        options2.pageSize = Math.min(50, pageSize);
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      options: options2,
+      ...port2 !== void 0 ? { port: port2 } : {}
+    };
+  }
+  if (command === "open") {
+    const options2 = {};
+    let port2;
+    let hasActiveFlag = false;
+    for (let index = 1; index < args.length; index += 1) {
+      const token = args[index];
+      if (!token.startsWith("--")) {
+        if (options2.video !== void 0) {
+          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        }
+        options2.video = token;
+        continue;
+      }
+      if (token === "--background") {
+        if (hasActiveFlag) {
+          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+        }
+        options2.active = false;
+        hasActiveFlag = true;
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        if (token === "--port") {
+          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        }
+        return null;
+      }
+      index += 1;
+      if (token === "--port") {
+        if (port2 !== void 0) return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+        port2 = parsedPort;
+      } else if (token === "--video" || token === "--bvid") {
+        if (options2.video !== void 0) {
+          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        }
+        options2.video = value;
+      } else if (token === "--page") {
+        const page = Number(value);
+        if (!Number.isInteger(page) || page < 1) {
+          return { command, error: "--page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570" };
+        }
+        options2.page = page;
+      } else if (token === "--time") {
+        const parsedTime = parseTimestampSeconds(value);
+        if (parsedTime === null) {
+          return { command, error: "--time \u5FC5\u987B\u662F\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss \u683C\u5F0F" };
+        }
+        options2.time = parsedTime;
+      } else if (token === "--active") {
+        if (hasActiveFlag) {
+          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+        }
+        if (value === "true") {
+          options2.active = true;
+        } else if (value === "false") {
+          options2.active = false;
+        } else {
+          return { command, error: "--active \u5FC5\u987B\u662F true \u6216 false" };
+        }
+        hasActiveFlag = true;
+      } else {
+        return null;
+      }
+    }
+    if (typeof options2.video !== "string" || !options2.video.trim()) {
+      return { command, error: "open \u547D\u4EE4\u5FC5\u987B\u6307\u5B9A\u76EE\u6807\u89C6\u9891\uFF08--video <ID/URL>\u3001--bvid <ID/URL> \u6216\u4F4D\u7F6E\u53C2\u6570\uFF09" };
+    }
+    options2.video = options2.video.trim();
+    return {
+      command,
+      options: options2,
       ...port2 !== void 0 ? { port: port2 } : {}
     };
   }
@@ -6352,7 +6795,7 @@ async function main() {
     console.log(JSON.stringify({
       ok: false,
       ...parsed?.command ? { command: parsed.command } : {},
-      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
     }));
     process.exitCode = 1;
     return;
@@ -6436,6 +6879,7 @@ export {
   SUBTITLE_INLINE_MAX_BYTES,
   agentTokenPath,
   applySubtitleSpillover,
+  buildDshToolSpecs,
   buildQualifiedMcpToolName,
   computeAgentClientProof,
   computeAgentServerAck,
@@ -6453,6 +6897,7 @@ export {
   derivePairingKeys,
   encryptPairedAgentToken,
   ensureAgentToken,
+  executeMcpToolCall,
   expandFrameTargets,
   extractReadableHtml,
   fetchExternalWebPage,

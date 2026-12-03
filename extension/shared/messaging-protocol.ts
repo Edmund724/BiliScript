@@ -39,7 +39,8 @@ import type {
   AgentBridgeFramesResult,
   AgentBridgePairErrorReason,
   AgentBridgeSubtitlesResult,
-  AgentBridgeTabSnapshot
+  AgentBridgeTabSnapshot,
+  OpenVideoResult
 } from "../agent-bridge/protocol.js";
 import type { AgentBridgeHostCommand } from "../agent-bridge/host-protocol.js";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
@@ -882,6 +883,7 @@ export type CrossVideoTabMessage = {
   | { op: "subtitles"; tabId: number }
   | { op: "yt-temp"; url: string; timeoutMs?: number; requestId?: string }
   | { op: "yt-temp-cancel"; requestId: string }
+  | { op: "open"; video: string; page?: number; time?: number | string; active?: boolean }
 );
 
 export type CrossVideoTabResponse =
@@ -891,6 +893,7 @@ export type CrossVideoTabResponse =
       subtitles?: AgentBridgeSubtitlesResult;
       contentSubtitles?: AgentBridgeContentSubtitlesResult;
       cancelled?: boolean;
+      opened?: OpenVideoResult;
     }
   | { ok: false; error?: string };
 

@@ -1,5 +1,12 @@
+import { probeBiliAccountIdentity, type BiliAccountIdentity } from "../bilibili/account-probe.js";
+import type {
+  CollectionOrder,
+  CollectionsQueryInput,
+  CollectionsSource
+} from "../bilibili/collections-api.js";
+import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
-import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import {
   parseBvid,
   parseCid,
@@ -36,11 +43,14 @@ import {
 import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
+  type AgentBridgeCollectionsOptions,
+  type AgentBridgeCollectionsResult,
   type AgentBridgeComment,
   type AgentBridgeCommentsResult,
   type AgentBridgeContentSubtitlesResult,
   type AgentBridgeFetchResult,
   type AgentBridgeFramesResult,
+  type AgentBridgeOffscreenCollectionsResponse,
   type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
   type AgentBridgeRequestOptions,
@@ -49,6 +59,10 @@ import {
   type AgentBridgeTabsResult,
   type AgentBridgeVideo
 } from "./protocol.js";
+import {
+  openOrFocusVideoTab,
+  type OpenVideoInput
+} from "./open-video.js";
 import {
   createAgentBridgeVideoService,
   filterSubtitleRange,
@@ -97,11 +111,18 @@ export interface AgentBridgeHostAdapter {
     message: M
   ) => Promise<ResponseOf<M> | undefined>;
   captureOffscreenFrames: (input: AgentBridgeOffscreenFrameInput) => Promise<AgentBridgeFramesResult>;
+  queryCollections: (options: AgentBridgeCollectionsOptions) => Promise<AgentBridgeCollectionsResult>;
+  createTab: (createProperties: chrome.tabs.CreateProperties) => Promise<chrome.tabs.Tab>;
+  updateTab: (tabId: number, updateProperties: chrome.tabs.UpdateProperties) => Promise<chrome.tabs.Tab>;
+  focusWindow: (windowId: number) => Promise<void>;
+  seekTabVideo: (tabId: number, timeSeconds: number) => Promise<boolean>;
 }
 
 export interface AgentBridgeCommandRouterDeps {
   host?: Partial<AgentBridgeHostAdapter>;
   videoService?: AgentBridgeVideoService;
+  transport?: JsonTransport;
+  probeBiliAccount?: () => Promise<BiliAccountIdentity>;
 }
 
 export interface AgentBridgeCommandRouter {
@@ -109,8 +130,8 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
-type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments";
-type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame">;
+type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments" | "collections" | "open";
+type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame" | "collections" | "open">;
 
 function parseBridgeCommand(command: unknown): AgentBridgeCommand {
   switch (command) {
@@ -121,10 +142,55 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "subtitles":
     case "transcribe":
     case "comments":
+    case "collections":
+    case "open":
       return command;
     default:
       throw new Error(ERR_UNSUPPORTED_CMD);
   }
+}
+
+function parseOpenCommandOptions(rawOptions: unknown): OpenVideoInput {
+  const o = parseBridgeRequestOptions(rawOptions);
+  return {
+    video: typeof o.video === "string" ? o.video : typeof o.bvid === "string" ? o.bvid : "",
+    ...(o.page !== undefined ? { page: o.page as number } : {}),
+    ...(o.time !== undefined ? { time: o.time as number | string } : {}),
+    ...(o.active !== undefined ? { active: o.active as boolean } : {})
+  };
+}
+
+function parseCollectionsCommandOptions(rawOptions: unknown): CollectionsQueryInput {
+  const options = parseBridgeRequestOptions(rawOptions);
+  const input: CollectionsQueryInput = {};
+  if (typeof options.source === "string" && options.source.trim()) {
+    input.source = options.source.trim() as CollectionsSource;
+  }
+  if (typeof options.folder === "string" && options.folder.trim()) {
+    input.folder = options.folder.trim();
+  }
+  if (typeof options.keyword === "string" && options.keyword.trim()) {
+    input.keyword = options.keyword.trim();
+  }
+  if (typeof options.order === "string" && options.order.trim()) {
+    input.order = options.order.trim() as CollectionOrder;
+  }
+  if (options.page !== undefined) {
+    const page = Number(options.page);
+    if (Number.isFinite(page) && page >= 1) {
+      input.page = Math.floor(page);
+    }
+  }
+  if (options.pageSize !== undefined) {
+    const pageSize = Number(options.pageSize);
+    if (Number.isFinite(pageSize) && pageSize >= 1) {
+      input.pageSize = Math.floor(pageSize);
+    }
+  }
+  if (options.includeInvalid === true) {
+    input.includeInvalid = true;
+  }
+  return input;
 }
 
 type ParsedTarget =
@@ -426,12 +492,53 @@ async function defaultCaptureOffscreenFrames(
   });
 }
 
+async function defaultSeekTabVideo(tabId: number, timeSeconds: number): Promise<boolean> {
+  if (!chrome.scripting?.executeScript) return false;
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (t: number): boolean => {
+        const list = Array.from(document.querySelectorAll("video"));
+        const v = list.find((e) => e.readyState >= 1 && (e.currentSrc || e.src)) ?? list.find((e) => e.readyState >= 1) ?? list[0];
+        if (!v) return false;
+        v.currentTime = Number.isFinite(v.duration) && v.duration > 0 ? Math.min(Math.max(0, t), v.duration) : Math.max(0, t);
+        return true;
+      },
+      args: [timeSeconds]
+    });
+    return Boolean(res?.[0]?.result);
+  } catch {
+    return false;
+  }
+}
+
+async function defaultQueryOffscreenCollections(
+  options: AgentBridgeCollectionsOptions
+): Promise<AgentBridgeCollectionsResult> {
+  await ensureOffscreenDocument();
+  const raw = (await chrome.runtime.sendMessage({
+    type: "agent-bridge-offscreen-collections",
+    options
+  })) as AgentBridgeOffscreenCollectionsResponse | undefined;
+  if (!isRecord(raw) || raw.ok !== true) {
+    throw new Error((isRecord(raw) && typeof raw.error === "string" && raw.error) || "Offscreen 文档未完成片单查询");
+  }
+  return raw.result as AgentBridgeCollectionsResult;
+}
+
 function createDefaultHostAdapter(): AgentBridgeHostAdapter {
   return {
     queryTabs: (queryInfo) => chrome.tabs.query(queryInfo),
     getTab: (tabId) => chrome.tabs.get(tabId),
     sendTabMessage: (tabId, message) => sendMessageToTab(tabId, message),
-    captureOffscreenFrames: defaultCaptureOffscreenFrames
+    captureOffscreenFrames: defaultCaptureOffscreenFrames,
+    queryCollections: defaultQueryOffscreenCollections,
+    createTab: (createProperties) => chrome.tabs.create(createProperties),
+    updateTab: (tabId, updateProperties) => chrome.tabs.update(tabId, updateProperties),
+    focusWindow: async (windowId) => {
+      await chrome.windows.update(windowId, { focused: true });
+    },
+    seekTabVideo: defaultSeekTabVideo
   };
 }
 
@@ -443,9 +550,16 @@ export function createAgentBridgeCommandRouter(
     queryTabs: deps.host?.queryTabs || defaultHost.queryTabs,
     getTab: deps.host?.getTab || defaultHost.getTab,
     sendTabMessage: deps.host?.sendTabMessage || defaultHost.sendTabMessage,
-    captureOffscreenFrames: deps.host?.captureOffscreenFrames || defaultHost.captureOffscreenFrames
+    captureOffscreenFrames: deps.host?.captureOffscreenFrames || defaultHost.captureOffscreenFrames,
+    queryCollections: deps.host?.queryCollections || defaultHost.queryCollections,
+    createTab: deps.host?.createTab || defaultHost.createTab,
+    updateTab: deps.host?.updateTab || defaultHost.updateTab,
+    focusWindow: deps.host?.focusWindow || defaultHost.focusWindow,
+    seekTabVideo: deps.host?.seekTabVideo || defaultHost.seekTabVideo
   };
   const videoService = deps.videoService || createAgentBridgeVideoService();
+  const transport = deps.transport || bgFetchJson;
+  const probeBiliAccount = deps.probeBiliAccount || (() => probeBiliAccountIdentity(transport));
 
   const readTabSnapshot = async (tab: chrome.tabs.Tab): Promise<AgentBridgeTabSnapshot> => {
     const fallback = fallbackTabSnapshot(tab);
@@ -870,12 +984,24 @@ export function createAgentBridgeCommandRouter(
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
     const parsedCommand = parseBridgeCommand(command);
     switch (parsedCommand) {
-      case "status":
-        return typeof videoService.getAsrDiagnostics === "function"
-          ? { asr: await videoService.getAsrDiagnostics() }
-          : {};
+      case "status": {
+        const [asr, biliAccount] = await Promise.all([
+          typeof videoService.getAsrDiagnostics === "function"
+            ? videoService.getAsrDiagnostics()
+            : Promise.resolve(undefined),
+          probeBiliAccount().catch((): BiliAccountIdentity => ({ isLogin: false }))
+        ]);
+        return {
+          ...(asr !== undefined ? { asr } : {}),
+          biliAccount
+        };
+      }
       case "tabs":
         return listTabs();
+      case "collections":
+        return host.queryCollections(parseCollectionsCommandOptions(options));
+      case "open":
+        return openOrFocusVideoTab(parseOpenCommandOptions(options), { host, transport });
       case "frame":
         return captureFrames(options);
       case "fetch":

@@ -13,7 +13,7 @@ BiliScript 通过本机 WebSocket 桥接对外提供视频字幕、热门评论�
 | 维度 | 方式 A：DSH 原生插件（`@edmund724/dsh-biliscript`） | 方式 B：编程 Agent（Skill + CLI） | 方式 C：桌面对话客户端（MCP Server） |
 | :--- | :--- | :--- | :--- |
 | 适用客户端 | DeepSeek Harness（Desktop / Web / CLI） | Kimi Code、Claude Code、Codex 等支持 Skill 与终端工具的编程 Agent | Claude Desktop、Cherry Studio、ChatWise 等支持标准 MCP `stdio` 的桌面对话客户端 |
-| 调用方式 | 注册 7 个原生工具（6 只读 + 1 按需 ASR 转写）与 `/biliscript` 技能，内置自适应 Bridge（免装 CLI） | 按 Skill 工作流执行 `node <skill-dir>/scripts/biliscript.mjs <cmd>` | 在客户端注册 `node <skill-dir>/scripts/biliscript.mjs mcp`（零第三方依赖） |
+| 调用方式 | 注册 9 个原生工具（7 只读 + 1 按需 ASR 转写 + 1 受控打开视频）与 `/biliscript` 技能，内置自适应 Bridge（免装 CLI） | 按 Skill 工作流执行 `node <skill-dir>/scripts/biliscript.mjs <cmd>` | 在客户端注册 `node <skill-dir>/scripts/biliscript.mjs mcp`（零第三方依赖） |
 | 长字幕处理 | 纯内存智能分段（≤ 24 KiB 直出，超长返回目录与 180 秒预览，区间上限 48 KiB + `nextFrom` 游标） | `subtitle.items` 超过 12 KiB 自动落盘 `.txt`，由 Agent 用本地文件工具分段精读 | 同方式 A（纯内存 24 KiB / 48 KiB 分段 + `nextFrom` 游标） |
 | 多时间点截帧 | `biliscript_frame` 默认上限 **6 帧**（可配 1–12 帧），直接返回 DSH 原生图片附件（零临时文件） | `--times` / `--time` 单次上限 **12 帧**，落盘 JPEG 后调用读图工具查看 | `biliscript_frame` 的 `times` / `time` 单次上限 **6 帧**，直接返回原生 JPEG 图片（零临时文件） |
 
@@ -150,7 +150,7 @@ pnpm dlx skills add Edmund724/BiliScript -g -y
   > - `startup_timeout_sec`（启动超时，一般 15–30 秒即可）：仅限制拉起 `biliscript.mjs mcp` 子进程并完成 MCP `initialize` 握手的等待时间；**调大此项不会延长工具执行时限**。
   > - `tool_timeout_sec`（单次工具调用超时，建议 **`≥ 180` 秒**）：限制单次 `tools/call`（如 `biliscript_frame`、`biliscript_fetch`、`biliscript_subtitles`）等待返回的时长。Windows 下使用自定义端口时可追加 `env = { BILISCRIPT_BRIDGE_PORT = "19000" }`；Cherry Studio、ChatWise 等其他客户端若提供单服务超时选项，同样调整「工具调用超时」而非启动超时。
 
-MCP Server 注册 7 个工具：6 个只读工具（`biliscript_status`、`biliscript_tabs`、`biliscript_fetch`、`biliscript_subtitles`、`biliscript_comments`、`biliscript_frame`）与 1 个按需语音转写工具（`biliscript_transcribe`）。保存配置并重启客户端即可开始对话。
+MCP Server 注册 9 个工具：7 个只读工具（`biliscript_status`、`biliscript_tabs`、`biliscript_fetch`、`biliscript_subtitles`、`biliscript_comments`、`biliscript_frame`、`biliscript_collections`）、1 个按需语音转写工具（`biliscript_transcribe`）与 1 个受控视频打开工具（`biliscript_open`）。其中 `biliscript_collections` 声明 `readOnlyHint: true, destructiveHint: false, openWorldHint: true`；`biliscript_open` 声明 `readOnlyHint: false, destructiveHint: false, openWorldHint: false`。保存配置并重启客户端即可开始对话。
 
 ## 使用方式与连接特性
 
@@ -159,7 +159,8 @@ MCP Server 注册 7 个工具：6 个只读工具（`biliscript_status`、`bilis
 - **单趟全量采集与智能分段字幕**：单趟即可拉取视频元信息、分 P、章节、字幕与最多 20 条热门评论（仅需补拉热评时可单独调用 `comments` / `biliscript_comments`）。CLI 路径下字幕 JSON 超过 12 KiB 自动落盘供本地文件工具精读；DSH 插件与 MCP 路径下全程纯内存返回——未传区间且 ≤ 24 KiB 直出全文，超长视频自动切换导览模式（返回章节或 300 秒时间桶目录及开头 180 秒预览），再按目标区间调用 `biliscript_subtitles(from, to)` 分段读取（单区间上限 48 KiB，超限时在完整字幕行边界截断并返回 `nextFrom` 续读游标）。
 - **双站多时间点精确截帧**：B 站（含未打开标签页后台直拉）与**已打开标签页的 YouTube** 均支持指定历史时间点截帧，省略时间参数时截取当前播放帧。CLI（`--times` / `--time`，单次上限 12 帧落盘 JPEG）与 DSH / MCP（`biliscript_frame` 的 `times` / `time`，默认单次上限 6 帧原生图片返回）统一默认每点精确采样 **1 帧**（`spanSeconds = 0`），仅在需要核对切屏前后画面时显式附加可选 `--span` / `spanSeconds`（1–8 秒）邻域展开。
 - **无字幕自动与按需转写**：B 站目标视频无原生字幕且扩展开启自动转写时，`fetch` / `subtitles` 自动复用扩展配置的语音识别（ASR）平台转写；如需绕过自动开关按需转写（支持 B 站后台直拉与已打开标签页的 YouTube），可直接调用 `biliscript_transcribe`（CLI 为 `transcribe`，默认优先复用本地有效 ASR 缓存，传入 `force: true` / `--force` 强制重转写）。
-- **按需连接、5 分钟空闲自退与多实例路由**：外部 Bridge Daemon 空闲 5 分钟后自动退出；DSH 插件在激活期间优先进程内常驻监听（端口已被外部 Daemon 占用时自动降级为短连复用），MCP 进程空闲期间同样按需短连复用（多客户端窗口并发零端口冲突）。DSH 插件、CLI、MCP 与扩展均支持 35 秒冷启动宽限等待与断线指数退避重连，支持多个浏览器实例同时在线并按标签页、BV 号或 YouTube 视频 ID 自动路由。
+- **B 站个人片单只读检索与受控视频打开闭环**：支持通过 `biliscript_collections`（CLI：`collections [--source watchlater|folders|folder|all] [--folder <id|title|url>] [--keyword <text>] [--order mtime|pubtime|view] [--page <n>] [--page-size <1..50>] [--include-invalid]`）委托已登录 B 站的扩展实例只读查询稍后再看、自建/订阅收藏夹与合集（零本机凭据落盘），筛出目标后先后台精读，再按需通过 `biliscript_open`（CLI：`open <video> [--page <n>] [--time <sec|mm:ss>] [--background]`）跨实例复用已开同视频标签页（同分 P 无刷新跳播）或新建标准播放页。
+- **按需连接、5 分钟空闲自退与多实例路由**：外部 Bridge Daemon 空闲 5 分钟后自动退出；DSH 插件在激活期间优先进程内常驻监听（端口已被外部 Daemon 占用时自动降级为短连复用），MCP 进程空闲期间同样按需短连复用（多客户端窗口并发零端口冲突）。DSH 插件、CLI、MCP 与扩展均支持 35 秒冷启动宽限等待与断线指数退避重连，支持多个浏览器实例同时在线并按登录态、标签页、BV 号或 YouTube 视频 ID 自动路由。
 
 ## 常见问题与排障
 

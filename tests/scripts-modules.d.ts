@@ -158,6 +158,27 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   }): Promise<http.Server>;
 
   export const MCP_SECRET_MASK: string;
+  export const MCP_TOOLS: Array<{
+    name: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    annotations: {
+      readOnlyHint: boolean;
+      destructiveHint: boolean;
+      openWorldHint: boolean;
+    };
+  }>;
+  export function buildDshToolSpecs(options?: { maxFrames?: number }): Array<{
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  }>;
+  export function executeMcpToolCall(
+    name: string,
+    rawArgs: Record<string, unknown>,
+    executeDaemon: (command: string, options: unknown) => Promise<unknown>
+  ): Promise<{ isError?: boolean; content: Array<Record<string, unknown>> }>;
+  export function parseCliArgs(args: string[]): Record<string, unknown> | null;
   export const ALLOWED_HOST_COMMANDS: string[];
   export const HOST_BRIDGE_CAPABILITIES: string[];
   export const HOST_BRIDGE_PROTOCOL_VERSION: number;

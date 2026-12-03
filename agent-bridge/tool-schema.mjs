@@ -28,6 +28,21 @@ const TRANSCRIBE_MCP_ANNOTATIONS = {
   openWorldHint: true
 };
 
+const COLLECTIONS_MCP_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: true
+};
+
+const OPEN_VIDEO_MCP_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false
+};
+
+const VALID_COLLECTIONS_SOURCES = new Set(["watchlater", "folders", "folder", "all"]);
+const VALID_COLLECTIONS_ORDERS = new Set(["mtime", "pubtime", "view"]);
+
 const DSH_UNSUPPORTED_SCHEMA_KEYS = new Set(["minimum", "maximum", "minItems", "maxItems"]);
 
 export function isPlainObject(value) {
@@ -228,6 +243,53 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
         default: "low",
         description: "可选画面清晰度档位：\"low\"（默认，长边上限 960px，省 token）或 \"high\"（长边上限 1920px、高质量 JPEG，不放大低清原图；若源视频高度低于 720px，会在 provenance 中附带 qualityWarning: \"source_below_720p\"）。"
       };
+    case "source":
+      return {
+        type: "string",
+        enum: ["watchlater", "folders", "folder", "all"],
+        description: "B 站片单来源：watchlater（稍后再看）、folders（自建与订阅收藏夹/合集目录）、folder（指定收藏夹/合集）、all（跨源搜索）。"
+      };
+    case "folder":
+      return {
+        type: "string",
+        description: "可选收藏夹/合集编号、标题文本，或完整的 B 站稍后再看/个人空间收藏夹链接。"
+      };
+    case "keyword":
+      return {
+        type: "string",
+        description: "可选筛选关键词（按标题、UP 主与简介匹配）。"
+      };
+    case "order":
+      return {
+        type: "string",
+        enum: ["mtime", "pubtime", "view"],
+        description: "可选排序方式：mtime（最近收藏）、pubtime（最新投稿）、view（最多播放）。"
+      };
+    case "page":
+      return {
+        type: "integer",
+        minimum: 1,
+        description: "页码（从 1 开始，默认 1）。"
+      };
+    case "pageSize":
+      return {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "每页返回条数（默认 20，硬上限钳制为 50）。"
+      };
+    case "includeInvalid":
+      return {
+        type: "boolean",
+        default: false,
+        description: "是否保留已失效视频条目（默认 false，隐藏失效条目并在摘要统计数量）。"
+      };
+    case "active":
+      return {
+        type: "boolean",
+        default: true,
+        description: "是否激活目标标签页并置顶浏览器窗口（默认 true；传 false 仅后台静默打开不抢焦点）。"
+      };
     default:
       throw new Error(`未知工具参数定义：${paramName}`);
   }
@@ -248,7 +310,7 @@ function projectDshSchemaNode(node) {
   return projected;
 }
 
-function buildObjectSchema(paramKeys, { surface, maxFrames }) {
+function buildObjectSchema(paramKeys, { surface, maxFrames, required }) {
   const properties = {};
   for (const paramName of paramKeys) {
     properties[paramName] = buildParamSchema(paramName, { surface, maxFrames });
@@ -256,6 +318,7 @@ function buildObjectSchema(paramKeys, { surface, maxFrames }) {
   const schema = {
     type: "object",
     properties,
+    ...(Array.isArray(required) && required.length > 0 ? { required } : {}),
     additionalProperties: false
   };
   return surface === "dsh" ? projectDshSchemaNode(schema) : schema;
@@ -398,6 +461,97 @@ const BRIDGE_TOOL_CATALOG = [
         detail: parsed.detail
       });
     }
+  },
+  {
+    name: "biliscript_collections",
+    command: "collections",
+    paramKeys: ["source", "folder", "keyword", "order", "page", "pageSize", "includeInvalid"],
+    annotations: COLLECTIONS_MCP_ANNOTATIONS,
+    errorFallback: "获取 B 站片单失败",
+    description: "通过已连接的浏览器扩展只读检索当前登录账号的 B 站「稍后再看」、自建收藏夹与订阅收藏夹/合集（不落盘账号凭据，多浏览器在线时自动优选已登录 B 站的实例并回显账号 mid 与昵称）。支持关键词筛选、排序、分页（每页上限 50）与失效视频过滤；筛出候选 bvid 后可接续 biliscript_fetch / biliscript_subtitles / biliscript_transcribe 无头精读。",
+    parseArgs: (args) => {
+      const options = {};
+      if (args.source !== undefined) {
+        if (typeof args.source !== "string" || !VALID_COLLECTIONS_SOURCES.has(args.source.trim())) {
+          throw new McpParamError('source 必须是 "watchlater"、"folders"、"folder" 或 "all"');
+        }
+        options.source = args.source.trim();
+      }
+      if (args.folder !== undefined) {
+        if (typeof args.folder !== "string") {
+          throw new McpParamError("folder 必须是字符串");
+        }
+        const trimmed = args.folder.trim();
+        if (trimmed) options.folder = trimmed;
+      }
+      if (args.keyword !== undefined) {
+        if (typeof args.keyword !== "string") {
+          throw new McpParamError("keyword 必须是字符串");
+        }
+        const trimmed = args.keyword.trim();
+        if (trimmed) options.keyword = trimmed;
+      }
+      if (args.order !== undefined) {
+        if (typeof args.order !== "string" || !VALID_COLLECTIONS_ORDERS.has(args.order.trim())) {
+          throw new McpParamError('order 必须是 "mtime"、"pubtime" 或 "view"');
+        }
+        options.order = args.order.trim();
+      }
+      if (args.page !== undefined) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page 必须是大于等于 1 的整数");
+        }
+        options.page = args.page;
+      }
+      if (args.pageSize !== undefined) {
+        if (typeof args.pageSize !== "number" || !Number.isInteger(args.pageSize) || args.pageSize < 1) {
+          throw new McpParamError("pageSize 必须是正整数");
+        }
+        options.pageSize = Math.min(50, args.pageSize);
+      }
+      if (args.includeInvalid !== undefined) {
+        if (typeof args.includeInvalid !== "boolean") {
+          throw new McpParamError("includeInvalid 必须是布尔值");
+        }
+        if (args.includeInvalid) options.includeInvalid = true;
+      }
+      return { options, daemonOptions: nonEmptyRecord(options) };
+    }
+  },
+  {
+    name: "biliscript_open",
+    command: "open",
+    paramKeys: ["video", "page", "time", "active"],
+    required: ["video"],
+    annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
+    errorFallback: "打开视频失败",
+    description: "通过已连接的浏览器扩展受控打开或定位 B 站 / YouTube 视频播放页（仅允许双站视频白名单，拒绝非视频页与第三方外链）。若目标视频已在某浏览器标签页打开，自动路由至该实例复用标签页并在同分 P 时页内无刷新跳播至指定时间点；不会原地覆盖其他视频标签页。",
+    parseArgs: (args) => {
+      if (typeof args.video !== "string" || !args.video.trim()) {
+        throw new McpParamError("video 必须是非空字符串");
+      }
+      const options = { video: args.video.trim() };
+      if (args.page !== undefined) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page 必须是大于等于 1 的整数");
+        }
+        options.page = args.page;
+      }
+      if (args.time !== undefined) {
+        const parsedTime = parseTimestampSeconds(args.time);
+        if (parsedTime === null) {
+          throw new McpParamError("time 不是有效时间（支持非负秒数或 mm:ss / hh:mm:ss）");
+        }
+        options.time = parsedTime;
+      }
+      if (args.active !== undefined) {
+        if (typeof args.active !== "boolean") {
+          throw new McpParamError("active 必须是布尔值");
+        }
+        options.active = args.active;
+      }
+      return { options, daemonOptions: options };
+    }
   }
 ].map((entry) => ({
   ...entry,
@@ -409,7 +563,11 @@ const BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.na
 export const MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
-  inputSchema: buildObjectSchema(entry.paramKeys, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
+  inputSchema: buildObjectSchema(entry.paramKeys, {
+    surface: "mcp",
+    maxFrames: MAX_MCP_FRAMES,
+    required: entry.required
+  }),
   annotations: entry.annotations
 }));
 
@@ -417,7 +575,11 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return BRIDGE_TOOL_CATALOG.map((entry) => ({
     name: entry.name,
     description: resolveDescription(entry.description, { surface: "dsh", maxFrames }),
-    parameters: buildObjectSchema(entry.paramKeys, { surface: "dsh", maxFrames })
+    parameters: buildObjectSchema(entry.paramKeys, {
+      surface: "dsh",
+      maxFrames,
+      required: entry.required
+    })
   }));
 }
 

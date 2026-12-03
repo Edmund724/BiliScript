@@ -30,4 +30,4 @@ export const DEFAULT_EXTENSION_GRACE_MS = 35 * 1000;
 export const EXTENSION_OFFLINE_ERROR = "扩展未连接，请在扩展的「设置 → 本地 Agent」开启连接或点击「去连接」";
 export const EXTENSION_ORIGIN_PATTERN =
   /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-export const ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"];
+export const ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"];

@@ -4,14 +4,16 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 
 ## Capabilities
 
-- **7 native tools (6 read-only + 1 on-demand ASR transcription)**:
+- **9 native tools (7 read-only + 1 on-demand ASR transcription + 1 controlled video opener)**:
   - `biliscript_status`: Inspect local bridge and browser extension status.
   - `biliscript_tabs`: List open Bilibili and YouTube video tabs across connected browsers.
+  - `biliscript_collections`: Read-only access to the signed-in browser's Bilibili Watch Later queue, created folders, subscribed folders, and UGC seasons (supports folder listing, one-step title lookup, full `favlist`/watchlater URLs including public folders, `source: "all"` cross-source search, sorting, pagination up to 50, and invalid-item filtering; no credentials stored locally).
   - `biliscript_fetch`: Fetch video metadata (including Bilibili real upload tags), pages, chapters, subtitles (auto-windowed above 24 KiB), ranked top comments (UP-pinned + high-signal prioritized and isolated in `<untrusted_community_context>`), and top-level `provenance` in one round-trip.
   - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor) along with `provenance`.
   - `biliscript_transcribe`: Run the extension's configured ASR model on demand (bypasses the auto-ASR toggle; supports Bilibili background fetch and open YouTube tabs; reuses local ASR cache unless `force: true`) and returns subtitles with `provenance.subtitleSource: "offscreen_asr"`.
   - `biliscript_comments`: Fetch UP-pinned and ranked top comments with tri-state `commentsStatus`, `<untrusted_community_context>` isolation, and `provenance`.
   - `biliscript_frame`: Capture current playback frame or specific timestamps (`times` / `time`, optional `spanSeconds` 1–8, optional `detail`: `"low"` / `"high"`) and return native DSH image attachments with frame `provenance` (`detail`, `sourceResolution`, `outputResolution`, and `qualityWarning: "source_below_720p"` when `"high"` is requested on a sub-720p source).
+  - `biliscript_open`: Open or focus a canonical Bilibili or YouTube video page under a strict dual-site whitelist (supports optional `page`, `time`, and `active`; reuses existing same-video tabs across connected browsers with in-page seek on same part, raises browser window when `active: true`, or opens silently in the background when `active: false`).
 - **`/biliscript` slash skill**: Registered at `runtime` priority (`userInvocable: true`, `modelInvocable: true`), overriding any legacy `~/.agents/skills/biliscript` CLI skill to prevent duplicate entries.
 - **Adaptive loopback bridge**: Listens in-process on `127.0.0.1:18492` while active (compatible with external BiliScript CLI/MCP clients), and automatically falls back to client mode when an external BiliScript Daemon already holds the port.
 
