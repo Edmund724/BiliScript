@@ -148,7 +148,11 @@ describe("video-id-shared URL 净化与阅读模式 URL", () => {
 
     expect(buildCanonicalVideoUrl(biliRef)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/");
     expect(buildCanonicalVideoUrl(biliRef, 3)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?p=3");
+    expect(buildCanonicalVideoUrl(biliRef, 1, undefined, 95.8)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?t=95");
+    expect(buildCanonicalVideoUrl(biliRef, 3, undefined, 0)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?p=3&t=0");
     expect(buildCanonicalVideoUrl(ytRef)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34");
     expect(buildCanonicalVideoUrl(ytRef, 3)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34");
+    expect(buildCanonicalVideoUrl(ytRef, 1, undefined, 95.8)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34&t=95s");
+    expect(buildCanonicalVideoUrl("BV1xx411c7mD", 1, "bilibili", -5)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/");
   });
 });

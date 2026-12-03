@@ -1,10 +1,10 @@
-import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
+import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import { parseBvid, parseCid, parseYoutubeVideoId } from "../shared/brand.js";
 import {
   decodeVideoStorageBvid,
   detectSiteFromUrl,
   encodeVideoStorageBvid,
-  extractYoutubeVideoId,
+  extractYoutubeVideoIdFromTarget,
   isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   YOUTUBE_UNIT_CID,
@@ -98,7 +98,6 @@ const TAB_TARGET_RE = /^tab\s*[:#]\s*(\d+)$/i;
 const PART_ONLY_RE = /^(?:第\s*)?p?\s*(\d{1,4})\s*(?:p|集|话|分\s*p)?$/i;
 const EXPLICIT_PART_RE = /^(?:p\s*(\d{1,4})|第\s*(\d{1,4})\s*(?:p|集|话|分\s*p)|分\s*p\s*(\d{1,4}))$/i;
 const STORAGE_KEY_COLON_RE = /^([^:\s]+):([^:\s]+)$/;
-const YOUTUBE_URL_ID_RE = /(?:youtube\.com\/(?:watch\?[^#\s]*v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i;
 const BILI_URL_BVID_RE = /BV[0-9A-Za-z]{10}/i;
 
 export function extractYoutubeIdFromAnyInput(rawInput: string): string {
@@ -107,22 +106,9 @@ export function extractYoutubeIdFromAnyInput(rawInput: string): string {
     return "";
   }
   if (isEncodedYoutubeStorageBvid(trimmed)) {
-    const decoded = decodeVideoStorageBvid(trimmed);
-    return parseYoutubeVideoId(decoded) ?? "";
+    return parseYoutubeVideoId(decodeVideoStorageBvid(trimmed)) ?? "";
   }
-  const directWatch = extractYoutubeVideoId(trimmed);
-  if (directWatch) {
-    return directWatch;
-  }
-  const bare = parseYoutubeVideoId(trimmed);
-  if (bare) {
-    return bare;
-  }
-  const urlMatch = trimmed.match(YOUTUBE_URL_ID_RE);
-  if (urlMatch?.[1]) {
-    return parseYoutubeVideoId(urlMatch[1]) ?? "";
-  }
-  return "";
+  return extractYoutubeVideoIdFromTarget(trimmed) ?? "";
 }
 
 export function buildVideoDeepLink(input: {
@@ -140,7 +126,7 @@ export function buildVideoDeepLink(input: {
   const fromSec =
     typeof input.fromSeconds === "number" && Number.isFinite(input.fromSeconds) && input.fromSeconds > 0
       ? Math.floor(input.fromSeconds)
-      : null;
+      : undefined;
 
   if (inferredSite === "youtube") {
     const ytId =
@@ -149,27 +135,18 @@ export function buildVideoDeepLink(input: {
         ? parseYoutubeVideoId(decodeVideoStorageBvid(rawBvid))
         : parseYoutubeVideoId(rawBvid)) ??
       "";
-    if (!ytId) {
-      return "";
-    }
-    return fromSec !== null
-      ? `https://www.youtube.com/watch?v=${ytId}&t=${fromSec}s`
-      : `https://www.youtube.com/watch?v=${ytId}`;
+    return ytId ? buildCanonicalVideoUrl(ytId, 1, "youtube", fromSec) : "";
   }
 
   const bv = parseBvid(rawBvid) ?? parseBvid(extractBvid(rawBvid)) ?? "";
   if (!bv) {
     return "";
   }
-  const params = new URLSearchParams();
-  if (typeof input.pageIndex === "number" && Number.isInteger(input.pageIndex) && input.pageIndex > 1) {
-    params.set("p", String(input.pageIndex));
-  }
-  if (fromSec !== null) {
-    params.set("t", String(fromSec));
-  }
-  const qs = params.toString();
-  return qs ? `https://www.bilibili.com/video/${bv}?${qs}` : `https://www.bilibili.com/video/${bv}`;
+  const page =
+    typeof input.pageIndex === "number" && Number.isInteger(input.pageIndex) && input.pageIndex > 1
+      ? input.pageIndex
+      : 1;
+  return buildCanonicalVideoUrl(bv, page, "bilibili", fromSec);
 }
 
 export function parseCrossVideoTarget(

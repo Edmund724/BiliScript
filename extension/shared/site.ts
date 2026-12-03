@@ -1,4 +1,4 @@
-import { isVideoKey, isYoutubeVideoId, type VideoKey } from "./brand.js";
+import { isVideoKey, isYoutubeVideoId, parseYoutubeVideoId, type VideoKey, type YoutubeVideoId } from "./brand.js";
 
 export type SiteId = "bilibili" | "youtube";
 
@@ -94,6 +94,29 @@ export function extractYoutubeVideoId(url?: unknown): string {
   } catch {
     return "";
   }
+}
+
+export function extractYoutubeVideoIdFromTarget(raw: string): YoutubeVideoId | null {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return null;
+  const bare = parseYoutubeVideoId(s);
+  if (bare) return bare;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const h = u.hostname.toLowerCase();
+    if (h === "youtu.be") {
+      return parseYoutubeVideoId(u.pathname.replace(/^\/+/, "").split("/")[0] || "");
+    }
+    if (h === "www.youtube.com" || h === "youtube.com" || h === "m.youtube.com") {
+      if (u.pathname.replace(/\/+$/, "") === "/watch") {
+        return parseYoutubeVideoId(u.searchParams.get("v"));
+      }
+      return parseYoutubeVideoId(u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)(?:\/|$)/)?.[1]);
+    }
+  } catch {
+  }
+  return null;
 }
 
 export function isYoutubeWatchPage(url?: unknown): boolean {

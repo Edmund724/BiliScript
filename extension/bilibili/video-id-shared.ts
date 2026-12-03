@@ -315,41 +315,26 @@ export function extractPageIndexFromUrl(url: string): number {
 export function buildCanonicalVideoUrl(
   videoId: string | VideoRef,
   pageIndex: number | string = 1,
-  site?: SiteId
+  site?: SiteId,
+  timeSec?: number
 ): string {
+  const t = typeof timeSec === "number" && Number.isFinite(timeSec) && timeSec >= 0 ? Math.floor(timeSec) : -1;
+  const fmtBili = (bv: string) => {
+    const p = Number(pageIndex);
+    const q = `${p > 1 ? `p=${p}` : ""}${p > 1 && t >= 0 ? "&" : ""}${t >= 0 ? `t=${t}` : ""}`;
+    return q ? `https://www.bilibili.com/video/${bv}/?${q}` : `https://www.bilibili.com/video/${bv}/`;
+  };
+  const fmtYt = (id: string) => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}${t >= 0 ? `&t=${t}s` : ""}`;
   if (typeof videoId !== "string") {
-    switch (videoId.site) {
-      case "youtube":
-        return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId.videoId)}`;
-      case "bilibili":
-        return Number(pageIndex) > 1
-          ? `https://www.bilibili.com/video/${videoId.bvid}/?p=${Number(pageIndex)}`
-          : `https://www.bilibili.com/video/${videoId.bvid}/`;
-      default: {
-        const _exhaustive: never = videoId;
-        return _exhaustive;
-      }
-    }
+    return videoId.site === "youtube" ? fmtYt(videoId.videoId) : fmtBili(videoId.bvid);
   }
   const safeId = String(videoId || "").trim();
-  if (!safeId) {
-    return "";
+  if (!safeId) return "";
+  if (normalizeSiteId(site) === "youtube") {
+    const decoded = decodeVideoStorageBvid(safeId);
+    return decoded ? fmtYt(decoded) : "";
   }
-  const targetSite = normalizeSiteId(site);
-  switch (targetSite) {
-    case "youtube": {
-      const decoded = decodeVideoStorageBvid(safeId);
-      return decoded ? `https://www.youtube.com/watch?v=${encodeURIComponent(decoded)}` : "";
-    }
-    case "bilibili":
-      return Number(pageIndex) > 1
-        ? `https://www.bilibili.com/video/${safeId}/?p=${Number(pageIndex)}`
-        : `https://www.bilibili.com/video/${safeId}/`;
-    default: {
-      const _exhaustive: never = targetSite;
-      return _exhaustive;
-    }
-  }
+  return fmtBili(safeId);
 }
 
 export function isSupportedBilibiliPage(url: unknown): boolean {

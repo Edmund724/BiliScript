@@ -133,7 +133,7 @@ describe("跨视频目标解析与深链构造", () => {
       kind: "bilibili",
       bvid: "BV1xx411c7mD",
       pageIndex: 3,
-      url: "https://www.bilibili.com/video/BV1xx411c7mD?p=3"
+      url: "https://www.bilibili.com/video/BV1xx411c7mD/?p=3"
     });
     expect(parseCrossVideoTarget("https://youtu.be/dQw4w9WgXcQ?t=42")).toMatchObject({
       kind: "youtube",
@@ -156,7 +156,7 @@ describe("跨视频目标解析与深链构造", () => {
     });
     expect(
       buildVideoDeepLink({ site: "bilibili", bvid: "BV1xx411c7mD", pageIndex: 2, fromSeconds: 95 })
-    ).toBe("https://www.bilibili.com/video/BV1xx411c7mD?p=2&t=95");
+    ).toBe("https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=95");
     expect(
       buildVideoDeepLink({ site: "youtube", videoId: "dQw4w9WgXcQ", fromSeconds: 125 })
     ).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=125s");
@@ -242,7 +242,7 @@ describe("search_watched_library 跨视频混合检索", () => {
     expect(rustResult.hits.some((h) => h.kind === "highlight" && h.bvid === "BV1aa411c7mA")).toBe(true);
     expect(rustResult.hits.some((h) => h.kind === "subtitle" && h.bvid === "BV1aa411c7mA")).toBe(true);
     expect(rustResult.formattedContent).toContain("Rust 所有权深度讲解");
-    expect(rustResult.formattedContent).toContain("https://www.bilibili.com/video/BV1aa411c7mA?t=");
+    expect(rustResult.formattedContent).toContain("https://www.bilibili.com/video/BV1aa411c7mA/?t=");
 
     const ytResult = await searchWatchedLibrary("prefix KV cache prompt caching", store);
     expect(ytResult.hits[0]?.site).toBe("youtube");

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentBridgeCommandRouter } from "../../extension/agent-bridge/command-router.js";
 import {
-  buildCanonicalVideoUrl,
   openOrFocusVideoTab,
   parseOpenVideoInput,
   resolveOpenVideoTarget,
@@ -193,9 +192,6 @@ describe("open-video target parsing & canonical URL", () => {
       transport
     );
     expect(watchlater).toEqual({ site: "bilibili", videoId: "BV1xx411c7mD" });
-    expect(
-      buildCanonicalVideoUrl({ site: "bilibili", videoId: watchlater.videoId, page: 2, timeSec: 95.8 })
-    ).toBe("https://www.bilibili.com/video/BV1xx411c7mD?p=2&t=95");
 
     expect(await resolveOpenVideoTarget("dQw4w9WgXcQ", transport)).toEqual({
       site: "youtube",
@@ -213,9 +209,6 @@ describe("open-video target parsing & canonical URL", () => {
       site: "youtube",
       videoId: "dQw4w9WgXcQ"
     });
-    expect(
-      buildCanonicalVideoUrl({ site: "youtube", videoId: "dQw4w9WgXcQ", timeSec: 95.8 })
-    ).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s");
   });
 
   it("rejects non-video pages and disallowed third-party or dangerous URLs", async () => {
@@ -249,7 +242,7 @@ describe("openOrFocusVideoTab scheduling & focus behavior", () => {
     expect(result).toEqual({
       site: "bilibili",
       videoId: "BV1target0001",
-      url: "https://www.bilibili.com/video/BV1target0001?t=90",
+      url: "https://www.bilibili.com/video/BV1target0001/?t=90",
       tabId: 200,
       windowId: 10,
       reusedExistingTab: false,
@@ -257,7 +250,7 @@ describe("openOrFocusVideoTab scheduling & focus behavior", () => {
       active: true
     });
     expect(mock.createdCalls).toEqual([
-      { url: "https://www.bilibili.com/video/BV1target0001?t=90", active: true }
+      { url: "https://www.bilibili.com/video/BV1target0001/?t=90", active: true }
     ]);
     expect(mock.updatedCalls).toEqual([]);
     expect(mock.focusedWindows).toEqual([10]);
@@ -292,7 +285,7 @@ describe("openOrFocusVideoTab scheduling & focus behavior", () => {
     expect(result).toEqual({
       site: "bilibili",
       videoId: "BV1same000001",
-      url: "https://www.bilibili.com/video/BV1same000001?t=125",
+      url: "https://www.bilibili.com/video/BV1same000001/?t=125",
       tabId: 22,
       windowId: 7,
       reusedExistingTab: true,
@@ -340,7 +333,7 @@ describe("openOrFocusVideoTab scheduling & focus behavior", () => {
     expect(result.seekAppliedInPage).toBe(false);
     expect(mock.seekCalls).toEqual([]);
     expect(mock.updatedCalls).toEqual([
-      { tabId: 44, props: { url: "https://www.bilibili.com/video/BV1multi00001?p=2&t=30", active: true } }
+      { tabId: 44, props: { url: "https://www.bilibili.com/video/BV1multi00001/?p=2&t=30", active: true } }
     ]);
     expect(mock.focusedWindows).toEqual([9]);
   });

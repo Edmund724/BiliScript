@@ -16,6 +16,7 @@ import {
   detectSiteFromUrl,
   encodeVideoStorageBvid,
   extractYoutubeVideoId,
+  extractYoutubeVideoIdFromTarget,
   getSiteCapabilities,
   isEncodedYoutubeStorageBvid,
   isToastEligibleHostPage,
@@ -165,12 +166,28 @@ describe("YouTube URL 路由与净化边界", () => {
     expect(buildCanonicalVideoUrl(YT_UNDERSCORE_ID, 1, "youtube")).toBe(
       `https://www.youtube.com/watch?v=${YT_UNDERSCORE_ID}`
     );
-    expect(buildCanonicalVideoUrl(`yt~aB~u1-cD2eFg`, 1, "youtube")).toBe(
-      `https://www.youtube.com/watch?v=${YT_UNDERSCORE_ID}`
+    expect(buildCanonicalVideoUrl(`yt~aB~u1-cD2eFg`, 1, "youtube", 95.8)).toBe(
+      `https://www.youtube.com/watch?v=${YT_UNDERSCORE_ID}&t=95s`
     );
     expect(buildCanonicalVideoUrl("BV1xx411c7mD", 2)).toBe(
       "https://www.bilibili.com/video/BV1xx411c7mD/?p=2"
     );
+    expect(buildCanonicalVideoUrl("BV1xx411c7mD", 2, "bilibili", 95.8)).toBe(
+      "https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=95"
+    );
+  });
+
+  it("extractYoutubeVideoIdFromTarget 支持裸 ID 与双域多路径链接，并拒绝非法协议或非 YouTube 域名", () => {
+    expect(extractYoutubeVideoIdFromTarget(YT_ID)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://youtu.be/${YT_ID}?t=30`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://www.youtube.com/watch?v=${YT_ID}`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://m.youtube.com/watch?v=${YT_ID}`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://youtube.com/shorts/${YT_ID}`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://www.youtube.com/embed/${YT_ID}`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://www.youtube.com/live/${YT_ID}?feature=share`)).toBe(YT_ID);
+    expect(extractYoutubeVideoIdFromTarget(`https://example.com/shorts/${YT_ID}`)).toBeNull();
+    expect(extractYoutubeVideoIdFromTarget(`javascript:alert('${YT_ID}')`)).toBeNull();
+    expect(extractYoutubeVideoIdFromTarget("https://www.youtube.com/results?search_query=test")).toBeNull();
   });
 
   it("computeCurrentClipSignature 在 YouTube 返回 youtube|<id>|yt，B 站保持 <bvid>|<page>", () => {

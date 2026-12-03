@@ -1,7 +1,7 @@
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
+import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import { parseBvid, parseYoutubeVideoId, type Bvid, type YoutubeVideoId } from "../shared/brand.js";
-import { extractYoutubeVideoId, type SiteId } from "../shared/site.js";
+import { extractYoutubeVideoIdFromTarget, type SiteId } from "../shared/site.js";
 
 export interface OpenVideoInput {
   video: string;
@@ -42,7 +42,7 @@ export interface ResolvedOpenVideoTarget {
   readonly urlPage?: number;
 }
 
-const TAB_PATTERNS = [
+export const VIDEO_TAB_URL_PATTERNS = [
   "https://www.bilibili.com/video/*",
   "https://www.bilibili.com/list/*",
   "https://www.bilibili.com/festival/*",
@@ -129,23 +129,6 @@ async function resolveAid(aid: string, transport: JsonTransport): Promise<Bvid> 
   return bvid;
 }
 
-function extractYtId(raw: string): YoutubeVideoId | null {
-  const direct = parseYoutubeVideoId(extractYoutubeVideoId(raw));
-  if (direct) return direct;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    const h = u.hostname.toLowerCase();
-    if (h === "youtu.be") return parseYoutubeVideoId(u.pathname.slice(1).split("/")[0]);
-    if (h === "www.youtube.com" || h === "youtube.com" || h === "m.youtube.com") {
-      if (u.pathname.replace(/\/+$/, "") === "/watch") return parseYoutubeVideoId(u.searchParams.get("v"));
-      return parseYoutubeVideoId(u.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/)?.[1]);
-    }
-  } catch {
-  }
-  return null;
-}
-
 export async function resolveOpenVideoTarget(
   rawVideo: unknown,
   transport: JsonTransport = bgFetchJson
@@ -173,7 +156,7 @@ export async function resolveOpenVideoTarget(
       if (lbv) return { site: "bilibili", videoId: lbv, ...p };
       throw new Error(ERR_DISALLOWED);
     }
-    const yt = extractYtId(raw);
+    const yt = extractYoutubeVideoIdFromTarget(raw);
     if (yt) return { site: "youtube", videoId: yt };
     throw new Error(ERR_DISALLOWED);
   }
@@ -187,24 +170,6 @@ export async function resolveOpenVideoTarget(
   throw new Error(ERR_DISALLOWED);
 }
 
-export function buildCanonicalVideoUrl(params: {
-  site: SiteId;
-  videoId: string;
-  page?: number;
-  timeSec?: number;
-}): string {
-  const { site, videoId, page, timeSec } = params;
-  const u = new URL(site === "bilibili" ? `https://www.bilibili.com/video/${videoId}` : "https://www.youtube.com/watch");
-  if (site === "bilibili") {
-    if (page !== undefined && page > 1) u.searchParams.set("p", String(page));
-    if (timeSec !== undefined) u.searchParams.set("t", String(Math.floor(timeSec)));
-  } else {
-    u.searchParams.set("v", videoId);
-    if (timeSec !== undefined) u.searchParams.set("t", `${Math.floor(timeSec)}s`);
-  }
-  return u.toString();
-}
-
 export async function openOrFocusVideoTab(
   rawInput: OpenVideoInput | ParsedOpenVideoInput,
   deps: { host: OpenVideoHostAdapter; transport?: JsonTransport }
@@ -212,12 +177,7 @@ export async function openOrFocusVideoTab(
   const { video, page: inputPage, timeSec, active } = parseOpenVideoInput(rawInput);
   const target = await resolveOpenVideoTarget(video, deps.transport ?? bgFetchJson);
   const page = target.site === "bilibili" ? (inputPage ?? target.urlPage) : undefined;
-  const url = buildCanonicalVideoUrl({
-    site: target.site,
-    videoId: target.videoId,
-    ...(page !== undefined ? { page } : {}),
-    ...(timeSec !== undefined ? { timeSec } : {})
-  });
+  const url = buildCanonicalVideoUrl(target.videoId, page ?? 1, target.site, timeSec);
   const done = (tabId: number, windowId: number | undefined, reusedExistingTab: boolean, seekAppliedInPage: boolean): OpenVideoResult => ({
     site: target.site,
     videoId: target.videoId,
@@ -229,10 +189,12 @@ export async function openOrFocusVideoTab(
     active
   });
 
-  const tabs = await deps.host.queryTabs({ url: TAB_PATTERNS });
+  const tabs = await deps.host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
   const matched = tabs.filter((t) =>
     typeof t.id === "number" && Boolean(t.url) &&
-    (target.site === "bilibili" ? parseBvid(extractBvid(t.url!)) === target.videoId : extractYtId(t.url!) === target.videoId)
+    (target.site === "bilibili"
+      ? parseBvid(extractBvid(t.url!)) === target.videoId
+      : extractYoutubeVideoIdFromTarget(t.url!) === target.videoId)
   );
   const tab = matched.find((t) => t.active === true) ?? matched[0];
   const focus = async (wid: number | undefined) => {

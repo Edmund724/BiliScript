@@ -5,7 +5,6 @@ import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offsc
 import {
   parseBvid,
   parseCid,
-  parseYoutubeVideoId,
   type Bvid,
   type Cid
 } from "../shared/brand.js";
@@ -25,6 +24,7 @@ import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-proto
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
+  extractYoutubeVideoIdFromTarget,
   normalizeSiteId,
   resolveVideoStorageKey
 } from "../shared/site.js";
@@ -56,7 +56,8 @@ import {
 } from "./protocol.js";
 import {
   openOrFocusVideoTab,
-  parseOpenVideoInput
+  parseOpenVideoInput,
+  VIDEO_TAB_URL_PATTERNS
 } from "./open-video.js";
 import {
   createAgentBridgeVideoService,
@@ -75,12 +76,6 @@ const ERR_SUBTITLE_FETCH = "页内字幕抓取失败";
 const ERR_COMMENTS_FETCH = "页内热门评论抓取失败";
 const ERR_NON_EMPTY_TIMES = "--times 必须是非空的时间点数组";
 const ERR_NON_NEG_SECONDS = "大于或等于 0 的有限秒数";
-const VIDEO_URL_PATTERNS = [
-  "https://www.bilibili.com/video/*",
-  "https://www.bilibili.com/list/*",
-  "https://www.bilibili.com/festival/*",
-  "https://www.youtube.com/watch*"
-];
 
 export type AgentBridgeTabMessage = Extract<
   ContentScriptMessage,
@@ -177,35 +172,13 @@ type ResolvedYoutubeTarget = BridgeQueryRangeOptions & {
 
 type ResolvedTarget = ResolvedBiliTarget | ResolvedYoutubeTarget;
 
-function extractYoutubeTargetId(value: string): string {
-  const input = value.trim();
-  if (!input) return "";
-  const directWatch = extractYoutubeVideoId(input);
-  if (directWatch) return directWatch;
-  const bareId = parseYoutubeVideoId(input);
-  if (bareId) return bareId;
-  if (detectSiteFromUrl(input) !== "youtube") return "";
-  try {
-    const parsed = new URL(input);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "youtu.be") {
-      return parseYoutubeVideoId(parsed.pathname.replace(/^\/+/, "").split("/")[0] || "") ?? "";
-    }
-    if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
-      return parseYoutubeVideoId(parsed.searchParams.get("v") || "") ?? "";
-    }
-  } catch {
-  }
-  return "";
-}
-
 function parseTargetInput(value: unknown): ParsedTarget {
   const input = String(value || "").trim();
   const bvid = parseBvid(input) ?? parseBvid(extractBvid(input));
   if (bvid) {
     return { site: "bilibili", bvid, pageIndex: extractPageIndex(input) };
   }
-  const youtubeRef = createYoutubeVideoRef(extractYoutubeTargetId(input));
+  const youtubeRef = createYoutubeVideoRef(extractYoutubeVideoIdFromTarget(input) ?? "");
   if (youtubeRef) {
     return { site: "youtube", ref: youtubeRef, pageIndex: 1 };
   }
@@ -545,8 +518,8 @@ export function createAgentBridgeCommandRouter(
 
   const listTabs = async (): Promise<AgentBridgeTabsResult> => {
     const [tabs, activeTabs] = await Promise.all([
-      host.queryTabs({ url: VIDEO_URL_PATTERNS }),
-      host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS }).catch((): chrome.tabs.Tab[] => [])
+      host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS }),
+      host.queryTabs({ active: true, currentWindow: true, url: VIDEO_TAB_URL_PATTERNS }).catch((): chrome.tabs.Tab[] => [])
     ]);
     const activeTabId = activeTabs.find((tab) => tab.id && tab.active === true)?.id;
     const snapshots = await Promise.all(
@@ -615,7 +588,7 @@ export function createAgentBridgeCommandRouter(
       target = await snapshotTarget(await host.getTab(tabId));
     } else if (String(options.bvid || "").trim()) {
       const parsed = parseTargetInput(options.bvid);
-      const tabs = await host.queryTabs({ url: VIDEO_URL_PATTERNS });
+      const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
       switch (parsed.site) {
         case "youtube": {
           const match = tabs.find((tab) => {
@@ -648,7 +621,7 @@ export function createAgentBridgeCommandRouter(
         }
       }
     } else {
-      const [tab] = await host.queryTabs({ active: true, currentWindow: true, url: VIDEO_URL_PATTERNS });
+      const [tab] = await host.queryTabs({ active: true, currentWindow: true, url: VIDEO_TAB_URL_PATTERNS });
       if (!tab) throw new Error(`当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标`);
       target = await snapshotTarget(tab);
     }
@@ -761,7 +734,7 @@ export function createAgentBridgeCommandRouter(
         };
         let contextTabId = target.tabId;
         if (!contextTabId) {
-          const tabs = await host.queryTabs({ url: VIDEO_URL_PATTERNS });
+          const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
           contextTabId = tabs.find((tab) => tab.id && detectSiteFromUrl(tab.url || "") === "bilibili")?.id;
         }
         if (contextTabId) {

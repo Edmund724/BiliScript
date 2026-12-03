@@ -329,7 +329,7 @@ describe("三段式工作流端到端回归：跨源搜片单 → 后台精读 �
       expect(finalText).toContain("BV1shader0001");
       expect(approvalSpy).not.toHaveBeenCalled();
       expect(createdCalls).toEqual([
-        { url: "https://www.bilibili.com/video/BV1shader0001?t=200", active: true }
+        { url: "https://www.bilibili.com/video/BV1shader0001/?t=200", active: true }
       ]);
       expect(updatedCalls.some((c) => c.tabId === hostTab.id)).toBe(false);
       expect(hostTab.url).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
