@@ -1,3 +1,8 @@
+import type {
+  BiliAccountIdentity,
+  CollectionsQueryInput,
+  CollectionsQueryResult
+} from "../bilibili/collections-api.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
 import type { SiteId } from "../shared/site.js";
@@ -123,7 +128,11 @@ export interface AgentBridgeAsrDiagnostics {
 
 export interface AgentBridgeStatusResult {
   asr?: AgentBridgeAsrDiagnostics;
+  biliAccount?: BiliAccountIdentity;
 }
+
+export type AgentBridgeCollectionsOptions = CollectionsQueryInput;
+export type AgentBridgeCollectionsResult = CollectionsQueryResult;
 
 export interface AgentBridgeRequestOptions {
   tabId?: number;

@@ -158,6 +158,16 @@ function buildCallTitle(toolName, args) {
       return `拉取视频热评（${target}）`;
     case "biliscript_frame":
       return `截取视频关键帧（${target}）`;
+    case "biliscript_collections": {
+      const label = typeof args?.folder === "string" && args.folder.trim()
+        ? args.folder.trim()
+        : args?.source === "folders"
+          ? "收藏目录"
+          : args?.source === "all"
+            ? "跨源片单"
+            : "稍后再看";
+      return `检索 B 站片单（${label}）`;
+    }
     default:
       return toolName;
   }

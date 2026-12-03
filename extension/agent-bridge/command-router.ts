@@ -1,3 +1,12 @@
+import {
+  probeBiliAccountIdentity,
+  queryBiliCollections,
+  type BiliAccountIdentity,
+  type CollectionOrder,
+  type CollectionsQueryInput,
+  type CollectionsSource
+} from "../bilibili/collections-api.js";
+import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import {
@@ -102,6 +111,8 @@ export interface AgentBridgeHostAdapter {
 export interface AgentBridgeCommandRouterDeps {
   host?: Partial<AgentBridgeHostAdapter>;
   videoService?: AgentBridgeVideoService;
+  transport?: JsonTransport;
+  probeBiliAccount?: () => Promise<BiliAccountIdentity>;
 }
 
 export interface AgentBridgeCommandRouter {
@@ -109,8 +120,8 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
-type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments";
-type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame">;
+type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments" | "collections";
+type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame" | "collections">;
 
 function parseBridgeCommand(command: unknown): AgentBridgeCommand {
   switch (command) {
@@ -121,10 +132,44 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "subtitles":
     case "transcribe":
     case "comments":
+    case "collections":
       return command;
     default:
       throw new Error(ERR_UNSUPPORTED_CMD);
   }
+}
+
+function parseCollectionsCommandOptions(rawOptions: unknown): CollectionsQueryInput {
+  const options = parseBridgeRequestOptions(rawOptions);
+  const input: CollectionsQueryInput = {};
+  if (typeof options.source === "string" && options.source.trim()) {
+    input.source = options.source.trim() as CollectionsSource;
+  }
+  if (typeof options.folder === "string" && options.folder.trim()) {
+    input.folder = options.folder.trim();
+  }
+  if (typeof options.keyword === "string" && options.keyword.trim()) {
+    input.keyword = options.keyword.trim();
+  }
+  if (typeof options.order === "string" && options.order.trim()) {
+    input.order = options.order.trim() as CollectionOrder;
+  }
+  if (options.page !== undefined) {
+    const page = Number(options.page);
+    if (Number.isFinite(page) && page >= 1) {
+      input.page = Math.floor(page);
+    }
+  }
+  if (options.pageSize !== undefined) {
+    const pageSize = Number(options.pageSize);
+    if (Number.isFinite(pageSize) && pageSize >= 1) {
+      input.pageSize = Math.floor(pageSize);
+    }
+  }
+  if (options.includeInvalid === true) {
+    input.includeInvalid = true;
+  }
+  return input;
 }
 
 type ParsedTarget =
@@ -446,6 +491,8 @@ export function createAgentBridgeCommandRouter(
     captureOffscreenFrames: deps.host?.captureOffscreenFrames || defaultHost.captureOffscreenFrames
   };
   const videoService = deps.videoService || createAgentBridgeVideoService();
+  const transport = deps.transport || bgFetchJson;
+  const probeBiliAccount = deps.probeBiliAccount || (() => probeBiliAccountIdentity(transport));
 
   const readTabSnapshot = async (tab: chrome.tabs.Tab): Promise<AgentBridgeTabSnapshot> => {
     const fallback = fallbackTabSnapshot(tab);
@@ -870,12 +917,22 @@ export function createAgentBridgeCommandRouter(
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
     const parsedCommand = parseBridgeCommand(command);
     switch (parsedCommand) {
-      case "status":
-        return typeof videoService.getAsrDiagnostics === "function"
-          ? { asr: await videoService.getAsrDiagnostics() }
-          : {};
+      case "status": {
+        const [asr, biliAccount] = await Promise.all([
+          typeof videoService.getAsrDiagnostics === "function"
+            ? videoService.getAsrDiagnostics()
+            : Promise.resolve(undefined),
+          probeBiliAccount().catch((): BiliAccountIdentity => ({ isLogin: false }))
+        ]);
+        return {
+          ...(asr !== undefined ? { asr } : {}),
+          biliAccount
+        };
+      }
       case "tabs":
         return listTabs();
+      case "collections":
+        return queryBiliCollections(transport, parseCollectionsCommandOptions(options));
       case "frame":
         return captureFrames(options);
       case "fetch":

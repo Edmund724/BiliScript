@@ -43,7 +43,7 @@ var DEFAULT_IDLE_MS = 5 * 60 * 1e3;
 var DEFAULT_EXTENSION_GRACE_MS = 35 * 1e3;
 var EXTENSION_OFFLINE_ERROR = "\u6269\u5C55\u672A\u8FDE\u63A5\uFF0C\u8BF7\u5728\u6269\u5C55\u7684\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D";
 var EXTENSION_ORIGIN_PATTERN = /^(?:chrome-extension:\/\/[a-z]{32}|moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"];
+var ALLOWED_BRIDGE_COMMANDS = ["status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections"];
 
 function configuredPort() {
   const port = Number(process.env.BILISCRIPT_BRIDGE_PORT || DEFAULT_PORT);
@@ -3806,15 +3806,32 @@ async function createDaemon({
       if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
     }
   };
-  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "frame" ? frameTimeoutMs : 0;
+  const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "collections" ? 2e4 : command === "frame" ? frameTimeoutMs : 0;
+  const probeExtensionAccounts = async (onlineSessions) => {
+    const settled = await Promise.allSettled(
+      onlineSessions.map(async (session) => {
+        const result = await sendExtensionRequest(session, "status", void 0);
+        const bili = result && typeof result === "object" ? result.biliAccount : void 0;
+        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
+        return {
+          session,
+          biliAccount: isLogin ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() } : { isLogin: false }
+        };
+      })
+    );
+    return settled.filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session)).map((entry) => entry.value);
+  };
   const resolveStatusPayload = async () => {
     const base = daemonStatus("status", extensions.size > 0);
-    const firstSession = extensions.values().next().value;
-    if (!firstSession) return base;
+    const onlineSessions = Array.from(extensions);
+    if (onlineSessions.length === 0) return base;
     try {
-      const extStatus = await sendExtensionRequest(firstSession, "status", void 0);
-      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
-        return { ...base, asr: extStatus.asr };
+      const extStatus = await sendExtensionRequest(onlineSessions[0], "status", void 0);
+      if (extStatus && typeof extStatus === "object") {
+        const extra = {};
+        if (extStatus.asr && typeof extStatus.asr === "object") extra.asr = extStatus.asr;
+        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") extra.biliAccount = extStatus.biliAccount;
+        if (Object.keys(extra).length > 0) return { ...base, ...extra };
       }
     } catch {
     }
@@ -3926,6 +3943,33 @@ async function createDaemon({
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
+    }
+    if (command === "collections") {
+      const onlineSessions2 = Array.from(extensions);
+      if (onlineSessions2.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions2.length === 1) {
+        return sendExtensionRequest(onlineSessions2[0], command, options);
+      }
+      const probed = await probeExtensionAccounts(onlineSessions2);
+      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
+      if (loggedIn.length === 0) {
+        throw new Error("\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u4F46\u6240\u6709\u5728\u7EBF\u6D4F\u89C8\u5668\u5B9E\u4F8B\u5747\u672A\u767B\u5F55 B \u7AD9\uFF0C\u8BF7\u5728\u4EFB\u4E00\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u540E\u91CD\u8BD5\u3002");
+      }
+      let lastError2 = null;
+      for (const session of loggedIn) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError2 = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
     }
     if (options?.tabId !== void 0) {
       const requestedTabId = Number(options.tabId);
@@ -5498,6 +5542,13 @@ var TRANSCRIBE_MCP_ANNOTATIONS = {
   destructiveHint: false,
   openWorldHint: true
 };
+var COLLECTIONS_MCP_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: true
+};
+var VALID_COLLECTIONS_SOURCES =  new Set(["watchlater", "folders", "folder", "all"]);
+var VALID_COLLECTIONS_ORDERS =  new Set(["mtime", "pubtime", "view"]);
 var DSH_UNSUPPORTED_SCHEMA_KEYS =  new Set(["minimum", "maximum", "minItems", "maxItems"]);
 function isPlainObject5(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -5683,6 +5734,47 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
         default: "low",
         description: '\u53EF\u9009\u753B\u9762\u6E05\u6670\u5EA6\u6863\u4F4D\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C\u957F\u8FB9\u4E0A\u9650 960px\uFF0C\u7701 token\uFF09\u6216 "high"\uFF08\u957F\u8FB9\u4E0A\u9650 1920px\u3001\u9AD8\u8D28\u91CF JPEG\uFF0C\u4E0D\u653E\u5927\u4F4E\u6E05\u539F\u56FE\uFF1B\u82E5\u6E90\u89C6\u9891\u9AD8\u5EA6\u4F4E\u4E8E 720px\uFF0C\u4F1A\u5728 provenance \u4E2D\u9644\u5E26 qualityWarning: "source_below_720p"\uFF09\u3002'
       };
+    case "source":
+      return {
+        type: "string",
+        enum: ["watchlater", "folders", "folder", "all"],
+        description: "B \u7AD9\u7247\u5355\u6765\u6E90\uFF1Awatchlater\uFF08\u7A0D\u540E\u518D\u770B\uFF09\u3001folders\uFF08\u81EA\u5EFA\u4E0E\u8BA2\u9605\u6536\u85CF\u5939/\u5408\u96C6\u76EE\u5F55\uFF09\u3001folder\uFF08\u6307\u5B9A\u6536\u85CF\u5939/\u5408\u96C6\uFF09\u3001all\uFF08\u8DE8\u6E90\u641C\u7D22\uFF09\u3002"
+      };
+    case "folder":
+      return {
+        type: "string",
+        description: "\u53EF\u9009\u6536\u85CF\u5939/\u5408\u96C6\u7F16\u53F7\u3001\u6807\u9898\u6587\u672C\uFF0C\u6216\u5B8C\u6574\u7684 B \u7AD9\u7A0D\u540E\u518D\u770B/\u4E2A\u4EBA\u7A7A\u95F4\u6536\u85CF\u5939\u94FE\u63A5\u3002"
+      };
+    case "keyword":
+      return {
+        type: "string",
+        description: "\u53EF\u9009\u7B5B\u9009\u5173\u952E\u8BCD\uFF08\u6309\u6807\u9898\u3001UP \u4E3B\u4E0E\u7B80\u4ECB\u5339\u914D\uFF09\u3002"
+      };
+    case "order":
+      return {
+        type: "string",
+        enum: ["mtime", "pubtime", "view"],
+        description: "\u53EF\u9009\u6392\u5E8F\u65B9\u5F0F\uFF1Amtime\uFF08\u6700\u8FD1\u6536\u85CF\uFF09\u3001pubtime\uFF08\u6700\u65B0\u6295\u7A3F\uFF09\u3001view\uFF08\u6700\u591A\u64AD\u653E\uFF09\u3002"
+      };
+    case "page":
+      return {
+        type: "integer",
+        minimum: 1,
+        description: "\u9875\u7801\uFF08\u4ECE 1 \u5F00\u59CB\uFF0C\u9ED8\u8BA4 1\uFF09\u3002"
+      };
+    case "pageSize":
+      return {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "\u6BCF\u9875\u8FD4\u56DE\u6761\u6570\uFF08\u9ED8\u8BA4 20\uFF0C\u786C\u4E0A\u9650\u94B3\u5236\u4E3A 50\uFF09\u3002"
+      };
+    case "includeInvalid":
+      return {
+        type: "boolean",
+        default: false,
+        description: "\u662F\u5426\u4FDD\u7559\u5DF2\u5931\u6548\u89C6\u9891\u6761\u76EE\uFF08\u9ED8\u8BA4 false\uFF0C\u9690\u85CF\u5931\u6548\u6761\u76EE\u5E76\u5728\u6458\u8981\u7EDF\u8BA1\u6570\u91CF\uFF09\u3002"
+      };
     default:
       throw new Error(`\u672A\u77E5\u5DE5\u5177\u53C2\u6570\u5B9A\u4E49\uFF1A${paramName}`);
   }
@@ -5846,6 +5938,62 @@ var BRIDGE_TOOL_CATALOG = [
         maxFrames,
         detail: parsed.detail
       });
+    }
+  },
+  {
+    name: "biliscript_collections",
+    command: "collections",
+    paramKeys: ["source", "folder", "keyword", "order", "page", "pageSize", "includeInvalid"],
+    annotations: COLLECTIONS_MCP_ANNOTATIONS,
+    errorFallback: "\u83B7\u53D6 B \u7AD9\u7247\u5355\u5931\u8D25",
+    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53EA\u8BFB\u68C0\u7D22\u5F53\u524D\u767B\u5F55\u8D26\u53F7\u7684 B \u7AD9\u300C\u7A0D\u540E\u518D\u770B\u300D\u3001\u81EA\u5EFA\u6536\u85CF\u5939\u4E0E\u8BA2\u9605\u6536\u85CF\u5939/\u5408\u96C6\uFF08\u4E0D\u843D\u76D8\u8D26\u53F7\u51ED\u636E\uFF0C\u591A\u6D4F\u89C8\u5668\u5728\u7EBF\u65F6\u81EA\u52A8\u4F18\u9009\u5DF2\u767B\u5F55 B \u7AD9\u7684\u5B9E\u4F8B\u5E76\u56DE\u663E\u8D26\u53F7 mid \u4E0E\u6635\u79F0\uFF09\u3002\u652F\u6301\u5173\u952E\u8BCD\u7B5B\u9009\u3001\u6392\u5E8F\u3001\u5206\u9875\uFF08\u6BCF\u9875\u4E0A\u9650 50\uFF09\u4E0E\u5931\u6548\u89C6\u9891\u8FC7\u6EE4\uFF1B\u7B5B\u51FA\u5019\u9009 bvid \u540E\u53EF\u63A5\u7EED biliscript_fetch / biliscript_subtitles / biliscript_transcribe \u65E0\u5934\u7CBE\u8BFB\u3002",
+    parseArgs: (args) => {
+      const options = {};
+      if (args.source !== void 0) {
+        if (typeof args.source !== "string" || !VALID_COLLECTIONS_SOURCES.has(args.source.trim())) {
+          throw new McpParamError('source \u5FC5\u987B\u662F "watchlater"\u3001"folders"\u3001"folder" \u6216 "all"');
+        }
+        options.source = args.source.trim();
+      }
+      if (args.folder !== void 0) {
+        if (typeof args.folder !== "string") {
+          throw new McpParamError("folder \u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
+        }
+        const trimmed = args.folder.trim();
+        if (trimmed) options.folder = trimmed;
+      }
+      if (args.keyword !== void 0) {
+        if (typeof args.keyword !== "string") {
+          throw new McpParamError("keyword \u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
+        }
+        const trimmed = args.keyword.trim();
+        if (trimmed) options.keyword = trimmed;
+      }
+      if (args.order !== void 0) {
+        if (typeof args.order !== "string" || !VALID_COLLECTIONS_ORDERS.has(args.order.trim())) {
+          throw new McpParamError('order \u5FC5\u987B\u662F "mtime"\u3001"pubtime" \u6216 "view"');
+        }
+        options.order = args.order.trim();
+      }
+      if (args.page !== void 0) {
+        if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
+          throw new McpParamError("page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570");
+        }
+        options.page = args.page;
+      }
+      if (args.pageSize !== void 0) {
+        if (typeof args.pageSize !== "number" || !Number.isInteger(args.pageSize) || args.pageSize < 1) {
+          throw new McpParamError("pageSize \u5FC5\u987B\u662F\u6B63\u6574\u6570");
+        }
+        options.pageSize = Math.min(50, args.pageSize);
+      }
+      if (args.includeInvalid !== void 0) {
+        if (typeof args.includeInvalid !== "boolean") {
+          throw new McpParamError("includeInvalid \u5FC5\u987B\u662F\u5E03\u5C14\u503C");
+        }
+        if (args.includeInvalid) options.includeInvalid = true;
+      }
+      return { options, daemonOptions: nonEmptyRecord(options) };
     }
   }
 ].map((entry) => ({
@@ -6114,6 +6262,10 @@ function buildCallTitle(toolName, args) {
       return `\u62C9\u53D6\u89C6\u9891\u70ED\u8BC4\uFF08${target}\uFF09`;
     case "biliscript_frame":
       return `\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\uFF08${target}\uFF09`;
+    case "biliscript_collections": {
+      const label = typeof args?.folder === "string" && args.folder.trim() ? args.folder.trim() : args?.source === "folders" ? "\u6536\u85CF\u76EE\u5F55" : args?.source === "all" ? "\u8DE8\u6E90\u7247\u5355" : "\u7A0D\u540E\u518D\u770B";
+      return `\u68C0\u7D22 B \u7AD9\u7247\u5355\uFF08${label}\uFF09`;
+    }
     default:
       return toolName;
   }

@@ -77,6 +77,7 @@ import {
   writeFrameFiles
 } from "./formatting.mjs";
 import {
+  buildDshToolSpecs,
   executeMcpToolCall,
   isPlainObject,
   MCP_TOOLS,
@@ -147,6 +148,8 @@ export {
   formatMcpSubtitlePayload,
   formatMcpFrameContent,
   MCP_TOOLS,
+  buildDshToolSpecs,
+  executeMcpToolCall,
   applySubtitleSpillover
 };
 
@@ -344,7 +347,7 @@ function parsePortValue(value) {
 
 export function parseCliArgs(args) {
   const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame"].includes(command)) return null;
+  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections"].includes(command)) return null;
   if (command === "pair") {
     let force = false;
     let port;
@@ -409,6 +412,60 @@ export function parseCliArgs(args) {
     return {
       command,
       ...(wait ? { options: { wait: true } } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
+  }
+  if (command === "collections") {
+    const options = {};
+    let port;
+    for (let index = 1; index < args.length; index += 1) {
+      const flag = args[index];
+      if (flag === "--include-invalid") {
+        options.includeInvalid = true;
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        if (flag === "--port") {
+          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        }
+        return null;
+      }
+      index += 1;
+      if (flag === "--port") {
+        if (port !== undefined) return { command, error: "--port 不能重复指定" };
+        const parsedPort = parsePortValue(value);
+        if (parsedPort === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
+        port = parsedPort;
+      } else if (flag === "--source") {
+        if (!["watchlater", "folders", "folder", "all"].includes(value)) {
+          return { command, error: '--source 必须是 watchlater、folders、folder 或 all' };
+        }
+        options.source = value;
+      } else if (flag === "--folder") {
+        options.folder = value;
+      } else if (flag === "--keyword") {
+        options.keyword = value;
+      } else if (flag === "--order") {
+        if (!["mtime", "pubtime", "view"].includes(value)) {
+          return { command, error: '--order 必须是 mtime、pubtime 或 view' };
+        }
+        options.order = value;
+      } else if (flag === "--page") {
+        const page = Number(value);
+        if (!Number.isInteger(page) || page < 1) return { command, error: "--page 必须是大于等于 1 的整数" };
+        options.page = page;
+      } else if (flag === "--page-size" || flag === "--pageSize") {
+        const pageSize = Number(value);
+        if (!Number.isInteger(pageSize) || pageSize < 1) return { command, error: "--page-size 必须是正整数" };
+        options.pageSize = Math.min(50, pageSize);
+      } else {
+        return null;
+      }
+    }
+    return {
+      command,
+      options,
       ...(port !== undefined ? { port } : {})
     };
   }

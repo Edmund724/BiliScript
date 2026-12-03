@@ -195,16 +195,46 @@ export async function createDaemon({
   };
 
   const requestTimeoutMs = (command) =>
-    command === "status" ? 1500 : command === "tabs" ? 6000 : command === "frame" ? frameTimeoutMs : 0;
+    command === "status"
+      ? 1500
+      : command === "tabs"
+        ? 6000
+        : command === "collections"
+          ? 20000
+          : command === "frame"
+            ? frameTimeoutMs
+            : 0;
+
+  const probeExtensionAccounts = async (onlineSessions) => {
+    const settled = await Promise.allSettled(
+      onlineSessions.map(async (session) => {
+        const result = await sendExtensionRequest(session, "status", undefined);
+        const bili = result && typeof result === "object" ? result.biliAccount : undefined;
+        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
+        return {
+          session,
+          biliAccount: isLogin
+            ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() }
+            : { isLogin: false }
+        };
+      })
+    );
+    return settled
+      .filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session))
+      .map((entry) => entry.value);
+  };
 
   const resolveStatusPayload = async () => {
     const base = daemonStatus("status", extensions.size > 0);
-    const firstSession = extensions.values().next().value;
-    if (!firstSession) return base;
+    const onlineSessions = Array.from(extensions);
+    if (onlineSessions.length === 0) return base;
     try {
-      const extStatus = await sendExtensionRequest(firstSession, "status", undefined);
-      if (extStatus && typeof extStatus === "object" && extStatus.asr && typeof extStatus.asr === "object") {
-        return { ...base, asr: extStatus.asr };
+      const extStatus = await sendExtensionRequest(onlineSessions[0], "status", undefined);
+      if (extStatus && typeof extStatus === "object") {
+        const extra = {};
+        if (extStatus.asr && typeof extStatus.asr === "object") extra.asr = extStatus.asr;
+        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") extra.biliAccount = extStatus.biliAccount;
+        if (Object.keys(extra).length > 0) return { ...base, ...extra };
       }
     } catch {
     }
@@ -330,6 +360,34 @@ export async function createDaemon({
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
+    }
+
+    if (command === "collections") {
+      const onlineSessions = Array.from(extensions);
+      if (onlineSessions.length === 0) {
+        const error = new Error(EXTENSION_OFFLINE_ERROR);
+        error.extensionOnline = false;
+        throw error;
+      }
+      if (onlineSessions.length === 1) {
+        return sendExtensionRequest(onlineSessions[0], command, options);
+      }
+      const probed = await probeExtensionAccounts(onlineSessions);
+      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
+      if (loggedIn.length === 0) {
+        throw new Error("已连接浏览器扩展，但所有在线浏览器实例均未登录 B 站，请在任一已连接浏览器中登录 B 站后重试。");
+      }
+      let lastError = null;
+      for (const session of loggedIn) {
+        if (!extensions.has(session)) continue;
+        try {
+          return await sendExtensionRequest(session, command, options);
+        } catch (error) {
+          lastError = error;
+          if (!error.extensionDisconnected) throw error;
+        }
+      }
+      throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
     }
 
     if (options?.tabId !== undefined) {
