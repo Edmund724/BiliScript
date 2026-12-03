@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { OverviewAnalysis } from "../../extension/ai/analysis.js";
@@ -79,6 +79,8 @@ function seedClip() {
   };
 }
 
+const activeCleanups: Array<() => void> = [];
+
 async function createHarness(options: {
   autoGenerate?: boolean;
   overviewTabActive?: boolean;
@@ -147,6 +149,12 @@ async function createHarness(options: {
 
   const bodyEl = () => document.getElementById(readerState.ids.readingOverviewBody) as HTMLElement;
 
+  const cleanup = () => {
+    unsubscribeSettingsClosed();
+    coordinator.dispose();
+  };
+  activeCleanups.push(cleanup);
+
   return {
     clip,
     coordinator,
@@ -169,10 +177,7 @@ async function createHarness(options: {
       overviewTabActive = next;
     },
     getOverviewTabActive: () => overviewTabActive,
-    cleanup: () => {
-      unsubscribeSettingsClosed();
-      coordinator.dispose();
-    }
+    cleanup
   };
 }
 
@@ -180,6 +185,12 @@ beforeEach(() => {
   resetModuleState();
   document.body.innerHTML = "";
   setLocationUrl(READER_MODE_URL);
+});
+
+afterEach(() => {
+  while (activeCleanups.length > 0) {
+    activeCleanups.pop()?.();
+  }
 });
 
 describe("概览错误条就地一键授权闭环 (#77)", () => {

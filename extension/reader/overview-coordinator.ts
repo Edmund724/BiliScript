@@ -30,9 +30,9 @@ import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../cor
 import {
   checkHostPermissionViaBackground,
   getHostPermissionGateStatus,
-  HOST_INVALID_ORIGIN_HINT,
   HOST_IPC_ERROR_HINT,
   HOST_PERMISSION_HINT,
+  hostPermissionErrorMessage,
   permissionDeniedErrorMessage,
   requestProviderOriginsViaBackground,
   toPermissionMatchPattern,
@@ -499,6 +499,7 @@ export function createOverviewCoordinator(
     opts?: { switchedFromNativeVideo?: boolean }
   ): void {
     stopWaitTicker();
+    detachPermissionVisibilityListener();
     if (phase === "empty") {
       overview = {
         phase: "empty",
@@ -854,7 +855,7 @@ export function createOverviewCoordinator(
   }
 
   function grantOverviewPermission(): void {
-    if (overview.phase !== "error" || !overview.permissionOrigin || overview.grantingPermission) {
+    if (disposed || overview.phase !== "error" || !overview.permissionOrigin || overview.grantingPermission) {
       return;
     }
     const origin = overview.permissionOrigin;
@@ -871,6 +872,7 @@ export function createOverviewCoordinator(
     void requestPromise.then(
       (result) => {
         if (
+          disposed ||
           !deps.isReadingViewOpen() ||
           currentOverviewKey() !== snapshotKey ||
           taskEpoch !== snapshotEpoch ||
@@ -893,6 +895,7 @@ export function createOverviewCoordinator(
       },
       () => {
         if (
+          disposed ||
           !deps.isReadingViewOpen() ||
           currentOverviewKey() !== snapshotKey ||
           taskEpoch !== snapshotEpoch ||
@@ -975,22 +978,11 @@ export function createOverviewCoordinator(
       return;
     }
 
-    if (permission.status === "ipc-error") {
+    if (permission.status === "ipc-error" || permission.status === "invalid-origin") {
       const { permissionOrigin: _omitOrigin, grantingPermission: _omitGranting, ...rest } = overview;
       overview = {
         ...rest,
-        errorText: HOST_IPC_ERROR_HINT
-      };
-      renderIfOpen();
-      notifyOverviewChanged();
-      return;
-    }
-
-    if (permission.status === "invalid-origin") {
-      const { permissionOrigin: _omitOrigin, grantingPermission: _omitGranting, ...rest } = overview;
-      overview = {
-        ...rest,
-        errorText: HOST_INVALID_ORIGIN_HINT
+        errorText: hostPermissionErrorMessage(permission.status)
       };
       renderIfOpen();
       notifyOverviewChanged();
