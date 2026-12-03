@@ -78,6 +78,26 @@ function buildMetadata(notes) {
   return { version: versionMeta };
 }
 
+function quoteWinCmdArg(arg) {
+  if (arg.length === 0) return '""';
+  if (!/[\s"&|<>^()%!]/.test(arg)) return arg;
+  const escaped = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
+  return `"${escaped}"`;
+}
+
+function runPnpm(args) {
+  const options = {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: process.env,
+  };
+  if (process.platform === "win32") {
+    const command = ["pnpm", ...args].map(quoteWinCmdArg).join(" ");
+    return spawnSync(command, { ...options, shell: true });
+  }
+  return spawnSync("pnpm", args, options);
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const version = readPackageVersion();
@@ -139,12 +159,7 @@ function main() {
       "0",
     ];
     console.log(`[publish:amo] Submitting Firefox v${version} + Source archive to AMO...`);
-    const result = spawnSync("pnpm", args, {
-      cwd: ROOT,
-      stdio: "inherit",
-      env: process.env,
-      shell: process.platform === "win32",
-    });
+    const result = runPnpm(args);
     if (result.error) {
       throw result.error;
     }
