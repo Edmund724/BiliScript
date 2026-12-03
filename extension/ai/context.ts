@@ -72,6 +72,13 @@ export const NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT = [
   '- `biliscript-cards`（Anki 抽认卡）：`{"title":"知识抽认卡","deck":"卡组名","cards":[{"front":"正面问题","back":"背面答案","timestamp":180,"tags":["关键词"]}]}`。'
 ].join("\n");
 
+export const STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT = [
+  "# 片单检索、后台精读与打开观看协同规范",
+  "- 检索边界：`search_watched_library` 仅检索本地已看过并缓存的历史视频与用户高亮批注；`read_bili_collections` 用于按需只读检索当前浏览器登录账号的 B 站「稍后再看」、自建/订阅收藏夹与合集（含他人公开收藏夹链接）。",
+  "- 三段式工作流：从片单筛出候选视频后，优先调用 `fetch_video_context` 与 `read_transcript_range` 在后台无头核验字幕、章节与关键时间点，不要为了查内容盲目打开多个标签页。",
+  "- 受控打开：`open_video` 仅在观众明确要求观看、跳转指定片段或需要呈现原片画面时调用；打开其他视频绝不覆盖当前对话宿主标签页。"
+].join("\n");
+
 const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   DEFAULT_AI_SYSTEM_PROMPT,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -385,6 +392,7 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
   sections.push(STATIC_SVG_GUIDANCE_PROMPT);
   sections.push(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
   sections.push(NATIVE_VIDEO_WIDGET_GUIDANCE_PROMPT);
+  sections.push(STATIC_VIDEO_WORKFLOW_GUIDANCE_PROMPT);
 
   const canonicalNativeVideoUrl =
     nativeVideo?.enabled === true
