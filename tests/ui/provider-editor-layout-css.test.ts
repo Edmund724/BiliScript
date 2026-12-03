@@ -16,11 +16,14 @@ function ruleBlock(css: string, selector: string): string {
 describe("平台编辑 Modal：矮容器滚动与窄面板折行", () => {
   it("Dialog 自身不滚动，字段区独立滚动（表头与底部动作常驻）", () => {
     expect(PROVIDERS_CSS).toContain("@scope (#biliscript-reading-view)");
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-host")).toContain(
+      "padding: 24px"
+    );
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
       "overflow: hidden"
     );
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
-      "max-height: calc(100% - 48px)"
+      "max-height: 100%"
     );
     const body = ruleBlock(PROVIDERS_CSS, ".provider-editor-body");
     expect(body).toContain("overflow-y: auto");
@@ -49,8 +52,11 @@ describe("平台编辑 Modal：矮容器滚动与窄面板折行", () => {
   });
 
   it("400px 窄面板：两层弹层都按视口宽度收缩（不横向溢出）", () => {
+    expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-host")).toContain(
+      "padding: 24px"
+    );
     expect(ruleBlock(PROVIDERS_CSS, ".provider-editor-dialog")).toContain(
-      "width: min(560px, calc(100% - 48px))"
+      "width: min(560px, 100%)"
     );
     expect(ruleBlock(READER_CSS, ".confirm-dialog")).toContain(
       "width: min(320px, calc(100% - 48px))"
