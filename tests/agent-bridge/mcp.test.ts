@@ -328,11 +328,18 @@ describe("MCP stdio 协议栈端到端", () => {
       "biliscript_subtitles",
       "biliscript_transcribe",
       "biliscript_comments",
-      "biliscript_frame"
+      "biliscript_frame",
+      "biliscript_collections",
+      "biliscript_open"
     ]);
     expect(tools.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);
-    const readOnlyTools = tools.filter((tool) => tool.name !== "biliscript_transcribe");
-    expect(readOnlyTools.every((tool) => (
+    const localReadOnlyTools = tools.filter(
+      (tool) =>
+        tool.name !== "biliscript_transcribe" &&
+        tool.name !== "biliscript_collections" &&
+        tool.name !== "biliscript_open"
+    );
+    expect(localReadOnlyTools.every((tool) => (
       tool.annotations.readOnlyHint === true
       && tool.annotations.destructiveHint === false
       && tool.annotations.openWorldHint === false
@@ -342,6 +349,18 @@ describe("MCP stdio 协议栈端到端", () => {
       readOnlyHint: false,
       destructiveHint: false,
       openWorldHint: true
+    });
+    const collectionsTool = tools.find((tool) => tool.name === "biliscript_collections");
+    expect(collectionsTool?.annotations).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: true
+    });
+    const openTool = tools.find((tool) => tool.name === "biliscript_open");
+    expect(openTool?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false
     });
     const fetchSchema = tools.find((tool) => tool.name === "biliscript_fetch")?.inputSchema.properties;
     expect(fetchSchema?.tabId).toMatchObject({ type: "integer", minimum: 1 });
