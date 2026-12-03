@@ -3416,6 +3416,383 @@ function createHostCommandRouter({
   };
 }
 
+var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+function createOfflineError() {
+  const error = new Error(EXTENSION_OFFLINE_ERROR);
+  error.extensionOnline = false;
+  return error;
+}
+function extractTargetBvid(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input)) return input;
+  const pathMatch = input.match(/\/video\/(BV[0-9A-Za-z]+)/);
+  if (pathMatch?.[1]) return pathMatch[1];
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
+  try {
+    const parsed = new URL(input);
+    const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
+    if (/^BV[0-9A-Za-z]+$/.test(queryBvid)) return queryBvid;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "youtu.be") {
+      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
+    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
+        const ytId = String(parsed.searchParams.get("v") || "").trim();
+        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
+      }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
+    }
+  } catch {
+  }
+  return "";
+}
+function detectTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
+  } catch {
+  }
+  return "";
+}
+function isNoActiveVideoTabError(error) {
+  const message = String(error?.message || "");
+  return message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F B \u7AD9\u89C6\u9891\u9875") || message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F\u652F\u6301\u7684\u89C6\u9891\u9875");
+}
+function isPublicFavlistUrl(rawFolder) {
+  const trimmed = String(rawFolder || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
+    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
+    const id = String(
+      parsed.searchParams.get("season_id") || parsed.searchParams.get("fid") || parsed.searchParams.get("media_id") || ""
+    ).trim();
+    return /^\d+$/.test(id);
+  } catch {
+    return false;
+  }
+}
+function partitionByVideoMatch(onlineSessions, bySession, targetId) {
+  const matchingActive = [];
+  const matchingOther = [];
+  const nonMatching = [];
+  for (const session of onlineSessions) {
+    const sessionTabs = bySession.get(session) || [];
+    const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+    if (matchingTabs.some((tab) => tab?.active === true)) {
+      matchingActive.push(session);
+    } else if (matchingTabs.length > 0) {
+      matchingOther.push(session);
+    } else {
+      nonMatching.push(session);
+    }
+  }
+  return { matchingActive, matchingOther, nonMatching };
+}
+function createExtensionRouter({ sendRequest }) {
+  const sessions =  new Set();
+  const sessionRawToPublic =  new Map();
+  const tabRoutes =  new Map();
+  const disconnectedTabIds =  new Set();
+  let nextAliasTabId = 1e5;
+  const getRawToPublic = (session) => {
+    let map = sessionRawToPublic.get(session);
+    if (!map) {
+      map =  new Map();
+      sessionRawToPublic.set(session, map);
+    }
+    return map;
+  };
+  const addSession = (session) => {
+    sessions.add(session);
+    getRawToPublic(session);
+  };
+  const removeSession = (session) => {
+    if (!sessions.has(session)) return false;
+    sessions.delete(session);
+    sessionRawToPublic.delete(session);
+    for (const [publicTabId, entry] of tabRoutes) {
+      if (entry.session !== session) continue;
+      tabRoutes.delete(publicTabId);
+      disconnectedTabIds.add(publicTabId);
+    }
+    return true;
+  };
+  const hasSession = (session) => sessions.has(session);
+  const sessionCount = () => sessions.size;
+  const probeExtensionAccounts = async (onlineSessions) => {
+    const settled = await Promise.allSettled(
+      onlineSessions.map(async (session) => {
+        const result = await sendRequest(session, "status", void 0);
+        const bili = result && typeof result === "object" ? result.biliAccount : void 0;
+        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
+        return {
+          session,
+          biliAccount: isLogin ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() } : { isLogin: false }
+        };
+      })
+    );
+    return settled.filter((entry) => entry.status === "fulfilled" && sessions.has(entry.value.session)).map((entry) => entry.value);
+  };
+  const resolveStatus = async () => {
+    const onlineSessions = Array.from(sessions);
+    if (onlineSessions.length === 0) {
+      return { extensionOnline: false };
+    }
+    const status = { extensionOnline: true };
+    try {
+      const extStatus = await sendRequest(onlineSessions[0], "status", void 0);
+      if (extStatus && typeof extStatus === "object") {
+        if (extStatus.asr && typeof extStatus.asr === "object") status.asr = extStatus.asr;
+        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") status.biliAccount = extStatus.biliAccount;
+      }
+    } catch {
+    }
+    return status;
+  };
+  const aggregateTabsWithSessions = async () => {
+    const activeSessions = Array.from(sessions);
+    if (activeSessions.length === 0) {
+      throw createOfflineError();
+    }
+    const settled = await Promise.allSettled(
+      activeSessions.map(async (session) => ({
+        session,
+        result: await sendRequest(session, "tabs")
+      }))
+    );
+    const fulfilled = settled.filter((entry) => entry.status === "fulfilled" && sessions.has(entry.value.session)).map((entry) => entry.value);
+    if (fulfilled.length === 0) {
+      const rejected = settled.find((entry) => entry.status === "rejected");
+      throw rejected ? rejected.reason : new Error(EXTENSION_OFFLINE_ERROR);
+    }
+    const entries = [];
+    for (const { session, result } of fulfilled) {
+      const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
+      const liveRawIds =  new Set();
+      for (const tab of rawTabs) {
+        const rawTabId = Number(tab?.tabId);
+        if (Number.isInteger(rawTabId) && rawTabId > 0) liveRawIds.add(rawTabId);
+        entries.push({ session, tab, rawTabId });
+      }
+      const rawToPublic = getRawToPublic(session);
+      for (const [rawId, publicId] of rawToPublic) {
+        if (!liveRawIds.has(rawId)) {
+          rawToPublic.delete(rawId);
+          if (tabRoutes.get(publicId)?.session === session) tabRoutes.delete(publicId);
+        }
+      }
+    }
+    const deferred = [];
+    for (const entry of entries) {
+      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
+      const rawToPublic = getRawToPublic(entry.session);
+      const existingPublicId = rawToPublic.get(entry.rawTabId);
+      if (!existingPublicId) continue;
+      const currentOwner = tabRoutes.get(existingPublicId);
+      if (currentOwner && currentOwner.session !== entry.session) {
+        rawToPublic.delete(entry.rawTabId);
+        continue;
+      }
+      tabRoutes.set(existingPublicId, { session: entry.session, rawTabId: entry.rawTabId });
+      disconnectedTabIds.delete(existingPublicId);
+    }
+    for (const entry of entries) {
+      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
+      const rawToPublic = getRawToPublic(entry.session);
+      if (rawToPublic.has(entry.rawTabId)) continue;
+      if (!tabRoutes.has(entry.rawTabId)) {
+        rawToPublic.set(entry.rawTabId, entry.rawTabId);
+        tabRoutes.set(entry.rawTabId, { session: entry.session, rawTabId: entry.rawTabId });
+        disconnectedTabIds.delete(entry.rawTabId);
+      } else {
+        deferred.push(entry);
+      }
+    }
+    for (const entry of deferred) {
+      const rawToPublic = getRawToPublic(entry.session);
+      if (rawToPublic.has(entry.rawTabId)) continue;
+      while (tabRoutes.has(nextAliasTabId) || disconnectedTabIds.has(nextAliasTabId)) {
+        nextAliasTabId += 1;
+      }
+      const publicTabId = nextAliasTabId++;
+      rawToPublic.set(entry.rawTabId, publicTabId);
+      tabRoutes.set(publicTabId, { session: entry.session, rawTabId: entry.rawTabId });
+      disconnectedTabIds.delete(publicTabId);
+    }
+    const tabs = [];
+    const bySession =  new Map();
+    for (const entry of entries) {
+      const rawToPublic = getRawToPublic(entry.session);
+      const publicTabId = rawToPublic.get(entry.rawTabId);
+      const snapshot = publicTabId ? { ...entry.tab, tabId: publicTabId } : { ...entry.tab };
+      tabs.push(snapshot);
+      let list = bySession.get(entry.session);
+      if (!list) {
+        list = [];
+        bySession.set(entry.session, list);
+      }
+      list.push(snapshot);
+    }
+    return { tabs, bySession };
+  };
+  const dispatchWithFailover = async (candidates, command, options, { retryNoActiveVideoTab = false } = {}) => {
+    let lastError = null;
+    for (const session of candidates) {
+      if (!sessions.has(session)) continue;
+      try {
+        return await sendRequest(session, command, options);
+      } catch (error) {
+        lastError = error;
+        const retryable = Boolean(error?.extensionDisconnected) || retryNoActiveVideoTab && isNoActiveVideoTabError(error);
+        if (!retryable) throw error;
+      }
+    }
+    throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
+  };
+  const executeCommand = async (command, options) => {
+    if (command === "tabs") {
+      const { tabs } = await aggregateTabsWithSessions();
+      return { tabs };
+    }
+    if (command !== "open" && command !== "collections" && options?.tabId !== void 0) {
+      const requestedTabId = Number(options.tabId);
+      let route = tabRoutes.get(requestedTabId);
+      if (!route) {
+        if (disconnectedTabIds.has(requestedTabId)) {
+          throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
+        }
+        if (sessions.size === 1) {
+          const [onlySession] = sessions;
+          return sendRequest(onlySession, command, options);
+        }
+        await aggregateTabsWithSessions();
+        route = tabRoutes.get(requestedTabId);
+        if (!route) {
+          throw new Error(`\u672A\u627E\u5230\u6807\u7B7E\u9875 ${requestedTabId}\uFF0C\u8BF7\u5148\u8FD0\u884C tabs \u67E5\u770B\u5F53\u524D\u5728\u7EBF\u6807\u7B7E\u9875`);
+        }
+      }
+      if (!sessions.has(route.session)) {
+        throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
+      }
+      return sendRequest(route.session, command, { ...options, tabId: route.rawTabId });
+    }
+    const onlineSessions = Array.from(sessions);
+    if (onlineSessions.length === 0) {
+      throw createOfflineError();
+    }
+    if (onlineSessions.length === 1) {
+      return sendRequest(onlineSessions[0], command, options);
+    }
+    if (command === "open") {
+      const { bySession: bySession2 } = await aggregateTabsWithSessions();
+      const targetVideo = options?.video ?? options?.bvid;
+      const targetId = extractTargetBvid(targetVideo);
+      const { matchingActive, matchingOther, nonMatching: remaining } = partitionByVideoMatch(
+        onlineSessions,
+        bySession2,
+        targetId
+      );
+      const orderedRemaining = [];
+      if (remaining.length > 0) {
+        const targetSite = detectTargetSite(targetVideo);
+        const loggedInSet =  new Set();
+        if (targetSite === "bilibili") {
+          const probed = await probeExtensionAccounts(remaining);
+          for (const entry of probed) {
+            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
+          }
+        }
+        const rankSession = (session) => {
+          const sessionTabs = bySession2.get(session) || [];
+          const hasActive = sessionTabs.some((tab) => tab?.active === true);
+          const hasAny = sessionTabs.length > 0;
+          const isLoggedIn = loggedInSet.has(session);
+          if (targetSite === "bilibili") {
+            if (isLoggedIn && hasActive) return 0;
+            if (isLoggedIn) return 1;
+            if (hasActive) return 2;
+            if (hasAny) return 3;
+            return 4;
+          }
+          if (hasActive) return 0;
+          if (hasAny) return 1;
+          return 2;
+        };
+        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
+      }
+      return dispatchWithFailover(
+        [...matchingActive, ...matchingOther, ...orderedRemaining],
+        command,
+        options
+      );
+    }
+    if (command === "collections") {
+      const probed = await probeExtensionAccounts(onlineSessions);
+      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
+      const candidates = loggedIn.length > 0 ? loggedIn : isPublicFavlistUrl(options?.folder) ? onlineSessions : [];
+      if (candidates.length === 0) {
+        throw new Error("\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u4F46\u6240\u6709\u5728\u7EBF\u6D4F\u89C8\u5668\u5B9E\u4F8B\u5747\u672A\u767B\u5F55 B \u7AD9\uFF0C\u8BF7\u5728\u4EFB\u4E00\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u540E\u91CD\u8BD5\u3002");
+      }
+      return dispatchWithFailover(candidates, command, options);
+    }
+    const { bySession } = await aggregateTabsWithSessions();
+    const currentSessions = Array.from(sessions);
+    const targetBvid = extractTargetBvid(options?.bvid);
+    if (targetBvid) {
+      const { matchingActive, matchingOther, nonMatching } = partitionByVideoMatch(
+        currentSessions,
+        bySession,
+        targetBvid
+      );
+      return dispatchWithFailover(
+        [...matchingActive, ...matchingOther, ...nonMatching],
+        command,
+        options
+      );
+    }
+    const withActiveTab = [];
+    const withAnyTab = [];
+    const withoutTabs = [];
+    for (const session of currentSessions) {
+      const sessionTabs = bySession.get(session) || [];
+      if (sessionTabs.some((tab) => tab?.active === true)) {
+        withActiveTab.push(session);
+      } else if (sessionTabs.length > 0) {
+        withAnyTab.push(session);
+      } else {
+        withoutTabs.push(session);
+      }
+    }
+    return dispatchWithFailover(
+      [...withActiveTab, ...withAnyTab, ...withoutTabs],
+      command,
+      options,
+      { retryNoActiveVideoTab: true }
+    );
+  };
+  return {
+    addSession,
+    removeSession,
+    hasSession,
+    sessionCount,
+    resolveStatus,
+    executeCommand
+  };
+}
+
 import { createHash as createHash2, randomBytes as randomBytes3 } from "node:crypto";
 import net2 from "node:net";
 function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
@@ -3667,7 +4044,6 @@ function selectRole(request, socket, token) {
   return null;
 }
 
-var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 function daemonStatus(command, extensionOnline) {
   return {
     ok: true,
@@ -3676,68 +4052,6 @@ function daemonStatus(command, extensionOnline) {
     extensionOnline: Boolean(extensionOnline),
     daemonPid: process.pid
   };
-}
-function extractTargetBvid(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input)) return input;
-  const pathMatch = input.match(/\/video\/(BV[0-9A-Za-z]+)/);
-  if (pathMatch?.[1]) return pathMatch[1];
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
-  try {
-    const parsed = new URL(input);
-    const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
-    if (/^BV[0-9A-Za-z]+$/.test(queryBvid)) return queryBvid;
-    const host = parsed.hostname.toLowerCase();
-    if (host === "youtu.be") {
-      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
-      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
-    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
-      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
-        const ytId = String(parsed.searchParams.get("v") || "").trim();
-        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
-      }
-      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
-      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
-        return shortsMatch[1];
-      }
-    }
-  } catch {
-  }
-  return "";
-}
-function detectTargetSite(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
-  try {
-    const parsed = new URL(input);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
-    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
-  } catch {
-  }
-  return "";
-}
-function isNoActiveVideoTabError(error) {
-  const message = String(error?.message || "");
-  return message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F B \u7AD9\u89C6\u9891\u9875") || message.includes("\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u4E0D\u662F\u652F\u6301\u7684\u89C6\u9891\u9875");
-}
-function isPublicFavlistUrl(rawFolder) {
-  const trimmed = String(rawFolder || "").trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
-    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
-    const id = String(
-      parsed.searchParams.get("season_id") || parsed.searchParams.get("fid") || parsed.searchParams.get("media_id") || ""
-    ).trim();
-    return /^\d+$/.test(id);
-  } catch {
-    return false;
-  }
 }
 function createRemoteError(message, { extensionOnline } = {}) {
   const error = new Error(message);
@@ -3781,10 +4095,7 @@ async function createDaemon({
   }
   const graceMs = Number.isFinite(extensionGraceMs) && extensionGraceMs >= 0 ? extensionGraceMs : DEFAULT_EXTENSION_GRACE_MS;
   const graceDeadline = Date.now() + graceMs;
-  const extensions =  new Set();
-  const tabRoutes =  new Map();
-  const disconnectedTabIds =  new Set();
-  let nextAliasTabId = 1e5;
+  const extensionSessions =  new Set();
   let hasSeenExtension = false;
   let graceExpired = graceMs === 0;
   let graceTimer = null;
@@ -3817,7 +4128,7 @@ async function createDaemon({
       ok: true,
       command: "pair",
       bridgeOnline: true,
-      extensionOnline: extensions.size > 0,
+      extensionOnline: router.sessionCount() > 0,
       daemonPid: process.pid,
       pairingCode: record.code,
       formattedCode: formatPairingCode(record.code),
@@ -3834,44 +4145,9 @@ async function createDaemon({
     if (!clients.has(client)) return;
     client.sendJSON({ type: "response", id, ...payload });
   };
-  const removeWaitingFor = (client) => {
-    for (let index = waitingRequests.length - 1; index >= 0; index -= 1) {
-      if (waitingRequests[index].client === client) waitingRequests.splice(index, 1);
-    }
-  };
   const requestTimeoutMs = (command) => command === "status" ? 1500 : command === "tabs" ? 6e3 : command === "open" ? 15e3 : command === "collections" ? 2e4 : command === "frame" ? frameTimeoutMs : 0;
-  const probeExtensionAccounts = async (onlineSessions) => {
-    const settled = await Promise.allSettled(
-      onlineSessions.map(async (session) => {
-        const result = await sendExtensionRequest(session, "status", void 0);
-        const bili = result && typeof result === "object" ? result.biliAccount : void 0;
-        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
-        return {
-          session,
-          biliAccount: isLogin ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() } : { isLogin: false }
-        };
-      })
-    );
-    return settled.filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session)).map((entry) => entry.value);
-  };
-  const resolveStatusPayload = async () => {
-    const base = daemonStatus("status", extensions.size > 0);
-    const onlineSessions = Array.from(extensions);
-    if (onlineSessions.length === 0) return base;
-    try {
-      const extStatus = await sendExtensionRequest(onlineSessions[0], "status", void 0);
-      if (extStatus && typeof extStatus === "object") {
-        const extra = {};
-        if (extStatus.asr && typeof extStatus.asr === "object") extra.asr = extStatus.asr;
-        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") extra.biliAccount = extStatus.biliAccount;
-        if (Object.keys(extra).length > 0) return { ...base, ...extra };
-      }
-    } catch {
-    }
-    return base;
-  };
   const sendExtensionRequest = (session, command, options) => {
-    if (!extensions.has(session)) {
+    if (!router.hasSession(session)) {
       const error = new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00");
       error.extensionDisconnected = true;
       return Promise.reject(error);
@@ -3889,272 +4165,13 @@ async function createDaemon({
       session.peer.sendJSON({ type: "request", id: requestId, command, ...options ? { options } : {} });
     });
   };
-  const aggregateTabsWithSessions = async () => {
-    const activeSessions = Array.from(extensions);
-    if (activeSessions.length === 0) {
-      const error = new Error(EXTENSION_OFFLINE_ERROR);
-      error.extensionOnline = false;
-      throw error;
-    }
-    const settled = await Promise.allSettled(
-      activeSessions.map(async (session) => ({
-        session,
-        result: await sendExtensionRequest(session, "tabs")
-      }))
-    );
-    const fulfilled = settled.filter((entry) => entry.status === "fulfilled" && extensions.has(entry.value.session)).map((entry) => entry.value);
-    if (fulfilled.length === 0) {
-      const rejected = settled.find((entry) => entry.status === "rejected");
-      throw rejected ? rejected.reason : new Error(EXTENSION_OFFLINE_ERROR);
-    }
-    const entries = [];
-    for (const { session, result } of fulfilled) {
-      const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
-      const liveRawIds =  new Set();
-      for (const tab of rawTabs) {
-        const rawTabId = Number(tab?.tabId);
-        if (Number.isInteger(rawTabId) && rawTabId > 0) liveRawIds.add(rawTabId);
-        entries.push({ session, tab, rawTabId });
-      }
-      for (const [rawId, publicId] of session.rawToPublic) {
-        if (!liveRawIds.has(rawId)) {
-          session.rawToPublic.delete(rawId);
-          if (tabRoutes.get(publicId)?.session === session) tabRoutes.delete(publicId);
-        }
-      }
-    }
-    const deferred = [];
-    for (const entry of entries) {
-      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
-      const existingPublicId = entry.session.rawToPublic.get(entry.rawTabId);
-      if (!existingPublicId) continue;
-      const currentOwner = tabRoutes.get(existingPublicId);
-      if (currentOwner && currentOwner.session !== entry.session) {
-        entry.session.rawToPublic.delete(entry.rawTabId);
-        continue;
-      }
-      tabRoutes.set(existingPublicId, { session: entry.session, rawTabId: entry.rawTabId });
-      disconnectedTabIds.delete(existingPublicId);
-    }
-    for (const entry of entries) {
-      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
-      if (entry.session.rawToPublic.has(entry.rawTabId)) continue;
-      if (!tabRoutes.has(entry.rawTabId)) {
-        entry.session.rawToPublic.set(entry.rawTabId, entry.rawTabId);
-        tabRoutes.set(entry.rawTabId, { session: entry.session, rawTabId: entry.rawTabId });
-        disconnectedTabIds.delete(entry.rawTabId);
-      } else {
-        deferred.push(entry);
-      }
-    }
-    for (const entry of deferred) {
-      if (entry.session.rawToPublic.has(entry.rawTabId)) continue;
-      while (tabRoutes.has(nextAliasTabId) || disconnectedTabIds.has(nextAliasTabId)) {
-        nextAliasTabId += 1;
-      }
-      const publicTabId = nextAliasTabId++;
-      entry.session.rawToPublic.set(entry.rawTabId, publicTabId);
-      tabRoutes.set(publicTabId, { session: entry.session, rawTabId: entry.rawTabId });
-      disconnectedTabIds.delete(publicTabId);
-    }
-    const tabs = [];
-    const bySession =  new Map();
-    for (const entry of entries) {
-      const publicTabId = entry.session.rawToPublic.get(entry.rawTabId);
-      const snapshot = publicTabId ? { ...entry.tab, tabId: publicTabId } : { ...entry.tab };
-      tabs.push(snapshot);
-      let list = bySession.get(entry.session);
-      if (!list) {
-        list = [];
-        bySession.set(entry.session, list);
-      }
-      list.push(snapshot);
-    }
-    return { tabs, bySession };
-  };
-  const executeCommand = async (command, options) => {
-    if (command === "tabs") {
-      const { tabs } = await aggregateTabsWithSessions();
-      return { tabs };
-    }
-    if (command === "open") {
-      const onlineSessions2 = Array.from(extensions);
-      if (onlineSessions2.length === 0) {
-        const error = new Error(EXTENSION_OFFLINE_ERROR);
-        error.extensionOnline = false;
-        throw error;
-      }
-      if (onlineSessions2.length === 1) {
-        return sendExtensionRequest(onlineSessions2[0], command, options);
-      }
-      const { bySession: bySession2 } = await aggregateTabsWithSessions();
-      const targetVideo = options?.video ?? options?.bvid;
-      const targetId = extractTargetBvid(targetVideo);
-      const matchingActive = [];
-      const matchingOther = [];
-      const remaining = [];
-      for (const session of onlineSessions2) {
-        const sessionTabs = bySession2.get(session) || [];
-        const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
-        if (matchingTabs.some((tab) => tab?.active === true)) {
-          matchingActive.push(session);
-        } else if (matchingTabs.length > 0) {
-          matchingOther.push(session);
-        } else {
-          remaining.push(session);
-        }
-      }
-      const orderedRemaining = [];
-      if (remaining.length > 0) {
-        const targetSite = detectTargetSite(targetVideo);
-        const loggedInSet =  new Set();
-        if (targetSite === "bilibili") {
-          const probed = await probeExtensionAccounts(remaining);
-          for (const entry of probed) {
-            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
-          }
-        }
-        const rankSession = (session) => {
-          const sessionTabs = bySession2.get(session) || [];
-          const hasActive = sessionTabs.some((tab) => tab?.active === true);
-          const hasAny = sessionTabs.length > 0;
-          const isLoggedIn = loggedInSet.has(session);
-          if (targetSite === "bilibili") {
-            if (isLoggedIn && hasActive) return 0;
-            if (isLoggedIn) return 1;
-            if (hasActive) return 2;
-            if (hasAny) return 3;
-            return 4;
-          }
-          if (hasActive) return 0;
-          if (hasAny) return 1;
-          return 2;
-        };
-        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
-      }
-      const candidates2 = [...matchingActive, ...matchingOther, ...orderedRemaining];
-      let lastError2 = null;
-      for (const session of candidates2) {
-        if (!extensions.has(session)) continue;
-        try {
-          return await sendExtensionRequest(session, command, options);
-        } catch (error) {
-          lastError2 = error;
-          if (!error.extensionDisconnected) throw error;
-        }
-      }
-      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
-    }
-    if (command === "collections") {
-      const onlineSessions2 = Array.from(extensions);
-      if (onlineSessions2.length === 0) {
-        const error = new Error(EXTENSION_OFFLINE_ERROR);
-        error.extensionOnline = false;
-        throw error;
-      }
-      if (onlineSessions2.length === 1) {
-        return sendExtensionRequest(onlineSessions2[0], command, options);
-      }
-      const probed = await probeExtensionAccounts(onlineSessions2);
-      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
-      const candidates2 = loggedIn.length > 0 ? loggedIn : isPublicFavlistUrl(options?.folder) ? onlineSessions2 : [];
-      if (candidates2.length === 0) {
-        throw new Error("\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u6269\u5C55\uFF0C\u4F46\u6240\u6709\u5728\u7EBF\u6D4F\u89C8\u5668\u5B9E\u4F8B\u5747\u672A\u767B\u5F55 B \u7AD9\uFF0C\u8BF7\u5728\u4EFB\u4E00\u5DF2\u8FDE\u63A5\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u540E\u91CD\u8BD5\u3002");
-      }
-      let lastError2 = null;
-      for (const session of candidates2) {
-        if (!extensions.has(session)) continue;
-        try {
-          return await sendExtensionRequest(session, command, options);
-        } catch (error) {
-          lastError2 = error;
-          if (!error.extensionDisconnected) throw error;
-        }
-      }
-      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
-    }
-    if (options?.tabId !== void 0) {
-      const requestedTabId = Number(options.tabId);
-      let route = tabRoutes.get(requestedTabId);
-      if (!route) {
-        if (disconnectedTabIds.has(requestedTabId)) {
-          throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
-        }
-        if (extensions.size === 1) {
-          const [onlySession] = extensions;
-          return sendExtensionRequest(onlySession, command, options);
-        }
-        await aggregateTabsWithSessions();
-        route = tabRoutes.get(requestedTabId);
-        if (!route) {
-          throw new Error(`\u672A\u627E\u5230\u6807\u7B7E\u9875 ${requestedTabId}\uFF0C\u8BF7\u5148\u8FD0\u884C tabs \u67E5\u770B\u5F53\u524D\u5728\u7EBF\u6807\u7B7E\u9875`);
-        }
-      }
-      if (!extensions.has(route.session)) {
-        throw new Error("\u76EE\u6807\u6807\u7B7E\u9875\u6240\u5728\u6269\u5C55\u5B9E\u4F8B\u5DF2\u65AD\u5F00\u8FDE\u63A5");
-      }
-      return sendExtensionRequest(route.session, command, { ...options, tabId: route.rawTabId });
-    }
-    if (extensions.size === 1) {
-      const [onlySession] = extensions;
-      return sendExtensionRequest(onlySession, command, options);
-    }
-    const { bySession } = await aggregateTabsWithSessions();
-    const onlineSessions = Array.from(extensions);
-    const targetBvid = extractTargetBvid(options?.bvid);
-    if (targetBvid) {
-      const matchingActive = [];
-      const matchingOther = [];
-      const nonMatching = [];
-      for (const session of onlineSessions) {
-        const sessionTabs = bySession.get(session) || [];
-        const matchingTabs = sessionTabs.filter((tab) => tab?.bvid === targetBvid);
-        if (matchingTabs.some((tab) => tab?.active === true)) {
-          matchingActive.push(session);
-        } else if (matchingTabs.length > 0) {
-          matchingOther.push(session);
-        } else {
-          nonMatching.push(session);
-        }
-      }
-      const candidates2 = [...matchingActive, ...matchingOther, ...nonMatching];
-      let lastError2 = null;
-      for (const session of candidates2) {
-        if (!extensions.has(session)) continue;
-        try {
-          return await sendExtensionRequest(session, command, options);
-        } catch (error) {
-          lastError2 = error;
-          if (!error.extensionDisconnected) throw error;
-        }
-      }
-      throw lastError2 || new Error(EXTENSION_OFFLINE_ERROR);
-    }
-    const withActiveTab = [];
-    const withAnyTab = [];
-    const withoutTabs = [];
-    for (const session of onlineSessions) {
-      const sessionTabs = bySession.get(session) || [];
-      if (sessionTabs.some((tab) => tab?.active === true)) {
-        withActiveTab.push(session);
-      } else if (sessionTabs.length > 0) {
-        withAnyTab.push(session);
-      } else {
-        withoutTabs.push(session);
-      }
-    }
-    const candidates = [...withActiveTab, ...withAnyTab, ...withoutTabs];
-    let lastError = null;
-    for (const session of candidates) {
-      if (!extensions.has(session)) continue;
-      try {
-        return await sendExtensionRequest(session, command, options);
-      } catch (error) {
-        lastError = error;
-        if (!error.extensionDisconnected && !isNoActiveVideoTabError(error)) throw error;
-      }
-    }
-    throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
+  const router = createExtensionRouter({ sendRequest: sendExtensionRequest });
+  const resolveStatusPayload = async () => {
+    const routerStatus = await router.resolveStatus();
+    return {
+      ...daemonStatus("status", routerStatus.extensionOnline),
+      ...routerStatus
+    };
   };
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
@@ -4164,15 +4181,15 @@ async function createDaemon({
       return;
     }
     activeRequests += 1;
-    void executeCommand(command, options).then((result) => {
+    void router.executeCommand(command, options).then((result) => {
       lastActivity = Date.now();
       respond({
         ok: true,
-        result: { ...daemonStatus(command, extensions.size > 0), ...result }
+        result: { ...daemonStatus(command, router.sessionCount() > 0), ...result }
       });
     }).catch((error) => {
       lastActivity = Date.now();
-      const extensionOnline = error?.extensionOnline !== false && extensions.size > 0;
+      const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
       respond({
         ok: false,
         error: String(error?.message || "\u6269\u5C55\u6267\u884C\u6865\u63A5\u547D\u4EE4\u5931\u8D25"),
@@ -4182,21 +4199,14 @@ async function createDaemon({
       activeRequests = Math.max(0, activeRequests - 1);
     });
   };
-  const dispatchToExtension = (client, clientRequestId, command, options) => {
-    dispatchWithResponder((payload) => respondToCli(client, clientRequestId, payload), command, options);
-  };
   const flushWaitingRequests = () => {
-    if (extensions.size === 0 || waitingRequests.length === 0) return;
+    if (router.sessionCount() === 0 || waitingRequests.length === 0) return;
     const queued = waitingRequests.splice(0, waitingRequests.length);
     lastActivity = Date.now();
     for (const item of queued) {
-      if (item.local) {
-        if (item.aborted) continue;
-        item.onDispatched?.();
-        dispatchWithResponder(item.respond, item.command, item.options);
-      } else if (clients.has(item.client)) {
-        dispatchToExtension(item.client, item.clientRequestId, item.command, item.options);
-      }
+      if (!item.isAlive()) continue;
+      item.onDispatched?.();
+      dispatchWithResponder(item.respond, item.command, item.options);
     }
   };
   const failWaitingRequests = (message = EXTENSION_OFFLINE_ERROR) => {
@@ -4206,36 +4216,68 @@ async function createDaemon({
     lastActivity = Date.now();
     const queued = waitingRequests.splice(0, waitingRequests.length);
     for (const item of queued) {
-      if (item.local) {
-        if (item.aborted) continue;
-        item.onDispatched?.();
-        item.respond({ ok: false, error: message, extensionOnline: false });
-      } else {
-        respondToCli(item.client, item.clientRequestId, {
-          ok: false,
-          error: message,
-          extensionOnline: false
-        });
-      }
+      if (!item.isAlive()) continue;
+      item.onDispatched?.();
+      item.respond({ ok: false, error: message, extensionOnline: false });
     }
   };
-  const executeLocal = (command, options, { signal } = {}) => {
+  const submitBridgeRequest = ({
+    command,
+    options,
+    respond,
+    isAlive = () => true,
+    onDispatched
+  }) => {
     lastActivity = Date.now();
-    if (signal?.aborted) {
-      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
-    }
     if (command === "pair") {
-      return Promise.resolve(startPairing({ force: options?.force === true }));
+      respond({ ok: true, result: startPairing({ force: options?.force === true }) });
+      return null;
     }
     if (command === "status" && !options?.wait) {
-      return resolveStatusPayload();
+      void resolveStatusPayload().then((result) => {
+        if (isAlive()) respond({ ok: true, result });
+      });
+      return null;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
-      return Promise.reject(createRemoteError("\u672A\u77E5\u547D\u4EE4"));
+      respond({ ok: false, error: "\u672A\u77E5\u547D\u4EE4" });
+      return null;
+    }
+    if (router.sessionCount() === 0) {
+      const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
+      if (remainingGraceMs > 0) {
+        const entry = {
+          command,
+          options,
+          respond,
+          isAlive,
+          onDispatched
+        };
+        waitingRequests.push(entry);
+        if (!graceTimer) {
+          graceTimer = setTimeout(() => failWaitingRequests(EXTENSION_OFFLINE_ERROR), remainingGraceMs);
+        }
+        server.emit("waiting-for-extension", command);
+        return () => {
+          const idx = waitingRequests.indexOf(entry);
+          if (idx >= 0) waitingRequests.splice(idx, 1);
+        };
+      }
+      graceExpired = true;
+      respond({ ok: false, error: EXTENSION_OFFLINE_ERROR, extensionOnline: false });
+      return null;
+    }
+    dispatchWithResponder(respond, command, options);
+    return null;
+  };
+  const executeLocal = (command, options, { signal } = {}) => {
+    if (signal?.aborted) {
+      lastActivity = Date.now();
+      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
     }
     return new Promise((resolve, reject) => {
       let settled = false;
-      let waitingEntry = null;
+      let cancelWaiting = null;
       const cleanupAbort = () => {
         if (signal) signal.removeEventListener("abort", onAbort);
       };
@@ -4255,41 +4297,22 @@ async function createDaemon({
         if (settled) return;
         settled = true;
         cleanupAbort();
-        if (waitingEntry) {
-          waitingEntry.aborted = true;
-          const idx = waitingRequests.indexOf(waitingEntry);
-          if (idx >= 0) waitingRequests.splice(idx, 1);
-        }
+        cancelWaiting?.();
+        cancelWaiting = null;
         reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
       };
       if (signal) {
         signal.addEventListener("abort", onAbort, { once: true });
       }
-      if (extensions.size === 0) {
-        const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
-        if (remainingGraceMs > 0) {
-          waitingEntry = {
-            local: true,
-            aborted: false,
-            command,
-            options,
-            respond: finish,
-            onDispatched: () => {
-              waitingEntry = null;
-            }
-          };
-          waitingRequests.push(waitingEntry);
-          if (!graceTimer) {
-            graceTimer = setTimeout(() => failWaitingRequests(EXTENSION_OFFLINE_ERROR), remainingGraceMs);
-          }
-          server.emit("waiting-for-extension", command);
-          return;
+      cancelWaiting = submitBridgeRequest({
+        command,
+        options,
+        respond: finish,
+        isAlive: () => !settled,
+        onDispatched: () => {
+          cancelWaiting = null;
         }
-        graceExpired = true;
-        finish({ ok: false, error: EXTENSION_OFFLINE_ERROR, extensionOnline: false });
-        return;
-      }
-      dispatchWithResponder(finish, command, options);
+      });
     });
   };
   server.on("upgrade", (request, socket, head) => {
@@ -4322,7 +4345,6 @@ async function createDaemon({
         authenticating: false,
         pairing: null,
         closed: false,
-        rawToPublic:  new Map(),
         pending:  new Map()
       };
       let handshakeTimer = null;
@@ -4395,7 +4417,8 @@ async function createDaemon({
             hmac: computeAgentServerAck(currentAgentToken, message.nonce),
             capabilities: HOST_BRIDGE_CAPABILITIES
           });
-          extensions.add(session);
+          extensionSessions.add(session);
+          router.addSession(session);
           flushWaitingRequests();
         } catch {
           failAuthAndClose("token-resolve-error");
@@ -4580,13 +4603,8 @@ async function createDaemon({
         session.pairing = null;
         clearHandshakeTimer();
         hostRouter.cancelOwner(session.id);
-        if (!extensions.has(session)) return;
-        extensions.delete(session);
-        for (const [publicTabId, entry] of tabRoutes) {
-          if (entry.session !== session) continue;
-          tabRoutes.delete(publicTabId);
-          disconnectedTabIds.add(publicTabId);
-        }
+        extensionSessions.delete(session);
+        if (!router.removeSession(session)) return;
         for (const [requestId, pending] of session.pending) {
           if (pending.timer) clearTimeout(pending.timer);
           session.pending.delete(requestId);
@@ -4594,67 +4612,38 @@ async function createDaemon({
           error.extensionDisconnected = true;
           pending.reject(error);
         }
-        server.emit("extension-disconnected", { remaining: extensions.size });
+        server.emit("extension-disconnected", { remaining: router.sessionCount() });
       };
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
       return;
     }
+    const waitingCancels =  new Set();
     clients.add(peer);
     peer.onClose = () => {
       clients.delete(peer);
-      removeWaitingFor(peer);
+      for (const cancel of waitingCancels) cancel();
+      waitingCancels.clear();
     };
     peer.onMessage = (message) => {
       lastActivity = Date.now();
       if (message?.type !== "request" || typeof message.id !== "string") return;
-      const command = String(message.command || "");
-      if (command === "pair") {
-        respondToCli(peer, message.id, {
-          ok: true,
-          result: startPairing({ force: message.options?.force === true })
-        });
-        return;
-      }
-      if (command === "status" && !message.options?.wait) {
-        void resolveStatusPayload().then((result) => {
-          respondToCli(peer, message.id, { ok: true, result });
-        });
-        return;
-      }
-      if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
-        respondToCli(peer, message.id, { ok: false, error: "\u672A\u77E5\u547D\u4EE4" });
-        return;
-      }
-      if (extensions.size === 0) {
-        const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
-        if (remainingGraceMs > 0) {
-          waitingRequests.push({
-            local: false,
-            client: peer,
-            clientRequestId: message.id,
-            command,
-            options: message.options
-          });
-          if (!graceTimer) {
-            graceTimer = setTimeout(() => failWaitingRequests(EXTENSION_OFFLINE_ERROR), remainingGraceMs);
-          }
-          server.emit("waiting-for-extension", command);
-          return;
+      const requestId = message.id;
+      let cancel = null;
+      cancel = submitBridgeRequest({
+        command: String(message.command || ""),
+        options: message.options,
+        respond: (payload) => respondToCli(peer, requestId, payload),
+        isAlive: () => clients.has(peer),
+        onDispatched: () => {
+          if (cancel) waitingCancels.delete(cancel);
         }
-        graceExpired = true;
-        respondToCli(peer, message.id, {
-          ok: false,
-          error: EXTENSION_OFFLINE_ERROR,
-          extensionOnline: false
-        });
-        return;
-      }
-      dispatchToExtension(peer, message.id, command, message.options);
+      });
+      if (cancel) waitingCancels.add(cancel);
     };
     if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
   });
   const heartbeat = setInterval(() => {
-    for (const session of extensions) session.peer.ping();
+    for (const session of extensionSessions) session.peer.ping();
   }, 2e4);
   heartbeat.unref();
   let idleTimer = null;
@@ -4685,7 +4674,7 @@ async function createDaemon({
       graceTimer = null;
     }
     failWaitingRequests("\u672C\u5730 Bridge \u5DF2\u5173\u95ED");
-    for (const session of extensions) {
+    for (const session of extensionSessions) {
       hostRouter.cancelOwner(session.id);
       for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
@@ -4702,7 +4691,7 @@ async function createDaemon({
     closingPromise = (async () => {
       cleanupTimersAndPending();
       for (const client of clients) client.close();
-      for (const session of extensions) session.peer.close();
+      for (const session of extensionSessions) session.peer.close();
       await hostRouter.close();
       if (!server.listening) {
         return;
@@ -4725,7 +4714,7 @@ async function createDaemon({
     hostRouter,
     startPairing,
     getDiagnostics: () => ({
-      extensionCount: extensions.size,
+      extensionCount: router.sessionCount(),
       lastHandshakeFailure,
       pairingWindowOpen: Boolean(getActivePairing()),
       mcpActiveServers: hostRouter.hub.getActiveServerNames()

@@ -1,0 +1,428 @@
+import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
+
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+function createOfflineError() {
+  const error = new Error(EXTENSION_OFFLINE_ERROR);
+  error.extensionOnline = false;
+  return error;
+}
+
+export function extractTargetBvid(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input)) return input;
+  const pathMatch = input.match(/\/video\/(BV[0-9A-Za-z]+)/);
+  if (pathMatch?.[1]) return pathMatch[1];
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
+  try {
+    const parsed = new URL(input);
+    const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
+    if (/^BV[0-9A-Za-z]+$/.test(queryBvid)) return queryBvid;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "youtu.be") {
+      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
+    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
+        const ytId = String(parsed.searchParams.get("v") || "").trim();
+        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
+      }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
+    }
+  } catch {
+  }
+  return "";
+}
+
+export function detectTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
+  } catch {
+  }
+  return "";
+}
+
+function isNoActiveVideoTabError(error) {
+  const message = String(error?.message || "");
+  return message.includes("当前活动标签页不是 B 站视频页") || message.includes("当前活动标签页不是支持的视频页");
+}
+
+function isPublicFavlistUrl(rawFolder) {
+  const trimmed = String(rawFolder || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
+    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
+    const id = String(
+      parsed.searchParams.get("season_id") ||
+        parsed.searchParams.get("fid") ||
+        parsed.searchParams.get("media_id") ||
+        ""
+    ).trim();
+    return /^\d+$/.test(id);
+  } catch {
+    return false;
+  }
+}
+
+function partitionByVideoMatch(onlineSessions, bySession, targetId) {
+  const matchingActive = [];
+  const matchingOther = [];
+  const nonMatching = [];
+  for (const session of onlineSessions) {
+    const sessionTabs = bySession.get(session) || [];
+    const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+    if (matchingTabs.some((tab) => tab?.active === true)) {
+      matchingActive.push(session);
+    } else if (matchingTabs.length > 0) {
+      matchingOther.push(session);
+    } else {
+      nonMatching.push(session);
+    }
+  }
+  return { matchingActive, matchingOther, nonMatching };
+}
+
+export function createExtensionRouter({ sendRequest }) {
+  const sessions = new Set();
+  const sessionRawToPublic = new Map();
+  const tabRoutes = new Map();
+  const disconnectedTabIds = new Set();
+  let nextAliasTabId = 100000;
+
+  const getRawToPublic = (session) => {
+    let map = sessionRawToPublic.get(session);
+    if (!map) {
+      map = new Map();
+      sessionRawToPublic.set(session, map);
+    }
+    return map;
+  };
+
+  const addSession = (session) => {
+    sessions.add(session);
+    getRawToPublic(session);
+  };
+
+  const removeSession = (session) => {
+    if (!sessions.has(session)) return false;
+    sessions.delete(session);
+    sessionRawToPublic.delete(session);
+    for (const [publicTabId, entry] of tabRoutes) {
+      if (entry.session !== session) continue;
+      tabRoutes.delete(publicTabId);
+      disconnectedTabIds.add(publicTabId);
+    }
+    return true;
+  };
+
+  const hasSession = (session) => sessions.has(session);
+
+  const sessionCount = () => sessions.size;
+
+  const probeExtensionAccounts = async (onlineSessions) => {
+    const settled = await Promise.allSettled(
+      onlineSessions.map(async (session) => {
+        const result = await sendRequest(session, "status", undefined);
+        const bili = result && typeof result === "object" ? result.biliAccount : undefined;
+        const isLogin = bili?.isLogin === true && Number.isFinite(Number(bili?.mid)) && Number(bili.mid) > 0;
+        return {
+          session,
+          biliAccount: isLogin
+            ? { isLogin: true, mid: Math.floor(Number(bili.mid)), uname: String(bili.uname || "").trim() }
+            : { isLogin: false }
+        };
+      })
+    );
+    return settled
+      .filter((entry) => entry.status === "fulfilled" && sessions.has(entry.value.session))
+      .map((entry) => entry.value);
+  };
+
+  const resolveStatus = async () => {
+    const onlineSessions = Array.from(sessions);
+    if (onlineSessions.length === 0) {
+      return { extensionOnline: false };
+    }
+    const status = { extensionOnline: true };
+    try {
+      const extStatus = await sendRequest(onlineSessions[0], "status", undefined);
+      if (extStatus && typeof extStatus === "object") {
+        if (extStatus.asr && typeof extStatus.asr === "object") status.asr = extStatus.asr;
+        if (extStatus.biliAccount && typeof extStatus.biliAccount === "object") status.biliAccount = extStatus.biliAccount;
+      }
+    } catch {
+    }
+    return status;
+  };
+
+  const aggregateTabsWithSessions = async () => {
+    const activeSessions = Array.from(sessions);
+    if (activeSessions.length === 0) {
+      throw createOfflineError();
+    }
+    const settled = await Promise.allSettled(
+      activeSessions.map(async (session) => ({
+        session,
+        result: await sendRequest(session, "tabs")
+      }))
+    );
+    const fulfilled = settled
+      .filter((entry) => entry.status === "fulfilled" && sessions.has(entry.value.session))
+      .map((entry) => entry.value);
+    if (fulfilled.length === 0) {
+      const rejected = settled.find((entry) => entry.status === "rejected");
+      throw rejected ? rejected.reason : new Error(EXTENSION_OFFLINE_ERROR);
+    }
+
+    const entries = [];
+    for (const { session, result } of fulfilled) {
+      const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
+      const liveRawIds = new Set();
+      for (const tab of rawTabs) {
+        const rawTabId = Number(tab?.tabId);
+        if (Number.isInteger(rawTabId) && rawTabId > 0) liveRawIds.add(rawTabId);
+        entries.push({ session, tab, rawTabId });
+      }
+      const rawToPublic = getRawToPublic(session);
+      for (const [rawId, publicId] of rawToPublic) {
+        if (!liveRawIds.has(rawId)) {
+          rawToPublic.delete(rawId);
+          if (tabRoutes.get(publicId)?.session === session) tabRoutes.delete(publicId);
+        }
+      }
+    }
+
+    const deferred = [];
+    for (const entry of entries) {
+      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
+      const rawToPublic = getRawToPublic(entry.session);
+      const existingPublicId = rawToPublic.get(entry.rawTabId);
+      if (!existingPublicId) continue;
+      const currentOwner = tabRoutes.get(existingPublicId);
+      if (currentOwner && currentOwner.session !== entry.session) {
+        rawToPublic.delete(entry.rawTabId);
+        continue;
+      }
+      tabRoutes.set(existingPublicId, { session: entry.session, rawTabId: entry.rawTabId });
+      disconnectedTabIds.delete(existingPublicId);
+    }
+
+    for (const entry of entries) {
+      if (!Number.isInteger(entry.rawTabId) || entry.rawTabId <= 0) continue;
+      const rawToPublic = getRawToPublic(entry.session);
+      if (rawToPublic.has(entry.rawTabId)) continue;
+      if (!tabRoutes.has(entry.rawTabId)) {
+        rawToPublic.set(entry.rawTabId, entry.rawTabId);
+        tabRoutes.set(entry.rawTabId, { session: entry.session, rawTabId: entry.rawTabId });
+        disconnectedTabIds.delete(entry.rawTabId);
+      } else {
+        deferred.push(entry);
+      }
+    }
+
+    for (const entry of deferred) {
+      const rawToPublic = getRawToPublic(entry.session);
+      if (rawToPublic.has(entry.rawTabId)) continue;
+      while (tabRoutes.has(nextAliasTabId) || disconnectedTabIds.has(nextAliasTabId)) {
+        nextAliasTabId += 1;
+      }
+      const publicTabId = nextAliasTabId++;
+      rawToPublic.set(entry.rawTabId, publicTabId);
+      tabRoutes.set(publicTabId, { session: entry.session, rawTabId: entry.rawTabId });
+      disconnectedTabIds.delete(publicTabId);
+    }
+
+    const tabs = [];
+    const bySession = new Map();
+    for (const entry of entries) {
+      const rawToPublic = getRawToPublic(entry.session);
+      const publicTabId = rawToPublic.get(entry.rawTabId);
+      const snapshot = publicTabId ? { ...entry.tab, tabId: publicTabId } : { ...entry.tab };
+      tabs.push(snapshot);
+      let list = bySession.get(entry.session);
+      if (!list) {
+        list = [];
+        bySession.set(entry.session, list);
+      }
+      list.push(snapshot);
+    }
+    return { tabs, bySession };
+  };
+
+  const dispatchWithFailover = async (
+    candidates,
+    command,
+    options,
+    { retryNoActiveVideoTab = false } = {}
+  ) => {
+    let lastError = null;
+    for (const session of candidates) {
+      if (!sessions.has(session)) continue;
+      try {
+        return await sendRequest(session, command, options);
+      } catch (error) {
+        lastError = error;
+        const retryable = Boolean(error?.extensionDisconnected) ||
+          (retryNoActiveVideoTab && isNoActiveVideoTabError(error));
+        if (!retryable) throw error;
+      }
+    }
+    throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
+  };
+
+  const executeCommand = async (command, options) => {
+    if (command === "tabs") {
+      const { tabs } = await aggregateTabsWithSessions();
+      return { tabs };
+    }
+
+    if (command !== "open" && command !== "collections" && options?.tabId !== undefined) {
+      const requestedTabId = Number(options.tabId);
+      let route = tabRoutes.get(requestedTabId);
+      if (!route) {
+        if (disconnectedTabIds.has(requestedTabId)) {
+          throw new Error("目标标签页所在扩展实例已断开连接");
+        }
+        if (sessions.size === 1) {
+          const [onlySession] = sessions;
+          return sendRequest(onlySession, command, options);
+        }
+        await aggregateTabsWithSessions();
+        route = tabRoutes.get(requestedTabId);
+        if (!route) {
+          throw new Error(`未找到标签页 ${requestedTabId}，请先运行 tabs 查看当前在线标签页`);
+        }
+      }
+      if (!sessions.has(route.session)) {
+        throw new Error("目标标签页所在扩展实例已断开连接");
+      }
+      return sendRequest(route.session, command, { ...options, tabId: route.rawTabId });
+    }
+
+    const onlineSessions = Array.from(sessions);
+    if (onlineSessions.length === 0) {
+      throw createOfflineError();
+    }
+    if (onlineSessions.length === 1) {
+      return sendRequest(onlineSessions[0], command, options);
+    }
+
+    if (command === "open") {
+      const { bySession } = await aggregateTabsWithSessions();
+      const targetVideo = options?.video ?? options?.bvid;
+      const targetId = extractTargetBvid(targetVideo);
+      const { matchingActive, matchingOther, nonMatching: remaining } = partitionByVideoMatch(
+        onlineSessions,
+        bySession,
+        targetId
+      );
+      const orderedRemaining = [];
+      if (remaining.length > 0) {
+        const targetSite = detectTargetSite(targetVideo);
+        const loggedInSet = new Set();
+        if (targetSite === "bilibili") {
+          const probed = await probeExtensionAccounts(remaining);
+          for (const entry of probed) {
+            if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
+          }
+        }
+        const rankSession = (session) => {
+          const sessionTabs = bySession.get(session) || [];
+          const hasActive = sessionTabs.some((tab) => tab?.active === true);
+          const hasAny = sessionTabs.length > 0;
+          const isLoggedIn = loggedInSet.has(session);
+          if (targetSite === "bilibili") {
+            if (isLoggedIn && hasActive) return 0;
+            if (isLoggedIn) return 1;
+            if (hasActive) return 2;
+            if (hasAny) return 3;
+            return 4;
+          }
+          if (hasActive) return 0;
+          if (hasAny) return 1;
+          return 2;
+        };
+        orderedRemaining.push(...[...remaining].sort((a, b) => rankSession(a) - rankSession(b)));
+      }
+      return dispatchWithFailover(
+        [...matchingActive, ...matchingOther, ...orderedRemaining],
+        command,
+        options
+      );
+    }
+
+    if (command === "collections") {
+      const probed = await probeExtensionAccounts(onlineSessions);
+      const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
+      const candidates =
+        loggedIn.length > 0
+          ? loggedIn
+          : isPublicFavlistUrl(options?.folder)
+            ? onlineSessions
+            : [];
+      if (candidates.length === 0) {
+        throw new Error("已连接浏览器扩展，但所有在线浏览器实例均未登录 B 站，请在任一已连接浏览器中登录 B 站后重试。");
+      }
+      return dispatchWithFailover(candidates, command, options);
+    }
+
+    const { bySession } = await aggregateTabsWithSessions();
+    const currentSessions = Array.from(sessions);
+    const targetBvid = extractTargetBvid(options?.bvid);
+
+    if (targetBvid) {
+      const { matchingActive, matchingOther, nonMatching } = partitionByVideoMatch(
+        currentSessions,
+        bySession,
+        targetBvid
+      );
+      return dispatchWithFailover(
+        [...matchingActive, ...matchingOther, ...nonMatching],
+        command,
+        options
+      );
+    }
+
+    const withActiveTab = [];
+    const withAnyTab = [];
+    const withoutTabs = [];
+    for (const session of currentSessions) {
+      const sessionTabs = bySession.get(session) || [];
+      if (sessionTabs.some((tab) => tab?.active === true)) {
+        withActiveTab.push(session);
+      } else if (sessionTabs.length > 0) {
+        withAnyTab.push(session);
+      } else {
+        withoutTabs.push(session);
+      }
+    }
+    return dispatchWithFailover(
+      [...withActiveTab, ...withAnyTab, ...withoutTabs],
+      command,
+      options,
+      { retryNoActiveVideoTab: true }
+    );
+  };
+
+  return {
+    addSession,
+    removeSession,
+    hasSession,
+    sessionCount,
+    resolveStatus,
+    executeCommand
+  };
+}
