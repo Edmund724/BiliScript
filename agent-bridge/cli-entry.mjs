@@ -17,7 +17,7 @@ import {
   formatPairingCode,
   normalizePairingCode
 } from "./auth.mjs";
-import { executeFrameRequest, requestDaemon } from "./client.mjs";
+import { requestDaemon } from "./client.mjs";
 import {
   DEFAULT_FRAME_TIMEOUT_MS,
   FRAME_DEDUPE_TOLERANCE_SECONDS,
@@ -78,10 +78,13 @@ import {
 } from "./formatting.mjs";
 import {
   buildDshToolSpecs,
+  executeBridgeTool,
   executeMcpToolCall,
   isPlainObject,
   MCP_TOOLS,
-  McpParamError
+  McpParamError,
+  resolveBridgeToolName,
+  validateBridgeToolArgs
 } from "./tool-schema.mjs";
 import { connectWebSocket } from "./ws.mjs";
 
@@ -338,6 +341,38 @@ export function startMcpServer({
   });
 }
 
+const CLI_USAGE = "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+
+const CLI_PARAM_FLAG_LABELS = {
+  video: "--video/--bvid",
+  tabId: "--tab",
+  from: "--from",
+  to: "--to",
+  force: "--force",
+  times: "--times",
+  time: "--time",
+  spanSeconds: "--span",
+  detail: "--detail",
+  source: "--source",
+  folder: "--folder",
+  keyword: "--keyword",
+  order: "--order",
+  page: "--page",
+  pageSize: "--page-size",
+  includeInvalid: "--include-invalid",
+  active: "--active",
+  wait: "--wait"
+};
+
+const CLI_PARAM_FLAG_PATTERN = new RegExp(
+  `(?<![-\\w])(${Object.keys(CLI_PARAM_FLAG_LABELS).join("|")})\\b`,
+  "g"
+);
+
+function formatCliParamError(message) {
+  return String(message || "").replace(CLI_PARAM_FLAG_PATTERN, (key) => CLI_PARAM_FLAG_LABELS[key] || key);
+}
+
 function parsePortValue(value) {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const port = Number(value);
@@ -345,344 +380,334 @@ function parsePortValue(value) {
   return port;
 }
 
-export function parseCliArgs(args) {
-  const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"].includes(command)) return null;
+function consumePortFlag(args, index, currentPort) {
+  if (currentPort !== undefined) {
+    return { error: "--port 不能重复指定" };
+  }
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) {
+    return { error: "--port 必须是 1 到 65535 之间的正整数" };
+  }
+  const port = parsePortValue(value);
+  if (port === null) {
+    return { error: "--port 必须是 1 到 65535 之间的正整数" };
+  }
+  return { port, nextIndex: index + 1 };
+}
+
+function parseCliNumber(value) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed ? Number(trimmed) : Number.NaN;
+}
+
+function readFlagValue(args, index) {
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) return null;
+  return value;
+}
+
+function tokenizeCliCommand(command, args) {
+  const rawArgs = {};
+  let port;
+  let out;
+
   if (command === "pair") {
     let force = false;
-    let port;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--force") {
         if (force) return null;
         force = true;
       } else if (flag === "--port") {
-        const value = args[index + 1];
-        if (!value || value.startsWith("--") || port !== undefined) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        port = parsedPort;
-        index += 1;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
       } else {
         return null;
       }
     }
-    return {
-      command,
-      ...(force ? { options: { force: true } } : {}),
-      ...(port !== undefined ? { port } : {})
-    };
+    if (force) rawArgs.force = true;
+    return { rawArgs, port };
   }
+
   if (command === "tabs") {
-    if (args.length === 1) return { command };
-    if (args.length === 3 && args[1] === "--port") {
-      const port = parsePortValue(args[2]);
-      if (port === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-      return { command, port };
+    for (let index = 1; index < args.length; index += 1) {
+      if (args[index] === "--port") {
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+      } else {
+        return null;
+      }
     }
-    return null;
+    return { rawArgs, port };
   }
+
   if (command === "status") {
     let wait = false;
-    let port;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--wait") {
         if (wait) return null;
         wait = true;
+        rawArgs.wait = true;
       } else if (flag === "--port") {
-        const value = args[index + 1];
-        if (!value || value.startsWith("--") || port !== undefined) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        port = parsedPort;
-        index += 1;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
       } else {
         return null;
       }
     }
-    return {
-      command,
-      ...(wait ? { options: { wait: true } } : {}),
-      ...(port !== undefined ? { port } : {})
-    };
+    return { rawArgs, port };
   }
+
   if (command === "collections") {
-    const options = {};
-    let port;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--include-invalid") {
-        options.includeInvalid = true;
+        rawArgs.includeInvalid = true;
         continue;
       }
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) {
-        if (flag === "--port") {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        return null;
-      }
-      index += 1;
       if (flag === "--port") {
-        if (port !== undefined) return { command, error: "--port 不能重复指定" };
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        port = parsedPort;
-      } else if (flag === "--source") {
-        if (!["watchlater", "folders", "folder", "all"].includes(value)) {
-          return { command, error: '--source 必须是 watchlater、folders、folder 或 all' };
-        }
-        options.source = value;
-      } else if (flag === "--folder") {
-        options.folder = value;
-      } else if (flag === "--keyword") {
-        options.keyword = value;
-      } else if (flag === "--order") {
-        if (!["mtime", "pubtime", "view"].includes(value)) {
-          return { command, error: '--order 必须是 mtime、pubtime 或 view' };
-        }
-        options.order = value;
-      } else if (flag === "--page") {
-        const page = Number(value);
-        if (!Number.isInteger(page) || page < 1) return { command, error: "--page 必须是大于等于 1 的整数" };
-        options.page = page;
-      } else if (flag === "--page-size" || flag === "--pageSize") {
-        const pageSize = Number(value);
-        if (!Number.isInteger(pageSize) || pageSize < 1) return { command, error: "--page-size 必须是正整数" };
-        options.pageSize = Math.min(50, pageSize);
-      } else {
-        return null;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+        continue;
       }
+      const value = readFlagValue(args, index);
+      if (value === null) return null;
+      index += 1;
+      if (flag === "--source") rawArgs.source = value;
+      else if (flag === "--folder") rawArgs.folder = value;
+      else if (flag === "--keyword") rawArgs.keyword = value;
+      else if (flag === "--order") rawArgs.order = value;
+      else if (flag === "--page") rawArgs.page = parseCliNumber(value);
+      else if (flag === "--page-size" || flag === "--pageSize") rawArgs.pageSize = parseCliNumber(value);
+      else return null;
     }
-    return {
-      command,
-      options,
-      ...(port !== undefined ? { port } : {})
-    };
+    return { rawArgs, port };
   }
+
   if (command === "open") {
-    const options = {};
-    let port;
     let hasActiveFlag = false;
     for (let index = 1; index < args.length; index += 1) {
       const token = args[index];
       if (!token.startsWith("--")) {
-        if (options.video !== undefined) {
-          return { command, error: "open 只能指定一个目标视频" };
+        if (rawArgs.video !== undefined) {
+          return { error: "open 只能指定一个目标视频" };
         }
-        options.video = token;
+        rawArgs.video = token;
         continue;
       }
       if (token === "--background") {
         if (hasActiveFlag) {
-          return { command, error: "--background 与 --active 不能重复或同时指定" };
+          return { error: "--background 与 --active 不能重复或同时指定" };
         }
-        options.active = false;
+        rawArgs.active = false;
         hasActiveFlag = true;
         continue;
       }
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) {
-        if (token === "--port") {
-          return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        }
-        return null;
-      }
-      index += 1;
       if (token === "--port") {
-        if (port !== undefined) return { command, error: "--port 不能重复指定" };
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-        port = parsedPort;
-      } else if (token === "--video" || token === "--bvid") {
-        if (options.video !== undefined) {
-          return { command, error: "open 只能指定一个目标视频" };
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+        continue;
+      }
+      const value = readFlagValue(args, index);
+      if (value === null) return null;
+      index += 1;
+      if (token === "--video" || token === "--bvid") {
+        if (rawArgs.video !== undefined) {
+          return { error: "open 只能指定一个目标视频" };
         }
-        options.video = value;
+        rawArgs.video = value;
       } else if (token === "--page") {
-        const page = Number(value);
-        if (!Number.isInteger(page) || page < 1) {
-          return { command, error: "--page 必须是大于等于 1 的整数" };
-        }
-        options.page = page;
+        rawArgs.page = parseCliNumber(value);
       } else if (token === "--time") {
-        const parsedTime = parseTimestampSeconds(value);
-        if (parsedTime === null) {
-          return { command, error: "--time 必须是非负秒数或 mm:ss / hh:mm:ss 格式" };
-        }
-        options.time = parsedTime;
+        rawArgs.time = value;
       } else if (token === "--active") {
         if (hasActiveFlag) {
-          return { command, error: "--background 与 --active 不能重复或同时指定" };
+          return { error: "--background 与 --active 不能重复或同时指定" };
         }
-        if (value === "true") {
-          options.active = true;
-        } else if (value === "false") {
-          options.active = false;
-        } else {
-          return { command, error: "--active 必须是 true 或 false" };
-        }
+        if (value === "true") rawArgs.active = true;
+        else if (value === "false") rawArgs.active = false;
+        else return { error: "--active 必须是 true 或 false" };
         hasActiveFlag = true;
       } else {
         return null;
       }
     }
-    if (typeof options.video !== "string" || !options.video.trim()) {
-      return { command, error: "open 命令必须指定目标视频（--video <ID/URL>、--bvid <ID/URL> 或位置参数）" };
-    }
-    options.video = options.video.trim();
-    return {
-      command,
-      options,
-      ...(port !== undefined ? { port } : {})
-    };
+    return { rawArgs, port };
   }
-  const options = {};
-  const target = {};
-  const requestedTimes = [];
+
+  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
+  const timeValues = [];
+  const timesValues = [];
   let hasTime = false;
   let hasTimes = false;
-  let spanSeconds = 0;
-  let hasSpan = false;
-  let detail = "low";
-  let hasDetail = false;
-  let out;
-  let port;
-  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
   let hasForce = false;
+
   for (let index = 1; index < args.length; index += 1) {
     const flag = args[index];
     if (command === "transcribe" && flag === "--force") {
       if (hasForce) return null;
       hasForce = true;
-      options.force = true;
+      rawArgs.force = true;
       continue;
     }
-    const value = args[index + 1];
-    if (!value || value.startsWith("--")) {
-      if (flag === "--port") {
-        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-      }
-      return null;
-    }
-    index += 1;
     if (flag === "--port") {
-      if (port !== undefined) {
-        return { command, error: "--port 不能重复指定" };
-      }
-      const parsedPort = parsePortValue(value);
-      if (parsedPort === null) {
-        return { command, error: "--port 必须是 1 到 65535 之间的正整数" };
-      }
-      port = parsedPort;
-    } else if (flag === "--tab") {
-      options.tabId = Number(value);
-      if (!Number.isInteger(options.tabId) || options.tabId <= 0) return null;
-      target.tabId = options.tabId;
+      const parsedPort = consumePortFlag(args, index, port);
+      if (parsedPort.error) return { error: parsedPort.error };
+      port = parsedPort.port;
+      index = parsedPort.nextIndex;
+      continue;
+    }
+    const value = readFlagValue(args, index);
+    if (value === null) return null;
+    index += 1;
+    if (flag === "--tab") {
+      rawArgs.tabId = parseCliNumber(value);
     } else if (flag === "--bvid" || flag === "--video") {
-      options.bvid = value;
-      target.bvid = value;
+      rawArgs.video = value;
     } else if (hasSubtitles && (flag === "--from" || flag === "--to")) {
-      const number = Number(value);
-      if (!Number.isFinite(number) || number < 0) return null;
-      options[flag.slice(2)] = number;
+      rawArgs[flag.slice(2)] = parseCliNumber(value);
     } else if (command === "frame" && flag === "--time") {
-      const parsedTime = parseTimestampSeconds(value);
-      if (parsedTime === null) {
-        return { command, error: `--time 参数无效：${value}（支持非负秒数或 mm:ss / hh:mm:ss）` };
-      }
       hasTime = true;
-      requestedTimes.push(parsedTime);
+      timeValues.push(value);
     } else if (command === "frame" && flag === "--times") {
-      const parts = value.split(",");
-      for (const part of parts) {
-        const parsedTime = parseTimestampSeconds(part);
-        if (parsedTime === null) {
-          return { command, error: `--times 参数无效：${value}（请使用逗号分隔的非负秒数或 mm:ss / hh:mm:ss）` };
-        }
-        requestedTimes.push(parsedTime);
-      }
       hasTimes = true;
+      timesValues.push(...value.split(","));
     } else if (command === "frame" && flag === "--span") {
-      const trimmedSpan = value.trim();
-      const parsedSpan = trimmedSpan ? Number(trimmedSpan) : Number.NaN;
-      if (!Number.isFinite(parsedSpan) || parsedSpan < 0 || parsedSpan > MAX_FRAME_SPAN_SECONDS) {
-        return { command, error: `--span 必须是 0 到 ${MAX_FRAME_SPAN_SECONDS} 之间的有限数字` };
-      }
-      spanSeconds = parsedSpan;
-      hasSpan = true;
+      rawArgs.spanSeconds = parseCliNumber(value);
     } else if (command === "frame" && flag === "--detail") {
-      if (value !== "low" && value !== "high") {
-        return { command, error: `--detail 必须是 low 或 high（收到：${value}）` };
-      }
-      detail = value;
-      hasDetail = true;
+      rawArgs.detail = value;
     } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
       out = value;
     } else {
       return null;
     }
   }
-  if (options.bvid !== undefined && options.tabId !== undefined) {
-    return { command, error: "--tab 与 --bvid/--video 不能同时传入" };
-  }
-  if (options.from !== undefined && options.to !== undefined && options.to < options.from) return null;
+
   if (command === "frame") {
     if (hasTimes && hasTime) {
-      return { command, error: "--times 与 --time 不能同时传入" };
+      rawArgs.times = timesValues;
+      rawArgs.time = timeValues[0];
+    } else if (hasTimes) {
+      rawArgs.times = timesValues;
+    } else if (hasTime) {
+      if (timeValues.length === 1) rawArgs.time = timeValues[0];
+      else rawArgs.times = timeValues;
     }
-    if (hasSpan && requestedTimes.length === 0) {
-      return { command, error: "指定 --span 时必须同时提供 --times 或 --time" };
-    }
-    if (requestedTimes.length > 0) {
-      const expanded = expandFrameTargets(requestedTimes, { spanSeconds });
-      if (expanded.length > MAX_CLI_FRAMES) {
-        return {
-          command,
-          error: `单次 CLI 截帧上限为 ${MAX_CLI_FRAMES} 帧，当前参数展开去重后为 ${expanded.length} 帧，请减少时间点或减小 --span`
-        };
-      }
-      options.times = requestedTimes;
-      options.targetTime = requestedTimes[0];
-      options.spanSeconds = spanSeconds;
-    }
-    if (hasDetail) {
-      options.detail = detail;
-    }
+  }
+
+  return { rawArgs, port, out };
+}
+
+function parseCliCommand(args) {
+  const command = args[0];
+  const toolName = resolveBridgeToolName(command);
+  if (command !== "pair" && !toolName) return null;
+
+  const tokenized = tokenizeCliCommand(command, args);
+  if (!tokenized) return null;
+  if (tokenized.error) return { command, error: tokenized.error };
+
+  const { rawArgs, port, out } = tokenized;
+  if (command === "pair") {
+    const options = rawArgs.force ? { force: true } : undefined;
     return {
       command,
       options,
+      port,
+      publicResult: {
+        command,
+        ...(options ? { options } : {}),
+        ...(port !== undefined ? { port } : {})
+      }
+    };
+  }
+
+  let validated;
+  try {
+    validated = validateBridgeToolArgs(toolName, rawArgs, {
+      maxFrames: MAX_CLI_FRAMES,
+      surfaceLabel: "CLI"
+    });
+  } catch (error) {
+    if (error instanceof McpParamError) {
+      return { command, error: formatCliParamError(error.message) };
+    }
+    throw error;
+  }
+
+  let publicResult;
+  if (command === "tabs") {
+    publicResult = { command, ...(port !== undefined ? { port } : {}) };
+  } else if (command === "status") {
+    publicResult = {
+      command,
+      ...(validated.daemonOptions ? { options: validated.daemonOptions } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
+  } else if (command === "frame") {
+    publicResult = {
+      command,
+      options: validated.daemonOptions || {},
       frameRequest: {
-        target,
-        requestedTimes: requestedTimes.length > 0 ? requestedTimes : undefined,
-        spanSeconds,
-        detail
+        target: validated.target,
+        requestedTimes: validated.requestedTimes,
+        spanSeconds: validated.spanSeconds,
+        detail: validated.detail
       },
       ...(out ? { out } : {}),
       ...(port !== undefined ? { port } : {})
     };
+  } else {
+    publicResult = {
+      command,
+      options: validated.options,
+      ...(out ? { out } : {}),
+      ...(port !== undefined ? { port } : {})
+    };
   }
-  return { command, options, ...(out ? { out } : {}), ...(port !== undefined ? { port } : {}) };
+
+  return {
+    command,
+    toolName,
+    rawArgs,
+    port,
+    out,
+    publicResult
+  };
+}
+
+export function parseCliArgs(args) {
+  const parsed = parseCliCommand(args);
+  if (!parsed) return null;
+  if (parsed.error) return { command: parsed.command, error: parsed.error };
+  return parsed.publicResult;
 }
 
 function parseMcpArgs(args) {
   if (args[0] !== "mcp") return null;
-  if (args.length === 1) return { port: configuredPort() };
-  if (args.length === 3 && args[1] === "--port") {
-    const port = parsePortValue(args[2]);
-    if (port === null) return null;
-    return { port };
+  let port;
+  for (let index = 1; index < args.length; index += 1) {
+    if (args[index] === "--port") {
+      const parsedPort = consumePortFlag(args, index, port);
+      if (parsedPort.error) return { error: parsedPort.error };
+      port = parsedPort.port;
+      index = parsedPort.nextIndex;
+    } else {
+      return null;
+    }
   }
-  return null;
+  return { port: port ?? configuredPort() };
 }
 
 async function main() {
@@ -713,72 +738,36 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (!parsedMcp) {
-      console.error(JSON.stringify({ ok: false, error: "用法：node biliscript.mjs mcp [--port <n>]" }));
+    if (!parsedMcp || parsedMcp.error) {
+      console.error(JSON.stringify({ ok: false, error: parsedMcp?.error || "用法：node biliscript.mjs mcp [--port <n>]" }));
       process.exitCode = 1;
       return;
     }
     await startMcpServer({ port: parsedMcp.port });
     return;
   }
-  const parsed = parseCliArgs(args);
+  const parsed = parseCliCommand(args);
   if (!parsed || parsed.error) {
     console.log(JSON.stringify({
       ok: false,
       ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || CLI_USAGE
     }));
     process.exitCode = 1;
     return;
   }
   const runOpts = parsed.port !== undefined ? { port: parsed.port } : undefined;
+  const transport = (command, options) => runCommand(command, options, runOpts);
   try {
-    let output;
-    if (parsed.command === "frame") {
-      const result = await executeFrameRequest(
-        (command, options) => runCommand(command, options, runOpts),
-        {
-          target: parsed.frameRequest.target,
-          daemonOptions: parsed.options,
-          requestedTimes: parsed.frameRequest.requestedTimes,
-          spanSeconds: parsed.frameRequest.spanSeconds,
-          maxFrames: MAX_CLI_FRAMES
-        }
-      );
-      try {
-        output = writeFrameFiles(result, parsed.out, {
-          requestedTimes: parsed.frameRequest.requestedTimes,
-          spanSeconds: parsed.frameRequest.spanSeconds,
+    const output = parsed.command === "pair"
+      ? await transport("pair", parsed.options)
+      : await executeBridgeTool(parsed.toolName, parsed.rawArgs, transport, {
           maxFrames: MAX_CLI_FRAMES,
-          detail: parsed.frameRequest.detail
+          surfaceLabel: "CLI",
+          subtitleDelivery: "spillover",
+          frameDelivery: "files",
+          out: parsed.out
         });
-      } catch (error) {
-        error.remote = true;
-        throw error;
-      }
-    } else {
-      const result = await runCommand(parsed.command, parsed.options, runOpts);
-      output = result;
-      if (
-        parsed.command === "fetch" ||
-        parsed.command === "subtitles" ||
-        parsed.command === "transcribe" ||
-        parsed.command === "comments"
-      ) {
-        output = formatBridgeProvenancePayload(output, { command: parsed.command });
-      }
-      if (parsed.command === "subtitles" || parsed.command === "fetch" || parsed.command === "transcribe") {
-        try {
-          output = applySubtitleSpillover(output, parsed.out);
-        } catch (error) {
-          error.remote = true;
-          throw error;
-        }
-      }
-      if (parsed.command === "fetch" || parsed.command === "comments") {
-        output = formatBridgeCommentsPayload(output);
-      }
-    }
     console.log(JSON.stringify(output));
   } catch (error) {
     console.log(JSON.stringify({

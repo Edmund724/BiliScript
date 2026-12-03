@@ -1,12 +1,14 @@
 import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
 import {
+  applySubtitleSpillover,
   expandFrameTargets,
   extractFramePayload,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatMcpSubtitlePayload,
-  parseTimestampSeconds
+  parseTimestampSeconds,
+  writeFrameFiles
 } from "./formatting.mjs";
 
 export class McpParamError extends Error {
@@ -330,6 +332,18 @@ function resolveDescription(description, context) {
   return description[context.surface];
 }
 
+function deliverSubtitlePayload(payload, parsed, { subtitleDelivery = "windowed", out = undefined } = {}) {
+  if (subtitleDelivery === "spillover") {
+    try {
+      return applySubtitleSpillover(payload, out);
+    } catch (error) {
+      if (error && typeof error === "object") error.remote = true;
+      throw error;
+    }
+  }
+  return formatMcpSubtitlePayload(payload, parsed.options);
+}
+
 const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_status",
@@ -371,10 +385,11 @@ const BRIDGE_TOOL_CATALOG = [
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatBridgeCommentsPayload(
-      formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => formatBridgeCommentsPayload(
+      deliverSubtitlePayload(
         formatBridgeProvenancePayload(result, { command: "fetch" }),
-        parsed.options
+        parsed,
+        delivery
       )
     )
   },
@@ -389,9 +404,10 @@ const BRIDGE_TOOL_CATALOG = [
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
       formatBridgeProvenancePayload(result, { command: "subtitles" }),
-      parsed.options
+      parsed,
+      delivery
     )
   },
   {
@@ -416,9 +432,10 @@ const BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
       formatBridgeProvenancePayload(result, { command: "transcribe" }),
-      parsed.options
+      parsed,
+      delivery
     )
   },
   {
@@ -446,7 +463,7 @@ const BRIDGE_TOOL_CATALOG = [
       `截取视频关键帧并返回${surface === "mcp" ? "原生 JPEG 图片" : "原生图片"}、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。省略 times/time 时截取已打开标签页当前播放帧；传入 times/time 时默认 spanSeconds=0 每点精确截 1 帧，单次最多返回 ${maxFrames} 帧；默认 detail="low" 省 token，需辨认小字、代码或表格细节时传 detail="high"。`
     ),
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
-    run: async (callTransport, parsed, { maxFrames }) => {
+    run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = undefined }) => {
       const rawResult = await executeFrameRequest(callTransport, {
         target: parsed.target,
         daemonOptions: parsed.daemonOptions,
@@ -454,12 +471,21 @@ const BRIDGE_TOOL_CATALOG = [
         spanSeconds: parsed.spanSeconds,
         maxFrames
       });
-      return extractFramePayload(rawResult, {
+      const frameOptions = {
         requestedTimes: parsed.requestedTimes,
         spanSeconds: parsed.spanSeconds,
         maxFrames,
         detail: parsed.detail
-      });
+      };
+      if (frameDelivery === "files") {
+        try {
+          return writeFrameFiles(rawResult, out, frameOptions);
+        } catch (error) {
+          if (error && typeof error === "object") error.remote = true;
+          throw error;
+        }
+      }
+      return extractFramePayload(rawResult, frameOptions);
     }
   },
   {
@@ -528,7 +554,7 @@ const BRIDGE_TOOL_CATALOG = [
     description: "通过已连接的浏览器扩展受控打开或定位 B 站 / YouTube 视频播放页（仅允许双站视频白名单，拒绝非视频页与第三方外链）。若目标视频已在某浏览器标签页打开，自动路由至该实例复用标签页并在同分 P 时页内无刷新跳播至指定时间点；不会原地覆盖其他视频标签页。",
     parseArgs: (args) => {
       if (typeof args.video !== "string" || !args.video.trim()) {
-        throw new McpParamError("video 必须是非空字符串");
+        throw new McpParamError("video 必须是非空字符串（请指定目标视频）");
       }
       const options = { video: args.video.trim() };
       if (args.page !== undefined) {
@@ -559,6 +585,11 @@ const BRIDGE_TOOL_CATALOG = [
 }));
 
 const BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.name, entry]));
+const BRIDGE_TOOL_BY_COMMAND = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.command, entry]));
+
+export function resolveBridgeToolName(command) {
+  return BRIDGE_TOOL_BY_COMMAND.get(command)?.name || null;
+}
 
 export const MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
@@ -583,14 +614,12 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   }));
 }
 
-export async function executeBridgeTool(
+export function validateBridgeToolArgs(
   name,
   rawArgs,
-  transport,
   {
     maxFrames = MAX_MCP_FRAMES,
     surfaceLabel = "MCP",
-    signal = undefined,
     invalidArgsMessage = undefined
   } = {}
 ) {
@@ -603,17 +632,39 @@ export async function executeBridgeTool(
     throw new McpParamError(`未知工具：${name}`);
   }
   assertAllowedKeys(args, tool.allowedKeys, tool.name);
-  const parsed = tool.parseArgs(args, { maxFrames, surfaceLabel });
+  return tool.parseArgs(args, { maxFrames, surfaceLabel });
+}
+
+export async function executeBridgeTool(
+  name,
+  rawArgs,
+  transport,
+  {
+    maxFrames = MAX_MCP_FRAMES,
+    surfaceLabel = "MCP",
+    signal = undefined,
+    invalidArgsMessage = undefined,
+    subtitleDelivery = "windowed",
+    frameDelivery = "memory",
+    out = undefined
+  } = {}
+) {
+  const parsed = validateBridgeToolArgs(name, rawArgs, {
+    maxFrames,
+    surfaceLabel,
+    invalidArgsMessage
+  });
+  const tool = BRIDGE_TOOL_BY_NAME.get(name);
   const callTransport = (command, daemonOptions) => (
     signal !== undefined
       ? transport(command, daemonOptions, signal)
       : transport(command, daemonOptions)
   );
   if (tool.run) {
-    return tool.run(callTransport, parsed, { maxFrames });
+    return tool.run(callTransport, parsed, { maxFrames, frameDelivery, out });
   }
   const result = await callTransport(tool.command, parsed.daemonOptions);
-  return tool.formatResult ? tool.formatResult(result, parsed) : result;
+  return tool.formatResult ? tool.formatResult(result, parsed, { subtitleDelivery, out }) : result;
 }
 
 async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {

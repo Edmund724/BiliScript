@@ -20,6 +20,7 @@ import {
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatSubtitleClock,
+  parseCliArgs,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
@@ -91,7 +92,7 @@ function runCli(
 }
 
 function runCliFailure(
-  command: "status" | "tabs" | "fetch" | "subtitles" | "comments" | "frame",
+  command: string,
   args: string[] = [],
   customEnv = env
 ): Promise<{ code: number; body: Record<string, unknown> }> {
@@ -1100,5 +1101,57 @@ describe("桌面 Agent CLI 端到端", () => {
       }
       rmSync(pairScratch, { recursive: true, force: true });
     }
+  });
+
+  it("CLI 参数解析统一复用 tool-schema 校验并包含完整用法说明", async () => {
+    expect(
+      parseCliArgs(["collections", "--folder", "  图形学收藏  ", "--keyword", "  Rust  "])
+    ).toEqual({
+      command: "collections",
+      options: { folder: "图形学收藏", keyword: "Rust" }
+    });
+    expect(
+      parseCliArgs(["collections", "--folder", "   ", "--keyword", "  "])
+    ).toEqual({
+      command: "collections",
+      options: {}
+    });
+    expect(parseCliArgs(["collections", "--source", "invalid"])?.error).toContain("--source");
+    expect(parseCliArgs(["collections", "--order", "invalid"])?.error).toContain("--order");
+    expect(parseCliArgs(["collections", "--page", "0"])?.error).toContain("--page");
+    expect(parseCliArgs(["fetch", "--tab", "0"])?.error).toContain("--tab");
+    expect(parseCliArgs(["subtitles", "--from", "20", "--to", "10"])?.error).toContain("--to");
+    expect(parseCliArgs(["transcribe", "--bvid", "  BV1test000000  ", "--force"])).toEqual({
+      command: "transcribe",
+      options: { bvid: "BV1test000000", force: true }
+    });
+
+    const unknown = await runCliFailure("unknown-command");
+    expect(unknown.code).not.toBe(0);
+    expect(unknown.body.ok).toBe(false);
+    expect(String(unknown.body.error)).toContain("collections");
+    expect(String(unknown.body.error)).toContain("transcribe");
+  });
+
+  it.each([
+    ["pair", []],
+    ["status", []],
+    ["tabs", []],
+    ["collections", []],
+    ["open", ["BV1test000000"]],
+    ["fetch", []]
+  ] as const)("子命令 %s 统一执行 --port 重复与非法值报错语义", (command, baseArgs) => {
+    expect(parseCliArgs([command, ...baseArgs, "--port", "18492", "--port", "18493"])).toEqual({
+      command,
+      error: "--port 不能重复指定"
+    });
+    expect(parseCliArgs([command, ...baseArgs, "--port", "0"])).toEqual({
+      command,
+      error: "--port 必须是 1 到 65535 之间的正整数"
+    });
+    expect(parseCliArgs([command, ...baseArgs, "--port"])).toEqual({
+      command,
+      error: "--port 必须是 1 到 65535 之间的正整数"
+    });
   });
 });

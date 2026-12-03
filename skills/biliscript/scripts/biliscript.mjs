@@ -5897,6 +5897,17 @@ function resolveDescription(description, context) {
   if (typeof description === "string") return description;
   return description[context.surface];
 }
+function deliverSubtitlePayload(payload, parsed, { subtitleDelivery = "windowed", out = void 0 } = {}) {
+  if (subtitleDelivery === "spillover") {
+    try {
+      return applySubtitleSpillover(payload, out);
+    } catch (error) {
+      if (error && typeof error === "object") error.remote = true;
+      throw error;
+    }
+  }
+  return formatMcpSubtitlePayload(payload, parsed.options);
+}
 var BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_status",
@@ -5938,10 +5949,11 @@ var BRIDGE_TOOL_CATALOG = [
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatBridgeCommentsPayload(
-      formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => formatBridgeCommentsPayload(
+      deliverSubtitlePayload(
         formatBridgeProvenancePayload(result, { command: "fetch" }),
-        parsed.options
+        parsed,
+        delivery
       )
     )
   },
@@ -5956,9 +5968,10 @@ var BRIDGE_TOOL_CATALOG = [
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
       formatBridgeProvenancePayload(result, { command: "subtitles" }),
-      parsed.options
+      parsed,
+      delivery
     )
   },
   {
@@ -5983,9 +5996,10 @@ var BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed) => formatMcpSubtitlePayload(
+    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
       formatBridgeProvenancePayload(result, { command: "transcribe" }),
-      parsed.options
+      parsed,
+      delivery
     )
   },
   {
@@ -6011,7 +6025,7 @@ var BRIDGE_TOOL_CATALOG = [
     errorFallback: "\u622A\u5E27\u5931\u8D25",
     description: ({ surface, maxFrames }) => `\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\u5E76\u8FD4\u56DE${surface === "mcp" ? "\u539F\u751F JPEG \u56FE\u7247" : "\u539F\u751F\u56FE\u7247"}\u3001\u65F6\u95F4\u6233\u5143\u6570\u636E\u4E0E\u753B\u9762\u6EAF\u6E90 provenance\uFF08detail / sourceResolution / outputResolution / \u6309\u9700 qualityWarning\uFF09\u3002\u7701\u7565 times/time \u65F6\u622A\u53D6\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u5F53\u524D\u64AD\u653E\u5E27\uFF1B\u4F20\u5165 times/time \u65F6\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u7CBE\u786E\u622A 1 \u5E27\uFF0C\u5355\u6B21\u6700\u591A\u8FD4\u56DE ${maxFrames} \u5E27\uFF1B\u9ED8\u8BA4 detail="low" \u7701 token\uFF0C\u9700\u8FA8\u8BA4\u5C0F\u5B57\u3001\u4EE3\u7801\u6216\u8868\u683C\u7EC6\u8282\u65F6\u4F20 detail="high"\u3002`,
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
-    run: async (callTransport, parsed, { maxFrames }) => {
+    run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = void 0 }) => {
       const rawResult = await executeFrameRequest(callTransport, {
         target: parsed.target,
         daemonOptions: parsed.daemonOptions,
@@ -6019,12 +6033,21 @@ var BRIDGE_TOOL_CATALOG = [
         spanSeconds: parsed.spanSeconds,
         maxFrames
       });
-      return extractFramePayload(rawResult, {
+      const frameOptions = {
         requestedTimes: parsed.requestedTimes,
         spanSeconds: parsed.spanSeconds,
         maxFrames,
         detail: parsed.detail
-      });
+      };
+      if (frameDelivery === "files") {
+        try {
+          return writeFrameFiles(rawResult, out, frameOptions);
+        } catch (error) {
+          if (error && typeof error === "object") error.remote = true;
+          throw error;
+        }
+      }
+      return extractFramePayload(rawResult, frameOptions);
     }
   },
   {
@@ -6093,7 +6116,7 @@ var BRIDGE_TOOL_CATALOG = [
     description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53D7\u63A7\u6253\u5F00\u6216\u5B9A\u4F4D B \u7AD9 / YouTube \u89C6\u9891\u64AD\u653E\u9875\uFF08\u4EC5\u5141\u8BB8\u53CC\u7AD9\u89C6\u9891\u767D\u540D\u5355\uFF0C\u62D2\u7EDD\u975E\u89C6\u9891\u9875\u4E0E\u7B2C\u4E09\u65B9\u5916\u94FE\uFF09\u3002\u82E5\u76EE\u6807\u89C6\u9891\u5DF2\u5728\u67D0\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6253\u5F00\uFF0C\u81EA\u52A8\u8DEF\u7531\u81F3\u8BE5\u5B9E\u4F8B\u590D\u7528\u6807\u7B7E\u9875\u5E76\u5728\u540C\u5206 P \u65F6\u9875\u5185\u65E0\u5237\u65B0\u8DF3\u64AD\u81F3\u6307\u5B9A\u65F6\u95F4\u70B9\uFF1B\u4E0D\u4F1A\u539F\u5730\u8986\u76D6\u5176\u4ED6\u89C6\u9891\u6807\u7B7E\u9875\u3002",
     parseArgs: (args) => {
       if (typeof args.video !== "string" || !args.video.trim()) {
-        throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
+        throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32\uFF08\u8BF7\u6307\u5B9A\u76EE\u6807\u89C6\u9891\uFF09");
       }
       const options = { video: args.video.trim() };
       if (args.page !== void 0) {
@@ -6123,6 +6146,10 @@ var BRIDGE_TOOL_CATALOG = [
   allowedKeys: new Set(entry.paramKeys)
 }));
 var BRIDGE_TOOL_BY_NAME = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.name, entry]));
+var BRIDGE_TOOL_BY_COMMAND = new Map(BRIDGE_TOOL_CATALOG.map((entry) => [entry.command, entry]));
+function resolveBridgeToolName(command) {
+  return BRIDGE_TOOL_BY_COMMAND.get(command)?.name || null;
+}
 var MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
@@ -6144,10 +6171,9 @@ function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
     })
   }));
 }
-async function executeBridgeTool(name, rawArgs, transport, {
+function validateBridgeToolArgs(name, rawArgs, {
   maxFrames = MAX_MCP_FRAMES,
   surfaceLabel = "MCP",
-  signal = void 0,
   invalidArgsMessage = void 0
 } = {}) {
   const args = rawArgs === void 0 ? {} : rawArgs;
@@ -6159,13 +6185,29 @@ async function executeBridgeTool(name, rawArgs, transport, {
     throw new McpParamError(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`);
   }
   assertAllowedKeys(args, tool.allowedKeys, tool.name);
-  const parsed = tool.parseArgs(args, { maxFrames, surfaceLabel });
+  return tool.parseArgs(args, { maxFrames, surfaceLabel });
+}
+async function executeBridgeTool(name, rawArgs, transport, {
+  maxFrames = MAX_MCP_FRAMES,
+  surfaceLabel = "MCP",
+  signal = void 0,
+  invalidArgsMessage = void 0,
+  subtitleDelivery = "windowed",
+  frameDelivery = "memory",
+  out = void 0
+} = {}) {
+  const parsed = validateBridgeToolArgs(name, rawArgs, {
+    maxFrames,
+    surfaceLabel,
+    invalidArgsMessage
+  });
+  const tool = BRIDGE_TOOL_BY_NAME.get(name);
   const callTransport = (command, daemonOptions) => signal !== void 0 ? transport(command, daemonOptions, signal) : transport(command, daemonOptions);
   if (tool.run) {
-    return tool.run(callTransport, parsed, { maxFrames });
+    return tool.run(callTransport, parsed, { maxFrames, frameDelivery, out });
   }
   const result = await callTransport(tool.command, parsed.daemonOptions);
-  return tool.formatResult ? tool.formatResult(result, parsed) : result;
+  return tool.formatResult ? tool.formatResult(result, parsed, { subtitleDelivery, out }) : result;
 }
 async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {
   const baseMessage = String(error?.message || fallback);
@@ -6399,349 +6441,348 @@ function startMcpServer({
     input.once("close", onEnd);
   });
 }
+var CLI_USAGE = "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bcollections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Btranscribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+var CLI_PARAM_FLAG_LABELS = {
+  video: "--video/--bvid",
+  tabId: "--tab",
+  from: "--from",
+  to: "--to",
+  force: "--force",
+  times: "--times",
+  time: "--time",
+  spanSeconds: "--span",
+  detail: "--detail",
+  source: "--source",
+  folder: "--folder",
+  keyword: "--keyword",
+  order: "--order",
+  page: "--page",
+  pageSize: "--page-size",
+  includeInvalid: "--include-invalid",
+  active: "--active",
+  wait: "--wait"
+};
+var CLI_PARAM_FLAG_PATTERN = new RegExp(
+  `(?<![-\\w])(${Object.keys(CLI_PARAM_FLAG_LABELS).join("|")})\\b`,
+  "g"
+);
+function formatCliParamError(message) {
+  return String(message || "").replace(CLI_PARAM_FLAG_PATTERN, (key) => CLI_PARAM_FLAG_LABELS[key] || key);
+}
 function parsePortValue(value) {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   return port;
 }
-function parseCliArgs(args) {
-  const command = args[0];
-  if (!["pair", "status", "tabs", "fetch", "subtitles", "transcribe", "comments", "frame", "collections", "open"].includes(command)) return null;
+function consumePortFlag(args, index, currentPort) {
+  if (currentPort !== void 0) {
+    return { error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
+  }
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) {
+    return { error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+  }
+  const port = parsePortValue(value);
+  if (port === null) {
+    return { error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
+  }
+  return { port, nextIndex: index + 1 };
+}
+function parseCliNumber(value) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed ? Number(trimmed) : Number.NaN;
+}
+function readFlagValue(args, index) {
+  const value = args[index + 1];
+  if (!value || value.startsWith("--")) return null;
+  return value;
+}
+function tokenizeCliCommand(command, args) {
+  const rawArgs = {};
+  let port;
+  let out;
   if (command === "pair") {
     let force = false;
-    let port2;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--force") {
         if (force) return null;
         force = true;
       } else if (flag === "--port") {
-        const value = args[index + 1];
-        if (!value || value.startsWith("--") || port2 !== void 0) {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        port2 = parsedPort;
-        index += 1;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
       } else {
         return null;
       }
     }
-    return {
-      command,
-      ...force ? { options: { force: true } } : {},
-      ...port2 !== void 0 ? { port: port2 } : {}
-    };
+    if (force) rawArgs.force = true;
+    return { rawArgs, port };
   }
   if (command === "tabs") {
-    if (args.length === 1) return { command };
-    if (args.length === 3 && args[1] === "--port") {
-      const port2 = parsePortValue(args[2]);
-      if (port2 === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-      return { command, port: port2 };
+    for (let index = 1; index < args.length; index += 1) {
+      if (args[index] === "--port") {
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+      } else {
+        return null;
+      }
     }
-    return null;
+    return { rawArgs, port };
   }
   if (command === "status") {
     let wait = false;
-    let port2;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--wait") {
         if (wait) return null;
         wait = true;
+        rawArgs.wait = true;
       } else if (flag === "--port") {
-        const value = args[index + 1];
-        if (!value || value.startsWith("--") || port2 !== void 0) {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        port2 = parsedPort;
-        index += 1;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
       } else {
         return null;
       }
     }
-    return {
-      command,
-      ...wait ? { options: { wait: true } } : {},
-      ...port2 !== void 0 ? { port: port2 } : {}
-    };
+    return { rawArgs, port };
   }
   if (command === "collections") {
-    const options2 = {};
-    let port2;
     for (let index = 1; index < args.length; index += 1) {
       const flag = args[index];
       if (flag === "--include-invalid") {
-        options2.includeInvalid = true;
+        rawArgs.includeInvalid = true;
         continue;
       }
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) {
-        if (flag === "--port") {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        return null;
-      }
-      index += 1;
       if (flag === "--port") {
-        if (port2 !== void 0) return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        port2 = parsedPort;
-      } else if (flag === "--source") {
-        if (!["watchlater", "folders", "folder", "all"].includes(value)) {
-          return { command, error: "--source \u5FC5\u987B\u662F watchlater\u3001folders\u3001folder \u6216 all" };
-        }
-        options2.source = value;
-      } else if (flag === "--folder") {
-        options2.folder = value;
-      } else if (flag === "--keyword") {
-        options2.keyword = value;
-      } else if (flag === "--order") {
-        if (!["mtime", "pubtime", "view"].includes(value)) {
-          return { command, error: "--order \u5FC5\u987B\u662F mtime\u3001pubtime \u6216 view" };
-        }
-        options2.order = value;
-      } else if (flag === "--page") {
-        const page = Number(value);
-        if (!Number.isInteger(page) || page < 1) return { command, error: "--page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570" };
-        options2.page = page;
-      } else if (flag === "--page-size" || flag === "--pageSize") {
-        const pageSize = Number(value);
-        if (!Number.isInteger(pageSize) || pageSize < 1) return { command, error: "--page-size \u5FC5\u987B\u662F\u6B63\u6574\u6570" };
-        options2.pageSize = Math.min(50, pageSize);
-      } else {
-        return null;
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+        continue;
       }
+      const value = readFlagValue(args, index);
+      if (value === null) return null;
+      index += 1;
+      if (flag === "--source") rawArgs.source = value;
+      else if (flag === "--folder") rawArgs.folder = value;
+      else if (flag === "--keyword") rawArgs.keyword = value;
+      else if (flag === "--order") rawArgs.order = value;
+      else if (flag === "--page") rawArgs.page = parseCliNumber(value);
+      else if (flag === "--page-size" || flag === "--pageSize") rawArgs.pageSize = parseCliNumber(value);
+      else return null;
     }
-    return {
-      command,
-      options: options2,
-      ...port2 !== void 0 ? { port: port2 } : {}
-    };
+    return { rawArgs, port };
   }
   if (command === "open") {
-    const options2 = {};
-    let port2;
     let hasActiveFlag = false;
     for (let index = 1; index < args.length; index += 1) {
       const token = args[index];
       if (!token.startsWith("--")) {
-        if (options2.video !== void 0) {
-          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        if (rawArgs.video !== void 0) {
+          return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
         }
-        options2.video = token;
+        rawArgs.video = token;
         continue;
       }
       if (token === "--background") {
         if (hasActiveFlag) {
-          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+          return { error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
         }
-        options2.active = false;
+        rawArgs.active = false;
         hasActiveFlag = true;
         continue;
       }
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) {
-        if (token === "--port") {
-          return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        }
-        return null;
-      }
-      index += 1;
       if (token === "--port") {
-        if (port2 !== void 0) return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
-        const parsedPort = parsePortValue(value);
-        if (parsedPort === null) return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-        port2 = parsedPort;
-      } else if (token === "--video" || token === "--bvid") {
-        if (options2.video !== void 0) {
-          return { command, error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
+        const parsedPort = consumePortFlag(args, index, port);
+        if (parsedPort.error) return { error: parsedPort.error };
+        port = parsedPort.port;
+        index = parsedPort.nextIndex;
+        continue;
+      }
+      const value = readFlagValue(args, index);
+      if (value === null) return null;
+      index += 1;
+      if (token === "--video" || token === "--bvid") {
+        if (rawArgs.video !== void 0) {
+          return { error: "open \u53EA\u80FD\u6307\u5B9A\u4E00\u4E2A\u76EE\u6807\u89C6\u9891" };
         }
-        options2.video = value;
+        rawArgs.video = value;
       } else if (token === "--page") {
-        const page = Number(value);
-        if (!Number.isInteger(page) || page < 1) {
-          return { command, error: "--page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570" };
-        }
-        options2.page = page;
+        rawArgs.page = parseCliNumber(value);
       } else if (token === "--time") {
-        const parsedTime = parseTimestampSeconds(value);
-        if (parsedTime === null) {
-          return { command, error: "--time \u5FC5\u987B\u662F\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss \u683C\u5F0F" };
-        }
-        options2.time = parsedTime;
+        rawArgs.time = value;
       } else if (token === "--active") {
         if (hasActiveFlag) {
-          return { command, error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
+          return { error: "--background \u4E0E --active \u4E0D\u80FD\u91CD\u590D\u6216\u540C\u65F6\u6307\u5B9A" };
         }
-        if (value === "true") {
-          options2.active = true;
-        } else if (value === "false") {
-          options2.active = false;
-        } else {
-          return { command, error: "--active \u5FC5\u987B\u662F true \u6216 false" };
-        }
+        if (value === "true") rawArgs.active = true;
+        else if (value === "false") rawArgs.active = false;
+        else return { error: "--active \u5FC5\u987B\u662F true \u6216 false" };
         hasActiveFlag = true;
       } else {
         return null;
       }
     }
-    if (typeof options2.video !== "string" || !options2.video.trim()) {
-      return { command, error: "open \u547D\u4EE4\u5FC5\u987B\u6307\u5B9A\u76EE\u6807\u89C6\u9891\uFF08--video <ID/URL>\u3001--bvid <ID/URL> \u6216\u4F4D\u7F6E\u53C2\u6570\uFF09" };
-    }
-    options2.video = options2.video.trim();
-    return {
-      command,
-      options: options2,
-      ...port2 !== void 0 ? { port: port2 } : {}
-    };
+    return { rawArgs, port };
   }
-  const options = {};
-  const target = {};
-  const requestedTimes = [];
+  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
+  const timeValues = [];
+  const timesValues = [];
   let hasTime = false;
   let hasTimes = false;
-  let spanSeconds = 0;
-  let hasSpan = false;
-  let detail = "low";
-  let hasDetail = false;
-  let out;
-  let port;
-  const hasSubtitles = command === "subtitles" || command === "fetch" || command === "transcribe";
   let hasForce = false;
   for (let index = 1; index < args.length; index += 1) {
     const flag = args[index];
     if (command === "transcribe" && flag === "--force") {
       if (hasForce) return null;
       hasForce = true;
-      options.force = true;
+      rawArgs.force = true;
       continue;
     }
-    const value = args[index + 1];
-    if (!value || value.startsWith("--")) {
-      if (flag === "--port") {
-        return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-      }
-      return null;
-    }
-    index += 1;
     if (flag === "--port") {
-      if (port !== void 0) {
-        return { command, error: "--port \u4E0D\u80FD\u91CD\u590D\u6307\u5B9A" };
-      }
-      const parsedPort = parsePortValue(value);
-      if (parsedPort === null) {
-        return { command, error: "--port \u5FC5\u987B\u662F 1 \u5230 65535 \u4E4B\u95F4\u7684\u6B63\u6574\u6570" };
-      }
-      port = parsedPort;
-    } else if (flag === "--tab") {
-      options.tabId = Number(value);
-      if (!Number.isInteger(options.tabId) || options.tabId <= 0) return null;
-      target.tabId = options.tabId;
+      const parsedPort = consumePortFlag(args, index, port);
+      if (parsedPort.error) return { error: parsedPort.error };
+      port = parsedPort.port;
+      index = parsedPort.nextIndex;
+      continue;
+    }
+    const value = readFlagValue(args, index);
+    if (value === null) return null;
+    index += 1;
+    if (flag === "--tab") {
+      rawArgs.tabId = parseCliNumber(value);
     } else if (flag === "--bvid" || flag === "--video") {
-      options.bvid = value;
-      target.bvid = value;
+      rawArgs.video = value;
     } else if (hasSubtitles && (flag === "--from" || flag === "--to")) {
-      const number = Number(value);
-      if (!Number.isFinite(number) || number < 0) return null;
-      options[flag.slice(2)] = number;
+      rawArgs[flag.slice(2)] = parseCliNumber(value);
     } else if (command === "frame" && flag === "--time") {
-      const parsedTime = parseTimestampSeconds(value);
-      if (parsedTime === null) {
-        return { command, error: `--time \u53C2\u6570\u65E0\u6548\uFF1A${value}\uFF08\u652F\u6301\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09` };
-      }
       hasTime = true;
-      requestedTimes.push(parsedTime);
+      timeValues.push(value);
     } else if (command === "frame" && flag === "--times") {
-      const parts = value.split(",");
-      for (const part of parts) {
-        const parsedTime = parseTimestampSeconds(part);
-        if (parsedTime === null) {
-          return { command, error: `--times \u53C2\u6570\u65E0\u6548\uFF1A${value}\uFF08\u8BF7\u4F7F\u7528\u9017\u53F7\u5206\u9694\u7684\u975E\u8D1F\u79D2\u6570\u6216 mm:ss / hh:mm:ss\uFF09` };
-        }
-        requestedTimes.push(parsedTime);
-      }
       hasTimes = true;
+      timesValues.push(...value.split(","));
     } else if (command === "frame" && flag === "--span") {
-      const trimmedSpan = value.trim();
-      const parsedSpan = trimmedSpan ? Number(trimmedSpan) : Number.NaN;
-      if (!Number.isFinite(parsedSpan) || parsedSpan < 0 || parsedSpan > MAX_FRAME_SPAN_SECONDS) {
-        return { command, error: `--span \u5FC5\u987B\u662F 0 \u5230 ${MAX_FRAME_SPAN_SECONDS} \u4E4B\u95F4\u7684\u6709\u9650\u6570\u5B57` };
-      }
-      spanSeconds = parsedSpan;
-      hasSpan = true;
+      rawArgs.spanSeconds = parseCliNumber(value);
     } else if (command === "frame" && flag === "--detail") {
-      if (value !== "low" && value !== "high") {
-        return { command, error: `--detail \u5FC5\u987B\u662F low \u6216 high\uFF08\u6536\u5230\uFF1A${value}\uFF09` };
-      }
-      detail = value;
-      hasDetail = true;
+      rawArgs.detail = value;
     } else if ((command === "frame" || hasSubtitles) && flag === "--out") {
       out = value;
     } else {
       return null;
     }
   }
-  if (options.bvid !== void 0 && options.tabId !== void 0) {
-    return { command, error: "--tab \u4E0E --bvid/--video \u4E0D\u80FD\u540C\u65F6\u4F20\u5165" };
-  }
-  if (options.from !== void 0 && options.to !== void 0 && options.to < options.from) return null;
   if (command === "frame") {
     if (hasTimes && hasTime) {
-      return { command, error: "--times \u4E0E --time \u4E0D\u80FD\u540C\u65F6\u4F20\u5165" };
+      rawArgs.times = timesValues;
+      rawArgs.time = timeValues[0];
+    } else if (hasTimes) {
+      rawArgs.times = timesValues;
+    } else if (hasTime) {
+      if (timeValues.length === 1) rawArgs.time = timeValues[0];
+      else rawArgs.times = timeValues;
     }
-    if (hasSpan && requestedTimes.length === 0) {
-      return { command, error: "\u6307\u5B9A --span \u65F6\u5FC5\u987B\u540C\u65F6\u63D0\u4F9B --times \u6216 --time" };
-    }
-    if (requestedTimes.length > 0) {
-      const expanded = expandFrameTargets(requestedTimes, { spanSeconds });
-      if (expanded.length > MAX_CLI_FRAMES) {
-        return {
-          command,
-          error: `\u5355\u6B21 CLI \u622A\u5E27\u4E0A\u9650\u4E3A ${MAX_CLI_FRAMES} \u5E27\uFF0C\u5F53\u524D\u53C2\u6570\u5C55\u5F00\u53BB\u91CD\u540E\u4E3A ${expanded.length} \u5E27\uFF0C\u8BF7\u51CF\u5C11\u65F6\u95F4\u70B9\u6216\u51CF\u5C0F --span`
-        };
-      }
-      options.times = requestedTimes;
-      options.targetTime = requestedTimes[0];
-      options.spanSeconds = spanSeconds;
-    }
-    if (hasDetail) {
-      options.detail = detail;
-    }
+  }
+  return { rawArgs, port, out };
+}
+function parseCliCommand(args) {
+  const command = args[0];
+  const toolName = resolveBridgeToolName(command);
+  if (command !== "pair" && !toolName) return null;
+  const tokenized = tokenizeCliCommand(command, args);
+  if (!tokenized) return null;
+  if (tokenized.error) return { command, error: tokenized.error };
+  const { rawArgs, port, out } = tokenized;
+  if (command === "pair") {
+    const options = rawArgs.force ? { force: true } : void 0;
     return {
       command,
       options,
+      port,
+      publicResult: {
+        command,
+        ...options ? { options } : {},
+        ...port !== void 0 ? { port } : {}
+      }
+    };
+  }
+  let validated;
+  try {
+    validated = validateBridgeToolArgs(toolName, rawArgs, {
+      maxFrames: MAX_CLI_FRAMES,
+      surfaceLabel: "CLI"
+    });
+  } catch (error) {
+    if (error instanceof McpParamError) {
+      return { command, error: formatCliParamError(error.message) };
+    }
+    throw error;
+  }
+  let publicResult;
+  if (command === "tabs") {
+    publicResult = { command, ...port !== void 0 ? { port } : {} };
+  } else if (command === "status") {
+    publicResult = {
+      command,
+      ...validated.daemonOptions ? { options: validated.daemonOptions } : {},
+      ...port !== void 0 ? { port } : {}
+    };
+  } else if (command === "frame") {
+    publicResult = {
+      command,
+      options: validated.daemonOptions || {},
       frameRequest: {
-        target,
-        requestedTimes: requestedTimes.length > 0 ? requestedTimes : void 0,
-        spanSeconds,
-        detail
+        target: validated.target,
+        requestedTimes: validated.requestedTimes,
+        spanSeconds: validated.spanSeconds,
+        detail: validated.detail
       },
       ...out ? { out } : {},
       ...port !== void 0 ? { port } : {}
     };
+  } else {
+    publicResult = {
+      command,
+      options: validated.options,
+      ...out ? { out } : {},
+      ...port !== void 0 ? { port } : {}
+    };
   }
-  return { command, options, ...out ? { out } : {}, ...port !== void 0 ? { port } : {} };
+  return {
+    command,
+    toolName,
+    rawArgs,
+    port,
+    out,
+    publicResult
+  };
+}
+function parseCliArgs(args) {
+  const parsed = parseCliCommand(args);
+  if (!parsed) return null;
+  if (parsed.error) return { command: parsed.command, error: parsed.error };
+  return parsed.publicResult;
 }
 function parseMcpArgs(args) {
   if (args[0] !== "mcp") return null;
-  if (args.length === 1) return { port: configuredPort() };
-  if (args.length === 3 && args[1] === "--port") {
-    const port = parsePortValue(args[2]);
-    if (port === null) return null;
-    return { port };
+  let port;
+  for (let index = 1; index < args.length; index += 1) {
+    if (args[index] === "--port") {
+      const parsedPort = consumePortFlag(args, index, port);
+      if (parsedPort.error) return { error: parsedPort.error };
+      port = parsedPort.port;
+      index = parsedPort.nextIndex;
+    } else {
+      return null;
+    }
   }
-  return null;
+  return { port: port ?? configuredPort() };
 }
 async function main() {
   const args = process.argv.slice(2);
@@ -6771,67 +6812,34 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (!parsedMcp) {
-      console.error(JSON.stringify({ ok: false, error: "\u7528\u6CD5\uFF1Anode biliscript.mjs mcp [--port <n>]" }));
+    if (!parsedMcp || parsedMcp.error) {
+      console.error(JSON.stringify({ ok: false, error: parsedMcp?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs mcp [--port <n>]" }));
       process.exitCode = 1;
       return;
     }
     await startMcpServer({ port: parsedMcp.port });
     return;
   }
-  const parsed = parseCliArgs(args);
+  const parsed = parseCliCommand(args);
   if (!parsed || parsed.error) {
     console.log(JSON.stringify({
       ok: false,
       ...parsed?.command ? { command: parsed.command } : {},
-      error: parsed?.error || "\u7528\u6CD5\uFF1Anode biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]"
+      error: parsed?.error || CLI_USAGE
     }));
     process.exitCode = 1;
     return;
   }
   const runOpts = parsed.port !== void 0 ? { port: parsed.port } : void 0;
+  const transport = (command, options) => runCommand(command, options, runOpts);
   try {
-    let output;
-    if (parsed.command === "frame") {
-      const result = await executeFrameRequest(
-        (command, options) => runCommand(command, options, runOpts),
-        {
-          target: parsed.frameRequest.target,
-          daemonOptions: parsed.options,
-          requestedTimes: parsed.frameRequest.requestedTimes,
-          spanSeconds: parsed.frameRequest.spanSeconds,
-          maxFrames: MAX_CLI_FRAMES
-        }
-      );
-      try {
-        output = writeFrameFiles(result, parsed.out, {
-          requestedTimes: parsed.frameRequest.requestedTimes,
-          spanSeconds: parsed.frameRequest.spanSeconds,
-          maxFrames: MAX_CLI_FRAMES,
-          detail: parsed.frameRequest.detail
-        });
-      } catch (error) {
-        error.remote = true;
-        throw error;
-      }
-    } else {
-      const result = await runCommand(parsed.command, parsed.options, runOpts);
-      output = result;
-      if (parsed.command === "fetch" || parsed.command === "subtitles" || parsed.command === "transcribe" || parsed.command === "comments") {
-        output = formatBridgeProvenancePayload(output, { command: parsed.command });
-      }
-      if (parsed.command === "subtitles" || parsed.command === "fetch" || parsed.command === "transcribe") {
-        try {
-          output = applySubtitleSpillover(output, parsed.out);
-        } catch (error) {
-          error.remote = true;
-          throw error;
-        }
-      }
-      if (parsed.command === "fetch" || parsed.command === "comments") {
-        output = formatBridgeCommentsPayload(output);
-      }
-    }
+    const output = parsed.command === "pair" ? await transport("pair", parsed.options) : await executeBridgeTool(parsed.toolName, parsed.rawArgs, transport, {
+      maxFrames: MAX_CLI_FRAMES,
+      surfaceLabel: "CLI",
+      subtitleDelivery: "spillover",
+      frameDelivery: "files",
+      out: parsed.out
+    });
     console.log(JSON.stringify(output));
   } catch (error) {
     console.log(JSON.stringify({
