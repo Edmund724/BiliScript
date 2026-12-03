@@ -12,6 +12,7 @@ import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
+  AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
 
@@ -51,6 +52,16 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
     typeof value.bvid === "string" &&
     typeof value.cid === "string" &&
     (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual")
+  );
+}
+
+function isAgentBridgeOffscreenCollectionsMessage(
+  value: unknown
+): value is AgentBridgeOffscreenCollectionsMessage {
+  return (
+    isRecord(value) &&
+    value.type === "agent-bridge-offscreen-collections" &&
+    isRecord(value.options)
   );
 }
 
@@ -122,6 +133,24 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
       },
       { heavy: true }
     );
+    return true;
+  }
+  if (isAgentBridgeOffscreenCollectionsMessage(rawMessage)) {
+    const message = rawMessage;
+    void lifetime.withTask(async () => {
+      try {
+        const [{ queryBiliCollections }, { bgFetchJson }] = await Promise.all([
+          import("../bilibili/collections-api.js"),
+          import("../bilibili/gateway-core.js")
+        ]);
+        sendResponse({
+          ok: true,
+          result: await queryBiliCollections(bgFetchJson, message.options)
+        });
+      } catch (error) {
+        sendResponse({ ok: false, error: getErrorMessage(error) });
+      }
+    });
     return true;
   }
   return false;

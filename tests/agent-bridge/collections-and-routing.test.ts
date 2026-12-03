@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentBridgeCommandRouter } from "../../extension/agent-bridge/command-router.js";
+import { queryBiliCollections } from "../../extension/bilibili/collections-api.js";
+import type { JsonTransport } from "../../extension/bilibili/gateway-core.js";
 import {
   buildDshToolSpecs,
   computeAgentClientProof,
@@ -108,6 +110,15 @@ function createRouterBackedTransport(config: {
   };
 }
 
+function createCollectionsTestRouter(transport: JsonTransport) {
+  return createAgentBridgeCommandRouter({
+    transport,
+    host: {
+      queryCollections: (opts) => queryBiliCollections(transport, opts)
+    }
+  });
+}
+
 function attachRouterToPeer(
   peer: Peer,
   router: ReturnType<typeof createAgentBridgeCommandRouter>
@@ -157,21 +168,21 @@ describe("Agent Bridge 多实例登录态选路与稍后再看闭环（#71）", 
     const guestPeer = await connectWebSocket({ port, protocol: "biliscript-extension-v1", origin: TEST_EXT_ORIGIN });
     cleanups.push(() => guestPeer.close());
     await authenticateExtension(guestPeer);
-    const guestRouter = createAgentBridgeCommandRouter({
-      transport: createRouterBackedTransport({ loggedIn: false })
-    });
+    const guestRouter = createCollectionsTestRouter(
+      createRouterBackedTransport({ loggedIn: false })
+    );
     const guestRec = attachRouterToPeer(guestPeer, guestRouter);
 
     const authPeer = await connectWebSocket({ port, protocol: "biliscript-extension-v1", origin: TEST_EXT_ORIGIN });
     cleanups.push(() => authPeer.close());
     await authenticateExtension(authPeer);
-    const authRouter = createAgentBridgeCommandRouter({
-      transport: createRouterBackedTransport({
+    const authRouter = createCollectionsTestRouter(
+      createRouterBackedTransport({
         loggedIn: true,
         mid: 88881234,
         uname: "测试学习者"
       })
-    });
+    );
     const authRec = attachRouterToPeer(authPeer, authRouter);
 
     const res = (await daemon.executeLocal("collections", {
@@ -214,8 +225,8 @@ describe("Agent Bridge 多实例登录态选路与稍后再看闭环（#71）", 
     cleanups.push(() => p1.close(), () => p2.close());
     await authenticateExtension(p1);
     await authenticateExtension(p2);
-    attachRouterToPeer(p1, createAgentBridgeCommandRouter({ transport: createRouterBackedTransport({ loggedIn: false }) }));
-    attachRouterToPeer(p2, createAgentBridgeCommandRouter({ transport: createRouterBackedTransport({ loggedIn: false }) }));
+    attachRouterToPeer(p1, createCollectionsTestRouter(createRouterBackedTransport({ loggedIn: false })));
+    attachRouterToPeer(p2, createCollectionsTestRouter(createRouterBackedTransport({ loggedIn: false })));
 
     await expect(
       daemon.executeLocal("collections", { source: "watchlater" })
@@ -223,14 +234,14 @@ describe("Agent Bridge 多实例登录态选路与稍后再看闭环（#71）", 
   });
 
   it("支持稍后再看链接直识、pageSize 上限 50 钳制与 includeInvalid 开关", async () => {
-    const router = createAgentBridgeCommandRouter({
-      transport: createRouterBackedTransport({
+    const router = createCollectionsTestRouter(
+      createRouterBackedTransport({
         loggedIn: true,
         mid: 123456,
         uname: "分页测试号",
         watchlaterPayload: createMockWatchlaterPayload(55, true)
       })
-    });
+    );
 
     const page1 = (await router.execute("collections", {
       folder: "https://www.bilibili.com/list/watchlater",
@@ -631,9 +642,9 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
   });
 
   it("支持 source=folders 并发拉取自建目录与翻页订阅收藏夹/合集", async () => {
-    const router = createAgentBridgeCommandRouter({
-      transport: createFullCollectionsTransport({ loggedIn: true })
-    });
+    const router = createCollectionsTestRouter(
+      createFullCollectionsTransport({ loggedIn: true })
+    );
     const res = (await router.execute("collections", { source: "folders" })) as {
       source: string;
       folders: Array<{
@@ -662,9 +673,9 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
   });
 
   it("支持标题一步直达（单命中直出、多命中返回 candidates）与零命中报错", async () => {
-    const router = createAgentBridgeCommandRouter({
-      transport: createFullCollectionsTransport({ loggedIn: true })
-    });
+    const router = createCollectionsTestRouter(
+      createFullCollectionsTransport({ loggedIn: true })
+    );
 
     const exactHit = (await router.execute("collections", {
       folder: "图形学资料"
@@ -691,9 +702,9 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
 
   it("支持数字编号与 favlist 链接直解（create、collect 夹/合集识别、order 排序与 pageSize=50 跨页切片）", async () => {
     const recordedUrls: string[] = [];
-    const router = createAgentBridgeCommandRouter({
-      transport: createFullCollectionsTransport({ loggedIn: true, recordedUrls })
-    });
+    const router = createCollectionsTestRouter(
+      createFullCollectionsTransport({ loggedIn: true, recordedUrls })
+    );
 
     const largePage = (await router.execute("collections", {
       folder: "1001",
@@ -780,8 +791,8 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
     cleanups.push(() => p1.close(), () => p2.close());
     await authenticateExtension(p1);
     await authenticateExtension(p2);
-    attachRouterToPeer(p1, createAgentBridgeCommandRouter({ transport: createFullCollectionsTransport({ loggedIn: false }) }));
-    attachRouterToPeer(p2, createAgentBridgeCommandRouter({ transport: createFullCollectionsTransport({ loggedIn: false }) }));
+    attachRouterToPeer(p1, createCollectionsTestRouter(createFullCollectionsTransport({ loggedIn: false })));
+    attachRouterToPeer(p2, createCollectionsTestRouter(createFullCollectionsTransport({ loggedIn: false })));
 
     const publicCreate = (await daemon.executeLocal("collections", {
       folder: "https://space.bilibili.com/77777/favlist?fid=88888&ftype=create"
@@ -809,9 +820,9 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
   });
 
   it("支持 source=all 与省略 source 仅传 keyword 的跨源并发检索、去重与订阅合集范围提示", async () => {
-    const router = createAgentBridgeCommandRouter({
-      transport: createFullCollectionsTransport({ loggedIn: true })
-    });
+    const router = createCollectionsTestRouter(
+      createFullCollectionsTransport({ loggedIn: true })
+    );
 
     const res = (await router.execute("collections", {
       keyword: "图形学",

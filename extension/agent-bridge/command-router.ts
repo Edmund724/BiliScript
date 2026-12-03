@@ -1,14 +1,12 @@
-import {
-  probeBiliAccountIdentity,
-  queryBiliCollections,
-  type BiliAccountIdentity,
-  type CollectionOrder,
-  type CollectionsQueryInput,
-  type CollectionsSource
+import { probeBiliAccountIdentity, type BiliAccountIdentity } from "../bilibili/account-probe.js";
+import type {
+  CollectionOrder,
+  CollectionsQueryInput,
+  CollectionsSource
 } from "../bilibili/collections-api.js";
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
 import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
-import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import {
   parseBvid,
   parseCid,
@@ -45,11 +43,14 @@ import {
 import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
+  type AgentBridgeCollectionsOptions,
+  type AgentBridgeCollectionsResult,
   type AgentBridgeComment,
   type AgentBridgeCommentsResult,
   type AgentBridgeContentSubtitlesResult,
   type AgentBridgeFetchResult,
   type AgentBridgeFramesResult,
+  type AgentBridgeOffscreenCollectionsResponse,
   type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
   type AgentBridgeRequestOptions,
@@ -110,6 +111,7 @@ export interface AgentBridgeHostAdapter {
     message: M
   ) => Promise<ResponseOf<M> | undefined>;
   captureOffscreenFrames: (input: AgentBridgeOffscreenFrameInput) => Promise<AgentBridgeFramesResult>;
+  queryCollections: (options: AgentBridgeCollectionsOptions) => Promise<AgentBridgeCollectionsResult>;
   createTab: (createProperties: chrome.tabs.CreateProperties) => Promise<chrome.tabs.Tab>;
   updateTab: (tabId: number, updateProperties: chrome.tabs.UpdateProperties) => Promise<chrome.tabs.Tab>;
   focusWindow: (windowId: number) => Promise<void>;
@@ -510,12 +512,27 @@ async function defaultSeekTabVideo(tabId: number, timeSeconds: number): Promise<
   }
 }
 
+async function defaultQueryOffscreenCollections(
+  options: AgentBridgeCollectionsOptions
+): Promise<AgentBridgeCollectionsResult> {
+  await ensureOffscreenDocument();
+  const raw = (await chrome.runtime.sendMessage({
+    type: "agent-bridge-offscreen-collections",
+    options
+  })) as AgentBridgeOffscreenCollectionsResponse | undefined;
+  if (!isRecord(raw) || raw.ok !== true) {
+    throw new Error((isRecord(raw) && typeof raw.error === "string" && raw.error) || "Offscreen 文档未完成片单查询");
+  }
+  return raw.result as AgentBridgeCollectionsResult;
+}
+
 function createDefaultHostAdapter(): AgentBridgeHostAdapter {
   return {
     queryTabs: (queryInfo) => chrome.tabs.query(queryInfo),
     getTab: (tabId) => chrome.tabs.get(tabId),
     sendTabMessage: (tabId, message) => sendMessageToTab(tabId, message),
     captureOffscreenFrames: defaultCaptureOffscreenFrames,
+    queryCollections: defaultQueryOffscreenCollections,
     createTab: (createProperties) => chrome.tabs.create(createProperties),
     updateTab: (tabId, updateProperties) => chrome.tabs.update(tabId, updateProperties),
     focusWindow: async (windowId) => {
@@ -534,6 +551,7 @@ export function createAgentBridgeCommandRouter(
     getTab: deps.host?.getTab || defaultHost.getTab,
     sendTabMessage: deps.host?.sendTabMessage || defaultHost.sendTabMessage,
     captureOffscreenFrames: deps.host?.captureOffscreenFrames || defaultHost.captureOffscreenFrames,
+    queryCollections: deps.host?.queryCollections || defaultHost.queryCollections,
     createTab: deps.host?.createTab || defaultHost.createTab,
     updateTab: deps.host?.updateTab || defaultHost.updateTab,
     focusWindow: deps.host?.focusWindow || defaultHost.focusWindow,
@@ -981,7 +999,7 @@ export function createAgentBridgeCommandRouter(
       case "tabs":
         return listTabs();
       case "collections":
-        return queryBiliCollections(transport, parseCollectionsCommandOptions(options));
+        return host.queryCollections(parseCollectionsCommandOptions(options));
       case "open":
         return openOrFocusVideoTab(parseOpenCommandOptions(options), { host, transport });
       case "frame":

@@ -191,6 +191,15 @@ export type AgentBridgeOffscreenAsrResponse =
   | { ok: true; items: AgentBridgeSubtitleItem[] }
   | { ok: false; error?: string; reason?: string };
 
+export interface AgentBridgeOffscreenCollectionsMessage {
+  type: "agent-bridge-offscreen-collections";
+  options: AgentBridgeCollectionsOptions;
+}
+
+export type AgentBridgeOffscreenCollectionsResponse =
+  | { ok: true; result: AgentBridgeCollectionsResult }
+  | { ok: false; error?: string };
+
 export interface AgentBridgeSubtitleItem {
   from: number;
   to: number;

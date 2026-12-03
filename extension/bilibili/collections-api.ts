@@ -1,15 +1,12 @@
 import { parseBvid } from "../shared/brand.js";
+import { probeBiliAccountIdentity, type BiliAccountIdentity } from "./account-probe.js";
 import type { JsonTransport } from "./gateway-core.js";
+
+export { probeBiliAccountIdentity, type BiliAccountIdentity };
 
 export type CollectionsSource = "watchlater" | "folders" | "folder" | "all";
 export type CollectionOrder = "mtime" | "pubtime" | "view";
 export type CollectionFolderKind = "created_folder" | "collected_folder" | "collected_season";
-
-export interface BiliAccountIdentity {
-  isLogin: boolean;
-  mid?: number;
-  uname?: string;
-}
 
 export interface BiliAccountSummary {
   mid: number;
@@ -137,17 +134,6 @@ export function detectCollectionsTarget(input: CollectionsQueryInput): { source:
   if (f && isWatchlaterUrl(f)) return { source: "watchlater" };
   if (input.source) return f ? { source: input.source, folder: f } : { source: input.source };
   return f ? { source: "folder", folder: f } : { source: k ? "all" : "watchlater" };
-}
-
-export async function probeBiliAccountIdentity(t: JsonTransport): Promise<BiliAccountIdentity> {
-  try {
-    const raw = asRec(await t(`${API}/x/web-interface/nav`));
-    const d = raw && Number(raw.code) === 0 ? asRec(raw.data) : null;
-    const mid = pos(d?.mid);
-    return d?.isLogin === true && mid ? { isLogin: true, mid, uname: String(d.uname ?? "").trim() } : { isLogin: false };
-  } catch {
-    return { isLogin: false };
-  }
 }
 
 function unwrap(raw: unknown, label: string): Record<string, unknown> {
