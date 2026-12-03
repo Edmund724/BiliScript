@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createReadBiliCollectionsToolDescriptor,
+  formatCollectionsResultForTool,
   MAX_READ_BILI_COLLECTIONS_CALLS_PER_TURN,
   READ_BILI_COLLECTIONS_TOOL_NAME
 } from "../../extension/ai/bili-collections-tool.js";
@@ -157,5 +158,89 @@ describe("文摘面板对话 read_bili_collections 工具循环（#71）", () =>
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("正确格式化目录列表、多命中候选目录、单夹信息、排序与跨源 scopeNotice", () => {
+    const foldersText = formatCollectionsResultForTool({
+      source: "folders",
+      account: { mid: 778899, uname: "文摘观众" },
+      folders: [
+        { id: "1001", title: "默认收藏夹", kind: "created_folder", mediaCount: 20, isPrivate: false },
+        {
+          id: "3001",
+          title: "AI 系统合集",
+          kind: "collected_season",
+          mediaCount: 12,
+          isPrivate: false,
+          ownerName: "合集作者"
+        }
+      ],
+      items: [],
+      totalCount: 2,
+      filteredInvalidCount: 0,
+      page: 1,
+      pageSize: 2,
+      hasMore: false
+    });
+    expect(foldersText).toContain("收藏夹与订阅合集目录");
+    expect(foldersText).toContain("[1001] 默认收藏夹（自建收藏夹 · 公开 · 20 项）");
+    expect(foldersText).toContain("[3001] AI 系统合集（订阅合集 · 公开 · 12 项 · UP: 合集作者）");
+
+    const candidatesText = formatCollectionsResultForTool({
+      source: "folder",
+      candidates: [
+        { id: "1002", title: "图形学资料", kind: "created_folder", mediaCount: 8, isPrivate: true },
+        {
+          id: "2001",
+          title: "图形学书单",
+          kind: "collected_folder",
+          mediaCount: 15,
+          isPrivate: false,
+          ownerName: "某UP"
+        }
+      ],
+      items: [],
+      totalCount: 0,
+      filteredInvalidCount: 0,
+      page: 1,
+      pageSize: 20,
+      hasMore: false
+    });
+    expect(candidatesText).toContain("匹配到多个候选目录（共 2 个）");
+    expect(candidatesText).toContain("[1002] 图形学资料（自建收藏夹 · 私密 · 8 项）");
+    expect(candidatesText).toContain("UP: 某UP");
+
+    const folderItemsText = formatCollectionsResultForTool({
+      source: "folder",
+      order: "view",
+      folderInfo: {
+        id: "3001",
+        title: "AI 系统合集",
+        kind: "collected_season",
+        mediaCount: 12,
+        ownerName: "合集作者"
+      },
+      scopeNotice: "订阅合集由扩展侧本地筛选与排序（最多抓取前 5 页 / 100 条）。",
+      items: [
+        {
+          bvid: "BV1season0002",
+          title: "AI 训练集群通信",
+          author: "合集作者",
+          durationSec: 900,
+          sourceLabel: "AI 系统合集",
+          invalid: false
+        }
+      ],
+      totalCount: 12,
+      filteredInvalidCount: 1,
+      page: 1,
+      pageSize: 20,
+      hasMore: true,
+      nextPage: 2
+    });
+    expect(folderItemsText).toContain("目标片单：AI 系统合集（订阅合集 · ID: 3001 · 共 12 项 · UP: 合集作者）");
+    expect(folderItemsText).toContain("排序：最多播放");
+    expect(folderItemsText).toContain("还有更多（下一页 page=2）");
+    expect(folderItemsText).toContain("订阅合集由扩展侧本地筛选与排序");
   });
 });

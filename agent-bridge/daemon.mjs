@@ -78,6 +78,25 @@ function isNoActiveVideoTabError(error) {
   return message.includes("当前活动标签页不是 B 站视频页") || message.includes("当前活动标签页不是支持的视频页");
 }
 
+function isPublicFavlistUrl(rawFolder) {
+  const trimmed = String(rawFolder || "").trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname.toLowerCase() !== "space.bilibili.com") return false;
+    if (!/^\/(?:(\d+)\/)?favlist\/?$/i.test(parsed.pathname)) return false;
+    const id = String(
+      parsed.searchParams.get("season_id") ||
+        parsed.searchParams.get("fid") ||
+        parsed.searchParams.get("media_id") ||
+        ""
+    ).trim();
+    return /^\d+$/.test(id);
+  } catch {
+    return false;
+  }
+}
+
 function createRemoteError(message, { extensionOnline } = {}) {
   const error = new Error(message);
   error.remote = true;
@@ -374,11 +393,17 @@ export async function createDaemon({
       }
       const probed = await probeExtensionAccounts(onlineSessions);
       const loggedIn = probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session);
-      if (loggedIn.length === 0) {
+      const candidates =
+        loggedIn.length > 0
+          ? loggedIn
+          : isPublicFavlistUrl(options?.folder)
+            ? onlineSessions
+            : [];
+      if (candidates.length === 0) {
         throw new Error("已连接浏览器扩展，但所有在线浏览器实例均未登录 B 站，请在任一已连接浏览器中登录 B 站后重试。");
       }
       let lastError = null;
-      for (const session of loggedIn) {
+      for (const session of candidates) {
         if (!extensions.has(session)) continue;
         try {
           return await sendExtensionRequest(session, command, options);
