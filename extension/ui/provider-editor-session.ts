@@ -21,7 +21,14 @@ import {
   type EditorFieldKey,
   type ProjectionContext
 } from "./provider-editor-projection.js";
-import { modelRowHtml, refreshModelCatalogMeta, showCatalogError } from "./provider-editor-model-rows.js";
+import {
+  modelRowHtml,
+  onModelRowRemoved,
+  refreshModelCatalogMeta,
+  resetAllModelRowTestStates,
+  showCatalogError,
+  syncModelTestButtonsDisabled
+} from "./provider-editor-model-rows.js";
 import { PROVIDER_FAMILY_ROWS } from "./provider-family.js";
 import type { PanelModalShell } from "./focus-scope.js";
 import type { ProviderRowItem, ProviderRowPreset } from "./provider-row.js";
@@ -109,6 +116,7 @@ export interface DraftChangeSyncOptions {
   revalidate?: "all" | EditorFieldKey | null;
   clearStatusWhenIdle?: boolean;
   reconfirm?: boolean;
+  resetModelTests?: boolean;
 }
 
 export interface KeyReconfirmState {
@@ -382,7 +390,7 @@ export class ProviderEditorSession {
       try {
         permission = await permissionPromise;
       } catch (error) {
-        if (!isAlive()) return;
+        if (!isWorkAlive()) return;
         if (branches.fail) {
           branches.fail(error);
         } else {
@@ -400,6 +408,7 @@ export class ProviderEditorSession {
         }
         return;
       }
+      if (!isWorkAlive()) return;
       let value: T;
       try {
         value = await work();
@@ -460,6 +469,9 @@ export class ProviderEditorSession {
     const dialog = this.getDialog();
     if (!dialog) return;
     applyFieldProjection(dialog, this.draft, this.projectionContext());
+    if (this.kind === "ai") {
+      syncModelTestButtonsDisabled(this);
+    }
   }
 
   applyDraft(mutate: (draft: EditorDraft) => void, sync?: DraftChangeSyncOptions): void {
@@ -489,6 +501,7 @@ export class ProviderEditorSession {
   }
 
   removeModelRow(row: HTMLElement | null): void {
+    onModelRowRemoved(this, row);
     const list = row?.closest<HTMLElement>(".provider-editor-model-list");
     if (row && list) {
       const index = Array.from(list.children).indexOf(row);
@@ -600,6 +613,9 @@ export class ProviderEditorSession {
       .forEach((control) => {
         control.disabled = isBusy;
       });
+    if (!isBusy && this.kind === "ai") {
+      syncModelTestButtonsDisabled(this);
+    }
   }
 
   collectUpsert(): { upsert: ProviderRowItem; validationError?: string } {
@@ -638,6 +654,11 @@ export class ProviderEditorSession {
     if (options.project) this.renderProjection();
     if (options.linkedCredential) this.syncLinkedCredentialDom();
     if (options.catalogMeta) refreshModelCatalogMeta(this);
+    if (options.resetModelTests && this.kind === "ai") {
+      resetAllModelRowTestStates(this);
+    } else if (this.kind === "ai" && !options.project) {
+      syncModelTestButtonsDisabled(this);
+    }
     if (options.revalidate === "all") {
       if (this.validationAttempted) {
         this.applyValidationState();

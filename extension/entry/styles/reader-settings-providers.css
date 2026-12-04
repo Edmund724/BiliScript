@@ -418,6 +418,10 @@
     min-width: 0;
   }
 
+  .provider-editor-model-row[data-test-state="error"] .provider-editor-model-id {
+    border-color: var(--biliscript-reader-danger);
+  }
+
   [data-model-meta] {
     flex: 0 0 auto;
     display: inline-flex;
