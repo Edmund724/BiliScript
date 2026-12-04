@@ -40,12 +40,18 @@ import {
   defaultIndexTranslateLimiter,
   getHttpStatusFromError,
   isAbortLikeError,
+  isHttp429Error,
   isIndexTranslateRetryableError,
   runWithIndexTranslateRetry,
   stripThinkBlocks,
   type IndexTranslateRateLimiter,
   type IndexTranslateRetryOptions
 } from "./index-translate.js";
+import {
+  createRuntimeSubtitleFallbackController,
+  isFatalSubtitleTranslateConfigError,
+  type RuntimeSubtitleFallbackController
+} from "./subtitle-translate-fallback.js";
 import type { SubtitleTrackOrigin } from "../shared/video-dto.js";
 import type { AiProtocol } from "./protocol-vocab.js";
 import type { ChatMessage, SubtitleBodyItem } from "./types.js";
@@ -114,9 +120,13 @@ export {
   createChromeTranslatorResolution,
   createIndexTranslateRateLimiter,
   createIndexTranslateResolution,
+  createRuntimeSubtitleFallbackController,
   createThinkBlockStreamFilter,
+  isAbortLikeError,
   isChromeBuiltInTranslatorSupported,
   isChromeTranslatorProvider,
+  isFatalSubtitleTranslateConfigError,
+  isHttp429Error,
   isIndexTranslateModelId,
   isIndexTranslateProvider,
   isSiliconFlowTranslateProvider,
@@ -124,6 +134,8 @@ export {
   resolveSubtitleTranslateProvider,
   stripThinkBlocks
 };
+
+export type { RuntimeSubtitleFallbackController };
 
 export type SubtitleTranslateProtocolMode = "boundary-v3" | "cc-json";
 

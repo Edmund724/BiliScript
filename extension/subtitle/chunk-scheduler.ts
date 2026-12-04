@@ -18,9 +18,18 @@ export interface SubtitleSchedulableChunk<T = unknown> {
   status?: SubtitleChunkStatus;
 }
 
+export interface SubtitleChunkRunMeta {
+  rateLimitAttempts: number;
+  maxRateLimitRetries: number;
+}
+
 export interface SubtitleChunkSchedulerOptions<T = unknown> {
   chunks?: readonly SubtitleSchedulableChunk<T>[];
-  runChunk: (chunk: SubtitleSchedulableChunk<T>, signal: AbortSignal) => Promise<void>;
+  runChunk: (
+    chunk: SubtitleSchedulableChunk<T>,
+    signal: AbortSignal,
+    meta: SubtitleChunkRunMeta
+  ) => Promise<void>;
   getCurrentTimeSec?: () => number;
   initialTimeSec?: number;
   video?: HTMLVideoElement | null;
@@ -471,7 +480,14 @@ export function createSubtitleChunkScheduler<T = unknown>(
     let runPromise: Promise<void>;
     try {
       runPromise = Promise.resolve(
-        runChunk({ ...record.chunk, status: "running" }, internalAbortController.signal)
+        runChunk(
+          { ...record.chunk, status: "running" },
+          internalAbortController.signal,
+          {
+            rateLimitAttempts: record.rateLimitAttempts,
+            maxRateLimitRetries
+          }
+        )
       );
     } catch (syncError) {
       runPromise = Promise.reject(syncError);

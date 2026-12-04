@@ -117,6 +117,65 @@ export interface TranslateWithChromeTranslatorResult {
   targetLanguage: string;
 }
 
+export type ChromeTranslatorErrorCode =
+  | "unsupported"
+  | "unavailable"
+  | "create-failed"
+  | "invalid-target";
+
+export interface ChromeTranslatorError extends Error {
+  readonly chromeTranslatorErrorCode: ChromeTranslatorErrorCode;
+  readonly cause?: unknown;
+}
+
+export function makeChromeTranslatorError(
+  code: ChromeTranslatorErrorCode,
+  message: string,
+  cause?: unknown
+): ChromeTranslatorError {
+  const err = Object.assign(new Error(message), {
+    chromeTranslatorErrorCode: code
+  }) as ChromeTranslatorError;
+  if (cause !== undefined) {
+    Object.assign(err, { cause });
+  }
+  return err;
+}
+
+export function getChromeTranslatorErrorCode(error: unknown): ChromeTranslatorErrorCode | null {
+  if (!error || typeof error !== "object" || !("chromeTranslatorErrorCode" in error)) {
+    return null;
+  }
+  const code = (error as { chromeTranslatorErrorCode?: unknown }).chromeTranslatorErrorCode;
+  if (
+    code === "unsupported" ||
+    code === "unavailable" ||
+    code === "create-failed" ||
+    code === "invalid-target"
+  ) {
+    return code;
+  }
+  return null;
+}
+
+export interface ChromeTranslatorPairAvailabilityInput {
+  items: readonly SubtitleBodyItem[];
+  targetLang: string;
+  sourceLang?: string;
+  trackLan?: string;
+  selectedSubtitleLang?: string;
+  signal?: AbortSignal | null;
+  scope?: unknown;
+}
+
+export interface ChromeTranslatorPairAvailabilityResult {
+  available: boolean;
+  availability?: ChromeBuiltInAvailability | string;
+  sourceLanguage?: string;
+  targetLanguage?: string;
+  reason?: "unsupported" | "invalid-target" | "unavailable" | "probe-error";
+}
+
 export const CHROME_TRANSLATOR_UNSUPPORTED_MESSAGE =
   "当前浏览器不支持 Chrome 内置翻译 API（需要 Chrome 138+）";
 
@@ -632,7 +691,7 @@ export function createChromeTranslatorPool(
 
       const api = getChromeTranslatorApi(effectiveScope);
       if (!api) {
-        throw new Error(CHROME_TRANSLATOR_UNSUPPORTED_MESSAGE);
+        throw makeChromeTranslatorError("unsupported", CHROME_TRANSLATOR_UNSUPPORTED_MESSAGE);
       }
 
       const key = buildPairKey(sourceLanguage, targetLanguage);
@@ -669,7 +728,8 @@ export function createChromeTranslatorPool(
             controller.signal
           );
           if (isUnavailableStatus(availability)) {
-            throw new Error(
+            throw makeChromeTranslatorError(
+              "unavailable",
               `Chrome 内置翻译暂不支持 ${sourceLanguage} → ${targetLanguage} 语种对（availability: ${availability}）`
             );
           }
@@ -686,19 +746,34 @@ export function createChromeTranslatorPool(
             });
           }
 
-          const instance = await raceWithAbort(
-            api.create({
-              sourceLanguage,
-              targetLanguage,
-              signal: controller.signal,
-              monitor(monitor) {
-                monitor.addEventListener("downloadprogress", (event) => {
-                  emitProgress(normalizeProgressEvent(event, sourceLanguage, targetLanguage));
-                });
-              }
-            }),
-            controller.signal
-          );
+          let instance: ChromeTranslatorInstance;
+          try {
+            instance = await raceWithAbort(
+              api.create({
+                sourceLanguage,
+                targetLanguage,
+                signal: controller.signal,
+                monitor(monitor) {
+                  monitor.addEventListener("downloadprogress", (event) => {
+                    emitProgress(normalizeProgressEvent(event, sourceLanguage, targetLanguage));
+                  });
+                }
+              }),
+              controller.signal
+            );
+          } catch (createErr) {
+            if (isAbortLikeError(createErr, controller.signal)) {
+              throw createErr;
+            }
+            const detail = createErr instanceof Error ? createErr.message : String(createErr || "");
+            throw makeChromeTranslatorError(
+              "create-failed",
+              detail
+                ? `Chrome 内置翻译实例创建失败：${detail}`
+                : "Chrome 内置翻译实例创建失败",
+              createErr
+            );
+          }
 
           if (currentGeneration !== generation || controller.signal.aborted || pending.get(key) !== entry) {
             safeDestroy(instance);
@@ -829,11 +904,14 @@ export async function translateSubtitleItemsWithChromeTranslator(
 
   const targetLanguage = normalizeChromeTranslatorLang(targetLang);
   if (!targetLanguage) {
-    throw new Error(`目标语种无效（${String(targetLang || "")}），无法使用 Chrome 内置翻译`);
+    throw makeChromeTranslatorError(
+      "invalid-target",
+      `目标语种无效（${String(targetLang || "")}），无法使用 Chrome 内置翻译`
+    );
   }
 
   if (!isChromeBuiltInTranslatorSupported(scope)) {
-    throw new Error(CHROME_TRANSLATOR_UNSUPPORTED_MESSAGE);
+    throw makeChromeTranslatorError("unsupported", CHROME_TRANSLATOR_UNSUPPORTED_MESSAGE);
   }
 
   if (normalizedItems.length === 0) {
@@ -934,4 +1012,65 @@ export async function translateSubtitleItemsWithChromeTranslator(
     sourceLanguage,
     targetLanguage
   };
+}
+
+export async function probeChromeTranslatorPairAvailability(
+  input: ChromeTranslatorPairAvailabilityInput
+): Promise<ChromeTranslatorPairAvailabilityResult> {
+  const { items, targetLang, sourceLang, trackLan, selectedSubtitleLang, signal, scope } = input;
+  throwIfAborted(signal);
+
+  const api = getChromeTranslatorApi(scope);
+  if (!api) {
+    return { available: false, reason: "unsupported" };
+  }
+
+  const targetLanguage = normalizeChromeTranslatorLang(targetLang);
+  if (!targetLanguage) {
+    return { available: false, reason: "invalid-target" };
+  }
+
+  try {
+    const { sourceLanguage, isSameLanguage } = await resolveChromeTranslatorSourceLanguage({
+      targetLanguage,
+      items,
+      ...(sourceLang !== undefined ? { sourceLang } : {}),
+      ...(trackLan !== undefined ? { trackLan } : {}),
+      ...(selectedSubtitleLang !== undefined ? { selectedSubtitleLang } : {}),
+      ...(signal !== undefined ? { signal } : {}),
+      ...(scope !== undefined ? { scope } : {})
+    });
+    if (isSameLanguage) {
+      return {
+        available: true,
+        availability: "available",
+        sourceLanguage,
+        targetLanguage
+      };
+    }
+    const availability = await raceWithAbort(
+      api.availability({ sourceLanguage, targetLanguage }),
+      signal
+    );
+    if (isUnavailableStatus(availability)) {
+      return {
+        available: false,
+        availability,
+        sourceLanguage,
+        targetLanguage,
+        reason: "unavailable"
+      };
+    }
+    return {
+      available: true,
+      availability,
+      sourceLanguage,
+      targetLanguage
+    };
+  } catch (error) {
+    if (isAbortLikeError(error, signal)) {
+      throw error;
+    }
+    return { available: false, targetLanguage, reason: "probe-error" };
+  }
 }
