@@ -49,6 +49,30 @@ const COPY_TABLE: Record<NonNullReason, CopyEntry> = {
     retryOnSend: true,
     isAsrFailureKind: false
   },
+  "bili-vip-required": {
+    cause: "当前剧集或课程需开通大会员/购买课程，无法获取完整音轨进行转写。",
+    remedyText: "开通对应权限后可重新抓取生成字幕",
+    remedy: "retry-later",
+    allowDetail: false,
+    retryOnSend: false,
+    isAsrFailureKind: false
+  },
+  "bili-preview-only": {
+    cause: "当前剧集/课程处于试看状态，无法完整转写。",
+    remedyText: "开通大会员或购买课程后可重新抓取完整字幕",
+    remedy: "retry-later",
+    allowDetail: false,
+    retryOnSend: false,
+    isAsrFailureKind: false
+  },
+  "bili-region-limited": {
+    cause: "当前剧集受版权地区限制，无法获取音轨进行转写。",
+    remedyText: "",
+    remedy: "none",
+    allowDetail: false,
+    retryOnSend: false,
+    isAsrFailureKind: false
+  },
   "youtube-no-subtitles": {
     cause: "该 YouTube 视频未提供原生字幕或自动字幕。",
     remedyText: "",

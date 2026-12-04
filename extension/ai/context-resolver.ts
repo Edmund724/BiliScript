@@ -20,7 +20,7 @@ import {
 } from "../subtitle/idb-leaf.js";
 import { buildSegmentationSignature } from "../subtitle/cache.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
-import { parseBvid, type Bvid } from "../shared/brand.js";
+import { parseBiliStorageId, type BiliStorageId } from "../shared/brand.js";
 import {
   parseVideoRef,
   toLegacyVideoStoragePair,
@@ -206,7 +206,7 @@ async function loadYoutubeCachedArtifacts(
 
 type ContextResolveTarget =
   | { readonly site: "youtube"; readonly videoRef: YoutubeVideoRef }
-  | { readonly site: "bilibili"; readonly bvid: Bvid; readonly cid?: string };
+  | { readonly site: "bilibili"; readonly bvid: BiliStorageId; readonly cid?: string };
 
 function parseContextResolveTarget(ref: AiContext): ContextResolveTarget | null {
   const parsed = parseVideoRef(ref);
@@ -225,7 +225,7 @@ function parseContextResolveTarget(ref: AiContext): ContextResolveTarget | null 
   if (ref.site === "youtube") {
     return null;
   }
-  const bvid = parseBvid(ref.bvid);
+  const bvid = parseBiliStorageId(ref.bvid);
   if (!bvid) {
     return null;
   }

@@ -1,9 +1,21 @@
-import { isVideoKey, isYoutubeVideoId, parseYoutubeVideoId, type VideoKey, type YoutubeVideoId } from "./brand.js";
+import {
+  isBiliEpisodeKey,
+  isVideoKey,
+  isYoutubeVideoId,
+  parseBiliEpisodeKey,
+  parseYoutubeVideoId,
+  type BiliEpisodeKey,
+  type VideoKey,
+  type YoutubeVideoId
+} from "./brand.js";
 
 export type SiteId = "bilibili" | "youtube";
+export type BiliContentKind = "ugc" | "bangumi" | "cheese";
 
 export const YOUTUBE_UNIT_CID = "yt" as const;
 export const YOUTUBE_STORAGE_KEY_PREFIX = "yt~" as const;
+export const BILI_PGC_STORAGE_KEY_PREFIX = "pgc~" as const;
+export const BILI_CHEESE_STORAGE_KEY_PREFIX = "cheese~" as const;
 
 export interface SiteCapabilities {
   readonly supportsAsr: boolean;
@@ -157,6 +169,45 @@ export function isToastEligibleHostPage(url: unknown): boolean {
 
 export function isEncodedYoutubeStorageBvid(value: unknown): boolean {
   return typeof value === "string" && value.startsWith(YOUTUBE_STORAGE_KEY_PREFIX);
+}
+
+export function isBiliEpisodeStorageKey(value: unknown): value is BiliEpisodeKey {
+  return isBiliEpisodeKey(value);
+}
+
+export function encodeBiliEpisodeStorageKey(
+  kind: "bangumi" | "cheese",
+  epId: string | number
+): BiliEpisodeKey | "" {
+  const digits = String(epId ?? "").trim();
+  if (!/^[1-9]\d*$/.test(digits)) {
+    return "";
+  }
+  const prefix = kind === "bangumi" ? BILI_PGC_STORAGE_KEY_PREFIX : BILI_CHEESE_STORAGE_KEY_PREFIX;
+  return parseBiliEpisodeKey(`${prefix}${digits}`) ?? "";
+}
+
+export function decodeBiliEpisodeStorageKey(
+  storedBvid: unknown
+): { kind: "bangumi" | "cheese"; epId: string } | null {
+  const raw = typeof storedBvid === "string" ? storedBvid.trim() : "";
+  if (raw.startsWith(BILI_PGC_STORAGE_KEY_PREFIX)) {
+    const epId = raw.slice(BILI_PGC_STORAGE_KEY_PREFIX.length);
+    return /^[1-9]\d*$/.test(epId) ? { kind: "bangumi", epId } : null;
+  }
+  if (raw.startsWith(BILI_CHEESE_STORAGE_KEY_PREFIX)) {
+    const epId = raw.slice(BILI_CHEESE_STORAGE_KEY_PREFIX.length);
+    return /^[1-9]\d*$/.test(epId) ? { kind: "cheese", epId } : null;
+  }
+  return null;
+}
+
+export function formatBiliStorageDisplayId(storedBvid: string): string {
+  const decoded = decodeBiliEpisodeStorageKey(storedBvid);
+  if (!decoded) {
+    return String(storedBvid || "").trim();
+  }
+  return `${decoded.kind}:ep${decoded.epId}`;
 }
 
 export function encodeVideoStorageBvid(site: SiteId | unknown, rawVideoId: string): VideoKey | "" {

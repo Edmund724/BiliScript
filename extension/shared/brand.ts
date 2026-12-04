@@ -8,10 +8,13 @@ export type TrackKey = Brand<string, "TrackKey">;
 export type ConversationId = Brand<string, "ConversationId">;
 export type ContextKey = Brand<string, "ContextKey">;
 export type Bvid = Brand<string, "Bvid">;
+export type BiliEpisodeKey = Brand<string, "BiliEpisodeKey">;
+export type BiliStorageId = Bvid | BiliEpisodeKey;
 export type Cid = Brand<string, "Cid">;
 export type YoutubeVideoId = Brand<string, "YoutubeVideoId">;
 
 const BVID_RE = /^BV[0-9A-Za-z]+$/;
+const BILI_EPISODE_KEY_RE = /^(?:pgc|cheese)~[1-9]\d*$/;
 const CID_RE = /^[1-9]\d*$/;
 const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -121,6 +124,26 @@ export function parseBvid(value: unknown): Bvid | null {
   }
   const trimmed = value.trim();
   return isBvid(trimmed) ? trimmed : null;
+}
+
+export function isBiliEpisodeKey(value: unknown): value is BiliEpisodeKey {
+  return typeof value === "string" && BILI_EPISODE_KEY_RE.test(value);
+}
+
+export function parseBiliEpisodeKey(value: unknown): BiliEpisodeKey | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return isBiliEpisodeKey(trimmed) ? trimmed : null;
+}
+
+export function isBiliStorageId(value: unknown): value is BiliStorageId {
+  return isBvid(value) || isBiliEpisodeKey(value);
+}
+
+export function parseBiliStorageId(value: unknown): BiliStorageId | null {
+  return parseBvid(value) ?? parseBiliEpisodeKey(value);
 }
 
 export function isCid(value: unknown): value is Cid {

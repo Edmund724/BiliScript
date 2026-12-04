@@ -1,12 +1,12 @@
 import {
-  isBvid,
+  isBiliStorageId,
   isCid,
   isVideoKey,
   isYoutubeVideoId,
-  parseBvid,
+  parseBiliStorageId,
   parseCid,
   parseYoutubeVideoId,
-  type Bvid,
+  type BiliStorageId,
   type Cid,
   type VideoKey,
   type YoutubeVideoId
@@ -15,6 +15,7 @@ import {
   YOUTUBE_UNIT_CID,
   decodeVideoStorageBvid,
   encodeVideoStorageBvid,
+  formatBiliStorageDisplayId,
   isEncodedYoutubeStorageBvid,
   resolveVideoStorageKey,
   type SiteId,
@@ -23,7 +24,7 @@ import {
 
 export type BiliVideoRef = {
   readonly site: "bilibili";
-  readonly bvid: Bvid;
+  readonly bvid: BiliStorageId;
   readonly cid: Cid;
 };
 
@@ -53,7 +54,7 @@ export function isBiliVideoRef(value: unknown): value is BiliVideoRef {
   return (
     isPlainObject(value) &&
     value.site === "bilibili" &&
-    isBvid(value.bvid) &&
+    isBiliStorageId(value.bvid) &&
     isCid(value.cid)
   );
 }
@@ -74,7 +75,7 @@ export function createBiliVideoRef(input: {
   readonly bvid: unknown;
   readonly cid: unknown;
 }): BiliVideoRef | null {
-  const bvid = parseBvid(input.bvid);
+  const bvid = parseBiliStorageId(input.bvid);
   const cid = parseCid(input.cid);
   if (!bvid || !cid) {
     return null;
@@ -219,7 +220,7 @@ export function fromVideoStorageKey(key: unknown): VideoRef | null {
 export function formatVideoRefDisplayId(ref: VideoRef): string {
   switch (ref.site) {
     case "bilibili":
-      return `${ref.bvid}:${ref.cid}`;
+      return `${formatBiliStorageDisplayId(ref.bvid)}:${ref.cid}`;
     case "youtube":
       return `youtube:${ref.videoId}`;
     default: {

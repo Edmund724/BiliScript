@@ -1,7 +1,7 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "./defaults.js";
 import { logWarnAlways } from "../shared/logging.js";
-import { detectActiveSite, type SiteId } from "../shared/site.js";
+import { detectActiveSite, type BiliContentKind, type SiteId } from "../shared/site.js";
 import type {
   ChapterItem,
   HotComment,
@@ -15,7 +15,7 @@ import type {
   VideoTagsStatus
 } from "../shared/video-dto.js";
 
-export type { SiteId } from "../shared/site.js";
+export type { BiliContentKind, SiteId } from "../shared/site.js";
 
 export type {
   ChapterItem,
@@ -159,6 +159,10 @@ type ClipBusinessState = {
   bvid: string;
   aid: string;
   cid: string;
+  contentKind: BiliContentKind;
+  epId: string;
+  seasonId: string;
+  isPreview: boolean;
   cidSource: string;
   pageIndex: number;
   pageCount: number;
@@ -202,6 +206,10 @@ type ClipSetters = {
   setBvid(value: string): void;
   setAid(value: string): void;
   setCid(value: string): void;
+  setContentKind(value: BiliContentKind): void;
+  setEpId(value: string): void;
+  setSeasonId(value: string): void;
+  setIsPreview(value: boolean): void;
   setCidSource(value: string): void;
   setPageIndex(value: number): void;
   setPageCount(value: number): void;
@@ -252,6 +260,10 @@ const localClipTarget = {
   bvid: "",
   aid: "",
   cid: "",
+  contentKind: "ugc" as BiliContentKind,
+  epId: "",
+  seasonId: "",
+  isPreview: false,
   cidSource: "",
   pageIndex: 1,
   pageCount: 0,
