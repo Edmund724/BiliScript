@@ -397,8 +397,10 @@ export function projectReadingSubtitleList(): void {
   subtitleScrollFollow.guardLayoutReset();
   clearSubtitleItemIndex(subtitleList);
   delete subtitleList.dataset.transcribeSearchActive;
+  delete subtitleList.dataset.transcribeListActive;
   if (subtitleItems.length === 0) {
     if (isReaderTranscribing()) {
+      subtitleList.dataset.transcribeListActive = "true";
       const searchQuery = String(activeById(ids.readingSearchInput, "input")?.value || "").trim();
       if (searchQuery) {
         subtitleList.dataset.transcribeSearchActive = "true";

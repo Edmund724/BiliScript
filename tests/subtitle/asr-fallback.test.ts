@@ -9,7 +9,12 @@ import type {
   SubtitleItem
 } from "../../extension/asr/fallback.js";
 import type { AsrAttemptOutcome } from "../../extension/asr/protocol.js";
-import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
+import {
+  state,
+  clipState,
+  transitionReaderShell,
+  triggerSubtitleSessionBoundary
+} from "../../extension/core/state.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
 import {
   acceptSubtitle as realAcceptSubtitle,
@@ -924,5 +929,49 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
     expect(outcome).toBe("error");
     expect(state.clip.asrPreviewSession).toBeNull();
+  });
+
+  it("触发 clip-switch 会话边界仅脱离预览 UI 而不中止在途 ASR 落盘，processing-switch 不误清预览", async () => {
+    let receivedSignal: AbortSignal | null | undefined;
+    let previewAfterProcessingSwitch = 0;
+    let previewAfterClipSwitch: unknown = "unset";
+
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, signal }) => {
+      receivedSignal = signal;
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "片零在途文本。" }
+        },
+        [{ from: 0, to: 15, content: "片零在途文本。" }]
+      );
+      triggerSubtitleSessionBoundary("processing-switch");
+      previewAfterProcessingSwitch = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
+
+      triggerSubtitleSessionBoundary("clip-switch");
+      clipState.setCid("888888");
+      onChunkResult?.(
+        {
+          index: 1,
+          startSec: 15,
+          durationSec: 60,
+          result: { text: "换片后迟到分片。" }
+        },
+        [{ from: 15, to: 75, content: "换片后迟到分片。" }]
+      );
+      previewAfterClipSwitch = state.clip.asrPreviewSession;
+      return TRANSCRIBED_BODY;
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(outcome).toBe("done");
+    expect(receivedSignal).toBeUndefined();
+    expect(previewAfterProcessingSwitch).toBe(1);
+    expect(previewAfterClipSwitch).toBeNull();
+    expect(state.clip.subtitleBody).toEqual([]);
+    const cached = await loadSubtitleFromCache(asrCacheKey());
+    expect(Array.isArray(cached) && cached.length > 0).toBe(true);
   });
 });

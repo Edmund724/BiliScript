@@ -232,26 +232,29 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     const runAttempt = async (): Promise<{ body: SubtitleItem[]; outcome: AsrAttemptOutcome }> => {
       emptyDiag = "";
       let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
-      const attemptAbortController = new AbortController();
+      const previewDetachController = new AbortController();
       const previewController = createAsrPreviewSessionController({
         runId,
         clipKey,
         ...(initialPlan !== undefined ? { plan: initialPlan } : {}),
         sourceLabel,
-        signal: attemptAbortController.signal,
+        signal: previewDetachController.signal,
         isActive: isRunCurrent,
         onUpdate: () => {
           notifyReaderPresenter({ kind: "asr-preview-updated" });
         }
       });
       const unbindBoundary = registerSubtitleSessionBoundaryHooks({
-        onAbortAndClear: () => {
-          attemptAbortController.abort();
+        onAbortAndClear: (snapshot) => {
+          if (snapshot.reason === "processing-switch") {
+            return;
+          }
+          previewDetachController.abort();
           previewController.clearIfCurrent();
         }
       });
       const onProgress = (msg: string) => {
-        if (!attemptAbortController.signal.aborted && isRunCurrent()) {
+        if (!previewDetachController.signal.aborted && isRunCurrent()) {
           setStatus(msg);
         }
       };
@@ -266,7 +269,6 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           onChunkQueued: previewController.onChunkQueued,
           onSlicingDone: previewController.onSlicingDone,
           onChunkResult: previewController.onChunkResult,
-          signal: attemptAbortController.signal,
           onEmptyDiagnostic: (diagText) => {
             emptyDiag = diagText;
           },
