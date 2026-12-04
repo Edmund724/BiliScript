@@ -3,13 +3,14 @@ import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 function clearPreloadGlobals(): void {
   const host = globalThis as Record<string, unknown>;
+  delete host.__BILISCRIPT_CORE_READY__;
   delete host.__BILISCRIPT_SHARED_READY__;
   delete host.__BILISCRIPT_SUBTITLE_READY__;
   delete host.__BILISCRIPT_CHUNKS__;
   delete host.__BILISCRIPT_CHUNK_INFLIGHT__;
 }
 
-describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app", () => {
+describe("ui/panel-preload: 按钮交互预注入 g-core + g-shared + g-subtitle + g-app", () => {
   beforeEach(() => {
     resetModuleState();
     clearPreloadGlobals();
@@ -23,7 +24,8 @@ describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app"
     vi.restoreAllMocks();
   });
 
-  it("g-subtitle 已就绪时，pointerenter 与 focus 仅预注入 g-shared 与 g-app 并复用 inflight 去重", async () => {
+  it("g-core 与 g-subtitle 已就绪时，pointerenter 与 focus 仅预注入 g-shared 与 g-app 并复用 inflight 去重", async () => {
+    (globalThis as Record<string, unknown>).__BILISCRIPT_CORE_READY__ = true;
     (globalThis as Record<string, unknown>).__BILISCRIPT_SUBTITLE_READY__ = true;
     const sentChunkIds: string[] = [];
     vi.mocked(chrome.runtime.sendMessage).mockImplementation(((
@@ -53,7 +55,7 @@ describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app"
     expect(document.head.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
   });
 
-  it("g-subtitle 未就绪时确保先补齐 g-shared 与 g-subtitle 再注入 g-app；非支持页不触发，失败清理 inflight 允许重试", async () => {
+  it("未就绪时先注入 g-core，再并行补齐 g-shared 与 g-subtitle 最后注入 g-app；失败清理 inflight 允许重试", async () => {
     const sentChunkIds: string[] = [];
     vi.mocked(chrome.runtime.sendMessage).mockImplementation(((
       message: { type?: string; chunkId?: string },
@@ -61,7 +63,7 @@ describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app"
     ) => {
       if (message?.type === "content-chunk-load" && message.chunkId) {
         sentChunkIds.push(message.chunkId);
-        if (sentChunkIds.length === 1) {
+        if (message.chunkId === "g-shared" && sentChunkIds.filter((id) => id === "g-shared").length === 1) {
           callback?.({ ok: false, error: "transient error" });
           return;
         }
@@ -76,7 +78,7 @@ describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app"
 
     setLocationUrl(NORMAL_PAGE_URL);
     mod.preloadReaderPanelChunks();
-    await vi.waitFor(() => expect(sentChunkIds).toEqual(["g-shared", "g-subtitle"]));
+    await vi.waitFor(() => expect(sentChunkIds).toEqual(["g-core", "g-shared", "g-subtitle"]));
 
     const host = globalThis as Record<string, unknown>;
     await vi.waitFor(() => {
@@ -87,12 +89,12 @@ describe("ui/panel-preload: 按钮交互预注入 g-shared + g-subtitle + g-app"
 
     mod.preloadReaderPanelChunks();
     await vi.waitFor(() =>
-      expect(sentChunkIds).toEqual(["g-shared", "g-subtitle", "g-shared", "g-app"])
+      expect(sentChunkIds).toEqual(["g-core", "g-shared", "g-subtitle", "g-shared", "g-app"])
     );
 
     (host.__BILISCRIPT_CHUNKS__ as Record<string, unknown>)["ui/ui-renderer.ts"] = {};
     mod.preloadReaderPanelChunks();
     await Promise.resolve();
-    expect(sentChunkIds).toEqual(["g-shared", "g-subtitle", "g-shared", "g-app"]);
+    expect(sentChunkIds).toEqual(["g-core", "g-shared", "g-subtitle", "g-shared", "g-app"]);
   });
 });

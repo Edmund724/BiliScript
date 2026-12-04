@@ -9,6 +9,7 @@ import type {
 } from "../shared/messaging-protocol.js";
 
 export const ALLOWED_CONTENT_CHUNK_FILES = {
+  "g-core": ["entry/chunks/g-core.iife.js"],
   "g-shared": ["entry/chunks/g-shared.iife.js"],
   "g-subtitle": ["entry/chunks/g-subtitle.iife.js"],
   "g-buttons": ["entry/chunks/g-buttons.iife.js"],

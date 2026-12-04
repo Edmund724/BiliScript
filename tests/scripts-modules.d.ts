@@ -621,3 +621,22 @@ declare module "*/scripts/check-ts-best-practices.mjs" {
     ratchetCounts: RatchetCountsByFile;
   };
 }
+
+declare module "*/scripts/b2-shared-closure.js" {
+  export const CORE_FORBIDDEN_PATTERNS: readonly RegExp[];
+  export function isCoreForbiddenModule(relPath: string): boolean;
+  export function findCoreForbiddenSources(sources: readonly string[]): string[];
+  export function computeCrossGroupDuplicateBytes(
+    groupMetafiles: Record<
+      string,
+      { outputs?: Record<string, { inputs?: Record<string, { bytesInOutput?: number }> }> }
+    >
+  ): {
+    totalDuplicateBytes: number;
+    duplicates: Array<{
+      moduleId: string;
+      duplicateBytes: number;
+      groups: Array<{ group: string; bytes: number }>;
+    }>;
+  };
+}

@@ -30,7 +30,8 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
   });
   const out = Object.values(res.metafile.outputs)[0];
   const result = new Set();
-  for (const inp of Object.keys(out.inputs || {})) {
+  for (const [inp, info] of Object.entries(out.inputs || {})) {
+    if (!info || info.bytesInOutput <= 0) continue;
     const norm = inp.split(path.sep).join("/");
     if (norm.startsWith("extension/") && !norm.endsWith("-entry.ts") && !norm.includes("b2-probe")) {
       result.add(norm.slice("extension/".length));
@@ -142,8 +143,146 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
   return used;
 }
 
+const CORE_FORBIDDEN_PATTERNS = [
+  /^ai\/catalog(?:\/|$|-)/,
+  /^ai\/adapters\//,
+  /^ai\/models-dev-/,
+  /^live\//,
+  /^ui\/provider-editor/,
+];
+
+function isCoreForbiddenModule(relPath) {
+  const norm = relPath.split(path.sep).join("/");
+  return CORE_FORBIDDEN_PATTERNS.some((re) => re.test(norm));
+}
+
+function findCoreForbiddenSources(sources) {
+  return [...new Set(sources.filter((src) => isCoreForbiddenModule(src)))].sort();
+}
+
+function computeCrossGroupDuplicateBytes(groupMetafiles) {
+  const perModule = new Map();
+  for (const [groupName, metafile] of Object.entries(groupMetafiles)) {
+    if (!metafile || !metafile.outputs) continue;
+    for (const [outFile, outMeta] of Object.entries(metafile.outputs)) {
+      if (!outFile.endsWith(".js") || !outMeta || !outMeta.inputs) continue;
+      for (const [inputPath, info] of Object.entries(outMeta.inputs)) {
+        const norm = inputPath.split(path.sep).join("/");
+        if (!norm.startsWith("extension/") || norm.endsWith("-entry.ts") || norm.includes(":")) {
+          continue;
+        }
+        const rel = norm.slice("extension/".length);
+        const bytes = Number(info?.bytesInOutput || 0);
+        if (bytes <= 0) continue;
+        let groupMap = perModule.get(rel);
+        if (!groupMap) {
+          groupMap = new Map();
+          perModule.set(rel, groupMap);
+        }
+        groupMap.set(groupName, (groupMap.get(groupName) || 0) + bytes);
+      }
+    }
+  }
+
+  let totalDuplicateBytes = 0;
+  const duplicates = [];
+  for (const [moduleId, groupMap] of perModule.entries()) {
+    if (groupMap.size < 2) continue;
+    const entries = [...groupMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const sum = entries.reduce((acc, [, b]) => acc + b, 0);
+    const max = entries.reduce((acc, [, b]) => Math.max(acc, b), 0);
+    const dupBytes = sum - max;
+    if (dupBytes > 0) {
+      totalDuplicateBytes += dupBytes;
+      duplicates.push({
+        moduleId,
+        duplicateBytes: dupBytes,
+        groups: entries.map(([group, bytes]) => ({ group, bytes })),
+      });
+    }
+  }
+  duplicates.sort((a, b) => b.duplicateBytes - a.duplicateBytes || a.moduleId.localeCompare(b.moduleId));
+  return { totalDuplicateBytes, duplicates };
+}
+
+async function computeCoreAndSharedModules({
+  buttonsEntries,
+  subtitleEntries,
+  appEntries,
+  liveEntries,
+  onboardingEntries,
+  excludeModules = new Set(),
+  extensionRoot,
+  targetPlatform,
+  esbuildTarget,
+  targetDefine,
+  plugins = [],
+}) {
+  const probeCommon = {
+    extensionRoot,
+    targetPlatform,
+    esbuildTarget,
+    targetDefine,
+    plugins,
+  };
+  const [buttonsSet, subtitleSet, appSet, onbSet, liveSet] = await Promise.all([
+    collectStaticInputs({ entries: buttonsEntries, ...probeCommon }),
+    collectStaticInputs({ entries: subtitleEntries, ...probeCommon }),
+    collectStaticInputs({ entries: appEntries, ...probeCommon }),
+    collectStaticInputs({ entries: onboardingEntries, ...probeCommon }),
+    targetPlatform !== "firefox"
+      ? collectStaticInputs({ entries: liveEntries, ...probeCommon })
+      : Promise.resolve(new Set()),
+  ]);
+
+  const rawShared = new Set();
+  if (targetPlatform !== "firefox") {
+    for (const m of liveSet) {
+      if (appSet.has(m) && !excludeModules.has(m)) {
+        rawShared.add(m);
+      }
+    }
+  }
+  for (const m of onbSet) {
+    if (appSet.has(m) && !excludeModules.has(m)) {
+      if (targetPlatform === "firefox" && m.startsWith("live/")) continue;
+      rawShared.add(m);
+    }
+  }
+
+  const firstFrame = new Set([...buttonsSet, ...subtitleSet]);
+  const coreSet = new Set();
+  for (const m of firstFrame) {
+    if (excludeModules.has(m) || isCoreForbiddenModule(m)) continue;
+    const inBothFirstFrame = buttonsSet.has(m) && subtitleSet.has(m);
+    const inButtonsAndApp = buttonsSet.has(m) && appSet.has(m);
+    const inFirstFrameAndShared = rawShared.has(m);
+    if (inBothFirstFrame || inButtonsAndApp || inFirstFrameAndShared) {
+      coreSet.add(m);
+    }
+  }
+
+  const sharedModules = [...rawShared].filter((m) => !coreSet.has(m)).sort();
+  const coreModules = [...coreSet].sort();
+
+  return {
+    coreModules,
+    sharedModules,
+    buttonsSet,
+    subtitleSet,
+    appSet,
+    onbSet,
+    liveSet,
+  };
+}
+
 module.exports = {
+  CORE_FORBIDDEN_PATTERNS,
+  isCoreForbiddenModule,
+  findCoreForbiddenSources,
+  computeCrossGroupDuplicateBytes,
   collectStaticInputs,
   computeSharedModules,
+  computeCoreAndSharedModules,
   collectNamedImportsForTargets,
 };
