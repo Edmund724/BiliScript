@@ -847,3 +847,230 @@ describe("Stage 2 同步与生命周期联动闭环（P0/P1）", () => {
     expect(onResume).not.toHaveBeenCalled();
   });
 });
+
+describe("转写预览期已到达字幕划词解释 (#116)", () => {
+  async function mountTranscribingPreviewSession() {
+    const statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    const previewSessionMod = await import("../../extension/asr/preview-session.js");
+    const pipelineMod = await import("../../extension/asr/pipeline.js");
+    const readerBusMod = await import("../../extension/reader/reader-bus.js");
+
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1explainpreview");
+    clipState.setCid("3001");
+    clipState.setFetchRunId(77);
+    clipState.setSubtitleBody([]);
+    clipState.setAsrPreviewSession(null);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setVideoDuration(300);
+    transitionReaderShell("open");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    reader.renderReadingView();
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 77,
+      clipKey: "bilibili|BV1explainpreview|3001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0, end: 5, text: "大家好欢迎来到本期前沿物理科普。" },
+          { start: 5.2, end: 11, text: "今天我们重点拆解量子纠缠背后的实验原理。" }
+        ]
+      }
+    };
+    const chunk2 = {
+      index: 2,
+      startSec: 75,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.2, end: 6, text: "贝尔不等式实验给出了决定性的测量证据。" }
+        ]
+      }
+    };
+
+    const snap0 = merger.push(chunk0);
+    controller.onChunkResult(chunk0, snap0.chunkItems.get(0) ?? [], snap0);
+    const snap2 = merger.push(chunk2);
+    controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
+
+    return { statusBus, ac };
+  }
+
+  it("页内面板：转写流式期间选中已到达真实预览字幕，经统一选择器传预览上下文并弹出 explain-card", async () => {
+    const { statusBus } = await mountTranscribingPreviewSession();
+    try {
+      expect(state.clip.subtitleBody).toHaveLength(0);
+      expect(reader.isReaderTranscribing()).toBe(true);
+
+      const previewItems = reader.getRenderableSubtitleItems(state);
+      const targetIndex = previewItems.findIndex((item) => item.content.includes("量子纠缠"));
+      expect(targetIndex).toBeGreaterThanOrEqual(0);
+
+      selectInItem(targetIndex, "量子纠缠");
+      expect(explainPop().hidden).toBe(false);
+      expect(explainPop().dataset.itemIndex).toBe(String(targetIndex));
+
+      explainBtn().click();
+      await vi.waitFor(() => expect(aiMock.explainSelection).toHaveBeenCalledTimes(1));
+
+      const callArgs = aiMock.explainSelection.mock.calls[0]?.[0] as {
+        selection: string;
+        line: string;
+        index: number;
+        body: { from: number; content: string }[];
+      };
+      expect(callArgs.selection).toBe("量子纠缠");
+      expect(callArgs.line).toContain("量子纠缠");
+      expect(callArgs.index).toBe(targetIndex);
+      expect(callArgs.body.length).toBe(previewItems.length);
+      expect(callArgs.body[targetIndex]?.content).toContain("量子纠缠");
+
+      await vi.waitFor(() => {
+        expect(explainCard().hidden).toBe(false);
+        expect(explainCard().textContent).toContain("这是模型给出的解释。");
+      });
+    } finally {
+      statusBus.publishSubtitleStatusPhase("idle");
+      clipState.setAsrPreviewSession(null);
+    }
+  });
+
+  it("静态骨架槽不可触发选区浮层与解释卡片（含 Stage 2 紧凑槽及跨槽选区）", async () => {
+    const { statusBus } = await mountTranscribingPreviewSession();
+    try {
+      const list = document.getElementById(ids.readingSubtitleList) as HTMLElement;
+      const gapRow = list.querySelector<HTMLElement>('[data-skeleton-stage="2"]');
+      expect(gapRow).not.toBeNull();
+      expect(gapRow?.getAttribute("aria-hidden")).toBe("true");
+      expect(gapRow?.classList.contains("biliscript-reading-item")).toBe(false);
+
+      const rangeOnGap = document.createRange();
+      rangeOnGap.selectNodeContents(gapRow!);
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(rangeOnGap);
+      document.dispatchEvent(new Event("selectionchange"));
+      flushAnimationFrames();
+
+      expect(explainPop().hidden).toBe(true);
+      expect(reader.isReaderExplainCardOpen()).toBe(false);
+
+      const realItem = subtitleItem(0);
+      const textNode = realItem.querySelector(".biliscript-reading-text")?.firstChild as Text;
+      const crossRange = document.createRange();
+      crossRange.setStart(textNode, 0);
+      crossRange.setEnd(gapRow!, 0);
+      sel?.removeAllRanges();
+      sel?.addRange(crossRange);
+      document.dispatchEvent(new Event("selectionchange"));
+      flushAnimationFrames();
+
+      expect(explainPop().hidden).toBe(true);
+      expect(reader.isReaderExplainCardOpen()).toBe(false);
+    } finally {
+      statusBus.publishSubtitleStatusPhase("idle");
+      clipState.setAsrPreviewSession(null);
+    }
+  });
+
+  it("独立分离窗口宿主：转写预览期间选中已到达字幕正常弹出 explain-card 并带预览上下文", async () => {
+    const detachedMod = await import("../../extension/reader/detached-window.js");
+    const { statusBus } = await mountTranscribingPreviewSession();
+
+    const detachedDoc = document.implementation.createHTMLDocument("detached-explain");
+    let detachedSelection: Selection | null = null;
+    const detachedWin = {
+      document: detachedDoc,
+      closed: false,
+      innerWidth: 960,
+      innerHeight: 720,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      focus: vi.fn(),
+      requestAnimationFrame: window.requestAnimationFrame,
+      cancelAnimationFrame: window.cancelAnimationFrame,
+      getSelection: () => detachedSelection
+    } as unknown as Window;
+    Object.defineProperty(detachedDoc, "defaultView", { value: detachedWin, configurable: true });
+
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    detachedMod.mountViewInDetachedHost(
+      readingView,
+      { window: detachedWin, document: detachedDoc, actualMode: "popup" },
+      { title: "分离窗口划词测试" }
+    );
+
+    try {
+      const previewItems = reader.getRenderableSubtitleItems(state);
+      const targetIndex = previewItems.findIndex((item) => item.content.includes("贝尔不等式"));
+      expect(targetIndex).toBeGreaterThanOrEqual(0);
+
+      const item = detachedDoc.querySelector<HTMLElement>(
+        `#${ids.readingSubtitleList} [data-index="${targetIndex}"]`
+      );
+      expect(item).not.toBeNull();
+      const textNode = item!.querySelector(".biliscript-reading-text")?.firstChild as Text;
+      const full = textNode.textContent || "";
+      const start = full.indexOf("贝尔不等式");
+      const range = detachedDoc.createRange();
+      range.setStart(textNode, start);
+      range.setEnd(textNode, start + "贝尔不等式".length);
+      detachedSelection = {
+        rangeCount: 1,
+        toString: () => "贝尔不等式",
+        getRangeAt: () => range,
+        removeAllRanges: () => {
+          detachedSelection = null;
+        }
+      } as unknown as Selection;
+
+      detachedDoc.dispatchEvent(new Event("selectionchange"));
+      flushAnimationFrames();
+
+      const detachedPop = detachedDoc.getElementById(ids.readingExplainPop) as HTMLElement;
+      expect(detachedPop.hidden).toBe(false);
+      const detachedBtn = detachedPop.querySelector<HTMLButtonElement>(".biliscript-reading-explain-btn")!;
+      detachedBtn.click();
+
+      await vi.waitFor(() => expect(aiMock.explainSelection).toHaveBeenCalledTimes(1));
+      const callArgs = aiMock.explainSelection.mock.calls[0]?.[0] as {
+        selection: string;
+        index: number;
+        body: { from: number; content: string }[];
+      };
+      expect(callArgs.selection).toBe("贝尔不等式");
+      expect(callArgs.index).toBe(targetIndex);
+      expect(callArgs.body.length).toBe(previewItems.length);
+
+      const detachedCard = detachedDoc.getElementById(ids.readingExplainCard) as HTMLElement;
+      await vi.waitFor(() => {
+        expect(detachedCard.hidden).toBe(false);
+        expect(detachedCard.textContent).toContain("这是模型给出的解释。");
+      });
+    } finally {
+      detachedMod.teardownDetachedViewHost({
+        readingView,
+        rootId: ids.root,
+        closeWindow: false,
+        detachedDoc
+      });
+      statusBus.publishSubtitleStatusPhase("idle");
+      clipState.setAsrPreviewSession(null);
+    }
+  });
+});

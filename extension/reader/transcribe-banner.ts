@@ -83,7 +83,9 @@ export function updateReadingTranscribeBanner(options?: { skipListProjection?: b
     const subtitleList = activeById(ids.readingSubtitleList);
     if (subtitleList) {
       const skeletonMounted = hasTranscribeSkeleton(subtitleList);
-      if ((transcribing && !skeletonMounted) || (!transcribing && skeletonMounted)) {
+      const searchMounted = subtitleList.dataset.transcribeSearchActive === "true";
+      const transcribeListMounted = skeletonMounted || searchMounted;
+      if ((transcribing && !transcribeListMounted) || (!transcribing && transcribeListMounted)) {
         projectReadingSubtitleList();
       }
     }

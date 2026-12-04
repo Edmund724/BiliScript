@@ -104,9 +104,9 @@ export function findSubtitleItem(
     }
   }
   return (
-    listEl.querySelector<HTMLElement>(`.${SUBTITLE_ITEM_CLASS}[data-subtitle-index="${itemIndex}"]`) ??
-    listEl.querySelector<HTMLElement>(`.${SUBTITLE_ITEM_CLASS}[data-index="${itemIndex}"]`) ??
-    null
+    listEl.querySelector<HTMLElement>(
+      `.${SUBTITLE_ITEM_CLASS}[data-subtitle-index="${itemIndex}"], .${SUBTITLE_ITEM_CLASS}[data-index="${itemIndex}"]`
+    ) ?? null
   );
 }
 

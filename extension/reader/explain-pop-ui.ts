@@ -1,4 +1,5 @@
 import { state } from "../core/state.js";
+import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
 import { activeById, onActiveHostChange } from "../shared/active-host.js";
 import { formatClock } from "../shared/clock-text.js";
 import {
@@ -654,7 +655,7 @@ export function bindReadingExplainEvents(): void {
     }
 
     if (action === "copy-timestamp") {
-      const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+      const body = [...getRenderableSubtitleItems()];
       const withHours = shouldShowHoursInNote(state.clip, body);
       const copyText = formatSelectionTimestampCopy(snapshot.selection, snapshot.from, withHours);
       void (async () => {

@@ -1,4 +1,5 @@
 import { state } from "../core/state.js";
+import { getRenderableSubtitleItems } from "../core/reader-transcribing.js";
 import { activeById } from "../shared/active-host.js";
 import {
   isElementNode,
@@ -163,7 +164,7 @@ function getCardRoot(): HTMLElement | null {
 }
 
 function getClipBody(): { from: number; content: string }[] {
-  return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+  return [...getRenderableSubtitleItems()];
 }
 
 function ensureCardShell(root: HTMLElement): HTMLElement {

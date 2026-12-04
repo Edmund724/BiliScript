@@ -124,7 +124,8 @@ const subtitleSearch = createSubtitleSearch({
   getSearchInput: () => activeById(ids.readingSearchInput, "input"),
   getSubtitleList: () => activeById(ids.readingSubtitleList),
   flushReadingSubtitleToIndex: (itemIndex) => readerPorts.flushReadingSubtitleToIndex(itemIndex),
-  noteManualReaderInteraction: () => noteManualReaderInteraction()
+  noteManualReaderInteraction: () => noteManualReaderInteraction(),
+  projectTranscribeSearchList: () => projectReadingSubtitleList()
 });
 
 export function refreshReadingSubtitleSearch(
@@ -247,7 +248,7 @@ export function renderReadingOverview(snapshot?: ReaderOverviewSnapshot): void {
 
 const viewRender = createViewRender({
   sessionProjections: [
-    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false }) },
+    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false, reprojectList: false }) },
     { id: "transcribe-banner", project: updateReadingTranscribeBanner },
     { id: "overview", project: () => renderReadingOverview() },
     { id: "subtitle-toolbar", project: () => subtitleToolbar.render() }
@@ -417,6 +418,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
     case "asr-preview-updated":
       if (state.reader.readingViewOpen) {
         projectReadingSubtitleList();
+        subtitleSearch.refresh({ preserveIndex: true, scroll: false, reprojectList: false });
         updateReadingTranscribeBanner({ skipListProjection: true });
       }
       return;

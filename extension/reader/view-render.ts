@@ -1,9 +1,11 @@
 import { state, type NoSubtitleReason } from "../core/state.js";
 import { getSiteCapabilities } from "../shared/site.js";
+import { activeById } from "../shared/active-host.js";
 import { requireActiveById } from "../shared/cross-doc.js";
 import {
   getReadingSubtitleItems,
   getReadingSubtitlePlaceholderText,
+  getRenderableReadingSubtitleItems,
   type ReadingSubtitleItem
 } from "../subtitle/core.js";
 import { escapeHtml } from "../shared/string-utils.js";
@@ -41,6 +43,11 @@ import {
   applySubtitleHighlightsToList,
   refreshSubtitleHighlightsFromStore
 } from "./subtitle-highlights-ui.js";
+import {
+  findLiteralMatches,
+  TRANSCRIBING_SEARCH_EMPTY_CLASS,
+  TRANSCRIBING_SEARCH_EMPTY_TEXT
+} from "./subtitle-search.js";
 
 export interface ReaderViewProjection {
   readonly id: string;
@@ -244,8 +251,30 @@ export function projectReadingSubtitleList(): void {
   const scrollAnchor = subtitleItems.length > 0 ? captureSubtitleScrollAnchor(subtitleList) : null;
   subtitleScrollFollow.guardLayoutReset();
   clearSubtitleItemIndex(subtitleList);
+  delete subtitleList.dataset.transcribeSearchActive;
   if (subtitleItems.length === 0) {
     if (isReaderTranscribing()) {
+      const searchQuery = String(activeById(ids.readingSearchInput, "input")?.value || "").trim();
+      if (searchQuery) {
+        subtitleList.dataset.transcribeSearchActive = "true";
+        const renderableItems = getRenderableReadingSubtitleItems();
+        let matchedHtml = "";
+        for (const item of renderableItems) {
+          if (findLiteralMatches(item.content, searchQuery).length > 0) {
+            matchedHtml += buildReadingSubtitleItemHtml(item, withHours);
+          }
+        }
+        if (matchedHtml) {
+          subtitleList.innerHTML = matchedHtml;
+          indexSubtitleItems(subtitleList, subtitleList.children);
+        } else {
+          subtitleList.innerHTML = `<div class="${TRANSCRIBING_SEARCH_EMPTY_CLASS}" data-search-empty-state="transcribing" role="status" aria-live="polite">${escapeHtml(
+            TRANSCRIBING_SEARCH_EMPTY_TEXT
+          )}</div>`;
+        }
+        subtitleScrollFollow.guardLayoutReset();
+        return;
+      }
       if (previewSession && previewSession.completedChunkIndices.length > 0) {
         const videoDuration = Number(state.clip.videoDuration) || 0;
         const entries = buildTranscribeStage2TimelineEntries(previewSession, videoDuration);

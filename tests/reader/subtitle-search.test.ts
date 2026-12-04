@@ -580,3 +580,206 @@ describe("字幕句内搜索条目索引与命中范围复用", () => {
     expect(oldFirstItem.classList.contains("search-current")).toBe(false);
   });
 });
+
+describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
+  let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
+  let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
+  let pipelineMod: typeof import("../../extension/asr/pipeline.js");
+  let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
+  let commitMod: typeof import("../../extension/subtitle/commit.js");
+  let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
+
+  beforeEach(async () => {
+    statusBus = await import("../../extension/shared/subtitle-status-bus.js");
+    previewSessionMod = await import("../../extension/asr/preview-session.js");
+    pipelineMod = await import("../../extension/asr/pipeline.js");
+    readerBusMod = await import("../../extension/reader/reader-bus.js");
+    commitMod = await import("../../extension/subtitle/commit.js");
+    transitionReaderShell = (await import("../../extension/core/state.js")).transitionReaderShell;
+
+    commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1searchpreview");
+    clipState.setCid("4001");
+    clipState.setFetchRunId(88);
+    clipState.setSubtitleBody([]);
+    clipState.setAsrPreviewSession(null);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setVideoDuration(600);
+    transitionReaderShell("open");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    shell.renderReadingView();
+  });
+
+  afterEach(() => {
+    statusBus.publishSubtitleStatusPhase("idle");
+    clipState.setAsrPreviewSession(null);
+    transitionReaderShell("closed");
+  });
+
+  function createPreviewHarness() {
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 88,
+      clipKey: "bilibili|BV1searchpreview|4001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+    return {
+      ac,
+      pushChunk(index: number, startSec: number, durationSec: number, segments: { start: number; end: number; text: string }[]) {
+        const chunk = { index, startSec, durationSec, overlapLeadSec: 0, result: { segments } };
+        const snap = merger.push(chunk);
+        controller.onChunkResult(chunk, snap.chunkItems.get(index) ?? [], snap);
+      }
+    };
+  }
+
+  function skeletonCount(): number {
+    return subtitleList().querySelectorAll("[data-skeleton-stage]").length;
+  }
+
+  function searchEmptyNode(): HTMLElement | null {
+    return subtitleList().querySelector<HTMLElement>(".biliscript-reading-search-empty");
+  }
+
+  it("Stage 1 尚未到达分片时输入关键词：隐藏全部骨架槽、显示转写中空态提示，清空后恢复 Stage 1 骨架", () => {
+    expect(skeletonCount()).toBeGreaterThan(0);
+
+    searchInput().value = "量子";
+    shell.refreshReadingSubtitleSearch({ scroll: false });
+
+    expect(skeletonCount()).toBe(0);
+    expect(renderedItemCount()).toBe(0);
+    expect(searchEmptyNode()?.textContent).toBe("已转写片段暂无匹配，后续片段转写中…");
+    expect(searchCount()).toBe("转写中…");
+    expect((document.getElementById(ids.readingSearchPrevBtn) as HTMLButtonElement).disabled).toBe(true);
+    expect((document.getElementById(ids.readingSearchNextBtn) as HTMLButtonElement).disabled).toBe(true);
+
+    shell.clearReadingSubtitleSearch();
+
+    expect(searchEmptyNode()).toBeNull();
+    expect(skeletonCount()).toBeGreaterThan(0);
+    expect(searchCount()).toBe("");
+  });
+
+  it("Stage 2 混排视图输入关键词：隐藏全部骨架槽并仅渲染命中行，清空后恢复真实预览与骨架混排视图", () => {
+    const harness = createPreviewHarness();
+    harness.pushChunk(0, 0, 15, [
+      { start: 0, end: 5, text: "开场白介绍视频背景。" },
+      { start: 5.5, end: 11, text: "这里首次提到神经网络架构。" }
+    ]);
+    harness.pushChunk(2, 75, 60, [
+      { start: 0.2, end: 6, text: "第三片段再次深入神经网络训练。" }
+    ]);
+
+    expect(skeletonCount()).toBeGreaterThan(0);
+    const totalPreviewBeforeSearch = renderedItemCount();
+    expect(totalPreviewBeforeSearch).toBeGreaterThanOrEqual(3);
+
+    searchInput().value = "神经网络";
+    shell.refreshReadingSubtitleSearch({ scroll: false });
+
+    expect(skeletonCount()).toBe(0);
+    expect(searchEmptyNode()).toBeNull();
+    expect(renderedItemCount()).toBe(2);
+    expect(searchMarks().length).toBe(2);
+    expect(searchCount()).toBe("1 / 2");
+    expect((document.getElementById(ids.readingSearchPrevBtn) as HTMLButtonElement).disabled).toBe(false);
+    expect((document.getElementById(ids.readingSearchNextBtn) as HTMLButtonElement).disabled).toBe(false);
+
+    shell.updateReadingTranscribeBanner();
+    expect(skeletonCount()).toBe(0);
+    expect(renderedItemCount()).toBe(2);
+    expect(searchMarks().length).toBe(2);
+
+    searchInput().value = "";
+    shell.refreshReadingSubtitleSearch({ scroll: false });
+
+    expect(skeletonCount()).toBeGreaterThan(0);
+    expect(renderedItemCount()).toBe(totalPreviewBeforeSearch);
+    expect(searchMarks().length).toBe(0);
+    expect(searchCount()).toBe("");
+  });
+
+  it("转写中零命中诚实引导：后续分片到达命中关键词时无需重输自动上屏高亮，保留至 asr-done 平滑延续", async () => {
+    const harness = createPreviewHarness();
+    harness.pushChunk(0, 0, 15, [
+      { start: 0, end: 6, text: "第一片段只有普通寒暄内容。" }
+    ]);
+
+    searchInput().value = "超导材料";
+    shell.refreshReadingSubtitleSearch({ scroll: false });
+
+    expect(skeletonCount()).toBe(0);
+    expect(renderedItemCount()).toBe(0);
+    expect(searchEmptyNode()?.textContent).toBe("已转写片段暂无匹配，后续片段转写中…");
+    expect(searchCount()).toBe("转写中…");
+
+    harness.pushChunk(1, 15, 60, [
+      { start: 0.5, end: 7, text: "室温超导材料一直是凝聚态物理热点。" }
+    ]);
+
+    expect(skeletonCount()).toBe(0);
+    expect(searchEmptyNode()).toBeNull();
+    expect(renderedItemCount()).toBe(1);
+    expect(searchMarks().length).toBe(1);
+    expect(currentMark()?.textContent).toBe("超导材料");
+    expect(searchCount()).toBe("1 / 1");
+
+    statusBus.publishSubtitleStatusPhase("asr-done");
+    await commitMod.acceptSubtitle({
+      body: [
+        { from: 0, to: 6, content: "第一片段只有普通寒暄内容。" },
+        { from: 15.5, to: 22, content: "室温超导材料一直是凝聚态物理热点。" },
+        { from: 80, to: 88, content: "结尾回顾超导材料的工程挑战。" }
+      ],
+      selectedSubtitleId: "asr",
+      selectedSubtitleUrl: "",
+      selectedSubtitleLang: "语音转写",
+      skipHotComments: true
+    });
+
+    expect(shell.isReaderTranscribing()).toBe(false);
+    expect(skeletonCount()).toBe(0);
+    expect(searchEmptyNode()).toBeNull();
+    expect(renderedItemCount()).toBe(3);
+    expect(searchMarks().length).toBe(2);
+    expect(searchCount()).toBe("1 / 2");
+  });
+
+  it("转写中零命中持续至 asr-done 全部完成仍无匹配：移除转写中提示并回落常规无匹配提示", async () => {
+    const harness = createPreviewHarness();
+    harness.pushChunk(0, 0, 15, [
+      { start: 0, end: 6, text: "第一片段讲述基础概念。" }
+    ]);
+
+    searchInput().value = "全片不存在的关键词";
+    shell.refreshReadingSubtitleSearch({ scroll: false });
+
+    expect(searchEmptyNode()?.textContent).toBe("已转写片段暂无匹配，后续片段转写中…");
+    expect(searchCount()).toBe("转写中…");
+
+    statusBus.publishSubtitleStatusPhase("asr-done");
+    await commitMod.acceptSubtitle({
+      body: [
+        { from: 0, to: 6, content: "第一片段讲述基础概念。" },
+        { from: 6, to: 12, content: "第二片段总结全部要点。" }
+      ],
+      selectedSubtitleId: "asr",
+      selectedSubtitleUrl: "",
+      selectedSubtitleLang: "语音转写",
+      skipHotComments: true
+    });
+
+    expect(shell.isReaderTranscribing()).toBe(false);
+    expect(searchEmptyNode()).toBeNull();
+    expect(renderedItemCount()).toBe(2);
+    expect(searchMarks().length).toBe(0);
+    expect(searchCount()).toBe("无匹配");
+  });
+});
