@@ -209,6 +209,23 @@ ${buildShortcutsSubpageHtml()}
           </div>
         </div>
       </section>
+
+      <section class="biliscript-set-group" data-settings-section="config-backup">
+        <div class="biliscript-set-h">配置备份与迁移</div>
+        <div class="biliscript-set-card biliscript-config-backup-card">
+          <div class="biliscript-set-check biliscript-config-backup-check">
+            <label class="biliscript-config-backup-check-label" for="${ids.configBackupIncludeSecrets}">
+              <input id="${ids.configBackupIncludeSecrets}" type="checkbox" class="biliscript-config-backup-checkbox" />
+              <span>包含 API Key 密钥（仅限本人设备迁移，请勿公开分享）</span>
+            </label>
+          </div>
+          <p id="${ids.configBackupSecretsWarning}" class="biliscript-config-backup-warning" role="alert" hidden>导出文件将包含明文 API Key，请妥善保管，切勿公开分享或上传到公共仓库。</p>
+          <div class="biliscript-set-row biliscript-config-backup-actions">
+            <button id="${ids.configBackupExportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导出配置（.json）</button>
+          </div>
+          <p id="${ids.configBackupStatus}" class="biliscript-config-backup-status" role="status" aria-live="polite" hidden></p>
+        </div>
+      </section>
     </div>
 
     <section id="${ids.agentBridgeAddressView}" class="biliscript-agent-bridge-address-view biliscript-settings-view" hidden>

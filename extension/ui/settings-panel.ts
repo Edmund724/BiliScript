@@ -67,6 +67,10 @@ import {
   type DataRetentionSettingsController
 } from "./settings/data-retention-settings.js";
 import {
+  bindConfigBackupSettings,
+  type ConfigBackupSettingsController
+} from "./settings/config-backup-settings.js";
+import {
   bindShortcutsSettings,
   type ShortcutsSettingsController
 } from "./settings/shortcuts-settings.js";
@@ -114,6 +118,7 @@ interface MountedSettingsHost {
   agentMcp: AgentMcpSettingsController | null;
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
   dataRetention: DataRetentionSettingsController | null;
+  configBackup: ConfigBackupSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
   slashSkills: SlashSkillsSettingsController | null;
   providerHost: ProviderSettingsHost | null;
@@ -351,6 +356,8 @@ function teardownMountedHost(): void {
   prev.liveRoomPermission = null;
   prev.dataRetention?.dispose();
   prev.dataRetention = null;
+  prev.configBackup?.dispose();
+  prev.configBackup = null;
   prev.shortcuts?.dispose();
   prev.shortcuts = null;
   prev.slashSkills?.dispose();
@@ -374,6 +381,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     agentMcp: null,
     liveRoomPermission: null,
     dataRetention: null,
+    configBackup: null,
     shortcuts: null,
     slashSkills: null,
     providerHost: null,
@@ -387,6 +395,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   ctx.dataRetention = bindDataRetentionSettings(elements, {
     syncSummaries: () => syncSummaries(ctx)
   });
+  ctx.configBackup = bindConfigBackupSettings(elements);
   ctx.shortcuts = bindShortcutsSettings(host, elements, {
     savePatch: saveSettingField,
     syncSummaries: () => syncSummaries(ctx)
@@ -557,6 +566,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       agentMcp: null,
       liveRoomPermission: null,
       dataRetention: null,
+      configBackup: null,
       shortcuts: null,
       slashSkills: null,
       providerHost: null,

@@ -88,6 +88,14 @@
 - **MOSS Live**：填入 MOSS Live 官方 API Key（默认 Base URL `https://api.mosi.cn`，模型 `moss-live-1.0`）。
 - **Gemini Live**：支持 Google Gemini 原生多模态实时协议（如 `gemini-3.8-live`）。若已在「AI 模型平台」配置 Google Gemini，可直接一键复用凭据，并支持开启原生 Google 搜索查证。
 
+## 配置备份与迁移（纯本地 `.json`）
+
+在「设置 → 高级设置 → 配置备份与迁移」中，可将个人工作流（AI / 语音转写 / 实时伴看 / 联网搜索平台与模型路由、自定义 `/` 技能、笔记导出模板、快捷键与偏好设置）导出为纯本地 `.json` 备份包：
+
+- **默认脱敏分享**：不勾选「包含 API Key 密钥」时，导出的 `biliscript-config-YYYY-MM-DD.json` 会将所有平台的 API Key 置为空字符串，适合公开分享工作流。
+- **本人跨浏览器迁移**：勾选「包含 API Key 密钥」后，导出的文件会标记为 `biliscript-config-with-keys-YYYY-MM-DD.json` 并保留明文密钥，请妥善保管，切勿发至公开群聊或代码仓库。
+- **安全边界**：备份包不包含单视频历史/字幕缓存、本地 Agent 桥接配对令牌及宿主机外部 MCP 服务器命令与环境变量。
+
 ## 常见问题（FAQ）
 
 ### 为什么有些视频没有字幕？

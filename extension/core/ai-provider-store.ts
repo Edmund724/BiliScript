@@ -48,7 +48,7 @@ function normalizeModelsField(raw: unknown): string[] {
   return result;
 }
 
-function normalizeAiProvider(item: unknown): AiProvider | null {
+export function normalizeAiProvider(item: unknown): AiProvider | null {
   if (!item || typeof item !== "object") return null;
   const raw = item as Partial<AiProvider>;
   const id = String(raw.id || "").trim();
@@ -117,7 +117,7 @@ export function buildSlimSyncAiProviders(providers: readonly AiProvider[]): AiPr
   return slim;
 }
 
-function buildLocalModelsMap(providers: readonly AiProvider[]): AiProviderModelsLocalMap {
+export function buildLocalModelsMap(providers: readonly AiProvider[]): AiProviderModelsLocalMap {
   const map: AiProviderModelsLocalMap = {};
   for (const provider of providers) {
     if (provider.models.length > 0) {
