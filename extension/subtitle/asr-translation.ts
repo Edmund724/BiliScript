@@ -126,11 +126,12 @@ export async function ensureAsrSecondarySubtitle(
       l1Index = cachedL1;
       baseContext = await resolveRuntimeSubtitleContext({ l1Index: cachedL1 });
       const resolveProvider = args.deps?.resolveProvider ?? translateModule.resolveSubtitleTranslateProvider;
-      primaryProviderRes = await resolveProvider();
+      primaryProviderRes = await resolveProvider().catch(() => null);
       const glossary = baseContext?.glossary ?? state.settings?.subtitleTranslateGlossary;
-      const isChromePrimary = translateModule.isChromeTranslatorProvider(primaryProviderRes.provider);
+      const isChromePrimary =
+        primaryProviderRes !== null && translateModule.isChromeTranslatorProvider(primaryProviderRes.provider);
       return {
-        model: primaryProviderRes.model,
+        ...(primaryProviderRes?.model !== undefined ? { model: primaryProviderRes.model } : {}),
         ...(isChromePrimary ? { protocolMode: "cc-json" as const } : {}),
         ...(glossary !== undefined ? { glossary } : {}),
         resolveProtocolMode:
@@ -290,15 +291,17 @@ export async function ensureAsrSecondarySubtitle(
         return;
       }
       failed += 1;
-      if (firstFatalError === null) {
-        firstFatalError = error;
-      }
-      if (
+      const activeProvider = fallbackController?.getActiveProvider() ?? primaryProviderRes;
+      const isTerminalFailure =
         translateHelpers.isFatalSubtitleTranslateConfigError(
           error,
           session.hasCommittedSecondaryCues()
-        )
-      ) {
+        ) ||
+        (activeProvider !== null && translateHelpers.isIndexTranslateProvider(activeProvider.provider));
+      if (isTerminalFailure) {
+        if (firstFatalError === null) {
+          firstFatalError = error;
+        }
         scheduler.stop();
       }
       logWarn("[BILISCRIPT] failed to translate subtitle chunk", {
