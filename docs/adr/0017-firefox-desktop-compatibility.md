@@ -21,7 +21,7 @@
 
 ### 3. Event Page 隐藏 `iframe` 承载 Offscreen 与 DNR 源适配（`extension/core/offscreen-host.ts`）
 
-- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`ensureOffscreenDocument()` 在后台 `document.body` 下幂等挂载 `<iframe id="biliscript-offscreen-iframe" src="entry/offscreen.html" hidden>` 并等待首次加载；关闭时移除该节点释放解码内存。子帧内的 `runtime.sendMessage` 与 `runtime.connect` 原生触发父级 Event Page 监听器并维持活跃端口保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 360KB 后台体积守卫与 [ADR-0018](0018-layered-storage-and-extension-idb.md) 存储拓扑。
+- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`ensureOffscreenDocument()` 在后台 `document.body` 下幂等挂载 `<iframe id="biliscript-offscreen-iframe" src="entry/offscreen.html" hidden>` 并等待首次加载；关闭时移除该节点释放解码内存。子帧内的 `runtime.sendMessage` 与 `runtime.connect` 原生触发父级 Event Page 监听器并维持活跃端口保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 后台体积守卫与 [ADR-0018](0018-layered-storage-and-extension-idb.md) 存储拓扑。
 - 注入 DNR 会话规则时，从 `runtime.getURL("")` 提取 `moz-extension` UUID 主机名作为 `initiatorDomains`（规避含 `@` 的 `gecko.id` 被 Firefox DNR 校验拒绝），异常时降级 `tabIds: [-1]`。
 
 ### 4. 无端口 Match Pattern 与自定义域独立弹窗授权
@@ -39,7 +39,7 @@
 ## 考虑过的方案
 
 - **单份 `manifest.json` 混写双端字段或申请 `<all_urls>` 常驻权限**：前者触发 Firefox 未知字段警告并扩大 Chromium 权限提示，后者违背最小权限原则并引发 AMO 高风险人工审查。
-- **将 `offscreen.ts` 直接并入 Event Page 主窗口**：同窗口 `runtime.sendMessage` 不自触发 `onMessage`，需另造进程内回环总线并撑破 360KB 后台静态图上限。
+- **将 `offscreen.ts` 直接并入 Event Page 主窗口**：同窗口 `runtime.sendMessage` 不自触发 `onMessage`，需另造进程内回环总线并撑破后台静态图体积上限。
 
 ## 后果
 
