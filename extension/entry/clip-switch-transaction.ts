@@ -1,3 +1,4 @@
+import { avToBvid } from "../bilibili/video-id-shared.js";
 import {
   contentEventBus,
   getCurrentClipScope,
@@ -33,7 +34,10 @@ export function isIdempotentClipSignatureRewrite(
   const bv = (clip.bvid || "").trim();
   const aid = (clip.aid || "").trim();
   if (p.length === 2 && n.length === 2 && /^av[1-9]\d*$/i.test(p[0] || "") && /^BV[0-9A-Za-z]+$/.test(n[0] || "")) {
-    return p[1] === n[1] && bv === n[0] && (!aid || aid === (p[0] || "").slice(2));
+    const prevAid = (p[0] || "").slice(2);
+    const matchesResolved = bv === n[0] && (!aid || aid === prevAid);
+    const matchesAlgorithm = !bv && avToBvid(prevAid) === n[0];
+    return p[1] === n[1] && (matchesResolved || matchesAlgorithm);
   }
   if (p[1] !== "ss" || n[0] !== p[0] || (p[0] !== "bangumi" && p[0] !== "cheese")) return false;
   if (clip.seasonId && clip.seasonId.trim() !== p[2]) return false;

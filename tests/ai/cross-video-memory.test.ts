@@ -799,4 +799,26 @@ describe("runToolLoop 跨视频工具链闭环", () => {
       url: "https://www.bilibili.com/video/BV1av00000009/"
     });
   });
+
+  it("searchWatchedLibrary 检索番剧与课堂本地缓存时不暴露 pgc~/cheese~ 存储键前缀", async () => {
+    const store = makeMemoryStore({
+      pages: [
+        makePageRecord("pgc~229832", "88101", [
+          { from: 12, to: 24, content: "番剧里的关键伏笔：时空门坐标校准完成。" }
+        ], 9000),
+        makePageRecord("cheese~3009", "91900", [
+          { from: 30, to: 45, content: "课堂核心要点：时空门坐标校准与事务隔离等级。" }
+        ], 9500)
+      ]
+    });
+
+    const result = await searchWatchedLibrary("时空门坐标校准", store);
+    expect(result.hits.length).toBe(2);
+    expect(result.formattedContent).toContain("bangumi:ep229832");
+    expect(result.formattedContent).toContain("cheese:ep3009");
+    expect(result.formattedContent).toContain("https://www.bilibili.com/bangumi/play/ep229832?t=12");
+    expect(result.formattedContent).toContain("https://www.bilibili.com/cheese/play/ep3009?t=30");
+    expect(result.formattedContent).not.toContain("pgc~");
+    expect(result.formattedContent).not.toContain("cheese~");
+  });
 });

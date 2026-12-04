@@ -4,19 +4,33 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 let urlWatcherHistoryPatched = false;
 let urlWatcherPollStarted = false;
 let urlWatcherPollId: ReturnType<typeof setInterval> | null = null;
-let lastObservedHref = "";
+let lastObservedKey = "";
+let observationKeyReader: () => string = () => location.href;
 
 const URL_POLL_INTERVAL_MS = 1000;
+
+export interface UrlWatcherOptions {
+  getObservationKey?: () => string;
+}
+
+function readObservationKey(): string {
+  try {
+    return observationKeyReader();
+  } catch {
+    return location.href;
+  }
+}
 
 function emitUrlChange(): void {
   contentEventBus.emit("host:url-change", { url: location.href });
 }
 
 function pollUrlChange(): void {
-  if (location.href === lastObservedHref) {
+  const nextKey = readObservationKey();
+  if (nextKey === lastObservedKey) {
     return;
   }
-  lastObservedHref = location.href;
+  lastObservedKey = nextKey;
   emitUrlChange();
 }
 
@@ -44,7 +58,11 @@ function handleUrlWatcherVisibility(): void {
   startUrlPolling();
 }
 
-export function startUrlWatcher(): void {
+export function startUrlWatcher(options?: UrlWatcherOptions): void {
+  if (options?.getObservationKey) {
+    observationKeyReader = options.getObservationKey;
+    lastObservedKey = readObservationKey();
+  }
   if (state.ui.urlWatcherStarted) {
     return;
   }
@@ -58,7 +76,7 @@ export function startUrlWatcher(): void {
       ...args: Parameters<typeof history.pushState>
     ): void {
       const result = originalPushState.apply(this, args);
-      lastObservedHref = location.href;
+      lastObservedKey = readObservationKey();
       emitUrlChange();
       return result;
     };
@@ -67,7 +85,7 @@ export function startUrlWatcher(): void {
       ...args: Parameters<typeof history.replaceState>
     ): void {
       const result = originalReplaceState.apply(this, args);
-      lastObservedHref = location.href;
+      lastObservedKey = readObservationKey();
       emitUrlChange();
       return result;
     };
@@ -76,7 +94,7 @@ export function startUrlWatcher(): void {
 
   if (!urlWatcherPollStarted) {
     urlWatcherPollStarted = true;
-    lastObservedHref = location.href;
+    lastObservedKey = readObservationKey();
     document.addEventListener("visibilitychange", handleUrlWatcherVisibility);
     const hidden = typeof document.hidden === "boolean" && document.hidden;
     if (!hidden) {

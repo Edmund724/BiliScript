@@ -9,7 +9,8 @@ import { parseBvid } from "../shared/brand.js";
 import {
   computeCurrentClipSignature,
   isPlaylistPage,
-  parseBiliUrlTarget
+  parseBiliUrlTarget,
+  readDomActiveEpisodeHint
 } from "../bilibili/video-id-shared.js";
 import {
   detectActiveSite,
@@ -660,23 +661,6 @@ function normalizePositiveDigits(value: unknown): string {
   return /^[1-9]\d*$/.test(digits) ? digits : "";
 }
 
-function readHostInitialBvid(): string {
-  if (typeof window === "undefined") {
-    return "";
-  }
-  try {
-    const initial = asRecord(Reflect.get(window, "__INITIAL_STATE__"));
-    const videoData = asRecord(initial?.videoData);
-    return (
-      parseBvid(initial?.bvid) ??
-      parseBvid(videoData?.bvid) ??
-      ""
-    );
-  } catch {
-    return "";
-  }
-}
-
 function extractEpisodeHintFromObject(source: unknown): { epId?: string; cid?: string } {
   const root = asRecord(source);
   if (!root) {
@@ -696,9 +680,10 @@ function extractEpisodeHintFromObject(source: unknown): { epId?: string; cid?: s
 }
 
 function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: string } {
-  let epId = "";
-  let cid = "";
-  if (typeof document !== "undefined") {
+  const domHint = readDomActiveEpisodeHint(location.href);
+  let epId = domHint?.epId || "";
+  let cid = domHint?.cid || "";
+  if ((!epId || !cid) && typeof document !== "undefined") {
     try {
       const nextEl = document.getElementById("__NEXT_DATA__");
       const raw = nextEl?.textContent?.trim();
@@ -721,15 +706,6 @@ function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: str
           }
         }
       }
-    } catch {
-    }
-  }
-  if ((!epId || !cid) && typeof window !== "undefined") {
-    try {
-      const initial = asRecord(Reflect.get(window, "__INITIAL_STATE__"));
-      const hint = extractEpisodeHintFromObject(initial);
-      epId = epId || hint.epId || "";
-      cid = cid || hint.cid || "";
     } catch {
     }
   }
@@ -762,19 +738,13 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
       break;
     }
     case "ugc-av": {
-      const hostBvid = readHostInitialBvid();
       clipState.setContentKind("ugc");
       clipState.setEpId("");
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
-      if (hostBvid) {
-        clipState.setBvid(hostBvid);
-        meta = await retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, hostBvid), 2, 250);
-      } else {
-        meta = await retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
-      }
+      meta = await retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
       ensureRunActive(runId, state.clip.fetchRunId);
-      const authoritativeBvid = parseBvid(meta.storageBvid) ?? parseBvid(meta.bvid) ?? hostBvid;
+      const authoritativeBvid = parseBvid(meta.storageBvid) ?? parseBvid(meta.bvid);
       if (!authoritativeBvid) {
         throw new Error("无法从 av 号解析出有效的 BV 视频标识。");
       }

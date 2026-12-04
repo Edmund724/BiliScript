@@ -17,6 +17,7 @@ import {
   parseBiliUrlTarget,
   stripReaderModeUrl
 } from "../../extension/bilibili/video-id-shared.js";
+import { parseBiliTargetInput } from "../../extension/bilibili/target-input.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
@@ -207,5 +208,19 @@ describe("video-id-shared URL 净化与阅读模式 URL", () => {
     expect(computeCurrentClipSignature(bangumiSs, { kind: "bangumi", epId: "229833", cid: "102" })).toBe(
       "bangumi|ss|28281|229833|102"
     );
+
+    expect(parseBiliTargetInput("https://m.bilibili.com/bangumi/play/ep229832")).toEqual({
+      ok: true,
+      target: { kind: "bangumi", targetType: "ep", id: "229832" }
+    });
+    expect(parseBiliTargetInput("https://bilibili.com/cheese/play/ep10086")).toEqual({
+      ok: true,
+      target: { kind: "cheese", targetType: "ep", id: "10086" }
+    });
+    expect(parseBiliTargetInput("https://bilibili.com/festival/2026demo?oid=170001")).toEqual({
+      ok: true,
+      target: { kind: "ugc-av", aid: "170001" }
+    });
+    expect(extractAid("https://www.bilibili.com/festival/2026demo?oid=170001")).toBe("170001");
   });
 });

@@ -22,6 +22,20 @@ export function buildMedialistWithoutItemMessage(raw: string): string {
   return `链接 ${raw.trim()} 是不含具体单集参数（bvid/oid）的播单入口，无法直接执行单视频操作。请改用 collections 命令检索播单，或指定具体单集链接。`;
 }
 
+function normalizeBiliInputUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host === "m.bilibili.com") {
+      parsed.hostname = "www.bilibili.com";
+      return parsed.toString();
+    }
+  } catch {
+    return raw;
+  }
+  return raw;
+}
+
 export function parseBiliTargetInput(raw: string): BiliTargetInputParseResult {
   const s = String(raw || "").trim();
   if (!s) return { ok: false, code: "invalid", message: "视频目标不能为空。" };
@@ -46,9 +60,10 @@ export function parseBiliTargetInput(raw: string): BiliTargetInputParseResult {
   if (BARE_EP_OR_SS_RE.test(s)) {
     return { ok: false, code: "ambiguous-episode-id", message: buildAmbiguousEpisodeIdMessage(s) };
   }
-  const fromUrl = parseBiliUrlTarget(s);
+  const normalizedUrl = normalizeBiliInputUrl(s);
+  const fromUrl = parseBiliUrlTarget(normalizedUrl);
   if (fromUrl) return { ok: true, target: fromUrl };
-  if (isMedialistPage(s)) {
+  if (isMedialistPage(normalizedUrl)) {
     return { ok: false, code: "medialist-requires-item", message: buildMedialistWithoutItemMessage(s) };
   }
   return {

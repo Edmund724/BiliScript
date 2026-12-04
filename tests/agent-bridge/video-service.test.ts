@@ -806,4 +806,47 @@ describe("Agent Bridge 视频服务", () => {
       await expect(loadSubtitleFromCache(cacheKey)).resolves.toBeNull();
     }
   });
+
+  it("试看片段即使上游 ASR 返回字幕也不得写入 IDB 缓存槽（isPreview 守卫）", async () => {
+    const storageBvid = "pgc~40999";
+    const service = createAgentBridgeVideoService({
+      transport: vi.fn(async (url: string) => {
+        if (url.includes("pgc/view/web/season?ep_id=40999")) {
+          return {
+            code: 0,
+            result: {
+              season_id: 9099,
+              title: "试看测试番",
+              episodes: [
+                {
+                  id: 40999,
+                  aid: 77999,
+                  cid: 88999,
+                  bvid: "BV1prev000999",
+                  title: "1",
+                  long_title: "第1话",
+                  duration: 1440000,
+                  is_preview: 1
+                }
+              ]
+            }
+          };
+        }
+        if (url.includes("x/player/wbi/v2")) return playerPayload(false);
+        throw new Error(`unexpected ${url}`);
+      }),
+      getAsrRuntime: async () => ({ enabled: true, provider, language: "zh" }),
+      transcribe: vi.fn(async () => [{ from: 0, to: 10, content: "仅试看前六分钟片段" }])
+    });
+
+    const result = await service.transcribeVideo({ bvid: "bangumi:ep40999" });
+    expect(result.subtitle.items).toHaveLength(1);
+
+    const cacheKey = getSubtitleCacheKey({
+      bvid: storageBvid,
+      cid: "88999",
+      identity: { kind: "asr", providerId: provider.id, model: provider.model, lang: "zh" }
+    });
+    await expect(loadSubtitleFromCache(cacheKey)).resolves.toBeNull();
+  });
 });

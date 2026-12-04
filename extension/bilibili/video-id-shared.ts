@@ -144,7 +144,7 @@ export function extractAid(url: string): string {
   if (p) {
     const m = p.pathname.match(AV_PATH_RE);
     if (m?.[1]) return m[1];
-    if (ANY_PLAYLIST_RE.test(p.pathname)) {
+    if (ANY_PLAYLIST_RE.test(p.pathname) || FESTIVAL_PATH_RE.test(p.pathname)) {
       const oid = (p.searchParams.get("oid") || "").trim();
       if (POS_INT_RE.test(oid)) return oid;
     }
@@ -172,6 +172,53 @@ export function parseBiliUrlTarget(url: string): BiliResolvedTarget | null {
   return aid ? { kind: "ugc-av", aid, ...(pageIndex > 1 ? { pageIndex } : {}) } : null;
 }
 
+const BV_XOR_CODE = 23442827791579n;
+const BV_MAX_AID = 1n << 51n;
+const BV_BASE = 58n;
+const BV_ALPHABET = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+
+export function avToBvid(aidStr: string): string {
+  if (!POS_INT_RE.test(aidStr)) return "";
+  const aid = BigInt(aidStr);
+  if (aid <= 0n || aid >= BV_MAX_AID) return "";
+  const bytes = ["B", "V", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0"];
+  let bvIdx = bytes.length - 1;
+  let tmp = (BV_MAX_AID | aid) ^ BV_XOR_CODE;
+  while (tmp > 0n) {
+    bytes[bvIdx] = BV_ALPHABET[Number(tmp % BV_BASE)] || "0";
+    tmp /= BV_BASE;
+    bvIdx -= 1;
+  }
+  const b3 = bytes[3] ?? "0";
+  const b4 = bytes[4] ?? "0";
+  const b7 = bytes[7] ?? "0";
+  const b9 = bytes[9] ?? "0";
+  bytes[3] = b9;
+  bytes[9] = b3;
+  bytes[4] = b7;
+  bytes[7] = b4;
+  return bytes.join("");
+}
+
+export function readDomActiveEpisodeHint(url: string = defaultHref()): ClipSignatureEpisodeHint | undefined {
+  if (typeof document === "undefined") return undefined;
+  const target = parseBiliUrlTarget(url);
+  if (!target || (target.kind !== "bangumi" && target.kind !== "cheese") || target.targetType !== "ss") {
+    return undefined;
+  }
+  const epRe = new RegExp(`/${target.kind}/play/ep([1-9]\\d*)`, "i");
+  const el = document.querySelector<HTMLElement>(
+    '.ep-item.on a[href*="/play/ep"],[class*="cursor"] a[href*="/play/ep"],[class*="active"] a[href*="/play/ep"],[data-ep-id].on,[data-ep-id].active'
+  );
+  const epId =
+    el?.getAttribute("href")?.match(epRe)?.[1] ||
+    (el?.getAttribute("data-ep-id") || "").trim().match(POS_INT_RE)?.[0] ||
+    document.querySelector('link[rel="canonical"]')?.getAttribute("href")?.match(epRe)?.[1] ||
+    "";
+  const cid = (el?.getAttribute("data-cid") || "").trim().match(POS_INT_RE)?.[0] || "";
+  return epId || cid ? { kind: target.kind, epId, cid } : undefined;
+}
+
 export function computeCurrentClipSignature(
   url: string = defaultHref(),
   activeEpisode?: ClipSignatureEpisodeHint
@@ -182,8 +229,9 @@ export function computeCurrentClipSignature(
   const target = parseBiliUrlTarget(url);
   if (target?.kind === "bangumi" || target?.kind === "cheese") {
     if (target.targetType === "ep") return `${target.kind}|ep|${target.id}`;
-    const ep = (activeEpisode?.epId || "").trim();
-    const cid = (activeEpisode?.cid || "").trim();
+    const resolvedHint = activeEpisode ?? readDomActiveEpisodeHint(url);
+    const ep = (resolvedHint?.epId || "").trim();
+    const cid = (resolvedHint?.cid || "").trim();
     return ep || cid ? `${target.kind}|ss|${target.id}|${ep}|${cid}` : `${target.kind}|ss|${target.id}`;
   }
   const page = extractPageIndex(url);

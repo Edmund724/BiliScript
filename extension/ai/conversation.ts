@@ -1,4 +1,5 @@
 import {
+  avToBvid,
   extractPageIndexFromUrl,
   extractVideoId,
   parseBiliUrlTarget
@@ -588,38 +589,6 @@ export function doesConversationMatchCurrentContext(
     }
   }
   return false;
-}
-
-const BV_XOR_CODE = 23442827791579n;
-const BV_MAX_AID = 1n << 51n;
-const BV_BASE = 58n;
-const BV_ALPHABET = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
-
-function avToBvid(aidStr: string): string {
-  if (!/^[1-9]\d*$/.test(aidStr)) {
-    return "";
-  }
-  const aid = BigInt(aidStr);
-  if (aid <= 0n || aid >= BV_MAX_AID) {
-    return "";
-  }
-  const bytes = ["B", "V", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0"];
-  let bvIdx = bytes.length - 1;
-  let tmp = (BV_MAX_AID | aid) ^ BV_XOR_CODE;
-  while (tmp > 0n) {
-    bytes[bvIdx] = BV_ALPHABET[Number(tmp % BV_BASE)] || "0";
-    tmp /= BV_BASE;
-    bvIdx -= 1;
-  }
-  const b3 = bytes[3] ?? "0";
-  const b4 = bytes[4] ?? "0";
-  const b7 = bytes[7] ?? "0";
-  const b9 = bytes[9] ?? "0";
-  bytes[3] = b9;
-  bytes[9] = b3;
-  bytes[4] = b7;
-  bytes[7] = b4;
-  return bytes.join("");
 }
 
 type UrlVideoIdentity =

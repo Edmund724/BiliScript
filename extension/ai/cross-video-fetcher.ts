@@ -21,6 +21,7 @@ import {
   decodeVideoStorageBvid,
   encodeBiliEpisodeStorageKey,
   encodeVideoStorageBvid,
+  formatBiliStorageDisplayId,
   isEncodedYoutubeStorageBvid,
   YOUTUBE_UNIT_CID,
   type BiliContentKind
@@ -422,7 +423,10 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       cid,
       ...(res.video?.aid ? { aid: res.video.aid } : {}),
       ...(res.pageIndex ? { pageIndex: res.pageIndex } : {}),
-      title: res.video?.title || (videoId || storageBvid),
+      title:
+        res.video?.title ||
+        (site === "youtube" ? (videoId || storageBvid) : formatBiliStorageDisplayId(storageBvid)) ||
+        "未命名视频",
       ...(res.video?.author ? { author: res.video.author } : {}),
       ...(res.video?.description ? { description: res.video.description } : {}),
       ...(res.video?.uploadDate ? { uploadDate: res.video.uploadDate } : {}),
@@ -567,7 +571,7 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       pageIndex: resolved.pageIndex,
       pageCount: resolved.pageCount,
       ...(resolved.pageTitle ? { pageTitle: resolved.pageTitle } : {}),
-      title: meta.title || storageBvid,
+      title: meta.title || formatBiliStorageDisplayId(storageBvid) || "未命名视频",
       ...(meta.author ? { author: meta.author } : {}),
       ...(meta.description ? { description: meta.description } : {}),
       ...(meta.uploadDate ? { uploadDate: meta.uploadDate } : {}),

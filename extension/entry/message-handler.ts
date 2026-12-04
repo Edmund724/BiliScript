@@ -29,6 +29,7 @@ import {
   isSupportedVideoPage,
   isAutoOpenEligible,
   parseBiliUrlTarget,
+  readDomActiveEpisodeHint,
   supportsReaderModeUrlSync,
   computeCurrentClipSignature,
   type ClipSignatureEpisodeHint
@@ -205,19 +206,8 @@ function reportAutoRefreshFailure(error: unknown): void {
 function readActiveEpisodeHint(url: string): ClipSignatureEpisodeHint | undefined {
   const t = parseBiliUrlTarget(url);
   if (!t || (t.kind !== "bangumi" && t.kind !== "cheese") || t.targetType !== "ss") return undefined;
-  if (typeof document !== "undefined") {
-    const epRe = new RegExp(`/${t.kind}/play/ep([1-9]\\d*)`, "i");
-    const el = document.querySelector<HTMLElement>(
-      '.ep-item.on a[href*="/play/ep"],[class*="cursor"] a[href*="/play/ep"],[class*="active"] a[href*="/play/ep"],[data-ep-id].on,[data-ep-id].active'
-    );
-    const epId =
-      el?.getAttribute("href")?.match(epRe)?.[1] ||
-      (el?.getAttribute("data-ep-id") || "").trim().match(/^[1-9]\d*$/)?.[0] ||
-      document.querySelector('link[rel="canonical"]')?.getAttribute("href")?.match(epRe)?.[1] ||
-      "";
-    const cid = (el?.getAttribute("data-cid") || "").trim().match(/^[1-9]\d*$/)?.[0] || "";
-    if (epId || cid) return { kind: t.kind, epId, cid };
-  }
+  const fromDom = readDomActiveEpisodeHint(url);
+  if (fromDom) return fromDom;
   const c = state.clip;
   return c.contentKind === t.kind && (!c.seasonId || c.seasonId === t.id) && (c.epId || c.cid)
     ? { kind: t.kind, epId: c.epId, cid: c.cid }
@@ -284,5 +274,8 @@ export function bindUrlChangeHandler() {
   window.addEventListener("popstate", handleUrlChange);
   window.addEventListener("hashchange", handleUrlChange);
   contentEventBus.on("host:url-change", handleUrlChange);
-  startUrlWatcher();
+  startUrlWatcher({
+    getObservationKey: () =>
+      `${location.href}|${computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href))}`
+  });
 }

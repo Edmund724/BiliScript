@@ -457,5 +457,10 @@ describe("完成边", () => {
         bvid: "pgc~229832"
       })
     ).toBe(false);
+    expect(
+      isIdempotentClipSignatureRewrite("av170001|1", "BV17x411w7KC|1", {
+        contentKind: "ugc"
+      })
+    ).toBe(true);
   });
 });

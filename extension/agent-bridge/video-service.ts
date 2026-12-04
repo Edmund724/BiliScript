@@ -533,7 +533,14 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           })
         );
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
-        await persistAsrSubtitleToCache({ site, bvid, cid, identity, body: items });
+        await persistAsrSubtitleToCache({
+          site,
+          bvid,
+          cid,
+          identity,
+          body: items,
+          isPreview: resolved.isPreview
+        });
         return items;
       })();
       activeAsr.set(cacheKey, task);
