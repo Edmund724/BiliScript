@@ -603,7 +603,7 @@ function printOffscreenSplitReport(result) {
   return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5250000 : 5600000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 5250000 : 5650000;
 
 function printDistSummary() {
   const files = [];

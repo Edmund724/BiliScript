@@ -87,11 +87,11 @@ function snapshotExtrasFromSettings(
   extras: KnownSettingsPatch,
   source: Partial<Settings>
 ): KnownSettingsPatch {
-  const snapshot: Record<string, unknown> = {};
+  const snapshot: KnownSettingsPatch = {};
   for (const key of Object.keys(extras)) {
-    snapshot[key] = source[key as keyof Settings];
+    Reflect.set(snapshot, key, Reflect.get(source, key));
   }
-  return snapshot as KnownSettingsPatch;
+  return snapshot;
 }
 
 export function disposeScalarBindings(): void {
@@ -524,7 +524,7 @@ function bindScalarFieldEvents(
         ensureCommitted();
         el.value = nextValue;
         deps.syncSummaries();
-        save(normalizeScalarBindingValue(binding as DebouncedTextFieldBinding, nextValue));
+        save(normalizeScalarBindingValue(binding, nextValue));
       });
       el.addEventListener("input", () => {
         ensureCommitted();

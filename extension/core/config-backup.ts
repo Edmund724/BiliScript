@@ -328,10 +328,7 @@ interface StorageWriteStep {
 }
 
 function cloneSnapshotValue<T>(value: T): T {
-  if (typeof structuredClone === "function") {
-    return structuredClone(value);
-  }
-  return JSON.parse(JSON.stringify(value)) as T;
+  return structuredClone(value);
 }
 
 function captureAreaSnapshot(
@@ -924,14 +921,15 @@ export async function importConfigBackup(
       apply: () => storage.local.set(localWrite)
     });
   }
-  if (localRemove.length > 0 && typeof storage.local.remove === "function") {
+  const localRemoveFn = storage.local.remove;
+  if (localRemove.length > 0 && typeof localRemoveFn === "function") {
     const removeKeys = [...localRemove];
     steps.push({
       areaName: "local",
       area: storage.local,
       affectedKeys: removeKeys,
       snapshot: pickAreaSnapshot(initialLocalSnapshot, removeKeys),
-      apply: () => storage.local.remove!(removeKeys)
+      apply: () => localRemoveFn.call(storage.local, removeKeys)
     });
   }
   const syncWriteKeys = Object.keys(syncWrite);
@@ -977,8 +975,7 @@ export async function importConfigBackup(
       }
     }
 
-    for (let i = committedSteps.length - 1; i >= 0; i -= 1) {
-      const step = committedSteps[i]!;
+    for (const step of [...committedSteps].reverse()) {
       try {
         await restoreAreaSnapshot(step.area, step.snapshot);
       } catch (rbError) {
