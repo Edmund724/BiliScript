@@ -4,7 +4,7 @@ import type { LiveChatController, LiveChatState } from "./live-chat-controller.j
 import type { LiveFailureKind } from "./live-session-tracker.js";
 import { createLiveOverlayTranscriptMerger } from "./live-transcript-merger.js";
 import type { MossLiveSessionContext, MossLiveTranscriptEvent } from "./moss-live-protocol.js";
-import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "./live-voice-speed.js";
+import { LIVE_VOICE_SPEED_STEPS, normalizeLiveVoiceSpeed } from "../core/live-voice-speed.js";
 import {
   applyViewportOffset,
   bindViewportDrag,

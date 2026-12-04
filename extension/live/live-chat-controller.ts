@@ -31,7 +31,7 @@ import {
 } from "../core/ai-credential-reference.js";
 import { createLiveToolsBridge, type LiveToolResult } from "./live-tools-bridge.js";
 import type { LiveAudioSettingsPatch } from "./live-audio-settings.js";
-import { normalizeLiveVoiceSpeed } from "./live-voice-speed.js";
+import { normalizeLiveVoiceSpeed } from "../core/live-voice-speed.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
