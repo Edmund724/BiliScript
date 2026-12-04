@@ -408,36 +408,126 @@ interface PendingCostGuard {
   generation: number;
 }
 
-interface PendingVideoFrame {
+interface PendingPortEntry<TResult> {
   requestId: string;
   generation: number;
   port: PostMessagePort;
-  resolve: (frame: CapturedVideoFrame | CapturedVideoFrame[]) => void;
+  resolve: (value: TResult) => void;
   reject: (error: Error) => void;
 }
 
-interface PendingToolApproval {
-  requestId: string;
-  generation: number;
-  port: PostMessagePort;
-  resolve: (decision: ToolApprovalDecision) => void;
-  reject: (error: Error) => void;
+type PendingResolveOutcome<TResult> =
+  | { ok: true; value: TResult }
+  | { ok: false; error: Error };
+
+interface PendingChannelHooks {
+  isCurrent: (generation: number) => boolean;
+  acquireIdlePause: (generation: number) => void;
+  releaseIdlePause: (generation: number, port: PostMessagePort) => void;
+  armIdleTimeout: (generation: number, port: PostMessagePort) => void;
 }
 
-interface PendingPlayerControl {
-  requestId: string;
-  generation: number;
-  port: PostMessagePort;
-  resolve: (result: VideoPlayerControlResult) => void;
-  reject: (error: Error) => void;
+interface PendingPortChannelConfig<TResult, TMsg extends { requestId: string }> {
+  mode: "single" | "concurrent";
+  cancelType:
+    | "video-frame-cancel"
+    | "tool-approval-cancel"
+    | "player-control-cancel"
+    | "note-tool-cancel";
+  pauseIdle?: boolean;
+  armIdleOnResolve?: boolean;
+  makeUnavailableError: () => Error;
+  makeAbortError: () => Error;
+  makeStaleError?: () => Error;
+  parseResult: (msg: TMsg) => PendingResolveOutcome<TResult>;
 }
 
-interface PendingNoteTool {
-  requestId: string;
-  generation: number;
-  port: PostMessagePort;
-  resolve: (result: ManageVideoNotesExecutionResult) => void;
-  reject: (error: Error) => void;
+class PendingPortChannel<TResult, TMsg extends { requestId: string }> {
+  private readonly entries = new Map<string, PendingPortEntry<TResult>>();
+  private readonly config: PendingPortChannelConfig<TResult, TMsg>;
+  private readonly hooks: PendingChannelHooks;
+
+  constructor(
+    config: PendingPortChannelConfig<TResult, TMsg>,
+    hooks: PendingChannelHooks
+  ) {
+    this.config = config;
+    this.hooks = hooks;
+  }
+
+  request(
+    generation: number,
+    targetPort: PostMessagePort,
+    requestId: string,
+    payload: Record<string, unknown>
+  ): Promise<TResult> {
+    return new Promise<TResult>((resolve, reject) => {
+      if (
+        !this.hooks.isCurrent(generation) ||
+        (this.config.mode === "single" && this.entries.size > 0)
+      ) {
+        reject(this.config.makeUnavailableError());
+        return;
+      }
+      if (this.config.pauseIdle) {
+        this.hooks.acquireIdlePause(generation);
+      }
+      this.entries.set(requestId, {
+        requestId,
+        generation,
+        port: targetPort,
+        resolve,
+        reject
+      });
+      try {
+        targetPort.postMessage(payload);
+      } catch (error) {
+        this.entries.delete(requestId);
+        if (this.config.pauseIdle) {
+          this.hooks.releaseIdlePause(generation, targetPort);
+        }
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  resolve(msg: TMsg): void {
+    const pending = this.entries.get(msg.requestId);
+    if (!pending) {
+      return;
+    }
+    this.entries.delete(msg.requestId);
+    if (!this.hooks.isCurrent(pending.generation)) {
+      pending.reject((this.config.makeStaleError ?? this.config.makeAbortError)());
+      return;
+    }
+    if (this.config.pauseIdle) {
+      this.hooks.releaseIdlePause(pending.generation, pending.port);
+    } else if (this.config.armIdleOnResolve) {
+      this.hooks.armIdleTimeout(pending.generation, pending.port);
+    }
+    const outcome = this.config.parseResult(msg);
+    if (outcome.ok) {
+      pending.resolve(outcome.value);
+    } else {
+      pending.reject(outcome.error);
+    }
+  }
+
+  abortAll(): void {
+    if (this.entries.size === 0) {
+      return;
+    }
+    const pendingList = [...this.entries.values()];
+    this.entries.clear();
+    for (const pending of pendingList) {
+      safePostMessage(pending.port, {
+        type: this.config.cancelType,
+        requestId: pending.requestId
+      });
+      pending.reject(this.config.makeAbortError());
+    }
+  }
 }
 
 interface TurnHandle {
@@ -485,23 +575,134 @@ function buildVideoFrameRequestFields(request?: VideoFrameCaptureRequest): Recor
   return {};
 }
 
+function parseVideoFrameResult(
+  msg: OffscreenVideoFrameResultMessage
+): PendingResolveOutcome<CapturedVideoFrame | CapturedVideoFrame[]> {
+  if (msg.error) {
+    return { ok: false, error: new Error(msg.error) };
+  }
+  if (
+    Array.isArray(msg.frames) &&
+    msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
+  ) {
+    return { ok: true, value: msg.frames };
+  }
+  if (
+    msg.image?.mime &&
+    msg.image.data &&
+    typeof msg.currentTime === "number" &&
+    Number.isFinite(msg.currentTime)
+  ) {
+    return {
+      ok: true,
+      value: {
+        image: msg.image,
+        currentTime: msg.currentTime,
+        ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
+        ...(msg.sourceResolution !== undefined ? { sourceResolution: msg.sourceResolution } : {}),
+        ...(msg.outputResolution !== undefined ? { outputResolution: msg.outputResolution } : {}),
+        ...(msg.qualityWarning !== undefined ? { qualityWarning: msg.qualityWarning } : {})
+      }
+    };
+  }
+  return { ok: false, error: new Error("截图回执缺少图片或播放时间") };
+}
+
 class TurnSession {
   private readonly streamIdleTimeoutMs: number;
   private generationSeq = 0;
   private activeGeneration = 0;
   private activeController: AbortController | null = null;
   private pendingCostGuard: PendingCostGuard | null = null;
-  private pendingVideoFrame: PendingVideoFrame | null = null;
-  private pendingToolApproval: PendingToolApproval | null = null;
-  private pendingPlayerControls = new Map<string, PendingPlayerControl>();
-  private playerControlSeq = 0;
-  private pendingNoteTools = new Map<string, PendingNoteTool>();
-  private noteToolSeq = 0;
+  private requestSeq = 0;
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private idleTimeoutGeneration = 0;
+  private idlePauseCount = 0;
+  private readonly videoFrameChannel: PendingPortChannel<
+    CapturedVideoFrame | CapturedVideoFrame[],
+    OffscreenVideoFrameResultMessage
+  >;
+  private readonly toolApprovalChannel: PendingPortChannel<
+    ToolApprovalDecision,
+    OffscreenToolApprovalResultMessage
+  >;
+  private readonly playerControlChannel: PendingPortChannel<
+    VideoPlayerControlResult,
+    OffscreenPlayerControlResultMessage
+  >;
+  private readonly noteToolChannel: PendingPortChannel<
+    ManageVideoNotesExecutionResult,
+    OffscreenNoteToolResultMessage
+  >;
+  private readonly channels: readonly { abortAll(): void }[];
 
   constructor(streamIdleTimeoutMs: number) {
     this.streamIdleTimeoutMs = streamIdleTimeoutMs;
+    const hooks: PendingChannelHooks = {
+      isCurrent: (generation) => this.isCurrent(generation),
+      acquireIdlePause: (generation) => this.acquireIdlePause(generation),
+      releaseIdlePause: (generation, port) => this.releaseIdlePause(generation, port),
+      armIdleTimeout: (generation, port) => this.armIdleTimeout(generation, port)
+    };
+    this.videoFrameChannel = new PendingPortChannel(
+      {
+        mode: "single",
+        cancelType: "video-frame-cancel",
+        makeUnavailableError: () => new Error("当前无法发起截图请求"),
+        makeAbortError: () => new Error("截图请求已中止"),
+        makeStaleError: () => new Error("截图请求已过期"),
+        parseResult: parseVideoFrameResult
+      },
+      hooks
+    );
+    this.toolApprovalChannel = new PendingPortChannel(
+      {
+        mode: "single",
+        cancelType: "tool-approval-cancel",
+        pauseIdle: true,
+        makeUnavailableError: () => new Error("当前无法发起工具审批请求"),
+        makeAbortError: makeAbortedError,
+        parseResult: (msg) => ({ ok: true, value: msg.decision })
+      },
+      hooks
+    );
+    this.playerControlChannel = new PendingPortChannel(
+      {
+        mode: "concurrent",
+        cancelType: "player-control-cancel",
+        armIdleOnResolve: true,
+        makeUnavailableError: makeAbortedError,
+        makeAbortError: makeAbortedError,
+        parseResult: (msg) => ({ ok: true, value: msg.result })
+      },
+      hooks
+    );
+    this.noteToolChannel = new PendingPortChannel(
+      {
+        mode: "concurrent",
+        cancelType: "note-tool-cancel",
+        pauseIdle: true,
+        makeUnavailableError: makeAbortedError,
+        makeAbortError: makeAbortedError,
+        parseResult: (msg) => ({
+          ok: true,
+          value: {
+            ok: msg.ok,
+            content: typeof msg.content === "string" ? msg.content : msg.error || (msg.ok ? "已完成" : "执行失败"),
+            ...(msg.meta !== undefined ? { meta: msg.meta } : {}),
+            ...(msg.resultCount !== undefined ? { resultCount: msg.resultCount } : {}),
+            ...(msg.error !== undefined ? { error: msg.error } : {})
+          }
+        })
+      },
+      hooks
+    );
+    this.channels = [
+      this.videoFrameChannel,
+      this.toolApprovalChannel,
+      this.playerControlChannel,
+      this.noteToolChannel
+    ];
   }
 
   begin(): TurnHandle {
@@ -539,47 +740,23 @@ class TurnSession {
       this.pendingCostGuard = null;
       resolve(false);
     }
-    if (this.pendingVideoFrame) {
-      const pending = this.pendingVideoFrame;
-      this.pendingVideoFrame = null;
-      safePostMessage(pending.port, { type: "video-frame-cancel", requestId: pending.requestId });
-      pending.reject(new Error("截图请求已中止"));
-    }
-    if (this.pendingToolApproval) {
-      const pending = this.pendingToolApproval;
-      this.pendingToolApproval = null;
-      safePostMessage(pending.port, { type: "tool-approval-cancel", requestId: pending.requestId });
-      pending.reject(makeAbortedError());
-    }
-    if (this.pendingPlayerControls.size > 0) {
-      const pendingList = [...this.pendingPlayerControls.values()];
-      this.pendingPlayerControls.clear();
-      for (const pending of pendingList) {
-        safePostMessage(pending.port, { type: "player-control-cancel", requestId: pending.requestId });
-        pending.reject(makeAbortedError());
-      }
-    }
-    if (this.pendingNoteTools.size > 0) {
-      const pendingList = [...this.pendingNoteTools.values()];
-      this.pendingNoteTools.clear();
-      for (const pending of pendingList) {
-        safePostMessage(pending.port, { type: "note-tool-cancel", requestId: pending.requestId });
-        pending.reject(makeAbortedError());
-      }
+    for (const channel of this.channels) {
+      channel.abortAll();
     }
     if (this.activeController && !this.activeController.signal.aborted) {
       this.activeController.abort();
     }
     this.activeController = null;
     this.activeGeneration = 0;
-    this.pauseIdleTimeout();
+    this.idlePauseCount = 0;
+    this.clearIdleTimeout();
   }
 
   armIdleTimeout(generation: number, targetPort: PostMessagePort): void {
-    if (!this.isCurrent(generation)) {
+    if (!this.isCurrent(generation) || this.idlePauseCount > 0) {
       return;
     }
-    this.pauseIdleTimeout(generation);
+    this.clearIdleTimeout(generation);
     this.idleTimeoutGeneration = generation;
     this.idleTimeoutId = setTimeout(() => {
       if (this.isCurrent(generation)) {
@@ -593,6 +770,10 @@ class TurnSession {
   }
 
   pauseIdleTimeout(generation?: number): void {
+    this.clearIdleTimeout(generation);
+  }
+
+  private clearIdleTimeout(generation?: number): void {
     if (generation !== undefined && generation !== this.idleTimeoutGeneration) {
       return;
     }
@@ -601,6 +782,24 @@ class TurnSession {
       this.idleTimeoutId = null;
     }
     this.idleTimeoutGeneration = 0;
+  }
+
+  private acquireIdlePause(generation: number): void {
+    if (!this.isCurrent(generation)) {
+      return;
+    }
+    this.idlePauseCount += 1;
+    this.clearIdleTimeout(generation);
+  }
+
+  private releaseIdlePause(generation: number, targetPort: PostMessagePort): void {
+    if (generation !== this.activeGeneration) {
+      return;
+    }
+    this.idlePauseCount = Math.max(0, this.idlePauseCount - 1);
+    if (this.idlePauseCount === 0) {
+      this.armIdleTimeout(generation, targetPort);
+    }
   }
 
   askCostGuard(generation: number, targetPort: PostMessagePort, message: string): Promise<boolean> {
@@ -624,58 +823,16 @@ class TurnSession {
     targetPort: PostMessagePort,
     request?: VideoFrameCaptureRequest
   ): Promise<CapturedVideoFrame | CapturedVideoFrame[]> {
-    return new Promise((resolve, reject) => {
-      if (!this.isCurrent(generation) || this.pendingVideoFrame) {
-        reject(new Error("当前无法发起截图请求"));
-        return;
-      }
-      const requestId = `video-frame-${generation}-${Date.now()}`;
-      this.pendingVideoFrame = { requestId, generation, port: targetPort, resolve, reject };
-      try {
-        targetPort.postMessage({
-          type: "video-frame-request",
-          requestId,
-          ...buildVideoFrameRequestFields(request)
-        });
-      } catch (error) {
-        this.pendingVideoFrame = null;
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+    const requestId = `video-frame-${generation}-${Date.now()}`;
+    return this.videoFrameChannel.request(generation, targetPort, requestId, {
+      type: "video-frame-request",
+      requestId,
+      ...buildVideoFrameRequestFields(request)
     });
   }
 
   resolveVideoFrame(msg: OffscreenVideoFrameResultMessage): void {
-    if (this.pendingVideoFrame?.requestId !== msg.requestId) {
-      return;
-    }
-    const pending = this.pendingVideoFrame;
-    this.pendingVideoFrame = null;
-    if (pending.generation !== this.activeGeneration) {
-      pending.reject(new Error("截图请求已过期"));
-    } else if (msg.error) {
-      pending.reject(new Error(msg.error));
-    } else if (
-      Array.isArray(msg.frames) &&
-      msg.frames.every((frame) => frame.image?.mime && frame.image.data && Number.isFinite(frame.currentTime))
-    ) {
-      pending.resolve(msg.frames);
-    } else if (
-      msg.image?.mime &&
-      msg.image.data &&
-      typeof msg.currentTime === "number" &&
-      Number.isFinite(msg.currentTime)
-    ) {
-      pending.resolve({
-        image: msg.image,
-        currentTime: msg.currentTime,
-        ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
-        ...(msg.sourceResolution !== undefined ? { sourceResolution: msg.sourceResolution } : {}),
-        ...(msg.outputResolution !== undefined ? { outputResolution: msg.outputResolution } : {}),
-        ...(msg.qualityWarning !== undefined ? { qualityWarning: msg.qualityWarning } : {})
-      });
-    } else {
-      pending.reject(new Error("截图回执缺少图片或播放时间"));
-    }
+    this.videoFrameChannel.resolve(msg);
   }
 
   requestToolApproval(
@@ -683,43 +840,14 @@ class TurnSession {
     targetPort: PostMessagePort,
     request: ToolApprovalRequest
   ): Promise<ToolApprovalDecision> {
-    return new Promise((resolve, reject) => {
-      if (!this.isCurrent(generation) || this.pendingToolApproval) {
-        reject(new Error("当前无法发起工具审批请求"));
-        return;
-      }
-      this.pauseIdleTimeout(generation);
-      this.pendingToolApproval = {
-        requestId: request.requestId,
-        generation,
-        port: targetPort,
-        resolve,
-        reject
-      };
-      try {
-        targetPort.postMessage({
-          type: "tool-approval-request",
-          ...request
-        });
-      } catch (error) {
-        this.pendingToolApproval = null;
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+    return this.toolApprovalChannel.request(generation, targetPort, request.requestId, {
+      type: "tool-approval-request",
+      ...request
     });
   }
 
   resolveToolApproval(msg: OffscreenToolApprovalResultMessage): void {
-    if (this.pendingToolApproval?.requestId !== msg.requestId) {
-      return;
-    }
-    const pending = this.pendingToolApproval;
-    this.pendingToolApproval = null;
-    if (!this.isCurrent(pending.generation)) {
-      pending.reject(makeAbortedError());
-      return;
-    }
-    this.armIdleTimeout(pending.generation, pending.port);
-    pending.resolve(msg.decision);
+    this.toolApprovalChannel.resolve(msg);
   }
 
   requestPlayerControl(
@@ -727,44 +855,16 @@ class TurnSession {
     targetPort: PostMessagePort,
     command: VideoPlayerControlCommand
   ): Promise<VideoPlayerControlResult> {
-    return new Promise((resolve, reject) => {
-      if (!this.isCurrent(generation)) {
-        reject(makeAbortedError());
-        return;
-      }
-      const requestId = `player-control-${generation}-${++this.playerControlSeq}-${Date.now()}`;
-      this.pendingPlayerControls.set(requestId, {
-        requestId,
-        generation,
-        port: targetPort,
-        resolve,
-        reject
-      });
-      try {
-        targetPort.postMessage({
-          type: "player-control-request",
-          requestId,
-          command
-        });
-      } catch (error) {
-        this.pendingPlayerControls.delete(requestId);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+    const requestId = `player-control-${generation}-${++this.requestSeq}-${Date.now()}`;
+    return this.playerControlChannel.request(generation, targetPort, requestId, {
+      type: "player-control-request",
+      requestId,
+      command
     });
   }
 
   resolvePlayerControl(msg: OffscreenPlayerControlResultMessage): void {
-    const pending = this.pendingPlayerControls.get(msg.requestId);
-    if (!pending) {
-      return;
-    }
-    this.pendingPlayerControls.delete(msg.requestId);
-    if (!this.isCurrent(pending.generation)) {
-      pending.reject(makeAbortedError());
-      return;
-    }
-    this.armIdleTimeout(pending.generation, pending.port);
-    pending.resolve(msg.result);
+    this.playerControlChannel.resolve(msg);
   }
 
   requestNoteTool(
@@ -772,67 +872,28 @@ class TurnSession {
     targetPort: PostMessagePort,
     request: ManageVideoNotesExecutionRequest
   ): Promise<ManageVideoNotesExecutionResult> {
-    return new Promise((resolve, reject) => {
-      if (!this.isCurrent(generation)) {
-        reject(makeAbortedError());
-        return;
-      }
-      this.pauseIdleTimeout(generation);
-      const requestId = `note-tool-${generation}-${++this.noteToolSeq}`;
-      this.pendingNoteTools.set(requestId, {
-        requestId,
-        generation,
-        port: targetPort,
-        resolve,
-        reject
-      });
-      try {
-        targetPort.postMessage({
-          type: "note-tool-request",
-          requestId,
-          action: request.action,
-          ...(request.text !== undefined ? { text: request.text } : {}),
-          ...(request.timestamp !== undefined ? { timestamp: request.timestamp } : {}),
-          ...(request.source !== undefined ? { source: request.source } : {}),
-          ...(request.heading !== undefined ? { heading: request.heading } : {}),
-          ...(request.content !== undefined ? { content: request.content } : {}),
-          ...(request.target !== undefined ? { target: request.target } : {})
-        });
-      } catch (error) {
-        this.pendingNoteTools.delete(requestId);
-        if (this.pendingNoteTools.size === 0) {
-          this.armIdleTimeout(generation, targetPort);
-        }
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
+    const requestId = `note-tool-${generation}-${++this.requestSeq}`;
+    return this.noteToolChannel.request(generation, targetPort, requestId, {
+      type: "note-tool-request",
+      requestId,
+      action: request.action,
+      ...(request.text !== undefined ? { text: request.text } : {}),
+      ...(request.timestamp !== undefined ? { timestamp: request.timestamp } : {}),
+      ...(request.source !== undefined ? { source: request.source } : {}),
+      ...(request.heading !== undefined ? { heading: request.heading } : {}),
+      ...(request.content !== undefined ? { content: request.content } : {}),
+      ...(request.target !== undefined ? { target: request.target } : {})
     });
   }
 
   resolveNoteTool(msg: OffscreenNoteToolResultMessage): void {
-    const pending = this.pendingNoteTools.get(msg.requestId);
-    if (!pending) {
-      return;
-    }
-    this.pendingNoteTools.delete(msg.requestId);
-    if (!this.isCurrent(pending.generation)) {
-      pending.reject(makeAbortedError());
-      return;
-    }
-    if (this.pendingNoteTools.size === 0) {
-      this.armIdleTimeout(pending.generation, pending.port);
-    }
-    pending.resolve({
-      ok: msg.ok,
-      content: typeof msg.content === "string" ? msg.content : msg.error || (msg.ok ? "已完成" : "执行失败"),
-      ...(msg.meta !== undefined ? { meta: msg.meta } : {}),
-      ...(msg.resultCount !== undefined ? { resultCount: msg.resultCount } : {}),
-      ...(msg.error !== undefined ? { error: msg.error } : {})
-    });
+    this.noteToolChannel.resolve(msg);
   }
 
   private finish(generation: number): void {
-    this.pauseIdleTimeout(generation);
+    this.clearIdleTimeout(generation);
     if (generation === this.activeGeneration) {
+      this.idlePauseCount = 0;
       this.activeController = null;
       this.activeGeneration = 0;
     }

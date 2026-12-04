@@ -787,6 +787,227 @@ describe("attachOffscreenChatPort 回合世代竞态与空闲超时", () => {
     session.send({ action: "cost-guard-confirm", ok: true });
     await vi.advanceTimersByTimeAsync(10);
   });
+
+  it("多通道并发暂停空闲超时：player-control 结算与部分暂停释放不提前重武装，全部释放后才恢复超时", async () => {
+    let activeSignal: AbortSignal | undefined;
+    let approvalDecision: unknown;
+    let playerOutcome: unknown;
+    let noteOutcome: unknown;
+
+    runLadderChatMock.mockImplementationOnce(async ({ signal, extraTools, requestApproval }: RunLadderChatArgs) => {
+      activeSignal = signal ?? undefined;
+      const playerTool = extraTools?.find((tool) => tool.name === "control_video_player");
+      const noteTool = extraTools?.find((tool) => tool.name === "manage_video_notes");
+      expect(playerTool).toBeDefined();
+      expect(noteTool).toBeDefined();
+
+      const approvalPromise = requestApproval!({
+        requestId: "approval-refcount-1",
+        callId: "call-approval-1",
+        toolName: "mcp_write",
+        approvalKey: "mcp_write",
+        title: "写入确认",
+        summary: "等待用户审批"
+      });
+      const notePromise = noteTool!.execute({
+        call: { id: "call-note-1", type: "function", function: { name: "manage_video_notes", arguments: '{"action":"read_draft"}' } },
+        rawArguments: '{"action":"read_draft"}',
+        parsedArgs: { action: "read_draft" },
+        signal,
+        hopIndex: 0,
+        emitStatus: () => {},
+        emitNotice: () => {}
+      });
+      const playerPromise = playerTool!.execute({
+        call: { id: "call-player-1", type: "function", function: { name: "control_video_player", arguments: '{"action":"pause"}' } },
+        rawArguments: '{"action":"pause"}',
+        parsedArgs: { action: "pause" },
+        signal,
+        hopIndex: 0,
+        emitStatus: () => {},
+        emitNotice: () => {}
+      });
+
+      [approvalDecision, noteOutcome, playerOutcome] = await Promise.all([
+        approvalPromise,
+        notePromise,
+        playerPromise
+      ]);
+      await new Promise<void>(() => {});
+    });
+
+    const session = attachDirectPort();
+    session.send({
+      ...CHAT_MSG_1,
+      context: { ...CHAT_MSG_1.context, bvid: "BV1refcount01" },
+      playerControlToolEnabled: true
+    });
+    await vi.advanceTimersByTimeAsync(10);
+
+    const approvalReq = session.postedMessages.find((m) => hasPortMessageType(m, "tool-approval-request"));
+    const noteReq = session.postedMessages.find((m) => hasPortMessageType(m, "note-tool-request"));
+    const playerReq = session.postedMessages.find((m) => hasPortMessageType(m, "player-control-request"));
+    expect(approvalReq?.requestId).toBe("approval-refcount-1");
+    expect(noteReq?.requestId).toBeDefined();
+    expect(playerReq?.requestId).toBeDefined();
+
+    session.send({
+      action: "player-control-result",
+      requestId: playerReq!.requestId,
+      result: {
+        ok: true,
+        action: "pause",
+        message: "已暂停",
+        summary: "已暂停播放",
+        state: { currentTime: 12, paused: true, playbackRate: 1, volume: 1, muted: false, abLoop: null }
+      }
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect((activeSignal as AbortSignal | undefined)?.aborted).toBe(false);
+    expect(postedErrors(session)).toHaveLength(0);
+
+    session.send({
+      action: "tool-approval-result",
+      requestId: approvalReq!.requestId,
+      decision: "allow"
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect((activeSignal as AbortSignal | undefined)?.aborted).toBe(false);
+    expect(postedErrors(session)).toHaveLength(0);
+
+    session.send({
+      action: "note-tool-result",
+      requestId: noteReq!.requestId,
+      ok: true,
+      content: "草稿为空"
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(approvalDecision).toBe("allow");
+    expect(playerOutcome).toBeDefined();
+    expect(noteOutcome).toBeDefined();
+
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect((activeSignal as AbortSignal | undefined)?.aborted).toBe(true);
+    expect(postedErrors(session)).toContainEqual(
+      expect.objectContaining({ error: expect.stringContaining("90 秒未返回任何数据") })
+    );
+  });
+
+  it("单飞通道防重入且 stop 统一广播四条在飞 RPC 的 cancel 消息并结束等待", async () => {
+    const settledErrors: Record<string, unknown> = {};
+
+    runLadderChatMock.mockImplementationOnce(
+      async ({ signal, captureCurrentVideoFrame, extraTools, requestApproval }: RunLadderChatArgs) => {
+        const playerTool = extraTools?.find((tool) => tool.name === "control_video_player")!;
+        const noteTool = extraTools?.find((tool) => tool.name === "manage_video_notes")!;
+
+        const videoFrame1 = captureCurrentVideoFrame!().catch((error) => {
+          settledErrors.videoFrame = error;
+        });
+        const videoFrameDup = captureCurrentVideoFrame!().catch((error) => {
+          settledErrors.videoFrameDup = error;
+        });
+        const approval1 = requestApproval!({
+          requestId: "approval-abort-1",
+          callId: "call-approval-abort-1",
+          toolName: "mcp_write",
+          approvalKey: "mcp_write",
+          title: "审批",
+          summary: "审批摘要"
+        }).catch((error) => {
+          settledErrors.approval = error;
+        });
+        const approvalDup = requestApproval!({
+          requestId: "approval-abort-2",
+          callId: "call-approval-abort-2",
+          toolName: "mcp_write",
+          approvalKey: "mcp_write",
+          title: "重复审批",
+          summary: "重复摘要"
+        }).catch((error) => {
+          settledErrors.approvalDup = error;
+        });
+        const player = Promise.resolve(
+          playerTool.execute({
+            call: { id: "call-player-abort", type: "function", function: { name: "control_video_player", arguments: '{"action":"play"}' } },
+            rawArguments: '{"action":"play"}',
+            parsedArgs: { action: "play" },
+            signal,
+            hopIndex: 0,
+            emitStatus: () => {},
+            emitNotice: () => {}
+          })
+        ).catch((error: unknown) => {
+          settledErrors.player = error;
+        });
+        const note = Promise.resolve(
+          noteTool.execute({
+            call: { id: "call-note-abort", type: "function", function: { name: "manage_video_notes", arguments: '{"action":"read_draft"}' } },
+            rawArguments: '{"action":"read_draft"}',
+            parsedArgs: { action: "read_draft" },
+            signal,
+            hopIndex: 0,
+            emitStatus: () => {},
+            emitNotice: () => {}
+          })
+        ).catch((error: unknown) => {
+          settledErrors.note = error;
+        });
+
+        await Promise.all([videoFrame1, videoFrameDup, approval1, approvalDup, player, note]);
+      }
+    );
+
+    const session = attachDirectPort();
+    session.send({
+      ...CHAT_MSG_1,
+      context: { ...CHAT_MSG_1.context, bvid: "BV1abort01" },
+      videoFrameToolEnabled: true,
+      playerControlToolEnabled: true
+    });
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(settledErrors.videoFrameDup).toEqual(new Error("当前无法发起截图请求"));
+    expect(settledErrors.approvalDup).toEqual(new Error("当前无法发起工具审批请求"));
+
+    const videoReq = session.postedMessages.find((m) => hasPortMessageType(m, "video-frame-request"));
+    const approvalReq = session.postedMessages.find((m) => hasPortMessageType(m, "tool-approval-request"));
+    const playerReq = session.postedMessages.find((m) => hasPortMessageType(m, "player-control-request"));
+    const noteReq = session.postedMessages.find((m) => hasPortMessageType(m, "note-tool-request"));
+    expect(videoReq?.requestId).toBeDefined();
+    expect(approvalReq?.requestId).toBe("approval-abort-1");
+    expect(playerReq?.requestId).toBeDefined();
+    expect(noteReq?.requestId).toBeDefined();
+
+    session.send({ action: "stop" });
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(settledErrors.videoFrame).toEqual(new Error("截图请求已中止"));
+    expect(settledErrors.approval).toMatchObject({ aborted: true });
+    expect(settledErrors.player).toMatchObject({ aborted: true });
+    expect(settledErrors.note).toMatchObject({ aborted: true });
+
+    expect(session.postedMessages).toContainEqual({
+      type: "video-frame-cancel",
+      requestId: videoReq!.requestId,
+      cachedContextKey: CHAT_MSG_1.contextKey
+    });
+    expect(session.postedMessages).toContainEqual({
+      type: "tool-approval-cancel",
+      requestId: approvalReq!.requestId,
+      cachedContextKey: CHAT_MSG_1.contextKey
+    });
+    expect(session.postedMessages).toContainEqual({
+      type: "player-control-cancel",
+      requestId: playerReq!.requestId,
+      cachedContextKey: CHAT_MSG_1.contextKey
+    });
+    expect(session.postedMessages).toContainEqual({
+      type: "note-tool-cancel",
+      requestId: noteReq!.requestId,
+      cachedContextKey: CHAT_MSG_1.contextKey
+    });
+  });
 });
 
 describe("attachOffscreenChatPort 字幕槽、turnKind、鉴权预检与搜索 notice", () => {
