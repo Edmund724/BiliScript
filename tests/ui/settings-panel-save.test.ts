@@ -10,6 +10,7 @@ vi.mock("../../extension/ai/provider-test.js", () => ({
 }));
 
 import { state } from "../../extension/core/state.js";
+import { buildModelOptionValue } from "../../extension/shared/selected-provider.js";
 import { applyChatDisplaySettings } from "../../extension/reader/chat-display-settings.js";
 import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
 import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
@@ -717,5 +718,244 @@ describe("系统提示词留空与恢复默认按钮", () => {
     expect(textarea.value).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(state.settings?.aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(lastStatus(host).textContent).toBe("已保存");
+  });
+});
+
+describe("设置标量控件与模型选择持久化失败回退及乱序守卫", () => {
+  it("select（readerTheme / readerPalette）落盘失败时原子回退内存态、DOM、视觉副作用、联动禁用态与摘要", async () => {
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          readerTheme: "bilibili",
+          readerThemeUserSet: false,
+          readerPalette: "flyme"
+        }
+      }),
+      "save-settings": () => ({ ok: false, error: "写入限流，请稍后重试" })
+    });
+    const host = await mountPanel();
+
+    const themeSelect = host.querySelector<HTMLSelectElement>("#readerTheme")!;
+    const paletteSelect = host.querySelector<HTMLSelectElement>("#readerPalette")!;
+    const glowToggle = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
+    const summaryEl = host.querySelector<HTMLElement>("#appearanceSettingsSummary")!;
+    const initialSummary = summaryEl.textContent;
+
+    themeSelect.value = "dark";
+    themeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => {
+      expect(lastStatus(host).textContent).toBe("写入限流，请稍后重试");
+    });
+    expect(lastStatus(host).dataset.error).toBe("true");
+    expect(state.settings.readerTheme).toBe("bilibili");
+    expect(state.settings.readerThemeUserSet).toBe(false);
+    expect(themeSelect.value).toBe("bilibili");
+    expect(state.reader.readingThemeMode).toBe("bilibili");
+    expect(summaryEl.textContent).toBe(initialSummary);
+
+    paletteSelect.value = "editorial";
+    paletteSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => {
+      expect(paletteSelect.value).toBe("flyme");
+    });
+    expect(state.settings.readerPalette).toBe("flyme");
+    expect(state.reader.readingPalette).toBe("flyme");
+    expect(glowToggle.disabled).toBe(false);
+    expect(summaryEl.textContent).toBe(initialSummary);
+    expect(lastStatus(host).dataset.error).toBe("true");
+  });
+
+  it("toggle（chatInputGlow / liveShareVideoAudio）落盘失败时原子回退内存态、DOM 与运行副作用", async () => {
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          chatInputGlow: true,
+          liveShareVideoAudio: false
+        }
+      }),
+      "save-settings": () => ({ ok: false, error: "同步存储写入失败" })
+    });
+    const host = await mountPanel();
+
+    const glowToggle = host.querySelector<HTMLInputElement>("#chatInputGlow")!;
+    const liveAudioToggle = host.querySelector<HTMLInputElement>("#liveShareVideoAudio")!;
+    expect(glowToggle.checked).toBe(true);
+    expect(liveAudioToggle.checked).toBe(false);
+
+    glowToggle.checked = false;
+    glowToggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(glowToggle.checked).toBe(true));
+    expect(state.settings.chatInputGlow).toBe(true);
+    expect(lastStatus(host).textContent).toBe("同步存储写入失败");
+    expect(lastStatus(host).dataset.error).toBe("true");
+
+    liveAudioToggle.checked = true;
+    liveAudioToggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(liveAudioToggle.checked).toBe(false));
+    expect(state.settings.liveShareVideoAudio).toBe(false);
+    expect(lastStatus(host).dataset.error).toBe("true");
+  });
+
+  it("slider（readerFontSizeScale / chatLineHeight）拖动预览后提交失败时原子回退到旧值、徽标与排版", async () => {
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          readerFontSizeScale: 100,
+          chatLineHeight: DEFAULT_SETTINGS.chatLineHeight
+        }
+      }),
+      "save-settings": () => ({ ok: false, error: "MAX_WRITE_OPERATIONS_PER_MINUTE" })
+    });
+    const host = await mountPanel();
+
+    const fontSlider = host.querySelector<HTMLInputElement>("#readerFontSizeScale")!;
+    const fontBadge = host.querySelector<HTMLElement>("#readerFontSizeScaleValue")!;
+    const fontReset = host.querySelector<HTMLButtonElement>("#readerFontSizeScaleResetBtn")!;
+    const summaryEl = host.querySelector<HTMLElement>("#appearanceSettingsSummary")!;
+    const initialSummary = summaryEl.textContent;
+
+    fontSlider.value = "120";
+    fontSlider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(state.settings.readerFontSizeScale).toBe(120);
+    expect(fontBadge.textContent).toBe("120%");
+
+    fontSlider.dispatchEvent(new Event("change", { bubbles: true }));
+    await waitForFast(() => expect(fontSlider.value).toBe("100"));
+    expect(state.settings.readerFontSizeScale).toBe(100);
+    expect(fontBadge.textContent).toBe("100%");
+    expect(fontReset.disabled).toBe(true);
+    expect(summaryEl.textContent).toBe(initialSummary);
+    expect(lastStatus(host).textContent).toBe("MAX_WRITE_OPERATIONS_PER_MINUTE");
+    expect(lastStatus(host).dataset.error).toBe("true");
+
+    const lineHeightSlider = host.querySelector<HTMLInputElement>("#chatLineHeight")!;
+    const lineHeightBadge = host.querySelector<HTMLElement>("#chatLineHeightValue")!;
+    const lineHeightReset = host.querySelector<HTMLButtonElement>("#chatLineHeightResetBtn")!;
+
+    lineHeightSlider.value = "185";
+    lineHeightSlider.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(state.settings.chatLineHeight).toBe(185);
+    lineHeightSlider.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => expect(lineHeightSlider.value).toBe(String(DEFAULT_SETTINGS.chatLineHeight)));
+    expect(state.settings.chatLineHeight).toBe(DEFAULT_SETTINGS.chatLineHeight);
+    expect(lineHeightBadge.textContent).toBe(`${DEFAULT_SETTINGS.chatLineHeight}%`);
+    expect(lineHeightReset.disabled).toBe(true);
+  });
+
+  it("debounced-text（aiSystemPrompt）落盘失败时原子回退输入框与内存态，恢复默认按钮失败同样回退", async () => {
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          aiSystemPrompt: "原始提示词"
+        }
+      }),
+      "save-settings": () => ({ ok: false, error: "QUOTA_BYTES_PER_ITEM quota exceeded" })
+    });
+    const host = await mountPanel();
+
+    const textarea = host.querySelector<HTMLTextAreaElement>("#aiSystemPrompt")!;
+    const resetBtn = host.querySelector<HTMLButtonElement>("#aiSystemPromptResetBtn")!;
+    expect(textarea.value).toBe("原始提示词");
+
+    textarea.value = "超长提示词内容";
+    textarea.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => expect(textarea.value).toBe("原始提示词"));
+    expect(state.settings.aiSystemPrompt).toBe("原始提示词");
+    expect(lastStatus(host).textContent).toBe("QUOTA_BYTES_PER_ITEM quota exceeded");
+    expect(lastStatus(host).dataset.error).toBe("true");
+
+    fireClick(resetBtn);
+    await waitForFast(() => expect(textarea.value).toBe("原始提示词"));
+    expect(state.settings.aiSystemPrompt).toBe("原始提示词");
+  });
+
+  it("model-selects（默认模型与字幕翻译模型）快速 A -> B 切换时，前序请求 A 延迟失败不覆盖后序成功值 B", async () => {
+    const providers = [
+      { id: "p1", name: "Provider One", enabled: true, hasSavedKey: true, models: ["m1", "m2"] },
+      { id: "p2", name: "Provider Two", enabled: true, hasSavedKey: true, models: ["m3"] }
+    ];
+    const pendingSaves: Array<{
+      settings: Record<string, unknown>;
+      resolve: (resp: Record<string, unknown>) => void;
+    }> = [];
+
+    installMessageBus({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          defaultModel: "p1",
+          defaultAiModel: "m1",
+          subtitleTranslateProviderId: "p1",
+          subtitleTranslateModel: "m1"
+        }
+      }),
+      "ai-providers-list": () => ({ ok: true, providers })
+    });
+    const baseSend = chrome.runtime.sendMessage as unknown as (
+      message: SentMessage,
+      callback?: (response?: unknown) => void
+    ) => undefined;
+    (chrome as unknown as { runtime: { sendMessage: unknown } }).runtime.sendMessage = vi.fn(
+      (message: SentMessage, callback?: (response?: unknown) => void) => {
+        if (message.type === "save-settings") {
+          pendingSaves.push({
+            settings: (message.settings ?? {}) as Record<string, unknown>,
+            resolve: (resp) => callback?.(resp)
+          });
+          return undefined;
+        }
+        return baseSend(message, callback);
+      }
+    );
+
+    const host = await mountPanel();
+    const defaultSelect = host.querySelector<HTMLSelectElement>("#aiDefaultModel")!;
+    const translateSelect = host.querySelector<HTMLSelectElement>("#subtitleTranslateModel")!;
+
+    const optA = buildModelOptionValue("p1", "m2");
+    const optB = buildModelOptionValue("p2", "m3");
+
+    defaultSelect.value = optA;
+    defaultSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    defaultSelect.value = optB;
+    defaultSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(pendingSaves).toHaveLength(2);
+    pendingSaves[1].resolve({ ok: true });
+    await flushMicrotasks();
+    pendingSaves[0].resolve({ ok: false, error: "过期的 A 请求失败" });
+    await flushMicrotasks();
+
+    expect(state.settings.defaultModel).toBe("p2");
+    expect(state.settings.defaultAiModel).toBe("m3");
+    expect(defaultSelect.value).toBe(optB);
+    expect(lastStatus(host).textContent).toBe("已保存");
+    expect(lastStatus(host).dataset.error).toBe("false");
+
+    pendingSaves.length = 0;
+    translateSelect.value = optA;
+    translateSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    translateSelect.value = optB;
+    translateSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(pendingSaves).toHaveLength(2);
+    pendingSaves[1].resolve({ ok: true });
+    await flushMicrotasks();
+    pendingSaves[0].resolve({ ok: false, error: "过期的翻译模型请求失败" });
+    await flushMicrotasks();
+
+    expect(state.settings.subtitleTranslateProviderId).toBe("p2");
+    expect(state.settings.subtitleTranslateModel).toBe("m3");
+    expect(translateSelect.value).toBe(optB);
+    expect(lastStatus(host).textContent).toBe("已保存");
+    expect(lastStatus(host).dataset.error).toBe("false");
   });
 });

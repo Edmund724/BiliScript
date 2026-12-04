@@ -26,7 +26,9 @@ import { ids } from "../../extension/reader/state.js";
 const mockJump = vi.fn((..._args: unknown[]) => {});
 const mockActivateTab = vi.fn(async (..._args: unknown[]) => {});
 const mockUiCommand = vi.fn((..._args: unknown[]) => {});
-const mockSendRuntime = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
+const mockSendRuntime = vi.fn(
+  async (..._args: unknown[]): Promise<{ ok: boolean; error?: string; [key: string]: unknown }> => ({ ok: true })
+);
 const mockRunVideoNotePrompt = vi.fn(async () => true);
 
 vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
@@ -302,5 +304,34 @@ describe("command-palette 交互与高频动作", () => {
     expect(matched).toBeTruthy();
     await matched!.run();
     expect(mockJump).toHaveBeenCalledWith(1120);
+  });
+
+  it("切换思考档位落盘失败（返回失败或消息通道异常）时原子回退内存档位并展示错误提示", async () => {
+    state.patchSettings({ aiThinkingLevel: "low" });
+    const localSetSpy = vi.spyOn(chrome.storage.local, "set");
+    mockSendRuntime.mockResolvedValueOnce({ ok: false, error: "同步存储配额已满" });
+
+    openCommandPalette();
+    const dialog = document.getElementById("biliscript-command-palette") as HTMLDialogElement;
+    const input = dialog.querySelector<HTMLInputElement>(".biliscript-cmd-input")!;
+    const statusEl = dialog.querySelector<HTMLElement>(".biliscript-cmd-status")!;
+
+    input.value = "高强度";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(statusEl.textContent).toBe("切换思考强度失败：同步存储配额已满");
+    });
+    expect(statusEl.hidden).toBe(false);
+    expect(state.settings.aiThinkingLevel).toBe("low");
+    expect(localSetSpy).not.toHaveBeenCalled();
+
+    mockSendRuntime.mockRejectedValueOnce(new Error("后台通道已断开"));
+    const maxItem = resolveCommandPaletteItems("最高强度").find((item) => item.id === "thinking-max")!;
+    const feedback = await maxItem.run();
+    expect(feedback).toBe("切换思考强度失败：后台通道已断开");
+    expect(state.settings.aiThinkingLevel).toBe("low");
+    expect(localSetSpy).not.toHaveBeenCalled();
   });
 });

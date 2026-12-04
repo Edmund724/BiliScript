@@ -31,6 +31,7 @@ import {
   buildSingleSettingPatch,
   normalizeScalarBindingValue,
   syncScalarSideEffects,
+  type DebouncedTextFieldBinding,
   type KnownSettingsPatch,
   type ScalarBindingRuntimeHooks,
   type ScalarFieldBinding,
@@ -51,7 +52,47 @@ export const WATCHED_SCALAR_SYNC_KEYS: readonly string[] = WATCHED_SCALAR_BINDIN
   (binding) => binding.key
 );
 
+interface FieldRuntimeState {
+  seq: number;
+  committedValue: unknown;
+  committedExtras?: KnownSettingsPatch;
+  hasCommitted: boolean;
+}
+
+const fieldStateByElement = new WeakMap<HTMLElement, FieldRuntimeState>();
 const pendingDebounceCancels = new Set<() => void>();
+const debouncedTextResetters = new WeakMap<HTMLElement, (nextValue: string) => void>();
+let suppressingChatDisplaySync = false;
+
+function withSuppressedChatDisplaySync<T>(fn: () => T): T {
+  const prev = suppressingChatDisplaySync;
+  suppressingChatDisplaySync = true;
+  try {
+    return fn();
+  } finally {
+    suppressingChatDisplaySync = prev;
+  }
+}
+
+function getFieldRuntimeState(el: HTMLElement): FieldRuntimeState {
+  let entry = fieldStateByElement.get(el);
+  if (!entry) {
+    entry = { seq: 0, committedValue: undefined, hasCommitted: false };
+    fieldStateByElement.set(el, entry);
+  }
+  return entry;
+}
+
+function snapshotExtrasFromSettings(
+  extras: KnownSettingsPatch,
+  source: Partial<Settings>
+): KnownSettingsPatch {
+  const snapshot: Record<string, unknown> = {};
+  for (const key of Object.keys(extras)) {
+    snapshot[key] = source[key as keyof Settings];
+  }
+  return snapshot as KnownSettingsPatch;
+}
 
 export function disposeScalarBindings(): void {
   clearStatusClearTimer();
@@ -64,27 +105,56 @@ export function disposeScalarBindings(): void {
 function hydrateScalarField(
   binding: ScalarFieldBinding,
   elements: SettingsElements,
-  rawValue: unknown
+  rawValue: unknown,
+  settingsSource?: Partial<Settings>
 ): void {
   switch (binding.kind) {
     case "select": {
       const el = binding.getElement(elements);
-      setCustomSelectValue(el, normalizeScalarBindingValue(binding, rawValue));
+      const fieldState = getFieldRuntimeState(el);
+      fieldState.seq += 1;
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      fieldState.committedValue = normalized;
+      fieldState.hasCommitted = true;
+      if (binding.commitExtras) {
+        fieldState.committedExtras = snapshotExtrasFromSettings(
+          binding.commitExtras(),
+          settingsSource ?? state.settings
+        );
+      }
+      setCustomSelectValue(el, normalized);
       initCustomSelect(el, "custom-select-wrapper");
       break;
     }
     case "toggle": {
       const el = binding.getElement(elements);
-      el.checked = normalizeScalarBindingValue(binding, rawValue);
+      const fieldState = getFieldRuntimeState(el);
+      fieldState.seq += 1;
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      fieldState.committedValue = normalized;
+      fieldState.hasCommitted = true;
+      el.checked = normalized;
       syncToggleSwitch(el);
       break;
     }
     case "slider": {
-      setResettableRangeValue(binding.getElement(elements), rawValue);
+      const el = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(el);
+      fieldState.seq += 1;
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      fieldState.committedValue = normalized;
+      fieldState.hasCommitted = true;
+      setResettableRangeValue(el, normalized);
       break;
     }
     case "debounced-text": {
-      binding.getElement(elements).value = String(rawValue || "");
+      const el = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(el);
+      fieldState.seq += 1;
+      const normalized = normalizeScalarBindingValue(binding, rawValue);
+      fieldState.committedValue = normalized;
+      fieldState.hasCommitted = true;
+      el.value = normalized;
       break;
     }
     default: {
@@ -101,7 +171,7 @@ export function hydrateScalarSettings(elements: SettingsElements, settings: Sett
       binding.kind === "select" && binding.readFromSettings
         ? binding.readFromSettings(settings)
         : settings[binding.key];
-    hydrateScalarField(binding, elements, rawValue);
+    hydrateScalarField(binding, elements, rawValue, settings);
   }
 }
 
@@ -123,7 +193,14 @@ export function applyChatDisplayPatch(
 ): void {
   for (const key of CHAT_DISPLAY_SETTING_KEYS) {
     if (key in patch) {
-      setResettableRangeValue(elements[key], patch[key]);
+      const el = elements[key];
+      if (!suppressingChatDisplaySync) {
+        const fieldState = getFieldRuntimeState(el);
+        fieldState.seq += 1;
+        fieldState.committedValue = normalizeSettingField(key, patch[key]);
+        fieldState.hasCommitted = true;
+      }
+      setResettableRangeValue(el, patch[key]);
     }
   }
 }
@@ -173,13 +250,18 @@ async function resetPreferences(
 export async function saveSettingField(
   elements: SettingsElements,
   patch: KnownSettingsPatch,
-  persist?: ScalarFieldPersist
+  persist?: ScalarFieldPersist,
+  options?: { isCurrent?: () => boolean }
 ): Promise<boolean> {
   const statusVerAtStart = getStatusVersion();
+  const isCurrent = options?.isCurrent ?? (() => true);
   try {
     const resp = persist
-      ? await persist(patch)
+      ? await withSuppressedChatDisplaySync(() => persist(patch))
       : await sendRuntimeMessage({ type: "save-settings", settings: patch });
+    if (!isCurrent()) {
+      return false;
+    }
     if (!resp?.ok) {
       setStatus(elements, resp?.error || "保存失败", true);
       return false;
@@ -190,6 +272,9 @@ export async function saveSettingField(
     }
     return true;
   } catch (error) {
+    if (!isCurrent()) {
+      return false;
+    }
     setStatus(elements, getErrorMessage(error, "保存失败"), true);
     return false;
   }
@@ -203,7 +288,24 @@ function bindScalarFieldEvents(
   switch (binding.kind) {
     case "select": {
       const el = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(el);
       el.addEventListener("change", () => {
+        if (!fieldState.hasCommitted) {
+          const rawPrev = binding.readFromSettings
+            ? binding.readFromSettings(state.settings)
+            : state.settings[binding.key];
+          fieldState.committedValue = normalizeScalarBindingValue(binding, rawPrev);
+          if (binding.commitExtras) {
+            fieldState.committedExtras = snapshotExtrasFromSettings(
+              binding.commitExtras(),
+              state.settings
+            );
+          }
+          fieldState.hasCommitted = true;
+        }
+        const prevValue = String(fieldState.committedValue ?? "");
+        const prevExtras = fieldState.committedExtras;
+        const reqId = ++fieldState.seq;
         const change = binding.prepareChange(el.value);
         if (binding.patchState !== false) {
           state.patchSettings(change.patch);
@@ -215,16 +317,44 @@ function bindScalarFieldEvents(
         }
         syncScalarSideEffects(binding.key, elements);
         deps.syncSummaries();
-        void saveSettingField(elements, change.patch).then((ok) => {
-          if (ok) change.notifySaved(deps.hooks ?? {}, elements);
+        void saveSettingField(elements, change.patch, undefined, {
+          isCurrent: () => fieldState.seq === reqId
+        }).then((ok) => {
+          if (fieldState.seq !== reqId) return;
+          if (ok) {
+            fieldState.committedValue = change.value;
+            fieldState.hasCommitted = true;
+            if (binding.commitExtras) {
+              fieldState.committedExtras = binding.commitExtras();
+            }
+            change.notifySaved(deps.hooks ?? {}, elements);
+            return;
+          }
+          const rollbackChange = binding.prepareChange(prevValue);
+          const rollbackPatch: KnownSettingsPatch = {
+            ...buildSingleSettingPatch(binding.key, prevValue),
+            ...(prevExtras ?? {})
+          };
+          state.patchSettings(rollbackPatch);
+          setCustomSelectValue(el, prevValue);
+          rollbackChange.apply();
+          syncScalarSideEffects(binding.key, elements);
+          deps.syncSummaries();
         });
       });
       break;
     }
     case "toggle": {
       const el = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(el);
       initToggleSwitch(el);
       el.addEventListener("change", () => {
+        if (!fieldState.hasCommitted) {
+          fieldState.committedValue = normalizeScalarBindingValue(binding, state.settings[binding.key]);
+          fieldState.hasCommitted = true;
+        }
+        const prevVal = Boolean(fieldState.committedValue);
+        const reqId = ++fieldState.seq;
         const val = el.checked;
         const patch = buildSingleSettingPatch(binding.key, val);
         try {
@@ -237,60 +367,114 @@ function bindScalarFieldEvents(
         binding.onApply?.(val);
         syncScalarSideEffects(binding.key, elements);
         deps.syncSummaries();
-        void saveSettingField(elements, patch, binding.persist).then((ok) => {
+        void saveSettingField(elements, patch, binding.persist, {
+          isCurrent: () => fieldState.seq === reqId
+        }).then((ok) => {
+          if (fieldState.seq !== reqId) return;
           if (ok) {
+            fieldState.committedValue = val;
+            fieldState.hasCommitted = true;
             binding.onSaved?.(val, deps.hooks ?? {}, elements);
-          } else if (binding.revertOnPersistError) {
-            el.checked = !val;
-            syncToggleSwitch(el);
-            deps.syncSummaries();
+            return;
           }
+          state.patchSettings(buildSingleSettingPatch(binding.key, prevVal));
+          el.checked = prevVal;
+          syncToggleSwitch(el);
+          binding.onApply?.(prevVal);
+          syncScalarSideEffects(binding.key, elements);
+          deps.syncSummaries();
         });
       });
       break;
     }
     case "slider": {
+      const inputEl = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(inputEl);
       const resetExtras = binding.resetExtras;
+      const ensureCommitted = (): number => {
+        if (!fieldState.hasCommitted) {
+          fieldState.committedValue = normalizeScalarBindingValue(binding, state.settings[binding.key]);
+          if (binding.commitExtras) {
+            fieldState.committedExtras = snapshotExtrasFromSettings(
+              binding.commitExtras(),
+              state.settings
+            );
+          }
+          fieldState.hasCommitted = true;
+        }
+        return Number(fieldState.committedValue);
+      };
+      const commitSlider = (val: number, extras?: KnownSettingsPatch): void => {
+        const prevVal = ensureCommitted();
+        const prevExtras = fieldState.committedExtras;
+        const reqId = ++fieldState.seq;
+        const patch: KnownSettingsPatch = {
+          ...buildSingleSettingPatch(binding.key, val),
+          ...(extras ?? {})
+        };
+        deps.syncSummaries();
+        void saveSettingField(elements, patch, binding.persist, {
+          isCurrent: () => fieldState.seq === reqId
+        }).then((ok) => {
+          if (fieldState.seq !== reqId) return;
+          if (ok) {
+            fieldState.committedValue = val;
+            fieldState.hasCommitted = true;
+            if (extras) {
+              fieldState.committedExtras = extras;
+            }
+            return;
+          }
+          const rollbackPatch: KnownSettingsPatch = {
+            ...buildSingleSettingPatch(binding.key, prevVal),
+            ...(prevExtras ?? {})
+          };
+          state.patchSettings(rollbackPatch);
+          setResettableRangeValue(inputEl, prevVal);
+          withSuppressedChatDisplaySync(() => {
+            binding.onPreview?.(prevVal);
+          });
+          syncScalarSideEffects(binding.key, elements);
+          deps.syncSummaries();
+        });
+      };
       bindResettableRangeSlider({
-        input: binding.getElement(elements),
+        input: inputEl,
         badge: binding.getBadge(elements),
         resetBtn: binding.getResetBtn(elements),
         defaultValue: binding.defaultValue,
         normalize: (value) => normalizeScalarBindingValue(binding, value),
         ...(binding.format !== undefined ? { format: binding.format } : {}),
         onPreview: (val) => {
+          ensureCommitted();
+          fieldState.seq += 1;
           if (binding.patchState !== false) {
             state.patchSettings({
               ...buildSingleSettingPatch(binding.key, val),
               ...(binding.commitExtras?.() ?? {})
             });
           }
-          binding.onPreview?.(val);
+          withSuppressedChatDisplaySync(() => {
+            binding.onPreview?.(val);
+          });
           deps.syncSummaries();
         },
         onCommit: (val) => {
-          deps.syncSummaries();
-          void saveSettingField(
-            elements,
-            {
-              ...buildSingleSettingPatch(binding.key, val),
-              ...(binding.commitExtras?.() ?? {})
-            },
-            binding.persist
-          );
+          commitSlider(val, binding.commitExtras?.());
         },
         ...(resetExtras
           ? {
               onReset: (val: number) => {
-                const patch: KnownSettingsPatch = {
-                  ...buildSingleSettingPatch(binding.key, val),
-                  ...resetExtras()
-                };
+                ensureCommitted();
+                const extras = resetExtras();
                 if (binding.patchState !== false) {
-                  state.patchSettings(patch);
+                  state.patchSettings({
+                    ...buildSingleSettingPatch(binding.key, val),
+                    ...extras
+                  });
                 }
-                deps.syncSummaries();
-                void saveSettingField(elements, patch, binding.persist);
+                binding.onPreview?.(val);
+                commitSlider(val, extras);
               }
             }
           : {})
@@ -299,19 +483,50 @@ function bindScalarFieldEvents(
     }
     case "debounced-text": {
       const el = binding.getElement(elements);
+      const fieldState = getFieldRuntimeState(el);
+      const ensureCommitted = (): string => {
+        if (!fieldState.hasCommitted) {
+          fieldState.committedValue = normalizeScalarBindingValue(binding, state.settings[binding.key]);
+          fieldState.hasCommitted = true;
+        }
+        return String(fieldState.committedValue ?? "");
+      };
       const save = (normalizedVal?: string) => {
+        const prevVal = ensureCommitted();
+        const reqId = ++fieldState.seq;
         const val = normalizedVal ?? normalizeScalarBindingValue(binding, el.value);
         const patch = buildSingleSettingPatch(binding.key, val);
         if (binding.patchState !== false) {
           state.patchSettings(patch);
         }
-        void saveSettingField(elements, patch).then((ok) => {
-          if (ok) binding.onSaved?.(val, deps.hooks ?? {}, elements);
+        void saveSettingField(elements, patch, undefined, {
+          isCurrent: () => fieldState.seq === reqId
+        }).then((ok) => {
+          if (fieldState.seq !== reqId) return;
+          if (ok) {
+            fieldState.committedValue = val;
+            fieldState.hasCommitted = true;
+            binding.onSaved?.(val, deps.hooks ?? {}, elements);
+            return;
+          }
+          state.patchSettings(buildSingleSettingPatch(binding.key, prevVal));
+          el.value = prevVal;
+          syncScalarSideEffects(binding.key, elements);
+          deps.syncSummaries();
         });
       };
       const debouncedSave = debounce(() => save(), 400);
       pendingDebounceCancels.add(debouncedSave.cancel);
+      debouncedTextResetters.set(el, (nextValue: string) => {
+        debouncedSave.cancel();
+        ensureCommitted();
+        el.value = nextValue;
+        deps.syncSummaries();
+        save(normalizeScalarBindingValue(binding as DebouncedTextFieldBinding, nextValue));
+      });
       el.addEventListener("input", () => {
+        ensureCommitted();
+        fieldState.seq += 1;
         debouncedSave();
         deps.syncSummaries();
       });
@@ -342,11 +557,21 @@ function bindScalarSectionActions(
     void resetPreferences(elements, { reloadSettings: deps.reloadSettings });
   });
   elements.aiSystemPromptResetBtn.addEventListener("click", () => {
+    const reset = debouncedTextResetters.get(elements.aiSystemPrompt);
+    if (reset) {
+      reset(DEFAULT_AI_SYSTEM_PROMPT);
+      return;
+    }
     elements.aiSystemPrompt.value = DEFAULT_AI_SYSTEM_PROMPT;
     state.patchSettings({ aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
     void saveSettingField(elements, { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
   });
   elements.noteExportResetTemplateBtn.addEventListener("click", () => {
+    const reset = debouncedTextResetters.get(elements.noteExportTemplate);
+    if (reset) {
+      reset(DEFAULT_NOTE_TEMPLATE);
+      return;
+    }
     elements.noteExportTemplate.value = DEFAULT_NOTE_TEMPLATE;
     state.patchSettings({ noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
     void saveSettingField(elements, { noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
