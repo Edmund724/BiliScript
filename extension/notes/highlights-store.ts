@@ -45,11 +45,31 @@ const MAX_HIGHLIGHTS_PER_VIDEO = 200;
 
 let migratedStores = new WeakSet<SubtitleIdbStore>();
 let inflightMigrations = new WeakMap<SubtitleIdbStore, Promise<void>>();
+let highlightWriteQueues = new Map<VideoKey, Promise<void>>();
 
 registerSubtitleStoreResetHookForTests(() => {
   migratedStores = new WeakSet<SubtitleIdbStore>();
   inflightMigrations = new WeakMap<SubtitleIdbStore, Promise<void>>();
+  highlightWriteQueues = new Map<VideoKey, Promise<void>>();
 });
+
+async function enqueueHighlightWrite<T>(key: VideoKey, task: () => Promise<T>): Promise<T> {
+  const previous = highlightWriteQueues.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const tail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  highlightWriteQueues.set(key, tail);
+  try {
+    await previous;
+    return await task();
+  } finally {
+    release();
+    if (highlightWriteQueues.get(key) === tail) {
+      highlightWriteQueues.delete(key);
+    }
+  }
+}
 
 function hasLocalStorage(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome?.storage?.local);
@@ -289,9 +309,6 @@ export async function addVideoHighlight(
   const key = parseVideoKey(videoKey);
   const text = String(input.text || "").trim();
   if (!key || !text) return { item: null, added: false, items: [] };
-  const store = resolveActiveSubtitleStore();
-  await ensureLegacyHighlightsMigrated(store);
-  const current = normalizeBucketItems(await store.getNoteHighlights(key));
   const normalizedSubtitleIndex =
     input.subtitleIndex !== undefined && Number.isInteger(input.subtitleIndex) && input.subtitleIndex >= 0
       ? input.subtitleIndex
@@ -303,30 +320,36 @@ export async function addVideoHighlight(
     ...(normalizedSubtitleIndex !== undefined ? { subtitleIndex: normalizedSubtitleIndex } : {})
   };
 
-  const duplicate = current.find((entry) => isSameHighlight(entry, normalizedInput));
-  if (duplicate) {
-    return { item: { ...duplicate }, added: false, items: current.map((item) => ({ ...item })) };
-  }
+  return enqueueHighlightWrite(key, async () => {
+    const store = resolveActiveSubtitleStore();
+    await ensureLegacyHighlightsMigrated(store);
+    const current = normalizeBucketItems(await store.getNoteHighlights(key));
 
-  const now = Date.now();
-  const created: NoteHighlightItem = {
-    id: createHighlightId(),
-    text: normalizedInput.text,
-    from: normalizedInput.from,
-    source: normalizedInput.source,
-    ...(normalizedInput.subtitleIndex !== undefined ? { subtitleIndex: normalizedInput.subtitleIndex } : {}),
-    createdAt: now
-  };
-  const nextItems = [...current, created].slice(-MAX_HIGHLIGHTS_PER_VIDEO);
-  const meta = inferBucketMeta(key);
-  await store.putNoteHighlights({
-    videoKey: key,
-    site: meta.site,
-    bvid: meta.bvid,
-    updatedAt: now,
-    items: nextItems
+    const duplicate = current.find((entry) => isSameHighlight(entry, normalizedInput));
+    if (duplicate) {
+      return { item: { ...duplicate }, added: false, items: current.map((item) => ({ ...item })) };
+    }
+
+    const now = Date.now();
+    const created: NoteHighlightItem = {
+      id: createHighlightId(),
+      text: normalizedInput.text,
+      from: normalizedInput.from,
+      source: normalizedInput.source,
+      ...(normalizedInput.subtitleIndex !== undefined ? { subtitleIndex: normalizedInput.subtitleIndex } : {}),
+      createdAt: now
+    };
+    const nextItems = [...current, created].slice(-MAX_HIGHLIGHTS_PER_VIDEO);
+    const meta = inferBucketMeta(key);
+    await store.putNoteHighlights({
+      videoKey: key,
+      site: meta.site,
+      bvid: meta.bvid,
+      updatedAt: now,
+      items: nextItems
+    });
+    return { item: created, added: true, items: nextItems.map((item) => ({ ...item })) };
   });
-  return { item: created, added: true, items: nextItems.map((item) => ({ ...item })) };
 }
 
 export async function removeVideoHighlight(
@@ -336,26 +359,28 @@ export async function removeVideoHighlight(
   const key = parseVideoKey(videoKey);
   const targetId = String(highlightId || "").trim();
   if (!key || !targetId) return { removed: false, items: [] };
-  const store = resolveActiveSubtitleStore();
-  await ensureLegacyHighlightsMigrated(store);
-  const current = normalizeBucketItems(await store.getNoteHighlights(key));
-  const nextItems = current.filter((item) => item.id !== targetId);
-  if (nextItems.length === current.length) {
-    return { removed: false, items: current.map((item) => ({ ...item })) };
-  }
-  if (nextItems.length === 0) {
-    await store.deleteNoteHighlights(key);
-  } else {
-    const meta = inferBucketMeta(key);
-    await store.putNoteHighlights({
-      videoKey: key,
-      site: meta.site,
-      bvid: meta.bvid,
-      updatedAt: Date.now(),
-      items: nextItems
-    });
-  }
-  return { removed: true, items: nextItems.map((item) => ({ ...item })) };
+  return enqueueHighlightWrite(key, async () => {
+    const store = resolveActiveSubtitleStore();
+    await ensureLegacyHighlightsMigrated(store);
+    const current = normalizeBucketItems(await store.getNoteHighlights(key));
+    const nextItems = current.filter((item) => item.id !== targetId);
+    if (nextItems.length === current.length) {
+      return { removed: false, items: current.map((item) => ({ ...item })) };
+    }
+    if (nextItems.length === 0) {
+      await store.deleteNoteHighlights(key);
+    } else {
+      const meta = inferBucketMeta(key);
+      await store.putNoteHighlights({
+        videoKey: key,
+        site: meta.site,
+        bvid: meta.bvid,
+        updatedAt: Date.now(),
+        items: nextItems
+      });
+    }
+    return { removed: true, items: nextItems.map((item) => ({ ...item })) };
+  });
 }
 
 export async function removeSubtitleIndexHighlights(
@@ -366,33 +391,36 @@ export async function removeSubtitleIndexHighlights(
   if (!key || !Number.isInteger(subtitleIndex) || subtitleIndex < 0) {
     return { removedCount: 0, items: [] };
   }
-  const store = resolveActiveSubtitleStore();
-  await ensureLegacyHighlightsMigrated(store);
-  const current = normalizeBucketItems(await store.getNoteHighlights(key));
-  const nextItems = current.filter(
-    (item) => !(item.source === "subtitle" && item.subtitleIndex === subtitleIndex)
-  );
-  const removedCount = current.length - nextItems.length;
-  if (removedCount === 0) {
-    return { removedCount: 0, items: current.map((item) => ({ ...item })) };
-  }
-  if (nextItems.length === 0) {
-    await store.deleteNoteHighlights(key);
-  } else {
-    const meta = inferBucketMeta(key);
-    await store.putNoteHighlights({
-      videoKey: key,
-      site: meta.site,
-      bvid: meta.bvid,
-      updatedAt: Date.now(),
-      items: nextItems
-    });
-  }
-  return { removedCount, items: nextItems.map((item) => ({ ...item })) };
+  return enqueueHighlightWrite(key, async () => {
+    const store = resolveActiveSubtitleStore();
+    await ensureLegacyHighlightsMigrated(store);
+    const current = normalizeBucketItems(await store.getNoteHighlights(key));
+    const nextItems = current.filter(
+      (item) => !(item.source === "subtitle" && item.subtitleIndex === subtitleIndex)
+    );
+    const removedCount = current.length - nextItems.length;
+    if (removedCount === 0) {
+      return { removedCount: 0, items: current.map((item) => ({ ...item })) };
+    }
+    if (nextItems.length === 0) {
+      await store.deleteNoteHighlights(key);
+    } else {
+      const meta = inferBucketMeta(key);
+      await store.putNoteHighlights({
+        videoKey: key,
+        site: meta.site,
+        bvid: meta.bvid,
+        updatedAt: Date.now(),
+        items: nextItems
+      });
+    }
+    return { removedCount, items: nextItems.map((item) => ({ ...item })) };
+  });
 }
 
 export function resetHighlightMemoryStoreForTests(): void {
   migratedStores = new WeakSet<SubtitleIdbStore>();
   inflightMigrations = new WeakMap<SubtitleIdbStore, Promise<void>>();
+  highlightWriteQueues = new Map<VideoKey, Promise<void>>();
   clearSharedMemoryNoteHighlightsForTests();
 }
