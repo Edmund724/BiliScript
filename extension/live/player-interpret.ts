@@ -1,7 +1,8 @@
-import { state } from "../core/state.js";
+import { registerSubtitleSessionBoundaryHooks, state } from "../core/state.js";
 import { getSettings } from "../core/runtime.js";
 import { getFullscreenHost } from "../bilibili/fullscreen.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
+import { computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
 import {
   BILI_HOST_SELECTORS,
   PLAYER_CONTROL_BAR_SELECTOR,
@@ -10,6 +11,7 @@ import {
   resolveBpxPlayerContainer,
   type HostObserverHandle
 } from "../bilibili/host-adapter.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "../shared/logging.js";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
@@ -33,10 +35,12 @@ import {
   INTERPRET_SUBTITLE_STROKE_OPTIONS,
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   normalizeInterpretBgOpacity,
+  normalizeInterpretDisplayMode,
   normalizeInterpretFontScale,
   normalizeInterpretPositionPreset,
   normalizeInterpretStrokeStyle,
   normalizeInterpretTextColor,
+  normalizeLiveInterpretTargetLang,
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type InterpretSubtitlePositionPreset,
@@ -1874,9 +1878,19 @@ let interpretController: InterpretSessionController | null = null;
 let videoPipSubtitleController: VideoPipSubtitleTrackController | null = null;
 let unsubscribePresenter: (() => void) | null = null;
 let unsubscribeStorageWatcher: (() => void) | null = null;
+let unsubscribeClipSwitchStart: (() => void) | null = null;
+let unsubscribeClipSwitchSettled: (() => void) | null = null;
+let unsubscribeUrlChange: (() => void) | null = null;
+let unregisterPipBoundaryHooks: (() => void) | null = null;
 let pageHideBound = false;
 let pendingSyncSettingsPatch: Record<string, unknown> = {};
 let syncSettingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let userOverlayEnabled = false;
+let pipExternalSyncMode: "none" | "reader-secondary" = "none";
+let pipExternalSessionKind: InterpretSessionKind = "cc-translate";
+let pipPendingResumeChoice: InterpretSubtitleMenuChoice | null = null;
+let pipPendingResumeClipKey = "";
+let pipResumingInFlight = false;
 
 const SYNC_SETTINGS_SAVE_DEBOUNCE_MS = 300;
 
@@ -1956,24 +1970,83 @@ function getActivePlayerVideoElement(): HTMLVideoElement | null {
   return isYoutubeActiveSite() ? getYoutubeVideoElement(document) : getRuntimeVideoElement();
 }
 
+function getCurrentPipClipKey(): string {
+  return `${state.clip.site}:${state.clip.bvid}:${state.clip.cid}:${computeCurrentClipSignature()}`;
+}
+
+function inferCurrentResumeChoice(): InterpretSubtitleMenuChoice {
+  if (lastQuickSubtitleChoice && lastQuickSubtitleChoice.kind !== "off") {
+    return lastQuickSubtitleChoice;
+  }
+  const snapshot = interpretController?.getSnapshot();
+  if (snapshot?.sessionKind === "native-single") {
+    return {
+      kind: "native-single",
+      trackId: snapshot.activeNativePrimaryId || snapshot.nativeTracks[0]?.id || ""
+    };
+  }
+  if (snapshot?.sessionKind === "native-pair") {
+    return { kind: "native-bilingual" };
+  }
+  const displayMode = normalizeInterpretDisplayMode(
+    snapshot?.displayMode ?? state.settings?.liveInterpretDisplayMode
+  );
+  const targetLang = normalizeLiveInterpretTargetLang(
+    snapshot?.targetLang ?? state.settings?.liveInterpretTargetLang
+  );
+  return displayMode === "translation"
+    ? { kind: "translation", targetLang }
+    : { kind: "bilingual", targetLang };
+}
+
 function buildVideoPipCueSource(): VideoPipSubtitleCueSource {
   const snapshot = interpretController?.getSnapshot();
-  const overlayActive =
+  const controllerActive =
     snapshot?.state === "connecting" || snapshot?.state === "connected";
-  const sessionKind = snapshot?.sessionKind ?? "idle";
-  const primaryItems = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
-  const secondaryItems =
-    interpretController?.getActiveSecondaryItems?.() ??
-    (Array.isArray(state.clip.secondarySubtitle?.body)
-      ? state.clip.secondarySubtitle.body
-      : []);
+  const externalFollowActive =
+    !controllerActive &&
+    userOverlayEnabled &&
+    pipExternalSyncMode === "reader-secondary" &&
+    Boolean(videoPipSubtitleController?.isInPictureInPicture());
+  const overlayActive = controllerActive || externalFollowActive;
+  const sessionKind: InterpretSessionKind = controllerActive
+    ? (snapshot?.sessionKind ?? "idle")
+    : externalFollowActive
+      ? pipExternalSessionKind
+      : "idle";
+  const primaryItems = controllerActive
+    ? (interpretController?.getActivePrimaryItems?.() ??
+      (Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : []))
+    : Array.isArray(state.clip.subtitleBody)
+      ? state.clip.subtitleBody
+      : [];
+  const secondaryItems = controllerActive
+    ? (interpretController?.getActiveSecondaryItems?.() ??
+      (Array.isArray(state.clip.secondarySubtitle?.body)
+        ? state.clip.secondarySubtitle.body
+        : []))
+    : sessionKind === "native-single"
+      ? []
+      : Array.isArray(state.clip.secondarySubtitle?.body)
+        ? state.clip.secondarySubtitle.body
+        : [];
+  const resolvedTargetLang = normalizeLiveInterpretTargetLang(
+    controllerActive
+      ? (snapshot?.targetLang ?? state.settings?.liveInterpretTargetLang)
+      : state.settings?.liveInterpretTargetLang
+  );
+  const resolvedDisplayMode = normalizeInterpretDisplayMode(
+    controllerActive
+      ? (snapshot?.displayMode ?? state.settings?.liveInterpretDisplayMode)
+      : state.settings?.liveInterpretDisplayMode
+  );
   return {
     overlayActive,
     sessionKind,
     primaryItems,
     secondaryItems,
-    targetLang: snapshot?.targetLang ?? state.settings?.liveInterpretTargetLang ?? "zh",
-    displayMode: snapshot?.displayMode ?? state.settings?.liveInterpretDisplayMode ?? "auto",
+    targetLang: resolvedTargetLang,
+    displayMode: resolvedDisplayMode,
     displayOrder: state.settings?.bilingualDisplayOrder ?? "original-first"
   };
 }
@@ -1982,7 +2055,18 @@ function ensureVideoPipSubtitleController(): VideoPipSubtitleTrackController {
   if (!videoPipSubtitleController) {
     videoPipSubtitleController = createVideoPipSubtitleTrackController({
       getVideoElement: getActivePlayerVideoElement,
-      getCueSource: buildVideoPipCueSource
+      getCueSource: buildVideoPipCueSource,
+      onPictureInPictureChange: (active) => {
+        if (!active) {
+          pipPendingResumeChoice = null;
+          pipPendingResumeClipKey = "";
+          pipExternalSyncMode = "none";
+          const currentState = interpretController?.getSnapshot().state ?? "idle";
+          if (currentState === "idle") {
+            userOverlayEnabled = false;
+          }
+        }
+      }
     });
   }
   return videoPipSubtitleController;
@@ -1994,6 +2078,82 @@ function syncVideoPipSubtitles(): void {
   controller.sync();
 }
 
+function schedulePipClipSwitchClearAndResume(): void {
+  const pipController = videoPipSubtitleController;
+  if (!pipController?.isInPictureInPicture()) {
+    return;
+  }
+  const currentState = interpretController?.getSnapshot().state ?? "idle";
+  const wasActive =
+    userOverlayEnabled || currentState === "connecting" || currentState === "connected";
+  if (wasActive && !pipPendingResumeChoice) {
+    pipPendingResumeChoice = inferCurrentResumeChoice();
+    pipPendingResumeClipKey = getCurrentPipClipKey();
+  }
+  pipExternalSyncMode = "none";
+  pipController.clearCues();
+}
+
+async function maybeResumePlayerInterpretForPip(): Promise<void> {
+  if (pipResumingInFlight || !pipPendingResumeChoice || !userOverlayEnabled) {
+    return;
+  }
+  const pipController = videoPipSubtitleController;
+  if (!pipController?.isInPictureInPicture()) {
+    pipPendingResumeChoice = null;
+    pipPendingResumeClipKey = "";
+    return;
+  }
+  if (!shouldShowInterpret()) {
+    return;
+  }
+  const controller = ensureInterpretController();
+  const currentState = controller.getSnapshot().state;
+  if (currentState === "connecting" || currentState === "connected") {
+    pipPendingResumeChoice = null;
+    pipPendingResumeClipKey = "";
+    syncVideoPipSubtitles();
+    return;
+  }
+  if (
+    state.clip.subtitleFetchState !== "ready" &&
+    state.clip.subtitleFetchState !== "empty"
+  ) {
+    return;
+  }
+  const choice = pipPendingResumeChoice;
+  pipPendingResumeChoice = null;
+  pipPendingResumeClipKey = "";
+  pipResumingInFlight = true;
+  try {
+    const snapshot = controller.getSnapshot();
+    const targetLang = normalizeLiveInterpretTargetLang(
+      state.settings?.liveInterpretTargetLang ??
+        (choice.kind === "bilingual" || choice.kind === "translation" ? choice.targetLang : "zh")
+    );
+    if (choice.kind === "native-single") {
+      const nextTrack = snapshot.nativeTracks[0];
+      if (nextTrack) {
+        await applyInterpretMenuChoice({ kind: "native-single", trackId: nextTrack.id });
+      }
+    } else if (choice.kind === "native-bilingual") {
+      if (snapshot.nativePairAvailable) {
+        await applyInterpretMenuChoice({ kind: "native-bilingual" });
+      } else {
+        await applyInterpretMenuChoice({ kind: "bilingual", targetLang });
+      }
+    } else if (choice.kind === "translation") {
+      await applyInterpretMenuChoice({ kind: "translation", targetLang });
+    } else {
+      await applyInterpretMenuChoice({ kind: "bilingual", targetLang });
+    }
+  } catch {
+  } finally {
+    pipResumingInFlight = false;
+    syncVideoPipSubtitles();
+  }
+}
+
 function bindInterpretLifecycleListeners(): void {
   if (!unsubscribePresenter) {
     unsubscribePresenter = subscribeReaderPresenter((event) => {
@@ -2003,6 +2163,11 @@ function bindInterpretLifecycleListeners(): void {
         event.kind === "subtitle-ready" ||
         event.kind === "secondary-subtitle-ready"
       ) {
+        if (event.kind === "reset") {
+          if (videoPipSubtitleController?.isInPictureInPicture()) {
+            videoPipSubtitleController.clearCues();
+          }
+        }
         if (event.kind === "reset" || event.kind === "rerender" || event.kind === "subtitle-ready") {
           syncPlayerInterpretQuickAction();
           if (event.kind === "subtitle-ready" && shouldShowInterpret()) {
@@ -2010,6 +2175,69 @@ function bindInterpretLifecycleListeners(): void {
           }
         }
         syncVideoPipSubtitles();
+        if (event.kind === "subtitle-ready") {
+          void maybeResumePlayerInterpretForPip();
+        }
+      }
+    });
+  }
+  if (!unsubscribeClipSwitchStart) {
+    unsubscribeClipSwitchStart = contentEventBus.on("clip:switch-start", () => {
+      schedulePipClipSwitchClearAndResume();
+    });
+  }
+  if (!unsubscribeUrlChange) {
+    unsubscribeUrlChange = contentEventBus.on("host:url-change", () => {
+      if (pipPendingResumeClipKey && getCurrentPipClipKey() !== pipPendingResumeClipKey) {
+        schedulePipClipSwitchClearAndResume();
+        return;
+      }
+      const currentState = interpretController?.getSnapshot().state ?? "idle";
+      if (
+        videoPipSubtitleController?.isInPictureInPicture() &&
+        (userOverlayEnabled || currentState === "connecting" || currentState === "connected")
+      ) {
+        schedulePipClipSwitchClearAndResume();
+      }
+    });
+  }
+  if (!unsubscribeClipSwitchSettled) {
+    unsubscribeClipSwitchSettled = contentEventBus.on("clip:switch-settled", () => {
+      syncVideoPipSubtitles();
+      void maybeResumePlayerInterpretForPip();
+    });
+  }
+  if (!unregisterPipBoundaryHooks) {
+    unregisterPipBoundaryHooks = registerSubtitleSessionBoundaryHooks({
+      onAbortAndClear: (snapshot) => {
+        if (!videoPipSubtitleController?.isInPictureInPicture()) {
+          return;
+        }
+        if (snapshot.reason === "clip-switch") {
+          schedulePipClipSwitchClearAndResume();
+          return;
+        }
+        if (!userOverlayEnabled) {
+          return;
+        }
+        if (snapshot.reason === "processing-switch" || snapshot.reason === "source-track-switch") {
+          const prevSessionKind = interpretController?.getSnapshot().sessionKind;
+          if (prevSessionKind && prevSessionKind !== "idle") {
+            pipExternalSessionKind = prevSessionKind;
+          } else if (pipExternalSyncMode === "none") {
+            pipExternalSessionKind =
+              lastQuickSubtitleChoice?.kind === "native-single" ? "native-single" : "cc-translate";
+          }
+          pipExternalSyncMode = "reader-secondary";
+          if (snapshot.reason === "source-track-switch") {
+            videoPipSubtitleController.clearCues();
+            if (!state.settings?.bilingualSubtitles) {
+              pipPendingResumeChoice = inferCurrentResumeChoice();
+              pipPendingResumeClipKey = getCurrentPipClipKey();
+            }
+          }
+          syncVideoPipSubtitles();
+        }
       }
     });
   }
@@ -2017,6 +2245,8 @@ function bindInterpretLifecycleListeners(): void {
     unsubscribeStorageWatcher = watchStorageKeys(
       (changes) => {
         let appearanceChanged = false;
+        let translateConfigChanged = false;
+        let nextTargetLang: LiveInterpretTargetLang | null = null;
         if (changes.bilingualDisplayOrder && typeof changes.bilingualDisplayOrder.newValue === "string") {
           state.patchSettings({
             bilingualDisplayOrder:
@@ -2025,6 +2255,34 @@ function bindInterpretLifecycleListeners(): void {
                 : "original-first"
           });
           appearanceChanged = true;
+        }
+        if (changes.liveInterpretDisplayMode && typeof changes.liveInterpretDisplayMode.newValue === "string") {
+          state.patchSettings({
+            liveInterpretDisplayMode: normalizeInterpretDisplayMode(changes.liveInterpretDisplayMode.newValue)
+          });
+          appearanceChanged = true;
+        }
+        if (changes.liveInterpretTargetLang && typeof changes.liveInterpretTargetLang.newValue === "string") {
+          nextTargetLang = normalizeLiveInterpretTargetLang(changes.liveInterpretTargetLang.newValue);
+          state.patchSettings({ liveInterpretTargetLang: nextTargetLang });
+          appearanceChanged = true;
+        }
+        if (changes.secondarySubtitleLang && typeof changes.secondarySubtitleLang.newValue === "string") {
+          state.patchSettings({ secondarySubtitleLang: changes.secondarySubtitleLang.newValue });
+          appearanceChanged = true;
+        }
+        if (changes.subtitleTranslateProviderId || changes.subtitleTranslateModel) {
+          const patch: Partial<typeof state.settings> = {};
+          if (changes.subtitleTranslateProviderId && typeof changes.subtitleTranslateProviderId.newValue === "string") {
+            patch.subtitleTranslateProviderId = changes.subtitleTranslateProviderId.newValue;
+          }
+          if (changes.subtitleTranslateModel && typeof changes.subtitleTranslateModel.newValue === "string") {
+            patch.subtitleTranslateModel = changes.subtitleTranslateModel.newValue;
+          }
+          if (Object.keys(patch).length > 0) {
+            state.patchSettings(patch);
+          }
+          translateConfigChanged = true;
         }
         if (changes.liveInterpretFontScale) {
           state.patchSettings({
@@ -2081,6 +2339,38 @@ function bindInterpretLifecycleListeners(): void {
           syncVideoPipSubtitles();
           void syncInterpretSubtitleMenu();
         }
+        const activeSnapshot = interpretController?.getSnapshot();
+        const isActiveSession =
+          activeSnapshot?.state === "connecting" || activeSnapshot?.state === "connected";
+        if (
+          isActiveSession &&
+          interpretController &&
+          ((nextTargetLang !== null &&
+            activeSnapshot.targetLang !== nextTargetLang &&
+            activeSnapshot.sessionKind !== "native-single") ||
+            (translateConfigChanged &&
+              (activeSnapshot.sessionKind === "cc-translate" || activeSnapshot.sessionKind === "asr")))
+        ) {
+          const effectiveLang = nextTargetLang ?? activeSnapshot.targetLang;
+          const effectiveMode = normalizeInterpretDisplayMode(
+            state.settings?.liveInterpretDisplayMode ?? activeSnapshot.displayMode
+          );
+          if (translateConfigChanged && (!nextTargetLang || activeSnapshot.targetLang === nextTargetLang)) {
+            void interpretController.stop().then(() =>
+              interpretController?.applyMode({
+                kind: "translate",
+                displayMode: effectiveMode,
+                targetLang: effectiveLang
+              })
+            );
+          } else {
+            void interpretController.applyMode({
+              kind: "translate",
+              displayMode: effectiveMode,
+              targetLang: effectiveLang
+            });
+          }
+        }
         void interpretController?.refreshAvailability();
       },
       {
@@ -2091,6 +2381,9 @@ function bindInterpretLifecycleListeners(): void {
           "activeAiProviderId",
           "subtitleTranslateProviderId",
           "subtitleTranslateModel",
+          "secondarySubtitleLang",
+          "liveInterpretTargetLang",
+          "liveInterpretDisplayMode",
           "bilingualDisplayOrder",
           "liveInterpretFontScale",
           "liveInterpretBlurSecondary",
@@ -2113,6 +2406,8 @@ function bindInterpretLifecycleListeners(): void {
 
 function ensureInterpretController(): InterpretSessionController {
   if (!interpretController) {
+    ensureVideoPipSubtitleController();
+    bindInterpretLifecycleListeners();
     interpretController = createInterpretSessionController({
       video: {
         getElement: getActivePlayerVideoElement
@@ -2132,6 +2427,13 @@ function ensureInterpretController(): InterpretSessionController {
         setSessionGeneration: interpretSubtitleOverlay.setSessionGeneration,
         onStateChange: ({ state: nextState }) => {
           const active = nextState === "connecting" || nextState === "connected";
+          if (active) {
+            userOverlayEnabled = true;
+            pipExternalSyncMode = "none";
+          } else if (!videoPipSubtitleController?.isInPictureInPicture()) {
+            userOverlayEnabled = false;
+            pipExternalSyncMode = "none";
+          }
           syncNativePlayerSubtitleTakeover(active, findVideoPlayerHost());
           if (!active) {
             interpretSubtitleOverlay.unmount();
@@ -2143,8 +2445,6 @@ function ensureInterpretController(): InterpretSessionController {
         onTrackSync: syncVideoPipSubtitles
       }
     });
-    ensureVideoPipSubtitleController();
-    bindInterpretLifecycleListeners();
     void interpretController.refreshAvailability();
   }
   return interpretController;
@@ -2256,6 +2556,10 @@ export async function applyInterpretMenuChoice(
 
   const controller = ensureInterpretController();
   if (choice.kind === "off") {
+    userOverlayEnabled = false;
+    pipExternalSyncMode = "none";
+    pipPendingResumeChoice = null;
+    pipPendingResumeClipKey = "";
     await controller.applyMode("off");
     syncNativePlayerSubtitleTakeover(false);
     interpretSubtitleOverlay.unmount();
@@ -2263,6 +2567,10 @@ export async function applyInterpretMenuChoice(
     return;
   }
 
+  userOverlayEnabled = true;
+  pipExternalSyncMode = "none";
+  pipPendingResumeChoice = null;
+  pipPendingResumeClipKey = "";
   lastQuickSubtitleChoice = choice;
 
   if (choice.kind === "native-single") {
@@ -2416,6 +2724,10 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
 
 export async function stopPlayerInterpretSession(): Promise<void> {
   closeInterpretSubtitleMenu();
+  userOverlayEnabled = false;
+  pipExternalSyncMode = "none";
+  pipPendingResumeChoice = null;
+  pipPendingResumeClipKey = "";
   if (interpretController) {
     await interpretController.applyMode("off");
   }
@@ -2430,6 +2742,19 @@ export function disposePlayerInterpret(): void {
   unsubscribeStorageWatcher = null;
   unsubscribePresenter?.();
   unsubscribePresenter = null;
+  unsubscribeClipSwitchStart?.();
+  unsubscribeClipSwitchStart = null;
+  unsubscribeClipSwitchSettled?.();
+  unsubscribeClipSwitchSettled = null;
+  unsubscribeUrlChange?.();
+  unsubscribeUrlChange = null;
+  unregisterPipBoundaryHooks?.();
+  unregisterPipBoundaryHooks = null;
+  userOverlayEnabled = false;
+  pipExternalSyncMode = "none";
+  pipPendingResumeChoice = null;
+  pipPendingResumeClipKey = "";
+  pipResumingInFlight = false;
   if (pageHideBound && typeof window !== "undefined") {
     window.removeEventListener("pagehide", onWindowPageHide);
     pageHideBound = false;

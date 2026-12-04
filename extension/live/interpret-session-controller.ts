@@ -168,6 +168,7 @@ export interface InterpretSessionControllerPorts {
 export interface InterpretSessionController {
   applyMode(intent: InterpretModeIntent): Promise<boolean>;
   getSnapshot(): InterpretSessionSnapshot;
+  getActivePrimaryItems?(): readonly SubtitleBodyItem[];
   getActiveSecondaryItems?(): readonly SubtitleBodyItem[];
   refreshAvailability(): Promise<InterpretAvailability>;
   flush(): Promise<void>;
@@ -428,6 +429,16 @@ export function createInterpretSessionController(
       return;
     }
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
+  }
+
+  function getActivePrimaryItems(): readonly SubtitleBodyItem[] {
+    if (activeTrackSession) {
+      const items = activeTrackSession.getPrimaryItems();
+      if (items.length > 0) {
+        return items;
+      }
+    }
+    return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
   }
 
   function getActiveSecondaryItems(): readonly SubtitleBodyItem[] {
@@ -1331,6 +1342,7 @@ export function createInterpretSessionController(
           if (!snapshot) {
             session.setPrimaryChunk(chunkIdx, items);
             isAsrDoneChunk.add(chunkIdx);
+            overlay?.onTrackSync?.();
 
             scheduler?.upsertChunk(
               {
@@ -1368,6 +1380,7 @@ export function createInterpretSessionController(
               { resetStatus: true }
             );
           }
+          overlay?.onTrackSync?.();
 
           const runningPromises: Promise<void>[] = [];
           for (const idx of changedIndices) {
@@ -1573,6 +1586,7 @@ export function createInterpretSessionController(
   return {
     applyMode,
     getSnapshot,
+    getActivePrimaryItems,
     getActiveSecondaryItems,
     refreshAvailability,
     flush,

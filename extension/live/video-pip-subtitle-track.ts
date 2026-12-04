@@ -345,9 +345,61 @@ export function createVideoPipSubtitleTrackController(
   let inPictureInPicture = false;
   let activeManagedTrack: TextTrack | null = null;
   let renderedPrimary: NormalizedPrimaryCue[] = [];
+  let videoRemovalObserver: MutationObserver | null = null;
   const cueByPrimaryIndex = new Map<number, VTTCue>();
 
   const docListenerAbort = new AbortController();
+
+  function disconnectVideoRemovalObserver(): void {
+    videoRemovalObserver?.disconnect();
+    videoRemovalObserver = null;
+  }
+
+  function observeBoundVideoParent(video: HTMLVideoElement): void {
+    disconnectVideoRemovalObserver();
+    if (typeof MutationObserver === "undefined") {
+      return;
+    }
+    const parent = video.parentElement;
+    if (!parent) {
+      return;
+    }
+    videoRemovalObserver = new MutationObserver(() => {
+      if (disposed || !boundVideo) {
+        return;
+      }
+      if (!boundVideo.isConnected) {
+        reconcileVideoElement();
+      }
+    });
+    videoRemovalObserver.observe(parent, { childList: true });
+  }
+
+  function reconcileVideoElement(): void {
+    if (disposed) {
+      return;
+    }
+    const pipEl = doc.pictureInPictureElement;
+    if (isVideoElementLike(pipEl) && pipEl !== boundVideo) {
+      const candidate = deps.getVideoElement();
+      if (!candidate || candidate === pipEl) {
+        attachVideoInternal(pipEl, true);
+        return;
+      }
+    }
+    const candidate = deps.getVideoElement();
+    if (candidate && candidate !== boundVideo) {
+      attachVideoInternal(candidate, true);
+      return;
+    }
+    if (boundVideo && !boundVideo.isConnected && doc.pictureInPictureElement !== boundVideo) {
+      const wasInPip = inPictureInPicture;
+      detachVideoInternal();
+      if (wasInPip) {
+        deps.onPictureInPictureChange?.(false, null);
+      }
+    }
+  }
 
   function resetRenderedCueState(): void {
     renderedPrimary = [];
@@ -545,6 +597,7 @@ export function createVideoPipSubtitleTrackController(
   };
 
   function detachVideoInternal(): void {
+    disconnectVideoRemovalObserver();
     if (!boundVideo) {
       inPictureInPicture = false;
       activeManagedTrack = null;
@@ -572,6 +625,9 @@ export function createVideoPipSubtitleTrackController(
       return;
     }
     if (boundVideo === video) {
+      if (!videoRemovalObserver && video.parentElement) {
+        observeBoundVideoParent(video);
+      }
       if (doc.pictureInPictureElement === video && !inPictureInPicture) {
         inPictureInPicture = true;
         deps.onPictureInPictureChange?.(true, video);
@@ -586,6 +642,7 @@ export function createVideoPipSubtitleTrackController(
     boundVideo = video;
     boundVideo.addEventListener("enterpictureinpicture", onVideoEnterPip);
     boundVideo.addEventListener("leavepictureinpicture", onVideoLeavePip);
+    observeBoundVideoParent(boundVideo);
     inPictureInPicture = doc.pictureInPictureElement === video;
     if (inPictureInPicture !== wasInPip) {
       deps.onPictureInPictureChange?.(inPictureInPicture, boundVideo);
