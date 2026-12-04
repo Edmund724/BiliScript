@@ -1537,3 +1537,51 @@ describe("sections 按模块选择与完整缓存裁剪复用", () => {
     expect(sliced?.quotes.length).toBeGreaterThan(0);
   });
 });
+
+describe("概览空正文末次降档救回", () => {
+  it("平台输出上限封顶且空正文时：直接降档 thinkingLevel=off 救回正文并透出提示", async () => {
+    const body = makeSubtitleBody(20, 5);
+    const provider = {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5.1",
+      apiKey: "sk-test"
+    };
+    const { noteLearnedMaxTokens, resetLearnedBudgetsForTests } = await import("../../extension/ai/output-budget.js");
+    resetLearnedBudgetsForTests();
+    noteLearnedMaxTokens(provider, 2048);
+
+    const seenThinkingLevels: unknown[] = [];
+    const notices: string[] = [];
+    const chatCompletion = vi.fn(async (input: { thinkingLevel?: unknown; onEvent?: (e: { type: string; data: string }) => void }) => {
+      seenThinkingLevels.push(input.thinkingLevel);
+      if (seenThinkingLevels.length === 1) {
+        input.onEvent?.({ type: "reasoning", data: "思考占满预算" });
+        return { done: true as const, finishReason: "length" };
+      }
+      input.onEvent?.({
+        type: "token",
+        data: JSON.stringify({
+          summary: "降档救回概述。",
+          chapters: [{ time: 0, title: "开场", summary: "说明" }],
+          quotes: [{ time: 5, text: "金句" }]
+        })
+      });
+      return { done: true as const, finishReason: "stop" };
+    });
+
+    const result = await mod.runOverviewAnalysis(
+      {
+        provider,
+        context: makeContext({ subtitleBody: body }),
+        thinkingLevel: "high",
+        forceRefresh: true
+      },
+      { chatCompletion: chatCompletion as never, onProgress: (msg) => notices.push(msg) }
+    );
+
+    expect(seenThinkingLevels).toEqual(["high", "off"]);
+    expect(result.summary).toBe("降档救回概述。");
+    expect(notices.some((n) => n.includes("临时关闭思考重试"))).toBe(true);
+    resetLearnedBudgetsForTests();
+  });
+});

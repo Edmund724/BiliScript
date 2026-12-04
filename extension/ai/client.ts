@@ -1,6 +1,13 @@
 import { buildMessages } from "./context.js";
 import type { SummaryAnchorLike } from "./compaction.js";
-import { chatCompletion, EMPTY_STREAM_ERROR_MESSAGE, validateProviderBasics, type ChatCompletionResult } from "./completion.js";
+import {
+  canDowngradeThinkingForEmptyBody,
+  chatCompletion,
+  EMPTY_STREAM_ERROR_MESSAGE,
+  THINKING_DOWNGRADE_EMPTY_BODY_NOTICE,
+  validateProviderBasics,
+  type ChatCompletionResult
+} from "./completion.js";
 import {
   runToolLoop,
   type FetchHotCommentsFn,
@@ -20,10 +27,11 @@ import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
-import { isOverflowError, resolveEmptyTextRetryBudget } from "./output-budget.js";
+import { DEFAULT_MAX_TOKENS, isOverflowError, resolveEmptyBodyRecoveryStep } from "./output-budget.js";
 import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
+export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };
 
 interface StreamChatInput {
   provider: AiProvider;
@@ -173,6 +181,12 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
         port.postMessage(event);
       },
       onStreamReset: emitStreamReset,
+      onNotice: (text: string) => {
+        onActivity?.();
+        flushTokens();
+        emittedAnyStreamEvent = true;
+        port.postMessage({ type: "notice", data: text } satisfies ChatPortMessage);
+      },
       onRetry: ({ attempt, maxRetries, kind, error }: { attempt: number; maxRetries: number; kind: string; error: Error }) => {
         if (kind === "empty") {
           port.postMessage({
@@ -199,11 +213,13 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
 
     const runTurn = (
       nativePayload: NativeVideoContextPayload | undefined,
-      maxTokens?: number
+      options?: { maxTokens?: number; thinkingLevel?: ThinkingLevelInput }
     ): Promise<ChatCompletionResult> => {
       const messages = buildTurnMessages(nativePayload);
       const effectiveMediaResolution = nativePayload?.mediaResolution;
       const nativeRetries = activeNativeVideo ? { retries: 0 } : {};
+      const maxTokens = options?.maxTokens;
+      const effectiveThinkingLevel = options?.thinkingLevel !== undefined ? options.thinkingLevel : thinkingLevel;
       return hasToolLoop
         ? runToolLoop({
             requestProfile: {
@@ -211,7 +227,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
               stream: true,
               ...nativeRetries,
               ...(signal !== undefined ? { signal } : {}),
-              ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+              ...(effectiveThinkingLevel !== undefined ? { thinkingLevel: effectiveThinkingLevel } : {}),
               ...(maxTokens !== undefined ? { maxTokens } : {}),
               ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
               includeWebSearchTool: Boolean(webSearch),
@@ -243,12 +259,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             ...(sessionApprovedKeys !== undefined ? { sessionApprovedKeys } : {}),
             ...(onApprovalPause !== undefined ? { onApprovalPause } : {}),
             ...(onApprovalResume !== undefined ? { onApprovalResume } : {}),
-            onNotice: (text) => {
-              onActivity?.();
-              flushTokens();
-              emittedAnyStreamEvent = true;
-              port.postMessage({ type: "notice", data: text } satisfies ChatPortMessage);
-            },
+            onNotice: streamCallbacks.onNotice,
             onToolStatus: (payload: ToolStatusPayload) => {
               onActivity?.();
               flushTokens();
@@ -265,7 +276,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             stream: true,
             ...nativeRetries,
             ...(signal !== undefined ? { signal } : {}),
-            ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            ...(effectiveThinkingLevel !== undefined ? { thinkingLevel: effectiveThinkingLevel } : {}),
             ...(maxTokens !== undefined ? { maxTokens } : {}),
             ...(effectiveMediaResolution !== undefined ? { mediaResolution: effectiveMediaResolution } : {}),
             ...streamCallbacks
@@ -273,9 +284,11 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
     };
 
     let currentNativePayload = activeNativeVideo?.payload;
-    const runTurnWithAgenticFallback = async (maxTokens?: number): Promise<ChatCompletionResult> => {
+    const runTurnWithAgenticFallback = async (
+      options?: { maxTokens?: number; thinkingLevel?: ThinkingLevelInput }
+    ): Promise<ChatCompletionResult> => {
       try {
-        return await runTurn(currentNativePayload, maxTokens);
+        return await runTurn(currentNativePayload, options);
       } catch (err) {
         const fallbackPayload = activeNativeVideo?.fallbackToStaticOnError(err) ?? null;
         if (fallbackPayload) {
@@ -284,7 +297,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             emitStreamReset();
             emittedNoText = true;
           }
-          return await runTurn(currentNativePayload, maxTokens);
+          return await runTurn(currentNativePayload, options);
         }
         throw err;
       }
@@ -293,15 +306,47 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
     const extractFinishReason = (result: ChatCompletionResult): string | null =>
       typeof result === "object" && result !== null ? result.finishReason : null;
 
+    let activeMaxTokens: number | undefined;
+    let alreadyRaisedBudget = false;
+    let alreadyDowngradedThinking = false;
+
     lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback());
-    const retryMaxTokens = resolveEmptyTextRetryBudget({
-      finishReason: lastFinishReason,
-      hasBody: !emittedNoText
-    });
-    if (retryMaxTokens !== null) {
-      emitStreamReset();
-      lastFinishReason = null;
-      lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback(retryMaxTokens));
+    for (;;) {
+      const step = resolveEmptyBodyRecoveryStep({
+        scope: resolvedProvider,
+        baseBudget: DEFAULT_MAX_TOKENS,
+        finishReason: lastFinishReason,
+        hasBody: !emittedNoText,
+        canDowngradeThinking: canDowngradeThinkingForEmptyBody({
+          provider: resolvedProvider,
+          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+          stream: true
+        }),
+        alreadyRaisedBudget,
+        alreadyDowngradedThinking
+      });
+      if (step.action === "raise-budget") {
+        alreadyRaisedBudget = true;
+        activeMaxTokens = step.nextMaxTokens;
+        emitStreamReset();
+        lastFinishReason = null;
+        lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback({ maxTokens: activeMaxTokens }));
+        continue;
+      }
+      if (step.action === "downgrade-thinking") {
+        alreadyDowngradedThinking = true;
+        emitStreamReset();
+        streamCallbacks.onNotice(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
+        lastFinishReason = null;
+        lastFinishReason = extractFinishReason(
+          await runTurnWithAgenticFallback({
+            ...(activeMaxTokens !== undefined ? { maxTokens: activeMaxTokens } : {}),
+            thinkingLevel: step.nextThinkingLevel
+          })
+        );
+        continue;
+      }
+      break;
     }
   } catch (e) {
     if (isOverflowError(e)) {

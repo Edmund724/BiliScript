@@ -1,5 +1,6 @@
 import {
   chatCompletion,
+  isAnthropicThinkingSignatureError,
   type ChatCompletionInput,
   type ChatCompletionResult,
   type ChatCompletionStreamResult
@@ -970,6 +971,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     return `当前未启用工具「${toolName}」，请仅使用已声明的工具或直接基于已有信息作答。`;
   };
 
+  let strippedThinkingForTurn = false;
+
   while (true) {
     const { activeNativeWebSearch, tools } = frozenRoundConfig;
     const withTools = tools.length > 0;
@@ -994,6 +997,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
         ...requestProfile,
         stream,
         messages,
+        ...(onNotice ? { onNotice } : {}),
+        ...(strippedThinkingForTurn ? { omitThinkingFields: true } : {}),
         ...(stream ? { onEvent: roundOnEvent, onStreamReset: roundOnStreamReset } : {}),
         ...(withTools ? { tools } : {}),
         ...(activeNativeWebSearch ? { nativeWebSearch: activeNativeWebSearch, onNativeSearch: emitNativeSearchStatus } : {})
@@ -1010,6 +1015,26 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
       }
       const status = typeof e === "object" && e !== null && "status" in e ? e.status : undefined;
       const retryable = typeof e === "object" && e !== null && "retryable" in e ? Boolean(e.retryable) : false;
+      if (
+        !retryable &&
+        status === 400 &&
+        !strippedThinkingForTurn &&
+        adapterProtocol === "anthropic" &&
+        (hopsUsed > 0 || messages.some((item) => item.role === "assistant" && Boolean(item.thinkingBlocks?.length))) &&
+        isAnthropicThinkingSignatureError(e)
+      ) {
+        strippedThinkingForTurn = true;
+        for (let i = 0; i < messages.length; i += 1) {
+          const item = messages[i];
+          if (item && item.role === "assistant" && item.thinkingBlocks?.length) {
+            const copy = { ...item };
+            delete copy.thinkingBlocks;
+            messages[i] = copy;
+          }
+        }
+        onNotice?.("当前端点未通过思考签名校验，本轮已自动关闭思考继续工具调用");
+        continue;
+      }
       if (!retryable && (status === 400 || status === 422)) {
         if (activeNativeWebSearch) {
           if (canUseFunctionSearch) {

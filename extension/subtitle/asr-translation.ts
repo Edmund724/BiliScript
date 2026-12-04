@@ -1,5 +1,7 @@
 import { state, clipState } from "../core/state.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
+import type { ProbeChromeTranslatorAvailabilityFn } from "../ai/subtitle-translate-fallback.js";
+import type { SubtitleTranslateProviderResolution } from "../ai/subtitle-translate-config.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { logWarn } from "../shared/logging.js";
 import { createSubtitleChunkScheduler } from "./chunk-scheduler.js";
@@ -13,6 +15,8 @@ import {
   createTranslatedTrackSession,
   isUsableSubtitleItem,
   resolveTranslatedTrackSource,
+  type ResolveTranslationProtocolFn,
+  type TranslateTrackFn,
   type TranslatedTrackPrimaryChunk
 } from "./translated-track-session.js";
 
@@ -22,13 +26,24 @@ export interface AsrTranslationProgress {
   failed: number;
 }
 
+export interface AsrTranslationDeps {
+  resolveProvider?: () => Promise<SubtitleTranslateProviderResolution>;
+  translateTrack?: TranslateTrackFn;
+  resolveProtocolMode?: ResolveTranslationProtocolFn;
+  probeChromeAvailability?: ProbeChromeTranslatorAvailabilityFn;
+  rateLimitBaseDelayMs?: number;
+  backgroundJitterRangeMs?: readonly [number, number];
+}
+
 export interface AsrTranslationArgs {
   mode: "cache-only" | "translate";
   targetLang: string;
   runId?: number;
   signal?: AbortSignal | null;
   onProgress?: (progress: AsrTranslationProgress) => void;
+  onNotice?: (text: string) => void;
   isStale?: () => boolean;
+  deps?: AsrTranslationDeps;
 }
 
 export interface AsrTranslationResult {
@@ -69,20 +84,22 @@ export async function ensureAsrSecondarySubtitle(
     String(state.clip.selectedSubtitleUrl || "").trim() !== selectedUrl ||
     args.isStale?.() === true;
 
+  const sourceSpec = resolveTranslatedTrackSource(
+    {
+      tracks: state.clip.subtitles,
+      selectedSubtitleId: selectedId,
+      selectedSubtitleUrl: selectedUrl,
+      selectedSubtitleLang: selectedLang
+    },
+    targetLang
+  );
+
   const session = createTranslatedTrackSession({
     bvid,
     cid,
     ...(runId !== undefined ? { runId } : {}),
     primaryItems: usableBody,
-    source: resolveTranslatedTrackSource(
-      {
-        tracks: state.clip.subtitles,
-        selectedSubtitleId: selectedId,
-        selectedSubtitleUrl: selectedUrl,
-        selectedSubtitleLang: selectedLang
-      },
-      targetLang
-    ),
+    source: sourceSpec,
     isStale
   });
 
@@ -93,6 +110,8 @@ export async function ensureAsrSecondarySubtitle(
 
   let l1Index: L1VideoIndexCacheRecord | null = null;
   let baseContext: SubtitleTranslatePromptContext | undefined;
+  let primaryProviderRes: SubtitleTranslateProviderResolution | null = null;
+  let loadedTranslateModule: typeof import("../ai/subtitle-translate.js") | null = null;
 
   const hydrated = await session.hydrate({
     mode: args.mode,
@@ -103,15 +122,21 @@ export async function ensureAsrSecondarySubtitle(
         import("../ai/subtitle-translate.js"),
         readCachedL1VideoIndex(state.clip)
       ]);
+      loadedTranslateModule = translateModule;
       l1Index = cachedL1;
       baseContext = await resolveRuntimeSubtitleContext({ l1Index: cachedL1 });
-      const providerRes = await translateModule.resolveSubtitleTranslateProvider().catch(() => null);
+      const resolveProvider = args.deps?.resolveProvider ?? translateModule.resolveSubtitleTranslateProvider;
+      primaryProviderRes = await resolveProvider().catch(() => null);
       const glossary = baseContext?.glossary ?? state.settings?.subtitleTranslateGlossary;
+      const isChromePrimary =
+        primaryProviderRes !== null && translateModule.isChromeTranslatorProvider(primaryProviderRes.provider);
       return {
-        ...(providerRes?.model !== undefined ? { model: providerRes.model } : {}),
+        ...(primaryProviderRes?.model !== undefined ? { model: primaryProviderRes.model } : {}),
+        ...(isChromePrimary ? { protocolMode: "cc-json" as const } : {}),
         ...(glossary !== undefined ? { glossary } : {}),
-        resolveProtocolMode: translateModule.resolveSubtitleTranslateProtocolMode,
-        translateTrack: translateModule.translateSubtitleTrack,
+        resolveProtocolMode:
+          args.deps?.resolveProtocolMode ?? translateModule.resolveSubtitleTranslateProtocolMode,
+        translateTrack: args.deps?.translateTrack ?? translateModule.translateSubtitleTrack,
         protocolItems: body
       };
     }
@@ -137,8 +162,20 @@ export async function ensureAsrSecondarySubtitle(
     };
   }
 
+  const translateHelpers = loadedTranslateModule ?? (await import("../ai/subtitle-translate.js"));
+  const fallbackController = primaryProviderRes
+    ? translateHelpers.createRuntimeSubtitleFallbackController({
+        initialProvider: primaryProviderRes,
+        ...(args.onNotice !== undefined ? { onNotice: args.onNotice } : {}),
+        ...(args.deps?.probeChromeAvailability !== undefined
+          ? { probeChromeAvailability: args.deps.probeChromeAvailability }
+          : {})
+      })
+    : null;
+
   let done = hydrated.doneChunks;
   let failed = 0;
+  let firstFatalError: unknown = null;
   report(done, failed);
 
   const runtimeVideo = getSiteRuntimeVideoElement();
@@ -155,37 +192,98 @@ export async function ensureAsrSecondarySubtitle(
     maxConcurrency: 2,
     firstScreenSolo: true,
     fillBackground: true,
-    backgroundJitterRangeMs: [300, 600],
+    backgroundJitterRangeMs: args.deps?.backgroundJitterRangeMs ?? [300, 600],
     maxRateLimitRetries: 2,
-    rateLimitBaseDelayMs: 250,
+    rateLimitBaseDelayMs: args.deps?.rateLimitBaseDelayMs ?? 250,
     pauseTimeoutMs: 0,
     ...(args.signal !== undefined ? { signal: args.signal } : {}),
-    runChunk: async (scheduled, chunkSignal) => {
+    runChunk: async (scheduled, chunkSignal, meta) => {
       const chunk = scheduled.payload;
       if (!chunk) {
         return;
       }
-      if (isStale()) {
-        scheduler.stop();
-        return;
+      for (;;) {
+        if (isStale()) {
+          scheduler.stop();
+          return;
+        }
+        if (session.isChunkDone(chunk.index)) {
+          return;
+        }
+        const activeProvider = fallbackController?.getActiveProvider();
+        try {
+          const res = await session.translateChunk({
+            chunkIndex: chunk.index,
+            chunkFromSec: chunk.startSec,
+            chunkToSec: chunk.endSec,
+            items: chunk.items,
+            l1Index,
+            ...(baseContext !== undefined ? { baseContext } : {}),
+            ...(activeProvider !== undefined ? { providerResolution: activeProvider } : {}),
+            signal: chunkSignal
+          });
+          if (res.status === "aborted") {
+            scheduler.stop();
+            return;
+          }
+          if (res.items.length > 0) {
+            done += 1;
+          }
+          report(done, failed);
+          return;
+        } catch (error) {
+          if (isStale() || translateHelpers.isAbortLikeError(error, chunkSignal)) {
+            throw error;
+          }
+          if (
+            translateHelpers.isHttp429Error(error) &&
+            meta.rateLimitAttempts < meta.maxRateLimitRetries
+          ) {
+            throw error;
+          }
+          if (!fallbackController || !activeProvider) {
+            throw error;
+          }
+          const nextProvider = await fallbackController.handleChunkError({
+            error,
+            failedProvider: activeProvider,
+            hasPrimaryCommittedCues: session.hasCommittedSecondaryCues(),
+            items: chunk.items,
+            targetLang,
+            ...(!sourceSpec.isAsrSource
+              ? {
+                  ...(sourceSpec.trackLan !== undefined ? { trackLan: sourceSpec.trackLan } : {}),
+                  ...(sourceSpec.selectedSubtitleLang
+                    ? { selectedSubtitleLang: sourceSpec.selectedSubtitleLang }
+                    : {})
+                }
+              : {}),
+            signal: chunkSignal,
+            onSwitch: async ({ toProvider, isMidTrack }) => {
+              if (isMidTrack) {
+                session.lockPersistenceForMixedFallback();
+              } else {
+                const switched = await session.switchToFullTrackFallback({
+                  model: toProvider.model,
+                  ...(translateHelpers.isChromeTranslatorProvider(toProvider.provider)
+                    ? { protocolMode: "cc-json" as const }
+                    : {}),
+                  protocolItems: body,
+                  acceptOnHit: true
+                });
+                if (switched.cacheHit) {
+                  done = Math.max(done, switched.doneChunks);
+                  report(done, failed);
+                }
+              }
+            }
+          });
+          if (nextProvider) {
+            continue;
+          }
+          throw error;
+        }
       }
-      const res = await session.translateChunk({
-        chunkIndex: chunk.index,
-        chunkFromSec: chunk.startSec,
-        chunkToSec: chunk.endSec,
-        items: chunk.items,
-        l1Index,
-        ...(baseContext !== undefined ? { baseContext } : {}),
-        signal: chunkSignal
-      });
-      if (res.status === "aborted") {
-        scheduler.stop();
-        return;
-      }
-      if (res.items.length > 0) {
-        done += 1;
-      }
-      report(done, failed);
     },
     onChunkError: (scheduled, error) => {
       if (isStale()) {
@@ -193,6 +291,19 @@ export async function ensureAsrSecondarySubtitle(
         return;
       }
       failed += 1;
+      const hasCommitted = session.hasCommittedSecondaryCues();
+      const activeProvider = fallbackController?.getActiveProvider() ?? primaryProviderRes;
+      const isTerminalFailure =
+        translateHelpers.isFatalSubtitleTranslateConfigError(error, hasCommitted) ||
+        (!hasCommitted &&
+          activeProvider !== null &&
+          translateHelpers.isIndexTranslateProvider(activeProvider.provider));
+      if (isTerminalFailure) {
+        if (firstFatalError === null) {
+          firstFatalError = error;
+        }
+        scheduler.stop();
+      }
       logWarn("[BILISCRIPT] failed to translate subtitle chunk", {
         bvid,
         cid,
@@ -214,6 +325,9 @@ export async function ensureAsrSecondarySubtitle(
 
   if (session.getSecondaryItems().length === 0) {
     markSecondaryTranslationFailed(session.slotId);
+    if (firstFatalError !== null) {
+      throw firstFatalError;
+    }
   }
   return { kind: "done", total: chunks.length, done, failed };
 }

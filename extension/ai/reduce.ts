@@ -56,11 +56,14 @@ export function buildReducePrompt({ title, groupIndex, groupCount, group }: Buil
   const material = (Array.isArray(group) ? group : [])
     .map((s) => String(s == null ? "" : s))
     .join("\n\n");
+  const missingConstraint = material.includes("分段摘要未生成")
+    ? "\n若材料中包含「分段摘要未生成」的时间区间占位，请原样保留该缺失标注，严禁猜测或编造缺失时间窗的内容。"
+    : "";
   return `视频标题：${title}
 这是长视频合并材料的第 ${groupIndex}/${groupCount} 批。
 
 请合并以下连续片段笔记，去除重复但保留观点、依据、例子、时间点和前后关系。
-不要评价，不补充外部知识，只输出供最终成稿使用的连续材料。
+不要评价，不补充外部知识，只输出供最终成稿使用的连续材料。${missingConstraint}
 
 片段笔记：
 ${material}`;

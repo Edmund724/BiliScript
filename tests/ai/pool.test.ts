@@ -334,3 +334,98 @@ describe("溢出错误不重试（同素材重发必然再溢出，交上层放�
     expect(calls).toBe(3);
   });
 });
+
+describe("局部容错与全局致命错误快速熔断（#106）", () => {
+  it("allowPartialFailure=true：单段重试耗尽后记录失败，其余项照常完成并回调 onItemDone", async () => {
+    const items = ["a", "b", "c", "d"];
+    const errB = Object.assign(new Error("HTTP 400: content_filter"), { status: 400 });
+    const doneIndexes: number[] = [];
+    const errorIndexes: number[] = [];
+    const worker = vi.fn(async (item: string) => {
+      if (item === "b") {
+        throw errB;
+      }
+      return item.toUpperCase();
+    });
+
+    const outcomes = await mod.runMapBounded({
+      items,
+      worker,
+      allowPartialFailure: true,
+      onItemDone: (_res, index) => doneIndexes.push(index),
+      onItemError: (_err, index) => errorIndexes.push(index)
+    });
+
+    expect(outcomes).toEqual([
+      { ok: true, value: "A", index: 0 },
+      { ok: false, error: errB, index: 1 },
+      { ok: true, value: "C", index: 2 },
+      { ok: true, value: "D", index: 3 }
+    ]);
+    expect(doneIndexes.sort((a, b) => a - b)).toEqual([0, 2, 3]);
+    expect(errorIndexes).toEqual([1]);
+    expect(worker).toHaveBeenCalledTimes(3 + (mod.MAX_MAP_RETRIES + 1));
+  });
+
+  it.each([
+    ["HTTP 401 鉴权失败", Object.assign(new Error("HTTP 401: Unauthorized"), { status: 401 })],
+    ["HTTP 403 鉴权失败", Object.assign(new Error("HTTP 403: Forbidden"), { status: 403 })],
+    ["宿主权限未授权", Object.assign(new Error("该平台域名未授权，请在保存时允许权限"), { hostPermissionStatus: "denied" })],
+    ["上下文溢出", Object.assign(new Error("maximum context length exceeded"), { overflow: true })],
+    ["AbortError 取消", Object.assign(new Error("The operation was aborted"), { name: "AbortError" })]
+  ])("allowPartialFailure=true 遇到 %s 立即熔断：不重试、中止在途任务、停止派发排队项并原样上抛", async (_label, fatalError) => {
+    const started: number[] = [];
+    const observedSignals: AbortSignal[] = [];
+    let releaseInFlight: () => void = () => {};
+    const inFlightGate = new Promise<void>((resolve) => {
+      releaseInFlight = resolve;
+    });
+
+    const worker = vi.fn(async (_item: number, index: number, poolSignal: AbortSignal) => {
+      started.push(index);
+      observedSignals.push(poolSignal);
+      if (index === 0) {
+        throw fatalError;
+      }
+      await inFlightGate;
+      return index;
+    });
+
+    await expect(
+      mod.runMapBounded({
+        items: [0, 1, 2, 3, 4, 5],
+        worker,
+        concurrency: 3,
+        allowPartialFailure: true
+      })
+    ).rejects.toBe(fatalError);
+
+    expect(started).toEqual([0, 1, 2]);
+    expect(observedSignals[1]?.aborted).toBe(true);
+    expect(observedSignals[2]?.aborted).toBe(true);
+    expect(worker).toHaveBeenCalledTimes(3);
+    releaseInFlight();
+  });
+
+  it("runCachedMap 开启 allowPartialFailure：命中缓存跳过 run，单段失败不阻塞其余段", async () => {
+    const loadCached = vi.fn(async (item: string) => (item === "s1" ? "cached-1" : null));
+    const errS2 = new Error("HTTP 500: upstream error");
+    const run = vi.fn(async (item: string) => {
+      if (item === "s2") throw errS2;
+      return `fresh-${item}`;
+    });
+
+    const outcomes = await mod.runCachedMap({
+      items: ["s1", "s2", "s3"],
+      loadCached,
+      run,
+      allowPartialFailure: true
+    });
+
+    expect(outcomes).toEqual([
+      { ok: true, value: "cached-1", index: 0 },
+      { ok: false, error: errS2, index: 1 },
+      { ok: true, value: "fresh-s3", index: 2 }
+    ]);
+  });
+});

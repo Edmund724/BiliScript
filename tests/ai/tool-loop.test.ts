@@ -1819,4 +1819,80 @@ describe("历史截帧 tool-status 可见闭环", () => {
     expect(upstreamAssistant).toBeTruthy();
     expect(upstreamAssistant).not.toHaveProperty("thinking");
   });
+
+  it("Anthropic 严格端点工具续跳报思考块签名校验 400：当轮自动剥离思考字段与回放 thinkingBlocks 完成闭环", async () => {
+    capture = makeCapture();
+    const anthropicSse = (event: Record<string, unknown>) => `data: ${JSON.stringify(event)}\n\n`;
+    const sentBodies: Record<string, unknown>[] = [];
+    let callIndex = 0;
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      sentBodies.push(body);
+      callIndex += 1;
+      if (callIndex === 1) {
+        return sseResponse([
+          anthropicSse({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }),
+          anthropicSse({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "先查资料" } }),
+          anthropicSse({ type: "content_block_stop", index: 0 }),
+          anthropicSse({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "web_search" } }),
+          anthropicSse({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"query":"test"}' } }),
+          anthropicSse({ type: "content_block_stop", index: 1 }),
+          anthropicSse({ type: "message_delta", delta: { stop_reason: "tool_use" } }),
+          anthropicSse({ type: "message_stop" })
+        ]);
+      }
+      if (callIndex === 2) {
+        return {
+          ok: false,
+          status: 400,
+          text: async () => JSON.stringify({
+            error: {
+              type: "invalid_request_error",
+              message: "messages.1.content.0: Invalid signature in thinking block"
+            }
+          })
+        } as unknown as Response;
+      }
+      return sseResponse([
+        anthropicSse({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "工具汇总完成" } }),
+        anthropicSse({ type: "message_delta", delta: { stop_reason: "end_turn" } }),
+        anthropicSse({ type: "message_stop" })
+      ]);
+    });
+
+    const notices: string[] = [];
+    const tokens: string[] = [];
+    await runToolLoop(makeInput({
+      requestProfile: {
+        provider: {
+          baseUrl: "https://dashscope.aliyuncs.com/apps/anthropic",
+          presetId: "qwen",
+          model: "qwen3-max",
+          apiKey: "sk-ant",
+          protocol: "anthropic"
+        },
+        thinkingLevel: "high",
+        fetchImpl,
+        onEvent: (event) => {
+          if (event.type === "token") tokens.push(event.data);
+        }
+      },
+      executeSearch: async () => ({
+        results: [{ title: "t", url: "https://example.com", snippet: "s" }],
+        platform: "mock"
+      }),
+      onNotice: (text) => notices.push(text)
+    }));
+
+    expect(tokens.join("")).toBe("工具汇总完成");
+    expect(notices).toEqual(["当前端点未通过思考签名校验，本轮已自动关闭思考继续工具调用"]);
+    expect(sentBodies).toHaveLength(3);
+    expect(sentBodies[0]).toHaveProperty("thinking");
+    expect(sentBodies[2]).not.toHaveProperty("thinking");
+    expect(sentBodies[2]).not.toHaveProperty("output_config");
+    const thirdMessages = sentBodies[2].messages as Array<{ role: string; content: unknown }>;
+    const assistantThird = thirdMessages.find((m) => m.role === "assistant");
+    expect(JSON.stringify(assistantThird?.content)).not.toContain('"type":"thinking"');
+    expect(notices.some((n) => n.includes("思考签名校验"))).toBe(true);
+  });
 });
