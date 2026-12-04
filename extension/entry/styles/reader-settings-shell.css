@@ -279,7 +279,9 @@
   .biliscript-set-card > .biliscript-set-row[hidden],
   .biliscript-set-card > .biliscript-entry-row[hidden],
   .biliscript-set-card > .biliscript-action-entry-row[hidden],
-  .biliscript-set-card > .biliscript-toggle-row[hidden] {
+  .biliscript-set-card > .biliscript-toggle-row[hidden],
+  .biliscript-set-card > .biliscript-set-textarea[hidden],
+  .biliscript-set-card > .biliscript-collapsible-body[hidden] {
     display: none;
   }
 
@@ -387,6 +389,58 @@
   .biliscript-entry-chevron {
     color: var(--biliscript-reader-faint);
     flex-shrink: 0;
+  }
+
+  .biliscript-set-card > .biliscript-collapsible-trigger {
+    width: 100%;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--biliscript-space-sm);
+    cursor: pointer;
+    transition: background 0.15s ease-out;
+  }
+
+  .biliscript-set-card > .biliscript-collapsible-trigger:hover {
+    background: var(--biliscript-reader-surface-2);
+  }
+
+  .biliscript-set-card > .biliscript-collapsible-trigger > .biliscript-set-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .biliscript-collapsible-chevron {
+    color: var(--biliscript-reader-faint);
+    flex-shrink: 0;
+    transition: transform 160ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .biliscript-collapsible-trigger[aria-expanded="true"] .biliscript-collapsible-chevron {
+    transform: rotate(180deg);
+  }
+
+  .biliscript-collapsible-status[data-modified="true"] {
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-collapsible-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--biliscript-space-sm);
+    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
+  }
+
+  .biliscript-collapsible-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--biliscript-space-sm);
   }
 
   .search-chain-footer-bar {
@@ -580,6 +634,7 @@
 
   .biliscript-set-card > .biliscript-entry-row:focus-visible,
   .biliscript-set-card > .biliscript-action-entry-row:focus-visible,
+  .biliscript-set-card > .biliscript-collapsible-trigger:focus-visible,
   .add-property-btn:focus-visible,
   input[type="checkbox"]:focus-visible,
   input[type="radio"]:focus-visible,
@@ -611,6 +666,11 @@
     .add-property-btn:active:not(:disabled),
     .biliscript-set-reset-btn:active:not(:disabled) {
       transform: none;
+    }
+
+    .biliscript-set-card > .biliscript-collapsible-trigger,
+    .biliscript-collapsible-chevron {
+      transition: none;
     }
   }
 }

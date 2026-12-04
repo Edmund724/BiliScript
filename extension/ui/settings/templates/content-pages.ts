@@ -6,6 +6,7 @@ import { SILICONFLOW_API_KEY_URL } from "../../../core/presets.js";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "../../../notes/note-prompts.js";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "../../../notes/template-defaults.js";
 import { SETTINGS_PANEL_DOM_IDS } from "../dom-ids.js";
+import { CHEVRON_DOWN_SVG } from "./shell-and-root.js";
 
 export function buildContentPagesHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
@@ -49,12 +50,31 @@ export function buildContentPagesHtml(): string {
       </section>
 
       <section class="biliscript-set-group" data-settings-section="system-prompt">
-        <div class="biliscript-set-header-row">
-          <div class="biliscript-set-h">系统提示词</div>
-          <button id="${ids.aiSystemPromptResetBtn}" class="add-property-btn" type="button">恢复默认</button>
-        </div>
-        <div class="biliscript-set-card">
-          <textarea id="${ids.aiSystemPrompt}" class="biliscript-set-textarea" placeholder="例如：回答尽量简洁；优先总结视频观点；必要时引用字幕原话。"></textarea>
+        <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="system-prompt" data-expanded="false">
+          <button
+            id="${ids.aiSystemPromptToggle}"
+            type="button"
+            class="biliscript-set-row biliscript-collapsible-trigger"
+            aria-expanded="false"
+            aria-controls="${ids.aiSystemPromptBody}"
+          >
+            <span class="biliscript-set-label">自定义系统提示词</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.aiSystemPromptStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">默认</span>
+              ${CHEVRON_DOWN_SVG}
+            </span>
+          </button>
+          <div id="${ids.aiSystemPromptBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.aiSystemPromptToggle}" hidden>
+            <textarea
+              id="${ids.aiSystemPrompt}"
+              class="biliscript-set-textarea"
+              aria-label="自定义系统提示词"
+              placeholder="例如：回答尽量简洁；优先总结视频观点；必要时引用字幕原话。"
+            ></textarea>
+            <div class="biliscript-collapsible-footer">
+              <button id="${ids.aiSystemPromptResetBtn}" class="add-property-btn" type="button">恢复默认</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -66,32 +86,6 @@ export function buildContentPagesHtml(): string {
         <div class="biliscript-set-card">
           <div id="${ids.slashSkillsEmpty}" class="biliscript-set-empty" hidden>暂无快捷指令</div>
           <div id="${ids.slashSkillsList}" class="biliscript-slash-skills-list" hidden></div>
-        </div>
-      </section>
-
-      <section class="biliscript-set-group" data-settings-section="ai-button">
-        <div class="biliscript-set-h">播放器快捷按钮</div>
-        <div class="biliscript-set-card">
-          <div class="biliscript-set-check biliscript-toggle-row">
-            <span class="biliscript-toggle-text">在视频播放器显示 AI 按钮</span>
-            <label class="biliscript-toggle-switch">
-              <input id="${ids.enablePlayerAiQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示 AI 按钮" />
-              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
-            </label>
-          </div>
-          <div class="biliscript-set-row">
-            <label class="biliscript-set-label" for="${ids.playerAiActionMode}">点击动作</label>
-            <select id="${ids.playerAiActionMode}" class="biliscript-set-select">
-              <option value="summary">当场总结</option>
-              <option value="note">生成视频笔记</option>
-              <option value="overview">生成视频概览</option>
-            </select>
-          </div>
-          <textarea
-            id="${ids.playerAiQuickPrompt}"
-            class="biliscript-set-textarea"
-            placeholder="例如：整理这期视频的内容，输出结构化总结。"
-          ></textarea>
         </div>
       </section>
     </div>
@@ -153,11 +147,26 @@ export function buildContentPagesHtml(): string {
               <option value="translation-first">副轨/译文在上</option>
             </select>
           </div>
-          <div class="biliscript-set-row biliscript-set-row-stack">
-            <label class="biliscript-set-label" for="${ids.subtitleTranslateGlossary}">术语对照表</label>
+        </div>
+        <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="subtitle-glossary" data-expanded="false">
+          <button
+            id="${ids.subtitleTranslateGlossaryToggle}"
+            type="button"
+            class="biliscript-set-row biliscript-collapsible-trigger"
+            aria-expanded="false"
+            aria-controls="${ids.subtitleTranslateGlossaryBody}"
+          >
+            <span class="biliscript-set-label">翻译术语表</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.subtitleTranslateGlossaryStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">未设置</span>
+              ${CHEVRON_DOWN_SVG}
+            </span>
+          </button>
+          <div id="${ids.subtitleTranslateGlossaryBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.subtitleTranslateGlossaryToggle}" hidden>
             <textarea
               id="${ids.subtitleTranslateGlossary}"
               class="biliscript-set-textarea"
+              aria-label="翻译术语表"
               rows="4"
               spellcheck="false"
               placeholder="每行一条：原文 = 译文（译文留空则强制保留原词）&#10;CUDA = CUDA&#10;Warp Scheduler = 线程束调度器&#10;Tensor Core ="
@@ -240,10 +249,7 @@ export function buildContentPagesHtml(): string {
       </section>
 
       <section class="biliscript-set-group" data-settings-section="note-export">
-        <div class="biliscript-set-header-row">
-          <div class="biliscript-set-h">模板与导出</div>
-          <button id="${ids.noteExportResetTemplateBtn}" class="add-property-btn" type="button">恢复默认模板</button>
-        </div>
+        <div class="biliscript-set-h">模板与导出</div>
         <div class="biliscript-set-card">
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.noteExportTarget}">笔记导出目标</label>
@@ -285,12 +291,26 @@ export function buildContentPagesHtml(): string {
               placeholder="例如：Clippings/Bilibili"
             />
           </div>
-
-          <div class="biliscript-set-row biliscript-set-row-stack">
-            <label class="biliscript-set-label" for="${ids.noteExportTemplate}">Markdown 导出模板</label>
+        </div>
+        <div class="biliscript-set-card biliscript-set-collapsible" data-settings-collapsible="note-export-template" data-expanded="false">
+          <button
+            id="${ids.noteExportTemplateToggle}"
+            type="button"
+            class="biliscript-set-row biliscript-collapsible-trigger"
+            aria-expanded="false"
+            aria-controls="${ids.noteExportTemplateBody}"
+          >
+            <span class="biliscript-set-label">自定义导出模板</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.noteExportTemplateStatus}" class="biliscript-entry-summary-text biliscript-collapsible-status" data-modified="false">默认</span>
+              ${CHEVRON_DOWN_SVG}
+            </span>
+          </button>
+          <div id="${ids.noteExportTemplateBody}" class="biliscript-collapsible-body" role="region" aria-labelledby="${ids.noteExportTemplateToggle}" hidden>
             <textarea
               id="${ids.noteExportTemplate}"
               class="biliscript-set-textarea biliscript-note-template-textarea"
+              aria-label="自定义导出模板"
               rows="8"
               spellcheck="false"
               placeholder="${NOTE_TEMPLATE_VARIABLES_HELP}"
@@ -299,6 +319,9 @@ export function buildContentPagesHtml(): string {
               ${NOTE_TEMPLATE_VARIABLES_HELP.split(" ")
                 .map((token) => `<code>${token}</code>`)
                 .join(" ")}
+            </div>
+            <div class="biliscript-collapsible-footer">
+              <button id="${ids.noteExportResetTemplateBtn}" class="add-property-btn" type="button">恢复默认模板</button>
             </div>
           </div>
         </div>

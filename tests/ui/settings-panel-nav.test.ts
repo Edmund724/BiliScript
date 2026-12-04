@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../../extension/chat/slash-skills.js";
+import { state } from "../../extension/core/state.js";
+import * as siteModule from "../../extension/shared/site.js";
 import { installSettingsPanelBus, type BusResponder } from "../helpers/settings-panel-bus.js";
 import {
   openAppearanceSettings,
@@ -304,5 +307,191 @@ describe("设置抽屉三级总览与子页导航", () => {
     expect(appearanceView.hidden).toBe(true);
     expect(title.textContent?.trim()).toBe("视频笔记");
     expect(document.activeElement).toBe(noteExportHeading);
+  });
+});
+
+describe("设置子页播放器按钮归位、站点门控、摘要与三大受控折叠区", () => {
+  it("播放器 AI 按钮与伴看按钮均归位至外观与播放器「播放器交互」区块，原所在子页无残留", async () => {
+    const host = await mountPanel();
+    const appearanceView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAppearance")!;
+    const playerBehavior = appearanceView.querySelector<HTMLElement>('[data-settings-section="player-behavior"]')!;
+    const aiPromptView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageAiPrompt")!;
+    const liveView = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+
+    expect(playerBehavior.querySelector("#enablePlayerAiQuickAction")).not.toBeNull();
+    expect(playerBehavior.querySelector("#playerAiActionMode")).not.toBeNull();
+    expect(playerBehavior.querySelector("#playerAiQuickPrompt")).not.toBeNull();
+    expect(playerBehavior.querySelector("#enablePlayerLiveQuickAction")).not.toBeNull();
+    expect(playerBehavior.querySelector("#enablePlayerLiveQuickActionHint")).not.toBeNull();
+
+    expect(aiPromptView.querySelector('[data-settings-section="ai-button"]')).toBeNull();
+    expect(aiPromptView.querySelector("#enablePlayerAiQuickAction")).toBeNull();
+    expect(liveView.querySelector('[data-settings-section="live-button"]')).toBeNull();
+    expect(liveView.querySelector("#enablePlayerLiveQuickAction")).toBeNull();
+  });
+
+  it("不支持实时伴看或播放器 AI 按钮的环境分别隐藏对应控件与提示", async () => {
+    state.clip.setSite("youtube");
+    try {
+      const host = await mountPanel({
+        "get-settings": () => ({
+          ok: true,
+          settings: {
+            enablePlayerAiQuickAction: true,
+            playerAiActionMode: "summary",
+            enablePlayerLiveQuickAction: true
+          }
+        })
+      });
+
+      const aiRow = host.querySelector<HTMLInputElement>("#enablePlayerAiQuickAction")!.closest<HTMLElement>(".biliscript-toggle-row")!;
+      const liveRow = host.querySelector<HTMLInputElement>("#enablePlayerLiveQuickAction")!.closest<HTMLElement>(".biliscript-toggle-row")!;
+      const liveHint = host.querySelector<HTMLElement>("#enablePlayerLiveQuickActionHint")!;
+
+      expect(aiRow.hidden).toBe(false);
+      expect(liveRow.hidden).toBe(true);
+      expect(liveHint.hidden).toBe(true);
+    } finally {
+      state.clip.setSite("bilibili");
+    }
+
+    const baseCaps = siteModule.getSiteCapabilities("bilibili");
+    const capSpy = vi.spyOn(siteModule, "getSiteCapabilities").mockReturnValue({
+      ...baseCaps,
+      supportsPlayerQuickAiButton: false
+    });
+    try {
+      resetSettingsPanelState();
+      const host = await mountPanel({
+        "get-settings": () => ({
+          ok: true,
+          settings: {
+            enablePlayerAiQuickAction: true,
+            playerAiActionMode: "summary"
+          }
+        })
+      });
+
+      const aiRow = host.querySelector<HTMLInputElement>("#enablePlayerAiQuickAction")!.closest<HTMLElement>(".biliscript-toggle-row")!;
+      const modeRow = host.querySelector<HTMLSelectElement>("#playerAiActionMode")!.closest<HTMLElement>(".biliscript-set-row")!;
+      const promptEl = host.querySelector<HTMLTextAreaElement>("#playerAiQuickPrompt")!;
+
+      expect(aiRow.hidden).toBe(true);
+      expect(modeRow.hidden).toBe(true);
+      expect(promptEl.hidden).toBe(true);
+    } finally {
+      capSpy.mockRestore();
+    }
+  });
+
+  it("概览与对话总览摘要不再拼接快捷按钮碎词，存在自定义 / 指令时回显指令条数", async () => {
+    await chrome.storage.local.set({
+      [CUSTOM_SLASH_SKILLS_STORAGE_KEY]: [
+        { id: "s1", command: "paper", name: "论文精读", description: "", template: "精读" },
+        { id: "s2", command: "formula", name: "公式推导", description: "", template: "推导" }
+      ]
+    });
+
+    const host = await mountPanel({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          autoGenerateOverview: true,
+          overviewAiSummary: true,
+          overviewAiChapters: true,
+          overviewAiQuotes: true,
+          enablePlayerAiQuickAction: true,
+          playerAiActionMode: "note"
+        }
+      })
+    });
+
+    await waitForFast(() => {
+      expect(host.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览 · 2 条指令");
+    });
+  });
+
+  it("三处多行表单在已有自定义内容时仍默认收起并实时回显状态词，同会话切换保持展开、关闭重开恢复收起", async () => {
+    const host = await mountPanel({
+      "get-settings": () => ({
+        ok: true,
+        settings: {
+          aiSystemPrompt: "自定义系统提示词",
+          subtitleTranslateGlossary: "CUDA = CUDA\nWarp = 线程束",
+          noteExportTemplate: "# 自定义模板\n{{body}}"
+        }
+      })
+    });
+
+    const { openReaderSettingsMode, closeReaderSettingsMode } = await import(
+      "../../extension/reader/settings-mode.js"
+    );
+    openReaderSettingsMode();
+
+    const sysToggle = host.querySelector<HTMLButtonElement>("#aiSystemPromptToggle")!;
+    const sysStatus = host.querySelector<HTMLElement>("#aiSystemPromptStatus")!;
+    const sysBody = host.querySelector<HTMLElement>("#aiSystemPromptBody")!;
+    const sysReset = host.querySelector<HTMLButtonElement>("#aiSystemPromptResetBtn")!;
+
+    const glossaryToggle = host.querySelector<HTMLButtonElement>("#subtitleTranslateGlossaryToggle")!;
+    const glossaryStatus = host.querySelector<HTMLElement>("#subtitleTranslateGlossaryStatus")!;
+    const glossaryBody = host.querySelector<HTMLElement>("#subtitleTranslateGlossaryBody")!;
+    const glossaryInput = host.querySelector<HTMLTextAreaElement>("#subtitleTranslateGlossary")!;
+
+    const tplToggle = host.querySelector<HTMLButtonElement>("#noteExportTemplateToggle")!;
+    const tplStatus = host.querySelector<HTMLElement>("#noteExportTemplateStatus")!;
+    const tplBody = host.querySelector<HTMLElement>("#noteExportTemplateBody")!;
+    const tplReset = host.querySelector<HTMLButtonElement>("#noteExportResetTemplateBtn")!;
+
+    expect(sysToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sysBody.hidden).toBe(true);
+    expect(sysStatus.textContent).toBe("已修改");
+
+    expect(glossaryToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(glossaryBody.hidden).toBe(true);
+    expect(glossaryStatus.textContent).toBe("已设 2 条");
+
+    expect(tplToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(tplBody.hidden).toBe(true);
+    expect(tplStatus.textContent).toBe("已修改");
+
+    host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
+    sysToggle.click();
+    expect(sysToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(sysBody.hidden).toBe(false);
+
+    sysReset.click();
+    expect(sysStatus.textContent).toBe("默认");
+
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    host.querySelector<HTMLButtonElement>("#openSubtitleSettingsBtn")!.click();
+    glossaryToggle.click();
+    expect(glossaryToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(glossaryBody.hidden).toBe(false);
+
+    glossaryInput.value = "";
+    glossaryInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(glossaryStatus.textContent).toBe("未设置");
+
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    host.querySelector<HTMLButtonElement>("#openNotesSettingsBtn")!.click();
+    tplToggle.click();
+    expect(tplToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(tplBody.hidden).toBe(false);
+    tplReset.click();
+    expect(tplStatus.textContent).toBe("默认");
+
+    host.querySelector<HTMLButtonElement>("#biliscript-reading-settings-back-btn")!.click();
+    host.querySelector<HTMLButtonElement>("#openAiPromptBtn")!.click();
+    expect(sysToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(sysBody.hidden).toBe(false);
+
+    closeReaderSettingsMode();
+    expect(sysToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sysBody.hidden).toBe(true);
+    expect(glossaryToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(glossaryBody.hidden).toBe(true);
+    expect(tplToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(tplBody.hidden).toBe(true);
   });
 });

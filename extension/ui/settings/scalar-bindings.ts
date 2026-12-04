@@ -613,7 +613,9 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
 ];
 
 export function syncPlayerQuickPromptVisibility(elements: SettingsElements): void {
-  const enabled = elements.enablePlayerAiQuickAction.checked;
+  const toggleRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const gated = Boolean(toggleRow?.hidden);
+  const enabled = !gated && elements.enablePlayerAiQuickAction.checked;
   const mode = normalizeSettingField("playerAiActionMode", elements.playerAiActionMode.value);
   const modeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
   if (modeRow) {
@@ -670,6 +672,7 @@ export function syncPlayerLiveQuickActionAvailability(
 ): void {
   const disabled = !hasReadyCredential;
   const row = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const gated = Boolean(row?.hidden);
   elements.enablePlayerLiveQuickAction.disabled = disabled;
   syncToggleSwitch(elements.enablePlayerLiveQuickAction);
   row?.classList.toggle("is-disabled", disabled);
@@ -679,7 +682,7 @@ export function syncPlayerLiveQuickActionAvailability(
   const hint = elements.enablePlayerLiveQuickActionHint;
   if (hint) {
     hint.textContent = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
-    hint.hidden = !disabled;
+    hint.hidden = gated || !disabled;
   }
 }
 

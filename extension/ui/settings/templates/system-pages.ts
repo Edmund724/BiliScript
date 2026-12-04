@@ -118,7 +118,40 @@ export function buildSystemPagesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
+
+          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="player-ai-quick-action">
+            <span class="biliscript-toggle-text">在视频播放器显示 AI 按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.enablePlayerAiQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示 AI 按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
+          <div class="biliscript-set-row" data-settings-item="player-ai-action-mode">
+            <label class="biliscript-set-label" for="${ids.playerAiActionMode}">点击动作</label>
+            <select id="${ids.playerAiActionMode}" class="biliscript-set-select">
+              <option value="summary">当场总结</option>
+              <option value="note">生成视频笔记</option>
+              <option value="overview">生成视频概览</option>
+            </select>
+          </div>
+
+          <textarea
+            id="${ids.playerAiQuickPrompt}"
+            class="biliscript-set-textarea"
+            data-settings-item="player-ai-quick-prompt"
+            placeholder="例如：整理这期视频的内容，输出结构化总结。"
+          ></textarea>
+
+          <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="player-live-quick-action">
+            <span class="biliscript-toggle-text">在视频播放器显示伴看按钮</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.enablePlayerLiveQuickAction}" type="checkbox" class="biliscript-toggle-input" aria-label="在视频播放器显示伴看按钮" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
         </div>
+        <p id="${ids.enablePlayerLiveQuickActionHint}" class="biliscript-set-hint" data-settings-item="player-live-quick-action-hint" hidden>配妥并启用实时伴看平台后生效</p>
       </section>
     </div>
 

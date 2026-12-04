@@ -344,11 +344,13 @@ function bindScalarSectionActions(
   elements.aiSystemPromptResetBtn.addEventListener("click", () => {
     elements.aiSystemPrompt.value = DEFAULT_AI_SYSTEM_PROMPT;
     state.patchSettings({ aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
+    deps.syncSummaries();
     void saveSettingField(elements, { aiSystemPrompt: DEFAULT_AI_SYSTEM_PROMPT });
   });
   elements.noteExportResetTemplateBtn.addEventListener("click", () => {
     elements.noteExportTemplate.value = DEFAULT_NOTE_TEMPLATE;
     state.patchSettings({ noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
+    deps.syncSummaries();
     void saveSettingField(elements, { noteExportTemplate: DEFAULT_NOTE_TEMPLATE });
   });
   elements.openOnboardingBtn.addEventListener("click", () => {

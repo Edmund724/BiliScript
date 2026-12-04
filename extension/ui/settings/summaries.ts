@@ -8,7 +8,6 @@ import {
   normalizeChatHistoryMaxCount,
   normalizeDownloadFormat,
   normalizeNoteExportTarget,
-  normalizePlayerAiActionMode,
   normalizeReaderFontSizeScale,
   normalizeReaderPalette,
   normalizeReaderTheme,
@@ -26,12 +25,13 @@ import { countCustomizedShortcuts, normalizeShortcuts, type ShortcutBindings } f
 import type { AgentBridgeSettingsState } from "../agent-bridge-settings.js";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { ProviderSummarySnapshot } from "../provider-settings-host.js";
-import { resolveSettingsCapabilities, type SettingsElements } from "./elements.js";
+import type { SettingsElements } from "./elements.js";
 
 export interface SettingsSummaryContext {
   providerSnapshot: ProviderSummarySnapshot | null;
   agentBridgeState: AgentBridgeSettingsState | null;
   shortcutsBindings?: ShortcutBindings | null;
+  customSlashSkillsCount?: number;
 }
 
 export interface SettingsSummaryFormValues {
@@ -66,6 +66,7 @@ export interface SettingsSummariesInput {
   providerSnapshot: ProviderSummarySnapshot | null;
   agentBridgeState: AgentBridgeSettingsState | null;
   shortcutsBindings?: ShortcutBindings | null;
+  customSlashSkillsCount?: number;
   speechVolumeAvailable?: boolean;
   playerQuickAiAvailable?: boolean;
 }
@@ -178,8 +179,6 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
     }
   }
 
-  const playerQuickAiAvailable =
-    input.playerQuickAiAvailable ?? resolveSettingsCapabilities().playerQuickAiAvailable;
   const promptParts: string[] = [];
   const overviewAiCount =
     (form.overviewAiSummary !== false ? 1 : 0) +
@@ -194,13 +193,9 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
   } else {
     promptParts.push("自动概览");
   }
-  if (playerQuickAiAvailable && form.enablePlayerAiQuickAction) {
-    const actionMode = normalizePlayerAiActionMode(form.playerAiActionMode);
-    if (actionMode === "note") {
-      promptParts.push("快捷·笔记");
-    } else if (actionMode === "overview") {
-      promptParts.push("快捷·概览");
-    }
+  const slashSkillsCount = Math.max(0, Math.floor(Number(input.customSlashSkillsCount) || 0));
+  if (slashSkillsCount > 0) {
+    promptParts.push(`${slashSkillsCount} 条指令`);
   }
   const aiPrompt = promptParts.join(" · ");
 
@@ -305,7 +300,8 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
     },
     providerSnapshot: context.providerSnapshot,
     agentBridgeState: context.agentBridgeState,
-    ...(context.shortcutsBindings !== undefined ? { shortcutsBindings: context.shortcutsBindings } : {})
+    ...(context.shortcutsBindings !== undefined ? { shortcutsBindings: context.shortcutsBindings } : {}),
+    ...(context.customSlashSkillsCount !== undefined ? { customSlashSkillsCount: context.customSlashSkillsCount } : {})
   });
 
   if (derived.aiProviders !== null) elements.aiProvidersSummary.textContent = derived.aiProviders;

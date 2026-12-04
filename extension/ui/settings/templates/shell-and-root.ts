@@ -24,6 +24,7 @@ export function buildSettingsChatDisplayRowHtml(
 }
 
 export const CHEVRON_RIGHT_SVG = renderUiIcon("chevronRight", { className: "biliscript-entry-chevron", size: 16 });
+export const CHEVRON_DOWN_SVG = renderUiIcon("chevronDown", { className: "biliscript-collapsible-chevron", size: 16 });
 export const EXTERNAL_LINK_SVG = renderUiIcon("externalLink", { className: "biliscript-entry-chevron", size: 16 });
 
 export function buildSettingsNavBarHtml(): string {

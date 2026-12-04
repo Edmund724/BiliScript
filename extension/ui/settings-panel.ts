@@ -72,6 +72,10 @@ import {
   type ShortcutsSettingsController
 } from "./settings/shortcuts-settings.js";
 import {
+  bindSettingsCollapsibles,
+  type SettingsCollapsiblesController
+} from "./settings/collapsibles.js";
+import {
   bindSlashSkillsSettings,
   type SlashSkillsSettingsController
 } from "./settings/slash-skills-settings.js";
@@ -87,7 +91,10 @@ import {
   saveSettingField,
   type ScalarBindingRuntimeHooks
 } from "./settings/scalar-engine.js";
-import { syncPlayerLiveQuickActionAvailability } from "./settings/scalar-bindings.js";
+import {
+  syncPlayerLiveQuickActionAvailability,
+  syncPlayerQuickPromptVisibility
+} from "./settings/scalar-bindings.js";
 import {
   createSetupFlows,
   ensureDownloadsPermissionForNoteSettings,
@@ -118,6 +125,7 @@ interface MountedSettingsHost {
   dataRetention: DataRetentionSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
   slashSkills: SlashSkillsSettingsController | null;
+  collapsibles: SettingsCollapsiblesController | null;
   providerHost: ProviderSettingsHost | null;
   lastProviderSnapshot: ProviderSummarySnapshot | null;
   lastAgentBridgeState: AgentBridgeSettingsState | null;
@@ -134,8 +142,10 @@ function syncSummaries(ctx: MountedSettingsHost): void {
   syncAllSummaries(ctx.elements, {
     providerSnapshot: ctx.lastProviderSnapshot,
     agentBridgeState: ctx.lastAgentBridgeState ?? ctx.agentBridge?.getSummaryState() ?? null,
-    shortcutsBindings: ctx.shortcuts?.getBindings() ?? null
+    shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
+    customSlashSkillsCount: ctx.slashSkills?.getSkills().length ?? 0
   });
+  ctx.collapsibles?.syncStatuses();
 }
 
 const navigator = createSettingsNavigator({
@@ -200,10 +210,26 @@ function applySiteSettingsGating(
     elements.agentBridgeAddressView.hidden = true;
   }
 
-  const aiButtonSection = host.querySelector<HTMLElement>(
-    '.biliscript-set-group[data-settings-section="ai-button"]'
-  );
-  setElementGated(aiButtonSection, !siteCaps.supportsPlayerQuickAiButton);
+  const aiQuickActionRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;
+  setElementGated(aiQuickActionRow, aiQuickActionGated);
+  const aiActionModeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
+  if (aiQuickActionGated) {
+    setElementGated(aiActionModeRow, true);
+    setElementGated(elements.playerAiQuickPrompt, true);
+  } else {
+    aiActionModeRow?.removeAttribute("aria-hidden");
+    elements.playerAiQuickPrompt.removeAttribute("aria-hidden");
+    syncPlayerQuickPromptVisibility(elements);
+  }
+
+  const liveQuickActionRow = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(liveQuickActionRow, !liveAvailable);
+  if (!liveAvailable) {
+    setElementGated(elements.enablePlayerLiveQuickActionHint, true);
+  } else {
+    elements.enablePlayerLiveQuickActionHint.removeAttribute("aria-hidden");
+  }
 
   const extraRatesRow = elements.enableExtraPlaybackRates.closest<HTMLElement>(".biliscript-toggle-row");
   setElementGated(extraRatesRow, !siteCaps.supportsExtraPlaybackRates);
@@ -372,6 +398,8 @@ function teardownMountedHost(): void {
   prev.shortcuts = null;
   prev.slashSkills?.dispose();
   prev.slashSkills = null;
+  prev.collapsibles?.dispose();
+  prev.collapsibles = null;
   prev.providerHost?.dispose();
   prev.providerHost = null;
   prev.lastProviderSnapshot = null;
@@ -393,6 +421,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     dataRetention: null,
     shortcuts: null,
     slashSkills: null,
+    collapsibles: null,
     providerHost: null,
     lastProviderSnapshot: null,
     lastAgentBridgeState: null,
@@ -410,8 +439,10 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     syncSummaries: () => syncSummaries(ctx)
   });
   ctx.slashSkills = bindSlashSkillsSettings(elements, {
-    onStatus: (message, isError) => setStatus(elements, message, isError)
+    onStatus: (message, isError) => setStatus(elements, message, isError),
+    onChange: () => syncSummaries(ctx)
   });
+  ctx.collapsibles = bindSettingsCollapsibles(elements);
 
   navigator.bindSettingsNavigation(host, elements);
   applySiteSettingsGating(host, elements, capabilities);
@@ -583,6 +614,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       dataRetention: null,
       shortcuts: null,
       slashSkills: null,
+      collapsibles: null,
       providerHost: null,
       lastProviderSnapshot: null,
       lastAgentBridgeState: null,

@@ -102,12 +102,17 @@ describe("设置面板字幕翻译", () => {
       return el!;
     });
 
-    expect(textarea.closest(".biliscript-set-row-stack")).toBeTruthy();
+    const collapsible = textarea.closest<HTMLElement>('[data-settings-collapsible="subtitle-glossary"]');
+    expect(collapsible).toBeTruthy();
+    expect(host.querySelector("#subtitleTranslateGlossaryToggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector<HTMLElement>("#subtitleTranslateGlossaryBody")?.hidden).toBe(true);
+    expect(host.querySelector("#subtitleTranslateGlossaryStatus")?.textContent).toBe("已设 2 条");
     expect(host.querySelector("#subtitleSettingsSummary")?.textContent).not.toContain("术语");
 
     textarea.value = "CUDA = CUDA\nWarp Scheduler = 线程束调度器\nTensor Core =";
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
     textarea.dispatchEvent(new Event("blur", { bubbles: true }));
+    expect(host.querySelector("#subtitleTranslateGlossaryStatus")?.textContent).toBe("已设 3 条");
 
     await waitForFast(() =>
       expect(bus.sent.some((m) => m.type === "save-settings" && m.settings?.subtitleTranslateGlossary !== undefined)).toBe(true)
