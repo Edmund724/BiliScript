@@ -69,7 +69,7 @@ export interface CreateVideoPlayerControllerDeps {
 
 export interface VideoPlayerController {
   executeCommand(command: VideoPlayerControlCommand): Promise<VideoPlayerControlResult>;
-  startAbLoop(range: { from: number; to: number; label?: string }): Promise<VideoPlayerControlResult>;
+  startAbLoop(range: { from: number; to: number; label?: string; minSpanSeconds?: number }): Promise<VideoPlayerControlResult>;
   clearAbLoop(reason?: VideoRangeStopReason): boolean;
   startRangeSequence(
     segments: readonly VideoRangeSegment[],
@@ -294,12 +294,17 @@ export function createVideoPlayerController(deps: CreateVideoPlayerControllerDep
     return session;
   }
 
-  async function startAbLoop(range: { from: number; to: number; label?: string }): Promise<VideoPlayerControlResult> {
+  async function startAbLoop(range: {
+    from: number;
+    to: number;
+    label?: string;
+    minSpanSeconds?: number;
+  }): Promise<VideoPlayerControlResult> {
     const video = readyVideo();
     if (!video) return { ok: false, action: "ab_loop", error: NOT_READY_ERROR };
     let valid: { from: number; to: number };
     try {
-      valid = validateAbLoopRange(range.from, range.to, liveDuration(video));
+      valid = validateAbLoopRange(range.from, range.to, liveDuration(video), range.minSpanSeconds);
     } catch (error) {
       return { ok: false, action: "ab_loop", error: error instanceof Error ? error.message : String(error) };
     }

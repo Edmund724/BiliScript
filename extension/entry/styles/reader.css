@@ -225,7 +225,7 @@
     position: relative;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
     box-sizing: border-box;
@@ -388,7 +388,7 @@
   }
 
   .biliscript-reading-tab-body {
-    grid-row: 3;
+    grid-row: 4;
     grid-column: 1;
     min-height: 0;
     display: flex;
@@ -613,9 +613,107 @@
   }
 
   .biliscript-reading-settings-panel {
-    grid-row: 2 / 4;
+    grid-row: 2 / 5;
     grid-column: 1;
     min-height: 0;
+  }
+
+  .chat-player-loop-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    margin: 0 0 8px;
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 130ms ease-out, transform 140ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), display 130ms ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  .biliscript-reading-script-panel > .chat-player-loop-bar {
+    grid-row: 3;
+    grid-column: 1;
+    margin: 10px 16px 0;
+  }
+
+  .biliscript-reading-script-panel:has(.biliscript-reading-settings-panel:not([hidden])) > .chat-player-loop-bar {
+    display: none;
+  }
+
+  @starting-style {
+    .chat-player-loop-bar {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  .chat-player-loop-bar[hidden] {
+    display: none;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  .chat-player-loop-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.35;
+  }
+
+  .chat-player-loop-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-player-loop-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-player-loop-sep {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-player-loop-exit {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--chip-radius, var(--biliscript-radius-pill));
+    background: transparent;
+    color: var(--biliscript-reader-accent);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease-out;
+  }
+
+  .chat-player-loop-exit:hover {
+    background: var(--biliscript-reader-accent-soft);
+  }
+
+  .chat-player-loop-exit:focus-visible {
+    outline: 2px solid var(--biliscript-reader-accent);
+    outline-offset: 2px;
   }
 
   .biliscript-reading-settings-group {
@@ -2792,7 +2890,9 @@
     }
 
     .biliscript-reading-explain-pop,
-    .biliscript-reading-explain-pop[hidden] {
+    .biliscript-reading-explain-pop[hidden],
+    .chat-player-loop-bar,
+    .chat-player-loop-bar[hidden] {
       transition: none;
       transform: none;
     }

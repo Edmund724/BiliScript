@@ -721,7 +721,7 @@ describe("选区「解释」浮层 Stage 2 边界与过滤（P1）", () => {
     }
   });
 
-  it("跨句选区、时间戳与非 ready 副行不弹出；ready 译文副行选中传完整双语上下文", async () => {
+  it("跨句选区正常弹出区间工具栏，时间戳与非 ready 副行不弹出；ready 译文副行选中传完整双语上下文", async () => {
     state.settings.bilingualSubtitles = true;
     clipState.applySecondarySubtitle({
       id: "sub-en",
@@ -740,7 +740,8 @@ describe("选区「解释」浮层 Stage 2 边界与过滤（P1）", () => {
     sel?.addRange(crossRange);
     document.dispatchEvent(new Event("selectionchange"));
     flushAnimationFrames();
-    expect(explainPop().hidden).toBe(true);
+    expect(explainPop().hidden).toBe(false);
+    expect(explainPop().querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')?.hidden).toBe(false);
 
     const timeNode = subtitleItem(1).querySelector(".biliscript-reading-time")?.firstChild as Text;
     const timeRange = document.createRange();

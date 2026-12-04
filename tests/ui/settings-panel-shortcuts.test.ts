@@ -17,7 +17,8 @@ const mockReader = {
   toggleCommandPalette: vi.fn(),
   updateReaderPreferences: vi.fn(),
   renderReaderPanels: vi.fn(),
-  triggerReaderOverviewGeneration: vi.fn()
+  triggerReaderOverviewGeneration: vi.fn(),
+  toggleCurrentSubtitleLoop: vi.fn()
 };
 
 vi.mock("../../extension/ui/reader-gate.js", () => ({
@@ -33,6 +34,7 @@ beforeEach(() => {
   mockReader.updateReaderPreferences.mockClear();
   mockReader.renderReaderPanels.mockClear();
   mockReader.triggerReaderOverviewGeneration.mockClear();
+  mockReader.toggleCurrentSubtitleLoop.mockClear();
 });
 
 async function mountSettingsHost(overrides: Record<string, BusResponder> = {}): Promise<{
@@ -63,7 +65,7 @@ async function mountSettingsHost(overrides: Record<string, BusResponder> = {}): 
 }
 
 describe("设置页快捷键子页与录制交互", () => {
-  it("渲染全部 11 项快捷键、支持录制保存、冲突拦截、非法单键拦截、清空与重置", async () => {
+  it("渲染全部 12 项快捷键、支持录制保存、冲突拦截、非法单键拦截、清空与重置", async () => {
     const { host, savedPayloads } = await mountSettingsHost();
     const summary = host.querySelector<HTMLElement>("#shortcutsSettingsSummary")!;
     const status = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!;
@@ -77,7 +79,10 @@ describe("设置页快捷键子页与录制交互", () => {
     await openShortcutsSettings();
     const subpage = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
     expect(subpage.hidden).toBe(false);
-    expect(subpage.querySelectorAll("[data-shortcut-record]")).toHaveLength(11);
+    expect(subpage.querySelectorAll("[data-shortcut-record]")).toHaveLength(12);
+    const loopBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-record="toggleSubtitleLoop"]')!;
+    expect(loopBtn.textContent?.trim()).toContain("Alt");
+    expect(loopBtn.textContent?.trim()).toContain("L");
 
     const openSettingsBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-record="openSettings"]')!;
     expect(openSettingsBtn.dataset.empty).toBe("1");
@@ -188,8 +193,28 @@ describe("自定义快捷键执行与命令面板徽标同步", () => {
     const paletteItems = resolveCommandPaletteItems("");
     const copyCmd = paletteItems.find((item) => item.id === "note-copy");
     const themeCmd = paletteItems.find((item) => item.id === "toggle-theme");
+    const loopCmd = paletteItems.find((item) => item.id === "subtitle-toggle-loop");
     expect(copyCmd?.kbd).toEqual(["Alt", "Shift", "C"]);
     expect(themeCmd?.kbd).toEqual(["Alt", "T"]);
+    expect(loopCmd?.kbd).toEqual(["Alt", "L"]);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
+    expect(mockReader.toggleCurrentSubtitleLoop).toHaveBeenCalledTimes(1);
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
+    expect(mockReader.toggleCurrentSubtitleLoop).toHaveBeenCalledTimes(1);
+    input.remove();
+
+    state.patchSettings({
+      shortcuts: {
+        ...state.settings.shortcuts,
+        toggleSubtitleLoop: "Alt+Shift+L"
+      }
+    });
+    const updatedLoopCmd = resolveCommandPaletteItems("").find((item) => item.id === "subtitle-toggle-loop");
+    expect(updatedLoopCmd?.kbd).toEqual(["Alt", "Shift", "L"]);
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
     expect(mockReader.toggleCommandPalette).not.toHaveBeenCalled();

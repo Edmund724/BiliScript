@@ -164,7 +164,8 @@ export function validatePlaybackRateForSite(rate: number, site?: SiteId): number
 export function validateAbLoopRange(
   from: number,
   to: number,
-  duration?: number
+  duration?: number,
+  minSpanSeconds: number = MIN_AB_LOOP_SPAN_SECONDS
 ): { from: number; to: number } {
   if (!isFiniteNonNegative(from) || !isFiniteNonNegative(to)) {
     throw new Error("AB 复读时间须为非负秒数或 mm:ss / hh:mm:ss");
@@ -172,8 +173,11 @@ export function validateAbLoopRange(
   if (to <= from) {
     throw new Error("AB 复读结束时间必须大于起始时间");
   }
-  if (to - from < MIN_AB_LOOP_SPAN_SECONDS) {
-    throw new Error(`AB 复读区间跨度至少为 ${MIN_AB_LOOP_SPAN_SECONDS} 秒`);
+  const effectiveMinSpan = Number.isFinite(minSpanSeconds) && minSpanSeconds > 0
+    ? minSpanSeconds
+    : MIN_AB_LOOP_SPAN_SECONDS;
+  if (to - from < effectiveMinSpan) {
+    throw new Error(`AB 复读区间跨度至少为 ${effectiveMinSpan} 秒`);
   }
   if (typeof duration === "number" && Number.isFinite(duration) && duration > 0 && (from >= duration || to > duration)) {
     throw new Error(`AB 复读区间 ${formatPlayerRangeLabel(from, to)} 超出视频总时长 ${formatPlayerClock(duration)}`);

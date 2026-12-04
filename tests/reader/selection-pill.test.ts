@@ -14,7 +14,8 @@ import { loadVideoHighlights, resetHighlightMemoryStoreForTests } from "../../ex
 const readerMocks = vi.hoisted(() => ({
   openReaderExplainCard: vi.fn(),
   onReaderExplainCardClick: vi.fn(),
-  openQuoteShareModal: vi.fn()
+  openQuoteShareModal: vi.fn(),
+  startSubtitleRangeLoop: vi.fn()
 }));
 
 vi.mock("../../extension/ui/reader-gate.js", () => ({
@@ -32,6 +33,10 @@ function mountSelectionDom(): void {
             <button type="button" class="biliscript-reading-item" data-index="0" data-seconds="85">
               <span class="biliscript-reading-time">01:25</span>
               <span class="biliscript-reading-text">这是第一句很重要的字幕</span>
+            </button>
+            <button type="button" class="biliscript-reading-item" data-index="1" data-seconds="91">
+              <span class="biliscript-reading-time">01:31</span>
+              <span class="biliscript-reading-text">这是紧接着的第二句字幕</span>
             </button>
           </div>
         </div>
@@ -118,6 +123,7 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
     }
     readerMocks.openReaderExplainCard.mockClear();
     readerMocks.openQuoteShareModal.mockClear();
+    readerMocks.startSubtitleRangeLoop.mockClear();
     writeText.mockClear();
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -169,14 +175,30 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("[1:25] 很重要的字幕");
     });
+
+    const secondTextNode = document.querySelectorAll(".biliscript-reading-text")[1]!.firstChild as Text;
+    const multiRange = document.createRange();
+    multiRange.setStart(textNode, 2);
+    multiRange.setEnd(secondTextNode, 6);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(multiRange);
+    document.dispatchEvent(new Event("selectionchange"));
+    const abLoopBtn = pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!;
+    expect(pop.hidden).toBe(false);
+    expect(abLoopBtn.hidden).toBe(false);
+    abLoopBtn.click();
+    expect(readerMocks.startSubtitleRangeLoop).toHaveBeenCalledWith(0, 1);
+    expect(pop.hidden).toBe(true);
   });
 
-  it("概览简介选区复制时省略时间戳；Esc 与点击外部自动关闭", async () => {
+  it("概览简介选区隐藏区间复读按钮、复制时省略时间戳；Esc 与点击外部自动关闭", async () => {
     const summaryText = document.querySelector(".biliscript-reading-ov-summary")!.firstChild as Text;
     const pop = document.getElementById(ids.readingExplainPop)!;
 
     selectTextNode(summaryText, 3, 9);
     expect(pop.hidden).toBe(false);
+    expect(pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!.hidden).toBe(true);
     pop.querySelector<HTMLButtonElement>('[data-selection-action="copy-timestamp"]')!.click();
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("全片核心简介");

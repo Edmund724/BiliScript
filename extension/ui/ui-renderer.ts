@@ -467,6 +467,12 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       void runGenerateOverviewShortcut();
       return;
     }
+    if (shortcuts.toggleSubtitleLoop && matchShortcutEvent(event, shortcuts.toggleSubtitleLoop)) {
+      event.preventDefault();
+      event.stopPropagation();
+      withReader("toggle subtitle loop shortcut", (reader) => reader.toggleCurrentSubtitleLoop());
+      return;
+    }
     if (shortcuts.openSettings && matchShortcutEvent(event, shortcuts.openSettings)) {
       event.preventDefault();
       event.stopPropagation();

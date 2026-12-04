@@ -235,6 +235,19 @@ function buildStaticCommands(): CommandPaletteItem[] {
       }
     },
     {
+      id: "subtitle-toggle-loop",
+      group: "字幕跳转",
+      title: "复读当前句 / 退出复读",
+      subtitle: "将当前播放字幕句锁入单句 AB 循环，再次触发退出复读",
+      keywords: "subtitle loop ab repeat 字幕 复读 单句 循环 精听",
+      ...shortcutKbdProp(shortcuts, "toggleSubtitleLoop"),
+      run: async () => {
+        const reader = await ensureReaderDomain();
+        const res = await reader.toggleCurrentSubtitleLoop();
+        return res.message;
+      }
+    },
+    {
       id: "note-copy",
       group: "笔记导出",
       title: "复制模板笔记（Markdown）",
