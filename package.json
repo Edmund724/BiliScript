@@ -19,6 +19,7 @@
     "build:docs": "node scripts/build-docs.mjs",
     "dev": "node scripts/build.js --watch",
     "build:content": "node scripts/build-content.js",
+    "size:diff": "node scripts/bundle-size-diff.mjs",
     "build:release": "python3 scripts/build_release.py || python scripts/build_release.py",
     "publish:amo": "node scripts/publish-amo.mjs",
     "publish:edge": "node scripts/publish-edge.mjs",

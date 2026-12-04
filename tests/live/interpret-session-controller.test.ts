@@ -64,6 +64,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     saveCache?: InterpretStoragePort["saveCache"];
     clearTranslatedCache?: InterpretStoragePort["clearTranslatedCache"];
     resolveTranslateProvider?: InterpretMediaPort["resolveTranslateProvider"];
+    loadAsrProviders?: InterpretMediaPort["loadAsrProviders"];
     probeYoutubeAudioTrack?: InterpretMediaPort["probeYoutubeAudioTrack"];
     loadNativePrimaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
     loadNativeSecondaryTrack?: (track: { id: string; url: string; lang: string }) => Promise<void>;
@@ -141,9 +142,11 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         presetId: "custom",
         isFallback: false
       }));
-    const loadAsrProviders = vi.fn(async () => [
-      { id: "mock-asr", name: "Mock ASR", enabled: true, hasSavedKey: true, model: "whisper-1" }
-    ]);
+    const loadAsrProviders =
+      overrides.loadAsrProviders ||
+      vi.fn(async () => [
+        { id: "mock-asr", name: "Mock ASR", enabled: true, hasSavedKey: true, model: "whisper-1" }
+      ]);
 
     const controller = createInterpretSessionController({
       video: { getElement: () => video },
@@ -595,7 +598,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       ]);
       clipState.setSubtitleFetchState("ready");
 
-      const { startTranslate, video, showNotice, translateItems } = setupTest({ currentTime: 0 });
+      const { controller, startTranslate, video, showNotice, translateItems } = setupTest({ currentTime: 0 });
 
       await startTranslate("zh", "bilingual");
       translateItems.mockClear();
@@ -605,6 +608,115 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
       expect(showNotice).toHaveBeenCalledWith("正在转写并翻译字幕...", 2000);
       expect(translateItems).toHaveBeenCalled();
+      controller.dispose();
+    });
+
+    it("openai-transcriptions 首片 15s + 后续 60s 非均匀分片：跨越 0-15s/15-75s/75-135s 与 Seek 严格对齐真实时间窗", async () => {
+      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
+      const translatedRanges: Array<{ from?: number; to?: number }> = [];
+      const { controller, startTranslate, video, setSubtitle, showNotice } = setupTest({
+        currentTime: 0,
+        loadAsrProviders: vi.fn(async () => [
+          {
+            id: "openai-asr",
+            name: "OpenAI ASR",
+            type: "openai-transcriptions",
+            enabled: true,
+            hasSavedKey: true,
+            model: "whisper-1"
+          }
+        ]),
+        runAsr: vi.fn(async (args) => {
+          chunkCb = args.onChunkResult;
+        }),
+        translateTrack: async ({ items, chunkFromSec, chunkToSec }) => {
+          translatedRanges.push({
+            ...(chunkFromSec !== undefined ? { from: chunkFromSec } : {}),
+            ...(chunkToSec !== undefined ? { to: chunkToSec } : {})
+          });
+          const list = items || [];
+          return asTrackResult(
+            list.map((it) => ({ from: it.from, to: it.to, content: `译: ${it.content}` })),
+            list
+          );
+        }
+      });
+
+      await startTranslate("zh", "bilingual");
+      expect(chunkCb).toBeDefined();
+
+      await chunkCb!(
+        { index: 0, startSec: 0, durationSec: 14.2, result: { text: "Chunk 0" } },
+        [{ from: 2, to: 12, content: "Chunk 0" }]
+      );
+      expect(translatedRanges[0]).toEqual({ from: 0, to: 14.2 });
+
+      showNotice.mockClear();
+      setSubtitle.mockClear();
+      video.currentTime = 10;
+      video.dispatchEvent(new Event("seeking"));
+      expect(showNotice).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith("Chunk 0", "译: Chunk 0", expect.any(Number));
+
+      showNotice.mockClear();
+      video.currentTime = 20;
+      video.dispatchEvent(new Event("seeking"));
+      expect(showNotice).toHaveBeenCalledWith("正在转写并翻译字幕...", 2000);
+
+      await chunkCb!(
+        { index: 2, startSec: 73.6, durationSec: 60, result: { text: "Chunk 2" } },
+        [{ from: 74, to: 80, content: "Chunk 2" }]
+      );
+      video.currentTime = 74;
+      video.dispatchEvent(new Event("seeking"));
+      await vi.waitFor(() => {
+        expect(translatedRanges).toContainEqual({ from: 73.6, to: 133.6 });
+      });
+
+      showNotice.mockClear();
+      setSubtitle.mockClear();
+      video.currentTime = 74;
+      video.dispatchEvent(new Event("seeking"));
+      expect(showNotice).not.toHaveBeenCalled();
+      expect(setSubtitle).toHaveBeenCalledWith("Chunk 2", "译: Chunk 2", expect.any(Number));
+
+      showNotice.mockClear();
+      video.currentTime = 140;
+      video.dispatchEvent(new Event("seeking"));
+      expect(showNotice).toHaveBeenCalledWith("正在转写并翻译字幕...", 2000);
+      controller.dispose();
+    });
+
+    it("deepseek-asr 25s 均匀分片：Seek 到 30s 命中未完成 chunk 1 而非误命中 chunk 0", async () => {
+      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
+      const { controller, startTranslate, video, showNotice } = setupTest({
+        currentTime: 0,
+        loadAsrProviders: vi.fn(async () => [
+          {
+            id: "ds-asr",
+            name: "DeepSeek ASR",
+            type: "deepseek-asr",
+            enabled: true,
+            hasSavedKey: true,
+            model: ""
+          }
+        ]),
+        runAsr: vi.fn(async (args) => {
+          chunkCb = args.onChunkResult;
+        })
+      });
+
+      await startTranslate("zh", "bilingual");
+      await chunkCb!(
+        { index: 0, startSec: 0, durationSec: 25, result: { text: "DS 0" } },
+        [{ from: 1, to: 20, content: "DS 0" }]
+      );
+
+      showNotice.mockClear();
+      video.currentTime = 30;
+      video.dispatchEvent(new Event("seeking"));
+      expect(showNotice).toHaveBeenCalledWith("正在转写并翻译字幕...", 2000);
+      controller.dispose();
     });
   });
 

@@ -1,7 +1,8 @@
 import { clipState, state } from "../core/state.js";
+import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { activeById } from "../shared/active-host.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
-import { getReadingSubtitleItems } from "../subtitle/core.js";
+import { getRenderableReadingSubtitleItems } from "../subtitle/core.js";
 import { secondaryAlignmentFor } from "../subtitle/alignment.js";
 import type { SecondaryAlignment } from "../subtitle/alignment.js";
 import { ids } from "./state.js";
@@ -15,6 +16,9 @@ import {
 
 const SEARCH_HIT_MARK_CLASS = "biliscript-reading-search-hit";
 const SEARCH_CURRENT_CLASS = "search-current";
+export const TRANSCRIBING_SEARCH_EMPTY_CLASS = "biliscript-reading-search-empty";
+export const TRANSCRIBING_SEARCH_EMPTY_TEXT = "已转写片段暂无匹配，后续片段转写中…";
+export const TRANSCRIBING_SEARCH_COUNT_TEXT = "转写中…";
 
 interface SearchRange {
   start: number;
@@ -38,16 +42,17 @@ export interface SubtitleSearchDeps {
   getSubtitleList(): HTMLElement | null;
   flushReadingSubtitleToIndex(itemIndex: number): void;
   noteManualReaderInteraction(): void;
+  projectTranscribeSearchList?: () => void;
 }
 
 export interface SubtitleSearch {
-  refresh(options?: { preserveIndex?: boolean; scroll?: boolean }): void;
+  refresh(options?: { preserveIndex?: boolean; scroll?: boolean; reprojectList?: boolean }): void;
   move(direction: 1 | -1): void;
   clear(): void;
   handleRangeAppended(fromIndex: number, toIndex: number): void;
 }
 
-function findLiteralMatches(text: string, needle: string): SearchRange[] {
+export function findLiteralMatches(text: string, needle: string): SearchRange[] {
   const source = String(text || "");
   const target = String(needle || "").trim();
   if (!target) {
@@ -126,7 +131,7 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     matchesByItem = new Map();
     itemRanges = new Map();
     const secondary = resolveSecondarySearchAlignment();
-    for (const item of getReadingSubtitleItems(state.clip.subtitleBody)) {
+    for (const item of getRenderableReadingSubtitleItems()) {
       const mainRanges = findLiteralMatches(item.content, needle);
       const secondaryText = secondary ? secondary.query(item) : null;
       const secondaryRanges = secondaryText ? findLiteralMatches(secondaryText, needle) : [];
@@ -252,7 +257,9 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
         ? ""
         : matches.length > 0
           ? `${currentIndex + 1} / ${matches.length}`
-          : "无匹配";
+          : isReaderTranscribing()
+            ? TRANSCRIBING_SEARCH_COUNT_TEXT
+            : "无匹配";
     }
     if (prev) {
       prev.disabled = matches.length === 0;
@@ -263,11 +270,18 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   }
 
   function refresh(
-    { preserveIndex = false, scroll = true }: { preserveIndex?: boolean; scroll?: boolean } = {}
+    {
+      preserveIndex = false,
+      scroll = true,
+      reprojectList = true
+    }: { preserveIndex?: boolean; scroll?: boolean; reprojectList?: boolean } = {}
   ): void {
     const input = deps.getSearchInput();
     const nextQuery = String(input?.value || "").trim();
-    if (!nextQuery && !query) {
+    const transcribing = isReaderTranscribing();
+    const hasTranscribeSearchDom =
+      transcribing && deps.getSubtitleList()?.dataset.transcribeSearchActive === "true";
+    if (!nextQuery && !query && !hasTranscribeSearchDom) {
       clearCurrentMatchHighlight();
       matches = [];
       matchesByItem = new Map();
@@ -284,10 +298,16 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     currentIndex = -1;
     query = nextQuery;
     if (!query) {
+      if (transcribing && reprojectList) {
+        deps.projectTranscribeSearchList?.();
+      }
       updateSearchControls();
       return;
     }
     computeMatches(query);
+    if (transcribing && reprojectList) {
+      deps.projectTranscribeSearchList?.();
+    }
     applyHighlightsToRendered(query);
     if (matches.length > 0) {
       currentIndex = preserveIndex ? Math.min(Math.max(previousIndex, 0), matches.length - 1) : 0;
@@ -306,6 +326,8 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
   }
 
   function clear(): void {
+    const hadTranscribeSearch =
+      Boolean(query) || deps.getSubtitleList()?.dataset.transcribeSearchActive === "true";
     const input = deps.getSearchInput();
     if (input) {
       input.value = "";
@@ -320,6 +342,9 @@ export function createSubtitleSearch(deps: SubtitleSearchDeps): SubtitleSearch {
     itemRanges = new Map();
     currentIndex = -1;
     query = "";
+    if (hadTranscribeSearch && isReaderTranscribing()) {
+      deps.projectTranscribeSearchList?.();
+    }
     updateSearchControls();
   }
 

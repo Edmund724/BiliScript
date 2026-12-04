@@ -843,6 +843,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
 @scope (#biliscript-reading-view[data-theme="dark"]) {
   :scope#biliscript-reading-view .biliscript-reading-tabs::before,
+  :scope#biliscript-reading-view .biliscript-settings-segmented::before,
+  :scope#biliscript-reading-view .agent-bridge-install-tabs::before,
   :scope#biliscript-reading-view .biliscript-reading-tab.is-active {
     box-shadow: var(--pill-indicator-shadow);
   }
@@ -1161,9 +1163,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     box-shadow: 0 1px 3px rgba(var(--biliscript-primitive-color-black-rgb), 0.3), inset 0 1px 0 rgba(var(--biliscript-primitive-color-white-rgb), 0.07);
   }
 
-  :scope#biliscript-reading-view .agent-bridge-install-tab[aria-selected="true"] {
-    background: var(--biliscript-reader-surface);
-    color: var(--biliscript-reader-accent);
+  :scope#biliscript-reading-view .agent-bridge-install-tabs::before {
+    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
     box-shadow: var(--pill-indicator-shadow);
   }
 
@@ -1202,13 +1203,17 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 }
 
 @scope (#biliscript-reading-view[data-palette="editorial"]) {
-  :scope#biliscript-reading-view .biliscript-reading-tabs::before {
+  :scope#biliscript-reading-view .biliscript-reading-tabs::before,
+  :scope#biliscript-reading-view .biliscript-settings-segmented::before,
+  :scope#biliscript-reading-view .agent-bridge-install-tabs::before {
     background: var(--biliscript-reader-card);
     border: 1px solid var(--biliscript-reader-border);
     box-shadow: none;
   }
 
-  :scope#biliscript-reading-view .biliscript-reading-tabs .biliscript-reading-tab.is-active {
+  :scope#biliscript-reading-view .biliscript-reading-tabs .biliscript-reading-tab.is-active,
+  :scope#biliscript-reading-view .biliscript-settings-segmented .biliscript-settings-segment-btn[aria-selected="true"],
+  :scope#biliscript-reading-view .agent-bridge-install-tabs .agent-bridge-install-tab[aria-selected="true"] {
     background: transparent;
     box-shadow: none;
     border-color: transparent;
@@ -1277,15 +1282,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   }
 
   :scope#biliscript-reading-view .agent-bridge-install-tabs {
-    border: 1px solid var(--biliscript-reader-border);
-    background: var(--biliscript-reader-surface-2);
-  }
-
-  :scope#biliscript-reading-view .agent-bridge-install-tab[aria-selected="true"] {
-    border: 1px solid var(--biliscript-reader-border);
-    background: var(--biliscript-reader-surface);
-    color: var(--biliscript-reader-accent);
-    box-shadow: none;
+    border: none;
+    background: transparent;
   }
 
   :scope#biliscript-reading-view .biliscript-agent-bridge-connect:hover:not(:disabled),
@@ -1450,6 +1448,8 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   #biliscript-reading-view .provider-editor-dialog,
   #biliscript-reading-view .confirm-dialog,
   #biliscript-reading-view .agent-bridge-install-dialog,
+  #biliscript-reading-view .biliscript-reading-tab[aria-selected="true"],
+  #biliscript-reading-view .biliscript-settings-segment-btn[aria-selected="true"],
   #biliscript-reading-view .agent-bridge-install-tab[aria-selected="true"] {
     border: 1px solid CanvasText;
   }

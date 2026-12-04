@@ -125,7 +125,6 @@ export function buildSubtitleTabBodyHtml(): string {
 
             <aside id="${ids.readingTranscribeBanner}" class="biliscript-reading-asr-banner" role="status" aria-live="polite" hidden>
               <div id="${ids.readingTranscribeBannerTitle}" class="biliscript-reading-asr-title">${TRANSCRIBE_BANNER_COPY["asr-transcribing"].title}</div>
-              <p id="${ids.readingTranscribeBannerCopy}" class="biliscript-reading-asr-copy">${TRANSCRIBE_BANNER_COPY["asr-transcribing"].copy}</p>
               <div class="biliscript-reading-asr-track" aria-hidden="true"><div class="biliscript-reading-asr-fill"></div></div>
               <div id="${ids.readingTranscribeProgress}" class="biliscript-reading-asr-foot">正在准备转写…</div>
             </aside>
@@ -275,6 +274,15 @@ export function renderReadingSubtitleTrackPicker(
     disabled: disabled || facts.switchInFlight !== null,
     busy: facts.switchInFlight !== null
   });
+
+  const copyBtn = activeById(ids.readingCopySubtitleBtn, "button");
+  if (copyBtn) {
+    copyBtn.disabled = transcribing;
+  }
+  const exportBtn = activeById(ids.readingExportSubtitleBtn, "button");
+  if (exportBtn) {
+    exportBtn.disabled = transcribing;
+  }
 }
 
 export type SubtitleTrackNotice = (text: string) => void;
@@ -909,7 +917,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   let subtitleCopyInFlight = false;
   let subtitleExportInFlight = false;
   requireActiveById(ids.readingCopySubtitleBtn).addEventListener("click", async () => {
-    if (subtitleCopyInFlight) return;
+    if (subtitleCopyInFlight || isReaderTranscribing()) return;
     subtitleCopyInFlight = true;
     try {
       const chain = await ensureSummarizeChain();
@@ -930,7 +938,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     }
   });
   requireActiveById(ids.readingExportSubtitleBtn).addEventListener("click", async () => {
-    if (subtitleExportInFlight) return;
+    if (subtitleExportInFlight || isReaderTranscribing()) return;
     subtitleExportInFlight = true;
     try {
       const chain = await ensureSummarizeChain();

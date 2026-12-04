@@ -234,8 +234,17 @@ describe("票 08 C5：首片确定性失败即中止整轮（真 offscreen 链�
     await loadOffscreen();
     const { port, taskListener } = connectAsrPort(host);
     taskListener({ action: "asr-decode", task: { audioUrl: AUDIO_URL } });
-    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalled(), { timeout: 20000 });
-    return { port, payload: port.postMessage.mock.calls[0][0] as Record<string, unknown> };
+    let terminal: Record<string, unknown> | undefined;
+    await vi.waitFor(
+      () => {
+        terminal = port.postMessage.mock.calls
+          .map((call) => call[0] as Record<string, unknown>)
+          .find((msg) => msg?.type === "done" || msg?.type === "error");
+        expect(terminal).toBeDefined();
+      },
+      { timeout: 20000 }
+    );
+    return { port, payload: terminal! };
   }
 
   beforeEach(() => {

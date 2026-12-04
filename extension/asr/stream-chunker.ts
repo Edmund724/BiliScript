@@ -1,4 +1,4 @@
-import { assertDecodedAudioNotSilent, decideAudioChunkCut, encodeWav } from "./chunker.js";
+import { assertDecodedAudioNotSilent, decideAudioChunkCut, encodeWav, resolveChunkPlan } from "./chunker.js";
 import type { WavChunk } from "./chunker.js";
 import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "./protocol.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
@@ -6,6 +6,7 @@ import { logWarn } from "../shared/logging.js";
 
 export interface StreamWavChunksOptions {
   chunkSeconds: number;
+  firstChunkSeconds?: number;
   sampleRate?: number;
   decodeSegment: (segment: unknown) => Promise<Float32Array>;
   onChunk: (chunk: WavChunk) => boolean | void | Promise<boolean | void>;
@@ -25,6 +26,7 @@ export async function streamWavChunks(
   segments: Iterable<unknown> | AsyncIterable<unknown>,
   {
     chunkSeconds,
+    firstChunkSeconds,
     sampleRate = 16000,
     decodeSegment,
     onChunk,
@@ -33,7 +35,12 @@ export async function streamWavChunks(
     isAbortError
   }: StreamWavChunksOptions
 ): Promise<StreamWavChunksResult> {
-  const chunkSamples = Number(chunkSeconds) > 0 ? Math.round(Number(chunkSeconds) * sampleRate) : 0;
+  const plan = resolveChunkPlan(
+    firstChunkSeconds !== undefined ? { chunkSeconds, firstChunkSeconds } : { chunkSeconds }
+  );
+  const chunkSamples = plan.chunkSeconds > 0 ? Math.round(plan.chunkSeconds * sampleRate) : 0;
+  const firstChunkSamples =
+    chunkSamples > 0 ? Math.round(plan.firstChunkSeconds * sampleRate) : 0;
 
   const parts: Array<Float32Array | null> = [];
   let partsLen = 0;
@@ -143,10 +150,14 @@ export async function streamWavChunks(
     if (!(chunkSamples > 0)) {
       continue;
     }
-    while (partsLen >= chunkSamples) {
-      const windowBuf = peekSamples(chunkSamples);
+    while (true) {
+      const targetSamples = emitted === 0 ? firstChunkSamples : chunkSamples;
+      if (partsLen <= targetSamples) {
+        break;
+      }
+      const windowBuf = peekSamples(targetSamples);
       const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
-      const chunkPcm = cutSamples === chunkSamples ? windowBuf : windowBuf.subarray(0, cutSamples);
+      const chunkPcm = cutSamples === targetSamples ? windowBuf : windowBuf.subarray(0, cutSamples);
       const startSamples = cursorSamples;
       const overlapSamples = pendingOverlapSamples;
       const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);

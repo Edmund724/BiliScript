@@ -214,6 +214,11 @@ describe("字幕跟随状态机（纯状态机单测）", () => {
     machine.pauseManual();
     machine.guardLayoutReset();
     expect(machine.getMode()).toBe("manual");
+    expect(machine.handleScroll({ scrollTop: 320 })).toBe(false);
+    expect(machine.getMode()).toBe("manual");
+    advance(130);
+    expect(machine.isProgrammaticScrolling()).toBe(false);
+    expect(machine.getMode()).toBe("manual");
   });
 
   it("布局重建守卫与程序滚动解耦：smooth 途中重建、scrollend 提前到达不撤销保护，但用户滚轮仍立即暂停", () => {

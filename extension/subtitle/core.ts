@@ -6,6 +6,7 @@ import {
   type State,
   type SubtitleBodyItem
 } from "../core/state.js";
+import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "../core/reader-transcribing.js";
 import type { Settings } from "../core/defaults.js";
 import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
 import { detectActiveSite, type SiteId } from "../shared/site.js";
@@ -61,7 +62,11 @@ export function readVideoDescription(): string {
 
 const readingSubtitleItemsCache = new WeakMap<object, ReadingSubtitleItem[]>();
 
-export function getReadingSubtitleItems(body: SubtitleBodyItemLike[] = state.clip.subtitleBody): ReadingSubtitleItem[] {
+export { getActiveAsrPreviewSession, getRenderableSubtitleItems };
+
+export function getReadingSubtitleItems(
+  body: readonly SubtitleBodyItemLike[] = state.clip.subtitleBody
+): ReadingSubtitleItem[] {
   if (Array.isArray(body)) {
     const cached = readingSubtitleItemsCache.get(body);
     if (cached) {
@@ -74,7 +79,11 @@ export function getReadingSubtitleItems(body: SubtitleBodyItemLike[] = state.cli
   return buildReadingSubtitleItems([]);
 }
 
-function buildReadingSubtitleItems(body: SubtitleBodyItemLike[]): ReadingSubtitleItem[] {
+export function getRenderableReadingSubtitleItems(s: State = state): ReadingSubtitleItem[] {
+  return getReadingSubtitleItems(getRenderableSubtitleItems(s));
+}
+
+function buildReadingSubtitleItems(body: readonly SubtitleBodyItemLike[]): ReadingSubtitleItem[] {
   return body
     .map((item, index) => ({
       index,

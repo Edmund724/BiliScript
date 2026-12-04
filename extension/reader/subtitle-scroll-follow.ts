@@ -265,9 +265,6 @@ export function createSubtitleScrollFollowMachine(
   }
 
   function guardLayoutReset(): void {
-    if (getMode() !== "auto") {
-      return;
-    }
     if (programmaticActive) {
       clearProgrammaticState(true);
     }

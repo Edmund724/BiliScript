@@ -49,7 +49,7 @@ describe("DeepSeek ASR 协议归一化、切片与错误分类", () => {
   });
 
   it("buildChunkPlan 为 deepseek-asr 返回 25 秒切片", () => {
-    expect(buildChunkPlan("deepseek-asr")).toEqual({ chunkSeconds: 25 });
+    expect(buildChunkPlan("deepseek-asr")).toEqual({ firstChunkSeconds: 25, chunkSeconds: 25 });
   });
 
   it("buildDeepSeekAsrUrl 兼容根域名、/v1 与完整端点", () => {

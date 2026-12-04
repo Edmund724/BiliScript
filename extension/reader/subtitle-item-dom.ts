@@ -54,8 +54,12 @@ export function indexSubtitleItems(
     const len = targets.length;
     for (let i = 0; i < len; i += 1) {
       const el = targets[i] as HTMLElement;
-      if (el?.dataset?.index !== undefined) {
-        const idx = Number(el.dataset.index);
+      if (!el?.classList?.contains(SUBTITLE_ITEM_CLASS)) {
+        continue;
+      }
+      const indexStr = el.dataset?.subtitleIndex ?? el.dataset?.index;
+      if (indexStr !== undefined) {
+        const idx = Number(indexStr);
         if (!Number.isNaN(idx)) {
           map.set(idx, el);
         }
@@ -64,8 +68,12 @@ export function indexSubtitleItems(
   } else {
     for (const el of targets) {
       const htmlEl = el as HTMLElement;
-      if (htmlEl?.dataset?.index !== undefined) {
-        const idx = Number(htmlEl.dataset.index);
+      if (!htmlEl?.classList?.contains(SUBTITLE_ITEM_CLASS)) {
+        continue;
+      }
+      const indexStr = htmlEl.dataset?.subtitleIndex ?? htmlEl.dataset?.index;
+      if (indexStr !== undefined) {
+        const idx = Number(indexStr);
         if (!Number.isNaN(idx)) {
           map.set(idx, htmlEl);
         }
@@ -95,7 +103,11 @@ export function findSubtitleItem(
       map.delete(itemIndex);
     }
   }
-  return listEl.querySelector<HTMLElement>(`[data-index="${itemIndex}"]`) ?? null;
+  return (
+    listEl.querySelector<HTMLElement>(
+      `.${SUBTITLE_ITEM_CLASS}[data-subtitle-index="${itemIndex}"], .${SUBTITLE_ITEM_CLASS}[data-index="${itemIndex}"]`
+    ) ?? null
+  );
 }
 
 export function closestSubtitleItem(node: Element | null | undefined): HTMLElement | null {

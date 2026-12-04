@@ -4,6 +4,9 @@ import {
   ASR_MAX_CUMULATIVE_DOWNLOAD_BYTES,
   ASR_DOWNLOAD_LIMIT_MESSAGE,
   ASR_MSG_PROGRESS,
+  ASR_MSG_CHUNK_PLAN,
+  ASR_MSG_CHUNK_QUEUED,
+  ASR_MSG_SLICING_DONE,
   ASR_MSG_CHUNK_RESULT,
   ASR_MSG_DONE,
   ASR_MSG_ERROR,
@@ -346,7 +349,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
       if (!adapterEntry) {
         throw new Error("暂不支持的平台类型：" + provider.type);
       }
-      const chunkSeconds = buildChunkPlan(provider.type).chunkSeconds;
+      const chunkPlan = buildChunkPlan(provider.type);
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
@@ -393,6 +396,11 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
         return;
       }
       const firstSegment = first.value.segment;
+      safePostMessage(port, {
+        type: ASR_MSG_CHUNK_PLAN,
+        firstChunkSeconds: chunkPlan.firstChunkSeconds,
+        chunkSeconds: chunkPlan.chunkSeconds
+      });
 
       const AudioCtor = resolveAudioContextCtor();
       if (!AudioCtor) {
@@ -411,7 +419,8 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
           }
         }
         const stream = await streamWavChunks(segmentSource(), {
-          chunkSeconds,
+          chunkSeconds: chunkPlan.chunkSeconds,
+          firstChunkSeconds: chunkPlan.firstChunkSeconds,
           decodeSegment: (seg) => {
             stop();
             if (!(seg instanceof Uint8Array)) {
@@ -421,13 +430,29 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
           },
           onChunk: (chunk) => {
             stop();
-            return engine.push(chunk);
+            const accepted = engine.push(chunk);
+            if (accepted) {
+              safePostMessage(port, {
+                type: ASR_MSG_CHUNK_QUEUED,
+                index: chunk.index,
+                startSec: chunk.startSec,
+                durationSec: chunk.durationSec,
+                overlapLeadSec: chunk.overlapLeadSec ?? 0
+              });
+            }
+            return accepted;
           },
           decodeRetries: 1,
           skipFailedSegments: true,
           isAbortError: (error) => error === ASR_ABORT_SENTINEL
         });
         skippedSegments = stream.skippedSegments;
+        if (!aborted && !abortState.fatal) {
+          safePostMessage(port, {
+            type: ASR_MSG_SLICING_DONE,
+            totalChunks: stream.totalChunks
+          });
+        }
       } finally {
         audioCtx.close();
       }

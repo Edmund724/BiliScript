@@ -175,6 +175,8 @@ export function mountReaderSkeleton(ids: typeof readerIds) {
   const transcribeBanner = doc.createElement("aside");
   transcribeBanner.id = ids.readingTranscribeBanner;
   transcribeBanner.className = "biliscript-reading-asr-banner";
+  transcribeBanner.setAttribute("role", "status");
+  transcribeBanner.setAttribute("aria-live", "polite");
   transcribeBanner.setAttribute("hidden", "");
   tabBodySubtitle.appendChild(transcribeBanner);
 
@@ -183,10 +185,13 @@ export function mountReaderSkeleton(ids: typeof readerIds) {
   transcribeBannerTitle.className = "biliscript-reading-asr-title";
   transcribeBanner.appendChild(transcribeBannerTitle);
 
-  const transcribeBannerCopy = doc.createElement("p");
-  transcribeBannerCopy.id = ids.readingTranscribeBannerCopy;
-  transcribeBannerCopy.className = "biliscript-reading-asr-copy";
-  transcribeBanner.appendChild(transcribeBannerCopy);
+  const transcribeTrack = doc.createElement("div");
+  transcribeTrack.className = "biliscript-reading-asr-track";
+  transcribeTrack.setAttribute("aria-hidden", "true");
+  const transcribeFill = doc.createElement("div");
+  transcribeFill.className = "biliscript-reading-asr-fill";
+  transcribeTrack.appendChild(transcribeFill);
+  transcribeBanner.appendChild(transcribeTrack);
 
   const transcribeProgress = doc.createElement("div");
   transcribeProgress.id = ids.readingTranscribeProgress;
