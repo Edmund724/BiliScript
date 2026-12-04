@@ -215,7 +215,7 @@ export function openAgentBridgeInstallDialog(address: string): void {
       <button type="button" class="agent-bridge-install-close" data-agent-install-action="close" aria-label="关闭" title="关闭">${READING_HEADER_ICONS.close}</button>
       <h2 id="agentBridgeInstallTitle">本地 Agent 未连接</h2>
       <p id="agentBridgeInstallDescription" class="agent-bridge-install-desc">${SKILL_DESCRIPTION}</p>
-      <div class="agent-bridge-install-tabs" role="tablist" aria-label="客户端接入方式">
+      <div class="agent-bridge-install-tabs" role="tablist" aria-label="客户端接入方式" data-segment-count="3" data-active-index="0">
         <button type="button" class="agent-bridge-install-tab is-active" id="agentBridgeTabSkill" role="tab" aria-selected="true" aria-controls="agentBridgePanelSkill" tabindex="0" data-agent-install-tab="skill">Skill（CLI）</button>
         <button type="button" class="agent-bridge-install-tab" id="agentBridgeTabMcp" role="tab" aria-selected="false" aria-controls="agentBridgePanelMcp" tabindex="-1" data-agent-install-tab="mcp">桌面端（MCP）</button>
         <button type="button" class="agent-bridge-install-tab" id="agentBridgeTabDsh" role="tab" aria-selected="false" aria-controls="agentBridgePanelDsh" tabindex="-1" data-agent-install-tab="dsh">DSH 插件</button>
@@ -286,9 +286,18 @@ export function openAgentBridgeInstallDialog(address: string): void {
   };
 
   const activateTab = (nextTab: AgentBridgeInstallTab, moveFocus: boolean): void => {
+    const prevTab = activeTab;
+    const prevIndex = TAB_ORDER.indexOf(prevTab);
+    const nextIndex = Math.max(0, TAB_ORDER.indexOf(nextTab));
+    const dir = prevIndex >= 0 && prevIndex !== nextIndex ? (nextIndex > prevIndex ? "forward" : "backward") : null;
     if (nextTab !== activeTab) {
       resetCopyFeedback();
       activeTab = nextTab;
+    }
+    const tablistEl = shell.host.querySelector<HTMLElement>(".agent-bridge-install-tabs");
+    if (tablistEl) {
+      tablistEl.setAttribute("data-segment-count", String(TAB_ORDER.length));
+      tablistEl.setAttribute("data-active-index", String(nextIndex));
     }
     shell.host.querySelectorAll<HTMLButtonElement>("[data-agent-install-tab]").forEach((tabBtn) => {
       const isSelected = tabBtn.dataset.agentInstallTab === nextTab;
@@ -300,7 +309,18 @@ export function openAgentBridgeInstallDialog(address: string): void {
       }
     });
     shell.host.querySelectorAll<HTMLElement>("[data-agent-install-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.agentInstallPanel !== nextTab;
+      const isSelected = panel.dataset.agentInstallPanel === nextTab;
+      if (isSelected) {
+        if (dir) {
+          panel.setAttribute("data-tab-dir", dir);
+        } else {
+          panel.removeAttribute("data-tab-dir");
+        }
+        panel.hidden = false;
+      } else {
+        panel.removeAttribute("data-tab-dir");
+        panel.hidden = true;
+      }
     });
     const descEl = shell.host.querySelector<HTMLElement>("#agentBridgeInstallDescription");
     if (descEl) {

@@ -296,14 +296,29 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   function applyVoiceSearchLiveSegment(
     elements: SettingsElements,
     requested: VoiceSearchLiveSegment,
-    options: { focusTab?: boolean; notify?: boolean; caps?: SettingsCapabilities } = {}
+    options: { focusTab?: boolean; notify?: boolean; animate?: boolean; caps?: SettingsCapabilities } = {}
   ): VoiceSearchLiveSegment {
     const caps = options.caps ?? resolveSettingsCapabilities();
+    const previous = activeVoiceSearchLiveSegment;
     const resolved: VoiceSearchLiveSegment = isVoiceSearchLiveSegmentAllowed(requested, caps)
       ? requested
       : getDefaultVoiceSearchLiveSegment(caps);
 
+    const visibleSegments = VOICE_SEARCH_LIVE_SEGMENTS.filter((seg) =>
+      isVoiceSearchLiveSegmentAllowed(seg, caps)
+    );
+    const prevIndex = visibleSegments.indexOf(previous);
+    const nextIndex = Math.max(0, visibleSegments.indexOf(resolved));
+    const dir =
+      options.animate === true && prevIndex >= 0 && prevIndex !== nextIndex
+        ? nextIndex > prevIndex
+          ? "forward"
+          : "backward"
+        : null;
+
     activeVoiceSearchLiveSegment = resolved;
+    elements.voiceSearchLiveTabs.setAttribute("data-segment-count", String(visibleSegments.length));
+    elements.voiceSearchLiveTabs.setAttribute("data-active-index", String(nextIndex));
 
     for (const seg of VOICE_SEARCH_LIVE_SEGMENTS) {
       const tab = getSegmentTab(elements, seg);
@@ -313,7 +328,17 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       tab.classList.toggle("is-active", isSelected);
       tab.setAttribute("aria-selected", isSelected ? "true" : "false");
       tab.tabIndex = isSelected ? 0 : -1;
-      panel.hidden = !isSelected;
+      if (isSelected) {
+        if (dir) {
+          panel.setAttribute("data-tab-dir", dir);
+        } else {
+          panel.removeAttribute("data-tab-dir");
+        }
+        panel.hidden = false;
+      } else {
+        panel.removeAttribute("data-tab-dir");
+        panel.hidden = true;
+      }
     }
 
     if (options.focusTab) {
@@ -512,7 +537,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       const tab = getSegmentTab(elements, seg);
       tab.addEventListener("click", () => {
         if (!isVoiceSearchLiveSegmentAllowed(seg)) return;
-        applyVoiceSearchLiveSegment(elements, seg, { focusTab: false, notify: true });
+        applyVoiceSearchLiveSegment(elements, seg, { focusTab: false, notify: true, animate: true });
       });
     }
 
@@ -544,6 +569,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       applyVoiceSearchLiveSegment(elements, nextSegment, {
         focusTab: true,
         notify: true,
+        animate: true,
         caps
       });
     });

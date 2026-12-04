@@ -141,30 +141,41 @@ describe("设置抽屉全实名 3 卡总览与多层子页导航", () => {
     openBtn.click();
     expect(hubView.hidden).toBe(false);
     expect(title.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(tabs.getAttribute("data-segment-count")).toBe("3");
+    expect(tabs.getAttribute("data-active-index")).toBe("0");
     expect(asrTab.getAttribute("aria-selected")).toBe("true");
     expect(asrPanel.hidden).toBe(false);
+    expect(asrPanel.hasAttribute("data-tab-dir")).toBe(false);
     expect(searchPanel.hidden).toBe(true);
     expect(livePanel.hidden).toBe(true);
 
     searchTab.click();
+    expect(tabs.getAttribute("data-active-index")).toBe("1");
     expect(searchTab.getAttribute("aria-selected")).toBe("true");
     expect(asrPanel.hidden).toBe(true);
     expect(searchPanel.hidden).toBe(false);
+    expect(searchPanel.getAttribute("data-tab-dir")).toBe("forward");
 
     tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(tabs.getAttribute("data-active-index")).toBe("2");
     expect(liveTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(liveTab);
     expect(livePanel.hidden).toBe(false);
+    expect(livePanel.getAttribute("data-tab-dir")).toBe("forward");
     expect(searchPanel.hidden).toBe(true);
 
     tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    expect(tabs.getAttribute("data-active-index")).toBe("0");
     expect(asrTab.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(asrTab);
     expect(asrPanel.hidden).toBe(false);
+    expect(asrPanel.getAttribute("data-tab-dir")).toBe("backward");
 
     tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    expect(tabs.getAttribute("data-active-index")).toBe("2");
     expect(liveTab.getAttribute("aria-selected")).toBe("true");
     expect(livePanel.hidden).toBe(false);
+    expect(livePanel.getAttribute("data-tab-dir")).toBe("forward");
 
     backBtn.click();
     expect(hubView.hidden).toBe(true);

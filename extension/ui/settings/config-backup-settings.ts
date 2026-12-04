@@ -25,6 +25,7 @@ import { ids as sharedIds } from "../../shared/dom-ids.js";
 import { getErrorMessage } from "../../shared/error-helpers.js";
 import { escapeHtml } from "../../shared/string-utils.js";
 import { mountPanelModalShell, type PanelModalShell } from "../focus-scope.js";
+import { initToggleSwitch, syncToggleSwitch } from "../toggle-switch.js";
 import type { SettingsElements } from "./elements.js";
 
 export interface ConfigBackupSettingsController {
@@ -202,13 +203,23 @@ export function bindConfigBackupSettings(
   const fileInput = elements.configBackupFileInput;
   const statusEl = elements.configBackupStatus;
   const grantOriginsBtn = elements.configBackupGrantOriginsBtn;
+  const statusRow = statusEl.closest<HTMLElement>(".biliscript-config-backup-status-row");
 
   const checkHostPermission = deps.checkHostPermission ?? checkHostPermissionViaBackground;
   const requestProviderOrigins = deps.requestProviderOrigins ?? requestProviderOriginsViaBackground;
 
+  function syncStatusRowVisibility(): void {
+    if (statusRow) {
+      statusRow.hidden = statusEl.hidden && grantOriginsBtn.hidden;
+    }
+  }
+
   includeSecretsCheckbox.checked = false;
+  initToggleSwitch(includeSecretsCheckbox);
+  syncToggleSwitch(includeSecretsCheckbox);
   secretsWarning.hidden = true;
   grantOriginsBtn.hidden = true;
+  syncStatusRowVisibility();
 
   function renderGrantOriginsButton(): void {
     if (disposed) return;
@@ -216,6 +227,7 @@ export function bindConfigBackupSettings(
       grantOriginsBtn.hidden = true;
       grantOriginsBtn.disabled = false;
       grantOriginsBtn.textContent = "";
+      syncStatusRowVisibility();
       return;
     }
     grantOriginsBtn.hidden = false;
@@ -223,6 +235,7 @@ export function bindConfigBackupSettings(
     grantOriginsBtn.textContent = grantingOrigins
       ? "等待授权…"
       : `一键授权新域名（${pendingMissingOrigins.length} 个）`;
+    syncStatusRowVisibility();
   }
 
   function clearPendingMissingOrigins(): void {
@@ -245,6 +258,7 @@ export function bindConfigBackupSettings(
     statusEl.textContent = text;
     statusEl.dataset.error = isError ? "true" : "false";
     statusEl.hidden = !text;
+    syncStatusRowVisibility();
   }
 
   const onIncludeSecretsChange = (): void => {
