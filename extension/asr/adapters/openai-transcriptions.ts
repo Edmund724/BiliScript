@@ -184,7 +184,7 @@ async function postTranscription({ wavBlob, provider, signal, responseFormat }: 
   }
 }
 
-export async function transcribe({ wavBlob, startSec, durationSec, provider, signal, onProgress }: TranscribeArgs): Promise<TranscriptionResult> {
+export async function transcribe({ wavBlob, provider, signal, onProgress }: TranscribeArgs): Promise<TranscriptionResult> {
   const first = await postTranscription({
     wavBlob,
     provider,
