@@ -1317,7 +1317,7 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
 
     reader.ensureReaderOverviewTab();
     expect(runOverviewMock).not.toHaveBeenCalled();
-    expect(overviewBody().querySelector("[data-chapter-skeleton='1']")?.dataset.chapterSource).toBe("description");
+    expect(overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']")?.dataset.chapterSource).toBe("description");
     expect(overviewText()).toContain("简介时间轴");
     expect(overviewText()).toContain("纯本地一");
     expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
