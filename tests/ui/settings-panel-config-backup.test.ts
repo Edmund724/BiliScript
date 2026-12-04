@@ -585,7 +585,6 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
           for (const origin of origins) grantedSet.add(origin);
           return { ok: true };
         }
-        // 模拟部分允许或拒权：假设第 1 个已获权，第 2 个仍被拒
         grantedSet.add(origins[0]!);
         return { ok: false, error: "用户取消授权" };
       }
@@ -660,7 +659,6 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       await vi.waitFor(() => expect(elements.configBackupGrantOriginsBtn.hidden).toBe(false));
       expect(elements.configBackupGrantOriginsBtn.textContent).toBe("一键授权新域名（2 个）");
 
-      // 第一次点击：同步调用栈直接发起批量请求（零先行 await），模拟拒权后复核剩余 1 个
       inSyncClickStack = true;
       elements.configBackupGrantOriginsBtn.click();
       inSyncClickStack = false;
@@ -677,7 +675,6 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       );
       expect(elements.configBackupGrantOriginsBtn.disabled).toBe(false);
 
-      // 第二次点击：允许剩余 1 个，按钮隐藏并提示全部就绪
       nextGrantShouldSucceed = true;
       inSyncClickStack = true;
       elements.configBackupGrantOriginsBtn.click();

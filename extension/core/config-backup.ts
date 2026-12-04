@@ -2,9 +2,9 @@ import { SILICONFLOW_TRANSLATE_KEY_STORAGE } from "../ai/subtitle-translate-conf
 import {
   ASR_PROVIDER_KEYS_STORAGE,
   ASR_PROVIDERS_STORAGE,
+  normalizeAsrProvider,
   type AsrProvider
-} from "../asr/asr-provider-store.js";
-import { normalizeAsrProvider } from "../asr/asr-provider-normalize.js";
+} from "../asr/asr-provider-normalize.js";
 import {
   CHAT_MCP_PREFS_STORAGE_KEY,
   normalizeChatMcpLocalPrefs
@@ -45,7 +45,6 @@ import {
 } from "./host-permissions.js";
 import { normalizeBaseUrl } from "./presets.js";
 import type { ProviderKeys } from "./provider-store.js";
-import { invalidate, SNAPSHOT_STORAGE_KEYS } from "./settings-snapshot.js";
 import { normalizeSettings, normalizeSettingsPatch } from "./settings-store.js";
 
 export const CONFIG_BACKUP_APP = "biliscript" as const;
@@ -104,6 +103,26 @@ export interface ExportConfigBackupOptions {
 }
 
 const KNOWN_SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as KnownSettingKey[];
+
+const BACKUP_SYNC_KEYS = [
+  ...KNOWN_SETTING_KEYS,
+  AI_PROVIDERS_STORAGE,
+  ASR_PROVIDERS_STORAGE,
+  LIVE_PROVIDERS_STORAGE,
+  SEARCH_PROVIDERS_STORAGE,
+  SEARCH_PROVIDER_ORDER_STORAGE
+];
+
+const BACKUP_LOCAL_KEYS = [
+  AI_PROVIDER_KEYS_STORAGE,
+  AI_PROVIDER_MODELS_LOCAL_KEY,
+  ASR_PROVIDER_KEYS_STORAGE,
+  LIVE_PROVIDER_KEYS_STORAGE,
+  SEARCH_PROVIDER_KEYS_STORAGE,
+  SILICONFLOW_TRANSLATE_KEY_STORAGE,
+  CUSTOM_SLASH_SKILLS_STORAGE_KEY,
+  CHAT_MCP_PREFS_STORAGE_KEY
+];
 
 function resolveStorageAdapter(storage?: ConfigBackupStorageAdapter): ConfigBackupStorageAdapter {
   if (storage) {
@@ -189,28 +208,9 @@ export async function exportConfigBackup(
   const storage = resolveStorageAdapter(options.storage);
   const now = options.now ?? new Date();
 
-  const syncKeys = [
-    ...KNOWN_SETTING_KEYS,
-    AI_PROVIDERS_STORAGE,
-    ASR_PROVIDERS_STORAGE,
-    LIVE_PROVIDERS_STORAGE,
-    SEARCH_PROVIDERS_STORAGE,
-    SEARCH_PROVIDER_ORDER_STORAGE
-  ];
-  const localKeys = [
-    AI_PROVIDER_KEYS_STORAGE,
-    AI_PROVIDER_MODELS_LOCAL_KEY,
-    ASR_PROVIDER_KEYS_STORAGE,
-    LIVE_PROVIDER_KEYS_STORAGE,
-    SEARCH_PROVIDER_KEYS_STORAGE,
-    SILICONFLOW_TRANSLATE_KEY_STORAGE,
-    CUSTOM_SLASH_SKILLS_STORAGE_KEY,
-    CHAT_MCP_PREFS_STORAGE_KEY
-  ];
-
   const [syncData, localData] = await Promise.all([
-    storage.sync.get(syncKeys),
-    storage.local.get(localKeys)
+    storage.sync.get(BACKUP_SYNC_KEYS),
+    storage.local.get(BACKUP_LOCAL_KEYS)
   ]);
 
   const settings = pickKnownSettings(syncData || {});
@@ -643,28 +643,9 @@ export async function importConfigBackup(
   const mode = options.mode;
   const storage = resolveStorageAdapter(options.storage);
 
-  const syncKeys = [
-    ...KNOWN_SETTING_KEYS,
-    AI_PROVIDERS_STORAGE,
-    ASR_PROVIDERS_STORAGE,
-    LIVE_PROVIDERS_STORAGE,
-    SEARCH_PROVIDERS_STORAGE,
-    SEARCH_PROVIDER_ORDER_STORAGE
-  ];
-  const localKeys = [
-    AI_PROVIDER_KEYS_STORAGE,
-    AI_PROVIDER_MODELS_LOCAL_KEY,
-    ASR_PROVIDER_KEYS_STORAGE,
-    LIVE_PROVIDER_KEYS_STORAGE,
-    SEARCH_PROVIDER_KEYS_STORAGE,
-    SILICONFLOW_TRANSLATE_KEY_STORAGE,
-    CUSTOM_SLASH_SKILLS_STORAGE_KEY,
-    CHAT_MCP_PREFS_STORAGE_KEY
-  ];
-
   const [currentSync, currentLocal] = await Promise.all([
-    storage.sync.get(syncKeys),
-    storage.local.get(localKeys)
+    storage.sync.get(BACKUP_SYNC_KEYS),
+    storage.local.get(BACKUP_LOCAL_KEYS)
   ]);
 
   const syncWrite: Record<string, unknown> = {};
@@ -830,8 +811,6 @@ export async function importConfigBackup(
     writes.push(storage.local.remove(localRemove));
   }
   await Promise.all(writes);
-
-  invalidate(SNAPSHOT_STORAGE_KEYS.map((entry) => entry.key));
 
   const enabledUrls: string[] = [
     ...finalAi.filter((p) => p.enabled !== false).map((p) => p.baseUrl),

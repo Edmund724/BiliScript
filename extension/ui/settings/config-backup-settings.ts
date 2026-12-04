@@ -367,7 +367,6 @@ export function bindConfigBackupSettings(
     grantingOrigins = true;
     renderGrantOriginsButton();
 
-    // 同步手势契约（ADR-0005）：点击回调内零先行 await，直接同步触发批量宿主权限申请
     const requestPromise = requestProviderOrigins(originsToRequest);
 
     void requestPromise

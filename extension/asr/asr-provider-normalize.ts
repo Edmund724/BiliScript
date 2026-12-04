@@ -1,5 +1,8 @@
 import { DEEPSEEK_ASR_BASE_URL, DEEPSEEK_ASR_PRESET_ID, normalizeBaseUrl } from "../core/presets.js";
 
+export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
+export const ASR_PROVIDERS_STORAGE = "asrProviders";
+
 export type AsrProviderType = "openai-transcriptions" | "deepseek-asr";
 
 export function isAsrProviderType(value: unknown): value is AsrProviderType {
