@@ -16,6 +16,7 @@ import { state } from "../core/state.js";
 import { playerAiState } from "./player-ai-state.js";
 import { isVisibleReaderControl } from "../shared/dom-utils.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { logInfoAlways } from "../shared/logging.js";
 import { ensurePlayerAiStyles, removePlayerAiStyles } from "../shared/style-injector.js";
 import {
@@ -113,6 +114,25 @@ function closePlayerInterpretMenuLazy(): void {
 
 let liveQuickActionTargetButton: HTMLButtonElement | null = null;
 let liveQuickActionToggleHandler: ReturnType<typeof createThrottledLiveToggleHandler> | null = null;
+let liveCredentialReady = false;
+let unwatchLiveCredentialReady: (() => void) | null = null;
+
+function ensureLiveCredentialWatcher(): void {
+  if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+    return;
+  }
+  if (
+    unwatchLiveCredentialReady !== null ||
+    !supportsLiveCompanion() ||
+    !getActiveSiteCapabilities().supportsLiveCompanion
+  ) {
+    return;
+  }
+  unwatchLiveCredentialReady = watchLiveCredentialReady((ready) => {
+    liveCredentialReady = ready;
+    schedulePlayerAiQuickActionSync(0);
+  });
+}
 function getLiveQuickActionToggleHandler() {
   if (!liveQuickActionToggleHandler) {
     liveQuickActionToggleHandler = createThrottledLiveToggleHandler(async () => {
@@ -183,15 +203,20 @@ function isPlayerLiveQuickActionEnabled(): boolean {
   return state.settings?.enablePlayerLiveQuickAction !== false;
 }
 
+function canMountPlayerLiveQuickAction(): boolean {
+  return (
+    isPlayerLiveQuickActionEnabled() &&
+    liveCredentialReady &&
+    supportsLiveCompanion() &&
+    getActiveSiteCapabilities().supportsLiveCompanion
+  );
+}
+
 function isPlayerLiveQuickActionMountedStable(playerHost: HTMLElement): boolean {
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return true;
   } else {
-    if (
-      !isPlayerLiveQuickActionEnabled() ||
-      !supportsLiveCompanion() ||
-      !getActiveSiteCapabilities().supportsLiveCompanion
-    ) {
+    if (!canMountPlayerLiveQuickAction()) {
       return (
         !document.getElementById("biliscript-player-live-quick-action-wrap") &&
         !document.getElementById("biliscript-player-live-quick-action")
@@ -307,6 +332,7 @@ export function resetPlayerAiQuickActionRetryCount(): void {
 }
 
 export function startPlayerAiQuickAction(): void {
+  ensureLiveCredentialWatcher();
   bindPlayerAiQuickActionLayoutEvents();
   startPlayerAiQuickActionObserver();
   schedulePlayerAiQuickActionSync(0);
@@ -326,6 +352,9 @@ export function stopPlayerAiQuickAction(): void {
   removePlayerAiQuickActionButton();
   playerAiSubtitleControlCalibrated = false;
   if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox")) {
+    unwatchLiveCredentialReady?.();
+    unwatchLiveCredentialReady = null;
+    liveCredentialReady = false;
     liveQuickActionToggleHandler?.reset();
     liveQuickActionTargetButton = null;
   }
@@ -387,6 +416,7 @@ function unbindPlayerAiQuickActionLayoutEvents(): void {
 }
 
 export function schedulePlayerAiQuickActionSync(delayMs = 120): void {
+  ensureLiveCredentialWatcher();
   cancelPlayerAiQuickActionSync();
   if (delayMs === 0) {
     const rafId = window.requestAnimationFrame(() => {
@@ -432,12 +462,7 @@ function mountPlayerLiveQuickAction(playerHost: HTMLElement): void {
     document.getElementById("biliscript-player-live-quick-action")?.remove();
     return;
   } else {
-    if (
-      !isPlayerLiveQuickActionEnabled() ||
-      !supportsLiveCompanion() ||
-      !getActiveSiteCapabilities().supportsLiveCompanion ||
-      !resolveControlBarPlacement({ host: playerHost })
-    ) {
+    if (!canMountPlayerLiveQuickAction() || !resolveControlBarPlacement({ host: playerHost })) {
       document.getElementById("biliscript-player-live-quick-action-wrap")?.remove();
       document.getElementById("biliscript-player-live-quick-action")?.remove();
       return;
@@ -873,11 +898,7 @@ async function handlePlayerLiveQuickActionClick(event: MouseEvent): Promise<void
   if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
     return;
   } else {
-    if (
-      !isPlayerLiveQuickActionEnabled() ||
-      !supportsLiveCompanion() ||
-      !getActiveSiteCapabilities().supportsLiveCompanion
-    ) {
+    if (!canMountPlayerLiveQuickAction()) {
       return;
     }
     liveQuickActionTargetButton =

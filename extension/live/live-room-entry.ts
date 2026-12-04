@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import { getSettings } from "../core/runtime.js";
 import { ensurePlayerAiStyles } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { parseLiveRoomId } from "../bilibili/video-id-shared.js";
 import {
   LIVE_ROOM_PLAYER_HOST_SELECTOR,
@@ -82,6 +83,7 @@ export function createLiveRoomBridge(deps: LiveRoomBridgeDeps = {}): LiveRoomBri
 }
 
 let started = false;
+let liveCredentialReady = false;
 let toggleButton: HTMLButtonElement | null = null;
 let roomScope: DisposableContext | null = null;
 let currentRoomId = "";
@@ -154,7 +156,7 @@ function syncToggleButton(liveState: string): void {
 }
 
 function mountToggleButton(): void {
-  if (!state.settings.enablePlayerLiveQuickAction) {
+  if (!state.settings.enablePlayerLiveQuickAction || !liveCredentialReady) {
     toggleButton?.remove();
     toggleButton = null;
     return;
@@ -211,14 +213,27 @@ export async function startLiveRoomCompanion(): Promise<void> {
   ensurePlayerAiStyles();
 
   overlayBinding.setConsumerHooks({ onStateChange: syncToggleButton });
-  await overlayBinding.ensureTargetReady();
+  const [, initialLiveReady] = await Promise.all([
+    overlayBinding.ensureTargetReady(),
+    readLiveCredentialReady()
+  ]);
   if (!started) return;
+  liveCredentialReady = initialLiveReady;
 
   roomScope?.dispose();
   const scope = createDisposableContext();
   roomScope = scope;
 
   mountToggleButton();
+  scope.track(
+    watchLiveCredentialReady(
+      (ready) => {
+        liveCredentialReady = ready;
+        mountToggleButton();
+      },
+      { emitInitial: false }
+    )
+  );
   scope.track(
     watchStorageKeys(
       (changes) => {
@@ -250,6 +265,7 @@ export async function startLiveRoomCompanion(): Promise<void> {
 export function stopLiveRoomCompanion(): void {
   if (!started) return;
   started = false;
+  liveCredentialReady = false;
   roomScope?.dispose();
   roomScope = null;
   closeLiveRoomSettings();

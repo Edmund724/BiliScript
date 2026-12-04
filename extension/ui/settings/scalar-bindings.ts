@@ -662,6 +662,27 @@ export function syncChatInputGlowAvailability(elements: SettingsElements): void 
   }
 }
 
+const PLAYER_LIVE_QUICK_ACTION_HINT_TEXT = "配妥并启用实时伴看平台后生效";
+
+export function syncPlayerLiveQuickActionAvailability(
+  elements: SettingsElements,
+  hasReadyCredential: boolean
+): void {
+  const disabled = !hasReadyCredential;
+  const row = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  elements.enablePlayerLiveQuickAction.disabled = disabled;
+  syncToggleSwitch(elements.enablePlayerLiveQuickAction);
+  row?.classList.toggle("is-disabled", disabled);
+  if (row) {
+    row.title = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
+  }
+  const hint = elements.enablePlayerLiveQuickActionHint;
+  if (hint) {
+    hint.textContent = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
+    hint.hidden = !disabled;
+  }
+}
+
 export function syncOverviewAutoGenerateAvailability(elements: SettingsElements): void {
   const hasAnySection =
     elements.overviewAiSummary.checked ||

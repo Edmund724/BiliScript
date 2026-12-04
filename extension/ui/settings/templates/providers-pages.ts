@@ -102,6 +102,7 @@ export function buildProvidersPagesHtml(): string {
             </label>
           </div>
         </div>
+        <p id="${ids.enablePlayerLiveQuickActionHint}" class="biliscript-set-hint" hidden>配妥并启用实时伴看平台后生效</p>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="live-room">
