@@ -151,7 +151,6 @@ export function createAsrPreviewSessionController(
     return Array.isArray(sorted) ? sorted : [];
   }
 
-  // 初始化隔离预览会话
   clipState.setAsrPreviewSession(buildSessionSnapshot());
 
   return {

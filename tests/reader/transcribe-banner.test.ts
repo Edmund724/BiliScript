@@ -482,16 +482,13 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     const snap2 = merger.push(chunk2);
     controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
 
-    // 正式 subtitleBody 保持为空，isReaderTranscribing 保持为真
     expect(state.clip.subtitleBody).toHaveLength(0);
     expect(shell.isReaderTranscribing()).toBe(true);
     const previewItems = shell.getRenderableSubtitleItems(state);
     expect(previewItems.length).toBeGreaterThanOrEqual(2);
 
-    // 第 0 片尾句与第 2 片开头绝不跨空洞合并
     expect(previewItems.some((item) => item.content.includes("聊聊第三个片段"))).toBe(false);
 
-    // DOM 节点按时间序混排：第 0 片真实行 -> 第 1 片紧凑骨架槽(00:15) -> 第 2 片真实行 -> 最多 12 行尾部骨架槽
     const children = Array.from(subtitleList().children) as HTMLElement[];
     const firstGapIdx = children.findIndex(
       (el) => el.dataset.skeletonStage === "2" && el.dataset.skeletonChunkIndex === "1"
@@ -505,7 +502,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       clockMod.formatClock(15, { hours: "never" })
     );
 
-    // 真实字幕行全部带有连续 data-subtitle-index
     const realItems = Array.from(
       subtitleList().querySelectorAll<HTMLElement>(".biliscript-reading-item")
     );
@@ -513,17 +509,14 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       previewItems.map((_, idx) => idx)
     );
 
-    // 第 2 片真实行出现在第 1 片空洞之后
     const chunk2DomIdx = children.findIndex(
       (el) => el.classList.contains("biliscript-reading-item") && el.textContent?.includes("第三个片段")
     );
     expect(chunk2DomIdx).toBeGreaterThan(firstGapIdx);
 
-    // 尾部骨架槽数量封顶 12（总时长 900s，估算 16 片，第 2 片之后剩余 13 片 -> 封顶 12 槽）
     const tailGaps = children.slice(chunk2DomIdx + 1).filter((el) => el.dataset.skeletonStage === "2");
     expect(tailGaps).toHaveLength(12);
 
-    // 缺失的第 1 片到达：空洞合拢，第 0 片与第 1 片尾句缝合
     const chunk1 = {
       index: 1,
       startSec: 15,
@@ -539,12 +532,10 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     const snap1 = merger.push(chunk1);
     controller.onChunkResult(chunk1, snap1.chunkItems.get(1) ?? [], snap1);
 
-    // 第 1 片空洞骨架槽已被真实字幕替换
     expect(subtitleList().querySelector('[data-skeleton-chunk-index="1"]')).toBeNull();
     const previewFinalTexts = shell.getRenderableSubtitleItems(state).map((item) => item.content);
     expect(previewFinalTexts.some((text) => text.includes("今天我们主要聊聊音频分片架构"))).toBe(true);
 
-    // 终态 acceptSubtitle 提交正式字幕：文本数组与预览末态完全一致，无全表重排跳变
     const mergedAll = pipelineMod.mergeChunkResults([chunk0, chunk1, chunk2]);
     await commitMod.acceptSubtitle({
       body: mergedAll,
@@ -571,7 +562,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
     });
 
-    // 视频时长 70s：按计划估算 2 片；但实际因静音谷软切出现第 2 片（下标 2，共 3 片）
     clipState.setVideoDuration(70);
     controller.onChunkResult({
       index: 0,
@@ -583,7 +573,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(progressFill().style.width).toBe("17%");
     expect(progressText()).toBe("已完成 1 / 约 2 片");
 
-    // 第 2 片先返回，maxKnownChunkIndex = 2 -> 分母钳位为 3，杜绝 X > Y 倒挂
     controller.onChunkResult({
       index: 2,
       startSec: 55,
@@ -592,7 +581,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     });
     expect(progressText()).toBe("已完成 2 / 约 3 片");
 
-    // 覆盖时长达 70/70 = 100% 时进度条宽度仍封顶 95%
     controller.onChunkResult({
       index: 1,
       startSec: 12,
@@ -602,11 +590,9 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(progressFill().style.width).toBe("95%");
     expect(progressText()).toBe("已完成 3 / 约 3 片");
 
-    // 切片流结束后立即切换精确总片数
     controller.onSlicingDone({ totalChunks: 4 });
     expect(progressText()).toBe("已完成 3 / 4 片");
 
-    // 未知时长（videoDuration <= 0）且切片未完：不确定进度条 + 已转写 X 片… + 最多 6 行无时间戳紧凑槽
     clipState.setVideoDuration(0);
     const ac2 = new AbortController();
     const controller2 = previewSessionMod.createAsrPreviewSessionController({
@@ -656,7 +642,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       result: { text: "预览字幕第一句。" }
     });
 
-    // 确保工具栏轨道选择器、复制与导出按钮存在，验证预览期间全部锁定
     const tabBody = tabBodySubtitle();
     const selectEl =
       (document.getElementById(ids.readingSubtitleSelect) as HTMLSelectElement | null) ??
@@ -689,7 +674,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     expect(exportBtn.disabled).toBe(true);
     expect(secondarySubtitleMod.resolveBilingualPickerView().switchDisabled).toBe(true);
 
-    // 分离窗口热切换：完整同步 Stage 2 真实预览字幕、紧凑骨架槽与确定性进度条
     const detachedDoc = document.implementation.createHTMLDocument("detached-stage2");
     const detachedWin = {
       document: detachedDoc,
@@ -720,7 +704,6 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       detachedDoc
     });
 
-    // 切换分 P（cid 变化）后，旧会话迟到分片被静默丢弃
     clipState.setCid("2002");
     controller.onChunkResult({
       index: 1,

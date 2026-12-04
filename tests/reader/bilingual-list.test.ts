@@ -21,6 +21,7 @@ function singleTrackItemHtml(item: ReadingSubtitleItem, withHours: boolean): str
       type="button"
       class="biliscript-reading-item"
       data-index="${item.index}"
+      data-subtitle-index="${item.index}"
       data-seconds="${item.from}"
     >
       <span class="biliscript-reading-time">${escapeHtml(

@@ -171,7 +171,6 @@ export function buildTranscribeStage2TimelineEntries(
   const completedSet = new Set<number>(completedIndices);
   const lastCompletedIndex = completedIndices[completedIndices.length - 1] ?? 0;
 
-  // [0 .. lastCompletedIndex] 按时间序混排已到达连续岛屿与未到达空洞（单片一行）
   let cursor = 0;
   while (cursor <= lastCompletedIndex) {
     const island = islandByStart.get(cursor);
@@ -192,7 +191,6 @@ export function buildTranscribeStage2TimelineEntries(
     cursor += 1;
   }
 
-  // lastCompletedIndex 之后的尾部未到达区域（最多 12 个槽位；未知时长且切片未完时最多 6 个无时间戳槽）
   const hasDuration = Number.isFinite(videoDuration) && videoDuration > 0;
   if (session.slicingCompleted && session.totalChunks !== null) {
     const remaining = Math.max(0, session.totalChunks - 1 - lastCompletedIndex);
@@ -224,7 +222,6 @@ export function buildTranscribeStage2TimelineEntries(
     return entries;
   }
 
-  // videoDuration <= 0 且 !slicingCompleted
   for (let i = 0; i < STAGE2_TIMELESS_TAIL_SLOTS; i += 1) {
     entries.push({
       kind: "gap",

@@ -302,17 +302,27 @@ function resolveClickedSubtitleSeconds(target: HTMLElement): number | null {
   const renderableItems = getRenderableSubtitleItems();
   const inPreviewSession = getActiveAsrPreviewSession() !== null;
 
+  if (inPreviewSession) {
+    if (hasValidIndex && parsedIndex < renderableItems.length) {
+      const from = Number(renderableItems[parsedIndex]?.from);
+      if (Number.isFinite(from)) {
+        return from;
+      }
+    }
+    return null;
+  }
+
+  if (target.dataset.seconds !== undefined) {
+    const rawSeconds = Number(target.dataset.seconds);
+    return Number.isFinite(rawSeconds) ? rawSeconds : 0;
+  }
   if (hasValidIndex && parsedIndex < renderableItems.length) {
     const from = Number(renderableItems[parsedIndex]?.from);
     if (Number.isFinite(from)) {
       return from;
     }
   }
-  if (inPreviewSession) {
-    return null;
-  }
-  const fallbackSeconds = Number(target.dataset.seconds ?? 0);
-  return Number.isFinite(fallbackSeconds) ? fallbackSeconds : null;
+  return 0;
 }
 
 export function onReadingSubtitleClick(event: MouseEvent) {

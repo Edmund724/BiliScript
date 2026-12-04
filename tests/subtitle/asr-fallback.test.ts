@@ -907,7 +907,6 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     await expect(fallback.maybeRunAsrFallback({ runId: RUN_ID })).rejects.toThrow();
     expect(state.clip.asrPreviewSession?.completedChunkIndices ?? []).not.toContain(1);
 
-    // 重置回当前视频并模拟报错 -> 预览会话被原子清空
     clipState.setCid(CID);
     deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
       onChunkResult?.(
