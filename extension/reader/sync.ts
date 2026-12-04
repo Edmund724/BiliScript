@@ -1,7 +1,12 @@
 import { state } from "../core/state.js";
 import { activeById, getActiveReaderWindow, isReaderDetached } from "../shared/active-host.js";
 import { isElementNode, requireActiveById } from "../shared/cross-doc.js";
-import { findActiveSubtitleIndex, findActiveChapterIndex } from "../subtitle/core.js";
+import {
+  findActiveSubtitleIndexInItems,
+  findActiveChapterIndex,
+  getActiveAsrPreviewSession,
+  getRenderableSubtitleItems
+} from "../subtitle/core.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import {
   ids,
@@ -52,7 +57,7 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
 
   const currentTime = overrideTime !== undefined ? overrideTime : (Number(bound.currentTime || 0) || 0);
   if (isReadingSubtitleBodyVisible()) {
-    const subtitleIndex = findActiveSubtitleIndex(currentTime);
+    const subtitleIndex = findActiveSubtitleIndexInItems(getRenderableSubtitleItems(), currentTime);
     const chapterIndex = findActiveChapterIndex(currentTime);
     const shouldScroll =
       forceScroll ||
@@ -290,6 +295,26 @@ export function markSubtitlePointerDownSelection(hasSelection?: boolean) {
     hasSelection ?? Boolean(getActiveReaderWindow().getSelection()?.toString().trim());
 }
 
+function resolveClickedSubtitleSeconds(target: HTMLElement): number | null {
+  const indexRaw = target.dataset.subtitleIndex ?? target.dataset.index;
+  const parsedIndex = indexRaw !== undefined ? Number(indexRaw) : Number.NaN;
+  const hasValidIndex = Number.isInteger(parsedIndex) && parsedIndex >= 0;
+  const renderableItems = getRenderableSubtitleItems();
+  const inPreviewSession = getActiveAsrPreviewSession() !== null;
+
+  if (hasValidIndex && parsedIndex < renderableItems.length) {
+    const from = Number(renderableItems[parsedIndex]?.from);
+    if (Number.isFinite(from)) {
+      return from;
+    }
+  }
+  if (inPreviewSession) {
+    return null;
+  }
+  const fallbackSeconds = Number(target.dataset.seconds ?? 0);
+  return Number.isFinite(fallbackSeconds) ? fallbackSeconds : null;
+}
+
 export function onReadingSubtitleClick(event: MouseEvent) {
   const hadSelection = hadSelectionOnPointerDown;
   hadSelectionOnPointerDown = false;
@@ -300,16 +325,18 @@ export function onReadingSubtitleClick(event: MouseEvent) {
   if (hadSelection || getActiveReaderWindow().getSelection()?.toString().trim()) {
     return;
   }
-  const targetSeconds = Number(target.dataset.seconds ?? 0);
+  const targetSeconds = resolveClickedSubtitleSeconds(target);
+  if (targetSeconds === null) {
+    return;
+  }
   const activeController = getActiveVideoPlayerController();
   if (
     activeController &&
-    Number.isFinite(targetSeconds) &&
     isSubtitleClickOutsideAbLoop(activeController.getRangeState(), targetSeconds)
   ) {
     activeController.clearAbLoop("seek-outside");
   }
-  jumpReadingTarget(target.dataset.seconds ?? 0);
+  jumpReadingTarget(targetSeconds);
 }
 
 export function noteManualReaderInteraction(durationMs?: number) {
