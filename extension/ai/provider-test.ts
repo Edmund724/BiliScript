@@ -1,17 +1,13 @@
 import { chatCompletion } from "./completion.js";
 import { resolveAdapter } from "./protocol-adapter.js";
 import { providerFetchViaBackground } from "../core/provider-http.js";
-import { formatProbeConnectionError } from "../core/provider-store.js";
+import { formatProbeConnectionError, stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { logWarn } from "../shared/logging.js";
 import { isOverflowError } from "./output-budget.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function stripNetworkErrorPrefix(message: string): string {
-  return message.replace(/^网络错误[：:]\s*/, "").trim();
 }
 
 function formatProbeSeamError(error: unknown): string {

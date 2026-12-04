@@ -83,6 +83,18 @@ let requestOriginsHandler: (msg: Record<string, unknown>) => Promise<unknown> | 
 let checkOriginHandler: (msg: Record<string, unknown>) => Promise<unknown> | unknown;
 let runtimeRequestOriginsCalls: string[][] = [];
 let runtimeCheckOriginCalls: string[] = [];
+const storageChangedListeners = new Set<
+  (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void
+>();
+
+function fireStorageChanged(
+  changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+  areaName = "sync"
+): void {
+  for (const listener of [...storageChangedListeners]) {
+    listener(changes, areaName);
+  }
+}
 
 function createFakePort(): FakePort {
   const messageListeners: Array<(msg: unknown) => void> = [];
@@ -178,8 +190,17 @@ function stubChrome(): void {
   chromeStub.runtime.connect = vi.fn(() => createFakePort());
   chromeStub.storage.local = createMemoryStorageArea();
   chromeStub.storage.sync.set = vi.fn(async () => {});
-  chromeStub.storage.onChanged.addListener = vi.fn();
-  chromeStub.storage.onChanged.removeListener = vi.fn();
+  storageChangedListeners.clear();
+  chromeStub.storage.onChanged.addListener = vi.fn(
+    (fn: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void) => {
+      storageChangedListeners.add(fn);
+    }
+  );
+  chromeStub.storage.onChanged.removeListener = vi.fn(
+    (fn: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void) => {
+      storageChangedListeners.delete(fn);
+    }
+  );
 }
 
 function seedReadyContext(overrides?: { bvid?: string; cid?: string }): void {
@@ -377,7 +398,26 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
     await vi.waitFor(() => {
       expect(ports).toHaveLength(2);
     });
-    ports[1].__fire({ type: "error", error: HOST_INVALID_ORIGIN_HINT });
+    ports[1].__fire({ type: "error", error: HOST_PERMISSION_HINT });
+    await vi.waitFor(() => {
+      expect(messagesEl().querySelector(".chat-msg-grant-permission-btn")).not.toBeNull();
+    });
+    requestOriginsHandler = async (): Promise<ProviderOriginsProxyResult> => ({
+      ok: false,
+      error: HOST_IPC_ERROR_HINT
+    });
+    clickEl(messagesEl().querySelector(".chat-msg-grant-permission-btn"));
+    await vi.waitFor(() => {
+      expect(messagesEl().querySelector(".chat-msg-error")?.textContent).toContain(HOST_IPC_ERROR_HINT);
+      expect(messagesEl().querySelector(".chat-msg-grant-permission-btn")).toBeNull();
+      expect(messagesEl().querySelector(".chat-msg-retry-btn")).not.toBeNull();
+    });
+
+    clickEl(messagesEl().querySelector(".chat-msg-retry-btn"));
+    await vi.waitFor(() => {
+      expect(ports).toHaveLength(3);
+    });
+    ports[2].__fire({ type: "error", error: HOST_INVALID_ORIGIN_HINT });
     await vi.waitFor(() => {
       expect(messagesEl().querySelector(".chat-msg-error")?.textContent).toContain(HOST_INVALID_ORIGIN_HINT);
     });
@@ -386,9 +426,9 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
 
     clickEl(messagesEl().querySelector(".chat-msg-retry-btn"));
     await vi.waitFor(() => {
-      expect(ports).toHaveLength(3);
+      expect(ports).toHaveLength(4);
     });
-    ports[2].__fire({ type: "error", error: HOST_IPC_ERROR_HINT });
+    ports[3].__fire({ type: "error", error: HOST_IPC_ERROR_HINT });
     await vi.waitFor(() => {
       expect(messagesEl().querySelector(".chat-msg-error")?.textContent).toContain(HOST_IPC_ERROR_HINT);
     });
@@ -416,6 +456,20 @@ describe("AI 对话尾轮未授权就地授权与重试闭环 (#92)", () => {
       expect(messagesEl().querySelector(".chat-msg-error")?.textContent).toBe(CHAT_PERMISSION_READY_TEXT);
     });
 
+    const listCallsBeforeStorage = (
+      window.chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>
+    ).mock.calls.filter(([msg]) => (msg as { type?: string } | undefined)?.type === "ai-providers-list").length;
+    fireStorageChanged({ aiProviders: { newValue: providersPayload } }, "sync");
+    await vi.waitFor(() => {
+      const listCallsAfter = (
+        window.chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>
+      ).mock.calls.filter(([msg]) => (msg as { type?: string } | undefined)?.type === "ai-providers-list").length;
+      expect(listCallsAfter).toBeGreaterThan(listCallsBeforeStorage);
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(messagesEl().querySelector(".chat-msg-error")?.textContent).toBe(CHAT_PERMISSION_READY_TEXT);
     expect(ports).toHaveLength(portCountBeforeSettingsClose);
     expect(messagesEl().querySelector(".chat-msg-grant-permission-btn")).toBeNull();
     const retryButtons = Array.from(

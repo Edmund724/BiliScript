@@ -437,6 +437,32 @@ describe("AI 平台编辑器单模型行测试：多行独立反馈与诊断文�
     expect(catalogError.textContent).not.toContain("网络错误：");
     expect(sent.some((m) => m.type === "provider-http")).toBe(false);
   });
+
+  it("真实非法 baseUrl 端到端失败：行标红且列表下方展示清晰原因、不发出 HTTP 探针", async () => {
+    setupBus();
+    openProviderEditor({
+      kind: "ai",
+      presets: PRESETS,
+      onSave: vi.fn(async () => ({ ok: true }))
+    });
+    const dialog = getDialog();
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "not-a-valid-url");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
+    const row = addModelRow(dialog, "gpt-4o-mini");
+
+    fireClick(row.querySelector(".provider-editor-model-test"));
+    await waitForAssertion(() => {
+      expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
+    });
+
+    const catalogError = dialog.querySelector<HTMLElement>(".provider-editor-catalog-error")!;
+    expect(row.dataset.testState).toBe("error");
+    expect(catalogError.hidden).toBe(false);
+    expect(catalogError.textContent).toBe(HOST_INVALID_ORIGIN_HINT);
+    expect(catalogError.textContent).not.toContain("网络错误：");
+    expect(sent.some((m) => m.type === "request-provider-origins")).toBe(false);
+    expect(sent.some((m) => m.type === "provider-http")).toBe(false);
+  });
 });
 
 describe("AI 平台编辑器单模型行测试：编辑失效联动复位", () => {

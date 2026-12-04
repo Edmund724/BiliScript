@@ -308,6 +308,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   let pendingPermissionTurn: PendingPermissionTurn | null = null;
+  let permissionReadyTurnNode: HTMLElement | null = null;
   let permissionRecoveryEpoch = 0;
   let permissionVisibilityDoc: Document | null = null;
   let permissionHostUnsubscribe: (() => void) | null = null;
@@ -412,11 +413,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function invalidatePermissionRecovery(): void {
     permissionRecoveryEpoch += 1;
     pendingPermissionTurn = null;
+    permissionReadyTurnNode = null;
     detachPermissionRecoveryListeners();
   }
 
   function hasPendingPermissionRecovery(): boolean {
-    return Boolean(pendingPermissionTurn?.permissionOrigin);
+    return Boolean(pendingPermissionTurn?.permissionOrigin) || Boolean(permissionReadyTurnNode?.isConnected);
   }
 
   function grantTailPermission(): void {
@@ -448,6 +450,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         if (result?.ok) {
           invalidatePermissionRecovery();
           pending.retry();
+          return;
+        }
+        if (getHostPermissionGateStatus(result?.error) === "ipc-error") {
+          invalidatePermissionRecovery();
+          pending.turn.updateFailure?.(`错误：${HOST_IPC_ERROR_HINT}`, {
+            onRetry: pending.retry
+          });
           return;
         }
         pending.grantingPermission = false;
@@ -528,6 +537,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     if (permission.granted) {
       invalidatePermissionRecovery();
+      permissionReadyTurnNode = pending.node;
       pending.turn.updateFailure?.(CHAT_PERMISSION_READY_TEXT, {
         onRetry: pending.retry
       });

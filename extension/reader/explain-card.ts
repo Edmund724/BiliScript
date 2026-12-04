@@ -4,7 +4,8 @@ import {
   isElementNode,
   isHtmlElement,
   prefersActiveReducedMotion,
-  resolveNodeDocument
+  resolveNodeDocument,
+  safeRemoveListener
 } from "../shared/cross-doc.js";
 import {
   checkHostPermissionViaBackground,
@@ -114,7 +115,7 @@ function detachPermissionRecoveryListeners(): void {
     settingsClosedUnsubscribe = null;
   }
   if (visibilityDoc) {
-    visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+    safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
     visibilityDoc = null;
   }
   if (activeHostUnsubscribe) {
@@ -137,12 +138,12 @@ function syncPermissionRecoveryListeners(): void {
   const nextDoc = typeof document !== "undefined" ? getActiveReaderDocument() : null;
   if (!nextDoc) {
     if (visibilityDoc) {
-      visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+      safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
       visibilityDoc = null;
     }
   } else if (visibilityDoc !== nextDoc) {
     if (visibilityDoc) {
-      visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+      safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
     }
     visibilityDoc = nextDoc;
     visibilityDoc.addEventListener("visibilitychange", handlePermissionVisibilityChange);

@@ -1,4 +1,6 @@
-import { isElementNode } from "../shared/cross-doc.js";
+import { isHtmlElement } from "../shared/cross-doc.js";
+import { HOST_INVALID_ORIGIN_HINT, toPermissionMatchPattern } from "../core/host-permissions.js";
+import { stripNetworkErrorPrefix } from "../core/provider-store.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import type { CatalogModelMeta } from "../ai/model-catalog.js";
@@ -47,7 +49,7 @@ function clearOwnedCatalogError(session: ProviderEditorSession, row: HTMLElement
 
 function formatModelTestError(raw: unknown, fallback = "未知错误"): string {
   const text = (typeof raw === "string" ? raw : readErrorMessage(raw, fallback)).trim();
-  const stripped = text.replace(/^网络错误[：:]\s*/, "").trim();
+  const stripped = stripNetworkErrorPrefix(text);
   return stripped || fallback;
 }
 
@@ -93,8 +95,8 @@ export function syncModelTestButtonsDisabled(session: ProviderEditorSession): vo
   const list = session.getDialog()?.querySelector<HTMLElement>(".provider-editor-model-list");
   if (!list) return;
   Array.from(list.children).forEach((child, index) => {
-    if (isElementNode(child) && child.classList.contains("provider-editor-model-row")) {
-      syncModelRowTestButtonDisabled(session, child as HTMLElement, String(session.draft.models[index] ?? ""));
+    if (isHtmlElement(child) && child.classList.contains("provider-editor-model-row")) {
+      syncModelRowTestButtonDisabled(session, child, String(session.draft.models[index] ?? ""));
     }
   });
 }
@@ -109,7 +111,6 @@ function resetRowResultDom(row: HTMLElement): void {
   result.title = "";
   result.removeAttribute("aria-label");
   delete result.dataset.unsaved;
-  delete result.dataset.latencyMs;
 }
 
 export function resetModelRowTestState(session: ProviderEditorSession, row: HTMLElement): void {
@@ -124,8 +125,8 @@ export function resetAllModelRowTestStates(session: ProviderEditorSession): void
   const list = session.getDialog()?.querySelector<HTMLElement>(".provider-editor-model-list");
   if (list) {
     for (const child of Array.from(list.children)) {
-      if (isElementNode(child) && child.classList.contains("provider-editor-model-row")) {
-        resetRowResultDom(child as HTMLElement);
+      if (isHtmlElement(child) && child.classList.contains("provider-editor-model-row")) {
+        resetRowResultDom(child);
       }
     }
   }
@@ -240,7 +241,6 @@ export function runModelTest(session: ProviderEditorSession, row: HTMLElement | 
   const clearResultMeta = (): void => {
     if (!result) return;
     delete result.dataset.unsaved;
-    delete result.dataset.latencyMs;
   };
   const list = row.closest<HTMLElement>(".provider-editor-model-list");
   const index = list ? Array.from(list.children).indexOf(row) : -1;
@@ -264,6 +264,11 @@ export function runModelTest(session: ProviderEditorSession, row: HTMLElement | 
   }
   if (!baseUrl) {
     fail("请先填写 API 地址");
+    syncModelRowTestButtonDisabled(session, row, model);
+    return Promise.resolve();
+  }
+  if (!toPermissionMatchPattern(baseUrl)) {
+    fail(HOST_INVALID_ORIGIN_HINT, HOST_INVALID_ORIGIN_HINT);
     syncModelRowTestButtonDisabled(session, row, model);
     return Promise.resolve();
   }
@@ -327,7 +332,6 @@ export function runModelTest(session: ProviderEditorSession, row: HTMLElement | 
           if (result) {
             result.hidden = false;
             result.dataset.state = "ok";
-            result.dataset.latencyMs = String(elapsedMs);
             const label = dirtyDraft
               ? `连通 · ${elapsedMs}ms（当前表单未保存）`
               : `连通 · ${elapsedMs}ms`;
