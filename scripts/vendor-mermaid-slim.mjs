@@ -36,6 +36,82 @@ const trimmedThemes = [
   "redux-dark-color"
 ];
 
+const ROUGH_SLIM_SOURCE = `const SVG_NS = "http://www.w3.org/2000/svg";
+
+function resolveOwnerDocument(svg) {
+  return svg?.ownerDocument || svg?.node?.()?.ownerDocument || (typeof document !== "undefined" ? document : null);
+}
+
+function drawPath(svg, d, options = {}, { fillable = true, evenOdd = false } = {}) {
+  const doc = resolveOwnerDocument(svg);
+  const g = doc.createElementNS(SVG_NS, "g");
+  if (!d) return g;
+  const fill = options.fill;
+  const stroke = options.stroke ?? "#000";
+  const strokeWidth = options.strokeWidth ?? 1;
+  if (fillable && fill && fill !== "none") {
+    const fillEl = doc.createElementNS(SVG_NS, "path");
+    fillEl.setAttribute("d", d);
+    fillEl.setAttribute("stroke", "none");
+    fillEl.setAttribute("stroke-width", "0");
+    fillEl.setAttribute("fill", fill);
+    if (evenOdd) fillEl.setAttribute("fill-rule", "evenodd");
+    g.appendChild(fillEl);
+  }
+  if (stroke !== "none") {
+    const strokeEl = doc.createElementNS(SVG_NS, "path");
+    strokeEl.setAttribute("d", d);
+    strokeEl.setAttribute("stroke", stroke);
+    strokeEl.setAttribute("stroke-width", String(strokeWidth));
+    strokeEl.setAttribute("fill", "none");
+    if (options.strokeLineDash) {
+      strokeEl.setAttribute("stroke-dasharray", options.strokeLineDash.join(" ").trim());
+    }
+    if (options.strokeLineDashOffset) {
+      strokeEl.setAttribute("stroke-dashoffset", String(options.strokeLineDashOffset));
+    }
+    g.appendChild(strokeEl);
+  }
+  return g;
+}
+
+function ellipsePath(x, y, width, height) {
+  const rx = Math.abs(width) / 2;
+  const ry = Math.abs(height) / 2;
+  if (rx === 0 && ry === 0) return "";
+  return \`M\${x - rx} \${y} a\${rx} \${ry} 0 1 0 \${rx * 2} 0 a\${rx} \${ry} 0 1 0 \${-rx * 2} 0 Z\`;
+}
+
+export default {
+  svg(svgEl) {
+    return {
+      line(x1, y1, x2, y2, options) {
+        return drawPath(svgEl, \`M\${x1} \${y1} L\${x2} \${y2}\`, options, { fillable: false });
+      },
+      rectangle(x, y, width, height, options) {
+        return drawPath(svgEl, \`M\${x} \${y} h\${width} v\${height} h\${-width} Z\`, options);
+      },
+      ellipse(x, y, width, height, options) {
+        return drawPath(svgEl, ellipsePath(x, y, width, height), options);
+      },
+      circle(x, y, diameter, options) {
+        return drawPath(svgEl, ellipsePath(x, y, diameter, diameter), options);
+      },
+      polygon(points, options) {
+        if (!Array.isArray(points) || points.length === 0) {
+          return drawPath(svgEl, "", options);
+        }
+        const d = points.map(([px, py], idx) => \`\${idx === 0 ? "M" : "L"}\${px} \${py}\`).join(" ") + " Z";
+        return drawPath(svgEl, d, options, { evenOdd: true });
+      },
+      path(d, options) {
+        return drawPath(svgEl, d, options);
+      }
+    };
+  }
+};
+`;
+
 const RECALIBRATION_HINT =
   "（若刚升级或更新过 mermaid，这是预期失败：按本文件头注的「版本锁与重校流程」重新校准）";
 
@@ -522,6 +598,7 @@ async function buildMermaidSlim() {
   const layoutChunkName = findChunkByContent("registerDefaultLayoutLoaders");
   const mathChunkName = findChunkByContent('await import("katex")');
   const themeChunkName = findChunkByContent("// src/themes/index.js");
+  const loggerChunkName = findChunkByContent('const time = dayjs().format("ss.SSS");');
 
   const sourceMarkers = [...source.matchAll(/^\/\/ src\/[^\n]+$/gm)];
   const detectorMarkers = [...source.matchAll(/^\/\/ src\/diagrams\/[^\n]*[dD]etector[^/]*\.ts$/gm)];
@@ -612,6 +689,7 @@ async function buildMermaidSlim() {
   const layoutChunkPatched = path.join(chunksOutputDir, layoutChunkName);
   const mathChunkPatched = path.join(chunksOutputDir, mathChunkName);
   const themeChunkPatched = path.join(chunksOutputDir, themeChunkName);
+  const loggerChunkPatched = path.join(chunksOutputDir, loggerChunkName);
 
   const replaceOnce = (text, pattern, replacement, label) => {
     const matches = [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g"))];
@@ -734,6 +812,45 @@ async function buildMermaidSlim() {
   }
   fs.writeFileSync(themeChunkPatched, themeChunkText);
 
+  let loggerChunkText = fs.readFileSync(loggerChunkPatched, "utf8");
+  loggerChunkText = replaceOnce(
+    loggerChunkText,
+    /^import dayjs from "dayjs";\r?\n/m,
+    "",
+    "logger dayjs import"
+  );
+  loggerChunkText = replaceOnce(
+    loggerChunkText,
+    /const time = dayjs\(\)\.format\("ss\.SSS"\);/,
+    'const now = new Date();\n  const time = `${String(now.getSeconds()).padStart(2, "0")}.${String(now.getMilliseconds()).padStart(3, "0")}`;',
+    "logger dayjs format"
+  );
+  if (loggerChunkText.includes("dayjs")) {
+    throw new Error(`Mermaid dayjs trim incomplete in logger chunk${RECALIBRATION_HINT}`);
+  }
+  fs.writeFileSync(loggerChunkPatched, loggerChunkText);
+
+  const roughSlimPath = path.join(chunksOutputDir, "rough-slim.mjs");
+  fs.writeFileSync(roughSlimPath, ROUGH_SLIM_SOURCE);
+  const roughImportPattern = /^(import\s+[a-zA-Z_$][\w$]*\s+from\s+)"roughjs";$/gm;
+  let roughImportRewrites = 0;
+  for (const name of fs.readdirSync(chunksOutputDir)) {
+    if (!name.endsWith(".mjs") || name === "rough-slim.mjs") continue;
+    const chunkPath = path.join(chunksOutputDir, name);
+    const chunkText = fs.readFileSync(chunkPath, "utf8");
+    const matches = [...chunkText.matchAll(roughImportPattern)];
+    if (matches.length === 0) continue;
+    const rewritten = chunkText.replace(roughImportPattern, '$1"./rough-slim.mjs";');
+    if (rewritten.includes('from "roughjs"')) {
+      throw new Error(`Mermaid roughjs rewrite incomplete in ${name}${RECALIBRATION_HINT}`);
+    }
+    fs.writeFileSync(chunkPath, rewritten);
+    roughImportRewrites += matches.length;
+  }
+  if (roughImportRewrites === 0) {
+    throw new Error(`Mermaid roughjs rewrite matched 0 imports${RECALIBRATION_HINT}`);
+  }
+
   fs.writeFileSync(outputPath, generated);
 
   fs.rmSync(probeDir, { recursive: true, force: true });
@@ -757,6 +874,12 @@ async function buildMermaidSlim() {
     const stubName = path.basename(stubPath);
     if (!Object.keys(result.metafile.inputs).some((input) => input.endsWith(stubName))) {
       throw new Error(`Mermaid slim alias did not apply: ${stubName} not in probe inputs`);
+    }
+  }
+  const probeInputs = Object.keys(result.metafile.inputs);
+  for (const excludedDep of ["roughjs", "dayjs"]) {
+    if (probeInputs.some((input) => input.includes(excludedDep))) {
+      throw new Error(`Excluded dependency remains in probe inputs: ${excludedDep}${RECALIBRATION_HINT}`);
     }
   }
   const outputNames = Object.keys(result.metafile.outputs);
