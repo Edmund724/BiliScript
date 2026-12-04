@@ -11,6 +11,7 @@ import type {
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
 import type { ChatNoteToolRequestEvent } from "./protocol.js";
 import { createVideoNotesToolExecutor } from "../notes/video-notes-tool-executor.js";
+import type { HostPermissionResult, ProviderOriginsProxyResult } from "../core/host-permissions.js";
 import type { ClipState } from "../core/state.js";
 import type { NoteExportTarget, Settings } from "../core/defaults.js";
 import {
@@ -161,6 +162,13 @@ export interface CreateChatTabDomainDeps {
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
   getMcpSelection?: () => ChatMcpSelection | null;
+  resolveProviderOrigin?: (providerId: string) => string | null;
+  resolveCurrentProviderOrigin?: () => Promise<string | null | undefined> | string | null | undefined;
+  requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
+  checkHostPermission?: (origin: string) => Promise<HostPermissionResult>;
+  getActiveDocument?: () => Document | null;
+  onActiveDocumentChange?: (listener: () => void) => () => void;
+  onSettingsClosed?: (listener: () => void) => () => void;
 }
 
 export interface ChatTabDomain {
@@ -169,6 +177,9 @@ export interface ChatTabDomain {
   settleTurn: () => Promise<void>;
   isTurnActive: () => boolean;
   isStreaming: () => boolean;
+  recheckPermission: () => Promise<void>;
+  invalidatePermissionRecovery: () => void;
+  hasPendingPermissionRecovery: () => boolean;
   cancelUserMessageEdit: (opts?: { restoreFocus?: boolean }) => boolean;
   handleUserMessageEditEscape: (event: KeyboardEvent) => boolean;
   cancelSubtitleWait: () => void;
@@ -208,6 +219,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   function resetConversationView(stateHtml = ""): void {
+    runtime.invalidatePermissionRecovery();
     replay.invalidate();
     deps.ui.autosizeInput();
     deps.messages.innerHTML = "";
@@ -474,6 +486,16 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       ? { consumeAttachedSlashSkill: deps.consumeAttachedSlashSkill }
       : {}),
     ...(deps.getMcpSelection !== undefined ? { getMcpSelection: deps.getMcpSelection } : {}),
+    isSessionClosed: deps.isSessionClosed,
+    ...(deps.resolveProviderOrigin !== undefined ? { resolveProviderOrigin: deps.resolveProviderOrigin } : {}),
+    ...(deps.resolveCurrentProviderOrigin !== undefined
+      ? { resolveCurrentProviderOrigin: deps.resolveCurrentProviderOrigin }
+      : {}),
+    ...(deps.requestHostPermissions !== undefined ? { requestHostPermissions: deps.requestHostPermissions } : {}),
+    ...(deps.checkHostPermission !== undefined ? { checkHostPermission: deps.checkHostPermission } : {}),
+    ...(deps.getActiveDocument !== undefined ? { getActiveDocument: deps.getActiveDocument } : {}),
+    ...(deps.onActiveDocumentChange !== undefined ? { onActiveDocumentChange: deps.onActiveDocumentChange } : {}),
+    ...(deps.onSettingsClosed !== undefined ? { onSettingsClosed: deps.onSettingsClosed } : {}),
     onEditRollbackReplay: () => replay.render(),
     smoothStream: true
   });
@@ -484,11 +506,13 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   });
 
   function openConversation(id: string): Promise<boolean> {
+    runtime.invalidatePermissionRecovery();
     runtime.stopSpeech();
     return store.applyById(id);
   }
 
   function handleHostClipChanged(): void {
+    runtime.invalidatePermissionRecovery();
     sendGate.cancel();
     store.detachForRestart();
     scheduleLiveContextSync();
@@ -501,6 +525,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
 
   function closeSession({ resetRuntime = true }: { resetRuntime?: boolean } = {}): void {
     cancelPendingSync();
+    runtime.invalidatePermissionRecovery();
     if (!resetRuntime) {
       return;
     }
@@ -521,6 +546,9 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     settleTurn: runtime.settleTurn,
     isTurnActive: runtime.isTurnActive,
     isStreaming: runtime.isStreaming,
+    recheckPermission: runtime.recheckPermission,
+    invalidatePermissionRecovery: runtime.invalidatePermissionRecovery,
+    hasPendingPermissionRecovery: runtime.hasPendingPermissionRecovery,
     cancelUserMessageEdit: runtime.cancelUserMessageEdit,
     handleUserMessageEditEscape: runtime.handleUserMessageEditEscape,
     cancelSubtitleWait: sendGate.cancel,

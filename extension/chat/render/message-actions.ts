@@ -107,6 +107,8 @@ export interface MessageActionsDeps {
 export interface RetryActionBarOptions {
   onRetry?: () => void;
   onRetryWithSubtitle?: () => void;
+  onGrantPermission?: () => void;
+  grantingPermission?: boolean;
 }
 
 export interface AppendUserMessageNodeExtra {
@@ -363,6 +365,24 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     const doc = resolveNodeDocument(deps.messages);
     const actions = doc.createElement("div");
     actions.className = "chat-msg-actions";
+    if (resolved.onGrantPermission) {
+      const grantBtn = doc.createElement("button");
+      grantBtn.type = "button";
+      grantBtn.className = "chat-msg-grant-permission-btn";
+      grantBtn.dataset.action = "grant-permission";
+      const granting = Boolean(resolved.grantingPermission);
+      if (granting) {
+        grantBtn.dataset.granting = "1";
+      }
+      grantBtn.textContent = granting ? "等待授权…" : "允许权限并重试";
+      grantBtn.disabled = granting || Boolean(deps.isRegenerationDisabled?.());
+      grantBtn.addEventListener("click", () => {
+        if (!grantBtn.disabled && !deps.isRegenerationDisabled?.()) {
+          resolved.onGrantPermission?.();
+        }
+      });
+      actions.appendChild(grantBtn);
+    }
     if (resolved.onRetryWithSubtitle) {
       const retrySubtitleBtn = doc.createElement("button");
       retrySubtitleBtn.type = "button";

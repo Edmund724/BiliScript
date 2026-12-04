@@ -91,7 +91,18 @@ export interface ChatAssistantTurn {
     opts?: {
       onRetry?: () => void;
       onRetryWithSubtitle?: () => void;
+      onGrantPermission?: () => void;
+      grantingPermission?: boolean;
       searchStatus?: "failed" | "cancelled";
+    }
+  ) => void;
+  updateFailure?: (
+    text: string,
+    opts?: {
+      onRetry?: () => void;
+      onRetryWithSubtitle?: () => void;
+      onGrantPermission?: () => void;
+      grantingPermission?: boolean;
     }
   ) => void;
   stop: (reason: string, opts?: { userPrompt?: string; historyIndex?: number }) => { raw: string; body: boolean };
@@ -283,6 +294,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       failOpts?: {
         onRetry?: () => void;
         onRetryWithSubtitle?: () => void;
+        onGrantPermission?: () => void;
+        grantingPermission?: boolean;
         searchStatus?: "failed" | "cancelled";
       }
     ): void {
@@ -296,11 +309,49 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         node.appendChild(keptChainRoot);
       }
       messageActions.appendBadge(node, "chat-msg-error", text);
-      if (failOpts?.onRetry || failOpts?.onRetryWithSubtitle) {
+      if (failOpts?.onRetry || failOpts?.onRetryWithSubtitle || failOpts?.onGrantPermission) {
         node.appendChild(
           messageActions.createRetryActionBar({
             ...(failOpts.onRetry ? { onRetry: failOpts.onRetry } : {}),
-            ...(failOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: failOpts.onRetryWithSubtitle } : {})
+            ...(failOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: failOpts.onRetryWithSubtitle } : {}),
+            ...(failOpts.onGrantPermission
+              ? {
+                  onGrantPermission: failOpts.onGrantPermission,
+                  grantingPermission: Boolean(failOpts.grantingPermission)
+                }
+              : {})
+          })
+        );
+      }
+    }
+
+    function updateFailure(
+      text: string,
+      updateOpts?: {
+        onRetry?: () => void;
+        onRetryWithSubtitle?: () => void;
+        onGrantPermission?: () => void;
+        grantingPermission?: boolean;
+      }
+    ): void {
+      const errorEl = node.querySelector<HTMLElement>(":scope > .chat-msg-error");
+      if (errorEl) {
+        errorEl.textContent = text;
+      } else {
+        messageActions.appendBadge(node, "chat-msg-error", text);
+      }
+      node.querySelectorAll(":scope > .chat-msg-actions").forEach((el) => el.remove());
+      if (updateOpts?.onRetry || updateOpts?.onRetryWithSubtitle || updateOpts?.onGrantPermission) {
+        node.appendChild(
+          messageActions.createRetryActionBar({
+            ...(updateOpts.onRetry ? { onRetry: updateOpts.onRetry } : {}),
+            ...(updateOpts.onRetryWithSubtitle ? { onRetryWithSubtitle: updateOpts.onRetryWithSubtitle } : {}),
+            ...(updateOpts.onGrantPermission
+              ? {
+                  onGrantPermission: updateOpts.onGrantPermission,
+                  grantingPermission: Boolean(updateOpts.grantingPermission)
+                }
+              : {})
           })
         );
       }
@@ -391,6 +442,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       discard,
       finish,
       fail,
+      updateFailure,
       stop,
       markTruncated,
       applySearchStatus,
@@ -442,10 +494,10 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     setRegenerationDisabled(disabled) {
       deps.messages
         .querySelectorAll<HTMLButtonElement>(
-          ".chat-msg-regenerate-btn, .chat-msg-continue-btn, .chat-msg-retry-btn, .chat-msg-retry-subtitle-btn"
+          ".chat-msg-regenerate-btn, .chat-msg-continue-btn, .chat-msg-retry-btn, .chat-msg-retry-subtitle-btn, .chat-msg-grant-permission-btn"
         )
         .forEach((button) => {
-          button.disabled = disabled;
+          button.disabled = disabled || button.dataset.granting === "1";
         });
     },
     clearUncommittedFailedTurns() {
