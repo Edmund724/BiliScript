@@ -15,6 +15,7 @@ import {
 import { isReaderViewOpen } from "../reader/state.js";
 import { isReaderShellIntact } from "../reader/shell-intact.js";
 import { bindPanelPreloadOnButton } from "./panel-preload.js";
+import { withReader } from "./reader-gate.js";
 import { TOOLBAR_HOST_SELECTOR } from "../bilibili/host-selectors.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
@@ -585,6 +586,15 @@ function bindPageEntryShortcuts(): void {
         { type: "reader-enter", readerUrl: resolveActionReaderUrl(), overview: { manual: true } },
         () => {}
       );
+      return;
+    }
+    if (!state.reader.readingSettingsExpanded) {
+      const loopCombo = getShortcutBinding(state.settings, "toggleSubtitleLoop");
+      if (loopCombo && matchShortcutEvent(event, loopCombo)) {
+        event.preventDefault();
+        event.stopPropagation();
+        withReader("toggle subtitle loop shortcut", (reader) => reader.toggleCurrentSubtitleLoop());
+      }
     }
   });
 }

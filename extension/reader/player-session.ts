@@ -9,6 +9,7 @@ import { createPlayerLoopBar, type PlayerLoopBarHandle } from "./player-loop-bar
 import { ids } from "./state.js";
 import {
   computeSubtitleLoopRange,
+  resolveSubtitleIndexForTime,
   SUBTITLE_MIN_AB_LOOP_SPAN_SECONDS
 } from "./subtitle-loop.js";
 import { syncReadingViewPlayback } from "./sync.js";
@@ -136,4 +137,49 @@ export async function startSubtitleRangeLoop(
     showSubtitleNotice(result.error);
   }
   return result;
+}
+
+export interface ToggleSubtitleLoopResult {
+  status: "started" | "stopped" | "no-subtitle" | "no-video" | "no-match" | "error";
+  message: string;
+}
+
+export async function toggleCurrentSubtitleLoop(): Promise<ToggleSubtitleLoopResult> {
+  const { controller } = ensureReaderPlayerSession();
+  const rangeState = controller.getRangeState();
+  if (rangeState.mode !== "idle") {
+    controller.stopRangeSession("user-exit");
+    return { status: "stopped", message: "已退出复读" };
+  }
+
+  const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+  if (body.length === 0) {
+    const message = "当前视频暂无可用字幕，无法开启单句复读。";
+    showSubtitleNotice(message);
+    return { status: "no-subtitle", message };
+  }
+
+  const video = resolvePlayerVideo();
+  if (!video || !video.isConnected || video.readyState < 1) {
+    const message = "当前视频播放器尚未就绪，请等待视频加载完成后再试。";
+    showSubtitleNotice(message);
+    return { status: "no-video", message };
+  }
+
+  const currentTime = Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
+  const index = resolveSubtitleIndexForTime(body, currentTime);
+  if (index < 0) {
+    const message = "当前播放位置暂无可复读的字幕句。";
+    showSubtitleNotice(message);
+    return { status: "no-match", message };
+  }
+
+  const result = await startSubtitleRangeLoop(index, index);
+  if (!result) {
+    return { status: "error", message: "未能解析当前字幕的时间区间。" };
+  }
+  if (!result.ok) {
+    return { status: "error", message: result.error };
+  }
+  return { status: "started", message: result.message };
 }

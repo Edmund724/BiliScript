@@ -34,6 +34,7 @@ const ACTION_LABEL_MAP = Object.freeze({
   generateOverview: "展开并生成视频概览",
   commandPalette: "打开或关闭命令面板",
   subtitleSearch: "聚焦字幕搜索框",
+  toggleSubtitleLoop: "复读当前句 / 退出复读",
   openSettings: "打开或关闭设置",
   toggleTheme: "切换浅色/深色主题",
   toggleDetachedWindow: "切换独立窗口/停靠",
@@ -67,6 +68,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroupSpec[] = Object.freeze([
     items: [
       shortcutItem("commandPalette"),
       shortcutItem("subtitleSearch"),
+      shortcutItem("toggleSubtitleLoop"),
       shortcutItem("openSettings"),
       shortcutItem("toggleTheme"),
       shortcutItem("toggleDetachedWindow")

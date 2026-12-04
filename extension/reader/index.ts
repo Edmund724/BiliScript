@@ -62,5 +62,6 @@ export {
 export {
   ensureReaderPlayerSession,
   disposeReaderPlayerSession,
-  startSubtitleRangeLoop
+  startSubtitleRangeLoop,
+  toggleCurrentSubtitleLoop
 } from "./player-session.js";

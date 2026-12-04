@@ -10,7 +10,8 @@ import {
 import {
   disposeReaderPlayerSession,
   ensureReaderPlayerSession,
-  startSubtitleRangeLoop
+  startSubtitleRangeLoop,
+  toggleCurrentSubtitleLoop
 } from "../../extension/reader/player-session.js";
 
 vi.mock("../../extension/ui/reader-gate.js", () => ({
@@ -252,5 +253,99 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
     expect(getActiveVideoPlayerController()?.getRangeState()).toEqual({ mode: "idle" });
     expect(detachedBar?.hidden).toBe(true);
     expect(video.currentTime).toBeCloseTo(25, 5);
+  });
+});
+
+describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
+  beforeEach(() => {
+    resetModuleState();
+    resetActiveReaderHost();
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    disposeReaderPlayerSession("panel-close");
+    resetActiveReaderHost();
+  });
+
+  it("在句中触发锁入单句 ab-loop 并恢复播放，再次触发立即退出；句间暂停自动回退最近上一句", async () => {
+    mountReaderSubtitleDom();
+    const video = createFakeVideo(document, 120);
+    state.reader.readingVideoEl = video;
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1loop00093");
+    clipState.setSubtitleBody([
+      { from: 10, to: 13.5, content: "First sentence here" },
+      { from: 14, to: 17.0, content: "Second sentence here" },
+      { from: 17.05, to: 19.9, content: "Third sentence close" }
+    ]);
+
+    // 1. 句中暂停于 11.2s -> 锁入第 0 句 [10, 13.7]，并自动恢复播放
+    video.currentTime = 11.2;
+    expect(video.paused).toBe(true);
+    const enterRes = await toggleCurrentSubtitleLoop();
+    expect(enterRes.status).toBe("started");
+    const state1 = getActiveVideoPlayerController()!.getRangeState();
+    expect(state1.mode).toBe("ab-loop");
+    if (state1.mode === "ab-loop") {
+      expect(state1.from).toBeCloseTo(10, 5);
+      expect(state1.to).toBeCloseTo(13.7, 5);
+    }
+    expect(video.currentTime).toBeCloseTo(10, 5);
+    expect(video.paused).toBe(false);
+    expect(document.querySelector<HTMLElement>(".chat-player-loop-bar")?.hidden).toBe(false);
+
+    // 2. 再次触发 -> 退出循环，状态条隐藏
+    const exitRes = await toggleCurrentSubtitleLoop();
+    expect(exitRes.status).toBe("stopped");
+    expect(getActiveVideoPlayerController()!.getRangeState()).toEqual({ mode: "idle" });
+    expect(document.querySelector<HTMLElement>(".chat-player-loop-bar")?.hidden).toBe(true);
+
+    // 3. 暂停在两句空隙 13.8s（第 0 句 13.5s 结束，第 1 句 14.0s 开始）-> 回退锁入最近上一句（第 0 句）
+    video.pause();
+    video.currentTime = 13.8;
+    const gapRes = await toggleCurrentSubtitleLoop();
+    expect(gapRes.status).toBe("started");
+    const state2 = getActiveVideoPlayerController()!.getRangeState();
+    expect(state2.mode).toBe("ab-loop");
+    if (state2.mode === "ab-loop") {
+      expect(state2.from).toBeCloseTo(10, 5);
+      expect(state2.to).toBeCloseTo(13.7, 5);
+    }
+    expect(video.paused).toBe(false);
+
+    // 4. 退出后测试首句前 2s 内（8.5s，首句 10s）-> 锁入首句
+    await toggleCurrentSubtitleLoop();
+    video.currentTime = 8.5;
+    const preFirstRes = await toggleCurrentSubtitleLoop();
+    expect(preFirstRes.status).toBe("started");
+    const state3 = getActiveVideoPlayerController()!.getRangeState();
+    expect(state3.mode).toBe("ab-loop");
+    if (state3.mode === "ab-loop") {
+      expect(state3.from).toBeCloseTo(10, 5);
+    }
+  });
+
+  it("无字幕视频触发给出轻量提示不抛错；若正处于对话触发的 ab-loop 仍可一键退出", async () => {
+    mountReaderSubtitleDom();
+    const video = createFakeVideo(document, 120);
+    state.reader.readingVideoEl = video;
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1nosub0093");
+    clipState.setSubtitleBody([]);
+
+    const noSubRes = await toggleCurrentSubtitleLoop();
+    expect(noSubRes.status).toBe("no-subtitle");
+    expect(getActiveVideoPlayerController()?.getRangeState()).toEqual({ mode: "idle" });
+
+    // 模拟对话工具在无字幕视频上启动了 ab-loop
+    const { controller } = ensureReaderPlayerSession();
+    await controller.startAbLoop({ from: 20, to: 30, label: "AI 复读片段" });
+    expect(controller.getRangeState().mode).toBe("ab-loop");
+
+    // 此时按 Alt+L 仍可正常退出
+    const exitRes = await toggleCurrentSubtitleLoop();
+    expect(exitRes.status).toBe("stopped");
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
   });
 });
