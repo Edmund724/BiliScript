@@ -59,16 +59,22 @@ export interface SubtitleBodyItem {
   words?: SubtitleWord[];
 }
 
+export type ChapterSource = "native" | "description";
+
+export function normalizeChapterSource(source: unknown): ChapterSource {
+  return source === "description" ? "description" : "native";
+}
+
 export interface ChapterItem {
   title: string;
   from: number;
   to?: number;
-  source?: string;
+  source?: ChapterSource | (string & {});
 }
 
 export interface Chapter extends ChapterItem {
   to: number;
-  source: string;
+  source: ChapterSource | (string & {});
 }
 
 export interface HotComment {
