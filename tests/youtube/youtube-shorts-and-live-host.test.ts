@@ -252,9 +252,9 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     const subtitleList = document.createElement("div");
     subtitleList.id = ids.readingSubtitleList;
     subtitleList.innerHTML = `
-      <div class="biliscript-subtitle-item" data-index="0">第一句</div>
-      <div class="biliscript-subtitle-item" data-index="1">第二句</div>
-      <div class="biliscript-subtitle-item" data-index="2">片尾句</div>
+      <div class="biliscript-reading-item" data-index="0">第一句</div>
+      <div class="biliscript-reading-item" data-index="1">第二句</div>
+      <div class="biliscript-reading-item" data-index="2">片尾句</div>
     `;
     subtitleBody.appendChild(subtitleList);
     document.body.appendChild(subtitleBody);
