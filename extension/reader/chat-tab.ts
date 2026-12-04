@@ -1,4 +1,5 @@
 import { state } from "../core/state.js";
+import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
@@ -49,6 +50,7 @@ import { createChatSuggestionsSlot } from "./chat-suggestions-slot.js";
 import { createReaderChatModelPanel } from "./chat-model-panel.js";
 import { createReaderChatPopovers } from "./chat-popovers.js";
 import { createChatSetupFlow } from "./chat-setup-flow.js";
+import { onReaderSettingsClosed } from "./settings-mode.js";
 import { createChatLiveBridge } from "./chat-live-bridge.js";
 import { createChatInputImages } from "../chat/chat-input-images.js";
 import {
@@ -696,6 +698,8 @@ const chatDomain = createChatTabDomain({
   },
   getProviderId: () => parseModelOptionValue(modelPanel.getSelectedValue()).providerId,
   getSelectedModel: () => parseModelOptionValue(modelPanel.getSelectedValue()).model,
+  resolveCurrentProviderOrigin: resolveCurrentChatProviderOrigin,
+  onSettingsClosed: onReaderSettingsClosed,
   getInputImages: () => inputImages.getImages(),
   takeInputImages: (snapshot) => {
     const images = inputImages.takeImages(snapshot);
@@ -1055,6 +1059,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
+    chatDomain.invalidatePermissionRecovery();
     if (boundWin === getOpenerWindow()) {
       disposeReaderPlayerSession("panel-close");
     }
@@ -1417,13 +1422,50 @@ function isConversationViewActive(): boolean {
   return chatDomain.isTurnActive();
 }
 
+async function resolveCurrentChatProviderOrigin(): Promise<string | null | undefined> {
+  const currentSelected = String(modelPanel.getSelectedValue() || "").trim();
+  const currentProviderId = parseModelOptionValue(currentSelected).providerId;
+  const localProvider = chatSessionState.providers.find(
+    (item) => String(item.id || "").trim() === currentProviderId
+  );
+  const fallbackOrigin = localProvider ? toPermissionMatchPattern(localProvider.baseUrl) : undefined;
+  try {
+    const resp = await sendRuntimeMessage({ type: "ai-providers-list" });
+    if (resp?.ok && Array.isArray(resp.providers)) {
+      const enabled = resp.providers.filter((item) => item && item.enabled);
+      const matched = enabled.find((item) => String(item.id || "").trim() === currentProviderId);
+      if (matched) {
+        const nextOrigin = toPermissionMatchPattern(matched.baseUrl);
+        if (localProvider && nextOrigin !== fallbackOrigin) {
+          await modelPanel
+            .reload(currentSelected ? { preferredProviderId: currentSelected } : {})
+            .catch(() => null);
+        }
+        return nextOrigin;
+      }
+      await modelPanel.reload().catch(() => null);
+      const nextProviderId = parseModelOptionValue(modelPanel.getSelectedValue()).providerId;
+      const nextProvider = chatSessionState.providers.find(
+        (item) => String(item.id || "").trim() === nextProviderId
+      );
+      return nextProvider ? toPermissionMatchPattern(nextProvider.baseUrl) : undefined;
+    }
+  } catch {
+  }
+  return fallbackOrigin;
+}
+
 async function refreshProvidersAndPrefsAfterExternalChange(): Promise<void> {
   const previousProviderId = String(modelPanel.getSelectedValue() || "").trim();
   await modelPanel.reload(previousProviderId ? { preferredProviderId: previousProviderId } : {});
   refreshChatNativeVideoEligibility();
   lists.renderHistoryList();
   noteBar.refresh();
-  if (isConversationViewActive() || setupFlow.isViewHeld()) {
+  if (
+    isConversationViewActive() ||
+    setupFlow.isViewHeld() ||
+    (chatDomain.hasPendingPermissionRecovery() && modelPanel.hasSelectableModels())
+  ) {
     return;
   }
   chatDomain.renderInitialState();

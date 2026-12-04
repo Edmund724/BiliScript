@@ -804,6 +804,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "gpt-4o-mini");
 
     fireClick(row.querySelector(".provider-editor-model-test"));
@@ -816,15 +817,19 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const result = row.querySelector<HTMLElement>(".provider-editor-model-result")!;
     expect(result.title).toContain("操作已中止");
     expect(result.dataset.unsaved).toBeUndefined();
+    const catalogError = dialog.querySelector<HTMLElement>(".provider-editor-catalog-error")!;
+    expect(catalogError.hidden).toBe(false);
+    expect(catalogError.textContent).toContain("操作已中止");
     expect(row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!.disabled).toBe(false);
     expect(sent.find((message) => message.type === "request-provider-origins")!.baseUrls).toEqual(["https://api.example.com/v1"]);
   });
 
-  it("行级测试「未保存」短标：草稿有未保存改动 → ✓ 旁显式短标 + title 说明", async () => {
+  it("行级测试「未保存」短标：草稿有未保存改动 → ✓ 旁显式短标 + title 含耗时与未保存说明", async () => {
     const { host } = await mountPanel();
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "gpt-4o-mini");
 
     fireClick(row.querySelector(".provider-editor-model-test"));
@@ -834,10 +839,10 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
       expect(result.dataset.state).toBe("ok");
     });
     expect(result.dataset.unsaved).toBe("true");
-    expect(result.title).toBe("连接成功（当前表单未保存）");
+    expect(result.title).toMatch(/^连通 · \d+ms（当前表单未保存）$/);
   });
 
-  it("行级测试「未保存」短标：编辑已存平台但未改动 → 只有「连接成功」", async () => {
+  it("行级测试「未保存」短标：编辑已存平台但未改动 → title 仅含连通与耗时", async () => {
     const aiItem = { id: "p1", presetId: "custom", name: "我的端点", baseUrl: "https://api.example.com/v1", models: ["gpt-4o-mini"], requiresKey: true, enabled: true, hasSavedKey: true };
     const { host } = await mountPanel({
       "ai-providers-list": () => ({ ok: true, providers: [aiItem] })
@@ -853,7 +858,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
       expect(result.dataset.state).toBe("ok");
     });
     expect(result.dataset.unsaved).toBeUndefined();
-    expect(result.title).toBe("连接成功");
+    expect(result.title).toMatch(/^连通 · \d+ms$/);
   });
 
   it("行级测试「未保存」短标随状态重置：上次成功的短标不残留到本次失败", async () => {
@@ -861,6 +866,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "gpt-4o-mini");
     const result = row.querySelector<HTMLElement>(".provider-editor-model-result")!;
 
@@ -878,12 +884,13 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     expect(result.title).toBe("失败：quota exceeded");
   });
 
-  it("行级测试失败：行内 ✕ + title 原因，不落盘", async () => {
+  it("行级测试失败：行内 ✕ + title 原因 + 列表下方诊断区展示，不落盘", async () => {
     vi.mocked(testAiProviderConnection).mockImplementationOnce(async () => ({ ok: false, error: "quota exceeded" }));
     const { sent, host } = await mountPanel();
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "gpt-4o-mini");
 
     fireClick(row.querySelector(".provider-editor-model-test"));
@@ -892,23 +899,35 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
       expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
     });
     expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toBe("失败：quota exceeded");
+    const catalogError = dialog.querySelector<HTMLElement>(".provider-editor-catalog-error")!;
+    expect(catalogError.hidden).toBe(false);
+    expect(catalogError.textContent).toContain("quota exceeded");
     expect(sent.some((message) => message.type === "ai-providers-save")).toBe(false);
     expect(row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!.disabled).toBe(false);
   });
 
-  it("缺模型 ID / 缺 API 地址：行内提示且不调探针", async () => {
+  it("缺模型 ID / 缺 API 地址 / 缺必填 Key：按钮实时置灰且不调探针", async () => {
     const { host } = await mountPanel();
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     const row = addModelRowWithValue(dialog, "");
-    fireClick(row.querySelector(".provider-editor-model-test"));
-    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
-    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toBe("请先填写模型 ID");
+    const testBtn = row.querySelector<HTMLButtonElement>(".provider-editor-model-test")!;
+    expect(testBtn.disabled).toBe(true);
+    fireClick(testBtn);
+    expect(testAiProviderConnection).not.toHaveBeenCalled();
 
     setFieldValue(row.querySelector<HTMLInputElement>(".provider-editor-model-id")!, "gpt-4o-mini");
-    fireClick(row.querySelector(".provider-editor-model-test"));
-    expect(row.querySelector<HTMLElement>(".provider-editor-model-result")!.title).toBe("请先填写 API 地址");
+    expect(testBtn.disabled).toBe(true);
+    fireClick(testBtn);
     expect(testAiProviderConnection).not.toHaveBeenCalled();
+
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    expect(testBtn.disabled).toBe(true);
+    fireClick(testBtn);
+    expect(testAiProviderConnection).not.toHaveBeenCalled();
+
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
+    expect(testBtn.disabled).toBe(false);
   });
 
   it("行级测试随表单协议下拉走：切到 Anthropic 探针带 protocol:anthropic（multi-protocol-ai）", async () => {
@@ -916,6 +935,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const protocolSelect = dialog.querySelector<HTMLSelectElement>(".provider-editor-protocol")!;
     protocolSelect.value = "anthropic";
     protocolSelect.dispatchEvent(new Event("change"));
@@ -938,6 +958,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     presetSelect.value = "opencodego";
     presetSelect.dispatchEvent(new Event("change"));
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://opencode.ai/zen/go/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "glm-5.1");
 
     fireClick(row.querySelector(".provider-editor-model-test"));
@@ -958,6 +979,7 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const rowA = addModelRowWithValue(dialog, "gpt-4o-mini");
     const rowB = addModelRowWithValue(dialog, "gpt-4o");
 
@@ -985,9 +1007,13 @@ describe("provider-editor：行级测试连接（拍板 Q4/Q12，只验证连通
     const { dialog } = await openEditor(host, "#addAiProviderBtn");
 
     setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-baseurl")!, "https://api.example.com/v1");
+    setFieldValue(dialog.querySelector<HTMLInputElement>(".provider-editor-apikey")!, "sk-test");
     const row = addModelRowWithValue(dialog, "gpt-4o-mini");
 
     fireClick(row.querySelector(".provider-editor-model-test"));
+    await waitForFast(() => {
+      expect(testAiProviderConnection).toHaveBeenCalledTimes(1);
+    });
     setFieldValue(row.querySelector<HTMLInputElement>(".provider-editor-model-id")!, "gpt-4o");
     fireClick(row.querySelector(".provider-editor-model-test"));
     await waitForFast(() => {

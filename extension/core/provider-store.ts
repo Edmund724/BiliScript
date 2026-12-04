@@ -107,8 +107,14 @@ export function createProviderStore<T extends ProviderBase>({
   return { loadKeys, getKey, resolveDraftApiKey, loadProviders, saveProviders, deleteProvider };
 }
 
+export function stripNetworkErrorPrefix(raw: string): string {
+  return raw.replace(/^网络错误[：:]\s*/, "").trim();
+}
+
 export function formatProbeConnectionError(error: unknown): string {
-  return `无法连接：${errorText(error)}`;
+  const raw = errorText(error);
+  const detail = stripNetworkErrorPrefix(raw);
+  return `无法连接：${detail || raw}`;
 }
 
 export async function formatProbeHttpError(response: { status: number; text: () => Promise<string> }): Promise<string> {
