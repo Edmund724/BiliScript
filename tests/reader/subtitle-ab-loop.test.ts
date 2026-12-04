@@ -335,5 +335,14 @@ describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
     const exitRes = await toggleCurrentSubtitleLoop();
     expect(exitRes.status).toBe("stopped");
     expect(controller.getRangeState()).toEqual({ mode: "idle" });
+
+    await controller.startRangeSequence([
+      { from: 10, to: 15, label: "片段 1" },
+      { from: 25, to: 30, label: "片段 2" }
+    ]);
+    expect(controller.getRangeState().mode).toBe("sequence");
+    const seqExitRes = await toggleCurrentSubtitleLoop();
+    expect(seqExitRes.status).toBe("stopped");
+    expect(controller.getRangeState()).toEqual({ mode: "idle" });
   });
 });

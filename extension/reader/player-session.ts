@@ -109,7 +109,11 @@ export function ensureReaderPlayerSession(): {
 
 export function disposeReaderPlayerSession(reason: VideoRangeStopReason = "panel-close"): void {
   sharedController?.dispose(reason);
-  sharedLoopBar?.hide();
+  sharedLoopBar?.dispose();
+  sharedLoopBar = null;
+  sharedLoopBarHost = null;
+  sessionScope?.dispose();
+  sessionScope = null;
 }
 
 export async function startSubtitleRangeLoop(

@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
-import { activeById, getActiveReaderWindow, getOpenerDocument, onActiveHostChange } from "../shared/active-host.js";
+import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
 import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
@@ -1055,7 +1055,9 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
-    disposeReaderPlayerSession("panel-close");
+    if (boundWin === getOpenerWindow()) {
+      disposeReaderPlayerSession("panel-close");
+    }
     void noteDraftDrawer.flushPendingSave();
     lists.resetLiveHistoryDetail();
     detachConversationIdentity();

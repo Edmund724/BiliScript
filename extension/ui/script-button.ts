@@ -588,7 +588,7 @@ function bindPageEntryShortcuts(): void {
       );
       return;
     }
-    if (!state.reader.readingSettingsExpanded) {
+    if (isReaderViewOpen() && !state.reader.readingSettingsExpanded) {
       const loopCombo = getShortcutBinding(state.settings, "toggleSubtitleLoop");
       if (loopCombo && matchShortcutEvent(event, loopCombo)) {
         event.preventDefault();
