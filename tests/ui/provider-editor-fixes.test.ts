@@ -475,9 +475,10 @@ describe("5. 非 AI 预设切换保护 & 编辑态换预设/改 origin 禁发旧
     expect(keyInput.required).toBe(true);
     expect(keyInput.placeholder).toContain("重新确认");
 
-    fireClick(dialog.querySelector(".provider-editor-model-test"));
+    const modelTestBtn = dialog.querySelector<HTMLButtonElement>(".provider-editor-model-test")!;
+    expect(modelTestBtn.disabled).toBe(true);
+    fireClick(modelTestBtn);
     expect(mocks.testAiProviderConnection).not.toHaveBeenCalled();
-    expect(dialog.querySelector<HTMLElement>(".provider-editor-model-result")!.dataset.state).toBe("error");
 
     fireClick(dialog.querySelector(".provider-editor-save"));
     expect(onSave).not.toHaveBeenCalled();

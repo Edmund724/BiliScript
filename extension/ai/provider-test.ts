@@ -10,6 +10,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function stripNetworkErrorPrefix(message: string): string {
+  return message.replace(/^网络错误[：:]\s*/, "").trim();
+}
+
 function formatProbeSeamError(error: unknown): string {
   if (isPlainObject(error) || error instanceof Error) {
     const status = "status" in error ? error.status : undefined;
@@ -22,7 +26,7 @@ function formatProbeSeamError(error: unknown): string {
     if (cause) {
       return formatProbeConnectionError(cause);
     }
-    return message;
+    return stripNetworkErrorPrefix(message);
   }
   return "";
 }

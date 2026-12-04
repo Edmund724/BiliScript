@@ -108,7 +108,9 @@ export function createProviderStore<T extends ProviderBase>({
 }
 
 export function formatProbeConnectionError(error: unknown): string {
-  return `无法连接：${errorText(error)}`;
+  const raw = errorText(error);
+  const detail = raw.replace(/^网络错误[：:]\s*/, "").trim();
+  return `无法连接：${detail || raw}`;
 }
 
 export async function formatProbeHttpError(response: { status: number; text: () => Promise<string> }): Promise<string> {

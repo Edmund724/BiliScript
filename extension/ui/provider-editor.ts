@@ -19,7 +19,12 @@ import {
   testSessionPlatform
 } from "./provider-editor-actions.js";
 import { FetchModelsController } from "./provider-editor-fetch-dialog.js";
-import { modelRowHtml, primeModelCatalogMeta, runModelTest } from "./provider-editor-model-rows.js";
+import {
+  modelRowHtml,
+  primeModelCatalogMeta,
+  resetModelRowTestState,
+  runModelTest
+} from "./provider-editor-model-rows.js";
 import {
   DRAFT_INPUT_FIELDS,
   normalizeProtocolValue,
@@ -235,6 +240,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     } else if (action === "remove-model") {
       session.removeModelRow(target.closest<HTMLElement>(".provider-editor-model-row"));
     } else if (action === "test-model") {
+      const button = target.closest<HTMLButtonElement>(".provider-editor-model-test");
+      if (button?.disabled) return;
       void runModelTest(session, target.closest<HTMLElement>(".provider-editor-model-row"));
     } else if (action === "fetch-models" || action === "retry-fetch") {
       void fetchDialog.open();
@@ -298,7 +305,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         voices: true,
         revalidate: "all",
         clearStatusWhenIdle: true,
-        reconfirm: true
+        reconfirm: true,
+        resetModelTests: session.kind === "ai"
       }
     );
   });
@@ -327,7 +335,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           linkedCredential: true,
           catalogMeta: true,
           revalidate: "all",
-          reconfirm: true
+          reconfirm: true,
+          resetModelTests: session.kind === "ai"
         }
       );
     });
@@ -366,7 +375,8 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
           linkedCredential: field.key === "baseUrl",
           catalogMeta: field.key === "baseUrl",
           revalidate: field.key !== "name" ? field.key : null,
-          reconfirm: field.key === "baseUrl" || field.key === "apiKey"
+          reconfirm: field.key === "baseUrl" || field.key === "apiKey",
+          resetModelTests: session.kind === "ai" && (field.key === "baseUrl" || field.key === "apiKey")
         }
       );
     });
@@ -378,6 +388,7 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
     if (!target.classList.contains("provider-editor-model-id")) return;
     const list = target.closest<HTMLElement>(".provider-editor-model-list");
     if (!list) return;
+    const row = target.closest<HTMLElement>(".provider-editor-model-row");
     session.applyDraft(
       (draft) => {
         draft.models = Array.from(list.querySelectorAll<HTMLInputElement>(".provider-editor-model-id")).map(
@@ -389,6 +400,9 @@ function wireDialog(session: ProviderEditorSession, fetchDialog: FetchModelsCont
         revalidate: "models"
       }
     );
+    if (row) {
+      resetModelRowTestState(session, row);
+    }
   });
 
   const fetchModels = PLATFORM_PROBE_IO[session.kind]?.fetchModels;
