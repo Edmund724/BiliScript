@@ -91,7 +91,12 @@ import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
-import { createViewRender, projectReadingSubtitleList, renderReaderPanels } from "./view-render.js";
+import {
+  createViewRender,
+  getRenderableSubtitleItems,
+  projectReadingSubtitleList,
+  renderReaderPanels
+} from "./view-render.js";
 import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
@@ -399,7 +404,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
         }
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
-        if (state.clip.subtitleBody.length > 0) {
+        if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
         }
@@ -409,7 +414,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       if (state.reader.readingViewOpen) {
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
-        if (state.clip.subtitleBody.length > 0) {
+        if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
         }
@@ -420,6 +425,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
         projectReadingSubtitleList();
         subtitleSearch.refresh({ preserveIndex: true, scroll: false, reprojectList: false });
         updateReadingTranscribeBanner({ skipListProjection: true });
+        syncReadingViewPlayback();
       }
       return;
     case "notice":
