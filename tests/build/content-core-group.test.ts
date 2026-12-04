@@ -1,0 +1,145 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  computeCrossGroupDuplicateBytes,
+  findCoreForbiddenSources,
+} from "../../scripts/b2-shared-closure.js";
+
+const ROOT = process.cwd();
+
+describe("g-core 分组加载顺序与两道构建守卫", () => {
+  it("onboarding.html 按 g-core -> g-shared -> onboarding-entry 顺序加载脚本", () => {
+    const html = readFileSync(resolve(ROOT, "extension/onboarding.html"), "utf8");
+    const coreIdx = html.indexOf('<script src="./entry/chunks/g-core.iife.js"></script>');
+    const sharedIdx = html.indexOf('<script src="./entry/chunks/g-shared.iife.js"></script>');
+    const entryIdx = html.indexOf('<script src="./entry/onboarding-entry.js"></script>');
+
+    expect(coreIdx).toBeGreaterThan(-1);
+    expect(sharedIdx).toBeGreaterThan(coreIdx);
+    expect(entryIdx).toBeGreaterThan(sharedIdx);
+  });
+
+  it("__BILISCRIPT_LOAD_CHUNK__ 在加载依赖分组前先幂等注入 g-core，并复用 inflight 去重", async () => {
+    const buildContentText = readFileSync(resolve(ROOT, "scripts/build-content.js"), "utf8");
+    const match = /function buildLoadChunkRuntimeSnippet\(\) \{\s*return `([\s\S]*?)`;\s*\}/.exec(
+      buildContentText
+    );
+    expect(match).not.toBeNull();
+
+    const loadOrder: string[] = [];
+    const sandbox: Record<string, unknown> = {
+      chrome: {
+        runtime: {
+          lastError: null,
+          sendMessage(msg: { type: string; chunkId: string }, cb: (resp: { ok: boolean }) => void) {
+            loadOrder.push(msg.chunkId);
+            queueMicrotask(() => {
+              if (msg.chunkId === "g-core") {
+                sandbox.__BILISCRIPT_CORE_READY__ = true;
+              } else if (msg.chunkId === "g-shared") {
+                sandbox.__BILISCRIPT_SHARED_READY__ = true;
+              } else if (msg.chunkId === "g-subtitle") {
+                sandbox.__BILISCRIPT_SUBTITLE_READY__ = true;
+              } else if (msg.chunkId === "g-app") {
+                const factories = sandbox.__BILISCRIPT_CHUNK_FACTORIES__ as Record<
+                  string,
+                  () => unknown
+                >;
+                factories["ui/ui-renderer.ts"] = () => ({ rendered: true });
+              }
+              cb({ ok: true });
+            });
+          },
+        },
+      },
+    };
+    sandbox.globalThis = sandbox;
+
+    const runSnippet = new Function("globalThis", "chrome", match![1]) as (
+      g: Record<string, unknown>,
+      c: unknown
+    ) => void;
+    runSnippet(sandbox, sandbox.chrome);
+    const loadChunk = sandbox.__BILISCRIPT_LOAD_CHUNK__ as (
+      groupId: string,
+      moduleId: string,
+      needsCore: boolean,
+      needsShared: boolean,
+      needsSubtitle: boolean
+    ) => Promise<unknown>;
+
+    const [m1, m2] = await Promise.all([
+      loadChunk("g-app", "ui/ui-renderer.ts", true, true, true),
+      loadChunk("g-app", "ui/ui-renderer.ts", true, true, true),
+    ]);
+
+    expect(m1).toEqual({ rendered: true });
+    expect(m2).toBe(m1);
+    expect(loadOrder[0]).toBe("g-core");
+    expect(loadOrder.slice(1, 3).sort()).toEqual(["g-shared", "g-subtitle"]);
+    expect(loadOrder[3]).toBe("g-app");
+    expect(loadOrder).toHaveLength(4);
+  });
+
+  it("g-core 禁区守卫严格拦截五类重域路径（零例外白名单），并放行已迁移的字幕/核心值叶", () => {
+    const hits = findCoreForbiddenSources([
+      "core/defaults.ts",
+      "core/live-voice-speed.ts",
+      "subtitle/interpret-subtitle-values.ts",
+      "ai/catalog/models-dev-catalog.generated.ts",
+      "ai/adapters/openai.ts",
+      "ai/models-dev-snapshot.ts",
+      "live/player-live-toggle.ts",
+      "ui/provider-editor.ts",
+    ]);
+
+    expect(hits).toEqual([
+      "ai/adapters/openai.ts",
+      "ai/catalog/models-dev-catalog.generated.ts",
+      "ai/models-dev-snapshot.ts",
+      "live/player-live-toggle.ts",
+      "ui/provider-editor.ts",
+    ]);
+  });
+
+  it("跨组重复字节守卫排除桥接 shim 与合成入口，准确汇总跨 g-* 业务模块重复字节", () => {
+    const { totalDuplicateBytes, duplicates } = computeCrossGroupDuplicateBytes({
+      "g-core": {
+        outputs: {
+          "extension/entry/chunks/g-core.iife.js": {
+            inputs: {
+              "extension/shared/utils.ts": { bytesInOutput: 1200 },
+              "extension/g-core-entry.ts": { bytesInOutput: 400 },
+            },
+          },
+        },
+      },
+      "g-buttons": {
+        outputs: {
+          "extension/entry/chunks/g-buttons.iife.js": {
+            inputs: {
+              "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
+              "extension/live/player-live-toggle.ts": { bytesInOutput: 1700 },
+            },
+          },
+        },
+      },
+      "g-shared": {
+        outputs: {
+          "extension/entry/chunks/g-shared.iife.js": {
+            inputs: {
+              "b2-core-sync:shared/utils.ts": { bytesInOutput: 80 },
+              "extension/live/player-live-toggle.ts": { bytesInOutput: 1750 },
+            },
+          },
+        },
+      },
+    });
+
+    expect(totalDuplicateBytes).toBe(1700);
+    expect(duplicates).toHaveLength(1);
+    expect(duplicates[0]?.moduleId).toBe("live/player-live-toggle.ts");
+  });
+});

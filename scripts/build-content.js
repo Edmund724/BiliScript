@@ -12,8 +12,10 @@ const {
 } = require("./build-guards.js");
 const {
   collectStaticInputs,
-  computeSharedModules,
+  computeCoreAndSharedModules,
   collectNamedImportsForTargets,
+  findCoreForbiddenSources,
+  computeCrossGroupDuplicateBytes,
 } = require("./b2-shared-closure.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
@@ -336,12 +338,13 @@ function __bsEnsurePrereq(flagKey, chunkId) {
   }
   return __bsInflight[chunkId];
 }
-globalThis.__BILISCRIPT_LOAD_CHUNK__ = function(groupId, moduleId, needsShared, needsSubtitle) {
+globalThis.__BILISCRIPT_LOAD_CHUNK__ = function(groupId, moduleId, needsCore, needsShared, needsSubtitle) {
   const existing = globalThis.__BILISCRIPT_RESOLVE_CHUNK__(moduleId);
   if (existing) return Promise.resolve(existing);
   const key = groupId;
   if (!__bsInflight[key]) {
     __bsInflight[key] = (async () => {
+      if (needsCore) await __bsEnsurePrereq("__BILISCRIPT_CORE_READY__", "g-core");
       const prereqs = [];
       if (needsShared) prereqs.push(__bsEnsurePrereq("__BILISCRIPT_SHARED_READY__", "g-shared"));
       if (needsSubtitle) prereqs.push(__bsEnsurePrereq("__BILISCRIPT_SUBTITLE_READY__", "g-subtitle"));
@@ -364,6 +367,10 @@ globalThis.__BILISCRIPT_LOAD_CHUNK__ = function(groupId, moduleId, needsShared, 
 function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
   const {
     shimResidentRt = false,
+    coreModuleMap = null,
+    shimCoreSync = Boolean(coreModuleMap),
+    shimCoreDyn = Boolean(coreModuleMap),
+    coreGroupActive = Boolean(coreModuleMap),
     sharedModuleMap = null,
     shimSharedSync = Boolean(sharedModuleMap),
     shimSharedDyn = Boolean(sharedModuleMap),
@@ -383,6 +390,9 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
             if (shimSubtitleDyn && subtitleModuleMap && subtitleModuleMap.has(c)) {
               return { path: `__B2_SUBTITLE__/${subtitleModuleMap.get(c)}`, external: true };
             }
+            if (shimCoreDyn && coreModuleMap && coreModuleMap.has(c)) {
+              return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
+            }
             if (shimSharedDyn && sharedModuleMap && sharedModuleMap.has(c)) {
               return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
             }
@@ -391,12 +401,13 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
               if (info.group === currentGroupName) {
                 return { path: `__B2_SAME__/${info.id}`, external: true };
               }
+              const needsCore = Boolean(coreGroupActive);
               const needsShared = Boolean(
                 sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room")
               );
               const needsSubtitle = Boolean(subtitleGroupActive && info.group === "g-app");
               return {
-                path: `__B2_REMOTE__/${info.group}/${needsShared ? "1" : "0"}/${needsSubtitle ? "1" : "0"}/${info.id}`,
+                path: `__B2_REMOTE__/${info.group}/${needsCore ? "1" : "0"}/${needsShared ? "1" : "0"}/${needsSubtitle ? "1" : "0"}/${info.id}`,
                 external: true,
               };
             }
@@ -410,6 +421,13 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
           for (const c of candidates) {
             if (subtitleModuleMap.has(c)) {
               return { path: subtitleModuleMap.get(c), namespace: "b2-subtitle-sync", sideEffects: false };
+            }
+          }
+        }
+        if (shimCoreSync && coreModuleMap) {
+          for (const c of candidates) {
+            if (coreModuleMap.has(c)) {
+              return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
             }
           }
         }
@@ -433,6 +451,10 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
         contents: `module.exports = globalThis.__BILISCRIPT_RT__[${JSON.stringify(args.path)}];`,
         loader: "js",
       }));
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        loader: "js",
+      }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
         loader: "js",
@@ -451,6 +473,10 @@ function rewriteDynamicImportsInJs(code) {
       const id = token.slice("__B2_SUBTITLE__/".length);
       return `Promise.resolve(globalThis.__BILISCRIPT_SUBTITLE__[${JSON.stringify(id)}])`;
     }
+    if (token.startsWith("__B2_CORE__/")) {
+      const id = token.slice("__B2_CORE__/".length);
+      return `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${JSON.stringify(id)}])`;
+    }
     if (token.startsWith("__B2_SHARED__/")) {
       const id = token.slice("__B2_SHARED__/".length);
       return `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(id)}])`;
@@ -468,11 +494,13 @@ function rewriteDynamicImportsInJs(code) {
       const slash1 = rest.indexOf("/");
       const slash2 = rest.indexOf("/", slash1 + 1);
       const slash3 = rest.indexOf("/", slash2 + 1);
+      const slash4 = rest.indexOf("/", slash3 + 1);
       const groupId = rest.slice(0, slash1);
-      const needsShared = rest.slice(slash1 + 1, slash2) === "1";
-      const needsSubtitle = rest.slice(slash2 + 1, slash3) === "1";
-      const moduleId = rest.slice(slash3 + 1);
-      return `globalThis.__BILISCRIPT_LOAD_CHUNK__(${JSON.stringify(groupId)},${JSON.stringify(moduleId)},${needsShared ? "!0" : "!1"},${needsSubtitle ? "!0" : "!1"})`;
+      const needsCore = rest.slice(slash1 + 1, slash2) === "1";
+      const needsShared = rest.slice(slash2 + 1, slash3) === "1";
+      const needsSubtitle = rest.slice(slash3 + 1, slash4) === "1";
+      const moduleId = rest.slice(slash4 + 1);
+      return `globalThis.__BILISCRIPT_LOAD_CHUNK__(${JSON.stringify(groupId)},${JSON.stringify(moduleId)},${needsCore ? "!0" : "!1"},${needsShared ? "!0" : "!1"},${needsSubtitle ? "!0" : "!1"})`;
     }
     throw new Error(`Unknown dynamic import token: ${token}`);
   });
@@ -534,12 +562,13 @@ function collectDualInstanceSources() {
 const DUAL_INSTANCE_STATEFUL_MARKER = "BILISCRIPT_DUAL_INSTANCE_STATEFUL";
 
 const DUAL_INSTANCE_ALLOWLIST = [
-  { source: "core/state.ts", mutable: true, chromiumOnly: true },
+  { source: "core/state.ts", mutable: true },
+  { source: "reader/lazy-reader.ts", mutable: true },
   { source: "reader/reader-bus.ts", mutable: true },
   { source: "reader/state.ts", mutable: true },
   { source: "shared/active-host.ts", mutable: true },
   { source: "shared/content-event-bus.ts", mutable: true, chromiumOnly: true },
-  { source: "shared/lazy-import.ts", mutable: true, chromiumOnly: true },
+  { source: "shared/lazy-import.ts", mutable: true },
   { source: "shared/logging.ts", mutable: true },
   { source: "shared/messaging.ts", mutable: true },
   { source: "shared/style-injector.ts", mutable: true },
@@ -547,7 +576,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "bilibili/video-id-shared.ts", mutable: false },
   { source: "core/defaults.ts", mutable: false },
   { source: "core/runtime.ts", mutable: false },
-  { source: "core/version.ts", mutable: false },
+  { source: "core/version.ts", mutable: false, chromiumOnly: true },
   { source: "reader/presentation-fields.ts", mutable: false },
   { source: "shared/brand.ts", mutable: false },
   { source: "shared/dom-ids.ts", mutable: false },
@@ -879,6 +908,23 @@ function selfCheck(groupResults) {
       process.exitCode = 1;
       return false;
     }
+    if (gName === "g-core") {
+      if (!text.includes("__BILISCRIPT_CORE_READY__") || !text.includes("__BILISCRIPT_CORE__")) {
+        console.error(`Self-check failed: ${gInfo.outfile} 未写入 __BILISCRIPT_CORE__ / __BILISCRIPT_CORE_READY__`);
+        process.exitCode = 1;
+        return false;
+      }
+      if (
+        text.includes("__BILISCRIPT_SHARED__") ||
+        text.includes('"g-shared"') ||
+        text.includes("__BILISCRIPT_SUBTITLE__") ||
+        text.includes('"g-live-room"')
+      ) {
+        console.error(`Self-check failed: ${gInfo.outfile} 不得反向引用 g-shared / g-subtitle / g-live-room`);
+        process.exitCode = 1;
+        return false;
+      }
+    }
     if ((gName === "g-shared" || gName === "g-subtitle") && text.includes('"g-live-room"')) {
       console.error(`Self-check failed: ${gInfo.outfile} 不应包含 g-live-room 远端加载`);
       process.exitCode = 1;
@@ -894,8 +940,18 @@ function selfCheck(groupResults) {
       process.exitCode = 1;
       return false;
     }
+    if (gName === "g-buttons" && text.includes("__BILISCRIPT_SHARED__")) {
+      console.error(`Self-check failed: ${gInfo.outfile} 不得静态引用 __BILISCRIPT_SHARED__`);
+      process.exitCode = 1;
+      return false;
+    }
   }
-  if (!assertLodashRootStubApplied() || !assertFirefoxLivePruned()) {
+  if (
+    !assertLodashRootStubApplied() ||
+    !assertFirefoxLivePruned() ||
+    !assertCoreGuard(groupResults) ||
+    !assertCrossGroupDuplicateGuard(groupResults)
+  ) {
     return false;
   }
   return (
@@ -905,9 +961,80 @@ function selfCheck(groupResults) {
   );
 }
 
-async function computeCurrentSharedModules() {
+const MAX_CORE_BYTES = targetPlatform === "firefox" ? 123000 : 167000;
+const MAX_CROSS_GROUP_DUPLICATE_BYTES = targetPlatform === "firefox" ? 14000 : 24000;
+
+function assertCoreGuard(groupResults) {
+  const coreInfo = groupResults["g-core"];
+  if (!coreInfo) {
+    console.error("Self-check failed: 缺少 g-core 分组产物");
+    process.exitCode = 1;
+    return false;
+  }
+  const mapSources = readMapExtensionSources(`${coreInfo.outfile}.map`);
+  const metaInputs = [];
+  if (coreInfo.metafile?.outputs) {
+    for (const [outFile, outMeta] of Object.entries(coreInfo.metafile.outputs)) {
+      if (!outFile.endsWith(".js") || !outMeta?.inputs) continue;
+      for (const inp of Object.keys(outMeta.inputs)) {
+        const norm = inp.split(path.sep).join("/");
+        if (norm.startsWith("extension/") && !norm.endsWith("-entry.ts") && !norm.includes(":")) {
+          metaInputs.push(norm.slice("extension/".length));
+        }
+      }
+    }
+  }
+  const forbiddenHits = findCoreForbiddenSources([...mapSources, ...metaInputs]);
+  if (forbiddenHits.length > 0) {
+    console.error(
+      `Self-check failed: g-core 实际产物包含禁区模块（严禁例外）：\n  ${forbiddenHits.join("\n  ")}`
+    );
+    process.exitCode = 1;
+    return false;
+  }
+  if (coreInfo.bytes > MAX_CORE_BYTES) {
+    console.error(
+      `Self-check failed: g-core 体积超限！当前 ${coreInfo.bytes} B > 预算上限 ${MAX_CORE_BYTES} B`
+    );
+    process.exitCode = 1;
+    return false;
+  }
+  return true;
+}
+
+function assertCrossGroupDuplicateGuard(groupResults) {
+  const groupMetafiles = {};
+  for (const [gName, gInfo] of Object.entries(groupResults)) {
+    if (gInfo.metafile) {
+      groupMetafiles[gName] = gInfo.metafile;
+    }
+  }
+  const { totalDuplicateBytes, duplicates } = computeCrossGroupDuplicateBytes(groupMetafiles);
+  console.log(
+    `Cross-group duplicate business bytes: ${totalDuplicateBytes} B across ${duplicates.length} module(s) (limit ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B)`
+  );
+  if (totalDuplicateBytes > MAX_CROSS_GROUP_DUPLICATE_BYTES) {
+    const top = duplicates
+      .slice(0, 10)
+      .map(
+        (d) =>
+          `${d.moduleId}: +${d.duplicateBytes} B (${d.groups.map((g) => `${g.group}=${g.bytes}`).join(", ")})`
+      );
+    console.error(
+      `Self-check failed: 跨 g-* 分组业务模块重复总字节超限！当前 ${totalDuplicateBytes} B > 上限 ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B\n  ` +
+        top.join("\n  ")
+    );
+    process.exitCode = 1;
+    return false;
+  }
+  return true;
+}
+
+async function computeCurrentCoreAndShared() {
   const excludeSet = new Set(RESIDENT_RT_EXPORTS.map((item) => item.id));
-  return await computeSharedModules({
+  return await computeCoreAndSharedModules({
+    buttonsEntries: ACTIVE_GROUPS["g-buttons"].entries,
+    subtitleEntries: ACTIVE_GROUPS["g-subtitle"].entries,
     appEntries: ACTIVE_GROUPS["g-app"].entries,
     liveEntries: ALL_GROUPS["g-live-room"].entries,
     onboardingEntries: ["entry/onboarding-entry.ts"],
@@ -923,46 +1050,46 @@ async function computeCurrentSharedModules() {
   });
 }
 
-const SUBTITLE_SKIP_REGISTRY_MODULES = new Set([
-  "bilibili/host-selectors.ts",
-  "bilibili/video-probe.ts",
-  "live/interpret-subtitle-preferences.ts",
-  "reader/live-overview-source.ts",
-  "reader/subtitle-notice.ts",
-  "youtube/host-adapter.ts",
-]);
+function computeCoreExportsMap({ coreModules, buttonsSet, subtitleSet, appSet, onbSet, liveSet }) {
+  const coreSet = new Set(coreModules);
+  const allConsumerFiles = new Set([
+    ...buttonsSet,
+    ...subtitleSet,
+    ...appSet,
+    ...onbSet,
+    ...liveSet,
+    "entry/onboarding-entry.ts",
+  ]);
+  const consumerFiles = [...allConsumerFiles].filter((m) => !coreSet.has(m));
+  const exportsMap = collectNamedImportsForTargets({
+    consumerFiles,
+    targetSet: coreSet,
+    extensionRoot,
+  });
+  for (const cfg of Object.values(ACTIVE_GROUPS)) {
+    for (const rel of cfg.entries) {
+      if (coreSet.has(rel)) {
+        exportsMap.set(rel, new Set(["*"]));
+      }
+    }
+  }
+  for (const rel of coreModules) {
+    if (!exportsMap.has(rel)) {
+      exportsMap.set(rel, new Set(["*"]));
+    }
+  }
+  return exportsMap;
+}
 
-async function computeSubtitleOverlapExports(sharedModules) {
+async function computeSubtitleOverlapExports({ coreModules, sharedModules, subtitleSet, appSet }) {
   const excludeSet = new Set([
     ...RESIDENT_RT_EXPORTS.map((item) => item.id),
     ...DUAL_INSTANCE_ALLOWLIST.map((item) => item.source),
+    ...coreModules,
     ...sharedModules,
-    ...SUBTITLE_SKIP_REGISTRY_MODULES,
   ]);
-  const probePlugins = [
-    localImportGuard,
-    ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
-  ];
-  const [subSet, appSet] = await Promise.all([
-    collectStaticInputs({
-      entries: ACTIVE_GROUPS["g-subtitle"].entries,
-      extensionRoot,
-      targetPlatform,
-      esbuildTarget,
-      targetDefine,
-      plugins: probePlugins,
-    }),
-    collectStaticInputs({
-      entries: ACTIVE_GROUPS["g-app"].entries,
-      extensionRoot,
-      targetPlatform,
-      esbuildTarget,
-      targetDefine,
-      plugins: probePlugins,
-    }),
-  ]);
-  const candidateTargets = new Set([...subSet].filter((m) => appSet.has(m) && !excludeSet.has(m)));
-  const appConsumers = [...appSet].filter((m) => !subSet.has(m));
+  const candidateTargets = new Set([...subtitleSet].filter((m) => appSet.has(m) && !excludeSet.has(m)));
+  const appConsumers = [...appSet].filter((m) => !subtitleSet.has(m));
   return collectNamedImportsForTargets({
     consumerFiles: appConsumers,
     targetSet: candidateTargets,
@@ -970,7 +1097,7 @@ async function computeSubtitleOverlapExports(sharedModules) {
   });
 }
 
-function getResidentOptions(sharedGroupActive, subtitleGroupActive) {
+function getResidentOptions(coreGroupActive, sharedGroupActive, subtitleGroupActive) {
   const rtImports = RESIDENT_RT_EXPORTS.map(
     (item) => `import { ${item.names.join(", ")} } from "./${item.id}";`
   ).join("\n");
@@ -1018,6 +1145,7 @@ import "./entry/content.ts";
       preludePlugin,
       createDynamicGroupBridgePlugin("__resident__", {
         shimResidentRt: false,
+        coreGroupActive,
         sharedGroupActive,
         subtitleGroupActive,
       }),
@@ -1025,7 +1153,76 @@ import "./entry/content.ts";
   };
 }
 
-function getSharedGroupOptions(sharedModules, sharedModuleMap) {
+function buildRegistryExportsSnippet(exportsMap, readyFlag, slotName, varPrefix) {
+  if (!exportsMap || exportsMap.size === 0) {
+    return "";
+  }
+  const importLines = [];
+  const assignLines = [];
+  let idx = 0;
+  for (const [rel, syms] of [...exportsMap.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (syms.has("*")) {
+      importLines.push(`import * as _${varPrefix}Mod${idx} from "./${rel}";`);
+      assignLines.push(`reg[${JSON.stringify(rel)}] = _${varPrefix}Mod${idx};`);
+    } else {
+      const list = [...syms].sort();
+      const aliases = list.map((s, j) => `${s} as _${varPrefix}Sym${idx}_${j}`).join(", ");
+      const props = list.map((s, j) => `${JSON.stringify(s)}: _${varPrefix}Sym${idx}_${j}`).join(", ");
+      importLines.push(`import { ${aliases} } from "./${rel}";`);
+      assignLines.push(`reg[${JSON.stringify(rel)}] = { ${props} };`);
+    }
+    idx += 1;
+  }
+  return `
+${importLines.join("\n")}
+if (!globalThis.${readyFlag}) {
+  globalThis.${readyFlag} = true;
+  const reg = (globalThis.${slotName} = globalThis.${slotName} || {});
+  ${assignLines.join("\n  ")}
+}
+`;
+}
+
+function getCoreGroupOptions(coreExportsMap, coreModuleMap) {
+  const outfile = path.join(chunksDir, "g-core.iife.js");
+  const entryCode = buildRegistryExportsSnippet(
+    coreExportsMap,
+    "__BILISCRIPT_CORE_READY__",
+    "__BILISCRIPT_CORE__",
+    "core"
+  );
+  return {
+    outfile,
+    options: {
+      stdin: { contents: entryCode, resolveDir: extensionRoot, loader: "ts", sourcefile: "g-core-entry.ts" },
+      outfile,
+      bundle: true,
+      format: "iife",
+      platform: "browser",
+      minify: true,
+      sourcemap: true,
+      metafile: true,
+      target: esbuildTarget,
+      define: targetDefine,
+      plugins: [
+        localImportGuard,
+        mermaidSlimAlias,
+        ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
+        createDynamicGroupBridgePlugin("g-core", {
+          shimResidentRt: false,
+          coreModuleMap,
+          shimCoreSync: false,
+          shimCoreDyn: true,
+          coreGroupActive: true,
+          sharedGroupActive: false,
+          subtitleGroupActive: false,
+        }),
+      ],
+    },
+  };
+}
+
+function getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap) {
   const outfile = path.join(chunksDir, "g-shared.iife.js");
   const entryCode = `
 if (!globalThis.__BILISCRIPT_SHARED_READY__) {
@@ -1053,6 +1250,10 @@ if (!globalThis.__BILISCRIPT_SHARED_READY__) {
         ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
         createDynamicGroupBridgePlugin("g-shared", {
           shimResidentRt: false,
+          coreModuleMap,
+          shimCoreSync: Boolean(coreModuleMap),
+          shimCoreDyn: Boolean(coreModuleMap),
+          coreGroupActive: Boolean(coreModuleMap),
           sharedModuleMap,
           shimSharedSync: false,
           shimSharedDyn: true,
@@ -1064,50 +1265,29 @@ if (!globalThis.__BILISCRIPT_SHARED_READY__) {
   };
 }
 
-function buildSubtitleExportsSnippet(subtitleExportsMap) {
-  if (!subtitleExportsMap || subtitleExportsMap.size === 0) {
-    return "";
-  }
-  const importLines = [];
-  const assignLines = [];
-  let idx = 0;
-  for (const [rel, syms] of [...subtitleExportsMap.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    if (syms.has("*")) {
-      importLines.push(`import * as _subMod${idx} from "./${rel}";`);
-      assignLines.push(`sub[${JSON.stringify(rel)}] = _subMod${idx};`);
-    } else {
-      const list = [...syms].sort();
-      const aliases = list.map((s, j) => `${s} as _subSym${idx}_${j}`).join(", ");
-      const props = list.map((s, j) => `${JSON.stringify(s)}: _subSym${idx}_${j}`).join(", ");
-      importLines.push(`import { ${aliases} } from "./${rel}";`);
-      assignLines.push(`sub[${JSON.stringify(rel)}] = { ${props} };`);
-    }
-    idx += 1;
-  }
-  return `
-${importLines.join("\n")}
-if (!globalThis.__BILISCRIPT_SUBTITLE_READY__) {
-  globalThis.__BILISCRIPT_SUBTITLE_READY__ = true;
-  const sub = (globalThis.__BILISCRIPT_SUBTITLE__ = globalThis.__BILISCRIPT_SUBTITLE__ || {});
-  ${assignLines.join("\n  ")}
-}
-`;
-}
-
-function getGroupBuildEntries(sharedModuleMap, subtitleExportsMap, subtitleModuleMap) {
+function getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap) {
+  const coreGroupActive = Boolean(coreModuleMap);
   const sharedGroupActive = Boolean(sharedModuleMap);
   const subtitleGroupActive = Boolean(subtitleModuleMap);
   const specs = [];
   for (const [groupName, cfg] of Object.entries(ACTIVE_GROUPS)) {
     const outfile = path.join(chunksDir, `${groupName}.iife.js`);
     const subtitleExportsSnippet =
-      groupName === "g-subtitle" ? buildSubtitleExportsSnippet(subtitleExportsMap) : "";
+      groupName === "g-subtitle"
+        ? buildRegistryExportsSnippet(
+            subtitleExportsMap,
+            "__BILISCRIPT_SUBTITLE_READY__",
+            "__BILISCRIPT_SUBTITLE__",
+            "sub"
+          )
+        : "";
     const entryCode = `
 const fac = (globalThis.__BILISCRIPT_CHUNK_FACTORIES__ = globalThis.__BILISCRIPT_CHUNK_FACTORIES__ || {});
 ${cfg.entries
   .map((rel) => `if (!fac[${JSON.stringify(rel)}]) fac[${JSON.stringify(rel)}] = () => require(${JSON.stringify("./" + rel)});`)
   .join("\n")}
 ${subtitleExportsSnippet}`;
+    const useCore = coreGroupActive;
     const useShared = Boolean(sharedModuleMap && (groupName === "g-app" || groupName === "g-live-room"));
     const useSubtitle = Boolean(subtitleModuleMap && groupName === "g-app");
     specs.push({
@@ -1130,6 +1310,10 @@ ${subtitleExportsSnippet}`;
           ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
           createDynamicGroupBridgePlugin(groupName, {
             shimResidentRt: true,
+            coreModuleMap: useCore ? coreModuleMap : null,
+            shimCoreSync: useCore,
+            shimCoreDyn: useCore,
+            coreGroupActive,
             sharedModuleMap: useShared ? sharedModuleMap : null,
             shimSharedSync: useShared,
             shimSharedDyn: useShared,
@@ -1185,7 +1369,11 @@ function printReport(groupResults) {
   }
 }
 
-async function runOnce(sharedModules, subtitleExportsMap) {
+async function runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap) {
+  const coreModuleMap =
+    coreModules.length > 0
+      ? new Map(coreModules.map((id) => [path.join(extensionRoot, id), id]))
+      : null;
   const sharedModuleMap =
     sharedModules.length > 0
       ? new Map(sharedModules.map((id) => [path.join(extensionRoot, id), id]))
@@ -1196,18 +1384,40 @@ async function runOnce(sharedModules, subtitleExportsMap) {
       : null;
 
   await buildClassicWithDynamicRewrite(
-    getResidentOptions(Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
+    getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap))
   );
-  const groupSpecs = getGroupBuildEntries(sharedModuleMap, subtitleExportsMap, subtitleModuleMap);
+  const groupSpecs = getGroupBuildEntries(
+    coreModuleMap,
+    sharedModuleMap,
+    subtitleExportsMap,
+    subtitleModuleMap
+  );
   const groupResults = {};
+  if (coreModules.length > 0) {
+    const coreSpec = getCoreGroupOptions(coreExportsMap, coreModuleMap);
+    const coreBuildRes = await buildClassicWithDynamicRewrite(coreSpec.options);
+    groupResults["g-core"] = {
+      outfile: coreSpec.outfile,
+      bytes: sizeInBytes(coreSpec.outfile),
+      metafile: coreBuildRes.metafile,
+    };
+  }
   for (const spec of groupSpecs) {
-    await buildClassicWithDynamicRewrite(spec.options);
-    groupResults[spec.groupName] = { outfile: spec.outfile, bytes: sizeInBytes(spec.outfile) };
+    const res = await buildClassicWithDynamicRewrite(spec.options);
+    groupResults[spec.groupName] = {
+      outfile: spec.outfile,
+      bytes: sizeInBytes(spec.outfile),
+      metafile: res.metafile,
+    };
   }
   if (sharedModules.length > 0) {
-    const sharedSpec = getSharedGroupOptions(sharedModules, sharedModuleMap);
-    await buildClassicWithDynamicRewrite(sharedSpec.options);
-    groupResults["g-shared"] = { outfile: sharedSpec.outfile, bytes: sizeInBytes(sharedSpec.outfile) };
+    const sharedSpec = getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap);
+    const sharedBuildRes = await buildClassicWithDynamicRewrite(sharedSpec.options);
+    groupResults["g-shared"] = {
+      outfile: sharedSpec.outfile,
+      bytes: sizeInBytes(sharedSpec.outfile),
+      metafile: sharedBuildRes.metafile,
+    };
   }
   if (targetPlatform !== "firefox") {
     await build(workletOptions);
@@ -1223,17 +1433,26 @@ async function main() {
   execFileSync(process.execPath, [vendorMermaidSlimScript], { stdio: "inherit" });
   cleanPreviousOutput();
 
-  const sharedModules = await computeCurrentSharedModules();
-  const subtitleExportsMap = await computeSubtitleOverlapExports(sharedModules);
+  const closure = await computeCurrentCoreAndShared();
+  const { coreModules, sharedModules } = closure;
+  const coreExportsMap = computeCoreExportsMap(closure);
+  const subtitleExportsMap = await computeSubtitleOverlapExports(closure);
+
+  const coreCacheFile = path.join(__dirname, "..", "node_modules", ".b2-core-modules.json");
   const sharedCacheFile = path.join(__dirname, "..", "node_modules", ".b2-shared-modules.json");
   fs.mkdirSync(path.dirname(sharedCacheFile), { recursive: true });
+  fs.writeFileSync(coreCacheFile, JSON.stringify(coreModules), "utf8");
   fs.writeFileSync(sharedCacheFile, JSON.stringify(sharedModules), "utf8");
 
   if (!watchMode) {
-    await runOnce(sharedModules, subtitleExportsMap);
+    await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
     return;
   }
 
+  const coreModuleMap =
+    coreModules.length > 0
+      ? new Map(coreModules.map((id) => [path.join(extensionRoot, id), id]))
+      : null;
   const sharedModuleMap =
     sharedModules.length > 0
       ? new Map(sharedModules.map((id) => [path.join(extensionRoot, id), id]))
@@ -1245,20 +1464,23 @@ async function main() {
   const watchSpecs = [
     {
       name: "resident",
-      options: getResidentOptions(Boolean(sharedModuleMap), Boolean(subtitleModuleMap)),
+      options: getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap)),
     },
-    ...getGroupBuildEntries(sharedModuleMap, subtitleExportsMap, subtitleModuleMap).map((s) => ({
+    ...(coreModules.length > 0
+      ? [{ name: "g-core", options: getCoreGroupOptions(coreExportsMap, coreModuleMap).options }]
+      : []),
+    ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap).map((s) => ({
       name: s.groupName,
       options: s.options,
     })),
     ...(sharedModules.length > 0
-      ? [{ name: "g-shared", options: getSharedGroupOptions(sharedModules, sharedModuleMap).options }]
+      ? [{ name: "g-shared", options: getSharedGroupOptions(sharedModules, sharedModuleMap, coreModuleMap).options }]
       : []),
     ...(targetPlatform !== "firefox" ? [{ name: "worklet", options: workletOptions }] : []),
   ];
   const ctxs = await Promise.all(watchSpecs.map((item) => context(item.options)));
   await Promise.all(ctxs.map((ctx) => ctx.rebuild()));
-  await runOnce(sharedModules, subtitleExportsMap);
+  await runOnce(coreModules, coreExportsMap, sharedModules, subtitleExportsMap);
   await Promise.all(ctxs.map((ctx) => ctx.watch()));
 }
 

@@ -27,7 +27,7 @@ const VIDEO_B = { bvid: "BV1FyHn6JE86", url: "https://www.bilibili.com/video/BV1
 const PLAYER_API_RE = /x\/player\/(?:wbi\/)?v2/;
 const VIEW_API_RE = /x\/web-interface\/view\?/;
 const FIXTURE_BODY_RE = /walkthrough-fixture\/([A-Za-z0-9-]+)\.json$/;
-const FETCHING_RE = /正在抓取字幕/;
+const FETCHING_RE = /正在等待字幕|正在抓取字幕/;
 const TERMINAL_RE = /没有字幕|无法总结|无字幕|抓取失败|失败/;
 const WARM_CLICK_BUDGET_MS = 3000;
 
@@ -206,14 +206,27 @@ let watched = null;
 
 const CHAT_STATE_EXPR = `(() => {
   const messages = document.getElementById('biliscript-reading-chat-messages');
-  const notice = messages ? messages.querySelector('.chat-context-notice') : null;
-  const sendBtn = document.getElementById('biliscript-reading-chat-send-btn');
   const input = document.getElementById('biliscript-reading-chat-input');
+  const inputCard = input ? input.closest('.chat-input-card') : null;
+  const notice =
+    (messages ? messages.querySelector('.chat-context-notice') : null) ||
+    (inputCard ? inputCard.querySelector('.chat-context-notice') : null);
+  const waitCard = inputCard ? inputCard.querySelector('.chat-subtitle-wait') : null;
+  const waitCardVisible = Boolean(waitCard && !waitCard.hidden);
+  const waitTextEl = waitCard ? waitCard.querySelector('.chat-subtitle-wait-text') : null;
+  const waitText = waitCardVisible ? (waitTextEl ? waitTextEl.textContent.trim() : waitCard.textContent.trim()) : null;
+  const waitHasSpinner = Boolean(waitCardVisible && waitCard.querySelector('.chat-notice-spinner'));
+  const waitHasCancel = Boolean(waitCardVisible && waitCard.querySelector('.chat-subtitle-wait-cancel'));
+  const sendBtn = document.getElementById('biliscript-reading-chat-send-btn');
   const asr = document.getElementById('biliscript-reading-chat-asr-notice');
   return {
     chatReady: !!messages,
     noticeText: notice ? notice.textContent.trim() : null,
-    hasSpinner: !!(notice && notice.querySelector('.chat-notice-spinner')),
+    waitCardVisible,
+    waitText,
+    waitHasSpinner,
+    waitHasCancel,
+    hasSpinner: waitHasSpinner || Boolean(notice && notice.querySelector('.chat-notice-spinner')),
     sendDisabled: sendBtn ? sendBtn.disabled : null,
     sendIsStop: sendBtn ? sendBtn.classList.contains('is-stop') : null,
     placeholder: input ? input.placeholder : null,
@@ -238,7 +251,10 @@ async function waitTerminal({ timeoutMs = 60000, intervalMs = 150 }) {
     if (s) {
       last = s;
       if (s.asrNoticeVisible) sawAsrNotice = true;
-      if (firstFetching.at === null && s.noticeText && FETCHING_RE.test(s.noticeText)) {
+      if (
+        firstFetching.at === null &&
+        (s.waitCardVisible || (s.noticeText && FETCHING_RE.test(s.noticeText)))
+      ) {
         firstFetching.at = Date.now();
         firstFetching.sample = s;
       }
@@ -263,8 +279,29 @@ async function shot(base, note) {
   }
 }
 
+async function ensureForegroundPage() {
+  if (worker) {
+    await worker.evaluate(`(async () => {
+      const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("onboarding.html") });
+      const ids = tabs.map((t) => t.id).filter((id) => typeof id === "number");
+      if (ids.length) await chrome.tabs.remove(ids);
+      return ids.length;
+    })()`).catch(() => {});
+  }
+  if (pageCdp) {
+    await pageCdp.send("Page.bringToFront").catch(() => {});
+  }
+}
+
 async function waitAiButton(label) {
-  return waitFor(label, async () => pageCdp.evaluate("!!document.getElementById('biliscript-player-ai-quick-action')"), { timeoutMs: 45000, intervalMs: 200 });
+  return waitFor(label, async () => {
+    const visible = await pageCdp.evaluate("document.visibilityState === 'visible'");
+    if (!visible) {
+      await ensureForegroundPage();
+      return false;
+    }
+    return pageCdp.evaluate("!!document.getElementById('biliscript-player-ai-quick-action')");
+  }, { timeoutMs: 45000, intervalMs: 200 });
 }
 
 async function clickAiButton() {
@@ -321,6 +358,7 @@ async function main() {
   }
   const seeded = await seedStubProvider();
   check("stub-provider-seeded", seeded === true, { note: "让流程走到发送闸；AI 调用结果不在判据内" });
+  await ensureForegroundPage();
 
   await phase("s1", async () => {
     log("S1：导航到视频 A，等 AI 键挂载——不点任何东西，看 SW 侧是否自发请求字幕列表");
@@ -349,24 +387,29 @@ async function main() {
     await waitChatReady("S2：对话 tab 就绪");
     await shot("02-s2-during-wait", "S2：抓取在飞时的对话 tab（通知条 / 发送键 / placeholder）");
     let sample = null;
-    const sampling = await waitFor("S2：等待通知条出现", async () => {
-      const s = await sampleChat();
-      if (s?.noticeText && FETCHING_RE.test(s.noticeText)) return s;
-      return false;
-    }, { timeoutMs: 20000, intervalMs: 150 });
-    if (sampling) sample = sampling;
-    await shot("03-s2-wait-notice", "S2：等待通知条（spinner）特写");
-    check("s2-wait-notice-with-spinner", Boolean(sample?.hasSpinner) && FETCHING_RE.test(sample?.noticeText || ""), {
-      at: sampling?.at ?? null, noticeText: sample?.noticeText ?? null
-    });
-    check("s2-send-disabled-during-wait", sample?.sendDisabled === true, {
-      sendDisabled: sample?.sendDisabled ?? null, isStop: sample?.sendIsStop ?? null
-    });
-    check("s2-placeholder-during-wait", sample?.placeholder === "正在抓取字幕…", {
-      placeholder: sample?.placeholder ?? null
-    });
-    fetchMode = "pass";
-    await releaseHeldRequests();
+    try {
+      const sampling = await waitFor("S2：等待字幕等待提示出现", async () => {
+        const s = await sampleChat();
+        if (s?.waitCardVisible && FETCHING_RE.test(s.waitText || "")) return s;
+        if (s?.noticeText && FETCHING_RE.test(s.noticeText)) return s;
+        return false;
+      }, { timeoutMs: 20000, intervalMs: 150 });
+      if (sampling) sample = sampling;
+      await shot("03-s2-wait-notice", "S2：等待通知条（spinner）特写");
+      const waitNoticeText = sample?.waitText ?? sample?.noticeText ?? null;
+      check("s2-wait-notice-with-spinner", Boolean(sample?.hasSpinner) && FETCHING_RE.test(waitNoticeText || ""), {
+        waitCardVisible: sample?.waitCardVisible ?? null, noticeText: waitNoticeText
+      });
+      check("s2-send-disabled-during-wait", sample?.sendDisabled === true, {
+        sendDisabled: sample?.sendDisabled ?? null, isStop: sample?.sendIsStop ?? null
+      });
+      check("s2-wait-card-cancel-visible", sample?.waitCardVisible === true && sample?.waitHasCancel === true, {
+        waitCardVisible: sample?.waitCardVisible ?? null, waitHasCancel: sample?.waitHasCancel ?? null
+      });
+    } finally {
+      fetchMode = "pass";
+      await releaseHeldRequests();
+    }
     const t = await waitTerminal({ timeoutMs: 45000 });
     check("s2-terminal-reached", t.kind !== "timeout", {
       kind: t.kind, elapsedMs: t.elapsedMs, noticeText: t.last?.noticeText ?? null, userMessages: t.last?.userMessages ?? null
@@ -375,7 +418,9 @@ async function main() {
       kind: t.kind, noticeText: t.last?.noticeText ?? null,
       note: "匿名 0 轨是预期终态：证明等待解除后走的是无字幕拦截而不是挂着不动"
     });
-    check("s2-wait-ended-placeholder-restored", t.last?.placeholder !== "正在抓取字幕…", { placeholder: t.last?.placeholder ?? null });
+    check("s2-wait-ended-card-hidden", t.last?.waitCardVisible === false, {
+      waitCardVisible: t.last?.waitCardVisible ?? null, placeholder: t.last?.placeholder ?? null
+    });
     evidence.s2 = { kind: t.kind, elapsedMs: t.elapsedMs, sawAsrNotice: t.sawAsrNotice, terminalNotice: t.last?.noticeText ?? null };
   });
 

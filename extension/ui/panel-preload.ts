@@ -1,11 +1,12 @@
 import { isSupportedVideoPage } from "../bilibili/video-id-shared.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 
-export const PANEL_PRELOAD_GROUP_IDS = ["g-shared", "g-subtitle", "g-app"] as const;
+export const PANEL_PRELOAD_GROUP_IDS = ["g-core", "g-shared", "g-subtitle", "g-app"] as const;
 
 const boundButtons = new WeakSet<HTMLElement>();
 
 type PreloadHostGlobals = {
+  __BILISCRIPT_CORE_READY__?: boolean;
   __BILISCRIPT_SHARED_READY__?: boolean;
   __BILISCRIPT_SUBTITLE_READY__?: boolean;
   __BILISCRIPT_CHUNKS__?: Record<string, unknown>;
@@ -59,6 +60,12 @@ export function preloadReaderPanelChunks(): void {
     "g-app",
     () => Boolean(chunks["ui/ui-renderer.ts"] || factories["ui/ui-renderer.ts"]),
     async () => {
+      await ensureGroupPreloaded(
+        inflight,
+        "g-core",
+        () => Boolean(host.__BILISCRIPT_CORE_READY__),
+        () => requestChunkGroupLoad("g-core")
+      );
       await Promise.all([
         ensureGroupPreloaded(
           inflight,

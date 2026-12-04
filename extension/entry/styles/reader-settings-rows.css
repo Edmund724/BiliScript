@@ -331,45 +331,92 @@
   }
 
   .agent-bridge-install-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--biliscript-space-xs);
+    --biliscript-tab-gap: 8px;
+    --biliscript-tab-pad-x: 4px;
+    --biliscript-tab-pad-y: 4px;
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    box-sizing: border-box;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    align-items: center;
+    justify-content: center;
+    gap: var(--biliscript-tab-gap);
     margin: 0 0 var(--biliscript-space-md);
-    padding: var(--biliscript-space-xs);
-    border: 1px solid transparent;
-    border-radius: var(--biliscript-radius-pill);
-    background: var(--pill-bg, var(--biliscript-reader-surface-2));
+    padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
+    border: none;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .agent-bridge-install-tabs::before {
+    content: "";
+    position: absolute;
+    top: var(--biliscript-tab-pad-y);
+    bottom: var(--biliscript-tab-pad-y);
+    left: var(--biliscript-tab-pad-x);
+    width: calc((100% - 2 * var(--biliscript-tab-pad-x) - 2 * var(--biliscript-tab-gap)) / 3);
+    border-radius: var(--biliscript-radius-2xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
+    box-shadow: var(--pill-indicator-shadow);
+    pointer-events: none;
+    z-index: 0;
+    transform: translateX(0);
+    transition: transform 240ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .agent-bridge-install-tabs[data-active-index="0"]::before {
+    transform: translateX(0);
+  }
+
+  .agent-bridge-install-tabs[data-active-index="1"]::before {
+    transform: translateX(calc(100% + var(--biliscript-tab-gap)));
+  }
+
+  .agent-bridge-install-tabs[data-active-index="2"]::before {
+    transform: translateX(calc(200% + 2 * var(--biliscript-tab-gap)));
   }
 
   .agent-bridge-install-tab {
+    position: relative;
+    z-index: 1;
+    width: 100%;
     min-width: 0;
-    min-height: 32px;
-    padding: 0 var(--biliscript-space-sm);
-    border: 1px solid transparent;
-    border-radius: var(--biliscript-radius-pill);
+    box-sizing: border-box;
+    padding: 8px 8px;
+    border: none;
+    border-radius: var(--biliscript-radius-2xl);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: transparent;
     color: var(--pill-text, var(--biliscript-reader-muted));
-    font: inherit;
+    font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.4;
+    text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
-    transition: transform 100ms ease-out, background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s;
+    transition: color 200ms ease-out, transform 100ms ease-out;
   }
 
-  .agent-bridge-install-tab:hover:not([aria-selected="true"]) {
-    color: var(--biliscript-reader-text);
+  @media (hover: hover) and (pointer: fine) {
+    .agent-bridge-install-tab:hover {
+      color: var(--biliscript-reader-accent);
+    }
   }
 
-  .agent-bridge-install-tab[aria-selected="true"] {
-    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
+  .agent-bridge-install-tab[aria-selected="true"],
+  .agent-bridge-install-tab.is-active {
+    background: transparent;
     color: var(--pill-active-text, var(--biliscript-reader-accent));
-    font-family: var(--biliscript-reader-font-sans);
-    font-weight: 600;
-    box-shadow: var(--pill-indicator-shadow);
+    box-shadow: none;
   }
 
   .agent-bridge-install-panel {
@@ -381,6 +428,14 @@
 
   .agent-bridge-install-panel[hidden] {
     display: none;
+  }
+
+  .agent-bridge-install-panel:not([hidden])[data-tab-dir="forward"] {
+    animation: biliscript-tab-body-in-forward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  }
+
+  .agent-bridge-install-panel:not([hidden])[data-tab-dir="backward"] {
+    animation: biliscript-tab-body-in-backward 180ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
   }
 
   .agent-bridge-install-step {
@@ -624,8 +679,13 @@
       transform: none;
     }
 
-    .provider-editor-host .ai-provider-model-toggle svg {
+    .provider-editor-host .ai-provider-model-toggle svg,
+    .agent-bridge-install-tabs::before {
       transition: none;
+    }
+
+    .agent-bridge-install-panel:not([hidden])[data-tab-dir] {
+      animation: none;
     }
   }
 }
@@ -1687,39 +1747,22 @@
     flex-wrap: wrap;
   }
 
-  .biliscript-config-backup-check {
-    padding: 10px 14px;
-  }
-
-  .biliscript-config-backup-check-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--biliscript-font-size-sm);
-    color: var(--biliscript-reader-text);
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .biliscript-config-backup-checkbox {
-    margin: 0;
-    accent-color: var(--biliscript-reader-accent);
-    cursor: pointer;
-  }
-
   .biliscript-config-backup-warning {
     margin: 0;
-    padding: 8px 14px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.45;
     color: var(--biliscript-reader-danger);
-    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-config-backup-warning[hidden] {
+    display: none;
   }
 
   .biliscript-config-backup-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--biliscript-space-sm);
     flex-wrap: wrap;
   }
 
@@ -1727,15 +1770,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--biliscript-space-sm);
     flex-wrap: wrap;
-    padding: 0 14px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
   }
 
-  .biliscript-config-backup-status-row:has(.biliscript-config-backup-status:not([hidden])),
-  .biliscript-config-backup-status-row:has(.biliscript-config-backup-grant-btn:not([hidden])) {
-    padding: 8px 14px 10px;
-    border-top: 1px solid var(--biliscript-reader-border);
+  .biliscript-config-backup-status-row[hidden] {
+    display: none;
   }
 
   .biliscript-config-backup-status {
@@ -1758,19 +1799,31 @@
   .biliscript-config-backup-mode-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin: 12px 0;
+    gap: var(--biliscript-space-sm);
+    margin: var(--biliscript-space-md) 0;
   }
 
   .biliscript-config-backup-mode-option {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
-    padding: 8px 10px;
+    gap: var(--biliscript-space-sm);
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel-inner);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     cursor: pointer;
+    transition: border-color 150ms ease-out, background-color 150ms ease-out;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .biliscript-config-backup-mode-option:hover {
+      background: var(--biliscript-reader-surface-2);
+    }
+  }
+
+  .biliscript-config-backup-mode-option:has(input[type="radio"]:checked) {
+    border-color: var(--biliscript-reader-accent);
+    background: var(--biliscript-reader-accent-soft);
   }
 
   .biliscript-config-backup-mode-option input[type="radio"] {
@@ -1793,8 +1846,8 @@
   }
 
   .biliscript-config-backup-dialog-warning {
-    margin: 0 0 12px;
-    padding: 8px 10px;
+    margin: 0 0 var(--biliscript-space-md);
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
     border-radius: var(--biliscript-radius-panel-inner);
     corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
     background: var(--biliscript-reader-danger-soft);

@@ -177,11 +177,15 @@ describe("配置备份与迁移：结构化导出（默认脱敏与严格白名�
     });
 
     try {
+      const statusRow = host.querySelector<HTMLElement>(".biliscript-config-backup-status-row")!;
       expect(elements.configBackupIncludeSecrets.checked).toBe(false);
+      expect(elements.configBackupIncludeSecrets.dataset.toggleSwitchInitialized).toBe("1");
       expect(elements.configBackupSecretsWarning.hidden).toBe(true);
+      expect(statusRow.hidden).toBe(true);
 
       elements.configBackupExportBtn.click();
       await vi.waitFor(() => expect(downloaded).toHaveLength(1));
+      expect(statusRow.hidden).toBe(false);
 
       expect(downloaded[0]!.filename).toBe("biliscript-config-2026-12-04.json");
       const rawText = downloaded[0]!.content;

@@ -20,7 +20,7 @@ import {
   type InterpretSubtitleStrokeStyle,
   type InterpretSubtitleTextColor,
   type LiveInterpretTargetLang
-} from "./interpret-subtitle-values.js";
+} from "../subtitle/interpret-subtitle-values.js";
 
 export {
   INTERPRET_SUBTITLE_BG_OPACITY_DEFAULT,

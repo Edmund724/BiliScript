@@ -35,7 +35,7 @@ import {
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-values.js";
+} from "../subtitle/interpret-subtitle-values.js";
 import type { ShortcutBindings } from "../shared/shortcuts.js";
 
 export function normalizeShortcuts(value: unknown): Partial<ShortcutBindings> {
@@ -284,7 +284,7 @@ export function normalizeDefaultAiModel(value: unknown): string {
 
 export { normalizeThinkingLevel as normalizeAiThinkingLevel } from "../ai/thinking-levels.js";
 
-export { normalizeLiveVoiceSpeed } from "../live/live-voice-speed.js";
+export { normalizeLiveVoiceSpeed } from "./live-voice-speed.js";
 export const normalizeLiveVoiceVolume = clampedIntField({
   min: 0,
   max: 200,

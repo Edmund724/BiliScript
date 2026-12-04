@@ -36,7 +36,7 @@ export function buildProvidersPagesHtml(): string {
     </div>
 
     <div id="${ids.subpageVoiceSearchLive}" class="biliscript-settings-view" hidden>
-      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看">
+      <div id="${ids.voiceSearchLiveTabs}" class="biliscript-settings-segmented" role="tablist" aria-label="语音、搜索与伴看" data-segment-count="3" data-active-index="0">
         <button
           id="${ids.voiceSearchLiveTabAsr}"
           type="button"

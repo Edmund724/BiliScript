@@ -28,7 +28,8 @@ const TOGGLE_IDS = [
   "liveShareVideoAudio",
   "liveVoicePriority",
   "liveLowBandwidth",
-  "enablePlayerLiveQuickAction"
+  "enablePlayerLiveQuickAction",
+  "configBackupIncludeSecrets"
 ] as const;
 
 function mountToggle(checked = false): { root: HTMLElement; input: HTMLInputElement; track: HTMLElement; thumb: HTMLElement; text: HTMLElement } {

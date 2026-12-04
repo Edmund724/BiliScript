@@ -2,7 +2,7 @@ import {
   LIVE_INTERPRET_TARGET_BCP47,
   LIVE_INTERPRET_TARGET_LANG_VALUES,
   type LiveInterpretTargetLang
-} from "../live/interpret-subtitle-values.js";
+} from "./interpret-subtitle-values.js";
 
 const LANG_FAMILY_ALIASES: Record<string, string> = {
   zh: "zh",

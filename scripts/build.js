@@ -213,7 +213,7 @@ function restJsOptions() {
   };
 }
 
-function createOnboardingSharedPlugin(sharedModuleMap) {
+function createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap) {
   function resolveCandidates(resolveDir, importPath) {
     const resolved = path.resolve(resolveDir, importPath);
     const candidates = [resolved];
@@ -231,6 +231,9 @@ function createOnboardingSharedPlugin(sharedModuleMap) {
         const candidates = resolveCandidates(args.resolveDir, args.path);
         if (args.kind === "dynamic-import") {
           for (const c of candidates) {
+            if (coreModuleMap.has(c)) {
+              return { path: `__B2_CORE__/${coreModuleMap.get(c)}`, external: true };
+            }
             if (sharedModuleMap.has(c)) {
               return { path: `__B2_SHARED__/${sharedModuleMap.get(c)}`, external: true };
             }
@@ -238,12 +241,19 @@ function createOnboardingSharedPlugin(sharedModuleMap) {
           return undefined;
         }
         for (const c of candidates) {
+          if (coreModuleMap.has(c)) {
+            return { path: coreModuleMap.get(c), namespace: "b2-core-sync", sideEffects: false };
+          }
           if (sharedModuleMap.has(c)) {
             return { path: sharedModuleMap.get(c), namespace: "b2-shared-sync", sideEffects: false };
           }
         }
         return undefined;
       });
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        loader: "js",
+      }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
         loader: "js",
@@ -253,15 +263,22 @@ function createOnboardingSharedPlugin(sharedModuleMap) {
           if (!outfile.endsWith(".js")) continue;
           const full = path.resolve(root, outfile);
           if (!fs.existsSync(full)) continue;
-          const text = fs.readFileSync(full, "utf8");
-          if (text.includes("__B2_SHARED__/")) {
-            fs.writeFileSync(
-              full,
-              text.replace(/import\("__B2_SHARED__\/([^"]+)"\)/g, (_, id) =>
-                `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(id)}])`
-              ),
-              "utf8"
+          let text = fs.readFileSync(full, "utf8");
+          let changed = false;
+          if (text.includes("__B2_CORE__/")) {
+            text = text.replace(/import\("__B2_CORE__\/([^"]+)"\)/g, (_, id) =>
+              `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${JSON.stringify(id)}])`
             );
+            changed = true;
+          }
+          if (text.includes("__B2_SHARED__/")) {
+            text = text.replace(/import\("__B2_SHARED__\/([^"]+)"\)/g, (_, id) =>
+              `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(id)}])`
+            );
+            changed = true;
+          }
+          if (changed) {
+            fs.writeFileSync(full, text, "utf8");
           }
         }
       });
@@ -270,6 +287,13 @@ function createOnboardingSharedPlugin(sharedModuleMap) {
 }
 
 function onboardingOptions() {
+  const coreCacheFile = path.join(root, "node_modules", ".b2-core-modules.json");
+  const coreIds = fs.existsSync(coreCacheFile)
+    ? JSON.parse(fs.readFileSync(coreCacheFile, "utf8"))
+    : [];
+  const coreModuleMap = new Map(
+    coreIds.map((id) => [path.join(extensionRoot, id), id])
+  );
   const sharedCacheFile = path.join(root, "node_modules", ".b2-shared-modules.json");
   const sharedIds = fs.existsSync(sharedCacheFile)
     ? JSON.parse(fs.readFileSync(sharedCacheFile, "utf8"))
@@ -291,7 +315,7 @@ function onboardingOptions() {
     define: targetDefine,
     metafile: true,
     logLevel: "warning",
-    plugins: [localImportGuard, createOnboardingSharedPlugin(sharedModuleMap)],
+    plugins: [localImportGuard, createOnboardingSharedPlugin(coreModuleMap, sharedModuleMap)],
   };
 }
 function offscreenOptions() {
