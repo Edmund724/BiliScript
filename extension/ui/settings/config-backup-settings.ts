@@ -189,6 +189,7 @@ export function bindConfigBackupSettings(
   let disposed = false;
   let busy = false;
   let grantingOrigins = false;
+  let grantSeq = 0;
   let pendingMissingOrigins: string[] = [];
   let activeDialogClose: (() => void) | null = null;
 
@@ -223,6 +224,7 @@ export function bindConfigBackupSettings(
   }
 
   function clearPendingMissingOrigins(): void {
+    grantSeq += 1;
     pendingMissingOrigins = [];
     grantingOrigins = false;
     renderGrantOriginsButton();
@@ -363,6 +365,7 @@ export function bindConfigBackupSettings(
 
   const onGrantOriginsClick = (): void => {
     if (disposed || grantingOrigins || pendingMissingOrigins.length === 0) return;
+    const seq = ++grantSeq;
     const originsToRequest = [...pendingMissingOrigins];
     grantingOrigins = true;
     renderGrantOriginsButton();
@@ -371,7 +374,7 @@ export function bindConfigBackupSettings(
 
     void requestPromise
       .then(async (resp) => {
-        if (disposed) return;
+        if (disposed || seq !== grantSeq) return;
         grantingOrigins = false;
         if (resp?.ok) {
           pendingMissingOrigins = [];
@@ -380,7 +383,7 @@ export function bindConfigBackupSettings(
           return;
         }
         const remaining = await scanMissingHostPermissions(originsToRequest, checkHostPermission);
-        if (disposed) return;
+        if (disposed || seq !== grantSeq) return;
         pendingMissingOrigins = remaining;
         renderGrantOriginsButton();
         if (remaining.length === 0) {
@@ -393,12 +396,12 @@ export function bindConfigBackupSettings(
         }
       })
       .catch(async (error) => {
-        if (disposed) return;
+        if (disposed || seq !== grantSeq) return;
         grantingOrigins = false;
         const remaining = await scanMissingHostPermissions(originsToRequest, checkHostPermission).catch(
           () => originsToRequest
         );
-        if (disposed) return;
+        if (disposed || seq !== grantSeq) return;
         pendingMissingOrigins = remaining;
         renderGrantOriginsButton();
         showStatus(`域名权限申请失败：${getErrorMessage(error)}`, true);

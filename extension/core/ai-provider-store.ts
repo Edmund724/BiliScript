@@ -75,7 +75,7 @@ export function normalizeAiProvider(item: unknown): AiProvider | null {
   return normalized;
 }
 
-function normalizeLocalModelsMap(raw: unknown): AiProviderModelsLocalMap {
+export function normalizeLocalModelsMap(raw: unknown): AiProviderModelsLocalMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
   }

@@ -15,6 +15,7 @@ import {
   type CustomSlashSkill
 } from "../chat/slash-skills.js";
 import {
+  isGeminiLiveProvider,
   LIVE_PROVIDER_KEYS_STORAGE,
   LIVE_PROVIDERS_STORAGE,
   normalizeLiveProvider,
@@ -27,6 +28,7 @@ import {
   SEARCH_PROVIDER_ORDER_STORAGE,
   SEARCH_PROVIDERS_STORAGE
 } from "../search/search-provider-store.js";
+import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import {
   AI_PROVIDER_KEYS_STORAGE,
@@ -35,6 +37,7 @@ import {
   buildLocalModelsMap,
   buildSlimSyncAiProviders,
   normalizeAiProvider,
+  normalizeLocalModelsMap,
   type AiProvider
 } from "./ai-provider-store.js";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
@@ -149,29 +152,6 @@ function readKeysMap(raw: unknown): ProviderKeys {
   return out;
 }
 
-function readLocalAiModels(raw: unknown): Record<string, string[]> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return {};
-  }
-  const out: Record<string, string[]> = {};
-  for (const [id, value] of Object.entries(raw)) {
-    const trimmedId = String(id || "").trim();
-    if (!trimmedId || !Array.isArray(value)) continue;
-    const seen = new Set<string>();
-    const models: string[] = [];
-    for (const item of value) {
-      const m = String(item ?? "").trim();
-      if (!m || seen.has(m)) continue;
-      seen.add(m);
-      models.push(m);
-    }
-    if (models.length > 0) {
-      out[trimmedId] = models;
-    }
-  }
-  return out;
-}
-
 function pickKnownSettings(merged: Record<string, unknown>): Partial<KnownSettings> {
   const normalized = normalizeSettings({ ...DEFAULT_SETTINGS, ...merged });
   const out: Record<string, unknown> = {};
@@ -216,7 +196,7 @@ export async function exportConfigBackup(
   const settings = pickKnownSettings(syncData || {});
 
   const aiKeys = readKeysMap(localData?.[AI_PROVIDER_KEYS_STORAGE]);
-  const localAiModels = readLocalAiModels(localData?.[AI_PROVIDER_MODELS_LOCAL_KEY]);
+  const localAiModels = normalizeLocalModelsMap(localData?.[AI_PROVIDER_MODELS_LOCAL_KEY]);
   const rawAiList = Array.isArray(syncData?.[AI_PROVIDERS_STORAGE]) ? syncData[AI_PROVIDERS_STORAGE] : [];
   const aiProviders: ExportedAiProvider[] = [];
   for (const item of rawAiList) {
@@ -251,7 +231,7 @@ export async function exportConfigBackup(
     if (!normalized) continue;
     liveProviders.push({
       ...normalized,
-      apiKey: includesSecrets ? liveKeys[normalized.id] || "" : ""
+      apiKey: includesSecrets && !isGeminiLiveProvider(normalized) ? liveKeys[normalized.id] || "" : ""
     });
   }
 
@@ -307,7 +287,6 @@ export interface ConfigBackupSummary {
   providerCount: number;
   slashSkillCount: number;
   includesSecrets: boolean;
-  hasAnyIncomingSecret: boolean;
 }
 
 export interface ValidatedConfigBackup {
@@ -424,7 +403,7 @@ export function parseAndValidateConfigBackup(rawText: string): ParseConfigBackup
   const ai = parseProviderList(rawProviders?.ai, normalizeAiProvider);
   const asr = parseProviderList(rawProviders?.asr, normalizeAsrProvider);
   const live = parseProviderList(rawProviders?.live, normalizeLiveProvider, {
-    stripKey: (p) => p.type === "gemini-live" || p.presetId === "gemini-live"
+    stripKey: (p) => isGeminiLiveProvider(p)
   });
   const search = parseProviderList(rawProviders?.search, normalizeSearchProvider);
   const searchOrder = Array.isArray(rawProviders?.searchOrder)
@@ -442,13 +421,6 @@ export function parseAndValidateConfigBackup(rawText: string): ParseConfigBackup
     isPlainRecord(parsed.mcpToolPrefs) && typeof parsed.mcpToolPrefs.enabled === "boolean"
       ? { enabled: parsed.mcpToolPrefs.enabled }
       : undefined;
-
-  const hasAnyIncomingSecret =
-    ai.some((p) => Boolean(p.apiKey)) ||
-    asr.some((p) => Boolean(p.apiKey)) ||
-    live.some((p) => Boolean(p.apiKey)) ||
-    search.some((p) => Boolean(p.apiKey)) ||
-    Boolean(subtitleTranslateSiliconFlowKey);
 
   const backup: BiliScriptConfigBackupV1 = {
     app: CONFIG_BACKUP_APP,
@@ -478,8 +450,7 @@ export function parseAndValidateConfigBackup(rawText: string): ParseConfigBackup
     summary: {
       providerCount: ai.length + asr.length + live.length + search.length,
       slashSkillCount: slashSkills?.length ?? 0,
-      includesSecrets,
-      hasAnyIncomingSecret
+      includesSecrets
     }
   };
 }
@@ -668,7 +639,7 @@ export async function importConfigBackup(
     finalSettings = normalizeSettings({ ...DEFAULT_SETTINGS, ...(currentSync || {}), ...syncWrite });
   }
 
-  const existingLocalAiModels = readLocalAiModels(currentLocal?.[AI_PROVIDER_MODELS_LOCAL_KEY]);
+  const existingLocalAiModels = normalizeLocalModelsMap(currentLocal?.[AI_PROVIDER_MODELS_LOCAL_KEY]);
   const existingAiList = (Array.isArray(currentSync?.[AI_PROVIDERS_STORAGE]) ? currentSync[AI_PROVIDERS_STORAGE] : [])
     .map(normalizeAiProvider)
     .filter((p): p is AiProvider => Boolean(p))
@@ -815,7 +786,7 @@ export async function importConfigBackup(
   const enabledUrls: string[] = [
     ...finalAi.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
     ...finalAsr.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
-    ...finalLive.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
+    ...(supportsLiveCompanion() ? finalLive.filter((p) => p.enabled !== false).map((p) => p.baseUrl) : []),
     ...finalSearch.filter((p) => p.enabled !== false).map((p) => p.baseUrl)
   ];
   const enabledOriginPatterns = collectPermissionMatchPatterns(enabledUrls);

@@ -515,6 +515,41 @@ describe("配置备份与迁移：校验导入、合并保密钥 vs 完全覆盖
       controller.dispose();
     }
   });
+
+  it("在导入预览确认弹窗点击「取消」时关闭弹窗且原存储零改动", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+    const initialSyncSnapshot = structuredClone(sync.data);
+    const initialLocalSnapshot = structuredClone(local.data);
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      mountHost: host
+    });
+
+    const payload = {
+      app: "biliscript",
+      schemaVersion: 1,
+      includesSecrets: false,
+      settings: { readerTheme: "light" }
+    };
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(payload)));
+      const dialog = await vi.waitFor(() => {
+        const el = host.querySelector<HTMLElement>(".biliscript-config-backup-dialog");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      dialog.querySelector<HTMLButtonElement>('[data-backup-dialog-action="cancel"]')!.click();
+      await vi.waitFor(() => expect(host.querySelector(".biliscript-config-backup-dialog")).toBeNull());
+      expect(sync.data).toEqual(initialSyncSnapshot);
+      expect(local.data).toEqual(initialLocalSnapshot);
+    } finally {
+      controller.dispose();
+    }
+  });
 });
 
 describe("配置备份与迁移：导入后未授权域名扫描与同步手势一键批量授权", () => {
@@ -663,6 +698,8 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       elements.configBackupGrantOriginsBtn.click();
       inSyncClickStack = false;
 
+      expect(elements.configBackupGrantOriginsBtn.disabled).toBe(true);
+      expect(elements.configBackupGrantOriginsBtn.textContent).toBe("等待授权…");
       expect(requestedCalls).toHaveLength(1);
       expect(requestedCalls[0]!.synchronous).toBe(true);
       expect(requestedCalls[0]!.origins).toEqual([
