@@ -165,6 +165,13 @@ export const SETTINGS_PANEL_DOM_IDS = {
   chatHistoryMaxCount: "chatHistoryMaxCount",
   videoCacheMaxMb: "videoCacheMaxMb",
   videoCacheUsage: "videoCacheUsage",
+  configBackupIncludeSecrets: "configBackupIncludeSecrets",
+  configBackupSecretsWarning: "configBackupSecretsWarning",
+  configBackupExportBtn: "configBackupExportBtn",
+  configBackupImportBtn: "configBackupImportBtn",
+  configBackupFileInput: "configBackupFileInput",
+  configBackupStatus: "configBackupStatus",
+  configBackupGrantOriginsBtn: "configBackupGrantOriginsBtn",
   status: "biliscriptSettingsStatus",
   resetBtn: "biliscriptSettingsResetBtn"
 } as const;

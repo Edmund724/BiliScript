@@ -4,6 +4,7 @@ import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
 import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getSettings } from "../core/runtime.js";
+import { state } from "../core/state.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
@@ -71,6 +72,10 @@ import {
   type DataRetentionSettingsController
 } from "./settings/data-retention-settings.js";
 import {
+  bindConfigBackupSettings,
+  type ConfigBackupSettingsController
+} from "./settings/config-backup-settings.js";
+import {
   bindShortcutsSettings,
   type ShortcutsSettingsController
 } from "./settings/shortcuts-settings.js";
@@ -130,6 +135,7 @@ interface MountedSettingsHost {
   agentMcp: AgentMcpSettingsController | null;
   liveRoomPermission: LiveRoomPermissionSettingsController | null;
   dataRetention: DataRetentionSettingsController | null;
+  configBackup: ConfigBackupSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
   slashSkills: SlashSkillsSettingsController | null;
   collapsibles: SettingsCollapsiblesController | null;
@@ -426,6 +432,8 @@ function teardownMountedHost(): void {
   prev.liveRoomPermission = null;
   prev.dataRetention?.dispose();
   prev.dataRetention = null;
+  prev.configBackup?.dispose();
+  prev.configBackup = null;
   prev.shortcuts?.dispose();
   prev.shortcuts = null;
   prev.slashSkills?.dispose();
@@ -451,6 +459,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     agentMcp: null,
     liveRoomPermission: null,
     dataRetention: null,
+    configBackup: null,
     shortcuts: null,
     slashSkills: null,
     collapsibles: null,
@@ -465,6 +474,13 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
 
   ctx.dataRetention = bindDataRetentionSettings(elements, {
     syncSummaries: () => syncSummaries(ctx)
+  });
+  ctx.configBackup = bindConfigBackupSettings(elements, {
+    onImported: async (result) => {
+      if (mounted !== ctx) return;
+      state.patchSettings(result.settings);
+      await loadPanelSettings(ctx);
+    }
   });
   ctx.shortcuts = bindShortcutsSettings(host, elements, {
     savePatch: saveSettingField,
@@ -644,6 +660,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
       agentMcp: null,
       liveRoomPermission: null,
       dataRetention: null,
+      configBackup: null,
       shortcuts: null,
       slashSkills: null,
       collapsibles: null,

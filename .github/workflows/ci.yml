@@ -40,6 +40,12 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      - name: Check TypeScript best practices
+        run: pnpm run lint:ts
+
+      - name: Check UI icons
+        run: pnpm run icons:check
+
       - name: Test
         run: pnpm run test
 

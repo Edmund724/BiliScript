@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { DEFAULT_SETTINGS } from "../../extension/core/defaults.js";
 import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
+import { resolveClipChapters } from "../../extension/subtitle/chapters.js";
 import {
   chatSessionStateForTests,
   resetChatSessionStateForTests
@@ -309,5 +310,25 @@ describe("command-palette 交互与高频动作", () => {
     } finally {
       clickSpy.mockRestore();
     }
+  });
+
+  it("简介时间轴回填到共享 chapters 后，无需 AI 概览即可在命令面板检索并跳播", async () => {
+    clipState.setChapters(
+      resolveClipChapters({
+        nativeChapters: [],
+        description: "00:00 前言\n05:12 实战演示\n18:40 踩坑总结",
+        duration: 1500,
+        site: "bilibili"
+      })
+    );
+
+    const defaultItems = resolveCommandPaletteItems("");
+    const chapterDefaults = defaultItems.filter((item) => item.group === "章节直达");
+    expect(chapterDefaults.map((item) => item.title)).toEqual(["前言", "实战演示", "踩坑总结"]);
+
+    const matched = resolveCommandPaletteItems("踩坑").find((item) => item.title === "踩坑总结");
+    expect(matched).toBeTruthy();
+    await matched!.run();
+    expect(mockJump).toHaveBeenCalledWith(1120);
   });
 });

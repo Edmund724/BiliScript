@@ -1687,6 +1687,122 @@
     flex-wrap: wrap;
   }
 
+  .biliscript-config-backup-check {
+    padding: 10px 14px;
+  }
+
+  .biliscript-config-backup-check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-text);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .biliscript-config-backup-checkbox {
+    margin: 0;
+    accent-color: var(--biliscript-reader-accent);
+    cursor: pointer;
+  }
+
+  .biliscript-config-backup-warning {
+    margin: 0;
+    padding: 8px 14px;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+    color: var(--biliscript-reader-danger);
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-config-backup-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .biliscript-config-backup-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 0 14px;
+  }
+
+  .biliscript-config-backup-status-row:has(.biliscript-config-backup-status:not([hidden])),
+  .biliscript-config-backup-status-row:has(.biliscript-config-backup-grant-btn:not([hidden])) {
+    padding: 8px 14px 10px;
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-config-backup-status {
+    margin: 0;
+    flex: 1 1 180px;
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-config-backup-grant-btn {
+    flex-shrink: 0;
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .biliscript-config-backup-status[data-error="true"] {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-config-backup-mode-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0;
+  }
+
+  .biliscript-config-backup-mode-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-panel-inner);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    cursor: pointer;
+  }
+
+  .biliscript-config-backup-mode-option input[type="radio"] {
+    margin: 2px 0 0;
+    accent-color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-config-backup-mode-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+  }
+
+  .biliscript-config-backup-mode-copy strong {
+    font-size: var(--biliscript-font-size-sm);
+    font-weight: 600;
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-config-backup-dialog-warning {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border-radius: var(--biliscript-radius-panel-inner);
+    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .provider-row-remove:active,
     .add-property-btn:active:not(:disabled),

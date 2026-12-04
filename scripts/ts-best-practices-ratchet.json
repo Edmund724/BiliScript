@@ -1,0 +1,446 @@
+{
+  "extension/agent-bridge/background.ts": {
+    "otherAs": 2
+  },
+  "extension/agent-bridge/command-router.ts": {
+    "otherAs": 2
+  },
+  "extension/agent-bridge/host-client.ts": {
+    "otherAs": 3
+  },
+  "extension/agent-bridge/host-protocol.ts": {
+    "otherAs": 1
+  },
+  "extension/agent-bridge/open-video.ts": {
+    "otherAs": 2,
+    "nonNull": 2
+  },
+  "extension/ai/analysis-prompts.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/analysis-validate.ts": {
+    "literalAs": 1,
+    "otherAs": 4
+  },
+  "extension/ai/budgeter.ts": {
+    "otherAs": 5
+  },
+  "extension/ai/chapter-plan.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/chat-hybrid-retrieval.ts": {
+    "otherAs": 3
+  },
+  "extension/ai/chrome-translator.ts": {
+    "otherAs": 4
+  },
+  "extension/ai/compat-vocab.ts": {
+    "otherAs": 2
+  },
+  "extension/ai/completion.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/conversation.ts": {
+    "literalAs": 1,
+    "otherAs": 5
+  },
+  "extension/ai/cross-video-fetcher.ts": {
+    "literalAs": 2
+  },
+  "extension/ai/external-url-tool.ts": {
+    "literalAs": 3,
+    "nonNull": 7
+  },
+  "extension/ai/l1-chapter-index.ts": {
+    "otherAs": 3
+  },
+  "extension/ai/ladder.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/manage-video-notes-tool.ts": {
+    "literalAs": 4,
+    "otherAs": 3,
+    "nonNull": 2
+  },
+  "extension/ai/native-web-search.ts": {
+    "otherAs": 3
+  },
+  "extension/ai/player-control-tool.ts": {
+    "literalAs": 1
+  },
+  "extension/ai/pool.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/segment-cache-proxy.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/subtitle-context.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/subtitle-prompt.ts": {
+    "otherAs": 2
+  },
+  "extension/ai/subtitle-translate-config.ts": {
+    "otherAs": 2
+  },
+  "extension/ai/thinking-wire-map.ts": {
+    "otherAs": 1
+  },
+  "extension/ai/transcript-range-tool.ts": {
+    "literalAs": 3,
+    "nonNull": 8
+  },
+  "extension/ai/watched-library-search.ts": {
+    "literalAs": 5
+  },
+  "extension/bilibili/collections-api.ts": {
+    "doubleAs": 1,
+    "literalAs": 1,
+    "otherAs": 4,
+    "nonNull": 4
+  },
+  "extension/bilibili/fullscreen.ts": {
+    "otherAs": 2
+  },
+  "extension/bilibili/host-selectors.ts": {
+    "otherAs": 1
+  },
+  "extension/bilibili/video-api.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/at-mentions.ts": {
+    "literalAs": 5,
+    "otherAs": 1
+  },
+  "extension/chat/chat-runtime.ts": {
+    "nonNull": 1
+  },
+  "extension/chat/chat-speech.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/chat-state.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/chat-text-viewer.ts": {
+    "nonNull": 5
+  },
+  "extension/chat/conversation-storage.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/conversation-store.ts": {
+    "otherAs": 2
+  },
+  "extension/chat/conversation-types.ts": {
+    "literalAs": 1
+  },
+  "extension/chat/historical-video-frame.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/render/tool-approval-card.ts": {
+    "otherAs": 2
+  },
+  "extension/chat/render/user-attachments.ts": {
+    "otherAs": 1,
+    "nonNull": 2
+  },
+  "extension/chat/slash-skills.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/tab-domain.ts": {
+    "otherAs": 1
+  },
+  "extension/chat/text-attachment-reader.ts": {
+    "nonNull": 1
+  },
+  "extension/core/ai-provider-store.ts": {
+    "otherAs": 1
+  },
+  "extension/core/config-backup.ts": {
+    "doubleAs": 2,
+    "otherAs": 3,
+    "nonNull": 1
+  },
+  "extension/core/current-default-prompts.ts": {
+    "otherAs": 2
+  },
+  "extension/core/host-permission-handlers.ts": {
+    "doubleAs": 1
+  },
+  "extension/core/host-permissions.ts": {
+    "otherAs": 1
+  },
+  "extension/core/message-router.ts": {
+    "otherAs": 1
+  },
+  "extension/core/provider-store.ts": {
+    "otherAs": 1
+  },
+  "extension/core/settings-store.ts": {
+    "otherAs": 11
+  },
+  "extension/core/state.ts": {
+    "literalAs": 5,
+    "otherAs": 8
+  },
+  "extension/core/storage-message-family.ts": {
+    "otherAs": 1
+  },
+  "extension/core/validators.ts": {
+    "otherAs": 1
+  },
+  "extension/core/youtube-scripting-handlers.ts": {
+    "doubleAs": 1,
+    "otherAs": 11
+  },
+  "extension/core/youtube-temp-tab.ts": {
+    "literalAs": 1
+  },
+  "extension/entry/background.ts": {
+    "otherAs": 4
+  },
+  "extension/entry/message-handler.ts": {
+    "literalAs": 2,
+    "otherAs": 2
+  },
+  "extension/entry/offscreen-cross-video.ts": {
+    "otherAs": 3
+  },
+  "extension/entry/offscreen-subtitle-slot.ts": {
+    "otherAs": 1
+  },
+  "extension/entry/onboarding.ts": {
+    "otherAs": 3,
+    "nonNull": 2
+  },
+  "extension/live/live-room-entry.ts": {
+    "doubleAs": 1
+  },
+  "extension/live/offscreen-live-session-runtime.ts": {
+    "doubleAs": 1
+  },
+  "extension/live/pcm-capture-worklet.ts": {
+    "otherAs": 1
+  },
+  "extension/live/player-interpret.ts": {
+    "otherAs": 1
+  },
+  "extension/notes/export-actions.ts": {
+    "otherAs": 1
+  },
+  "extension/notes/keyframes.ts": {
+    "otherAs": 2
+  },
+  "extension/notes/note-draft-store.ts": {
+    "otherAs": 1
+  },
+  "extension/notes/video-notes-tool-executor.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/batched-render.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/chat-model-panel.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/chat-note-bar.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/chat-note-draft-drawer.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/chat-popovers.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/chat-scroll-follow.ts": {
+    "otherAs": 1,
+    "nonNull": 1
+  },
+  "extension/reader/chat-tab.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/command-palette.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/detached-window.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/explain-pop-ui.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/panel-resize.ts": {
+    "otherAs": 4,
+    "nonNull": 1
+  },
+  "extension/reader/presentation.ts": {
+    "nonNull": 2
+  },
+  "extension/reader/quote-share-export.ts": {
+    "otherAs": 5
+  },
+  "extension/reader/quote-share-modal.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/state.ts": {
+    "otherAs": 1
+  },
+  "extension/reader/subtitle-item-dom.ts": {
+    "otherAs": 2
+  },
+  "extension/reader/video-player-controller.ts": {
+    "nonNull": 3
+  },
+  "extension/reader/view-render.ts": {
+    "otherAs": 1
+  },
+  "extension/search/search-chain.ts": {
+    "otherAs": 1
+  },
+  "extension/shared/bytes.ts": {
+    "doubleAs": 1
+  },
+  "extension/shared/cross-doc.ts": {
+    "otherAs": 6
+  },
+  "extension/shared/dom-utils.ts": {
+    "otherAs": 3
+  },
+  "extension/shared/external-content.ts": {
+    "otherAs": 1
+  },
+  "extension/shared/messaging-protocol.ts": {
+    "otherAs": 1
+  },
+  "extension/shared/messaging.ts": {
+    "literalAs": 1,
+    "otherAs": 2
+  },
+  "extension/shared/shortcuts.ts": {
+    "otherAs": 2
+  },
+  "extension/shared/style-injector.ts": {
+    "otherAs": 1
+  },
+  "extension/shared/tab-utils.ts": {
+    "literalAs": 1,
+    "otherAs": 1
+  },
+  "extension/shared/text-attachments.ts": {
+    "otherAs": 2
+  },
+  "extension/shared/typed-event-bus.ts": {
+    "otherAs": 1
+  },
+  "extension/shared/video-player-control.ts": {
+    "nonNull": 2
+  },
+  "extension/subtitle/body.ts": {
+    "otherAs": 2
+  },
+  "extension/subtitle/cache.ts": {
+    "otherAs": 2
+  },
+  "extension/subtitle/chapters.ts": {
+    "nonNull": 2
+  },
+  "extension/subtitle/direct-store.ts": {
+    "otherAs": 2
+  },
+  "extension/subtitle/direct-subtitle-cache.ts": {
+    "otherAs": 1
+  },
+  "extension/subtitle/idb-store.ts": {
+    "doubleAs": 10,
+    "literalAs": 11,
+    "otherAs": 22
+  },
+  "extension/subtitle/kick-subtitle-fetch.ts": {
+    "otherAs": 1
+  },
+  "extension/subtitle/store-client.ts": {
+    "otherAs": 3
+  },
+  "extension/subtitle/ui.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/agent-mcp-settings.ts": {
+    "otherAs": 1,
+    "nonNull": 1
+  },
+  "extension/ui/custom-select.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/focus-scope.ts": {
+    "otherAs": 2
+  },
+  "extension/ui/markdown-table.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/markdown.ts": {
+    "otherAs": 1,
+    "nonNull": 1
+  },
+  "extension/ui/model-picker.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/native-widget-render.ts": {
+    "otherAs": 1,
+    "nonNull": 2
+  },
+  "extension/ui/native-widget-schema.ts": {
+    "nonNull": 1
+  },
+  "extension/ui/panel-preload.ts": {
+    "doubleAs": 1
+  },
+  "extension/ui/provider-editor-projection.ts": {
+    "otherAs": 6
+  },
+  "extension/ui/provider-family.ts": {
+    "otherAs": 2
+  },
+  "extension/ui/provider-row.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/provider-settings-host.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/settings/elements.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/settings/scalar-bindings.ts": {
+    "literalAs": 1
+  },
+  "extension/ui/svg-render.ts": {
+    "otherAs": 6
+  },
+  "extension/ui/toggle-switch.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/ui-renderer.ts": {
+    "otherAs": 2
+  },
+  "extension/ui/viewport-hydrate.ts": {
+    "otherAs": 1
+  },
+  "extension/ui/widget-protocol.ts": {
+    "otherAs": 1
+  },
+  "extension/youtube/audio-source.ts": {
+    "otherAs": 1
+  },
+  "extension/youtube/hot-comments.ts": {
+    "otherAs": 1
+  },
+  "extension/youtube/main-world-bridge.ts": {
+    "otherAs": 1
+  },
+  "extension/youtube/sabr-session.ts": {
+    "otherAs": 2
+  },
+  "extension/youtube/sabr-sniffer.main.ts": {
+    "otherAs": 5
+  },
+  "extension/youtube/sabr-worker.main.ts": {
+    "otherAs": 4
+  }
+}

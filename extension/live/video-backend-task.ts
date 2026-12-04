@@ -318,8 +318,11 @@ export async function runVideoBackendTask(
 
 export class VideoBackendTaskManager {
   private readonly controllers = new Map<string, AbortController>();
+  private readonly deps: VideoBackendTaskDeps;
 
-  constructor(private readonly deps: VideoBackendTaskDeps = {}) {}
+  constructor(deps: VideoBackendTaskDeps = {}) {
+    this.deps = deps;
+  }
 
   registerTask(taskId: string, controller = new AbortController()): AbortController {
     this.cancelTask(taskId);
