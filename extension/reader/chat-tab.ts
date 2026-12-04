@@ -6,6 +6,7 @@ import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, 
 import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
@@ -447,11 +448,17 @@ const fileIntake = createChatInputFileIntake({
   onAttachClick: () => popovers.hideToolsMenu({ restoreFocus: false })
 });
 
+let liveCredentialReady = false;
+
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
 
-const composerLiveProps = isLiveCompanionAllowed() ? liveBridge.getComposerLiveProps() : {};
+function isLiveCompanionCredentialReady(): boolean {
+  return isLiveCompanionAllowed() && liveCredentialReady;
+}
+
+const composerLiveProps = liveBridge.getComposerLiveProps();
 
 const composer = createReaderChatComposer({
   els: {
@@ -536,8 +543,9 @@ const composer = createReaderChatComposer({
     ? {
         getLiveState: () =>
           isLiveCompanionAllowed() ? composerLiveProps.getLiveState() : "idle",
+        canStartLive: () => isLiveCompanionCredentialReady(),
         onStartLive: () => {
-          if (isLiveCompanionAllowed()) {
+          if (isLiveCompanionCredentialReady()) {
             composerLiveProps.onStartLive();
           }
         }
@@ -935,6 +943,15 @@ function activateSessionTriggers(): void {
     }
   }));
 
+  if (isLiveCompanionAllowed()) {
+    scope.track(
+      watchLiveCredentialReady((ready) => {
+        liveCredentialReady = ready;
+        composer.updateSendBtnState();
+      })
+    );
+  }
+
   const unwatchProviders = watchStorageKeys(() => {
     void refreshProvidersAndPrefsAfterExternalChange();
     if (isLiveCompanionAllowed()) {
@@ -1127,7 +1144,12 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     chatDomain.loadContextState(),
     slashSkillsUi.reloadCustomSkills(),
     chatMcpMenu.reloadPrefs(),
-    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
+    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve(),
+    isLiveCompanionAllowed()
+      ? readLiveCredentialReady().then((ready) => {
+          liveCredentialReady = ready;
+        })
+      : Promise.resolve()
   ]);
   if (isStale()) {
     deactivateSessionTriggers();
@@ -1161,6 +1183,11 @@ async function restoreChatSession(): Promise<void> {
   }
   if (isLiveCompanionAllowed()) {
     void liveBridge.refreshTarget();
+    liveCredentialReady = await readLiveCredentialReady();
+    if (isStale()) {
+      return;
+    }
+    composer.updateSendBtnState();
   }
   const ok = await chatDomain.loadContextState({ forceRefresh: false, silent: true }).catch(() => false);
   if (!ok || isStale()) {
@@ -1229,6 +1256,7 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
+  liveCredentialReady = false;
   initInFlight = null;
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;

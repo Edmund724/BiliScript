@@ -176,6 +176,7 @@ export function collectElements(host: HTMLElement) {
     addLiveProviderBtn: byIdIn<HTMLButtonElement>(dom.addLiveProviderBtn),
     liveLowBandwidth: byIdIn<HTMLInputElement>(dom.liveLowBandwidth),
     enablePlayerLiveQuickAction: byIdIn<HTMLInputElement>(dom.enablePlayerLiveQuickAction),
+    enablePlayerLiveQuickActionHint: byIdIn<HTMLElement>(dom.enablePlayerLiveQuickActionHint),
     subtitleTranslateSource: byIdIn<HTMLSelectElement>(dom.subtitleTranslateSource),
     subtitleTranslateModelRow: byIdIn<HTMLElement>(dom.subtitleTranslateModelRow),
     subtitleTranslateModel: byIdIn<HTMLSelectElement>(dom.subtitleTranslateModel),

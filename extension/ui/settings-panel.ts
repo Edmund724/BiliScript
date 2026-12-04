@@ -23,6 +23,7 @@ import { pinOpenerRealmWrappers } from "../reader/detached-window.js";
 import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
 import { ensureReaderSettingsStyles, whenReaderSettingsStylesReady } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { closeAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
 import { closeAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";
 import {
@@ -86,6 +87,7 @@ import {
   saveSettingField,
   type ScalarBindingRuntimeHooks
 } from "./settings/scalar-engine.js";
+import { syncPlayerLiveQuickActionAvailability } from "./settings/scalar-bindings.js";
 import {
   createSetupFlows,
   ensureDownloadsPermissionForNoteSettings,
@@ -121,6 +123,7 @@ interface MountedSettingsHost {
   lastAgentBridgeState: AgentBridgeSettingsState | null;
   unwatchStorageSync: (() => void) | null;
   unwatchChatDisplay: (() => void) | null;
+  unwatchLiveCredentialReady: (() => void) | null;
 }
 
 let mounted: MountedSettingsHost | null = null;
@@ -279,12 +282,24 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
 
   await ctx.providerHost?.load(settings);
   if (mounted !== ctx) return;
+  if (ctx.capabilities.liveAvailable) {
+    const liveReady = await readLiveCredentialReady();
+    if (mounted !== ctx) return;
+    syncPlayerLiveQuickActionAvailability(ctx.elements, liveReady);
+  }
   await syncLiveVoiceFallbackHint(ctx.elements, ctx.capabilities.liveAvailable);
   if (mounted !== ctx) return;
   syncSummaries(ctx);
 }
 
 function bindExternalSync(ctx: MountedSettingsHost): void {
+  if (ctx.capabilities.liveAvailable) {
+    ctx.unwatchLiveCredentialReady = watchLiveCredentialReady((ready) => {
+      if (mounted !== ctx || !ctx.host.isConnected) return;
+      syncPlayerLiveQuickActionAvailability(ctx.elements, ready);
+    });
+  }
+
   ctx.unwatchChatDisplay = watchChatDisplaySettings((patch) => {
     if (mounted !== ctx || !ctx.host.isConnected) return;
     applyChatDisplayPatch(ctx.elements, patch);
@@ -343,6 +358,8 @@ function teardownMountedHost(): void {
   prev.unwatchChatDisplay = null;
   prev.unwatchStorageSync?.();
   prev.unwatchStorageSync = null;
+  prev.unwatchLiveCredentialReady?.();
+  prev.unwatchLiveCredentialReady = null;
   prev.agentBridge?.dispose();
   prev.agentBridge = null;
   prev.agentMcp?.dispose();
@@ -380,7 +397,8 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     lastProviderSnapshot: null,
     lastAgentBridgeState: null,
     unwatchStorageSync: null,
-    unwatchChatDisplay: null
+    unwatchChatDisplay: null,
+    unwatchLiveCredentialReady: null
   };
   mounted = ctx;
 
@@ -479,6 +497,12 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
       if (mounted !== ctx) return;
       ctx.lastProviderSnapshot = snapshot;
       syncSummaries(ctx);
+      if (ctx.capabilities.liveAvailable) {
+        void readLiveCredentialReady().then((ready) => {
+          if (mounted !== ctx || !ctx.host.isConnected) return;
+          syncPlayerLiveQuickActionAvailability(ctx.elements, ready);
+        });
+      }
       if (elements.subtitleTranslateSource?.value === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
         void refreshSiliconFlowTranslateKeyStatus(elements, hasSavedSiliconFlowAsrKey(snapshot.asrProviders));
       }
@@ -563,7 +587,8 @@ export function renderReaderSettingsPanel(): Promise<void> {
       lastProviderSnapshot: null,
       lastAgentBridgeState: null,
       unwatchStorageSync: null,
-      unwatchChatDisplay: null
+      unwatchChatDisplay: null,
+      unwatchLiveCredentialReady: null
     };
   } else {
     mounted.capabilities = capabilities;

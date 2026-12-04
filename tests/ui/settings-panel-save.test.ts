@@ -719,3 +719,58 @@ describe("系统提示词留空与恢复默认按钮", () => {
     expect(lastStatus(host).textContent).toBe("已保存");
   });
 });
+
+describe("实时伴看播放器开关未就绪防呆提示", () => {
+  it("未配妥有效实时伴看凭证时保持默认勾选但置为禁用态并展示提示，配妥后自动恢复可交互", async () => {
+    await chrome.storage.sync.set({ liveProviders: [], aiProviders: [] });
+    await chrome.storage.local.set({ liveProviderKeys: {}, aiProviderKeys: {} });
+
+    const listeners: Array<(changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void> = [];
+    vi.mocked(chrome.storage.onChanged.addListener).mockImplementation((fn) => {
+      listeners.push(fn as (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void);
+    });
+
+    installMessageBus();
+    const host = await mountPanel();
+
+    const toggle = host.querySelector<HTMLInputElement>("#enablePlayerLiveQuickAction")!;
+    const row = toggle.closest<HTMLElement>(".biliscript-toggle-row")!;
+    const hint = host.querySelector<HTMLElement>("#enablePlayerLiveQuickActionHint")!;
+
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(true);
+    expect(row.classList.contains("is-disabled")).toBe(true);
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toContain("配妥并启用实时伴看平台后生效");
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-1": "sk-moss-valid" }
+    });
+    for (const listener of listeners) {
+      listener({ liveProviderKeys: { newValue: { "moss-1": "sk-moss-valid" } } }, "local");
+    }
+
+    await waitForFast(() => {
+      expect(toggle.disabled).toBe(false);
+    });
+    expect(toggle.checked).toBe(true);
+    expect(row.classList.contains("is-disabled")).toBe(false);
+    expect(hint.hidden).toBe(true);
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: false }]
+    });
+    for (const listener of listeners) {
+      listener({ liveProviders: { newValue: [{ id: "moss-1", type: "moss-live", enabled: false }] } }, "sync");
+    }
+
+    await waitForFast(() => {
+      expect(toggle.disabled).toBe(true);
+    });
+    expect(row.classList.contains("is-disabled")).toBe(true);
+    expect(hint.hidden).toBe(false);
+  });
+});

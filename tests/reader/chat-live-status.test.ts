@@ -218,6 +218,12 @@ beforeEach(async () => {
 
   state = (await import("../../extension/core/state.js")).state as TestState;
   ids = (await import("../../extension/reader/state.js")).ids;
+  await chrome.storage.sync.set({
+    liveProviders: [{ id: "moss-chat-test", type: "moss-live", enabled: true }]
+  });
+  await chrome.storage.local.set({
+    liveProviderKeys: { "moss-chat-test": "sk-chat-live-test" }
+  });
   const uiRenderer = await import("../../extension/ui/ui-renderer.js");
   uiRenderer.ensureUiReady({ forceRecreate: true });
   mountPlayerChain();
@@ -609,5 +615,47 @@ describe("AI 对话实时伴看状态区", () => {
     });
     const tsBtn = recordsRoot.querySelector<HTMLButtonElement>(".chat-live-tool-record-markdown .chat-timestamp-link");
     expect(tsBtn?.textContent).toBe("01:02");
+  });
+
+  it("未配妥实时伴看凭证时对话输入栏右侧隐藏伴看图标，保存密钥后即时热显，关闭播放器按钮开关仍保留对话入口", async () => {
+    await chrome.storage.sync.set({ liveProviders: [], aiProviders: [] });
+    await chrome.storage.local.set({ liveProviderKeys: {}, aiProviderKeys: {} });
+
+    await activateChat();
+    const sendBtn = composerButton();
+    expect(sendBtn.classList.contains("is-live")).toBe(false);
+    expect(sendBtn.disabled).toBe(true);
+    expect(sendBtn.getAttribute("aria-label")).toBe("发送");
+
+    const storageListener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0] as (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string
+    ) => void;
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-hot", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-hot": "sk-hot-key" }
+    });
+    storageListener({ liveProviderKeys: { newValue: { "moss-hot": "sk-hot-key" } } }, "local");
+    await vi.waitFor(() => {
+      expect(sendBtn.classList.contains("is-live")).toBe(true);
+    });
+    expect(sendBtn.disabled).toBe(false);
+    expect(sendBtn.getAttribute("aria-label")).toBe("开启实时伴看");
+
+    state.patchSettings({ enablePlayerLiveQuickAction: false });
+    await chrome.storage.sync.set({ enablePlayerLiveQuickAction: false });
+    storageListener({ enablePlayerLiveQuickAction: { newValue: false } }, "sync");
+    await Promise.resolve();
+    expect(sendBtn.classList.contains("is-live")).toBe(true);
+
+    await chrome.storage.local.set({ liveProviderKeys: {} });
+    storageListener({ liveProviderKeys: { newValue: {} } }, "local");
+    await vi.waitFor(() => {
+      expect(sendBtn.classList.contains("is-live")).toBe(false);
+    });
+    expect(sendBtn.disabled).toBe(true);
   });
 });
