@@ -13,8 +13,10 @@ import {
   CONFIG_BACKUP_APP,
   CONFIG_BACKUP_MAX_BYTES,
   CONFIG_BACKUP_SCHEMA_VERSION,
+  ConfigBackupImportError,
   type BiliScriptConfigBackupV1
 } from "../../extension/core/config-backup.js";
+import { state } from "../../extension/core/state.js";
 import { DEFAULT_NOTE_TEMPLATE } from "../../extension/notes/template-defaults.js";
 import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../extension/live/live-provider-store.js";
 import {
@@ -23,9 +25,11 @@ import {
   SEARCH_PROVIDERS_STORAGE
 } from "../../extension/search/search-provider-store.js";
 import { buildSettingsHtml } from "../../extension/ui/settings-panel-html.js";
+import { disposeReaderSettingsPanel, renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
 import { collectElements } from "../../extension/ui/settings/elements.js";
 import { bindConfigBackupSettings } from "../../extension/ui/settings/config-backup-settings.js";
 import { resetSettingsPanelState } from "../helpers/reset-settings-panel-state.js";
+import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 
 function createMemoryStorage(initial: Record<string, unknown> = {}) {
   const data: Record<string, unknown> = structuredClone(initial);
@@ -725,6 +729,360 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       expect(elements.configBackupStatus.textContent).toContain("已授权全部新域名权限");
     } finally {
       controller.dispose();
+    }
+  });
+});
+
+describe("配置备份与迁移：跨存储域（sync + local）失败快照原子回滚（#110）", () => {
+  function buildRichIncomingPayload(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      app: "biliscript",
+      schemaVersion: 1,
+      includesSecrets: true,
+      settings: {
+        readerTheme: "light",
+        defaultAiModel: "gpt-4o",
+        aiSystemPrompt: "A".repeat(400)
+      },
+      providers: {
+        ai: [
+          {
+            id: "ai-new-proxy",
+            presetId: "custom",
+            name: "新反代平台",
+            baseUrl: "https://new-proxy.example.com/v1",
+            models: ["gpt-4o", "gpt-4o-mini"],
+            requiresKey: true,
+            enabled: true,
+            protocol: "openai",
+            apiKey: "sk-new-proxy-secret"
+          }
+        ],
+        asr: [],
+        live: [],
+        search: [],
+        searchOrder: [],
+        subtitleTranslateSiliconFlowKey: ""
+      },
+      slashSkills: [
+        {
+          id: "custom:summary",
+          command: "summary",
+          name: "结构总结",
+          description: "快速总结核心观点",
+          template: "请按要点总结本视频。"
+        }
+      ],
+      mcpToolPrefs: {
+        enabled: false
+      },
+      ...overrides
+    };
+  }
+
+  it("合并配置模式下前序 local 已写入且 sync 触发 8 KB 配额超限时，完整回滚双存储域并隐藏新域名授权按钮", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+    delete local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY];
+
+    const syncBefore = structuredClone(sync.data);
+    const localBefore = structuredClone(local.data);
+
+    let localWasWrittenBeforeSyncFailed = false;
+    const baseSyncSet = sync.area.set.bind(sync.area);
+    sync.area.set = vi.fn(async () => {
+      localWasWrittenBeforeSyncFailed =
+        (local.data[AI_PROVIDER_KEYS_STORAGE] as Record<string, string>)?.["ai-new-proxy"] === "sk-new-proxy-secret" &&
+        Array.isArray(local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY]);
+      throw new Error("QUOTA_BYTES_PER_ITEM quota exceeded");
+    });
+
+    const onImported = vi.fn();
+    const onImportRollback = vi.fn();
+    const checkHostPermission = vi.fn(async () => ({ granted: false as const, status: "denied" as const }));
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      confirmImport: async () => "merge",
+      onImported,
+      onImportRollback,
+      checkHostPermission
+    });
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(buildRichIncomingPayload())));
+
+      await vi.waitFor(() => expect(elements.configBackupStatus.dataset.error).toBe("true"));
+      expect(localWasWrittenBeforeSyncFailed).toBe(true);
+      expect(local.data).toEqual(localBefore);
+      expect(CUSTOM_SLASH_SKILLS_STORAGE_KEY in local.data).toBe(false);
+      expect(sync.data).toEqual(syncBefore);
+      expect(onImported).not.toHaveBeenCalled();
+      expect(onImportRollback).toHaveBeenCalledTimes(1);
+      expect(onImportRollback.mock.calls[0]![0]).toBeInstanceOf(ConfigBackupImportError);
+      expect(checkHostPermission).not.toHaveBeenCalled();
+      expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+      expect(elements.configBackupStatus.textContent).toContain("同步存储单项超过 8 KB 配额上限");
+      expect(elements.configBackupStatus.textContent).toContain("已自动回滚至导入前状态");
+    } finally {
+      sync.area.set = baseSyncSet;
+      controller.dispose();
+    }
+  });
+
+  it("完全覆盖模式下 local.set 与 local.remove 已执行且 sync.set 部分写入后触发限流时，按逆序完整回滚双存储域", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+
+    const syncBefore = structuredClone(sync.data);
+    const localBefore = structuredClone(local.data);
+    const ops: string[] = [];
+
+    const baseLocalSet = local.area.set.bind(local.area);
+    const baseLocalRemove = local.area.remove.bind(local.area);
+    const baseSyncSet = sync.area.set.bind(sync.area);
+
+    let syncSetAttempts = 0;
+    local.area.set = vi.fn(async (items: Record<string, unknown>) => {
+      const keys = Object.keys(items).sort().join(",");
+      ops.push(`local.set:${keys}`);
+      await baseLocalSet(items);
+    });
+    local.area.remove = vi.fn(async (keys: string | string[]) => {
+      const list = Array.isArray(keys) ? keys : [keys];
+      ops.push(`local.remove:${list.join(",")}`);
+      await baseLocalRemove(keys);
+    });
+    sync.area.set = vi.fn(async (items: Record<string, unknown>) => {
+      syncSetAttempts += 1;
+      ops.push(`sync.set#${syncSetAttempts}`);
+      if (syncSetAttempts === 1) {
+        sync.data.readerTheme = "light";
+        sync.data.newlyAddedSyncKey = "dirty";
+        throw new Error("MAX_WRITE_OPERATIONS_PER_MINUTE quota exceeded");
+      }
+      await baseSyncSet(items);
+    });
+
+    const onImportRollback = vi.fn();
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      confirmImport: async () => "overwrite",
+      onImportRollback
+    });
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(buildRichIncomingPayload())));
+
+      await vi.waitFor(() => expect(elements.configBackupStatus.dataset.error).toBe("true"));
+
+      const rollbackOps = ops.slice(3);
+      expect(rollbackOps[0]).toBe("sync.set#2");
+      expect(rollbackOps[1]).toBe(`local.set:${SILICONFLOW_TRANSLATE_KEY_STORAGE}`);
+      expect(rollbackOps[2]).toContain("local.set:");
+
+      expect(local.data).toEqual(localBefore);
+      expect(local.data[SILICONFLOW_TRANSLATE_KEY_STORAGE]).toBe("sk-translate-secret-abc");
+      expect(sync.data.readerTheme).toBe(syncBefore.readerTheme);
+      expect(sync.data[AI_PROVIDERS_STORAGE]).toEqual(syncBefore[AI_PROVIDERS_STORAGE]);
+      expect(sync.data.defaultAiModel).toBe(syncBefore.defaultAiModel);
+      expect(onImportRollback).toHaveBeenCalledTimes(1);
+      expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+      expect(elements.configBackupStatus.textContent).toContain("同步存储写入过于频繁");
+      expect(elements.configBackupStatus.textContent).toContain("已自动回滚至导入前状态");
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("合并配置与完全覆盖模式下本地存储写入或移除报错时，不写入 sync 且完整恢复 local 快照", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+
+    {
+      const { sync, local } = seedRichStorage();
+      const syncBefore = structuredClone(sync.data);
+      const localBefore = structuredClone(local.data);
+      const baseLocalSet = local.area.set.bind(local.area);
+      const syncSetSpy = vi.fn(sync.area.set.bind(sync.area));
+      sync.area.set = syncSetSpy;
+
+      let localSetCount = 0;
+      local.area.set = vi.fn(async (items: Record<string, unknown>) => {
+        localSetCount += 1;
+        if (localSetCount === 1) {
+          local.data[AI_PROVIDER_KEYS_STORAGE] = { "ai-new-proxy": "sk-orphan" };
+          throw new Error("Local storage disk I/O error");
+        }
+        await baseLocalSet(items);
+      });
+
+      const onImportRollback = vi.fn();
+      const controller = bindConfigBackupSettings(elements, {
+        storage: { sync: sync.area, local: local.area },
+        confirmImport: async () => "merge",
+        onImportRollback
+      });
+
+      try {
+        triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(buildRichIncomingPayload())));
+        await vi.waitFor(() => expect(elements.configBackupStatus.dataset.error).toBe("true"));
+        expect(syncSetSpy).not.toHaveBeenCalled();
+        expect(sync.data).toEqual(syncBefore);
+        expect(local.data).toEqual(localBefore);
+        expect(onImportRollback).toHaveBeenCalledTimes(1);
+        expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+        expect(elements.configBackupStatus.textContent).toContain("本地存储写入失败");
+        expect(elements.configBackupStatus.textContent).toContain("已自动回滚至导入前状态");
+      } finally {
+        controller.dispose();
+      }
+    }
+
+    {
+      const { sync, local } = seedRichStorage();
+      const syncBefore = structuredClone(sync.data);
+      const localBefore = structuredClone(local.data);
+      const syncSetSpy = vi.fn(sync.area.set.bind(sync.area));
+      sync.area.set = syncSetSpy;
+      local.area.remove = vi.fn(async () => {
+        throw new Error("Local remove failed");
+      });
+
+      const onImportRollback = vi.fn();
+      const controller = bindConfigBackupSettings(elements, {
+        storage: { sync: sync.area, local: local.area },
+        confirmImport: async () => "overwrite",
+        onImportRollback
+      });
+
+      try {
+        elements.configBackupStatus.dataset.error = "false";
+        elements.configBackupStatus.textContent = "";
+        triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(buildRichIncomingPayload())));
+        await vi.waitFor(() => expect(onImportRollback).toHaveBeenCalledTimes(1));
+        expect(syncSetSpy).not.toHaveBeenCalled();
+        expect(sync.data).toEqual(syncBefore);
+        expect(local.data).toEqual(localBefore);
+        expect(elements.configBackupStatus.dataset.error).toBe("true");
+        expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+        expect(elements.configBackupStatus.textContent).toContain("本地存储写入失败");
+      } finally {
+        controller.dispose();
+      }
+    }
+  });
+
+  it("真实设置面板导入失败回滚后，触发设置面板与已打开文摘面板重读同步并恢复一致状态", async () => {
+    const { sync, local } = seedRichStorage();
+    const syncBefore = structuredClone(sync.data);
+    const localBefore = structuredClone(local.data);
+
+    let getSettingsCalls = 0;
+    let aiProvidersListCalls = 0;
+    const bus = installSettingsPanelBus({
+      "get-settings": () => {
+        getSettingsCalls += 1;
+        return {
+          ok: true,
+          settings: {
+            readerTheme: sync.data.readerTheme,
+            readerThemeUserSet: true,
+            noteExportTemplate: sync.data.noteExportTemplate,
+            shortcuts: sync.data.shortcuts,
+            defaultAiModel: sync.data.defaultAiModel
+          }
+        };
+      },
+      "ai-providers-list": () => {
+        aiProvidersListCalls += 1;
+        const providers = (sync.data[AI_PROVIDERS_STORAGE] as Array<Record<string, unknown>>) || [];
+        const keys = (local.data[AI_PROVIDER_KEYS_STORAGE] as Record<string, string>) || {};
+        const modelsMap = (local.data[AI_PROVIDER_MODELS_LOCAL_KEY] as Record<string, string[]>) || {};
+        return {
+          ok: true,
+          providers: providers.map((p) => ({
+            ...p,
+            models: modelsMap[String(p.id)] ?? p.models,
+            hasSavedKey: Boolean(keys[String(p.id)])
+          }))
+        };
+      }
+    });
+
+    const chromeObj = (globalThis as { chrome?: Record<string, unknown> }).chrome as Record<string, unknown>;
+    const prevStorage = chromeObj.storage;
+    const baseSyncSet = sync.area.set.bind(sync.area);
+    sync.area.set = vi.fn(async () => {
+      throw new Error("QUOTA_BYTES_PER_ITEM quota exceeded");
+    });
+    chromeObj.storage = {
+      sync: sync.area,
+      local: local.area,
+      onChanged: {
+        addListener: vi.fn(),
+        removeListener: vi.fn()
+      }
+    };
+
+    try {
+      document.body.innerHTML =
+        '<div id="biliscript-reading-view" class="open" data-theme="dark"><div id="biliscript-reading-settings-host"></div></div>';
+      await renderReaderSettingsPanel();
+
+      const host = document.getElementById("biliscript-reading-settings-host")!;
+      const elements = collectElements(host);
+
+      expect(elements.readerTheme.value).toBe("dark");
+      expect(elements.aiDefaultModel.value).toBe("ai-ds\u0001deepseek-chat");
+      const homeSummariesBefore = Array.from(
+        host.querySelectorAll<HTMLElement>(".biliscript-set-row-summary, .biliscript-set-entry-value")
+      ).map((el) => el.textContent);
+
+      const callsBeforeImport = getSettingsCalls;
+      const providersBeforeImport = aiProvidersListCalls;
+
+      state.patchSettings({ readerTheme: "light", defaultAiModel: "gpt-4o" });
+
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(buildRichIncomingPayload())));
+
+      await vi.waitFor(() => {
+        const dialog = document.querySelector(".biliscript-config-backup-dialog");
+        expect(dialog).not.toBeNull();
+      });
+      const overwriteRadio = document.querySelector<HTMLInputElement>(
+        '.biliscript-config-backup-dialog input[value="overwrite"]'
+      )!;
+      overwriteRadio.checked = true;
+      overwriteRadio.dispatchEvent(new Event("change", { bubbles: true }));
+      document.querySelector<HTMLButtonElement>('[data-backup-dialog-action="confirm"]')!.click();
+
+      await vi.waitFor(() => expect(elements.configBackupStatus.dataset.error).toBe("true"));
+
+      expect(sync.data).toEqual(syncBefore);
+      expect(local.data).toEqual(localBefore);
+
+      expect(getSettingsCalls).toBeGreaterThan(callsBeforeImport);
+      expect(aiProvidersListCalls).toBeGreaterThan(providersBeforeImport);
+      expect(state.settings.readerTheme).toBe("dark");
+      expect(state.settings.defaultAiModel).toBe("deepseek-chat");
+      expect(elements.readerTheme.value).toBe("dark");
+      expect(elements.aiDefaultModel.value).toBe("ai-ds\u0001deepseek-chat");
+      const homeSummariesAfter = Array.from(
+        host.querySelectorAll<HTMLElement>(".biliscript-set-row-summary, .biliscript-set-entry-value")
+      ).map((el) => el.textContent);
+      expect(homeSummariesAfter).toEqual(homeSummariesBefore);
+
+      expect(elements.configBackupStatus.textContent).toContain("同步存储单项超过 8 KB 配额上限");
+      expect(elements.configBackupStatus.textContent).toContain("已自动回滚至导入前状态");
+      expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+      expect(bus.sent.some((msg) => msg.type === "request-provider-origins")).toBe(false);
+    } finally {
+      sync.area.set = baseSyncSet;
+      chromeObj.storage = prevStorage;
+      disposeReaderSettingsPanel();
     }
   });
 });
