@@ -210,7 +210,6 @@ function setElementGated(el: HTMLElement | null | undefined, gated: boolean): vo
 }
 
 function applySiteSettingsGating(
-  host: HTMLElement,
   elements: SettingsElements,
   capabilities: SettingsCapabilities
 ): void {
@@ -493,7 +492,7 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   ctx.collapsibles = bindSettingsCollapsibles(elements);
 
   navigator.bindSettingsNavigation(host, elements);
-  applySiteSettingsGating(host, elements, capabilities);
+  applySiteSettingsGating(elements, capabilities);
   if (!isChatDisplaySliderAvailable("speechVoiceVolume")) {
     elements.chatPreferencesHeading.textContent = "对话阅读";
     const speechVolumeRow = elements.speechVoiceVolume.closest<HTMLElement>(".biliscript-slider-row");
@@ -675,7 +674,7 @@ export function renderReaderSettingsPanel(): Promise<void> {
     mounted.capabilities = capabilities;
   }
 
-  applySiteSettingsGating(host, mounted.elements, capabilities);
+  applySiteSettingsGating(mounted.elements, capabilities);
   return loadPanelSettings(mounted);
 }
 

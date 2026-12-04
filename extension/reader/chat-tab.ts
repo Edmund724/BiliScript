@@ -913,7 +913,7 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
     if (!returnTab || !restoreFocus) return false;
     const ownerDoc = resolveNodeDocument(els.noteDraftDrawer ?? els.noteDraftBtn);
     void activateScriptTab(returnTab, { consumeIntent: false, persist: false }).then(() => {
-      const draftBtn = ownerDoc.getElementById(ids.readingChatNoteDraftBtn) as HTMLButtonElement | null;
+      const draftBtn = ownerDoc.getElementById(ids.readingChatNoteDraftBtn);
       if (hasDraft && draftBtn && !draftBtn.hidden) {
         draftBtn.focus({ preventScroll: true });
         return;
@@ -924,7 +924,7 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
           : returnTab === "subtitle"
             ? ids.readingTabSubtitle
             : ids.readingTabChat;
-      const tabBtn = ownerDoc.getElementById(tabBtnId) as HTMLButtonElement | null;
+      const tabBtn = ownerDoc.getElementById(tabBtnId);
       if (tabBtn && !tabBtn.hidden) {
         tabBtn.focus({ preventScroll: true });
       }

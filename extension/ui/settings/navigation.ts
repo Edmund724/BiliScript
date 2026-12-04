@@ -159,6 +159,7 @@ function getDefaultReturnButton(
 ): HTMLButtonElement | null {
   if (parentView === "root") {
     switch (childView) {
+      case "root": return null;
       case "ai-providers": return elements.openAiProvidersBtn;
       case "voice-search-live": return elements.openVoiceSearchLiveBtn;
       case "ai-prompt": return elements.openAiPromptBtn;
@@ -170,8 +171,10 @@ function getDefaultReturnButton(
       case "agent":
       case "agent-address":
         return elements.openSystemHubBtn;
-      default:
-        return null;
+      default: {
+        const _exhaustive: never = childView;
+        throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+      }
     }
   }
   if (parentView === "system") {
@@ -189,6 +192,10 @@ function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegme
     case "asr": return elements.voiceSearchLiveTabAsr;
     case "search": return elements.voiceSearchLiveTabSearch;
     case "live": return elements.voiceSearchLiveTabLive;
+    default: {
+      const _exhaustive: never = segment;
+      throw new Error(`Unhandled voice-search-live segment: ${String(_exhaustive)}`);
+    }
   }
 }
 
@@ -197,6 +204,10 @@ function getSegmentPanel(elements: SettingsElements, segment: VoiceSearchLiveSeg
     case "asr": return elements.voiceSearchLivePanelAsr;
     case "search": return elements.voiceSearchLivePanelSearch;
     case "live": return elements.voiceSearchLivePanelLive;
+    default: {
+      const _exhaustive: never = segment;
+      throw new Error(`Unhandled voice-search-live segment: ${String(_exhaustive)}`);
+    }
   }
 }
 
@@ -258,6 +269,10 @@ function buildCanonicalParentStack(elements: SettingsElements, targetView: Setti
         { view: "system", scrollTop: 0, returnButton: elements.openAgentSettingsBtn },
         { view: "agent", scrollTop: 0, returnButton: elements.agentBridgeAddressBtn }
       ];
+    default: {
+      const _exhaustive: never = targetView;
+      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+    }
   }
 }
 
@@ -565,8 +580,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = registerReaderSettingsBackInterceptor(() => {
       if (activeSettingsView === "root") return false;
-      const frame = navStack.pop() ?? {
-        view: "root" as SettingsViewId,
+      const frame: NavStackFrame = navStack.pop() ?? {
+        view: "root",
         scrollTop: 0,
         returnButton: getDefaultReturnButton(elements, "root", activeSettingsView)
       };
