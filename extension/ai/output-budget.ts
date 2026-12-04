@@ -23,6 +23,17 @@ export interface EmptyTextRetryInput {
   truncated?: boolean;
 }
 
+export type EmptyBodyRecoveryStep =
+  | { action: "raise-budget"; nextMaxTokens: number }
+  | { action: "downgrade-thinking"; nextThinkingLevel: "off" }
+  | { action: "give-up" };
+
+export interface EmptyBodyRecoveryInput extends EmptyTextRetryInput {
+  canDowngradeThinking: boolean;
+  alreadyRaisedBudget?: boolean;
+  alreadyDowngradedThinking?: boolean;
+}
+
 const BUDGET_PARAM_RE =
   /(max_tokens|max_completion_tokens|max_output_tokens|maximum output tokens|最大输出|输出 ?tokens?)/;
 
@@ -125,6 +136,35 @@ export function resolveEmptyTextRetryBudget({
     return null;
   }
   return nextBudget;
+}
+
+export function resolveEmptyBodyRecoveryStep({
+  scope,
+  baseBudget,
+  finishReason,
+  hasBody,
+  truncated = false,
+  canDowngradeThinking,
+  alreadyRaisedBudget = false,
+  alreadyDowngradedThinking = false
+}: EmptyBodyRecoveryInput): EmptyBodyRecoveryStep {
+  if (!alreadyRaisedBudget) {
+    const nextMaxTokens = resolveEmptyTextRetryBudget({
+      ...(scope !== undefined ? { scope } : {}),
+      ...(baseBudget !== undefined ? { baseBudget } : {}),
+      ...(finishReason !== undefined ? { finishReason } : {}),
+      hasBody,
+      truncated
+    });
+    if (nextMaxTokens !== null) {
+      return { action: "raise-budget", nextMaxTokens };
+    }
+  }
+  const emptyRetryable = !hasBody && (finishReason === undefined ? true : finishReason === "length");
+  if (emptyRetryable && canDowngradeThinking && !alreadyDowngradedThinking) {
+    return { action: "downgrade-thinking", nextThinkingLevel: "off" };
+  }
+  return { action: "give-up" };
 }
 
 export function makeOverflowError(message = "上下文超出模型限制"): OverflowError {

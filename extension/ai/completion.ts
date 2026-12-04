@@ -8,6 +8,8 @@ import {
 } from "./output-budget.js";
 import { resolveAdapter } from "./protocol-adapter.js";
 import { planThinkingWire } from "./plan-thinking.js";
+import { normalizeThinkingLevel, resolveThinkingProfile } from "./thinking-profiles.js";
+import type { AiProtocol } from "./protocol-vocab.js";
 import { presetRequestHeaders } from "./preset-headers.js";
 import { noteUsageSample } from "./usage-stats.js";
 import type {
@@ -64,6 +66,134 @@ function makeNetworkError(cause: unknown): NetworkError {
 }
 
 export const EMPTY_STREAM_ERROR_MESSAGE = "模型未返回任何内容";
+
+export const THINKING_PARAM_UNSUPPORTED_NOTICE = "当前模型不支持思考控制参数，已自动略过";
+
+const unsupportedThinkingModels = new Set<string>();
+
+function normalizeThinkingScopeBaseUrl(value: unknown): string {
+  return String(value ?? "").trim().replace(/\/+$/, "");
+}
+
+export function thinkingScopeKey(scope: { protocol?: unknown; baseUrl?: unknown; model?: unknown }): string {
+  return `${String(scope.protocol ?? "")}|${normalizeThinkingScopeBaseUrl(scope.baseUrl)}|${String(scope.model ?? "")}`;
+}
+
+export function isThinkingUnsupportedForScope(scope: { protocol?: unknown; baseUrl?: unknown; model?: unknown }): boolean {
+  return unsupportedThinkingModels.has(thinkingScopeKey(scope));
+}
+
+export function resetUnsupportedThinkingForTests(): void {
+  unsupportedThinkingModels.clear();
+}
+
+const AUTH_OR_QUOTA_ERROR_RE =
+  /(unauthorized|invalid_api_key|api key|authentication|forbidden|insufficient_quota|quota|billing|balance|payment required|rate limit)/i;
+
+const ANTHROPIC_THINKING_SIGNATURE_RE =
+  /(preserved\s*thinking|thinking\s*blocks?\s*.*(?:signature|must|required|missing|invalid|modified)|(?:missing|invalid|required)\s+.*signature|signature\s*.*(?:thinking|required|invalid|missing)|redacted_thinking|must\s+start\s+with\s+a?\s*thinking)/i;
+
+const THINKING_PARAM_REJECT_RE =
+  /(unknown|unrecognized|unsupported|not\s+supported|not\s+allowed|unexpected|extra_forbidden|extra\s+inputs|invalid|not\s+valid|cannot\s+be\s+used|does\s+not\s+support|not\s+permitted|disallowed|ignored|forbidden\s+field|不支持|无效|未知|不允许|多余参数|非法参数)/i;
+
+const THINKING_PARAM_SUBJECT_RE = /(thinking|reasoning|effort|思考|推理)/i;
+
+export function isAnthropicThinkingSignatureError(detailOrError: unknown): boolean {
+  const text =
+    detailOrError instanceof Error
+      ? detailOrError.message
+      : typeof detailOrError === "object" && detailOrError !== null && "message" in detailOrError
+        ? String(detailOrError.message ?? "")
+        : String(detailOrError ?? "");
+  if (!text) return false;
+  return ANTHROPIC_THINKING_SIGNATURE_RE.test(text);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isThinkingParamUnsupportedError(detail: string, fieldKeys: readonly string[]): boolean {
+  if (!detail || fieldKeys.length === 0) {
+    return false;
+  }
+  if (classifyBudgetError(detail) !== "none") {
+    return false;
+  }
+  if (isAgenticMediaProcessingUnsupportedError(detail)) {
+    return false;
+  }
+  if (AUTH_OR_QUOTA_ERROR_RE.test(detail)) {
+    return false;
+  }
+  if (isAnthropicThinkingSignatureError(detail)) {
+    return false;
+  }
+  if (!THINKING_PARAM_REJECT_RE.test(detail)) {
+    return false;
+  }
+  const lower = detail.toLowerCase();
+  for (const key of fieldKeys) {
+    const normalizedKey = key.trim().toLowerCase();
+    if (normalizedKey && new RegExp(`\\b${escapeRegExp(normalizedKey)}\\b`, "i").test(lower)) {
+      return true;
+    }
+  }
+  return THINKING_PARAM_SUBJECT_RE.test(detail);
+}
+
+export function canDowngradeThinkingForEmptyBody({
+  provider,
+  thinkingLevel,
+  stream = true
+}: {
+  provider: ProviderRequest;
+  thinkingLevel?: ThinkingLevelInput;
+  stream?: boolean;
+}): boolean {
+  const currentLevel = normalizeThinkingLevel(thinkingLevel);
+  if (currentLevel === "off") {
+    return false;
+  }
+  const baseUrl = normalizeThinkingScopeBaseUrl(provider.baseUrl);
+  const model = String(provider.model ?? "");
+  if (!model) {
+    return false;
+  }
+  const adapter = resolveAdapter(provider.protocol);
+  if (isThinkingUnsupportedForScope({ protocol: adapter.protocol, baseUrl, model })) {
+    return false;
+  }
+  const profile = resolveThinkingProfile({
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    model,
+    level: currentLevel,
+    stream
+  });
+  if (profile.thinkingClass === "never" || profile.effectiveLevel === "off") {
+    return false;
+  }
+  const currentWire = planThinkingWire({
+    protocol: adapter.protocol as AiProtocol,
+    model,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    level: currentLevel,
+    stream,
+    probe: false
+  });
+  const offWire = planThinkingWire({
+    protocol: adapter.protocol as AiProtocol,
+    model,
+    ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
+    baseUrl,
+    level: "off",
+    stream,
+    probe: false
+  });
+  return JSON.stringify(currentWire.fields) !== JSON.stringify(offWire.fields);
+}
 
 function defaultRetries(stream: boolean): number {
   return stream ? 3 : 0;
@@ -135,6 +265,8 @@ export interface ChatCompletionInput {
   onEvent?: (event: StreamChatEvent) => void;
   onRetry?: (payload: RetryPayload) => void;
   onStreamReset?: () => void;
+  onNotice?: (notice: string) => void;
+  omitThinkingFields?: boolean;
   retryDelayMs?: number;
   fetchImpl?: ProviderStreamTransport;
 }
@@ -176,6 +308,8 @@ export async function chatCompletion({
   onEvent,
   onRetry,
   onStreamReset,
+  onNotice,
+  omitThinkingFields = false,
   retryDelayMs = 1000,
   fetchImpl = globalThis.fetch
 }: ChatCompletionInput): Promise<ChatCompletionResult> {
@@ -187,7 +321,7 @@ export async function chatCompletion({
 
   const adapter = resolveAdapter(provider.protocol);
 
-  const thinkingWire = planThinkingWire({
+  const plannedThinkingWire = planThinkingWire({
     protocol: adapter.protocol,
     model,
     ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
@@ -196,6 +330,11 @@ export async function chatCompletion({
     stream,
     probe
   });
+  const thinkingScope = thinkingScopeKey({ protocol: adapter.protocol, baseUrl, model });
+  let thinkingWire =
+    omitThinkingFields || unsupportedThinkingModels.has(thinkingScope)
+      ? { fields: {}, tokenParam: plannedThinkingWire.tokenParam }
+      : plannedThinkingWire;
 
   const maxRetries = retries ?? defaultRetries(stream);
 
@@ -253,6 +392,7 @@ export async function chatCompletion({
   const sendOnce = async (): Promise<{ response: ProviderHttpResponseLike; bodyText: string }> => {
     let sentBudget = effectiveMaxTokens;
     let retreatedTo: number | null = null;
+    let strippedThinking = false;
     for (;;) {
       const response = await fetchImpl(adapter.endpoint(baseUrl, { model, stream }), {
         method: "POST",
@@ -270,15 +410,30 @@ export async function chatCompletion({
       try {
         bodyText = await response.text();
       } catch {}
+      const detail = errorDetail(bodyText);
       if (
         sentBudget != null &&
         sentBudget > CONSERVATIVE_MAX_TOKENS &&
-        classifyBudgetError(errorDetail(bodyText)) === "output-budget-too-large"
+        classifyBudgetError(detail) === "output-budget-too-large"
       ) {
         sentBudget = CONSERVATIVE_MAX_TOKENS;
         retreatedTo = sentBudget;
         effectiveMaxTokens = sentBudget;
         body = buildBody();
+        continue;
+      }
+      const fieldKeys = Object.keys(thinkingWire.fields);
+      if (
+        response.status === 400 &&
+        !strippedThinking &&
+        fieldKeys.length > 0 &&
+        isThinkingParamUnsupportedError(detail, fieldKeys)
+      ) {
+        unsupportedThinkingModels.add(thinkingScope);
+        thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
+        strippedThinking = true;
+        body = buildBody();
+        onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
         continue;
       }
       return { response, bodyText };

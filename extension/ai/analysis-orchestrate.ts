@@ -12,9 +12,12 @@ import { makeAbortedError, isAbortedMarkerError } from "../shared/error-helpers.
 import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import { runCostGuard } from "./cost-guard.js";
-import { chatCompletion as _chatCompletion } from "./completion.js";
+import {
+  canDowngradeThinkingForEmptyBody,
+  chatCompletion as _chatCompletion
+} from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
-import { resolveEmptyTextRetryBudget } from "./output-budget.js";
+import { resolveEmptyBodyRecoveryStep } from "./output-budget.js";
 import { buildProgressNotice } from "./map-reduce.js";
 import { budgetScaleSuffix } from "./segment-cache.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
@@ -227,7 +230,8 @@ async function requestStreamedAnalysisText({
   signal,
   retries,
   chatCompletionImpl,
-  onTokenProgress
+  onTokenProgress,
+  onNotice
 }: {
   provider: ProviderRequest;
   systemPrompt: string;
@@ -239,6 +243,7 @@ async function requestStreamedAnalysisText({
   retries?: number;
   chatCompletionImpl: ChatCompletionFn;
   onTokenProgress?: (state: TokenProgressState) => void;
+  onNotice?: (notice: string) => void;
 }): Promise<string> {
   if (signal?.aborted) {
     throw makeAbortedError();
@@ -273,6 +278,7 @@ async function requestStreamedAnalysisText({
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     ...(signal !== undefined ? { signal } : {}),
     ...(retries !== undefined ? { retries } : {}),
+    ...(onNotice !== undefined ? { onNotice } : {}),
     fetchImpl: providerFetchViaOffscreen,
     stream: true,
     onEvent,
@@ -281,21 +287,49 @@ async function requestStreamedAnalysisText({
     }
   };
 
-  const firstResult = await chatCompletionImpl({ ...requestBase, maxTokens: baseMaxTokens });
-  const truncated = typeof firstResult === "object" && firstResult !== null && firstResult.finishReason === "length";
-  const retryMaxTokens = resolveEmptyTextRetryBudget({
-    scope: provider,
-    baseBudget: baseMaxTokens,
-    hasBody: Boolean(text.trim()),
-    truncated
-  });
-  if (retryMaxTokens !== null) {
-    text = "";
-    reasoningChars = 0;
-    await chatCompletionImpl({
-      ...requestBase,
-      maxTokens: retryMaxTokens
+  let activeMaxTokens = baseMaxTokens;
+  let alreadyRaisedBudget = false;
+  let alreadyDowngradedThinking = false;
+  let lastResult = await chatCompletionImpl({ ...requestBase, maxTokens: activeMaxTokens });
+  for (;;) {
+    const truncated = typeof lastResult === "object" && lastResult !== null && lastResult.finishReason === "length";
+    const step = resolveEmptyBodyRecoveryStep({
+      scope: provider,
+      baseBudget: baseMaxTokens,
+      hasBody: Boolean(text.trim()),
+      truncated,
+      canDowngradeThinking: canDowngradeThinkingForEmptyBody({
+        provider,
+        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+        stream: true
+      }),
+      alreadyRaisedBudget,
+      alreadyDowngradedThinking
     });
+    if (step.action === "raise-budget") {
+      alreadyRaisedBudget = true;
+      activeMaxTokens = step.nextMaxTokens;
+      text = "";
+      reasoningChars = 0;
+      lastResult = await chatCompletionImpl({
+        ...requestBase,
+        maxTokens: activeMaxTokens
+      });
+      continue;
+    }
+    if (step.action === "downgrade-thinking") {
+      alreadyDowngradedThinking = true;
+      text = "";
+      reasoningChars = 0;
+      onNotice?.("思考过程占满输出上限，已临时关闭思考重试");
+      lastResult = await chatCompletionImpl({
+        ...requestBase,
+        maxTokens: activeMaxTokens,
+        thinkingLevel: step.nextThinkingLevel
+      });
+      continue;
+    }
+    break;
   }
   if (!text.trim()) {
     throw new Error("模型没有返回正文（输出预算可能被思考过程占满），请重试。");
@@ -713,7 +747,8 @@ async function executeOverviewRun({
       ...(signal !== undefined ? { signal } : {}),
       retries: 0,
       chatCompletionImpl,
-      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {})
+      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
+      ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
     const maxSeconds =
       built.timing.maxTimestampSeconds > 0
@@ -789,7 +824,8 @@ async function executeOverviewRun({
       ...(signal !== undefined ? { signal } : {}),
       retries: 2,
       chatCompletionImpl,
-      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {})
+      ...(tokenProgress !== undefined ? { onTokenProgress: tokenProgress } : {}),
+      ...(onProgress !== undefined ? { onNotice: onProgress } : {})
     });
     const part = validateAnalysis(
       parseLooseJson(text),
@@ -881,7 +917,8 @@ async function executeOverviewRun({
         built,
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
-        chatCompletionImpl
+        chatCompletionImpl,
+        ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
 
       const stepData = parseStateRelayOutput(rawText, {
@@ -968,7 +1005,8 @@ async function executeOverviewRun({
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
         retries: 2,
-        chatCompletionImpl
+        chatCompletionImpl,
+        ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
       const parsedSummary = parseRelayFinalSummary(summaryText);
       analysis.summary = parsedSummary || merged.finalStateCard?.rollingSummary || "";

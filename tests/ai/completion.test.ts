@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chatCompletion } from "../../extension/ai/completion.js";
+import { chatCompletion, resetUnsupportedThinkingForTests, THINKING_PARAM_UNSUPPORTED_NOTICE } from "../../extension/ai/completion.js";
 import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../extension/ai/adapters/openai.js";
 import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
 import { normalizeThinkingLevel } from "../../extension/ai/thinking-profiles.js";
@@ -46,6 +46,7 @@ type RetryInfo = { attempt: number; maxRetries: number; kind: "fetch" | "http" |
 beforeEach(() => {
   vi.useRealTimers();
   resetLearnedBudgetsForTests();
+  resetUnsupportedThinkingForTests();
 });
 
 afterEach(() => {
@@ -1488,5 +1489,76 @@ describe("tools 注入与 tool_calls 解析（联网搜索管线，spec §2.1）
       fetchImpl: fetchMock
     });
     expect(result).toBe("ok");
+  });
+});
+
+describe("思考线格式 400 会话级自动剥离重发", () => {
+  it("中转站报未知思考字段 400：原地剥离思考字段并保留 tokenParam 重发，同会话二次请求零 400", async () => {
+    const provider = { baseUrl: "https://relay.example.com/v1", model: "o3-mini", apiKey: "sk-test" };
+    const fetchMock = mockFetch(async (_url, init) => {
+      const parsed = JSON.parse((init as InitLike).body);
+      if ("reasoning_effort" in parsed) {
+        return textResponse(JSON.stringify({ error: { message: "Unknown parameter: 'reasoning_effort'" } }), false, 400);
+      }
+      return jsonResponse({ choices: [{ message: { content: "已降级完成" } }] });
+    });
+    const notices: string[] = [];
+
+    const first = await chatCompletion({
+      provider,
+      messages: [{ role: "user", content: "hi" }],
+      thinkingLevel: "high",
+      maxTokens: 4096,
+      onNotice: (msg) => notices.push(msg),
+      fetchImpl: fetchMock
+    });
+    const second = await chatCompletion({
+      provider,
+      messages: [{ role: "user", content: "again" }],
+      thinkingLevel: "high",
+      maxTokens: 4096,
+      onNotice: (msg) => notices.push(msg),
+      fetchImpl: fetchMock
+    });
+
+    expect(first).toBe("已降级完成");
+    expect(second).toBe("已降级完成");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const body1 = JSON.parse((fetchMock.mock.calls[0][1] as InitLike).body);
+    const body2 = JSON.parse((fetchMock.mock.calls[1][1] as InitLike).body);
+    const body3 = JSON.parse((fetchMock.mock.calls[2][1] as InitLike).body);
+    expect(body1).toMatchObject({ reasoning_effort: "high", max_completion_tokens: 4096 });
+    expect(body2).not.toHaveProperty("reasoning_effort");
+    expect(body2.max_completion_tokens).toBe(4096);
+    expect(body3).not.toHaveProperty("reasoning_effort");
+    expect(body3.max_completion_tokens).toBe(4096);
+    expect(notices).toEqual([THINKING_PARAM_UNSUPPORTED_NOTICE]);
+  });
+
+  it("上下文超长、鉴权 401 与非参数拒收 400 绝不误剥离思考字段或入黑名单", async () => {
+    const provider = { baseUrl: "https://relay.example.com/v1", model: "o3-mini", apiKey: "sk-test" };
+    const authFetch = mockFetch(async () => textResponse(JSON.stringify({ error: { message: "Unauthorized" } }), false, 401));
+    await expect(
+      chatCompletion({
+        provider,
+        messages: [{ role: "user", content: "hi" }],
+        thinkingLevel: "high",
+        fetchImpl: authFetch
+      })
+    ).rejects.toThrow(/HTTP 401/);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+
+    const overflowFetch = mockFetch(async () =>
+      textResponse(JSON.stringify({ error: { message: "maximum context length exceeded for reasoning_effort request" } }), false, 400)
+    );
+    await expect(
+      chatCompletion({
+        provider,
+        messages: [{ role: "user", content: "hi" }],
+        thinkingLevel: "high",
+        fetchImpl: overflowFetch
+      })
+    ).rejects.toMatchObject({ overflow: true });
+    expect(overflowFetch).toHaveBeenCalledTimes(1);
   });
 });

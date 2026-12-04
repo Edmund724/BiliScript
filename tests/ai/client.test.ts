@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
-import { streamChat, TRUNCATED_NOTICE } from "../../extension/ai/client.js";
-import { resetLearnedBudgetsForTests } from "../../extension/ai/output-budget.js";
+import { streamChat, THINKING_DOWNGRADE_EMPTY_BODY_NOTICE, TRUNCATED_NOTICE } from "../../extension/ai/client.js";
+import { noteLearnedMaxTokens, resetLearnedBudgetsForTests } from "../../extension/ai/output-budget.js";
+import { resetUnsupportedThinkingForTests } from "../../extension/ai/completion.js";
 
 beforeEach(() => {
   resetModuleState();
   resetLearnedBudgetsForTests();
+  resetUnsupportedThinkingForTests();
 });
 
 afterEach(() => {
@@ -763,5 +765,106 @@ describe("输出上限截断（finish_reason=length）", () => {
 
     expect(port.messages.filter((m) => m.type === "notice")).toEqual([]);
     expect(port.messages.at(-1)?.type).toBe("done");
+  });
+
+  it("平台学习上限封顶时空正文截断：跳过提额直接以 thinkingLevel=off 末次救回并吐出提示", async () => {
+    const reasoningProvider = {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5.1",
+      apiKey: "sk-test"
+    };
+    noteLearnedMaxTokens(reasoningProvider, 8192);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(sseResponse([sseChoices({}, "length")]))
+      .mockResolvedValueOnce(sseResponse([sseChoices({ content: "救回正文" }), sseChoices({}, "stop")]));
+    vi.stubGlobal("fetch", fetchMock);
+    const port = makePort();
+
+    const result = await streamChat({
+      provider: reasoningProvider,
+      context: {},
+      userPrompt: "总结",
+      history: [],
+      thinkingLevel: "high",
+      port
+    });
+
+    expect(result).toEqual({ done: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ reasoning_effort: "high" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ reasoning_effort: "none" });
+    expect(port.messages).toEqual([
+      { type: "stream-reset" },
+      { type: "notice", data: THINKING_DOWNGRADE_EMPTY_BODY_NOTICE },
+      { type: "token", data: "救回正文" },
+      { type: "done" }
+    ]);
+  });
+
+  it("未封顶且提额重跑仍空正文：先提额一次，再降档 thinkingLevel=off 救回一次", async () => {
+    const reasoningProvider = {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5.1",
+      apiKey: "sk-test"
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(sseResponse([sseChoices({}, "length")]))
+      .mockResolvedValueOnce(sseResponse([sseChoices({}, "length")]))
+      .mockResolvedValueOnce(sseResponse([sseChoices({ content: "最终救回" }), sseChoices({}, "stop")]));
+    vi.stubGlobal("fetch", fetchMock);
+    const port = makePort();
+
+    await streamChat({
+      provider: reasoningProvider,
+      context: {},
+      userPrompt: "总结",
+      history: [],
+      thinkingLevel: "high",
+      port
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      reasoning_effort: "high",
+      max_completion_tokens: 65536
+    });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      reasoning_effort: "none",
+      max_completion_tokens: 65536
+    });
+    expect(port.messages).toEqual([
+      { type: "stream-reset" },
+      { type: "stream-reset" },
+      { type: "notice", data: THINKING_DOWNGRADE_EMPTY_BODY_NOTICE },
+      { type: "token", data: "最终救回" },
+      { type: "done" }
+    ]);
+  });
+
+  it("原本已是 thinkingLevel=off 且上限封顶时：绝不触发多余重试", async () => {
+    const reasoningProvider = {
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5.1",
+      apiKey: "sk-test"
+    };
+    noteLearnedMaxTokens(reasoningProvider, 8192);
+    const fetchMock = vi.fn(async () => sseResponse([sseChoices({}, "length")]));
+    vi.stubGlobal("fetch", fetchMock);
+    const port = makePort();
+
+    await streamChat({
+      provider: reasoningProvider,
+      context: {},
+      userPrompt: "总结",
+      history: [],
+      thinkingLevel: "off",
+      port
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(port.messages).toEqual([
+      { type: "notice", data: TRUNCATED_NOTICE, code: "truncated" },
+      { type: "done" }
+    ]);
   });
 });
