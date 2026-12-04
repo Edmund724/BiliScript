@@ -196,8 +196,7 @@
     "otherAs": 4
   },
   "extension/entry/message-handler.ts": {
-    "literalAs": 2,
-    "otherAs": 2
+    "literalAs": 3
   },
   "extension/entry/offscreen-cross-video.ts": {
     "otherAs": 3

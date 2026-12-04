@@ -1,4 +1,5 @@
-import { parseBvid, parseVideoKey, type VideoKey } from "../shared/brand.js";
+import { extractVideoId } from "../bilibili/video-id-shared.js";
+import { parseBiliStorageId, parseVideoKey, type VideoKey } from "../shared/brand.js";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
@@ -104,9 +105,9 @@ export function resolveHighlightVideoKey(
     case "youtube":
       return "";
     case "bilibili": {
-      const parsedBvid = parseBvid(cleanBvid);
-      if (parsedBvid) {
-        const ref = createBiliVideoRef({ bvid: parsedBvid, cid: 1 });
+      const parsedBiliId = parseBiliStorageId(cleanBvid);
+      if (parsedBiliId) {
+        const ref = createBiliVideoRef({ bvid: parsedBiliId, cid: 1 });
         if (ref) {
           return toVideoStorageBvid(ref);
         }
@@ -116,6 +117,13 @@ export function resolveHighlightVideoKey(
       }
       if (!rawUrl) {
         return "";
+      }
+      const fromUrlId = parseBiliStorageId(extractVideoId(rawUrl));
+      if (fromUrlId) {
+        const ref = createBiliVideoRef({ bvid: fromUrlId, cid: 1 });
+        if (ref) {
+          return toVideoStorageBvid(ref);
+        }
       }
       try {
         const parsed = new URL(rawUrl);

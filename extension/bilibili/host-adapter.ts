@@ -474,7 +474,10 @@ export function createBiliHostAdapter(): BiliHostAdapter {
 export const biliHostAdapter: BiliHostAdapter = createBiliHostAdapter();
 
 const BILI_DESCRIPTION_SELECTOR =
-  ".desc-info-text, .video-desc .desc-info-text, .video-info-detail .text, .basic-desc-info";
+  ".desc-info-text, .video-desc .desc-info-text, .video-info-detail .text, .basic-desc-info, [class*=\"mediainfo_mediaDesc\"], .media-info-intro-text, .cheese-desc, [class*=\"cheese-desc\"], .season-desc";
+
+const BILI_TITLE_SUFFIX_RE =
+  /(?:_(?:番剧|电影|纪录片|电视剧|国创|综艺|课堂))?(?:_哔哩哔哩|_bilibili)+$/i;
 
 export function readBiliPageMetadata(doc: Document = document): SitePageMetadata {
   const titleNode = querySelectorFallback(
@@ -485,11 +488,19 @@ export function readBiliPageMetadata(doc: Document = document): SitePageMetadata
   const metaTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() || "";
   const title =
     titleNode?.textContent?.trim() ||
-    metaTitle ||
-    doc.title.replace(/_哔哩哔哩_bilibili/i, "").trim();
+    metaTitle.replace(BILI_TITLE_SUFFIX_RE, "").trim() ||
+    doc.title.replace(BILI_TITLE_SUFFIX_RE, "").trim();
 
-  const owner = doc.querySelector(".up-name")?.textContent?.trim() || "";
-  const metaAuthor = doc.querySelector('meta[name="author"]')?.getAttribute("content")?.trim() || "";
+  const ownerNode = querySelectorFallback(
+    BILI_HOST_SELECTORS.videoAuthors,
+    doc,
+    (el) => Boolean(el.textContent?.trim())
+  );
+  const owner = ownerNode?.textContent?.trim() || "";
+  const metaAuthor =
+    doc.querySelector('meta[name="author"]')?.getAttribute("content")?.trim() ||
+    doc.querySelector('meta[property="og:author"]')?.getAttribute("content")?.trim() ||
+    "";
   const author = owner || metaAuthor;
 
   const publishMeta = doc.querySelector('meta[itemprop="uploadDate"]')?.getAttribute("content")?.trim() || "";

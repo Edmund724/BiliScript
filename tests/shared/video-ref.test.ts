@@ -305,4 +305,24 @@ describe("shared/video-ref 判别联合构造、解析与边界转换", () => {
     expect(isSameVideoRef(ytA, ytB)).toBe(false);
     expect(isSameVideoRef(biliP1, ytA)).toBe(false);
   });
+
+  it("番剧 pgc~<epId> 与课堂 cheese~<epId> 双射存储键不含 _ 与 :，且展示标识不泄漏存储前缀", () => {
+    const pgcRef = mustPresent(createBiliVideoRef({ bvid: "pgc~229832", cid: "778899" }), "pgcRef");
+    const cheeseRef = mustPresent(createBiliVideoRef({ bvid: "cheese~10086", cid: "665544" }), "cheeseRef");
+
+    expect(pgcRef.bvid).not.toMatch(/[_:]/);
+    expect(cheeseRef.bvid).not.toMatch(/[_:]/);
+
+    const pgcKey = toVideoStorageKey(pgcRef);
+    const cheeseKey = toVideoStorageKey(cheeseRef);
+    expect(pgcKey).toBe("pgc~229832:778899");
+    expect(cheeseKey).toBe("cheese~10086:665544");
+    expect(fromVideoStorageKey(pgcKey)).toEqual(pgcRef);
+    expect(fromVideoStorageKey(cheeseKey)).toEqual(cheeseRef);
+
+    expect(formatVideoRefDisplayId(pgcRef)).toBe("bangumi:ep229832:778899");
+    expect(formatVideoRefDisplayId(cheeseRef)).toBe("cheese:ep10086:665544");
+    expect(formatVideoRefDisplayId(pgcRef)).not.toContain("pgc~");
+    expect(formatVideoRefDisplayId(cheeseRef)).not.toContain("cheese~");
+  });
 });

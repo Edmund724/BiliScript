@@ -29,197 +29,105 @@ export interface ClipSignatureEpisodeHint {
   cid?: string;
 }
 
+const BILI_HOST = "www.bilibili.com";
+const BILI_ORIGIN = "https://www.bilibili.com";
+const POS_INT_RE = /^[1-9]\d*$/;
+const MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
+const ANY_PLAYLIST_RE = /^\/(?:list\/(?:watchlater|ml\d+|\d+)\/?|medialist\/play\/.+)$/;
+const FESTIVAL_PATH_RE = /^\/festival\/[^/]+\/?$/;
+const PLAY_PATH_RE = /^\/(bangumi|cheese)\/play\/(ep|ss)([1-9]\d*)\/?$/i;
+const AV_PATH_RE = /^\/(?:video|medialist\/play\/[^/]+)\/av([1-9]\d*)(?:\/|$)/i;
+const MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
+const TRACKING_PARAM_RE =
+  /^(?:biliscript_reader|spm_id_from|vd_source|from_spmid|buvid|is_story_h5|plat_id|seid|search_source|unique_k|bbid|fbclid|gclid|share_|utm_)/i;
+
 function defaultHref(): string {
   return typeof location !== "undefined" ? location.href : "";
 }
 
-export function isReaderMode(url: string = defaultHref()): boolean {
+function tryUrl(url: unknown): URL | null {
   try {
-    return new URL(url).searchParams.get("biliscript_reader") === "1";
+    return new URL(String(url || ""));
   } catch {
-    return false;
+    return null;
   }
+}
+
+function parseBiliUrl(url: unknown): URL | null {
+  const parsed = tryUrl(url);
+  return parsed && parsed.hostname === BILI_HOST ? parsed : null;
+}
+
+function matchPlayPath(parsed: URL | null): RegExpMatchArray | null {
+  return parsed ? parsed.pathname.match(PLAY_PATH_RE) : null;
+}
+
+export function isReaderMode(url: string = defaultHref()): boolean {
+  return tryUrl(url)?.searchParams.get("biliscript_reader") === "1";
 }
 
 export function stripReaderModeUrl(url: string = defaultHref()): string {
-  try {
-    const parsed = new URL(url);
-    parsed.searchParams.delete("biliscript_reader");
-    return parsed.toString();
-  } catch {
-    return url;
-  }
+  const parsed = tryUrl(url);
+  if (!parsed) return url;
+  parsed.searchParams.delete("biliscript_reader");
+  return parsed.toString();
 }
 
-const PLAYLIST_PATH_RE = /^\/list\/(?:watchlater|ml\d+|\d+)\/?$/;
-const MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
-const FESTIVAL_PATH_RE = /^\/festival\/[^/]+\/?$/;
-const BANGUMI_PLAY_PATH_RE = /^\/bangumi\/play\/(ep|ss)([1-9]\d*)\/?$/i;
-const CHEESE_PLAY_PATH_RE = /^\/cheese\/play\/(ep|ss)([1-9]\d*)\/?$/i;
-const VIDEO_AV_PATH_RE = /^\/video\/av([1-9]\d*)(?:\/|$)/i;
-const MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
-const MEDIALIST_AV_PATH_RE = /^\/medialist\/play\/[^/]+\/av([1-9]\d*)(?:\/|$)/i;
-
 export function isWatchlaterPage(url: string = defaultHref()): boolean {
-  try {
-    const pathname = new URL(url).pathname.replace(/\/+$/, "");
-    return pathname === "/list/watchlater" || pathname === "/medialist/play/watchlater";
-  } catch {
-    return false;
-  }
+  const pathname = tryUrl(url)?.pathname.replace(/\/+$/, "");
+  return pathname === "/list/watchlater" || pathname === "/medialist/play/watchlater";
 }
 
 export function isMedialistPage(url: string = defaultHref()): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === "www.bilibili.com" && MEDIALIST_PATH_RE.test(parsed.pathname);
-  } catch {
-    return false;
-  }
+  const p = parseBiliUrl(url);
+  return Boolean(p && MEDIALIST_PATH_RE.test(p.pathname));
 }
 
 export function isPlaylistPage(url: string = defaultHref()): boolean {
-  try {
-    const parsed = new URL(url);
-    return (
-      parsed.hostname === "www.bilibili.com" &&
-      (PLAYLIST_PATH_RE.test(parsed.pathname) || MEDIALIST_PATH_RE.test(parsed.pathname))
-    );
-  } catch {
-    return false;
-  }
+  const p = parseBiliUrl(url);
+  return Boolean(p && ANY_PLAYLIST_RE.test(p.pathname));
 }
 
 export function isBangumiPlayPage(url: string = defaultHref()): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === "www.bilibili.com" && BANGUMI_PLAY_PATH_RE.test(parsed.pathname);
-  } catch {
-    return false;
-  }
+  return matchPlayPath(parseBiliUrl(url))?.[1]?.toLowerCase() === "bangumi";
 }
 
 export function isCheesePlayPage(url: string = defaultHref()): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === "www.bilibili.com" && CHEESE_PLAY_PATH_RE.test(parsed.pathname);
-  } catch {
-    return false;
-  }
+  return matchPlayPath(parseBiliUrl(url))?.[1]?.toLowerCase() === "cheese";
 }
 
 export function isFestivalPage(url: string = defaultHref()): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === "www.bilibili.com" && FESTIVAL_PATH_RE.test(parsed.pathname);
-  } catch {
-    return false;
-  }
+  const p = parseBiliUrl(url);
+  return Boolean(p && FESTIVAL_PATH_RE.test(p.pathname));
 }
 
 export function supportsReaderModeUrlSync(url: string = defaultHref()): boolean {
-  const site = detectSiteFromUrl(url);
-  switch (site) {
-    case "youtube":
-      return false;
-    case "bilibili":
-      return (
-        !isPlaylistPage(url) &&
-        !isFestivalPage(url) &&
-        !isBangumiPlayPage(url) &&
-        !isCheesePlayPage(url)
-      );
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
+  if (detectSiteFromUrl(url) === "youtube") return false;
+  const p = parseBiliUrl(url);
+  return !p || (!ANY_PLAYLIST_RE.test(p.pathname) && !FESTIVAL_PATH_RE.test(p.pathname) && !PLAY_PATH_RE.test(p.pathname));
 }
 
 export function isAutoOpenEligible(url: string = defaultHref()): boolean {
-  const site = detectSiteFromUrl(url);
-  switch (site) {
-    case "youtube":
-      return isYoutubeAutoOpenEligible(url);
-    case "bilibili":
-      break;
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname !== "www.bilibili.com") {
-      return false;
-    }
-    if (BANGUMI_PLAY_PATH_RE.test(parsed.pathname)) {
-      return false;
-    }
-    if (CHEESE_PLAY_PATH_RE.test(parsed.pathname)) {
-      return true;
-    }
-    if (MEDIALIST_PATH_RE.test(parsed.pathname)) {
-      return Boolean(extractBvid(url) || extractAid(url));
-    }
-    if (!parsed.pathname.startsWith("/video/")) {
-      return false;
-    }
-    const from = (parsed.searchParams.get("from") || "").toLowerCase();
-    const business = (parsed.searchParams.get("business") || "").toLowerCase();
-    if (from.includes("watchlater") || business.includes("watchlater")) {
-      return false;
-    }
-    if (
-      from.includes("fav") ||
-      from.includes("collection") ||
-      business.includes("fav") ||
-      business.includes("collection")
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  if (detectSiteFromUrl(url) === "youtube") return isYoutubeAutoOpenEligible(url);
+  const p = parseBiliUrl(url);
+  if (!p) return false;
+  const playMatch = matchPlayPath(p);
+  if (playMatch) return (playMatch[1] || "").toLowerCase() === "cheese";
+  if (MEDIALIST_PATH_RE.test(p.pathname)) return Boolean(extractBvid(url) || extractAid(url));
+  if (!p.pathname.startsWith("/video/")) return false;
+  const meta = `${p.searchParams.get("from") || ""}|${p.searchParams.get("business") || ""}`.toLowerCase();
+  return !/watchlater|fav|collection/.test(meta);
 }
 
 export function isSupportedVideoPage(url: string = defaultHref()): boolean {
-  const site = detectSiteFromUrl(url);
-  switch (site) {
-    case "youtube":
-      return isYoutubeWatchPage(url);
-    case "bilibili":
-      break;
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
-  if (isPlaylistPage(url) || isBangumiPlayPage(url) || isCheesePlayPage(url)) {
-    return true;
-  }
-  if (isFestivalPage(url)) {
-    return Boolean(extractBvid(url) || extractAid(url));
-  }
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname === "www.bilibili.com" && /\/video\//.test(parsed.pathname);
-  } catch {
-    return false;
-  }
+  return detectSiteFromUrl(url) === "youtube" ? isYoutubeWatchPage(url) : isSupportedBilibiliPage(url);
 }
 
 export function parseLiveRoomId(url: string = defaultHref()): string {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname !== "live.bilibili.com") {
-      return "";
-    }
-    return parsed.pathname.match(/^\/(?:blanc\/)?(\d+)\/?$/)?.[1] ?? "";
-  } catch {
-    return "";
-  }
+  const p = tryUrl(url);
+  return p?.hostname === "live.bilibili.com"
+    ? p.pathname.match(/^\/(?:blanc\/)?(\d+)\/?$/)?.[1] ?? ""
+    : "";
 }
 
 export function isLiveRoomPage(
@@ -232,257 +140,100 @@ export function isLiveRoomPage(
 
 export function extractAid(url: string): string {
   const safe = String(url || "");
-  try {
-    const parsed = new URL(safe);
-    if (parsed.hostname !== "www.bilibili.com") {
-      return "";
+  const p = parseBiliUrl(safe);
+  if (p) {
+    const m = p.pathname.match(AV_PATH_RE);
+    if (m?.[1]) return m[1];
+    if (ANY_PLAYLIST_RE.test(p.pathname)) {
+      const oid = (p.searchParams.get("oid") || "").trim();
+      if (POS_INT_RE.test(oid)) return oid;
     }
-    const videoMatch = parsed.pathname.match(VIDEO_AV_PATH_RE);
-    if (videoMatch?.[1]) {
-      return videoMatch[1];
-    }
-    const medialistAvMatch = parsed.pathname.match(MEDIALIST_AV_PATH_RE);
-    if (medialistAvMatch?.[1]) {
-      return medialistAvMatch[1];
-    }
-    if (PLAYLIST_PATH_RE.test(parsed.pathname) || MEDIALIST_PATH_RE.test(parsed.pathname)) {
-      const oid = String(parsed.searchParams.get("oid") || "").trim();
-      if (/^[1-9]\d*$/.test(oid)) {
-        return oid;
-      }
-    }
-    const aidParam = String(parsed.searchParams.get("aid") || "").trim();
-    if (/^[1-9]\d*$/.test(aidParam)) {
-      return aidParam;
-    }
-  } catch {
-    const avFallback = safe.match(/\/video\/av([1-9]\d*)(?:\/|\?|#|$)/i);
-    if (avFallback?.[1]) {
-      return avFallback[1];
-    }
+    const aid = (p.searchParams.get("aid") || "").trim();
+    return POS_INT_RE.test(aid) ? aid : "";
   }
-  return "";
+  return tryUrl(safe) ? "" : safe.match(/\/video\/av([1-9]\d*)(?:\/|\?|#|$)/i)?.[1] || "";
 }
 
 export function parseBiliUrlTarget(url: string): BiliResolvedTarget | null {
   const safe = String(url || "").trim();
-  if (!safe) {
-    return null;
+  if (!safe) return null;
+  const play = matchPlayPath(parseBiliUrl(safe));
+  if (play?.[1] && play[2] && play[3]) {
+    return {
+      kind: play[1].toLowerCase() === "bangumi" ? "bangumi" : "cheese",
+      targetType: play[2].toLowerCase() === "ep" ? "ep" : "ss",
+      id: play[3]
+    };
   }
-  try {
-    const parsed = new URL(safe);
-    if (parsed.hostname !== "www.bilibili.com") {
-      return null;
-    }
-    const bangumiMatch = parsed.pathname.match(BANGUMI_PLAY_PATH_RE);
-    if (bangumiMatch?.[1] && bangumiMatch[2]) {
-      return {
-        kind: "bangumi",
-        targetType: bangumiMatch[1].toLowerCase() as "ep" | "ss",
-        id: bangumiMatch[2]
-      };
-    }
-    const cheeseMatch = parsed.pathname.match(CHEESE_PLAY_PATH_RE);
-    if (cheeseMatch?.[1] && cheeseMatch[2]) {
-      return {
-        kind: "cheese",
-        targetType: cheeseMatch[1].toLowerCase() as "ep" | "ss",
-        id: cheeseMatch[2]
-      };
-    }
-  } catch {
-  }
-
   const pageIndex = extractPageIndex(safe);
   const bvid = extractBvid(safe);
-  if (bvid) {
-    return { kind: "ugc", bvid, ...(pageIndex > 1 ? { pageIndex } : {}) };
-  }
+  if (bvid) return { kind: "ugc", bvid, ...(pageIndex > 1 ? { pageIndex } : {}) };
   const aid = extractAid(safe);
-  if (aid) {
-    return { kind: "ugc-av", aid, ...(pageIndex > 1 ? { pageIndex } : {}) };
-  }
-  return null;
+  return aid ? { kind: "ugc-av", aid, ...(pageIndex > 1 ? { pageIndex } : {}) } : null;
 }
 
 export function computeCurrentClipSignature(
   url: string = defaultHref(),
   activeEpisode?: ClipSignatureEpisodeHint
 ): string {
-  const site = detectSiteFromUrl(url);
-  switch (site) {
-    case "youtube": {
-      const videoId = extractYoutubeVideoId(url);
-      return `youtube|${videoId}|${YOUTUBE_UNIT_CID}`;
-    }
-    case "bilibili": {
-      const target = parseBiliUrlTarget(url);
-      if (target?.kind === "bangumi" || target?.kind === "cheese") {
-        if (target.targetType === "ep") {
-          return `${target.kind}|ep|${target.id}`;
-        }
-        const hintEpId = String(activeEpisode?.epId || "").trim();
-        const hintCid = String(activeEpisode?.cid || "").trim();
-        if (hintEpId || hintCid) {
-          return `${target.kind}|ss|${target.id}|${hintEpId}|${hintCid}`;
-        }
-        return `${target.kind}|ss|${target.id}`;
-      }
-      if (target?.kind === "ugc") {
-        const page = extractPageIndex(url);
-        return [target.bvid, page].map((item) => String(item || "").trim()).join("|");
-      }
-      if (target?.kind === "ugc-av") {
-        const page = extractPageIndex(url);
-        return [`av${target.aid}`, page].map((item) => String(item || "").trim()).join("|");
-      }
-      const bvid = extractBvid(url);
-      const page = extractPageIndex(url);
-      return [bvid, page].map((item) => String(item || "").trim()).join("|");
-    }
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
+  if (detectSiteFromUrl(url) === "youtube") {
+    return `youtube|${extractYoutubeVideoId(url)}|${YOUTUBE_UNIT_CID}`;
   }
+  const target = parseBiliUrlTarget(url);
+  if (target?.kind === "bangumi" || target?.kind === "cheese") {
+    if (target.targetType === "ep") return `${target.kind}|ep|${target.id}`;
+    const ep = (activeEpisode?.epId || "").trim();
+    const cid = (activeEpisode?.cid || "").trim();
+    return ep || cid ? `${target.kind}|ss|${target.id}|${ep}|${cid}` : `${target.kind}|ss|${target.id}`;
+  }
+  const page = extractPageIndex(url);
+  const id = target?.kind === "ugc" ? target.bvid : target?.kind === "ugc-av" ? `av${target.aid}` : extractBvid(url);
+  return `${String(id || "").trim()}|${page}`;
 }
 
 export function extractBvid(url: string): string {
-  const match = url.match(/\/video\/(BV[0-9A-Za-z]+)/);
-  if (match?.[1]) {
-    return match[1];
-  }
-
-  try {
-    const parsed = new URL(url);
-    const medialistMatch = parsed.pathname.match(MEDIALIST_BVID_PATH_RE);
-    if (medialistMatch?.[1]) {
-      return medialistMatch[1];
-    }
-    const fromQuery = parseBvid(parsed.searchParams.get("bvid"));
-    if (fromQuery) {
-      return fromQuery;
-    }
-  } catch {
-  }
-
-  return "";
+  const direct = url.match(/\/video\/(BV[0-9A-Za-z]+)/)?.[1];
+  if (direct) return direct;
+  const p = tryUrl(url);
+  if (!p) return "";
+  return p.pathname.match(MEDIALIST_BVID_PATH_RE)?.[1] || parseBvid(p.searchParams.get("bvid")) || "";
 }
 
 export function extractVideoId(url: string = defaultHref()): string {
-  const site = detectSiteFromUrl(url);
-  switch (site) {
-    case "youtube":
-      return extractYoutubeVideoId(url);
-    case "bilibili": {
-      const bvid = extractBvid(url);
-      if (bvid) {
-        return bvid;
-      }
-      const target = parseBiliUrlTarget(url);
-      if (target && (target.kind === "bangumi" || target.kind === "cheese") && target.targetType === "ep") {
-        return encodeBiliEpisodeStorageKey(target.kind, target.id);
-      }
-      return "";
-    }
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
-    }
-  }
-}
-
-const WATCHLATER_TRACKING_PARAM_NAMES = new Set([
-  "biliscript_reader",
-  "spm_id_from",
-  "vd_source",
-  "from_spmid",
-  "buvid",
-  "is_story_h5",
-  "plat_id",
-  "seid",
-  "search_source",
-  "unique_k",
-  "bbid",
-  "fbclid",
-  "gclid"
-]);
-
-const WATCHLATER_TRACKING_PARAM_PREFIXES = ["share_", "utm_"];
-
-function isWatchlaterTrackingParam(name: string): boolean {
-  const normalized = name.toLowerCase();
-  if (WATCHLATER_TRACKING_PARAM_NAMES.has(normalized)) {
-    return true;
-  }
-  return WATCHLATER_TRACKING_PARAM_PREFIXES.some((prefix) => normalized.startsWith(prefix));
-}
-
-function cleanContextPreservingUrl(parsed: URL, normalizedPath: string): string {
-  const cleaned = new URL(`https://www.bilibili.com${normalizedPath}`);
-  for (const [key, value] of parsed.searchParams.entries()) {
-    if (!isWatchlaterTrackingParam(key)) {
-      cleaned.searchParams.append(key, value);
-    }
-  }
-  return cleaned.toString();
+  if (detectSiteFromUrl(url) === "youtube") return extractYoutubeVideoId(url);
+  const bvid = extractBvid(url);
+  if (bvid) return bvid;
+  const target = parseBiliUrlTarget(url);
+  return target && (target.kind === "bangumi" || target.kind === "cheese") && target.targetType === "ep"
+    ? encodeBiliEpisodeStorageKey(target.kind, target.id)
+    : "";
 }
 
 export function cleanVideoUrl(href: string = defaultHref()): string {
-  const site = detectSiteFromUrl(href);
-  switch (site) {
-    case "youtube":
-      return cleanYoutubeWatchUrl(href);
-    case "bilibili":
-      break;
-    default: {
-      const _exhaustive: never = site;
-      return _exhaustive;
+  if (detectSiteFromUrl(href) === "youtube") return cleanYoutubeWatchUrl(href);
+  const p = parseBiliUrl(href);
+  if (!p) return href;
+  if (ANY_PLAYLIST_RE.test(p.pathname) || FESTIVAL_PATH_RE.test(p.pathname) || PLAY_PATH_RE.test(p.pathname)) {
+    const cleaned = new URL(`${BILI_ORIGIN}${p.pathname.replace(/\/+$/, "")}`);
+    for (const [k, v] of p.searchParams.entries()) {
+      if (!TRACKING_PARAM_RE.test(k)) cleaned.searchParams.append(k, v);
     }
+    return cleaned.toString();
   }
-  try {
-    const parsed = new URL(href);
-    if (parsed.hostname !== "www.bilibili.com") {
-      return href;
-    }
-
-    if (
-      PLAYLIST_PATH_RE.test(parsed.pathname) ||
-      MEDIALIST_PATH_RE.test(parsed.pathname) ||
-      FESTIVAL_PATH_RE.test(parsed.pathname) ||
-      BANGUMI_PLAY_PATH_RE.test(parsed.pathname) ||
-      CHEESE_PLAY_PATH_RE.test(parsed.pathname)
-    ) {
-      return cleanContextPreservingUrl(parsed, parsed.pathname.replace(/\/+$/, ""));
-    }
-
-    const bvid = extractBvid(href);
-    if (bvid) {
-      const p = parsed.searchParams.get("p");
-      const qs = p ? `?p=${encodeURIComponent(p)}` : "";
-      return `https://www.bilibili.com/video/${bvid}/${qs}`;
-    }
-    const aid = extractAid(href);
-    if (aid && VIDEO_AV_PATH_RE.test(parsed.pathname)) {
-      const p = parsed.searchParams.get("p");
-      const qs = p ? `?p=${encodeURIComponent(p)}` : "";
-      return `https://www.bilibili.com/video/av${aid}/${qs}`;
-    }
-    return href;
-  } catch {
-    return href;
-  }
+  const bvid = extractBvid(href);
+  const pv = p.searchParams.get("p");
+  const qs = pv ? `?p=${encodeURIComponent(pv)}` : "";
+  if (bvid) return `${BILI_ORIGIN}/video/${bvid}/${qs}`;
+  const aid = p.pathname.startsWith("/video/") ? extractAid(href) : "";
+  return aid ? `${BILI_ORIGIN}/video/av${aid}/${qs}` : href;
 }
 
 export function buildReaderModeUrl(rawUrl: string): string {
   const base = cleanVideoUrl(rawUrl);
-  try {
-    const parsed = new URL(base);
-    parsed.searchParams.set("biliscript_reader", "1");
-    return parsed.toString();
-  } catch {
-    return base;
-  }
+  const p = tryUrl(base);
+  if (!p) return base;
+  p.searchParams.set("biliscript_reader", "1");
+  return p.toString();
 }
 
 export function extractPageIndex(url: string): number {
@@ -490,12 +241,8 @@ export function extractPageIndex(url: string): number {
 }
 
 export function extractPageIndexFromUrl(url: string): number {
-  try {
-    const page = Number(new URL(String(url || "")).searchParams.get("p") || "1");
-    return Number.isFinite(page) && page > 0 ? page : 1;
-  } catch {
-    return 1;
-  }
+  const page = Number(tryUrl(url)?.searchParams.get("p") || "1");
+  return Number.isFinite(page) && page > 0 ? page : 1;
 }
 
 export function buildCanonicalVideoUrl(
@@ -506,14 +253,11 @@ export function buildCanonicalVideoUrl(
 ): string {
   const t = typeof timeSec === "number" && Number.isFinite(timeSec) && timeSec >= 0 ? Math.floor(timeSec) : -1;
   const fmtBili = (bv: string) => {
-    const episode = decodeBiliEpisodeStorageKey(bv);
-    if (episode) {
-      const prefix = episode.kind === "bangumi" ? "bangumi" : "cheese";
-      return `https://www.bilibili.com/${prefix}/play/ep${episode.epId}${t >= 0 ? `?t=${t}` : ""}`;
-    }
+    const ep = decodeBiliEpisodeStorageKey(bv);
+    if (ep) return `${BILI_ORIGIN}/${ep.kind}/play/ep${ep.epId}${t >= 0 ? `?t=${t}` : ""}`;
     const p = Number(pageIndex);
     const q = `${p > 1 ? `p=${p}` : ""}${p > 1 && t >= 0 ? "&" : ""}${t >= 0 ? `t=${t}` : ""}`;
-    return q ? `https://www.bilibili.com/video/${bv}/?${q}` : `https://www.bilibili.com/video/${bv}/`;
+    return `${BILI_ORIGIN}/video/${bv}/${q ? `?${q}` : ""}`;
   };
   const fmtYt = (id: string) => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}${t >= 0 ? `&t=${t}s` : ""}`;
   if (typeof videoId !== "string") {
@@ -529,32 +273,14 @@ export function buildCanonicalVideoUrl(
 }
 
 export function isSupportedBilibiliPage(url: unknown): boolean {
-  try {
-    const raw = String(url || "");
-    const parsed = new URL(raw);
-    if (parsed.hostname !== "www.bilibili.com") {
-      return false;
-    }
-    if (
-      PLAYLIST_PATH_RE.test(parsed.pathname) ||
-      MEDIALIST_PATH_RE.test(parsed.pathname) ||
-      BANGUMI_PLAY_PATH_RE.test(parsed.pathname) ||
-      CHEESE_PLAY_PATH_RE.test(parsed.pathname)
-    ) {
-      return true;
-    }
-    if (FESTIVAL_PATH_RE.test(parsed.pathname)) {
-      return Boolean(extractBvid(raw) || extractAid(raw));
-    }
-    return parsed.pathname.startsWith("/video/");
-  } catch {
-    return false;
-  }
+  const raw = String(url || "");
+  const p = parseBiliUrl(raw);
+  if (!p) return false;
+  if (ANY_PLAYLIST_RE.test(p.pathname) || PLAY_PATH_RE.test(p.pathname)) return true;
+  if (FESTIVAL_PATH_RE.test(p.pathname)) return Boolean(extractBvid(raw) || extractAid(raw));
+  return p.pathname.startsWith("/video/");
 }
 
 export function isSupportedPage(url: unknown): boolean {
-  if (typeof url !== "string" || !url) {
-    return false;
-  }
-  return isSupportedBilibiliPage(url) || isYoutubeWatchPage(url);
+  return typeof url === "string" && Boolean(url) && (isSupportedBilibiliPage(url) || isYoutubeWatchPage(url));
 }

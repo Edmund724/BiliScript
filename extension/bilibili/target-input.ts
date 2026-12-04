@@ -61,7 +61,7 @@ export function parseBiliTargetInput(raw: string): BiliTargetInputParseResult {
       ok: true,
       target: {
         kind,
-        targetType: prefixed[2].toLowerCase() as "ep" | "ss",
+        targetType: prefixed[2].toLowerCase() === "ep" ? "ep" : "ss",
         id: prefixed[3]
       }
     };
@@ -111,6 +111,10 @@ export function buildUrlFromBiliTarget(target: BiliResolvedTarget, timeSec?: num
       const p = target.pageIndex && target.pageIndex > 1 ? target.pageIndex : 1;
       const q = `${p > 1 ? `p=${p}` : ""}${p > 1 && t >= 0 ? "&" : ""}${t >= 0 ? `t=${t}` : ""}`;
       return q ? `https://www.bilibili.com/video/av${target.aid}/?${q}` : `https://www.bilibili.com/video/av${target.aid}/`;
+    }
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
     }
   }
 }

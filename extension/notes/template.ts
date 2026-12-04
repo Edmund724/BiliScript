@@ -1,9 +1,16 @@
-import { extractBvid, extractPageIndexFromUrl } from "../bilibili/video-id-shared.js";
-import { parseBvid } from "../shared/brand.js";
+import {
+  buildCanonicalVideoUrl,
+  extractPageIndexFromUrl,
+  extractVideoId
+} from "../bilibili/video-id-shared.js";
+import { parseBiliTargetInput } from "../bilibili/target-input.js";
+import { parseBiliStorageId, type BiliStorageId } from "../shared/brand.js";
 import { formatClock, parseClock } from "../shared/clock-text.js";
 import {
   detectSiteFromUrl,
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
+  formatBiliStorageDisplayId,
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
@@ -172,6 +179,30 @@ function formatHighlightsMarkdown(
     .join("\n");
 }
 
+function resolveBiliNoteStorageId(primaryId: string, rawUrl: string): BiliStorageId | null {
+  const direct = parseBiliStorageId(primaryId);
+  if (direct) {
+    return direct;
+  }
+  if (primaryId) {
+    const parsedInput = parseBiliTargetInput(primaryId);
+    if (parsedInput.ok) {
+      if (parsedInput.target.kind === "ugc") {
+        return parseBiliStorageId(parsedInput.target.bvid);
+      }
+      if (
+        (parsedInput.target.kind === "bangumi" || parsedInput.target.kind === "cheese") &&
+        parsedInput.target.targetType === "ep"
+      ) {
+        return parseBiliStorageId(
+          encodeBiliEpisodeStorageKey(parsedInput.target.kind, parsedInput.target.id)
+        );
+      }
+    }
+  }
+  return parseBiliStorageId(extractVideoId(rawUrl));
+}
+
 function parseNoteVideoRef(input: {
   site?: SiteId | unknown;
   bvid?: unknown;
@@ -202,8 +233,8 @@ function parseNoteVideoRef(input: {
       return urlId ? createYoutubeVideoRef(urlId) : null;
     }
     case "bilibili": {
-      const bvid = parseBvid(primaryId) ?? parseBvid(extractBvid(rawUrl));
-      return bvid ? createBiliVideoRef({ bvid, cid: 1 }) : null;
+      const storageId = resolveBiliNoteStorageId(primaryId, rawUrl);
+      return storageId ? createBiliVideoRef({ bvid: storageId, cid: 1 }) : null;
     }
     default: {
       const _exhaustive: never = inferredSite;
@@ -238,7 +269,7 @@ export function buildNoteTemplateVariables(
         break;
       case "bilibili":
         site = "bilibili";
-        externalId = ref.bvid;
+        externalId = formatBiliStorageDisplayId(ref.bvid);
         break;
       default: {
         const _exhaustive: never = ref;
@@ -251,7 +282,7 @@ export function buildNoteTemplateVariables(
       : url && detectSiteFromUrl(url) === "youtube"
         ? "youtube"
         : "bilibili";
-    externalId = rawIdInput;
+    externalId = formatBiliStorageDisplayId(rawIdInput);
   }
   const title = String(meta.title || "").trim() || externalId || "未命名视频";
   const bvid = externalId;
@@ -413,13 +444,10 @@ export function buildNoteTimestampDeepLink(
   }
   switch (ref.site) {
     case "youtube":
-      return `https://www.youtube.com/watch?v=${ref.videoId}&t=${sec}s`;
+      return buildCanonicalVideoUrl(ref, 1, "youtube", sec);
     case "bilibili": {
       const pageIndex = extractPageIndexFromUrl(pageUrl);
-      if (pageIndex > 1) {
-        return `https://www.bilibili.com/video/${ref.bvid}/?p=${pageIndex}&t=${sec}`;
-      }
-      return `https://www.bilibili.com/video/${ref.bvid}/?t=${sec}`;
+      return buildCanonicalVideoUrl(ref, pageIndex, "bilibili", sec);
     }
     default: {
       const _exhaustive: never = ref;

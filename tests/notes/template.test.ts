@@ -192,6 +192,22 @@ describe("linkifyNoteTimestamps 与 buildNoteTimestampDeepLink 双站时间戳�
         videoId: encodeVideoStorageBvid("youtube", "_a-B1234567")
       })
     ).toBe("https://www.youtube.com/watch?v=_a-B1234567&t=95s");
+
+    expect(
+      buildNoteTimestampDeepLink(125, {
+        site: "bilibili",
+        pageUrl: "https://www.bilibili.com/bangumi/play/ss28281",
+        bvid: "pgc~229832"
+      })
+    ).toBe("https://www.bilibili.com/bangumi/play/ep229832?t=125");
+
+    expect(
+      buildNoteTimestampDeepLink(300, {
+        site: "bilibili",
+        pageUrl: "https://www.bilibili.com/cheese/play/ep10086",
+        bvid: "cheese~10086"
+      })
+    ).toBe("https://www.bilibili.com/cheese/play/ep10086?t=300");
   });
 
   it("重写正文 [MM:SS] / [HH:MM:SS] 与行首章节/金句/划词时间戳，并严格免疫代码块、图片与已有链接", () => {

@@ -1,8 +1,10 @@
 import type { AgentBridgeTabSnapshot } from "../agent-bridge/protocol.js";
 import { buildVideoDeepLink, extractYoutubeIdFromAnyInput } from "../ai/cross-video-types.js";
+import { extractVideoId } from "../bilibili/video-id-shared.js";
 import { formatClock } from "../shared/clock-text.js";
 import {
   decodeVideoStorageBvid,
+  formatBiliStorageDisplayId,
   isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   YOUTUBE_UNIT_CID,
@@ -223,6 +225,13 @@ function resolveSiteDisplay(site: SiteId): string {
   return site === "youtube" ? "YouTube" : "B站";
 }
 
+function formatMentionDisplayId(site: SiteId, rawId: string, ytId = ""): string {
+  if (site === "youtube") {
+    return ytId || rawId;
+  }
+  return formatBiliStorageDisplayId(rawId);
+}
+
 function isSameVideoIdentity(
   candidate: { site: SiteId; bvid: string; cid?: string },
   current: { site?: SiteId; bvid?: string; cid?: string }
@@ -262,7 +271,10 @@ export async function collectAtMentionCandidates(
   const titleByKey = new Map<string, { title: string; url: string; site: SiteId; pageIndex?: number }>();
   for (const conv of conversations) {
     const ref = asRefObj(conv.contextRef);
-    const rawBvid = String(conv.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "") || "").trim();
+    const url = String(conv.contextUrl || (typeof ref?.url === "string" ? ref.url : "") || "").trim();
+    const rawBvid = String(
+      conv.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "") || (url ? extractVideoId(url) : "")
+    ).trim();
     if (!rawBvid) continue;
     const rawCid = String(conv.cid || (typeof ref?.cid === "string" ? ref.cid : "") || "").trim();
     const site: SiteId =
@@ -270,7 +282,6 @@ export async function collectAtMentionCandidates(
         ? "youtube"
         : "bilibili";
     const title = String(conv.contextTitle || (typeof ref?.title === "string" ? ref.title : "") || conv.title || "").trim();
-    const url = String(conv.contextUrl || (typeof ref?.url === "string" ? ref.url : "") || "").trim();
     const pageIndex =
       typeof ref?.pageIndex === "number" && ref.pageIndex > 0
         ? ref.pageIndex
@@ -303,7 +314,8 @@ export async function collectAtMentionCandidates(
       continue;
     }
     const ytId = site === "youtube" ? extractYoutubeIdFromAnyInput(tab.bvid) : "";
-    const label = String(tab.title || (ytId || tab.bvid)).trim();
+    const displayId = formatMentionDisplayId(site, tab.bvid, ytId);
+    const label = String(tab.title || displayId).trim();
     const url = buildVideoDeepLink({ site, bvid: tab.bvid, ...(ytId ? { videoId: ytId } : {}) });
     const subtitle = `${resolveSiteDisplay(site)} · 已打开${tab.subtitlesReady ? " · 字幕就绪" : ""}`;
     out.push({
@@ -315,8 +327,8 @@ export async function collectAtMentionCandidates(
       target: `tab:${tab.tabId}`,
       site,
       ...(url ? { url } : {}),
-      summary: `已打开的${resolveSiteDisplay(site)}视频标签页「${label}」（标识 ${ytId || tab.bvid}）`,
-      searchText: `${label} ${subtitle} ${tab.bvid} ${ytId} tab:${tab.tabId} 标签页`
+      summary: `已打开的${resolveSiteDisplay(site)}视频标签页「${label}」（标识 ${displayId}）`,
+      searchText: `${label} ${subtitle} ${displayId} ${ytId} tab:${tab.tabId} 标签页`
     });
   }
 
@@ -354,8 +366,13 @@ export async function collectAtMentionCandidates(
   if (totalHighlights > 0) {
     const sampleSnippets = nonEmptyHighlightBuckets
       .flatMap((bucket) => {
+        const bucketSite: SiteId =
+          bucket.site === "youtube" || isEncodedYoutubeStorageBvid(bucket.videoKey) ? "youtube" : "bilibili";
+        const bucketYtId =
+          bucketSite === "youtube" ? extractYoutubeIdFromAnyInput(bucket.videoKey || bucket.bvid) : "";
         const meta = titleByKey.get(bucket.videoKey) ?? titleByKey.get(bucket.bvid);
-        const vTitle = meta?.title || bucket.bvid || bucket.videoKey;
+        const vTitle =
+          meta?.title || formatMentionDisplayId(bucketSite, bucket.bvid || bucket.videoKey, bucketYtId);
         return bucket.items.slice(-2).map((item) => {
           const clock = typeof item.from === "number" ? `[${formatClock(item.from, { hours: "auto" })}] ` : "";
           return `《${vTitle}》${clock}${item.text.slice(0, 80)}`;
@@ -378,7 +395,8 @@ export async function collectAtMentionCandidates(
         bucket.site === "youtube" || isEncodedYoutubeStorageBvid(bucket.videoKey) ? "youtube" : "bilibili";
       const ytId = site === "youtube" ? extractYoutubeIdFromAnyInput(bucket.videoKey || bucket.bvid) : "";
       const meta = titleByKey.get(bucket.videoKey) ?? titleByKey.get(bucket.bvid) ?? (ytId ? titleByKey.get(ytId) : undefined);
-      const videoTitle = meta?.title || (ytId || bucket.bvid || bucket.videoKey);
+      const displayId = formatMentionDisplayId(site, bucket.bvid || bucket.videoKey, ytId);
+      const videoTitle = meta?.title || displayId;
       const snippets = bucket.items
         .slice(-3)
         .map((item) => {
@@ -399,7 +417,7 @@ export async function collectAtMentionCandidates(
         site,
         ...(url ? { url } : {}),
         summary: `视频「${videoTitle}」的 ${bucket.items.length} 条用户高亮批注：${snippets}`,
-        searchText: `批注 高亮 ${videoTitle} ${bucket.bvid} ${ytId} ${snippets}`
+        searchText: `批注 高亮 ${videoTitle} ${displayId} ${ytId} ${snippets}`
       });
     }
   }
@@ -425,7 +443,8 @@ export async function collectAtMentionCandidates(
       titleByKey.get(`${page.bvid}:${page.cid}`) ??
       titleByKey.get(page.bvid) ??
       (ytId ? titleByKey.get(ytId) : undefined);
-    const label = meta?.title || (ytId || page.bvid);
+    const displayId = formatMentionDisplayId(site, page.bvid, ytId);
+    const label = meta?.title || displayId;
     const url =
       meta?.url ||
       buildVideoDeepLink({
@@ -435,7 +454,8 @@ export async function collectAtMentionCandidates(
         ...(meta?.pageIndex ? { pageIndex: meta.pageIndex } : {})
       });
     const target = site === "youtube" ? (ytId || page.bvid) : (page.cid ? `${page.bvid}:${page.cid}` : page.bvid);
-    const subtitle = `${resolveSiteDisplay(site)} · ${ytId || page.bvid}${meta?.pageIndex && meta.pageIndex > 1 ? ` · P${meta.pageIndex}` : ""}`;
+    const displayTarget = site === "youtube" ? displayId : (page.cid ? `${displayId}:${page.cid}` : displayId);
+    const subtitle = `${resolveSiteDisplay(site)} · ${displayId}${meta?.pageIndex && meta.pageIndex > 1 ? ` · P${meta.pageIndex}` : ""}`;
     out.push({
       id: `cached:${dedupeKey}`,
       category: "cached-video",
@@ -445,15 +465,18 @@ export async function collectAtMentionCandidates(
       target,
       site,
       ...(url ? { url } : {}),
-      summary: `本地已缓存的${resolveSiteDisplay(site)}历史视频「${label}」（标识 ${target}）`,
-      searchText: `${label} ${subtitle} ${page.bvid} ${ytId} 历史 缓存`
+      summary: `本地已缓存的${resolveSiteDisplay(site)}历史视频「${label}」（标识 ${displayTarget}）`,
+      searchText: `${label} ${subtitle} ${displayId} ${ytId} 历史 缓存`
     });
     if (seenCached.size >= 30) break;
   }
 
   for (const conv of conversations) {
     const ref = asRefObj(conv.contextRef);
-    const rawBvid = String(conv.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "") || "").trim();
+    const rawConvUrl = String(conv.contextUrl || (typeof ref?.url === "string" ? ref.url : "") || "").trim();
+    const rawBvid = String(
+      conv.bvid || (typeof ref?.bvid === "string" ? ref.bvid : "") || (rawConvUrl ? extractVideoId(rawConvUrl) : "")
+    ).trim();
     const rawCid = String(conv.cid || (typeof ref?.cid === "string" ? ref.cid : "") || "").trim();
     if (!rawBvid) continue;
     const site: SiteId =
@@ -465,12 +488,14 @@ export async function collectAtMentionCandidates(
     if (seenCached.has(dedupeKey)) continue;
     seenCached.add(dedupeKey);
     const ytId = site === "youtube" ? extractYoutubeIdFromAnyInput(rawBvid) : "";
-    const label = String(conv.contextTitle || (typeof ref?.title === "string" ? ref.title : "") || conv.title || (ytId || rawBvid)).trim();
+    const displayId = formatMentionDisplayId(site, rawBvid, ytId);
+    const label = String(conv.contextTitle || (typeof ref?.title === "string" ? ref.title : "") || conv.title || displayId).trim();
     const url =
-      String(conv.contextUrl || (typeof ref?.url === "string" ? ref.url : "") || "").trim() ||
+      rawConvUrl ||
       buildVideoDeepLink({ site, bvid: rawBvid, ...(ytId ? { videoId: ytId } : {}) });
     const target = site === "youtube" ? (ytId || rawBvid) : (rawCid ? `${rawBvid}:${rawCid}` : rawBvid);
-    const subtitle = `${resolveSiteDisplay(site)} · ${ytId || rawBvid}`;
+    const displayTarget = site === "youtube" ? displayId : (rawCid ? `${displayId}:${rawCid}` : displayId);
+    const subtitle = `${resolveSiteDisplay(site)} · ${displayId}`;
     out.push({
       id: `cached:${dedupeKey}`,
       category: "cached-video",
@@ -480,8 +505,8 @@ export async function collectAtMentionCandidates(
       target,
       site,
       ...(url ? { url } : {}),
-      summary: `历史对话关联的${resolveSiteDisplay(site)}视频「${label}」（标识 ${target}）`,
-      searchText: `${label} ${subtitle} ${rawBvid} ${ytId} 历史`
+      summary: `历史对话关联的${resolveSiteDisplay(site)}视频「${label}」（标识 ${displayTarget}）`,
+      searchText: `${label} ${subtitle} ${displayId} ${ytId} 历史`
     });
     if (seenCached.size >= 30) break;
   }

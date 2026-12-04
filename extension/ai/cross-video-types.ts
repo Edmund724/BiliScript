@@ -1,8 +1,17 @@
-import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
-import { parseBvid, parseCid, parseYoutubeVideoId } from "../shared/brand.js";
 import {
+  buildCanonicalVideoUrl,
+  extractBvid,
+  extractPageIndex,
+  extractVideoId,
+  type BiliResolvedTarget
+} from "../bilibili/video-id-shared.js";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "../bilibili/target-input.js";
+import { parseBiliStorageId, parseBvid, parseCid, parseYoutubeVideoId } from "../shared/brand.js";
+import {
+  decodeBiliEpisodeStorageKey,
   decodeVideoStorageBvid,
   detectSiteFromUrl,
+  encodeBiliEpisodeStorageKey,
   encodeVideoStorageBvid,
   extractYoutubeVideoIdFromTarget,
   isEncodedYoutubeStorageBvid,
@@ -64,6 +73,7 @@ export type ParsedCrossVideoTarget =
       pageIndex?: number;
       url: string;
       raw: string;
+      biliTarget?: BiliResolvedTarget;
     }
   | {
       kind: "youtube";
@@ -138,15 +148,26 @@ export function buildVideoDeepLink(input: {
     return ytId ? buildCanonicalVideoUrl(ytId, 1, "youtube", fromSec) : "";
   }
 
-  const bv = parseBvid(rawBvid) ?? parseBvid(extractBvid(rawBvid)) ?? "";
-  if (!bv) {
-    return "";
+  const storageId = parseBiliStorageId(rawBvid) ?? parseBiliStorageId(extractVideoId(rawBvid)) ?? "";
+  if (storageId) {
+    const page =
+      typeof input.pageIndex === "number" && Number.isInteger(input.pageIndex) && input.pageIndex > 1
+        ? input.pageIndex
+        : 1;
+    return buildCanonicalVideoUrl(storageId, page, "bilibili", fromSec);
   }
-  const page =
-    typeof input.pageIndex === "number" && Number.isInteger(input.pageIndex) && input.pageIndex > 1
-      ? input.pageIndex
-      : 1;
-  return buildCanonicalVideoUrl(bv, page, "bilibili", fromSec);
+  const parsedInput = parseBiliTargetInput(rawBvid);
+  if (parsedInput.ok) {
+    const target =
+      (parsedInput.target.kind === "ugc" || parsedInput.target.kind === "ugc-av") &&
+      typeof input.pageIndex === "number" &&
+      Number.isInteger(input.pageIndex) &&
+      input.pageIndex > 1
+        ? { ...parsedInput.target, pageIndex: input.pageIndex }
+        : parsedInput.target;
+    return buildUrlFromBiliTarget(target, fromSec);
+  }
+  return "";
 }
 
 export function parseCrossVideoTarget(
@@ -183,17 +204,78 @@ export function parseCrossVideoTarget(
         };
       }
     }
-    const bv = parseBvid(left);
+    const storageId = parseBiliStorageId(left);
     const cid = parseCid(right);
-    if (bv) {
+    if (storageId) {
+      const decodedEpisode = decodeBiliEpisodeStorageKey(storageId);
+      const biliTarget: BiliResolvedTarget = decodedEpisode
+        ? { kind: decodedEpisode.kind, targetType: "ep", id: decodedEpisode.epId }
+        : { kind: "ugc", bvid: storageId };
       return {
         kind: "bilibili",
-        bvid: bv,
+        bvid: storageId,
         ...(cid ? { cid } : {}),
-        url: buildVideoDeepLink({ site: "bilibili", bvid: bv }),
-        raw
+        url: buildVideoDeepLink({ site: "bilibili", bvid: storageId }),
+        raw,
+        biliTarget
       };
     }
+  }
+
+  const parsedBiliInput = parseBiliTargetInput(raw);
+  if (parsedBiliInput.ok) {
+    const target = parsedBiliInput.target;
+    if (target.kind === "ugc") {
+      const pageIndex = raw.includes("p=") || raw.includes("?") ? extractPageIndex(raw) : target.pageIndex;
+      return {
+        kind: "bilibili",
+        bvid: target.bvid,
+        ...(pageIndex && pageIndex > 0 ? { pageIndex } : {}),
+        url: buildVideoDeepLink({
+          site: "bilibili",
+          bvid: target.bvid,
+          ...(pageIndex && pageIndex > 1 ? { pageIndex } : {})
+        }),
+        raw,
+        biliTarget: target
+      };
+    }
+    if (target.kind === "ugc-av") {
+      const pageIndex = raw.includes("p=") || raw.includes("?") ? extractPageIndex(raw) : target.pageIndex;
+      return {
+        kind: "bilibili",
+        bvid: `av${target.aid}`,
+        ...(pageIndex && pageIndex > 0 ? { pageIndex } : {}),
+        url: buildUrlFromBiliTarget(target),
+        raw,
+        biliTarget: target
+      };
+    }
+    if (target.targetType === "ep") {
+      const storageId = encodeBiliEpisodeStorageKey(target.kind, target.id);
+      if (storageId) {
+        return {
+          kind: "bilibili",
+          bvid: storageId,
+          url: buildUrlFromBiliTarget(target),
+          raw,
+          biliTarget: target
+        };
+      }
+    }
+    return {
+      kind: "bilibili",
+      bvid: `${target.kind}:ss${target.id}`,
+      url: buildUrlFromBiliTarget(target),
+      raw,
+      biliTarget: target
+    };
+  }
+  if (
+    parsedBiliInput.code === "ambiguous-episode-id" ||
+    parsedBiliInput.code === "medialist-requires-item"
+  ) {
+    return null;
   }
 
   const directBvid = parseBvid(raw) ?? parseBvid(extractBvid(raw));
@@ -281,7 +363,7 @@ export function normalizeCrossVideoCacheKey(site: SiteId, bvid: string, cid?: st
     const storageBvid = ytId ? encodeVideoStorageBvid("youtube", ytId) : bvid;
     return `${storageBvid}:${YOUTUBE_UNIT_CID}`;
   }
-  const cleanBvid = parseBvid(bvid) ?? bvid;
+  const cleanBvid = parseBiliStorageId(bvid) ?? bvid;
   const cleanCid = String(cid || "").trim();
   return cleanCid ? `${cleanBvid}:${cleanCid}` : cleanBvid;
 }

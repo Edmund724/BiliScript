@@ -139,10 +139,11 @@ async function renderCurrentVideoNoteWithSettings(
   });
 
   let markdown = renderNoteTemplate(settings.noteExportTemplate, variables);
+  const storageBvid = variables.site === "bilibili" && clip.bvid ? clip.bvid : variables.bvid;
   if (markdown && typeof options?.resolveKeyframes === "function") {
     markdown = await options.resolveKeyframes(markdown, {
       site: variables.site,
-      bvid: variables.bvid,
+      bvid: storageBvid,
       videoId: variables.videoId,
       cid: clip.cid,
       pageUrl,
@@ -156,7 +157,7 @@ async function renderCurrentVideoNoteWithSettings(
     markdown = linkifyNoteTimestamps(markdown, {
       site: variables.site,
       pageUrl,
-      bvid: variables.bvid,
+      bvid: storageBvid,
       videoId: variables.videoId
     });
   }
