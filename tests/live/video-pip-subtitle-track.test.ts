@@ -484,22 +484,26 @@ describe("Chromium 原生视频画中画（Video PiP）双语字幕动态轨道�
   });
 
   describe("流式增量热更新、跨面板切换与换片/节点重建自愈", () => {
-    function mountBiliPlayerWithVideo(initialHostTracks: MockTextTrack[] = []) {
+    function mountBiliPlayerWithVideo(
+      initialHostTracks: MockTextTrack[] = [],
+      getModel: () => string = () => "m1"
+    ) {
       vi.spyOn(chrome.runtime, "sendMessage").mockImplementation(
         (rawMessage: unknown, callback?: (response: unknown) => void) => {
           const message = rawMessage as { type?: string } | null;
           if (message?.type === "resolve-subtitle-translate-provider") {
+            const activeModel = getModel();
             callback?.({
               ok: true,
               provider: {
                 id: "mock-ai",
                 name: "Mock AI",
                 baseUrl: "https://api.mock",
-                models: ["m1"],
+                models: [activeModel],
                 enabled: true
               },
               apiKey: "sk-mock",
-              model: "m1",
+              model: activeModel,
               isFallback: false
             });
             return undefined;
@@ -857,6 +861,196 @@ describe("Chromium 原生视频画中画（Video PiP）双语字幕动态轨道�
       controller.dispose();
       expect(newTracks[1]!.mode).toBe("disabled");
       expect(newHostTrack.mode).toBe("showing");
+    });
+
+    it("通过 storage 同步切换目标语言、单双语模式与翻译引擎即时重译并防关闭竞态复活", async () => {
+      const { state, clipState } = await import("../../extension/core/state.js");
+      const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+      const { applyInterpretMenuChoice } = await import("../../extension/live/player-interpret.js");
+
+      const storageListeners: Array<
+        (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void
+      > = [];
+      vi.spyOn(chrome.storage.onChanged, "addListener").mockImplementation((fn) => {
+        storageListeners.push(
+          fn as (
+            changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+            area: string
+          ) => void
+        );
+      });
+      const emitSyncStorageChange = (
+        changes: Record<string, { oldValue?: unknown; newValue?: unknown }>
+      ) => {
+        for (const listener of storageListeners) {
+          listener(changes, "sync");
+        }
+      };
+
+      const { video, tracks } = mountBiliPlayerWithVideo(
+        [],
+        () => state.settings?.subtitleTranslateModel || "m1"
+      );
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        liveInterpretDisplayMode: "bilingual",
+        liveInterpretTargetLang: "zh",
+        bilingualDisplayOrder: "original-first"
+      });
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1pipStorage95");
+      clipState.setCid("9505");
+      clipState.setSubtitles([
+        { id: "en", lan: "en-US", lanDoc: "English", subtitleUrl: "https://sub.test/en.json", source: "player" }
+      ]);
+      await acceptSubtitle({
+        body: [{ from: 0, to: 4, content: "Settings sync line" }],
+        selectedSubtitleId: "en",
+        selectedSubtitleUrl: "https://sub.test/en.json",
+        selectedSubtitleLang: "English",
+        skipHotComments: true
+      });
+
+      await applyInterpretMenuChoice({ kind: "bilingual", targetLang: "zh" });
+      setDocumentPipState(true, video);
+      video.dispatchEvent(new Event("enterpictureinpicture"));
+
+      const managed = tracks[0]!;
+      await vi.waitFor(() =>
+        expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+          "Settings sync line\n[zh] Settings sync line"
+        ])
+      );
+      expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(1);
+
+      emitSyncStorageChange({ liveInterpretTargetLang: { oldValue: "zh", newValue: "ja" } });
+      await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() =>
+        expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+          "Settings sync line\n[ja] Settings sync line"
+        ])
+      );
+
+      emitSyncStorageChange({
+        liveInterpretDisplayMode: { oldValue: "bilingual", newValue: "translation" }
+      });
+      expect(managed.getCueSnapshot().map((c) => c.text)).toEqual(["[ja] Settings sync line"]);
+
+      emitSyncStorageChange({
+        liveInterpretDisplayMode: { oldValue: "translation", newValue: "bilingual" }
+      });
+      expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+        "Settings sync line\n[ja] Settings sync line"
+      ]);
+
+      emitSyncStorageChange({ subtitleTranslateModel: { oldValue: "m1", newValue: "m2" } });
+      await vi.waitFor(() => expect(mockTranslate.translateSubtitleTrack).toHaveBeenCalledTimes(3));
+
+      emitSyncStorageChange({ subtitleTranslateModel: { oldValue: "m2", newValue: "m3" } });
+      await applyInterpretMenuChoice({ kind: "off" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(managed.mode).toBe("disabled");
+      expect(managed.getCueSnapshot()).toHaveLength(0);
+    });
+
+    it("画中画期间切换主轨清空旧字幕并按新主轨续接而不回弹旧主轨", async () => {
+      const { state, clipState, triggerSubtitleSessionBoundary } = await import(
+        "../../extension/core/state.js"
+      );
+      const { acceptSubtitle } = await import("../../extension/subtitle/commit.js");
+      const { applyInterpretMenuChoice } = await import("../../extension/live/player-interpret.js");
+
+      const { video, tracks } = mountBiliPlayerWithVideo();
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        bilingualSubtitles: false,
+        liveInterpretDisplayMode: "bilingual",
+        liveInterpretTargetLang: "zh",
+        bilingualDisplayOrder: "original-first"
+      });
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1pipTrackSwitch");
+      clipState.setCid("9506");
+      clipState.setSubtitles([
+        { id: "en", lan: "en-US", lanDoc: "English", subtitleUrl: "https://sub.test/en.json", source: "player" },
+        { id: "ja", lan: "ja-JP", lanDoc: "日本語", subtitleUrl: "https://sub.test/ja.json", source: "player" }
+      ]);
+      await acceptSubtitle({
+        body: [{ from: 0, to: 4, content: "English primary" }],
+        selectedSubtitleId: "en",
+        selectedSubtitleUrl: "https://sub.test/en.json",
+        selectedSubtitleLang: "English",
+        skipHotComments: true
+      });
+
+      await applyInterpretMenuChoice({ kind: "bilingual", targetLang: "zh", sourceTrackId: "en" });
+      setDocumentPipState(true, video);
+      video.dispatchEvent(new Event("enterpictureinpicture"));
+
+      const managed = tracks[0]!;
+      await vi.waitFor(() =>
+        expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+          "English primary\n[zh] English primary"
+        ])
+      );
+
+      await triggerSubtitleSessionBoundary("source-track-switch");
+      clipState.setSubtitleBody([]);
+      clipState.clearSecondarySubtitle();
+      expect(managed.getCueSnapshot()).toHaveLength(0);
+
+      await acceptSubtitle({
+        body: [{ from: 0, to: 4, content: "新しい主字幕" }],
+        selectedSubtitleId: "ja",
+        selectedSubtitleUrl: "https://sub.test/ja.json",
+        selectedSubtitleLang: "日本語",
+        skipHotComments: true
+      });
+
+      await vi.waitFor(() =>
+        expect(managed.getCueSnapshot().map((c) => c.text)).toEqual([
+          "新しい主字幕\n[zh] 新しい主字幕"
+        ])
+      );
+      expect(state.clip.selectedSubtitleId).toBe("ja");
+    });
+
+    it("PiP 事件在 document 捕获与 video 目标上幂等去重不重复触发回调", async () => {
+      const { createVideoPipSubtitleTrackController } = await import(
+        "../../extension/live/video-pip-subtitle-track.js"
+      );
+
+      const { video, tracks } = mountBiliPlayerWithVideo();
+      const onPipChange = vi.fn();
+      const getCueSource = vi.fn(() => ({
+        overlayActive: true,
+        sessionKind: "cc-translate" as const,
+        primaryItems: [{ from: 0, to: 3, content: "Idempotent line" }],
+        secondaryItems: [{ from: 0, to: 3, content: "幂等句子" }],
+        targetLang: "zh" as const,
+        displayMode: "bilingual" as const,
+        displayOrder: "original-first" as const
+      }));
+
+      const controller = createVideoPipSubtitleTrackController({
+        getVideoElement: () => video,
+        getCueSource,
+        onPictureInPictureChange: onPipChange
+      });
+
+      setDocumentPipState(true, video);
+      video.dispatchEvent(new Event("enterpictureinpicture"));
+      expect(onPipChange).toHaveBeenCalledTimes(1);
+      expect(getCueSource).toHaveBeenCalledTimes(1);
+      expect(tracks[0]!.getCueSnapshot()).toHaveLength(1);
+
+      setDocumentPipState(true, null);
+      video.dispatchEvent(new Event("leavepictureinpicture"));
+      expect(onPipChange).toHaveBeenCalledTimes(2);
+      expect(tracks[0]!.mode).toBe("disabled");
+
+      controller.dispose();
     });
   });
 });

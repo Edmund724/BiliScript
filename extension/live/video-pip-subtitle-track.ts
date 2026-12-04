@@ -355,6 +355,40 @@ export function createVideoPipSubtitleTrackController(
     videoRemovalObserver = null;
   }
 
+  function reconcileBoundVideo(shouldSyncOnChange: boolean): void {
+    if (disposed) {
+      return;
+    }
+    const pipEl = doc.pictureInPictureElement;
+    if (isVideoElementLike(pipEl) && pipEl !== boundVideo) {
+      const candidate = deps.getVideoElement();
+      if (!candidate || candidate === pipEl) {
+        attachVideoInternal(pipEl, shouldSyncOnChange);
+        return;
+      }
+    }
+    if (!boundVideo || !boundVideo.isConnected) {
+      const candidate = deps.getVideoElement();
+      if (candidate && candidate !== boundVideo) {
+        attachVideoInternal(candidate, shouldSyncOnChange);
+        return;
+      }
+      if (boundVideo && !boundVideo.isConnected && !inPictureInPicture && doc.pictureInPictureElement !== boundVideo) {
+        detachVideoInternal();
+      }
+      return;
+    }
+    const candidate = deps.getVideoElement();
+    if (
+      candidate &&
+      candidate !== boundVideo &&
+      !inPictureInPicture &&
+      doc.pictureInPictureElement !== boundVideo
+    ) {
+      attachVideoInternal(candidate, shouldSyncOnChange);
+    }
+  }
+
   function observeBoundVideoParent(video: HTMLVideoElement): void {
     disconnectVideoRemovalObserver();
     if (typeof MutationObserver === "undefined") {
@@ -369,36 +403,10 @@ export function createVideoPipSubtitleTrackController(
         return;
       }
       if (!boundVideo.isConnected) {
-        reconcileVideoElement();
+        reconcileBoundVideo(true);
       }
     });
     videoRemovalObserver.observe(parent, { childList: true });
-  }
-
-  function reconcileVideoElement(): void {
-    if (disposed) {
-      return;
-    }
-    const pipEl = doc.pictureInPictureElement;
-    if (isVideoElementLike(pipEl) && pipEl !== boundVideo) {
-      const candidate = deps.getVideoElement();
-      if (!candidate || candidate === pipEl) {
-        attachVideoInternal(pipEl, true);
-        return;
-      }
-    }
-    const candidate = deps.getVideoElement();
-    if (candidate && candidate !== boundVideo) {
-      attachVideoInternal(candidate, true);
-      return;
-    }
-    if (boundVideo && !boundVideo.isConnected && doc.pictureInPictureElement !== boundVideo) {
-      const wasInPip = inPictureInPicture;
-      detachVideoInternal();
-      if (wasInPip) {
-        deps.onPictureInPictureChange?.(false, null);
-      }
-    }
   }
 
   function resetRenderedCueState(): void {
@@ -510,25 +518,7 @@ export function createVideoPipSubtitleTrackController(
       return;
     }
 
-    const pipEl = doc.pictureInPictureElement;
-    if (isVideoElementLike(pipEl) && pipEl !== boundVideo) {
-      const candidate = deps.getVideoElement();
-      if (!candidate || candidate === pipEl) {
-        attachVideoInternal(pipEl, false);
-      }
-    } else if (!boundVideo || !boundVideo.isConnected) {
-      const candidate = deps.getVideoElement();
-      if (candidate && candidate !== boundVideo) {
-        attachVideoInternal(candidate, false);
-      } else if (boundVideo && !boundVideo.isConnected && !inPictureInPicture) {
-        detachVideoInternal();
-      }
-    } else {
-      const candidate = deps.getVideoElement();
-      if (candidate && candidate !== boundVideo && doc.pictureInPictureElement !== boundVideo) {
-        attachVideoInternal(candidate, false);
-      }
-    }
+    reconcileBoundVideo(false);
 
     if (!boundVideo || !inPictureInPicture) {
       deactivateVideo(boundVideo);
@@ -556,6 +546,9 @@ export function createVideoPipSubtitleTrackController(
     if (disposed) {
       return;
     }
+    if (boundVideo === target && inPictureInPicture) {
+      return;
+    }
     if (boundVideo !== target) {
       attachVideoInternal(target, false);
     }
@@ -572,6 +565,9 @@ export function createVideoPipSubtitleTrackController(
       return;
     }
     if (boundVideo && target !== boundVideo) {
+      return;
+    }
+    if (!inPictureInPicture && !activeManagedTrack) {
       return;
     }
     const wasInPip = inPictureInPicture;

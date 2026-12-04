@@ -260,6 +260,7 @@ export function createInterpretSessionController(
   let primaryCacheKey = "";
   let primaryAsrIdentity: TrackIdentity | null = null;
   let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
+  let activeSessionTargetLang: LiveInterpretTargetLang | "" = "";
   let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
   let preferredNativePrimaryId = "";
   let preferredNativeSecondaryId = "";
@@ -948,6 +949,7 @@ export function createInterpretSessionController(
     primaryCacheKey = "";
     primaryAsrIdentity = null;
     activeSessionKind = "asr";
+    activeSessionTargetLang = "";
     lastTranslatingNoticeAt = -Infinity;
     needsTranslatedCacheInvalidation = false;
     activeL1Index = null;
@@ -1144,6 +1146,7 @@ export function createInterpretSessionController(
         const targetLang = foreignSource
           ? "zh"
           : resolveTargetLang(sourceTrackLan, resolveCurrentTargetLang());
+        activeSessionTargetLang = targetLang;
         primaryCacheKey = "";
 
         if (state.clip.site === "youtube" && refineMode === "off") {
@@ -1237,6 +1240,7 @@ export function createInterpretSessionController(
 
       activeSessionKind = "asr";
       const targetLang = resolveCurrentTargetLang();
+      activeSessionTargetLang = targetLang;
 
       const asrTarget = await prepareSiteAsrTarget({
         site,
@@ -1498,7 +1502,11 @@ export function createInterpretSessionController(
       intent.targetLang
     );
     const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
-    const langChanged = resolvedLang !== prevLang;
+    const langChanged =
+      resolvedLang !== prevLang ||
+      (stateVal !== "idle" &&
+        activeSessionTargetLang !== "" &&
+        resolvedLang !== activeSessionTargetLang);
     const modeKindChanged =
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
@@ -1554,6 +1562,8 @@ export function createInterpretSessionController(
       sessionProcessingVersion = snapshot.processingVersion;
       if (snapshot.reason !== "processing-switch") {
         setAiRefineMode("off");
+        preferredNativePrimaryId = "";
+        preferredNativeSecondaryId = "";
       }
       if (stateVal === "connecting" || stateVal === "connected") {
         abortAndResetSynchronously(snapshot.reason === "processing-switch" ? "processing" : "both");
