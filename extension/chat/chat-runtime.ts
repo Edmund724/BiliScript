@@ -1,6 +1,19 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
-import { isTagElement } from "../shared/cross-doc.js";
+import { isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
+import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
+import {
+  checkHostPermissionViaBackground,
+  getHostPermissionGateStatus,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT,
+  hostPermissionErrorMessage,
+  permissionDeniedErrorMessage,
+  requestProviderOriginsViaBackground,
+  toPermissionMatchPattern,
+  type HostPermissionResult,
+  type ProviderOriginsProxyResult
+} from "../core/host-permissions.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
@@ -75,6 +88,7 @@ export type SendVerdict = "accepted" | "blocked" | "ignored";
 export type { ChatTurnKind, ChatTranscriptMode };
 
 export const TURN_SETTLE_FALLBACK_MS = 4000;
+export const CHAT_PERMISSION_READY_TEXT = "权限已就绪，点击重试";
 
 export interface TurnContextOverride {
   context: AiContext | null;
@@ -202,6 +216,14 @@ export interface CreateChatRuntimeDeps {
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
   getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
+  isSessionClosed?: () => boolean;
+  resolveProviderOrigin?: (providerId: string) => string | null;
+  resolveCurrentProviderOrigin?: () => Promise<string | null | undefined> | string | null | undefined;
+  requestHostPermissions?: (origins: string[]) => Promise<ProviderOriginsProxyResult>;
+  checkHostPermission?: (origin: string) => Promise<HostPermissionResult>;
+  getActiveDocument?: () => Document | null;
+  onActiveDocumentChange?: (listener: () => void) => () => void;
+  onSettingsClosed?: (listener: () => void) => () => void;
 }
 
 export function createChatRuntime(deps: CreateChatRuntimeDeps) {
@@ -273,6 +295,265 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   const inFlightCompactions = new Set<string>();
   let activeToolGeneration = 0;
 
+  interface PendingPermissionTurn {
+    turn: ChatAssistantTurn;
+    node: HTMLDivElement;
+    permissionOrigin: string;
+    grantingPermission: boolean;
+    turnEpoch: number;
+    conversationId: string;
+    contextKey: string;
+    errorText: string;
+    retry: () => void;
+  }
+
+  let pendingPermissionTurn: PendingPermissionTurn | null = null;
+  let permissionRecoveryEpoch = 0;
+  let permissionVisibilityDoc: Document | null = null;
+  let permissionHostUnsubscribe: (() => void) | null = null;
+  let permissionSettingsClosedUnsubscribe: (() => void) | null = null;
+
+  function resolveProviderOrigin(providerId: string): string | null {
+    const id = String(providerId || "").trim();
+    if (deps.resolveProviderOrigin) {
+      return toPermissionMatchPattern(deps.resolveProviderOrigin(id));
+    }
+    if (!id) {
+      return null;
+    }
+    const provider = chatSessionState.providers.find((item) => String(item.id || "").trim() === id);
+    return toPermissionMatchPattern(provider?.baseUrl);
+  }
+
+  function defaultGetActiveDocument(): Document | null {
+    return typeof document !== "undefined" ? getActiveReaderDocument() : null;
+  }
+
+  function defaultOnActiveDocumentChange(listener: () => void): () => void {
+    return onActiveHostChange(() => {
+      listener();
+    });
+  }
+
+  function isPendingPermissionTurnCurrent(
+    pending: PendingPermissionTurn,
+    snapshotEpoch: number
+  ): boolean {
+    return (
+      !deps.isSessionClosed?.() &&
+      pendingPermissionTurn === pending &&
+      permissionRecoveryEpoch === snapshotEpoch &&
+      chatSessionState.currentConversationId === pending.conversationId &&
+      String(chatSessionState.currentContextKey || "") === pending.contextKey &&
+      pending.node.isConnected
+    );
+  }
+
+  function handlePermissionVisibilityChange(): void {
+    if (deps.isSessionClosed?.() || !permissionVisibilityDoc) {
+      return;
+    }
+    if (permissionVisibilityDoc.visibilityState !== "visible" || permissionVisibilityDoc.hidden === true) {
+      return;
+    }
+    void recheckPermission();
+  }
+
+  function detachPermissionRecoveryListeners(): void {
+    if (permissionVisibilityDoc) {
+      safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
+      permissionVisibilityDoc = null;
+    }
+    if (permissionHostUnsubscribe) {
+      permissionHostUnsubscribe();
+      permissionHostUnsubscribe = null;
+    }
+    if (permissionSettingsClosedUnsubscribe) {
+      permissionSettingsClosedUnsubscribe();
+      permissionSettingsClosedUnsubscribe = null;
+    }
+  }
+
+  function syncPermissionRecoveryListeners(): void {
+    const shouldListen =
+      !deps.isSessionClosed?.() &&
+      Boolean(pendingPermissionTurn?.permissionOrigin) &&
+      !pendingPermissionTurn?.grantingPermission;
+    if (!shouldListen) {
+      detachPermissionRecoveryListeners();
+      return;
+    }
+    const nextDoc = deps.getActiveDocument ? deps.getActiveDocument() : defaultGetActiveDocument();
+    if (!nextDoc) {
+      if (permissionVisibilityDoc) {
+        safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
+        permissionVisibilityDoc = null;
+      }
+    } else if (permissionVisibilityDoc !== nextDoc) {
+      if (permissionVisibilityDoc) {
+        safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
+      }
+      permissionVisibilityDoc = nextDoc;
+      permissionVisibilityDoc.addEventListener("visibilitychange", handlePermissionVisibilityChange);
+    }
+    if (!permissionHostUnsubscribe) {
+      const subscribeHost = deps.onActiveDocumentChange ?? defaultOnActiveDocumentChange;
+      permissionHostUnsubscribe = subscribeHost(() => {
+        syncPermissionRecoveryListeners();
+      });
+    }
+    if (!permissionSettingsClosedUnsubscribe && deps.onSettingsClosed) {
+      permissionSettingsClosedUnsubscribe = deps.onSettingsClosed(() => {
+        void recheckPermission();
+      });
+    }
+  }
+
+  function invalidatePermissionRecovery(): void {
+    permissionRecoveryEpoch += 1;
+    pendingPermissionTurn = null;
+    detachPermissionRecoveryListeners();
+  }
+
+  function hasPendingPermissionRecovery(): boolean {
+    return Boolean(pendingPermissionTurn?.permissionOrigin);
+  }
+
+  function grantTailPermission(): void {
+    const pending = pendingPermissionTurn;
+    if (
+      deps.isSessionClosed?.() ||
+      !pending ||
+      !pending.permissionOrigin ||
+      pending.grantingPermission ||
+      isTurnActive()
+    ) {
+      return;
+    }
+    const origin = pending.permissionOrigin;
+    const snapshotEpoch = pending.turnEpoch;
+    const requestPromise = (deps.requestHostPermissions ?? requestProviderOriginsViaBackground)([origin]);
+    pending.grantingPermission = true;
+    syncPermissionRecoveryListeners();
+    pending.turn.updateFailure?.(pending.errorText, {
+      onGrantPermission: grantTailPermission,
+      grantingPermission: true
+    });
+
+    void requestPromise.then(
+      (result) => {
+        if (!isPendingPermissionTurnCurrent(pending, snapshotEpoch)) {
+          return;
+        }
+        if (result?.ok) {
+          invalidatePermissionRecovery();
+          pending.retry();
+          return;
+        }
+        pending.grantingPermission = false;
+        pending.permissionOrigin = origin;
+        pending.errorText = `错误：${result?.error || permissionDeniedErrorMessage([origin])}`;
+        pending.turn.updateFailure?.(pending.errorText, {
+          onGrantPermission: grantTailPermission,
+          grantingPermission: false
+        });
+        syncPermissionRecoveryListeners();
+      },
+      () => {
+        if (!isPendingPermissionTurnCurrent(pending, snapshotEpoch)) {
+          return;
+        }
+        invalidatePermissionRecovery();
+        pending.turn.updateFailure?.(`错误：${HOST_IPC_ERROR_HINT}`, {
+          onRetry: pending.retry
+        });
+      }
+    );
+  }
+
+  async function recheckPermission(): Promise<void> {
+    if (deps.isSessionClosed?.()) {
+      return;
+    }
+    const pending = pendingPermissionTurn;
+    if (!pending || !pending.permissionOrigin || pending.grantingPermission) {
+      return;
+    }
+    const snapshotEpoch = pending.turnEpoch;
+
+    const isStillValid = (): boolean =>
+      isPendingPermissionTurnCurrent(pending, snapshotEpoch) && !pending.grantingPermission;
+
+    let resolvedOrigin: string | null = null;
+    let providerResolved = false;
+    try {
+      if (deps.resolveCurrentProviderOrigin) {
+        const rawOrigin = await deps.resolveCurrentProviderOrigin();
+        if (rawOrigin !== undefined) {
+          resolvedOrigin = rawOrigin ? toPermissionMatchPattern(rawOrigin) : null;
+          providerResolved = true;
+        }
+      } else {
+        const currentProviderId = String(deps.getProviderId() || "").trim();
+        const provider = chatSessionState.providers.find(
+          (item) => String(item.id || "").trim() === currentProviderId
+        );
+        if (provider) {
+          resolvedOrigin = toPermissionMatchPattern(provider.baseUrl);
+          providerResolved = true;
+        }
+      }
+    } catch {
+      providerResolved = false;
+    }
+
+    if (!isStillValid()) {
+      return;
+    }
+
+    if (!providerResolved) {
+      invalidatePermissionRecovery();
+      pending.turn.updateFailure?.(pending.errorText, {
+        onRetry: pending.retry
+      });
+      return;
+    }
+
+    const checkPermission = deps.checkHostPermission ?? checkHostPermissionViaBackground;
+    const permission = await checkPermission(resolvedOrigin ?? "");
+
+    if (!isStillValid()) {
+      return;
+    }
+
+    if (permission.granted) {
+      invalidatePermissionRecovery();
+      pending.turn.updateFailure?.(CHAT_PERMISSION_READY_TEXT, {
+        onRetry: pending.retry
+      });
+      return;
+    }
+
+    if (permission.status === "ipc-error" || permission.status === "invalid-origin") {
+      invalidatePermissionRecovery();
+      pending.turn.updateFailure?.(`错误：${hostPermissionErrorMessage(permission.status)}`, {
+        onRetry: pending.retry
+      });
+      return;
+    }
+
+    if (resolvedOrigin && resolvedOrigin !== pending.permissionOrigin) {
+      pending.permissionOrigin = resolvedOrigin;
+      pending.grantingPermission = false;
+      pending.errorText = `错误：${HOST_PERMISSION_HINT}`;
+      pending.turn.updateFailure?.(pending.errorText, {
+        onGrantPermission: grantTailPermission,
+        grantingPermission: false
+      });
+      syncPermissionRecoveryListeners();
+    }
+  }
+
   function isTurnActive(): boolean {
     return sendInFlight || activePort !== null;
   }
@@ -336,6 +617,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!prompt || isTurnActive()) {
       return "ignored";
     }
+    invalidatePermissionRecovery();
     sendInFlight = true;
     let verdict: SendVerdict;
     try {
@@ -458,7 +740,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     ...(deps.onAppendToNote !== undefined ? { onAppendToNote: deps.onAppendToNote } : {}),
     onNotice: (message) => deps.ui.messagesNotice.show(message, 4000),
     onSpeak: (messageId, button, text) => speech.toggle(button, text, { messageId }),
-    onClear: () => speech.stop(),
+    onClear: () => {
+      invalidatePermissionRecovery();
+      speech.stop();
+    },
     isRegenerationDisabled: () => isTurnActive() || activeBranch !== null
   });
   function dispatchChatPortMessage(msg: ChatPortMessage | null | undefined, port: ChatRuntimePort | null): void {
@@ -705,7 +990,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         if (msg.code === "subtitle-body-missing") {
           lastAckedContextKey = null;
         }
-        const setupErrorClass = classifyOverviewSetupError(msg.error);
+        const hostPermissionStatus = getHostPermissionGateStatus(msg.error);
+        const setupErrorClass = hostPermissionStatus === null ? classifyOverviewSetupError(msg.error) : null;
         const setupProviderId = activeTurnProviderId;
         showAssistantError(activeTurn, msg.error || "未知错误");
         if (setupErrorClass) {
@@ -894,6 +1180,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (isTurnActive() || activeBranch) {
       return;
     }
+    invalidatePermissionRecovery();
     const originalHistory = [...chatSessionState.chatHistory];
     const targetMessage = originalHistory[historyIndex];
     if (targetMessage?.role !== "assistant") {
@@ -976,6 +1263,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   async function submitEditedUserMessage(payload: UserMessageEditSubmitPayload): Promise<boolean> {
+    invalidatePermissionRecovery();
     const providerId = deps.getProviderId();
     const selectedModel = deps.getSelectedModel();
     if (!providerId || !selectedModel) {
@@ -1140,6 +1428,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (isTurnActive()) {
       return;
     }
+    invalidatePermissionRecovery();
     pendingRetryDraft = {
       images: images.map((img) => ({ ...img })),
       attachments: attachments.map((att) => ({ ...att })),
@@ -1521,7 +1810,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       logError("[chat-runtime] runAcceptance 失败：", err);
       const streamTurn = activeTurn;
       if (streamTurn) {
-        showAssistantError(streamTurn, readErrorMessage(err, String(err)));
+        showAssistantError(streamTurn, err);
       } else {
         resetStreamState();
         setStreamingUiState(false);
@@ -1851,10 +2140,19 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const failedAttachments = activeUserAttachments.map((att) => ({ ...att }));
     const restoreDraftOnFail = !activePreserveInputDraft;
     const failedUserNode = activeUserNode;
+    const failedConversationId = activeConversationId || chatSessionState.currentConversationId;
+    const failedContextKey = String(chatSessionState.currentContextKey || "");
+    const failedProviderId = activeTurnProviderId;
     const wasNativeVideoTurn = activeTurnWasNativeVideo;
-    const errorText = String(error ?? "");
-    const isSetupError = classifyOverviewSetupError(errorText) !== null;
-    const isNativeVideoRuntimeFailure = wasNativeVideoTurn && !isSetupError;
+    const errorText = readErrorMessage(error, String(error ?? ""));
+    const hostPermissionStatus = getHostPermissionGateStatus(error);
+    const isSetupError = hostPermissionStatus === null && classifyOverviewSetupError(errorText) !== null;
+    const resolvedPermissionOrigin =
+      isNewTurn && !isSetupError && hostPermissionStatus === "denied"
+        ? resolveProviderOrigin(failedProviderId)
+        : null;
+    const isPermissionDenied = Boolean(resolvedPermissionOrigin);
+    const isNativeVideoRuntimeFailure = wasNativeVideoTurn && !isSetupError && hostPermissionStatus === null;
     const retryExtra = {
       ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
       ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
@@ -1863,20 +2161,25 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...(failedContextOverride ? { overrideContext: failedContextOverride } : {}),
       ...(failedClearSummaryAnchor ? { clearSummaryAnchorOnCommit: true } : {})
     };
+    const retryTail = () => retryFailedTurn(failedPrompt, failedImages, failedAttachments, retryExtra);
+    let renderedErrorText = "";
     endStream(streamTurn, (turn) => {
-      const rawMessage = `${error}${imageUnsupportedErrorHint(error, activeUserImages)}`;
+      const rawMessage = `${errorText}${imageUnsupportedErrorHint(errorText, activeUserImages)}`;
       const displayMessage = isNativeVideoRuntimeFailure
         ? formatNativeVideoRuntimeError(error, { allowSubtitleRetryAction: isNewTurn })
         : `错误：${rawMessage}`;
-      const onRetry = isNewTurn && !isSetupError
-        ? () => retryFailedTurn(failedPrompt, failedImages, failedAttachments, retryExtra)
+      renderedErrorText = displayMessage;
+      const onRetry = isNewTurn && !isSetupError && !isPermissionDenied
+        ? retryTail
         : undefined;
       const onRetryWithSubtitle = isNewTurn && isNativeVideoRuntimeFailure
         ? () => retryFailedTurnWithSubtitle(failedPrompt, failedImages, failedAttachments, retryExtra)
         : undefined;
+      const onGrantPermission = isPermissionDenied ? grantTailPermission : undefined;
       turn.fail(displayMessage, {
         ...(onRetry ? { onRetry } : {}),
         ...(onRetryWithSubtitle ? { onRetryWithSubtitle } : {}),
+        ...(onGrantPermission ? { onGrantPermission, grantingPermission: false } : {}),
         ...(opts?.searchStatus ? { searchStatus: opts.searchStatus } : {})
       });
       if (wasNativeVideoTurn && turn.node) {
@@ -1908,6 +2211,23 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.messagesNotice.show(branchNotice, 4000);
       }
     });
+    if (isPermissionDenied && resolvedPermissionOrigin && streamTurn.node) {
+      permissionRecoveryEpoch += 1;
+      pendingPermissionTurn = {
+        turn: streamTurn,
+        node: streamTurn.node,
+        permissionOrigin: resolvedPermissionOrigin,
+        grantingPermission: false,
+        turnEpoch: permissionRecoveryEpoch,
+        conversationId: failedConversationId,
+        contextKey: failedContextKey,
+        errorText: renderedErrorText,
+        retry: retryTail
+      };
+      syncPermissionRecoveryListeners();
+    } else {
+      invalidatePermissionRecovery();
+    }
   }
 
   function handleAssistantStopped(streamTurn: ChatAssistantTurn | null, reason: string): void {
@@ -2007,6 +2327,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function resetStreamState(): void {
     acceptanceEpoch += 1;
+    invalidatePermissionRecovery();
     pendingRetryDraft = null;
     pendingSendOptions = null;
     userMessageEdit.cancel({ restoreFocus: false });
@@ -2061,6 +2382,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     settleTurn,
     hasPendingUserPrompt,
     resetStreamState,
+    recheckPermission,
+    invalidatePermissionRecovery,
+    hasPendingPermissionRecovery,
     cancelUserMessageEdit: userMessageEdit.cancel,
     handleUserMessageEditEscape: userMessageEdit.handleEscapeKey,
     messageArea
