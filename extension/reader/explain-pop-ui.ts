@@ -144,7 +144,14 @@ export function computeSelectionPopPosition(params: {
   return { left, top, placedAbove, originX, originY };
 }
 
+type ExplainCardClickHandler = (event: MouseEvent) => void;
+
 let cleanupExplainHostBindings: (() => void) | null = null;
+let registeredExplainCardClickHandler: ExplainCardClickHandler | null = null;
+
+export function registerExplainCardClickHandler(handler: ExplainCardClickHandler): void {
+  registeredExplainCardClickHandler = handler;
+}
 
 export function unbindReadingExplainEvents(): void {
   cleanupExplainHostBindings?.();
@@ -660,6 +667,10 @@ export function bindReadingExplainEvents(): void {
 
   const readingExplainCard = requireActiveById(ids.readingExplainCard);
   readingExplainCard.addEventListener("click", (event) => {
+    if (registeredExplainCardClickHandler) {
+      registeredExplainCardClickHandler(event as MouseEvent);
+      return;
+    }
     withReader("explain card click", (reader) => reader.onReaderExplainCardClick(event as MouseEvent));
   });
 }
