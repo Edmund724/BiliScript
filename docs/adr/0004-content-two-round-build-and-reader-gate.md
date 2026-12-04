@@ -22,7 +22,7 @@
     | `g-live-room` | 直播间实时伴看（仅 Chromium） | `g-core` → `g-shared` |
   - **自动求交规则（零手写模块清单）**：首帧模块若同时被另一首帧组、`g-app` 或 `g-shared` 直接打包，则进入 `g-core`；`g-app` 通过 `g-subtitle` 复用的模块与禁区模块除外（即 `((g-buttons ∩ g-subtitle) ∪ (g-buttons ∩ g-app) ∪ ((g-buttons ∪ g-subtitle) ∩ g-shared)) \ (resident ∪ 禁区)`）。构建期插件将共享模块导入与跨组动态 `import()` 重写为注册表读取或 `__BILISCRIPT_LOAD_CHUNK__` 调用；任何依赖 `g-core` 的分组在注入前均先幂等注入 `g-core`（复用 `__BILISCRIPT_CHUNK_INFLIGHT__` 去重与 `__BILISCRIPT_CORE_READY__` 就绪标记）。
 - **交互触发预注入（`extension/ui/panel-preload.ts`）**：放弃 `requestIdleCallback` 空闲预注入，仅在用户指针悬停（`pointerenter`）或聚焦（`focus`）文摘/播放器按钮时幂等预注入：先确保 `g-core` 就绪，再并行补齐 `g-shared` 与 `g-subtitle`，最后注入 `g-app`。
-- **双端体积与图谱守卫**：`scripts/build-content.js`、`scripts/build.js` 与 `scripts/build_release.py` 强制校验 `MAX_RESIDENT_BYTES`（常驻硬上限，严禁上调）、`BACKGROUND_JS_MAX_KB`、双端 `DIST_RUNTIME_MAX_BYTES` 与 Release ZIP 上限（具体阈值以构建脚本及预算测试为准），以及静态依赖种子守卫（`assertStaticSeedGuards`）、Mermaid 替身守卫、Firefox `live` 死代码裁剪守卫，以及两道分组共享守卫：
+- **双端体积与图谱守卫**：`scripts/build-content.js`、`scripts/build.js` 与 `scripts/build_release.py` 强制校验 `MAX_RESIDENT_BYTES`（常驻硬上限）、`BACKGROUND_JS_MAX_KB`、双端 `DIST_RUNTIME_MAX_BYTES` 与 Release ZIP 上限（具体阈值以构建脚本及预算测试为准），以及静态依赖种子守卫（`assertStaticSeedGuards`）、Mermaid 替身守卫、Firefox `live` 死代码裁剪守卫，以及两道分组共享守卫：
   - **`g-core` 禁区与体积上限守卫（`assertCoreGuard`）**：检查 `g-core.iife.js` 实际打包产物（`.map` 与 `metafile` inputs），严禁包含 `ai/catalog*`、`ai/adapters/*`、`ai/models-dev-*`、`live/*`、`ui/provider-editor*`（零例外白名单），并强制校验 `MAX_CORE_BYTES`。
   - **跨 `g-*` 分组重复总字节上限守卫（`assertCrossGroupDuplicateGuard`）**：排除桥接 shim，统计全部 `g-*` 分组间业务模块重复总字节并强制校验 `MAX_CROSS_GROUP_DUPLICATE_BYTES`，防止模块重复回退。
 

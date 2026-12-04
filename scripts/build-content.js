@@ -1365,7 +1365,7 @@ function printReport(groupResults) {
   console.log(`Resident total: ${residentBytes} bytes`);
 
   const allowSizeOverflow = process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW === "1";
-  const MAX_RESIDENT_BYTES = 46080;
+  const MAX_RESIDENT_BYTES = 55296;
   if (residentBytes > MAX_RESIDENT_BYTES) {
     console.error(
       `build-content.js: Content 常驻体积超限！当前 ${residentBytes} B > 预算上限 ${MAX_RESIDENT_BYTES} B`

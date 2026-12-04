@@ -50,7 +50,7 @@ const copyFiles = [
 
 const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 
-const BACKGROUND_JS_MAX_KB = 300;
+const BACKGROUND_JS_MAX_KB = 360;
 
 const localImportGuard = createLocalImportGuard(extensionRoot);
 

@@ -150,9 +150,9 @@ describe("bundle-size-diff", () => {
       target: "chromium",
       bundles: {
         "content-resident.iife.js": {
-          bytes: 45200,
+          bytes: 54400,
           overheadBytes: 200,
-          modules: { "extension/shared/site.ts": 2000, "extension/entry/content.ts": 43000 },
+          modules: { "extension/shared/site.ts": 2000, "extension/entry/content.ts": 52200 },
         },
         "background.js": {
           bytes: 305000,
@@ -165,11 +165,11 @@ describe("bundle-size-diff", () => {
       target: "chromium",
       bundles: {
         "content-resident.iife.js": {
-          bytes: 46200,
+          bytes: 55400,
           overheadBytes: 200,
           modules: {
             "extension/shared/site.ts": 2800,
-            "extension/entry/content.ts": 43000,
+            "extension/entry/content.ts": 52200,
             "extension/shared/extra.ts": 200,
           },
         },

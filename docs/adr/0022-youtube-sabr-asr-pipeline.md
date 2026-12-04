@@ -8,7 +8,7 @@
 
 ### 1. 主世界双段式注入与零新增 `googlevideo` 权限
 
-- **极薄静态 `MAIN` 嗅探器**：对 `https://www.youtube.com/*` 静态注册 `world: "MAIN"`、`run_at: "document_start"` 的独立脚本 `entry/youtube-sabr-sniffer.main.js`（2–3 KB，独立构建，不计入 [ADR-0004](0004-content-two-round-build-and-reader-gate.md) 的 `45 KB` 常驻内容包预算），仅旁路缓存最近 1 条非广告 `POST https://*.googlevideo.com/videoplayback` 请求模板（上限 `64 KB`），异常完全隔离、绝不阻塞宿主请求。
+- **极薄静态 `MAIN` 嗅探器**：对 `https://www.youtube.com/*` 静态注册 `world: "MAIN"`、`run_at: "document_start"` 的独立脚本 `entry/youtube-sabr-sniffer.main.js`（2–3 KB，独立构建，不计入 [ADR-0004](0004-content-two-round-build-and-reader-gate.md) 的 `54 KB` 常驻内容包预算），仅旁路缓存最近 1 条非广告 `POST https://*.googlevideo.com/videoplayback` 请求模板（上限 `64 KB`），异常完全隔离、绝不阻塞宿主请求。
 - **按需 SABR 拉流引擎与零新增权限**：仅当触发 ASR 或历史时间点截帧时，由后台经 `scripting.executeScript({ world: "MAIN", files: ["entry/youtube-sabr-worker.main.js"] })` 按需注入完整 SABR/UMP 状态机（页面暂停未捕获模板时退回从活动播放器实例合成初始参数）。SABR 请求在主世界同源发起，复用页面原生 CORS 与真实 `WEB` BotGuard 凭证，**不在清单中新增 `https://*.googlevideo.com/*`**，亦不伪装 `ANDROID` / `IOS` 客户端。
 
 ### 2. SABR/UMP 采集策略与广告三重门禁
@@ -33,4 +33,4 @@
 - **审查红线**：
   - 不得在清单中新增 `https://*.googlevideo.com/*` 常驻 `host_permissions`，也不得通过伪装 `ANDROID` / `IOS` 客户端绕过 SABR/PO Token 校验。
   - 不得在 `youtube-captions-unavailable` 或存在 YouTube 官方 `kind=asr` 时静默自动触发付费 ASR。
-  - 不得将完整 SABR 协议逻辑打入 `45 KB` 常驻 `content-resident.iife.js` 或 `300 KB` `background.js`。
+  - 不得将完整 SABR 协议逻辑打入 `54 KB` 常驻 `content-resident.iife.js` 或 `360 KB` `background.js`。
