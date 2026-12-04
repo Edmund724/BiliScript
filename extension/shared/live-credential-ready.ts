@@ -32,9 +32,9 @@ function hasGeminiAiKey(aiProviders: unknown, aiKeys: Record<string, unknown> | 
   if (!Array.isArray(aiProviders) || !aiKeys) return false;
   for (const r of aiProviders) {
     if (!isRecord(r) || r.enabled === false || trim(r.presetId) !== "gemini" || !isOfficialGemini(r.baseUrl)) continue;
-    if (r.hasSavedKey === false) return false;
+    if (r.hasSavedKey === false) continue;
     const id = trim(r.id);
-    return Boolean(id && trim(aiKeys[id]));
+    if (id && trim(aiKeys[id])) return true;
   }
   return false;
 }

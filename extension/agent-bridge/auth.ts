@@ -67,7 +67,7 @@ function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
   return out;
 }
 
-function isValidAgentBridgeToken(value: unknown): value is string {
+export function isValidAgentBridgeToken(value: unknown): value is string {
   return typeof value === "string" && HEX_64_RE.test(value);
 }
 

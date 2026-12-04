@@ -425,7 +425,7 @@ const chatMcpMenu = createChatMcpMenu({
     liveBridge.openChatSettings("agent");
   },
   onRequestCloseMenu: () => {
-    popovers.hideToolsMenu({ restoreFocus: false });
+    popovers.hideToolsMenu({ restoreFocus: true });
   },
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });

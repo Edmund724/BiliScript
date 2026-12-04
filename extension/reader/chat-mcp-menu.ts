@@ -1,6 +1,7 @@
 import {
   AGENT_BRIDGE_TOKEN_STORAGE_KEY,
-  getStoredAgentBridgeToken
+  getStoredAgentBridgeToken,
+  isValidAgentBridgeToken
 } from "../agent-bridge/auth.js";
 import {
   createRuntimeAgentBridgeHostClient,
@@ -62,7 +63,6 @@ interface HostServerSummary {
 }
 
 const BRIDGE_ICON_SVG = renderUiIcon("bridge", { size: 15 });
-const VALID_BRIDGE_TOKEN_RE = /^[a-f0-9]{64}$/;
 
 async function defaultCheckBridgeStatus(storage?: StorageArea | null): Promise<ChatMcpBridgeStatus> {
   try {
@@ -551,7 +551,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     }
     if (AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
       const nextToken = changes[AGENT_BRIDGE_TOKEN_STORAGE_KEY]?.newValue;
-      const hasValidToken = typeof nextToken === "string" && VALID_BRIDGE_TOKEN_RE.test(nextToken);
+      const hasValidToken = isValidAgentBridgeToken(nextToken);
       if (!hasValidToken) {
         const hadExternal = prefs.everConfiguredExternalMcp || Boolean(snapshot && snapshot.servers.length > 0);
         bridgePaired = false;
