@@ -760,10 +760,6 @@ export function ensureSecondarySubtitleForCurrentClip(): SecondaryEnsureOutcome 
     return ytOfficial;
   }
   if (isTranslationSecondaryScenario(currentTracks())) {
-    const currentUrl = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : ""));
-    if (isYoutubeShortsPage(currentUrl)) {
-      return { kind: "translation", settled: ensureTranslation("translate", { manual: false }) };
-    }
     return { kind: "translation", settled: ensureTranslation("cache-only") };
   }
   return ensureNativeSecondaryLoaded();

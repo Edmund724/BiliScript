@@ -19,6 +19,7 @@ import {
   matchShortcutEvent
 } from "../shared/shortcuts.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../shared/style-injector.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
@@ -447,6 +448,8 @@ interface BilingualCardNodes {
   empty: HTMLElement;
   footerNote: HTMLElement;
   toggle: HTMLButtonElement;
+  shortsOverlayRow: HTMLElement;
+  shortsOverlayToggle: HTMLButtonElement;
   badge: HTMLElement;
   context?: SubtitleToolbarContext;
 }
@@ -542,12 +545,28 @@ function buildBilingualCard(mainSelect: HTMLSelectElement, pickerWrapper: HTMLEl
   toggle.addEventListener("click", handleBilingualSwitchClick);
   footer.append(label, footerNote, toggle);
 
+  const shortsOverlayRow = doc.createElement("div");
+  shortsOverlayRow.className = "biliscript-bilingual-footer biliscript-shorts-overlay-footer";
+  shortsOverlayRow.hidden = true;
+  const shortsOverlayLabel = doc.createElement("span");
+  shortsOverlayLabel.className = "biliscript-bilingual-footer-label";
+  shortsOverlayLabel.textContent = "画面双语叠层";
+  const shortsOverlayToggle = doc.createElement("button");
+  shortsOverlayToggle.type = "button";
+  shortsOverlayToggle.className = "biliscript-bilingual-switch";
+  shortsOverlayToggle.dataset.biliscriptShortsOverlayToggle = "1";
+  shortsOverlayToggle.setAttribute("role", "switch");
+  shortsOverlayToggle.setAttribute("aria-checked", "false");
+  shortsOverlayToggle.setAttribute("aria-label", "仅本次 Shorts 会话显示画面双语叠层");
+  shortsOverlayToggle.addEventListener("click", handleShortsOverlaySwitchClick);
+  shortsOverlayRow.append(shortsOverlayLabel, shortsOverlayToggle);
+
   const badge = doc.createElement("span");
   badge.className = "biliscript-bilingual-badge";
   badge.id = SUBTITLE_BILINGUAL_BADGE_ID;
   badge.textContent = SUBTITLE_BILINGUAL_BADGE_TEXT;
 
-  root.append(main, footer);
+  root.append(main, footer, shortsOverlayRow);
   initCustomSelect(secondarySelect, "custom-select-wrapper biliscript-bilingual-secondary-picker", {
     onChange: handleSecondaryTrackPickerChange,
     inline: true
@@ -568,6 +587,8 @@ function buildBilingualCard(mainSelect: HTMLSelectElement, pickerWrapper: HTMLEl
     empty,
     footerNote,
     toggle,
+    shortsOverlayRow,
+    shortsOverlayToggle,
     badge
   };
 }
@@ -642,6 +663,17 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   nodes.toggle.setAttribute("aria-checked", on ? "true" : "false");
   nodes.toggle.dataset.on = on ? "true" : "false";
   nodes.toggle.disabled = picker.switchDisabled;
+
+  const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+  nodes.shortsOverlayRow.hidden = !onShorts;
+  if (onShorts) {
+    const overlayOn = nodes.shortsOverlayToggle.dataset.on === "true";
+    nodes.shortsOverlayToggle.setAttribute("aria-checked", overlayOn ? "true" : "false");
+    nodes.shortsOverlayToggle.disabled = picker.switchDisabled;
+  } else {
+    nodes.shortsOverlayToggle.dataset.on = "false";
+    nodes.shortsOverlayToggle.setAttribute("aria-checked", "false");
+  }
 }
 
 function writeSecondaryOptions(select: HTMLSelectElement | null, tracks: SubtitleTrack[], selectedUrl: string): void {
@@ -715,6 +747,30 @@ function projectSecondaryLoad(outcome: SecondaryEnsureOutcome): void {
     }
     rerender();
   });
+}
+
+function handleShortsOverlaySwitchClick(event: Event): void {
+  if (isHtmlButton(event.currentTarget) && event.currentTarget.disabled) {
+    return;
+  }
+  const nodes = ensureBilingualCard();
+  const next = nodes ? nodes.shortsOverlayToggle.dataset.on !== "true" : true;
+  if (nodes) {
+    nodes.shortsOverlayToggle.dataset.on = next ? "true" : "false";
+    nodes.shortsOverlayToggle.setAttribute("aria-checked", next ? "true" : "false");
+  }
+  void import("../live/player-interpret.js")
+    .then((mod) => mod.toggleShortsOverlaySession(next))
+    .then((enabled) => {
+      const currentNodes = ensureBilingualCard();
+      if (currentNodes) {
+        currentNodes.shortsOverlayToggle.dataset.on = enabled ? "true" : "false";
+        currentNodes.shortsOverlayToggle.setAttribute("aria-checked", enabled ? "true" : "false");
+      }
+    })
+    .catch((error) => {
+      logWarn("[BILISCRIPT] shorts overlay session toggle failed", error);
+    });
 }
 
 function handleBilingualSwitchClick(event: Event): void {

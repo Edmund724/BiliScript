@@ -4,6 +4,7 @@ import { createCrossVideoToolRuntime, type CrossVideoToolRuntime } from "../ai/c
 import { createOpenVideoToolDescriptor } from "../ai/open-video-tool.js";
 import type { AiProvider } from "../ai/types.js";
 import { bgFetchJson } from "../bilibili/gateway-core.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";
 import { detectSiteFromUrl, normalizeSiteId } from "../shared/site.js";
@@ -47,7 +48,13 @@ export function buildOffscreenCrossVideoRuntime(input: {
       },
       async getTabSubtitles(tabId) {
         const resp = await sendRuntimeMessagePromise({ type: "cross-video-tab", op: "subtitles", tabId });
-        return resp?.ok && resp.subtitles ? resp.subtitles : null;
+        if (!resp?.ok) {
+          if (resp?.error === YOUTUBE_BROADCAST_RESTRICTED_MESSAGE) {
+            throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+          }
+          return null;
+        }
+        return resp.subtitles ?? null;
       },
       async collectYoutubeTempTab(url, options) {
         const signal = options?.signal;

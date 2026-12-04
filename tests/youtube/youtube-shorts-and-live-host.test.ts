@@ -62,7 +62,9 @@ function mountMultiReelShortsDom() {
           <h2 class="title"><yt-formatted-string>Shorts Demo Title</yt-formatted-string></h2>
           <div id="channel-name"><a>Shorts Creator</a></div>
         </ytd-reel-video-renderer>
-        <div id="anchored-panel" data-host-state="closed" hidden></div>
+        <div id="anchored-panel" data-host-state="expanded" visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED">
+          <div class="ytd-engagement-panel-content">Host Comments</div>
+        </div>
       </div>
     </ytd-shorts>
   `;
@@ -137,9 +139,10 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     expect(wideAnchor.reason).toBe("ok");
     expect(wideAnchor.rect).not.toBeNull();
     expect(wideAnchor.rect!.left).toBeGreaterThanOrEqual(852 + 56);
-    expect(anchoredPanel.getAttribute("data-host-state")).toBe("closed");
-    expect(anchoredPanel.hidden).toBe(true);
-    expect(anchoredPanel.childElementCount).toBe(0);
+    expect(anchoredPanel.getAttribute("data-host-state")).toBe("expanded");
+    expect(anchoredPanel.getAttribute("visibility")).toBe("ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
+    expect(anchoredPanel.hidden).toBe(false);
+    expect(anchoredPanel.childElementCount).toBe(1);
 
     const narrowAnchor = findYoutubeScriptAnchor(document, 980);
     expect(narrowAnchor.reason).toBe("narrow");
@@ -203,6 +206,39 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
     setTestUrl(WATCH_URL);
     expect(isShortsOverlaySuppressed(WATCH_URL)).toBe(false);
     overlay.dispose();
+  });
+
+  it("Shorts 字幕会话切换目标语言/显示模式仅在会话内生效，不改写 state.settings 与 chrome.storage", async () => {
+    mountMultiReelShortsDom();
+    const { state } = await import("../../extension/core/state.js");
+    const { createInterpretSessionController } = await import(
+      "../../extension/live/interpret-session-controller.js"
+    );
+    const saveSettings = vi.fn(async () => {});
+    state.clip.setSite("youtube");
+    state.clip.setBvid(SHORTS_ID);
+    state.clip.setCid("yt");
+    state.settings.liveInterpretTargetLang = "zh";
+    state.settings.liveInterpretDisplayMode = "bilingual";
+
+    const controller = createInterpretSessionController({
+      storage: { saveSettings },
+      overlay: {
+        setSubtitle: vi.fn(),
+        clear: vi.fn(),
+        showNotice: vi.fn(),
+        syncAppearance: vi.fn()
+      }
+    });
+
+    await controller.applyMode({ kind: "translate", targetLang: "en", displayMode: "translation" });
+    expect(controller.getSnapshot().targetLang).toBe("en");
+    expect(controller.getSnapshot().displayMode).toBe("translation");
+    expect(state.settings.liveInterpretTargetLang).toBe("zh");
+    expect(state.settings.liveInterpretDisplayMode).toBe("bilingual");
+    expect(saveSettings).not.toHaveBeenCalled();
+
+    controller.dispose();
   });
 
   it("Shorts 单曲循环从片尾回跳至 0s 时平滑回滚字幕高亮至首条且不重置片段状态", async () => {

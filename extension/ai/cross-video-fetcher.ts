@@ -13,6 +13,7 @@ import type {
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
+import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   decodeVideoStorageBvid,
@@ -457,7 +458,12 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
     if (!match?.tabId) {
       return null;
     }
-    const subRes = await deps.tabBridge.getTabSubtitles(match.tabId).catch(() => null);
+    const subRes = await deps.tabBridge.getTabSubtitles(match.tabId).catch((error: unknown) => {
+      if (error instanceof Error && error.message === YOUTUBE_BROADCAST_RESTRICTED_MESSAGE) {
+        throw error;
+      }
+      return null;
+    });
     if (!subRes) return null;
     if (
       parsed.kind !== "youtube" &&

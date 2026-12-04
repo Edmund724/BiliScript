@@ -205,14 +205,15 @@ export async function handleYoutubeLiveRoute(
   const url = typeof location !== "undefined" ? location.href : "";
   const expectedSig = state.clip.currentClipSignature;
   const restricted = await probeYoutubeBroadcastRestricted(url);
-  if (mode === "startup" || state.clip.currentClipSignature !== expectedSig) {
-    return restricted;
-  }
   if (restricted) {
+    void import("../ui/script-button.js").then((m) => m.removeScriptButton()).catch(() => {});
     if (isPlayerAiLoaded()) {
       void loadPlayerAi().then((m) => m.schedulePlayerAiQuickActionSync(0)).catch(() => {});
     }
     return true;
+  }
+  if (mode === "startup" || state.clip.currentClipSignature !== expectedSig) {
+    return false;
   }
   if (!isReaderViewOpen() && state.settings?.autoOpenReader && isYoutubeAutoOpenEligible(url)) {
     await (await ensureReaderShell()).enterReaderShellOnUrlNavigation({ readerUrl: url });

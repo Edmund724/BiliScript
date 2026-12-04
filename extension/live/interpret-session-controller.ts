@@ -335,8 +335,29 @@ export function createInterpretSessionController(
     });
   }
 
+  let shortsSessionTargetLang: LiveInterpretTargetLang | null = null;
+  let shortsSessionDisplayMode: InterpretSubtitleDisplayMode | null = null;
+
+  function isOnShortsSurface(): boolean {
+    return isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+  }
+
+  function resolveConfiguredTargetLang(): string {
+    if (isOnShortsSurface() && shortsSessionTargetLang) {
+      return shortsSessionTargetLang;
+    }
+    return String(state.settings?.liveInterpretTargetLang || "zh");
+  }
+
+  function resolveConfiguredDisplayMode(): InterpretSubtitleDisplayMode {
+    if (isOnShortsSurface() && shortsSessionDisplayMode) {
+      return shortsSessionDisplayMode;
+    }
+    return normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode);
+  }
+
   function resolveCurrentTargetLang(): LiveInterpretTargetLang {
-    const configured = String(state.settings?.liveInterpretTargetLang || "zh");
+    const configured = resolveConfiguredTargetLang();
     const sourceLan = resolveCurrentSourceLan();
     return normalizeLiveInterpretTargetLang(
       sourceLan ? resolveTargetLang(sourceLan, configured) : configured
@@ -359,7 +380,7 @@ export function createInterpretSessionController(
       selectedSubtitleUrl: state.clip.selectedSubtitleUrl,
       ...(options?.mainTrack !== undefined ? { mainTrack: options.mainTrack } : {}),
       asrLanguage: state.settings?.asrLanguage,
-      configuredTargetLang: state.settings?.liveInterpretTargetLang || "zh",
+      configuredTargetLang: resolveConfiguredTargetLang(),
       ...(options?.targetLangOverride !== undefined
         ? { targetLangOverride: options.targetLangOverride }
         : {}),
@@ -385,7 +406,7 @@ export function createInterpretSessionController(
       generation,
       sourceLan: plan.sourceLan,
       targetLang: normalizeLiveInterpretTargetLang(plan.targetLang),
-      displayMode: normalizeInterpretDisplayMode(state.settings?.liveInterpretDisplayMode),
+      displayMode: resolveConfiguredDisplayMode(),
       nativePairAvailable: !isYoutube && plan.canNativePair,
       youtubeOfficialAvailable: Boolean(youtubeOfficial),
       youtubeOfficialKind: youtubeOfficial ? youtubeOfficial.kind : "none",
@@ -1553,8 +1574,7 @@ export function createInterpretSessionController(
           preferredNativeSecondaryId = intent.secondaryTrackId;
         }
       }
-      const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
-      if (state.clip.site !== "youtube" && !onShorts) {
+      if (state.clip.site !== "youtube") {
         const patch = { liveInterpretDisplayMode: "bilingual" as const };
         state.patchSettings(patch);
         void Promise.resolve(saveSettings(patch)).catch(() => null);
@@ -1576,14 +1596,17 @@ export function createInterpretSessionController(
         intent.refineMode === "foreign-refine"
           ? "zh"
           : normalizeLiveInterpretTargetLang(
-              resolveTargetLang(sourceLan, state.settings?.liveInterpretTargetLang || "zh")
+              resolveTargetLang(sourceLan, resolveConfiguredTargetLang())
             );
-      const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+      const onShorts = isOnShortsSurface();
       const patch = {
         liveInterpretTargetLang: resolvedLang,
         liveInterpretDisplayMode: "bilingual" as const
       } satisfies InterpretSettingsPatch;
-      if (!onShorts) {
+      if (onShorts) {
+        shortsSessionTargetLang = resolvedLang;
+        shortsSessionDisplayMode = "bilingual";
+      } else {
         state.patchSettings(patch);
         void Promise.resolve(saveSettings(patch)).catch(() => null);
       }
@@ -1603,7 +1626,7 @@ export function createInterpretSessionController(
       resolveTargetLang(resolveCurrentSourceLan(), intent.targetLang),
       intent.targetLang
     );
-    const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
+    const prevLang = resolveConfiguredTargetLang();
     const langChanged =
       resolvedLang !== prevLang ||
       (stateVal !== "idle" &&
@@ -1613,12 +1636,15 @@ export function createInterpretSessionController(
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
         (activeSessionKind === "native-pair" && state.clip.site !== "youtube"));
-    const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+    const onShorts = isOnShortsSurface();
     const patch = {
       liveInterpretTargetLang: resolvedLang,
       liveInterpretDisplayMode: intent.displayMode
     } satisfies InterpretSettingsPatch;
-    if (!onShorts) {
+    if (onShorts) {
+      shortsSessionTargetLang = resolvedLang;
+      shortsSessionDisplayMode = intent.displayMode;
+    } else {
       state.patchSettings(patch);
       void Promise.resolve(saveSettings(patch)).catch(() => null);
     }
@@ -1640,6 +1666,10 @@ export function createInterpretSessionController(
       state.clip.bvid !== activeBvid ||
       state.clip.cid !== activeCid;
     if (clipChanged) {
+      if (!isOnShortsSurface()) {
+        shortsSessionTargetLang = null;
+        shortsSessionDisplayMode = null;
+      }
       setAiRefineMode("off");
       requestedMode = "auto";
       preferredNativePrimaryId = "";

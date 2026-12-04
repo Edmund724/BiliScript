@@ -413,6 +413,60 @@ describe("YouTube Shorts 2.5s 防爆防抖、草稿隔离、热评 /next 兜底�
     state.clip.setYoutubeBroadcastPhase("live-replay");
     injectScriptButton();
     expect(document.getElementById("biliscript-script-button")).not.toBeNull();
+
+    const sendMessage = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    sendMessage.mockImplementation((message: { type?: string }, callback?: (resp: unknown) => void) => {
+      if (message?.type === "youtube-page-snapshot") {
+        callback?.({
+          ok: true,
+          snapshot: {
+            videoId: LIVE_ID,
+            isLiveContent: true,
+            isLiveNow: true,
+            captionTracks: [],
+            chapters: [],
+            observedTimedtextUrls: []
+          }
+        });
+        return undefined;
+      }
+      callback?.({ ok: true });
+      return undefined;
+    });
+    const { handleYoutubeLiveRoute } = await import("../../extension/subtitle/fetcher.js");
+    const restrictedOnStartup = await handleYoutubeLiveRoute("startup");
+    expect(restrictedOnStartup).toBe(true);
+    await vi.waitFor(() => expect(document.getElementById("biliscript-script-button")).toBeNull());
     removeScriptButton();
+  });
+
+  it("schedulePaidWork 直接切换新 videoId 时清除旧防抖计时器并按 2.5s 触发新视频任务", async () => {
+    vi.useFakeTimers();
+    const { createShortsSwipeCoordinator, SHORTS_PAID_DWELL_MS } = await import(
+      "../../extension/youtube/shorts-swipe-coordinator.js"
+    );
+    const coordinator = createShortsSwipeCoordinator({ isShortsSurface: () => true });
+    const started: string[] = [];
+
+    coordinator.schedulePaidWork({
+      videoId: SHORT_A,
+      manual: false,
+      onStart: () => {
+        started.push(SHORT_A);
+      }
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    coordinator.schedulePaidWork({
+      videoId: SHORT_B,
+      manual: false,
+      onStart: () => {
+        started.push(SHORT_B);
+      }
+    });
+
+    await vi.advanceTimersByTimeAsync(SHORTS_PAID_DWELL_MS - 100);
+    expect(started).toEqual([]);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(started).toEqual([SHORT_B]);
   });
 });

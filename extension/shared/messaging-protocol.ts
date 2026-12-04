@@ -70,7 +70,7 @@ export type ReaderEnterMessage = {
 
 export type ReaderEnterResponse =
   | { ok: true }
-  | { ok: false; error?: string; restricted?: boolean };
+  | { ok: false; error?: string };
 
 export type ReaderCloseMessage = {
   type: "reader-close";
@@ -85,7 +85,7 @@ export type ReaderToggleMessage = {
 
 export type ReaderToggleResponse =
   | { ok: true; open: boolean }
-  | { ok: false; error?: string; restricted?: boolean };
+  | { ok: false; error?: string };
 
 export type ReaderRestoreMessage = {
   type: "reader-restore";

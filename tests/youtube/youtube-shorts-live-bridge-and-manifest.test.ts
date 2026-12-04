@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveFirefoxManifest } from "../../scripts/firefox-manifest.js";
 import {
   openOrFocusVideoTab,
@@ -196,5 +196,113 @@ describe("YouTube Shorts / Live 清单声明、Agent Bridge 路由与三态受�
     clipState.setYoutubeBroadcastPhase("upcoming");
     await expect(getAgentBridgeSubtitles()).rejects.toThrow(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
     await expect(getAgentBridgeComments()).rejects.toThrow(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+  });
+
+  it("跨视频 @ 引用命中 live-now/upcoming 的 /live/* 标签页时直接返回受限错误且不回退临时页；命中 /shorts/* 或 live-replay 正常返回", async () => {
+    const { createCrossVideoFetcher } = await import("../../extension/ai/cross-video-fetcher.js");
+    const emptyStore = {
+      getPageRecord: async () => null,
+      listPageRecords: async () => [],
+      listAllAiArtifacts: async () => [],
+      listConversationMetas: async () => [],
+      listNoteHighlights: async () => []
+    } as unknown as import("../../extension/subtitle/idb-store.js").SubtitleIdbStore;
+    const collectYoutubeTempTab = async () => {
+      throw new Error("should not fallback to temp tab");
+    };
+    const tempTabSpy = vi.fn(collectYoutubeTempTab);
+
+    const restrictedFetcher = createCrossVideoFetcher({
+      store: emptyStore,
+      biliTransport: vi.fn(),
+      tabBridge: {
+        listTabs: async () => [
+          {
+            tabId: 77,
+            windowId: 1,
+            active: false,
+            site: "youtube",
+            bvid: VIDEO_ID,
+            cid: "yt",
+            url: LIVE_URL,
+            title: "Live Now",
+            currentTime: 0,
+            duration: 0,
+            subtitlesReady: false
+          }
+        ],
+        getTabSubtitles: async () => {
+          throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+        },
+        collectYoutubeTempTab: tempTabSpy
+      }
+    });
+
+    await expect(restrictedFetcher.fetchVideoContext(LIVE_URL)).rejects.toThrow(
+      YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
+    );
+    expect(tempTabSpy).not.toHaveBeenCalled();
+
+    const shortsFetcher = createCrossVideoFetcher({
+      store: emptyStore,
+      biliTransport: vi.fn(),
+      tabBridge: {
+        listTabs: async () => [
+          {
+            tabId: 88,
+            windowId: 1,
+            active: false,
+            site: "youtube",
+            bvid: VIDEO_ID,
+            cid: "yt",
+            url: SHORTS_URL,
+            title: "Shorts Clip",
+            currentTime: 5,
+            duration: 30,
+            subtitlesReady: true
+          }
+        ],
+        getTabSubtitles: async () => ({
+          site: "youtube",
+          bvid: VIDEO_ID,
+          cid: "yt",
+          video: {
+            site: "youtube",
+            bvid: VIDEO_ID,
+            aid: "",
+            cid: "yt",
+            title: "Shorts Clip",
+            author: "Creator",
+            description: "",
+            uploadDate: "2026-01-01",
+            duration: 30,
+            page: 1,
+            pageCount: 1,
+            tags: [],
+            tagsStatus: "unsupported"
+          },
+          pages: [],
+          chapters: [],
+          subtitle: {
+            source: "youtube",
+            trackId: "t1",
+            language: "中文",
+            items: [{ from: 0, to: 5, content: "跨视频 Shorts 字幕" }]
+          },
+          subtitleSource: "native_cc",
+          provenance: {
+            subtitleSource: "native_cc",
+            timestampsReliable: true,
+            tagsStatus: "unsupported",
+            commentsStatus: "empty"
+          }
+        }),
+        collectYoutubeTempTab: tempTabSpy
+      }
+    });
+
+    const resolved = await shortsFetcher.fetchVideoContext(SHORTS_URL);
+    expect(resolved.tiersAttempted).toEqual(["open-tab"]);
+    expect(resolved.record.subtitleItems).toEqual([{ from: 0, to: 5, content: "跨视频 Shorts 字幕" }]);
   });
 });

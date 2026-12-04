@@ -1950,6 +1950,22 @@ export function isShortsOverlaySuppressed(
   return isYoutubeShortsPage(url) && !shortsOverlaySessionEnabled;
 }
 
+export async function toggleShortsOverlaySession(
+  enabled: boolean = !shortsOverlaySessionEnabled
+): Promise<boolean> {
+  const next = Boolean(enabled);
+  setShortsOverlaySessionEnabled(next);
+  if (!next) {
+    await applyInterpretMenuChoice({ kind: "off" });
+    return false;
+  }
+  const targetLang = normalizeLiveInterpretTargetLang(
+    state.settings?.liveInterpretTargetLang || "zh"
+  );
+  await applyInterpretMenuChoice({ kind: "bilingual", targetLang });
+  return true;
+}
+
 const SYNC_SETTINGS_SAVE_DEBOUNCE_MS = 300;
 
 function flushDebouncedSyncSettingsSave(): void {
@@ -1989,8 +2005,10 @@ function shouldShowInterpret(): boolean {
 const interpretSubtitleOverlay = createInterpretSubtitleOverlay({
   getPlayerHost: findVideoPlayerHost,
   noticeHost: sharedPlayerNotice,
-  getTargetLang: () => state.settings?.liveInterpretTargetLang || "zh",
-  getDisplayMode: () => state.settings?.liveInterpretDisplayMode || "auto",
+  getTargetLang: () =>
+    interpretController?.getSnapshot().targetLang || state.settings?.liveInterpretTargetLang || "zh",
+  getDisplayMode: () =>
+    interpretController?.getSnapshot().displayMode || state.settings?.liveInterpretDisplayMode || "auto",
   getSessionKind: () => interpretController?.getSnapshot().sessionKind ?? "idle",
   getDisplayOrder: () => state.settings?.bilingualDisplayOrder || "original-first",
   getFontScale: () =>

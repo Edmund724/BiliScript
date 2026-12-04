@@ -138,6 +138,7 @@ export function createShortsSwipeCoordinator(
   } {
     const targetVideoId = String(options.videoId || state.activeVideoId || getCurrentVideoId() || "").trim();
     if (targetVideoId && state.activeVideoId !== targetVideoId) {
+      abortInflightPaidRequests();
       state.activeVideoId = targetVideoId;
       dwellSatisfied = false;
     }
