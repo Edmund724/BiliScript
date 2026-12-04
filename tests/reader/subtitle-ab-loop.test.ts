@@ -123,7 +123,6 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
     ensureReaderPlayerSession();
     bindReadingExplainEvents();
 
-    // 1. 拖选第 0 句到第 1 句：第 1 句 rawTo = 17.0，下一句 from = 17.05，钳制为 min(17.2, 17.05 + 0.08) = 17.13
     const texts = document.querySelectorAll(".biliscript-reading-text");
     const range = document.createRange();
     range.setStart(texts[0]!.firstChild as Text, 0);
@@ -159,12 +158,10 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
     expect(loopBar?.hidden).toBe(false);
     expect(loopBar?.textContent).toContain("AB 复读中 00:10 - 00:17");
 
-    // 确认逐行字幕零新增按钮节点
     document.querySelectorAll(".biliscript-reading-item").forEach((item) => {
       expect(item.querySelectorAll("button").length).toBe(0);
     });
 
-    // 2. 第 0 句单句：rawTo = 13.5，下一句 from = 14.0 -> 13.5 + 0.2 = 13.7 <= 14.08
     await startSubtitleRangeLoop(0, 0);
     const singleState = getActiveVideoPlayerController()!.getRangeState();
     expect(singleState.mode).toBe("ab-loop");
@@ -173,7 +170,6 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
       expect(singleState.to).toBeCloseTo(13.7, 5);
     }
 
-    // 3. 尾句贴近视频总时长 30s：rawTo = 29.95 -> 钳制为 30
     await startSubtitleRangeLoop(3, 3);
     const tailState = getActiveVideoPlayerController()!.getRangeState();
     expect(tailState.mode).toBe("ab-loop");
@@ -202,12 +198,10 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
 
     const items = document.querySelectorAll<HTMLElement>(".biliscript-reading-item");
 
-    // 点击区间内第 1 句（from = 14，在 [10 - 0.05, 17.13 + 0.05] 内）-> 跳播但保留 ab-loop
     onReadingSubtitleClick({ target: items[1]! } as unknown as MouseEvent);
     expect(video.currentTime).toBeCloseTo(14, 5);
     expect(getActiveVideoPlayerController()?.getRangeState().mode).toBe("ab-loop");
 
-    // 点击区间外第 3 句（from = 25，在区间外）-> 自动退出 ab-loop 并跳播到 25
     onReadingSubtitleClick({ target: items[3]! } as unknown as MouseEvent);
     expect(getActiveVideoPlayerController()?.getRangeState()).toEqual({ mode: "idle" });
     expect(video.currentTime).toBeCloseTo(25, 5);
@@ -280,7 +274,6 @@ describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
       { from: 17.05, to: 19.9, content: "Third sentence close" }
     ]);
 
-    // 1. 句中暂停于 11.2s -> 锁入第 0 句 [10, 13.7]，并自动恢复播放
     video.currentTime = 11.2;
     expect(video.paused).toBe(true);
     const enterRes = await toggleCurrentSubtitleLoop();
@@ -295,13 +288,11 @@ describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
     expect(video.paused).toBe(false);
     expect(document.querySelector<HTMLElement>(".chat-player-loop-bar")?.hidden).toBe(false);
 
-    // 2. 再次触发 -> 退出循环，状态条隐藏
     const exitRes = await toggleCurrentSubtitleLoop();
     expect(exitRes.status).toBe("stopped");
     expect(getActiveVideoPlayerController()!.getRangeState()).toEqual({ mode: "idle" });
     expect(document.querySelector<HTMLElement>(".chat-player-loop-bar")?.hidden).toBe(true);
 
-    // 3. 暂停在两句空隙 13.8s（第 0 句 13.5s 结束，第 1 句 14.0s 开始）-> 回退锁入最近上一句（第 0 句）
     video.pause();
     video.currentTime = 13.8;
     const gapRes = await toggleCurrentSubtitleLoop();
@@ -314,7 +305,6 @@ describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
     }
     expect(video.paused).toBe(false);
 
-    // 4. 退出后测试首句前 2s 内（8.5s，首句 10s）-> 锁入首句
     await toggleCurrentSubtitleLoop();
     video.currentTime = 8.5;
     const preFirstRes = await toggleCurrentSubtitleLoop();
@@ -338,12 +328,10 @@ describe("Alt+L 单句复读 / 退出复读切换状态机（#93）", () => {
     expect(noSubRes.status).toBe("no-subtitle");
     expect(getActiveVideoPlayerController()?.getRangeState()).toEqual({ mode: "idle" });
 
-    // 模拟对话工具在无字幕视频上启动了 ab-loop
     const { controller } = ensureReaderPlayerSession();
     await controller.startAbLoop({ from: 20, to: 30, label: "AI 复读片段" });
     expect(controller.getRangeState().mode).toBe("ab-loop");
 
-    // 此时按 Alt+L 仍可正常退出
     const exitRes = await toggleCurrentSubtitleLoop();
     expect(exitRes.status).toBe("stopped");
     expect(controller.getRangeState()).toEqual({ mode: "idle" });

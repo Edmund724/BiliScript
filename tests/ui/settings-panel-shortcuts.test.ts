@@ -201,14 +201,12 @@ describe("自定义快捷键执行与命令面板徽标同步", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
     expect(mockReader.toggleCurrentSubtitleLoop).toHaveBeenCalledTimes(1);
 
-    // 输入框焦点内按键不误触
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
     expect(mockReader.toggleCurrentSubtitleLoop).toHaveBeenCalledTimes(1);
     input.remove();
 
-    // 改键后命令面板同步显示最新键帽
     state.patchSettings({
       shortcuts: {
         ...state.settings.shortcuts,
