@@ -2051,7 +2051,13 @@ function buildVideoPipCueSource(): VideoPipSubtitleCueSource {
   };
 }
 
-function ensureVideoPipSubtitleController(): VideoPipSubtitleTrackController {
+const IS_FIREFOX_TARGET =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+
+function ensureVideoPipSubtitleController(): VideoPipSubtitleTrackController | null {
+  if (IS_FIREFOX_TARGET) {
+    return null;
+  }
   if (!videoPipSubtitleController) {
     videoPipSubtitleController = createVideoPipSubtitleTrackController({
       getVideoElement: getActivePlayerVideoElement,
@@ -2073,12 +2079,21 @@ function ensureVideoPipSubtitleController(): VideoPipSubtitleTrackController {
 }
 
 function syncVideoPipSubtitles(): void {
+  if (IS_FIREFOX_TARGET) {
+    return;
+  }
   const controller = ensureVideoPipSubtitleController();
+  if (!controller) {
+    return;
+  }
   controller.attachVideo(getActivePlayerVideoElement());
   controller.sync();
 }
 
 function schedulePipClipSwitchClearAndResume(): void {
+  if (IS_FIREFOX_TARGET) {
+    return;
+  }
   const pipController = videoPipSubtitleController;
   if (!pipController?.isInPictureInPicture()) {
     return;
@@ -2095,7 +2110,7 @@ function schedulePipClipSwitchClearAndResume(): void {
 }
 
 async function maybeResumePlayerInterpretForPip(): Promise<void> {
-  if (pipResumingInFlight || !pipPendingResumeChoice || !userOverlayEnabled) {
+  if (IS_FIREFOX_TARGET || pipResumingInFlight || !pipPendingResumeChoice || !userOverlayEnabled) {
     return;
   }
   const pipController = videoPipSubtitleController;
@@ -2181,12 +2196,12 @@ function bindInterpretLifecycleListeners(): void {
       }
     });
   }
-  if (!unsubscribeClipSwitchStart) {
+  if (!IS_FIREFOX_TARGET && !unsubscribeClipSwitchStart) {
     unsubscribeClipSwitchStart = contentEventBus.on("clip:switch-start", () => {
       schedulePipClipSwitchClearAndResume();
     });
   }
-  if (!unsubscribeUrlChange) {
+  if (!IS_FIREFOX_TARGET && !unsubscribeUrlChange) {
     unsubscribeUrlChange = contentEventBus.on("host:url-change", () => {
       if (pipPendingResumeClipKey && getCurrentPipClipKey() !== pipPendingResumeClipKey) {
         schedulePipClipSwitchClearAndResume();
@@ -2201,13 +2216,13 @@ function bindInterpretLifecycleListeners(): void {
       }
     });
   }
-  if (!unsubscribeClipSwitchSettled) {
+  if (!IS_FIREFOX_TARGET && !unsubscribeClipSwitchSettled) {
     unsubscribeClipSwitchSettled = contentEventBus.on("clip:switch-settled", () => {
       syncVideoPipSubtitles();
       void maybeResumePlayerInterpretForPip();
     });
   }
-  if (!unregisterPipBoundaryHooks) {
+  if (!IS_FIREFOX_TARGET && !unregisterPipBoundaryHooks) {
     unregisterPipBoundaryHooks = registerSubtitleSessionBoundaryHooks({
       onAbortAndClear: (snapshot) => {
         if (!videoPipSubtitleController?.isInPictureInPicture()) {
