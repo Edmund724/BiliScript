@@ -511,6 +511,10 @@
     transition: background 0.15s ease, color 0.15s ease;
   }
 
+  .biliscript-reading-chat-more-item[hidden] {
+    display: none;
+  }
+
   .biliscript-reading-chat-more-item:hover {
     background: var(--biliscript-reader-fill-hover);
   }

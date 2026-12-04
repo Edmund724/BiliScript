@@ -46,12 +46,15 @@ import {
 import { getNoteExportActionVisual } from "../ui/note-export-visual.js";
 import { linkifyAssistantTimestamps, type TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { pinOpenerRealmWrappers } from "./detached-window.js";
+import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 
 export type NoteDraftDrawerMode = "preview" | "edit";
 
 export interface ChatNoteDraftDrawerElements {
   triggerBtn: HTMLButtonElement | null;
   triggerBadge: HTMLElement | null;
+  moreBtn?: HTMLButtonElement | null;
+  moreNoteDraftBtn?: HTMLButtonElement | null;
   drawer: HTMLElement | null;
   backBtn: HTMLButtonElement | null;
   countEl: HTMLElement | null;
@@ -71,7 +74,7 @@ export interface CreateChatNoteDraftDrawerDeps {
   getNoteExportTarget?: () => NoteExportTarget;
   onNotice?: (message: string, autoHideMs?: number) => void;
   onOpen?: () => void;
-  onClose?: (options: { restoreFocus: boolean }) => void;
+  onClose?: (options: { restoreFocus: boolean; hasDraft: boolean }) => boolean | void;
   confirm?: (options: ConfirmDialogOptions) => Promise<boolean>;
   dispatchExport?: (options?: DispatchNoteExportOptions) => Promise<DispatchNoteExportResult>;
   copyNote?: typeof copyCurrentVideoNote;
@@ -126,15 +129,21 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     timerWin = null;
   };
 
+  function isFocusableControl(el: HTMLElement | null | undefined): el is HTMLElement {
+    return Boolean(el && el.isConnected && !el.hidden);
+  }
+
   function syncMeta(): void {
-    const n = countVideoNoteDraftChars(md), has = n > 0;
-    if (els.triggerBadge) { els.triggerBadge.textContent = ""; els.triggerBadge.hidden = !has; }
-    if (els.triggerBtn) {
-      els.triggerBtn.classList.toggle("has-draft", has);
-      const label = has ? `笔记草稿（${n} 字）` : "笔记草稿";
-      els.triggerBtn.title = label;
-      els.triggerBtn.setAttribute("aria-label", label);
-    }
+    const n = countVideoNoteDraftChars(md);
+    const has = syncNoteDraftHeaderUi(
+      {
+        triggerBtn: els.triggerBtn,
+        triggerBadge: els.triggerBadge,
+        moreBtn: els.moreBtn,
+        moreNoteDraftBtn: els.moreNoteDraftBtn
+      },
+      n
+    );
     if (els.countEl) els.countEl.textContent = has ? `${n} 字` : "空";
     const dis = !has || busy;
     for (const btn of [els.clearBtn, els.copyBtn, els.exportBtn]) if (btn) btn.disabled = dis;
@@ -297,7 +306,8 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     const drawer = els.drawer;
     if (!drawer) return;
     const was = !drawer.hidden;
-    const savePromise = flushPendingSave();
+    const savePromise = dirty ? flushPendingSave() : null;
+    syncMeta();
     const scope = drawer.parentElement;
     if (scope) cancelNavTransition(scope);
     clearDrawerClosingState(drawer);
@@ -319,9 +329,18 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
         onExitDone: () => clearDrawerClosingState(drawer)
       });
     }
-    if (was && restoreFocus) els.triggerBtn?.focus({ preventScroll: true });
-    await savePromise;
-    if (was) deps.onClose?.({ restoreFocus });
+    if (was) {
+      const hasDraft = countVideoNoteDraftChars(md) > 0;
+      const handledByCaller = deps.onClose?.({ restoreFocus, hasDraft }) === true;
+      if (restoreFocus && !handledByCaller) {
+        if (hasDraft && isFocusableControl(els.triggerBtn)) {
+          els.triggerBtn.focus({ preventScroll: true });
+        } else if (isFocusableControl(els.moreBtn)) {
+          els.moreBtn.focus({ preventScroll: true });
+        }
+      }
+    }
+    if (savePromise) await savePromise;
   }
 
   async function setMode(next: NoteDraftDrawerMode, focus = false): Promise<void> {

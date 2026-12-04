@@ -6,6 +6,7 @@ import type { FullscreenLiveOverlay } from "../live/fullscreen-live-overlay.js";
 export interface ReaderChatTabDomain {
   ensureChatTabActivated(opts?: { consumeIntent?: boolean }): Promise<void>;
   openNoteDraftDrawer(): Promise<void>;
+  refreshNoteDraftIndicator(): Promise<void>;
   stopChatSpeech(): void;
   deactivateChatTabOverlays(): void;
   closeChatSession(): void;

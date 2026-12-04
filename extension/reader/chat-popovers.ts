@@ -156,7 +156,11 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
       return;
     }
     if (!hidden) {
-      focusWithoutScroll(moreMenu.querySelector<HTMLElement>(".biliscript-reading-chat-more-item, button, input"));
+      focusWithoutScroll(
+        moreMenu.querySelector<HTMLElement>(
+          ".biliscript-reading-chat-more-item:not([hidden]), button:not([hidden]), input:not([hidden])"
+        )
+      );
     } else if (wasOpen && restoreFocus) {
       focusWithoutScroll(moreBtn);
     }

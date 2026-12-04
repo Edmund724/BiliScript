@@ -3,7 +3,7 @@ import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
-import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
+import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { getSiteCapabilities } from "../shared/site.js";
@@ -157,6 +157,7 @@ function collectChatTabElements() {
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
     moreMenu: activeById(ids.readingChatMoreMenu),
+    moreNoteDraftBtn: activeById(ids.readingChatMoreNoteDraftBtn, "button"),
     displaySettingsBtn: activeById(ids.readingChatDisplaySettingsBtn, "button"),
     lineHeightSlider: activeById(ids.readingChatLineHeight, "input"),
     lineHeightValue: activeById(ids.readingChatLineHeightValue),
@@ -860,6 +861,8 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
   els: {
     triggerBtn: els.noteDraftBtn,
     triggerBadge: els.noteDraftBadge,
+    moreBtn: els.moreBtn,
+    moreNoteDraftBtn: els.moreNoteDraftBtn,
     drawer: els.noteDraftDrawer,
     backBtn: els.noteDraftBackBtn,
     countEl: els.noteDraftCount,
@@ -882,12 +885,28 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
     popovers.hideModelPanel({ restoreFocus: false });
     popovers.hideToolsMenu({ restoreFocus: false });
   },
-  onClose: ({ restoreFocus }) => {
+  onClose: ({ restoreFocus, hasDraft }) => {
     const returnTab = consumeNoteDraftReturnTab();
-    if (!returnTab || !restoreFocus) return;
+    if (!returnTab || !restoreFocus) return false;
+    const ownerDoc = resolveNodeDocument(els.noteDraftDrawer ?? els.noteDraftBtn);
     void activateScriptTab(returnTab, { consumeIntent: false, persist: false }).then(() => {
-      activeById(ids.readingChatNoteDraftBtn)?.focus({ preventScroll: true });
+      const draftBtn = ownerDoc.getElementById(ids.readingChatNoteDraftBtn) as HTMLButtonElement | null;
+      if (hasDraft && draftBtn && !draftBtn.hidden) {
+        draftBtn.focus({ preventScroll: true });
+        return;
+      }
+      const tabBtnId =
+        returnTab === "overview"
+          ? ids.readingTabOverview
+          : returnTab === "subtitle"
+            ? ids.readingTabSubtitle
+            : ids.readingTabChat;
+      const tabBtn = ownerDoc.getElementById(tabBtnId) as HTMLButtonElement | null;
+      if (tabBtn && !tabBtn.hidden) {
+        tabBtn.focus({ preventScroll: true });
+      }
     });
+    return true;
   }
 });
 
@@ -1208,6 +1227,10 @@ export async function openNoteDraftDrawer(): Promise<void> {
   await noteDraftDrawer.open();
 }
 
+export async function refreshNoteDraftIndicator(): Promise<void> {
+  await noteDraftDrawer.refresh();
+}
+
 export function stopChatSpeech(): void {
   chatDomain.stopSpeech();
 }
@@ -1374,6 +1397,11 @@ function bindEvents(): void {
     noteBar.closeMenu();
     chatDomain.stopSpeech();
     popovers.toggleHistoryPopover(event);
+  });
+  els.moreNoteDraftBtn?.addEventListener("click", () => {
+    noteBar.closeMenu();
+    popovers.hideMoreMenu();
+    void noteDraftDrawer.open();
   });
   els.displaySettingsBtn?.addEventListener("click", () => {
     liveBridge.openChatSettings("appearance");

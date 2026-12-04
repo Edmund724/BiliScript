@@ -30,6 +30,7 @@ import { dispatchChatTabOutsideClick } from "../reader/reader-bus.js";
 import { getReaderActiveScriptTab, ids, isReaderViewOpen } from "../reader/state.js";
 import type { ReaderScriptTab } from "../reader/state.js";
 import { openNoteDraftOverlay } from "../reader/script-tab-activation.js";
+import { CHAT_MORE_LABEL_EMPTY_DRAFT } from "../reader/note-draft-header-ui.js";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
@@ -120,12 +121,12 @@ export function buildUiHtml(): string {
                 <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false">AI 对话</button>
               </div>
               <div class="biliscript-reading-tabs-tools">
-                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
+                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
                   ${renderUiIcon("notebookPen")}
                   <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                 </button>
                 ${buildOverviewExportButtonHtml()}
-                <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多操作" aria-label="更多操作" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
+                <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-label="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>
                 <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" hidden>
@@ -137,6 +138,10 @@ export function buildUiHtml(): string {
                     <button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("history")}
                       <span>历史对话</span>
+                    </button>
+                    <button id="${ids.readingChatMoreNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item">
+                      ${renderUiIcon("notebookPen")}
+                      <span>笔记草稿</span>
                     </button>
                   </div>
                   <div class="biliscript-reading-chat-more-typography">${buildChatMoreSliderRowHtml("chatLineHeight", {

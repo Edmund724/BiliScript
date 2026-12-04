@@ -55,6 +55,7 @@ export const ids = {
   readingChatSpeechVolumeResetBtn: "biliscript-reading-chat-speech-volume-reset-btn",
   readingChatMoreBtn: "biliscript-reading-chat-more-btn",
   readingChatMoreMenu: "biliscript-reading-chat-more-menu",
+  readingChatMoreNoteDraftBtn: "biliscript-reading-chat-more-note-draft-btn",
   readingChatDisplaySettingsBtn: "biliscript-reading-chat-display-settings-btn",
   readingChatLineHeight: "biliscript-reading-chat-line-height",
   readingChatLineHeightValue: "biliscript-reading-chat-line-height-value",
