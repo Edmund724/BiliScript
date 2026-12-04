@@ -11,9 +11,11 @@ import {
 } from "../../extension/core/ai-provider-store.js";
 import {
   CONFIG_BACKUP_APP,
+  CONFIG_BACKUP_MAX_BYTES,
   CONFIG_BACKUP_SCHEMA_VERSION,
   type BiliScriptConfigBackupV1
 } from "../../extension/core/config-backup.js";
+import { DEFAULT_NOTE_TEMPLATE } from "../../extension/notes/template-defaults.js";
 import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../../extension/live/live-provider-store.js";
 import {
   SEARCH_PROVIDER_KEYS_STORAGE,
@@ -253,6 +255,262 @@ describe("配置备份与迁移：结构化导出（默认脱敏与严格白名�
       expect(rawText).not.toContain("a".repeat(64));
       expect(rawText).not.toContain("externalMcpServers");
       expect(rawText).not.toContain("cached-subtitle");
+    } finally {
+      controller.dispose();
+    }
+  });
+});
+
+function createMockFile(content: string, name = "backup.json", sizeOverride?: number): File {
+  const file = new File([content], name, { type: "application/json" });
+  Object.defineProperty(file, "text", {
+    value: async () => content
+  });
+  if (sizeOverride !== undefined) {
+    Object.defineProperty(file, "size", { value: sizeOverride });
+  }
+  return file;
+}
+
+function triggerFileSelect(input: HTMLInputElement, file: File): void {
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: [file]
+  });
+  input.dispatchEvent(new Event("change"));
+}
+
+describe("配置备份与迁移：校验导入、合并保密钥 vs 完全覆盖与热同步", () => {
+  it("拦截畸形 JSON、未知 schemaVersion 与超 1 MB 文件，原存储零改动", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+    const initialSyncSnapshot = structuredClone(sync.data);
+    const initialLocalSnapshot = structuredClone(local.data);
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      mountHost: host
+    });
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile("{not-json"));
+      await vi.waitFor(() => expect(elements.configBackupStatus.dataset.error).toBe("true"));
+      expect(elements.configBackupStatus.textContent).toContain("JSON");
+
+      triggerFileSelect(
+        elements.configBackupFileInput,
+        createMockFile(JSON.stringify({ app: "biliscript", schemaVersion: 99, settings: {} }))
+      );
+      await vi.waitFor(() => expect(elements.configBackupStatus.textContent).toContain("schemaVersion"));
+
+      triggerFileSelect(
+        elements.configBackupFileInput,
+        createMockFile("{}", "huge.json", CONFIG_BACKUP_MAX_BYTES + 1)
+      );
+      await vi.waitFor(() => expect(elements.configBackupStatus.textContent).toContain("1 MB"));
+
+      expect(sync.data).toEqual(initialSyncSnapshot);
+      expect(local.data).toEqual(initialLocalSnapshot);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("默认「合并配置」导入脱敏包时保留本机既有非空 API Key、独有平台，并按指令名合并 / 技能且丢弃非白名单字段", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+    let importedHookCalled = 0;
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      mountHost: host,
+      onImported: () => {
+        importedHookCalled += 1;
+      }
+    });
+
+    const incomingPayload = {
+      app: "biliscript",
+      schemaVersion: 1,
+      exportedAt: "2026-12-04T09:00:00.000Z",
+      includesSecrets: false,
+      settings: {
+        readerTheme: "light",
+        noteExportTemplate: "## {{title}}\n{{body}}",
+        shortcuts: { openReader: "Alt+Shift+R" },
+        evilUnknownSetting: "drop-me"
+      },
+      providers: {
+        ai: [
+          {
+            id: "ai-ds-from-friend",
+            presetId: "deepseek",
+            name: "DeepSeek 社区路由",
+            baseUrl: "https://api.deepseek.com",
+            models: ["deepseek-chat", "deepseek-v3"],
+            requiresKey: true,
+            enabled: true,
+            protocol: "anthropic",
+            apiKey: ""
+          },
+          {
+            id: "ai-custom-new",
+            presetId: "custom",
+            name: "社区自建反代",
+            baseUrl: "https://proxy.example.com/v1",
+            models: ["gpt-4o-mini"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: ""
+          }
+        ],
+        asr: [],
+        live: [],
+        search: [],
+        subtitleTranslateSiliconFlowKey: ""
+      },
+      slashSkills: [
+        {
+          id: "custom:imported-paper",
+          command: "paper",
+          name: "论文精读 v2",
+          description: "更新后的描述",
+          template: "新版论文拆解提示词"
+        },
+        {
+          id: "custom:timeline",
+          command: "timeline",
+          name: "时间线",
+          description: "梳理事件脉络",
+          template: "按时间顺序梳理视频事件。"
+        }
+      ],
+      mcpToolPrefs: {
+        enabled: false,
+        selectedServers: ["injected-server"],
+        command: "evil-cmd"
+      },
+      agentBridgeToken: "b".repeat(64),
+      externalMcpServers: [{ name: "injected", command: "calc" }]
+    };
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(incomingPayload)));
+
+      const dialog = await vi.waitFor(() => {
+        const el = host.querySelector<HTMLElement>(".biliscript-config-backup-dialog");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+
+      const mergeRadio = dialog.querySelector<HTMLInputElement>('input[value="merge"]')!;
+      const overwriteRadio = dialog.querySelector<HTMLInputElement>('input[value="overwrite"]')!;
+      const warningEl = dialog.querySelector<HTMLElement>(".biliscript-config-backup-dialog-warning")!;
+      expect(mergeRadio.checked).toBe(true);
+      expect(warningEl.hidden).toBe(true);
+
+      overwriteRadio.checked = true;
+      overwriteRadio.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(warningEl.hidden).toBe(false);
+
+      mergeRadio.checked = true;
+      mergeRadio.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(warningEl.hidden).toBe(true);
+
+      dialog.querySelector<HTMLButtonElement>('[data-backup-dialog-action="confirm"]')!.click();
+      await vi.waitFor(() => expect(importedHookCalled).toBe(1));
+
+      expect(sync.data.readerTheme).toBe("light");
+      expect(sync.data.noteExportTemplate).toBe("## {{title}}\n{{body}}");
+      expect(sync.data.shortcuts).toEqual({ openReader: "Alt+Shift+R" });
+      expect("evilUnknownSetting" in sync.data).toBe(false);
+
+      const aiKeys = local.data[AI_PROVIDER_KEYS_STORAGE] as Record<string, string>;
+      expect(aiKeys["ai-ds-from-friend"]).toBe("sk-ai-secret-123");
+      expect(local.data[SILICONFLOW_TRANSLATE_KEY_STORAGE]).toBe("sk-translate-secret-abc");
+
+      const asrProviders = sync.data[ASR_PROVIDERS_STORAGE] as Array<{ id: string }>;
+      expect(asrProviders.map((p) => p.id)).toEqual(["asr-sf"]);
+      const asrKeys = local.data[ASR_PROVIDER_KEYS_STORAGE] as Record<string, string>;
+      expect(asrKeys["asr-sf"]).toBe("sk-asr-secret-456");
+
+      const skills = local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY] as Array<{
+        id: string;
+        command: string;
+        template: string;
+      }>;
+      expect(skills).toHaveLength(2);
+      expect(skills.find((s) => s.command === "paper")).toMatchObject({
+        id: "custom:paper",
+        template: "新版论文拆解提示词"
+      });
+      expect(skills.find((s) => s.command === "timeline")?.template).toBe("按时间顺序梳理视频事件。");
+
+      expect(local.data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
+        enabled: false,
+        selectedServers: ["local-shell-mcp"],
+        configRevision: 3
+      });
+      expect(local.data[AGENT_BRIDGE_TOKEN_STORAGE_KEY]).toBe("a".repeat(64));
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("选择「完全覆盖」导入含密包时精确重置全部白名单槽位", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      mountHost: host,
+      confirmImport: async () => "overwrite"
+    });
+
+    const fullPayload = {
+      app: "biliscript",
+      schemaVersion: 1,
+      exportedAt: "2026-12-04T10:00:00.000Z",
+      includesSecrets: true,
+      settings: {
+        readerTheme: "system"
+      },
+      providers: {
+        ai: [
+          {
+            id: "ai-only",
+            presetId: "openai",
+            name: "OpenAI",
+            baseUrl: "https://api.openai.com/v1",
+            models: ["gpt-4o"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: "sk-new-openai"
+          }
+        ],
+        asr: [],
+        live: [],
+        search: [],
+        subtitleTranslateSiliconFlowKey: ""
+      },
+      slashSkills: [],
+      mcpToolPrefs: { enabled: false }
+    };
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(fullPayload)));
+      await vi.waitFor(() => expect(elements.configBackupStatus.textContent).toContain("完全覆盖"));
+
+      expect(sync.data.readerTheme).toBe("system");
+      expect(sync.data.noteExportTemplate).toBe(DEFAULT_NOTE_TEMPLATE);
+      expect(local.data[AI_PROVIDER_KEYS_STORAGE]).toEqual({ "ai-only": "sk-new-openai" });
+      expect(sync.data[ASR_PROVIDERS_STORAGE]).toEqual([]);
+      expect(local.data[ASR_PROVIDER_KEYS_STORAGE]).toEqual({});
+      expect(local.data[CUSTOM_SLASH_SKILLS_STORAGE_KEY]).toEqual([]);
+      expect(SILICONFLOW_TRANSLATE_KEY_STORAGE in local.data).toBe(false);
     } finally {
       controller.dispose();
     }

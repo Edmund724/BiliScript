@@ -1,6 +1,7 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getSettings } from "../core/runtime.js";
+import { state } from "../core/state.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
 import {
   LIVE_VOICE_FALLBACK_NOTICE_TEXT,
@@ -395,7 +396,13 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   ctx.dataRetention = bindDataRetentionSettings(elements, {
     syncSummaries: () => syncSummaries(ctx)
   });
-  ctx.configBackup = bindConfigBackupSettings(elements);
+  ctx.configBackup = bindConfigBackupSettings(elements, {
+    onImported: async (result) => {
+      if (mounted !== ctx) return;
+      state.patchSettings(result.settings);
+      await loadPanelSettings(ctx);
+    }
+  });
   ctx.shortcuts = bindShortcutsSettings(host, elements, {
     savePatch: saveSettingField,
     syncSummaries: () => syncSummaries(ctx)

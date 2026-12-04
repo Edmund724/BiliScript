@@ -169,6 +169,8 @@ export function collectElements(host: HTMLElement) {
     configBackupIncludeSecrets: byIdIn<HTMLInputElement>(dom.configBackupIncludeSecrets),
     configBackupSecretsWarning: byIdIn<HTMLElement>(dom.configBackupSecretsWarning),
     configBackupExportBtn: byIdIn<HTMLButtonElement>(dom.configBackupExportBtn),
+    configBackupImportBtn: byIdIn<HTMLButtonElement>(dom.configBackupImportBtn),
+    configBackupFileInput: byIdIn<HTMLInputElement>(dom.configBackupFileInput),
     configBackupStatus: byIdIn<HTMLElement>(dom.configBackupStatus),
     aiProvidersList: byIdIn<HTMLElement>(dom.aiProvidersList),
     aiProvidersEmpty: byIdIn<HTMLElement>(dom.aiProvidersEmpty),

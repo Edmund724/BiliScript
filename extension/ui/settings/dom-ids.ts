@@ -155,6 +155,8 @@ export const SETTINGS_PANEL_DOM_IDS = {
   configBackupIncludeSecrets: "configBackupIncludeSecrets",
   configBackupSecretsWarning: "configBackupSecretsWarning",
   configBackupExportBtn: "configBackupExportBtn",
+  configBackupImportBtn: "configBackupImportBtn",
+  configBackupFileInput: "configBackupFileInput",
   configBackupStatus: "configBackupStatus",
   status: "biliscriptSettingsStatus",
   resetBtn: "biliscriptSettingsResetBtn"

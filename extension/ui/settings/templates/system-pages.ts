@@ -222,6 +222,8 @@ ${buildShortcutsSubpageHtml()}
           <p id="${ids.configBackupSecretsWarning}" class="biliscript-config-backup-warning" role="alert" hidden>导出文件将包含明文 API Key，请妥善保管，切勿公开分享或上传到公共仓库。</p>
           <div class="biliscript-set-row biliscript-config-backup-actions">
             <button id="${ids.configBackupExportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导出配置（.json）</button>
+            <button id="${ids.configBackupImportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导入配置（.json）</button>
+            <input id="${ids.configBackupFileInput}" type="file" accept=".json,application/json" hidden />
           </div>
           <p id="${ids.configBackupStatus}" class="biliscript-config-backup-status" role="status" aria-live="polite" hidden></p>
         </div>
