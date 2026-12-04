@@ -32,7 +32,7 @@ import {
 import { logInfo, logWarn, shouldDebugLog } from "../shared/logging.js";
 import { isReaderViewOpen } from "../reader/state.js";
 import { readVideoTitle, readVideoAuthor, readUploadDate, readVideoDescription, invalidateDerived } from "./core.js";
-import { normalizeChapters } from "./chapters.js";
+import { resolveClipChapters } from "./chapters.js";
 import {
   ASR_SUBTITLE_TRACK_ID,
   createAsrPseudoTrack,
@@ -397,14 +397,24 @@ async function refreshYoutubeClip({
     throw new Error("无法获取当前视频时长，已停止抓取以避免串到错误字幕。");
   }
 
+  const nativeTracks = normalizeSubtitleTracks(ytBundle.tracks);
+  clipState.setSubtitles(nativeTracks);
+  clipState.setChapters(
+    resolveClipChapters({
+      nativeChapters: ytBundle.chapters,
+      description: state.clip.description,
+      duration: state.clip.videoDuration,
+      pageCount: state.clip.pageCount,
+      pageIndex: state.clip.pageIndex,
+      site: state.clip.site
+    })
+  );
+
   if (isReaderViewOpen()) {
     notifyReaderPresenter({ kind: "rerender" });
   }
 
   setStatus("正在获取可用字幕...");
-  const nativeTracks = normalizeSubtitleTracks(ytBundle.tracks);
-  clipState.setSubtitles(nativeTracks);
-  clipState.setChapters(normalizeChapters(ytBundle.chapters));
 
   if (nativeTracks.length === 0) {
     await finishNoSubtitle(runId, null);
@@ -543,7 +553,16 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
           : [];
 
     clipState.setSubtitles(mergedTracks);
-    clipState.setChapters(normalizeChapters(subtitleBundle.chapters));
+    clipState.setChapters(
+      resolveClipChapters({
+        nativeChapters: subtitleBundle.chapters,
+        description: state.clip.description,
+        duration: state.clip.videoDuration,
+        pageCount: state.clip.pageCount,
+        pageIndex: state.clip.pageIndex,
+        site: state.clip.site
+      })
+    );
     if (shouldDebugLog()) {
       logInfo(
         "[BILISCRIPT] chapters",
@@ -801,7 +820,16 @@ async function retryWithFreshBundle({
   const existingAsr = (state.clip.subtitles || []).find((track) => isAsrSubtitleTrack(track));
   const freshNative = normalizeSubtitleTracks(bundle.tracks);
   clipState.setSubtitles(existingAsr ? [...freshNative, existingAsr] : freshNative);
-  clipState.setChapters(normalizeChapters(bundle.chapters));
+  clipState.setChapters(
+    resolveClipChapters({
+      nativeChapters: bundle.chapters,
+      description: state.clip.description,
+      duration: state.clip.videoDuration,
+      pageCount: state.clip.pageCount,
+      pageIndex: state.clip.pageIndex,
+      site: state.clip.site
+    })
+  );
   const retryPreferred = pickPreferredSubtitle(freshNative, {
     previousId: preferred.id,
     previousUrl: preferred.subtitleUrl,
