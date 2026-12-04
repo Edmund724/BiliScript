@@ -343,7 +343,7 @@ describe("off 出口表（thinking-wire-protocol-split 02）：逐格可审，�
     });
   });
 
-  it("级联不受本表影响：表只回答「off 写点存在时的出口」，档位级联仍在解析层（ADR-0008）", () => {
+  it("级联不受本表影响：表只回答「off 写点存在时的出口」，档位级联仍在解析层", () => {
     expect(
       anthropicWire({ vocabulary: reasoningEffort("low"), platformId: "stepfun" }).fields
     ).toEqual({ output_config: { effort: "low" } });

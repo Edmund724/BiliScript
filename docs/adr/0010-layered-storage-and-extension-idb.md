@@ -1,4 +1,4 @@
-# ADR-0018：扩展三层存储架构：`sync` 配额护栏、`local` 密钥与模型目录、扩展源 IndexedDB v4
+# ADR-0010：扩展三层存储架构：`sync` 配额护栏、`local` 密钥与模型目录、扩展源 IndexedDB v4
 
 > 状态：有效
 
@@ -20,7 +20,7 @@
 
 ### 3. 后台扩展源 IndexedDB、SW 单写者原子 RPC 与单会话懒水合
 
-大体积缓存与用户资产统一托管于后台持有的扩展源 IndexedDB（`extension/subtitle/idb-store.ts`，跨站存储键规则见 [ADR-0021](0021-multi-site-and-youtube-core.md)）；Content Script 与 Offscreen 一律经消息 RPC 访问，后台内部直调：
+大体积缓存与用户资产统一托管于后台持有的扩展源 IndexedDB（`extension/subtitle/idb-store.ts`，跨站存储键规则见 [ADR-0012](0012-multi-site-and-youtube-core.md)）；Content Script 与 Offscreen 一律经消息 RPC 访问，后台内部直调：
 
 - **可淘汰视频缓存与受保护用户资产物理隔离**：
   - 视频缓存（字幕页头、按轨拆分正文、长视频派生缓存与增量字节账本）受容量上限约束，通过游标增量淘汰，避免全量扫描与单行大对象读写放大。

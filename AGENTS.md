@@ -22,7 +22,7 @@
 
 ## 浏览器兼容
 
-目标平台为 Chromium（≥120）与桌面端 Firefox（≥153，不适配 Android），架构边界与功能门控以 `docs/adr/0017-firefox-desktop-compatibility.md` 为准：
+目标平台为 Chromium（≥120）与桌面端 Firefox（≥153，不适配 Android），架构边界与功能门控以 `docs/adr/0009-firefox-desktop-compatibility.md` 为准：
 
 - **清单与产物**：`extension/manifest.json` 为 Chromium 单一事实源（`dist/`）；Firefox 产物与清单通过 `pnpm build:firefox` 派生至 `dist-firefox/`。
 - **Offscreen 与门控**：Offscreen 分叉收口于 `extension/core/offscreen-host.ts`（遵守 `BACKGROUND_JS_MAX_KB` 后台体积守卫）；Firefox 门控隐藏 `live` 实时伴看入口，对话朗读通过 Web Speech API 放行（清单不声明 `tts` 权限）。

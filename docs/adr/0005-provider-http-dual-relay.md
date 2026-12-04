@@ -11,7 +11,7 @@
 通道选择在各业务链静态装配，不做运行时切换或失败回落：
 
 - **SW 短请求代发**（`extension/core/provider-http.ts`）：承载非流式短请求（如探针、短文本与元数据拉取），设短时超时覆盖响应头与正文，受后台生命周期约束。
-- **Offscreen 长流式代发**（`extension/core/provider-http-offscreen.ts`）：承载流式或分钟级长请求。一请求一端口、不设硬超时（由取消或端口断连中止），一律流式分块回吐并在 Content 侧合成同 realm 流式响应，避免非流式长请求触发平台网关无字节超时（输出上限治理见 [ADR-0006](0006-output-budget-wide-default-retreat-learned-cap.md)）。
+- **Offscreen 长流式代发**（`extension/core/provider-http-offscreen.ts`）：承载流式或分钟级长请求。一请求一端口、不设硬超时（由取消或端口断连中止），一律流式分块回吐并在 Content 侧合成同 realm 流式响应，避免非流式长请求触发平台网关无字节超时。
 
 ### 2. Offscreen 代发端口活性确认（防死通道空挂）
 

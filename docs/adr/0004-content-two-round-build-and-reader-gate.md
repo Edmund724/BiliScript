@@ -17,7 +17,7 @@
 
 - **编译期静态白名单与发起方锁定**：后台按需注入处理器仅接受编译期静态文件白名单，并严格锁定消息发起方的标签页与帧；严禁接受任意路径或回传可执行代码文本（禁用 `eval`、`new Function`、`blob:` URL 及 DNR 篡改宿主 `Connection-Allowlist*` 头）。
 - **直播宿主权限与热重载守卫**：Chromium 清单包含 `live.bilibili.com/*` 宿主权限（已覆盖于既有生效宿主范围，零权限扩张），使直播间同样走轻壳加按需注入；Firefox 派生清单完整剔除。宿主权限被撤销时返回明确错误或引导授权，不降级为脚本文本回传；常驻入口保留热重载版本漂移检测能力。
-- **独立窗口与 `web_accessible_resources` 收窄**：独立窗口（[ADR-0020](0020-detached-reader-window.md)）无独立 JS 环境，懒加载仍经宿主帧注入。`web_accessible_resources` 移除脚本分块通配与 YouTube 暴露，仅保留 B 站必要音频工作线程资源，Firefox 清空。
+- **独立窗口与 `web_accessible_resources` 收窄**：独立窗口（[ADR-0011](0011-detached-reader-window.md)）无独立 JS 环境，懒加载仍经宿主帧注入。`web_accessible_resources` 移除脚本分块通配与 YouTube 暴露，仅保留 B 站必要音频工作线程资源，Firefox 清空。
 
 ### 3. `ISOLATED` world 单例槽与 `ReaderDomain` 宽类型门面
 

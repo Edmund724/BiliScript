@@ -1,12 +1,12 @@
 # 实时伴看与实时字幕翻译域词表（Live）
 
-返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0015](../adr/0015-live-websocket-offscreen-dnr.md)、[ADR-0016](../adr/0016-live-companion-overlay-hosts.md)、[ADR-0017](../adr/0017-firefox-desktop-compatibility.md)。
+返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0008](../adr/0008-live-websocket-offscreen-dnr.md)、[ADR-0009](../adr/0009-firefox-desktop-compatibility.md)。
 
 ## 实时伴看与浮窗
 
 ### 实时伴看
 
-在观看视频或 B 站直播时，与 AI 语音助手建立低延迟双工音画交互的伴随式对话能力（Chromium 专属，Firefox 按 [ADR-0017](../adr/0017-firefox-desktop-compatibility.md) 隐藏入口）。视频页会话独立于文摘面板生命周期，关闭面板不销毁伴看；入口在播放器控制栏与对话空态发送键，启动时中止在途面板文本流；对话面板打开时展示伴看状态条，并将文本模型委派记录保存为只读「伴看记录」条目。WebSocket 固定在 `["BLOBS"]` Offscreen 文档发起，由 SW DNR 规则 `9002` 注入鉴权头与 `Origin`。
+在观看视频或 B 站直播时，与 AI 语音助手建立低延迟双工音画交互的伴随式对话能力（Chromium 专属，Firefox 按 [ADR-0009](../adr/0009-firefox-desktop-compatibility.md) 隐藏入口）。视频页会话独立于文摘面板生命周期，关闭面板不销毁伴看；入口在播放器控制栏与对话空态发送键，启动时中止在途面板文本流；对话面板打开时展示伴看状态条，并将文本模型委派记录保存为只读「伴看记录」条目。WebSocket 固定在 `["BLOBS"]` Offscreen 文档发起，由 SW DNR 规则 `9002` 注入鉴权头与 `Origin`。
 
 - 代码锚点：`extension/live/live-companion-session.ts`、`extension/live/live-overlay-binding.ts`、`extension/live/player-live-toggle.ts`、`extension/live/player-notice.ts`、`extension/live/offscreen-live-session-runtime.ts`、`extension/reader/chat-live-status.ts`
 - _Avoid_: 语音对话、实时通话、把伴看说成与主播或弹幕互动

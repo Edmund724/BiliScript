@@ -1,4 +1,4 @@
-# ADR-0017：桌面端 Firefox（153+）兼容架构与双目标发布边界
+# ADR-0009：桌面端 Firefox（153+）兼容架构与双目标发布边界
 
 > 状态：有效
 
@@ -21,7 +21,7 @@
 
 ### 3. Event Page 隐藏 `iframe` 承载 Offscreen 与 DNR 源适配
 
-- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`extension/core/offscreen-host.ts` 于后台文档幂等挂载隐藏 `iframe` 承载离屏页，关闭时移除以释放解码内存。子帧内消息与端口原生触发父级 Event Page 监听并保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 后台体积守卫与 [ADR-0018](0018-layered-storage-and-extension-idb.md) 存储拓扑。
+- 在无 `chrome.offscreen` 但具备完整 DOM 的 Firefox Event Page 中，`extension/core/offscreen-host.ts` 于后台文档幂等挂载隐藏 `iframe` 承载离屏页，关闭时移除以释放解码内存。子帧内消息与端口原生触发父级 Event Page 监听并保活，零侵入复用跨帧协议、[ADR-0001](0001-background-no-runtime-lazy.md) 后台体积守卫与 [ADR-0010](0010-layered-storage-and-extension-idb.md) 存储拓扑。
 - 注入 DNR 会话规则时，提取 `moz-extension` UUID 主机名作为 `initiatorDomains`（规避含 `@` 的扩展 ID 被 Firefox DNR 校验拒绝），异常时降级至非标签页规则。
 
 ### 4. 无端口 Match Pattern 与自定义域独立弹窗授权
