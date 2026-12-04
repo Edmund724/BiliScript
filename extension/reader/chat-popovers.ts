@@ -27,9 +27,11 @@ export interface CreateReaderChatPopoversDeps {
   resetLiveHistoryDetail?: () => void;
   renderModelPanel: () => void;
   onToolsMenuOpen?: () => void;
+  onToolsMenuClose?: () => void;
 }
 
 export interface ReaderChatPopovers {
+  openHistoryPopover: () => void;
   toggleHistoryPopover: (event?: Event) => void;
   hideHistoryPopover: (options?: { focus?: HistoryExitFocus }) => void;
   toggleModelPanel: (event?: Event) => void;
@@ -156,7 +158,11 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
       return;
     }
     if (!hidden) {
-      focusWithoutScroll(moreMenu.querySelector<HTMLElement>(".biliscript-reading-chat-more-item, button, input"));
+      focusWithoutScroll(
+        moreMenu.querySelector<HTMLElement>(
+          ".biliscript-reading-chat-more-item:not([hidden]), button:not([hidden]), input:not([hidden])"
+        )
+      );
     } else if (wasOpen && restoreFocus) {
       focusWithoutScroll(moreBtn);
     }
@@ -169,9 +175,20 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
       toolsBtn.setAttribute("aria-expanded", String(!hidden));
       toolsBtn.classList.toggle("is-open", !hidden);
     }
-    if (hidden && wasOpen && restoreFocus) {
-      focusWithoutScroll(toolsBtn);
+    if (hidden && wasOpen) {
+      deps.onToolsMenuClose?.();
+      if (restoreFocus) {
+        focusWithoutScroll(toolsBtn);
+      }
     }
+  }
+
+  function openHistoryPopover(): void {
+    hideOthers(historyPopover);
+    if (historyPopover.hidden) {
+      setHistoryHidden(false, "none");
+    }
+    deps.renderHistoryList({ revealCurrent: true });
   }
 
   function toggleHistoryPopover(event?: Event): void {
@@ -273,6 +290,7 @@ export function createReaderChatPopovers(deps: CreateReaderChatPopoversDeps): Re
   }
 
   return {
+    openHistoryPopover,
     toggleHistoryPopover,
     hideHistoryPopover,
     toggleModelPanel,

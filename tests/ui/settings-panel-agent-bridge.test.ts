@@ -137,6 +137,7 @@ describe("本地 Agent 设置", () => {
     const { host, sent } = await mountPanel({
       "agent-bridge-test": () => ({ ok: true, connected: true })
     });
+    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     host.querySelector<HTMLButtonElement>("#openAgentSettingsBtn")!.click();
     expect(host.querySelector<HTMLElement>("#agentBridgeAddressSummary")?.textContent).toBe("ws://127.0.0.1:18492");
 
@@ -173,13 +174,14 @@ describe("本地 Agent 设置", () => {
     expect(view.hidden).toBe(true);
     expect(agentView.hidden).toBe(false);
     expect(navBar.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("本地 Agent 连接");
+    expect(title.textContent?.trim()).toBe("外部 Agent 与 MCP 连接");
   });
 
   it("输入 localhost 与 [::1] 测试和保存时归一为 127.0.0.1，并拒绝非法协议、非回环与缺失端口", async () => {
     const { host, sent } = await mountPanel({
       "agent-bridge-test": () => ({ ok: true, connected: true })
     });
+    host.querySelector<HTMLButtonElement>("#openSystemHubBtn")!.click();
     host.querySelector<HTMLButtonElement>("#openAgentSettingsBtn")!.click();
     host.querySelector<HTMLButtonElement>("#agentBridgeAddressBtn")!.click();
     const input = host.querySelector<HTMLInputElement>("#agentBridgeUrl")!;

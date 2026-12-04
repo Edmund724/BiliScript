@@ -576,13 +576,12 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Terminus");
     });
-    expect(host.querySelector("#asrSettingsSummary")?.textContent).toBe("自动 · SiliconFlow 硅基流动（免费）");
-    expect(host.querySelector("#searchSettingsSummary")?.textContent).toBe("智能回退");
+    expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("自动转写 · 联网开");
     expect(host.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览");
     expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toBe("Index-Translate-35B-A3B");
     expect(host.querySelector("#appearanceSettingsSummary")?.textContent).toBe("浅色 · 110%");
     expect(host.querySelector("#shortcutsSettingsSummary")?.textContent).toBe("");
-    expect(host.querySelector("#advancedSettingsSummary")?.textContent).toBe("缓存 150 MB");
+    expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 150 MB");
   });
 
   it("单次 sync 存储事件跨标量、Agent Bridge 与 AI 模型三路分发并刷新总览摘要", async () => {
@@ -957,5 +956,60 @@ describe("设置标量控件与模型选择持久化失败回退及乱序守卫"
     expect(translateSelect.value).toBe(optB);
     expect(lastStatus(host).textContent).toBe("已保存");
     expect(lastStatus(host).dataset.error).toBe("false");
+  });
+});
+
+describe("实时伴看播放器开关未就绪防呆提示", () => {
+  it("未配妥有效实时伴看凭证时保持默认勾选但置为禁用态并展示提示，配妥后自动恢复可交互", async () => {
+    await chrome.storage.sync.set({ liveProviders: [], aiProviders: [] });
+    await chrome.storage.local.set({ liveProviderKeys: {}, aiProviderKeys: {} });
+
+    const listeners: Array<(changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void> = [];
+    vi.mocked(chrome.storage.onChanged.addListener).mockImplementation((fn) => {
+      listeners.push(fn as (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void);
+    });
+
+    installMessageBus();
+    const host = await mountPanel();
+
+    const toggle = host.querySelector<HTMLInputElement>("#enablePlayerLiveQuickAction")!;
+    const row = toggle.closest<HTMLElement>(".biliscript-toggle-row")!;
+    const hint = host.querySelector<HTMLElement>("#enablePlayerLiveQuickActionHint")!;
+
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(true);
+    expect(row.classList.contains("is-disabled")).toBe(true);
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toContain("配妥并启用实时伴看平台后生效");
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-1": "sk-moss-valid" }
+    });
+    for (const listener of listeners) {
+      listener({ liveProviderKeys: { newValue: { "moss-1": "sk-moss-valid" } } }, "local");
+    }
+
+    await waitForFast(() => {
+      expect(toggle.disabled).toBe(false);
+    });
+    expect(toggle.checked).toBe(true);
+    expect(row.classList.contains("is-disabled")).toBe(false);
+    expect(hint.hidden).toBe(true);
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: false }]
+    });
+    for (const listener of listeners) {
+      listener({ liveProviders: { newValue: [{ id: "moss-1", type: "moss-live", enabled: false }] } }, "sync");
+    }
+
+    await waitForFast(() => {
+      expect(toggle.disabled).toBe(true);
+    });
+    expect(row.classList.contains("is-disabled")).toBe(true);
+    expect(hint.hidden).toBe(false);
   });
 });

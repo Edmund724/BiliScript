@@ -317,3 +317,24 @@ describe("reduceSummaries groupInputChars 参数化（溢出放宽预算重跑�
     expect(result.levels).toBeGreaterThan(0);
   });
 });
+
+describe("buildReducePrompt 缺失时间窗防编造约束", () => {
+  it("组内含「分段摘要未生成」占位时追加保留与防编造约束，正常材料不追加", () => {
+    const withMissing = buildReducePrompt({
+      title: "测试视频",
+      groupIndex: 1,
+      groupCount: 2,
+      group: ["小结一", "[10:00-15:00 分段摘要未生成]", "小结三"]
+    });
+    expect(withMissing).toContain("[10:00-15:00 分段摘要未生成]");
+    expect(withMissing).toContain("严禁猜测或编造缺失时间窗的内容");
+
+    const normal = buildReducePrompt({
+      title: "测试视频",
+      groupIndex: 1,
+      groupCount: 2,
+      group: ["小结一", "小结二"]
+    });
+    expect(normal).not.toContain("严禁猜测或编造缺失时间窗的内容");
+  });
+});

@@ -14,6 +14,7 @@ import type { SettingsElements } from "./elements.js";
 export interface SlashSkillsSettingsDeps {
   storage?: StorageArea;
   onStatus: (message: string, isError?: boolean) => void;
+  onChange?: () => void;
 }
 
 export interface SlashSkillsSettingsController {
@@ -291,6 +292,7 @@ export function bindSlashSkillsSettings(
       skills = result.skills;
       editor = null;
       deps.onStatus(`已保存 /${result.saved.command}`);
+      deps.onChange?.();
     } catch {
       if (!disposed) {
         deps.onStatus("保存快捷指令失败", true);
@@ -316,6 +318,7 @@ export function bindSlashSkillsSettings(
         editor = null;
       }
       deps.onStatus(`已删除 /${skill.command}`);
+      deps.onChange?.();
     } catch {
       if (!disposed) {
         deps.onStatus("删除快捷指令失败", true);
@@ -354,6 +357,7 @@ export function bindSlashSkillsSettings(
       }
       skills = loaded;
       render();
+      deps.onChange?.();
     },
     applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void {
       if (!(CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes)) {
@@ -366,6 +370,7 @@ export function bindSlashSkillsSettings(
       if (!editor) {
         render();
       }
+      deps.onChange?.();
     },
     getSkills: () => skills.map((item) => ({ ...item })),
     dispose(): void {

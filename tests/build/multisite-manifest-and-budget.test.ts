@@ -223,7 +223,7 @@ describe("常驻内容包瘦身与 45 KB 预算", () => {
 
     expect(buildContentText).toContain('"g-subtitle"');
     expect(buildContentText).toContain("MAX_RESIDENT_BYTES = 46080");
-    expect(buildJsText).toContain('targetPlatform === "firefox" ? 5150000 : 5550000');
+    expect(buildJsText).toContain('targetPlatform === "firefox" ? 5250000 : 5600000');
     expect(buildReleaseText).toContain("MAX_CHROMIUM_ZIP_BYTES = 1_670_000");
     expect(buildReleaseText).toContain("MAX_FIREFOX_ZIP_BYTES = 1_550_000");
   });

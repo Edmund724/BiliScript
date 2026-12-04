@@ -3,9 +3,10 @@ import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { normalizeSettingField } from "../core/settings-store.js";
 import { normalizeNoteExportTarget } from "../core/validators.js";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "../shared/active-host.js";
-import { isElementNode, isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
+import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
+import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { getSiteCapabilities } from "../shared/site.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
@@ -71,6 +72,7 @@ import {
 } from "../chat/chat-input-attachments.js";
 import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/auth.js";
 import { createChatMcpMenu } from "./chat-mcp-menu.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
@@ -152,11 +154,13 @@ function collectChatTabElements() {
     webSearchPill: activeById(ids.readingChatWebSearchPill),
     toolsBtn: activeById(ids.readingChatToolsBtn, "button"),
     toolsMenu: activeById(ids.readingChatToolsMenu),
+    slashSkillBtn: activeById(ids.readingChatSlashSkillBtn, "button"),
     mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
     moreMenu: activeById(ids.readingChatMoreMenu),
+    moreNoteDraftBtn: activeById(ids.readingChatMoreNoteDraftBtn, "button"),
     displaySettingsBtn: activeById(ids.readingChatDisplaySettingsBtn, "button"),
     lineHeightSlider: activeById(ids.readingChatLineHeight, "input"),
     lineHeightValue: activeById(ids.readingChatLineHeightValue),
@@ -280,16 +284,22 @@ const suggestionsSlot = createChatSuggestionsSlot({
   }
 });
 
+function syncToolsVideoContextItems(): void {
+  const isVideo = Boolean(
+    chatSessionState.contextData && chatSessionState.contextData.isVideoContext !== false
+  );
+  if (els.slashSkillBtn) {
+    els.slashSkillBtn.hidden = !isVideo;
+  }
+  noteBar.refresh();
+}
+
 const noteBar = createChatNoteBar({
   host: els.noteBar,
   hasSelectableModels: () => modelPanel.hasSelectableModels(),
   onPickVideoNote: () => {
-    void runVideoNotePrompt();
-  },
-  onOpenMenu: () => {
-    popovers.hideModelPanel({ restoreFocus: false });
-    popovers.hideMoreMenu();
     popovers.hideToolsMenu({ restoreFocus: false });
+    void runVideoNotePrompt();
   }
 });
 
@@ -414,6 +424,9 @@ const chatMcpMenu = createChatMcpMenu({
     popovers.hideToolsMenu({ restoreFocus: false });
     liveBridge.openChatSettings("agent");
   },
+  onRequestCloseMenu: () => {
+    popovers.hideToolsMenu({ restoreFocus: true });
+  },
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });
 
@@ -447,11 +460,17 @@ const fileIntake = createChatInputFileIntake({
   onAttachClick: () => popovers.hideToolsMenu({ restoreFocus: false })
 });
 
+let liveCredentialReady = false;
+
 function isLiveCompanionAllowed(): boolean {
   return supportsLiveCompanion() && getSiteCapabilities(state.clip.site).supportsLiveCompanion;
 }
 
-const composerLiveProps = isLiveCompanionAllowed() ? liveBridge.getComposerLiveProps() : {};
+function isLiveCompanionCredentialReady(): boolean {
+  return isLiveCompanionAllowed() && liveCredentialReady;
+}
+
+const composerLiveProps = liveBridge.getComposerLiveProps();
 
 const composer = createReaderChatComposer({
   els: {
@@ -536,8 +555,9 @@ const composer = createReaderChatComposer({
     ? {
         getLiveState: () =>
           isLiveCompanionAllowed() ? composerLiveProps.getLiveState() : "idle",
+        canStartLive: () => isLiveCompanionCredentialReady(),
         onStartLive: () => {
-          if (isLiveCompanionAllowed()) {
+          if (isLiveCompanionCredentialReady()) {
             composerLiveProps.onStartLive();
           }
         }
@@ -823,7 +843,11 @@ const popovers = createReaderChatPopovers({
   resetLiveHistoryDetail: () => lists.resetLiveHistoryDetail(),
   renderModelPanel: () => modelPanel.renderPanel(),
   onToolsMenuOpen: () => {
+    syncToolsVideoContextItems();
     void chatMcpMenu.refresh({ discoverTools: true });
+  },
+  onToolsMenuClose: () => {
+    noteBar.closeMenu();
   }
 });
 
@@ -860,6 +884,8 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
   els: {
     triggerBtn: els.noteDraftBtn,
     triggerBadge: els.noteDraftBadge,
+    moreBtn: els.moreBtn,
+    moreNoteDraftBtn: els.moreNoteDraftBtn,
     drawer: els.noteDraftDrawer,
     backBtn: els.noteDraftBackBtn,
     countEl: els.noteDraftCount,
@@ -882,12 +908,28 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
     popovers.hideModelPanel({ restoreFocus: false });
     popovers.hideToolsMenu({ restoreFocus: false });
   },
-  onClose: ({ restoreFocus }) => {
+  onClose: ({ restoreFocus, hasDraft }) => {
     const returnTab = consumeNoteDraftReturnTab();
-    if (!returnTab || !restoreFocus) return;
+    if (!returnTab || !restoreFocus) return false;
+    const ownerDoc = resolveNodeDocument(els.noteDraftDrawer ?? els.noteDraftBtn);
     void activateScriptTab(returnTab, { consumeIntent: false, persist: false }).then(() => {
-      activeById(ids.readingChatNoteDraftBtn)?.focus({ preventScroll: true });
+      const draftBtn = ownerDoc.getElementById(ids.readingChatNoteDraftBtn);
+      if (hasDraft && draftBtn && !draftBtn.hidden) {
+        draftBtn.focus({ preventScroll: true });
+        return;
+      }
+      const tabBtnId =
+        returnTab === "overview"
+          ? ids.readingTabOverview
+          : returnTab === "subtitle"
+            ? ids.readingTabSubtitle
+            : ids.readingTabChat;
+      const tabBtn = ownerDoc.getElementById(tabBtnId);
+      if (tabBtn && !tabBtn.hidden) {
+        tabBtn.focus({ preventScroll: true });
+      }
     });
+    return true;
   }
 });
 
@@ -934,6 +976,15 @@ function activateSessionTriggers(): void {
       chatDomain.scheduleLiveContextSync({ forceRefresh: false, preserveInput: true });
     }
   }));
+
+  if (isLiveCompanionAllowed()) {
+    scope.track(
+      watchLiveCredentialReady((ready) => {
+        liveCredentialReady = ready;
+        composer.updateSendBtnState();
+      })
+    );
+  }
 
   const unwatchProviders = watchStorageKeys(() => {
     void refreshProvidersAndPrefsAfterExternalChange();
@@ -1028,11 +1079,11 @@ function activateSessionTriggers(): void {
     if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
       slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
     }
-    if (CHAT_MCP_PREFS_STORAGE_KEY in changes) {
+    if (CHAT_MCP_PREFS_STORAGE_KEY in changes || AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
       chatMcpMenu.applyStorageChanges(changes);
     }
   }, {
-    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY]
+    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY, AGENT_BRIDGE_TOKEN_STORAGE_KEY]
   });
   scope.track(() => {
     unwatchCustomSlashSkills();
@@ -1110,7 +1161,9 @@ function onWindowEscapeKey(event: KeyboardEvent): void {
   if (chatDomain.handleUserMessageEditEscape(event)) {
     return;
   }
-  noteBar.handleEscapeKey(event);
+  if (noteBar.handleEscapeKey(event)) {
+    return;
+  }
   popovers.handleEscapeKey(event);
 }
 
@@ -1127,7 +1180,12 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     chatDomain.loadContextState(),
     slashSkillsUi.reloadCustomSkills(),
     chatMcpMenu.reloadPrefs(),
-    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
+    isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve(),
+    isLiveCompanionAllowed()
+      ? readLiveCredentialReady().then((ready) => {
+          liveCredentialReady = ready;
+        })
+      : Promise.resolve()
   ]);
   if (isStale()) {
     deactivateSessionTriggers();
@@ -1139,7 +1197,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     return;
   }
   chatDomain.renderInitialState();
-  noteBar.refresh();
+  syncToolsVideoContextItems();
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
   initialized = true;
@@ -1161,6 +1219,11 @@ async function restoreChatSession(): Promise<void> {
   }
   if (isLiveCompanionAllowed()) {
     void liveBridge.refreshTarget();
+    liveCredentialReady = await readLiveCredentialReady();
+    if (isStale()) {
+      return;
+    }
+    composer.updateSendBtnState();
   }
   const ok = await chatDomain.loadContextState({ forceRefresh: false, silent: true }).catch(() => false);
   if (!ok || isStale()) {
@@ -1174,7 +1237,7 @@ async function restoreChatSession(): Promise<void> {
     applyLiveContextToMain();
   }
   chatDomain.renderInitialState();
-  noteBar.refresh();
+  syncToolsVideoContextItems();
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
 }
@@ -1208,6 +1271,10 @@ export async function openNoteDraftDrawer(): Promise<void> {
   await noteDraftDrawer.open();
 }
 
+export async function refreshNoteDraftIndicator(): Promise<void> {
+  await noteDraftDrawer.refresh();
+}
+
 export function stopChatSpeech(): void {
   chatDomain.stopSpeech();
 }
@@ -1229,6 +1296,7 @@ export function deactivateChatTabOverlays(): void {
 export function closeChatSession(): void {
   sessionGeneration += 1;
   sessionClosed = true;
+  liveCredentialReady = false;
   initInFlight = null;
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;
@@ -1320,6 +1388,25 @@ export async function runVideoNotePrompt(): Promise<boolean> {
   return runQuickActionPrompt(prompt, { turnKind: "video-note" });
 }
 
+export async function startNewChatConversation(): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  void noteDraftDrawer.close({ restoreFocus: false });
+  noteBar.closeMenu();
+  popovers.hideMoreMenu();
+  popovers.hideToolsMenu({ restoreFocus: false });
+  popovers.hideHistoryPopover({ focus: "none" });
+  await chatDomain.startNewConversation();
+  els.input.focus({ preventScroll: true });
+}
+
+export async function openChatHistoryPopover(): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  void noteDraftDrawer.close({ restoreFocus: false });
+  noteBar.closeMenu();
+  chatDomain.stopSpeech();
+  popovers.openHistoryPopover();
+}
+
 function bindEvents(): void {
   if (eventsBound) {
     if (isLiveCompanionAllowed()) {
@@ -1375,6 +1462,11 @@ function bindEvents(): void {
     chatDomain.stopSpeech();
     popovers.toggleHistoryPopover(event);
   });
+  els.moreNoteDraftBtn?.addEventListener("click", () => {
+    noteBar.closeMenu();
+    popovers.hideMoreMenu();
+    void noteDraftDrawer.open();
+  });
   els.displaySettingsBtn?.addEventListener("click", () => {
     liveBridge.openChatSettings("appearance");
   });
@@ -1391,6 +1483,11 @@ function bindEvents(): void {
   els.toolsBtn?.addEventListener("click", (event) => {
     noteBar.closeMenu();
     popovers.toggleToolsMenu(event);
+  });
+  els.slashSkillBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    slashSkillsUi.invokeSkillPicker();
   });
   els.modelChip.addEventListener("click", (event) => {
     noteBar.closeMenu();

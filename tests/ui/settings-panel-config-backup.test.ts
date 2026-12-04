@@ -455,7 +455,8 @@ describe("配置备份与迁移：校验导入、合并保密钥 vs 完全覆盖
       expect(local.data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
         enabled: false,
         selectedServers: ["local-shell-mcp"],
-        configRevision: 3
+        configRevision: 3,
+        everConfiguredExternalMcp: false
       });
       expect(local.data[AGENT_BRIDGE_TOKEN_STORAGE_KEY]).toBe("a".repeat(64));
     } finally {

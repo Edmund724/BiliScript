@@ -104,7 +104,13 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     }));
 
     const { state } = await import("../../extension/core/state.js");
-    state.patchSettings({ enablePlayerAiQuickAction: true });
+    state.patchSettings({ enablePlayerAiQuickAction: true, enablePlayerLiveQuickAction: true });
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-test", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-test": "sk-live-test" }
+    });
   });
 
   afterEach(() => {
@@ -166,6 +172,75 @@ describe("player-ai: 播放器实时伴看快捷按钮与全屏联动", () => {
     expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
     expect(document.getElementById("biliscript-player-live-quick-action-wrap")).toBeNull();
     expect(document.querySelector(".biliscript-player-ai-wrap")).toBeNull();
+  });
+
+  it("未配妥有效实时伴看凭证时 B 站与 YouTube 控制栏均隐藏伴看按钮，保存密钥后即时热挂载，清空后同步卸载", async () => {
+    await chrome.storage.sync.set({ liveProviders: [] });
+    await chrome.storage.local.set({ liveProviderKeys: {} });
+
+    attachBiliControlBar(playerContainer);
+    const { schedulePlayerAiQuickActionSync, stopPlayerAiQuickAction } = await import("../../extension/ai/player-ai.js");
+
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(document.getElementById("biliscript-player-ai-quick-action")).not.toBeNull();
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+
+    const storageListener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0] as (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string
+    ) => void;
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-1": "sk-hot-ready" }
+    });
+    storageListener({ liveProviderKeys: { newValue: { "moss-1": "sk-hot-ready" } } }, "local");
+    await vi.advanceTimersByTimeAsync(20);
+    expect(document.getElementById("biliscript-player-live-quick-action")).not.toBeNull();
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: false }]
+    });
+    storageListener({ liveProviders: { newValue: [{ id: "moss-1", type: "moss-live", enabled: false }] } }, "sync");
+    await vi.advanceTimersByTimeAsync(20);
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+
+    stopPlayerAiQuickAction();
+
+    reconfigureJsdomUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    const { clipState } = await import("../../extension/core/state.js");
+    clipState.setSite("youtube");
+    document.body.innerHTML = "";
+    const ytHost = document.createElement("div");
+    ytHost.id = "movie_player";
+    ytHost.className = "html5-video-player";
+    const ytRight = document.createElement("div");
+    ytRight.className = "ytp-right-controls";
+    const ytSettings = document.createElement("button");
+    ytSettings.className = "ytp-button ytp-settings-button";
+    ytRight.appendChild(ytSettings);
+    ytHost.appendChild(ytRight);
+    document.body.appendChild(ytHost);
+
+    schedulePlayerAiQuickActionSync(0);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-1", type: "moss-live", enabled: true }]
+    });
+    const ytListener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0] as (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string
+    ) => void;
+    ytListener?.({ liveProviders: { newValue: [{ id: "moss-1", type: "moss-live", enabled: true }] } }, "sync");
+    await vi.advanceTimersByTimeAsync(20);
+    expect(document.getElementById("biliscript-player-live-quick-action")).toBeNull();
+
+    stopPlayerAiQuickAction();
   });
 
   it("关闭 enablePlayerLiveQuickAction 时隐藏控制栏伴看按钮并保留 AI 按钮，重新开启后恢复挂载", async () => {

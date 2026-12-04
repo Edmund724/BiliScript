@@ -62,13 +62,16 @@ import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import {
+  isChromeTranslatorProvider,
   resolveSubtitleTranslateProvider,
   type SubtitleTranslateProviderResolution
 } from "../ai/subtitle-translate-config.js";
+import type { RuntimeSubtitleFallbackController } from "../ai/subtitle-translate-fallback.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import {
   createSubtitleChunkScheduler,
   PAUSE_TIMEOUT_MS,
+  type SubtitleChunkRunMeta,
   type SubtitleChunkScheduler
 } from "../subtitle/chunk-scheduler.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
@@ -134,6 +137,7 @@ export interface InterpretOverlayPort {
   setSessionGeneration?: (generation: number) => void;
   onStateChange?: (snapshot: InterpretSessionSnapshot) => void;
   onAvailabilityChange?: (availability: InterpretAvailability) => void;
+  onTrackSync?: () => void;
 }
 
 export type InterpretSettingsPatch = Partial<
@@ -167,6 +171,8 @@ export interface InterpretSessionControllerPorts {
 export interface InterpretSessionController {
   applyMode(intent: InterpretModeIntent): Promise<boolean>;
   getSnapshot(): InterpretSessionSnapshot;
+  getActivePrimaryItems?(): readonly SubtitleBodyItem[];
+  getActiveSecondaryItems?(): readonly SubtitleBodyItem[];
   refreshAvailability(): Promise<InterpretAvailability>;
   flush(): Promise<void>;
   dispose(): void;
@@ -257,11 +263,14 @@ export function createInterpretSessionController(
   let primaryCacheKey = "";
   let primaryAsrIdentity: TrackIdentity | null = null;
   let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
+  let activeSessionTargetLang: LiveInterpretTargetLang | "" = "";
   let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
   let preferredNativePrimaryId = "";
   let preferredNativeSecondaryId = "";
   let activeAsrLabel = buildAsrSubtitleLabel(undefined);
   let activeProviderRes: SubtitleTranslateProviderResolution | undefined;
+  let activeFallbackController: RuntimeSubtitleFallbackController | null = null;
+  let activeTrackSourceSpec: TranslatedTrackSourceSpec | null = null;
   let activeL1Index: L1VideoIndexCacheRecord | null = null;
   let lastTranslatingNoticeAt = -Infinity;
   let needsTranslatedCacheInvalidation = false;
@@ -426,6 +435,33 @@ export function createInterpretSessionController(
       return;
     }
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
+  }
+
+  function getActivePrimaryItems(): readonly SubtitleBodyItem[] {
+    if (activeTrackSession) {
+      const items = activeTrackSession.getPrimaryItems();
+      if (items.length > 0) {
+        return items;
+      }
+    }
+    return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+  }
+
+  function getActiveSecondaryItems(): readonly SubtitleBodyItem[] {
+    if (stateVal === "idle" || activeSessionKind === "native-single") {
+      return [];
+    }
+    if (activeSessionKind === "native-pair") {
+      return Array.isArray(state.clip.secondarySubtitle?.body)
+        ? state.clip.secondarySubtitle.body
+        : [];
+    }
+    if (activeTrackSession) {
+      return activeTrackSession.getSecondaryItems();
+    }
+    return Array.isArray(state.clip.secondarySubtitle?.body)
+      ? state.clip.secondarySubtitle.body
+      : [];
   }
 
   function updateState(next: InterpretSessionState): void {
@@ -734,6 +770,8 @@ export function createInterpretSessionController(
     protocolProbeItems?: readonly SubtitleBodyItem[];
   }): TranslatedTrackSession {
     const { currentGeneration, bvid, cid } = params;
+    activeTrackSourceSpec = params.source;
+    activeFallbackController = null;
     return createTranslatedTrackSession(
       {
         bvid,
@@ -756,6 +794,7 @@ export function createInterpretSessionController(
         ...(hasCustomLoadCache ? { loadCustomCache: loadCache } : {}),
         ...(hasCustomSaveCache ? { saveCustomCache: saveCache } : {}),
         onStreamingUpdate: ({ cue }) => {
+          overlay?.onTrackSync?.();
           const video = boundVideo || getVideoElement();
           if (video && doesRangeHitActivePlayback(cue.from, cue.to, video.currentTime)) {
             syncCurrentSubtitles(video.currentTime, currentGeneration);
@@ -763,11 +802,13 @@ export function createInterpretSessionController(
         },
         onAfterStreamingAccept: () => {
           if (!isSessionStale(currentGeneration) && stateVal === "connected") {
+            overlay?.onTrackSync?.();
             notifyReaderPresenter({ kind: "rerender" });
           }
         },
         onBeforePersistChunk: () => persistPrimaryIfAsr(currentGeneration),
         onAfterPersistChunk: ({ chunkIndex, updatedRange }) => {
+          overlay?.onTrackSync?.();
           notifyReaderPresenter({ kind: "rerender" });
           const video = boundVideo || getVideoElement();
           if (!video) {
@@ -792,6 +833,9 @@ export function createInterpretSessionController(
     return async () => {
       const translateMod = await subtitleTranslateLoader.load();
       return {
+        ...(activeProviderRes && isChromeTranslatorProvider(activeProviderRes.provider)
+          ? { protocolMode: "cc-json" as const }
+          : {}),
         ...(typeof translateMod.resolveSubtitleTranslateProtocolMode === "function"
           ? { resolveProtocolMode: translateMod.resolveSubtitleTranslateProtocolMode }
           : {}),
@@ -801,28 +845,113 @@ export function createInterpretSessionController(
     };
   }
 
-  async function translateChunk(chunkIndex: number, currentGeneration: number): Promise<void> {
+  async function translateChunk(
+    chunkIndex: number,
+    currentGeneration: number,
+    meta?: SubtitleChunkRunMeta
+  ): Promise<void> {
     const session = activeTrackSession;
     if (!session || isSessionStale(currentGeneration) || session.isChunkDone(chunkIndex)) {
       return;
     }
 
     const taskPromise = (async () => {
-      try {
-        const signal = processingAbortController?.signal;
-        await session.translateChunk({
-          chunkIndex,
-          chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
-          chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
-          l1Index: activeL1Index,
-          ...(activeProviderRes !== undefined ? { providerResolution: activeProviderRes } : {}),
-          ...(signal !== undefined ? { signal } : {})
-        });
-      } catch (err) {
+      for (;;) {
         if (isSessionStale(currentGeneration) || processingAbortController?.signal.aborted) {
           return;
         }
-        throw err;
+        if (session.isChunkDone(chunkIndex)) {
+          return;
+        }
+        const currentProvider = activeFallbackController?.getActiveProvider() ?? activeProviderRes;
+        try {
+          const signal = processingAbortController?.signal;
+          await session.translateChunk({
+            chunkIndex,
+            chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
+            chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
+            l1Index: activeL1Index,
+            ...(currentProvider !== undefined ? { providerResolution: currentProvider } : {}),
+            ...(signal !== undefined ? { signal } : {})
+          });
+          return;
+        } catch (err) {
+          const signal = processingAbortController?.signal;
+          if (isSessionStale(currentGeneration) || signal?.aborted) {
+            return;
+          }
+          const translateMod = await subtitleTranslateLoader.load();
+          if (translateMod.isAbortLikeError(err, signal)) {
+            return;
+          }
+          if (
+            meta &&
+            translateMod.isHttp429Error(err) &&
+            meta.rateLimitAttempts < meta.maxRateLimitRetries
+          ) {
+            throw err;
+          }
+          if (!currentProvider || !activeTrackSourceSpec) {
+            throw err;
+          }
+          if (!activeFallbackController) {
+            activeFallbackController = translateMod.createRuntimeSubtitleFallbackController({
+              initialProvider: currentProvider,
+              onNotice: (text) => {
+                if (!isSessionStale(currentGeneration)) {
+                  showNotice(text, 3500);
+                }
+              }
+            });
+          }
+          const chunkItems =
+            session.getPrimaryChunks().find((c) => c.index === chunkIndex)?.items ??
+            session.getPrimaryItems();
+          const nextProvider = await activeFallbackController.handleChunkError({
+            error: err,
+            failedProvider: currentProvider,
+            hasPrimaryCommittedCues: session.hasCommittedSecondaryCues(),
+            items: chunkItems,
+            targetLang: activeTrackSourceSpec.targetLang,
+            ...(!activeTrackSourceSpec.isAsrSource
+              ? {
+                  ...(activeTrackSourceSpec.trackLan !== undefined
+                    ? { trackLan: activeTrackSourceSpec.trackLan }
+                    : {}),
+                  ...(activeTrackSourceSpec.selectedSubtitleLang
+                    ? { selectedSubtitleLang: activeTrackSourceSpec.selectedSubtitleLang }
+                    : {})
+                }
+              : {}),
+            ...(signal !== undefined ? { signal } : {}),
+            onSwitch: async ({ toProvider, isMidTrack }) => {
+              activeProviderRes = toProvider;
+              if (isMidTrack) {
+                session.lockPersistenceForMixedFallback();
+              } else {
+                const switched = await session.switchToFullTrackFallback({
+                  model: toProvider.model,
+                  ...(isChromeTranslatorProvider(toProvider.provider)
+                    ? { protocolMode: "cc-json" as const }
+                    : {}),
+                  protocolItems: session.getPrimaryItems(),
+                  acceptOnHit: true
+                });
+                if (switched.cacheHit) {
+                  notifyReaderPresenter({ kind: "rerender" });
+                  const video = boundVideo || getVideoElement();
+                  if (video) {
+                    syncCurrentSubtitles(video.currentTime, currentGeneration);
+                  }
+                }
+              }
+            }
+          });
+          if (nextProvider) {
+            continue;
+          }
+          throw err;
+        }
       }
     })();
 
@@ -857,8 +986,8 @@ export function createInterpretSessionController(
       initialTimeSec,
       getCurrentTimeSec: () => (boundVideo || getVideoElement())?.currentTime ?? initialTimeSec,
       ...(signal !== undefined ? { signal } : {}),
-      runChunk: async (chunk) => {
-        await translateChunk(chunk.index, currentGeneration);
+      runChunk: async (chunk, _signal, meta) => {
+        await translateChunk(chunk.index, currentGeneration, meta);
       },
       onChunkError: () => {
         if (isSessionStale(currentGeneration) || processingAbortController?.signal.aborted) {
@@ -899,6 +1028,7 @@ export function createInterpretSessionController(
     if (syncInitialOverlay && video) {
       syncCurrentSubtitles(video.currentTime, currentGeneration);
     }
+    overlay?.onTrackSync?.();
   }
 
   function markPrimaryChunksReadyInAsr(items: readonly SubtitleBodyItem[]): void {
@@ -909,11 +1039,14 @@ export function createInterpretSessionController(
 
   function resetBuffers(): void {
     activeTrackSession = null;
+    activeFallbackController = null;
+    activeTrackSourceSpec = null;
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
     primaryCacheKey = "";
     primaryAsrIdentity = null;
     activeSessionKind = "asr";
+    activeSessionTargetLang = "";
     lastTranslatingNoticeAt = -Infinity;
     needsTranslatedCacheInvalidation = false;
     activeL1Index = null;
@@ -1002,6 +1135,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1060,6 +1194,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1108,6 +1243,7 @@ export function createInterpretSessionController(
         const targetLang = foreignSource
           ? "zh"
           : resolveTargetLang(sourceTrackLan, resolveCurrentTargetLang());
+        activeSessionTargetLang = targetLang;
         primaryCacheKey = "";
 
         if (state.clip.site === "youtube" && refineMode === "off") {
@@ -1145,6 +1281,7 @@ export function createInterpretSessionController(
               bindVideoLifecycle();
               const video = boundVideo || getVideoElement();
               if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+              overlay?.onTrackSync?.();
               return true;
             }
             showNotice(formatYoutubeOfficialFallbackNotice(official.kind), 3500);
@@ -1200,6 +1337,7 @@ export function createInterpretSessionController(
 
       activeSessionKind = "asr";
       const targetLang = resolveCurrentTargetLang();
+      activeSessionTargetLang = targetLang;
 
       const asrTarget = await prepareSiteAsrTarget({
         site,
@@ -1305,6 +1443,7 @@ export function createInterpretSessionController(
           if (!snapshot) {
             session.setPrimaryChunk(chunkIdx, items);
             isAsrDoneChunk.add(chunkIdx);
+            overlay?.onTrackSync?.();
 
             scheduler?.upsertChunk(
               {
@@ -1342,6 +1481,7 @@ export function createInterpretSessionController(
               { resetStatus: true }
             );
           }
+          overlay?.onTrackSync?.();
 
           const runningPromises: Promise<void>[] = [];
           for (const idx of changedIndices) {
@@ -1459,7 +1599,11 @@ export function createInterpretSessionController(
       intent.targetLang
     );
     const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
-    const langChanged = resolvedLang !== prevLang;
+    const langChanged =
+      resolvedLang !== prevLang ||
+      (stateVal !== "idle" &&
+        activeSessionTargetLang !== "" &&
+        resolvedLang !== activeSessionTargetLang);
     const modeKindChanged =
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
@@ -1515,6 +1659,8 @@ export function createInterpretSessionController(
       sessionProcessingVersion = snapshot.processingVersion;
       if (snapshot.reason !== "processing-switch") {
         setAiRefineMode("off");
+        preferredNativePrimaryId = "";
+        preferredNativeSecondaryId = "";
       }
       if (stateVal === "connecting" || stateVal === "connected") {
         abortAndResetSynchronously(snapshot.reason === "processing-switch" ? "processing" : "both");
@@ -1547,6 +1693,8 @@ export function createInterpretSessionController(
   return {
     applyMode,
     getSnapshot,
+    getActivePrimaryItems,
+    getActiveSecondaryItems,
     refreshAvailability,
     flush,
     dispose,

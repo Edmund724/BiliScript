@@ -130,7 +130,58 @@ describe("直播间提示词与工具声明", () => {
 });
 
 describe("直播间伴看开关按钮", () => {
+  async function seedReadyLiveCredential(): Promise<void> {
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-room", type: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-room": "sk-room-valid" }
+    });
+  }
+
+  it("未配妥实时伴看凭证时直播间不挂载伴看按钮，保存密钥后热挂载，清空后即时卸载", async () => {
+    await chrome.storage.sync.set({ liveProviders: [] });
+    await chrome.storage.local.set({ liveProviderKeys: {} });
+
+    const host = document.createElement("div");
+    host.id = "live-player";
+    const controller = document.createElement("div");
+    controller.className = "live-web-player-controller";
+    const rightArea = document.createElement("div");
+    rightArea.className = "right-area";
+    const controls = document.createElement("div");
+    controls.className = "ext-nodes";
+    rightArea.appendChild(controls);
+    controller.appendChild(rightArea);
+    host.appendChild(controller);
+    document.body.appendChild(host);
+
+    await startLiveRoomCompanion();
+    expect(host.querySelector(".biliscript-live-room-toggle")).toBeNull();
+
+    const storageListener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0] as (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string
+    ) => void;
+
+    await seedReadyLiveCredential();
+    storageListener({ liveProviderKeys: { newValue: { "moss-room": "sk-room-valid" } } }, "local");
+    await vi.waitFor(() => {
+      expect(host.querySelector(".biliscript-live-room-toggle")).not.toBeNull();
+    });
+
+    await chrome.storage.local.set({ liveProviderKeys: {} });
+    storageListener({ liveProviderKeys: { newValue: {} } }, "local");
+    await vi.waitFor(() => {
+      expect(host.querySelector(".biliscript-live-room-toggle")).toBeNull();
+    });
+
+    stopLiveRoomCompanion();
+    host.remove();
+  });
+
   it("挂载到现行直播控制栏扩展位，复用伴看图标与无障碍标签", async () => {
+    await seedReadyLiveCredential();
     const host = document.createElement("div");
     host.id = "live-player";
     const controller = document.createElement("div");
@@ -171,6 +222,7 @@ describe("直播间伴看开关按钮", () => {
   });
 
   it("enablePlayerLiveQuickAction 关闭时直播间不挂载伴看按钮，storage 变更即时移除与恢复", async () => {
+    await seedReadyLiveCredential();
     const host = document.createElement("div");
     host.id = "live-player";
     const controllerBar = document.createElement("div");
@@ -218,6 +270,7 @@ describe("直播间伴看开关按钮", () => {
   });
 
   it("直播间伴看开关 250ms 防连点节流，且 aria-label 与 data-tooltip 随连接状态同步", async () => {
+    await seedReadyLiveCredential();
     vi.useFakeTimers();
     try {
       const host = document.createElement("div");

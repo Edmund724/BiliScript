@@ -30,11 +30,15 @@ const mockSendRuntime = vi.fn(
   async (..._args: unknown[]): Promise<{ ok: boolean; error?: string; [key: string]: unknown }> => ({ ok: true })
 );
 const mockRunVideoNotePrompt = vi.fn(async () => true);
+const mockStartNewChatConversation = vi.fn(async () => {});
+const mockOpenChatHistoryPopover = vi.fn(async () => {});
 
 vi.mock("../../extension/reader/lazy-chat-tab.js", () => ({
   isReaderChatTabLoaded: () => false,
   ensureReaderChatTab: vi.fn(async () => ({
-    runVideoNotePrompt: mockRunVideoNotePrompt
+    runVideoNotePrompt: mockRunVideoNotePrompt,
+    startNewChatConversation: mockStartNewChatConversation,
+    openChatHistoryPopover: mockOpenChatHistoryPopover
   }))
 }));
 
@@ -93,6 +97,8 @@ describe("command-palette 交互与高频动作", () => {
     mockSendRuntime.mockReset();
     mockSendRuntime.mockResolvedValue({ ok: true });
     mockRunVideoNotePrompt.mockClear();
+    mockStartNewChatConversation.mockClear();
+    mockOpenChatHistoryPopover.mockClear();
     document.body.innerHTML = `<section id="${ids.readingView}"></section>`;
     transitionReaderShell("open");
     clipState.setSubtitleBody([
@@ -174,6 +180,28 @@ describe("command-palette 交互与高频动作", () => {
 
     await vi.waitFor(() => expect(mockRunVideoNotePrompt).toHaveBeenCalledTimes(1));
     expect(mockActivateTab).toHaveBeenCalledWith("chat", { consumeIntent: false });
+  });
+
+  it("命令面板包含「开启新会话」与「历史对话」静态命令，执行时切至 AI 对话并触发对应动作", async () => {
+    expect(resolveCommandPaletteItems("开启新会话").some((item) => item.id === "chat-new-conversation")).toBe(true);
+    expect(resolveCommandPaletteItems("历史对话").some((item) => item.id === "chat-open-history")).toBe(true);
+
+    openCommandPalette();
+    const dialog = document.getElementById("biliscript-command-palette") as HTMLDialogElement;
+    const input = dialog.querySelector<HTMLInputElement>(".biliscript-cmd-input")!;
+
+    input.value = "开启新会话";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() => expect(mockStartNewChatConversation).toHaveBeenCalledTimes(1));
+    expect(mockActivateTab).toHaveBeenCalledWith("chat", { consumeIntent: false });
+
+    openCommandPalette();
+    input.value = "历史对话";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await vi.waitFor(() => expect(mockOpenChatHistoryPopover).toHaveBeenCalledTimes(1));
+    expect(mockActivateTab).toHaveBeenLastCalledWith("chat", { consumeIntent: false });
   });
 
   it("note-download 与 note-obsidian 通过 dispatchNoteExport 携带会话笔记、时间戳深链、关键帧与下载子目录", async () => {

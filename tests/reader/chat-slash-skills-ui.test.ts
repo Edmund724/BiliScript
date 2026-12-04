@@ -243,4 +243,47 @@ describe("输入框 /slash 技能浮层与行内高亮交互", () => {
       realm.close();
     }
   });
+
+  it("invokeSkillPicker 在空输入、已有草稿正文、已有前导 /技能 三种状态下均无损唤起 / 技能浮层", () => {
+    const { menu, input } = setupComposerDom();
+    let videoAvailable = true;
+    const slashUi = createChatSlashSkillsUi({
+      input,
+      menu,
+      isVideoContextAvailable: () => videoAvailable
+    });
+    slashUi.bind();
+
+    input.value = "";
+    slashUi.invokeSkillPicker();
+    expect(input.value).toBe("/");
+    expect(input.selectionStart).toBe(1);
+    expect(document.activeElement).toBe(input);
+    expect(menu.hidden).toBe(false);
+
+    slashUi.closeMenu();
+    input.value = "只看第三节";
+    slashUi.invokeSkillPicker();
+    expect(input.value).toBe("/ 只看第三节");
+    expect(input.selectionStart).toBe(1);
+    expect(menu.hidden).toBe(false);
+    const clipsOption = menu.querySelector<HTMLButtonElement>('[data-slash-command="clips"]')!;
+    clipsOption.click();
+    expect(input.value).toBe("/clips 只看第三节");
+    expect(menu.hidden).toBe(true);
+
+    slashUi.invokeSkillPicker();
+    expect(input.value).toBe("/ 只看第三节");
+    expect(input.selectionStart).toBe(1);
+    expect(menu.hidden).toBe(false);
+    const noteOption = menu.querySelector<HTMLButtonElement>('[data-slash-command="note"]')!;
+    noteOption.click();
+    expect(input.value).toBe("/note 只看第三节");
+
+    videoAvailable = false;
+    input.value = "保留草稿";
+    slashUi.invokeSkillPicker();
+    expect(input.value).toBe("保留草稿");
+    expect(menu.hidden).toBe(true);
+  });
 });

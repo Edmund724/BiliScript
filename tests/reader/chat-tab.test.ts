@@ -185,10 +185,20 @@ describe("组合根装配与懒加载边界", () => {
       ids.readingChatMoreMenu
     ]);
     expect(document.querySelectorAll(".biliscript-reading-tab")).toHaveLength(3);
-    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("aria-label")).toBe("更多操作");
+    expect(document.getElementById(ids.readingChatNoteDraftBtn)?.hidden).toBe(true);
+    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("title")).toBe("新会话、历史与笔记草稿");
     const moreMenu = document.getElementById(ids.readingChatMoreMenu)!;
+    const moreActionBtns = Array.from(moreMenu.querySelectorAll<HTMLButtonElement>(".biliscript-reading-chat-more-actions > button"));
+    expect(moreActionBtns.map((btn) => btn.id)).toEqual([
+      ids.readingChatNewBtn,
+      ids.readingChatHistoryBtn,
+      ids.readingChatMoreNoteDraftBtn
+    ]);
     expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("开启新会话");
     expect(moreMenu.querySelector(`#${ids.readingChatHistoryBtn}`)?.textContent).toContain("历史对话");
+    expect(moreMenu.querySelector(`#${ids.readingChatMoreNoteDraftBtn}`)?.textContent).toContain("笔记草稿");
+    expect(document.getElementById(ids.readingChatMoreNoteDraftBtn)?.hidden).toBe(false);
     expect(moreMenu.querySelector(".biliscript-reading-chat-more-actions")).not.toBeNull();
     expect(document.getElementById(ids.readingChatDisplaySettingsBtn)?.textContent).toBe("更多显示设置");
     expect(document.getElementById(ids.readingChatLineHeight)).not.toBe(null);
@@ -2455,6 +2465,108 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     chat.deactivateChatTabOverlays();
     expect(document.getElementById(ids.readingChatMoreMenu)?.hidden).toBe(true);
     expect(document.activeElement).toBe(outsideBtn);
+    chat.closeChatSession();
+  });
+
+  it("空草稿收归 ⋮ 菜单、非空跨三标签浮出与清空关闭跨标签焦点兜底（#99）", async () => {
+    seedReadyContext();
+    const { activateScriptTab, openNoteDraftOverlay } = await import("../../extension/reader/script-tab-activation.js");
+    const { getReaderActiveScriptTab } = await import("../../extension/reader/state.js");
+
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+
+    const draftBtn = document.getElementById(ids.readingChatNoteDraftBtn) as HTMLButtonElement;
+    const draftBadge = document.getElementById(ids.readingChatNoteDraftBadge) as HTMLElement;
+    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
+    const moreMenu = document.getElementById(ids.readingChatMoreMenu) as HTMLElement;
+    const moreNoteDraftBtn = document.getElementById(ids.readingChatMoreNoteDraftBtn) as HTMLButtonElement;
+    const drawer = document.getElementById(ids.readingChatNoteDraftDrawer) as HTMLElement;
+    const editor = document.getElementById(ids.readingChatNoteDraftEditor) as HTMLTextAreaElement;
+    const backBtn = document.getElementById(ids.readingChatNoteDraftBackBtn) as HTMLButtonElement;
+    const overviewTabBtn = document.getElementById(ids.readingTabOverview) as HTMLButtonElement;
+    const subtitleTabBtn = document.getElementById(ids.readingTabSubtitle) as HTMLButtonElement;
+
+    expect(draftBtn.hidden).toBe(true);
+    expect(draftBadge.hidden).toBe(true);
+    expect(moreNoteDraftBtn.hidden).toBe(false);
+    expect(moreBtn.title).toBe("新会话、历史与笔记草稿");
+    expect(moreBtn.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    const menuChildren = Array.from(moreMenu.children);
+    expect(menuChildren[0]?.classList.contains("biliscript-reading-chat-more-actions")).toBe(true);
+    expect(menuChildren[1]?.classList.contains("biliscript-reading-chat-more-typography")).toBe(true);
+
+    moreBtn.click();
+    expect(moreMenu.hidden).toBe(false);
+    moreNoteDraftBtn.click();
+    await waitFor(() => !drawer.hidden);
+    expect(moreMenu.hidden).toBe(true);
+    expect(editor.hidden).toBe(false);
+
+    backBtn.click();
+    await waitFor(() => Boolean(drawer.hidden));
+    expect(document.activeElement).toBe(moreBtn);
+    expect(document.activeElement).not.toBe(draftBtn);
+
+    moreBtn.click();
+    moreNoteDraftBtn.click();
+    await waitFor(() => !drawer.hidden);
+    editor.value = "跨标签草稿内容";
+    editor.dispatchEvent(new Event("input"));
+    expect(draftBtn.hidden).toBe(false);
+    expect(draftBadge.hidden).toBe(false);
+    expect(moreNoteDraftBtn.hidden).toBe(true);
+    expect(moreBtn.title).toBe("新会话、历史与排版");
+    expect(moreBtn.getAttribute("aria-label")).toBe("新会话、历史与排版");
+
+    backBtn.click();
+    await waitFor(() => Boolean(drawer.hidden));
+    expect(document.activeElement).toBe(draftBtn);
+
+    await activateScriptTab("overview", { consumeIntent: false, persist: false });
+    expect(getReaderActiveScriptTab()).toBe("overview");
+    expect(draftBtn.hidden).toBe(false);
+    await openNoteDraftOverlay();
+    await waitFor(() => !drawer.hidden);
+    backBtn.click();
+    await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "overview");
+    await waitFor(() => document.activeElement === draftBtn);
+
+    await openNoteDraftOverlay();
+    await waitFor(() => !drawer.hidden);
+    (document.getElementById(ids.readingChatNoteDraftModeEditBtn) as HTMLButtonElement).click();
+    editor.value = "";
+    editor.dispatchEvent(new Event("input"));
+    expect(draftBtn.hidden).toBe(true);
+    expect(moreNoteDraftBtn.hidden).toBe(false);
+    expect(moreBtn.title).toBe("新会话、历史与笔记草稿");
+    backBtn.click();
+    await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "overview");
+    await waitFor(() => document.activeElement === overviewTabBtn);
+    expect(document.activeElement).not.toBe(draftBtn);
+
+    await activateScriptTab("chat", { consumeIntent: false, persist: false });
+    moreBtn.click();
+    moreNoteDraftBtn.click();
+    await waitFor(() => !drawer.hidden);
+    editor.value = "字幕标签草稿";
+    editor.dispatchEvent(new Event("input"));
+    backBtn.click();
+    await waitFor(() => Boolean(drawer.hidden));
+
+    await activateScriptTab("subtitle", { consumeIntent: false, persist: false });
+    expect(getReaderActiveScriptTab()).toBe("subtitle");
+    expect(draftBtn.hidden).toBe(false);
+    await openNoteDraftOverlay();
+    await waitFor(() => !drawer.hidden);
+    (document.getElementById(ids.readingChatNoteDraftModeEditBtn) as HTMLButtonElement).click();
+    editor.value = "";
+    editor.dispatchEvent(new Event("input"));
+    backBtn.click();
+    await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "subtitle");
+    await waitFor(() => document.activeElement === subtitleTabBtn);
+    expect(document.activeElement).not.toBe(draftBtn);
+
     chat.closeChatSession();
   });
 });

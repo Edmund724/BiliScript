@@ -6,11 +6,14 @@ import type { FullscreenLiveOverlay } from "../live/fullscreen-live-overlay.js";
 export interface ReaderChatTabDomain {
   ensureChatTabActivated(opts?: { consumeIntent?: boolean }): Promise<void>;
   openNoteDraftDrawer(): Promise<void>;
+  refreshNoteDraftIndicator(): Promise<void>;
   stopChatSpeech(): void;
   deactivateChatTabOverlays(): void;
   closeChatSession(): void;
   runQuickActionPrompt(prompt: string, opts?: { turnKind?: ChatTurnKind }): Promise<boolean>;
   runVideoNotePrompt(): Promise<boolean>;
+  startNewChatConversation(): Promise<void>;
+  openChatHistoryPopover(): Promise<void>;
   stopLiveCompanion(): void;
   startLiveCompanion(): Promise<boolean>;
   getLiveController(): LiveChatController | null;

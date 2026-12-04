@@ -220,7 +220,7 @@ export function bindShortcutsSettings(
       return;
     }
     elements.overviewShortcutHint.hidden = false;
-    elements.overviewShortcutHint.textContent = `快捷键 ${formatShortcutLabel(combo)} 可随时展开并生成当前视频概览，可在设置「快捷键」中修改。`;
+    elements.overviewShortcutHint.textContent = `快捷键 ${formatShortcutLabel(combo)} 可随时展开并生成当前视频概览，可在「快捷键、数据与外部连接 → 快捷键」中修改。`;
   }
 
   function renderAllRows(): void {

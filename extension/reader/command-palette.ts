@@ -257,6 +257,30 @@ function buildStaticCommands(): CommandPaletteItem[] {
       }
     },
     {
+      id: "chat-new-conversation",
+      group: "AI 与摘要",
+      title: "开启新会话",
+      subtitle: "切换至 AI 对话并开启一段新对话",
+      keywords: "new chat conversation reset session 新建 开启 新会话 新对话 重置",
+      run: async () => {
+        await activateScriptTab("chat", { consumeIntent: false });
+        const chat = await ensureReaderChatTab();
+        await chat.startNewChatConversation();
+      }
+    },
+    {
+      id: "chat-open-history",
+      group: "AI 与摘要",
+      title: "历史对话",
+      subtitle: "切换至 AI 对话并打开历史记录列表",
+      keywords: "chat history conversations list 历史 对话 记录 会话",
+      run: async () => {
+        await activateScriptTab("chat", { consumeIntent: false });
+        const chat = await ensureReaderChatTab();
+        await chat.openChatHistoryPopover();
+      }
+    },
+    {
       id: "subtitle-focus-search",
       group: "字幕跳转",
       title: "搜索并跳转字幕",

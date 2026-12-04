@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NOTE_PROMPT_PRESET_OPTIONS } from "../../extension/notes/note-prompts.js";
 import { resetModuleState } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 
 let createChatNoteBar: typeof import("../../extension/reader/chat-note-bar.js").createChatNoteBar;
+let buildChatTabBodyHtml: typeof import("../../extension/reader/chat-template.js").buildChatTabBodyHtml;
+let ids: typeof import("../../extension/reader/state.js").ids;
 let state: typeof import("../../extension/core/state.js").state;
 let chatSessionStateForTests: typeof import("../../extension/chat/chat-state.js").chatSessionStateForTests;
 let applyConversationIdentity: typeof import("../../extension/chat/chat-state.js").applyConversationIdentity;
@@ -18,6 +21,8 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   createChatNoteBar = (await import("../../extension/reader/chat-note-bar.js")).createChatNoteBar;
+  buildChatTabBodyHtml = (await import("../../extension/reader/chat-template.js")).buildChatTabBodyHtml;
+  ids = (await import("../../extension/reader/state.js")).ids;
   state = (await import("../../extension/core/state.js")).state;
   const chatState = await import("../../extension/chat/chat-state.js");
   chatSessionStateForTests = chatState.chatSessionStateForTests;
@@ -28,8 +33,34 @@ beforeEach(async () => {
   chatSessionStateForTests.contextData = { ...VIDEO_CONTEXT };
 });
 
-describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘导航与跨文档兼容", () => {
-  it("视频页且存在可选模型时在空态与有历史对话时均保持显示；非视频页或无可用模型时隐藏", () => {
+describe("+ 菜单五段聚合与菜单内视频笔记手风琴", () => {
+  it("底栏移除外露笔记胶囊，+ 按钮实名化并严格按五段定序，输入框占位符保持不变", () => {
+    document.body.innerHTML = buildChatTabBodyHtml("bilibili");
+
+    const inputBar = document.getElementById(ids.readingChatInputBar)!;
+    const toolsBtn = document.getElementById(ids.readingChatToolsBtn) as HTMLButtonElement;
+    const toolsMenu = document.getElementById(ids.readingChatToolsMenu)!;
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+
+    expect(inputBar.querySelector(".chat-note-bar")).toBeNull();
+    expect(inputBar.querySelector(".chat-note-split-pill")).toBeNull();
+    expect(input.placeholder).toBe("聊聊这个视频，@ 引用，/ 调用技能");
+    expect(toolsBtn.title).toBe("添加文件、技能、笔记与联网");
+    expect(toolsBtn.getAttribute("aria-label")).toBe("添加文件、技能、笔记与联网");
+
+    const orderedChildren = [...toolsMenu.children];
+    expect(orderedChildren.map((el) => el.id || el.className)).toEqual([
+      ids.readingChatAttachBtn,
+      ids.readingChatSlashSkillBtn,
+      ids.readingChatNoteBar,
+      "chat-tools-divider",
+      ids.readingChatWebSearchPill,
+      ids.readingChatMcpSection
+    ]);
+    expect(document.getElementById(ids.readingChatMcpSection)?.hidden).toBe(true);
+  });
+
+  it("视频上下文在空态与多轮对话中全程显示「生成视频笔记 · 当前预设」，非视频页或无模型时隐藏", () => {
     const host = document.createElement("div");
     host.id = "test-chat-note-bar";
     host.hidden = true;
@@ -44,12 +75,17 @@ describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘�
 
     bar.refresh();
     expect(host.hidden).toBe(false);
-    const mainBtn = host.querySelector<HTMLButtonElement>(".chat-note-pill-main")!;
-    expect(mainBtn.querySelector(".chat-note-pill-label")?.textContent).toBe("笔记");
+    const mainBtn = host.querySelector<HTMLButtonElement>(".chat-tools-note-main")!;
+    expect(mainBtn.querySelector(".chat-tools-note-label")?.textContent).toBe("生成视频笔记 · 通用结构化");
     expect(mainBtn.title).toBe("生成视频笔记 · 通用结构化");
     expect(mainBtn.getAttribute("aria-label")).toBe("生成视频笔记 · 通用结构化");
 
-    applyConversationIdentity({ history: [{ role: "user", content: "hi" }] });
+    applyConversationIdentity({
+      history: [
+        { role: "user", content: "第一轮" },
+        { role: "assistant", content: "回复一" }
+      ]
+    });
     bar.refresh();
     expect(host.hidden).toBe(false);
 
@@ -75,7 +111,7 @@ describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘�
     expect(host.hidden).toBe(true);
   });
 
-  it("预设菜单支持切换持久化、外部点击、方向键/Home/End、Tab 与 Escape 关闭", () => {
+  it("右侧箭头原地展开/收起 4 套预设，点选预设即时持久化更新标题且不自动发车，支持键盘导航与 Escape", () => {
     const sentMessages: unknown[] = [];
     vi.stubGlobal("chrome", {
       runtime: {
@@ -90,39 +126,40 @@ describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘�
     const host = document.createElement("div");
     host.id = "test-chat-note-bar";
     host.hidden = true;
-    const outside = document.createElement("button");
-    document.body.append(host, outside);
+    document.body.appendChild(host);
+    const onPickVideoNote = vi.fn();
     const onPresetChange = vi.fn();
-    const onOpenMenu = vi.fn();
     const bar = createChatNoteBar({
       host,
       hasSelectableModels: () => true,
-      onPickVideoNote: vi.fn(),
-      onPresetChange,
-      onOpenMenu
+      onPickVideoNote,
+      onPresetChange
     });
 
     bar.refresh();
 
-    const toggle = host.querySelector<HTMLButtonElement>(".chat-note-pill-toggle")!;
-    const menu = host.querySelector<HTMLElement>(".chat-note-preset-menu")!;
-    const mainBtn = host.querySelector<HTMLButtonElement>(".chat-note-pill-main")!;
-    const items = [...menu.querySelectorAll<HTMLButtonElement>(".chat-note-preset-item")];
-    expect(menu.hidden).toBe(true);
-    expect(toggle.getAttribute("aria-controls")).toBe(menu.id);
+    const toggle = host.querySelector<HTMLButtonElement>(".chat-tools-note-toggle")!;
+    const presetsPanel = host.querySelector<HTMLElement>(".chat-tools-note-presets")!;
+    const mainBtn = host.querySelector<HTMLButtonElement>(".chat-tools-note-main")!;
+    const items = [...presetsPanel.querySelectorAll<HTMLButtonElement>(".chat-note-preset-item")];
+    expect(items).toHaveLength(NOTE_PROMPT_PRESET_OPTIONS.length);
+    expect(presetsPanel.hidden).toBe(true);
+    expect(toggle.getAttribute("aria-controls")).toBe(presetsPanel.id);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
     clickOnce(toggle);
-    expect(menu.hidden).toBe(false);
-    expect(onOpenMenu).toHaveBeenCalledTimes(1);
+    expect(presetsPanel.hidden).toBe(false);
+    expect(bar.isMenuOpen()).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).not.toBe(items[0]);
 
-    const tutorialItem = menu.querySelector<HTMLButtonElement>("[data-note-preset='tutorial']")!;
+    const tutorialItem = presetsPanel.querySelector<HTMLButtonElement>("[data-note-preset='tutorial']")!;
     clickOnce(tutorialItem);
-    expect(menu.hidden).toBe(true);
+    expect(presetsPanel.hidden).toBe(true);
+    expect(onPickVideoNote).not.toHaveBeenCalled();
     expect(mainBtn.title).toBe("生成视频笔记 · 教程实操");
     expect(mainBtn.getAttribute("aria-label")).toBe("生成视频笔记 · 教程实操");
+    expect(mainBtn.querySelector(".chat-tools-note-label")?.textContent).toBe("生成视频笔记 · 教程实操");
     expect(tutorialItem.getAttribute("aria-checked")).toBe("true");
     expect(state.settings.notePromptPreset).toBe("tutorial");
     expect(onPresetChange).toHaveBeenCalledWith("tutorial");
@@ -132,40 +169,35 @@ describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘�
     });
 
     toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    expect(menu.hidden).toBe(false);
+    expect(presetsPanel.hidden).toBe(false);
     expect(document.activeElement).toBe(items[0]);
 
-    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    presetsPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(items[items.length - 1]);
 
-    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+    presetsPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(items[0]);
 
-    bar.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    expect(menu.hidden).toBe(true);
+    expect(bar.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))).toBe(true);
+    expect(presetsPanel.hidden).toBe(true);
     expect(document.activeElement).toBe(toggle);
+    expect(bar.handleEscapeKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))).toBe(false);
 
     clickOnce(toggle);
-    expect(menu.hidden).toBe(false);
-    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
-    expect(menu.hidden).toBe(true);
-
-    clickOnce(toggle);
-    expect(menu.hidden).toBe(false);
-    clickOnce(outside);
-    expect(menu.hidden).toBe(true);
+    expect(presetsPanel.hidden).toBe(false);
+    presetsPanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    expect(presetsPanel.hidden).toBe(true);
 
     vi.unstubAllGlobals();
   });
 
-  it("独立窗口跨文档 Realm 下可正常挂载、展开菜单、切换预设并响应外部点击关闭", () => {
+  it("独立窗口跨文档 Realm 下可正常挂载、原地展开手风琴、切换预设并左点发车", () => {
     const realm = createDetachedRealm();
     try {
       const host = realm.doc.createElement("div");
       host.id = "detached-chat-note-bar";
       host.hidden = true;
-      const outside = realm.doc.createElement("div");
-      realm.doc.body.append(host, outside);
+      realm.doc.body.appendChild(host);
       const onPickVideoNote = vi.fn();
       const bar = createChatNoteBar({
         host,
@@ -175,26 +207,23 @@ describe("输入框上方视频笔记条：常驻显隐、预设切换、键盘�
 
       bar.refresh();
 
-      const pill = host.querySelector<HTMLElement>(".chat-note-split-pill")!;
-      expect(pill.ownerDocument).toBe(realm.doc);
-      expect(pill instanceof window.HTMLElement).toBe(false);
+      const accordion = host.querySelector<HTMLElement>(".chat-tools-note-accordion")!;
+      expect(accordion.ownerDocument).toBe(realm.doc);
+      expect(accordion instanceof window.HTMLElement).toBe(false);
 
       const realmWin = realm.win as unknown as typeof window;
-      const toggle = pill.querySelector<HTMLButtonElement>(".chat-note-pill-toggle")!;
-      const menu = pill.querySelector<HTMLElement>(".chat-note-preset-menu")!;
+      const toggle = accordion.querySelector<HTMLButtonElement>(".chat-tools-note-toggle")!;
+      const presetsPanel = accordion.querySelector<HTMLElement>(".chat-tools-note-presets")!;
       toggle.dispatchEvent(new realmWin.MouseEvent("click", { bubbles: true, cancelable: true }));
-      expect(menu.hidden).toBe(false);
+      expect(presetsPanel.hidden).toBe(false);
 
-      outside.dispatchEvent(new realmWin.MouseEvent("click", { bubbles: true, cancelable: true }));
-      expect(menu.hidden).toBe(true);
-
-      toggle.dispatchEvent(new realmWin.MouseEvent("click", { bubbles: true, cancelable: true }));
-      const courseItem = menu.querySelector<HTMLButtonElement>("[data-note-preset='course']")!;
+      const courseItem = presetsPanel.querySelector<HTMLButtonElement>("[data-note-preset='course']")!;
       courseItem.dispatchEvent(new realmWin.MouseEvent("click", { bubbles: true, cancelable: true }));
-      expect(pill.querySelector<HTMLButtonElement>(".chat-note-pill-main")?.title).toBe("生成视频笔记 · 课程学习");
-      expect(menu.hidden).toBe(true);
+      expect(accordion.querySelector<HTMLButtonElement>(".chat-tools-note-main")?.title).toBe("生成视频笔记 · 课程学习");
+      expect(presetsPanel.hidden).toBe(true);
+      expect(onPickVideoNote).not.toHaveBeenCalled();
 
-      pill.querySelector<HTMLButtonElement>(".chat-note-pill-main")!.dispatchEvent(
+      accordion.querySelector<HTMLButtonElement>(".chat-tools-note-main")!.dispatchEvent(
         new realmWin.MouseEvent("click", { bubbles: true, cancelable: true })
       );
       expect(onPickVideoNote).toHaveBeenCalledTimes(1);

@@ -136,6 +136,7 @@ export function upsertDraftMarkdownSection(existing: string, heading: string, co
       end = i;
       return true;
     }
+    return false;
   });
   if (start === -1) {
     return { ...(body ? mergeAppendedDraftMarkdown(base, body, h) : normMd(`${base}\n\n## ${h}`)), replaced: false, heading: h };

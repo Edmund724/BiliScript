@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../extension/agent-bridge/auth.js";
 import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
 import {
   MCP_SECRET_MASK,
@@ -252,35 +253,41 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
     document.body.appendChild(container);
     const { storage, data } = createMemoryStorage();
     const onOpenSettings = vi.fn();
+    const onRequestCloseMenu = vi.fn();
+    let currentServers: McpConfigSnapshot["servers"] = [
+      {
+        name: "obsidian",
+        transport: "stdio",
+        enabled: true,
+        command: "npx",
+        args: [],
+        maskedEnvKeys: [],
+        maskedHeaderKeys: []
+      },
+      {
+        name: "github",
+        transport: "http",
+        enabled: true,
+        url: "http://127.0.0.1:4200/mcp",
+        maskedEnvKeys: [],
+        maskedHeaderKeys: []
+      }
+    ];
     let connected = false;
+    const validToken = "a".repeat(64);
 
     const hostClient: AgentBridgeHostClient = {
       getCapabilities: vi.fn(),
       getMcpConfig: vi.fn(async () =>
         makeSnapshot({
-          servers: [
-            {
-              name: "obsidian",
-              transport: "stdio",
-              enabled: true,
-              command: "npx",
-              args: [],
-              maskedEnvKeys: [],
-              maskedHeaderKeys: []
-            },
-            {
-              name: "github",
-              transport: "http",
-              enabled: true,
-              url: "http://127.0.0.1:4200/mcp",
-              maskedEnvKeys: [],
-              maskedHeaderKeys: []
-            }
-          ],
-          statuses: [
-            { name: "obsidian", transport: "stdio", enabled: true, status: "connected" as const, toolCount: 5 },
-            { name: "github", transport: "http", enabled: true, status: "connected" as const, toolCount: 10 }
-          ]
+          servers: currentServers,
+          statuses: currentServers.map((s) => ({
+            name: s.name,
+            transport: s.transport,
+            enabled: s.enabled,
+            status: "connected" as const,
+            toolCount: s.name === "obsidian" ? 5 : 10
+          }))
         })
       ),
       importMcpConfig: vi.fn(),
@@ -305,21 +312,30 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
       storage,
       hostClient,
       checkBridgeStatus: async () => connected,
-      onOpenSettings
+      onOpenSettings,
+      onRequestCloseMenu
     });
 
     await menu.reloadPrefs();
     await menu.refresh({ discoverTools: true });
-    expect(container.textContent).toContain("本地 Agent 离线");
+    expect(container.hidden).toBe(true);
+    expect(container.innerHTML).toBe("");
     expect(menu.getSelection()).toBeNull();
 
-    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="open-settings"]')!.click();
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    data[AGENT_BRIDGE_TOKEN_STORAGE_KEY] = validToken;
+    await menu.reloadPrefs();
+    await menu.refresh({ discoverTools: true });
+    expect(container.hidden).toBe(true);
+    expect(container.innerHTML).toBe("");
 
     connected = true;
     await menu.refresh({ discoverTools: true });
+    expect(container.hidden).toBe(false);
     expect(container.textContent).toContain("obsidian");
     expect(container.textContent).toContain("github");
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toMatchObject({
+      everConfiguredExternalMcp: true
+    });
 
     container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="toggle-master"]')!.click();
     await flushMicrotasks();
@@ -350,8 +366,58 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
     expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toEqual({
       enabled: true,
       selectedServers: ["obsidian"],
-      configRevision: 0
+      configRevision: 0,
+      everConfiguredExternalMcp: true
     });
+
+    connected = false;
+    await menu.refresh({ discoverTools: true });
+    expect(container.hidden).toBe(false);
+    expect(container.textContent).toContain("外部 MCP（未连接）");
+    expect(menu.getSelection()).toBeNull();
+    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="open-settings"]')!.click();
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+    connected = true;
+    currentServers = [];
+    await menu.refresh({ discoverTools: true });
+    expect(container.hidden).toBe(true);
+    expect(container.innerHTML).toBe("");
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toMatchObject({
+      enabled: false,
+      everConfiguredExternalMcp: false
+    });
+    expect(onRequestCloseMenu).toHaveBeenCalledTimes(1);
+
+    currentServers = [
+      {
+        name: "obsidian",
+        transport: "stdio",
+        enabled: true,
+        command: "npx",
+        args: [],
+        maskedEnvKeys: [],
+        maskedHeaderKeys: []
+      }
+    ];
+    await menu.refresh({ discoverTools: true });
+    expect(container.hidden).toBe(false);
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toMatchObject({
+      everConfiguredExternalMcp: true
+    });
+
+    delete data[AGENT_BRIDGE_TOKEN_STORAGE_KEY];
+    menu.applyStorageChanges({
+      [AGENT_BRIDGE_TOKEN_STORAGE_KEY]: { oldValue: validToken, newValue: undefined }
+    });
+    await flushMicrotasks();
+    expect(container.hidden).toBe(true);
+    expect(container.innerHTML).toBe("");
+    expect(data[CHAT_MCP_PREFS_STORAGE_KEY]).toMatchObject({
+      enabled: false,
+      everConfiguredExternalMcp: false
+    });
+    expect(onRequestCloseMenu).toHaveBeenCalledTimes(2);
 
     menu.dispose();
   });

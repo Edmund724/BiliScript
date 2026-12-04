@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({
   openLiveSettings: vi.fn(async () => {}),
   openAppearanceSettings: vi.fn(async () => {}),
   openNoteExportSettings: vi.fn(async () => {}),
+  openShortcutsSettings: vi.fn(async () => {}),
+  openAgentSettings: vi.fn(async () => {}),
+  openAgentAddressSettings: vi.fn(async () => {}),
   renderReaderSettingsPanel: vi.fn(async () => {})
 }));
 
@@ -12,6 +15,9 @@ vi.mock("../../extension/ui/settings-panel.js", () => ({
   openLiveSettings: mocks.openLiveSettings,
   openAppearanceSettings: mocks.openAppearanceSettings,
   openNoteExportSettings: mocks.openNoteExportSettings,
+  openShortcutsSettings: mocks.openShortcutsSettings,
+  openAgentSettings: mocks.openAgentSettings,
+  openAgentAddressSettings: mocks.openAgentAddressSettings,
   renderReaderSettingsPanel: mocks.renderReaderSettingsPanel
 }));
 
@@ -22,6 +28,9 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
     mocks.openLiveSettings.mockReset().mockResolvedValue(undefined);
     mocks.openAppearanceSettings.mockReset().mockResolvedValue(undefined);
     mocks.openNoteExportSettings.mockReset().mockResolvedValue(undefined);
+    mocks.openShortcutsSettings.mockReset().mockResolvedValue(undefined);
+    mocks.openAgentSettings.mockReset().mockResolvedValue(undefined);
+    mocks.openAgentAddressSettings.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -53,6 +62,21 @@ describe("ui-renderer：open-settings 目标页分发与错误日志留痕", () 
     readerBus.requestUiCommand("open-settings", { target: "note-export" });
     await vi.waitFor(() => {
       expect(mocks.openNoteExportSettings).toHaveBeenCalledTimes(1);
+    });
+
+    readerBus.requestUiCommand("open-settings", { target: "shortcuts" });
+    await vi.waitFor(() => {
+      expect(mocks.openShortcutsSettings).toHaveBeenCalledTimes(1);
+    });
+
+    readerBus.requestUiCommand("open-settings", { target: "agent" });
+    await vi.waitFor(() => {
+      expect(mocks.openAgentSettings).toHaveBeenCalledTimes(1);
+    });
+
+    readerBus.requestUiCommand("open-settings", { target: "agent-address" });
+    await vi.waitFor(() => {
+      expect(mocks.openAgentAddressSettings).toHaveBeenCalledTimes(1);
     });
     expect(warnSpy.mock.calls).toEqual([]);
   });

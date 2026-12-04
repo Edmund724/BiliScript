@@ -12,64 +12,119 @@ import {
   supportsWebAnimations,
   type NavDirection
 } from "../nav-motion.js";
-import { resolveSettingsCapabilities, type SettingsElements } from "./elements.js";
+import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 
 export type SettingsSubpageId =
   | "ai-providers"
-  | "live"
-  | "asr"
-  | "search"
+  | "voice-search-live"
   | "ai-prompt"
   | "subtitle"
   | "notes"
   | "appearance"
+  | "system"
   | "shortcuts"
-  | "agent"
-  | "advanced";
+  | "agent";
+
+export type VoiceSearchLiveSegment = "asr" | "search" | "live";
 
 export type SettingsViewId = "root" | SettingsSubpageId | "agent-address";
 
-export type SettingsOpenTarget = LiveSettingsTarget | "appearance" | "note-export" | "shortcuts" | "agent";
+export type SettingsOpenTarget =
+  | LiveSettingsTarget
+  | "asr"
+  | "search"
+  | "appearance"
+  | "note-export"
+  | "shortcuts"
+  | "agent"
+  | "agent-address";
 
-const SETTINGS_VIEW_TITLES: Record<SettingsViewId, string> = {
-  root: "设置",
-  "ai-providers": "AI 模型平台",
-  live: "实时伴看",
-  asr: "语音转写",
-  search: "联网搜索",
-  "ai-prompt": "AI 概览与对话",
-  subtitle: "字幕翻译与导出",
-  notes: "视频笔记",
-  appearance: "阅读器与播放器",
-  shortcuts: "快捷键",
-  agent: "本地 Agent 连接",
-  "agent-address": "连接地址",
-  advanced: "高级设置"
-};
+const VOICE_SEARCH_LIVE_SEGMENTS: readonly VoiceSearchLiveSegment[] = ["asr", "search", "live"];
+
+export function resolveVoiceSearchLiveTitle(
+  caps: Pick<SettingsCapabilities, "liveAvailable"> = resolveSettingsCapabilities()
+): string {
+  return caps.liveAvailable ? "语音、搜索与伴看" : "语音与联网搜索";
+}
+
+export function resolveSystemHubTitle(
+  caps: Pick<SettingsCapabilities, "agentAvailable"> = resolveSettingsCapabilities()
+): string {
+  return caps.agentAvailable ? "快捷键、数据与外部连接" : "快捷键与数据管理";
+}
+
+function resolveViewTitle(view: SettingsViewId, caps: SettingsCapabilities = resolveSettingsCapabilities()): string {
+  switch (view) {
+    case "root": return "设置";
+    case "ai-providers": return "AI 模型平台";
+    case "voice-search-live": return resolveVoiceSearchLiveTitle(caps);
+    case "ai-prompt": return "概览、对话与快捷指令";
+    case "subtitle": return "字幕翻译与导出";
+    case "notes": return "视频笔记";
+    case "appearance": return "外观、朗读与播放器";
+    case "system": return resolveSystemHubTitle(caps);
+    case "shortcuts": return "快捷键";
+    case "agent": return "外部 Agent 与 MCP 连接";
+    case "agent-address": return "连接地址";
+    default: {
+      const _exhaustive: never = view;
+      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+    }
+  }
+}
+
+function resolveBackAriaLabel(
+  view: SettingsViewId,
+  parentView: SettingsViewId | null,
+  caps: SettingsCapabilities = resolveSettingsCapabilities()
+): string {
+  if (view === "root" || !parentView) {
+    return "返回";
+  }
+  if (parentView === "root") {
+    return "返回设置总览";
+  }
+  return `返回${resolveViewTitle(parentView, caps)}`;
+}
 
 export interface SettingsNavigatorDeps {
   getMounted: () => { host: HTMLElement; elements: SettingsElements } | null;
   ensureRendered: () => Promise<void>;
   onAgentAddressClosed?: (options: { focusButton: boolean }) => void;
-  onViewEntered?: (view: SettingsViewId) => void;
+  onViewEntered?: (view: SettingsViewId, context?: { segment?: VoiceSearchLiveSegment }) => void;
+  onVoiceSearchLiveSegmentEntered?: (segment: VoiceSearchLiveSegment) => void;
   openLinkedCredentialEditor?: (target: AiCredentialLinkTarget) => Promise<void> | void;
 }
 
 export interface SettingsNavigator {
   navigateSettingsView(
     view: SettingsViewId,
-    options?: { returnButton?: HTMLButtonElement | null; focusOnEnter?: boolean; animate?: boolean }
+    options?: {
+      returnButton?: HTMLButtonElement | null;
+      focusOnEnter?: boolean;
+      animate?: boolean;
+      segment?: VoiceSearchLiveSegment;
+    }
   ): void;
   bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void;
   openSettingsTarget(target: SettingsOpenTarget): Promise<void>;
-  focusSettingsView(view: SettingsSubpageId): void;
+  focusSettingsView(view: SettingsSubpageId, options?: { segment?: VoiceSearchLiveSegment }): void;
+  syncCapabilities(caps?: SettingsCapabilities): void;
+  getActiveVoiceSearchLiveSegment(): VoiceSearchLiveSegment;
   flushPendingTarget(): void;
   dispose(): void;
 }
 
+interface NavStackFrame {
+  readonly view: SettingsViewId;
+  readonly scrollTop: number;
+  readonly returnButton: HTMLButtonElement | null;
+}
+
 function getSettingsViewDepth(view: SettingsViewId): number {
   if (view === "root") return 0;
-  if (view === "agent-address") return 2;
+  if (view === "shortcuts" || view === "agent") return 2;
+  if (view === "agent-address") return 3;
   return 1;
 }
 
@@ -81,17 +136,15 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
   switch (view) {
     case "root": return elements.settingsRootView;
     case "ai-providers": return elements.subpageAiProviders;
-    case "live": return elements.subpageLive;
-    case "asr": return elements.subpageAsr;
-    case "search": return elements.subpageSearch;
+    case "voice-search-live": return elements.subpageVoiceSearchLive;
     case "ai-prompt": return elements.subpageAiPrompt;
     case "subtitle": return elements.subpageSubtitle;
     case "notes": return elements.subpageNotes;
     case "appearance": return elements.subpageAppearance;
+    case "system": return elements.subpageSystemHub;
     case "shortcuts": return elements.subpageShortcuts;
     case "agent": return elements.subpageAgent;
     case "agent-address": return elements.agentBridgeAddressView;
-    case "advanced": return elements.subpageAdvanced;
     default: {
       const _exhaustive: never = view;
       throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
@@ -99,45 +152,135 @@ function getViewElement(elements: SettingsElements, view: SettingsViewId): HTMLE
   }
 }
 
-function getEntryButtonForSubpage(elements: SettingsElements, view: SettingsSubpageId): HTMLButtonElement {
-  switch (view) {
-    case "ai-providers": return elements.openAiProvidersBtn;
-    case "live": return elements.openLiveSettingsBtn;
-    case "asr": return elements.openAsrSettingsBtn;
-    case "search": return elements.openSearchSettingsBtn;
-    case "ai-prompt": return elements.openAiPromptBtn;
-    case "subtitle": return elements.openSubtitleSettingsBtn;
-    case "notes": return elements.openNotesSettingsBtn;
-    case "appearance": return elements.openAppearanceBtn;
-    case "shortcuts": return elements.openShortcutsBtn;
-    case "agent": return elements.openAgentSettingsBtn;
-    case "advanced": return elements.openAdvancedSettingsBtn;
+function getDefaultReturnButton(
+  elements: SettingsElements,
+  parentView: SettingsViewId,
+  childView: SettingsViewId
+): HTMLButtonElement | null {
+  if (parentView === "root") {
+    switch (childView) {
+      case "root": return null;
+      case "ai-providers": return elements.openAiProvidersBtn;
+      case "voice-search-live": return elements.openVoiceSearchLiveBtn;
+      case "ai-prompt": return elements.openAiPromptBtn;
+      case "subtitle": return elements.openSubtitleSettingsBtn;
+      case "notes": return elements.openNotesSettingsBtn;
+      case "appearance": return elements.openAppearanceBtn;
+      case "system":
+      case "shortcuts":
+      case "agent":
+      case "agent-address":
+        return elements.openSystemHubBtn;
+      default: {
+        const _exhaustive: never = childView;
+        throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+      }
+    }
+  }
+  if (parentView === "system") {
+    if (childView === "shortcuts") return elements.openShortcutsBtn;
+    if (childView === "agent" || childView === "agent-address") return elements.openAgentSettingsBtn;
+  }
+  if (parentView === "agent" && childView === "agent-address") {
+    return elements.agentBridgeAddressBtn;
+  }
+  return null;
+}
+
+function getSegmentTab(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLButtonElement {
+  switch (segment) {
+    case "asr": return elements.voiceSearchLiveTabAsr;
+    case "search": return elements.voiceSearchLiveTabSearch;
+    case "live": return elements.voiceSearchLiveTabLive;
     default: {
-      const _exhaustive: never = view;
-      throw new Error(`Unhandled settings subpage: ${String(_exhaustive)}`);
+      const _exhaustive: never = segment;
+      throw new Error(`Unhandled voice-search-live segment: ${String(_exhaustive)}`);
     }
   }
 }
 
+function getSegmentPanel(elements: SettingsElements, segment: VoiceSearchLiveSegment): HTMLElement {
+  switch (segment) {
+    case "asr": return elements.voiceSearchLivePanelAsr;
+    case "search": return elements.voiceSearchLivePanelSearch;
+    case "live": return elements.voiceSearchLivePanelLive;
+    default: {
+      const _exhaustive: never = segment;
+      throw new Error(`Unhandled voice-search-live segment: ${String(_exhaustive)}`);
+    }
+  }
+}
+
+export function isVoiceSearchLiveSegmentAllowed(
+  segment: VoiceSearchLiveSegment,
+  caps: SettingsCapabilities = resolveSettingsCapabilities()
+): boolean {
+  if (segment === "live") return caps.liveAvailable;
+  if (segment === "asr") return caps.asrAvailable;
+  return true;
+}
+
+function getDefaultVoiceSearchLiveSegment(
+  caps: SettingsCapabilities = resolveSettingsCapabilities()
+): VoiceSearchLiveSegment {
+  if (caps.asrAvailable) return "asr";
+  return "search";
+}
+
 export function isSettingsViewAllowed(view: SettingsViewId): boolean {
   const caps = resolveSettingsCapabilities();
-  if (view === "live") {
-    return caps.liveAvailable;
-  }
-  if (view === "asr") {
-    return caps.asrAvailable;
-  }
   if (view === "agent" || view === "agent-address") {
     return caps.agentAvailable;
   }
   return true;
 }
 
+function buildCanonicalParentStack(elements: SettingsElements, targetView: SettingsViewId): NavStackFrame[] {
+  switch (targetView) {
+    case "root":
+      return [];
+    case "ai-providers":
+    case "voice-search-live":
+    case "ai-prompt":
+    case "subtitle":
+    case "notes":
+    case "appearance":
+    case "system":
+      return [
+        {
+          view: "root",
+          scrollTop: 0,
+          returnButton: getDefaultReturnButton(elements, "root", targetView)
+        }
+      ];
+    case "shortcuts":
+      return [
+        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
+        { view: "system", scrollTop: 0, returnButton: elements.openShortcutsBtn }
+      ];
+    case "agent":
+      return [
+        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
+        { view: "system", scrollTop: 0, returnButton: elements.openAgentSettingsBtn }
+      ];
+    case "agent-address":
+      return [
+        { view: "root", scrollTop: 0, returnButton: elements.openSystemHubBtn },
+        { view: "system", scrollTop: 0, returnButton: elements.openAgentSettingsBtn },
+        { view: "agent", scrollTop: 0, returnButton: elements.agentBridgeAddressBtn }
+      ];
+    default: {
+      const _exhaustive: never = targetView;
+      throw new Error(`Unhandled settings view: ${String(_exhaustive)}`);
+    }
+  }
+}
+
 export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNavigator {
   let pendingSettingsTarget: SettingsOpenTarget | null = null;
   let activeSettingsView: SettingsViewId = "root";
-  let savedRootScrollTop = 0;
-  let subpageReturnButton: HTMLButtonElement | null = null;
+  let activeVoiceSearchLiveSegment: VoiceSearchLiveSegment = "asr";
+  let navStack: NavStackFrame[] = [];
   let unregisterBackInterceptor: (() => void) | null = null;
   let unregisterCloseListener: (() => void) | null = null;
   let unregisterScrollListener: (() => void) | null = null;
@@ -150,12 +293,52 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     }
   }
 
+  function applyVoiceSearchLiveSegment(
+    elements: SettingsElements,
+    requested: VoiceSearchLiveSegment,
+    options: { focusTab?: boolean; notify?: boolean; caps?: SettingsCapabilities } = {}
+  ): VoiceSearchLiveSegment {
+    const caps = options.caps ?? resolveSettingsCapabilities();
+    const resolved: VoiceSearchLiveSegment = isVoiceSearchLiveSegmentAllowed(requested, caps)
+      ? requested
+      : getDefaultVoiceSearchLiveSegment(caps);
+
+    activeVoiceSearchLiveSegment = resolved;
+
+    for (const seg of VOICE_SEARCH_LIVE_SEGMENTS) {
+      const tab = getSegmentTab(elements, seg);
+      const panel = getSegmentPanel(elements, seg);
+      const allowed = isVoiceSearchLiveSegmentAllowed(seg, caps);
+      const isSelected = allowed && seg === resolved;
+      tab.classList.toggle("is-active", isSelected);
+      tab.setAttribute("aria-selected", isSelected ? "true" : "false");
+      tab.tabIndex = isSelected ? 0 : -1;
+      panel.hidden = !isSelected;
+    }
+
+    if (options.focusTab) {
+      getSegmentTab(elements, resolved).focus({ preventScroll: true });
+    }
+    if (options.notify !== false && activeSettingsView === "voice-search-live") {
+      deps.onVoiceSearchLiveSegmentEntered?.(resolved);
+    }
+    return resolved;
+  }
+
   function navigateView(
     host: HTMLElement,
     elements: SettingsElements,
     view: SettingsViewId,
-    options: { returnButton?: HTMLButtonElement | null; focusOnEnter?: boolean; animate?: boolean } = {}
+    options: {
+      returnButton?: HTMLButtonElement | null;
+      focusOnEnter?: boolean;
+      animate?: boolean;
+      segment?: VoiceSearchLiveSegment;
+      stackOverride?: NavStackFrame[];
+      popFrame?: NavStackFrame | null;
+    } = {}
   ): void {
+    const caps = resolveSettingsCapabilities();
     const targetView: SettingsViewId = isSettingsViewAllowed(view) ? view : "root";
     const previousView = activeSettingsView;
     const scrollContainer = getScrollContainer(host);
@@ -171,76 +354,114 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     const oldScrollTop = shouldAnimate ? scrollContainer.scrollTop : 0;
     const prevTop = prevEl ? prevEl.offsetTop : 0;
 
-    if (previousView === "root" && targetView !== "root") {
-      savedRootScrollTop = scrollContainer.scrollTop;
-      if (targetView !== "agent-address") {
-        subpageReturnButton = options.returnButton ?? getEntryButtonForSubpage(elements, targetView);
+    if (options.stackOverride) {
+      navStack = [...options.stackOverride];
+    } else if (!options.popFrame) {
+      if (targetView === "root") {
+        navStack = [];
+      } else if (targetView !== previousView) {
+        const prevDepth = getSettingsViewDepth(previousView);
+        const targetDepth = getSettingsViewDepth(targetView);
+        if (targetDepth > prevDepth) {
+          navStack.push({
+            view: previousView,
+            scrollTop: scrollContainer.scrollTop,
+            returnButton: options.returnButton ?? getDefaultReturnButton(elements, previousView, targetView)
+          });
+        } else {
+          while (navStack.length > 0) {
+            const top = navStack[navStack.length - 1];
+            if (!top || getSettingsViewDepth(top.view) < targetDepth) break;
+            navStack.pop();
+          }
+        }
       }
     }
 
     const allViews: SettingsViewId[] = [
       "root",
       "ai-providers",
-      "live",
-      "asr",
-      "search",
+      "voice-search-live",
       "ai-prompt",
       "subtitle",
       "notes",
       "appearance",
+      "system",
       "shortcuts",
       "agent",
-      "agent-address",
-      "advanced"
+      "agent-address"
     ];
     for (const key of allViews) {
       getViewElement(elements, key).hidden = key !== targetView;
     }
 
     activeSettingsView = targetView;
-    deps.onViewEntered?.(targetView);
-    elements.settingsTitle.textContent = SETTINGS_VIEW_TITLES[targetView];
-    elements.resetBtn.hidden = targetView !== "root";
-    elements.backBtn.setAttribute(
-      "aria-label",
-      targetView === "root" ? "返回" : targetView === "agent-address" ? "返回本地 Agent 连接" : "返回设置总览"
-    );
 
-    const shouldFocus = options.focusOnEnter !== false;
-    let handledFocus = false;
-    if (previousView === "agent-address" && targetView !== "agent-address") {
-      deps.onAgentAddressClosed?.({ focusButton: targetView === "agent" && shouldFocus });
-      if (targetView === "agent") {
-        scrollContainer.scrollTop = 0;
-        handledFocus = true;
-      }
+    let resolvedSegment: VoiceSearchLiveSegment | undefined;
+    if (targetView === "voice-search-live") {
+      const nextSegment =
+        options.segment
+        ?? (previousView === "voice-search-live"
+          ? activeVoiceSearchLiveSegment
+          : getDefaultVoiceSearchLiveSegment(caps));
+      resolvedSegment = applyVoiceSearchLiveSegment(elements, nextSegment, {
+        focusTab: false,
+        notify: false,
+        caps
+      });
     }
 
-    if (!handledFocus) {
-      if (targetView === "root") {
-        scrollContainer.scrollTop = savedRootScrollTop;
-        const returnTarget = subpageReturnButton?.isConnected ? subpageReturnButton : null;
-        subpageReturnButton = null;
-        if (shouldFocus) {
-          (returnTarget ?? elements.backBtn)?.focus({ preventScroll: true });
-        }
-      } else {
-        scrollContainer.scrollTop = 0;
-        if (shouldFocus && targetView !== "agent-address") {
-          const viewEl = getViewElement(elements, targetView);
-          const firstFocusable = viewEl.querySelector<HTMLElement>(
-            "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])"
-          );
-          (firstFocusable ?? elements.backBtn)?.focus({ preventScroll: true });
-        }
+    deps.onViewEntered?.(
+      targetView,
+      resolvedSegment !== undefined ? { segment: resolvedSegment } : undefined
+    );
+
+    const parentView = navStack[navStack.length - 1]?.view ?? null;
+    elements.settingsTitle.textContent = resolveViewTitle(targetView, caps);
+    elements.resetBtn.hidden = targetView !== "root";
+    elements.backBtn.setAttribute("aria-label", resolveBackAriaLabel(targetView, parentView, caps));
+
+    const shouldFocus = options.focusOnEnter !== false;
+    if (previousView === "agent-address" && targetView !== "agent-address") {
+      deps.onAgentAddressClosed?.({ focusButton: false });
+    }
+
+    if (options.popFrame) {
+      scrollContainer.scrollTop = options.popFrame.scrollTop;
+      const returnTarget =
+        options.popFrame.returnButton?.isConnected && !options.popFrame.returnButton.hidden
+          ? options.popFrame.returnButton
+          : null;
+      if (shouldFocus) {
+        (returnTarget ?? elements.backBtn)?.focus({ preventScroll: true });
+      }
+    } else if (targetView === "root") {
+      scrollContainer.scrollTop = 0;
+      if (shouldFocus) {
+        elements.backBtn?.focus({ preventScroll: true });
+      }
+    } else {
+      scrollContainer.scrollTop = 0;
+      if (shouldFocus && targetView !== "agent-address") {
+        const viewEl = getViewElement(elements, targetView);
+        const firstFocusable =
+          targetView === "voice-search-live" && resolvedSegment
+            ? getSegmentTab(elements, resolvedSegment)
+            : viewEl.querySelector<HTMLElement>(
+                "button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden])"
+              );
+        (firstFocusable ?? elements.backBtn)?.focus({ preventScroll: true });
       }
     }
     syncScrollHeaderState(scrollContainer);
 
     if (shouldAnimate && prevEl) {
       const targetEl = getViewElement(elements, targetView);
-      const direction: NavDirection =
-        getSettingsViewDepth(targetView) >= getSettingsViewDepth(previousView) ? "forward" : "backward";
+      const direction: NavDirection = options.popFrame
+        ? "backward"
+        : getSettingsViewDepth(targetView) >= getSettingsViewDepth(previousView)
+          ? "forward"
+          : "backward";
       const actualScrollTop = scrollContainer.scrollTop;
       const deltaY = actualScrollTop - oldScrollTop;
       const viewportClipHeight =
@@ -274,31 +495,79 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
 
   function navigateSettingsView(
     view: SettingsViewId,
-    options: { returnButton?: HTMLButtonElement | null; focusOnEnter?: boolean; animate?: boolean } = {}
+    options: {
+      returnButton?: HTMLButtonElement | null;
+      focusOnEnter?: boolean;
+      animate?: boolean;
+      segment?: VoiceSearchLiveSegment;
+    } = {}
   ): void {
     const current = deps.getMounted();
     if (!current) return;
     navigateView(current.host, current.elements, view, options);
   }
 
+  function bindVoiceSearchLiveTabs(elements: SettingsElements): void {
+    for (const seg of VOICE_SEARCH_LIVE_SEGMENTS) {
+      const tab = getSegmentTab(elements, seg);
+      tab.addEventListener("click", () => {
+        if (!isVoiceSearchLiveSegmentAllowed(seg)) return;
+        applyVoiceSearchLiveSegment(elements, seg, { focusTab: false, notify: true });
+      });
+    }
+
+    elements.voiceSearchLiveTabs.addEventListener("keydown", (event: KeyboardEvent) => {
+      const key = event.key;
+      if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") {
+        return;
+      }
+      const caps = resolveSettingsCapabilities();
+      const visibleSegments = VOICE_SEARCH_LIVE_SEGMENTS.filter((seg) =>
+        isVoiceSearchLiveSegmentAllowed(seg, caps)
+      );
+      if (visibleSegments.length <= 1) return;
+
+      event.preventDefault();
+      const currentIndex = Math.max(0, visibleSegments.indexOf(activeVoiceSearchLiveSegment));
+      let nextIndex = currentIndex;
+      if (key === "ArrowRight") {
+        nextIndex = (currentIndex + 1) % visibleSegments.length;
+      } else if (key === "ArrowLeft") {
+        nextIndex = (currentIndex - 1 + visibleSegments.length) % visibleSegments.length;
+      } else if (key === "Home") {
+        nextIndex = 0;
+      } else if (key === "End") {
+        nextIndex = visibleSegments.length - 1;
+      }
+      const nextSegment = visibleSegments[nextIndex];
+      if (!nextSegment) return;
+      applyVoiceSearchLiveSegment(elements, nextSegment, {
+        focusTab: true,
+        notify: true,
+        caps
+      });
+    });
+  }
+
   function bindSettingsNavigation(host: HTMLElement, elements: SettingsElements): void {
     activeSettingsView = "root";
-    savedRootScrollTop = 0;
-    subpageReturnButton = null;
+    activeVoiceSearchLiveSegment = getDefaultVoiceSearchLiveSegment();
+    navStack = [];
+    applyVoiceSearchLiveSegment(elements, activeVoiceSearchLiveSegment, { focusTab: false, notify: false });
     navigateView(host, elements, "root", { focusOnEnter: false, animate: false });
+
+    bindVoiceSearchLiveTabs(elements);
 
     const entries: ReadonlyArray<[HTMLButtonElement, SettingsSubpageId]> = [
       [elements.openAiProvidersBtn, "ai-providers"],
-      [elements.openLiveSettingsBtn, "live"],
-      [elements.openAsrSettingsBtn, "asr"],
-      [elements.openSearchSettingsBtn, "search"],
+      [elements.openVoiceSearchLiveBtn, "voice-search-live"],
       [elements.openAiPromptBtn, "ai-prompt"],
       [elements.openSubtitleSettingsBtn, "subtitle"],
       [elements.openNotesSettingsBtn, "notes"],
       [elements.openAppearanceBtn, "appearance"],
+      [elements.openSystemHubBtn, "system"],
       [elements.openShortcutsBtn, "shortcuts"],
-      [elements.openAgentSettingsBtn, "agent"],
-      [elements.openAdvancedSettingsBtn, "advanced"]
+      [elements.openAgentSettingsBtn, "agent"]
     ];
 
     for (const [button, view] of entries) {
@@ -311,18 +580,21 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = registerReaderSettingsBackInterceptor(() => {
       if (activeSettingsView === "root") return false;
-      if (activeSettingsView === "agent-address") {
-        navigateView(host, elements, "agent", { focusOnEnter: true });
-        return true;
-      }
-      navigateView(host, elements, "root", { focusOnEnter: true });
+      const frame: NavStackFrame = navStack.pop() ?? {
+        view: "root",
+        scrollTop: 0,
+        returnButton: getDefaultReturnButton(elements, "root", activeSettingsView)
+      };
+      navigateView(host, elements, frame.view, {
+        focusOnEnter: true,
+        popFrame: frame
+      });
       return true;
     });
 
     unregisterCloseListener?.();
     unregisterCloseListener = registerReaderSettingsCloseListener(() => {
-      savedRootScrollTop = 0;
-      subpageReturnButton = null;
+      navStack = [];
       const scrollContainer = getScrollContainer(host);
       scrollContainer.scrollTop = 0;
       syncScrollHeaderState(scrollContainer);
@@ -343,10 +615,13 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
   }
 
   async function openSettingsTarget(target: SettingsOpenTarget): Promise<void> {
-    if ((target === "live" || target === "gemini-key") && !isSettingsViewAllowed("live")) {
+    if ((target === "live" || target === "gemini-key") && !isVoiceSearchLiveSegmentAllowed("live")) {
       return;
     }
-    if (target === "agent" && !isSettingsViewAllowed("agent")) {
+    if (target === "asr" && !isVoiceSearchLiveSegmentAllowed("asr")) {
+      return;
+    }
+    if ((target === "agent" || target === "agent-address") && !isSettingsViewAllowed(target)) {
       return;
     }
     const existing = deps.getMounted();
@@ -364,7 +639,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       current = deps.getMounted();
     }
     if (!current) return;
-    const view: SettingsSubpageId =
+
+    const view: SettingsViewId =
       target === "appearance"
         ? "appearance"
         : target === "note-export"
@@ -373,22 +649,63 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
             ? "shortcuts"
             : target === "agent"
               ? "agent"
-              : "live";
+              : target === "agent-address"
+                ? "agent-address"
+                : "voice-search-live";
+
+    const segment: VoiceSearchLiveSegment | undefined =
+      target === "asr"
+        ? "asr"
+        : target === "search"
+          ? "search"
+          : target === "live" || target === "gemini-key"
+            ? "live"
+            : undefined;
+
     navigateView(current.host, current.elements, view, {
       focusOnEnter: target === "shortcuts" || target === "agent",
-      animate: false
+      animate: false,
+      stackOverride: buildCanonicalParentStack(current.elements, view),
+      ...(segment !== undefined ? { segment } : {})
     });
+
+    if (target === "agent-address") {
+      current.elements.agentBridgeUrl.focus({ preventScroll: true });
+      return;
+    }
     if (target === "shortcuts" || target === "agent") {
       return;
     }
-    const sectionHeading = target === "appearance"
-      ? current.elements.chatPreferencesHeading
-      : target === "note-export"
-        ? current.host.querySelector<HTMLElement>(`.biliscript-set-group[data-settings-section="note-export"] .biliscript-set-h`)
-        : current.host.querySelector<HTMLElement>(`.biliscript-set-group[data-settings-section="live"] .biliscript-set-h`);
+
+    const sectionHeading =
+      target === "appearance"
+        ? current.elements.chatPreferencesHeading
+        : target === "note-export"
+          ? current.host.querySelector<HTMLElement>(
+              `.biliscript-set-group[data-settings-section="note-export"] .biliscript-set-h`
+            )
+          : target === "asr"
+            ? current.host.querySelector<HTMLElement>(
+                `.biliscript-set-group[data-settings-section="asr"] .biliscript-set-h`
+              )
+            : target === "search"
+              ? current.host.querySelector<HTMLElement>(
+                  `.biliscript-set-group[data-settings-section="search"] .biliscript-set-h`
+                )
+              : current.host.querySelector<HTMLElement>(
+                  `.biliscript-set-group[data-settings-section="live"] .biliscript-set-h`
+                );
+
     if (target === "appearance" || target === "note-export") {
-      const scrollTarget = sectionHeading?.closest<HTMLElement>("[data-settings-subgroup], [data-settings-section]") ?? sectionHeading;
-      scrollTarget?.scrollIntoView({ behavior: "auto", block: "start" });
+      const scrollTarget =
+        sectionHeading?.closest<HTMLElement>("[data-settings-subgroup], [data-settings-section]") ?? sectionHeading;
+      const reducedMotion = Boolean(
+        current.host.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+      );
+      scrollTarget?.scrollIntoView?.({
+        behavior: target === "note-export" && !reducedMotion ? "smooth" : "auto",
+        block: "start"
+      });
       syncScrollHeaderState(getScrollContainer(current.host));
     }
     if (target === "gemini-key") {
@@ -399,11 +716,42 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     sectionHeading?.focus({ preventScroll: true });
   }
 
-  function focusSettingsView(view: SettingsSubpageId): void {
+  function focusSettingsView(
+    view: SettingsSubpageId,
+    options: { segment?: VoiceSearchLiveSegment } = {}
+  ): void {
     if (!isSettingsViewAllowed(view)) return;
+    if (view === "voice-search-live" && options.segment && !isVoiceSearchLiveSegmentAllowed(options.segment)) {
+      return;
+    }
     const current = deps.getMounted();
     if (!current || !current.host.dataset.biliscriptSettingsRendered) return;
-    navigateView(current.host, current.elements, view, { focusOnEnter: false, animate: false });
+    navigateView(current.host, current.elements, view, {
+      focusOnEnter: false,
+      animate: false,
+      stackOverride: buildCanonicalParentStack(current.elements, view),
+      ...(options.segment !== undefined ? { segment: options.segment } : {})
+    });
+  }
+
+  function syncCapabilities(caps: SettingsCapabilities = resolveSettingsCapabilities()): void {
+    const current = deps.getMounted();
+    if (!current) return;
+    if (!isSettingsViewAllowed(activeSettingsView)) {
+      navigateView(current.host, current.elements, "root", { focusOnEnter: false, animate: false });
+      return;
+    }
+    applyVoiceSearchLiveSegment(current.elements, activeVoiceSearchLiveSegment, {
+      focusTab: false,
+      notify: false,
+      caps
+    });
+    const parentView = navStack[navStack.length - 1]?.view ?? null;
+    current.elements.settingsTitle.textContent = resolveViewTitle(activeSettingsView, caps);
+    current.elements.backBtn.setAttribute(
+      "aria-label",
+      resolveBackAriaLabel(activeSettingsView, parentView, caps)
+    );
   }
 
   function flushPendingTarget(): void {
@@ -418,8 +766,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     cancelNavTransition(deps.getMounted()?.host ?? null);
     pendingSettingsTarget = null;
     activeSettingsView = "root";
-    savedRootScrollTop = 0;
-    subpageReturnButton = null;
+    activeVoiceSearchLiveSegment = "asr";
+    navStack = [];
     unregisterBackInterceptor?.();
     unregisterBackInterceptor = null;
     unregisterCloseListener?.();
@@ -433,6 +781,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     bindSettingsNavigation,
     openSettingsTarget,
     focusSettingsView,
+    syncCapabilities,
+    getActiveVoiceSearchLiveSegment: () => activeVoiceSearchLiveSegment,
     flushPendingTarget,
     dispose
   };

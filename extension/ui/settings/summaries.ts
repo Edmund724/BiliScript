@@ -5,15 +5,12 @@ import {
 import { DEFAULT_SETTINGS } from "../../core/defaults.js";
 import { getNotePromptPresetLabel } from "../../notes/note-prompts.js";
 import {
-  normalizeChatHistoryMaxCount,
   normalizeDownloadFormat,
   normalizeNoteExportTarget,
-  normalizePlayerAiActionMode,
   normalizeReaderFontSizeScale,
   normalizeReaderPalette,
   normalizeReaderTheme,
-  normalizeVideoCacheMaxMb,
-  normalizeWebSearchMaxToolCalls
+  normalizeVideoCacheMaxMb
 } from "../../core/validators.js";
 import { isTagElement } from "../../shared/cross-doc.js";
 import { formatCacheLimitMb } from "./data-retention-settings.js";
@@ -26,18 +23,20 @@ import { countCustomizedShortcuts, normalizeShortcuts, type ShortcutBindings } f
 import type { AgentBridgeSettingsState } from "../agent-bridge-settings.js";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { ProviderSummarySnapshot } from "../provider-settings-host.js";
-import { resolveSettingsCapabilities, type SettingsElements } from "./elements.js";
+import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
 
 export interface SettingsSummaryContext {
   providerSnapshot: ProviderSummarySnapshot | null;
   agentBridgeState: AgentBridgeSettingsState | null;
   shortcutsBindings?: ShortcutBindings | null;
+  customSlashSkillsCount?: number;
+  capabilities?: Pick<SettingsCapabilities, "asrAvailable" | "liveAvailable" | "agentAvailable">;
 }
 
 export interface SettingsSummaryFormValues {
   aiDefaultModelLabel: string;
   asrAutoFallback: boolean;
-  webSearchMaxToolCalls: unknown;
+  webSearchMaxToolCalls?: unknown;
   autoGenerateOverview?: boolean;
   overviewAiSummary?: boolean;
   overviewAiChapters?: boolean;
@@ -66,22 +65,24 @@ export interface SettingsSummariesInput {
   providerSnapshot: ProviderSummarySnapshot | null;
   agentBridgeState: AgentBridgeSettingsState | null;
   shortcutsBindings?: ShortcutBindings | null;
+  customSlashSkillsCount?: number;
   speechVolumeAvailable?: boolean;
   playerQuickAiAvailable?: boolean;
+  asrAvailable?: boolean;
+  liveAvailable?: boolean;
+  agentAvailable?: boolean;
 }
 
 export interface DerivedSettingsSummaries {
   aiProviders: string | null;
-  liveSettings: string | null;
-  asrSettings: string | null;
-  searchSettings: string | null;
+  voiceSearchLive: string | null;
   aiPrompt: string;
   subtitleSettings: string;
   notesSettings: string;
   appearanceSettings: string;
   shortcutsSettings: string;
   agentSettings: string;
-  advancedSettings: string;
+  systemHub: string;
 }
 
 function resolveSelectedModelLabel(selectEl: HTMLSelectElement): string {
@@ -105,16 +106,8 @@ function resolveSelectedModelLabel(selectEl: HTMLSelectElement): string {
   return formatProviderModelLabel(providerLabel, modelText);
 }
 
-function resolveProviderName(
-  providers: readonly ProviderRowItem[] | undefined,
-  preferredId: string
-): string {
-  if (!providers || providers.length === 0) return "";
-  const matched = preferredId
-    ? providers.find((item) => String(item?.id || "") === preferredId)
-    : providers[0];
-  const target = matched ?? providers[0];
-  return String(target?.name || target?.model || target?.presetId || "").trim();
+function hasEnabledProvider(providers: readonly ProviderRowItem[] | undefined): boolean {
+  return Boolean(providers?.some((item) => item && item.enabled !== false));
 }
 
 const THEME_LABELS: Record<string, string> = {
@@ -127,11 +120,12 @@ const THEME_LABELS: Record<string, string> = {
 export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedSettingsSummaries {
   const { form, providerSnapshot, agentBridgeState } = input;
   const speechVolumeAvailable = input.speechVolumeAvailable ?? isChatDisplaySliderAvailable("speechVoiceVolume");
+  const asrAvailable = input.asrAvailable ?? true;
+  const liveAvailable = input.liveAvailable ?? true;
+  const agentAvailable = input.agentAvailable ?? true;
 
   let aiProviders: string | null = null;
-  let liveSettings: string | null = null;
-  let asrSettings: string | null = null;
-  let searchSettings: string | null = null;
+  let voiceSearchLive: string | null = null;
 
   if (providerSnapshot) {
     const aiTotal = providerSnapshot.aiProviders.length;
@@ -145,41 +139,30 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
       aiProviders = defaultModelLabel || "未选模型";
     }
 
-    if (providerSnapshot.liveProviders.length === 0) {
-      liveSettings = "未配置";
-    } else {
-      const liveName = resolveProviderName(providerSnapshot.liveProviders, providerSnapshot.activeLiveId);
-      liveSettings = liveName || `${providerSnapshot.liveProviders.length} 个平台`;
-    }
+    const asrReady = asrAvailable && hasEnabledProvider(providerSnapshot.asrProviders);
+    const searchReady = hasEnabledProvider(providerSnapshot.searchProviders);
+    const liveReady = liveAvailable && hasEnabledProvider(providerSnapshot.liveProviders);
+    const activeCount = (asrReady ? 1 : 0) + (searchReady ? 1 : 0) + (liveReady ? 1 : 0);
 
-    const asrAuto = form.asrAutoFallback;
-    if (providerSnapshot.asrProviders.length === 0) {
-      asrSettings = asrAuto ? "自动 · 未配平台" : "已关闭";
+    if (activeCount === 0) {
+      voiceSearchLive = "未开启";
+    } else if (activeCount === 3) {
+      voiceSearchLive = "转写 · 搜索 · 伴看";
     } else {
-      const asrName = resolveProviderName(providerSnapshot.asrProviders, providerSnapshot.activeAsrId);
-      asrSettings = `${asrAuto ? "自动" : "手动"} · ${asrName || "语音转写"}`;
-    }
-
-    const maxCalls = normalizeWebSearchMaxToolCalls(form.webSearchMaxToolCalls);
-    const maxCallsSuffix =
-      maxCalls !== DEFAULT_SETTINGS.webSearchMaxToolCalls ? ` · 最多 ${maxCalls} 次` : "";
-    if (providerSnapshot.searchProviders.length === 0) {
-      searchSettings = "未配置";
-    } else if (providerSnapshot.activeSearchProviderId) {
-      const matched = providerSnapshot.searchProviders.find(
-        (item) => String(item?.id || "") === providerSnapshot.activeSearchProviderId
-      );
-      const searchLabel = matched
-        ? String(matched.name || matched.presetId || "指定平台").trim()
-        : "智能回退";
-      searchSettings = `${searchLabel}${maxCallsSuffix}`;
-    } else {
-      searchSettings = `智能回退${maxCallsSuffix}`;
+      const parts: string[] = [];
+      if (asrReady) {
+        parts.push(form.asrAutoFallback ? "自动转写" : "手动转写");
+      }
+      if (searchReady) {
+        parts.push("联网开");
+      }
+      if (liveReady) {
+        parts.push(activeCount === 1 ? "实时伴看" : "伴看");
+      }
+      voiceSearchLive = parts.join(" · ");
     }
   }
 
-  const playerQuickAiAvailable =
-    input.playerQuickAiAvailable ?? resolveSettingsCapabilities().playerQuickAiAvailable;
   const promptParts: string[] = [];
   const overviewAiCount =
     (form.overviewAiSummary !== false ? 1 : 0) +
@@ -194,13 +177,9 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
   } else {
     promptParts.push("自动概览");
   }
-  if (playerQuickAiAvailable && form.enablePlayerAiQuickAction) {
-    const actionMode = normalizePlayerAiActionMode(form.playerAiActionMode);
-    if (actionMode === "note") {
-      promptParts.push("快捷·笔记");
-    } else if (actionMode === "overview") {
-      promptParts.push("快捷·概览");
-    }
+  const slashSkillsCount = Math.max(0, Math.floor(Number(input.customSlashSkillsCount) || 0));
+  if (slashSkillsCount > 0) {
+    promptParts.push(`${slashSkillsCount} 条指令`);
   }
   const aiPrompt = promptParts.join(" · ");
 
@@ -245,15 +224,16 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
     agentSettings = "未启用";
   }
 
-  const advancedParts: string[] = [];
-  const chatHistoryMaxCount = normalizeChatHistoryMaxCount(form.chatHistoryMaxCount);
-  if (chatHistoryMaxCount > 0) {
-    advancedParts.push(`保留 ${chatHistoryMaxCount} 条对话`);
-  }
   const videoCacheMaxMb = normalizeVideoCacheMaxMb(form.videoCacheMaxMb);
-  advancedParts.push(`缓存 ${formatCacheLimitMb(videoCacheMaxMb)}`);
-  if (form.enableDebugLogs) advancedParts.push("调试日志已开");
-  const advancedSettings = advancedParts.join(" · ");
+  const systemParts: string[] = [];
+  if (agentAvailable && agentBridgeState?.connected) {
+    systemParts.push("外部已连");
+  }
+  systemParts.push(`缓存 ${formatCacheLimitMb(videoCacheMaxMb)}`);
+  if (form.enableDebugLogs) {
+    systemParts.push("调试");
+  }
+  const systemHub = systemParts.join(" · ");
 
   const customizedShortcutsCount = input.shortcutsBindings
     ? countCustomizedShortcuts(normalizeShortcuts(input.shortcutsBindings))
@@ -262,20 +242,19 @@ export function deriveSettingsSummaries(input: SettingsSummariesInput): DerivedS
 
   return {
     aiProviders,
-    liveSettings,
-    asrSettings,
-    searchSettings,
+    voiceSearchLive,
     aiPrompt,
     subtitleSettings,
     notesSettings,
     appearanceSettings,
     shortcutsSettings,
     agentSettings,
-    advancedSettings
+    systemHub
   };
 }
 
 export function syncAllSummaries(elements: SettingsElements, context: SettingsSummaryContext): void {
+  const caps = context.capabilities ?? resolveSettingsCapabilities();
   const derived = deriveSettingsSummaries({
     form: {
       aiDefaultModelLabel: resolveSelectedModelLabel(elements.aiDefaultModel),
@@ -305,13 +284,15 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
     },
     providerSnapshot: context.providerSnapshot,
     agentBridgeState: context.agentBridgeState,
-    ...(context.shortcutsBindings !== undefined ? { shortcutsBindings: context.shortcutsBindings } : {})
+    asrAvailable: caps.asrAvailable,
+    liveAvailable: caps.liveAvailable,
+    agentAvailable: caps.agentAvailable,
+    ...(context.shortcutsBindings !== undefined ? { shortcutsBindings: context.shortcutsBindings } : {}),
+    ...(context.customSlashSkillsCount !== undefined ? { customSlashSkillsCount: context.customSlashSkillsCount } : {})
   });
 
   if (derived.aiProviders !== null) elements.aiProvidersSummary.textContent = derived.aiProviders;
-  if (derived.liveSettings !== null) elements.liveSettingsSummary.textContent = derived.liveSettings;
-  if (derived.asrSettings !== null) elements.asrSettingsSummary.textContent = derived.asrSettings;
-  if (derived.searchSettings !== null) elements.searchSettingsSummary.textContent = derived.searchSettings;
+  if (derived.voiceSearchLive !== null) elements.voiceSearchLiveSummary.textContent = derived.voiceSearchLive;
 
   elements.aiPromptSummary.textContent = derived.aiPrompt;
   elements.subtitleSettingsSummary.textContent = derived.subtitleSettings;
@@ -319,5 +300,5 @@ export function syncAllSummaries(elements: SettingsElements, context: SettingsSu
   elements.appearanceSettingsSummary.textContent = derived.appearanceSettings;
   elements.shortcutsSettingsSummary.textContent = derived.shortcutsSettings;
   elements.agentSettingsSummary.textContent = derived.agentSettings;
-  elements.advancedSettingsSummary.textContent = derived.advancedSettings;
+  elements.systemHubSummary.textContent = derived.systemHub;
 }

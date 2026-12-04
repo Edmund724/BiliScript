@@ -21,26 +21,29 @@ export interface CreateChatNoteBarDeps {
 export interface ChatNoteBar {
   refresh: () => void;
   closeMenu: (options?: { restoreFocus?: boolean }) => void;
+  isMenuOpen: () => boolean;
   handleOutsideClick: (event: Event) => void;
-  handleEscapeKey: (event: KeyboardEvent) => void;
+  handleEscapeKey: (event: KeyboardEvent) => boolean;
 }
 
 function currentNotePreset(): NotePromptPreset {
   return normalizeNotePromptPreset(state.settings?.notePromptPreset);
 }
 
-function buildSplitNotePillHtml(preset: NotePromptPreset, menuId: string): string {
+function buildAccordionNoteHtml(preset: NotePromptPreset, panelId: string): string {
   const label = getNotePromptPresetLabel(preset);
   const fullLabel = `生成视频笔记 · ${label}`;
   const optionsHtml = NOTE_PROMPT_PRESET_OPTIONS.map((option) => {
     const active = option.value === preset;
-    return `<button type="button" class="chat-note-preset-item${active ? " is-active" : ""}" role="menuitemradio" aria-checked="${active ? "true" : "false"}" data-note-preset="${option.value}"><span class="chat-note-preset-item-label">${escapeHtml(option.label)}</span></button>`;
+    return `<button type="button" class="chat-note-preset-item${active ? " is-active" : ""}" role="radio" aria-checked="${active ? "true" : "false"}" data-note-preset="${option.value}"><span class="chat-note-preset-item-label">${escapeHtml(option.label)}</span></button>`;
   }).join("");
   return (
-    `<div class="chat-note-split-pill">` +
-    `<button type="button" class="chat-note-pill-main" title="${escapeHtml(fullLabel)}" aria-label="${escapeHtml(fullLabel)}">${renderUiIcon("notebookPen")}<span class="chat-note-pill-label">笔记</span></button>` +
-    `<button type="button" class="chat-note-pill-toggle" aria-haspopup="menu" aria-controls="${escapeHtml(menuId)}" aria-expanded="false" aria-label="切换视频笔记预设" title="切换视频笔记预设">${READING_CHEVRON_DOWN_ICON}</button>` +
-    `<div id="${escapeHtml(menuId)}" class="chat-note-preset-menu" role="menu" aria-label="视频笔记预设" hidden>${optionsHtml}</div>` +
+    `<div class="chat-tools-note-accordion">` +
+    `<div class="chat-tools-note-row">` +
+    `<button type="button" class="chat-tools-note-main" title="${escapeHtml(fullLabel)}" aria-label="${escapeHtml(fullLabel)}">${renderUiIcon("notebookPen")}<span class="chat-tools-item-label chat-tools-note-label">${escapeHtml(fullLabel)}</span></button>` +
+    `<button type="button" class="chat-tools-note-toggle" aria-controls="${escapeHtml(panelId)}" aria-expanded="false" aria-label="切换视频笔记预设" title="切换视频笔记预设">${READING_CHEVRON_DOWN_ICON}</button>` +
+    `</div>` +
+    `<div id="${escapeHtml(panelId)}" class="chat-tools-note-presets" role="radiogroup" aria-label="视频笔记预设" hidden>${optionsHtml}</div>` +
     `</div>`
   );
 }
@@ -48,8 +51,7 @@ function buildSplitNotePillHtml(preset: NotePromptPreset, menuId: string): strin
 export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
   let menuOpen = false;
   let rendered = false;
-  let docClickHost: Document | null = null;
-  const menuId = `${deps.host?.id || "biliscript-reading-chat-note-bar"}-menu`;
+  const panelId = `${deps.host?.id || "biliscript-reading-chat-note-bar"}-presets`;
 
   function shouldShow(): boolean {
     return Boolean(
@@ -61,55 +63,32 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     );
   }
 
-  function unbindFallbackDocClick(): void {
-    if (docClickHost) {
-      try {
-        docClickHost.removeEventListener("click", onFallbackDocClick);
-      } catch {
-      }
-      docClickHost = null;
-    }
-  }
-
-  function onFallbackDocClick(event: Event): void {
-    handleOutsideClick(event);
-  }
-
   function getParts(): {
-    pill: HTMLElement | null;
+    accordion: HTMLElement | null;
     mainBtn: HTMLButtonElement | null;
+    mainLabel: HTMLElement | null;
     toggle: HTMLButtonElement | null;
-    menu: HTMLElement | null;
+    presetsPanel: HTMLElement | null;
     items: HTMLButtonElement[];
   } {
-    const pill = deps.host?.querySelector<HTMLElement>(".chat-note-split-pill") ?? null;
-    const mainBtn = pill?.querySelector<HTMLButtonElement>(".chat-note-pill-main") ?? null;
-    const toggle = pill?.querySelector<HTMLButtonElement>(".chat-note-pill-toggle") ?? null;
-    const menu = pill?.querySelector<HTMLElement>(".chat-note-preset-menu") ?? null;
-    const items = menu ? [...menu.querySelectorAll<HTMLButtonElement>(".chat-note-preset-item")] : [];
-    return { pill, mainBtn, toggle, menu, items };
+    const accordion = deps.host?.querySelector<HTMLElement>(".chat-tools-note-accordion") ?? null;
+    const mainBtn = accordion?.querySelector<HTMLButtonElement>(".chat-tools-note-main") ?? null;
+    const mainLabel = mainBtn?.querySelector<HTMLElement>(".chat-tools-note-label") ?? null;
+    const toggle = accordion?.querySelector<HTMLButtonElement>(".chat-tools-note-toggle") ?? null;
+    const presetsPanel = accordion?.querySelector<HTMLElement>(".chat-tools-note-presets") ?? null;
+    const items = presetsPanel ? [...presetsPanel.querySelectorAll<HTMLButtonElement>(".chat-note-preset-item")] : [];
+    return { accordion, mainBtn, mainLabel, toggle, presetsPanel, items };
   }
 
   function syncMenuDom(): void {
-    const { pill, toggle, menu } = getParts();
-    if (!pill || !toggle || !menu) {
+    const { accordion, toggle, presetsPanel } = getParts();
+    if (!accordion || !toggle || !presetsPanel) {
       menuOpen = false;
-      unbindFallbackDocClick();
       return;
     }
-    pill.classList.toggle("is-open", menuOpen);
+    accordion.classList.toggle("is-open", menuOpen);
     toggle.setAttribute("aria-expanded", menuOpen ? "true" : "false");
-    menu.hidden = !menuOpen;
-    if (menuOpen) {
-      const hostDoc = resolveNodeDocument(pill);
-      if (docClickHost !== hostDoc) {
-        unbindFallbackDocClick();
-        docClickHost = hostDoc;
-        hostDoc.addEventListener("click", onFallbackDocClick);
-      }
-    } else {
-      unbindFallbackDocClick();
-    }
+    presetsPanel.hidden = !menuOpen;
   }
 
   function openMenu(focusTarget: "none" | "first" | "last" = "none"): void {
@@ -128,7 +107,6 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
 
   function closeMenu({ restoreFocus = false }: { restoreFocus?: boolean } = {}): void {
     if (!menuOpen) {
-      unbindFallbackDocClick();
       return;
     }
     const { toggle } = getParts();
@@ -140,11 +118,14 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
   }
 
   function syncPresetDom(preset: NotePromptPreset): void {
-    const { mainBtn, items } = getParts();
+    const { mainBtn, mainLabel, items } = getParts();
+    const fullLabel = `生成视频笔记 · ${getNotePromptPresetLabel(preset)}`;
     if (mainBtn) {
-      const fullLabel = `生成视频笔记 · ${getNotePromptPresetLabel(preset)}`;
       mainBtn.title = fullLabel;
       mainBtn.setAttribute("aria-label", fullLabel);
+    }
+    if (mainLabel) {
+      mainLabel.textContent = fullLabel;
     }
     for (const item of items) {
       const active = item.dataset.notePreset === preset;
@@ -165,16 +146,17 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     if (!deps.host) {
       return;
     }
-    if (rendered && deps.host.querySelector(".chat-note-split-pill")) {
+    if (rendered && deps.host.querySelector(".chat-tools-note-accordion")) {
       return;
     }
     const preset = currentNotePreset();
-    const wrapped = setInnerHtmlPreservingOpenerRealm(deps.host, buildSplitNotePillHtml(preset, menuId));
+    const wrapped = setInnerHtmlPreservingOpenerRealm(deps.host, buildAccordionNoteHtml(preset, panelId));
     pinOpenerRealmWrappers(wrapped);
     rendered = true;
 
-    const { mainBtn, toggle, menu, items } = getParts();
-    mainBtn?.addEventListener("click", () => {
+    const { mainBtn, toggle, presetsPanel, items } = getParts();
+    mainBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
       closeMenu();
       deps.onPickVideoNote();
     });
@@ -192,7 +174,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
         openMenu(event.key === "ArrowUp" ? "last" : "first");
       }
     });
-    menu?.addEventListener("keydown", (event) => {
+    presetsPanel?.addEventListener("keydown", (event) => {
       if (!menuOpen) {
         return;
       }
@@ -209,7 +191,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
       }
       event.preventDefault();
       event.stopPropagation();
-      const doc = resolveNodeDocument(menu);
+      const doc = resolveNodeDocument(presetsPanel);
       const current = enabled.indexOf(doc.activeElement as HTMLButtonElement);
       const next =
         event.key === "Home"
@@ -236,24 +218,25 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
     if (!menuOpen) {
       return;
     }
-    const { pill } = getParts();
-    if (!pill) {
+    const { accordion } = getParts();
+    if (!accordion) {
       closeMenu();
       return;
     }
-    if (isElementNode(event.target) && pill.contains(event.target)) {
+    if (isElementNode(event.target) && accordion.contains(event.target)) {
       return;
     }
     closeMenu();
   }
 
-  function handleEscapeKey(event: KeyboardEvent): void {
+  function handleEscapeKey(event: KeyboardEvent): boolean {
     if (!menuOpen || event.key !== "Escape") {
-      return;
+      return false;
     }
     event.preventDefault();
     event.stopPropagation();
     closeMenu({ restoreFocus: true });
+    return true;
   }
 
   function refresh(): void {
@@ -273,6 +256,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
   return {
     refresh,
     closeMenu,
+    isMenuOpen: () => menuOpen,
     handleOutsideClick,
     handleEscapeKey
   };

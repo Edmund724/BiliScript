@@ -244,8 +244,11 @@ export function bindAgentMcpSettings(
       lastAppliedSnapshotSeq = ++snapshotSeq;
       snapshot = nextSnapshot;
     }
-    await bumpChatMcpConfigRevision(options.localStorage).catch(() => {});
-    options.onConfigChanged?.(snapshot ?? nextSnapshot);
+    const effectiveSnapshot = snapshot ?? nextSnapshot;
+    await bumpChatMcpConfigRevision(options.localStorage, {
+      everConfiguredExternalMcp: effectiveSnapshot.servers.length > 0
+    }).catch(() => {});
+    options.onConfigChanged?.(effectiveSnapshot);
   }
 
   function render(): void {

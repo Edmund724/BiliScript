@@ -20,7 +20,7 @@ import { kickSubtitleFetch } from "../../subtitle/kick-subtitle-fetch.js";
 import type { ProviderRowItem } from "../provider-row.js";
 import type { ProviderSettingsHost } from "../provider-settings-host.js";
 import { collectElements, setStatus, type SettingsElements } from "./elements.js";
-import type { SettingsSubpageId } from "./navigation.js";
+import type { SettingsSubpageId, VoiceSearchLiveSegment } from "./navigation.js";
 
 export interface AiSetupSession {
   onAfterSave(): void;
@@ -37,7 +37,7 @@ export interface SetupFlowDeps {
   ensureRendered: () => Promise<void>;
   getHost: () => HTMLElement | null;
   getProviderHost: () => ProviderSettingsHost | null;
-  openView: (view: SettingsSubpageId) => void;
+  openView: (view: SettingsSubpageId, options?: { segment?: VoiceSearchLiveSegment }) => void;
 }
 
 async function loadProvidersByMessage(
@@ -274,7 +274,7 @@ async function openReaderAsrSetup(deps: SetupFlowDeps): Promise<void> {
     activeAsrProviderId: settings.activeAsrProviderId,
     providers
   });
-  deps.openView("asr");
+  deps.openView("voice-search-live", { segment: "asr" });
   setAsrSetupResumeToken({ videoKey: currentPageVideoKey(), kind: setupState.kind });
   if (!setupState.asrAutoFallback) {
     setStatus(

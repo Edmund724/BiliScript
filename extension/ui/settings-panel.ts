@@ -1,5 +1,8 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
+import { ASR_PROVIDERS_STORAGE } from "../asr/asr-provider-store.js";
 import type { Settings } from "../core/defaults.js";
+import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
+import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getSettings } from "../core/runtime.js";
 import { state } from "../core/state.js";
@@ -29,6 +32,7 @@ import { pinOpenerRealmWrappers } from "../reader/detached-window.js";
 import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
 import { ensureReaderSettingsStyles, whenReaderSettingsStylesReady } from "../shared/style-injector.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
+import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
 import { closeAgentBridgeInstallDialog } from "./agent-bridge-install-dialog.js";
 import { closeAgentBridgePairDialog } from "./agent-bridge-pair-dialog.js";
 import {
@@ -81,11 +85,19 @@ import {
   type ShortcutsSettingsController
 } from "./settings/shortcuts-settings.js";
 import {
+  bindSettingsCollapsibles,
+  type SettingsCollapsiblesController
+} from "./settings/collapsibles.js";
+import {
   bindSlashSkillsSettings,
   type SlashSkillsSettingsController
 } from "./settings/slash-skills-settings.js";
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
-import { createSettingsNavigator } from "./settings/navigation.js";
+import {
+  createSettingsNavigator,
+  resolveSystemHubTitle,
+  resolveVoiceSearchLiveTitle
+} from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
   applyChatDisplayPatch,
@@ -96,6 +108,10 @@ import {
   saveSettingField,
   type ScalarBindingRuntimeHooks
 } from "./settings/scalar-engine.js";
+import {
+  syncPlayerLiveQuickActionAvailability,
+  syncPlayerQuickPromptVisibility
+} from "./settings/scalar-bindings.js";
 import {
   createSetupFlows,
   ensureDownloadsPermissionForNoteSettings,
@@ -127,11 +143,13 @@ interface MountedSettingsHost {
   configBackup: ConfigBackupSettingsController | null;
   shortcuts: ShortcutsSettingsController | null;
   slashSkills: SlashSkillsSettingsController | null;
+  collapsibles: SettingsCollapsiblesController | null;
   providerHost: ProviderSettingsHost | null;
   lastProviderSnapshot: ProviderSummarySnapshot | null;
   lastAgentBridgeState: AgentBridgeSettingsState | null;
   unwatchStorageSync: (() => void) | null;
   unwatchChatDisplay: (() => void) | null;
+  unwatchLiveCredentialReady: (() => void) | null;
 }
 
 let mounted: MountedSettingsHost | null = null;
@@ -142,27 +160,38 @@ function syncSummaries(ctx: MountedSettingsHost): void {
   syncAllSummaries(ctx.elements, {
     providerSnapshot: ctx.lastProviderSnapshot,
     agentBridgeState: ctx.lastAgentBridgeState ?? ctx.agentBridge?.getSummaryState() ?? null,
-    shortcutsBindings: ctx.shortcuts?.getBindings() ?? null
+    shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
+    customSlashSkillsCount: ctx.slashSkills?.getSkills().length ?? 0,
+    capabilities: ctx.capabilities
   });
+  ctx.collapsibles?.syncStatuses();
 }
 
 const navigator = createSettingsNavigator({
   getMounted: () => mounted,
   ensureRendered: () => renderReaderSettingsPanel(),
   onAgentAddressClosed: (options) => mounted?.agentBridge?.onAddressViewClosed(options),
-  onViewEntered: (view) => {
+  onViewEntered: (view, context) => {
     if (view !== "shortcuts") {
       mounted?.shortcuts?.cancelRecording({ restoreFocus: false });
     }
-    if (view === "advanced") {
+    if (view === "system") {
       void mounted?.dataRetention?.refreshUsage();
+      if (mounted?.capabilities.agentAvailable) {
+        void mounted?.agentBridge?.refresh();
+      }
     }
-    if (view === "live") {
+    if (view === "voice-search-live" && context?.segment === "live") {
       void mounted?.liveRoomPermission?.refresh();
     }
     if (view === "agent") {
       void mounted?.agentBridge?.refresh();
       void mounted?.agentMcp?.refresh();
+    }
+  },
+  onVoiceSearchLiveSegmentEntered: (segment) => {
+    if (segment === "live") {
+      void mounted?.liveRoomPermission?.refresh();
     }
   },
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
@@ -172,7 +201,7 @@ const setupFlows = createSetupFlows({
   ensureRendered: () => renderReaderSettingsPanel(),
   getHost: () => mounted?.host ?? null,
   getProviderHost: () => mounted?.providerHost ?? null,
-  openView: (view) => navigator.focusSettingsView(view)
+  openView: (view, options) => navigator.focusSettingsView(view, options)
 });
 
 function setElementGated(el: HTMLElement | null | undefined, gated: boolean): void {
@@ -186,32 +215,53 @@ function setElementGated(el: HTMLElement | null | undefined, gated: boolean): vo
 }
 
 function applySiteSettingsGating(
-  host: HTMLElement,
   elements: SettingsElements,
   capabilities: SettingsCapabilities
 ): void {
   const { siteCaps, liveAvailable, asrAvailable, agentAvailable } = capabilities;
 
-  setElementGated(elements.openLiveSettingsBtn, !liveAvailable);
+  const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
+  elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;
+  elements.voiceSearchLiveTabs.setAttribute("aria-label", voiceSearchLiveTitle);
+
+  setElementGated(elements.voiceSearchLiveTabLive, !liveAvailable);
   if (!liveAvailable) {
-    elements.subpageLive.hidden = true;
+    elements.voiceSearchLivePanelLive.hidden = true;
   }
 
-  setElementGated(elements.openAsrSettingsBtn, !asrAvailable);
+  setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
   if (!asrAvailable) {
-    elements.subpageAsr.hidden = true;
+    elements.voiceSearchLivePanelAsr.hidden = true;
   }
 
+  elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
   setElementGated(elements.openAgentSettingsBtn, !agentAvailable);
   if (!agentAvailable) {
     elements.subpageAgent.hidden = true;
     elements.agentBridgeAddressView.hidden = true;
   }
+  navigator.syncCapabilities(capabilities);
 
-  const aiButtonSection = host.querySelector<HTMLElement>(
-    '.biliscript-set-group[data-settings-section="ai-button"]'
-  );
-  setElementGated(aiButtonSection, !siteCaps.supportsPlayerQuickAiButton);
+  const aiQuickActionRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;
+  setElementGated(aiQuickActionRow, aiQuickActionGated);
+  const aiActionModeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
+  if (aiQuickActionGated) {
+    setElementGated(aiActionModeRow, true);
+    setElementGated(elements.playerAiQuickPrompt, true);
+  } else {
+    aiActionModeRow?.removeAttribute("aria-hidden");
+    elements.playerAiQuickPrompt.removeAttribute("aria-hidden");
+    syncPlayerQuickPromptVisibility(elements);
+  }
+
+  const liveQuickActionRow = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  setElementGated(liveQuickActionRow, !liveAvailable);
+  if (!liveAvailable) {
+    setElementGated(elements.enablePlayerLiveQuickActionHint, true);
+  } else {
+    elements.enablePlayerLiveQuickActionHint.removeAttribute("aria-hidden");
+  }
 
   const extraRatesRow = elements.enableExtraPlaybackRates.closest<HTMLElement>(".biliscript-toggle-row");
   setElementGated(extraRatesRow, !siteCaps.supportsExtraPlaybackRates);
@@ -292,6 +342,11 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
     ctx.slashSkills?.load()
   ]);
   if (mounted !== ctx) return;
+  if (ctx.capabilities.liveAvailable) {
+    const liveReady = await readLiveCredentialReady();
+    if (mounted !== ctx) return;
+    syncPlayerLiveQuickActionAvailability(ctx.elements, liveReady);
+  }
   await syncLiveVoiceFallbackHint(ctx.elements, ctx.capabilities.liveAvailable);
   if (mounted !== ctx) return;
   syncSummaries(ctx);
@@ -313,6 +368,13 @@ async function syncSettingsAndReaderFromStorage(
 }
 
 function bindExternalSync(ctx: MountedSettingsHost): void {
+  if (ctx.capabilities.liveAvailable) {
+    ctx.unwatchLiveCredentialReady = watchLiveCredentialReady((ready) => {
+      if (mounted !== ctx || !ctx.host.isConnected) return;
+      syncPlayerLiveQuickActionAvailability(ctx.elements, ready);
+    });
+  }
+
   ctx.unwatchChatDisplay = watchChatDisplaySettings((patch) => {
     if (mounted !== ctx || !ctx.host.isConnected) return;
     applyChatDisplayPatch(ctx.elements, patch);
@@ -331,6 +393,13 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       }
       if (changes.enableAgentBridge && ctx.capabilities.agentAvailable) {
         void ctx.agentBridge?.refresh();
+      }
+      if (
+        Boolean(changes[ASR_PROVIDERS_STORAGE]) ||
+        Boolean(changes[SEARCH_PROVIDERS_STORAGE]) ||
+        Boolean(changes[LIVE_PROVIDERS_STORAGE])
+      ) {
+        void ctx.providerHost?.load();
       }
       if (
         AI_MODEL_EXTERNAL_SYNC_KEYS.some((key) => Boolean(changes[key])) ||
@@ -355,6 +424,9 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         "videoCacheMaxMb",
         "agentBridgeUrl",
         "shortcuts",
+        ASR_PROVIDERS_STORAGE,
+        SEARCH_PROVIDERS_STORAGE,
+        LIVE_PROVIDERS_STORAGE,
         ...AI_MODEL_EXTERNAL_SYNC_KEYS
       ],
       local: [AI_PROVIDER_MODELS_LOCAL_KEY, CUSTOM_SLASH_SKILLS_STORAGE_KEY]
@@ -371,6 +443,8 @@ function teardownMountedHost(): void {
   prev.unwatchChatDisplay = null;
   prev.unwatchStorageSync?.();
   prev.unwatchStorageSync = null;
+  prev.unwatchLiveCredentialReady?.();
+  prev.unwatchLiveCredentialReady = null;
   prev.agentBridge?.dispose();
   prev.agentBridge = null;
   prev.agentMcp?.dispose();
@@ -385,6 +459,8 @@ function teardownMountedHost(): void {
   prev.shortcuts = null;
   prev.slashSkills?.dispose();
   prev.slashSkills = null;
+  prev.collapsibles?.dispose();
+  prev.collapsibles = null;
   prev.providerHost?.dispose();
   prev.providerHost = null;
   prev.lastProviderSnapshot = null;
@@ -407,11 +483,13 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     configBackup: null,
     shortcuts: null,
     slashSkills: null,
+    collapsibles: null,
     providerHost: null,
     lastProviderSnapshot: null,
     lastAgentBridgeState: null,
     unwatchStorageSync: null,
-    unwatchChatDisplay: null
+    unwatchChatDisplay: null,
+    unwatchLiveCredentialReady: null
   };
   mounted = ctx;
 
@@ -431,11 +509,13 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
     syncSummaries: () => syncSummaries(ctx)
   });
   ctx.slashSkills = bindSlashSkillsSettings(elements, {
-    onStatus: (message, isError) => setStatus(elements, message, isError)
+    onStatus: (message, isError) => setStatus(elements, message, isError),
+    onChange: () => syncSummaries(ctx)
   });
+  ctx.collapsibles = bindSettingsCollapsibles(elements);
 
   navigator.bindSettingsNavigation(host, elements);
-  applySiteSettingsGating(host, elements, capabilities);
+  applySiteSettingsGating(elements, capabilities);
   if (!isChatDisplaySliderAvailable("speechVoiceVolume")) {
     elements.chatPreferencesHeading.textContent = "对话阅读";
     const speechVolumeRow = elements.speechVoiceVolume.closest<HTMLElement>(".biliscript-slider-row");
@@ -518,6 +598,12 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
       if (mounted !== ctx) return;
       ctx.lastProviderSnapshot = snapshot;
       syncSummaries(ctx);
+      if (ctx.capabilities.liveAvailable) {
+        void readLiveCredentialReady().then((ready) => {
+          if (mounted !== ctx || !ctx.host.isConnected) return;
+          syncPlayerLiveQuickActionAvailability(ctx.elements, ready);
+        });
+      }
       if (elements.subtitleTranslateSource?.value === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
         void refreshSiliconFlowTranslateKeyStatus(elements, hasSavedSiliconFlowAsrKey(snapshot.asrProviders));
       }
@@ -599,17 +685,19 @@ export function renderReaderSettingsPanel(): Promise<void> {
       configBackup: null,
       shortcuts: null,
       slashSkills: null,
+      collapsibles: null,
       providerHost: null,
       lastProviderSnapshot: null,
       lastAgentBridgeState: null,
       unwatchStorageSync: null,
-      unwatchChatDisplay: null
+      unwatchChatDisplay: null,
+      unwatchLiveCredentialReady: null
     };
   } else {
     mounted.capabilities = capabilities;
   }
 
-  applySiteSettingsGating(host, mounted.elements, capabilities);
+  applySiteSettingsGating(mounted.elements, capabilities);
   return loadPanelSettings(mounted);
 }
 
@@ -646,6 +734,13 @@ export function openAgentSettings(): Promise<void> {
     return Promise.resolve();
   }
   return navigator.openSettingsTarget("agent");
+}
+
+export function openAgentAddressSettings(): Promise<void> {
+  if (!resolveSettingsCapabilities().agentAvailable) {
+    return Promise.resolve();
+  }
+  return navigator.openSettingsTarget("agent-address");
 }
 
 export { resumeAsrSubtitleFetchAfterSetup, type AiSetupSession, type AiSetupTarget };

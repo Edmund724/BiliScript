@@ -361,4 +361,21 @@ describe("toggleMoreMenu", () => {
     expect(toolsMenu.hidden).toBe(true);
     expect(document.activeElement).toBe(toolsBtn);
   });
+
+  it("openHistoryPopover 幂等打开历史弹层，关闭 toolsMenu 时触发 onToolsMenuClose", () => {
+    const onToolsMenuClose = vi.fn();
+    const { popovers, deps, historyPopover, toolsMenu } = makeHarness();
+    (deps as { onToolsMenuClose?: () => void }).onToolsMenuClose = onToolsMenuClose;
+    historyPopover.hidden = true;
+    toolsMenu.hidden = false;
+
+    popovers.openHistoryPopover();
+    expect(historyPopover.hidden).toBe(false);
+    expect(toolsMenu.hidden).toBe(true);
+    expect(onToolsMenuClose).toHaveBeenCalledTimes(1);
+    expect(deps.renderHistoryList).toHaveBeenCalledWith({ revealCurrent: true });
+
+    popovers.openHistoryPopover();
+    expect(historyPopover.hidden).toBe(false);
+  });
 });

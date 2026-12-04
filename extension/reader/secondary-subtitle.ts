@@ -501,6 +501,12 @@ async function ensureTranslation(
         }
         progress = { total: next.total, done: next.done, failed: next.failed };
         notifyReaderPresenter({ kind: "rerender" });
+      },
+      onNotice: (text) => {
+        if (activeAbort !== abort) {
+          return;
+        }
+        notifyReaderPresenter({ kind: "notice", text });
       }
     });
     return { kind: result.kind === "pending" ? "pending" : "done" };

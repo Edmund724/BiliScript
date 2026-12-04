@@ -1,9 +1,10 @@
-import { makeAbortedError, isAbortedMarkerError } from "../shared/error-helpers.js";
+import { makeAbortedError, isAbortedMarkerError, isAbortNamedError, readErrorMessage } from "../shared/error-helpers.js";
+import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { isOverflowError } from "./output-budget.js";
 import { formatSegmentHeading, formatSegmentItem } from "./subtitle-prompt.js";
 import { buildBudgetPlan, FINAL_OUTPUT_CHARS, SEGMENT_SUMMARY_CHARS, SEGMENT_INPUT_CHARS, REDUCE_GROUP_INPUT_CHARS } from "./budgeter.js";
 import { chatCompletion } from "./completion.js";
-import { runCachedMap } from "./pool.js";
+import { runCachedMap, type MapItemOutcome } from "./pool.js";
 import { shouldReduce, reduceSummaries } from "./reduce.js";
 import { segmentCacheProxy, type SegmentCacheOps } from "./segment-cache-proxy.js";
 import type {
@@ -51,7 +52,57 @@ function buildSegmentPrompt({ title, index, total, items }: { title: string; ind
 ${segmentLines.join("\n")}`;
 }
 
-function buildNotePrompt({ title, material }: { title: string; material: string }): string {
+export interface FailedSegmentRecord {
+  segmentIndex: number;
+  from: number;
+  to: number;
+  reason: string;
+}
+
+export function formatSegmentTimeRange(from: number, to: number): string {
+  const safeFrom = Math.max(0, Number.isFinite(from) ? from : 0);
+  const safeTo = Math.max(safeFrom, Number.isFinite(to) ? to : safeFrom);
+  const hours = shouldUseHoursForRange(safeFrom, safeTo) ? "always" : "never";
+  return `${formatClock(safeFrom, { hours })}-${formatClock(safeTo, { hours })}`;
+}
+
+export function formatMissingSegmentPlaceholder(from: number, to: number): string {
+  return `[${formatSegmentTimeRange(from, to)} 分段摘要未生成]`;
+}
+
+export function buildSkippedSegmentsNotice(failedSegments: readonly FailedSegmentRecord[]): string {
+  const ranges = failedSegments.map((item) => formatSegmentTimeRange(item.from, item.to));
+  return `部分分段摘要未生成，已跳过字幕时间区间：${ranges.join("、")}（重新生成时将自动复用已完成分段并仅补跑缺失区间）`;
+}
+
+function resolveSegmentBounds(segment: BudgetPlanSegment): { from: number; to: number } {
+  const items = Array.isArray(segment.items) ? segment.items : [];
+  const rawFrom = Number.isFinite(segment.from) ? segment.from : Number(items[0]?.from);
+  const safeFrom = Number.isFinite(rawFrom) && rawFrom >= 0 ? rawFrom : 0;
+  const lastItem = items[items.length - 1];
+  const rawTo = Number.isFinite(segment.to)
+    ? segment.to
+    : Number(lastItem?.to ?? lastItem?.from);
+  const safeTo = Number.isFinite(rawTo) && rawTo >= safeFrom ? rawTo : safeFrom;
+  return { from: safeFrom, to: safeTo };
+}
+
+function isAbortLikeError(error: unknown): boolean {
+  return isAbortedMarkerError(error) || isAbortNamedError(error);
+}
+
+function buildNotePrompt({
+  title,
+  material,
+  hasMissingSegments = false
+}: {
+  title: string;
+  material: string;
+  hasMissingSegments?: boolean;
+}): string {
+  const missingConstraint = hasMissingSegments
+    ? "\n注意：材料中标注为「[起止时间 分段摘要未生成]」的时间窗缺失原始分段摘要，严禁猜测或编造这些缺失时间窗的内容。"
+    : "";
   return `写一份翔实、自然的 Markdown 视频笔记。完整复原内容脉络、具体例子、核心观点及其依据，
 并在有帮助时加入关键时间点。不要加入外部知识或评价。信息点要齐全，长视频不要过度压缩；
 全文以一万二千字以内为宜，密度优先，不要为凑长度注水。
@@ -59,7 +110,7 @@ function buildNotePrompt({ title, material }: { title: string; material: string 
 视频标题：${title}
 
 以准确理解语境和作者立场为先。时间点只能取自材料。可在上下文支持时直接修正明显的口误、
-笔误或转写错误。结构按内容自然组织，不必凑固定模板。标题使用：# 视频笔记：《${title}》
+笔误或转写错误。结构按内容自然组织，不必凑固定模板。标题使用：# 视频笔记：《${title}》${missingConstraint}
 
 材料：
 ${material}`;
@@ -131,6 +182,9 @@ async function summarizeSegment({
   });
 
   const trimmed = String(summary || "").trim();
+  if (!trimmed) {
+    throw new Error("分段摘要返回空响应");
+  }
   const clamped = trimmed.length > SEGMENT_SUMMARY_CHARS ? trimmed.slice(0, SEGMENT_SUMMARY_CHARS) : trimmed;
   const savedSummary = await segmentCache.saveSummary({ context, segmentIndex: segment.index, budgetScale, summary: clamped });
   if (savedSummary && savedSummary.ok === false && typeof notifyCacheWriteError === "function") {
@@ -155,6 +209,7 @@ interface MapReduceResult {
   draft: string;
   segmentSummaries: string[];
   aborted: boolean;
+  failedSegments?: FailedSegmentRecord[];
 }
 
 export async function orchestrateMapReduce({
@@ -224,22 +279,23 @@ export async function orchestrateMapReduce({
       }
     };
 
-    let done: { segment: BudgetPlanSegment; summary: string }[];
+    let outcomes: Array<MapItemOutcome<{ segment: BudgetPlanSegment; summary: string }>>;
     try {
-      done = await runCachedMap({
+      outcomes = await runCachedMap({
         items: segments,
+        allowPartialFailure: true,
         loadCached: async (segment) => {
           const cached = await segmentCache.loadSummary({ context: ctx, segmentIndex: segment.index, budgetScale });
-          return cached != null ? { segment, summary: cached } : null;
+          return cached != null && cached.trim().length > 0 ? { segment, summary: cached } : null;
         },
-        run: async (segment) => ({
+        run: async (segment, _index, poolSignal) => ({
           segment,
           summary: await summarizeSegment({
             provider,
             context: ctx,
             segment,
             total,
-            ...(signal !== undefined ? { signal } : {}),
+            signal: poolSignal,
             ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
             chatCompletionImpl,
             segmentCache,
@@ -254,7 +310,7 @@ export async function orchestrateMapReduce({
         }
       });
     } catch (e) {
-      if (isAbortedMarkerError(e) || signal?.aborted) {
+      if (isAbortLikeError(e) || signal?.aborted) {
         return abortReturn(segmentSummaries);
       }
       throw e;
@@ -264,7 +320,48 @@ export async function orchestrateMapReduce({
       return abortReturn(segmentSummaries);
     }
 
-    let materialSummaries = done.map((r) => r?.summary || "").filter((s) => s != null);
+    const failedSegments: FailedSegmentRecord[] = [];
+    let firstFailureError: unknown = null;
+    const orderedSummaries: string[] = [];
+
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      if (!segment) continue;
+      const outcome = outcomes[i];
+      if (outcome && outcome.ok) {
+        const text = outcome.value?.summary || "";
+        orderedSummaries.push(text);
+        segmentSummaries[i] = text;
+      } else {
+        const error = outcome && !outcome.ok ? outcome.error : new Error("分段摘要未生成");
+        if (firstFailureError === null) {
+          firstFailureError = error;
+        }
+        const bounds = resolveSegmentBounds(segment);
+        failedSegments.push({
+          segmentIndex: segment.index,
+          from: bounds.from,
+          to: bounds.to,
+          reason: readErrorMessage(error) || String(error || "分段摘要失败")
+        });
+        const placeholder = formatMissingSegmentPlaceholder(bounds.from, bounds.to);
+        orderedSummaries.push(placeholder);
+        segmentSummaries[i] = placeholder;
+      }
+    }
+
+    const succeededCount = total - failedSegments.length;
+    if (failedSegments.length > 0 && (succeededCount < 1 || failedSegments.length * 3 > total)) {
+      throw firstFailureError instanceof Error
+        ? firstFailureError
+        : new Error(String(firstFailureError || "分段摘要失败"));
+    }
+
+    if (failedSegments.length > 0) {
+      emitNotice(buildSkippedSegmentsNotice(failedSegments));
+    }
+
+    let materialSummaries = orderedSummaries;
     if (shouldReduce(resolvedPlan) && materialSummaries.length > 1) {
       let merged;
       try {
@@ -288,7 +385,7 @@ export async function orchestrateMapReduce({
           onProgress: emitNotice
         });
       } catch (e) {
-        if (isAbortedMarkerError(e) || signal?.aborted) {
+        if (isAbortLikeError(e) || signal?.aborted) {
           return abortReturn(segmentSummaries);
         }
         throw e;
@@ -300,7 +397,11 @@ export async function orchestrateMapReduce({
     }
 
     const material = buildMaterial(materialSummaries);
-    const notePrompt = buildNotePrompt({ title: String(ctx.title || "未知"), material });
+    const notePrompt = buildNotePrompt({
+      title: String(ctx.title || "未知"),
+      material,
+      hasMissingSegments: failedSegments.length > 0
+    });
 
     let draft = "";
     try {
@@ -316,7 +417,7 @@ export async function orchestrateMapReduce({
         }) || ""
       ).trim();
     } catch (e) {
-      if (isAbortedMarkerError(e) || signal?.aborted) {
+      if (isAbortLikeError(e) || signal?.aborted) {
         return abortReturn(segmentSummaries);
       }
       throw e;
@@ -332,13 +433,18 @@ export async function orchestrateMapReduce({
 
     post({ type: "token", data: draft });
     post({ type: "done" });
-    return { draft, segmentSummaries, aborted: false };
+    return {
+      draft,
+      segmentSummaries,
+      aborted: false,
+      ...(failedSegments.length > 0 ? { failedSegments } : {})
+    };
   };
 
   try {
     return await runOnce({ budgetScale: 1, injectedPlan: plan });
   } catch (e) {
-    if (isAbortedMarkerError(e) || signal?.aborted) {
+    if (isAbortLikeError(e) || signal?.aborted) {
       return abortReturn();
     }
     if (!isOverflowError(e)) {
@@ -348,7 +454,7 @@ export async function orchestrateMapReduce({
     try {
       return await runOnce({ budgetScale: OVERFLOW_RETRY_BUDGET_SCALE, injectedPlan: null });
     } catch (e2) {
-      if (isAbortedMarkerError(e2) || signal?.aborted) {
+      if (isAbortLikeError(e2) || signal?.aborted) {
         return abortReturn();
       }
       if (isOverflowError(e2)) {

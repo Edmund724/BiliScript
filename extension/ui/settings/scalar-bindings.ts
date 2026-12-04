@@ -470,7 +470,8 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   {
     kind: "toggle",
     key: "enableDebugLogs",
-    getElement: (el) => el.enableDebugLogs
+    getElement: (el) => el.enableDebugLogs,
+    watchSync: true
   },
   {
     kind: "toggle",
@@ -613,7 +614,9 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
 ];
 
 export function syncPlayerQuickPromptVisibility(elements: SettingsElements): void {
-  const enabled = elements.enablePlayerAiQuickAction.checked;
+  const toggleRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const gated = Boolean(toggleRow?.hidden);
+  const enabled = !gated && elements.enablePlayerAiQuickAction.checked;
   const mode = normalizeSettingField("playerAiActionMode", elements.playerAiActionMode.value);
   const modeRow = elements.playerAiActionMode.closest<HTMLElement>(".biliscript-set-row");
   if (modeRow) {
@@ -659,6 +662,28 @@ export function syncChatInputGlowAvailability(elements: SettingsElements): void 
   row?.classList.toggle("is-disabled", isEditorial);
   if (row) {
     row.title = isEditorial ? "仅在「蓝雾玻璃」外观色板下生效" : "";
+  }
+}
+
+const PLAYER_LIVE_QUICK_ACTION_HINT_TEXT = "配妥并启用实时伴看平台后生效";
+
+export function syncPlayerLiveQuickActionAvailability(
+  elements: SettingsElements,
+  hasReadyCredential: boolean
+): void {
+  const disabled = !hasReadyCredential;
+  const row = elements.enablePlayerLiveQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
+  const gated = Boolean(row?.hidden);
+  elements.enablePlayerLiveQuickAction.disabled = disabled;
+  syncToggleSwitch(elements.enablePlayerLiveQuickAction);
+  row?.classList.toggle("is-disabled", disabled);
+  if (row) {
+    row.title = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
+  }
+  const hint = elements.enablePlayerLiveQuickActionHint;
+  if (hint) {
+    hint.textContent = disabled ? PLAYER_LIVE_QUICK_ACTION_HINT_TEXT : "";
+    hint.hidden = gated || !disabled;
   }
 }
 

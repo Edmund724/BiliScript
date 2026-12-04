@@ -51,6 +51,7 @@ import { SETTINGS_PANEL_DOM_IDS } from "../ui/settings/dom-ids.js";
 import { captureTriggerRect, computeRelativeOrigin } from "../ui/trigger-motion.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./lazy-chat-tab.js";
 import { countVideoNoteDraftChars, loadVideoNoteDraft } from "../notes/note-draft-store.js";
+import { syncNoteDraftHeaderUi } from "./note-draft-header-ui.js";
 import {
   cancelReadingSubtitleAppend,
   ensureReadingSubtitleRenderedUpTo,
@@ -586,10 +587,16 @@ export async function enterReaderMode(
 let noteDraftIndicatorSeq = 0;
 
 async function syncNoteDraftTriggerIndicator(): Promise<void> {
-  if (isReaderChatTabLoaded()) return;
+  if (isReaderChatTabLoaded()) {
+    const chat = await ensureReaderChatTab().catch(() => null);
+    await chat?.refreshNoteDraftIndicator();
+    return;
+  }
   const btn = activeById(ids.readingChatNoteDraftBtn, "button");
   const badge = activeById(ids.readingChatNoteDraftBadge);
-  if (!btn) return;
+  const moreBtn = activeById(ids.readingChatMoreBtn, "button");
+  const moreNoteDraftBtn = activeById(ids.readingChatMoreNoteDraftBtn, "button");
+  if (!btn && !moreBtn && !moreNoteDraftBtn) return;
   const seq = ++noteDraftIndicatorSeq;
   const bvid = String(state.clip.bvid || "").trim();
   const url = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "")).trim();
@@ -597,16 +604,15 @@ async function syncNoteDraftTriggerIndicator(): Promise<void> {
     ? await loadVideoNoteDraft({ site: state.clip.site, bvid, cid: String(state.clip.cid || "").trim(), url }).catch(() => null)
     : null;
   if (seq !== noteDraftIndicatorSeq || isReaderChatTabLoaded()) return;
-  const n = countVideoNoteDraftChars(rec?.markdown ?? "");
-  const has = n > 0;
-  btn.classList.toggle("has-draft", has);
-  const label = has ? `笔记草稿（${n} 字）` : "笔记草稿";
-  btn.title = label;
-  btn.setAttribute("aria-label", label);
-  if (badge) {
-    badge.textContent = "";
-    badge.hidden = !has;
-  }
+  syncNoteDraftHeaderUi(
+    {
+      triggerBtn: btn,
+      triggerBadge: badge,
+      moreBtn,
+      moreNoteDraftBtn
+    },
+    countVideoNoteDraftChars(rec?.markdown ?? "")
+  );
 }
 
 function setReadingViewInert(readingView: HTMLElement, inert: boolean): void {

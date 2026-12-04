@@ -34,10 +34,12 @@ export type ReaderChatComposerLiveProps =
   | {
       getLiveState: () => "idle" | "connecting" | "connected" | "failure";
       onStartLive: () => void;
+      canStartLive?: () => boolean;
     }
   | {
       getLiveState?: never;
       onStartLive?: never;
+      canStartLive?: never;
     };
 
 export interface ReaderChatComposerBaseDeps {
@@ -116,7 +118,8 @@ export function createReaderChatComposer(deps: ReaderChatComposerDeps): ReaderCh
       return;
     }
 
-    if (!canSend && !anyMedia && !anyProcessing && liveState === "idle" && deps.onStartLive) {
+    const canStartLive = Boolean(deps.onStartLive) && (deps.canStartLive ? deps.canStartLive() : true);
+    if (!canSend && !anyMedia && !anyProcessing && liveState === "idle" && canStartLive) {
       sendBtn.classList.add("is-live");
       sendBtn.disabled = subtitleWaitActive;
       sendBtn.setAttribute("aria-label", "开启实时伴看");

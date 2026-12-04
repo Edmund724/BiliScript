@@ -503,7 +503,7 @@ describe("主题：只剩明暗一轴", () => {
     const heading = host.querySelector<HTMLElement>("#chatPreferencesHeading")!;
     const subgroup = heading.closest("[data-settings-subgroup]")!;
     expect(appearanceSubpage.hidden).toBe(false);
-    expect(title.textContent?.trim()).toBe("阅读器与播放器");
+    expect(title.textContent?.trim()).toBe("外观、朗读与播放器");
     expect(subgroup.getAttribute("data-settings-subgroup")).toBe("chat");
     expect(scrollSpy.mock.instances).toContain(subgroup);
     expect(document.activeElement).toBe(heading);
