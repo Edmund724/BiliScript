@@ -14,7 +14,7 @@ import {
   loadAiArtifactsBatch,
   type AiArtifactTargetMeta
 } from "../subtitle/ai-artifact-cache.js";
-import { resolveVideoStorageIdentity } from "../subtitle/idb-store.js";
+import { resolveVideoStorageIdentity } from "../subtitle/idb-leaf.js";
 import {
   registerSubtitleStoreResetHookForTests,
   registerVideoCacheClearHook

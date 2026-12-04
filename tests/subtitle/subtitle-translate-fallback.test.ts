@@ -114,6 +114,7 @@ beforeEach(async () => {
   resetModuleState();
   const stateMod = await import("../../extension/core/state.js");
   const cacheMod = await import("../../extension/subtitle/cache.js");
+  const idbStoreMod = await import("../../extension/subtitle/idb-store.js");
   const asrMod = await import("../../extension/subtitle/asr-translation.js");
   state = stateMod.state;
   clipState = stateMod.clipState;
@@ -122,7 +123,7 @@ beforeEach(async () => {
   loadTranslatedSubtitleTrack = cacheMod.loadTranslatedSubtitleTrack;
   ensureAsrSecondarySubtitle = asrMod.ensureAsrSecondarySubtitle;
 
-  idbStore = cacheMod.createSubtitleIdbStore({ indexedDB: null });
+  idbStore = idbStoreMod.createSubtitleIdbStore({ indexedDB: null });
   configureSubtitleCacheStoreForTests(idbStore);
   state.setSettings({
     ...DEFAULT_SETTINGS,

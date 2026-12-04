@@ -5,6 +5,7 @@ import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import { createAsrFallback } from "../../extension/asr/fallback.js";
 import type { AsrFallback, CreateAsrFallbackDeps, SubtitleItem } from "../../extension/asr/fallback.js";
 import { state, clipState } from "../../extension/core/state.js";
+import "../../extension/subtitle/idb-store.js";
 import {
   getSubtitleCacheKey,
   loadSubtitleFromCache,

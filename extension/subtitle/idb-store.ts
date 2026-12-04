@@ -1,898 +1,125 @@
-import type { SubtitleBodyItem, SubtitleWord } from "../shared/video-dto.js";
-import type { ChatToolCall, ThinkingBlock } from "../ai/types.js";
-import { base64ToBytes, bytesToBase64 } from "../shared/bytes.js";
-import {
-  isTrackKey,
-  isVideoKey,
-  parseConversationId,
-  parseVideoKey,
-  type ConversationId,
-  type TrackKey,
-  type VideoKey
-} from "../shared/brand.js";
+import { parseConversationId, parseVideoKey } from "../shared/brand.js";
 import {
   LIVE_TEXT_TOOL_HISTORY_KIND,
   MAX_LIVE_TEXT_TOOL_RECORDS_PER_VIDEO,
   normalizeLiveTextToolHistoryEntry,
   normalizeLiveTextToolRecord
 } from "../live/live-text-tool-history.js";
-import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
-import {
-  normalizeSiteId,
-  resolveVideoStorageKey,
-  type SiteId,
-  type VideoStorageKey
-} from "../shared/site.js";
-import {
-  fromLegacyVideoStoragePair,
-  isVideoRef,
-  toVideoStorageIdentity,
-  toVideoStorageKey,
-  type VideoRef
-} from "../shared/video-ref.js";
+import type { SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
+import { normalizeSiteId } from "../shared/site.js";
+import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
 import { isAsrVariantSourceKey } from "./source-key.js";
-import type { PersistedTextAttachmentEntry } from "../shared/text-attachments.js";
+import {
+  AI_ARTIFACTS_IDB_STORE,
+  AI_ARTIFACTS_INDEX_BVID,
+  AI_ARTIFACTS_INDEX_FAMILY_BVID,
+  AI_ARTIFACTS_INDEX_LAST_USED,
+  AI_ARTIFACT_FAMILY_KEEP_VIDEOS,
+  CHAT_ATTACHMENTS_LEDGER_META_KEY,
+  CHAT_IMAGES_IDB_STORE,
+  CHAT_IMAGES_INDEX_BVID,
+  CHAT_IMAGES_INDEX_CONVERSATION_ID,
+  CONVERSATION_MESSAGES_IDB_STORE,
+  CONVERSATION_META_IDB_STORE,
+  CONVERSATION_META_INDEX_CONTEXT_KEY,
+  CONVERSATION_META_INDEX_UPDATED_AT,
+  CONVERSATIONS_V1_MIGRATED_META_KEY,
+  DEFAULT_SUBTITLE_CACHE_MAX_BYTES,
+  DEFAULT_SUBTITLE_CACHE_MAX_ENTRIES,
+  NOTE_HIGHLIGHTS_IDB_STORE,
+  NOTE_HIGHLIGHTS_INDEX_UPDATED_AT,
+  STORE_META_IDB_STORE,
+  SUBTITLE_IDB_BVID_INDEX,
+  SUBTITLE_IDB_LAST_USED_INDEX,
+  SUBTITLE_IDB_NAME,
+  SUBTITLE_IDB_STORE,
+  SUBTITLE_IDB_VERSION,
+  SUBTITLE_TRACKS_IDB_STORE,
+  SUBTITLE_TRACKS_INDEX_PAGE_ID,
+  VIDEO_CACHE_LEDGER_META_KEY,
+  base64ToChatImageBlob,
+  buildSegmentedTrackMapKey,
+  buildSubtitlePageId,
+  buildSubtitleTrackId,
+  buildTranslatedTrackMapKey,
+  chatImageBlobToBase64,
+  chatImageDataUrlToParts,
+  createEmptyLedger,
+  estimateAiArtifactRecordBytes,
+  estimateChatImageRecordBytes,
+  estimatePageHeaderBytes,
+  estimateRecordBytes,
+  getSharedMemoryDbs,
+  inferStorageSite,
+  isAiArtifactFamily,
+  isBlobLike,
+  isFiniteNumber,
+  isPlainObject,
+  mergeTranslatedItems,
+  parseAiArtifactKey,
+  registerDefaultDirectSubtitleStore,
+  resolveVideoStorageIdentity,
+  sanitizeMonolingualItems,
+  sanitizeTranslatedItems,
+  type AiArtifactFamily,
+  type AiArtifactRecord,
+  type AiArtifactWriteResult,
+  type ChatAttachmentKind,
+  type ChatAttachmentsLedgerRecord,
+  type ChatAttachmentsUsage,
+  type ChatImageRecord,
+  type ChatImageWriteResult,
+  type ClearVideoResult,
+  type ConversationMessagesRecord,
+  type ConversationMetaRecord,
+  type ConversationSummaryAnchor,
+  type DeleteConversationAtomicResult,
+  type MigrateLegacyConversationsInput,
+  type MigrateLegacyConversationsResult,
+  type NoteHighlightBucketRecord,
+  type NoteHighlightRecordItem,
+  type PatchConversationSummaryAnchorInput,
+  type PatchConversationSummaryAnchorResult,
+  type PersistedConversationImageEntry,
+  type PersistedConversationMessage,
+  type PersistedConversationRecord,
+  type PruneConversationsResult,
+  type PutAiArtifactInput,
+  type PutChatImageInput,
+  type RawSubtitleTrackRecord,
+  type RawSubtitleTrackRow,
+  type SegmentedSubtitleTrackRecord,
+  type SegmentedSubtitleTrackRow,
+  type SharedMemDbState,
+  type SharedMemStoreState,
+  type StoreMetaRecord,
+  type StoredChatImageRecord,
+  type SubtitleIdbStore,
+  type SubtitleIdbStoreOptions,
+  type SubtitlePageHeaderRecord,
+  type SubtitlePageRecord,
+  type SubtitleStoreWriteContext,
+  type SubtitleStoreWriteInterceptor,
+  type SubtitleStoreWriteResult,
+  type SubtitleTrackRow,
+  type SubtitleTrackStorageKind,
+  type SubtitleTrackTier,
+  type TranslatedSubtitleTrackRecord,
+  type TranslatedSubtitleTrackRow,
+  type UpsertConversationAtomicInput,
+  type UpsertConversationAtomicResult,
+  type UpsertLiveTextToolItemAtomicInput,
+  type UpsertLiveTextToolItemAtomicResult,
+  type VideoCacheLedgerRecord,
+  type VideoCacheLimitUpdateResult,
+  type VideoCacheUsage
+} from "./idb-leaf.js";
 
-export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 4;
-
-export const SUBTITLE_IDB_STORE = "subtitle_pages";
-export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
-export const SUBTITLE_IDB_BVID_INDEX = "by_bvid";
-
-export const SUBTITLE_TRACKS_IDB_STORE = "subtitle_tracks";
-export const SUBTITLE_TRACKS_INDEX_PAGE_ID = "by_pageId";
-
-export const AI_ARTIFACTS_IDB_STORE = "ai_artifacts";
-export const AI_ARTIFACTS_INDEX_FAMILY_BVID = "by_family_bvid";
-export const AI_ARTIFACTS_INDEX_BVID = "by_bvid";
-export const AI_ARTIFACTS_INDEX_LAST_USED = "by_lastUsedAt";
-
-export const CHAT_IMAGES_IDB_STORE = "chat_images";
-export const CHAT_IMAGES_INDEX_CONVERSATION_ID = "by_conversationId";
-export const CHAT_IMAGES_INDEX_BVID = "by_bvid";
-
-export const CONVERSATION_META_IDB_STORE = "conversation_meta";
-export const CONVERSATION_META_INDEX_UPDATED_AT = "by_updatedAt";
-export const CONVERSATION_META_INDEX_CONTEXT_KEY = "by_contextKey";
-export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
-
-export const NOTE_HIGHLIGHTS_IDB_STORE = "note_highlights";
-export const NOTE_HIGHLIGHTS_INDEX_UPDATED_AT = "by_updatedAt";
-
-export const STORE_META_IDB_STORE = "store_meta";
-export const VIDEO_CACHE_LEDGER_META_KEY = "video_cache_ledger";
-export const CHAT_ATTACHMENTS_LEDGER_META_KEY = "chat_attachments_ledger";
-export const LEGACY_LOCAL_MIGRATION_DONE_META_KEY = "biliscript_idb_v2_migration_done";
-export const CONVERSATIONS_V1_MIGRATED_META_KEY = "conversations_v1_migrated";
+export * from "./idb-leaf.js";
 
 const LEGACY_CONVERSATIONS_IDB_STORE = "conversations";
 const LEGACY_AI_ARTIFACTS_INDEX_FAMILY_LAST_USED = "by_family_lastUsedAt";
 const LEGACY_CHAT_IMAGES_INDEX_LAST_USED = "by_lastUsedAt";
-
-export const DEFAULT_SUBTITLE_CACHE_MAX_ENTRIES = 100;
-export const DEFAULT_SUBTITLE_CACHE_MAX_BYTES = 150 * 1024 * 1024;
-
-export const AI_ARTIFACT_FAMILIES = [
-  "biliscript_lvs_l1_index_",
-  "biliscript_lvs_analysis_final_",
-  "biliscript_lvs_analysis_",
-  "biliscript_lvs_summary_"
-] as const;
-
-export type AiArtifactFamily = (typeof AI_ARTIFACT_FAMILIES)[number];
-
-export const AI_ARTIFACT_FAMILY_KEEP_VIDEOS: Record<AiArtifactFamily, number> = {
-  biliscript_lvs_l1_index_: 100,
-  biliscript_lvs_analysis_final_: 100,
-  biliscript_lvs_analysis_: 20,
-  biliscript_lvs_summary_: 20
-};
-
-const AI_ARTIFACT_FAMILIES_BY_LENGTH: readonly AiArtifactFamily[] = [...AI_ARTIFACT_FAMILIES].sort(
-  (a, b) => b.length - a.length
-);
-
-const AI_ARTIFACT_FAMILY_SET: ReadonlySet<string> = new Set(AI_ARTIFACT_FAMILIES);
-
-export function isAiArtifactFamily(value: unknown): value is AiArtifactFamily {
-  return typeof value === "string" && AI_ARTIFACT_FAMILY_SET.has(value);
-}
-
-function parseOptionalSite(site: unknown): SiteId | undefined {
-  return site !== undefined && site !== null && String(site).trim() !== ""
-    ? normalizeSiteId(site)
-    : undefined;
-}
-
-export function inferStorageSite(bvid: unknown, cid?: unknown, site?: unknown): SiteId {
-  const explicitSite = parseOptionalSite(site);
-  if (explicitSite !== undefined) return explicitSite;
-  const ref = fromLegacyVideoStoragePair({
-    bvid: typeof bvid === "string" ? bvid : String(bvid ?? ""),
-    cid: typeof cid === "number" || typeof cid === "string" ? cid : String(cid ?? "")
-  });
-  if (ref) {
-    switch (ref.site) {
-      case "youtube":
-        return "youtube";
-      case "bilibili":
-        return "bilibili";
-      default: {
-        const _exhaustive: never = ref;
-        return _exhaustive;
-      }
-    }
-  }
-  return "bilibili";
-}
-
-export function resolveVideoStorageIdentity(ref: VideoRef): VideoStorageKey;
-export function resolveVideoStorageIdentity(bvid: unknown, cid?: unknown, site?: unknown): VideoStorageKey;
-export function resolveVideoStorageIdentity(
-  bvidOrRef: unknown,
-  cid?: unknown,
-  site?: unknown
-): VideoStorageKey {
-  if (isVideoRef(bvidOrRef)) {
-    return toVideoStorageIdentity(bvidOrRef);
-  }
-  const cleanBvid = String(bvidOrRef ?? "").trim();
-  const cleanCid = String(cid ?? "").trim();
-  const explicitSite = parseOptionalSite(site);
-  const ref = fromLegacyVideoStoragePair({
-    bvid: cleanBvid,
-    cid: cleanCid,
-    ...(explicitSite !== undefined ? { site: explicitSite } : {})
-  });
-  if (ref) {
-    return toVideoStorageIdentity(ref);
-  }
-  return resolveVideoStorageKey(explicitSite ?? "bilibili", cleanBvid, cleanCid);
-}
-
-export function parseAiArtifactKey(
-  key: unknown
-): { family: AiArtifactFamily; bvid: string; cid: string } | null {
-  const raw = String(key ?? "");
-  if (!raw) return null;
-  const family = AI_ARTIFACT_FAMILIES_BY_LENGTH.find((prefix) => raw.startsWith(prefix));
-  if (!family) return null;
-  const rest = raw.slice(family.length);
-  if (!rest) return null;
-  const firstSep = rest.indexOf("_");
-  const rawBvid = firstSep === -1 ? rest : rest.slice(0, firstSep);
-  if (!rawBvid) return null;
-  const secondSep = firstSep === -1 ? -1 : rest.indexOf("_", firstSep + 1);
-  const rawCid =
-    firstSep === -1
-      ? ""
-      : secondSep === -1
-        ? rest.slice(firstSep + 1)
-        : rest.slice(firstSep + 1, secondSep);
-  const ref = fromLegacyVideoStoragePair({ bvid: rawBvid, cid: rawCid });
-  if (ref) {
-    const storage = toVideoStorageIdentity(ref);
-    return { family, bvid: storage.bvid, cid: storage.cid };
-  }
-  return { family, bvid: rawBvid, cid: rawCid };
-}
-
-export type SubtitleTrackStorageKind = "manual-cc" | "bili-ai" | "youtube-auto" | "asr";
-export type SubtitleTrackTier = "raw" | "segmented" | "translated";
-
-export interface RawSubtitleTrackRecord {
-  trackKey: string;
-  lang?: string;
-  kind?: SubtitleTrackStorageKind;
-  items: SubtitleBodyItem[];
-  updatedAt: number;
-}
-
-export interface SegmentedSubtitleTrackRecord {
-  key: string;
-  trackKey: string;
-  segmentationSig: string;
-  items: SubtitleBodyItem[];
-  updatedAt: number;
-}
-
-export interface TranslatedSubtitleTrackRecord {
-  key: string;
-  sourceTrackKey: string;
-  targetLang: string;
-  translationSig: string;
-  mode?: "boundary-v3" | "cc-json";
-  items: SubtitleBodyItem[];
-  updatedAt: number;
-}
-
-interface SubtitleTrackRowBase {
-  trackId: string;
-  pageId: string;
-  key: string;
-  estimatedBytes: number;
-  updatedAt: number;
-}
-
-export type RawSubtitleTrackRow = SubtitleTrackRowBase & {
-  tier: "raw";
-  data: RawSubtitleTrackRecord;
-};
-
-export type SegmentedSubtitleTrackRow = SubtitleTrackRowBase & {
-  tier: "segmented";
-  data: SegmentedSubtitleTrackRecord;
-};
-
-export type TranslatedSubtitleTrackRow = SubtitleTrackRowBase & {
-  tier: "translated";
-  data: TranslatedSubtitleTrackRecord;
-};
-
-export type SubtitleTrackRow =
-  | RawSubtitleTrackRow
-  | SegmentedSubtitleTrackRow
-  | TranslatedSubtitleTrackRow;
-
-export interface SubtitlePageHeaderRecord {
-  id: string;
-  bvid: string;
-  cid: string;
-  trackIndex: Record<string, number>;
-  estimatedBytes: number;
-  createdAt: number;
-  updatedAt: number;
-  lastUsed: number;
-}
-
-export interface SubtitlePageRecord {
-  id: string;
-  bvid: string;
-  cid: string;
-  rawTracks: Record<string, RawSubtitleTrackRecord>;
-  segmentedTracks: Record<string, SegmentedSubtitleTrackRecord>;
-  translatedTracks: Record<string, TranslatedSubtitleTrackRecord>;
-  estimatedBytes: number;
-  createdAt: number;
-  updatedAt: number;
-  lastUsed: number;
-}
-
-export interface AiArtifactRecord<TPayload = unknown> {
-  key: string;
-  family: AiArtifactFamily;
-  bvid: string;
-  cid: string;
-  payload: TPayload;
-  estimatedBytes: number;
-  createdAt: number;
-  updatedAt: number;
-  lastUsedAt: number;
-}
-
-export type ChatAttachmentKind = "image" | "text";
-
-export interface StoredChatImageRecord {
-  id: string;
-  conversationId: string;
-  bvid: string;
-  mime: string;
-  name?: string;
-  kind?: ChatAttachmentKind;
-  blob: Blob;
-  byteLength: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface ChatImageRecord {
-  id: string;
-  conversationId: string;
-  bvid: string;
-  mime: string;
-  name?: string;
-  kind?: ChatAttachmentKind;
-  data: string;
-  blob?: Blob;
-  byteLength: number;
-  estimatedBytes: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface PutChatImageInput {
-  id: string;
-  conversationId: string;
-  videoRef?: VideoRef;
-  bvid?: string;
-  cid?: string;
-  site?: SiteId;
-  mime: string;
-  name?: string;
-  kind?: ChatAttachmentKind;
-  data?: string;
-  dataUrl?: string;
-  blob?: Blob;
-  createdAt?: number;
-  updatedAt?: number;
-  lastUsedAt?: number;
-}
-
-export interface ChatAttachmentsUsage {
-  totalBytes: number;
-  imageBytes: number;
-  textBytes: number;
-  totalCount: number;
-  imageCount: number;
-  textCount: number;
-}
-
-export interface ChatAttachmentsLedgerRecord extends ChatAttachmentsUsage {
-  key: typeof CHAT_ATTACHMENTS_LEDGER_META_KEY;
-  updatedAt: number;
-}
-
-export type ChatImageWriteResult =
-  | {
-      ok: true;
-      evictedIds: string[];
-      estimatedBytes?: number;
-    }
-  | {
-      ok: false;
-      evictedIds: string[];
-      error: Error;
-    };
-
-export interface PruneChatImagesInput {
-  validConversationIds: readonly string[];
-  keepImageIds?: readonly string[];
-}
-
-export interface PutRawTrackInput {
-  videoRef?: VideoRef;
-  bvid: string;
-  cid: string;
-  site?: SiteId;
-  trackKey: string;
-  lang?: string;
-  kind?: SubtitleTrackStorageKind;
-  items: readonly SubtitleBodyItem[];
-}
-
-export interface PutSegmentedTrackInput {
-  videoRef?: VideoRef;
-  bvid: string;
-  cid: string;
-  site?: SiteId;
-  trackKey: string;
-  segmentationSig: string;
-  items: readonly SubtitleBodyItem[];
-}
-
-export interface UpsertTranslatedTrackInput {
-  videoRef?: VideoRef;
-  bvid: string;
-  cid: string;
-  site?: SiteId;
-  sourceTrackKey: string;
-  targetLang: string;
-  translationSig: string;
-  mode?: "boundary-v3" | "cc-json";
-  items: readonly SubtitleBodyItem[];
-  replaceRange?: { from: number; to: number };
-}
-
-export interface DeleteTrackEntryInput {
-  videoRef?: VideoRef;
-  bvid: string;
-  cid: string;
-  site?: SiteId;
-  tier: "rawTracks" | "segmentedTracks" | "translatedTracks";
-  key: string;
-}
-
-export interface PutAiArtifactInput<TPayload = unknown> {
-  key: string;
-  family?: AiArtifactFamily;
-  videoRef?: VideoRef;
-  bvid?: string;
-  cid?: string;
-  site?: SiteId;
-  payload: TPayload;
-  createdAt?: number;
-  updatedAt?: number;
-  lastUsedAt?: number;
-}
-
-export type SubtitleStoreWriteResult =
-  | {
-      ok: true;
-      evictedIds: string[];
-      evictedArtifactKeys?: string[];
-      estimatedBytes?: number;
-    }
-  | {
-      ok: false;
-      evictedIds: string[];
-      error: Error;
-    };
-
-export type AiArtifactWriteResult =
-  | {
-      ok: true;
-      evictedKeys: string[];
-      estimatedBytes?: number;
-    }
-  | {
-      ok: false;
-      evictedKeys: string[];
-      error: Error;
-    };
-
-export interface ClearVideoResult {
-  removedPageIds: string[];
-  removedArtifactKeys: string[];
-}
-
-export interface SubtitleStoreWriteContext {
-  op: "put-raw" | "put-segmented" | "upsert-translated" | "put-ai-artifact" | "put-chat-image";
-  pageId: string;
-  bvid: string;
-  cid: string;
-  trackKey: string;
-  family?: AiArtifactFamily;
-  key?: string;
-  conversationId?: string;
-}
-
-export type SubtitleStoreWriteInterceptor = (ctx: SubtitleStoreWriteContext) => Promise<void> | void;
-
-export interface VideoCacheUsage {
-  totalBytes: number;
-  subtitleBytes: number;
-  artifactBytes: number;
-  subtitlePageCount: number;
-  artifactCount: number;
-  maxBytes: number;
-}
-
-export interface VideoCacheLedgerRecord {
-  key: typeof VIDEO_CACHE_LEDGER_META_KEY;
-  totalBytes: number;
-  subtitleBytes: number;
-  artifactBytes: number;
-  pageCount: number;
-  artifactCount: number;
-  updatedAt: number;
-}
-
-export interface VideoCacheLimitUpdateResult {
-  evictedPageIds: string[];
-  evictedArtifactKeys: string[];
-  usage: VideoCacheUsage;
-}
-
-export interface ConversationMetaRecord {
-  id: ConversationId;
-  kind: "chat" | "live-text-tool";
-  contextKey: string;
-  site?: SiteId;
-  bvid?: string;
-  cid?: string;
-  aid?: string;
-  title: string;
-  contextTitle: string;
-  contextUrl: string;
-  isVideoContext: boolean;
-  contextRef: unknown;
-  createdAt: number;
-  updatedAt: number;
-  messageCount: number;
-  recordCount: number;
-  hasImages: boolean;
-  transcriptMode?: "full" | "hybrid";
-}
-
-export interface ConversationSummaryAnchor {
-  coveredMessageCount: number;
-  text?: string;
-  summaryText?: string;
-  upToIndex?: number;
-  updatedAt?: number;
-  coveredMessageIds?: string[];
-  boundaryHash?: string;
-}
-
-export interface PersistedConversationImageEntry {
-  mime: string;
-  data?: string;
-  idbRef?: string;
-}
-
-export interface PersistedConversationMessage {
-  id?: string;
-  role: string;
-  content?: string;
-  contextKey?: string;
-  name?: string;
-  tool_call_id?: string;
-  tool_calls?: ChatToolCall[];
-  images?: PersistedConversationImageEntry[];
-  slashSkill?: {
-    id: string;
-    command: string;
-    name: string;
-    source: "builtin" | "custom";
-  };
-  userInput?: string;
-  attachments?: PersistedTextAttachmentEntry[];
-  thinking?: string;
-  thinkingBlocks?: ThinkingBlock[];
-  thoughtSignature?: string;
-  stopped?: boolean;
-}
-
-export type ConversationMessagesRecord =
-  | {
-      id: ConversationId;
-      kind: "chat";
-      messages: PersistedConversationMessage[];
-      summaryAnchor?: ConversationSummaryAnchor;
-      updatedAt: number;
-    }
-  | {
-      id: ConversationId;
-      kind: "live-text-tool";
-      records: SettledLiveTextToolRecord[];
-      updatedAt: number;
-    };
-
-export interface PersistedConversationRecord {
-  id: string;
-  kind?: "chat" | "live-text-tool";
-  contextKey?: string;
-  site?: SiteId;
-  bvid?: string;
-  cid?: string;
-  aid?: string;
-  title?: string;
-  contextTitle?: string;
-  contextUrl?: string;
-  isVideoContext?: boolean;
-  contextRef?: unknown;
-  createdAt?: number;
-  updatedAt: number;
-  messageCount?: number;
-  recordCount?: number;
-  hasImages?: boolean;
-  transcriptMode?: "full" | "hybrid";
-  messages?: PersistedConversationMessage[];
-  records?: SettledLiveTextToolRecord[];
-  summaryAnchor?: ConversationSummaryAnchor | null;
-}
-
-export interface PruneConversationsResult {
-  removedIds: string[];
-  keptCount: number;
-}
-
-export interface UpsertConversationAtomicInput {
-  conversation: PersistedConversationRecord;
-  images?: readonly PutChatImageInput[];
-  maxCount?: number;
-}
-
-export interface UpsertConversationAtomicResult {
-  summary: ConversationMetaRecord;
-  prunedIds: string[];
-}
-
-export interface UpsertLiveTextToolItemAtomicInput {
-  record: LiveTextToolRecord;
-  maxRecordsPerVideo?: number;
-}
-
-export interface UpsertLiveTextToolItemAtomicResult {
-  summary: ConversationMetaRecord | null;
-}
-
-export interface PatchConversationSummaryAnchorInput {
-  id: string;
-  summaryAnchor: ConversationSummaryAnchor;
-  expectedCoveredMessageIds?: readonly string[];
-  expectedBoundaryContent?: string;
-}
-
-export type PatchConversationSummaryAnchorResult =
-  | {
-      updated: true;
-      summaryAnchor: ConversationSummaryAnchor;
-    }
-  | {
-      updated: false;
-      summaryAnchor?: ConversationSummaryAnchor;
-    };
-
-export interface DeleteConversationAtomicResult {
-  removedIds: string[];
-  removedImageIds: string[];
-}
-
-export interface MigrateLegacyConversationsInput {
-  conversations: readonly PersistedConversationRecord[];
-  images?: readonly PutChatImageInput[];
-}
-
-export interface MigrateLegacyConversationsResult {
-  migrated: boolean;
-  importedCount: number;
-}
-
-export interface NoteHighlightRecordItem {
-  id: string;
-  text: string;
-  from: number | null;
-  source: "subtitle" | "overview";
-  subtitleIndex?: number;
-  createdAt: number;
-}
-
-export interface NoteHighlightBucketRecord {
-  videoKey: VideoKey;
-  site: SiteId;
-  bvid: string;
-  updatedAt: number;
-  items: NoteHighlightRecordItem[];
-}
-
-export interface StoreMetaRecord<T = unknown> {
-  key: string;
-  value?: T;
-  [k: string]: unknown;
-}
-
-export interface SubtitleIdbStoreOptions {
-  indexedDB?: IDBFactory | null;
-  dbName?: string;
-  maxEntries?: number;
-  maxBytes?: number;
-  aiArtifactKeepVideos?: Partial<Record<AiArtifactFamily, number>>;
-  now?: () => number;
-  useSharedMemoryBacking?: boolean;
-}
-
-export interface SubtitleIdbStore {
-  getPageRecord(bvid: string, cid: string, site?: SiteId): Promise<SubtitlePageRecord | null>;
-  listPageRecords(): Promise<SubtitlePageRecord[]>;
-  getRawTrack(bvid: string, cid: string, trackKey: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
-  putRawTrack(input: PutRawTrackInput): Promise<SubtitleStoreWriteResult>;
-  getSegmentedTrack(bvid: string, cid: string, trackKey: string, segmentationSig: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
-  putSegmentedTrack(input: PutSegmentedTrackInput): Promise<SubtitleStoreWriteResult>;
-  getTranslatedTrack(bvid: string, cid: string, sourceTrackKey: string, targetLang: string, translationSig?: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
-  upsertTranslatedTrack(input: UpsertTranslatedTrackInput): Promise<SubtitleStoreWriteResult>;
-  deleteTrackEntry(input: DeleteTrackEntryInput): Promise<boolean>;
-  pruneAsrVariants(args: { bvid: string; cid: string; keepTrackKey?: string; site?: SiteId }): Promise<string[]>;
-  clearTranslatedTracksForPage(args: { bvid: string; cid: string; sourceTrackKey?: string; site?: SiteId }): Promise<string[]>;
-
-  getAiArtifact<TPayload = unknown>(key: string): Promise<AiArtifactRecord<TPayload> | null>;
-  readAiArtifactPayloadRaw<TPayload = unknown>(key: string): Promise<TPayload | null>;
-  getAiArtifactsMany<TPayload = unknown>(keys: string[]): Promise<Array<AiArtifactRecord<TPayload> | null>>;
-  putAiArtifact<TPayload = unknown>(input: PutAiArtifactInput<TPayload>): Promise<AiArtifactWriteResult>;
-  deleteAiArtifact(key: string): Promise<boolean>;
-  listAiArtifactsByFamilyBvid(family: AiArtifactFamily, bvid: string, keyPrefix?: string, site?: SiteId): Promise<AiArtifactRecord[]>;
-  listAiArtifactsByBvid(bvid: string, site?: SiteId): Promise<AiArtifactRecord[]>;
-  listAllAiArtifacts(): Promise<AiArtifactRecord[]>;
-  clearVideo(bvid: string, cid?: string, site?: SiteId): Promise<ClearVideoResult>;
-
-  getChatImage(id: string): Promise<ChatImageRecord | null>;
-  getChatImagesMany(ids: string[]): Promise<Array<ChatImageRecord | null>>;
-  putChatImage(input: PutChatImageInput): Promise<ChatImageWriteResult>;
-  deleteChatImages(ids: string[]): Promise<string[]>;
-  deleteChatImagesByConversationIds(conversationIds: string[]): Promise<string[]>;
-  pruneChatImages(input: PruneChatImagesInput): Promise<string[]>;
-  clearAllChatImages(): Promise<string[]>;
-  listChatImagesByConversationId(conversationId: string): Promise<ChatImageRecord[]>;
-  listAllChatImages(): Promise<ChatImageRecord[]>;
-  getChatAttachmentsUsage(): Promise<ChatAttachmentsUsage>;
-
-  getVideoCacheUsage(): Promise<VideoCacheUsage>;
-  syncVideoCacheMaxBytes(maxBytes: number): void;
-  setVideoCacheMaxBytes(maxBytes: number): Promise<VideoCacheLimitUpdateResult>;
-
-  getConversation(id: string): Promise<PersistedConversationRecord | null>;
-  listConversationMetas(): Promise<ConversationMetaRecord[]>;
-  listConversations(): Promise<PersistedConversationRecord[]>;
-  countConversations(): Promise<number>;
-  putConversation(record: PersistedConversationRecord): Promise<void>;
-  putConversationsMany(records: PersistedConversationRecord[]): Promise<void>;
-  deleteConversations(ids: string[]): Promise<string[]>;
-  clearAllConversations(): Promise<string[]>;
-  pruneConversationsToLimit(maxCount: number): Promise<PruneConversationsResult>;
-  upsertConversationAtomic(input: UpsertConversationAtomicInput): Promise<UpsertConversationAtomicResult>;
-  upsertLiveTextToolItemAtomic(input: UpsertLiveTextToolItemAtomicInput): Promise<UpsertLiveTextToolItemAtomicResult>;
-  patchConversationSummaryAnchor(input: PatchConversationSummaryAnchorInput): Promise<PatchConversationSummaryAnchorResult>;
-  deleteConversationAtomic(ids: string[]): Promise<DeleteConversationAtomicResult>;
-  clearConversationsAtomic(): Promise<DeleteConversationAtomicResult>;
-  migrateLegacyConversationsAtomic(input: MigrateLegacyConversationsInput): Promise<MigrateLegacyConversationsResult>;
-
-  getNoteHighlights(videoKey: string): Promise<NoteHighlightBucketRecord | null>;
-  putNoteHighlights(record: NoteHighlightBucketRecord): Promise<void>;
-  putNoteHighlightsMany(records: readonly NoteHighlightBucketRecord[], markMetaKey?: string, markMetaValue?: unknown): Promise<void>;
-  deleteNoteHighlights(videoKey: string): Promise<boolean>;
-  listNoteHighlights(): Promise<NoteHighlightBucketRecord[]>;
-
-  getStoreMeta<T = unknown>(key: string): Promise<T | null>;
-  putStoreMeta<T = unknown>(key: string, value: T): Promise<void>;
-  deleteStoreMeta(key: string): Promise<void>;
-
-  clearAll(): Promise<void>;
-  setWriteInterceptorForTests(interceptor: SubtitleStoreWriteInterceptor | null): void;
-}
-
-const textEncoder = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
-declare const DEFAULT_MEMORY_BACKING_KEY: unique symbol;
-const DEFAULT_MEMORY_BACKING_SYMBOL: typeof DEFAULT_MEMORY_BACKING_KEY = Symbol.for(
-  "biliscript.defaultSubtitleIdbMemoryBacking"
-) as typeof DEFAULT_MEMORY_BACKING_KEY;
-
-export function buildSubtitlePageId(ref: VideoRef): VideoKey;
-export function buildSubtitlePageId(bvid: string, cid: string, site?: SiteId): VideoKey | "";
-export function buildSubtitlePageId(
-  bvidOrRef: string | VideoRef,
-  cid: string = "",
-  site?: SiteId
-): VideoKey | "" {
-  if (isVideoRef(bvidOrRef)) {
-    return toVideoStorageKey(bvidOrRef);
-  }
-  const ref = fromLegacyVideoStoragePair({ bvid: bvidOrRef, cid, site });
-  if (ref) {
-    return toVideoStorageKey(ref);
-  }
-  const resolved = resolveVideoStorageIdentity(bvidOrRef, cid, site);
-  const pageId = resolved.bvid && resolved.cid ? `${resolved.bvid}:${resolved.cid}` : "";
-  return isVideoKey(pageId) ? pageId : "";
-}
-
-export function buildSubtitleTrackId(pageId: string, tier: SubtitleTrackTier, trackKey: string): TrackKey {
-  const trackId = `${pageId}::${tier}::${trackKey}`;
-  if (!isTrackKey(trackId)) {
-    throw new Error("Invalid subtitle track id");
-  }
-  return trackId;
-}
-
-export function buildSegmentedTrackMapKey(trackKey: string, segmentationSig: string): TrackKey {
-  const key = `${String(trackKey || "").trim()}:${String(segmentationSig || "").trim()}`;
-  if (!isTrackKey(key)) {
-    throw new Error("Invalid segmented track map key");
-  }
-  return key;
-}
-
-export function buildTranslatedTrackMapKey(
-  sourceTrackKey: string,
-  targetLang: string,
-  translationSig: string
-): TrackKey {
-  const key = `${String(sourceTrackKey || "").trim()}->${String(targetLang || "").trim()}:${String(translationSig || "").trim()}`;
-  if (!isTrackKey(key)) {
-    throw new Error("Invalid translated track map key");
-  }
-  return key;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-export function sanitizeMonolingualItems(items: readonly unknown[]): SubtitleBodyItem[] {
-  if (!Array.isArray(items)) return [];
-  const result: SubtitleBodyItem[] = [];
-  for (const raw of items) {
-    if (!isPlainObject(raw)) continue;
-    const content = String(raw.content ?? "").trim();
-    if (!content) continue;
-    const from = Number(raw.from) || 0;
-    const to = Number(raw.to) || from;
-    const item: SubtitleBodyItem = {
-      from: Number.isFinite(from) ? from : 0,
-      to: Number.isFinite(to) ? to : 0,
-      content
-    };
-    if (Array.isArray(raw.words) && raw.words.length > 0) {
-      const words: SubtitleWord[] = [];
-      for (const rw of raw.words) {
-        if (!isPlainObject(rw)) continue;
-        const out: SubtitleWord = {};
-        if (typeof rw.word === "string") out.word = rw.word;
-        if (typeof rw.text === "string") out.text = rw.text;
-        if (isFiniteNumber(rw.start)) out.start = rw.start;
-        if (isFiniteNumber(rw.end)) out.end = rw.end;
-        if (isFiniteNumber(rw.startMs)) out.startMs = rw.startMs;
-        if (isFiniteNumber(rw.endMs)) out.endMs = rw.endMs;
-        words.push(out);
-      }
-      if (words.length > 0) item.words = words;
-    }
-    result.push(item);
-  }
-  return result;
-}
-
-export function sanitizeTranslatedItems(items: readonly unknown[]): SubtitleBodyItem[] {
-  if (!Array.isArray(items)) return [];
-  const result: SubtitleBodyItem[] = [];
-  for (const raw of items) {
-    if (!isPlainObject(raw)) continue;
-    const from = Number(raw.from);
-    const to = Number(raw.to);
-    const content = String(raw.content ?? "").trim();
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || !content) continue;
-    result.push({ from, to, content });
-  }
-  return result.sort((a, b) => a.from - b.from || a.to - b.to);
-}
-
-export function mergeTranslatedItems(
-  existing: readonly SubtitleBodyItem[],
-  incoming: readonly unknown[],
-  replaceRange?: { from: number; to: number }
-): SubtitleBodyItem[] {
-  const cleanIncoming = sanitizeTranslatedItems(incoming);
-  if (cleanIncoming.length === 0 && !replaceRange) return sanitizeTranslatedItems(existing);
-  const base = sanitizeTranslatedItems(existing).filter((item) =>
-    replaceRange ? item.from < replaceRange.from || item.from >= replaceRange.to : true
-  );
-  const bySpan = new Map<string, SubtitleBodyItem>();
-  for (const item of base) bySpan.set(`${item.from.toFixed(3)}:${item.to.toFixed(3)}`, item);
-  for (const item of cleanIncoming) bySpan.set(`${item.from.toFixed(3)}:${item.to.toFixed(3)}`, item);
-  return Array.from(bySpan.values()).sort((a, b) => a.from - b.from || a.to - b.to);
-}
-
-function isBlobLike(value: unknown): value is Blob {
-  if (!value || typeof value !== "object") return false;
-  if (typeof Blob !== "undefined" && value instanceof Blob) return true;
-  const tag = Object.prototype.toString.call(value);
-  return (
-    (tag === "[object Blob]" || tag === "[object File]") &&
-    "size" in value &&
-    typeof value.size === "number"
-  );
-}
-
-function estimateJsonBytes(value: unknown): number {
-  if (value instanceof ArrayBuffer) return value.byteLength;
-  if (ArrayBuffer.isView(value)) return value.byteLength;
-  if (isBlobLike(value)) return value.size;
-  const json = JSON.stringify(value) ?? "";
-  return textEncoder ? textEncoder.encode(json).byteLength : json.length * 2;
-}
-
-const estimateRecordBytes = (record: object): number => estimateJsonBytes({ ...record, estimatedBytes: 0 });
-export const estimateSubtitleRecordBytes = (record: SubtitlePageRecord): number => estimateRecordBytes(record);
-export const estimateAiArtifactRecordBytes = (record: AiArtifactRecord): number => {
-  const { payload, ...meta } = record;
-  return estimateRecordBytes(meta) + estimateJsonBytes(payload);
-};
-export const estimateChatImageRecordBytes = (record: { blob?: Blob; byteLength?: number; data?: string }): number => {
-  if (record.blob && typeof record.blob.size === "number") return record.blob.size;
-  if (typeof record.byteLength === "number" && record.byteLength > 0) return record.byteLength;
-  return typeof record.data === "string" ? Math.ceil((record.data.length * 3) / 4) : 0;
-};
-
-function estimatePageHeaderBytes(header: SubtitlePageHeaderRecord): number {
-  let trackTotal = 0;
-  for (const bytes of Object.values(header.trackIndex)) trackTotal += Number(bytes) || 0;
-  const { trackIndex: _idx, ...slim } = header;
-  return estimateRecordBytes(slim) + trackTotal;
-}
 
 function cloneValue<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
@@ -906,70 +133,6 @@ function cloneValue<T>(value: T): T {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = cloneValue(v);
   return out as T;
-}
-
-export function chatImageDataUrlToParts(input: string, fallbackMime = ""): { mime: string; data: string } {
-  const trimmed = String(input || "").trim();
-  if (trimmed.startsWith("data:")) {
-    const comma = trimmed.indexOf(",");
-    if (comma !== -1) {
-      const mime = (trimmed.slice(5, comma).split(";")[0] ?? "").trim() || fallbackMime;
-      return { mime, data: trimmed.slice(comma + 1) };
-    }
-  }
-  return { mime: fallbackMime, data: trimmed };
-}
-
-export function chatImageToDataUrl(mime: string, base64Data: string): string {
-  return `data:${mime};base64,${base64Data}`;
-}
-
-export function base64ToChatImageBlob(dataOrDataUrl: string, mime: string): Blob {
-  const parts = chatImageDataUrlToParts(dataOrDataUrl, mime);
-  const resolvedMime = parts.mime || mime || "application/octet-stream";
-  let bytes: Uint8Array;
-  try {
-    bytes = base64ToBytes(parts.data);
-  } catch {
-    bytes = textEncoder ? textEncoder.encode(parts.data) : new Uint8Array(0);
-  }
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return new Blob([copy.buffer], { type: resolvedMime });
-}
-
-export async function chatImageBlobToBase64(blob: Blob): Promise<string> {
-  if (typeof blob.arrayBuffer === "function") {
-    return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
-  }
-  if (typeof FileReader !== "undefined") {
-    const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (reader.result instanceof ArrayBuffer) {
-          resolve(reader.result);
-        } else {
-          reject(new Error("Failed to read Blob"));
-        }
-      };
-      reader.onerror = () => reject(reader.error ?? new Error("Failed to read Blob"));
-      reader.readAsArrayBuffer(blob);
-    });
-    return bytesToBase64(new Uint8Array(buf));
-  }
-  return "";
-}
-
-function createEmptyLedger(ts: number): VideoCacheLedgerRecord {
-  return {
-    key: VIDEO_CACHE_LEDGER_META_KEY,
-    totalBytes: 0,
-    subtitleBytes: 0,
-    artifactBytes: 0,
-    pageCount: 0,
-    artifactCount: 0,
-    updatedAt: ts
-  };
 }
 
 function normalizeLedger(raw: unknown, ts: number): VideoCacheLedgerRecord {
@@ -1283,17 +446,25 @@ function normalizeConversationSummaryAnchor(raw: unknown): ConversationSummaryAn
   };
 }
 
-const KNOWN_CONVERSATION_META_KEYS = new Set(
-  "id kind contextKey site bvid cid aid title contextTitle contextUrl isVideoContext contextRef createdAt updatedAt messageCount recordCount hasImages transcriptMode".split(" ")
-);
+let cachedKnownConversationMetaKeys: ReadonlySet<string> | null = null;
+
+function getKnownConversationMetaKeys(): ReadonlySet<string> {
+  if (!cachedKnownConversationMetaKeys) {
+    cachedKnownConversationMetaKeys = new Set(
+      "id kind contextKey site bvid cid aid title contextTitle contextUrl isVideoContext contextRef createdAt updatedAt messageCount recordCount hasImages transcriptMode".split(" ")
+    );
+  }
+  return cachedKnownConversationMetaKeys;
+}
 
 function normalizeConversationMetaRecord(raw: unknown): ConversationMetaRecord | null {
   if (!isPlainObject(raw)) return null;
   const id = parseConversationId(raw.id);
   if (!id || (raw.kind !== "chat" && raw.kind !== "live-text-tool")) return null;
   const rest: Record<string, unknown> = {};
+  const knownMetaKeys = getKnownConversationMetaKeys();
   for (const [k, v] of Object.entries(raw)) {
-    if (!KNOWN_CONVERSATION_META_KEYS.has(k)) rest[k] = v;
+    if (!knownMetaKeys.has(k)) rest[k] = v;
   }
   const createdAt = isFiniteNumber(raw.createdAt) ? raw.createdAt : 0;
   const updatedAt = isFiniteNumber(raw.updatedAt) ? raw.updatedAt : createdAt;
@@ -1478,49 +649,8 @@ function normalizeNoteHighlightBucket(raw: unknown): NoteHighlightBucketRecord |
   };
 }
 
-interface MemStoreState {
-  keyPath: string;
-  records: Map<string, Record<string, unknown>>;
-  indexes: Map<string, string | string[]>;
-}
-
-interface MemDbState {
-  version: number;
-  stores: Map<string, MemStoreState>;
-}
-
-type SubtitleIdbMemoryGlobal = typeof globalThis & {
-  [DEFAULT_MEMORY_BACKING_SYMBOL]?: Map<string, MemDbState>;
-};
-
-function getSharedMemoryDbs(): Map<string, MemDbState> {
-  const globals = globalThis as SubtitleIdbMemoryGlobal;
-  let dbs = globals[DEFAULT_MEMORY_BACKING_SYMBOL];
-  if (!dbs) {
-    dbs = new Map();
-    globals[DEFAULT_MEMORY_BACKING_SYMBOL] = dbs;
-  }
-  return dbs;
-}
-
-export function clearSharedMemoryNoteHighlightsForTests(): void {
-  const dbs = (globalThis as SubtitleIdbMemoryGlobal)[DEFAULT_MEMORY_BACKING_SYMBOL];
-  if (!dbs) return;
-  for (const db of dbs.values()) {
-    db.stores.get(NOTE_HIGHLIGHTS_IDB_STORE)?.records.clear();
-    db.stores.get(STORE_META_IDB_STORE)?.records.delete("note_highlights_migrated_v1");
-  }
-}
-
-export function clearSharedMemoryDbsForTests(): void {
-  const dbs = (globalThis as SubtitleIdbMemoryGlobal)[DEFAULT_MEMORY_BACKING_SYMBOL];
-  if (!dbs) return;
-  for (const db of dbs.values()) {
-    for (const st of db.stores.values()) st.records.clear();
-    const meta = db.stores.get(STORE_META_IDB_STORE);
-    if (meta) meta.records.set(VIDEO_CACHE_LEDGER_META_KEY, createEmptyLedger(Date.now()) as unknown as Record<string, unknown>);
-  }
-}
+type MemStoreState = SharedMemStoreState;
+type MemDbState = SharedMemDbState;
 
 function cmpKeys(a: unknown, b: unknown): number {
   if (a === b) return 0;
@@ -3717,6 +2847,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 }
 
 export const defaultSubtitleIdbStore = createSubtitleIdbStore({ useSharedMemoryBacking: true });
+registerDefaultDirectSubtitleStore(defaultSubtitleIdbStore);
 
 export async function readAiArtifactInBackground<T = unknown>(
   key: string,

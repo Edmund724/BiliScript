@@ -15,7 +15,7 @@ import {
   clearSharedMemoryNoteHighlightsForTests,
   type NoteHighlightBucketRecord,
   type SubtitleIdbStore
-} from "../subtitle/idb-store.js";
+} from "../subtitle/idb-leaf.js";
 import {
   registerSubtitleStoreResetHookForTests,
   resolveActiveSubtitleStore

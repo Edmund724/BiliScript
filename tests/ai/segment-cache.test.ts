@@ -10,6 +10,7 @@ async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
+  await import("../../extension/subtitle/idb-store.js");
   mod = await import("../../extension/ai/segment-cache.js");
 }
 
@@ -127,6 +128,7 @@ describe("中止复用：已落盘的段小结跨会话/编排可读", () => {
     await mod.saveSegmentSummary(key1, "段1小结");
 
     vi.resetModules();
+    await import("../../extension/subtitle/idb-store.js");
     const freshMod = await import("../../extension/ai/segment-cache.js");
     expect(await freshMod.loadSegmentSummary(key1)).toBe("段1小结");
     expect(await freshMod.loadSegmentSummary(key2)).toBeNull();

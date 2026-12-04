@@ -17,7 +17,7 @@ import {
   type SegmentedSubtitleTrackRecord,
   type SubtitleIdbStore,
   type SubtitlePageRecord
-} from "../subtitle/idb-store.js";
+} from "../subtitle/idb-leaf.js";
 import { buildSegmentationSignature } from "../subtitle/cache.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import { parseBvid, type Bvid } from "../shared/brand.js";

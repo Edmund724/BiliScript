@@ -18,7 +18,7 @@ import {
   resolveVideoStorageIdentity,
   type AiArtifactFamily,
   type SubtitleIdbStore
-} from "./idb-store.js";
+} from "./idb-leaf.js";
 import { registerSubtitleStoreResetHookForTests } from "./direct-store.js";
 
 export interface AiArtifactKeyFields extends CacheFamilyKeyFields {

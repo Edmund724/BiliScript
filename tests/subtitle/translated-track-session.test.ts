@@ -31,6 +31,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   const stateMod = await import("../../extension/core/state.js");
   const cacheMod = await import("../../extension/subtitle/cache.js");
+  const idbStoreMod = await import("../../extension/subtitle/idb-store.js");
   const sessionMod = await import("../../extension/subtitle/translated-track-session.js");
   state = stateMod.state;
   clipState = stateMod.clipState;
@@ -41,7 +42,7 @@ beforeEach(async () => {
   isUsableSubtitleItem = sessionMod.isUsableSubtitleItem;
   resolveTranslatedTrackSource = sessionMod.resolveTranslatedTrackSource;
 
-  idbStore = cacheMod.createSubtitleIdbStore({ indexedDB: null });
+  idbStore = idbStoreMod.createSubtitleIdbStore({ indexedDB: null });
   configureSubtitleCacheStoreForTests(idbStore);
   state.setSettings({ ...DEFAULT_SETTINGS, subtitleTranslateModel: "Index-Translate-35B-A3B" });
   clipState.setBvid("BV1session01");

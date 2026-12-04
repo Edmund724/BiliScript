@@ -7,13 +7,13 @@ import { acceptSecondarySubtitle, acceptSubtitle } from "../../extension/subtitl
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,
-  createSubtitleIdbStore,
   getSubtitleCacheKey,
   loadSubtitleFromCache,
   loadTranslatedSubtitleTrack,
   saveSubtitleToCache,
   saveTranslatedSubtitleTrack
 } from "../../extension/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
 import {
   createInterpretSessionController,
   PAUSE_TIMEOUT_MS,

@@ -7,7 +7,7 @@ import {
   type AiArtifactTargetMeta
 } from "../subtitle/ai-artifact-core.js";
 import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
-import { resolveVideoStorageIdentity, type SubtitleIdbStore } from "../subtitle/idb-store.js";
+import { resolveVideoStorageIdentity, type SubtitleIdbStore } from "../subtitle/idb-leaf.js";
 import type { EvictionFailure, EvictionResult } from "../core/cache-lru.js";
 import {
   L1_INDEX_CACHE_PREFIX,

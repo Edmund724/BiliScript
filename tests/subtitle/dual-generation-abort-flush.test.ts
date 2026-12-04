@@ -6,11 +6,11 @@ import { state, clipState, triggerSubtitleSessionBoundary } from "../../extensio
 import {
   buildTranslationSignature,
   configureSubtitleCacheStoreForTests,
-  createSubtitleIdbStore,
   getSubtitlePageCacheRecord,
   loadTranslatedSubtitleTrack,
   type SubtitleIdbStore
 } from "../../extension/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
 import { buildSubtitleSourceKey } from "../../extension/subtitle/source-key.js";
 import {
   createInterpretSessionController,

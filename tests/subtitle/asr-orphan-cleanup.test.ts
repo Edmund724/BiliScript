@@ -4,6 +4,7 @@ import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 import type { TrackIdentity } from "../../extension/subtitle/source-key.js";
 
 let cache: typeof import("../../extension/subtitle/cache.js");
+let idbStore: typeof import("../../extension/subtitle/idb-store.js");
 let storage: ChromeHost;
 
 const BODY = [{ from: 0, to: 5, content: "字幕" }];
@@ -20,6 +21,7 @@ async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
+  idbStore = await import("../../extension/subtitle/idb-store.js");
   cache = await import("../../extension/subtitle/cache.js");
 }
 
@@ -116,7 +118,7 @@ async function seedThreeOldIdbEntries() {
 
 describe("saveSubtitleToCache 与 IndexedDB LRU 的接线", () => {
   it("写入超出 maxEntries=3 时自动按 lastUsed 淘汰最旧分 P，保留新条目", async () => {
-    cache.configureSubtitleCacheStoreForTests(cache.createSubtitleIdbStore({ maxEntries: 3 }));
+    cache.configureSubtitleCacheStoreForTests(idbStore.createSubtitleIdbStore({ maxEntries: 3 }));
     try {
       await seedThreeOldIdbEntries();
 

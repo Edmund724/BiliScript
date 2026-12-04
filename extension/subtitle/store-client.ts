@@ -4,7 +4,6 @@ import {
   chatImageBlobToBase64,
   chatImageDataUrlToParts,
   chatImageToDataUrl,
-  defaultSubtitleIdbStore,
   type AiArtifactRecord,
   type AiArtifactWriteResult,
   type ChatImageRecord,
@@ -13,10 +12,11 @@ import {
   type PutChatImageInput,
   type SubtitleIdbStore,
   type SubtitleStoreWriteResult
-} from "./idb-store.js";
+} from "./idb-leaf.js";
 import type { LiveTextToolRecord } from "../live/live-text-tool-records.js";
 import {
   configureSubtitleCacheStoreForTests,
+  getDirectSubtitleStoreIfAvailable,
   getSubtitleStoreOverrideForTests,
   registerSubtitleStoreResetHookForTests,
   resetSubtitleStoreClientForTests,
@@ -63,9 +63,30 @@ function isHandledSubtitleResponse<K extends SubtitleCacheOp>(
   return Boolean(response && response.handled === true);
 }
 
+async function resolveFallbackSubtitleStore(): Promise<SubtitleIdbStore | null> {
+  const existing = getDirectSubtitleStoreIfAvailable();
+  if (existing) return existing;
+  if (typeof __BILISCRIPT_TARGET__ === "undefined") {
+    const mod = await import("./idb-store.js");
+    return getDirectSubtitleStoreIfAvailable() ?? mod.defaultSubtitleIdbStore;
+  }
+  return null;
+}
+
+async function requireFallbackSubtitleStore(): Promise<SubtitleIdbStore> {
+  const store = await resolveFallbackSubtitleStore();
+  if (!store) {
+    return resolveDirectSubtitleStore();
+  }
+  return store;
+}
+
 async function sendSubtitleStoreRpcDetailed<M extends SubtitleCacheMessage>(
   message: M
 ): Promise<SubtitleRpcOutcome<M["op"]>> {
+  if (!shouldRouteViaBackground()) {
+    return { status: "unhandled" };
+  }
   try {
     const response = await sendRuntimeMessage(message);
     if (isHandledSubtitleResponse<M["op"]>(response)) {
@@ -80,7 +101,7 @@ async function sendSubtitleStoreRpcDetailed<M extends SubtitleCacheMessage>(
 async function callSubtitleStoreRpcOrFallback<M extends SubtitleCacheMessage, T>(
   message: M,
   onHandled: (response: SubtitleCacheOkResponse<M["op"]>) => T,
-  onUnhandled: () => Promise<T>,
+  onUnhandled: (fallbackStore: SubtitleIdbStore) => Promise<T>,
   fallbackErrorMessage: string
 ): Promise<T> {
   const outcome = await sendSubtitleStoreRpcDetailed(message);
@@ -89,7 +110,9 @@ async function callSubtitleStoreRpcOrFallback<M extends SubtitleCacheMessage, T>
     return onHandled(outcome.response);
   }
   if (outcome.status === "error") throw outcome.error;
-  return onUnhandled();
+  const fallbackStore = await resolveFallbackSubtitleStore();
+  if (!fallbackStore) throw new Error(fallbackErrorMessage);
+  return onUnhandled(fallbackStore);
 }
 
 type TrackWriteOp = "put-raw" | "put-segmented" | "upsert-translated";
@@ -98,13 +121,15 @@ async function callSubtitleStoreWriteOrFallback<
   M extends Extract<SubtitleCacheMessage, { op: TrackWriteOp }>
 >(
   message: M,
-  onUnhandled: () => Promise<SubtitleStoreWriteResult>,
+  onUnhandled: (fallbackStore: SubtitleIdbStore) => Promise<SubtitleStoreWriteResult>,
   fallbackErrorMessage: string
 ): Promise<SubtitleStoreWriteResult> {
   const outcome = await sendSubtitleStoreRpcDetailed(message);
   if (outcome.status === "handled") return toRpcWriteResult(outcome.response, fallbackErrorMessage);
   if (outcome.status === "error") return { ok: false, evictedIds: [], error: outcome.error };
-  return onUnhandled();
+  const fallbackStore = await resolveFallbackSubtitleStore();
+  if (!fallbackStore) return { ok: false, evictedIds: [], error: new Error(fallbackErrorMessage) };
+  return onUnhandled(fallbackStore);
 }
 
 function toRpcChatImageWriteResult(
@@ -244,27 +269,27 @@ function toWireLiveTextToolRecord(record: LiveTextToolRecord): Record<string, un
   }
 }
 
-function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): SubtitleIdbStore {
+function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
   return {
     getPageRecord: (bvid, cid) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-page", bvid, cid },
         (response) => response.page ?? null,
-        () => fallbackStore.getPageRecord(bvid, cid),
+        (fallbackStore) => fallbackStore.getPageRecord(bvid, cid),
         "读取字幕页缓存失败"
       ),
     listPageRecords: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-pages" },
         (response) => (Array.isArray(response.pages) ? response.pages : []),
-        () => fallbackStore.listPageRecords(),
+        (fallbackStore) => fallbackStore.listPageRecords(),
         "读取已缓存视频列表失败"
       ),
     getRawTrack: (bvid, cid, trackKey) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-raw", bvid, cid, trackKey },
         (response) => response.items ?? null,
-        () => fallbackStore.getRawTrack(bvid, cid, trackKey),
+        (fallbackStore) => fallbackStore.getRawTrack(bvid, cid, trackKey),
         "读取原生字幕缓存失败"
       ),
     putRawTrack: (input) =>
@@ -279,14 +304,14 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(input.kind ? { kind: input.kind } : {}),
           items: input.items
         },
-        () => fallbackStore.putRawTrack(input),
+        (fallbackStore) => fallbackStore.putRawTrack(input),
         "写入原生字幕缓存失败"
       ),
     getSegmentedTrack: (bvid, cid, trackKey, segmentationSig) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-segmented", bvid, cid, trackKey, segmentationSig },
         (response) => response.items ?? null,
-        () => fallbackStore.getSegmentedTrack(bvid, cid, trackKey, segmentationSig),
+        (fallbackStore) => fallbackStore.getSegmentedTrack(bvid, cid, trackKey, segmentationSig),
         "读取重断句缓存失败"
       ),
     putSegmentedTrack: (input) =>
@@ -300,7 +325,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           segmentationSig: input.segmentationSig,
           items: input.items
         },
-        () => fallbackStore.putSegmentedTrack(input),
+        (fallbackStore) => fallbackStore.putSegmentedTrack(input),
         "写入重断句缓存失败"
       ),
     getTranslatedTrack: (bvid, cid, sourceTrackKey, targetLang, translationSig) =>
@@ -315,7 +340,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(translationSig ? { translationSig } : {})
         },
         (response) => response.items ?? null,
-        () => fallbackStore.getTranslatedTrack(bvid, cid, sourceTrackKey, targetLang, translationSig),
+        (fallbackStore) => fallbackStore.getTranslatedTrack(bvid, cid, sourceTrackKey, targetLang, translationSig),
         "读取译文缓存失败"
       ),
     upsertTranslatedTrack: (input) =>
@@ -332,14 +357,14 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           items: input.items,
           ...(input.replaceRange ? { replaceRange: input.replaceRange } : {})
         },
-        () => fallbackStore.upsertTranslatedTrack(input),
+        (fallbackStore) => fallbackStore.upsertTranslatedTrack(input),
         "写入译文缓存失败"
       ),
     deleteTrackEntry: (input) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "delete-entry", bvid: input.bvid, cid: input.cid, tier: input.tier, key: input.key },
         (response) => Boolean(response.ok),
-        () => fallbackStore.deleteTrackEntry(input),
+        (fallbackStore) => fallbackStore.deleteTrackEntry(input),
         "删除字幕缓存条目失败"
       ),
     pruneAsrVariants: (args) =>
@@ -352,7 +377,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(args.keepTrackKey !== undefined ? { keepTrackKey: args.keepTrackKey } : {})
         },
         (response) => response.removedKeys ?? [],
-        () => fallbackStore.pruneAsrVariants(args),
+        (fallbackStore) => fallbackStore.pruneAsrVariants(args),
         "清理过期 ASR 字幕缓存失败"
       ),
     clearTranslatedTracksForPage: (args) =>
@@ -365,7 +390,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(args.sourceTrackKey ? { sourceTrackKey: args.sourceTrackKey } : {})
         },
         (response) => response.removedKeys ?? [],
-        () => fallbackStore.clearTranslatedTracksForPage(args),
+        (fallbackStore) => fallbackStore.clearTranslatedTracksForPage(args),
         "清理译文缓存失败"
       ),
 
@@ -373,16 +398,16 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-ai-artifact", key },
         (response) => (response.artifact ?? null) as AiArtifactRecord<TPayload> | null,
-        () => fallbackStore.getAiArtifact<TPayload>(key),
+        (fallbackStore) => fallbackStore.getAiArtifact<TPayload>(key),
         "读取 AI 产物缓存失败"
       ),
-    readAiArtifactPayloadRaw: <TPayload = unknown>(key: string) =>
-      fallbackStore.readAiArtifactPayloadRaw<TPayload>(key),
+    readAiArtifactPayloadRaw: async <TPayload = unknown>(key: string) =>
+      (await requireFallbackSubtitleStore()).readAiArtifactPayloadRaw<TPayload>(key),
     getAiArtifactsMany: <TPayload = unknown>(keys: string[]) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-ai-artifacts", keys },
         (response) => (response.artifacts ?? keys.map(() => null)) as Array<AiArtifactRecord<TPayload> | null>,
-        () => fallbackStore.getAiArtifactsMany<TPayload>(keys),
+        (fallbackStore) => fallbackStore.getAiArtifactsMany<TPayload>(keys),
         "批量读取 AI 产物缓存失败"
       ),
     async putAiArtifact(input) {
@@ -400,24 +425,26 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       });
       if (outcome.status === "handled") return toRpcAiWriteResult(outcome.response, "写入 AI 产物缓存失败");
       if (outcome.status === "error") return { ok: false, evictedKeys: [], error: outcome.error };
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      if (!fallbackStore) return { ok: false, evictedKeys: [], error: new Error("写入 AI 产物缓存失败") };
       return fallbackStore.putAiArtifact(input);
     },
     deleteAiArtifact: (key) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "delete-ai-artifact", key },
         (response) => Boolean(response.deleted),
-        () => fallbackStore.deleteAiArtifact(key),
+        (fallbackStore) => fallbackStore.deleteAiArtifact(key),
         "删除 AI 产物缓存失败"
       ),
     listAiArtifactsByFamilyBvid: (family, bvid, keyPrefix) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-ai-artifacts", family, bvid, ...(keyPrefix ? { keyPrefix } : {}) },
         (response) => (response.artifacts ?? []).filter((item): item is AiArtifactRecord => item !== null),
-        () => fallbackStore.listAiArtifactsByFamilyBvid(family, bvid, keyPrefix),
+        (fallbackStore) => fallbackStore.listAiArtifactsByFamilyBvid(family, bvid, keyPrefix),
         "列举 AI 产物缓存失败"
       ),
-    listAiArtifactsByBvid: (bvid) => fallbackStore.listAiArtifactsByBvid(bvid),
-    listAllAiArtifacts: () => fallbackStore.listAllAiArtifacts(),
+    listAiArtifactsByBvid: async (bvid) => (await requireFallbackSubtitleStore()).listAiArtifactsByBvid(bvid),
+    listAllAiArtifacts: async () => (await requireFallbackSubtitleStore()).listAllAiArtifacts(),
     clearVideo: (bvid, cid) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "clear-video", bvid, ...(cid ? { cid } : {}) },
@@ -425,7 +452,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           removedPageIds: response.removedPageIds ?? [],
           removedArtifactKeys: response.removedArtifactKeys ?? []
         }),
-        () => fallbackStore.clearVideo(bvid, cid),
+        (fallbackStore) => fallbackStore.clearVideo(bvid, cid),
         "清理视频缓存失败"
       ),
 
@@ -433,14 +460,14 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-chat-image", id },
         (response) => fromWireChatImage(response.chatImage),
-        () => fallbackStore.getChatImage(id),
+        (fallbackStore) => fallbackStore.getChatImage(id),
         "读取对话图片缓存失败"
       ),
     getChatImagesMany: (ids) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-chat-images", ids },
         (response) => (response.chatImages ?? ids.map(() => null)).map(fromWireChatImage),
-        () => fallbackStore.getChatImagesMany(ids),
+        (fallbackStore) => fallbackStore.getChatImagesMany(ids),
         "批量读取对话图片缓存失败"
       ),
     async putChatImage(input) {
@@ -452,13 +479,16 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       });
       if (outcome.status === "handled") return toRpcChatImageWriteResult(outcome.response, "写入对话图片缓存失败");
       if (outcome.status === "error") return { ok: false, evictedIds: [], error: outcome.error };
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      if (!fallbackStore) return { ok: false, evictedIds: [], error: new Error("写入对话图片缓存失败") };
       return fallbackStore.putChatImage(input);
     },
     async deleteChatImages(ids) {
       const outcome = await sendSubtitleStoreRpcDetailed({ type: "subtitle-cache", op: "delete-chat-images", ids });
       if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
-      return fallbackStore.deleteChatImages(ids);
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      return fallbackStore ? fallbackStore.deleteChatImages(ids) : [];
     },
     async deleteChatImagesByConversationIds(conversationIds) {
       const outcome = await sendSubtitleStoreRpcDetailed({
@@ -468,7 +498,8 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       });
       if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
-      return fallbackStore.deleteChatImagesByConversationIds(conversationIds);
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      return fallbackStore ? fallbackStore.deleteChatImagesByConversationIds(conversationIds) : [];
     },
     async pruneChatImages(input) {
       const outcome = await sendSubtitleStoreRpcDetailed({
@@ -479,16 +510,19 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       });
       if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
-      return fallbackStore.pruneChatImages(input);
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      return fallbackStore ? fallbackStore.pruneChatImages(input) : [];
     },
     async clearAllChatImages() {
       const outcome = await sendSubtitleStoreRpcDetailed({ type: "subtitle-cache", op: "clear-chat-images" });
       if (outcome.status === "handled") return outcome.response.ok ? outcome.response.removedIds : [];
       if (outcome.status === "error") return [];
-      return fallbackStore.clearAllChatImages();
+      const fallbackStore = await resolveFallbackSubtitleStore();
+      return fallbackStore ? fallbackStore.clearAllChatImages() : [];
     },
-    listChatImagesByConversationId: (conversationId) => fallbackStore.listChatImagesByConversationId(conversationId),
-    listAllChatImages: () => fallbackStore.listAllChatImages(),
+    listChatImagesByConversationId: async (conversationId) =>
+      (await requireFallbackSubtitleStore()).listChatImagesByConversationId(conversationId),
+    listAllChatImages: async () => (await requireFallbackSubtitleStore()).listAllChatImages(),
     getChatAttachmentsUsage: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-chat-attachments-usage" },
@@ -501,7 +535,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
             imageCount: 0,
             textCount: 0
           },
-        () => fallbackStore.getChatAttachmentsUsage(),
+        (fallbackStore) => fallbackStore.getChatAttachmentsUsage(),
         "读取对话附件占用失败"
       ),
 
@@ -517,10 +551,10 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
             artifactCount: 0,
             maxBytes: 0
           },
-        () => fallbackStore.getVideoCacheUsage(),
+        (fallbackStore) => fallbackStore.getVideoCacheUsage(),
         "读取缓存占用失败"
       ),
-    syncVideoCacheMaxBytes: (maxBytes) => fallbackStore.syncVideoCacheMaxBytes(maxBytes),
+    syncVideoCacheMaxBytes: (maxBytes) => getDirectSubtitleStoreIfAvailable()?.syncVideoCacheMaxBytes(maxBytes),
     setVideoCacheMaxBytes: (maxBytes) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "set-video-cache-limit", maxBytes },
@@ -536,7 +570,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
             maxBytes
           }
         }),
-        () => fallbackStore.setVideoCacheMaxBytes(maxBytes),
+        (fallbackStore) => fallbackStore.setVideoCacheMaxBytes(maxBytes),
         "更新缓存上限失败"
       ),
 
@@ -544,56 +578,56 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-conversation", id },
         (response) => response.conversation ?? null,
-        () => fallbackStore.getConversation(id),
+        (fallbackStore) => fallbackStore.getConversation(id),
         "读取历史对话失败"
       ),
     listConversationMetas: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-conversation-metas" },
         (response) => response.conversationMetas ?? [],
-        () => fallbackStore.listConversationMetas(),
+        (fallbackStore) => fallbackStore.listConversationMetas(),
         "读取历史对话头列表失败"
       ),
     listConversations: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-conversations" },
         (response) => response.conversations ?? [],
-        () => fallbackStore.listConversations(),
+        (fallbackStore) => fallbackStore.listConversations(),
         "读取历史对话列表失败"
       ),
     countConversations: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "count-conversations" },
         (response) => Number(response.count) || 0,
-        () => fallbackStore.countConversations(),
+        (fallbackStore) => fallbackStore.countConversations(),
         "统计历史对话数量失败"
       ),
     putConversation: (record) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "put-conversation", conversation: record },
         () => undefined,
-        () => fallbackStore.putConversation(record),
+        (fallbackStore) => fallbackStore.putConversation(record),
         "保存历史对话失败"
       ),
     putConversationsMany: (records) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "put-conversations", conversations: records },
         () => undefined,
-        () => fallbackStore.putConversationsMany(records),
+        (fallbackStore) => fallbackStore.putConversationsMany(records),
         "批量保存历史对话失败"
       ),
     deleteConversations: (ids) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "delete-conversations", ids },
         (response) => response.removedIds ?? [],
-        () => fallbackStore.deleteConversations(ids),
+        (fallbackStore) => fallbackStore.deleteConversations(ids),
         "删除历史对话失败"
       ),
     clearAllConversations: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "clear-conversations" },
         (response) => response.removedIds ?? [],
-        () => fallbackStore.clearAllConversations(),
+        (fallbackStore) => fallbackStore.clearAllConversations(),
         "清空历史对话失败"
       ),
     pruneConversationsToLimit: (maxCount) =>
@@ -603,7 +637,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           removedIds: response.removedIds ?? [],
           keptCount: Number(response.keptCount) || 0
         }),
-        () => fallbackStore.pruneConversationsToLimit(maxCount),
+        (fallbackStore) => fallbackStore.pruneConversationsToLimit(maxCount),
         "裁剪历史对话失败"
       ),
     async upsertConversationAtomic(input) {
@@ -622,7 +656,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           if (!response.summary) throw new Error("保存历史对话失败");
           return { summary: response.summary, prunedIds: response.prunedIds ?? [] };
         },
-        () => fallbackStore.upsertConversationAtomic(input),
+        (fallbackStore) => fallbackStore.upsertConversationAtomic(input),
         "保存历史对话失败"
       );
     },
@@ -635,7 +669,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(input.maxRecordsPerVideo !== undefined ? { maxRecordsPerVideo: input.maxRecordsPerVideo } : {})
         },
         (response) => ({ summary: response.summary ?? null }),
-        () => fallbackStore.upsertLiveTextToolItemAtomic(input),
+        (fallbackStore) => fallbackStore.upsertLiveTextToolItemAtomic(input),
         "保存伴看记录失败"
       ),
     patchConversationSummaryAnchor: (input) =>
@@ -662,7 +696,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
                 updated: false,
                 ...(response.summaryAnchor ? { summaryAnchor: response.summaryAnchor } : {})
               },
-        () => fallbackStore.patchConversationSummaryAnchor(input),
+        (fallbackStore) => fallbackStore.patchConversationSummaryAnchor(input),
         "更新会话摘要锚点失败"
       ),
     deleteConversationAtomic: (ids) =>
@@ -672,7 +706,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           removedIds: response.removedIds ?? [],
           removedImageIds: response.removedImageIds ?? []
         }),
-        () => fallbackStore.deleteConversationAtomic(ids),
+        (fallbackStore) => fallbackStore.deleteConversationAtomic(ids),
         "删除历史对话失败"
       ),
     clearConversationsAtomic: () =>
@@ -682,7 +716,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           removedIds: response.removedIds ?? [],
           removedImageIds: response.removedImageIds ?? []
         }),
-        () => fallbackStore.clearConversationsAtomic(),
+        (fallbackStore) => fallbackStore.clearConversationsAtomic(),
         "清空历史对话失败"
       ),
     async migrateLegacyConversationsAtomic(input) {
@@ -700,7 +734,7 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           migrated: Boolean(response.migrated),
           importedCount: Number(response.importedCount) || 0
         }),
-        () => fallbackStore.migrateLegacyConversationsAtomic(input),
+        (fallbackStore) => fallbackStore.migrateLegacyConversationsAtomic(input),
         "迁移旧版历史对话失败"
       );
     },
@@ -709,14 +743,14 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-note-highlights", videoKey },
         (response) => response.noteHighlights ?? null,
-        () => fallbackStore.getNoteHighlights(videoKey),
+        (fallbackStore) => fallbackStore.getNoteHighlights(videoKey),
         "读取划词高亮失败"
       ),
     putNoteHighlights: (record) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "put-note-highlights", noteHighlights: record },
         () => undefined,
-        () => fallbackStore.putNoteHighlights(record),
+        (fallbackStore) => fallbackStore.putNoteHighlights(record),
         "保存划词高亮失败"
       ),
     putNoteHighlightsMany: (records, markMetaKey, markMetaValue) =>
@@ -729,21 +763,21 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
           ...(markMetaValue !== undefined ? { markMetaValue } : {})
         },
         () => undefined,
-        () => fallbackStore.putNoteHighlightsMany(records, markMetaKey, markMetaValue),
+        (fallbackStore) => fallbackStore.putNoteHighlightsMany(records, markMetaKey, markMetaValue),
         "批量保存划词高亮失败"
       ),
     deleteNoteHighlights: (videoKey) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "delete-note-highlights", videoKey },
         (response) => Boolean(response.deleted),
-        () => fallbackStore.deleteNoteHighlights(videoKey),
+        (fallbackStore) => fallbackStore.deleteNoteHighlights(videoKey),
         "删除划词高亮失败"
       ),
     listNoteHighlights: () =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "list-note-highlights" },
         (response) => response.noteHighlightsList ?? [],
-        () => fallbackStore.listNoteHighlights(),
+        (fallbackStore) => fallbackStore.listNoteHighlights(),
         "列举划词高亮失败"
       ),
 
@@ -751,35 +785,42 @@ function createSubtitleCacheRpcAdapter(fallbackStore: SubtitleIdbStore): Subtitl
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-store-meta", key },
         (response) => (response.metaValue ?? null) as T | null,
-        () => fallbackStore.getStoreMeta<T>(key),
+        (fallbackStore) => fallbackStore.getStoreMeta<T>(key),
         "读取元数据失败"
       ),
     putStoreMeta: (key, value) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "put-store-meta", key, metaValue: value },
         () => undefined,
-        () => fallbackStore.putStoreMeta(key, value),
+        (fallbackStore) => fallbackStore.putStoreMeta(key, value),
         "写入元数据失败"
       ),
     deleteStoreMeta: (key) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "delete-store-meta", key },
         () => undefined,
-        () => fallbackStore.deleteStoreMeta(key),
+        (fallbackStore) => fallbackStore.deleteStoreMeta(key),
         "删除元数据失败"
       ),
 
-    clearAll: () => fallbackStore.clearAll(),
-    setWriteInterceptorForTests: (interceptor) => fallbackStore.setWriteInterceptorForTests(interceptor)
+    clearAll: async () => (await requireFallbackSubtitleStore()).clearAll(),
+    setWriteInterceptorForTests: (interceptor) =>
+      setSubtitleCacheWriteInterceptorForTests(interceptor)
   };
 }
 
-const rpcSubtitleIdbStore = createSubtitleCacheRpcAdapter(defaultSubtitleIdbStore);
+const rpcSubtitleIdbStore = createSubtitleCacheRpcAdapter();
 
 export function resolveActiveSubtitleStore(): SubtitleIdbStore {
   const override = getSubtitleStoreOverrideForTests();
   if (override) return override;
-  return shouldRouteViaBackground() ? rpcSubtitleIdbStore : defaultSubtitleIdbStore;
+  if (shouldRouteViaBackground()) return rpcSubtitleIdbStore;
+  const direct = getDirectSubtitleStoreIfAvailable();
+  if (direct) return direct;
+  if (typeof __BILISCRIPT_TARGET__ === "undefined") {
+    return rpcSubtitleIdbStore;
+  }
+  return resolveDirectSubtitleStore();
 }
 
 export type VideoCacheClearHook = (bvid: string, cid?: string) => void;

@@ -12,6 +12,7 @@ vi.mock("../../extension/ai/completion.js", async (importOriginal) => ({
   chatCompletion: chatCompletionMock
 }));
 
+import "../../extension/subtitle/idb-store.js";
 import { createSegmentCacheHandler } from "../../extension/ai/segment-cache-handler.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 

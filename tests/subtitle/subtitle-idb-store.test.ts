@@ -18,7 +18,6 @@ import {
   clearSubtitleCacheByKey,
   clearTranslatedSubtitleCache,
   configureSubtitleCacheStoreForTests,
-  createSubtitleIdbStore,
   flushSubtitleCache,
   getSubtitleCacheKey,
   getSubtitlePageCacheRecord,
@@ -31,6 +30,7 @@ import {
   saveTranslatedSubtitleTrack,
   scheduleTranslatedTrackWrite
 } from "../../extension/subtitle/cache.js";
+import { createSubtitleIdbStore } from "../../extension/subtitle/idb-store.js";
 import { createSubtitleCacheHandler } from "../../extension/subtitle/subtitle-cache-handler.js";
 import { subtitleSourceKey, trackIdentity } from "../../extension/subtitle/source-key.js";
 import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../extension/shared/messaging-protocol.js";
@@ -281,7 +281,8 @@ describe("分层 IndexedDB 字幕仓库（三层共存与边界隔离）", () =>
 
     vi.resetModules();
     const cacheA = await import("../../extension/subtitle/cache.js");
-    const storeA = cacheA.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
+    const idbStoreA = await import("../../extension/subtitle/idb-store.js");
+    const storeA = idbStoreA.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
     cacheA.configureSubtitleCacheStoreForTests(storeA);
 
     cacheA.scheduleTranslatedTrackWrite({
@@ -298,7 +299,8 @@ describe("分层 IndexedDB 字幕仓库（三层共存与边界隔离）", () =>
 
     vi.resetModules();
     const cacheB = await import("../../extension/subtitle/cache.js");
-    const storeB = cacheB.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
+    const idbStoreB = await import("../../extension/subtitle/idb-store.js");
+    const storeB = idbStoreB.createSubtitleIdbStore({ indexedDB: createFakeIdbFactory() });
     cacheB.configureSubtitleCacheStoreForTests(storeB);
 
     expect(windowAddSpy).not.toHaveBeenCalledWith("pagehide", expect.any(Function));

@@ -1,6 +1,6 @@
 import { buildContextKey } from "../ai/conversation.js";
 import { detectSiteFromUrl, extractYoutubeVideoId, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { resolveVideoStorageIdentity, type AiArtifactFamily } from "../subtitle/idb-store.js";
+import { resolveVideoStorageIdentity, type AiArtifactFamily } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { stripThinkBlocks } from "../ui/markdown.js";
 

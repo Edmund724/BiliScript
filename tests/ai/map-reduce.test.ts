@@ -6,6 +6,7 @@ let mod: typeof import("../../extension/ai/map-reduce.js");
 let segmentCacheLoop: Awaited<ReturnType<typeof installSegmentCacheLoop>>;
 
 async function installSegmentCacheLoop() {
+  await import("../../extension/subtitle/idb-store.js");
   const handler = (await import("../../extension/ai/segment-cache-handler.js")).createSegmentCacheHandler();
   const sendMessage = vi.fn((message) => {
     if (message?.type === "segment-cache") {

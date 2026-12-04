@@ -10,6 +10,7 @@ let sendMessageMock: ReturnType<typeof vi.fn>;
 async function importModules() {
   vi.resetModules();
   resetModuleState();
+  await import("../../extension/subtitle/idb-store.js");
   const handler = (await import("../../extension/ai/segment-cache-handler.js")).createSegmentCacheHandler();
   sendMessageMock = vi.fn((message) => {
     if (message?.type === "segment-cache") {

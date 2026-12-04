@@ -15,6 +15,7 @@ async function importModules() {
   vi.resetModules();
   resetModuleState();
   storage = installChromeHost();
+  await import("../../extension/subtitle/idb-store.js");
   mod = await import("../../extension/ai/segment-cache-handler.js");
   handler = mod.createSegmentCacheHandler();
 }

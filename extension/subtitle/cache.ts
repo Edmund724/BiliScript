@@ -43,7 +43,6 @@ import {
   buildSegmentedTrackMapKey,
   buildSubtitlePageId,
   buildTranslatedTrackMapKey,
-  createSubtitleIdbStore,
   mergeTranslatedItems,
   resolveVideoStorageIdentity,
   sanitizeMonolingualItems,
@@ -57,7 +56,7 @@ import {
   type SubtitleStoreWriteInterceptor,
   type SubtitleStoreWriteResult,
   type SubtitleTrackStorageKind
-} from "./idb-store.js";
+} from "./idb-leaf.js";
 import {
   configureSubtitleCacheStoreForTests,
   registerSubtitleStoreResetHookForTests,
@@ -94,7 +93,6 @@ export {
   buildSubtitlePageId,
   buildTranslatedTrackMapKey,
   configureSubtitleCacheStoreForTests,
-  createSubtitleIdbStore,
   parseSubtitleCacheKey,
   setSubtitleCacheWriteInterceptorForTests,
   type AiArtifactFamily,
