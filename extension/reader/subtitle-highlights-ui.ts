@@ -2,20 +2,34 @@ import { state } from "../core/state.js";
 import { activeById } from "../shared/active-host.js";
 import type { VideoKey } from "../shared/brand.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { logWarn } from "../shared/logging.js";
 import {
+  addVideoHighlight,
   loadVideoHighlights,
   removeSubtitleIndexHighlights,
   resolveHighlightVideoKey,
+  type AddNoteHighlightInput,
   type NoteHighlightItem
 } from "../notes/highlights-store.js";
 import { findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
+import { showSubtitleNotice } from "./subtitle-notice.js";
 import { ids } from "./state.js";
 
 export const SUBTITLE_HIGHLIGHT_CLASS = "is-note-highlighted";
 export const SUBTITLE_HIGHLIGHT_BADGE_CLASS = "biliscript-reading-note-badge";
 
+interface PendingSubtitleHighlightOp {
+  id: number;
+  videoKey: VideoKey;
+  subtitleIndex: number;
+  action: "add" | "remove";
+}
+
 let cachedVideoKey: VideoKey | "" = "";
+let confirmedSubtitleIndexes = new Set<number>();
 let cachedSubtitleIndexes = new Set<number>();
+let pendingHighlightOps: PendingSubtitleHighlightOp[] = [];
+let nextOptimisticOpId = 1;
 
 export function currentHighlightVideoKey(): VideoKey | "" {
   const url = state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "");
@@ -87,9 +101,91 @@ export function applySubtitleHighlightsToRange(
   }
 }
 
+function computeEffectiveSubtitleIndexes(videoKey: VideoKey | ""): Set<number> {
+  const effective = new Set(confirmedSubtitleIndexes);
+  if (!videoKey) {
+    return effective;
+  }
+  for (const op of pendingHighlightOps) {
+    if (op.videoKey !== videoKey) {
+      continue;
+    }
+    if (op.action === "add") {
+      effective.add(op.subtitleIndex);
+    } else {
+      effective.delete(op.subtitleIndex);
+    }
+  }
+  return effective;
+}
+
+function syncSingleSubtitleItemDom(itemIndex: number): void {
+  const listEl = activeById(ids.readingSubtitleList);
+  if (!listEl) {
+    return;
+  }
+  const itemEl = findSubtitleItem(listEl, itemIndex);
+  if (!itemEl) {
+    return;
+  }
+  ensureNoteBadge(itemEl, cachedSubtitleIndexes.has(itemIndex));
+}
+
+function beginOptimisticSubtitleHighlightOp(
+  videoKey: VideoKey,
+  subtitleIndex: number,
+  action: "add" | "remove"
+): number {
+  if (cachedVideoKey !== videoKey) {
+    cachedVideoKey = videoKey;
+    confirmedSubtitleIndexes = new Set();
+  }
+  const opId = nextOptimisticOpId++;
+  pendingHighlightOps.push({ id: opId, videoKey, subtitleIndex, action });
+  cachedSubtitleIndexes = computeEffectiveSubtitleIndexes(videoKey);
+  syncSingleSubtitleItemDom(subtitleIndex);
+  return opId;
+}
+
+function removePendingOp(opId: number): void {
+  const idx = pendingHighlightOps.findIndex((op) => op.id === opId);
+  if (idx >= 0) {
+    pendingHighlightOps.splice(idx, 1);
+  }
+}
+
+function commitOptimisticSubtitleHighlightOp(
+  opId: number,
+  videoKey: VideoKey,
+  items: readonly NoteHighlightItem[]
+): void {
+  removePendingOp(opId);
+  if (videoKey !== currentHighlightVideoKey()) {
+    return;
+  }
+  syncSubtitleHighlightsCache(videoKey, items);
+}
+
+function rollbackOptimisticSubtitleHighlightOp(
+  opId: number,
+  videoKey: VideoKey,
+  subtitleIndex: number
+): void {
+  removePendingOp(opId);
+  if (videoKey !== currentHighlightVideoKey()) {
+    return;
+  }
+  if (cachedVideoKey !== videoKey) {
+    return;
+  }
+  cachedSubtitleIndexes = computeEffectiveSubtitleIndexes(videoKey);
+  syncSingleSubtitleItemDom(subtitleIndex);
+}
+
 export function syncSubtitleHighlightsCache(videoKey: VideoKey | "", items: readonly NoteHighlightItem[]): void {
   cachedVideoKey = videoKey;
-  cachedSubtitleIndexes = collectHighlightedSubtitleIndexes(items);
+  confirmedSubtitleIndexes = collectHighlightedSubtitleIndexes(items);
+  cachedSubtitleIndexes = computeEffectiveSubtitleIndexes(videoKey);
   applySubtitleHighlightsToList();
 }
 
@@ -97,6 +193,7 @@ export async function refreshSubtitleHighlightsFromStore(): Promise<void> {
   const videoKey = currentHighlightVideoKey();
   if (!videoKey) {
     cachedVideoKey = "";
+    confirmedSubtitleIndexes = new Set();
     cachedSubtitleIndexes = new Set();
     applySubtitleHighlightsToList();
     return;
@@ -108,18 +205,85 @@ export async function refreshSubtitleHighlightsFromStore(): Promise<void> {
   syncSubtitleHighlightsCache(videoKey, items);
 }
 
+export async function addSubtitleItemHighlight(
+  input: AddNoteHighlightInput
+): Promise<{ item: NoteHighlightItem | null; added: boolean; items: NoteHighlightItem[] } | null> {
+  const videoKey = currentHighlightVideoKey();
+  const text = String(input.text || "").trim();
+  if (!videoKey || !text) {
+    return null;
+  }
+  const subtitleIndex =
+    input.source === "subtitle" &&
+    input.subtitleIndex !== undefined &&
+    Number.isInteger(input.subtitleIndex) &&
+    input.subtitleIndex >= 0
+      ? input.subtitleIndex
+      : undefined;
+  const opId =
+    subtitleIndex !== undefined
+      ? beginOptimisticSubtitleHighlightOp(videoKey, subtitleIndex, "add")
+      : null;
+  try {
+    const res = await addVideoHighlight(videoKey, {
+      ...input,
+      text,
+      ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
+    });
+    if (opId !== null) {
+      commitOptimisticSubtitleHighlightOp(opId, videoKey, res.items);
+    } else if (videoKey === currentHighlightVideoKey()) {
+      syncSubtitleHighlightsCache(videoKey, res.items);
+    }
+    return res;
+  } catch (error) {
+    if (opId !== null && subtitleIndex !== undefined) {
+      rollbackOptimisticSubtitleHighlightOp(opId, videoKey, subtitleIndex);
+    }
+    if (videoKey === currentHighlightVideoKey()) {
+      showSubtitleNotice(
+        subtitleIndex !== undefined
+          ? "保存笔记高亮失败，已恢复原状态，请重试。"
+          : "保存笔记高亮失败，请重试。"
+      );
+    }
+    logWarn("[BILISCRIPT] add subtitle highlight failed", error);
+    return null;
+  }
+}
+
 export async function removeSubtitleItemHighlight(itemIndex: number): Promise<boolean> {
   const videoKey = currentHighlightVideoKey();
   if (!videoKey || !Number.isInteger(itemIndex) || itemIndex < 0) {
     return false;
   }
-  const result = await removeSubtitleIndexHighlights(videoKey, itemIndex);
-  if (videoKey === currentHighlightVideoKey()) {
-    syncSubtitleHighlightsCache(videoKey, result.items);
+  const opId = beginOptimisticSubtitleHighlightOp(videoKey, itemIndex, "remove");
+  try {
+    const result = await removeSubtitleIndexHighlights(videoKey, itemIndex);
+    commitOptimisticSubtitleHighlightOp(opId, videoKey, result.items);
+    return result.removedCount > 0;
+  } catch (error) {
+    rollbackOptimisticSubtitleHighlightOp(opId, videoKey, itemIndex);
+    if (videoKey === currentHighlightVideoKey()) {
+      showSubtitleNotice("取消笔记高亮失败，已恢复原状态，请重试。");
+    }
+    logWarn("[BILISCRIPT] remove subtitle highlight failed", error);
+    return false;
   }
-  return result.removedCount > 0;
 }
 
 export function getCachedHighlightVideoKey(): VideoKey | "" {
   return cachedVideoKey;
+}
+
+export function getCachedHighlightedSubtitleIndexes(): ReadonlySet<number> {
+  return new Set(cachedSubtitleIndexes);
+}
+
+export function resetSubtitleHighlightsUiForTests(): void {
+  cachedVideoKey = "";
+  confirmedSubtitleIndexes = new Set();
+  cachedSubtitleIndexes = new Set();
+  pendingHighlightOps = [];
+  nextOptimisticOpId = 1;
 }

@@ -14,7 +14,7 @@ import {
   type ActiveAnimationFrameHandle,
 } from "../shared/cross-doc.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
-import { addVideoHighlight, type NoteHighlightSource } from "../notes/highlights-store.js";
+import type { NoteHighlightSource } from "../notes/highlights-store.js";
 import { withReader } from "../ui/reader-gate.js";
 import {
   animateTriggerExit,
@@ -30,10 +30,7 @@ import {
   getSubtextNode,
   SUBTITLE_SUBTEXT_CLASS
 } from "./subtitle-item-dom.js";
-import {
-  currentHighlightVideoKey,
-  syncSubtitleHighlightsCache
-} from "./subtitle-highlights-ui.js";
+import { addSubtitleItemHighlight } from "./subtitle-highlights-ui.js";
 
 export type SelectionToolbarAction =
   | "highlight"
@@ -691,24 +688,19 @@ export function bindReadingExplainEvents(): void {
     }
 
     if (action === "highlight") {
-      const videoKey = currentHighlightVideoKey();
       const parsedIdx = snapshot.itemIndex !== "" ? Number(snapshot.itemIndex) : undefined;
       const subtitleIndex =
         snapshot.source === "subtitle" && parsedIdx !== undefined && Number.isInteger(parsedIdx) && parsedIdx >= 0
           ? parsedIdx
           : undefined;
-      void (async () => {
-        const res = await addVideoHighlight(videoKey, {
-          text: snapshot.selection,
-          from: snapshot.from,
-          source: snapshot.source,
-          ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
-        });
-        if (videoKey) {
-          syncSubtitleHighlightsCache(videoKey, res.items);
-        }
-        flashButtonAndClose(btn, res.added ? "已存笔记 ✓" : "已在笔记中");
-      })();
+      resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
+      hideExplainPop();
+      void addSubtitleItemHighlight({
+        text: snapshot.selection,
+        from: snapshot.from,
+        source: snapshot.source,
+        ...(subtitleIndex !== undefined ? { subtitleIndex } : {})
+      });
     }
   });
 

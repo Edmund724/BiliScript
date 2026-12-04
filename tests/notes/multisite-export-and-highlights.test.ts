@@ -9,9 +9,12 @@ import {
   NOTE_HIGHLIGHTS_STORAGE_KEY,
   addVideoHighlight,
   loadVideoHighlights,
+  removeSubtitleIndexHighlights,
   resetHighlightMemoryStoreForTests,
   resolveHighlightVideoKey
 } from "../../extension/notes/highlights-store.js";
+import { createVideoNotesToolExecutor } from "../../extension/notes/video-notes-tool-executor.js";
+import { resolveActiveSubtitleStore } from "../../extension/subtitle/store-client.js";
 import {
   currentHighlightVideoKey,
   getCachedHighlightVideoKey,
@@ -347,5 +350,118 @@ describe("多站点导出模板、{{videoId}}/{{site}} 与 bilingualDisplayOrder
     expect(trSrt).toContain("1\n00:00:00,000 --> 00:00:04,000\n第一句中文译文。\nFirst English sentence.");
     expect(trTxt).toContain("0:00 第一句中文译文。\n  First English sentence.");
     expect(trTemplate).toBe("`0:00` 第一句中文译文。\n  First English sentence.\n`0:04` 第二句中文译文。\n  Second English sentence.");
+  });
+});
+
+function flushMicrotasks(): Promise<void> {
+  return Promise.resolve().then(() => Promise.resolve());
+}
+
+describe("高亮存储进程内串行写队列（并发读写不丢条目）", () => {
+  beforeEach(() => {
+    resetModuleState();
+    resetHighlightMemoryStoreForTests();
+    installChromeHost();
+  });
+
+  afterEach(() => {
+    resetHighlightMemoryStoreForTests();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("并发触发划词高亮与 AI 笔记工具写入时按序串行落盘，全部条目完整保留", async () => {
+    const store = resolveActiveSubtitleStore();
+    const rawGet = store.getNoteHighlights.bind(store);
+    const rawPut = store.putNoteHighlights.bind(store);
+    const trace: string[] = [];
+
+    vi.spyOn(store, "getNoteHighlights").mockImplementation(async (videoKey) => {
+      trace.push("get:start");
+      await flushMicrotasks();
+      const record = await rawGet(videoKey);
+      trace.push("get:end");
+      return record;
+    });
+    vi.spyOn(store, "putNoteHighlights").mockImplementation(async (record) => {
+      trace.push("put:start");
+      await flushMicrotasks();
+      await rawPut(record);
+      trace.push("put:end");
+    });
+
+    const executeVideoNotesTool = createVideoNotesToolExecutor({
+      getActiveContext: () => ({
+        site: "bilibili",
+        bvid: BILI_ID,
+        cid: "1",
+        aid: "1",
+        url: `https://www.bilibili.com/video/${BILI_ID}/`,
+        contextKey: `bilibili:${BILI_ID}`
+      })
+    });
+
+    const [u1, ai1, u2, ai2] = await Promise.all([
+      addVideoHighlight(BILI_ID, { text: "用户划词 1", from: 10, source: "subtitle", subtitleIndex: 0 }),
+      executeVideoNotesTool({ action: "add_highlight", text: "AI 笔记金句 1", timestamp: 20, source: "subtitle" }),
+      addVideoHighlight(BILI_ID, { text: "用户划词 2", from: 30, source: "subtitle", subtitleIndex: 2 }),
+      executeVideoNotesTool({ action: "add_highlight", text: "AI 笔记金句 2", timestamp: 40, source: "overview" })
+    ]);
+
+    expect(u1.added).toBe(true);
+    expect(ai1.ok).toBe(true);
+    expect(u2.added).toBe(true);
+    expect(ai2.ok).toBe(true);
+    expect(trace).toEqual([
+      "get:start", "get:end", "put:start", "put:end",
+      "get:start", "get:end", "put:start", "put:end",
+      "get:start", "get:end", "put:start", "put:end",
+      "get:start", "get:end", "put:start", "put:end"
+    ]);
+
+    const saved = await loadVideoHighlights(BILI_ID);
+    expect(saved.map((item) => item.text)).toEqual([
+      "用户划词 1",
+      "AI 笔记金句 1",
+      "用户划词 2",
+      "AI 笔记金句 2"
+    ]);
+  });
+
+  it("并发快速连续取消多行与新增混合执行，单次写入异常不阻塞后续排队写入", async () => {
+    await addVideoHighlight(BILI_ID, { text: "句 0", from: 1, source: "subtitle", subtitleIndex: 0 });
+    await addVideoHighlight(BILI_ID, { text: "句 1", from: 2, source: "subtitle", subtitleIndex: 1 });
+    await addVideoHighlight(BILI_ID, { text: "句 2", from: 3, source: "subtitle", subtitleIndex: 2 });
+
+    const store = resolveActiveSubtitleStore();
+    const rawPut = store.putNoteHighlights.bind(store);
+    vi.spyOn(store, "putNoteHighlights")
+      .mockImplementationOnce(async (record) => {
+        await flushMicrotasks();
+        await rawPut(record);
+      })
+      .mockImplementationOnce(async () => {
+        await flushMicrotasks();
+        throw new Error("QuotaExceededError");
+      })
+      .mockImplementation(async (record) => {
+        await flushMicrotasks();
+        await rawPut(record);
+      });
+
+    const settled = await Promise.allSettled([
+      removeSubtitleIndexHighlights(BILI_ID, 0),
+      addVideoHighlight(BILI_ID, { text: "失败条目", from: 4, source: "subtitle", subtitleIndex: 3 }),
+      removeSubtitleIndexHighlights(BILI_ID, 2),
+      addVideoHighlight(BILI_ID, { text: "句 4", from: 5, source: "subtitle", subtitleIndex: 4 })
+    ]);
+
+    expect(settled[0].status).toBe("fulfilled");
+    expect(settled[1].status).toBe("rejected");
+    expect(settled[2].status).toBe("fulfilled");
+    expect(settled[3].status).toBe("fulfilled");
+
+    const saved = await loadVideoHighlights(BILI_ID);
+    expect(saved.map((item) => item.text)).toEqual(["句 1", "句 4"]);
   });
 });
