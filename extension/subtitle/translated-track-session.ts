@@ -218,10 +218,25 @@ export interface TranslateSessionChunkResult {
 
 export interface TranslatedTrackTranslatorConfig {
   model?: string;
+  protocolMode?: TranslationProtocolMode;
   glossary?: SubtitleGlossaryInput | null;
   resolveProtocolMode?: ResolveTranslationProtocolFn;
   translateTrack?: TranslateTrackFn;
   protocolItems?: readonly SubtitleBodyItem[];
+}
+
+export interface FullTrackFallbackSwitchInput {
+  model: string;
+  protocolMode?: TranslationProtocolMode;
+  protocolItems?: readonly SubtitleBodyItem[];
+  acceptOnHit?: boolean;
+}
+
+export interface FullTrackFallbackSwitchResult {
+  sigChanged: boolean;
+  cacheHit: boolean;
+  doneChunks: number;
+  pendingChunks: TranslatedTrackPrimaryChunk[];
 }
 
 export interface HydrateTranslatedTrackInput {
@@ -259,6 +274,12 @@ export interface TranslatedTrackSession {
   getPrimaryChunks(): TranslatedTrackPrimaryChunk[];
   getSecondaryItems(): SubtitleBodyItem[];
   isChunkDone(chunkIndex: number): boolean;
+  hasCommittedSecondaryCues(): boolean;
+  isMixedFallbackPersistenceLocked(): boolean;
+  switchToFullTrackFallback(
+    input: FullTrackFallbackSwitchInput
+  ): Promise<FullTrackFallbackSwitchResult>;
+  lockPersistenceForMixedFallback(): void;
   persistCurrent(): Promise<void>;
   flush(): Promise<void>;
 }
@@ -388,6 +409,7 @@ export function createTranslatedTrackSession(
   let cachedDisplaySecondary: SubtitleBodyItem[] | null = null;
   let cachedSecondaryAlignment: SecondaryAlignment | null = null;
   let hasUnflushedStreamingCues = false;
+  let persistenceLockedForMixedFallback = false;
   let persistQueue: Promise<void> = Promise.resolve();
 
   function invalidateSecondaryCache(): void {
@@ -570,7 +592,7 @@ export function createTranslatedTrackSession(
     if (next.glossary !== undefined) {
       activeGlossary = next.glossary;
     }
-    protocolMode = resolveProtocol(next.protocolItems);
+    protocolMode = next.protocolMode ?? resolveProtocol(next.protocolItems);
     const nextSig = computeSignature(protocolMode);
     const changed = nextSig !== translationSig;
     translationSig = nextSig;
@@ -612,7 +634,7 @@ export function createTranslatedTrackSession(
         ...(runId !== undefined ? { runId } : {})
       });
     }
-    if (isStale() || !cacheBodyToSave || cacheBodyToSave.length === 0) {
+    if (isStale() || persistenceLockedForMixedFallback || !cacheBodyToSave || cacheBodyToSave.length === 0) {
       return;
     }
     if (deps.saveCustomCache && legacyCacheKey) {
@@ -841,6 +863,57 @@ export function createTranslatedTrackSession(
       return doneChunks.has(chunkIndex);
     },
 
+    hasCommittedSecondaryCues(): boolean {
+      return completedSecondaryByChunk.size > 0;
+    },
+
+    isMixedFallbackPersistenceLocked(): boolean {
+      return persistenceLockedForMixedFallback;
+    },
+
+    async switchToFullTrackFallback(
+      input: FullTrackFallbackSwitchInput
+    ): Promise<FullTrackFallbackSwitchResult> {
+      const sigChanged = reconfigureInternal({
+        model: input.model,
+        ...(input.protocolMode !== undefined ? { protocolMode: input.protocolMode } : {}),
+        ...(input.protocolItems !== undefined ? { protocolItems: input.protocolItems } : {})
+      });
+      if (isStale()) {
+        return {
+          sigChanged,
+          cacheHit: false,
+          doneChunks: doneChunks.size,
+          pendingChunks: getPendingPrimaryChunks()
+        };
+      }
+      const cached = await loadCachedInternal();
+      if (isStale()) {
+        return {
+          sigChanged,
+          cacheHit: false,
+          doneChunks: doneChunks.size,
+          pendingChunks: getPendingPrimaryChunks()
+        };
+      }
+      if (cached.length > 0) {
+        seedSecondaryInternal(cached);
+        if (input.acceptOnHit !== false) {
+          await acceptCurrentSecondaryInternal();
+        }
+      }
+      return {
+        sigChanged,
+        cacheHit: cached.length > 0,
+        doneChunks: doneChunks.size,
+        pendingChunks: getPendingPrimaryChunks()
+      };
+    },
+
+    lockPersistenceForMixedFallback(): void {
+      persistenceLockedForMixedFallback = true;
+    },
+
     invalidateChunk(chunkIndex: number): void {
       primaryRevisionByChunk.set(chunkIndex, (primaryRevisionByChunk.get(chunkIndex) ?? 0) + 1);
       doneChunks.delete(chunkIndex);
@@ -946,7 +1019,7 @@ export function createTranslatedTrackSession(
             const previewBody = getDisplaySecondary().slice();
             if (previewBody.length > 0) {
               hasUnflushedStreamingCues = true;
-              if (bvid && cid) {
+              if (bvid && cid && !persistenceLockedForMixedFallback) {
                 scheduleTranslatedTrackWrite({
                   bvid,
                   cid,
@@ -1034,7 +1107,7 @@ export function createTranslatedTrackSession(
         if (hadStreamingForChunk && !isStale() && !signal?.aborted) {
           const rolledBack = getDisplaySecondary().slice();
           await enqueuePersist(async () => {
-            if (bvid && cid) {
+            if (bvid && cid && !persistenceLockedForMixedFallback) {
               if (rolledBack.length > 0) {
                 scheduleTranslatedTrackWrite({
                   bvid,
@@ -1118,7 +1191,13 @@ export function createTranslatedTrackSession(
       const tasks: Promise<unknown>[] = [
         flushSubtitleCache(bvid && cid ? { bvid, cid } : undefined)
       ];
-      if (hadStreaming && deps.saveCustomCache && legacyCacheKey && snapItems.length > 0) {
+      if (
+        hadStreaming &&
+        !persistenceLockedForMixedFallback &&
+        deps.saveCustomCache &&
+        legacyCacheKey &&
+        snapItems.length > 0
+      ) {
         tasks.push(Promise.resolve(deps.saveCustomCache(legacyCacheKey, snapItems)));
       }
       await Promise.allSettled(tasks);

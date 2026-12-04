@@ -62,13 +62,16 @@ import type { translateSubtitleTrack } from "../ai/subtitle-translate.js";
 import { readCachedL1VideoIndex } from "../ai/subtitle-context.js";
 import type { L1VideoIndexCacheRecord } from "../ai/long-video-hybrid-types.js";
 import {
+  isChromeTranslatorProvider,
   resolveSubtitleTranslateProvider,
   type SubtitleTranslateProviderResolution
 } from "../ai/subtitle-translate-config.js";
+import type { RuntimeSubtitleFallbackController } from "../ai/subtitle-translate-fallback.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import {
   createSubtitleChunkScheduler,
   PAUSE_TIMEOUT_MS,
+  type SubtitleChunkRunMeta,
   type SubtitleChunkScheduler
 } from "../subtitle/chunk-scheduler.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
@@ -262,6 +265,8 @@ export function createInterpretSessionController(
   let preferredNativeSecondaryId = "";
   let activeAsrLabel = buildAsrSubtitleLabel(undefined);
   let activeProviderRes: SubtitleTranslateProviderResolution | undefined;
+  let activeFallbackController: RuntimeSubtitleFallbackController | null = null;
+  let activeTrackSourceSpec: TranslatedTrackSourceSpec | null = null;
   let activeL1Index: L1VideoIndexCacheRecord | null = null;
   let lastTranslatingNoticeAt = -Infinity;
   let needsTranslatedCacheInvalidation = false;
@@ -734,6 +739,8 @@ export function createInterpretSessionController(
     protocolProbeItems?: readonly SubtitleBodyItem[];
   }): TranslatedTrackSession {
     const { currentGeneration, bvid, cid } = params;
+    activeTrackSourceSpec = params.source;
+    activeFallbackController = null;
     return createTranslatedTrackSession(
       {
         bvid,
@@ -792,6 +799,9 @@ export function createInterpretSessionController(
     return async () => {
       const translateMod = await subtitleTranslateLoader.load();
       return {
+        ...(activeProviderRes && isChromeTranslatorProvider(activeProviderRes.provider)
+          ? { protocolMode: "cc-json" as const }
+          : {}),
         ...(typeof translateMod.resolveSubtitleTranslateProtocolMode === "function"
           ? { resolveProtocolMode: translateMod.resolveSubtitleTranslateProtocolMode }
           : {}),
@@ -801,28 +811,113 @@ export function createInterpretSessionController(
     };
   }
 
-  async function translateChunk(chunkIndex: number, currentGeneration: number): Promise<void> {
+  async function translateChunk(
+    chunkIndex: number,
+    currentGeneration: number,
+    meta?: SubtitleChunkRunMeta
+  ): Promise<void> {
     const session = activeTrackSession;
     if (!session || isSessionStale(currentGeneration) || session.isChunkDone(chunkIndex)) {
       return;
     }
 
     const taskPromise = (async () => {
-      try {
-        const signal = processingAbortController?.signal;
-        await session.translateChunk({
-          chunkIndex,
-          chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
-          chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
-          l1Index: activeL1Index,
-          ...(activeProviderRes !== undefined ? { providerResolution: activeProviderRes } : {}),
-          ...(signal !== undefined ? { signal } : {})
-        });
-      } catch (err) {
+      for (;;) {
         if (isSessionStale(currentGeneration) || processingAbortController?.signal.aborted) {
           return;
         }
-        throw err;
+        if (session.isChunkDone(chunkIndex)) {
+          return;
+        }
+        const currentProvider = activeFallbackController?.getActiveProvider() ?? activeProviderRes;
+        try {
+          const signal = processingAbortController?.signal;
+          await session.translateChunk({
+            chunkIndex,
+            chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
+            chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
+            l1Index: activeL1Index,
+            ...(currentProvider !== undefined ? { providerResolution: currentProvider } : {}),
+            ...(signal !== undefined ? { signal } : {})
+          });
+          return;
+        } catch (err) {
+          const signal = processingAbortController?.signal;
+          if (isSessionStale(currentGeneration) || signal?.aborted) {
+            return;
+          }
+          const translateMod = await subtitleTranslateLoader.load();
+          if (translateMod.isAbortLikeError(err, signal)) {
+            return;
+          }
+          if (
+            meta &&
+            translateMod.isHttp429Error(err) &&
+            meta.rateLimitAttempts < meta.maxRateLimitRetries
+          ) {
+            throw err;
+          }
+          if (!currentProvider || !activeTrackSourceSpec) {
+            throw err;
+          }
+          if (!activeFallbackController) {
+            activeFallbackController = translateMod.createRuntimeSubtitleFallbackController({
+              initialProvider: currentProvider,
+              onNotice: (text) => {
+                if (!isSessionStale(currentGeneration)) {
+                  showNotice(text, 3500);
+                }
+              }
+            });
+          }
+          const chunkItems =
+            session.getPrimaryChunks().find((c) => c.index === chunkIndex)?.items ??
+            session.getPrimaryItems();
+          const nextProvider = await activeFallbackController.handleChunkError({
+            error: err,
+            failedProvider: currentProvider,
+            hasPrimaryCommittedCues: session.hasCommittedSecondaryCues(),
+            items: chunkItems,
+            targetLang: activeTrackSourceSpec.targetLang,
+            ...(!activeTrackSourceSpec.isAsrSource
+              ? {
+                  ...(activeTrackSourceSpec.trackLan !== undefined
+                    ? { trackLan: activeTrackSourceSpec.trackLan }
+                    : {}),
+                  ...(activeTrackSourceSpec.selectedSubtitleLang
+                    ? { selectedSubtitleLang: activeTrackSourceSpec.selectedSubtitleLang }
+                    : {})
+                }
+              : {}),
+            ...(signal !== undefined ? { signal } : {}),
+            onSwitch: async ({ toProvider, isMidTrack }) => {
+              activeProviderRes = toProvider;
+              if (isMidTrack) {
+                session.lockPersistenceForMixedFallback();
+              } else {
+                const switched = await session.switchToFullTrackFallback({
+                  model: toProvider.model,
+                  ...(isChromeTranslatorProvider(toProvider.provider)
+                    ? { protocolMode: "cc-json" as const }
+                    : {}),
+                  protocolItems: session.getPrimaryItems(),
+                  acceptOnHit: true
+                });
+                if (switched.cacheHit) {
+                  notifyReaderPresenter({ kind: "rerender" });
+                  const video = boundVideo || getVideoElement();
+                  if (video) {
+                    syncCurrentSubtitles(video.currentTime, currentGeneration);
+                  }
+                }
+              }
+            }
+          });
+          if (nextProvider) {
+            continue;
+          }
+          throw err;
+        }
       }
     })();
 
@@ -857,8 +952,8 @@ export function createInterpretSessionController(
       initialTimeSec,
       getCurrentTimeSec: () => (boundVideo || getVideoElement())?.currentTime ?? initialTimeSec,
       ...(signal !== undefined ? { signal } : {}),
-      runChunk: async (chunk) => {
-        await translateChunk(chunk.index, currentGeneration);
+      runChunk: async (chunk, _signal, meta) => {
+        await translateChunk(chunk.index, currentGeneration, meta);
       },
       onChunkError: () => {
         if (isSessionStale(currentGeneration) || processingAbortController?.signal.aborted) {
@@ -909,6 +1004,8 @@ export function createInterpretSessionController(
 
   function resetBuffers(): void {
     activeTrackSession = null;
+    activeFallbackController = null;
+    activeTrackSourceSpec = null;
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
     primaryCacheKey = "";
