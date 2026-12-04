@@ -134,6 +134,7 @@ export interface InterpretOverlayPort {
   setSessionGeneration?: (generation: number) => void;
   onStateChange?: (snapshot: InterpretSessionSnapshot) => void;
   onAvailabilityChange?: (availability: InterpretAvailability) => void;
+  onTrackSync?: () => void;
 }
 
 export type InterpretSettingsPatch = Partial<
@@ -167,6 +168,7 @@ export interface InterpretSessionControllerPorts {
 export interface InterpretSessionController {
   applyMode(intent: InterpretModeIntent): Promise<boolean>;
   getSnapshot(): InterpretSessionSnapshot;
+  getActiveSecondaryItems?(): readonly SubtitleBodyItem[];
   refreshAvailability(): Promise<InterpretAvailability>;
   flush(): Promise<void>;
   dispose(): void;
@@ -426,6 +428,23 @@ export function createInterpretSessionController(
       return;
     }
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
+  }
+
+  function getActiveSecondaryItems(): readonly SubtitleBodyItem[] {
+    if (stateVal === "idle" || activeSessionKind === "native-single") {
+      return [];
+    }
+    if (activeSessionKind === "native-pair") {
+      return Array.isArray(state.clip.secondarySubtitle?.body)
+        ? state.clip.secondarySubtitle.body
+        : [];
+    }
+    if (activeTrackSession) {
+      return activeTrackSession.getSecondaryItems();
+    }
+    return Array.isArray(state.clip.secondarySubtitle?.body)
+      ? state.clip.secondarySubtitle.body
+      : [];
   }
 
   function updateState(next: InterpretSessionState): void {
@@ -756,6 +775,7 @@ export function createInterpretSessionController(
         ...(hasCustomLoadCache ? { loadCustomCache: loadCache } : {}),
         ...(hasCustomSaveCache ? { saveCustomCache: saveCache } : {}),
         onStreamingUpdate: ({ cue }) => {
+          overlay?.onTrackSync?.();
           const video = boundVideo || getVideoElement();
           if (video && doesRangeHitActivePlayback(cue.from, cue.to, video.currentTime)) {
             syncCurrentSubtitles(video.currentTime, currentGeneration);
@@ -763,11 +783,13 @@ export function createInterpretSessionController(
         },
         onAfterStreamingAccept: () => {
           if (!isSessionStale(currentGeneration) && stateVal === "connected") {
+            overlay?.onTrackSync?.();
             notifyReaderPresenter({ kind: "rerender" });
           }
         },
         onBeforePersistChunk: () => persistPrimaryIfAsr(currentGeneration),
         onAfterPersistChunk: ({ chunkIndex, updatedRange }) => {
+          overlay?.onTrackSync?.();
           notifyReaderPresenter({ kind: "rerender" });
           const video = boundVideo || getVideoElement();
           if (!video) {
@@ -899,6 +921,7 @@ export function createInterpretSessionController(
     if (syncInitialOverlay && video) {
       syncCurrentSubtitles(video.currentTime, currentGeneration);
     }
+    overlay?.onTrackSync?.();
   }
 
   function markPrimaryChunksReadyInAsr(items: readonly SubtitleBodyItem[]): void {
@@ -1002,6 +1025,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1060,6 +1084,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1145,6 +1170,7 @@ export function createInterpretSessionController(
               bindVideoLifecycle();
               const video = boundVideo || getVideoElement();
               if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+              overlay?.onTrackSync?.();
               return true;
             }
             showNotice(formatYoutubeOfficialFallbackNotice(official.kind), 3500);
@@ -1547,6 +1573,7 @@ export function createInterpretSessionController(
   return {
     applyMode,
     getSnapshot,
+    getActiveSecondaryItems,
     refreshAvailability,
     flush,
     dispose,

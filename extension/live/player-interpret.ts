@@ -31,7 +31,6 @@ import {
   INTERPRET_SUBTITLE_SCALE_PRESETS,
   INTERPRET_SUBTITLE_STROKE_DEFAULT,
   INTERPRET_SUBTITLE_STROKE_OPTIONS,
-  LIVE_INTERPRET_LATIN_TARGET_LANGS,
   LIVE_INTERPRET_TARGET_LANG_OPTIONS,
   normalizeInterpretBgOpacity,
   normalizeInterpretFontScale,
@@ -45,6 +44,15 @@ import {
   type InterpretSubtitleTextColor,
   type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
+import {
+  resolveInterpretSubtitleLines,
+  type InterpretSubtitleLines
+} from "./interpret-subtitle-lines.js";
+import {
+  createVideoPipSubtitleTrackController,
+  type VideoPipSubtitleCueSource,
+  type VideoPipSubtitleTrackController
+} from "./video-pip-subtitle-track.js";
 import {
   getAvailableTargetLangOptions,
   isLoadableNativeTrack,
@@ -152,64 +160,7 @@ function clearInterpretPositionRatio(): void {
   }
 }
 
-export interface InterpretSubtitleLines {
-  showOriginal: boolean;
-  showTranslation: boolean;
-}
-
-type ScriptCategory = "han" | "kana" | "hangul" | "latin" | "cyrillic" | "greek";
-const TARGET_SCRIPTS: Record<string, readonly ScriptCategory[]> = {
-  zh: ["han"],
-  ja: ["han", "kana"],
-  ko: ["hangul"],
-  ru: ["cyrillic"],
-  el: ["greek"]
-};
-
-const SCRIPT_PATTERNS: ReadonlyArray<readonly [ScriptCategory, RegExp]> = [
-  ["han", /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/],
-  ["kana", /[\u3040-\u30ff\u31f0-\u31ff]/],
-  ["hangul", /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/],
-  ["latin", /[A-Za-z\u00c0-\u024f\u1e00-\u1eff]/],
-  ["cyrillic", /[\u0400-\u052f]/],
-  ["greek", /[\u0370-\u03ff\u1f00-\u1fff]/]
-];
-
-function dominantScript(text: string): ScriptCategory | null {
-  const counts = new Map<ScriptCategory, number>();
-  for (const char of text) {
-    for (const [category, pattern] of SCRIPT_PATTERNS) {
-      if (!pattern.test(char)) continue;
-      counts.set(category, (counts.get(category) || 0) + 1);
-      break;
-    }
-  }
-
-  let dominant: ScriptCategory | null = null;
-  let max = 0;
-  for (const [category] of SCRIPT_PATTERNS) {
-    const count = counts.get(category) || 0;
-    if (count > max) {
-      dominant = category;
-      max = count;
-    }
-  }
-  return dominant;
-}
-
-export function resolveInterpretSubtitleLines(
-  sourceText: string,
-  targetLang: LiveInterpretTargetLang,
-  mode: InterpretSubtitleDisplayMode
-): InterpretSubtitleLines {
-  if (mode === "translation") return { showOriginal: false, showTranslation: true };
-  if (mode === "bilingual") return { showOriginal: true, showTranslation: true };
-
-  const sourceScript = dominantScript(sourceText);
-  const sameScript = sourceScript !== null && TARGET_SCRIPTS[targetLang]?.includes(sourceScript) === true;
-  const showOriginal = LIVE_INTERPRET_LATIN_TARGET_LANGS.has(targetLang) || !sameScript;
-  return { showOriginal, showTranslation: true };
-}
+export { resolveInterpretSubtitleLines, type InterpretSubtitleLines };
 
 export interface InterpretSubtitleOverlayDeps {
   getPlayerHost: () => HTMLElement | null;
@@ -1920,6 +1871,7 @@ export function syncPlayerInterpretQuickActionState(
 }
 
 let interpretController: InterpretSessionController | null = null;
+let videoPipSubtitleController: VideoPipSubtitleTrackController | null = null;
 let unsubscribePresenter: (() => void) | null = null;
 let unsubscribeStorageWatcher: (() => void) | null = null;
 let pageHideBound = false;
@@ -2000,14 +1952,64 @@ function onWindowPageHide(): void {
   disposePlayerInterpret();
 }
 
+function getActivePlayerVideoElement(): HTMLVideoElement | null {
+  return isYoutubeActiveSite() ? getYoutubeVideoElement(document) : getRuntimeVideoElement();
+}
+
+function buildVideoPipCueSource(): VideoPipSubtitleCueSource {
+  const snapshot = interpretController?.getSnapshot();
+  const overlayActive =
+    snapshot?.state === "connecting" || snapshot?.state === "connected";
+  const sessionKind = snapshot?.sessionKind ?? "idle";
+  const primaryItems = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+  const secondaryItems =
+    interpretController?.getActiveSecondaryItems?.() ??
+    (Array.isArray(state.clip.secondarySubtitle?.body)
+      ? state.clip.secondarySubtitle.body
+      : []);
+  return {
+    overlayActive,
+    sessionKind,
+    primaryItems,
+    secondaryItems,
+    targetLang: snapshot?.targetLang ?? state.settings?.liveInterpretTargetLang ?? "zh",
+    displayMode: snapshot?.displayMode ?? state.settings?.liveInterpretDisplayMode ?? "auto",
+    displayOrder: state.settings?.bilingualDisplayOrder ?? "original-first"
+  };
+}
+
+function ensureVideoPipSubtitleController(): VideoPipSubtitleTrackController {
+  if (!videoPipSubtitleController) {
+    videoPipSubtitleController = createVideoPipSubtitleTrackController({
+      getVideoElement: getActivePlayerVideoElement,
+      getCueSource: buildVideoPipCueSource
+    });
+  }
+  return videoPipSubtitleController;
+}
+
+function syncVideoPipSubtitles(): void {
+  const controller = ensureVideoPipSubtitleController();
+  controller.attachVideo(getActivePlayerVideoElement());
+  controller.sync();
+}
+
 function bindInterpretLifecycleListeners(): void {
   if (!unsubscribePresenter) {
     unsubscribePresenter = subscribeReaderPresenter((event) => {
-      if (event.kind === "reset" || event.kind === "rerender" || event.kind === "subtitle-ready") {
-        syncPlayerInterpretQuickAction();
-        if (event.kind === "subtitle-ready" && shouldShowInterpret()) {
-          void interpretController?.refreshAvailability();
+      if (
+        event.kind === "reset" ||
+        event.kind === "rerender" ||
+        event.kind === "subtitle-ready" ||
+        event.kind === "secondary-subtitle-ready"
+      ) {
+        if (event.kind === "reset" || event.kind === "rerender" || event.kind === "subtitle-ready") {
+          syncPlayerInterpretQuickAction();
+          if (event.kind === "subtitle-ready" && shouldShowInterpret()) {
+            void interpretController?.refreshAvailability();
+          }
         }
+        syncVideoPipSubtitles();
       }
     });
   }
@@ -2076,6 +2078,7 @@ function bindInterpretLifecycleListeners(): void {
         }
         if (appearanceChanged) {
           interpretSubtitleOverlay.syncAppearance();
+          syncVideoPipSubtitles();
           void syncInterpretSubtitleMenu();
         }
         void interpretController?.refreshAvailability();
@@ -2112,8 +2115,7 @@ function ensureInterpretController(): InterpretSessionController {
   if (!interpretController) {
     interpretController = createInterpretSessionController({
       video: {
-        getElement: () =>
-          isYoutubeActiveSite() ? getYoutubeVideoElement(document) : getRuntimeVideoElement()
+        getElement: getActivePlayerVideoElement
       },
       overlay: {
         setSubtitle: (original, translation, expectedGeneration) =>
@@ -2123,7 +2125,10 @@ function ensureInterpretController(): InterpretSessionController {
         showNotice: (message, autoHideMs) => {
           notifyPlayerOrConsumer(message, autoHideMs);
         },
-        syncAppearance: interpretSubtitleOverlay.syncAppearance,
+        syncAppearance: () => {
+          interpretSubtitleOverlay.syncAppearance();
+          syncVideoPipSubtitles();
+        },
         setSessionGeneration: interpretSubtitleOverlay.setSessionGeneration,
         onStateChange: ({ state: nextState }) => {
           const active = nextState === "connecting" || nextState === "connected";
@@ -2132,10 +2137,13 @@ function ensureInterpretController(): InterpretSessionController {
             interpretSubtitleOverlay.unmount();
           }
           syncPlayerInterpretQuickAction();
+          syncVideoPipSubtitles();
         },
-        onAvailabilityChange: syncPlayerInterpretQuickAction
+        onAvailabilityChange: syncPlayerInterpretQuickAction,
+        onTrackSync: syncVideoPipSubtitles
       }
     });
+    ensureVideoPipSubtitleController();
     bindInterpretLifecycleListeners();
     void interpretController.refreshAvailability();
   }
@@ -2251,6 +2259,7 @@ export async function applyInterpretMenuChoice(
     await controller.applyMode("off");
     syncNativePlayerSubtitleTakeover(false);
     interpretSubtitleOverlay.unmount();
+    syncVideoPipSubtitles();
     return;
   }
 
@@ -2412,6 +2421,7 @@ export async function stopPlayerInterpretSession(): Promise<void> {
   }
   syncNativePlayerSubtitleTakeover(false);
   interpretSubtitleOverlay.unmount();
+  syncVideoPipSubtitles();
 }
 
 export function disposePlayerInterpret(): void {
@@ -2424,6 +2434,8 @@ export function disposePlayerInterpret(): void {
     window.removeEventListener("pagehide", onWindowPageHide);
     pageHideBound = false;
   }
+  videoPipSubtitleController?.dispose();
+  videoPipSubtitleController = null;
   syncNativePlayerSubtitleTakeover(false);
   interpretController?.dispose();
   interpretController = null;
