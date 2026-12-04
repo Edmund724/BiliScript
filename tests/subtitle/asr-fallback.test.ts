@@ -767,3 +767,82 @@ describe("工厂单元导出", () => {
     expect(deps.broadcastSubtitleStatus).toHaveBeenCalledWith("asr-done");
   });
 });
+
+describe("loadAsrTrack force: true 强制重新转写原子清空与终态回滚", () => {
+  it("已有字幕时触发 force: true：在广播 asr-transcribing 前原子清空旧 subtitleBody，成功时通过 acceptSubtitle 提交", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧原生字幕" }]);
+    clipState.setSubtitleFetchState("ready");
+
+    let bodyLengthAtTranscribing = -1;
+    deps.broadcastSubtitleStatus.mockImplementation((phase: string) => {
+      if (phase === "asr-transcribing") {
+        bodyLengthAtTranscribing = state.clip.subtitleBody.length;
+      }
+    });
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("done");
+    expect(bodyLengthAtTranscribing).toBe(0);
+    expect(state.clip.subtitleBody).toEqual([
+      { from: 0, to: 2.4, content: "你好世界" },
+      { from: 3, to: 290, content: "收尾长句" }
+    ]);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
+      "asr-transcribing",
+      "asr-done"
+    ]);
+  });
+
+  it("force: true 返回空结果时记录 NoSubtitleReason 并调用 commitNoSubtitle 回滚终态", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧历史转写" }]);
+    clipState.setSubtitleFetchState("ready");
+    deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({ totalChunks: 2, failedChunks: 0, elapsedMs: 1200 });
+      return [];
+    });
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("empty");
+    expect(state.clip.subtitleBody).toEqual([]);
+    expect(clipState.noSubtitleReason).toBe("asr-empty");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({
+      noSubtitleReason: "asr-empty"
+    });
+  });
+
+  it("force: true 发生转写异常时记录 NoSubtitleReason 并调用 commitNoSubtitle 回滚终态", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧历史转写" }]);
+    clipState.setSubtitleFetchState("ready");
+    deps.runAsrPipeline.mockRejectedValue(
+      Object.assign(new Error("network down"), { kind: "asr-network" })
+    );
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("error");
+    expect(state.clip.subtitleBody).toEqual([]);
+    expect(clipState.noSubtitleReason).toBe("asr-network");
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
+      "asr-transcribing",
+      "asr-failed"
+    ]);
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({
+      noSubtitleReason: "asr-network"
+    });
+  });
+});

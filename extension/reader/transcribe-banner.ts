@@ -3,17 +3,17 @@ import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import { activeById } from "../shared/active-host.js";
 import { getSubtitleStatusPhase, subscribeSubtitleStatusPhase } from "../shared/subtitle-status-bus.js";
 import { ids } from "./state.js";
+import { hasTranscribeSkeleton } from "./transcribe-skeleton.js";
+import { projectReadingSubtitleList } from "./view-render.js";
 
 export { isReaderTranscribing };
 
 export interface TranscribeBannerCopy {
   title: string;
-  copy: string;
 }
 
 const DEFAULT_TRANSCRIBE_BANNER_COPY: TranscribeBannerCopy = {
-  title: "当前视频无字幕，正在进行语音转写…",
-  copy: "转写完成后将自动展示字幕与概览，期间可继续观看视频"
+  title: "当前视频无字幕，正在进行语音转写…"
 };
 
 export const TRANSCRIBE_BANNER_COPY: {
@@ -45,14 +45,17 @@ export function updateReadingTranscribeBanner(): void {
     if (titleNode && titleNode.textContent !== copy.title) {
       titleNode.textContent = copy.title;
     }
-    const copyNode = activeById(ids.readingTranscribeBannerCopy);
-    if (copyNode && copyNode.textContent !== copy.copy) {
-      copyNode.textContent = copy.copy;
-    }
     const progressNode = activeById(ids.readingTranscribeProgress);
     const text = String(state.ui.statusText || "").trim() || "正在转写…";
     if (progressNode && progressNode.textContent !== text) {
       progressNode.textContent = text;
+    }
+  }
+  const subtitleList = activeById(ids.readingSubtitleList);
+  if (subtitleList) {
+    const skeletonMounted = hasTranscribeSkeleton(subtitleList);
+    if ((transcribing && !skeletonMounted) || (!transcribing && skeletonMounted)) {
+      projectReadingSubtitleList();
     }
   }
 }
