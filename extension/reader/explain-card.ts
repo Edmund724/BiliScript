@@ -1,12 +1,22 @@
 import { state } from "../core/state.js";
-import { activeById } from "../shared/active-host.js";
+import { activeById, getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
 import {
   isElementNode,
   isHtmlElement,
   prefersActiveReducedMotion,
   resolveNodeDocument
 } from "../shared/cross-doc.js";
-import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
+import {
+  checkHostPermissionViaBackground,
+  getHostPermissionGateStatus,
+  HOST_IPC_ERROR_HINT,
+  HOST_PERMISSION_HINT,
+  hostPermissionErrorMessage,
+  permissionDeniedErrorMessage,
+  requestProviderOriginsViaBackground,
+  toPermissionMatchPattern
+} from "../core/host-permissions.js";
+import { classifyOverviewSetupError } from "../core/overview-setup-error.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
 import { ensureReaderChatStyles } from "../shared/style-injector.js";
@@ -19,10 +29,12 @@ import { resolveWebSearchRuntime, type WebSearchRuntime } from "../search/search
 import { logWarn } from "../shared/logging.js";
 import { ids } from "./state.js";
 import { setPendingExplainIntent } from "./explain-intent.js";
+import { registerExplainCardClickHandler } from "./explain-pop-ui.js";
 import { beginReaderAiSetupFlow, invalidateReaderSetupFlows } from "./setup-resume.js";
 import {
   closeReaderSettingsMode,
-  hasReaderSettingsOverlayOpen
+  hasReaderSettingsOverlayOpen,
+  onReaderSettingsClosed
 } from "./settings-mode.js";
 import { findSubtitleItem } from "./subtitle-item-dom.js";
 import { activateScriptTab } from "./script-tab-activation.js";
@@ -49,6 +61,8 @@ interface ExplainCardState {
   runId: number;
   searching: boolean;
   notice: string;
+  permissionOrigin: string;
+  grantingPermission: boolean;
 }
 
 const card: ExplainCardState = {
@@ -63,7 +77,9 @@ const card: ExplainCardState = {
   controller: null,
   runId: 0,
   searching: false,
-  notice: ""
+  notice: "",
+  permissionOrigin: "",
+  grantingPermission: false
 };
 
 export interface ReaderExplainCardPayload {
@@ -78,6 +94,65 @@ let cardFocusScope: FocusScope | null = null;
 let pendingInitialFocus = false;
 let pendingCardEnterAnimation = false;
 let cardTriggerRect: DOMRect | null = null;
+let visibilityDoc: Document | null = null;
+let activeHostUnsubscribe: (() => void) | null = null;
+let settingsClosedUnsubscribe: (() => void) | null = null;
+
+function handlePermissionVisibilityChange(): void {
+  if (!visibilityDoc) {
+    return;
+  }
+  if (visibilityDoc.visibilityState !== "visible" || visibilityDoc.hidden === true) {
+    return;
+  }
+  void recheckExplainPermission();
+}
+
+function detachPermissionRecoveryListeners(): void {
+  if (settingsClosedUnsubscribe) {
+    settingsClosedUnsubscribe();
+    settingsClosedUnsubscribe = null;
+  }
+  if (visibilityDoc) {
+    visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+    visibilityDoc = null;
+  }
+  if (activeHostUnsubscribe) {
+    activeHostUnsubscribe();
+    activeHostUnsubscribe = null;
+  }
+}
+
+function syncPermissionRecoveryListeners(): void {
+  const shouldListen = card.open && card.phase === "error" && Boolean(card.permissionOrigin);
+  if (!shouldListen) {
+    detachPermissionRecoveryListeners();
+    return;
+  }
+  if (!settingsClosedUnsubscribe) {
+    settingsClosedUnsubscribe = onReaderSettingsClosed(() => {
+      void recheckExplainPermission();
+    });
+  }
+  const nextDoc = typeof document !== "undefined" ? getActiveReaderDocument() : null;
+  if (!nextDoc) {
+    if (visibilityDoc) {
+      visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+      visibilityDoc = null;
+    }
+  } else if (visibilityDoc !== nextDoc) {
+    if (visibilityDoc) {
+      visibilityDoc.removeEventListener("visibilitychange", handlePermissionVisibilityChange);
+    }
+    visibilityDoc = nextDoc;
+    visibilityDoc.addEventListener("visibilitychange", handlePermissionVisibilityChange);
+  }
+  if (!activeHostUnsubscribe) {
+    activeHostUnsubscribe = onActiveHostChange(() => {
+      syncPermissionRecoveryListeners();
+    });
+  }
+}
 
 function isCardFocusActive(): boolean {
   return !state.reader.readingSettingsExpanded && !hasReaderSettingsOverlayOpen();
@@ -143,6 +218,7 @@ function renderCard(): void {
   const activeAction = wasFocusInsideCard ? activeEl?.dataset.explainCardAction ?? "" : "";
 
   const setupClass = card.phase === "error" ? classifyOverviewSetupError(card.error) : null;
+  const hasPermissionOrigin = card.phase === "error" && !setupClass && Boolean(card.permissionOrigin);
   const bodyHtml =
     card.phase === "loading"
       ? `
@@ -163,7 +239,9 @@ function renderCard(): void {
             ${
               setupClass
                 ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-explain-card-action="setup">去设置</button>`
-                : `<button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="retry">重试</button>`
+                : hasPermissionOrigin
+                  ? `<button type="button" class="biliscript-reading-mini-btn is-primary" data-explain-card-action="grant-permission"${card.grantingPermission ? " disabled" : ""}>${card.grantingPermission ? "等待授权…" : "允许权限并重试"}</button>`
+                  : `<button type="button" class="biliscript-reading-mini-btn" data-explain-card-action="retry">重试</button>`
             }
           </div>
         `
@@ -171,7 +249,7 @@ function renderCard(): void {
   const noticeHtml = card.notice
     ? `<div class="biliscript-reading-explain-card-notice">${escapeHtml(card.notice)}</div>`
     : "";
-  const showAskChat = card.phase === "ready" || (card.phase === "error" && !setupClass);
+  const showAskChat = card.phase === "ready" || (card.phase === "error" && !setupClass && !hasPermissionOrigin);
 
   const dialog = ensureCardShell(root);
   const quoteEl = dialog.querySelector<HTMLElement>(".biliscript-reading-explain-card-quote");
@@ -281,14 +359,19 @@ function startExplainRequest(): void {
   card.error = "";
   card.searching = false;
   card.notice = "";
+  card.permissionOrigin = "";
+  card.grantingPermission = false;
+  syncPermissionRecoveryListeners();
   renderCard();
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   card.controller = controller;
 
   void (async () => {
+    let resolvedPermissionOrigin: string | null = null;
     try {
       const provider = await resolveActiveProvider();
+      resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
       const { explainSelection } = await import("../ai/explain.js");
       const settings = await getSettings();
       if (runId !== card.runId) {
@@ -336,18 +419,166 @@ function startExplainRequest(): void {
       card.phase = "ready";
       card.text = text;
       card.searching = false;
+      card.permissionOrigin = "";
+      card.grantingPermission = false;
+      syncPermissionRecoveryListeners();
       renderCard();
     } catch (error) {
       if (runId !== card.runId || isAbortedMarkerError(error)) {
         return;
       }
       logWarn("[BILISCRIPT] explain selection failed", error);
+      const rawErrorText = getErrorMessage(error);
+      const isSetupError = classifyOverviewSetupError(rawErrorText) !== null;
+      const permissionDenied =
+        !isSetupError &&
+        Boolean(resolvedPermissionOrigin) &&
+        getHostPermissionGateStatus(error) === "denied";
       card.phase = "error";
-      card.error = getErrorMessage(error);
+      card.error = rawErrorText;
       card.searching = false;
+      card.permissionOrigin = permissionDenied && resolvedPermissionOrigin ? resolvedPermissionOrigin : "";
+      card.grantingPermission = false;
+      syncPermissionRecoveryListeners();
       renderCard();
     }
   })();
+}
+
+function grantExplainPermission(): void {
+  if (!card.open || card.phase !== "error" || !card.permissionOrigin || card.grantingPermission) {
+    return;
+  }
+  const origin = card.permissionOrigin;
+  const targetRunId = card.runId;
+  const targetBvid = String(state.clip.bvid || "");
+  const targetCid = String(state.clip.cid || "");
+  const targetSelection = card.selection;
+  const targetLine = card.line;
+  const requestPromise = requestProviderOriginsViaBackground([origin]);
+  card.grantingPermission = true;
+  renderCard();
+
+  const isStillTarget = (): boolean =>
+    card.open &&
+    card.phase === "error" &&
+    card.runId === targetRunId &&
+    String(state.clip.bvid || "") === targetBvid &&
+    String(state.clip.cid || "") === targetCid &&
+    card.selection === targetSelection &&
+    card.line === targetLine;
+
+  void requestPromise.then(
+    (result) => {
+      if (!isStillTarget()) {
+        return;
+      }
+      if (result?.ok) {
+        card.permissionOrigin = "";
+        card.grantingPermission = false;
+        card.runId += 1;
+        startExplainRequest();
+        return;
+      }
+      if (getHostPermissionGateStatus(result?.error) === "ipc-error") {
+        card.permissionOrigin = "";
+        card.grantingPermission = false;
+        card.error = HOST_IPC_ERROR_HINT;
+        syncPermissionRecoveryListeners();
+        renderCard();
+        return;
+      }
+      card.grantingPermission = false;
+      card.permissionOrigin = origin;
+      card.error = result?.error || permissionDeniedErrorMessage([origin]);
+      syncPermissionRecoveryListeners();
+      renderCard();
+    },
+    () => {
+      if (!isStillTarget()) {
+        return;
+      }
+      card.permissionOrigin = "";
+      card.grantingPermission = false;
+      card.error = HOST_IPC_ERROR_HINT;
+      syncPermissionRecoveryListeners();
+      renderCard();
+    }
+  );
+}
+
+async function recheckExplainPermission(): Promise<void> {
+  if (!card.open || card.phase !== "error" || !card.permissionOrigin || card.grantingPermission) {
+    return;
+  }
+  const targetRunId = card.runId;
+  const targetBvid = String(state.clip.bvid || "");
+  const targetCid = String(state.clip.cid || "");
+  const targetSelection = card.selection;
+  const targetLine = card.line;
+  const prevOrigin = card.permissionOrigin;
+
+  const isStillCurrent = (): boolean =>
+    card.open &&
+    card.phase === "error" &&
+    card.runId === targetRunId &&
+    String(state.clip.bvid || "") === targetBvid &&
+    String(state.clip.cid || "") === targetCid &&
+    card.selection === targetSelection &&
+    card.line === targetLine &&
+    card.permissionOrigin === prevOrigin &&
+    !card.grantingPermission;
+
+  let resolvedOrigin: string | null = null;
+  try {
+    const provider = await resolveActiveProvider();
+    resolvedOrigin = toPermissionMatchPattern(provider?.baseUrl);
+  } catch (error) {
+    if (!isStillCurrent()) {
+      return;
+    }
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.error = getErrorMessage(error);
+    syncPermissionRecoveryListeners();
+    renderCard();
+    return;
+  }
+
+  if (!isStillCurrent()) {
+    return;
+  }
+
+  const permission = await checkHostPermissionViaBackground(resolvedOrigin ?? "");
+
+  if (!isStillCurrent()) {
+    return;
+  }
+
+  if (permission.granted) {
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.runId += 1;
+    startExplainRequest();
+    return;
+  }
+
+  if (permission.status === "ipc-error" || permission.status === "invalid-origin") {
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.error = hostPermissionErrorMessage(permission.status);
+    syncPermissionRecoveryListeners();
+    renderCard();
+    return;
+  }
+
+  if (resolvedOrigin && resolvedOrigin !== prevOrigin) {
+    card.permissionOrigin = resolvedOrigin;
+    card.grantingPermission = false;
+    card.error = HOST_PERMISSION_HINT;
+    syncPermissionRecoveryListeners();
+    renderCard();
+  }
 }
 
 function beginExplainSetup(): void {
@@ -395,6 +626,7 @@ export function openReaderExplainCard(payload: ReaderExplainCardPayload): void {
   if (!selection) {
     return;
   }
+  registerExplainCardClickHandler(onReaderExplainCardClick);
   const root = getCardRoot();
   const pop = activeById(ids.readingExplainPop);
   const popBtn = pop?.querySelector<HTMLElement>(".biliscript-reading-explain-btn") ?? null;
@@ -433,6 +665,7 @@ export function openReaderExplainCard(payload: ReaderExplainCardPayload): void {
 }
 
 export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): void {
+  detachPermissionRecoveryListeners();
   if (!card.open) {
     return;
   }
@@ -450,6 +683,8 @@ export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): vo
   card.error = "";
   card.searching = false;
   card.notice = "";
+  card.permissionOrigin = "";
+  card.grantingPermission = false;
   pendingCardEnterAnimation = false;
   const savedTriggerRect = cardTriggerRect;
   cardTriggerRect = null;
@@ -497,6 +732,10 @@ export function onReaderExplainCardClick(event: MouseEvent): void {
     }
     return;
   }
+  if (action === "grant-permission") {
+    grantExplainPermission();
+    return;
+  }
   if (action === "setup") {
     beginExplainSetup();
     return;
@@ -518,3 +757,5 @@ export function onReaderExplainCardClick(event: MouseEvent): void {
 export function isReaderExplainCardOpen(): boolean {
   return card.open;
 }
+
+registerExplainCardClickHandler(onReaderExplainCardClick);
