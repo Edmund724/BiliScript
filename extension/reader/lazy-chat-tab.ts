@@ -12,6 +12,8 @@ export interface ReaderChatTabDomain {
   closeChatSession(): void;
   runQuickActionPrompt(prompt: string, opts?: { turnKind?: ChatTurnKind }): Promise<boolean>;
   runVideoNotePrompt(): Promise<boolean>;
+  startNewChatConversation(): Promise<void>;
+  openChatHistoryPopover(): Promise<void>;
   stopLiveCompanion(): void;
   startLiveCompanion(): Promise<boolean>;
   getLiveController(): LiveChatController | null;

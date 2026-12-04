@@ -12,12 +12,14 @@ export interface ChatMcpLocalPrefs {
   enabled: boolean;
   selectedServers: string[] | null;
   configRevision: number;
+  everConfiguredExternalMcp: boolean;
 }
 
 export const DEFAULT_CHAT_MCP_LOCAL_PREFS: ChatMcpLocalPrefs = Object.freeze({
   enabled: false,
   selectedServers: null,
-  configRevision: 0
+  configRevision: 0,
+  everConfiguredExternalMcp: false
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,10 +58,12 @@ export function normalizeChatMcpLocalPrefs(raw: unknown): ChatMcpLocalPrefs {
   const rawRevision = Number(raw.configRevision);
   const configRevision =
     Number.isFinite(rawRevision) && rawRevision >= 0 ? Math.floor(rawRevision) : 0;
+  const everConfiguredExternalMcp = raw.everConfiguredExternalMcp === true;
   return {
     enabled,
     selectedServers,
-    configRevision
+    configRevision,
+    everConfiguredExternalMcp
   };
 }
 
@@ -151,13 +155,20 @@ export async function saveChatMcpLocalPrefs(
 }
 
 export async function bumpChatMcpConfigRevision(
-  storage: StorageArea | null = getDefaultLocalStorage()
+  storage: StorageArea | null = getDefaultLocalStorage(),
+  options?: { everConfiguredExternalMcp?: boolean }
 ): Promise<ChatMcpLocalPrefs> {
   const current = await loadChatMcpLocalPrefs(storage);
+  const nextEverConfigured =
+    typeof options?.everConfiguredExternalMcp === "boolean"
+      ? options.everConfiguredExternalMcp
+      : current.everConfiguredExternalMcp;
   return saveChatMcpLocalPrefs(
     {
       ...current,
-      configRevision: current.configRevision + 1
+      enabled: nextEverConfigured ? current.enabled : false,
+      configRevision: current.configRevision + 1,
+      everConfiguredExternalMcp: nextEverConfigured
     },
     storage
   );

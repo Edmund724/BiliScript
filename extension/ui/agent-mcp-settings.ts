@@ -197,7 +197,9 @@ export function bindAgentMcpSettings(
 
   async function notifyConfigMutated(nextSnapshot: McpConfigSnapshot): Promise<void> {
     snapshot = nextSnapshot;
-    await bumpChatMcpConfigRevision(options.localStorage).catch(() => {});
+    await bumpChatMcpConfigRevision(options.localStorage, {
+      everConfiguredExternalMcp: nextSnapshot.servers.length > 0
+    }).catch(() => {});
     options.onConfigChanged?.(nextSnapshot);
   }
 

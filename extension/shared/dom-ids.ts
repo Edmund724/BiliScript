@@ -48,6 +48,7 @@ export const ids = {
   readingChatWebSearchPill: "biliscript-reading-chat-web-search-pill",
   readingChatToolsBtn: "biliscript-reading-chat-tools-btn",
   readingChatToolsMenu: "biliscript-reading-chat-tools-menu",
+  readingChatSlashSkillBtn: "biliscript-reading-chat-slash-skill-btn",
   readingChatMcpSection: "biliscript-reading-chat-mcp-section",
   readingChatSpeechVolume: "biliscript-reading-chat-speech-volume",
   readingChatSpeechVolumeInput: "biliscript-reading-chat-speech-volume-input",

@@ -71,6 +71,7 @@ import {
 } from "../chat/chat-input-attachments.js";
 import { createChatAtMentionsUi } from "./chat-at-mentions-ui.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
+import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../agent-bridge/auth.js";
 import { createChatMcpMenu } from "./chat-mcp-menu.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../chat/mcp-prefs.js";
 import { createReaderChatComposer } from "./chat-tab-composer.js";
@@ -152,6 +153,7 @@ function collectChatTabElements() {
     webSearchPill: activeById(ids.readingChatWebSearchPill),
     toolsBtn: activeById(ids.readingChatToolsBtn, "button"),
     toolsMenu: activeById(ids.readingChatToolsMenu),
+    slashSkillBtn: activeById(ids.readingChatSlashSkillBtn, "button"),
     mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
     historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
@@ -281,16 +283,22 @@ const suggestionsSlot = createChatSuggestionsSlot({
   }
 });
 
+function syncToolsVideoContextItems(): void {
+  const isVideo = Boolean(
+    chatSessionState.contextData && chatSessionState.contextData.isVideoContext !== false
+  );
+  if (els.slashSkillBtn) {
+    els.slashSkillBtn.hidden = !isVideo;
+  }
+  noteBar.refresh();
+}
+
 const noteBar = createChatNoteBar({
   host: els.noteBar,
   hasSelectableModels: () => modelPanel.hasSelectableModels(),
   onPickVideoNote: () => {
-    void runVideoNotePrompt();
-  },
-  onOpenMenu: () => {
-    popovers.hideModelPanel({ restoreFocus: false });
-    popovers.hideMoreMenu();
     popovers.hideToolsMenu({ restoreFocus: false });
+    void runVideoNotePrompt();
   }
 });
 
@@ -414,6 +422,9 @@ const chatMcpMenu = createChatMcpMenu({
   onOpenSettings: () => {
     popovers.hideToolsMenu({ restoreFocus: false });
     liveBridge.openChatSettings("agent");
+  },
+  onRequestCloseMenu: () => {
+    popovers.hideToolsMenu({ restoreFocus: false });
   },
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs)
 });
@@ -824,7 +835,11 @@ const popovers = createReaderChatPopovers({
   resetLiveHistoryDetail: () => lists.resetLiveHistoryDetail(),
   renderModelPanel: () => modelPanel.renderPanel(),
   onToolsMenuOpen: () => {
+    syncToolsVideoContextItems();
     void chatMcpMenu.refresh({ discoverTools: true });
+  },
+  onToolsMenuClose: () => {
+    noteBar.closeMenu();
   }
 });
 
@@ -1047,11 +1062,11 @@ function activateSessionTriggers(): void {
     if (CUSTOM_SLASH_SKILLS_STORAGE_KEY in changes) {
       slashSkillsUi.setCustomSkills(changes[CUSTOM_SLASH_SKILLS_STORAGE_KEY]?.newValue);
     }
-    if (CHAT_MCP_PREFS_STORAGE_KEY in changes) {
+    if (CHAT_MCP_PREFS_STORAGE_KEY in changes || AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
       chatMcpMenu.applyStorageChanges(changes);
     }
   }, {
-    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY]
+    local: [CUSTOM_SLASH_SKILLS_STORAGE_KEY, CHAT_MCP_PREFS_STORAGE_KEY, AGENT_BRIDGE_TOKEN_STORAGE_KEY]
   });
   scope.track(() => {
     unwatchCustomSlashSkills();
@@ -1129,7 +1144,9 @@ function onWindowEscapeKey(event: KeyboardEvent): void {
   if (chatDomain.handleUserMessageEditEscape(event)) {
     return;
   }
-  noteBar.handleEscapeKey(event);
+  if (noteBar.handleEscapeKey(event)) {
+    return;
+  }
   popovers.handleEscapeKey(event);
 }
 
@@ -1158,7 +1175,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     return;
   }
   chatDomain.renderInitialState();
-  noteBar.refresh();
+  syncToolsVideoContextItems();
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
   initialized = true;
@@ -1193,7 +1210,7 @@ async function restoreChatSession(): Promise<void> {
     applyLiveContextToMain();
   }
   chatDomain.renderInitialState();
-  noteBar.refresh();
+  syncToolsVideoContextItems();
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
 }
@@ -1343,6 +1360,25 @@ export async function runVideoNotePrompt(): Promise<boolean> {
   return runQuickActionPrompt(prompt, { turnKind: "video-note" });
 }
 
+export async function startNewChatConversation(): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  void noteDraftDrawer.close({ restoreFocus: false });
+  noteBar.closeMenu();
+  popovers.hideMoreMenu();
+  popovers.hideToolsMenu({ restoreFocus: false });
+  popovers.hideHistoryPopover({ focus: "none" });
+  await chatDomain.startNewConversation();
+  els.input.focus({ preventScroll: true });
+}
+
+export async function openChatHistoryPopover(): Promise<void> {
+  await ensureChatTabActivated({ consumeIntent: false });
+  void noteDraftDrawer.close({ restoreFocus: false });
+  noteBar.closeMenu();
+  chatDomain.stopSpeech();
+  popovers.openHistoryPopover();
+}
+
 function bindEvents(): void {
   if (eventsBound) {
     if (isLiveCompanionAllowed()) {
@@ -1419,6 +1455,11 @@ function bindEvents(): void {
   els.toolsBtn?.addEventListener("click", (event) => {
     noteBar.closeMenu();
     popovers.toggleToolsMenu(event);
+  });
+  els.slashSkillBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    popovers.hideToolsMenu({ restoreFocus: false });
+    slashSkillsUi.invokeSkillPicker();
   });
   els.modelChip.addEventListener("click", (event) => {
     noteBar.closeMenu();
