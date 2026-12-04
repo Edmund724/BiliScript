@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  fetchBiliTargetMeta,
   fetchHotCommentsWithLedger,
   fetchSubtitleBodyJson,
   fetchSubtitleBundle,
   fetchVideoMeta,
+  fetchVideoMetaByAid,
   isBiliUrl,
+  resolveCurrentHotCommentTarget,
   resolveVideoPageFromMeta
 } from "../../extension/bilibili/gateway.js";
+import { buildSubtitleInfoRequests } from "../../extension/bilibili/bili-api-shared.js";
 import { resolveBiliSubtitleAccessBlocker } from "../../extension/bilibili/video-api.js";
 import { clipState } from "../../extension/core/state.js";
 import { formatLocalDate } from "../../extension/shared/utils.js";
@@ -594,5 +598,255 @@ describe("fetchSubtitleBodyJson 与 resolveVideoPageFromMeta 单源辅助函数"
     expect(resolveBiliSubtitleAccessBlocker({}, { loginRequired: true })).toBe("bili-login-required");
     expect(resolveBiliSubtitleAccessBlocker({}, {})).toBeNull();
     expect(resolveBiliSubtitleAccessBlocker(null, undefined)).toBeNull();
+  });
+});
+
+describe("fetchBiliTargetMeta：PGC / PUGV / aid 元数据归一", () => {
+  it("aid 入口：请求 /x/web-interface/view?aid= 并消解出真实 bvid，绝不引入 av~", async () => {
+    const transport = fakeTransport([
+      [
+        "x/web-interface/view?aid=170001",
+        {
+          code: 0,
+          data: {
+            aid: 170001,
+            bvid: "BV17x411w7KC",
+            title: "老稿件标题",
+            owner: { name: "老UP" },
+            desc: "简介",
+            pubdate: 1767225600,
+            cid: 279786,
+            duration: 180,
+            pages: [{ cid: 279786, page: 1, part: "P1", duration: 180 }]
+          }
+        }
+      ],
+      [
+        "x/tag/archive/tags?aid=170001",
+        {
+          code: 0,
+          data: [{ tag_name: "怀旧" }]
+        }
+      ]
+    ]);
+
+    const meta = await fetchVideoMetaByAid(transport, "170001");
+    expect(meta.aid).toBe("170001");
+    expect(meta.bvid).toBe("BV17x411w7KC");
+    expect(meta.storageBvid).toBe("BV17x411w7KC");
+    expect(meta.contentKind).toBe("ugc");
+    expect(meta.defaultCid).toBe("279786");
+    expect(meta.tags).toEqual(["怀旧"]);
+    expect(meta.tagsStatus).toBe("present");
+
+    const viaUnified = await fetchBiliTargetMeta(transport, { kind: "ugc-av", aid: "170001" });
+    expect(viaUnified.storageBvid).toBe("BV17x411w7KC");
+  });
+
+  it("番剧 PGC：解包 result，合并主列表与 section[].episodes，跳过归档标签接口", async () => {
+    const bangumiPayload = {
+      code: 0,
+      result: {
+        season_id: 28228738,
+        season_title: "某科学的超电磁炮",
+        evaluate: "学园都市的故事",
+        up_info: { uname: "哔哩哔哩番剧" },
+        publish: { pub_time: "2024-05-01 12:00:00" },
+        user_status: {
+          vip: 1,
+          progress: { last_ep_id: 30002 }
+        },
+        episodes: [
+          {
+            id: 30001,
+            aid: 50001,
+            bvid: "BV1pgc000001",
+            cid: 60001,
+            title: "1",
+            long_title: "电击使",
+            duration: 1440000
+          },
+          {
+            id: 30002,
+            aid: 50002,
+            bvid: "BV1pgc000002",
+            cid: 60002,
+            title: "2",
+            long_title: "在炎热的太阳下工作",
+            duration: 1450000
+          }
+        ],
+        section: [
+          {
+            id: 99,
+            title: "PV 与花絮",
+            episodes: [
+              {
+                id: 30099,
+                aid: 50099,
+                bvid: "",
+                cid: 60099,
+                title: "正式PV",
+                long_title: "",
+                duration: 90000
+              }
+            ]
+          }
+        ]
+      }
+    };
+
+    const transport = fakeTransport([["pgc/view/web/season", bangumiPayload]]);
+
+    const pvMeta = await fetchBiliTargetMeta(transport, {
+      kind: "bangumi",
+      targetType: "ep",
+      id: "30099"
+    });
+    expect(transport.calls).toEqual(["https://api.bilibili.com/pgc/view/web/season?ep_id=30099"]);
+    expect(pvMeta.contentKind).toBe("bangumi");
+    expect(pvMeta.epId).toBe("30099");
+    expect(pvMeta.seasonId).toBe("28228738");
+    expect(pvMeta.storageBvid).toBe("pgc~30099");
+    expect(pvMeta.bvid).toBe("");
+    expect(pvMeta.aid).toBe("50099");
+    expect(pvMeta.defaultCid).toBe("60099");
+    expect(pvMeta.defaultDuration).toBe(90);
+    expect(pvMeta.title).toBe("某科学的超电磁炮 · 正式PV");
+    expect(pvMeta.tags).toEqual([]);
+    expect(pvMeta.tagsStatus).toBe("unsupported");
+    expect(pvMeta.pages).toHaveLength(3);
+    expect(pvMeta.pages[2]).toMatchObject({
+      epId: "30099",
+      cid: "60099",
+      aid: "50099",
+      sectionTitle: "PV 与花絮"
+    });
+
+    const ssByProgress = await fetchBiliTargetMeta(transport, {
+      kind: "bangumi",
+      targetType: "ss",
+      id: "28228738"
+    });
+    expect(ssByProgress.epId).toBe("30002");
+    expect(ssByProgress.storageBvid).toBe("pgc~30002");
+    expect(ssByProgress.bvid).toBe("BV1pgc000002");
+    expect(ssByProgress.title).toBe("某科学的超电磁炮 · 第2话 在炎热的太阳下工作");
+
+    const ssByActiveHint = await fetchBiliTargetMeta(
+      transport,
+      { kind: "bangumi", targetType: "ss", id: "28228738" },
+      { activeEpId: "30001" }
+    );
+    expect(ssByActiveHint.epId).toBe("30001");
+    expect(ssByActiveHint.storageBvid).toBe("pgc~30001");
+    expect(ssByActiveHint.defaultDuration).toBe(1440);
+  });
+
+  it("课堂 PUGV：解包 data，无 bvid，识别试看标记，绝不请求普通稿件详情与归档标签接口", async () => {
+    const cheesePayload = {
+      code: 0,
+      data: {
+        season_id: 9527,
+        title: "TypeScript 工程实践课",
+        subtitle: "系统掌握类型体操与架构",
+        up_info: { uname: "架构讲师" },
+        user_status: {
+          payed: 0,
+          user_progress: { last_ep_id: 88002 }
+        },
+        episodes: [
+          { id: 88001, aid: 77001, cid: 99001, title: "第1讲 环境搭建", duration: 600, status: 1 },
+          { id: 88002, aid: 77002, cid: 99002, title: "第2讲 类型系统精要", duration: 1800, status: 2 }
+        ]
+      }
+    };
+
+    const transport = fakeTransport([["pugv/view/web/season", cheesePayload]]);
+
+    const previewMeta = await fetchBiliTargetMeta(transport, {
+      kind: "cheese",
+      targetType: "ep",
+      id: "88002"
+    });
+    expect(transport.calls).toEqual(["https://api.bilibili.com/pugv/view/web/season?ep_id=88002"]);
+    expect(previewMeta.contentKind).toBe("cheese");
+    expect(previewMeta.epId).toBe("88002");
+    expect(previewMeta.seasonId).toBe("9527");
+    expect(previewMeta.storageBvid).toBe("cheese~88002");
+    expect(previewMeta.bvid).toBe("");
+    expect(previewMeta.aid).toBe("77002");
+    expect(previewMeta.defaultCid).toBe("99002");
+    expect(previewMeta.defaultDuration).toBe(1800);
+    expect(previewMeta.isPreview).toBe(true);
+    expect(previewMeta.title).toBe("TypeScript 工程实践课 · 第2讲 类型系统精要");
+    expect(previewMeta.tags).toEqual([]);
+    expect(previewMeta.tagsStatus).toBe("unsupported");
+
+    const freeMeta = await fetchBiliTargetMeta(transport, {
+      kind: "cheese",
+      targetType: "ep",
+      id: "88001"
+    });
+    expect(freeMeta.isPreview).toBeUndefined();
+
+    const ssMeta = await fetchBiliTargetMeta(transport, {
+      kind: "cheese",
+      targetType: "ss",
+      id: "9527"
+    });
+    expect(ssMeta.epId).toBe("88002");
+    expect(ssMeta.storageBvid).toBe("cheese~88002");
+  });
+});
+
+describe("免 bvid 字幕请求与热评路由契约", () => {
+  it("bvid 为空或为 pgc~/cheese~ 存储键时：过滤 bvid= 参数，仅用 aid+cid+ep_id 拉取字幕", async () => {
+    const cheeseRequests = buildSubtitleInfoRequests({
+      bvid: "cheese~88002",
+      cid: "99002",
+      aid: "77002",
+      epId: "88002"
+    });
+    expect(cheeseRequests[0]?.url).toBe(
+      "https://api.bilibili.com/x/player/wbi/v2?aid=77002&cid=99002&ep_id=88002"
+    );
+    expect(cheeseRequests[1]?.url).toBe(
+      "https://api.bilibili.com/x/player/v2?cid=99002&aid=77002&ep_id=88002"
+    );
+
+    const transport = fakeTransport([
+      [wbiMatch, subtitlePayload([track(10, "//i0.hdslb.com/bfs/cheese-zh.json")])]
+    ]);
+    const bundle = await fetchSubtitleBundle(transport, {
+      bvid: "",
+      cid: "99002",
+      aid: "77002",
+      epId: "88002"
+    });
+    expect(transport.calls[0]).toBe(
+      "https://api.bilibili.com/x/player/wbi/v2?aid=77002&cid=99002&ep_id=88002"
+    );
+    expect(bundle.tracks).toHaveLength(1);
+  });
+
+  it("resolveCurrentHotCommentTarget：课堂走 epId + type=33，番剧与普通稿件走 aid + type=1", () => {
+    clipState.setContentKind("cheese");
+    clipState.setAid("77002");
+    clipState.setEpId("88002");
+    clipState.setBvid("cheese~88002");
+    expect(resolveCurrentHotCommentTarget()).toEqual({ oid: 88002, replyType: 33 });
+
+    clipState.setContentKind("bangumi");
+    clipState.setAid("50001");
+    clipState.setEpId("30001");
+    clipState.setBvid("pgc~30001");
+    expect(resolveCurrentHotCommentTarget()).toEqual({ oid: 50001, replyType: 1 });
+
+    clipState.setContentKind("ugc");
+    clipState.setAid("170001");
+    clipState.setEpId("");
+    clipState.setBvid("BV17x411w7KC");
+    expect(resolveCurrentHotCommentTarget()).toEqual({ oid: 170001, replyType: 1 });
   });
 });

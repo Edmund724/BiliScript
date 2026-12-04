@@ -10,11 +10,21 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
+import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import type { BiliContentKind } from "../shared/site.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
+
+type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage & {
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -45,13 +55,22 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   return true;
 }
 
-function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrMessage {
+function isBiliContentKind(value: unknown): value is BiliContentKind {
+  return value === "ugc" || value === "bangumi" || value === "cheese";
+}
+
+function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrRequest {
   return (
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
     typeof value.bvid === "string" &&
     typeof value.cid === "string" &&
-    (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual")
+    (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual") &&
+    (value.contentKind === undefined || isBiliContentKind(value.contentKind)) &&
+    (value.aid === undefined || typeof value.aid === "string") &&
+    (value.epId === undefined || typeof value.epId === "string") &&
+    (value.expectedDurationSec === undefined || typeof value.expectedDurationSec === "number") &&
+    (value.isPreviewHint === undefined || typeof value.isPreviewHint === "boolean")
   );
 }
 
@@ -117,13 +136,24 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             {
               bvid: message.bvid,
               cid: message.cid,
-              ...(message.trigger ? { trigger: message.trigger } : {})
+              ...(message.trigger ? { trigger: message.trigger } : {}),
+              ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
+              ...(message.aid !== undefined ? { aid: message.aid } : {}),
+              ...(message.epId !== undefined ? { epId: message.epId } : {}),
+              ...(message.expectedDurationSec !== undefined
+                ? { expectedDurationSec: message.expectedDurationSec }
+                : {}),
+              ...(message.isPreviewHint !== undefined ? { isPreviewHint: message.isPreviewHint } : {})
             },
             handlers.decode
           );
           sendResponse({ ok: true, items });
         } catch (error) {
-          const reason = isRecord(error) && typeof error.reason === "string" ? error.reason : undefined;
+          const reason = isPlayurlRestrictedError(error)
+            ? error.noSubtitleReason
+            : isRecord(error) && typeof error.reason === "string"
+              ? error.reason
+              : undefined;
           sendResponse({
             ok: false,
             error: getErrorMessage(error),

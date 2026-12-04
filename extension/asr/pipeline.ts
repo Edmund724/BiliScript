@@ -11,7 +11,7 @@ import { createLazyLoader } from "../shared/lazy-import.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
 import type { SubtitleItem } from "./fallback.js";
-import type { SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "../shared/site.js";
 import { isNonSpeechSegment, joinSubtitleText } from "../subtitle/text-classification.js";
 import { logWarn } from "../shared/logging.js";
 
@@ -1000,6 +1000,11 @@ export async function resolveSiteAsrAudioStreamSource(
 export interface RunAsrPipelineArgs {
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
   onProgress?: (message: string) => void;
   site?: SiteId;
   trigger?: AsrTriggerMode;
@@ -1020,6 +1025,11 @@ export interface RunAsrPipelineArgs {
 export async function runAsrPipeline({
   bvid,
   cid,
+  contentKind,
+  aid,
+  epId,
+  expectedDurationSec,
+  isPreviewHint,
   site,
   trigger,
   streamSource,
@@ -1077,7 +1087,18 @@ export async function runAsrPipeline({
     });
   } else {
     onProgress?.("无字幕轨，正在获取音频流…");
-    const source = await getSourceAudioUrl({ bvid, cid }, sourceTransport);
+    const source = await getSourceAudioUrl(
+      {
+        bvid,
+        cid,
+        ...(contentKind !== undefined ? { contentKind } : {}),
+        ...(aid !== undefined ? { aid } : {}),
+        ...(epId !== undefined ? { epId } : {}),
+        ...(expectedDurationSec !== undefined ? { expectedDurationSec } : {}),
+        ...(isPreviewHint !== undefined ? { isPreviewHint } : {})
+      },
+      sourceTransport
+    );
 
     onProgress?.("音频下载与解码中…");
     hostResult = await host({

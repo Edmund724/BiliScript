@@ -96,4 +96,39 @@ describe("isSubtitleInHandOrInFlight：本视频字幕在手或在飞", () => {
       }
     }
   });
+
+  it("番剧/课堂 ep 与 ss 路由以及 /video/av<aid> 准确匹配且跨形态不误判", () => {
+    setLocationUrl("https://www.bilibili.com/bangumi/play/ep30001");
+    state.clip.setSite("bilibili");
+    state.clip.setContentKind("bangumi");
+    state.clip.setBvid("pgc~30001");
+    state.clip.setEpId("30001");
+    state.clip.setSeasonId("28228738");
+    state.clip.setSubtitleBody([{ from: 0, to: 5, content: "番剧台词" }]);
+    expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+    setLocationUrl("https://www.bilibili.com/bangumi/play/ss28228738");
+    expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+    setLocationUrl("https://www.bilibili.com/cheese/play/ep30001");
+    expect(isSubtitleInHandOrInFlight()).toBe(false);
+
+    state.clip.setContentKind("cheese");
+    state.clip.setBvid("cheese~30001");
+    state.clip.setSeasonId("9527");
+    expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+    setLocationUrl("https://www.bilibili.com/cheese/play/ss9527");
+    expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+    setLocationUrl("https://www.bilibili.com/video/av170001?p=2");
+    state.clip.setContentKind("ugc");
+    state.clip.setBvid("BV17x411w7KC");
+    state.clip.setAid("170001");
+    state.clip.setPageIndex(2);
+    expect(isSubtitleInHandOrInFlight()).toBe(true);
+
+    state.clip.setPageIndex(1);
+    expect(isSubtitleInHandOrInFlight()).toBe(false);
+  });
 });

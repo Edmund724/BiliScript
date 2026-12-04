@@ -1,7 +1,7 @@
 import { state } from "../core/state.js";
-import { parseBvid, parseYoutubeVideoId } from "../shared/brand.js";
-import { detectSiteFromUrl } from "../shared/site.js";
-import { extractPageIndex, extractVideoId } from "../bilibili/video-id-shared.js";
+import { parseBiliStorageId, parseBvid, parseYoutubeVideoId } from "../shared/brand.js";
+import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "../shared/site.js";
+import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 
 function doesClipMatchPage(href: string): boolean {
   const pageSite = detectSiteFromUrl(href);
@@ -15,9 +15,46 @@ function doesClipMatchPage(href: string): boolean {
       return pageVideoId !== null && clipVideoId === pageVideoId;
     }
     case "bilibili": {
-      const pageBvid = parseBvid(extractVideoId(href));
-      const clipBvid = parseBvid(state.clip.bvid);
-      return pageBvid !== null && clipBvid === pageBvid && state.clip.pageIndex === extractPageIndex(href);
+      const target = parseBiliUrlTarget(href);
+      if (!target) {
+        return false;
+      }
+      switch (target.kind) {
+        case "ugc": {
+          const pageBvid = parseBvid(target.bvid);
+          const clipBvid = parseBvid(state.clip.bvid);
+          return (
+            pageBvid !== null &&
+            clipBvid === pageBvid &&
+            state.clip.pageIndex === extractPageIndex(href)
+          );
+        }
+        case "ugc-av": {
+          const clipBvid = parseBvid(state.clip.bvid);
+          return (
+            clipBvid !== null &&
+            state.clip.contentKind === "ugc" &&
+            state.clip.aid === target.aid &&
+            state.clip.pageIndex === extractPageIndex(href)
+          );
+        }
+        case "bangumi":
+        case "cheese": {
+          const clipStorageId = parseBiliStorageId(state.clip.bvid);
+          const decoded = decodeBiliEpisodeStorageKey(clipStorageId);
+          if (!decoded || decoded.kind !== target.kind || state.clip.contentKind !== target.kind) {
+            return false;
+          }
+          if (target.targetType === "ep") {
+            return decoded.epId === target.id;
+          }
+          return Boolean(state.clip.seasonId) && state.clip.seasonId === target.id;
+        }
+        default: {
+          const _exhaustive: never = target;
+          return _exhaustive;
+        }
+      }
     }
     default: {
       const _exhaustive: never = pageSite;

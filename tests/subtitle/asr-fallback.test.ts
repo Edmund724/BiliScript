@@ -10,7 +10,14 @@ import type {
 } from "../../extension/asr/fallback.js";
 import type { AsrAttemptOutcome } from "../../extension/asr/protocol.js";
 import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
-import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
+import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
+import {
+  getSubtitleCacheKey,
+  loadSubtitleFromCache,
+  persistAsrSubtitleToCache,
+  saveSubtitleToCache
+} from "../../extension/subtitle/cache.js";
+import { persistDirectAsrSubtitleToCache } from "../../extension/subtitle/direct-subtitle-cache.js";
 import {
   acceptSubtitle as realAcceptSubtitle,
   commitNoSubtitle as realCommitNoSubtitle,
@@ -765,5 +772,71 @@ describe("工厂单元导出", () => {
       statusCalls.some((s) => s.includes("当前视频无字幕。") && s.includes("未识别到语音内容"))
     ).toBe(true);
     expect(deps.broadcastSubtitleStatus).toHaveBeenCalledWith("asr-done");
+  });
+});
+
+describe("PGC / PUGV 试看防污染与权限受限硬拦截", () => {
+  it("遇 PlayurlRestrictedError（preview-only / vip / region）立即中止，不重试且缓存槽零写入", async () => {
+    clipState.setBvid("pgc~30002");
+    clipState.setCid("60002");
+    clipState.setAid("50002");
+    clipState.setContentKind("bangumi");
+    clipState.setEpId("30002");
+    clipState.setVideoDuration(1440);
+    clipState.setIsPreview(true);
+
+    deps.runAsrPipeline.mockRejectedValue(
+      new PlayurlRestrictedError("preview-only", "当前剧集处于试看状态")
+    );
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+
+    expect(outcome).toBe("error");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(deps.runAsrPipeline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bvid: "pgc~30002",
+        cid: "60002",
+        contentKind: "bangumi",
+        aid: "50002",
+        epId: "30002",
+        expectedDurationSec: 1440,
+        isPreviewHint: true
+      })
+    );
+    expect(deps.sleepFor).not.toHaveBeenCalled();
+    expect(clipState.noSubtitleReason).toBe("bili-preview-only");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({ noSubtitleReason: "bili-preview-only" });
+
+    const pgcCacheKey = getSubtitleCacheKey({
+      bvid: "pgc~30002",
+      cid: "60002",
+      identity: { kind: "asr", providerId: "p1", model: "whisper-large-v3", lang: "auto" }
+    });
+    expect(await loadSubtitleFromCache(pgcCacheKey)).toBeNull();
+  });
+
+  it("persistAsrSubtitleToCache 与 persistDirectAsrSubtitleToCache 在 isPreview=true 时拒绝落盘", async () => {
+    const identity = { kind: "asr" as const, providerId: "p1", model: "whisper-large-v3", lang: "auto" };
+    const cacheKey = getSubtitleCacheKey({ bvid: "cheese~88002", cid: "99002", identity });
+
+    const saveRes = await persistAsrSubtitleToCache({
+      bvid: "cheese~88002",
+      cid: "99002",
+      identity,
+      body: TRANSCRIBED_BODY,
+      isPreview: true
+    });
+    expect(saveRes.ok).toBe(false);
+    expect(await loadSubtitleFromCache(cacheKey)).toBeNull();
+
+    await persistDirectAsrSubtitleToCache({
+      bvid: "cheese~88002",
+      cid: "99002",
+      identity,
+      body: TRANSCRIBED_BODY,
+      isPreview: true
+    });
+    expect(await loadSubtitleFromCache(cacheKey)).toBeNull();
   });
 });

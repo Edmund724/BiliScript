@@ -161,3 +161,171 @@ describe("getSourceAudioUrl", () => {
     );
   });
 });
+
+describe("PGC / PUGV playurl 分派与试看/付费受限拦截", () => {
+  it("番剧 PGC：命中 /pgc/player/web/playurl 并提取 result.dash 与 result.video_info.dash 音轨", async () => {
+    const { buildPlayurlUrlForTarget, getSourceAudioUrl } = await loadModule();
+    const url = buildPlayurlUrlForTarget({
+      bvid: "pgc~30001",
+      cid: "60001",
+      contentKind: "bangumi",
+      epId: "30001"
+    });
+    expect(url).toBe("https://api.bilibili.com/pgc/player/web/playurl?ep_id=30001&cid=60001&fnval=16");
+
+    const directTransport = vi.fn(async () => ({
+      code: 0,
+      result: {
+        is_preview: 0,
+        dash: {
+          audio: [audioTrack(30216, 64800, "https://upos-sz-mirrorcos.bilivideo.com/pgc-64.m4s")]
+        }
+      }
+    }));
+    const directSource = await getSourceAudioUrl(
+      { bvid: "pgc~30001", cid: "60001", contentKind: "bangumi", epId: "30001" },
+      directTransport
+    );
+    expect(directSource.url).toBe("https://upos-sz-mirrorcos.bilivideo.com/pgc-64.m4s");
+
+    const nestedTransport = vi.fn(async () => ({
+      code: 0,
+      result: {
+        video_info: {
+          is_preview: 0,
+          dash: {
+            audio: [audioTrack(30216, 64800, "https://upos-sz-mirrorcos.bilivideo.com/pgc-nested.m4s")]
+          }
+        }
+      }
+    }));
+    const nestedSource = await getSourceAudioUrl({ bvid: "pgc~30001", cid: "60001" }, nestedTransport);
+    expect(nestedSource.url).toBe("https://upos-sz-mirrorcos.bilivideo.com/pgc-nested.m4s");
+  });
+
+  it("课堂 PUGV：命中 /pugv/player/web/playurl?avid=&cid=&ep_id= 提取 data.dash.audio", async () => {
+    const { buildPlayurlUrlForTarget, getSourceAudioUrl } = await loadModule();
+    const url = buildPlayurlUrlForTarget({
+      bvid: "cheese~88001",
+      cid: "99001",
+      contentKind: "cheese",
+      aid: "77001",
+      epId: "88001"
+    });
+    expect(url).toBe(
+      "https://api.bilibili.com/pugv/player/web/playurl?avid=77001&cid=99001&ep_id=88001&fnval=16"
+    );
+
+    const transport = vi.fn(async () => ({
+      code: 0,
+      data: {
+        dash: {
+          audio: [audioTrack(30216, 64800, "https://upos-sz-mirrorcos.bilivideo.com/cheese-64.m4s")]
+        }
+      }
+    }));
+    const source = await getSourceAudioUrl(
+      { bvid: "cheese~88001", cid: "99001", contentKind: "cheese", aid: "77001", epId: "88001" },
+      transport
+    );
+    expect(source.url).toBe("https://upos-sz-mirrorcos.bilivideo.com/cheese-64.m4s");
+  });
+
+  it("-10403 地区限制与大会员限制、课堂 -404 均抛出 PlayurlRestrictedError", async () => {
+    const { getSourceAudioUrl, isPlayurlRestrictedError } = await loadModule();
+
+    const regionTransport = vi.fn(async () => ({
+      code: -10403,
+      message: "抱歉您所在地区不可观看！"
+    }));
+    await expect(
+      getSourceAudioUrl({ bvid: "pgc~30001", cid: "60001", contentKind: "bangumi", epId: "30001" }, regionTransport)
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        isPlayurlRestrictedError(err) &&
+        err.reason === "region-limited" &&
+        err.noSubtitleReason === "bili-region-limited"
+    );
+
+    const vipTransport = vi.fn(async () => ({
+      code: -10403,
+      message: "大会员专享限制"
+    }));
+    await expect(
+      getSourceAudioUrl({ bvid: "pgc~30001", cid: "60001", contentKind: "bangumi", epId: "30001" }, vipTransport)
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        isPlayurlRestrictedError(err) &&
+        err.reason === "vip-or-paid-required" &&
+        err.noSubtitleReason === "bili-vip-required"
+    );
+
+    const cheeseLockedTransport = vi.fn(async () => ({
+      code: -404,
+      message: "课程未购买"
+    }));
+    await expect(
+      getSourceAudioUrl(
+        { bvid: "cheese~88002", cid: "99002", contentKind: "cheese", aid: "77002", epId: "88002" },
+        cheeseLockedTransport
+      )
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        isPlayurlRestrictedError(err) &&
+        err.reason === "vip-or-paid-required" &&
+        err.noSubtitleReason === "bili-vip-required"
+    );
+  });
+
+  it("is_preview === 1 或试看截断时长（< 50% 且元数据 >= 120s）拦截为 preview-only", async () => {
+    const { getSourceAudioUrl, isPlayurlRestrictedError } = await loadModule();
+
+    const previewFlagTransport = vi.fn(async () => ({
+      code: 0,
+      result: {
+        is_preview: 1,
+        dash: {
+          audio: [audioTrack(30216, 64800, "https://upos-sz-mirrorcos.bilivideo.com/preview.m4s")]
+        }
+      }
+    }));
+    await expect(
+      getSourceAudioUrl({ bvid: "pgc~30002", cid: "60002", contentKind: "bangumi", epId: "30002" }, previewFlagTransport)
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        isPlayurlRestrictedError(err) &&
+        err.reason === "preview-only" &&
+        err.noSubtitleReason === "bili-preview-only"
+    );
+
+    const truncatedTransport = vi.fn(async () => ({
+      code: 0,
+      data: {
+        timelength: 300_000,
+        dash: {
+          duration: 300,
+          audio: [audioTrack(30216, 64800, "https://upos-sz-mirrorcos.bilivideo.com/cheese-preview.m4s")]
+        }
+      }
+    }));
+    await expect(
+      getSourceAudioUrl(
+        {
+          bvid: "cheese~88002",
+          cid: "99002",
+          contentKind: "cheese",
+          aid: "77002",
+          epId: "88002",
+          expectedDurationSec: 1800,
+          isPreviewHint: true
+        },
+        truncatedTransport
+      )
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        isPlayurlRestrictedError(err) &&
+        err.reason === "preview-only" &&
+        err.noSubtitleReason === "bili-preview-only"
+    );
+  });
+});

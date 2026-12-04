@@ -3,11 +3,12 @@ import { logInfo, logWarn } from "../shared/logging.js";
 import { state, clipState } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "../core/asr-failure-notice.js";
+import { isPlayurlRestrictedError } from "./audio-source.js";
 import { readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
 import type { AudioStreamSource } from "./offscreen-bridge.page.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
-import type { SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "../shared/site.js";
 import {
   loadSubtitleFromCache,
   findCachedAsrSubtitleTrack,
@@ -97,6 +98,11 @@ export interface CommitNoSubtitleArgs {
 export interface AsrPipelineArgs {
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
   site?: SiteId;
   trigger?: AsrTriggerMode;
   streamSource?: AudioStreamSource;
@@ -164,6 +170,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runId,
     bvid,
     cid,
+    contentKind,
+    aid,
+    epId,
+    expectedDurationSec,
+    isPreviewHint,
     site,
     trigger,
     videoKey,
@@ -177,6 +188,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     runId: number;
     bvid: string;
     cid: string;
+    contentKind?: BiliContentKind;
+    aid?: string;
+    epId?: string;
+    expectedDurationSec?: number;
+    isPreviewHint?: boolean;
     site: SiteId;
     trigger: AsrTriggerMode;
     videoKey: string;
@@ -219,6 +235,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       const rawBody = await runAsrPipeline({
         bvid,
         cid,
+        ...(contentKind !== undefined ? { contentKind } : {}),
+        ...(aid ? { aid } : {}),
+        ...(epId ? { epId } : {}),
+        ...(expectedDurationSec && expectedDurationSec > 0 ? { expectedDurationSec } : {}),
+        ...(isPreviewHint ? { isPreviewHint: true } : {}),
         site,
         trigger,
         onProgress,
@@ -230,8 +251,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       });
       const body = Array.isArray(rawBody) ? rawBody : [];
-      if (body.length > 0) {
-        const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
+      if (body.length > 0 && !isPreviewHint) {
+        const saveResult = await persistAsrSubtitleToCache({
+          bvid,
+          cid,
+          site,
+          identity,
+          body
+        });
         if (saveResult && saveResult.ok === false) {
           logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
         }
@@ -363,6 +390,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         runId,
         bvid,
         cid,
+        contentKind: state.clip.contentKind,
+        aid: state.clip.aid,
+        epId: state.clip.epId,
+        expectedDurationSec: state.clip.videoDuration,
+        isPreviewHint: state.clip.isPreview,
         site,
         trigger: "auto",
         videoKey,
@@ -392,6 +424,20 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         broadcastSubtitleStatus("asr-done");
         setNoSubtitleReasonWithDetail(noSubtitleReasonFromAsrSkipError(error), "");
         return "skip";
+      }
+      if (isPlayurlRestrictedError(error)) {
+        const reason = error.noSubtitleReason;
+        logWarn("[BILISCRIPT] asr fallback blocked by playurl access restriction", {
+          bvid,
+          cid,
+          reason,
+          restriction: error.reason,
+          message: getErrorMessage(error)
+        });
+        setNoSubtitleReasonWithDetail(reason, "");
+        broadcastSubtitleStatus("asr-failed");
+        await commitNoSubtitle({ noSubtitleReason: reason });
+        return "error";
       }
       const failureKind = readErrorFailureKind(error);
       const reason = reasonFromFailureKind(failureKind);
@@ -507,6 +553,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         runId,
         bvid,
         cid,
+        contentKind: state.clip.contentKind,
+        aid: state.clip.aid,
+        epId: state.clip.epId,
+        expectedDurationSec: state.clip.videoDuration,
+        isPreviewHint: state.clip.isPreview,
         site,
         trigger: "manual",
         videoKey,
@@ -535,6 +586,19 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       if (isAsrSkipError(error)) {
         broadcastSubtitleStatus("asr-done");
         return "skip";
+      }
+      if (isPlayurlRestrictedError(error)) {
+        const reason = error.noSubtitleReason;
+        logWarn("[BILISCRIPT] asr track load blocked by playurl access restriction", {
+          bvid,
+          cid,
+          reason,
+          restriction: error.reason,
+          message: getErrorMessage(error)
+        });
+        setNoSubtitleReasonWithDetail(reason, "");
+        broadcastSubtitleStatus("asr-failed");
+        return "error";
       }
       const failureKind = readErrorFailureKind(error);
       const reason = reasonFromFailureKind(failureKind);

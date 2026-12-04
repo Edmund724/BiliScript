@@ -1,9 +1,10 @@
+import { buildPlayurlUrlForTarget } from "../asr/audio-source.js";
 import { contentFetchJson, type JsonTransport } from "../bilibili/gateway.js";
 import { prioritizeBiliMediaUrls } from "../bilibili/media-cdn.js";
 import { getOpenerDocument } from "../shared/active-host.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import type { YoutubeVideoId } from "../shared/brand.js";
-import { normalizeSiteId, type SiteId } from "../shared/site.js";
+import { normalizeSiteId, type BiliContentKind, type SiteId } from "../shared/site.js";
 import { fromLegacyVideoStoragePair, type VideoRef } from "../shared/video-ref.js";
 import {
   dedupeFrameTargets,
@@ -24,13 +25,20 @@ import {
   type YoutubeVideoWindowPayload
 } from "../youtube/audio-source.js";
 
-function buildHistoricalPlayurlUrl(bvid: string, cid: string): string {
-  return (
-    "https://api.bilibili.com/x/player/playurl" +
-    `?bvid=${encodeURIComponent(bvid)}` +
-    `&cid=${encodeURIComponent(cid)}` +
-    "&qn=16" +
-    "&fnval=1"
+function buildHistoricalPlayurlUrl(
+  bvid: string,
+  cid: string,
+  meta?: { contentKind?: BiliContentKind; aid?: string; epId?: string }
+): string {
+  return buildPlayurlUrlForTarget(
+    {
+      bvid,
+      cid,
+      ...(meta?.contentKind !== undefined ? { contentKind: meta.contentKind } : {}),
+      ...(meta?.aid !== undefined ? { aid: meta.aid } : {}),
+      ...(meta?.epId !== undefined ? { epId: meta.epId } : {})
+    },
+    { qn: 16, fnval: 1 }
   );
 }
 
@@ -47,15 +55,23 @@ const SEEK_TOLERANCE_SECONDS = 0.15;
 const HIDDEN_VIDEO_STYLE =
   "position:fixed;left:-10000px;top:0;width:640px;height:360px;pointer-events:none;visibility:hidden";
 
+interface PlayurlDurlEntry {
+  url?: string;
+  backup_url?: string[];
+  backupUrl?: string[];
+}
+
 interface PlayurlResponse {
   code?: number;
   message?: string;
   data?: {
-    durl?: Array<{
-      url?: string;
-      backup_url?: string[];
-      backupUrl?: string[];
-    }> | null;
+    durl?: PlayurlDurlEntry[] | null;
+  };
+  result?: {
+    durl?: PlayurlDurlEntry[] | null;
+    video_info?: {
+      durl?: PlayurlDurlEntry[] | null;
+    };
   };
 }
 
@@ -75,6 +91,9 @@ export interface HistoricalVideoFrameSessionInput {
   site?: SiteId;
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
   videoRef?: VideoRef;
 }
 
@@ -336,7 +355,7 @@ async function captureExpandedTargets(
 }
 
 export function createHistoricalVideoFrameSession(
-  { site, bvid, cid, videoRef }: HistoricalVideoFrameSessionInput,
+  { site, bvid, cid, contentKind, aid, epId, videoRef }: HistoricalVideoFrameSessionInput,
   options: HistoricalVideoFrameOptions = {}
 ): HistoricalVideoFrameSession {
   const parsedRef: VideoRef | null =
@@ -587,12 +606,20 @@ export function createHistoricalVideoFrameSession(
   ): Promise<HistoricalVideoFrameSnapshot[]> => {
     if (!video) {
       const transport = options.transport ?? contentFetchJson;
-      const payload = (await transport(buildHistoricalPlayurlUrl(targetBvid, targetCid))) as PlayurlResponse | null;
+      const playurl = buildHistoricalPlayurlUrl(targetBvid, targetCid, {
+        ...(contentKind !== undefined ? { contentKind } : {}),
+        ...(aid !== undefined ? { aid } : {}),
+        ...(epId !== undefined ? { epId } : {})
+      });
+      const payload = (await transport(playurl)) as PlayurlResponse | null;
       if (signal.aborted) throw abortError();
       if (payload?.code !== 0) {
         throw new Error(payload?.message || "无法获取视频流地址");
       }
-      const durlEntry = payload.data?.durl?.[0];
+      const durlEntry =
+        payload.data?.durl?.[0] ??
+        payload.result?.durl?.[0] ??
+        payload.result?.video_info?.durl?.[0];
       const candidates = prioritizeBiliMediaUrls([
         durlEntry?.url,
         ...(Array.isArray(durlEntry?.backup_url) ? durlEntry.backup_url : []),
@@ -703,7 +730,20 @@ export function createHistoricalVideoFrameSession(
 }
 
 export async function captureHistoricalVideoFrame(
-  { site, bvid, cid, videoRef, targetTime, times, spanSeconds, maxFrames, detail }: HistoricalVideoFrameInput,
+  {
+    site,
+    bvid,
+    cid,
+    contentKind,
+    aid,
+    epId,
+    videoRef,
+    targetTime,
+    times,
+    spanSeconds,
+    maxFrames,
+    detail
+  }: HistoricalVideoFrameInput,
   options: HistoricalVideoFrameOptions = {}
 ): Promise<HistoricalVideoFrameSnapshot[]> {
   const session = createHistoricalVideoFrameSession(
@@ -711,6 +751,9 @@ export async function captureHistoricalVideoFrame(
       ...(site !== undefined ? { site } : {}),
       bvid,
       cid,
+      ...(contentKind !== undefined ? { contentKind } : {}),
+      ...(aid !== undefined ? { aid } : {}),
+      ...(epId !== undefined ? { epId } : {}),
       ...(videoRef !== undefined ? { videoRef } : {})
     },
     options

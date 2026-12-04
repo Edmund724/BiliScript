@@ -44,6 +44,7 @@ export interface SubtitleBodyRequest<T = unknown> {
   lang: string;
   subtitleId?: string;
   forceRefresh?: boolean;
+  isPreview?: boolean;
   transport: JsonTransport;
   fetchBody?: () => Promise<T[]>;
   checkActive?: () => void;
@@ -118,6 +119,7 @@ export async function loadTrackBody<T = unknown>(
     lang,
     subtitleId = "",
     forceRefresh = false,
+    isPreview = false,
     transport,
     fetchBody,
     checkActive,
@@ -176,9 +178,11 @@ export async function loadTrackBody<T = unknown>(
     throw mismatchError;
   }
 
-  const saveResult = await saveSubtitleToCache(cacheKey, body);
-  if (saveResult && saveResult.ok === false) {
-    onCacheSaveFailed?.();
+  if (!isPreview) {
+    const saveResult = await saveSubtitleToCache(cacheKey, body);
+    if (saveResult && saveResult.ok === false) {
+      onCacheSaveFailed?.();
+    }
   }
 
   await onBody?.(body);
@@ -196,6 +200,7 @@ export interface PreferredNativeSubtitleRequest<TTrack extends SubtitleTrackCand
   cid: string;
   videoDuration: number;
   forceRefresh?: boolean;
+  isPreview?: boolean;
   transport: JsonTransport;
   checkActive?: () => void;
   onCacheSaveFailed?: () => void;
@@ -220,6 +225,7 @@ export async function loadPreferredNativeSubtitle<
   cid,
   videoDuration,
   forceRefresh = false,
+  isPreview = false,
   transport,
   checkActive,
   onCacheSaveFailed,
@@ -251,6 +257,7 @@ export async function loadPreferredNativeSubtitle<
           lang: target.lang,
           subtitleId: target.id,
           forceRefresh,
+          ...(isPreview ? { isPreview: true } : {}),
           transport,
           ...(checkActive !== undefined ? { checkActive } : {}),
           ...(onCacheSaveFailed !== undefined ? { onCacheSaveFailed } : {})

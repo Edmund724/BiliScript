@@ -1,3 +1,4 @@
+import type { BiliContentKind } from "../shared/site.js";
 import { runAsrPipeline } from "../asr/pipeline.js";
 import { runAsrPortSession } from "../asr/port-session.js";
 import type { OffscreenChunkHost, OffscreenChunkHostResult } from "../asr/offscreen-bridge.page.js";
@@ -72,14 +73,30 @@ export function createLoopbackChunkHost(
   };
 }
 
+export interface RunAgentBridgeOffscreenAsrInput {
+  bvid: string;
+  cid: string;
+  trigger?: "auto" | "manual";
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
+}
+
 export async function runAgentBridgeOffscreenAsr(
-  input: { bvid: string; cid: string; trigger?: "auto" | "manual" },
+  input: RunAgentBridgeOffscreenAsrInput,
   decode: (task: unknown, port: AsrDecodePort) => Promise<void>
 ): Promise<AgentBridgeSubtitleItem[]> {
   const items = await runAsrPipeline({
     bvid: input.bvid,
     cid: input.cid,
     ...(input.trigger ? { trigger: input.trigger } : {}),
+    ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
+    ...(input.aid !== undefined ? { aid: input.aid } : {}),
+    ...(input.epId !== undefined ? { epId: input.epId } : {}),
+    ...(input.expectedDurationSec !== undefined ? { expectedDurationSec: input.expectedDurationSec } : {}),
+    ...(input.isPreviewHint !== undefined ? { isPreviewHint: input.isPreviewHint } : {}),
     chunkHost: createLoopbackChunkHost(decode)
   });
   return items.map((item) => ({

@@ -1,3 +1,5 @@
+import { parseBvid } from "../shared/brand.js";
+import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { toReadableText } from "../shared/error-helpers.js";
 import { hasOutlineTimestampLine } from "../shared/chapter-outline.js";
 import {
@@ -208,38 +210,60 @@ export interface SubtitleInfoRequest {
   url: string;
 }
 
+function normalizePositiveNumericId(value: string | number | undefined): string {
+  const digits = String(value ?? "").trim();
+  return /^[1-9]\d*$/.test(digits) ? digits : "";
+}
+
 export function buildSubtitleInfoRequests({
   bvid,
   cid,
-  aid
+  aid,
+  epId
 }: {
   bvid?: string | number;
   cid?: string | number;
   aid?: string | number;
+  epId?: string | number;
 }): SubtitleInfoRequest[] {
-  const safeBvid = encodeURIComponent(String(bvid || ""));
-  const safeCid = encodeURIComponent(String(cid || ""));
-  const safeAid = encodeURIComponent(String(aid || ""));
+  const rawBvid = String(bvid ?? "").trim();
+  const realBvid = parseBvid(rawBvid) ?? "";
+  const inferredEpId = decodeBiliEpisodeStorageKey(rawBvid)?.epId ?? "";
+  const cleanEpId = normalizePositiveNumericId(epId) || inferredEpId;
+  const cleanAid = normalizePositiveNumericId(aid);
+  const cleanCid = String(cid ?? "").trim();
+  const safeBvid = encodeURIComponent(realBvid);
+  const safeCid = encodeURIComponent(cleanCid);
+  const safeAid = encodeURIComponent(cleanAid);
+  const safeEpId = encodeURIComponent(cleanEpId);
   const requests: SubtitleInfoRequest[] = [];
 
-  if (aid) {
+  if (cleanAid) {
     requests.push({
       source: "player-wbi-v2",
       url:
         "https://api.bilibili.com/x/player/wbi/v2" +
         `?aid=${safeAid}` +
         `&cid=${safeCid}` +
-        (bvid ? `&bvid=${safeBvid}` : "")
+        (realBvid ? `&bvid=${safeBvid}` : "") +
+        (cleanEpId ? `&ep_id=${safeEpId}` : "")
     });
   }
 
+  const v2Params: string[] = [];
+  if (realBvid) {
+    v2Params.push(`bvid=${safeBvid}`);
+  }
+  v2Params.push(`cid=${safeCid}`);
+  if (cleanAid) {
+    v2Params.push(`aid=${safeAid}`);
+  }
+  if (cleanEpId) {
+    v2Params.push(`ep_id=${safeEpId}`);
+  }
   requests.push({
     source: "player-v2",
-    url:
-      "https://api.bilibili.com/x/player/v2" +
-      (bvid ? `?bvid=${safeBvid}` : "?") +
-      `${bvid ? "&" : ""}cid=${safeCid}` +
-      (aid ? `&aid=${safeAid}` : "")
+    url: `https://api.bilibili.com/x/player/v2?${v2Params.join("&")}`
   });
 
   return requests;
