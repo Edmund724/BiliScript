@@ -5,6 +5,7 @@ import {
   onActiveHostChange,
 } from "../shared/active-host.js";
 import { isElementNode, resolveNodeDocument, safeRemoveListener } from "../shared/cross-doc.js";
+import { getErrorMessage } from "../shared/error-helpers.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import {
@@ -153,16 +154,37 @@ export function scoreFuzzyMatch(query: string, ...fields: Array<string | undefin
   return totalScore;
 }
 
+let thinkingLevelRequestSeq = 0;
+
 async function applyThinkingLevel(level: ThinkingLevelValue): Promise<string> {
+  const prevLevel = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
   const normalized = normalizeThinkingLevel(level);
+  const reqId = ++thinkingLevelRequestSeq;
   state.patchSettings({ aiThinkingLevel: normalized });
+  let errorMessage = "";
+  try {
+    const resp = await sendRuntimeMessage({
+      type: "save-settings",
+      settings: { aiThinkingLevel: normalized }
+    });
+    if (!resp?.ok) {
+      errorMessage = resp?.error || "保存失败";
+    }
+  } catch (error) {
+    errorMessage = getErrorMessage(error, "保存失败");
+  }
+  if (errorMessage) {
+    if (thinkingLevelRequestSeq === reqId) {
+      state.patchSettings({ aiThinkingLevel: prevLevel });
+    }
+    return `切换思考强度失败：${errorMessage}`;
+  }
+  if (thinkingLevelRequestSeq !== reqId) {
+    return "";
+  }
   if (typeof chrome !== "undefined" && chrome?.storage?.local) {
     await chrome.storage.local.set({ [THINKING_LEVEL_LOCAL_KEY]: normalized }).catch(() => {});
   }
-  await sendRuntimeMessage({
-    type: "save-settings",
-    settings: { aiThinkingLevel: normalized }
-  }).catch(() => null);
   if (isReaderChatTabLoaded()) {
     const chatStateMod = await import("../chat/chat-state.js").catch(() => null);
     chatStateMod?.setAiThinkingLevel(normalized);

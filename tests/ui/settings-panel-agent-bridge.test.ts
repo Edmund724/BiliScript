@@ -5,6 +5,7 @@ import {
   buildAgentBridgeInstallPrompt,
   buildAgentBridgeMcpConfig
 } from "../../extension/ui/agent-bridge-install-dialog.js";
+import { state } from "../../extension/core/state.js";
 import { renderReaderSettingsPanel } from "../../extension/ui/settings-panel.js";
 import { resetSettingsPanelState, waitForFast } from "../helpers/reset-settings-panel-state.js";
 
@@ -566,12 +567,14 @@ describe("本地 Agent 设置", () => {
     expect(document.querySelector(".agent-bridge-install-dialog")).toBeNull();
   });
 
-  it("开启本地 Agent 开关时申请 ws://127.0.0.1/* 权限，被拒时回退开关且不落盘", async () => {
+  it("开启本地 Agent 开关时申请 ws://127.0.0.1/* 权限，被拒时回退开关与内存态且不落盘", async () => {
     const { host, sent } = await mountPanel({
       "request-provider-origins": () => ({ ok: false, error: "用户拒绝授权" })
     });
     const toggle = host.querySelector<HTMLInputElement>("#enableAgentBridge")!;
+    const status = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!;
     expect(toggle.checked).toBe(false);
+    expect(state.settings.enableAgentBridge).toBe(false);
 
     toggle.click();
     await waitForFast(() => {
@@ -581,6 +584,9 @@ describe("本地 Agent 设置", () => {
       });
     });
     await waitForFast(() => expect(toggle.checked).toBe(false));
+    expect(state.settings.enableAgentBridge).toBe(false);
+    expect(status.textContent).toBe("用户拒绝授权");
+    expect(status.dataset.error).toBe("true");
     expect(sent.some((message) => message.type === "save-settings")).toBe(false);
   });
 

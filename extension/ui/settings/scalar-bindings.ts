@@ -172,7 +172,6 @@ export interface ToggleFieldBinding<K extends BooleanSettingKey = BooleanSetting
   readonly normalize?: (value: unknown) => boolean;
   readonly patchState?: boolean;
   readonly watchSync?: boolean;
-  readonly revertOnPersistError?: boolean;
   readonly persist?: ScalarFieldPersist;
   readonly onApply?: (val: boolean) => void;
   readonly onChange?: (val: boolean, hooks: ScalarBindingRuntimeHooks, elements: SettingsElements) => void;
@@ -398,7 +397,7 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "autoGenerateOverview",
     getElement: (el) => el.autoGenerateOverview,
     watchSync: true,
-    onChange: () => {
+    onApply: () => {
       if (state.reader.readingViewOpen) {
         withReader("overview settings change", (reader) => reader.renderReadingOverview());
       }
@@ -409,7 +408,7 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "overviewAiSummary",
     getElement: (el) => el.overviewAiSummary,
     watchSync: true,
-    onChange: () => {
+    onApply: () => {
       if (state.reader.readingViewOpen) {
         withReader("overview settings change", (reader) => reader.renderReadingOverview());
       }
@@ -420,7 +419,7 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "overviewAiChapters",
     getElement: (el) => el.overviewAiChapters,
     watchSync: true,
-    onChange: () => {
+    onApply: () => {
       if (state.reader.readingViewOpen) {
         withReader("overview settings change", (reader) => reader.renderReadingOverview());
       }
@@ -431,7 +430,7 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     key: "overviewAiQuotes",
     getElement: (el) => el.overviewAiQuotes,
     watchSync: true,
-    onChange: () => {
+    onApply: () => {
       if (state.reader.readingViewOpen) {
         withReader("overview settings change", (reader) => reader.renderReadingOverview());
       }
@@ -479,7 +478,6 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.enableAgentBridge,
     patchState: false,
     watchSync: true,
-    revertOnPersistError: true,
     persist: persistAgentBridgeEnabledField,
     onSaved: (val, hooks, elements) => {
       hooks.onAgentBridgeSaved?.(val, elements);
@@ -570,7 +568,8 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.liveShareVideoAudio,
     patchState: false,
     watchSync: true,
-    persist: persistLiveAudioField
+    persist: persistLiveAudioField,
+    onApply: (val) => applyLiveAudioSettings({ liveShareVideoAudio: val })
   },
   {
     kind: "toggle",
@@ -578,7 +577,8 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.liveVoicePriority,
     patchState: false,
     watchSync: true,
-    persist: persistLiveAudioField
+    persist: persistLiveAudioField,
+    onApply: (val) => applyLiveAudioSettings({ liveVoicePriority: val })
   },
   {
     kind: "toggle",
