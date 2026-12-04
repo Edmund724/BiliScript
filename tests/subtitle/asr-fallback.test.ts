@@ -91,7 +91,12 @@ beforeEach(() => {
 
   clipState.setFetchRunId(RUN_ID);
   clipState.setBvid(BVID);
+  clipState.setAid("");
   clipState.setCid(CID);
+  clipState.setContentKind("ugc");
+  clipState.setEpId("");
+  clipState.setSeasonId("");
+  clipState.setIsPreview(false);
   clipState.setVideoDuration(VIDEO_DURATION);
   clipState.setSubtitles([]);
   clipState.setSubtitleBody([]);
