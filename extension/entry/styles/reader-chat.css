@@ -2466,6 +2466,7 @@
     min-height: 36px;
     padding: 8px 6px 8px 12px;
     border-radius: var(--select-option-radius, var(--biliscript-radius-panel-inner)) 0 0 var(--select-option-radius, var(--biliscript-radius-panel-inner));
+    corner-shape: var(--biliscript-corner-shape);
     text-align: left;
   }
 
@@ -2491,6 +2492,7 @@
     min-height: 36px;
     padding: 0;
     border-radius: 0 var(--select-option-radius, var(--biliscript-radius-panel-inner)) var(--select-option-radius, var(--biliscript-radius-panel-inner)) 0;
+    corner-shape: var(--biliscript-corner-shape);
     color: var(--biliscript-reader-muted);
   }
 

@@ -277,6 +277,12 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     const setupPlayer = async (scheme: "moz-extension" | "chrome-extension") => {
       vi.useFakeTimers();
       stubRuntimeScheme(scheme);
+      await chrome.storage.sync.set({
+        liveProviders: [{ id: "moss-live-1", presetId: "moss-live", enabled: true }]
+      });
+      await chrome.storage.local.set({
+        liveProviderKeys: { "moss-live-1": "sk-live-firefox-gate" }
+      });
       document.body.innerHTML = `
         <div class="bpx-player-container">
           <div class="bpx-player-control-wrap">

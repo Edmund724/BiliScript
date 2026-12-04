@@ -84,6 +84,12 @@ afterEach(async () => {
 
 describe("直播间设置入口与重连", () => {
   it("首次目标平台刷新完成后才挂载启动开关", async () => {
+    await chrome.storage.sync.set({
+      liveProviders: [{ id: "moss-live-1", presetId: "moss-live", enabled: true }]
+    });
+    await chrome.storage.local.set({
+      liveProviderKeys: { "moss-live-1": "sk-live-room-ready" }
+    });
     const host = mountPlayer();
     let resolveRefresh!: () => void;
     controller.refreshTarget.mockReturnValueOnce(new Promise<void>((resolve) => {
