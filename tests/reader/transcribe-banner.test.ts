@@ -71,6 +71,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  shell?.stopReadingViewSync();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -388,5 +389,346 @@ describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
     expect(banner().hidden).toBe(true);
     expect(skeletonRows()).toHaveLength(0);
     expect(subtitleList().querySelector(".biliscript-reading-empty")).not.toBeNull();
+  });
+});
+
+describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进度与门控隔离 (#114)", () => {
+  let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
+  let pipelineMod: typeof import("../../extension/asr/pipeline.js");
+  let secondarySubtitleMod: typeof import("../../extension/reader/secondary-subtitle.js");
+  let subtitleTabUiMod: typeof import("../../extension/reader/subtitle-tab-ui.js");
+  let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
+
+  beforeEach(async () => {
+    resetModuleState();
+    await loadReaderModules();
+    previewSessionMod = await import("../../extension/asr/preview-session.js");
+    pipelineMod = await import("../../extension/asr/pipeline.js");
+    secondarySubtitleMod = await import("../../extension/reader/secondary-subtitle.js");
+    subtitleTabUiMod = await import("../../extension/reader/subtitle-tab-ui.js");
+    readerBusMod = await import("../../extension/reader/reader-bus.js");
+    document.body.innerHTML = "";
+    mountReaderSkeleton(ids);
+    video = mountPlayerChain();
+    state.reader.readingVideoEl = video;
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1stage2test");
+    clipState.setCid("2001");
+    clipState.setFetchRunId(42);
+    clipState.setSubtitleBody([]);
+    clipState.setAsrPreviewSession(null);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setNoSubtitleReason(null);
+    clipState.setNoSubtitleDetail("");
+    clipState.setVideoDuration(900);
+    state.ui.setStatusText("正在准备转写…");
+    transitionReaderShell("open");
+    shell.renderReadingView();
+  });
+
+  afterEach(() => {
+    shell.stopReadingViewSync();
+    statusBus.publishSubtitleStatusPhase("idle");
+    clipState.setAsrPreviewSession(null);
+    transitionReaderShell("closed");
+  });
+
+  function progressFill(doc: Document = document): HTMLElement {
+    return banner(doc).querySelector(".biliscript-reading-asr-fill") as HTMLElement;
+  }
+
+  it("10 并发乱序返回（第 0 片与第 2 片先到、第 1 片缺失）：按时间序混排、不跨空洞误缝合、尾部封顶 12 槽，回填第 1 片后与 acceptSubtitle 零跳变对齐", async () => {
+    commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0, end: 5, text: "大家好欢迎来到本期视频。" },
+          { start: 13.5, end: 14.9, text: "今天我们主要聊聊" }
+        ]
+      }
+    };
+    const chunk2 = {
+      index: 2,
+      startSec: 75,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.1, end: 4, text: "第三个片段正式开始。" }
+        ]
+      }
+    };
+
+    const snap0 = merger.push(chunk0);
+    controller.onChunkResult(chunk0, snap0.chunkItems.get(0) ?? [], snap0);
+    const snap2 = merger.push(chunk2);
+    controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
+
+    // 正式 subtitleBody 保持为空，isReaderTranscribing 保持为真
+    expect(state.clip.subtitleBody).toHaveLength(0);
+    expect(shell.isReaderTranscribing()).toBe(true);
+    const previewItems = shell.getRenderableSubtitleItems(state);
+    expect(previewItems.length).toBeGreaterThanOrEqual(2);
+
+    // 第 0 片尾句与第 2 片开头绝不跨空洞合并
+    expect(previewItems.some((item) => item.content.includes("聊聊第三个片段"))).toBe(false);
+
+    // DOM 节点按时间序混排：第 0 片真实行 -> 第 1 片紧凑骨架槽(00:15) -> 第 2 片真实行 -> 最多 12 行尾部骨架槽
+    const children = Array.from(subtitleList().children) as HTMLElement[];
+    const firstGapIdx = children.findIndex(
+      (el) => el.dataset.skeletonStage === "2" && el.dataset.skeletonChunkIndex === "1"
+    );
+    expect(firstGapIdx).toBeGreaterThan(0);
+    const gapNode = children[firstGapIdx]!;
+    expect(gapNode.getAttribute("aria-hidden")).toBe("true");
+    expect(gapNode.classList.contains("biliscript-reading-item")).toBe(false);
+    expect(gapNode.dataset.subtitleIndex).toBeUndefined();
+    expect(gapNode.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent).toBe(
+      clockMod.formatClock(15, { hours: "never" })
+    );
+
+    // 真实字幕行全部带有连续 data-subtitle-index
+    const realItems = Array.from(
+      subtitleList().querySelectorAll<HTMLElement>(".biliscript-reading-item")
+    );
+    expect(realItems.map((el) => Number(el.dataset.subtitleIndex))).toEqual(
+      previewItems.map((_, idx) => idx)
+    );
+
+    // 第 2 片真实行出现在第 1 片空洞之后
+    const chunk2DomIdx = children.findIndex(
+      (el) => el.classList.contains("biliscript-reading-item") && el.textContent?.includes("第三个片段")
+    );
+    expect(chunk2DomIdx).toBeGreaterThan(firstGapIdx);
+
+    // 尾部骨架槽数量封顶 12（总时长 900s，估算 16 片，第 2 片之后剩余 13 片 -> 封顶 12 槽）
+    const tailGaps = children.slice(chunk2DomIdx + 1).filter((el) => el.dataset.skeletonStage === "2");
+    expect(tailGaps).toHaveLength(12);
+
+    // 缺失的第 1 片到达：空洞合拢，第 0 片与第 1 片尾句缝合
+    const chunk1 = {
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.1, end: 3.0, text: "音频分片架构。" },
+          { start: 10, end: 15, text: "这部分非常关键。" }
+        ]
+      }
+    };
+    const snap1 = merger.push(chunk1);
+    controller.onChunkResult(chunk1, snap1.chunkItems.get(1) ?? [], snap1);
+
+    // 第 1 片空洞骨架槽已被真实字幕替换
+    expect(subtitleList().querySelector('[data-skeleton-chunk-index="1"]')).toBeNull();
+    const previewFinalTexts = shell.getRenderableSubtitleItems(state).map((item) => item.content);
+    expect(previewFinalTexts.some((text) => text.includes("今天我们主要聊聊音频分片架构"))).toBe(true);
+
+    // 终态 acceptSubtitle 提交正式字幕：文本数组与预览末态完全一致，无全表重排跳变
+    const mergedAll = pipelineMod.mergeChunkResults([chunk0, chunk1, chunk2]);
+    await commitMod.acceptSubtitle({
+      body: mergedAll,
+      selectedSubtitleId: "asr",
+      selectedSubtitleUrl: "",
+      selectedSubtitleLang: "语音转写",
+      skipHotComments: true
+    });
+    expect(state.clip.asrPreviewSession).toBeNull();
+    expect(state.clip.subtitleBody.map((item) => item.content)).toEqual(previewFinalTexts);
+  });
+
+  it("确定性进度条上限 95% 且分母防倒挂：slicingDone 前展示 约 Y 片，结束后立即切为精确 Y 片；未知时长降级 6 行无时间戳槽", () => {
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    // 视频时长 70s：按计划估算 2 片；但实际因静音谷软切出现第 2 片（下标 2，共 3 片）
+    clipState.setVideoDuration(70);
+    controller.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 12,
+      result: { text: "片零。" }
+    });
+    expect(progressFill().classList.contains("is-determinate")).toBe(true);
+    expect(progressFill().style.width).toBe("17%");
+    expect(progressText()).toBe("已完成 1 / 约 2 片");
+
+    // 第 2 片先返回，maxKnownChunkIndex = 2 -> 分母钳位为 3，杜绝 X > Y 倒挂
+    controller.onChunkResult({
+      index: 2,
+      startSec: 55,
+      durationSec: 15,
+      result: { text: "片二。" }
+    });
+    expect(progressText()).toBe("已完成 2 / 约 3 片");
+
+    // 覆盖时长达 70/70 = 100% 时进度条宽度仍封顶 95%
+    controller.onChunkResult({
+      index: 1,
+      startSec: 12,
+      durationSec: 43,
+      result: { text: "片一。" }
+    });
+    expect(progressFill().style.width).toBe("95%");
+    expect(progressText()).toBe("已完成 3 / 约 3 片");
+
+    // 切片流结束后立即切换精确总片数
+    controller.onSlicingDone({ totalChunks: 4 });
+    expect(progressText()).toBe("已完成 3 / 4 片");
+
+    // 未知时长（videoDuration <= 0）且切片未完：不确定进度条 + 已转写 X 片… + 最多 6 行无时间戳紧凑槽
+    clipState.setVideoDuration(0);
+    const ac2 = new AbortController();
+    const controller2 = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac2.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+    controller2.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      result: { text: "未知时长首片。" }
+    });
+    expect(progressFill().classList.contains("is-determinate")).toBe(false);
+    expect(progressFill().style.width).toBe("");
+    expect(progressText()).toBe("已转写 1 片…");
+    const timelessGaps = subtitleList().querySelectorAll(
+      `.${skeletonMod.TRANSCRIBE_SKELETON_ROW_CLASS}.${skeletonMod.TRANSCRIBE_SKELETON_TIMELESS_CLASS}`
+    );
+    expect(timelessGaps).toHaveLength(6);
+  });
+
+  it("流式预览期间下游能力严格锁定、切 P 竞态迟到分片被丢弃，且分离窗口热切换完整同步 Stage 2 状态", () => {
+    clipState.setSubtitles([
+      { id: "zh-CN", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "https://example.com/zh.json" }
+    ]);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+    controller.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      result: { text: "预览字幕第一句。" }
+    });
+
+    // 确保工具栏轨道选择器、复制与导出按钮存在，验证预览期间全部锁定
+    const tabBody = tabBodySubtitle();
+    const selectEl =
+      (document.getElementById(ids.readingSubtitleSelect) as HTMLSelectElement | null) ??
+      (() => {
+        const el = document.createElement("select");
+        el.id = ids.readingSubtitleSelect;
+        tabBody.append(el);
+        return el;
+      })();
+    const copyBtn =
+      (document.getElementById(ids.readingCopySubtitleBtn) as HTMLButtonElement | null) ??
+      (() => {
+        const el = document.createElement("button");
+        el.id = ids.readingCopySubtitleBtn;
+        tabBody.append(el);
+        return el;
+      })();
+    const exportBtn =
+      (document.getElementById(ids.readingExportSubtitleBtn) as HTMLButtonElement | null) ??
+      (() => {
+        const el = document.createElement("button");
+        el.id = ids.readingExportSubtitleBtn;
+        tabBody.append(el);
+        return el;
+      })();
+
+    subtitleTabUiMod.renderReadingSubtitleTrackPicker();
+    expect(selectEl.disabled).toBe(true);
+    expect(copyBtn.disabled).toBe(true);
+    expect(exportBtn.disabled).toBe(true);
+    expect(secondarySubtitleMod.resolveBilingualPickerView().switchDisabled).toBe(true);
+
+    // 分离窗口热切换：完整同步 Stage 2 真实预览字幕、紧凑骨架槽与确定性进度条
+    const detachedDoc = document.implementation.createHTMLDocument("detached-stage2");
+    const detachedWin = {
+      document: detachedDoc,
+      closed: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      focus: vi.fn(),
+      getSelection: () => null
+    } as unknown as Window;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    detachedMod.mountViewInDetachedHost(
+      readingView,
+      { window: detachedWin, document: detachedDoc, actualMode: "popup" },
+      { title: "分离窗口 Stage 2" }
+    );
+    shell.renderReadingView();
+    expect(subtitleList(detachedDoc).querySelectorAll(".biliscript-reading-item")).toHaveLength(1);
+    expect(
+      subtitleList(detachedDoc).querySelectorAll('[data-skeleton-stage="2"]').length
+    ).toBeGreaterThan(0);
+    expect(progressFill(detachedDoc).classList.contains("is-determinate")).toBe(true);
+    expect(progressText(detachedDoc)).toContain("已完成 1 / 约");
+
+    detachedMod.teardownDetachedViewHost({
+      readingView,
+      rootId: ids.root,
+      closeWindow: false,
+      detachedDoc
+    });
+
+    // 切换分 P（cid 变化）后，旧会话迟到分片被静默丢弃
+    clipState.setCid("2002");
+    controller.onChunkResult({
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      result: { text: "旧分 P 迟到分片，绝不应写入。" }
+    });
+    expect(shell.getActiveAsrPreviewSession(state)).toBeNull();
+    expect(shell.getRenderableSubtitleItems(state)).toEqual([]);
   });
 });

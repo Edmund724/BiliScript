@@ -846,3 +846,84 @@ describe("loadAsrTrack force: true 强制重新转写原子清空与终态回滚
     });
   });
 });
+
+describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)", () => {
+  it("转写进行期间 onChunkResult 仅更新隔离预览会话，保持 subtitleBody 为空且 IndexedDB 零提前写入", async () => {
+    let previewLenDuringRun = 0;
+    let formalBodyLenDuringRun = -1;
+    let cachedDuringRun: unknown = "unset";
+
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, onSlicingDone }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "流式首片预览。" }
+        },
+        [{ from: 0, to: 15, content: "流式首片预览。" }]
+      );
+      onSlicingDone?.({ totalChunks: 2 });
+      previewLenDuringRun = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
+      formalBodyLenDuringRun = state.clip.subtitleBody.length;
+      cachedDuringRun = await loadSubtitleFromCache(asrCacheKey());
+      return TRANSCRIBED_BODY;
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+
+    expect(outcome).toBe("done");
+    expect(previewLenDuringRun).toBe(1);
+    expect(formalBodyLenDuringRun).toBe(0);
+    expect(cachedDuringRun).toBeNull();
+    const cachedAfter = await loadSubtitleFromCache(asrCacheKey());
+    expect(Array.isArray(cachedAfter) && cachedAfter.length > 0).toBe(true);
+  });
+
+  it("中途切 P（cid 变化）后旧会话迟到分片被彻底丢弃，异常失败时原子清空预览会话", async () => {
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "旧分 P 分片。" }
+        },
+        [{ from: 0, to: 15, content: "旧分 P 分片。" }]
+      );
+      clipState.setCid("999999");
+      onChunkResult?.(
+        {
+          index: 1,
+          startSec: 15,
+          durationSec: 60,
+          result: { text: "切 P 后迟到分片。" }
+        },
+        [{ from: 15, to: 75, content: "切 P 后迟到分片。" }]
+      );
+      return [];
+    });
+
+    await expect(fallback.maybeRunAsrFallback({ runId: RUN_ID })).rejects.toThrow();
+    expect(state.clip.asrPreviewSession?.completedChunkIndices ?? []).not.toContain(1);
+
+    // 重置回当前视频并模拟报错 -> 预览会话被原子清空
+    clipState.setCid(CID);
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "报错前到达的分片。" }
+        },
+        [{ from: 0, to: 15, content: "报错前到达的分片。" }]
+      );
+      throw Object.assign(new Error("asr boom"), { kind: "asr-server" });
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(outcome).toBe("error");
+    expect(state.clip.asrPreviewSession).toBeNull();
+  });
+});

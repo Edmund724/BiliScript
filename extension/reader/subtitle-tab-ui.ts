@@ -274,6 +274,15 @@ export function renderReadingSubtitleTrackPicker(
     disabled: disabled || facts.switchInFlight !== null,
     busy: facts.switchInFlight !== null
   });
+
+  const copyBtn = activeById(ids.readingCopySubtitleBtn, "button");
+  if (copyBtn) {
+    copyBtn.disabled = transcribing;
+  }
+  const exportBtn = activeById(ids.readingExportSubtitleBtn, "button");
+  if (exportBtn) {
+    exportBtn.disabled = transcribing;
+  }
 }
 
 export type SubtitleTrackNotice = (text: string) => void;
@@ -908,7 +917,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   let subtitleCopyInFlight = false;
   let subtitleExportInFlight = false;
   requireActiveById(ids.readingCopySubtitleBtn).addEventListener("click", async () => {
-    if (subtitleCopyInFlight) return;
+    if (subtitleCopyInFlight || isReaderTranscribing()) return;
     subtitleCopyInFlight = true;
     try {
       const chain = await ensureSummarizeChain();
@@ -929,7 +938,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     }
   });
   requireActiveById(ids.readingExportSubtitleBtn).addEventListener("click", async () => {
-    if (subtitleExportInFlight) return;
+    if (subtitleExportInFlight || isReaderTranscribing()) return;
     subtitleExportInFlight = true;
     try {
       const chain = await ensureSummarizeChain();

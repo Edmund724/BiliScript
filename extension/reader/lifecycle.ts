@@ -91,7 +91,7 @@ import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
-import { createViewRender, renderReaderPanels } from "./view-render.js";
+import { createViewRender, projectReadingSubtitleList, renderReaderPanels } from "./view-render.js";
 import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
@@ -412,6 +412,12 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
         }
+      }
+      return;
+    case "asr-preview-updated":
+      if (state.reader.readingViewOpen) {
+        projectReadingSubtitleList();
+        updateReadingTranscribeBanner({ skipListProjection: true });
       }
       return;
     case "notice":

@@ -6,6 +6,7 @@ import {
   triggerSubtitleSessionBoundary,
   type SecondarySubtitleState
 } from "../core/state.js";
+import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   normalizeBilingualDisplayOrder,
   normalizeLiveInterpretTargetLang
@@ -576,7 +577,7 @@ export function resolveBilingualPickerView(): BilingualPickerView {
   syncTranslationContext();
   const plan = resolveCurrentBilingualPlan();
   const bilingual = state.settings.bilingualSubtitles === true;
-  const switchDisabled = !plan.hasLoadableTracks;
+  const switchDisabled = !plan.hasLoadableTracks || isReaderTranscribing();
   const aiRefineAction = plan.aiRefineAction;
   const slotState: SecondarySubtitleState = state.clip.secondarySubtitle.state;
 

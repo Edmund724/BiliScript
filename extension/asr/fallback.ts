@@ -1,8 +1,14 @@
 import { ensureRunActive, isStaleRunError, getErrorMessage, makeStaleRunError } from "../shared/error-helpers.js";
 import { logInfo, logWarn } from "../shared/logging.js";
-import { state, clipState } from "../core/state.js";
+import { state, clipState, registerSubtitleSessionBoundaryHooks } from "../core/state.js";
 import type { NoSubtitleReason, SubtitleBodyItem } from "../core/state.js";
+import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "../core/asr-failure-notice.js";
+import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { buildChunkPlan, type AudioChunkPlan } from "./chunker.js";
+import { createAsrPreviewSessionController } from "./preview-session.js";
+import type { AsrProgressiveMergeSnapshot } from "./pipeline.js";
+import type { AsrChunkQueuedMeta, AsrChunkRecord } from "./port-session.js";
 import { readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
 import type { AudioStreamSource } from "./offscreen-bridge.page.js";
@@ -101,6 +107,15 @@ export interface AsrPipelineArgs {
   trigger?: AsrTriggerMode;
   streamSource?: AudioStreamSource;
   onProgress?: (message: string) => void;
+  onChunkPlan?: (plan: AudioChunkPlan) => void;
+  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
+  onSlicingDone?: (info: { totalChunks: number }) => void;
+  onChunkResult?: (
+    record: AsrChunkRecord,
+    items: SubtitleItem[],
+    snapshot?: AsrProgressiveMergeSnapshot
+  ) => void;
+  signal?: AbortSignal | null;
   onEmptyDiagnostic?: (diagText: string) => void;
   onAttemptOutcome?: (outcome: AsrAttemptOutcome) => void;
 }
@@ -170,6 +185,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cacheKey,
     identity,
     sourceLabel,
+    providerType,
     isStale,
     statusMessage,
     recordNoSubtitleReason
@@ -183,6 +199,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     cacheKey: string;
     identity: TrackIdentity;
     sourceLabel: string;
+    providerType?: string;
     isStale: () => boolean;
     statusMessage: string;
     recordNoSubtitleReason: boolean;
@@ -208,35 +225,71 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     }
 
     let emptyDiag = "";
+    const clipKey = buildAsrPreviewClipKey({ site, bvid, cid });
+    const initialPlan = providerType ? buildChunkPlan(providerType) : undefined;
+    const isRunCurrent = (): boolean => !isStale() && state.clip.fetchRunId === runId;
+
     const runAttempt = async (): Promise<{ body: SubtitleItem[]; outcome: AsrAttemptOutcome }> => {
       emptyDiag = "";
       let outcome: AsrAttemptOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
+      const attemptAbortController = new AbortController();
+      const previewController = createAsrPreviewSessionController({
+        runId,
+        clipKey,
+        ...(initialPlan !== undefined ? { plan: initialPlan } : {}),
+        sourceLabel,
+        signal: attemptAbortController.signal,
+        isActive: isRunCurrent,
+        onUpdate: () => {
+          notifyReaderPresenter({ kind: "asr-preview-updated" });
+        }
+      });
+      const unbindBoundary = registerSubtitleSessionBoundaryHooks({
+        onAbortAndClear: () => {
+          attemptAbortController.abort();
+          previewController.clearIfCurrent();
+        }
+      });
       const onProgress = (msg: string) => {
-        if (!isStale()) {
+        if (!attemptAbortController.signal.aborted && isRunCurrent()) {
           setStatus(msg);
         }
       };
-      const rawBody = await runAsrPipeline({
-        bvid,
-        cid,
-        site,
-        trigger,
-        onProgress,
-        onEmptyDiagnostic: (diagText) => {
-          emptyDiag = diagText;
-        },
-        onAttemptOutcome: (o) => {
-          outcome = o;
+      try {
+        const rawBody = await runAsrPipeline({
+          bvid,
+          cid,
+          site,
+          trigger,
+          onProgress,
+          onChunkPlan: previewController.onChunkPlan,
+          onChunkQueued: previewController.onChunkQueued,
+          onSlicingDone: previewController.onSlicingDone,
+          onChunkResult: previewController.onChunkResult,
+          signal: attemptAbortController.signal,
+          onEmptyDiagnostic: (diagText) => {
+            emptyDiag = diagText;
+          },
+          onAttemptOutcome: (o) => {
+            outcome = o;
+          }
+        });
+        const body = Array.isArray(rawBody) ? rawBody : [];
+        if (body.length === 0) {
+          previewController.clearIfCurrent();
+        } else {
+          const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
+          if (saveResult && saveResult.ok === false) {
+            logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
+          }
         }
-      });
-      const body = Array.isArray(rawBody) ? rawBody : [];
-      if (body.length > 0) {
-        const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
-        if (saveResult && saveResult.ok === false) {
-          logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
-        }
+        return { body, outcome };
+      } catch (error) {
+        previewController.clearIfCurrent();
+        throw error;
+      } finally {
+        unbindBoundary();
       }
-      return { body, outcome };
     };
 
     const transcribePromise = (async () => {
@@ -369,6 +422,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         cacheKey,
         identity,
         sourceLabel,
+        ...(target.runtime.activeProvider.type ? { providerType: target.runtime.activeProvider.type } : {}),
         isStale,
         statusMessage: "无字幕轨，正在使用语音转写生成字幕…",
         recordNoSubtitleReason: true
@@ -506,6 +560,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       if (force && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {
         clipState.setSubtitleBody([]);
       }
+      if (force) {
+        clipState.setAsrPreviewSession(null);
+      }
 
       const outcome = await runOrJoinAsrTranscribe({
         runId,
@@ -517,6 +574,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         cacheKey: preferredCacheKey,
         identity: preferredIdentity,
         sourceLabel: defaultLabel,
+        ...(activeProvider.type ? { providerType: activeProvider.type } : {}),
         isStale,
         statusMessage: "正在使用语音转写生成字幕…",
         recordNoSubtitleReason: force

@@ -4,9 +4,11 @@ import { createOffscreenChunkHost } from "./offscreen-bridge.page.js";
 import type {
   AudioStreamSource,
   OffscreenChunkHost,
+  AsrChunkQueuedMeta,
   AsrChunkRecord,
   AsrChunkResult
 } from "./offscreen-bridge.page.js";
+import type { AudioChunkPlan } from "./chunker.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
@@ -806,10 +808,21 @@ function stitchUnclosedTrailingSentence(
   };
 }
 
+export interface AsrProgressiveIsland {
+  startChunkIndex: number;
+  endChunkIndex: number;
+  startSec: number;
+  endSec: number;
+  chunkIndices: number[];
+  items: RichSubtitleItem[];
+}
+
 export interface AsrProgressiveMergeSnapshot {
   mergedItems: RichSubtitleItem[];
   chunkItems: Map<number, RichSubtitleItem[]>;
   updatedChunkIndices: number[];
+  islands: AsrProgressiveIsland[];
+  completedChunkIndices: number[];
 }
 
 function wordsEqual(a: SynthesizedWord[] | undefined, b: SynthesizedWord[] | undefined): boolean {
@@ -844,38 +857,32 @@ function itemsEqual(a: RichSubtitleItem[] | undefined, b: RichSubtitleItem[]): b
   return true;
 }
 
-function assembleOrderedChunks(records: AsrChunkRecord[]): {
-  mergedItems: RichSubtitleItem[];
+interface AssembledIslandResult {
+  island: AsrProgressiveIsland;
   chunkItems: Map<number, RichSubtitleItem[]>;
-} {
-  const ordered = records
-    .filter((record): record is AsrChunkRecord => Boolean(record && record.result))
-    .slice()
-    .sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0));
+}
 
-  const chunkItems = new Map<number, RichSubtitleItem[]>();
-  const synthesized: RichSubtitleItem[][] = ordered.map((record) =>
-    synthesizeChunk({
-      startSec: record.startSec,
-      durationSec: record.durationSec,
-      result: record.result
-    })
+function assembleSingleIsland(islandRecords: AsrChunkRecord[]): AssembledIslandResult {
+  const synthesized: RichSubtitleItem[][] = islandRecords.map((record) =>
+    record.result
+      ? synthesizeChunk({
+          startSec: record.startSec,
+          durationSec: record.durationSec,
+          result: record.result
+        })
+      : []
   );
 
-  for (let i = 0; i + 1 < ordered.length; i += 1) {
-    const prevRecord = ordered[i];
-    const nextRecord = ordered[i + 1];
+  for (let i = 0; i + 1 < islandRecords.length; i += 1) {
+    const prevRecord = islandRecords[i];
+    const nextRecord = islandRecords[i + 1];
     let prevList = synthesized[i];
     let nextList = synthesized[i + 1];
     if (!prevRecord || !nextRecord || !prevList || !nextList) {
       continue;
     }
-    if ((Number(nextRecord.index) || 0) !== (Number(prevRecord.index) || 0) + 1) {
-      continue;
-    }
 
     let seamSec: number | undefined;
-
     if ((Number(nextRecord.overlapLeadSec) || 0) > 0) {
       const deduped = deduplicateOverlapBetweenChunks(prevRecord, prevList, nextRecord, nextList);
       prevList = deduped.prevItems;
@@ -888,14 +895,28 @@ function assembleOrderedChunks(records: AsrChunkRecord[]): {
     synthesized[i + 1] = stitched.nextItems;
   }
 
-  const mergedItems: RichSubtitleItem[] = [];
-  for (let i = 0; i < ordered.length; i += 1) {
-    const record = ordered[i];
+  const islandItems: RichSubtitleItem[] = [];
+  const chunkItems = new Map<number, RichSubtitleItem[]>();
+  const chunkIndices: number[] = [];
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = 0;
+
+  for (let i = 0; i < islandRecords.length; i += 1) {
+    const record = islandRecords[i];
     const list = synthesized[i];
     if (!record || !list) continue;
     const chunkIndex = Number(record.index) || 0;
+    chunkIndices.push(chunkIndex);
+    const recStart = Math.max(0, Number(record.startSec) || 0);
+    const recDur = Math.max(0, Number(record.durationSec) || 0);
+    if (recStart < minStart) {
+      minStart = recStart;
+    }
+    if (recStart + recDur > maxEnd) {
+      maxEnd = recStart + recDur;
+    }
     for (const item of list) {
-      const lastMerged = mergedItems[mergedItems.length - 1];
+      const lastMerged = islandItems[islandItems.length - 1];
       if (lastMerged && item.from < lastMerged.to) {
         const clampedFrom = lastMerged.to;
         item.from = clampedFrom;
@@ -908,12 +929,93 @@ function assembleOrderedChunks(records: AsrChunkRecord[]): {
           });
         }
       }
-      mergedItems.push(item);
+      islandItems.push(item);
     }
     chunkItems.set(chunkIndex, list);
   }
 
-  return { mergedItems, chunkItems };
+  const startChunkIndex = chunkIndices[0] ?? 0;
+  const endChunkIndex = chunkIndices[chunkIndices.length - 1] ?? startChunkIndex;
+  return {
+    island: {
+      startChunkIndex,
+      endChunkIndex,
+      startSec: Number.isFinite(minStart) ? minStart : 0,
+      endSec: maxEnd,
+      chunkIndices,
+      items: islandItems
+    },
+    chunkItems
+  };
+}
+
+function groupContiguousChunkRecords(records: AsrChunkRecord[]): AsrChunkRecord[][] {
+  const ordered = records
+    .filter((record): record is AsrChunkRecord => Boolean(record))
+    .slice()
+    .sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0));
+
+  const groups: AsrChunkRecord[][] = [];
+  for (const record of ordered) {
+    const idx = Number(record.index) || 0;
+    const current = groups[groups.length - 1];
+    if (!current || current.length === 0) {
+      groups.push([record]);
+      continue;
+    }
+    const prev = current[current.length - 1];
+    const prevIdx = Number(prev?.index) || 0;
+    if (idx === prevIdx + 1) {
+      current.push(record);
+    } else if (idx === prevIdx) {
+      current[current.length - 1] = record;
+    } else {
+      groups.push([record]);
+    }
+  }
+  return groups;
+}
+
+function assembleOrderedChunks(records: AsrChunkRecord[]): {
+  mergedItems: RichSubtitleItem[];
+  chunkItems: Map<number, RichSubtitleItem[]>;
+  islands: AsrProgressiveIsland[];
+  completedChunkIndices: number[];
+} {
+  const groups = groupContiguousChunkRecords(records);
+  const mergedItems: RichSubtitleItem[] = [];
+  const chunkItems = new Map<number, RichSubtitleItem[]>();
+  const islands: AsrProgressiveIsland[] = [];
+  const completedChunkIndices: number[] = [];
+
+  for (const group of groups) {
+    const assembled = assembleSingleIsland(group);
+    islands.push(assembled.island);
+    for (const idx of assembled.island.chunkIndices) {
+      completedChunkIndices.push(idx);
+    }
+    for (const [idx, list] of assembled.chunkItems.entries()) {
+      chunkItems.set(idx, list);
+    }
+    for (const item of assembled.island.items) {
+      mergedItems.push(item);
+    }
+  }
+
+  return { mergedItems, chunkItems, islands, completedChunkIndices };
+}
+
+interface CachedIslandEntry {
+  records: AsrChunkRecord[];
+  assembled: AssembledIslandResult;
+}
+
+function islandRecordsMatch(a: AsrChunkRecord[], b: AsrChunkRecord[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export function createProgressiveChunkMerger(): {
@@ -922,10 +1024,41 @@ export function createProgressiveChunkMerger(): {
 } {
   const received = new Map<number, AsrChunkRecord>();
   let prevChunkItems = new Map<number, RichSubtitleItem[]>();
+  let islandCache = new Map<string, CachedIslandEntry>();
   let latestMerged: RichSubtitleItem[] = [];
+  let latestIslands: AsrProgressiveIsland[] = [];
+  let latestCompleted: number[] = [];
 
   function recompute(forceIncludeIndex?: number): AsrProgressiveMergeSnapshot {
-    const { mergedItems, chunkItems } = assembleOrderedChunks(Array.from(received.values()));
+    const groups = groupContiguousChunkRecords(Array.from(received.values()));
+    const nextCache = new Map<string, CachedIslandEntry>();
+    const mergedItems: RichSubtitleItem[] = [];
+    const chunkItems = new Map<number, RichSubtitleItem[]>();
+    const islands: AsrProgressiveIsland[] = [];
+    const completedChunkIndices: number[] = [];
+
+    for (const group of groups) {
+      const startIdx = Number(group[0]?.index) || 0;
+      const endIdx = Number(group[group.length - 1]?.index) || startIdx;
+      const cacheKey = `${startIdx}:${endIdx}`;
+      const cached = islandCache.get(cacheKey);
+      const assembled =
+        cached && islandRecordsMatch(cached.records, group)
+          ? cached.assembled
+          : assembleSingleIsland(group);
+      nextCache.set(cacheKey, { records: group, assembled });
+      islands.push(assembled.island);
+      for (const idx of assembled.island.chunkIndices) {
+        completedChunkIndices.push(idx);
+      }
+      for (const [idx, list] of assembled.chunkItems.entries()) {
+        chunkItems.set(idx, list);
+      }
+      for (const item of assembled.island.items) {
+        mergedItems.push(item);
+      }
+    }
+
     const updatedSet = new Set<number>();
     if (forceIncludeIndex !== undefined) {
       updatedSet.add(forceIncludeIndex);
@@ -938,12 +1071,17 @@ export function createProgressiveChunkMerger(): {
         updatedSet.add(idx);
       }
     }
+    islandCache = nextCache;
     prevChunkItems = chunkItems;
     latestMerged = mergedItems;
+    latestIslands = islands;
+    latestCompleted = completedChunkIndices;
     return {
       mergedItems,
       chunkItems,
-      updatedChunkIndices: Array.from(updatedSet).sort((a, b) => a - b)
+      updatedChunkIndices: Array.from(updatedSet).sort((a, b) => a - b),
+      islands,
+      completedChunkIndices
     };
   }
 
@@ -957,7 +1095,9 @@ export function createProgressiveChunkMerger(): {
       return {
         mergedItems: latestMerged,
         chunkItems: prevChunkItems,
-        updatedChunkIndices: []
+        updatedChunkIndices: [],
+        islands: latestIslands,
+        completedChunkIndices: latestCompleted
       };
     }
   };
@@ -1001,6 +1141,9 @@ export interface RunAsrPipelineArgs {
   bvid: string;
   cid: string;
   onProgress?: (message: string) => void;
+  onChunkPlan?: (plan: AudioChunkPlan) => void;
+  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
+  onSlicingDone?: (info: { totalChunks: number }) => void;
   site?: SiteId;
   trigger?: AsrTriggerMode;
   streamSource?: AudioStreamSource;
@@ -1025,6 +1168,9 @@ export async function runAsrPipeline({
   streamSource,
   resolveStreamSource,
   onProgress,
+  onChunkPlan,
+  onChunkQueued,
+  onSlicingDone,
   chunkHost,
   sourceTransport,
   onEmptyDiagnostic,
@@ -1072,6 +1218,9 @@ export async function runAsrPipeline({
       streamSource: effectiveStreamSource,
       ...(trigger !== undefined ? { trigger } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(onChunkPlan !== undefined ? { onChunkPlan } : {}),
+      ...(onChunkQueued !== undefined ? { onChunkQueued } : {}),
+      ...(onSlicingDone !== undefined ? { onSlicingDone } : {}),
       ...(signal !== undefined ? { signal } : {}),
       onChunkResult: handleChunkResult
     });
@@ -1086,6 +1235,9 @@ export async function runAsrPipeline({
       backupUrls: source.backupUrls || [],
       ...(trigger !== undefined ? { trigger } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
+      ...(onChunkPlan !== undefined ? { onChunkPlan } : {}),
+      ...(onChunkQueued !== undefined ? { onChunkQueued } : {}),
+      ...(onSlicingDone !== undefined ? { onSlicingDone } : {}),
       ...(signal !== undefined ? { signal } : {}),
       onChunkResult: handleChunkResult
     });

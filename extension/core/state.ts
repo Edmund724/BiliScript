@@ -43,6 +43,37 @@ export function emptySecondarySubtitle(): SecondarySubtitle {
   return { id: "", url: "", body: [], state: "idle" };
 }
 
+export interface ReaderAsrPreviewChunkMeta {
+  index: number;
+  startSec: number;
+  durationSec: number;
+  overlapLeadSec?: number;
+}
+
+export interface ReaderAsrPreviewIsland {
+  startChunkIndex: number;
+  endChunkIndex: number;
+  startSec: number;
+  endSec: number;
+  items: SubtitleBodyItem[];
+  itemStartOffset: number;
+  itemEndOffset: number;
+}
+
+export interface ReaderAsrPreviewSession {
+  runId: number;
+  clipKey: string;
+  plan: { firstChunkSeconds: number; chunkSeconds: number };
+  knownChunks: Record<number, ReaderAsrPreviewChunkMeta>;
+  maxKnownChunkIndex: number;
+  slicingCompleted: boolean;
+  totalChunks: number | null;
+  completedChunkIndices: number[];
+  coveredDurationSec: number;
+  islands: ReaderAsrPreviewIsland[];
+  segmentedPreviewItems: SubtitleBodyItem[];
+}
+
 export type ReaderShellState = "closed" | "entering" | "open" | "exiting";
 
 type ReaderBusinessState = {
@@ -180,6 +211,7 @@ type ClipBusinessState = {
   selectedSubtitleUrl: string;
   selectedSubtitleLang: string;
   subtitleBody: SubtitleBodyItem[];
+  asrPreviewSession: ReaderAsrPreviewSession | null;
   subtitleFetchState: SubtitleFetchState;
   noSubtitleReason: NoSubtitleReason;
   noSubtitleDetail: string;
@@ -223,6 +255,7 @@ type ClipSetters = {
   setSelectedSubtitleUrl(value: string): void;
   setSelectedSubtitleLang(value: string): void;
   setSubtitleBody(value: SubtitleBodyItem[]): void;
+  setAsrPreviewSession(value: ReaderAsrPreviewSession | null): void;
   setSubtitleFetchState(value: SubtitleFetchState): void;
   setNoSubtitleReason(value: NoSubtitleReason): void;
   setNoSubtitleDetail(value: string): void;
@@ -242,6 +275,8 @@ type ClipSetters = {
 
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
+
+const INITIAL_ASR_PREVIEW_SESSION: ReaderAsrPreviewSession | null = null;
 
 const localClipTarget = {
   site: detectActiveSite(),
@@ -273,6 +308,7 @@ const localClipTarget = {
   selectedSubtitleUrl: "",
   selectedSubtitleLang: "",
   subtitleBody: [] as SubtitleBodyItem[],
+  asrPreviewSession: INITIAL_ASR_PREVIEW_SESSION,
   subtitleFetchState: "idle" as SubtitleFetchState,
   noSubtitleReason: null as NoSubtitleReason,
   noSubtitleDetail: "",

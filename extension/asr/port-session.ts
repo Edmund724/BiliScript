@@ -1,8 +1,11 @@
 import {
+  ASR_MSG_CHUNK_PLAN,
+  ASR_MSG_CHUNK_QUEUED,
   ASR_MSG_CHUNK_RESULT,
   ASR_MSG_DONE,
   ASR_MSG_ERROR,
   ASR_MSG_PROGRESS,
+  ASR_MSG_SLICING_DONE,
   ASR_MSG_STREAM_ACK,
   ASR_MSG_STREAM_READY,
   parseAsrPortMessage,
@@ -10,7 +13,15 @@ import {
   readAsrFailureSummary
 } from "./protocol.js";
 import type { AsrChunkResult, AsrFailureFields } from "./protocol.js";
+import type { AudioChunkPlan } from "./chunker.js";
 import type { AsrFailureKind } from "./failure-kind.js";
+
+export interface AsrChunkQueuedMeta {
+  index: number;
+  startSec: number;
+  durationSec: number;
+  overlapLeadSec?: number;
+}
 
 export interface AsrChunkRecord {
   index: number;
@@ -41,6 +52,9 @@ export interface AsrPortSessionSink {
 
 export interface AsrPortSessionOptions {
   onProgress?: (message: string) => void;
+  onChunkPlan?: (plan: AudioChunkPlan) => void;
+  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
+  onSlicingDone?: (info: { totalChunks: number }) => void;
   onChunkResult?: (record: AsrChunkRecord) => void;
   onStreamReady?: () => void;
   onStreamAck?: (seq: number) => void;
@@ -55,7 +69,16 @@ export function runAsrPortSession(
   options: AsrPortSessionOptions,
   start: (sink: AsrPortSessionSink) => AsrPortSessionTeardown | void
 ): Promise<AsrPortSessionResult> {
-  const { onProgress, onChunkResult, onStreamReady, onStreamAck, signal } = options;
+  const {
+    onProgress,
+    onChunkPlan,
+    onChunkQueued,
+    onSlicingDone,
+    onChunkResult,
+    onStreamReady,
+    onStreamAck,
+    signal
+  } = options;
   if (signal?.aborted) {
     return Promise.reject(new Error(ASR_ABORTED_MESSAGE));
   }
@@ -117,6 +140,32 @@ export function runAsrPortSession(
           case ASR_MSG_PROGRESS:
             try {
               onProgress?.(msg.text);
+            } catch {
+            }
+            break;
+          case ASR_MSG_CHUNK_PLAN:
+            try {
+              onChunkPlan?.({
+                firstChunkSeconds: msg.firstChunkSeconds,
+                chunkSeconds: msg.chunkSeconds
+              });
+            } catch {
+            }
+            break;
+          case ASR_MSG_CHUNK_QUEUED:
+            try {
+              onChunkQueued?.({
+                index: msg.index,
+                startSec: msg.startSec,
+                durationSec: msg.durationSec,
+                ...(msg.overlapLeadSec !== undefined ? { overlapLeadSec: msg.overlapLeadSec } : {})
+              });
+            } catch {
+            }
+            break;
+          case ASR_MSG_SLICING_DONE:
+            try {
+              onSlicingDone?.({ totalChunks: msg.totalChunks });
             } catch {
             }
             break;

@@ -948,8 +948,19 @@
     -webkit-user-select: none;
   }
 
-  .biliscript-reading-skeleton.is-timeless .biliscript-reading-skeleton-row {
+  .biliscript-reading-skeleton.is-timeless .biliscript-reading-skeleton-row,
+  .biliscript-reading-skeleton-row.is-timeless {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .biliscript-reading-skeleton-row.is-compact {
+    padding: 8px 12px;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .biliscript-reading-skeleton-row.is-compact .biliscript-reading-skeleton-lines {
+    padding-top: 0;
   }
 
   .biliscript-reading-skeleton-time {
@@ -2649,6 +2660,11 @@
     animation: biliscript-asr-pulse 1.6s ease-in-out infinite alternate;
   }
 
+  .biliscript-reading-asr-fill.is-determinate {
+    animation: none;
+    transition: width 220ms ease-out;
+  }
+
   .confirm-dialog-host {
     position: absolute;
     inset: 0;
@@ -2943,6 +2959,7 @@
 
     .biliscript-reading-explain-pop,
     .biliscript-reading-explain-pop[hidden],
+    .biliscript-reading-asr-fill.is-determinate,
     .chat-player-loop-bar,
     .chat-player-loop-bar[hidden] {
       transition: none;

@@ -8,8 +8,16 @@ import {
 } from "../subtitle/core.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
-import { isReaderTranscribing } from "../core/reader-transcribing.js";
-import { buildTranscribeStage1SkeletonHtml } from "./transcribe-skeleton.js";
+import {
+  getActiveAsrPreviewSession,
+  getRenderableSubtitleItems,
+  isReaderTranscribing
+} from "../core/reader-transcribing.js";
+import {
+  buildTranscribeStage1SkeletonHtml,
+  buildTranscribeStage2CompactSlotHtml,
+  buildTranscribeStage2TimelineEntries
+} from "./transcribe-skeleton.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import {
   SUBTITLE_FIRST_BATCH,
@@ -222,11 +230,15 @@ function restoreSubtitleScrollAnchor(
   listEl.scrollTop = targetTop;
 }
 
+export { getActiveAsrPreviewSession, getRenderableSubtitleItems };
+
 export function projectReadingSubtitleList(): void {
   cancelReadingSubtitleAppend();
   const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
   const subtitleItems = getReadingSubtitleItems();
-  const withHours = shouldShowHoursInNote(state.clip, body);
+  const previewSession = getActiveAsrPreviewSession();
+  const renderableBody = getRenderableSubtitleItems();
+  const withHours = shouldShowHoursInNote(state.clip, [...renderableBody]);
 
   const subtitleList = requireActiveById(ids.readingSubtitleList);
   const scrollAnchor = subtitleItems.length > 0 ? captureSubtitleScrollAnchor(subtitleList) : null;
@@ -234,6 +246,44 @@ export function projectReadingSubtitleList(): void {
   clearSubtitleItemIndex(subtitleList);
   if (subtitleItems.length === 0) {
     if (isReaderTranscribing()) {
+      if (previewSession && previewSession.completedChunkIndices.length > 0) {
+        const videoDuration = Number(state.clip.videoDuration) || 0;
+        const entries = buildTranscribeStage2TimelineEntries(previewSession, videoDuration);
+        let stage2Html = "";
+        let gapRowIndex = 0;
+        for (const entry of entries) {
+          if (entry.kind === "island") {
+            for (let idx = entry.island.itemStartOffset; idx < entry.island.itemEndOffset; idx += 1) {
+              const raw = previewSession.segmentedPreviewItems[idx];
+              const content = String(raw?.content || "").trim();
+              if (!content) {
+                continue;
+              }
+              stage2Html += buildReadingSubtitleItemHtml(
+                {
+                  index: idx,
+                  from: Number(raw?.from || 0) || 0,
+                  to: Number(raw?.to || 0) || 0,
+                  content
+                },
+                withHours
+              );
+            }
+          } else {
+            stage2Html += buildTranscribeStage2CompactSlotHtml({
+              chunkIndex: entry.chunkIndex,
+              startSec: entry.startSec,
+              withHours,
+              rowIndex: gapRowIndex
+            });
+            gapRowIndex += 1;
+          }
+        }
+        subtitleList.innerHTML = stage2Html;
+        indexSubtitleItems(subtitleList, subtitleList.children);
+        subtitleScrollFollow.guardLayoutReset();
+        return;
+      }
       subtitleList.innerHTML = buildTranscribeStage1SkeletonHtml({
         videoDuration: Number(state.clip.videoDuration) || 0,
         withHours

@@ -1,6 +1,7 @@
 import { escapeHtml } from "../shared/string-utils.js";
 import { formatClock } from "../shared/clock-text.js";
 import { clipState, state } from "../core/state.js";
+import { isReaderTranscribing } from "../core/reader-transcribing.js";
 import {
   scheduleMigratingFrame,
   type MigratingFrameHandle,
@@ -39,6 +40,9 @@ interface ReadingSubtext {
 }
 
 function resolveReadingSubtext(item: ReadingSubtitleItem): ReadingSubtext | null {
+  if (isReaderTranscribing()) {
+    return null;
+  }
   if (!state.settings.bilingualSubtitles) {
     return null;
   }
@@ -85,6 +89,7 @@ export function buildReadingSubtitleItemHtml(item: ReadingSubtitleItem, withHour
       type="button"
       class="${SUBTITLE_ITEM_CLASS}"
       data-index="${item.index}"
+      data-subtitle-index="${item.index}"
       data-seconds="${item.from}"
     >
       <span class="biliscript-reading-time">${escapeHtml(
@@ -117,7 +122,10 @@ function insertReadingSubtitleRange(
   const newCount = listEl.children.length;
   for (let i = prevCount; i < newCount; i += 1) {
     const child = listEl.children[i] as HTMLElement;
-    const indexStr = child?.dataset?.index;
+    if (!child?.classList?.contains(SUBTITLE_ITEM_CLASS)) {
+      continue;
+    }
+    const indexStr = child.dataset?.subtitleIndex ?? child.dataset?.index;
     if (indexStr !== undefined) {
       registerSubtitleItem(listEl, Number(indexStr), child);
     }
