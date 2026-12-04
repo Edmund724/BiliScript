@@ -4,7 +4,7 @@
 
 - install: `pnpm install`
 - typecheck: `pnpm typecheck`
-- checks: `pnpm lint:comments` / `pnpm icons:check` / `pnpm catalog:check`
+- checks: `pnpm lint:ts` / `pnpm lint:comments` / `pnpm icons:check` / `pnpm catalog:check`
 - test (高频迭代，单文件): `pnpm exec vitest run <path>`
 - test (里程碑，unit-node + unit-dom): `pnpm test:unit`
 - test (合入前全量 / 仅 e2e): `pnpm test` / `pnpm test:e2e`

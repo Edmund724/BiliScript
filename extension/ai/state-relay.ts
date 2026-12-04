@@ -776,7 +776,6 @@ export function advanceFallbackStateCard(
 
 function fallbackParseRelayText(
   cleanedText: string,
-  allLines: readonly L0SubtitleLine[],
   window: StateRelayWindow
 ): {
   summary: string;
@@ -871,7 +870,7 @@ function parseRelayEnvelope(
     }
   }
 
-  const heuristic = fallbackParseRelayText(cleaned, ctx.allLines, ctx.window);
+  const heuristic = fallbackParseRelayText(cleaned, ctx.window);
   return {
     rawChapters: heuristic.chapters,
     rawQuotes: heuristic.quotes,

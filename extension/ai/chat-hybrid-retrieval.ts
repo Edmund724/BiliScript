@@ -354,7 +354,7 @@ export function isLongVideoForHybridChat(
   return Number.isFinite(duration) && duration > LONG_VIDEO_DURATION_THRESHOLD_SECONDS;
 }
 
-function shouldUsePlaybackCursorAnchor(
+function hasUsablePlaybackCursorAnchor(
   userPrompt: string,
   playbackCursorSeconds: unknown,
   chapters: readonly { title?: unknown; from?: unknown; to?: unknown }[]
@@ -419,7 +419,7 @@ export function detectInteractionAnchorPlan(input: {
   }
 
   const chapterList = l1Chapters.length > 0 ? l1Chapters : chapters;
-  if (shouldUsePlaybackCursorAnchor(userPrompt, playbackCursorSeconds, chapterList)) {
+  if (hasUsablePlaybackCursorAnchor(userPrompt, playbackCursorSeconds, chapterList)) {
     return {
       mode: "interaction-anchor",
       anchorKind: "playback-cursor",

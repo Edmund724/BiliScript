@@ -71,7 +71,7 @@ const FIELD_WHITELIST: ReadonlySet<string> = new Set(
     .map(([kind]) => kind)
 );
 
-function carriesPayload(vocabulary: ThinkingVocabulary | undefined): vocabulary is ThinkingVocabulary {
+function hasThinkingPayload(vocabulary: ThinkingVocabulary | undefined): vocabulary is ThinkingVocabulary {
   return vocabulary !== undefined && VOCABULARY_CARRIES_FIELDS[vocabulary.kind] === true;
 }
 
@@ -532,8 +532,8 @@ export function applyClassRule(rule: ClassRule, level: ThinkingLevelValue, strea
     candidate = streamEnabledPatch(patchForLevel(rule, effective), stream)?.vocabulary;
   }
 
-  const vocabulary = candidate && carriesPayload(candidate) ? candidate : NO_FIELDS;
-  const hasPayload = carriesPayload(vocabulary);
+  const vocabulary = candidate && hasThinkingPayload(candidate) ? candidate : NO_FIELDS;
+  const hasPayload = hasThinkingPayload(vocabulary);
   const offCascade = decision === "off-cascade";
   const effectiveLevel = hasPayload ? effective : "default";
   return withTokenParam(
