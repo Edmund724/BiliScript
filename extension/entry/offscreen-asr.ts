@@ -346,7 +346,7 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
       if (!adapterEntry) {
         throw new Error("暂不支持的平台类型：" + provider.type);
       }
-      const chunkSeconds = buildChunkPlan(provider.type).chunkSeconds;
+      const chunkPlan = buildChunkPlan(provider.type);
 
       const engine = createTranscriptionEngine({
         transcribe: async (chunk, { onProgress }) => {
@@ -411,7 +411,8 @@ export function createAsrDecodeHandler({ onTaskTerminal }: CreateAsrDecodeHandle
           }
         }
         const stream = await streamWavChunks(segmentSource(), {
-          chunkSeconds,
+          chunkSeconds: chunkPlan.chunkSeconds,
+          firstChunkSeconds: chunkPlan.firstChunkSeconds,
           decodeSegment: (seg) => {
             stop();
             if (!(seg instanceof Uint8Array)) {

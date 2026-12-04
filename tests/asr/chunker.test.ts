@@ -5,6 +5,7 @@ import {
   decideAudioChunkCut,
   buildChunkPlan,
   buildWavChunks,
+  estimateChunkIndexAtTime,
   assertDecodedAudioNotSilent,
   validateDecodedAudio,
   makeDecodedBuffer,
@@ -92,12 +93,50 @@ describe("encodeWav 编码器正确性", () => {
 });
 
 describe("buildChunkPlan 各平台规则", () => {
-  it("openai-transcriptions 统一 60 秒一片", () => {
-    expect(buildChunkPlan("openai-transcriptions")).toEqual({ chunkSeconds: 60 });
+  it("openai-transcriptions 首片 15 秒、后续 60 秒", () => {
+    expect(buildChunkPlan("openai-transcriptions")).toEqual({
+      firstChunkSeconds: 15,
+      chunkSeconds: 60
+    });
+  });
+
+  it("deepseek-asr 维持 25 秒均匀分片", () => {
+    expect(buildChunkPlan("deepseek-asr")).toEqual({
+      firstChunkSeconds: 25,
+      chunkSeconds: 25
+    });
   });
 
   it("未知类型保守按不切处理", () => {
-    expect(buildChunkPlan("mystery-type")).toEqual({ chunkSeconds: 0 });
+    expect(buildChunkPlan("mystery-type")).toEqual({
+      firstChunkSeconds: 0,
+      chunkSeconds: 0
+    });
+  });
+});
+
+describe("estimateChunkIndexAtTime 非均匀与均匀分片下标映射", () => {
+  it("openai-transcriptions（15s + 60s）跨边界严格对齐", () => {
+    const plan = buildChunkPlan("openai-transcriptions");
+    expect(estimateChunkIndexAtTime(-5, plan)).toBe(0);
+    expect(estimateChunkIndexAtTime(0, plan)).toBe(0);
+    expect(estimateChunkIndexAtTime(14.99, plan)).toBe(0);
+    expect(estimateChunkIndexAtTime(15, plan)).toBe(1);
+    expect(estimateChunkIndexAtTime(74.99, plan)).toBe(1);
+    expect(estimateChunkIndexAtTime(75, plan)).toBe(2);
+    expect(estimateChunkIndexAtTime(135, plan)).toBe(3);
+  });
+
+  it("deepseek-asr（25s 均匀）与不切片计划映射准确", () => {
+    const deepseek = buildChunkPlan("deepseek-asr");
+    expect(estimateChunkIndexAtTime(0, deepseek)).toBe(0);
+    expect(estimateChunkIndexAtTime(24.99, deepseek)).toBe(0);
+    expect(estimateChunkIndexAtTime(25, deepseek)).toBe(1);
+    expect(estimateChunkIndexAtTime(50, deepseek)).toBe(2);
+
+    const noSplit = buildChunkPlan("unknown");
+    expect(estimateChunkIndexAtTime(0, noSplit)).toBe(0);
+    expect(estimateChunkIndexAtTime(300, noSplit)).toBe(0);
   });
 });
 
@@ -240,6 +279,73 @@ describe("buildWavChunks 直测", () => {
     expect(chunks).toHaveLength(1);
     expect(chunks[0].durationSec).toBeCloseTo(60, 9);
     expect(chunks[0].overlapLeadSec).toBe(0);
+  });
+
+  it("openai-transcriptions 首片 15s 静音谷软切、第 1 片起恢复 60s 步长；≤15s 直接单一片段", () => {
+    const rate = 16000;
+    const plan = buildChunkPlan("openai-transcriptions");
+
+    const longWithValleys = new Float32Array(100 * rate);
+    for (let i = 0; i < longWithValleys.length; i += 1) {
+      longWithValleys[i] = 0.4 * Math.sin((2 * Math.PI * 260 * i) / rate);
+    }
+    longWithValleys.fill(0, Math.round(12.05 * rate), Math.round(12.35 * rate));
+    longWithValleys.fill(0, Math.round(68.05 * rate), Math.round(68.35 * rate));
+
+    const valleyChunks = buildWavChunks(makeDecodedBuffer(longWithValleys, { sampleRate: rate }), plan);
+    expect(valleyChunks).toHaveLength(3);
+    expect(valleyChunks[0].startSec).toBe(0);
+    expect(Math.abs(valleyChunks[0].durationSec - 12.2)).toBeLessThanOrEqual(0.03);
+    expect(valleyChunks[0].overlapLeadSec).toBe(0);
+    expect(valleyChunks[1].startSec).toBeCloseTo(valleyChunks[0].durationSec, 9);
+    expect(valleyChunks[1].overlapLeadSec).toBe(0);
+    expect(Math.abs(valleyChunks[1].startSec + valleyChunks[1].durationSec - 68.2)).toBeLessThanOrEqual(0.03);
+    expect(valleyChunks[2].startSec).toBeCloseTo(valleyChunks[1].startSec + valleyChunks[1].durationSec, 9);
+    expect(valleyChunks[2].startSec + valleyChunks[2].durationSec).toBeCloseTo(100, 6);
+
+    const continuous = new Float32Array(90 * rate);
+    for (let i = 0; i < continuous.length; i += 1) {
+      continuous[i] = Math.sin((2 * Math.PI * 440 * i) / rate);
+    }
+    const overlapChunks = buildWavChunks(makeDecodedBuffer(continuous, { sampleRate: rate }), plan);
+    expect(overlapChunks).toHaveLength(3);
+    expect(overlapChunks[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 15, overlapLeadSec: 0 });
+    expect(overlapChunks[1]).toMatchObject({ index: 1, startSec: 13.5, durationSec: 60, overlapLeadSec: 1.5 });
+    expect(overlapChunks[2]).toMatchObject({ index: 2, startSec: 72, durationSec: 18, overlapLeadSec: 1.5 });
+
+    const exact15 = new Float32Array(15 * rate);
+    for (let i = 0; i < exact15.length; i += 1) {
+      exact15[i] = 0.4 * Math.sin((2 * Math.PI * 300 * i) / rate);
+    }
+    exact15.fill(0, Math.round(11.0 * rate), Math.round(11.4 * rate));
+    const singleExact = buildWavChunks(makeDecodedBuffer(exact15, { sampleRate: rate }), plan);
+    expect(singleExact).toHaveLength(1);
+    expect(singleExact[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 15, overlapLeadSec: 0 });
+
+    const short10 = new Float32Array(10 * rate).fill(0.25);
+    const singleShort = buildWavChunks(makeDecodedBuffer(short10, { sampleRate: rate }), plan);
+    expect(singleShort).toHaveLength(1);
+    expect(singleShort[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 10, overlapLeadSec: 0 });
+  });
+
+  it("deepseek-asr 保持 25 秒均匀分片策略零回归", () => {
+    const rate = 16000;
+    const data = new Float32Array(60 * rate).fill(0.25);
+    const chunks = buildWavChunks(
+      makeDecodedBuffer(data, { sampleRate: rate }),
+      buildChunkPlan("deepseek-asr")
+    );
+    expect(chunks).toHaveLength(3);
+    expect(chunks.map((c) => ({
+      index: c.index,
+      startSec: c.startSec,
+      durationSec: c.durationSec,
+      overlapLeadSec: c.overlapLeadSec
+    }))).toEqual([
+      { index: 0, startSec: 0, durationSec: 25, overlapLeadSec: 0 },
+      { index: 1, startSec: 23.5, durationSec: 25, overlapLeadSec: 1.5 },
+      { index: 2, startSec: 47, durationSec: 13, overlapLeadSec: 1.5 }
+    ]);
   });
 });
 
