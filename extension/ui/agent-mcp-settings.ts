@@ -198,6 +198,8 @@ export function bindAgentMcpSettings(
   let busy = false;
   let refreshGeneration = 0;
   let sessionGeneration = 0;
+  let snapshotSeq = 0;
+  let lastAppliedSnapshotSeq = 0;
   let snapshot: McpConfigSnapshot | null = null;
   let editor: EditorState | null = null;
   const expandedServers = new Set<string>();
@@ -210,10 +212,40 @@ export function bindAgentMcpSettings(
     render();
   }
 
-  async function notifyConfigMutated(nextSnapshot: McpConfigSnapshot): Promise<void> {
-    snapshot = nextSnapshot;
+  function mergeServerSnapshotEntry(
+    base: McpConfigSnapshot,
+    incoming: McpConfigSnapshot,
+    serverName: string
+  ): McpConfigSnapshot {
+    const incomingServer = incoming.servers.find((item) => item.name === serverName);
+    const nextServers = incomingServer
+      ? base.servers.map((item) => (item.name === serverName ? incomingServer : item))
+      : base.servers;
+    const incomingStatus = incoming.statuses?.find((item) => item.name === serverName);
+    const nextStatuses = base.statuses
+      ? incomingStatus
+        ? base.statuses.map((item) => (item.name === serverName ? incomingStatus : item))
+        : base.statuses.filter((item) => item.name !== serverName)
+      : incomingStatus
+        ? [incomingStatus]
+        : base.statuses;
+    return {
+      ...base,
+      servers: nextServers,
+      ...(nextStatuses ? { statuses: nextStatuses } : {})
+    };
+  }
+
+  async function notifyConfigMutated(
+    nextSnapshot: McpConfigSnapshot,
+    optionsOverride?: { skipSnapshotAssign?: boolean }
+  ): Promise<void> {
+    if (!optionsOverride?.skipSnapshotAssign) {
+      lastAppliedSnapshotSeq = ++snapshotSeq;
+      snapshot = nextSnapshot;
+    }
     await bumpChatMcpConfigRevision(options.localStorage).catch(() => {});
-    options.onConfigChanged?.(nextSnapshot);
+    options.onConfigChanged?.(snapshot ?? nextSnapshot);
   }
 
   function render(): void {
@@ -895,13 +927,17 @@ export function bindAgentMcpSettings(
       return;
     }
     const gen = ++refreshGeneration;
+    const reqSeq = ++snapshotSeq;
     setBusy(true);
     try {
       const nextSnapshot = await hostClient.getMcpConfig();
       if (disposed || gen !== refreshGeneration) {
         return;
       }
-      snapshot = nextSnapshot;
+      if (reqSeq >= lastAppliedSnapshotSeq) {
+        lastAppliedSnapshotSeq = reqSeq;
+        snapshot = nextSnapshot;
+      }
       if (probeHealth && nextSnapshot.servers.length > 0) {
         const health = await hostClient.checkMcpHealth();
         if (disposed || gen !== refreshGeneration) {
@@ -929,12 +965,18 @@ export function bindAgentMcpSettings(
       return;
     }
     const gen = sessionGeneration;
+    const reqSeq = ++snapshotSeq;
     pendingToggles.set(name, enabled);
     render();
     try {
       const nextSnapshot = await hostClient.toggleMcpServer(name, enabled);
       if (disposed || gen !== sessionGeneration) return;
-      snapshot = nextSnapshot;
+      if (reqSeq >= lastAppliedSnapshotSeq) {
+        lastAppliedSnapshotSeq = reqSeq;
+        snapshot = nextSnapshot;
+      } else if (snapshot) {
+        snapshot = mergeServerSnapshotEntry(snapshot, nextSnapshot, name);
+      }
       pendingToggles.delete(name);
       healthByServer.delete(name);
       if (!enabled) {
@@ -942,7 +984,7 @@ export function bindAgentMcpSettings(
         expandedServers.delete(name);
       }
       render();
-      await notifyConfigMutated(nextSnapshot);
+      await notifyConfigMutated(snapshot ?? nextSnapshot, { skipSnapshotAssign: true });
       if (disposed || gen !== sessionGeneration) return;
       options.onStatus(enabled ? `已启用 MCP 服务 ${name}` : `已停用 MCP 服务 ${name}`);
     } catch (error) {

@@ -385,11 +385,25 @@ function matchesAreaSnapshot(
 }
 
 async function restoreAreaSnapshot(area: StorageArea, snapshot: AreaSnapshot): Promise<void> {
-  if (Object.keys(snapshot.existingValues).length > 0) {
-    await area.set(cloneSnapshotValue(snapshot.existingValues));
-  }
+  let firstError: unknown = null;
   if (snapshot.absentKeys.length > 0 && typeof area.remove === "function") {
-    await area.remove(snapshot.absentKeys);
+    try {
+      await area.remove(snapshot.absentKeys);
+    } catch (error) {
+      firstError = error;
+    }
+  }
+  if (Object.keys(snapshot.existingValues).length > 0) {
+    try {
+      await area.set(cloneSnapshotValue(snapshot.existingValues));
+    } catch (error) {
+      if (firstError === null) {
+        firstError = error;
+      }
+    }
+  }
+  if (firstError !== null) {
+    throw firstError;
   }
 }
 

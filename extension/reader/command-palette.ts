@@ -155,9 +155,15 @@ export function scoreFuzzyMatch(query: string, ...fields: Array<string | undefin
 }
 
 let thinkingLevelRequestSeq = 0;
+let thinkingLevelInFlight = 0;
+let committedThinkingLevel: ThinkingLevelValue | null = null;
+let committedThinkingSeq = 0;
 
 async function applyThinkingLevel(level: ThinkingLevelValue): Promise<string> {
-  const prevLevel = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
+  if (thinkingLevelInFlight === 0) {
+    committedThinkingLevel = normalizeThinkingLevel(state.settings?.aiThinkingLevel);
+  }
+  thinkingLevelInFlight += 1;
   const normalized = normalizeThinkingLevel(level);
   const reqId = ++thinkingLevelRequestSeq;
   state.patchSettings({ aiThinkingLevel: normalized });
@@ -172,12 +178,20 @@ async function applyThinkingLevel(level: ThinkingLevelValue): Promise<string> {
     }
   } catch (error) {
     errorMessage = getErrorMessage(error, "保存失败");
+  } finally {
+    thinkingLevelInFlight = Math.max(0, thinkingLevelInFlight - 1);
   }
   if (errorMessage) {
     if (thinkingLevelRequestSeq === reqId) {
-      state.patchSettings({ aiThinkingLevel: prevLevel });
+      state.patchSettings({
+        aiThinkingLevel: committedThinkingLevel ?? normalizeThinkingLevel(state.settings?.aiThinkingLevel)
+      });
     }
     return `切换思考强度失败：${errorMessage}`;
+  }
+  if (reqId > committedThinkingSeq) {
+    committedThinkingSeq = reqId;
+    committedThinkingLevel = normalized;
   }
   if (thinkingLevelRequestSeq !== reqId) {
     return "";

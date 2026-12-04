@@ -96,11 +96,13 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   const checkBridgeStatus = deps.checkBridgeStatus ?? defaultCheckBridgeStatus;
   let disposed = false;
   let prefs: ChatMcpLocalPrefs = { ...DEFAULT_CHAT_MCP_LOCAL_PREFS };
+  let committedPrefs: ChatMcpLocalPrefs = { ...DEFAULT_CHAT_MCP_LOCAL_PREFS };
   let bridgeConnected = false;
   let bridgeChecked = false;
   let loading = false;
   let refreshGeneration = 0;
   let persistGeneration = 0;
+  let committedPersistGeneration = 0;
   let snapshot: McpConfigSnapshot | null = null;
   const discoveredServers = new Map<string, McpToolsListServerSummary>();
 
@@ -152,23 +154,33 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     return `${selectedNames.length} 服务`;
   }
 
-  async function persistPrefs(next: ChatMcpLocalPrefs): Promise<boolean> {
-    const prevPrefs: ChatMcpLocalPrefs = {
-      ...prefs,
-      selectedServers: prefs.selectedServers ? [...prefs.selectedServers] : null
+  function clonePrefs(source: ChatMcpLocalPrefs): ChatMcpLocalPrefs {
+    return {
+      ...source,
+      selectedServers: source.selectedServers ? [...source.selectedServers] : null
     };
+  }
+
+  async function persistPrefs(next: ChatMcpLocalPrefs): Promise<boolean> {
     const nextPrefs = normalizeChatMcpLocalPrefs(next);
     const gen = ++persistGeneration;
     prefs = nextPrefs;
     render();
     try {
       await saveChatMcpLocalPrefs(nextPrefs, deps.storage);
-      return !disposed && gen === persistGeneration;
+      if (disposed) {
+        return false;
+      }
+      if (gen > committedPersistGeneration) {
+        committedPersistGeneration = gen;
+        committedPrefs = clonePrefs(nextPrefs);
+      }
+      return gen === persistGeneration;
     } catch (error) {
       if (disposed || gen !== persistGeneration) {
         return false;
       }
-      prefs = prevPrefs;
+      prefs = clonePrefs(committedPrefs);
       render();
       const detail = readErrorMessage(error, "");
       deps.onNotice?.(
@@ -453,7 +465,9 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       return;
     }
     persistGeneration += 1;
+    committedPersistGeneration = persistGeneration;
     prefs = loaded;
+    committedPrefs = clonePrefs(loaded);
     render();
   }
 
@@ -462,8 +476,10 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       return;
     }
     persistGeneration += 1;
+    committedPersistGeneration = persistGeneration;
     const prevRevision = prefs.configRevision;
     prefs = normalizeChatMcpLocalPrefs(changes[CHAT_MCP_PREFS_STORAGE_KEY]?.newValue);
+    committedPrefs = clonePrefs(prefs);
     render();
     if (prefs.configRevision !== prevRevision && bridgeConnected) {
       void refresh({ discoverTools: prefs.enabled });

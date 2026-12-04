@@ -473,7 +473,9 @@ function bindScalarFieldEvents(
                     ...extras
                   });
                 }
-                binding.onPreview?.(val);
+                withSuppressedChatDisplaySync(() => {
+                  binding.onPreview?.(val);
+                });
                 commitSlider(val, extras);
               }
             }
