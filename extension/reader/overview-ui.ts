@@ -14,6 +14,8 @@ import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notic
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { formatClock } from "../shared/clock-text.js";
 import { resolveChapterSource } from "../shared/chapter-outline.js";
+import { normalizeChapterSource, type ChapterSource } from "../shared/video-dto.js";
+import { normalizeChapters } from "../subtitle/chapters.js";
 import {
   buildLocalOutlineChapters,
   hasAnyOverviewAiSection,
@@ -194,7 +196,9 @@ export function updateGeneratingStripText(text: string): boolean {
 const lastOverviewPhaseByBody = new WeakMap<HTMLElement, string>();
 
 export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
-  syncOverviewNativeVideoBar(snapshot.nativeVideo);
+  const sections = normalizeOverviewAiSections(snapshot.sections);
+  const hasAnyAi = hasAnyOverviewAiSection(sections);
+  syncOverviewNativeVideoBar(hasAnyAi ? snapshot.nativeVideo : undefined);
   const body = activeById(ids.readingOverviewBody);
   if (!body) {
     return;
@@ -236,32 +240,40 @@ function buildNativeVideoActiveNoticeHtml(snapshot: ReaderOverviewSnapshot): str
 }
 
 function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
-  const nativeNoticeStrip = buildNativeVideoActiveNoticeHtml(snapshot);
+  const sections = normalizeOverviewAiSections(snapshot.sections);
+  const hasAnyAi = hasAnyOverviewAiSection(sections);
+  const nativeNoticeStrip = hasAnyAi ? buildNativeVideoActiveNoticeHtml(snapshot) : "";
   const hotNotice = String(state.clip.hotCommentsNotice || "").trim();
-  const hotNoticeStrip = hotNotice
-    ? `<div class="biliscript-reading-ov-strip"><span class="biliscript-reading-ov-strip-text">${escapeHtml(hotNotice)}</span></div>`
-    : "";
+  const hotNoticeStrip =
+    hasAnyAi && hotNotice
+      ? `<div class="biliscript-reading-ov-strip"><span class="biliscript-reading-ov-strip-text">${escapeHtml(hotNotice)}</span></div>`
+      : "";
+  const skeleton = resolveZeroTokenChapterSkeleton();
+  const skeletonHtml = skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
   switch (snapshot.phase) {
     case "empty":
-      return nativeNoticeStrip + buildEmptyStateHtml(snapshot);
+      if (!hasAnyAi && skeletonHtml) {
+        return skeletonHtml;
+      }
+      return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml;
     case "generating":
       return (
         nativeNoticeStrip +
         buildGeneratingStrip(snapshot) +
         (snapshot.analysis
           ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
-          : buildGeneratingPlaceholderHtml())
+          : skeletonHtml || buildGeneratingPlaceholderHtml())
       );
     case "partial":
       return nativeNoticeStrip + hotNoticeStrip + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
     case "error":
-      return nativeNoticeStrip + buildErrorStrip(snapshot);
+      return nativeNoticeStrip + buildErrorStrip(snapshot) + (snapshot.analysis ? "" : skeletonHtml);
     case "cancelled":
-      return nativeNoticeStrip + buildCancelledStrip();
+      return nativeNoticeStrip + buildCancelledStrip() + (snapshot.analysis ? "" : skeletonHtml);
     case "ready":
       return nativeNoticeStrip + hotNoticeStrip + buildResultSectionsHtml(snapshot);
     case "idle":
-      return nativeNoticeStrip + hotNoticeStrip + buildIdleStateHtml(snapshot);
+      return nativeNoticeStrip + hotNoticeStrip + buildIdleStateHtml(snapshot, skeleton);
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;
@@ -290,32 +302,88 @@ function resolveOverviewClipSite(): SiteId {
   return normalizeSiteId(state.clip.site);
 }
 
-function getLocalOutlineChapters(): AnalysisChapter[] {
+interface ZeroTokenChapterSkeleton {
+  chapters: AnalysisChapter[];
+  source: ChapterSource;
+  heading: string;
+}
+
+function resolveZeroTokenChapterSkeleton(): ZeroTokenChapterSkeleton | null {
+  const body = getClipBody();
+  const durationNum = Math.floor(Number(state.clip.videoDuration) || 0);
+  const lastBodyTo =
+    body.length > 0
+      ? Math.floor(Number(body[body.length - 1]?.to ?? body[body.length - 1]?.from) || 0)
+      : 0;
+  const endSeconds = Math.max(durationNum, lastBodyTo, 0);
+
+  const sharedChapters = normalizeChapters(state.clip.chapters);
+  if (sharedChapters.length > 0) {
+    const source = normalizeChapterSource(sharedChapters[0]?.source);
+    const chapters: AnalysisChapter[] = sharedChapters.map((item, idx) => {
+      const from = Math.max(0, Math.floor(Number(item.from) || 0));
+      const next = sharedChapters[idx + 1];
+      const nextFrom = next ? Math.max(0, Math.floor(Number(next.from) || 0)) : null;
+      const explicitTo = Math.floor(Number(item.to) || 0);
+      const to =
+        explicitTo > from
+          ? explicitTo
+          : nextFrom !== null && nextFrom > from
+            ? nextFrom
+            : Math.max(from, endSeconds);
+      return {
+        from,
+        to,
+        title: item.title,
+        summary: ""
+      };
+    });
+    return {
+      chapters,
+      source,
+      heading: source === "description" ? "简介时间轴" : "视频分段"
+    };
+  }
+
   const site = resolveOverviewClipSite();
   const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
   const chapterSource = resolveChapterSource(
     state.clip.description,
     supportsHotComments ? state.clip.hotComments : [],
-    state.clip.chapters
+    []
   );
-  return buildLocalOutlineChapters(chapterSource, state.clip.videoDuration, getClipBody());
+  const fallbackChapters = buildLocalOutlineChapters(chapterSource, state.clip.videoDuration, body);
+  if (fallbackChapters.length === 0) {
+    return null;
+  }
+  return {
+    chapters: fallbackChapters,
+    source: "description",
+    heading: "简介时间轴"
+  };
 }
 
-function buildIdleStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>): string {
+function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkeleton): string {
+  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
+  const chapterBlocks = skeleton.chapters.map((item) => chapterCardHtml(item, withHours)).join("");
+  return `
+    <section class="biliscript-reading-ov-section biliscript-reading-ov-skeleton" data-chapter-skeleton="1" data-chapter-source="${skeleton.source}">
+      <div class="biliscript-reading-ov-h">${escapeHtml(skeleton.heading)}</div>
+      ${chapterBlocks}
+    </section>
+  `;
+}
+
+function buildIdleStateHtml(
+  snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>,
+  skeleton: ZeroTokenChapterSkeleton | null
+): string {
   const sections = normalizeOverviewAiSections(snapshot.sections);
   const hasAnyAi = hasAnyOverviewAiSection(sections);
-  const localChapters = getLocalOutlineChapters();
 
   if (!hasAnyAi) {
-    if (localChapters.length > 0) {
-      const withHours = shouldShowHoursInNote(state.clip, getClipBody());
-      const chapterBlocks = localChapters.map((item) => chapterCardHtml(item, withHours)).join("");
-      return `
-        <section class="biliscript-reading-ov-section">
-          <div class="biliscript-reading-ov-h">章节</div>
-          ${chapterBlocks}
-        </section>
-      `;
+    if (skeleton) {
+      return buildChapterSkeletonSectionHtml(skeleton);
     }
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
@@ -327,18 +395,13 @@ function buildIdleStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: "
     `;
   }
 
-  if (localChapters.length > 0) {
-    const withHours = shouldShowHoursInNote(state.clip, getClipBody());
-    const chapterBlocks = localChapters.map((item) => chapterCardHtml(item, withHours)).join("");
+  if (skeleton) {
     return `
       <div class="biliscript-reading-ov-strip">
         <span class="biliscript-reading-ov-strip-text">AI 概览未生成</span>
         <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="generate">生成 AI 概览</button>
       </div>
-      <section class="biliscript-reading-ov-section">
-        <div class="biliscript-reading-ov-h">章节</div>
-        ${chapterBlocks}
-      </section>
+      ${buildChapterSkeletonSectionHtml(skeleton)}
     `;
   }
 

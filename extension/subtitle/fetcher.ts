@@ -563,6 +563,9 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
         site: state.clip.site
       })
     );
+    if (isReaderViewOpen()) {
+      notifyReaderPresenter({ kind: "rerender" });
+    }
     if (shouldDebugLog()) {
       logInfo(
         "[BILISCRIPT] chapters",
