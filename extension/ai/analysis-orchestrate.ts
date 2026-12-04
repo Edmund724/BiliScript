@@ -13,12 +13,10 @@ import { createAiArtifactFamily } from "../subtitle/ai-artifact-cache.js";
 import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import { runCostGuard } from "./cost-guard.js";
 import {
-  canDowngradeThinkingForEmptyBody,
   chatCompletion as _chatCompletion,
-  THINKING_DOWNGRADE_EMPTY_BODY_NOTICE
+  runWithEmptyBodyRecovery
 } from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
-import { resolveEmptyBodyRecoveryStep } from "./output-budget.js";
 import { buildProgressNotice } from "./map-reduce.js";
 import { budgetScaleSuffix } from "./segment-cache.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
@@ -288,50 +286,25 @@ async function requestStreamedAnalysisText({
     }
   };
 
-  let activeMaxTokens = baseMaxTokens;
-  let alreadyRaisedBudget = false;
-  let alreadyDowngradedThinking = false;
-  let lastResult = await chatCompletionImpl({ ...requestBase, maxTokens: activeMaxTokens });
-  for (;;) {
-    const truncated = typeof lastResult === "object" && lastResult !== null && lastResult.finishReason === "length";
-    const step = resolveEmptyBodyRecoveryStep({
-      scope: provider,
-      baseBudget: baseMaxTokens,
-      hasBody: Boolean(text.trim()),
-      truncated,
-      canDowngradeThinking: canDowngradeThinkingForEmptyBody({
-        provider,
-        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-        stream: true
+  await runWithEmptyBodyRecovery({
+    provider,
+    baseBudget: baseMaxTokens,
+    ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+    stream: true,
+    trigger: "empty-or-truncated",
+    runAttempt: ({ maxTokens, thinkingLevel: attemptThinkingLevel }) =>
+      chatCompletionImpl({
+        ...requestBase,
+        maxTokens: maxTokens ?? baseMaxTokens,
+        ...(attemptThinkingLevel !== undefined ? { thinkingLevel: attemptThinkingLevel } : {})
       }),
-      alreadyRaisedBudget,
-      alreadyDowngradedThinking
-    });
-    if (step.action === "raise-budget") {
-      alreadyRaisedBudget = true;
-      activeMaxTokens = step.nextMaxTokens;
+    hasBody: () => Boolean(text.trim()),
+    onReset: () => {
       text = "";
       reasoningChars = 0;
-      lastResult = await chatCompletionImpl({
-        ...requestBase,
-        maxTokens: activeMaxTokens
-      });
-      continue;
-    }
-    if (step.action === "downgrade-thinking") {
-      alreadyDowngradedThinking = true;
-      text = "";
-      reasoningChars = 0;
-      onNotice?.(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
-      lastResult = await chatCompletionImpl({
-        ...requestBase,
-        maxTokens: activeMaxTokens,
-        thinkingLevel: step.nextThinkingLevel
-      });
-      continue;
-    }
-    break;
-  }
+    },
+    ...(onNotice !== undefined ? { onNotice } : {})
+  });
   if (!text.trim()) {
     throw new Error("模型没有返回正文（输出预算可能被思考过程占满），请重试。");
   }

@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chatCompletion, resetUnsupportedThinkingForTests, THINKING_PARAM_UNSUPPORTED_NOTICE } from "../../extension/ai/completion.js";
+import {
+  chatCompletion,
+  resetUnsupportedThinkingForTests,
+  runWithEmptyBodyRecovery,
+  THINKING_DOWNGRADE_EMPTY_BODY_NOTICE,
+  THINKING_PARAM_UNSUPPORTED_NOTICE,
+  type EmptyBodyRecoveryAttemptOptions
+} from "../../extension/ai/completion.js";
 import { buildChatRequestBody, OPENAI_CHAT_PATH } from "../../extension/ai/adapters/openai.js";
 import { planThinkingWire } from "../../extension/ai/plan-thinking.js";
 import { normalizeThinkingLevel } from "../../extension/ai/thinking-profiles.js";
 import {
+  DEFAULT_MAX_TOKENS,
   isContextLengthOverflow,
   makeOverflowError,
+  noteLearnedMaxTokens,
   resetLearnedBudgetsForTests
 } from "../../extension/ai/output-budget.js";
 import type { ChatToolDefinition } from "../../extension/ai/protocol-adapter.js";
@@ -1560,5 +1569,200 @@ describe("思考线格式 400 会话级自动剥离重发", () => {
       })
     ).rejects.toMatchObject({ overflow: true });
     expect(overflowFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runWithEmptyBodyRecovery 空正文恢复编排", () => {
+  const REASONING_PROVIDER = {
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-5.1",
+    apiKey: "sk-test"
+  };
+
+  beforeEach(() => {
+    resetLearnedBudgetsForTests();
+    resetUnsupportedThinkingForTests();
+  });
+
+  it("默认 length-empty 策略：先提额一次，仍空正文时再降档 thinkingLevel=off 一次，最终放弃不再循环", async () => {
+    const events: string[] = [];
+    const seenOptions: EmptyBodyRecoveryAttemptOptions[] = [];
+    const runAttempt = vi.fn(async (options: EmptyBodyRecoveryAttemptOptions) => {
+      seenOptions.push(options);
+      events.push("attempt");
+      return { done: true as const, finishReason: "length" };
+    });
+
+    const outcome = await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "high",
+      stream: true,
+      runAttempt,
+      hasBody: () => false,
+      onReset: () => events.push("reset"),
+      onNotice: (notice) => events.push(`notice:${notice}`)
+    });
+
+    expect(outcome).toEqual({
+      result: { done: true, finishReason: "length" },
+      finishReason: "length"
+    });
+    expect(seenOptions).toEqual([
+      {},
+      { maxTokens: DEFAULT_MAX_TOKENS * 2 },
+      { maxTokens: DEFAULT_MAX_TOKENS * 2, thinkingLevel: "off" }
+    ]);
+    expect(events).toEqual([
+      "attempt",
+      "reset",
+      "attempt",
+      "reset",
+      `notice:${THINKING_DOWNGRADE_EMPTY_BODY_NOTICE}`,
+      "attempt"
+    ]);
+  });
+
+  it("已学上限封顶时跳过提额，直接不带 maxTokens 降档 thinkingLevel=off 救回", async () => {
+    noteLearnedMaxTokens(REASONING_PROVIDER, 8192);
+    const seenOptions: EmptyBodyRecoveryAttemptOptions[] = [];
+    const notices: string[] = [];
+    let body = "";
+    const runAttempt = vi.fn<
+      (options: EmptyBodyRecoveryAttemptOptions) => Promise<{ done: true; finishReason: string | null }>
+    >()
+      .mockImplementationOnce(async (options) => {
+        seenOptions.push(options);
+        return { done: true, finishReason: "length" };
+      })
+      .mockImplementationOnce(async (options) => {
+        seenOptions.push(options);
+        body = "救回正文";
+        return { done: true, finishReason: "stop" };
+      });
+
+    const outcome = await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "high",
+      stream: true,
+      runAttempt,
+      hasBody: () => Boolean(body),
+      onReset: () => {
+        body = "";
+      },
+      onNotice: (notice) => notices.push(notice)
+    });
+
+    expect(outcome.finishReason).toBe("stop");
+    expect(seenOptions).toEqual([{}, { thinkingLevel: "off" }]);
+    expect(notices).toEqual([THINKING_DOWNGRADE_EMPTY_BODY_NOTICE]);
+  });
+
+  it("不可降档场景（thinkingLevel=off 或非思考模型）不触发降档通知", async () => {
+    noteLearnedMaxTokens(REASONING_PROVIDER, 8192);
+    const notices: string[] = [];
+    const runOff = vi.fn(async () => ({ done: true as const, finishReason: "length" }));
+
+    await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "off",
+      stream: true,
+      runAttempt: runOff,
+      hasBody: () => false,
+      onNotice: (notice) => notices.push(notice)
+    });
+
+    const nonThinkingProvider = { baseUrl: "https://api.openai.com/v1", model: "gpt-4o", apiKey: "sk-test" };
+    noteLearnedMaxTokens(nonThinkingProvider, 8192);
+    const runNonThinking = vi.fn(async () => ({ done: true as const, finishReason: "length" }));
+
+    await runWithEmptyBodyRecovery({
+      provider: nonThinkingProvider,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "high",
+      stream: true,
+      runAttempt: runNonThinking,
+      hasBody: () => false,
+      onNotice: (notice) => notices.push(notice)
+    });
+
+    expect(runOff).toHaveBeenCalledTimes(1);
+    expect(runNonThinking).toHaveBeenCalledTimes(1);
+    expect(notices).toEqual([]);
+  });
+
+  it("length-empty 策略对有正文截断与非 length 空正文均不自动重试", async () => {
+    const truncatedAttempt = vi.fn(async () => ({ done: true as const, finishReason: "length" }));
+    const truncatedOutcome = await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "high",
+      runAttempt: truncatedAttempt,
+      hasBody: () => true
+    });
+
+    const stopEmptyAttempt = vi.fn(async () => ({ done: true as const, finishReason: "stop" }));
+    const stopEmptyOutcome = await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      thinkingLevel: "high",
+      runAttempt: stopEmptyAttempt,
+      hasBody: () => false
+    });
+
+    expect(truncatedAttempt).toHaveBeenCalledTimes(1);
+    expect(truncatedOutcome.finishReason).toBe("length");
+    expect(stopEmptyAttempt).toHaveBeenCalledTimes(1);
+    expect(stopEmptyOutcome.finishReason).toBe("stop");
+  });
+
+  it("empty-or-truncated 策略：有正文截断仅加倍提额一次不降档；非 length 空正文也走提额恢复", async () => {
+    const truncatedOptions: EmptyBodyRecoveryAttemptOptions[] = [];
+    const truncatedNotices: string[] = [];
+    const runTruncated = vi.fn(async (options: EmptyBodyRecoveryAttemptOptions) => {
+      truncatedOptions.push(options);
+      return { done: true as const, finishReason: "length" };
+    });
+
+    await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: 4096,
+      thinkingLevel: "high",
+      trigger: "empty-or-truncated",
+      runAttempt: runTruncated,
+      hasBody: () => true,
+      onNotice: (notice) => truncatedNotices.push(notice)
+    });
+
+    expect(truncatedOptions).toEqual([{}, { maxTokens: 8192 }]);
+    expect(truncatedNotices).toEqual([]);
+
+    const emptyStopOptions: EmptyBodyRecoveryAttemptOptions[] = [];
+    let body = "";
+    const runEmptyStop = vi.fn<
+      (options: EmptyBodyRecoveryAttemptOptions) => Promise<{ done: true; finishReason: string | null }>
+    >()
+      .mockImplementationOnce(async (options) => {
+        emptyStopOptions.push(options);
+        return { done: true, finishReason: "stop" };
+      })
+      .mockImplementationOnce(async (options) => {
+        emptyStopOptions.push(options);
+        body = "补出正文";
+        return { done: true, finishReason: "stop" };
+      });
+
+    await runWithEmptyBodyRecovery({
+      provider: REASONING_PROVIDER,
+      baseBudget: 4096,
+      thinkingLevel: "high",
+      trigger: "empty-or-truncated",
+      runAttempt: runEmptyStop,
+      hasBody: () => Boolean(body)
+    });
+
+    expect(emptyStopOptions).toEqual([{}, { maxTokens: 8192 }]);
   });
 });

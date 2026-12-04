@@ -4,12 +4,12 @@ import {
   classifyBudgetError,
   CONSERVATIVE_MAX_TOKENS,
   makeOverflowError,
-  noteLearnedMaxTokens
+  noteLearnedMaxTokens,
+  resolveEmptyBodyRecoveryStep
 } from "./output-budget.js";
 import { resolveAdapter } from "./protocol-adapter.js";
 import { planThinkingWire } from "./plan-thinking.js";
 import { normalizeThinkingLevel, resolveThinkingProfile } from "./thinking-profiles.js";
-import type { AiProtocol } from "./protocol-vocab.js";
 import { presetRequestHeaders } from "./preset-headers.js";
 import { noteUsageSample } from "./usage-stats.js";
 import type {
@@ -144,7 +144,7 @@ function isThinkingParamUnsupportedError(detail: string, fieldKeys: readonly str
   return THINKING_PARAM_SUBJECT_RE.test(detail);
 }
 
-export function canDowngradeThinkingForEmptyBody({
+function canDowngradeThinkingForEmptyBody({
   provider,
   thinkingLevel,
   stream = true
@@ -177,7 +177,7 @@ export function canDowngradeThinkingForEmptyBody({
     return false;
   }
   const currentWire = planThinkingWire({
-    protocol: adapter.protocol as AiProtocol,
+    protocol: adapter.protocol,
     model,
     ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
     baseUrl,
@@ -186,7 +186,7 @@ export function canDowngradeThinkingForEmptyBody({
     probe: false
   });
   const offWire = planThinkingWire({
-    protocol: adapter.protocol as AiProtocol,
+    protocol: adapter.protocol,
     model,
     ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
     baseUrl,
@@ -195,6 +195,88 @@ export function canDowngradeThinkingForEmptyBody({
     probe: false
   });
   return JSON.stringify(currentWire.fields) !== JSON.stringify(offWire.fields);
+}
+
+export interface EmptyBodyRecoveryAttemptOptions {
+  maxTokens?: number;
+  thinkingLevel?: ThinkingLevelInput;
+}
+
+export type EmptyBodyRecoveryTrigger = "length-empty" | "empty-or-truncated";
+
+export interface RunWithEmptyBodyRecoveryInput<TResult extends ChatCompletionResult = ChatCompletionResult> {
+  provider: ProviderRequest;
+  baseBudget: number;
+  thinkingLevel?: ThinkingLevelInput;
+  stream?: boolean;
+  trigger?: EmptyBodyRecoveryTrigger;
+  runAttempt: (options: EmptyBodyRecoveryAttemptOptions) => Promise<TResult>;
+  hasBody: () => boolean;
+  onReset?: () => void;
+  onNotice?: (notice: string) => void;
+}
+
+export interface EmptyBodyRecoveryResult<TResult extends ChatCompletionResult = ChatCompletionResult> {
+  result: TResult;
+  finishReason: string | null;
+}
+
+function extractFinishReason(result: ChatCompletionResult): string | null {
+  return typeof result === "object" && result !== null ? result.finishReason : null;
+}
+
+export async function runWithEmptyBodyRecovery<TResult extends ChatCompletionResult = ChatCompletionResult>({
+  provider,
+  baseBudget,
+  thinkingLevel,
+  stream = true,
+  trigger = "length-empty",
+  runAttempt,
+  hasBody,
+  onReset,
+  onNotice
+}: RunWithEmptyBodyRecoveryInput<TResult>): Promise<EmptyBodyRecoveryResult<TResult>> {
+  let activeMaxTokens: number | undefined;
+  let alreadyRaisedBudget = false;
+  let alreadyDowngradedThinking = false;
+
+  let result = await runAttempt({});
+  for (;;) {
+    const finishReason = extractFinishReason(result);
+    const step = resolveEmptyBodyRecoveryStep({
+      scope: provider,
+      baseBudget,
+      hasBody: hasBody(),
+      ...(trigger === "empty-or-truncated"
+        ? { truncated: finishReason === "length" }
+        : { finishReason }),
+      canDowngradeThinking: canDowngradeThinkingForEmptyBody({
+        provider,
+        ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+        stream
+      }),
+      alreadyRaisedBudget,
+      alreadyDowngradedThinking
+    });
+    if (step.action === "raise-budget") {
+      alreadyRaisedBudget = true;
+      activeMaxTokens = step.nextMaxTokens;
+      onReset?.();
+      result = await runAttempt({ maxTokens: activeMaxTokens });
+      continue;
+    }
+    if (step.action === "downgrade-thinking") {
+      alreadyDowngradedThinking = true;
+      onReset?.();
+      onNotice?.(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
+      result = await runAttempt({
+        ...(activeMaxTokens !== undefined ? { maxTokens: activeMaxTokens } : {}),
+        thinkingLevel: step.nextThinkingLevel
+      });
+      continue;
+    }
+    return { result, finishReason };
+  }
 }
 
 function defaultRetries(stream: boolean): number {

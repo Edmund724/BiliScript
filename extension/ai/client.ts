@@ -1,9 +1,9 @@
 import { buildMessages } from "./context.js";
 import type { SummaryAnchorLike } from "./compaction.js";
 import {
-  canDowngradeThinkingForEmptyBody,
   chatCompletion,
   EMPTY_STREAM_ERROR_MESSAGE,
+  runWithEmptyBodyRecovery,
   THINKING_DOWNGRADE_EMPTY_BODY_NOTICE,
   validateProviderBasics,
   type ChatCompletionResult
@@ -27,7 +27,7 @@ import type { TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ChatEventSink, ChatPortMessage } from "../chat/protocol.js";
 import type { ThinkingLevelInput } from "./thinking-levels.js";
 import { TokenBatcher } from "./token-batcher.js";
-import { DEFAULT_MAX_TOKENS, isOverflowError, resolveEmptyBodyRecoveryStep } from "./output-budget.js";
+import { DEFAULT_MAX_TOKENS, isOverflowError } from "./output-budget.js";
 import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
@@ -303,51 +303,16 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       }
     };
 
-    const extractFinishReason = (result: ChatCompletionResult): string | null =>
-      typeof result === "object" && result !== null ? result.finishReason : null;
-
-    let activeMaxTokens: number | undefined;
-    let alreadyRaisedBudget = false;
-    let alreadyDowngradedThinking = false;
-
-    lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback());
-    for (;;) {
-      const step = resolveEmptyBodyRecoveryStep({
-        scope: resolvedProvider,
-        baseBudget: DEFAULT_MAX_TOKENS,
-        finishReason: lastFinishReason,
-        hasBody: !emittedNoText,
-        canDowngradeThinking: canDowngradeThinkingForEmptyBody({
-          provider: resolvedProvider,
-          ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-          stream: true
-        }),
-        alreadyRaisedBudget,
-        alreadyDowngradedThinking
-      });
-      if (step.action === "raise-budget") {
-        alreadyRaisedBudget = true;
-        activeMaxTokens = step.nextMaxTokens;
-        emitStreamReset();
-        lastFinishReason = null;
-        lastFinishReason = extractFinishReason(await runTurnWithAgenticFallback({ maxTokens: activeMaxTokens }));
-        continue;
-      }
-      if (step.action === "downgrade-thinking") {
-        alreadyDowngradedThinking = true;
-        emitStreamReset();
-        streamCallbacks.onNotice(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
-        lastFinishReason = null;
-        lastFinishReason = extractFinishReason(
-          await runTurnWithAgenticFallback({
-            ...(activeMaxTokens !== undefined ? { maxTokens: activeMaxTokens } : {}),
-            thinkingLevel: step.nextThinkingLevel
-          })
-        );
-        continue;
-      }
-      break;
-    }
+    ({ finishReason: lastFinishReason } = await runWithEmptyBodyRecovery({
+      provider: resolvedProvider,
+      baseBudget: DEFAULT_MAX_TOKENS,
+      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+      stream: true,
+      runAttempt: (options) => runTurnWithAgenticFallback(options),
+      hasBody: () => !emittedNoText,
+      onReset: emitStreamReset,
+      onNotice: streamCallbacks.onNotice
+    }));
   } catch (e) {
     if (isOverflowError(e)) {
       throw e;
