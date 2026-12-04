@@ -1,8 +1,15 @@
 import { state } from "../core/state.js";
 import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
-import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
 import {
+  buildCanonicalVideoUrl,
+  extractBvid,
+  extractPageIndex,
+  parseBiliUrlTarget
+} from "../bilibili/video-id-shared.js";
+import {
+  decodeBiliEpisodeStorageKey,
   detectActiveSite,
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   type SiteId
 } from "../shared/site.js";
@@ -51,6 +58,45 @@ function parseCurrentClipVideoRef(): VideoRef | null {
   });
 }
 
+function isCurrentBiliClip(currentBvid: string): boolean {
+  if (!currentBvid) {
+    return false;
+  }
+  const pageTarget = parseBiliUrlTarget(location.href);
+  if (!pageTarget) {
+    return currentBvid === extractBvid(location.href) && state.clip.pageIndex === extractPageIndex(location.href);
+  }
+  switch (pageTarget.kind) {
+    case "ugc":
+      return currentBvid === pageTarget.bvid && state.clip.pageIndex === extractPageIndex(location.href);
+    case "ugc-av":
+      return (
+        (state.clip.aid === pageTarget.aid || currentBvid === `av${pageTarget.aid}`) &&
+        state.clip.pageIndex === extractPageIndex(location.href)
+      );
+    case "bangumi":
+    case "cheese": {
+      const decoded = decodeBiliEpisodeStorageKey(currentBvid);
+      const effectiveKind = decoded?.kind ?? state.clip.contentKind;
+      if (effectiveKind !== pageTarget.kind) {
+        return false;
+      }
+      if (pageTarget.targetType === "ep") {
+        const expectedKey = encodeBiliEpisodeStorageKey(pageTarget.kind, pageTarget.id);
+        return state.clip.epId === pageTarget.id || (Boolean(expectedKey) && currentBvid === expectedKey);
+      }
+      if (state.clip.seasonId) {
+        return state.clip.seasonId === pageTarget.id;
+      }
+      return Boolean(state.clip.epId || decoded?.epId);
+    }
+    default: {
+      const _exhaustive: never = pageTarget;
+      return _exhaustive;
+    }
+  }
+}
+
 function isCurrentClip(): boolean {
   const activeSite = resolveActiveSite();
   const ref = parseCurrentClipVideoRef();
@@ -64,11 +110,7 @@ function isCurrentClip(): boolean {
         return pageRef !== null && isSameVideoRef(ref, pageRef);
       }
       case "bilibili":
-        return (
-          activeSite === "bilibili" &&
-          ref.bvid === extractBvid(location.href) &&
-          state.clip.pageIndex === extractPageIndex(location.href)
-        );
+        return activeSite === "bilibili" && isCurrentBiliClip(ref.bvid);
       default: {
         const _exhaustive: never = ref;
         return _exhaustive;
@@ -79,17 +121,27 @@ function isCurrentClip(): boolean {
     case "youtube":
       return false;
     case "bilibili":
-      return (
-        state.clip.site === "bilibili" &&
-        Boolean(state.clip.bvid) &&
-        state.clip.bvid === extractBvid(location.href) &&
-        state.clip.pageIndex === extractPageIndex(location.href)
-      );
+      return state.clip.site === "bilibili" && isCurrentBiliClip(state.clip.bvid);
     default: {
       const _exhaustive: never = activeSite;
       return _exhaustive;
     }
   }
+}
+
+function buildBiliExtraVideoFields(bvid: string): Pick<AgentBridgeVideo, "url" | "contentKind" | "epId" | "seasonId" | "isPreview"> {
+  const decoded = decodeBiliEpisodeStorageKey(bvid);
+  const contentKind = decoded?.kind ?? state.clip.contentKind;
+  const epId = state.clip.epId || decoded?.epId || "";
+  const seasonId = state.clip.seasonId || "";
+  const url = buildCanonicalVideoUrl(bvid, contentKind === "ugc" ? state.clip.pageIndex : 1, "bilibili");
+  return {
+    ...(url ? { url } : {}),
+    ...(contentKind !== "ugc" ? { contentKind } : {}),
+    ...(epId ? { epId } : {}),
+    ...(seasonId ? { seasonId } : {}),
+    ...(state.clip.isPreview ? { isPreview: true } : {})
+  };
 }
 
 function buildClipVideoSnapshot(): AgentBridgeVideo {
@@ -123,6 +175,7 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
           bvid: pair.bvid,
           aid: state.clip.aid,
           cid: pair.cid,
+          ...buildBiliExtraVideoFields(pair.bvid),
           title: state.clip.title,
           author: state.clip.author,
           description: state.clip.description,
@@ -163,6 +216,7 @@ function buildClipVideoSnapshot(): AgentBridgeVideo {
         bvid: state.clip.bvid,
         aid: state.clip.aid,
         cid: state.clip.cid,
+        ...buildBiliExtraVideoFields(state.clip.bvid),
         title: state.clip.title,
         author: state.clip.author,
         description: state.clip.description,

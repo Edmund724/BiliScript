@@ -1,11 +1,15 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "../bilibili/account-probe.js";
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
+import { parseBiliTargetInput } from "../bilibili/target-input.js";
+import {
+  extractPageIndex,
+  extractVideoId,
+  parseBiliUrlTarget,
+  type BiliResolvedTarget
+} from "../bilibili/video-id-shared.js";
 import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import {
-  parseBvid,
   parseCid,
-  type Bvid,
   type Cid
 } from "../shared/brand.js";
 import { getErrorMessage, withTimeout } from "../shared/error-helpers.js";
@@ -23,10 +27,12 @@ import { normalizeHotCommentsStatus, type HotCommentsStatus } from "../shared/vi
 import type { ContentScriptMessage, ResponseOf } from "../shared/messaging-protocol.js";
 import {
   detectSiteFromUrl,
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   extractYoutubeVideoIdFromTarget,
   normalizeSiteId,
-  resolveVideoStorageKey
+  resolveVideoStorageKey,
+  type BiliContentKind
 } from "../shared/site.js";
 import {
   createYoutubeVideoRef,
@@ -143,7 +149,8 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
 type ParsedTarget =
   | {
       readonly site: "bilibili";
-      readonly bvid: Bvid;
+      readonly biliTarget: BiliResolvedTarget;
+      readonly bvid: string;
       readonly pageIndex: number;
       readonly cid?: Cid;
     }
@@ -157,7 +164,8 @@ type BridgeQueryRangeOptions = Omit<AgentBridgeRequestOptions, "tabId" | "bvid">
 
 type ResolvedBiliTarget = BridgeQueryRangeOptions & {
   readonly site: "bilibili";
-  readonly bvid: Bvid;
+  readonly biliTarget: BiliResolvedTarget;
+  readonly bvid: string;
   readonly pageIndex: number;
   readonly cid?: Cid;
   readonly tabId?: number;
@@ -172,17 +180,85 @@ type ResolvedYoutubeTarget = BridgeQueryRangeOptions & {
 
 type ResolvedTarget = ResolvedBiliTarget | ResolvedYoutubeTarget;
 
+function biliTargetIdentifier(target: BiliResolvedTarget): string {
+  switch (target.kind) {
+    case "ugc":
+      return target.bvid;
+    case "ugc-av":
+      return `av${target.aid}`;
+    case "bangumi":
+    case "cheese":
+      if (target.targetType === "ep") {
+        return encodeBiliEpisodeStorageKey(target.kind, target.id) || `${target.kind}:ep${target.id}`;
+      }
+      return `${target.kind}:ss${target.id}`;
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}
+
 function parseTargetInput(value: unknown): ParsedTarget {
   const input = String(value || "").trim();
-  const bvid = parseBvid(input) ?? parseBvid(extractBvid(input));
-  if (bvid) {
-    return { site: "bilibili", bvid, pageIndex: extractPageIndex(input) };
+  const parsedBili = parseBiliTargetInput(input);
+  if (parsedBili.ok) {
+    const target = parsedBili.target;
+    const pageIndex =
+      target.kind === "ugc" || target.kind === "ugc-av"
+        ? (target.pageIndex ?? extractPageIndex(input))
+        : 1;
+    return {
+      site: "bilibili",
+      biliTarget: target,
+      bvid: biliTargetIdentifier(target),
+      pageIndex
+    };
+  }
+  if (
+    parsedBili.code === "ambiguous-episode-id" ||
+    parsedBili.code === "medialist-requires-item"
+  ) {
+    throw new Error(parsedBili.message);
   }
   const youtubeRef = createYoutubeVideoRef(extractYoutubeVideoIdFromTarget(input) ?? "");
   if (youtubeRef) {
     return { site: "youtube", ref: youtubeRef, pageIndex: 1 };
   }
-  throw new Error("请传入有效的 BV 号、YouTube 视频 ID 或视频链接");
+  throw new Error("请传入有效的 BV 号、av 号、bangumi:ep|ss<id>、cheese:ep|ss<id>、YouTube 视频 ID 或视频链接");
+}
+
+function tabMatchesBiliTarget(
+  tabUrl: string,
+  parsed: Extract<ParsedTarget, { site: "bilibili" }>
+): boolean {
+  const tabTarget = parseBiliUrlTarget(tabUrl);
+  if (!tabTarget || tabTarget.kind !== parsed.biliTarget.kind) return false;
+  switch (parsed.biliTarget.kind) {
+    case "ugc":
+      return (
+        tabTarget.kind === "ugc" &&
+        tabTarget.bvid === parsed.biliTarget.bvid &&
+        extractPageIndex(tabUrl) === parsed.pageIndex
+      );
+    case "ugc-av":
+      return (
+        tabTarget.kind === "ugc-av" &&
+        tabTarget.aid === parsed.biliTarget.aid &&
+        extractPageIndex(tabUrl) === parsed.pageIndex
+      );
+    case "bangumi":
+    case "cheese":
+      return (
+        (tabTarget.kind === "bangumi" || tabTarget.kind === "cheese") &&
+        tabTarget.targetType === parsed.biliTarget.targetType &&
+        tabTarget.id === parsed.biliTarget.id
+      );
+    default: {
+      const _exhaustive: never = parsed.biliTarget;
+      return _exhaustive;
+    }
+  }
 }
 
 function fallbackTabSnapshot(tab: chrome.tabs.Tab): AgentBridgeTabSnapshot {
@@ -203,17 +279,35 @@ function fallbackTabSnapshot(tab: chrome.tabs.Tab): AgentBridgeTabSnapshot {
         subtitlesReady: false
       };
     }
-    case "bilibili":
+    case "bilibili": {
+      const parsedTarget = parseBiliUrlTarget(url);
+      const bvid = parsedTarget ? biliTargetIdentifier(parsedTarget) : extractVideoId(url);
+      const contentKind: BiliContentKind | undefined =
+        parsedTarget?.kind === "bangumi" || parsedTarget?.kind === "cheese"
+          ? parsedTarget.kind
+          : undefined;
+      const epId =
+        parsedTarget && (parsedTarget.kind === "bangumi" || parsedTarget.kind === "cheese") && parsedTarget.targetType === "ep"
+          ? parsedTarget.id
+          : undefined;
+      const seasonId =
+        parsedTarget && (parsedTarget.kind === "bangumi" || parsedTarget.kind === "cheese") && parsedTarget.targetType === "ss"
+          ? parsedTarget.id
+          : undefined;
       return {
         site: "bilibili",
         tabId: tab.id || 0,
-        bvid: extractBvid(url),
+        bvid,
         cid: "",
+        ...(contentKind ? { contentKind } : {}),
+        ...(epId ? { epId } : {}),
+        ...(seasonId ? { seasonId } : {}),
         title: tab.title || "",
         currentTime: 0,
         duration: 0,
         subtitlesReady: false
       };
+    }
     default: {
       const _exhaustive: never = site;
       return _exhaustive;
@@ -504,11 +598,17 @@ export function createAgentBridgeCommandRouter(
       cid: rawCid
     });
     const pair = ref ? toLegacyVideoStoragePair(ref) : null;
+    const contentKind = snapshot.contentKind ?? fallback.contentKind;
+    const epId = snapshot.epId || fallback.epId;
+    const seasonId = snapshot.seasonId || fallback.seasonId;
     return {
       ...(site !== undefined ? { site } : {}),
       tabId: fallback.tabId,
       bvid: pair ? pair.bvid : rawBvid,
       cid: pair ? pair.cid : rawCid || (site === "youtube" ? fallback.cid : ""),
+      ...(contentKind ? { contentKind } : {}),
+      ...(epId ? { epId } : {}),
+      ...(seasonId ? { seasonId } : {}),
       title: String(snapshot.title || fallback.title),
       currentTime: Number.isFinite(snapshot.currentTime) ? Number(snapshot.currentTime) : 0,
       duration: Number.isFinite(snapshot.duration) ? Number(snapshot.duration) : 0,
@@ -559,15 +659,22 @@ export function createAgentBridgeCommandRouter(
         };
       }
       case "bilibili": {
-        const bvid = parseBvid(snapshot.bvid);
-        if (!bvid) {
+        const parsedFromSnapshot = parseBiliTargetInput(snapshot.bvid);
+        const parsedFromUrl = !parsedFromSnapshot.ok && tab.url ? parseBiliTargetInput(tab.url) : parsedFromSnapshot;
+        if (!parsedFromUrl.ok) {
           throw new Error(ERR_UNSUPPORTED_TAB);
         }
+        const biliTarget = parsedFromUrl.target;
         const cid = parseCid(snapshot.cid);
+        const pageIndex =
+          biliTarget.kind === "ugc" || biliTarget.kind === "ugc-av"
+            ? extractPageIndex(tab.url || "")
+            : 1;
         return {
           site: "bilibili",
-          bvid,
-          pageIndex: extractPageIndex(tab.url || ""),
+          biliTarget,
+          bvid: biliTargetIdentifier(biliTarget),
+          pageIndex,
           ...(cid ? { cid } : {}),
           tabId: snapshot.tabId
         };
@@ -603,10 +710,7 @@ export function createAgentBridgeCommandRouter(
           break;
         }
         case "bilibili": {
-          const match = tabs.find(
-            (tab) =>
-              extractBvid(tab.url || "") === parsed.bvid && extractPageIndex(tab.url || "") === parsed.pageIndex
-          );
+          const match = tabs.find((tab) => tabMatchesBiliTarget(tab.url || "", parsed));
           if (match?.id) {
             const tabTarget = await snapshotTarget(match);
             target = tabTarget.site === "bilibili" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
@@ -723,10 +827,27 @@ export function createAgentBridgeCommandRouter(
         return finalizeFrameResult(result);
       }
       case "bilibili": {
-        const cid = target.cid || (await videoService.resolveVideoInfo(target)).cid;
+        let frameBvid = target.bvid;
+        let cid = target.cid || "";
+        let contentKind: BiliContentKind | undefined;
+        let aid: string | undefined;
+        let epId: string | undefined;
+        if (!cid || target.biliTarget.kind !== "ugc") {
+          const info = await videoService.resolveVideoInfo(target);
+          frameBvid = info.bvid || frameBvid;
+          cid = cid || info.cid;
+          if (info.contentKind === "bangumi" || info.contentKind === "cheese") {
+            contentKind = info.contentKind;
+            aid = info.aid || undefined;
+            epId = info.epId || undefined;
+          }
+        }
         const input: AgentBridgeOffscreenFrameInput = {
-          bvid: target.bvid,
+          bvid: frameBvid,
           cid,
+          ...(contentKind !== undefined ? { contentKind } : {}),
+          ...(aid !== undefined ? { aid } : {}),
+          ...(epId !== undefined ? { epId } : {}),
           targetTime: historical.targetTime,
           times: historical.times,
           spanSeconds: historical.spanSeconds,

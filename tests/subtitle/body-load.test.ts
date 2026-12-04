@@ -338,4 +338,25 @@ describe("loadPreferredNativeSubtitle（选轨与候选回退）", () => {
     );
     expect(cache.loadSubtitleFromCache).toHaveBeenLastCalledWith(expectedYtKey);
   });
+
+  it("isPreview=true 时 loadTrackBody 与 loadPreferredNativeSubtitle 拒绝写入字幕缓存槽", async () => {
+    transport.mockResolvedValue({ body: GOOD_BODY });
+    const exit = makeExit();
+
+    const loaded = await body.loadTrackBody(request({ isPreview: true }), { onBody: exit.onBody, log: LOG });
+    expect(loaded).toEqual(GOOD_BODY);
+    expect(exit.calls).toEqual([GOOD_BODY]);
+    expect(cache.saveSubtitleToCache).not.toHaveBeenCalled();
+
+    const preferred = await body.loadPreferredNativeSubtitle({
+      tracks: [TRACK],
+      bvid: "cheese~88002",
+      cid: "99002",
+      videoDuration: 300,
+      isPreview: true,
+      transport
+    });
+    expect(preferred?.body).toEqual(GOOD_BODY);
+    expect(cache.saveSubtitleToCache).not.toHaveBeenCalled();
+  });
 });

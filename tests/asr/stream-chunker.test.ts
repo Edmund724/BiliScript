@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { streamWavChunks } from "../../extension/asr/stream-chunker.js";
-import { buildWavChunks, makeDecodedBuffer } from "../../extension/asr/chunker.js";
+import { buildChunkPlan, buildWavChunks, makeDecodedBuffer } from "../../extension/asr/chunker.js";
 import type { WavChunk } from "../../extension/asr/chunker.js";
 import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "../../extension/asr/protocol.js";
 
@@ -255,6 +255,80 @@ describe("合成波形 RMS 静音波谷软切分与微重叠", () => {
     await promise60;
     expect(out60).toHaveLength(1);
     expect(out60[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 60, overlapLeadSec: 0 });
+  });
+
+  it("openai-transcriptions 首片 15s + 后续 60s（含静音谷与持续语音）：流式与批量 WAV 字节逐字节一致", async () => {
+    const plan = buildChunkPlan("openai-transcriptions");
+
+    const assertByteEqual = async (wave: Float32Array, segSec: number) => {
+      const streamOut: WavChunk[] = [];
+      await streamWavChunks(splitIntoSegments(wave, segSec), {
+        chunkSeconds: plan.chunkSeconds,
+        firstChunkSeconds: plan.firstChunkSeconds,
+        decodeSegment: (seg) => Promise.resolve(seg as Float32Array),
+        onChunk: async (chunk) => {
+          streamOut.push(chunk);
+        }
+      });
+      const batchOut = buildWavChunks(makeDecodedBuffer(wave, { sampleRate: RATE }), plan);
+      expect(streamOut).toHaveLength(batchOut.length);
+      for (let i = 0; i < batchOut.length; i += 1) {
+        expect(streamOut[i].index).toBe(batchOut[i].index);
+        expect(streamOut[i].startSec).toBeCloseTo(batchOut[i].startSec, 9);
+        expect(streamOut[i].durationSec).toBeCloseTo(batchOut[i].durationSec, 9);
+        expect(streamOut[i].overlapLeadSec).toBeCloseTo(batchOut[i].overlapLeadSec, 9);
+        const gotBytes = new Uint8Array(await streamOut[i].wavBlob.arrayBuffer());
+        const wantBytes = new Uint8Array(await batchOut[i].wavBlob.arrayBuffer());
+        expect(gotBytes.byteLength).toBe(wantBytes.byteLength);
+        expect(gotBytes.every((b, idx) => b === wantBytes[idx])).toBe(true);
+      }
+      return streamOut;
+    };
+
+    const valleyWave = makeSpeechWave(100, 0.35, 220);
+    valleyWave.fill(0, Math.round(12.05 * RATE), Math.round(12.35 * RATE));
+    valleyWave.fill(0, Math.round(68.15 * RATE), Math.round(68.45 * RATE));
+    const valleyStream = await assertByteEqual(valleyWave, 7);
+    expect(valleyStream).toHaveLength(3);
+    expect(Math.abs(valleyStream[0].durationSec - 12.2)).toBeLessThanOrEqual(0.03);
+    expect(valleyStream[1].overlapLeadSec).toBe(0);
+
+    const continuousWave = makeSpeechWave(95, 1.0, 440);
+    const continuousStream = await assertByteEqual(continuousWave, 11);
+    expect(continuousStream).toHaveLength(3);
+    expect(continuousStream[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 15, overlapLeadSec: 0 });
+    expect(continuousStream[1]).toMatchObject({ index: 1, startSec: 13.5, durationSec: 60, overlapLeadSec: 1.5 });
+    expect(continuousStream[2]).toMatchObject({ index: 2, startSec: 72, durationSec: 23, overlapLeadSec: 1.5 });
+
+    const exact15WithValley = makeSpeechWave(15, 0.35, 220);
+    exact15WithValley.fill(0, Math.round(11.0 * RATE), Math.round(11.4 * RATE));
+    const single15 = await assertByteEqual(exact15WithValley, 5);
+    expect(single15).toHaveLength(1);
+    expect(single15[0]).toMatchObject({ index: 0, startSec: 0, durationSec: 15, overlapLeadSec: 0 });
+  });
+
+  it("deepseek-asr 25s 均匀分片：流式与批量 WAV 字节逐字节一致", async () => {
+    const plan = buildChunkPlan("deepseek-asr");
+    const wave = makeSpeechWave(60, 0.4, 240);
+    wave.fill(0, Math.round(21.05 * RATE), Math.round(21.35 * RATE));
+
+    const streamOut: WavChunk[] = [];
+    await streamWavChunks(splitIntoSegments(wave, 8), {
+      chunkSeconds: plan.chunkSeconds,
+      firstChunkSeconds: plan.firstChunkSeconds,
+      decodeSegment: (seg) => Promise.resolve(seg as Float32Array),
+      onChunk: async (chunk) => {
+        streamOut.push(chunk);
+      }
+    });
+    const batchOut = buildWavChunks(makeDecodedBuffer(wave, { sampleRate: RATE }), plan);
+    expect(streamOut).toHaveLength(batchOut.length);
+    for (let i = 0; i < batchOut.length; i += 1) {
+      const gotBytes = new Uint8Array(await streamOut[i].wavBlob.arrayBuffer());
+      const wantBytes = new Uint8Array(await batchOut[i].wavBlob.arrayBuffer());
+      expect(gotBytes.byteLength).toBe(wantBytes.byteLength);
+      expect(gotBytes.every((b, idx) => b === wantBytes[idx])).toBe(true);
+    }
   });
 });
 

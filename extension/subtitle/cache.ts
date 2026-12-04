@@ -1041,6 +1041,7 @@ export interface PersistAsrSubtitleOptions {
   identity: TrackIdentity;
   body: unknown[];
   site?: SiteId;
+  isPreview?: boolean;
 }
 
 export interface CachedAsrSubtitleTrack {
@@ -1174,8 +1175,13 @@ export async function persistAsrSubtitleToCache({
   cid,
   identity,
   body,
-  site
+  site,
+  isPreview
 }: PersistAsrSubtitleOptions): Promise<SaveSubtitleResult> {
+  if (isPreview) {
+    logWarn("[BILISCRIPT] skip persisting preview asr subtitle to cache", { bvid, cid });
+    return { ok: false, error: new CacheWriteError("试看内容禁止写入字幕缓存") };
+  }
   const resolved = resolveVideoStorageIdentity(bvid, cid, site);
   const cacheKey = getSubtitleCacheKey({ bvid: resolved.bvid, cid: resolved.cid, identity, site: resolved.site });
   const trackKey = subtitleSourceKey(identity);

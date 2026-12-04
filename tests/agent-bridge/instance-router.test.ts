@@ -345,5 +345,64 @@ describe("createExtensionRouter", () => {
         "ext-first"
       ]);
     });
+
+    it("prefers logged-in Bilibili session for headless bangumi/cheese/av/medialist commands when no tab matches", async () => {
+      const { router, calls, connect } = createTestHarness({
+        "ext-guest": (command) => {
+          if (command === "tabs") return { tabs: [{ tabId: 1, bvid: "BV1other00001", active: true }] };
+          if (command === "status") return { biliAccount: { isLogin: false } };
+          return { from: "ext-guest" };
+        },
+        "ext-logged-in": (command) => {
+          if (command === "tabs") return { tabs: [] };
+          if (command === "status") return { biliAccount: { isLogin: true, mid: 777, uname: "会员号" } };
+          return { from: "ext-logged-in" };
+        }
+      });
+
+      connect("ext-guest");
+      connect("ext-logged-in");
+
+      const targets = [
+        "bangumi:ep5001",
+        "https://www.bilibili.com/cheese/play/ep3001",
+        "av170001",
+        "https://www.bilibili.com/medialist/play/watchlater?oid=170001"
+      ];
+      for (const target of targets) {
+        const res = await router.executeCommand("fetch", { bvid: target });
+        expect(res).toEqual({ from: "ext-logged-in" });
+      }
+      expect(calls.some((c) => c.command === "status")).toBe(true);
+    });
+
+    it("matches open bangumi/cheese tabs by episode key or seasonId before falling back", async () => {
+      const { router, connect } = createTestHarness({
+        "ext-other": (command) => {
+          if (command === "tabs") return { tabs: [] };
+          if (command === "status") return { biliAccount: { isLogin: true, mid: 1, uname: "u1" } };
+          return { from: "ext-other" };
+        },
+        "ext-bangumi": (command) => {
+          if (command === "tabs") {
+            return {
+              tabs: [{ tabId: 8, bvid: "pgc~5001", contentKind: "bangumi", epId: "5001", seasonId: "9001", active: false }]
+            };
+          }
+          if (command === "status") return { biliAccount: { isLogin: false } };
+          return { from: "ext-bangumi" };
+        }
+      });
+
+      connect("ext-other");
+      connect("ext-bangumi");
+
+      expect(await router.executeCommand("subtitles", { bvid: "https://www.bilibili.com/bangumi/play/ep5001" })).toEqual({
+        from: "ext-bangumi"
+      });
+      expect(await router.executeCommand("subtitles", { bvid: "bangumi:ss9001" })).toEqual({
+        from: "ext-bangumi"
+      });
+    });
   });
 });

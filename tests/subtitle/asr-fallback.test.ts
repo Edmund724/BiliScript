@@ -9,8 +9,20 @@ import type {
   SubtitleItem
 } from "../../extension/asr/fallback.js";
 import type { AsrAttemptOutcome } from "../../extension/asr/protocol.js";
-import { state, clipState, transitionReaderShell } from "../../extension/core/state.js";
-import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
+import {
+  state,
+  clipState,
+  transitionReaderShell,
+  triggerSubtitleSessionBoundary
+} from "../../extension/core/state.js";
+import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
+import {
+  getSubtitleCacheKey,
+  loadSubtitleFromCache,
+  persistAsrSubtitleToCache,
+  saveSubtitleToCache
+} from "../../extension/subtitle/cache.js";
+import { persistDirectAsrSubtitleToCache } from "../../extension/subtitle/direct-subtitle-cache.js";
 import {
   acceptSubtitle as realAcceptSubtitle,
   commitNoSubtitle as realCommitNoSubtitle,
@@ -79,7 +91,12 @@ beforeEach(() => {
 
   clipState.setFetchRunId(RUN_ID);
   clipState.setBvid(BVID);
+  clipState.setAid("");
   clipState.setCid(CID);
+  clipState.setContentKind("ugc");
+  clipState.setEpId("");
+  clipState.setSeasonId("");
+  clipState.setIsPreview(false);
   clipState.setVideoDuration(VIDEO_DURATION);
   clipState.setSubtitles([]);
   clipState.setSubtitleBody([]);
@@ -765,5 +782,274 @@ describe("工厂单元导出", () => {
       statusCalls.some((s) => s.includes("当前视频无字幕。") && s.includes("未识别到语音内容"))
     ).toBe(true);
     expect(deps.broadcastSubtitleStatus).toHaveBeenCalledWith("asr-done");
+  });
+});
+
+describe("PGC / PUGV 试看防污染与权限受限硬拦截", () => {
+  it("遇 PlayurlRestrictedError（preview-only / vip / region）立即中止，不重试且缓存槽零写入", async () => {
+    clipState.setBvid("pgc~30002");
+    clipState.setCid("60002");
+    clipState.setAid("50002");
+    clipState.setContentKind("bangumi");
+    clipState.setEpId("30002");
+    clipState.setVideoDuration(1440);
+    clipState.setIsPreview(true);
+
+    deps.runAsrPipeline.mockRejectedValue(
+      new PlayurlRestrictedError("preview-only", "当前剧集处于试看状态")
+    );
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+
+    expect(outcome).toBe("error");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+    expect(deps.runAsrPipeline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bvid: "pgc~30002",
+        cid: "60002",
+        contentKind: "bangumi",
+        aid: "50002",
+        epId: "30002",
+        expectedDurationSec: 1440,
+        isPreviewHint: true
+      })
+    );
+    expect(deps.sleepFor).not.toHaveBeenCalled();
+    expect(clipState.noSubtitleReason).toBe("bili-preview-only");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({ noSubtitleReason: "bili-preview-only" });
+
+    const pgcCacheKey = getSubtitleCacheKey({
+      bvid: "pgc~30002",
+      cid: "60002",
+      identity: { kind: "asr", providerId: "p1", model: "whisper-large-v3", lang: "auto" }
+    });
+    expect(await loadSubtitleFromCache(pgcCacheKey)).toBeNull();
+  });
+
+  it("persistAsrSubtitleToCache 与 persistDirectAsrSubtitleToCache 在 isPreview=true 时拒绝落盘", async () => {
+    const identity = { kind: "asr" as const, providerId: "p1", model: "whisper-large-v3", lang: "auto" };
+    const cacheKey = getSubtitleCacheKey({ bvid: "cheese~88002", cid: "99002", identity });
+
+    const saveRes = await persistAsrSubtitleToCache({
+      bvid: "cheese~88002",
+      cid: "99002",
+      identity,
+      body: TRANSCRIBED_BODY,
+      isPreview: true
+    });
+    expect(saveRes.ok).toBe(false);
+    expect(await loadSubtitleFromCache(cacheKey)).toBeNull();
+
+    await persistDirectAsrSubtitleToCache({
+      bvid: "cheese~88002",
+      cid: "99002",
+      identity,
+      body: TRANSCRIBED_BODY,
+      isPreview: true
+    });
+    expect(await loadSubtitleFromCache(cacheKey)).toBeNull();
+  });
+});
+
+describe("loadAsrTrack force: true 强制重新转写原子清空与终态回滚", () => {
+  it("已有字幕时触发 force: true：在广播 asr-transcribing 前原子清空旧 subtitleBody，成功时通过 acceptSubtitle 提交", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧原生字幕" }]);
+    clipState.setSubtitleFetchState("ready");
+
+    let bodyLengthAtTranscribing = -1;
+    deps.broadcastSubtitleStatus.mockImplementation((phase: string) => {
+      if (phase === "asr-transcribing") {
+        bodyLengthAtTranscribing = state.clip.subtitleBody.length;
+      }
+    });
+    deps.runAsrPipeline.mockResolvedValue(TRANSCRIBED_BODY);
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("done");
+    expect(bodyLengthAtTranscribing).toBe(0);
+    expect(state.clip.subtitleBody).toEqual([
+      { from: 0, to: 2.4, content: "你好世界" },
+      { from: 3, to: 290, content: "收尾长句" }
+    ]);
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
+      "asr-transcribing",
+      "asr-done"
+    ]);
+  });
+
+  it("force: true 返回空结果时记录 NoSubtitleReason 并调用 commitNoSubtitle 回滚终态", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧历史转写" }]);
+    clipState.setSubtitleFetchState("ready");
+    deps.runAsrPipeline.mockImplementation(async ({ onAttemptOutcome }) => {
+      onAttemptOutcome?.({ totalChunks: 2, failedChunks: 0, elapsedMs: 1200 });
+      return [];
+    });
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("empty");
+    expect(state.clip.subtitleBody).toEqual([]);
+    expect(clipState.noSubtitleReason).toBe("asr-empty");
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({
+      noSubtitleReason: "asr-empty"
+    });
+  });
+
+  it("force: true 发生转写异常时记录 NoSubtitleReason 并调用 commitNoSubtitle 回滚终态", async () => {
+    clipState.setSubtitleBody([{ from: 0, to: 4, content: "旧历史转写" }]);
+    clipState.setSubtitleFetchState("ready");
+    deps.runAsrPipeline.mockRejectedValue(
+      Object.assign(new Error("network down"), { kind: "asr-network" })
+    );
+
+    const outcome = await fallback.loadAsrTrack({
+      runId: RUN_ID,
+      allowTranscribe: true,
+      force: true
+    });
+
+    expect(outcome).toBe("error");
+    expect(state.clip.subtitleBody).toEqual([]);
+    expect(clipState.noSubtitleReason).toBe("asr-network");
+    expect(deps.broadcastSubtitleStatus.mock.calls.map((c) => c[0])).toEqual([
+      "asr-transcribing",
+      "asr-failed"
+    ]);
+    expect(deps.commitNoSubtitle).toHaveBeenCalledWith({
+      noSubtitleReason: "asr-network"
+    });
+  });
+});
+
+describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)", () => {
+  it("转写进行期间 onChunkResult 仅更新隔离预览会话，保持 subtitleBody 为空且 IndexedDB 零提前写入", async () => {
+    let previewLenDuringRun = 0;
+    let formalBodyLenDuringRun = -1;
+    let cachedDuringRun: unknown = "unset";
+
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, onSlicingDone }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "流式首片预览。" }
+        },
+        [{ from: 0, to: 15, content: "流式首片预览。" }]
+      );
+      onSlicingDone?.({ totalChunks: 2 });
+      previewLenDuringRun = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
+      formalBodyLenDuringRun = state.clip.subtitleBody.length;
+      cachedDuringRun = await loadSubtitleFromCache(asrCacheKey());
+      return TRANSCRIBED_BODY;
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+
+    expect(outcome).toBe("done");
+    expect(previewLenDuringRun).toBe(1);
+    expect(formalBodyLenDuringRun).toBe(0);
+    expect(cachedDuringRun).toBeNull();
+    const cachedAfter = await loadSubtitleFromCache(asrCacheKey());
+    expect(Array.isArray(cachedAfter) && cachedAfter.length > 0).toBe(true);
+  });
+
+  it("中途切 P（cid 变化）后旧会话迟到分片被彻底丢弃，异常失败时原子清空预览会话", async () => {
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "旧分 P 分片。" }
+        },
+        [{ from: 0, to: 15, content: "旧分 P 分片。" }]
+      );
+      clipState.setCid("999999");
+      onChunkResult?.(
+        {
+          index: 1,
+          startSec: 15,
+          durationSec: 60,
+          result: { text: "切 P 后迟到分片。" }
+        },
+        [{ from: 15, to: 75, content: "切 P 后迟到分片。" }]
+      );
+      return [];
+    });
+
+    await expect(fallback.maybeRunAsrFallback({ runId: RUN_ID })).rejects.toThrow();
+    expect(state.clip.asrPreviewSession?.completedChunkIndices ?? []).not.toContain(1);
+
+    clipState.setCid(CID);
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "报错前到达的分片。" }
+        },
+        [{ from: 0, to: 15, content: "报错前到达的分片。" }]
+      );
+      throw Object.assign(new Error("asr boom"), { kind: "asr-server" });
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(outcome).toBe("error");
+    expect(state.clip.asrPreviewSession).toBeNull();
+  });
+
+  it("触发 clip-switch 会话边界仅脱离预览 UI 而不中止在途 ASR 落盘，processing-switch 不误清预览", async () => {
+    let receivedSignal: AbortSignal | null | undefined;
+    let previewAfterProcessingSwitch = 0;
+    let previewAfterClipSwitch: unknown = "unset";
+
+    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, signal }) => {
+      receivedSignal = signal;
+      onChunkResult?.(
+        {
+          index: 0,
+          startSec: 0,
+          durationSec: 15,
+          result: { text: "片零在途文本。" }
+        },
+        [{ from: 0, to: 15, content: "片零在途文本。" }]
+      );
+      triggerSubtitleSessionBoundary("processing-switch");
+      previewAfterProcessingSwitch = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
+
+      triggerSubtitleSessionBoundary("clip-switch");
+      clipState.setCid("888888");
+      onChunkResult?.(
+        {
+          index: 1,
+          startSec: 15,
+          durationSec: 60,
+          result: { text: "换片后迟到分片。" }
+        },
+        [{ from: 15, to: 75, content: "换片后迟到分片。" }]
+      );
+      previewAfterClipSwitch = state.clip.asrPreviewSession;
+      return TRANSCRIBED_BODY;
+    });
+
+    const outcome = await fallback.maybeRunAsrFallback({ runId: RUN_ID });
+    expect(outcome).toBe("done");
+    expect(receivedSignal).toBeUndefined();
+    expect(previewAfterProcessingSwitch).toBe(1);
+    expect(previewAfterClipSwitch).toBeNull();
+    expect(state.clip.subtitleBody).toEqual([]);
+    const cached = await loadSubtitleFromCache(asrCacheKey());
+    expect(Array.isArray(cached) && cached.length > 0).toBe(true);
   });
 });

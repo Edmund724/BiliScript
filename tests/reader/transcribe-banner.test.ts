@@ -1,14 +1,21 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
 import type { TestState } from "./reader-test-env.js";
 
 let state: TestState;
+let clipState: typeof import("../../extension/core/state.js").clipState;
 let transitionReaderShell: typeof import("../../extension/core/state.js").transitionReaderShell;
 let shell: typeof import("../../extension/reader/index.js");
 let ids: typeof import("../../extension/reader/state.js").ids;
 let statusBus: typeof import("../../extension/shared/subtitle-status-bus.js");
 let bannerCopy: typeof import("../../extension/reader/transcribe-banner.js");
+let skeletonMod: typeof import("../../extension/reader/transcribe-skeleton.js");
+let detachedMod: typeof import("../../extension/reader/detached-window.js");
+let commitMod: typeof import("../../extension/subtitle/commit.js");
+let clockMod: typeof import("../../extension/shared/clock-text.js");
 let video: HTMLVideoElement;
 
 async function loadReaderModules() {
@@ -16,30 +23,41 @@ async function loadReaderModules() {
   statusBus = await import("../../extension/shared/subtitle-status-bus.js");
   const stateMod = await import("../../extension/core/state.js");
   state = stateMod.state as TestState;
+  clipState = stateMod.clipState;
   transitionReaderShell = stateMod.transitionReaderShell;
   shell = await import("../../extension/reader/index.js");
   ids = (await import("../../extension/reader/state.js")).ids;
   bannerCopy = await import("../../extension/reader/transcribe-banner.js");
+  skeletonMod = await import("../../extension/reader/transcribe-skeleton.js");
+  detachedMod = await import("../../extension/reader/detached-window.js");
+  commitMod = await import("../../extension/subtitle/commit.js");
+  clockMod = await import("../../extension/shared/clock-text.js");
 }
 
-function banner(): HTMLElement {
-  return document.getElementById(ids.readingTranscribeBanner) as HTMLElement;
+function banner(doc: Document = document): HTMLElement {
+  return doc.getElementById(ids.readingTranscribeBanner) as HTMLElement;
 }
 
-function tabBodySubtitle(): HTMLElement {
-  return document.getElementById(ids.readingTabBodySubtitle) as HTMLElement;
+function tabBodySubtitle(doc: Document = document): HTMLElement {
+  return doc.getElementById(ids.readingTabBodySubtitle) as HTMLElement;
 }
 
-function progressText(): string {
-  return (document.getElementById(ids.readingTranscribeProgress) as HTMLElement).textContent || "";
+function subtitleList(doc: Document = document): HTMLElement {
+  return doc.getElementById(ids.readingSubtitleList) as HTMLElement;
 }
 
-function bannerTitleText(): string {
-  return (document.getElementById(ids.readingTranscribeBannerTitle) as HTMLElement).textContent || "";
+function progressText(doc: Document = document): string {
+  return (doc.getElementById(ids.readingTranscribeProgress) as HTMLElement).textContent || "";
 }
 
-function bannerCopyText(): string {
-  return (document.getElementById(ids.readingTranscribeBannerCopy) as HTMLElement).textContent || "";
+function bannerTitleText(doc: Document = document): string {
+  return (doc.getElementById(ids.readingTranscribeBannerTitle) as HTMLElement).textContent || "";
+}
+
+function skeletonRows(doc: Document = document): HTMLElement[] {
+  return Array.from(
+    subtitleList(doc).querySelectorAll<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_ROW_CLASS}`)
+  );
 }
 
 beforeEach(async () => {
@@ -48,10 +66,12 @@ beforeEach(async () => {
   await loadReaderModules();
   mountReaderSkeleton(ids);
   video = mountPlayerChain();
+  clipState.setVideoDuration(600);
   statusBus.publishSubtitleStatusPhase("idle");
 });
 
 afterEach(() => {
+  shell?.stopReadingViewSync();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -81,64 +101,88 @@ describe("字幕状态相位总线（shared/subtitle-status-bus）", () => {
   });
 });
 
-describe("转写中间态横幅", () => {
-  it("asr-transcribing 且字幕体为空：横幅显示 + 列表淡出禁用 + 进度行显示状态栏文本", () => {
+describe("转写中间态精简横幅与首屏时间轴骨架屏", () => {
+  it("原生字幕与本地缓存探测期（loading）严禁渲染任何骨架节点", () => {
+    clipState.setSubtitleFetchState("loading");
+    clipState.setSubtitleBody([]);
+    statusBus.publishSubtitleStatusPhase("idle");
+    shell.renderReadingView();
+
+    expect(banner().hidden).toBe(true);
+    expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(false);
+    expect(skeletonRows()).toHaveLength(0);
+    expect(subtitleList().querySelector(".biliscript-reading-empty")).not.toBeNull();
+  });
+
+  it("asr-transcribing 且字幕体为空：精简横幅显示（无冗长副文案）+ 首屏骨架渲染 + 进度行显示状态栏文本", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     state.ui.setStatusText("音频下载与解码中…");
     shell.updateReadingTranscribeBanner();
 
     expect(banner().hidden).toBe(false);
+    expect(banner().getAttribute("role")).toBe("status");
+    expect(banner().getAttribute("aria-live")).toBe("polite");
+    expect(banner().querySelector(".biliscript-reading-asr-copy")).toBeNull();
+    expect(banner().querySelector(".biliscript-reading-asr-track")).not.toBeNull();
+    expect(banner().querySelector(".biliscript-reading-asr-fill")).not.toBeNull();
     expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(true);
     expect(progressText()).toBe("音频下载与解码中…");
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
+    expect(skeletonRows().length).toBeLessThanOrEqual(8);
   });
 
-  it("asr-done：横幅隐藏、淡出禁用解除", () => {
+  it("asr-done：横幅隐藏、骨架原子清空并恢复占位视图", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     shell.updateReadingTranscribeBanner();
     expect(banner().hidden).toBe(false);
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
 
     statusBus.publishSubtitleStatusPhase("asr-done");
     shell.updateReadingTranscribeBanner();
     expect(banner().hidden).toBe(true);
     expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(false);
+    expect(skeletonRows()).toHaveLength(0);
   });
 
-  it("相位残留防御：字幕体已就绪（非空）时强制隐藏", () => {
+  it("相位残留防御：字幕体已就绪（非空）时强制隐藏横幅且不渲染骨架", () => {
     state.clip.subtitleBody = [{ from: 0, to: 2, content: "已成稿字幕" }];
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
-    shell.updateReadingTranscribeBanner();
+    shell.renderReadingView();
 
     expect(banner().hidden).toBe(true);
     expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(false);
+    expect(skeletonRows()).toHaveLength(0);
+    expect(subtitleList().querySelectorAll(".biliscript-reading-item")).toHaveLength(1);
   });
 
-  it("相位订阅驱动：视图开着时 publish 直接收敛横幅（lifecycle 组装根已订阅）", () => {
+  it("相位订阅驱动：视图开着时 publish 直接收敛横幅并切入骨架屏", () => {
     transitionReaderShell("open");
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
 
     expect(banner().hidden).toBe(false);
     expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(true);
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
   });
 
-  it("横幅文案按相位取：标题/副文案写入 id 节点（不是硬编码在模板里）", () => {
+  it("横幅文案按相位取：主标题写入 id 节点，无副文案节点", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     shell.updateReadingTranscribeBanner();
 
     expect(bannerTitleText()).toBe(bannerCopy.TRANSCRIBE_BANNER_COPY["asr-transcribing"].title);
-    expect(bannerCopyText()).toBe(bannerCopy.TRANSCRIBE_BANNER_COPY["asr-transcribing"].copy);
     expect(bannerTitleText()).toBe("当前视频无字幕，正在进行语音转写…");
-    expect(bannerCopyText()).toBe("转写完成后将自动展示字幕与概览，期间可继续观看视频");
+    expect(banner().querySelector(".biliscript-reading-asr-copy")).toBeNull();
   });
 
   it("横幅文案幂等：同相位重复收敛不改写节点（脏检查）", () => {
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     shell.updateReadingTranscribeBanner();
     const titleNode = document.getElementById(ids.readingTranscribeBannerTitle) as HTMLElement;
+    const firstSkeletonRoot = subtitleList().querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`);
 
     shell.updateReadingTranscribeBanner();
 
     expect(titleNode.textContent).toBe(bannerCopy.TRANSCRIBE_BANNER_COPY["asr-transcribing"].title);
-    expect(bannerTitleText()).toBe("当前视频无字幕，正在进行语音转写…");
+    expect(subtitleList().querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)).toBe(firstSkeletonRoot);
   });
 
   it("renderReadingView 恢复呈现：打开视图晚于转写发起（相位先于渲染发布）", () => {
@@ -147,6 +191,7 @@ describe("转写中间态横幅", () => {
 
     expect(banner().hidden).toBe(false);
     expect(tabBodySubtitle().classList.contains("is-transcribing")).toBe(true);
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
   });
 
   it("sync tick 收敛进度行：onProgress 改写状态栏文本后 250ms 拍内刷新", () => {
@@ -162,5 +207,511 @@ describe("转写中间态横幅", () => {
     state.ui.setStatusText("语音识别中 2 片…");
     shell.syncReadingViewPlayback();
     expect(progressText()).toBe("语音识别中 2 片…");
+  });
+
+  it("videoDuration > 0：渲染 6–8 行首屏递增时间戳骨架，超过 1 小时带小时位，短视频受总时长截断", () => {
+    clipState.setVideoDuration(600);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    shell.renderReadingView();
+
+    const rows = skeletonRows();
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+    expect(rows.length).toBeLessThanOrEqual(8);
+    const parsedSeconds = rows.map((row) => {
+      const timeEl = row.querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`);
+      expect(timeEl).not.toBeNull();
+      return clockMod.parseClock(timeEl!.textContent);
+    });
+    expect(parsedSeconds[0]).toBe(0);
+    for (let i = 1; i < parsedSeconds.length; i += 1) {
+      const diff = (parsedSeconds[i] ?? 0) - (parsedSeconds[i - 1] ?? 0);
+      expect(diff).toBeGreaterThanOrEqual(5);
+      expect(diff).toBeLessThanOrEqual(10);
+      expect(parsedSeconds[i]!).toBeLessThanOrEqual(600);
+    }
+    const barWidths = new Set(
+      Array.from(subtitleList().querySelectorAll<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_BAR_CLASS}`))
+        .map((bar) => bar.style.width)
+    );
+    expect(barWidths.size).toBeGreaterThanOrEqual(3);
+
+    clipState.setVideoDuration(4200);
+    shell.renderReadingView();
+    const hourTime = skeletonRows()[0]?.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent;
+    expect(hourTime).toBe("0:00:00");
+
+    clipState.setVideoDuration(20);
+    shell.renderReadingView();
+    const shortRows = skeletonRows();
+    expect(shortRows.length).toBe(6);
+    const shortSeconds = shortRows.map((row) =>
+      clockMod.parseClock(row.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent)
+    );
+    expect(shortSeconds[0]).toBe(0);
+    expect(shortSeconds[shortSeconds.length - 1]).toBeLessThanOrEqual(20);
+    for (let i = 1; i < shortSeconds.length; i += 1) {
+      expect(shortSeconds[i]!).toBeGreaterThanOrEqual(shortSeconds[i - 1]!);
+    }
+  });
+
+  it("videoDuration <= 0：降级渲染 6 行无时间戳几何骨架行", () => {
+    clipState.setVideoDuration(0);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    shell.renderReadingView();
+
+    const skeletonRoot = subtitleList().querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`);
+    expect(skeletonRoot?.classList.contains(skeletonMod.TRANSCRIBE_SKELETON_TIMELESS_CLASS)).toBe(true);
+    const rows = skeletonRows();
+    expect(rows).toHaveLength(6);
+    rows.forEach((row) => {
+      expect(row.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)).toBeNull();
+      expect(row.querySelectorAll(`.${skeletonMod.TRANSCRIBE_SKELETON_BAR_CLASS}`).length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it("骨架节点纯静态占位：aria-hidden=true、不挂真实字幕类名、点击不 seek、划词不弹窗、CSS 无变暗遮罩且适配 reduced-motion", () => {
+    clipState.setVideoDuration(300);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    shell.renderReadingView();
+    transitionReaderShell("open");
+    shell.bindReadingViewVideo(video);
+    video.currentTime = 42;
+
+    const skeletonRoot = subtitleList().querySelector<HTMLElement>(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)!;
+    expect(skeletonRoot.getAttribute("aria-hidden")).toBe("true");
+    const rows = skeletonRows();
+    expect(subtitleList().querySelectorAll(".biliscript-reading-item")).toHaveLength(0);
+    rows.forEach((row) => {
+      expect(row.getAttribute("aria-hidden")).toBe("true");
+      expect(row.classList.contains("biliscript-reading-item")).toBe(false);
+    });
+
+    const firstRow = rows[0]!;
+    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
+    Object.defineProperty(clickEvent, "target", { value: firstRow });
+    shell.onReadingSubtitleClick(clickEvent);
+    expect(video.currentTime).toBe(42);
+
+    const explainPop = document.getElementById(ids.readingExplainPop) as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(firstRow);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    expect(explainPop.hidden).toBe(true);
+
+    const readerCss = readFileSync(
+      resolve(process.cwd(), "extension/entry/styles/reader.css"),
+      "utf8"
+    );
+    expect(readerCss).not.toMatch(/\.biliscript-reading-tab-body\.is-transcribing\s+\.biliscript-reading-main/);
+    expect(readerCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.biliscript-reading-skeleton-bar[\s\S]*animation:\s*none/);
+  });
+
+  it("双宿主切换（页内面板 <-> 独立分离窗口）期间横幅与骨架一致同步，且概览等待态不受影响", () => {
+    clipState.setVideoDuration(300);
+    transitionReaderShell("open");
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    shell.renderReadingView();
+
+    expect(banner().hidden).toBe(false);
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
+
+    const detachedDoc = document.implementation.createHTMLDocument("detached");
+    const detachedWin = {
+      document: detachedDoc,
+      closed: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      focus: vi.fn(),
+      getSelection: () => null
+    } as unknown as Window;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+
+    detachedMod.mountViewInDetachedHost(
+      readingView,
+      { window: detachedWin, document: detachedDoc, actualMode: "popup" },
+      { title: "分离窗口转写测试" }
+    );
+
+    state.ui.setStatusText("语音识别中 3 片…");
+    shell.updateReadingTranscribeBanner();
+    expect(banner(detachedDoc).hidden).toBe(false);
+    expect(progressText(detachedDoc)).toBe("语音识别中 3 片…");
+    expect(skeletonRows(detachedDoc).length).toBeGreaterThanOrEqual(6);
+
+    const overviewBody = detachedDoc.getElementById(ids.readingOverviewBody) as HTMLElement;
+    expect(overviewBody.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_CLASS}`)).toBeNull();
+
+    detachedMod.teardownDetachedViewHost({
+      readingView,
+      rootId: ids.root,
+      closeWindow: false,
+      detachedDoc
+    });
+
+    statusBus.publishSubtitleStatusPhase("asr-done");
+    expect(banner(document).hidden).toBe(true);
+    expect(skeletonRows(document)).toHaveLength(0);
+  });
+
+  it("终态原子回滚清理：acceptSubtitle 提交正式字幕或 commitNoSubtitle 落入 NoSubtitleReason 时彻底移除骨架节点", async () => {
+    commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
+    clipState.setBvid("BV1skeleton001");
+    clipState.setCid("1001");
+    clipState.setVideoDuration(300);
+    transitionReaderShell("open");
+
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
+
+    await commitMod.acceptSubtitle({
+      body: [
+        { from: 0, to: 3, content: "第一句正式字幕。" },
+        { from: 3, to: 6, content: "第二句正式字幕。" }
+      ],
+      selectedSubtitleId: "asr",
+      selectedSubtitleUrl: "",
+      selectedSubtitleLang: "语音转写",
+      skipHotComments: true
+    });
+    expect(banner().hidden).toBe(true);
+    expect(skeletonRows()).toHaveLength(0);
+    expect(subtitleList().querySelectorAll(".biliscript-reading-item")).toHaveLength(2);
+
+    clipState.setSubtitleBody([]);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+    expect(skeletonRows().length).toBeGreaterThanOrEqual(6);
+
+    statusBus.publishSubtitleStatusPhase("asr-failed");
+    await commitMod.commitNoSubtitle({ noSubtitleReason: "asr-network" });
+    expect(banner().hidden).toBe(true);
+    expect(skeletonRows()).toHaveLength(0);
+    expect(subtitleList().querySelector(".biliscript-reading-empty")).not.toBeNull();
+  });
+});
+
+describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进度与门控隔离 (#114)", () => {
+  let previewSessionMod: typeof import("../../extension/asr/preview-session.js");
+  let pipelineMod: typeof import("../../extension/asr/pipeline.js");
+  let secondarySubtitleMod: typeof import("../../extension/reader/secondary-subtitle.js");
+  let subtitleTabUiMod: typeof import("../../extension/reader/subtitle-tab-ui.js");
+  let readerBusMod: typeof import("../../extension/reader/reader-bus.js");
+
+  beforeEach(async () => {
+    resetModuleState();
+    await loadReaderModules();
+    previewSessionMod = await import("../../extension/asr/preview-session.js");
+    pipelineMod = await import("../../extension/asr/pipeline.js");
+    secondarySubtitleMod = await import("../../extension/reader/secondary-subtitle.js");
+    subtitleTabUiMod = await import("../../extension/reader/subtitle-tab-ui.js");
+    readerBusMod = await import("../../extension/reader/reader-bus.js");
+    document.body.innerHTML = "";
+    mountReaderSkeleton(ids);
+    video = mountPlayerChain();
+    state.reader.readingVideoEl = video;
+    clipState.setSite("bilibili");
+    clipState.setBvid("BV1stage2test");
+    clipState.setCid("2001");
+    clipState.setFetchRunId(42);
+    clipState.setSubtitleBody([]);
+    clipState.setAsrPreviewSession(null);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setNoSubtitleReason(null);
+    clipState.setNoSubtitleDetail("");
+    clipState.setVideoDuration(900);
+    state.ui.setStatusText("正在准备转写…");
+    transitionReaderShell("open");
+    shell.renderReadingView();
+  });
+
+  afterEach(() => {
+    shell.stopReadingViewSync();
+    statusBus.publishSubtitleStatusPhase("idle");
+    clipState.setAsrPreviewSession(null);
+    transitionReaderShell("closed");
+  });
+
+  function progressFill(doc: Document = document): HTMLElement {
+    return banner(doc).querySelector(".biliscript-reading-asr-fill") as HTMLElement;
+  }
+
+  it("10 并发乱序返回（第 0 片与第 2 片先到、第 1 片缺失）：按时间序混排、不跨空洞误缝合、尾部封顶 12 槽，回填第 1 片后与 acceptSubtitle 零跳变对齐", async () => {
+    commitMod.configureCommitUi({ setStatus: (msg) => state.ui.setStatusText(msg) });
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const merger = pipelineMod.createProgressiveChunkMerger();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    const chunk0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0, end: 5, text: "大家好欢迎来到本期视频。" },
+          { start: 13.5, end: 14.9, text: "今天我们主要聊聊" }
+        ]
+      }
+    };
+    const chunk2 = {
+      index: 2,
+      startSec: 75,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.1, end: 4, text: "第三个片段正式开始。" }
+        ]
+      }
+    };
+
+    const snap0 = merger.push(chunk0);
+    controller.onChunkResult(chunk0, snap0.chunkItems.get(0) ?? [], snap0);
+    const snap2 = merger.push(chunk2);
+    controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
+
+    expect(state.clip.subtitleBody).toHaveLength(0);
+    expect(shell.isReaderTranscribing()).toBe(true);
+    const previewItems = shell.getRenderableSubtitleItems(state);
+    expect(previewItems.length).toBeGreaterThanOrEqual(2);
+
+    expect(previewItems.some((item) => item.content.includes("聊聊第三个片段"))).toBe(false);
+
+    const children = Array.from(subtitleList().children) as HTMLElement[];
+    const firstGapIdx = children.findIndex(
+      (el) => el.dataset.skeletonStage === "2" && el.dataset.skeletonChunkIndex === "1"
+    );
+    expect(firstGapIdx).toBeGreaterThan(0);
+    const gapNode = children[firstGapIdx]!;
+    expect(gapNode.getAttribute("aria-hidden")).toBe("true");
+    expect(gapNode.classList.contains("biliscript-reading-item")).toBe(false);
+    expect(gapNode.dataset.subtitleIndex).toBeUndefined();
+    expect(gapNode.querySelector(`.${skeletonMod.TRANSCRIBE_SKELETON_TIME_CLASS}`)?.textContent).toBe(
+      clockMod.formatClock(15, { hours: "never" })
+    );
+
+    const realItems = Array.from(
+      subtitleList().querySelectorAll<HTMLElement>(".biliscript-reading-item")
+    );
+    expect(realItems.map((el) => Number(el.dataset.subtitleIndex))).toEqual(
+      previewItems.map((_, idx) => idx)
+    );
+
+    const chunk2DomIdx = children.findIndex(
+      (el) => el.classList.contains("biliscript-reading-item") && el.textContent?.includes("第三个片段")
+    );
+    expect(chunk2DomIdx).toBeGreaterThan(firstGapIdx);
+
+    const tailGaps = children.slice(chunk2DomIdx + 1).filter((el) => el.dataset.skeletonStage === "2");
+    expect(tailGaps).toHaveLength(12);
+
+    const chunk1 = {
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        segments: [
+          { start: 0.1, end: 3.0, text: "音频分片架构。" },
+          { start: 10, end: 15, text: "这部分非常关键。" }
+        ]
+      }
+    };
+    const snap1 = merger.push(chunk1);
+    controller.onChunkResult(chunk1, snap1.chunkItems.get(1) ?? [], snap1);
+
+    expect(subtitleList().querySelector('[data-skeleton-chunk-index="1"]')).toBeNull();
+    const previewFinalTexts = shell.getRenderableSubtitleItems(state).map((item) => item.content);
+    expect(previewFinalTexts.some((text) => text.includes("今天我们主要聊聊音频分片架构"))).toBe(true);
+
+    const mergedAll = pipelineMod.mergeChunkResults([chunk0, chunk1, chunk2]);
+    await commitMod.acceptSubtitle({
+      body: mergedAll,
+      selectedSubtitleId: "asr",
+      selectedSubtitleUrl: "",
+      selectedSubtitleLang: "语音转写",
+      skipHotComments: true
+    });
+    expect(state.clip.asrPreviewSession).toBeNull();
+    expect(state.clip.subtitleBody.map((item) => item.content)).toEqual(previewFinalTexts);
+  });
+
+  it("确定性进度条上限 95% 且分母防倒挂：slicingDone 前展示 约 Y 片，结束后立即切为精确 Y 片；未知时长降级 6 行无时间戳槽", () => {
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+
+    clipState.setVideoDuration(70);
+    controller.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 12,
+      result: { text: "片零。" }
+    });
+    expect(progressFill().classList.contains("is-determinate")).toBe(true);
+    expect(progressFill().style.width).toBe("17%");
+    expect(progressText()).toBe("已完成 1 / 约 2 片");
+
+    controller.onChunkResult({
+      index: 2,
+      startSec: 55,
+      durationSec: 15,
+      result: { text: "片二。" }
+    });
+    expect(progressText()).toBe("已完成 2 / 约 3 片");
+
+    controller.onChunkResult({
+      index: 1,
+      startSec: 12,
+      durationSec: 43,
+      result: { text: "片一。" }
+    });
+    expect(progressFill().style.width).toBe("95%");
+    expect(progressText()).toBe("已完成 3 / 约 3 片");
+
+    controller.onSlicingDone({ totalChunks: 4 });
+    expect(progressText()).toBe("已完成 3 / 4 片");
+
+    clipState.setVideoDuration(0);
+    const ac2 = new AbortController();
+    const controller2 = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac2.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+    controller2.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      result: { text: "未知时长首片。" }
+    });
+    expect(progressFill().classList.contains("is-determinate")).toBe(false);
+    expect(progressFill().style.width).toBe("");
+    expect(progressText()).toBe("已转写 1 片…");
+    const timelessGaps = subtitleList().querySelectorAll(
+      `.${skeletonMod.TRANSCRIBE_SKELETON_ROW_CLASS}.${skeletonMod.TRANSCRIBE_SKELETON_TIMELESS_CLASS}`
+    );
+    expect(timelessGaps).toHaveLength(6);
+  });
+
+  it("流式预览期间下游能力严格锁定、切 P 竞态迟到分片被丢弃，且分离窗口热切换完整同步 Stage 2 状态", () => {
+    clipState.setSubtitles([
+      { id: "zh-CN", lan: "zh-CN", lanDoc: "中文", subtitleUrl: "https://example.com/zh.json" }
+    ]);
+    statusBus.publishSubtitleStatusPhase("asr-transcribing");
+
+    const ac = new AbortController();
+    const controller = previewSessionMod.createAsrPreviewSessionController({
+      runId: 42,
+      clipKey: "bilibili|BV1stage2test|2001",
+      plan: { firstChunkSeconds: 15, chunkSeconds: 60 },
+      sourceLabel: "语音转写",
+      signal: ac.signal,
+      isActive: () => true,
+      onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
+    });
+    controller.onChunkResult({
+      index: 0,
+      startSec: 0,
+      durationSec: 15,
+      result: { text: "预览字幕第一句。" }
+    });
+
+    const tabBody = tabBodySubtitle();
+    const selectEl =
+      (document.getElementById(ids.readingSubtitleSelect) as HTMLSelectElement | null) ??
+      (() => {
+        const el = document.createElement("select");
+        el.id = ids.readingSubtitleSelect;
+        tabBody.append(el);
+        return el;
+      })();
+    const copyBtn =
+      (document.getElementById(ids.readingCopySubtitleBtn) as HTMLButtonElement | null) ??
+      (() => {
+        const el = document.createElement("button");
+        el.id = ids.readingCopySubtitleBtn;
+        tabBody.append(el);
+        return el;
+      })();
+    const exportBtn =
+      (document.getElementById(ids.readingExportSubtitleBtn) as HTMLButtonElement | null) ??
+      (() => {
+        const el = document.createElement("button");
+        el.id = ids.readingExportSubtitleBtn;
+        tabBody.append(el);
+        return el;
+      })();
+
+    subtitleTabUiMod.renderReadingSubtitleTrackPicker();
+    expect(selectEl.disabled).toBe(true);
+    expect(copyBtn.disabled).toBe(true);
+    expect(exportBtn.disabled).toBe(true);
+    expect(secondarySubtitleMod.resolveBilingualPickerView().switchDisabled).toBe(true);
+
+    const detachedDoc = document.implementation.createHTMLDocument("detached-stage2");
+    const detachedWin = {
+      document: detachedDoc,
+      closed: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      focus: vi.fn(),
+      getSelection: () => null
+    } as unknown as Window;
+    const readingView = document.getElementById(ids.readingView) as HTMLElement;
+    detachedMod.mountViewInDetachedHost(
+      readingView,
+      { window: detachedWin, document: detachedDoc, actualMode: "popup" },
+      { title: "分离窗口 Stage 2" }
+    );
+    shell.renderReadingView();
+    expect(subtitleList(detachedDoc).querySelectorAll(".biliscript-reading-item")).toHaveLength(1);
+    expect(
+      subtitleList(detachedDoc).querySelectorAll('[data-skeleton-stage="2"]').length
+    ).toBeGreaterThan(0);
+    expect(progressFill(detachedDoc).classList.contains("is-determinate")).toBe(true);
+    expect(progressText(detachedDoc)).toContain("已完成 1 / 约");
+
+    detachedMod.teardownDetachedViewHost({
+      readingView,
+      rootId: ids.root,
+      closeWindow: false,
+      detachedDoc
+    });
+
+    clipState.setCid("2002");
+    controller.onChunkResult({
+      index: 1,
+      startSec: 15,
+      durationSec: 60,
+      result: { text: "旧分 P 迟到分片，绝不应写入。" }
+    });
+    expect(shell.getActiveAsrPreviewSession(state)).toBeNull();
+    expect(shell.getRenderableSubtitleItems(state)).toEqual([]);
   });
 });

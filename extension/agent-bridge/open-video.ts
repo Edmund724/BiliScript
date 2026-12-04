@@ -1,5 +1,14 @@
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
-import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "../bilibili/video-id-shared.js";
+import { buildUrlFromBiliTarget, parseBiliTargetInput } from "../bilibili/target-input.js";
+import {
+  buildCanonicalVideoUrl,
+  cleanVideoUrl,
+  extractBvid,
+  extractPageIndex,
+  isMedialistPage,
+  parseBiliUrlTarget,
+  type BiliResolvedTarget
+} from "../bilibili/video-id-shared.js";
 import { parseBvid, parseYoutubeVideoId, type Bvid, type YoutubeVideoId } from "../shared/brand.js";
 import { extractYoutubeVideoIdFromTarget, type SiteId } from "../shared/site.js";
 
@@ -38,14 +47,19 @@ export interface OpenVideoHostAdapter {
 
 export interface ResolvedOpenVideoTarget {
   readonly site: SiteId;
-  readonly videoId: Bvid | YoutubeVideoId;
+  readonly videoId: Bvid | YoutubeVideoId | string;
   readonly urlPage?: number;
+  readonly biliTarget?: BiliResolvedTarget;
+  readonly medialistUrl?: string;
 }
 
 export const VIDEO_TAB_URL_PATTERNS = [
   "https://www.bilibili.com/video/*",
   "https://www.bilibili.com/list/*",
   "https://www.bilibili.com/festival/*",
+  "https://www.bilibili.com/bangumi/play/*",
+  "https://www.bilibili.com/cheese/play/*",
+  "https://www.bilibili.com/medialist/play/*",
   "https://www.youtube.com/watch*",
   "https://www.youtube.com/shorts/*",
   "https://www.youtube.com/live/*"
@@ -121,13 +135,80 @@ export function parseOpenVideoInput(
   return parsed;
 }
 
-async function resolveAid(aid: string, transport: JsonTransport): Promise<Bvid> {
-  const res = (await transport(`https://api.bilibili.com/x/web-interface/view?aid=${encodeURIComponent(aid)}`)) as
-    | { code?: number; message?: string; data?: { bvid?: unknown } }
-    | null;
-  const bvid = res?.code === 0 ? parseBvid(res.data?.bvid) : null;
-  if (!bvid) throw new Error(res?.message || `无法解析 av${aid}`);
-  return bvid;
+async function tryResolveAid(aid: string, transport: JsonTransport): Promise<Bvid | null> {
+  try {
+    const res = (await transport(`https://api.bilibili.com/x/web-interface/view?aid=${encodeURIComponent(aid)}`)) as
+      | { code?: number; message?: string; data?: { bvid?: unknown } }
+      | null;
+    return res?.code === 0 ? parseBvid(res.data?.bvid) : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeBiliHostUrl(u: URL): string {
+  const normalized = new URL(u.toString());
+  normalized.protocol = "https:";
+  normalized.hostname = "www.bilibili.com";
+  return normalized.toString();
+}
+
+function normalizeMedialistPath(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).pathname.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function buildResolvedFromBiliTarget(
+  target: BiliResolvedTarget,
+  urlPage?: number
+): ResolvedOpenVideoTarget {
+  switch (target.kind) {
+    case "ugc":
+      return {
+        site: "bilibili",
+        videoId: target.bvid,
+        ...(urlPage !== undefined ? { urlPage } : {})
+      };
+    case "ugc-av":
+      return {
+        site: "bilibili",
+        videoId: `av${target.aid}`,
+        biliTarget: target,
+        ...(urlPage !== undefined ? { urlPage } : {})
+      };
+    case "bangumi":
+    case "cheese":
+      return {
+        site: "bilibili",
+        videoId: `${target.kind}:${target.targetType}${target.id}`,
+        biliTarget: target
+      };
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}
+
+async function resolveBiliTargetForOpen(
+  target: BiliResolvedTarget,
+  transport: JsonTransport,
+  urlPage?: number
+): Promise<ResolvedOpenVideoTarget> {
+  if (target.kind === "ugc-av") {
+    const bvid = await tryResolveAid(target.aid, transport);
+    if (bvid) {
+      return {
+        site: "bilibili",
+        videoId: bvid,
+        ...(urlPage !== undefined ? { urlPage } : {})
+      };
+    }
+  }
+  return buildResolvedFromBiliTarget(target, urlPage);
 }
 
 function parseYoutubeUrlTimeParam(raw: string): number | undefined {
@@ -144,24 +225,30 @@ export async function resolveOpenVideoTarget(
   const raw = typeof rawVideo === "string" ? rawVideo.trim() : "";
   if (!raw) throw new Error("video 必须是非空字符串");
 
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+  if (/^https?:\/\//i.test(raw)) {
     let u: URL;
     try {
       u = new URL(raw);
     } catch {
       throw new Error(ERR_DISALLOWED);
     }
-    if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error(ERR_DISALLOWED);
     const h = u.hostname.toLowerCase();
     if (h === "www.bilibili.com" || h === "bilibili.com" || h === "m.bilibili.com") {
-      const urlPage = u.searchParams.has("p") ? extractPageIndex(raw) : undefined;
-      const p = urlPage !== undefined ? { urlPage } : {};
-      const bv = parseBvid(u.pathname.match(/^\/video\/(BV[0-9A-Za-z]+)(?:\/|$)/)?.[1]);
-      if (bv) return { site: "bilibili", videoId: bv, ...p };
-      const av = u.pathname.match(/^\/video\/av([1-9]\d*)(?:\/|$)/i)?.[1];
-      if (av) return { site: "bilibili", videoId: await resolveAid(av, transport), ...p };
-      const lbv = /^\/(?:list|festival|medialist)\//.test(u.pathname) ? parseBvid(extractBvid(raw)) : null;
-      if (lbv) return { site: "bilibili", videoId: lbv, ...p };
+      const normalizedUrl = normalizeBiliHostUrl(u);
+      const urlPage = u.searchParams.has("p") ? extractPageIndex(normalizedUrl) : undefined;
+      const biliTarget = parseBiliUrlTarget(normalizedUrl);
+      if (biliTarget) {
+        return resolveBiliTargetForOpen(biliTarget, transport, urlPage);
+      }
+      if (isMedialistPage(normalizedUrl)) {
+        const cleaned = cleanVideoUrl(normalizedUrl);
+        const slug = normalizeMedialistPath(cleaned).replace(/^\/medialist\/play\//, "") || "list";
+        return {
+          site: "bilibili",
+          videoId: `medialist:${slug}`,
+          medialistUrl: cleaned
+        };
+      }
       throw new Error(ERR_DISALLOWED);
     }
     const yt = extractYoutubeVideoIdFromTarget(raw);
@@ -169,13 +256,76 @@ export async function resolveOpenVideoTarget(
     throw new Error(ERR_DISALLOWED);
   }
 
-  const bv = parseBvid(raw);
-  if (bv) return { site: "bilibili", videoId: bv };
-  const av = raw.match(/^av([1-9]\d*)$/i)?.[1];
-  if (av) return { site: "bilibili", videoId: await resolveAid(av, transport) };
+  const parsedBili = parseBiliTargetInput(raw);
+  if (parsedBili.ok) {
+    const urlPage =
+      (parsedBili.target.kind === "ugc" || parsedBili.target.kind === "ugc-av") && parsedBili.target.pageIndex
+        ? parsedBili.target.pageIndex
+        : undefined;
+    return resolveBiliTargetForOpen(parsedBili.target, transport, urlPage);
+  }
+  if (parsedBili.code === "ambiguous-episode-id") {
+    throw new Error(parsedBili.message);
+  }
+
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+    throw new Error(ERR_DISALLOWED);
+  }
+
   const yt = parseYoutubeVideoId(raw);
   if (yt) return { site: "youtube", videoId: yt };
   throw new Error(ERR_DISALLOWED);
+}
+
+function buildOpenTargetUrl(
+  target: ResolvedOpenVideoTarget,
+  page: number | undefined,
+  timeSec: number | undefined
+): string {
+  if (target.medialistUrl) {
+    const parsed = new URL(target.medialistUrl);
+    if (typeof timeSec === "number" && Number.isFinite(timeSec) && timeSec >= 0) {
+      parsed.searchParams.set("t", String(Math.floor(timeSec)));
+    }
+    return parsed.toString();
+  }
+  if (target.biliTarget) {
+    const effectiveTarget: BiliResolvedTarget =
+      (target.biliTarget.kind === "ugc" || target.biliTarget.kind === "ugc-av") && page && page > 1
+        ? { ...target.biliTarget, pageIndex: page }
+        : target.biliTarget;
+    return buildUrlFromBiliTarget(effectiveTarget, timeSec);
+  }
+  return buildCanonicalVideoUrl(target.videoId, page ?? 1, target.site, timeSec);
+}
+
+function tabMatchesOpenTarget(tabUrl: string, target: ResolvedOpenVideoTarget): boolean {
+  if (target.site === "youtube") {
+    return extractYoutubeVideoIdFromTarget(tabUrl) === target.videoId;
+  }
+  if (target.medialistUrl) {
+    return (
+      isMedialistPage(tabUrl) &&
+      !parseBiliUrlTarget(tabUrl) &&
+      normalizeMedialistPath(tabUrl) === normalizeMedialistPath(target.medialistUrl)
+    );
+  }
+  if (target.biliTarget) {
+    const tabTarget = parseBiliUrlTarget(tabUrl);
+    if (!tabTarget || tabTarget.kind !== target.biliTarget.kind) return false;
+    if (tabTarget.kind === "bangumi" || tabTarget.kind === "cheese") {
+      return (
+        (target.biliTarget.kind === "bangumi" || target.biliTarget.kind === "cheese") &&
+        tabTarget.targetType === target.biliTarget.targetType &&
+        tabTarget.id === target.biliTarget.id
+      );
+    }
+    if (tabTarget.kind === "ugc-av" && target.biliTarget.kind === "ugc-av") {
+      return tabTarget.aid === target.biliTarget.aid;
+    }
+    return false;
+  }
+  return parseBvid(extractBvid(tabUrl)) === target.videoId;
 }
 
 export async function openOrFocusVideoTab(
@@ -192,8 +342,12 @@ export async function openOrFocusVideoTab(
     } catch {}
   }
   const timeSec = explicitTimeSec ?? urlTimeSec;
-  const page = target.site === "bilibili" ? (inputPage ?? target.urlPage) : undefined;
-  const url = buildCanonicalVideoUrl(target.videoId, page ?? 1, target.site, timeSec);
+  const isUgcTarget =
+    target.site === "bilibili" &&
+    !target.medialistUrl &&
+    (!target.biliTarget || target.biliTarget.kind === "ugc" || target.biliTarget.kind === "ugc-av");
+  const page = isUgcTarget ? (inputPage ?? target.urlPage) : undefined;
+  const url = buildOpenTargetUrl(target, page, timeSec);
   const done = (tabId: number, windowId: number | undefined, reusedExistingTab: boolean, seekAppliedInPage: boolean): OpenVideoResult => ({
     site: target.site,
     videoId: target.videoId,
@@ -207,10 +361,7 @@ export async function openOrFocusVideoTab(
 
   const tabs = await deps.host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
   const matched = tabs.filter((t) =>
-    typeof t.id === "number" && Boolean(t.url) &&
-    (target.site === "bilibili"
-      ? parseBvid(extractBvid(t.url!)) === target.videoId
-      : extractYoutubeVideoIdFromTarget(t.url!) === target.videoId)
+    typeof t.id === "number" && typeof t.url === "string" && Boolean(t.url) && tabMatchesOpenTarget(t.url, target)
   );
   const tab = matched.find((t) => t.active === true) ?? matched[0];
   const focus = async (wid: number | undefined) => {
@@ -219,7 +370,7 @@ export async function openOrFocusVideoTab(
 
   if (tab && typeof tab.id === "number") {
     const wid = typeof tab.windowId === "number" ? tab.windowId : undefined;
-    if (target.site === "bilibili" && page !== undefined && extractPageIndex(tab.url || "") !== page) {
+    if (isUgcTarget && page !== undefined && extractPageIndex(tab.url || "") !== page) {
       await deps.host.updateTab(tab.id, { url, ...(active ? { active: true } : {}) });
       await focus(wid);
       return done(tab.id, wid, true, false);

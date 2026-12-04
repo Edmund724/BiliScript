@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createClipSwitchTransaction,
+  isIdempotentClipSignatureRewrite,
   type ClipSwitchTransactionDeps
 } from "../../extension/entry/clip-switch-transaction.js";
 
@@ -407,5 +408,59 @@ describe("完成边", () => {
     transaction.handleUrlChange();
     await vi.waitFor(() => expect(healthy).toHaveBeenCalledTimes(2));
     expect(faulty).toHaveBeenCalledTimes(1);
+  });
+
+  it("同稿件 /video/av<aid> 自动 replaceState 为 /video/<bvid> 时幂等更新身份且不触发换片重置", async () => {
+    const { deps, calls } = createDeps();
+    let currentUrl = "https://www.bilibili.com/video/BV1xx411c7mD/?p=2";
+    let storedSig = "av170001|2";
+    deps.readUrl = () => currentUrl;
+    deps.readSignature = () => storedSig;
+    deps.computeSignature = () => "BV1xx411c7mD|2";
+    deps.writeIdentity = (url, sig) => {
+      storedSig = sig;
+      calls.push(`writeIdentity ${url} ${sig}`);
+    };
+    deps.isEquivalentClipTransition = ({ previousSignature, nextSignature }) =>
+      isIdempotentClipSignatureRewrite(previousSignature, nextSignature, {
+        bvid: "BV1xx411c7mD",
+        aid: "170001",
+        contentKind: "ugc"
+      });
+    const transaction = createClipSwitchTransaction(deps);
+
+    transaction.handleUrlChange();
+    await flush();
+
+    expect(storedSig).toBe("BV1xx411c7mD|2");
+    expect(calls).toContain(`writeIdentity ${currentUrl} BV1xx411c7mD|2`);
+    expect(times(calls, "resetClipState")).toBe(0);
+    expect(times(calls, "refreshReaderClip")).toBe(0);
+    expect(times(calls, "writeRunId")).toBe(0);
+  });
+
+  it("季度 ss<id> 路由自动跳转同集 ep<id> 时幂等消抖，切至不同 ep 时触发换片重置", async () => {
+    expect(
+      isIdempotentClipSignatureRewrite("bangumi|ss|28281", "bangumi|ep|229832", {
+        contentKind: "bangumi",
+        seasonId: "28281",
+        epId: "229832",
+        bvid: "pgc~229832"
+      })
+    ).toBe(true);
+    expect(
+      isIdempotentClipSignatureRewrite("bangumi|ss|28281|229832|101", "bangumi|ss|28281|229833|102", {
+        contentKind: "bangumi",
+        seasonId: "28281",
+        epId: "229832",
+        cid: "101",
+        bvid: "pgc~229832"
+      })
+    ).toBe(false);
+    expect(
+      isIdempotentClipSignatureRewrite("av170001|1", "BV17x411w7KC|1", {
+        contentKind: "ugc"
+      })
+    ).toBe(true);
   });
 });

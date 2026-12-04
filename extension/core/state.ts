@@ -1,7 +1,7 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "./defaults.js";
 import { logWarnAlways } from "../shared/logging.js";
-import { detectActiveSite, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
+import { detectActiveSite, type BiliContentKind, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
 import type {
   ChapterItem,
   HotComment,
@@ -15,7 +15,7 @@ import type {
   VideoTagsStatus
 } from "../shared/video-dto.js";
 
-export type { SiteId, YoutubeBroadcastPhase } from "../shared/site.js";
+export type { BiliContentKind, SiteId, YoutubeBroadcastPhase } from "../shared/site.js";
 
 export type {
   ChapterItem,
@@ -41,6 +41,37 @@ export interface SecondarySubtitle {
 
 export function emptySecondarySubtitle(): SecondarySubtitle {
   return { id: "", url: "", body: [], state: "idle" };
+}
+
+export interface ReaderAsrPreviewChunkMeta {
+  index: number;
+  startSec: number;
+  durationSec: number;
+  overlapLeadSec?: number;
+}
+
+export interface ReaderAsrPreviewIsland {
+  startChunkIndex: number;
+  endChunkIndex: number;
+  startSec: number;
+  endSec: number;
+  items: SubtitleBodyItem[];
+  itemStartOffset: number;
+  itemEndOffset: number;
+}
+
+export interface ReaderAsrPreviewSession {
+  runId: number;
+  clipKey: string;
+  plan: { firstChunkSeconds: number; chunkSeconds: number };
+  knownChunks: Record<number, ReaderAsrPreviewChunkMeta>;
+  maxKnownChunkIndex: number;
+  slicingCompleted: boolean;
+  totalChunks: number | null;
+  completedChunkIndices: number[];
+  coveredDurationSec: number;
+  islands: ReaderAsrPreviewIsland[];
+  segmentedPreviewItems: SubtitleBodyItem[];
 }
 
 export type ReaderShellState = "closed" | "entering" | "open" | "exiting";
@@ -159,6 +190,10 @@ type ClipBusinessState = {
   bvid: string;
   aid: string;
   cid: string;
+  contentKind: BiliContentKind;
+  epId: string;
+  seasonId: string;
+  isPreview: boolean;
   cidSource: string;
   pageIndex: number;
   pageCount: number;
@@ -181,6 +216,7 @@ type ClipBusinessState = {
   selectedSubtitleUrl: string;
   selectedSubtitleLang: string;
   subtitleBody: SubtitleBodyItem[];
+  asrPreviewSession: ReaderAsrPreviewSession | null;
   subtitleFetchState: SubtitleFetchState;
   noSubtitleReason: NoSubtitleReason;
   noSubtitleDetail: string;
@@ -203,6 +239,10 @@ type ClipSetters = {
   setBvid(value: string): void;
   setAid(value: string): void;
   setCid(value: string): void;
+  setContentKind(value: BiliContentKind): void;
+  setEpId(value: string): void;
+  setSeasonId(value: string): void;
+  setIsPreview(value: boolean): void;
   setCidSource(value: string): void;
   setPageIndex(value: number): void;
   setPageCount(value: number): void;
@@ -225,6 +265,7 @@ type ClipSetters = {
   setSelectedSubtitleUrl(value: string): void;
   setSelectedSubtitleLang(value: string): void;
   setSubtitleBody(value: SubtitleBodyItem[]): void;
+  setAsrPreviewSession(value: ReaderAsrPreviewSession | null): void;
   setSubtitleFetchState(value: SubtitleFetchState): void;
   setNoSubtitleReason(value: NoSubtitleReason): void;
   setNoSubtitleDetail(value: string): void;
@@ -245,7 +286,9 @@ type ClipSetters = {
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
 
+const DEFAULT_CONTENT_KIND: BiliContentKind = "ugc";
 const DEFAULT_YOUTUBE_BROADCAST_PHASE: YoutubeBroadcastPhase = "vod";
+const INITIAL_ASR_PREVIEW_SESSION: ReaderAsrPreviewSession | null = null;
 
 const localClipTarget = {
   site: detectActiveSite(),
@@ -256,6 +299,10 @@ const localClipTarget = {
   bvid: "",
   aid: "",
   cid: "",
+  contentKind: DEFAULT_CONTENT_KIND,
+  epId: "",
+  seasonId: "",
+  isPreview: false,
   cidSource: "",
   pageIndex: 1,
   pageCount: 0,
@@ -278,6 +325,7 @@ const localClipTarget = {
   selectedSubtitleUrl: "",
   selectedSubtitleLang: "",
   subtitleBody: [] as SubtitleBodyItem[],
+  asrPreviewSession: INITIAL_ASR_PREVIEW_SESSION,
   subtitleFetchState: "idle" as SubtitleFetchState,
   noSubtitleReason: null as NoSubtitleReason,
   noSubtitleDetail: "",

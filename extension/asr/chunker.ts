@@ -1,8 +1,16 @@
 import { encodeWavBytes } from "./wav-encode.js";
 
-export interface ChunkPlan {
+export interface AudioChunkPlan {
+  firstChunkSeconds: number;
   chunkSeconds: number;
 }
+
+export type AudioChunkPlanInput = {
+  firstChunkSeconds?: number;
+  chunkSeconds: number;
+};
+
+export type ChunkPlan = AudioChunkPlan;
 
 export interface ChunkSpec {
   index: number;
@@ -43,16 +51,39 @@ export function encodeWav(monoFloat32: Float32Array, sampleRate = 16000): Blob {
   return new Blob([encodeWavBytes(monoFloat32, sampleRate)], { type: "audio/wav" });
 }
 
-export function decideChunks(totalDurationSec: number, plan: ChunkPlan): ChunkSpec[] {
+export function resolveChunkPlan(plan: AudioChunkPlanInput | null | undefined): AudioChunkPlan {
+  const chunkSeconds = Number(plan?.chunkSeconds) > 0 ? Number(plan?.chunkSeconds) : 0;
+  if (!(chunkSeconds > 0)) {
+    return { firstChunkSeconds: 0, chunkSeconds: 0 };
+  }
+  const rawFirst = Number(plan?.firstChunkSeconds);
+  const firstChunkSeconds = rawFirst > 0 ? rawFirst : chunkSeconds;
+  return { firstChunkSeconds, chunkSeconds };
+}
+
+export function estimateChunkIndexAtTime(timeSec: number, plan: AudioChunkPlanInput): number {
+  const safeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+  const { firstChunkSeconds, chunkSeconds } = resolveChunkPlan(plan);
+  if (!(chunkSeconds > 0) || safeTime < firstChunkSeconds) {
+    return 0;
+  }
+  return 1 + Math.floor((safeTime - firstChunkSeconds) / chunkSeconds);
+}
+
+export function decideChunks(totalDurationSec: number, plan: AudioChunkPlanInput): ChunkSpec[] {
   const total = Number(totalDurationSec);
   if (!(total > 0)) return [];
-  const chunkSec = plan?.chunkSeconds > 0 ? plan.chunkSeconds : total;
+  const { firstChunkSeconds, chunkSeconds } = resolveChunkPlan(plan);
+  if (!(chunkSeconds > 0)) {
+    return [{ index: 0, startSec: 0, durationSec: total, overlapLeadSec: 0 }];
+  }
 
   const chunks: ChunkSpec[] = [];
   let start = 0;
   let index = 0;
   while (total - start > 1e-9) {
-    const end = Math.min(start + chunkSec, total);
+    const targetSec = index === 0 ? firstChunkSeconds : chunkSeconds;
+    const end = Math.min(start + targetSec, total);
     chunks.push({ index, startSec: start, durationSec: end - start, overlapLeadSec: 0 });
     start = end;
     index += 1;
@@ -173,14 +204,14 @@ export function decideAudioChunkCut(
   };
 }
 
-export function buildChunkPlan(providerType: string): ChunkPlan {
+export function buildChunkPlan(providerType: string): AudioChunkPlan {
   if (providerType === "openai-transcriptions") {
-    return { chunkSeconds: 60 };
+    return { firstChunkSeconds: 15, chunkSeconds: 60 };
   }
   if (providerType === "deepseek-asr") {
-    return { chunkSeconds: 25 };
+    return { firstChunkSeconds: 25, chunkSeconds: 25 };
   }
-  return { chunkSeconds: 0 };
+  return { firstChunkSeconds: 0, chunkSeconds: 0 };
 }
 
 export function makeDecodedBuffer(
@@ -218,13 +249,13 @@ export function validateDecodedAudio(audioBuffer: DecodedAudioBuffer): number {
   return totalDurationSec;
 }
 
-export function buildWavChunks(audioBuffer: DecodedAudioBuffer, plan: ChunkPlan): WavChunk[] {
+export function buildWavChunks(audioBuffer: DecodedAudioBuffer, plan: AudioChunkPlanInput): WavChunk[] {
   const totalDurationSec = validateDecodedAudio(audioBuffer);
   const channelData = audioBuffer.getChannelData(0);
   const sampleRate = audioBuffer.sampleRate;
-  const chunkSec = plan?.chunkSeconds > 0 ? plan.chunkSeconds : 0;
+  const { firstChunkSeconds, chunkSeconds } = resolveChunkPlan(plan);
 
-  if (!(chunkSec > 0)) {
+  if (!(chunkSeconds > 0)) {
     return decideChunks(totalDurationSec, plan).map((chunk): WavChunk => {
       const startSample = Math.round(chunk.startSec * sampleRate);
       const sampleCount = Math.round(chunk.durationSec * sampleRate);
@@ -241,13 +272,18 @@ export function buildWavChunks(audioBuffer: DecodedAudioBuffer, plan: ChunkPlan)
     });
   }
 
-  const targetSamples = Math.round(chunkSec * sampleRate);
+  const firstTargetSamples = Math.round(firstChunkSeconds * sampleRate);
+  const regularTargetSamples = Math.round(chunkSeconds * sampleRate);
   const chunks: WavChunk[] = [];
   let cursorSamples = 0;
   let pendingOverlapSamples = 0;
   let index = 0;
 
-  while (channelData.length - cursorSamples >= targetSamples) {
+  while (true) {
+    const targetSamples = index === 0 ? firstTargetSamples : regularTargetSamples;
+    if (channelData.length - cursorSamples <= targetSamples) {
+      break;
+    }
     const windowBuf = channelData.subarray(cursorSamples, cursorSamples + targetSamples);
     const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
     const part = cutSamples === targetSamples ? windowBuf : windowBuf.subarray(0, cutSamples);

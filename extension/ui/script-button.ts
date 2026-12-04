@@ -1,4 +1,6 @@
 import {
+  isBangumiPlayPage,
+  isCheesePlayPage,
   isReaderMode,
   isSupportedVideoPage,
   supportsReaderModeUrlSync
@@ -16,7 +18,11 @@ import { isReaderViewOpen } from "../reader/state.js";
 import { isReaderShellIntact } from "../reader/shell-intact.js";
 import { bindPanelPreloadOnButton } from "./panel-preload.js";
 import { withReader } from "./reader-gate.js";
-import { TOOLBAR_HOST_SELECTOR } from "../bilibili/host-selectors.js";
+import {
+  BILI_HOST_SELECTORS,
+  TOOLBAR_HOST_SELECTOR,
+  querySelectorFallback
+} from "../bilibili/host-selectors.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
 import { SELF_HEAL_INTERVAL_MS } from "../shared/self-heal.js";
@@ -310,6 +316,20 @@ export function injectScriptButton(): void {
     return;
   }
 
+  const directToolbarHost = hostPresent ? findDirectToolbarHost() : null;
+  if (directToolbarHost) {
+    anchorPhase = "fallback";
+    if (existing?.isConnected && existing.parentElement === directToolbarHost) {
+      return;
+    }
+    const button = existing?.isConnected ? existing : createScriptButton();
+    styleScriptButton(button, { position: "toolbar-end" });
+    directToolbarHost.appendChild(button);
+    bindPanelPreloadOnButton(button);
+    logMountTiming("番剧/课堂工具栏宿主");
+    return;
+  }
+
   if (existing?.isConnected) {
     existing.remove();
   }
@@ -533,6 +553,21 @@ function findToolbarLeftWithoutRight(): HTMLElement | null {
     }
   }
   return null;
+}
+
+function findDirectToolbarHost(): HTMLElement | null {
+  const ogvHost = querySelectorFallback<HTMLElement>(
+    BILI_HOST_SELECTORS.ogvToolbarHosts,
+    document,
+    (el) => !el.querySelector(".video-toolbar-right, .video-toolbar-content_right")
+  );
+  if (ogvHost) {
+    return ogvHost;
+  }
+  if (!isBangumiPlayPage() && !isCheesePlayPage()) {
+    return null;
+  }
+  return querySelectorFallback<HTMLElement>(BILI_HOST_SELECTORS.toolbarHosts, document);
 }
 
 function styleYoutubeScriptButton(button: HTMLElement): void {

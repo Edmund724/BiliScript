@@ -55,6 +55,11 @@ import {
   type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
 import type { RunAsrPipelineArgs } from "../asr/pipeline.js";
+import {
+  buildChunkPlan,
+  estimateChunkIndexAtTime,
+  type AudioChunkPlan
+} from "../asr/chunker.js";
 import { loadActiveAsrFallback } from "../asr/active-fallback.js";
 import { resolveActiveAsrRuntimeState, type AsrProviderListEntry } from "../asr/asr-setup.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "../asr/site-session.js";
@@ -260,6 +265,11 @@ export function createInterpretSessionController(
 
   const activeChunkPromises = new Map<number, Promise<void>>();
   const isAsrDoneChunk = new Set<number>();
+  const chunkTimeRanges = new Map<number, { startSec: number; endSec: number }>();
+  let activeChunkPlan: AudioChunkPlan = {
+    firstChunkSeconds: CHUNK_DURATION_SEC,
+    chunkSeconds: CHUNK_DURATION_SEC
+  };
   let activeTrackSession: TranslatedTrackSession | null = null;
   let primaryCacheKey = "";
   let primaryAsrIdentity: TrackIdentity | null = null;
@@ -619,6 +629,48 @@ export function createInterpretSessionController(
     return rangeFrom <= currentTime && currentTime < rangeTo;
   }
 
+  function resolveSessionChunkPlan(providerType?: string): AudioChunkPlan {
+    if (providerType) {
+      const plan = buildChunkPlan(providerType);
+      if (plan.chunkSeconds > 0) {
+        return plan;
+      }
+    }
+    return {
+      firstChunkSeconds: CHUNK_DURATION_SEC,
+      chunkSeconds: CHUNK_DURATION_SEC
+    };
+  }
+
+  function estimateChunkRangeByIndex(
+    chunkIndex: number,
+    plan: AudioChunkPlan = activeChunkPlan
+  ): { startSec: number; endSec: number } {
+    const idx = Math.max(0, Math.floor(chunkIndex));
+    const stepSec = plan.chunkSeconds > 0 ? plan.chunkSeconds : CHUNK_DURATION_SEC;
+    const firstSec = plan.firstChunkSeconds > 0 ? plan.firstChunkSeconds : stepSec;
+    if (idx === 0) {
+      return { startSec: 0, endSec: firstSec };
+    }
+    const startSec = firstSec + (idx - 1) * stepSec;
+    return { startSec, endSec: startSec + stepSec };
+  }
+
+  function resolveChunkRange(chunkIndex: number): { startSec: number; endSec: number } {
+    return chunkTimeRanges.get(chunkIndex) ?? estimateChunkRangeByIndex(chunkIndex, activeChunkPlan);
+  }
+
+  function resolveChunkIndexAtTime(timeSec: number): number {
+    const safeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+    const sortedRanges = Array.from(chunkTimeRanges.entries()).sort(([a], [b]) => a - b);
+    for (const [index, range] of sortedRanges) {
+      if (range.endSec > range.startSec && range.startSec <= safeTime && safeTime < range.endSec) {
+        return index;
+      }
+    }
+    return estimateChunkIndexAtTime(safeTime, activeChunkPlan);
+  }
+
   function handleSeek(): void {
     clearSubtitlesOnSeek();
     lastOverlayOriginal = null;
@@ -631,7 +683,7 @@ export function createInterpretSessionController(
       syncCurrentSubtitles(currentTime, generation);
       return;
     }
-    const currentChunkIndex = Math.floor(currentTime / CHUNK_DURATION_SEC);
+    const currentChunkIndex = resolveChunkIndexAtTime(currentTime);
     if (activeTrackSession?.isChunkDone(currentChunkIndex)) {
       syncCurrentSubtitles(currentTime, generation);
     } else {
@@ -708,7 +760,7 @@ export function createInterpretSessionController(
       return;
     }
 
-    const currentChunk = Math.floor(currentTime / CHUNK_DURATION_SEC);
+    const currentChunk = resolveChunkIndexAtTime(currentTime);
     if (activeSessionKind === "asr" && !isAsrDoneChunk.has(currentChunk) && primaryBody.length === 0) {
       const now = Date.now();
       if (now - lastTranslatingNoticeAt > 2000) {
@@ -888,10 +940,11 @@ export function createInterpretSessionController(
         const currentProvider = activeFallbackController?.getActiveProvider() ?? activeProviderRes;
         try {
           const signal = processingAbortController?.signal;
+          const chunkRange = resolveChunkRange(chunkIndex);
           await session.translateChunk({
             chunkIndex,
-            chunkFromSec: chunkIndex * CHUNK_DURATION_SEC,
-            chunkToSec: (chunkIndex + 1) * CHUNK_DURATION_SEC,
+            chunkFromSec: chunkRange.startSec,
+            chunkToSec: chunkRange.endSec,
             l1Index: activeL1Index,
             ...(currentProvider !== undefined ? { providerResolution: currentProvider } : {}),
             ...(signal !== undefined ? { signal } : {})
@@ -1036,12 +1089,20 @@ export function createInterpretSessionController(
     bindVideoLifecycle();
     const video = boundVideo || getVideoElement();
     const initialTime = video?.currentTime ?? 0;
-    const initialChunks = session.getPrimaryChunks().map((chunk) => ({
-      index: chunk.index,
-      startSec: chunk.startSec,
-      endSec: chunk.endSec,
-      status: session.isChunkDone(chunk.index) ? ("done" as const) : ("pending" as const)
-    }));
+    const initialChunks = session.getPrimaryChunks().map((chunk) => {
+      if (!chunkTimeRanges.has(chunk.index) && chunk.endSec > chunk.startSec) {
+        chunkTimeRanges.set(chunk.index, {
+          startSec: chunk.startSec,
+          endSec: chunk.endSec
+        });
+      }
+      return {
+        index: chunk.index,
+        startSec: chunk.startSec,
+        endSec: chunk.endSec,
+        status: session.isChunkDone(chunk.index) ? ("done" as const) : ("pending" as const)
+      };
+    });
     scheduler = createSessionScheduler(currentGeneration, initialTime, initialChunks);
     scheduler.start();
     if (boundVideo?.paused) {
@@ -1055,7 +1116,7 @@ export function createInterpretSessionController(
 
   function markPrimaryChunksReadyInAsr(items: readonly SubtitleBodyItem[]): void {
     for (const item of items) {
-      isAsrDoneChunk.add(Math.floor((Number(item.from) || 0) / CHUNK_DURATION_SEC));
+      isAsrDoneChunk.add(resolveChunkIndexAtTime(Number(item.from) || 0));
     }
   }
 
@@ -1065,6 +1126,11 @@ export function createInterpretSessionController(
     activeTrackSourceSpec = null;
     activeChunkPromises.clear();
     isAsrDoneChunk.clear();
+    chunkTimeRanges.clear();
+    activeChunkPlan = {
+      firstChunkSeconds: CHUNK_DURATION_SEC,
+      chunkSeconds: CHUNK_DURATION_SEC
+    };
     primaryCacheKey = "";
     primaryAsrIdentity = null;
     activeSessionKind = "asr";
@@ -1446,6 +1512,7 @@ export function createInterpretSessionController(
       });
       if (hydrated.status === "aborted" || isSessionStale(currentGeneration)) return false;
 
+      activeChunkPlan = resolveSessionChunkPlan(asrTarget.runtime.activeProvider?.type);
       needsTranslatedCacheInvalidation = true;
       showNotice("正在转写并翻译字幕...", 3000);
       startScheduledTranslation(currentGeneration, session, false);
@@ -1461,17 +1528,29 @@ export function createInterpretSessionController(
             return;
           }
           const chunkIdx = record.index;
+          if (
+            Number.isFinite(record.startSec) &&
+            record.startSec >= 0 &&
+            Number.isFinite(record.durationSec) &&
+            record.durationSec > 0
+          ) {
+            chunkTimeRanges.set(chunkIdx, {
+              startSec: record.startSec,
+              endSec: record.startSec + record.durationSec
+            });
+          }
 
           if (!snapshot) {
             session.setPrimaryChunk(chunkIdx, items);
             isAsrDoneChunk.add(chunkIdx);
             overlay?.onTrackSync?.();
 
+            const range = resolveChunkRange(chunkIdx);
             scheduler?.upsertChunk(
               {
                 index: chunkIdx,
-                startSec: chunkIdx * CHUNK_DURATION_SEC,
-                endSec: (chunkIdx + 1) * CHUNK_DURATION_SEC
+                startSec: range.startSec,
+                endSec: range.endSec
               },
               { resetStatus: true }
             );
@@ -1494,11 +1573,12 @@ export function createInterpretSessionController(
             }
             session.setPrimaryChunk(idx, nextItems);
             isAsrDoneChunk.add(idx);
+            const range = resolveChunkRange(idx);
             scheduler?.upsertChunk(
               {
                 index: idx,
-                startSec: idx * CHUNK_DURATION_SEC,
-                endSec: (idx + 1) * CHUNK_DURATION_SEC
+                startSec: range.startSec,
+                endSec: range.endSec
               },
               { resetStatus: true }
             );

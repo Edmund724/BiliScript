@@ -2,7 +2,10 @@ import { state, uiState, clipState, getReaderShellState, triggerSubtitleSessionB
 
 import { startUrlWatcher } from "../core/url-watcher.js";
 import { contentEventBus, getCurrentClipScope } from "../shared/content-event-bus.js";
-import { createClipSwitchTransaction } from "./clip-switch-transaction.js";
+import {
+  createClipSwitchTransaction,
+  isIdempotentClipSignatureRewrite
+} from "./clip-switch-transaction.js";
 import {
   getErrorMessage,
   isStaleRunError
@@ -29,8 +32,11 @@ import {
   isReaderMode,
   isSupportedVideoPage,
   isAutoOpenEligible,
+  parseBiliUrlTarget,
+  readDomActiveEpisodeHint,
   supportsReaderModeUrlSync,
-  computeCurrentClipSignature
+  computeCurrentClipSignature,
+  type ClipSignatureEpisodeHint
 } from "../bilibili/video-id-shared.js";
 import type {
   ContentScriptMessage,
@@ -110,169 +116,88 @@ function handleReaderShellEnter(
   );
 }
 
-function handleLiveSessionTakeover(
-  _message: Msg<"live-session-takeover">,
-  sendResponse: ContentScriptReply<"live-session-takeover">
-): boolean {
-  try {
-    requestLiveCompanionStop("takeover");
-    sendResponse({ ok: true });
-  } catch {
-    sendResponse({ ok: false });
-  }
-  return false;
-}
-
-function handleReaderClose(
-  _message: Msg<"reader-close">,
-  sendResponse: ContentScriptReply<"reader-close">
-): boolean {
-  return runAsyncMessage(sendResponse, async () => {
-    const shell = await ensureReaderShell();
-    await shell.exitReaderShell();
-    return { ok: true };
-  });
-}
-
-function handleReaderToggle(
-  message: Msg<"reader-toggle">,
-  sendResponse: ContentScriptReply<"reader-toggle">
-): boolean {
-  return runAsyncMessage(
-    sendResponse,
-    async () => {
-      const shell = await ensureReaderShell();
-      const shellState = getReaderShellState();
-      const shouldClose = isReaderViewOpen() || shellState === "entering";
-      if (shouldClose) {
-        await shell.exitReaderShell();
-        return { ok: true, open: false };
-      }
-      await shell.enterReaderShell({
-        readerUrl: String(message.readerUrl || ""),
-        intent: "open"
-      });
-      return { ok: true, open: true };
-    },
-    "[BILISCRIPT] reading shell toggle failed"
-  );
-}
-
-function runAgentBridgeMessage<K extends ContentScriptMessageType>(
+function handleAgentBridgeMessage<K extends ContentScriptMessageType>(
   sendResponse: ContentScriptReply<K>,
-  task: () => Promise<ResponseOf<Msg<K>>>
+  run: (mod: typeof import("../agent-bridge/content.js")) => Promise<ResponseOf<Msg<K>>>
 ): boolean {
   if (!getSiteCapabilities(state.clip.site).supportsAgentBridge) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" } as ResponseOf<Msg<K>>);
     return false;
   }
-  return runAsyncMessage(sendResponse, task);
-}
-
-function handleAgentBridgeSnapshot(
-  _message: Msg<"agent-bridge-snapshot">,
-  sendResponse: ContentScriptReply<"agent-bridge-snapshot">
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => {
-    const { collectAgentBridgeTabSnapshot } = await import("../agent-bridge/content.js");
-    return { ok: true, snapshot: collectAgentBridgeTabSnapshot() };
-  });
-}
-
-function handleAgentBridgeSubtitles(
-  _message: Msg<"agent-bridge-subtitles">,
-  sendResponse: ContentScriptReply<"agent-bridge-subtitles">
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => {
-    const { getAgentBridgeSubtitles } = await import("../agent-bridge/content-subtitles.js");
-    return { ok: true, result: await getAgentBridgeSubtitles() };
-  });
-}
-
-function handleAgentBridgeTranscribe(
-  message: Msg<"agent-bridge-transcribe">,
-  sendResponse: ContentScriptReply<"agent-bridge-transcribe">
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => {
-    const { transcribeAgentBridgeSubtitles } = await import("../agent-bridge/content-subtitles.js");
-    return {
-      ok: true,
-      result: await transcribeAgentBridgeSubtitles({
-        ...(message.force ? { force: true } : {})
-      })
-    };
-  });
-}
-
-function handleAgentBridgeComments(
-  _message: Msg<"agent-bridge-comments">,
-  sendResponse: ContentScriptReply<"agent-bridge-comments">
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => {
-    const { getAgentBridgeComments } = await import("../agent-bridge/content-subtitles.js");
-    return { ok: true, result: await getAgentBridgeComments() };
-  });
-}
-
-function handleAgentBridgeFrame(
-  message: Msg<"agent-bridge-frame">,
-  sendResponse: ContentScriptReply<"agent-bridge-frame">
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => {
-    const { captureAgentBridgeFrames } = await import("../agent-bridge/frame.js");
-    return { ok: true, result: await captureAgentBridgeFrames(message) };
-  });
+  return runAsyncMessage(sendResponse, async () => run(await import("../agent-bridge/content.js")));
 }
 
 const contentMessageHandlerTable = {
   "reader-enter": handleReaderShellEnter,
   "reader-restore": handleReaderShellEnter,
-  "reader-close": handleReaderClose,
-  "reader-toggle": handleReaderToggle,
-  "live-session-takeover": handleLiveSessionTakeover,
-  "agent-bridge-snapshot": handleAgentBridgeSnapshot,
-  "agent-bridge-subtitles": handleAgentBridgeSubtitles,
-  "agent-bridge-transcribe": handleAgentBridgeTranscribe,
-  "agent-bridge-comments": handleAgentBridgeComments,
-  "agent-bridge-frame": handleAgentBridgeFrame
+  "reader-close": (_message, sendResponse) =>
+    runAsyncMessage(sendResponse, async () => {
+      await (await ensureReaderShell()).exitReaderShell();
+      return { ok: true };
+    }),
+  "reader-toggle": (message, sendResponse) =>
+    runAsyncMessage(
+      sendResponse,
+      async () => {
+        const shell = await ensureReaderShell();
+        if (isReaderViewOpen() || getReaderShellState() === "entering") {
+          await shell.exitReaderShell();
+          return { ok: true, open: false };
+        }
+        await shell.enterReaderShell({ readerUrl: String(message.readerUrl || ""), intent: "open" });
+        return { ok: true, open: true };
+      },
+      "[BILISCRIPT] reading shell toggle failed"
+    ),
+  "live-session-takeover": (_message, sendResponse) => {
+    try {
+      requestLiveCompanionStop("takeover");
+      sendResponse({ ok: true });
+    } catch {
+      sendResponse({ ok: false });
+    }
+    return false;
+  },
+  "agent-bridge-snapshot": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, async (mod) => ({
+      ok: true,
+      snapshot: mod.collectAgentBridgeTabSnapshot()
+    })),
+  "agent-bridge-subtitles": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles()),
+  "agent-bridge-transcribe": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force)),
+  "agent-bridge-comments": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments()),
+  "agent-bridge-frame": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeFrame(m))
 } satisfies { [K in ContentScriptMessageType]: ContentScriptHandler<K> };
-
-const contentMessageHandlers = new Map<
-  string,
-  (message: ContentScriptMessage, sendResponse: SendResponse) => boolean
->(
-  Object.entries(contentMessageHandlerTable) as Array<
-    [string, (message: ContentScriptMessage, sendResponse: SendResponse) => boolean]
-  >
-);
 
 export function dispatchContentScriptMessage(rawMessage: unknown, sendResponse: SendResponse): boolean {
   if (!rawMessage || typeof rawMessage !== "object" || !("type" in rawMessage)) {
     return false;
   }
-  const messageType = rawMessage.type;
-  const handler = typeof messageType === "string" ? contentMessageHandlers.get(messageType) : undefined;
-  if (!handler) {
+  const t = rawMessage.type;
+  if (typeof t !== "string" || !Object.prototype.hasOwnProperty.call(contentMessageHandlerTable, t)) {
     return false;
   }
-  return handler(rawMessage as ContentScriptMessage, sendResponse);
-}
-
-async function ensureSubtitlePrefetch(): Promise<void> {
-  await kickSubtitleFetch(() => requestSubtitleRefresh(), {
-    skipIfInHandOrInFlight: true,
-    awaitVideoMetadata: true,
-    signal: getCurrentClipScope().signal,
-    onChainLoadFailed: (error) =>
-      logWarn("[BILISCRIPT] subtitle prefetch (summarize chain load) failed", { error }),
-    continueAfterChainLoadFailed: true,
-    onRefreshFailed: (error) => logWarn("[BILISCRIPT] subtitle prefetch failed", { error })
-  });
+  const handler: unknown = Reflect.get(contentMessageHandlerTable, t);
+  if (typeof handler !== "function") {
+    return false;
+  }
+  return Boolean(handler(rawMessage, sendResponse));
 }
 
 export function startSubtitlePrefetch(): void {
-  void ensureSubtitlePrefetch().catch((error) => {
-    logWarn("[BILISCRIPT] subtitle prefetch failed", error);
+  void kickSubtitleFetch(() => requestSubtitleRefresh(), {
+    skipIfInHandOrInFlight: true,
+    awaitVideoMetadata: true,
+    signal: getCurrentClipScope().signal,
+    onChainLoadFailed: (error) => logWarn("[BILISCRIPT] prefetch load failed", { error }),
+    continueAfterChainLoadFailed: true,
+    onRefreshFailed: (error) => logWarn("[BILISCRIPT] prefetch failed", { error })
+  }).catch((error) => {
+    logWarn("[BILISCRIPT] prefetch failed", error);
   });
 }
 
@@ -280,6 +205,17 @@ function reportAutoRefreshFailure(error: unknown): void {
   if (!isStaleRunError(error)) {
     logWarn("[BILISCRIPT] auto refresh failed", error);
   }
+}
+
+function readActiveEpisodeHint(url: string): ClipSignatureEpisodeHint | undefined {
+  const t = parseBiliUrlTarget(url);
+  if (!t || (t.kind !== "bangumi" && t.kind !== "cheese") || t.targetType !== "ss") return undefined;
+  const fromDom = readDomActiveEpisodeHint(url);
+  if (fromDom) return fromDom;
+  const c = state.clip;
+  return c.contentKind === t.kind && (!c.seasonId || c.seasonId === t.id) && (c.epId || c.cid)
+    ? { kind: t.kind, epId: c.epId, cid: c.cid }
+    : undefined;
 }
 
 let urlChangeHandlerBound = false;
@@ -292,13 +228,15 @@ export function bindUrlChangeHandler() {
 
   const transaction = createClipSwitchTransaction({
     readUrl: () => location.href,
-    computeSignature: computeCurrentClipSignature,
+    computeSignature: () => computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href)),
     readSignature: () => state.clip.currentClipSignature,
     writeIdentity: (url, signature) => {
       clipState.setSite(detectSiteFromUrl(url));
       clipState.setCurrentUrl(url);
       clipState.setCurrentClipSignature(signature);
     },
+    isEquivalentClipTransition: ({ previousSignature, nextSignature }) =>
+      isIdempotentClipSignatureRewrite(previousSignature, nextSignature, state.clip),
     readRunId: () => clipState.fetchRunId,
     writeRunId: (runId) => {
       clipState.setFetchRunId(runId);
@@ -351,5 +289,8 @@ export function bindUrlChangeHandler() {
   window.addEventListener("popstate", handleUrlChange);
   window.addEventListener("hashchange", handleUrlChange);
   contentEventBus.on("host:url-change", handleUrlChange);
-  startUrlWatcher();
+  startUrlWatcher({
+    getObservationKey: () =>
+      `${location.href}|${computeCurrentClipSignature(location.href, readActiveEpisodeHint(location.href))}`
+  });
 }

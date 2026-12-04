@@ -1,4 +1,9 @@
-import { extractBvid, extractPageIndexFromUrl, extractVideoId } from "../bilibili/video-id-shared.js";
+import {
+  avToBvid,
+  extractPageIndexFromUrl,
+  extractVideoId,
+  parseBiliUrlTarget
+} from "../bilibili/video-id-shared.js";
 import {
   isConversationId,
   parseBvid,
@@ -8,6 +13,7 @@ import {
 } from "../shared/brand.js";
 import {
   detectSiteFromUrl,
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   normalizeSiteId,
   type SiteId
@@ -75,9 +81,9 @@ function resolveConversationVideoRef(payload: BuildContextKeyPayload): VideoRef 
     }
   }
   if (url && explicitSite !== "youtube" && payload.cid !== undefined && payload.cid !== null) {
-    const urlBvid = extractBvid(url);
-    if (urlBvid) {
-      return createBiliVideoRef({ bvid: urlBvid, cid: payload.cid });
+    const urlVideoId = extractVideoId(url);
+    if (urlVideoId) {
+      return createBiliVideoRef({ bvid: urlVideoId, cid: payload.cid });
     }
   }
   return null;
@@ -554,17 +560,43 @@ export function doesConversationMatchCurrentContext(
     return true;
   }
 
-  const conversationUrl = String(conversation.contextUrl || buildAiContextRef(conversation.contextRef).url || "").trim();
+  const conversationRef = buildAiContextRef(conversation.contextRef);
+  const conversationUrl = String(conversation.contextUrl || conversationRef.url || "").trim();
   const currentUrl = String(currentRef?.url || "").trim();
   if (conversationUrl && currentUrl) {
-    return doesTabMatchContextUrl(currentUrl, conversationUrl);
+    if (doesTabMatchContextUrl(currentUrl, conversationUrl)) {
+      return true;
+    }
+    const currentId = extractVideoIdentity(currentUrl);
+    const targetId = extractVideoIdentity(conversationUrl);
+    if (currentId?.site === "bilibili" && targetId?.site === "bilibili") {
+      if (
+        currentId.kind === "ugc" &&
+        targetId.kind === "ugc-av" &&
+        currentId.page === targetId.page &&
+        String(currentRef?.aid || "").trim() === targetId.aid
+      ) {
+        return true;
+      }
+      if (
+        currentId.kind === "ugc-av" &&
+        targetId.kind === "ugc" &&
+        currentId.page === targetId.page &&
+        String(conversationRef.aid || "").trim() === currentId.aid
+      ) {
+        return true;
+      }
+    }
   }
   return false;
 }
 
 type UrlVideoIdentity =
   | { readonly site: "youtube"; readonly ref: YoutubeVideoRef }
-  | { readonly site: "bilibili"; readonly bvid: Bvid; readonly page: number };
+  | { readonly site: "bilibili"; readonly kind: "ugc"; readonly bvid: Bvid; readonly page: number }
+  | { readonly site: "bilibili"; readonly kind: "ugc-av"; readonly aid: string; readonly page: number }
+  | { readonly site: "bilibili"; readonly kind: "episode"; readonly key: string }
+  | { readonly site: "bilibili"; readonly kind: "season"; readonly mediaKind: "bangumi" | "cheese"; readonly seasonId: string };
 
 export function doesTabMatchContextUrl(tabUrl: unknown, targetUrl: unknown): boolean {
   const current = extractVideoIdentity(tabUrl);
@@ -575,8 +607,30 @@ export function doesTabMatchContextUrl(tabUrl: unknown, targetUrl: unknown): boo
   switch (current.site) {
     case "youtube":
       return target.site === "youtube" && current.ref.videoId === target.ref.videoId;
-    case "bilibili":
-      return target.site === "bilibili" && current.bvid === target.bvid && current.page === target.page;
+    case "bilibili": {
+      if (target.site !== "bilibili") {
+        return false;
+      }
+      if (current.kind === "episode" && target.kind === "episode") {
+        return current.key === target.key;
+      }
+      if (current.kind === "season" && target.kind === "season") {
+        return current.mediaKind === target.mediaKind && current.seasonId === target.seasonId;
+      }
+      if (current.kind === "ugc" && target.kind === "ugc") {
+        return current.bvid === target.bvid && current.page === target.page;
+      }
+      if (current.kind === "ugc-av" && target.kind === "ugc-av") {
+        return current.aid === target.aid && current.page === target.page;
+      }
+      if (current.kind === "ugc" && target.kind === "ugc-av") {
+        return current.page === target.page && avToBvid(target.aid) === current.bvid;
+      }
+      if (current.kind === "ugc-av" && target.kind === "ugc") {
+        return current.page === target.page && avToBvid(current.aid) === target.bvid;
+      }
+      return false;
+    }
     default: {
       const _exhaustive: never = current;
       return _exhaustive;
@@ -591,22 +645,40 @@ function extractVideoIdentity(url: unknown): UrlVideoIdentity | null {
     const ytRef = createYoutubeVideoRef(extractYoutubeVideoId(text));
     return ytRef ? { site: "youtube", ref: ytRef } : null;
   }
-  const bvid = parseBvid(extractBvid(text));
-  if (!bvid) {
+  const parsed = parseBiliUrlTarget(text);
+  if (!parsed) {
     return null;
   }
-  let page = 1;
-  try {
-    page = Number(new URL(text).searchParams.get("p") || "1");
-    if (!Number.isFinite(page) || page <= 0) {
-      page = 1;
+  switch (parsed.kind) {
+    case "bangumi":
+    case "cheese":
+      if (parsed.targetType === "ep") {
+        const key = encodeBiliEpisodeStorageKey(parsed.kind, parsed.id);
+        return key ? { site: "bilibili", kind: "episode", key } : null;
+      }
+      return { site: "bilibili", kind: "season", mediaKind: parsed.kind, seasonId: parsed.id };
+    case "ugc": {
+      const bvid = parseBvid(parsed.bvid);
+      if (!bvid) {
+        return null;
+      }
+      return {
+        site: "bilibili",
+        kind: "ugc",
+        bvid,
+        page: parsed.pageIndex ?? extractPageIndexFromUrl(text)
+      };
     }
-  } catch {
-    page = 1;
+    case "ugc-av":
+      return {
+        site: "bilibili",
+        kind: "ugc-av",
+        aid: parsed.aid,
+        page: parsed.pageIndex ?? extractPageIndexFromUrl(text)
+      };
+    default: {
+      const _exhaustive: never = parsed;
+      return _exhaustive;
+    }
   }
-  return {
-    site: "bilibili",
-    bvid,
-    page
-  };
 }

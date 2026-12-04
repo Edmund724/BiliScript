@@ -24,12 +24,16 @@ vi.mock("../../extension/reader/reader-bus.js", async (importOriginal) => {
     notifyReaderPresenter: vi.fn(actual.notifyReaderPresenter)
   };
 });
-vi.mock("../../extension/asr/pipeline.js", () => ({
-  runAsrPipeline: vi.fn(({ onProgress }: { onProgress?: (msg: string) => void }) => {
-    onProgress?.("无字幕轨，正在获取音频流…");
-    return new Promise<never>(() => {});
-  })
-}));
+vi.mock("../../extension/asr/pipeline.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../extension/asr/pipeline.js")>();
+  return {
+    ...actual,
+    runAsrPipeline: vi.fn(({ onProgress }: { onProgress?: (msg: string) => void }) => {
+      onProgress?.("无字幕轨，正在获取音频流…");
+      return new Promise<never>(() => {});
+    })
+  };
+});
 
 const AUTHOR = "硅谷101";
 

@@ -1,15 +1,29 @@
 import { getErrorMessage } from "../shared/error-helpers.js";
+import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
 import { state, clipState } from "../core/state.js";
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { contentFetchJson } from "./content-transport.js";
 import type { JsonTransport } from "./gateway-core.js";
 import type { HotComment, HotCommentsResult, HotCommentsStatus } from "./bili-api-shared.js";
-import { fetchHotCommentsJson, fetchHotCommentsResultJson } from "./hot-comments.js";
+import {
+  CHEESE_REPLY_TYPE,
+  DEFAULT_REPLY_TYPE,
+  fetchHotCommentsJson,
+  fetchHotCommentsResultJson
+} from "./hot-comments.js";
 import { fetchSubtitleBodyJson } from "./video-api.js";
-export { fetchHotCommentsJson, fetchHotCommentsResultJson } from "./hot-comments.js";
+export {
+  CHEESE_REPLY_TYPE,
+  DEFAULT_REPLY_TYPE,
+  fetchHotCommentsJson,
+  fetchHotCommentsResultJson
+} from "./hot-comments.js";
+export type { FetchHotCommentsOptions } from "./hot-comments.js";
 export type { HotComment, HotCommentsResult, HotCommentsStatus } from "./bili-api-shared.js";
 export {
+  fetchBiliTargetMeta,
   fetchVideoMeta,
+  fetchVideoMetaByAid,
   fetchVideoTags,
   fetchSubtitleBundle,
   fetchSubtitleBodyJson,
@@ -24,6 +38,7 @@ export type {
   VideoMeta,
   VideoTagsResult,
   FetchVideoMetaOptions,
+  FetchSubtitleBundleParams,
   VideoTagsStatus,
   SubtitleTrackOrigin,
   SubtitleTrack,
@@ -64,18 +79,29 @@ export async function fetchSubtitleBody<T = unknown>(url: string): Promise<{ bod
   return { body };
 }
 
+export function resolveCurrentHotCommentTarget(): { oid: number; replyType: number } {
+  if (state.clip.contentKind === "cheese") {
+    const epId =
+      Number(state.clip.epId) || Number(decodeBiliEpisodeStorageKey(state.clip.bvid)?.epId) || 0;
+    return { oid: epId, replyType: CHEESE_REPLY_TYPE };
+  }
+  return { oid: getCurrentAid(), replyType: DEFAULT_REPLY_TYPE };
+}
+
 export async function fetchHotComments(count = 20): Promise<HotComment[]> {
   const safeCount = Math.max(0, Math.floor(Number(count) || 0));
   if (!safeCount) {
     return [];
   }
 
-  const aid = getCurrentAid();
-  if (!aid) {
+  const target = resolveCurrentHotCommentTarget();
+  if (!target.oid) {
     return [];
   }
 
-  return fetchHotCommentsJson(contentFetchJson, aid, safeCount);
+  return fetchHotCommentsJson(contentFetchJson, target.oid, safeCount, {
+    replyType: target.replyType
+  });
 }
 
 export async function fetchHotCommentsResult(count = 20): Promise<HotCommentsResult> {
@@ -83,11 +109,17 @@ export async function fetchHotCommentsResult(count = 20): Promise<HotCommentsRes
   if (!safeCount) {
     return { comments: [], status: "empty" };
   }
-  const aid = getCurrentAid();
-  if (!aid) {
-    return { comments: [], status: "fetch_failed", error: "无法获取视频 aid" };
+  const target = resolveCurrentHotCommentTarget();
+  if (!target.oid) {
+    return {
+      comments: [],
+      status: "fetch_failed",
+      error: target.replyType === CHEESE_REPLY_TYPE ? "无法获取课程 epId" : "无法获取视频 aid"
+    };
   }
-  return fetchHotCommentsResultJson(contentFetchJson, aid, safeCount);
+  return fetchHotCommentsResultJson(contentFetchJson, target.oid, safeCount, {
+    replyType: target.replyType
+  });
 }
 
 export interface HotCommentsWithLedgerDeps {
@@ -110,14 +142,18 @@ export async function fetchHotCommentsWithLedger(
   deps: HotCommentsWithLedgerDeps = {}
 ): Promise<HotCommentsWithLedgerOutcome> {
   const ledger = deps.clipState || clipState;
-  const aidOf = deps.getCurrentAid || getCurrentAid;
+  const target = deps.getCurrentAid
+    ? { oid: deps.getCurrentAid(), replyType: DEFAULT_REPLY_TYPE }
+    : resolveCurrentHotCommentTarget();
   const fetchComments = deps.fetchHotComments || fetchHotComments;
   const limit = deps.limit ?? 20;
   try {
-    if (!aidOf()) {
+    if (!target.oid) {
+      const missingNote =
+        target.replyType === CHEESE_REPLY_TYPE ? "无法获取课程 epId" : "无法获取视频 aid";
       ledger.setHotComments([]);
       ledger.setHotCommentsStatus?.("fetch_failed");
-      return { comments: [], status: "fetch_failed", note: "无法获取视频 aid" };
+      return { comments: [], status: "fetch_failed", note: missingNote };
     }
     const comments = await fetchComments(limit);
     const status: HotCommentsStatus = comments.length > 0 ? "present" : "empty";

@@ -91,7 +91,12 @@ import { nativeVideoState } from "./native-video-state.js";
 import { registerReaderOverviewSource } from "./live-overview-source.js";
 import { resolveActiveProvider } from "../ai/active-provider.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
-import { createViewRender, renderReaderPanels } from "./view-render.js";
+import {
+  createViewRender,
+  getRenderableSubtitleItems,
+  projectReadingSubtitleList,
+  renderReaderPanels
+} from "./view-render.js";
 import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
@@ -127,7 +132,8 @@ const subtitleSearch = createSubtitleSearch({
   getSearchInput: () => activeById(ids.readingSearchInput, "input"),
   getSubtitleList: () => activeById(ids.readingSubtitleList),
   flushReadingSubtitleToIndex: (itemIndex) => readerPorts.flushReadingSubtitleToIndex(itemIndex),
-  noteManualReaderInteraction: () => noteManualReaderInteraction()
+  noteManualReaderInteraction: () => noteManualReaderInteraction(),
+  projectTranscribeSearchList: () => projectReadingSubtitleList()
 });
 
 export function refreshReadingSubtitleSearch(
@@ -255,7 +261,7 @@ export function renderReadingOverview(snapshot?: ReaderOverviewSnapshot): void {
 
 const viewRender = createViewRender({
   sessionProjections: [
-    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false }) },
+    { id: "subtitle-search", project: () => subtitleSearch.refresh({ scroll: false, reprojectList: false }) },
     { id: "transcribe-banner", project: updateReadingTranscribeBanner },
     { id: "overview", project: () => renderReadingOverview() },
     { id: "subtitle-toolbar", project: () => subtitleToolbar.render() }
@@ -406,7 +412,7 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
         }
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
-        if (state.clip.subtitleBody.length > 0) {
+        if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
         }
@@ -416,10 +422,18 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
       if (state.reader.readingViewOpen) {
         renderReadingView();
         void syncNoteDraftTriggerIndicator();
-        if (state.clip.subtitleBody.length > 0) {
+        if (getRenderableSubtitleItems().length > 0) {
           state.reader.setNextScrollBehavior("auto");
           syncReadingViewPlayback(true);
         }
+      }
+      return;
+    case "asr-preview-updated":
+      if (state.reader.readingViewOpen) {
+        projectReadingSubtitleList();
+        subtitleSearch.refresh({ preserveIndex: true, scroll: false, reprojectList: false });
+        updateReadingTranscribeBanner({ skipListProjection: true });
+        syncReadingViewPlayback();
       }
       return;
     case "notice":

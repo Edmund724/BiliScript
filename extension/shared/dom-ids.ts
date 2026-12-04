@@ -35,7 +35,6 @@ export const ids = {
   readingTranscribeBanner: "biliscript-reading-transcribe-banner",
   readingSubtitleNotice: "biliscript-reading-subtitle-notice",
   readingTranscribeBannerTitle: "biliscript-reading-transcribe-banner-title",
-  readingTranscribeBannerCopy: "biliscript-reading-transcribe-banner-copy",
   readingTranscribeProgress: "biliscript-reading-transcribe-progress",
   readingExplainPop: "biliscript-reading-explain-pop",
   readingExplainCard: "biliscript-reading-explain-card",

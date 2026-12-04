@@ -640,3 +640,92 @@ declare module "*/scripts/b2-shared-closure.js" {
     }>;
   };
 }
+
+declare module "*/scripts/bundle-size-diff.mjs" {
+  export interface BundleMetaEntry {
+    bytes: number;
+    attributedBytes?: number;
+    overheadBytes?: number;
+    modules: Record<string, number>;
+  }
+
+  export interface BundleSnapshot {
+    target: string;
+    bundles: Record<string, BundleMetaEntry>;
+  }
+
+  export interface ModuleDiffEntry {
+    module: string;
+    baseBytes: number;
+    currentBytes: number;
+    deltaBytes: number;
+    status: "added" | "removed" | "changed";
+  }
+
+  export interface BundleDiffEntry {
+    baseBytes: number;
+    currentBytes: number;
+    deltaBytes: number;
+    limit: number | null;
+    headroom: number | null;
+    overLimit: boolean;
+    overheadBase: number;
+    overheadCurrent: number;
+    overheadDelta: number;
+    moduleDiffs: ModuleDiffEntry[];
+    topModules: Array<{ module: string; bytes: number }>;
+  }
+
+  export interface SnapshotDiffReport {
+    target: string;
+    baseLabel: string;
+    currentLabel: string;
+    sameAsCurrent: boolean;
+    orderedNames: string[];
+    bundles: Record<string, BundleDiffEntry>;
+  }
+
+  export const CORE_BUNDLES: readonly string[];
+  export function getBundleLimits(target?: string): Record<string, number>;
+  export function normalizeOutputName(
+    rawOutKey: string,
+    cwd: string,
+    workDir: string,
+    distDirName: string
+  ): { name: string; absPath: string; aggregate: boolean } | null;
+  export function normalizeInputPath(rawInputKey: string, cwd: string, workDir: string): string;
+  export function parseMetaLog(
+    jsonlText: string,
+    workDir: string,
+    target?: string,
+    statSizeFn?: ((absPath: string) => number | null) | null
+  ): BundleSnapshot;
+  export function computeBundleDiff(
+    baseBundle: BundleMetaEntry | null,
+    currentBundle: BundleMetaEntry | null,
+    options?: { limit?: number | null; minDelta?: number }
+  ): BundleDiffEntry;
+  export function resolveBundleFilter(
+    filterTokens: readonly string[] | undefined,
+    allBundleNames: readonly string[]
+  ): Set<string> | null;
+  export function computeSnapshotDiff(
+    baseSnapshot: BundleSnapshot,
+    currentSnapshot: BundleSnapshot,
+    options?: {
+      baseLabel?: string;
+      currentLabel?: string;
+      sameAsCurrent?: boolean;
+      minDelta?: number;
+    }
+  ): SnapshotDiffReport;
+  export function formatDiffReport(
+    report: SnapshotDiffReport,
+    options?: {
+      top?: number;
+      showAll?: boolean;
+      showTopModules?: boolean;
+      bundleFilters?: readonly string[];
+    }
+  ): string;
+}

@@ -2,6 +2,7 @@ import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { fnv1a32 } from "../shared/text-primitives.js";
 import {
   decodeVideoStorageBvid,
+  formatBiliStorageDisplayId,
   isEncodedYoutubeStorageBvid,
   normalizeSiteId,
   YOUTUBE_UNIT_CID,
@@ -302,7 +303,8 @@ function resolveVideoMeta(
     (ids.cid ? lookup.get(`${ids.bvid}:${ids.cid}`) : undefined) ??
     lookup.get(ids.bvid) ??
     (ids.videoId ? lookup.get(ids.videoId) : undefined);
-  const fallbackLabel = ids.site === "youtube" ? (ids.videoId || ids.bvid) : ids.bvid;
+  const fallbackLabel =
+    ids.site === "youtube" ? (ids.videoId || ids.bvid) : formatBiliStorageDisplayId(ids.bvid);
   const url =
     direct?.url ||
     buildVideoDeepLink({
@@ -782,7 +784,8 @@ function formatWatchedLibraryResult(
 
   hits.forEach((hit, index) => {
     const siteLabel = hit.site === "youtube" ? "YouTube" : "B站";
-    const idLabel = hit.site === "youtube" ? (hit.videoId || hit.bvid) : hit.bvid;
+    const idLabel =
+      hit.site === "youtube" ? (hit.videoId || hit.bvid) : formatBiliStorageDisplayId(hit.bvid);
     const timePart = hit.timeRangeLabel ? ` [${hit.timeRangeLabel}]` : "";
     const linkPart = hit.deepLink ? ` | 跳转链接: ${hit.deepLink}` : "";
     const block = [

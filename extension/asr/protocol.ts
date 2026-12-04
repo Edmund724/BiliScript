@@ -163,6 +163,9 @@ export const ASR_TASK_CLEANUP = "asr-decode-cleanup" as const;
 export type AsrTaskType = typeof ASR_TASK_PREPARE | typeof ASR_TASK_CLEANUP;
 
 export const ASR_MSG_PROGRESS = "progress" as const;
+export const ASR_MSG_CHUNK_PLAN = "chunk-plan" as const;
+export const ASR_MSG_CHUNK_QUEUED = "chunk-queued" as const;
+export const ASR_MSG_SLICING_DONE = "slicing-done" as const;
 export const ASR_MSG_CHUNK_RESULT = "chunk-result" as const;
 export const ASR_MSG_DONE = "done" as const;
 export const ASR_MSG_ERROR = "error" as const;
@@ -171,6 +174,9 @@ export const ASR_MSG_STREAM_ACK = "stream-ack" as const;
 
 export type AsrPortMessageType =
   | typeof ASR_MSG_PROGRESS
+  | typeof ASR_MSG_CHUNK_PLAN
+  | typeof ASR_MSG_CHUNK_QUEUED
+  | typeof ASR_MSG_SLICING_DONE
   | typeof ASR_MSG_CHUNK_RESULT
   | typeof ASR_MSG_DONE
   | typeof ASR_MSG_ERROR
@@ -178,6 +184,22 @@ export type AsrPortMessageType =
   | typeof ASR_MSG_STREAM_ACK;
 
 export type AsrProgressMessage = { type: typeof ASR_MSG_PROGRESS; text: string };
+export type AsrChunkPlanMessage = {
+  type: typeof ASR_MSG_CHUNK_PLAN;
+  firstChunkSeconds: number;
+  chunkSeconds: number;
+};
+export type AsrChunkQueuedMessage = {
+  type: typeof ASR_MSG_CHUNK_QUEUED;
+  index: number;
+  startSec: number;
+  durationSec: number;
+  overlapLeadSec?: number;
+};
+export type AsrSlicingDoneMessage = {
+  type: typeof ASR_MSG_SLICING_DONE;
+  totalChunks: number;
+};
 export type AsrStreamReadyMessage = { type: typeof ASR_MSG_STREAM_READY };
 export type AsrStreamAckMessage = { type: typeof ASR_MSG_STREAM_ACK; seq: number };
 export type AsrChunkResultMessage = {
@@ -204,6 +226,9 @@ export type AsrErrorMessage = {
 
 export type AsrPortMessage =
   | AsrProgressMessage
+  | AsrChunkPlanMessage
+  | AsrChunkQueuedMessage
+  | AsrSlicingDoneMessage
   | AsrStreamReadyMessage
   | AsrStreamAckMessage
   | AsrChunkResultMessage
@@ -221,6 +246,28 @@ export function parseAsrPortMessage(raw: unknown): AsrPortMessage | null {
       return { type: ASR_MSG_STREAM_ACK, seq: Number(raw.seq) || 0 };
     case ASR_MSG_PROGRESS:
       return { type: ASR_MSG_PROGRESS, text: String(raw.text || "") };
+    case ASR_MSG_CHUNK_PLAN:
+      return {
+        type: ASR_MSG_CHUNK_PLAN,
+        firstChunkSeconds: Math.max(0, Number(raw.firstChunkSeconds) || 0),
+        chunkSeconds: Math.max(0, Number(raw.chunkSeconds) || 0)
+      };
+    case ASR_MSG_CHUNK_QUEUED: {
+      const hasOverlap =
+        raw.overlapLeadSec !== undefined && Number.isFinite(Number(raw.overlapLeadSec));
+      return {
+        type: ASR_MSG_CHUNK_QUEUED,
+        index: Math.max(0, Math.floor(Number(raw.index) || 0)),
+        startSec: Math.max(0, Number(raw.startSec) || 0),
+        durationSec: Math.max(0, Number(raw.durationSec) || 0),
+        ...(hasOverlap ? { overlapLeadSec: Math.max(0, Number(raw.overlapLeadSec)) } : {})
+      };
+    }
+    case ASR_MSG_SLICING_DONE:
+      return {
+        type: ASR_MSG_SLICING_DONE,
+        totalChunks: Math.max(0, Math.floor(Number(raw.totalChunks) || 0))
+      };
     case ASR_MSG_CHUNK_RESULT: {
       const hasOverlap =
         raw.overlapLeadSec !== undefined && Number.isFinite(Number(raw.overlapLeadSec));

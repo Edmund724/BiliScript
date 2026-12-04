@@ -274,4 +274,27 @@ describe("fetchHotCommentsJson：拉不到必须出声，不静默折成空评�
     expect(missingAid.status).toBe("fetch_failed");
     expect(missingAid.error).toContain("aid");
   });
+
+  it("热评路由契约：课堂传 replyType=33 时主评与楼中楼均发 type=33&oid=<epId>，番剧保持 type=1&oid=<aid>", async () => {
+    const cheeseTransport = fakeTransport([
+      [mainMatch, mainPayload()],
+      [subMatch, subReplyPayload()]
+    ]);
+    const cheeseComments = await fetchHotCommentsJson(cheeseTransport, 88002, 20, { replyType: 33 });
+    expect(cheeseComments[0]?.subMessages).toEqual(["25:00 核心原则\n30:00 尾声"]);
+    expect(cheeseTransport.calls[0]).toContain("type=33&oid=88002");
+    expect(cheeseTransport.calls[1]).toContain("oid=88002&type=33&root=315310607649");
+
+    const bangumiTransport = fakeTransport([
+      [mainMatch, mainPayload()],
+      [subMatch, subReplyPayload()]
+    ]);
+    await fetchHotCommentsResultJson(bangumiTransport, 50001, 20, { replyType: 1 });
+    expect(bangumiTransport.calls[0]).toContain("type=1&oid=50001");
+    expect(bangumiTransport.calls[1]).toContain("oid=50001&type=1&root=315310607649");
+
+    const missingCheeseEp = await fetchHotCommentsResultJson(cheeseTransport, 0, 20, { replyType: 33 });
+    expect(missingCheeseEp.status).toBe("fetch_failed");
+    expect(missingCheeseEp.error).toContain("epId");
+  });
 });

@@ -14,6 +14,9 @@ export type NoSubtitleReason =
   | null
   | "upower-exclusive"
   | "bili-login-required"
+  | "bili-vip-required"
+  | "bili-preview-only"
+  | "bili-region-limited"
   | "youtube-no-subtitles"
   | "youtube-captions-unavailable"
   | "no-asr-config"

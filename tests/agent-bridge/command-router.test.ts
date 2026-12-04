@@ -635,4 +635,77 @@ describe("Agent Bridge 命令路由", () => {
       "请传入有效的 BV 号"
     );
   });
+
+  it("支持番剧/课堂/av/medialist 标签页快照与路由，并立即拒绝裸 ep/ss 与纯 medialist 播单", async () => {
+    const queryTabs = vi.fn(async () => [
+      { id: 31, url: "https://www.bilibili.com/bangumi/play/ep5001", title: "番剧第1话", active: false } as chrome.tabs.Tab,
+      { id: 32, url: "https://www.bilibili.com/cheese/play/ep3001", title: "课程第1讲", active: true } as chrome.tabs.Tab,
+      { id: 33, url: "https://www.bilibili.com/video/av170001", title: "老av视频", active: false } as chrome.tabs.Tab
+    ]);
+    const getSubtitles = vi.fn(async (query) => ({
+      video: {
+        bvid: query.bvid,
+        aid: "1",
+        cid: "2",
+        title: "t",
+        author: "a",
+        description: "",
+        uploadDate: "",
+        duration: 60,
+        page: 1,
+        pageCount: 1,
+        tags: [],
+        tagsStatus: "unsupported" as const
+      },
+      pages: [],
+      chapters: [],
+      subtitle: { source: "bilibili", trackId: "t1", language: "中文", items: [] },
+      provenance: {
+        subtitleSource: "native_cc" as const,
+        timestampsReliable: true,
+        tagsStatus: "unsupported" as const,
+        commentsStatus: "disabled" as const
+      }
+    }));
+
+    const router = createAgentBridgeCommandRouter({
+      host: createHostStub({
+        queryTabs: vi.fn(async (info) => (info.active ? [(await queryTabs())[1]!] : queryTabs())),
+        sendTabMessage: vi.fn(async () => undefined) as AgentBridgeHostAdapter["sendTabMessage"]
+      }),
+      videoService: createVideoServiceStub({ getSubtitles })
+    });
+
+    const tabs = (await router.execute("tabs")) as {
+      tabs: Array<{ tabId: number; bvid: string; contentKind?: string; epId?: string }>;
+    };
+    expect(tabs.tabs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tabId: 31, bvid: "pgc~5001", contentKind: "bangumi", epId: "5001" }),
+        expect.objectContaining({ tabId: 32, bvid: "cheese~3001", contentKind: "cheese", epId: "3001" }),
+        expect.objectContaining({ tabId: 33, bvid: "av170001" })
+      ])
+    );
+
+    await router.execute("subtitles", { bvid: "cheese:ep3001" });
+    expect(getSubtitles).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        site: "bilibili",
+        bvid: "cheese~3001",
+        tabId: 32
+      })
+    );
+
+    const noOpTabs = vi.fn(async () => []);
+    const strictRouter = createAgentBridgeCommandRouter({
+      host: createHostStub({ queryTabs: noOpTabs }),
+      videoService: createVideoServiceStub({ getSubtitles })
+    });
+    await expect(strictRouter.execute("fetch", { bvid: "ep12345" })).rejects.toThrow("bangumi:ep12345");
+    await expect(strictRouter.execute("subtitles", { bvid: "ss9988" })).rejects.toThrow("cheese:ss9988");
+    await expect(
+      strictRouter.execute("comments", { bvid: "https://www.bilibili.com/medialist/play/watchlater" })
+    ).rejects.toThrow("collections");
+    expect(noOpTabs).not.toHaveBeenCalled();
+  });
 });

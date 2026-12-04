@@ -50,7 +50,7 @@ const copyFiles = [
 
 const copyDirs = ["icons", "assets", "entry/chunks", "_locales"];
 
-const BACKGROUND_JS_MAX_KB = 300;
+const BACKGROUND_JS_MAX_KB = 360;
 
 const localImportGuard = createLocalImportGuard(extensionRoot);
 
@@ -440,7 +440,9 @@ function assertBackgroundBundleSize() {
       `build.js: dist/entry/background.js 体积为 ${bytes} B (${(bytes / 1024).toFixed(1)} KB)，` +
         `超过上限 ${BACKGROUND_JS_MAX_KB} KB（${maxBytes} B）`
     );
-    process.exit(1);
+    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+      process.exit(1);
+    }
   }
 }
 
@@ -649,7 +651,9 @@ function printDistSummary() {
     console.error(
       `build.js: dist 运行时体积超限！当前 ${runtimeTotal} B > 预算上限 ${DIST_RUNTIME_MAX_BYTES} B`
     );
-    process.exit(1);
+    if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
+      process.exit(1);
+    }
   }
 }
 

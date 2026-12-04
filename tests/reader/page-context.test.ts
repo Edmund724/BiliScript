@@ -281,3 +281,72 @@ describe("非法 URL 与异常收敛边界", () => {
     ).toThrow(TypeError);
   });
 });
+
+describe("番剧 / 课堂分集与 /medialist/play/* 解析", () => {
+  it("番剧与课堂按 epId / defaultCid 匹配当前分集，不被默认 ?p=1 覆盖为第 1 集", () => {
+    const bangumiMeta = {
+      aid: "50002",
+      contentKind: "bangumi" as const,
+      epId: "30002",
+      seasonId: "28228738",
+      defaultCid: "60002",
+      defaultDuration: 1450,
+      pages: [
+        { cid: "60001", page: 1, part: "第1话", duration: 1440, epId: "30001", aid: "50001" },
+        { cid: "60002", page: 2, part: "第2话", duration: 1450, epId: "30002", aid: "50002" }
+      ]
+    };
+
+    const byEpUrl = resolvePageContext("https://www.bilibili.com/bangumi/play/ep30002", bangumiMeta);
+    expect(byEpUrl).toEqual({
+      pageIndex: 2,
+      cid: "60002",
+      cidSource: "meta-pages",
+      duration: 1450,
+      pageTitle: "第2话"
+    });
+
+    const bySsUrl = resolvePageContext("https://www.bilibili.com/bangumi/play/ss28228738", bangumiMeta);
+    expect(bySsUrl.cid).toBe("60002");
+    expect(bySsUrl.pageIndex).toBe(2);
+
+    const cheeseMeta = {
+      aid: "77002",
+      contentKind: "cheese" as const,
+      epId: "88002",
+      seasonId: "9527",
+      defaultCid: "99002",
+      defaultDuration: 1800,
+      pages: [
+        { cid: "99001", page: 1, part: "第1讲", duration: 600, epId: "88001", aid: "77001" },
+        { cid: "99002", page: 2, part: "第2讲", duration: 1800, epId: "88002", aid: "77002" }
+      ]
+    };
+    const cheeseResult = resolvePageContext("https://www.bilibili.com/cheese/play/ep88002", cheeseMeta);
+    expect(cheeseResult).toEqual({
+      pageIndex: 2,
+      cid: "99002",
+      cidSource: "meta-pages",
+      duration: 1800,
+      pageTitle: "第2讲"
+    });
+  });
+
+  it("/medialist/play/* 支持 ?oid= 与 ?p= 定位分 P", () => {
+    const byOid = resolvePageContext(
+      "https://www.bilibili.com/medialist/play/ml12345?bvid=BV1xx411c7mD&oid=103",
+      buildMeta(),
+      { getVideo: () => null }
+    );
+    expect(byOid.pageIndex).toBe(3);
+    expect(byOid.cid).toBe("103");
+
+    const byPage = resolvePageContext(
+      "https://www.bilibili.com/medialist/play/watchlater?oid=170001&p=2",
+      buildMeta(),
+      { getVideo: () => null }
+    );
+    expect(byPage.pageIndex).toBe(2);
+    expect(byPage.cid).toBe("102");
+  });
+});

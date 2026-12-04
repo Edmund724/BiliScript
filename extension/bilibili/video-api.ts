@@ -1,3 +1,9 @@
+import { parseBvid } from "../shared/brand.js";
+import {
+  decodeBiliEpisodeStorageKey,
+  encodeBiliEpisodeStorageKey,
+  type BiliContentKind
+} from "../shared/site.js";
 import { formatLocalDate } from "../shared/utils.js";
 import { getErrorMessage, toReadableText } from "../shared/error-helpers.js";
 import { logInfo, logWarn } from "../shared/logging.js";
@@ -15,21 +21,33 @@ import {
   type SubtitleInfoRequest
 } from "./bili-api-shared.js";
 import { mapChaptersFromPlayerData, mapSubtitleTracks } from "./native-payload.js";
+import type { BiliResolvedTarget } from "./video-id-shared.js";
 
 export interface VideoPage {
   cid: string;
   page: number;
   part: string;
   duration: number;
+  epId?: string;
+  aid?: string;
+  bvid?: string;
+  isPreview?: boolean;
+  sectionTitle?: string;
 }
 
 export interface VideoPageQuery {
   cid?: string;
   pageIndex?: number;
+  epId?: string;
 }
 
 export interface VideoMetaLike {
   aid?: string | number;
+  bvid?: string;
+  storageBvid?: string;
+  contentKind?: BiliContentKind;
+  epId?: string;
+  seasonId?: string;
   defaultCid?: string | number;
   defaultDuration?: string | number;
   pages?: ReadonlyArray<{
@@ -37,6 +55,11 @@ export interface VideoMetaLike {
     page?: string | number;
     part?: string;
     duration?: string | number;
+    epId?: string | number;
+    aid?: string | number;
+    bvid?: string;
+    isPreview?: boolean;
+    sectionTitle?: string;
   }>;
 }
 
@@ -51,6 +74,13 @@ export interface ResolvedVideoPage {
 
 export interface VideoMeta {
   aid: string;
+  bvid?: string;
+  storageBvid?: string;
+  contentKind?: BiliContentKind;
+  epId?: string;
+  seasonId?: string;
+  seasonTitle?: string;
+  isPreview?: boolean;
   title: string;
   author: string;
   description: string;
@@ -72,6 +102,8 @@ export interface VideoTagsResult {
 
 export interface FetchVideoMetaOptions {
   tagsTimeoutMs?: number;
+  activeEpId?: string;
+  activeCid?: string;
 }
 
 export function resolveVideoPageFromMeta(
@@ -79,20 +111,45 @@ export function resolveVideoPageFromMeta(
   query: VideoPageQuery = {}
 ): ResolvedVideoPage {
   const rawPages = Array.isArray(meta?.pages) ? meta.pages : [];
-  const pages: VideoPage[] = rawPages.map((item) => ({
-    cid: String(item?.cid ?? "").trim(),
-    page: Number(item?.page || 0) || 0,
-    part: String(item?.part || "").trim(),
-    duration: Number(item?.duration || 0) || 0
-  }));
+  const pages: VideoPage[] = rawPages.map((item) => {
+    const epId = String(item?.epId ?? "").trim();
+    const aid = String(item?.aid ?? "").trim();
+    const bvid = String(item?.bvid ?? "").trim();
+    const sectionTitle = String(item?.sectionTitle ?? "").trim();
+    return {
+      cid: String(item?.cid ?? "").trim(),
+      page: Number(item?.page || 0) || 0,
+      part: String(item?.part || "").trim(),
+      duration: Number(item?.duration || 0) || 0,
+      ...(epId ? { epId } : {}),
+      ...(aid ? { aid } : {}),
+      ...(bvid ? { bvid } : {}),
+      ...(item?.isPreview ? { isPreview: true } : {}),
+      ...(sectionTitle ? { sectionTitle } : {})
+    };
+  });
 
+  const targetEpId = String(query.epId || "").trim();
   const targetCid = String(query.cid || "").trim();
   const hasExplicitPage = query.pageIndex !== undefined && Number(query.pageIndex) > 0;
   const safePageIndex = hasExplicitPage ? Math.floor(Number(query.pageIndex)) : 1;
 
   let matched: VideoPage | null = null;
-  if (targetCid) {
+  if (targetEpId) {
+    matched = pages.find((item) => item.epId === targetEpId) || null;
+  }
+  if (!matched && targetCid) {
     matched = pages.find((item) => item.cid === targetCid) || null;
+  }
+  if (!matched && !hasExplicitPage && (meta?.contentKind === "bangumi" || meta?.contentKind === "cheese")) {
+    const metaEpId = String(meta?.epId || "").trim();
+    const metaCid = String(meta?.defaultCid || "").trim();
+    if (metaEpId) {
+      matched = pages.find((item) => item.epId === metaEpId) || null;
+    }
+    if (!matched && metaCid) {
+      matched = pages.find((item) => item.cid === metaCid) || null;
+    }
   }
   if (!matched) {
     matched =
@@ -158,13 +215,13 @@ function isLoginRequiredPayload(data: Record<string, unknown> | null | undefined
   return data.login_mid === 0 || data.login_mid === "0";
 }
 
-export async function fetchVideoTags(
+async function fetchVideoTagsByUrl(
   transport: JsonTransport,
-  bvid: string,
+  url: string,
+  logKey: Record<string, unknown>,
   options: { timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<VideoTagsResult> {
-  const url = `https://api.bilibili.com/x/tag/archive/tags?bvid=${encodeURIComponent(bvid)}`;
-  logInfo("[BILISCRIPT] fetch video tags", { url, bvid });
+  logInfo("[BILISCRIPT] fetch video tags", { url, ...logKey });
   const rawTimeoutMs = Number(options.timeoutMs);
   const timeoutMs = Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0 ? rawTimeoutMs : VIDEO_TAGS_TIMEOUT_MS;
   if (options.signal?.aborted) {
@@ -175,7 +232,7 @@ export async function fetchVideoTags(
   try {
     requestPromise = Promise.resolve(transport(url));
   } catch (error) {
-    logWarn("[BILISCRIPT] fetch video tags failed", { bvid, error: getErrorMessage(error) });
+    logWarn("[BILISCRIPT] fetch video tags failed", { ...logKey, error: getErrorMessage(error) });
     return { tags: [], tagsStatus: "fetch_failed" };
   }
 
@@ -218,18 +275,18 @@ export async function fetchVideoTags(
   if (!outcome.ok) {
     if ("timedOut" in outcome) {
       if (!options.signal?.aborted) {
-        logWarn("[BILISCRIPT] fetch video tags timed out", { bvid, timeoutMs });
+        logWarn("[BILISCRIPT] fetch video tags timed out", { ...logKey, timeoutMs });
       }
       return { tags: [], tagsStatus: "fetch_failed" };
     }
-    logWarn("[BILISCRIPT] fetch video tags failed", { bvid, error: getErrorMessage(outcome.error) });
+    logWarn("[BILISCRIPT] fetch video tags failed", { ...logKey, error: getErrorMessage(outcome.error) });
     return { tags: [], tagsStatus: "fetch_failed" };
   }
 
   const payload = asRecord(outcome.payload);
   if (payload?.code !== 0) {
     logWarn("[BILISCRIPT] fetch video tags returned error code", {
-      bvid,
+      ...logKey,
       code: payload?.code,
       message: payload?.message
     });
@@ -240,7 +297,7 @@ export async function fetchVideoTags(
     return { tags: [], tagsStatus: "empty" };
   }
   if (!Array.isArray(payload.data)) {
-    logWarn("[BILISCRIPT] fetch video tags returned invalid data", { bvid });
+    logWarn("[BILISCRIPT] fetch video tags returned invalid data", { ...logKey });
     return { tags: [], tagsStatus: "fetch_failed" };
   }
 
@@ -251,46 +308,38 @@ export async function fetchVideoTags(
   };
 }
 
-export async function fetchVideoMeta(
+export async function fetchVideoTags(
   transport: JsonTransport,
   bvid: string,
-  options: FetchVideoMetaOptions = {}
-): Promise<VideoMeta> {
-  const url = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
-  logInfo("[BILISCRIPT] fetch video meta", { url, bvid });
-  const tagsAbort = new AbortController();
-  let viewPromise: Promise<unknown>;
-  try {
-    viewPromise = Promise.resolve(transport(url));
-  } catch (error) {
-    tagsAbort.abort();
-    throw error;
-  }
-  const tagsPromise = fetchVideoTags(transport, bvid, {
-    ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
-    signal: tagsAbort.signal
-  });
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<VideoTagsResult> {
+  const url = `https://api.bilibili.com/x/tag/archive/tags?bvid=${encodeURIComponent(bvid)}`;
+  return fetchVideoTagsByUrl(transport, url, { bvid }, options);
+}
 
-  let payload: Record<string, unknown> | null;
-  try {
-    payload = asRecord(await viewPromise);
-    if (payload?.code !== 0) {
-      throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
-    }
-  } catch (error) {
-    tagsAbort.abort();
-    throw error;
-  }
+function normalizePositiveId(value: unknown): string {
+  const digits = String(value ?? "").trim();
+  return /^[1-9]\d*$/.test(digits) ? digits : "";
+}
 
-  const tagsResult = await tagsPromise;
-  const data = asRecord(payload.data) ?? {};
+function buildUgcVideoMeta(
+  data: Record<string, unknown>,
+  fallbackBvid: string,
+  tagsResult: VideoTagsResult
+): VideoMeta {
   const owner = asRecord(data.owner);
   const pubdate = Number(data.pubdate || 0);
   const pages = Array.isArray(data.pages) ? data.pages : [];
   const upowerBlocked = isUpowerBlockedPayload(data);
+  const resolvedBvid =
+    parseBvid(data.bvid) ??
+    parseBvid(fallbackBvid) ??
+    String(data.bvid || fallbackBvid || "").trim();
 
   return {
     aid: String(data.aid || ""),
+    ...(resolvedBvid ? { bvid: resolvedBvid, storageBvid: resolvedBvid } : {}),
+    contentKind: "ugc",
     title: String(data.title || ""),
     author: String(owner?.name || ""),
     description: String(data.desc || ""),
@@ -310,6 +359,307 @@ export async function fetchVideoMeta(
     tagsStatus: tagsResult.tagsStatus,
     ...(upowerBlocked ? { upowerBlocked: true } : {})
   };
+}
+
+async function fetchUgcVideoMeta(
+  transport: JsonTransport,
+  queryParam: string,
+  logKey: Record<string, unknown>,
+  fallbackBvid: string,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  const url = `https://api.bilibili.com/x/web-interface/view?${queryParam}`;
+  logInfo("[BILISCRIPT] fetch video meta", { url, ...logKey });
+  const tagsAbort = new AbortController();
+  let viewPromise: Promise<unknown>;
+  try {
+    viewPromise = Promise.resolve(transport(url));
+  } catch (error) {
+    tagsAbort.abort();
+    throw error;
+  }
+  const tagsPromise = fetchVideoTagsByUrl(
+    transport,
+    `https://api.bilibili.com/x/tag/archive/tags?${queryParam}`,
+    logKey,
+    {
+      ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
+      signal: tagsAbort.signal
+    }
+  );
+  let payload: Record<string, unknown> | null;
+  try {
+    payload = asRecord(await viewPromise);
+    if (payload?.code !== 0) {
+      throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
+    }
+  } catch (error) {
+    tagsAbort.abort();
+    throw error;
+  }
+  return buildUgcVideoMeta(asRecord(payload.data) ?? {}, fallbackBvid, await tagsPromise);
+}
+
+export function fetchVideoMeta(
+  transport: JsonTransport,
+  bvid: string,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  return fetchUgcVideoMeta(transport, `bvid=${encodeURIComponent(bvid)}`, { bvid }, bvid, options);
+}
+
+export function fetchVideoMetaByAid(
+  transport: JsonTransport,
+  aid: string | number,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  const cleanAid = normalizePositiveId(String(aid ?? "").replace(/^av/i, ""));
+  if (!cleanAid) {
+    return Promise.reject(new Error("无法获取视频信息"));
+  }
+  return fetchUgcVideoMeta(transport, `aid=${encodeURIComponent(cleanAid)}`, { aid: cleanAid }, "", options);
+}
+
+function normalizePgcDurationSec(raw: unknown): number {
+  const value = Number(raw || 0);
+  if (!Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return value >= 36000 ? Math.round(value / 1000) : Math.round(value);
+}
+
+function formatPgcEpisodePart(ep: Record<string, unknown>): string {
+  const showTitle = String(ep.show_title || "").trim();
+  if (showTitle) {
+    return showTitle;
+  }
+  const shortTitle = String(ep.title || "").trim();
+  const longTitle = String(ep.long_title || "").trim();
+  if (shortTitle && longTitle) {
+    if (longTitle.includes(shortTitle)) {
+      return longTitle;
+    }
+    if (/^\d+$/.test(shortTitle)) {
+      return `第${shortTitle}话 ${longTitle}`;
+    }
+    return `${shortTitle} ${longTitle}`;
+  }
+  if (longTitle) {
+    return longTitle;
+  }
+  if (shortTitle) {
+    return /^\d+$/.test(shortTitle) ? `第${shortTitle}话` : shortTitle;
+  }
+  return String(ep.share_copy || "").trim();
+}
+
+function combineSeasonEpisodeTitle(
+  seasonTitle: string,
+  episodePart: string,
+  shareCopy = ""
+): string {
+  const cleanSeason = seasonTitle.trim();
+  const cleanPart = episodePart.trim();
+  const cleanShare = shareCopy.trim();
+  if (cleanSeason && cleanPart) {
+    if (cleanPart.includes(cleanSeason)) {
+      return cleanPart;
+    }
+    return `${cleanSeason} · ${cleanPart}`;
+  }
+  if (cleanShare) {
+    return cleanShare;
+  }
+  return cleanSeason || cleanPart;
+}
+
+function parsePublishDateText(pubTime: unknown, unixSeconds: unknown): string {
+  const seconds = Number(unixSeconds || 0);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return formatLocalDate(seconds * 1000);
+  }
+  const text = String(pubTime || "").trim();
+  const dateMatch = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return dateMatch?.[1] ?? "";
+}
+
+function pickSeasonEpisode<T extends { epId: string; cid: string }>(
+  episodes: readonly T[],
+  mainEpisodes: readonly T[],
+  targetType: "ep" | "ss",
+  targetId: string,
+  options: { activeEpId?: string; activeCid?: string; lastEpId?: string }
+): T | null {
+  if (targetType === "ep") {
+    return episodes.find((item) => item.epId === targetId) ?? null;
+  }
+  const activeEpId = normalizePositiveId(options.activeEpId);
+  if (activeEpId) {
+    const byActiveEp = episodes.find((item) => item.epId === activeEpId);
+    if (byActiveEp) {
+      return byActiveEp;
+    }
+  }
+  const activeCid = normalizePositiveId(options.activeCid);
+  if (activeCid) {
+    const byActiveCid = episodes.find((item) => item.cid === activeCid);
+    if (byActiveCid) {
+      return byActiveCid;
+    }
+  }
+  const lastEpId = normalizePositiveId(options.lastEpId);
+  if (lastEpId) {
+    const byProgress = episodes.find((item) => item.epId === lastEpId);
+    if (byProgress) {
+      return byProgress;
+    }
+  }
+  return mainEpisodes[0] ?? episodes[0] ?? null;
+}
+
+interface NormalizedSeasonEp {
+  epId: string;
+  aid: string;
+  bvid: string;
+  cid: string;
+  part: string;
+  shareCopy: string;
+  duration: number;
+  pubTime: unknown;
+  isPreview: boolean;
+  sectionTitle: string;
+}
+
+async function fetchSeasonMeta(
+  transport: JsonTransport,
+  target: Extract<BiliResolvedTarget, { kind: "bangumi" | "cheese" }>,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  const isBangumi = target.kind === "bangumi";
+  const label = isBangumi ? "番剧" : "课程";
+  const query = `${target.targetType === "ep" ? "ep_id" : "season_id"}=${encodeURIComponent(target.id)}`;
+  const url = `https://api.bilibili.com/${isBangumi ? "pgc" : "pugv"}/view/web/season?${query}`;
+  logInfo("[BILISCRIPT] fetch season meta", { url, target });
+  const payload = asRecord(await transport(url));
+  if (payload?.code !== 0) {
+    throw new Error(toReadableText(payload?.message, `无法获取${label}信息`));
+  }
+  const root = asRecord(isBangumi ? payload.result : payload.data);
+  if (!root) {
+    throw new Error(`无法获取${label}信息`);
+  }
+
+  const seasonId = normalizePositiveId(root.season_id) || (target.targetType === "ss" ? target.id : "");
+  const seasonTitle = String((isBangumi ? root.season_title || root.title : root.title) || "").trim();
+  const userStatus = asRecord(root.user_status);
+  const progress = asRecord(userStatus?.user_progress) ?? asRecord(userStatus?.progress);
+  const lastEpId = normalizePositiveId(progress?.last_ep_id);
+  const userVip = userStatus?.vip !== undefined ? Number(userStatus.vip) : undefined;
+  const userPayed = userStatus?.payed !== undefined ? Number(userStatus.payed) : undefined;
+  const upInfo = asRecord(root.up_info);
+  const publish = asRecord(root.publish);
+  const brief = asRecord(root.brief);
+
+  const seen = new Set<string>();
+  const mainEps: NormalizedSeasonEp[] = [];
+  const allEps: NormalizedSeasonEp[] = [];
+
+  const collect = (raw: unknown, sectionTitle: string, isMain: boolean) => {
+    const ep = asRecord(raw);
+    const epId = ep ? normalizePositiveId(ep.id ?? ep.ep_id) : "";
+    if (!ep || !epId || seen.has(epId)) return;
+    seen.add(epId);
+    const epStatus = ep.status !== undefined ? Number(ep.status) : undefined;
+    const isPreview =
+      ep.is_preview === 1 ||
+      ep.is_preview === true ||
+      (isBangumi
+        ? userVip === 0 && epStatus === 13
+        : userPayed !== 1 && (epStatus === 2 || (userPayed === 0 && epStatus !== undefined && epStatus !== 1)));
+    const item: NormalizedSeasonEp = {
+      epId,
+      aid: normalizePositiveId(ep.aid),
+      bvid: isBangumi ? parseBvid(ep.bvid) ?? "" : "",
+      cid: normalizePositiveId(ep.cid),
+      part: isBangumi ? formatPgcEpisodePart(ep) : String(ep.title || "").trim(),
+      shareCopy: isBangumi ? String(ep.share_copy || "").trim() : "",
+      duration: isBangumi ? normalizePgcDurationSec(ep.duration) : Number(ep.duration || 0) || 0,
+      pubTime: isBangumi ? ep.pub_time : ep.release_date,
+      isPreview,
+      sectionTitle
+    };
+    if (isMain) mainEps.push(item);
+    allEps.push(item);
+  };
+
+  for (const raw of Array.isArray(root.episodes) ? root.episodes : []) collect(raw, "", true);
+  if (isBangumi) {
+    for (const rawSection of Array.isArray(root.section) ? root.section : []) {
+      const sec = asRecord(rawSection);
+      const secTitle = String(sec?.title || "").trim();
+      for (const raw of Array.isArray(sec?.episodes) ? sec.episodes : []) collect(raw, secTitle, false);
+    }
+  }
+
+  const matched = pickSeasonEpisode(allEps, isBangumi ? mainEps : allEps, target.targetType, target.id, {
+    ...(options.activeEpId ? { activeEpId: options.activeEpId } : {}),
+    ...(options.activeCid ? { activeCid: options.activeCid } : {}),
+    ...(lastEpId ? { lastEpId } : {})
+  });
+  if (!matched) {
+    throw new Error(isBangumi ? "未找到对应的番剧分集信息" : "未找到对应的课程课时信息");
+  }
+
+  const storageBvid = encodeBiliEpisodeStorageKey(target.kind, matched.epId);
+  return {
+    aid: matched.aid,
+    bvid: matched.bvid,
+    ...(storageBvid ? { storageBvid } : {}),
+    contentKind: target.kind,
+    epId: matched.epId,
+    ...(seasonId ? { seasonId } : {}),
+    ...(seasonTitle ? { seasonTitle } : {}),
+    ...(matched.isPreview ? { isPreview: true } : {}),
+    title: combineSeasonEpisodeTitle(seasonTitle, matched.part, matched.shareCopy),
+    author: String(upInfo?.uname || "").trim(),
+    description: String((isBangumi ? root.evaluate : root.subtitle || brief?.content) || "").trim(),
+    uploadDate: parsePublishDateText(isBangumi ? publish?.pub_time : "", matched.pubTime),
+    defaultCid: matched.cid,
+    defaultDuration: matched.duration,
+    pages: allEps.map((ep, index) => ({
+      cid: ep.cid,
+      page: index + 1,
+      part: ep.part,
+      duration: ep.duration,
+      epId: ep.epId,
+      ...(ep.aid ? { aid: ep.aid } : {}),
+      ...(ep.bvid ? { bvid: ep.bvid } : {}),
+      ...(ep.isPreview ? { isPreview: true } : {}),
+      ...(ep.sectionTitle ? { sectionTitle: ep.sectionTitle } : {})
+    })),
+    tags: [],
+    tagsStatus: "unsupported"
+  };
+}
+
+export async function fetchBiliTargetMeta(
+  transport: JsonTransport,
+  target: BiliResolvedTarget,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  switch (target.kind) {
+    case "ugc":
+      return fetchVideoMeta(transport, target.bvid, options);
+    case "ugc-av":
+      return fetchVideoMetaByAid(transport, target.aid, options);
+    case "bangumi":
+    case "cheese":
+      return fetchSeasonMeta(transport, target, options);
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
 }
 
 export type {
@@ -355,18 +705,35 @@ function buildSubtitleBundleResult(result: {
   };
 }
 
+export interface FetchSubtitleBundleParams {
+  bvid?: string | number;
+  cid?: string | number;
+  aid?: string | number;
+  epId?: string | number;
+}
+
 export async function fetchSubtitleBundle(
   transport: JsonTransport,
-  params: { bvid?: string | number; cid?: string | number; aid?: string | number }
+  params: FetchSubtitleBundleParams
 ): Promise<SubtitleBundleResult> {
-  const { bvid, cid, aid } = params;
+  const rawBvid = String(params.bvid ?? "").trim();
+  const realBvid = parseBvid(rawBvid) ?? "";
+  const inferredEpId = decodeBiliEpisodeStorageKey(rawBvid)?.epId ?? "";
+  const effectiveEpId = normalizePositiveId(params.epId) || inferredEpId;
+  const sanitizedParams: FetchSubtitleBundleParams = {
+    ...(realBvid ? { bvid: realBvid } : {}),
+    ...(params.cid !== undefined ? { cid: params.cid } : {}),
+    ...(params.aid !== undefined ? { aid: params.aid } : {}),
+    ...(effectiveEpId ? { epId: effectiveEpId } : {})
+  };
   try {
-    return await fetchSubtitleBundleInner(transport, params);
+    return await fetchSubtitleBundleInner(transport, sanitizedParams);
   } catch (error) {
     logWarn("[BILISCRIPT] subtitles API request failed", {
-      bvid,
-      cid,
-      aid,
+      bvid: realBvid,
+      cid: params.cid,
+      aid: params.aid,
+      ...(effectiveEpId ? { epId: effectiveEpId } : {}),
       message: getErrorMessage(error)
     });
     throw error;
@@ -375,10 +742,15 @@ export async function fetchSubtitleBundle(
 
 async function fetchSubtitleBundleInner(
   transport: JsonTransport,
-  params: { bvid?: string | number; cid?: string | number; aid?: string | number }
+  params: FetchSubtitleBundleParams
 ): Promise<SubtitleBundleResult> {
-  const { bvid, cid, aid } = params;
-  logInfo("[BILISCRIPT] fetch subtitles list", { bvid, cid, aid });
+  const { bvid, cid, aid, epId } = params;
+  logInfo("[BILISCRIPT] fetch subtitles list", {
+    bvid,
+    cid,
+    aid,
+    ...(epId !== undefined ? { epId } : {})
+  });
   const requests: SubtitleInfoRequest[] = buildSubtitleInfoRequests(params);
 
   const fetchByRequest = async (request: SubtitleInfoRequest) => {

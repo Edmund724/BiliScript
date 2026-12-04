@@ -127,15 +127,38 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     expect(injection.args).toEqual([UNSUPPORTED_PAGE_TOAST_MESSAGE, UNSUPPORTED_PAGE_TOAST_DURATION_MS]);
   });
 
-  it("番剧页（/bangumi/）：同属 www.bilibili.com 非支持页，同样徽标 + 页内提示", async () => {
-    onClickedListener({ id: 8, url: "https://www.bilibili.com/bangumi/play/ep123456" });
+  it("番剧/课堂/av/带目标连播页：均属受支持视频页，零打扰派发 reader-enter", async () => {
+    const supportedUrls = [
+      "https://www.bilibili.com/bangumi/play/ep123456",
+      "https://www.bilibili.com/cheese/play/ep7890",
+      "https://www.bilibili.com/video/av170001",
+      "https://www.bilibili.com/medialist/play/watchlater?bvid=BV1xx411c7mD"
+    ];
+    for (let i = 0; i < supportedUrls.length; i += 1) {
+      onClickedListener({ id: 30 + i, url: supportedUrls[i] });
+    }
+
+    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(supportedUrls.length));
+    await flushMicrotasks();
+
+    const badgeCalls = setBadgeText.mock.calls.map((call) => call[0]);
+    expect(badgeCalls.every((details) => details.text === "")).toBe(true);
+    expect(executeScript).not.toHaveBeenCalled();
+  });
+
+  it("非播放子页（如 /anime/、/bangumi/media/ 介绍页）：同属 www.bilibili.com 非支持页，同样徽标 + 页内提示", async () => {
+    onClickedListener({ id: 8, url: "https://www.bilibili.com/anime/" });
+    onClickedListener({ id: 9, url: "https://www.bilibili.com/bangumi/media/md123456" });
 
     await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 8, text: "!" }));
+    await vi.waitFor(() => expect(setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: "!" }));
     await flushMicrotasks();
 
     expect(setTitle).toHaveBeenCalledWith({ tabId: 8, title: UNSUPPORTED_PAGE_ACTION_TITLE });
-    expect(executeScript).toHaveBeenCalledTimes(1);
+    expect(setTitle).toHaveBeenCalledWith({ tabId: 9, title: UNSUPPORTED_PAGE_ACTION_TITLE });
+    expect(executeScript).toHaveBeenCalledTimes(2);
     expect(executeScript.mock.calls[0][0].target).toEqual({ tabId: 8 });
+    expect(executeScript.mock.calls[1][0].target).toEqual({ tabId: 9 });
   });
 
   it("权限边界：search./space. 子域、裸域与站外页只徽标+标题，绝不尝试注入", async () => {

@@ -1,6 +1,6 @@
 # 字幕与缓存域词表（Subtitle & IDB v4）
 
-返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0010](../adr/0010-bilingual-secondary-subtitle-and-translation.md)、[ADR-0011](../adr/0011-subtitle-prefetch-and-asr-isolation.md)、[ADR-0018](../adr/0018-layered-storage-and-extension-idb.md)、[ADR-0021](../adr/0021-multi-site-and-youtube-core.md)、[ADR-0022](../adr/0022-youtube-sabr-asr-pipeline.md)。
+返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0010](../adr/0010-layered-storage-and-extension-idb.md)、[ADR-0012](../adr/0012-multi-site-and-youtube-core.md)、[ADR-0013](../adr/0013-youtube-sabr-asr-pipeline.md)。
 
 ## 字幕轨道与双语
 

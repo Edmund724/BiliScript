@@ -234,8 +234,17 @@ describe("票 08 C5：首片确定性失败即中止整轮（真 offscreen 链�
     await loadOffscreen();
     const { port, taskListener } = connectAsrPort(host);
     taskListener({ action: "asr-decode", task: { audioUrl: AUDIO_URL } });
-    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalled(), { timeout: 20000 });
-    return { port, payload: port.postMessage.mock.calls[0][0] as Record<string, unknown> };
+    let terminal: Record<string, unknown> | undefined;
+    await vi.waitFor(
+      () => {
+        terminal = port.postMessage.mock.calls
+          .map((call) => call[0] as Record<string, unknown>)
+          .find((msg) => msg?.type === "done" || msg?.type === "error");
+        expect(terminal).toBeDefined();
+      },
+      { timeout: 20000 }
+    );
+    return { port, payload: terminal! };
   }
 
   beforeEach(() => {
@@ -900,5 +909,83 @@ describe("YouTube 推流解码模式（sourceMode=stream）与手动触发（tri
     const doneMsg = port.postMessage.mock.calls.find(([m]) => m?.type === "done")![0];
     expect(doneMsg.totalChunks).toBe(1);
     expect(doneMsg.failedChunks).toBe(0);
+  });
+
+  it("agent-bridge-offscreen-asr 透传 PGC/PUGV 参数并在试看受限时返回结构化 reason", async () => {
+    const messageListeners: Array<
+      (
+        message: unknown,
+        sender: chrome.runtime.MessageSender,
+        sendResponse: (resp: unknown) => void
+      ) => boolean | void
+    > = [];
+    const addMessageListener = vi.spyOn(chrome.runtime.onMessage, "addListener").mockImplementation((fn) => {
+      messageListeners.push(
+        fn as (
+          message: unknown,
+          sender: chrome.runtime.MessageSender,
+          sendResponse: (resp: unknown) => void
+        ) => boolean | void
+      );
+    });
+    await loadOffscreen();
+    addMessageListener.mockRestore();
+    const fetchedUrls: string[] = [];
+    ctx.swapHost({
+      replyStyle: "both",
+      replies: {
+        "offscreen-request-close": { ok: true },
+        "fetch-json": (msg: unknown) => {
+          const url = String((msg as { url?: unknown })?.url || "");
+          fetchedUrls.push(url);
+          return {
+            ok: true,
+            data: {
+              code: 0,
+              data: {
+                is_preview: 1,
+                dash: {
+                  audio: [{ bandwidth: 64800, baseUrl: "https://upos-sz-mirrorcos.bilivideo.com/preview.m4s" }]
+                }
+              }
+            }
+          };
+        }
+      }
+    });
+
+    const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      let handled = false;
+      for (const listener of messageListeners) {
+        const keepOpen = listener(
+          {
+            type: "agent-bridge-offscreen-asr",
+            bvid: "cheese~88002",
+            cid: "99002",
+            contentKind: "cheese",
+            aid: "77002",
+            epId: "88002",
+            expectedDurationSec: 1800,
+            isPreviewHint: true,
+            trigger: "manual"
+          },
+          {} as chrome.runtime.MessageSender,
+          (resp: unknown) => resolve((resp || {}) as Record<string, unknown>)
+        );
+        if (keepOpen === true) {
+          handled = true;
+          break;
+        }
+      }
+      if (!handled) {
+        reject(new Error("agent-bridge-offscreen-asr listener not found"));
+      }
+    });
+
+    expect(fetchedUrls).toEqual([
+      "https://api.bilibili.com/pugv/player/web/playurl?avid=77002&cid=99002&ep_id=88002&fnval=16"
+    ]);
+    expect(response.ok).toBe(false);
+    expect(response.reason).toBe("bili-preview-only");
   });
 });

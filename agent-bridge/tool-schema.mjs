@@ -10,6 +10,7 @@ import {
   parseTimestampSeconds,
   writeFrameFiles
 } from "./formatting.mjs";
+import { validateBridgeVideoArg } from "./target-input.mjs";
 
 export class McpParamError extends Error {
   constructor(message) {
@@ -69,7 +70,12 @@ function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
     if (typeof args.video !== "string" || !args.video.trim()) {
       throw new McpParamError("video 必须是非空字符串");
     }
-    options.bvid = args.video.trim();
+    const trimmedVideo = args.video.trim();
+    const validationError = validateBridgeVideoArg(trimmedVideo, { allowBareMedialist: false });
+    if (validationError) {
+      throw new McpParamError(validationError);
+    }
+    options.bvid = trimmedVideo;
   }
   if (args.tabId !== undefined) {
     if (typeof args.tabId !== "number" || !Number.isInteger(args.tabId) || args.tabId <= 0) {
@@ -181,7 +187,7 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
     case "video":
       return {
         type: "string",
-        description: "B 站 BV 号、YouTube 11 位 ID 或视频链接（不可与 tabId 同时传入；省略则取当前活动视频标签页）。"
+        description: "B 站 BV 号、av 号、番剧/课堂（完整链接或 bangumi:ep|ss<id>、cheese:ep|ss<id>）、含单集 bvid/oid 的 medialist 链接、YouTube 11 位 ID 或视频链接（裸 ep/ss 需带前缀消歧；不可与 tabId 同时传入；省略则取当前活动视频标签页）。"
       };
     case "tabId":
       return {
@@ -551,12 +557,17 @@ const BRIDGE_TOOL_CATALOG = [
     required: ["video"],
     annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
     errorFallback: "打开视频失败",
-    description: "通过已连接的浏览器扩展受控打开或定位 B 站 / YouTube 视频播放页（仅允许双站视频白名单，拒绝非视频页与第三方外链）。若目标视频已在某浏览器标签页打开，自动路由至该实例复用标签页并在同分 P 时页内无刷新跳播至指定时间点；不会原地覆盖其他视频标签页。",
+    description: "通过已连接的浏览器扩展受控打开或定位 B 站（普通视频/BV/av、番剧/课堂、medialist 播单入口）或 YouTube 视频播放页（仅允许双站白名单，裸 ep/ss 需使用完整链接或 bangumi:/cheese: 前缀，拒绝非视频页与第三方外链）。若目标视频已在某浏览器标签页打开，自动路由至该实例复用标签页并在同分 P 时页内无刷新跳播至指定时间点；不会原地覆盖其他视频标签页。",
     parseArgs: (args) => {
       if (typeof args.video !== "string" || !args.video.trim()) {
         throw new McpParamError("video 必须是非空字符串（请指定目标视频）");
       }
-      const options = { video: args.video.trim() };
+      const trimmedVideo = args.video.trim();
+      const validationError = validateBridgeVideoArg(trimmedVideo, { allowBareMedialist: true });
+      if (validationError) {
+        throw new McpParamError(validationError);
+      }
+      const options = { video: trimmedVideo };
       if (args.page !== undefined) {
         if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
           throw new McpParamError("page 必须是大于等于 1 的整数");

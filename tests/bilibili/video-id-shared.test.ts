@@ -4,13 +4,20 @@ import {
   buildReaderModeUrl,
   cleanVideoUrl,
   computeCurrentClipSignature,
+  extractAid,
   extractBvid,
+  extractVideoId,
+  isBangumiPlayPage,
+  isCheesePlayPage,
   isFestivalPage,
+  isMedialistPage,
   isPlaylistPage,
   isSupportedBilibiliPage,
   isSupportedVideoPage,
+  parseBiliUrlTarget,
   stripReaderModeUrl
 } from "../../extension/bilibili/video-id-shared.js";
+import { parseBiliTargetInput } from "../../extension/bilibili/target-input.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef
@@ -154,5 +161,66 @@ describe("video-id-shared URL 净化与阅读模式 URL", () => {
     expect(buildCanonicalVideoUrl(ytRef, 3)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34");
     expect(buildCanonicalVideoUrl(ytRef, 1, undefined, 95.8)).toBe("https://www.youtube.com/watch?v=_a_b-C12_34&t=95s");
     expect(buildCanonicalVideoUrl("BV1xx411c7mD", 1, "bilibili", -5)).toBe("https://www.bilibili.com/video/BV1xx411c7mD/");
+    expect(buildCanonicalVideoUrl("pgc~229832", 1, "bilibili", 95)).toBe("https://www.bilibili.com/bangumi/play/ep229832?t=95");
+    expect(buildCanonicalVideoUrl("cheese~10086", 1, "bilibili", 42)).toBe("https://www.bilibili.com/cheese/play/ep10086?t=42");
+  });
+
+  it("番剧、课堂、纯 av 号与旧版 /medialist/play/* 路由准入、目标解析与签名", () => {
+    const bangumiEp = "https://www.bilibili.com/bangumi/play/ep229832?spm_id_from=333.999";
+    const bangumiSs = "https://www.bilibili.com/bangumi/play/ss28281";
+    const cheeseEp = "https://www.bilibili.com/cheese/play/ep10086";
+    const cheeseSs = "https://www.bilibili.com/cheese/play/ss5566";
+    const avUrl = "https://www.bilibili.com/video/av170001/?p=2&vd_source=abc";
+    const medialistBv = "https://www.bilibili.com/medialist/play/ml12345/BV1xx411c7mD?p=2";
+    const medialistOid = "https://www.bilibili.com/medialist/play/watchlater?oid=170001&spm_id_from=1";
+
+    expect(isBangumiPlayPage(bangumiEp)).toBe(true);
+    expect(isBangumiPlayPage(bangumiSs)).toBe(true);
+    expect(isCheesePlayPage(cheeseEp)).toBe(true);
+    expect(isCheesePlayPage(cheeseSs)).toBe(true);
+    expect(isMedialistPage(medialistBv)).toBe(true);
+    expect(isPlaylistPage(medialistOid)).toBe(true);
+
+    for (const url of [bangumiEp, bangumiSs, cheeseEp, cheeseSs, avUrl, medialistBv, medialistOid]) {
+      expect(isSupportedBilibiliPage(url)).toBe(true);
+      expect(isSupportedVideoPage(url)).toBe(true);
+    }
+
+    expect(extractVideoId(bangumiEp)).toBe("pgc~229832");
+    expect(extractVideoId(cheeseEp)).toBe("cheese~10086");
+    expect(extractAid(avUrl)).toBe("170001");
+    expect(extractAid(medialistOid)).toBe("170001");
+    expect(extractBvid(medialistBv)).toBe("BV1xx411c7mD");
+
+    expect(parseBiliUrlTarget(bangumiEp)).toEqual({ kind: "bangumi", targetType: "ep", id: "229832" });
+    expect(parseBiliUrlTarget(cheeseSs)).toEqual({ kind: "cheese", targetType: "ss", id: "5566" });
+    expect(parseBiliUrlTarget(avUrl)).toEqual({ kind: "ugc-av", aid: "170001", pageIndex: 2 });
+    expect(parseBiliUrlTarget(medialistOid)).toEqual({ kind: "ugc-av", aid: "170001" });
+
+    expect(cleanVideoUrl(bangumiEp)).toBe("https://www.bilibili.com/bangumi/play/ep229832");
+    expect(cleanVideoUrl(avUrl)).toBe("https://www.bilibili.com/video/av170001/?p=2");
+    expect(cleanVideoUrl(medialistOid)).toBe("https://www.bilibili.com/medialist/play/watchlater?oid=170001");
+
+    expect(computeCurrentClipSignature(avUrl)).toBe("av170001|2");
+    expect(computeCurrentClipSignature(bangumiSs, { kind: "bangumi", epId: "229832", cid: "101" })).toBe(
+      "bangumi|ss|28281|229832|101"
+    );
+    expect(computeCurrentClipSignature(bangumiSs, { kind: "bangumi", epId: "229833", cid: "102" })).toBe(
+      "bangumi|ss|28281|229833|102"
+    );
+
+    expect(parseBiliTargetInput("https://m.bilibili.com/bangumi/play/ep229832")).toEqual({
+      ok: true,
+      target: { kind: "bangumi", targetType: "ep", id: "229832" }
+    });
+    expect(parseBiliTargetInput("https://bilibili.com/cheese/play/ep10086")).toEqual({
+      ok: true,
+      target: { kind: "cheese", targetType: "ep", id: "10086" }
+    });
+    expect(parseBiliTargetInput("https://bilibili.com/festival/2026demo?oid=170001")).toEqual({
+      ok: true,
+      target: { kind: "ugc-av", aid: "170001" }
+    });
+    expect(extractAid("https://www.bilibili.com/festival/2026demo?oid=170001")).toBe("170001");
   });
 });

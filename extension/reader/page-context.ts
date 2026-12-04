@@ -3,13 +3,14 @@ import {
   querySelectorFallback
 } from "../bilibili/host-selectors.js";
 import { getRuntimeVideoElement as defaultGetVideo } from "../bilibili/video-probe.js";
-import { extractPageIndex } from "../bilibili/video-id-shared.js";
+import { extractPageIndex, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { resolveVideoPageFromMeta } from "../bilibili/video-api.js";
 import { isDomExceptionNamed } from "../shared/dom-utils.js";
 import {
   detectSiteFromUrl,
   extractYoutubeVideoId,
-  resolveVideoStorageKey
+  resolveVideoStorageKey,
+  type BiliContentKind
 } from "../shared/site.js";
 import { createYoutubeVideoRef, toLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { getYoutubeVideoElement } from "../youtube/host-adapter.js";
@@ -19,10 +20,20 @@ interface PageItem {
   page?: string | number;
   part?: string;
   duration?: string | number;
+  epId?: string | number;
+  aid?: string | number;
+  bvid?: string;
+  isPreview?: boolean;
+  sectionTitle?: string;
 }
 
 interface PageContextMeta {
   aid?: string | number;
+  bvid?: string;
+  storageBvid?: string;
+  contentKind?: BiliContentKind;
+  epId?: string;
+  seasonId?: string;
   defaultCid?: string | number;
   defaultDuration?: string | number;
   pages?: PageItem[];
@@ -280,9 +291,37 @@ export function resolvePageContext(
       };
     }
     case "bilibili": {
-      const defaultPageIndex = extractPageIndex(url);
-      const oid = extractOid(url);
-      const hasPageParam = hasExplicitPageParam(url);
+      const target = parseBiliUrlTarget(targetUrl);
+      const isSeasonContent =
+        target?.kind === "bangumi" ||
+        target?.kind === "cheese" ||
+        meta.contentKind === "bangumi" ||
+        meta.contentKind === "cheese";
+      if (isSeasonContent) {
+        const queryEpId =
+          target && (target.kind === "bangumi" || target.kind === "cheese") && target.targetType === "ep"
+            ? target.id
+            : String(meta.epId || "").trim();
+        const queryCid = String(meta.defaultCid || options.defaultCid || "").trim();
+        const resolved = resolveVideoPageFromMeta(meta, {
+          ...(queryEpId ? { epId: queryEpId } : {}),
+          ...(queryCid ? { cid: queryCid } : {})
+        });
+        if (!resolved.cid) {
+          throw new Error("没有找到当前分P的 CID。");
+        }
+        return {
+          pageIndex: resolved.pageIndex,
+          cid: resolved.cid,
+          cidSource: "meta-pages",
+          duration: resolved.duration,
+          pageTitle: resolved.pageTitle
+        };
+      }
+
+      const defaultPageIndex = extractPageIndex(targetUrl);
+      const oid = extractOid(targetUrl);
+      const hasPageParam = hasExplicitPageParam(targetUrl);
 
       let resolvedPageIndex = defaultPageIndex;
       if (safePages.length > 1 && !hasPageParam) {

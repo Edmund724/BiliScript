@@ -1,8 +1,22 @@
 import { clipState } from "../core/state.js";
-import { computeCurrentClipSignature } from "./video-id-shared.js";
+import { computeCurrentClipSignature, type ClipSignatureEpisodeHint } from "./video-id-shared.js";
 import { logWarn } from "../shared/logging.js";
 
 export { buildReaderModeUrl } from "./video-id-shared.js";
+
+function currentEpisodeHint(): ClipSignatureEpisodeHint | undefined {
+  if (clipState.contentKind !== "bangumi" && clipState.contentKind !== "cheese") {
+    return undefined;
+  }
+  if (!clipState.epId && !clipState.cid) {
+    return undefined;
+  }
+  return {
+    kind: clipState.contentKind,
+    ...(clipState.epId ? { epId: clipState.epId } : {}),
+    ...(clipState.cid ? { cid: clipState.cid } : {})
+  };
+}
 
 export function replaceReaderModeUrl(nextUrl: unknown): void {
   const targetUrl = String(nextUrl || "").trim();
@@ -11,11 +25,12 @@ export function replaceReaderModeUrl(nextUrl: unknown): void {
   }
 
   try {
+    const hint = currentEpisodeHint();
     clipState.setCurrentUrl(targetUrl);
-    clipState.setCurrentClipSignature(computeCurrentClipSignature(targetUrl));
+    clipState.setCurrentClipSignature(computeCurrentClipSignature(targetUrl, hint));
     history.replaceState(history.state, "", targetUrl);
     clipState.setCurrentUrl(location.href);
-    clipState.setCurrentClipSignature(computeCurrentClipSignature(location.href));
+    clipState.setCurrentClipSignature(computeCurrentClipSignature(location.href, hint));
   } catch (error) {
     logWarn("[BILISCRIPT] failed to replace reader mode url", error);
   }

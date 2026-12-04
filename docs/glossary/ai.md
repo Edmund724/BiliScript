@@ -1,6 +1,6 @@
 # AI 总结、检索、协议与对话域词表（AI & Chat）
 
-返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0005](../adr/0005-provider-http-dual-relay.md)、[ADR-0006](../adr/0006-output-budget-wide-default-retreat-learned-cap.md)、[ADR-0007](../adr/0007-upstream-model-facts-snapshot.md)、[ADR-0008](../adr/0008-thinking-tiers-and-wire-maps.md)、[ADR-0009](../adr/0009-gemini-native-protocol.md)、[ADR-0012](../adr/0012-long-video-state-relay-and-hybrid-retrieval.md)、[ADR-0013](../adr/0013-chat-turn-dag-and-dual-context.md)、[ADR-0014](../adr/0014-web-search-privacy-gate-and-cooldown.md)、[ADR-0018](../adr/0018-layered-storage-and-extension-idb.md)。
+返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0005](../adr/0005-provider-http-dual-relay.md)、[ADR-0006](../adr/0006-upstream-model-facts-snapshot.md)、[ADR-0007](../adr/0007-long-video-state-relay-and-hybrid-retrieval.md)、[ADR-0010](../adr/0010-layered-storage-and-extension-idb.md)。
 
 ## 总结阶梯、概览与长视频上下文
 
@@ -33,7 +33,7 @@
 
 ### 意图分流与 25s Contextual BM25 + RRF 单跳混合召回
 
-长视频或超预算对话严格遵守单跳（Single-Hop）上限，不引入本地或远程向量引擎（[ADR-0012](../adr/0012-long-video-state-relay-and-hybrid-retrieval.md)）：
+长视频或超预算对话严格遵守单跳（Single-Hop）上限，不引入本地或远程向量引擎（[ADR-0007](../adr/0007-long-video-state-relay-and-hybrid-retrieval.md)）：
 
 - **意图分流与模式锁**：`isMacroSummaryTurn` 区分宏观全片总结与局部细节问答，结合 `transcriptMode`（`"full" | "hybrid"`）在会话级别锁定上下文模式，防止中途切换击穿前缀缓存。
 - **交互锚点直通**：划词解释（`explain-selection`）、显式时间戳或当前播放进度（`playbackCursorSeconds`）指代提问直接跳过路由模型，零额外首字延迟抽取局部窗口。
@@ -92,7 +92,7 @@
 
 - **图片输入**：剪贴板粘贴图片挂于 `ChatMessage.images`（WebP q0.9、长边 `<= 1568px`、单条 `<= 4` 张、单张 `<= 1MB`），仅由发送受理时的 `takeInputImages` 消费；上下文跟随带 `preserveInput` 不误清草稿（`extension/chat/image-compress.ts`、`extension/chat/chat-input-images.ts`、`extension/chat/image-support.ts`）。
 - **工具循环与 Offscreen 对话端口**：`runToolLoop` 统一承载联网搜索、热评拉取与当前帧 / 历史帧抽取（默认单帧 `spanSeconds = 0`，可选 `spanSeconds` 展开邻域并以 `0.25s` 中心优先去重，独立隐藏 `<video>` 45s 总超时，20s 空闲自动清理 `video = null`）；Offscreen 对话端口 `extension/entry/offscreen-chat-port.ts`（`attachOffscreenChatPort`）集中封装回合状态机、权限/配置预检管道与空闲超时守护（`extension/ai/tool-loop.ts`、`extension/shared/video-frame-detail.ts`、`extension/chat/historical-video-frame.ts`、`extension/entry/offscreen-chat-port.ts`）。
-- **拆除会话 / 上下文装载 / 发送闸 / 历史回放**：严格遵循 [ADR-0013](../adr/0013-chat-turn-dag-and-dual-context.md) 单向等待 DAG（`settled <- switch`、`replay <- sendGate`、`replay` 零等待）；`loadContextState` 在同一模块按固定优先级判定 `no-tab -> skip-unchanged -> error -> apply-pinned -> blocked-streaming -> apply-live`；`createSendGate` 收口发送前上下文就绪与取消；`createConversationReplay` 以世代号 + 50ms 帧预算分片回放。
+- **拆除会话 / 上下文装载 / 发送闸 / 历史回放**：严格遵循单向等待 DAG（`settled <- switch`、`replay <- sendGate`、`replay` 零等待）；`loadContextState` 在同一模块按固定优先级判定 `no-tab -> skip-unchanged -> error -> apply-pinned -> blocked-streaming -> apply-live`；`createSendGate` 收口发送前上下文就绪与取消；`createConversationReplay` 以世代号 + 50ms 帧预算分片回放。
 
 - 代码锚点：`extension/chat/context-load.ts`、`extension/chat/send-gate.ts`、`extension/chat/replay.ts`、`extension/chat/chat-runtime.ts`、`extension/chat/protocol.ts`、`extension/core/context-assembly.ts`、`extension/subtitle/site-content-gateway.ts`
 - _Avoid_: 手抄拆除序列、让回放等待在途回合、把工具全文直接写入持久化历史

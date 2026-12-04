@@ -5,9 +5,16 @@ import {
   triggerSubtitleSessionBoundary
 } from "../core/state.js";
 import type { SubtitleBodyItem } from "../core/state.js";
-import { extractBvid, computeCurrentClipSignature } from "../bilibili/video-id-shared.js";
+import { parseBvid } from "../shared/brand.js";
+import {
+  computeCurrentClipSignature,
+  isPlaylistPage,
+  parseBiliUrlTarget,
+  readDomActiveEpisodeHint
+} from "../bilibili/video-id-shared.js";
 import {
   detectActiveSite,
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   getSiteCapabilities,
   isYoutubeAutoOpenEligible,
@@ -66,6 +73,7 @@ import { resolvePageContext } from "../reader/page-context.js";
 import { notifyReaderPresenter, subscribeSubtitleRefresh } from "../reader/reader-bus.js";
 import { acceptSubtitle, acceptSecondarySubtitle, commitNoSubtitle, configureCommitUi } from "./commit.js";
 import {
+  fetchBiliTargetMeta as gatewayFetchBiliTargetMeta,
   fetchVideoMeta as gatewayFetchVideoMeta,
   fetchSubtitleBundle as gatewayFetchSubtitleBundle,
   readRuntimeVideoDuration,
@@ -246,6 +254,10 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setBvid("");
   clipState.setAid("");
   clipState.setCid("");
+  clipState.setContentKind("ugc");
+  clipState.setEpId("");
+  clipState.setSeasonId("");
+  clipState.setIsPreview(false);
   clipState.setCidSource("");
   clipState.setPageIndex(1);
   clipState.setPageCount(0);
@@ -567,12 +579,15 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
     }
 
     setStatus("正在获取可用字幕...");
+    const subtitleRequestBvid = parseBvid(state.clip.bvid) ?? "";
     const subtitleBundle = await retryAsync(
-      () => gatewayFetchSubtitleBundle(contentFetchJson, {
-        bvid: state.clip.bvid,
-        cid: state.clip.cid,
-        aid: state.clip.aid
-      }),
+      () =>
+        gatewayFetchSubtitleBundle(contentFetchJson, {
+          bvid: subtitleRequestBvid,
+          cid: state.clip.cid,
+          aid: state.clip.aid,
+          ...(state.clip.epId ? { epId: state.clip.epId } : {})
+        }),
       3,
       500
     );
@@ -692,15 +707,137 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
+function normalizePositiveDigits(value: unknown): string {
+  const digits = String(value ?? "").trim();
+  return /^[1-9]\d*$/.test(digits) ? digits : "";
+}
+
+function extractEpisodeHintFromObject(source: unknown): { epId?: string; cid?: string } {
+  const root = asRecord(source);
+  if (!root) {
+    return {};
+  }
+  const epInfo =
+    asRecord(root.epInfo) ??
+    asRecord(root.initEpInfo) ??
+    asRecord(asRecord(root.mediaInfo)?.epInfo) ??
+    root;
+  const epId = normalizePositiveDigits(epInfo.id ?? epInfo.ep_id ?? epInfo.epId ?? root.epId ?? root.ep_id);
+  const cid = normalizePositiveDigits(epInfo.cid ?? root.cid);
+  return {
+    ...(epId ? { epId } : {}),
+    ...(cid ? { cid } : {})
+  };
+}
+
+function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: string } {
+  const domHint = readDomActiveEpisodeHint(location.href);
+  let epId = domHint?.epId || "";
+  let cid = domHint?.cid || "";
+  if ((!epId || !cid) && typeof document !== "undefined") {
+    try {
+      const nextEl = document.getElementById("__NEXT_DATA__");
+      const raw = nextEl?.textContent?.trim();
+      if (raw) {
+        const parsed = asRecord(JSON.parse(raw));
+        const pageProps = asRecord(asRecord(parsed?.props)?.pageProps);
+        const direct = extractEpisodeHintFromObject(pageProps);
+        epId = epId || direct.epId || "";
+        cid = cid || direct.cid || "";
+        const queries = asRecord(pageProps?.dehydratedState)?.queries;
+        if ((!epId || !cid) && Array.isArray(queries)) {
+          for (const item of queries) {
+            const data = asRecord(asRecord(item)?.state)?.data;
+            const hint = extractEpisodeHintFromObject(data);
+            epId = epId || hint.epId || "";
+            cid = cid || hint.cid || "";
+            if (epId && cid) {
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  return {
+    ...(epId ? { activeEpId: epId } : {}),
+    ...(cid ? { activeCid: cid } : {})
+  };
+}
+
 async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise<VideoMeta> {
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
-  clipState.setBvid(extractBvid(location.href));
-  if (!state.clip.bvid) {
-    throw new Error("当前页面不是标准 BV 视频地址，无法抓取字幕。");
+  const target = parseBiliUrlTarget(location.href);
+  if (!target) {
+    if (isPlaylistPage(location.href)) {
+      throw new Error("当前播单页面缺少具体视频标识（bvid/oid），请先选择具体视频后再抓取字幕。");
+    }
+    throw new Error("当前页面不是支持的 B 站视频地址，无法抓取字幕。");
   }
 
-  const meta = await retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, state.clip.bvid), 2, 250);
+  let meta: VideoMeta;
+  switch (target.kind) {
+    case "ugc": {
+      clipState.setBvid(target.bvid);
+      clipState.setContentKind("ugc");
+      clipState.setEpId("");
+      clipState.setSeasonId("");
+      clipState.setIsPreview(false);
+      meta = await retryAsync(() => gatewayFetchVideoMeta(contentFetchJson, target.bvid), 2, 250);
+      break;
+    }
+    case "ugc-av": {
+      clipState.setContentKind("ugc");
+      clipState.setEpId("");
+      clipState.setSeasonId("");
+      clipState.setIsPreview(false);
+      meta = await retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
+      ensureRunActive(runId, state.clip.fetchRunId);
+      const authoritativeBvid = parseBvid(meta.storageBvid) ?? parseBvid(meta.bvid);
+      if (!authoritativeBvid) {
+        throw new Error("无法从 av 号解析出有效的 BV 视频标识。");
+      }
+      clipState.setBvid(authoritativeBvid);
+      break;
+    }
+    case "bangumi":
+    case "cheese": {
+      const hint = target.targetType === "ss" ? readActiveEpisodeHintFromHost() : {};
+      meta = await retryAsync(
+        () => gatewayFetchBiliTargetMeta(contentFetchJson, target, hint),
+        2,
+        250
+      );
+      ensureRunActive(runId, state.clip.fetchRunId);
+      const resolvedEpId = String(meta.epId || (target.targetType === "ep" ? target.id : "")).trim();
+      const storageBvid = String(
+        meta.storageBvid || encodeBiliEpisodeStorageKey(target.kind, resolvedEpId) || ""
+      ).trim();
+      if (!storageBvid) {
+        throw new Error("无法解析当前剧集或课时的唯一标识。");
+      }
+      clipState.setBvid(storageBvid);
+      clipState.setContentKind(target.kind);
+      clipState.setEpId(resolvedEpId);
+      clipState.setSeasonId(String(meta.seasonId || (target.targetType === "ss" ? target.id : "")).trim());
+      clipState.setIsPreview(Boolean(meta.isPreview));
+      break;
+    }
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
   ensureRunActive(runId, state.clip.fetchRunId);
 
   logInfo("[BILISCRIPT] raw meta data", {
@@ -709,7 +846,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
     pagesCount: (meta.pages || []).length
   });
 
-  clipState.setAid(meta.aid || "");
+  clipState.setAid(meta.aid || (target.kind === "ugc-av" ? target.aid : ""));
   clipState.setTitle(meta.title || readVideoTitle());
   clipState.setAuthor(meta.author || readVideoAuthor());
   clipState.setUploadDate(meta.uploadDate || readUploadDate());
@@ -718,11 +855,19 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
   clipState.setTags(normalizedTags);
   clipState.setTagsStatus(normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", normalizedTags));
   clipState.setPageCount(Array.isArray(meta.pages) ? meta.pages.length : 0);
-  clipState.setCurrentClipSignature(computeCurrentClipSignature());
 
   const pageContext = resolvePageContext(location.href, meta);
   const resolvedPageIndex = pageContext.pageIndex;
   const nextCid = String(pageContext.cid || "");
+  clipState.setCurrentClipSignature(
+    target.kind === "bangumi" || target.kind === "cheese"
+      ? computeCurrentClipSignature(location.href, {
+          kind: state.clip.contentKind,
+          epId: state.clip.epId,
+          cid: nextCid
+        })
+      : computeCurrentClipSignature()
+  );
   const nextRef = createBiliVideoRef({ bvid: state.clip.bvid, cid: nextCid });
   const switchedClip =
     prevRef && nextRef
@@ -749,6 +894,10 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
     aid: state.clip.aid,
     bvid: state.clip.bvid,
     cid: state.clip.cid,
+    contentKind: state.clip.contentKind,
+    epId: state.clip.epId,
+    seasonId: state.clip.seasonId,
+    isPreview: state.clip.isPreview,
     cidSource: state.clip.cidSource,
     pageIndex: resolvedPageIndex,
     videoDuration: state.clip.videoDuration
@@ -850,12 +999,14 @@ async function retryWithFreshBundle({
   runId: number;
   forceRefresh: boolean;
 }): Promise<SubtitleTrack> {
+  const subtitleRequestBvid = parseBvid(state.clip.bvid) ?? "";
   const bundle = await retryAsync(
     () =>
       gatewayFetchSubtitleBundle(contentFetchJson, {
-        bvid: state.clip.bvid,
+        bvid: subtitleRequestBvid,
         cid: state.clip.cid,
-        aid: state.clip.aid
+        aid: state.clip.aid,
+        ...(state.clip.epId ? { epId: state.clip.epId } : {})
       }),
     2,
     500
@@ -1017,6 +1168,7 @@ export async function loadSubtitle({
       lang,
       subtitleId,
       forceRefresh: effectiveForceRefresh,
+      ...(state.clip.isPreview ? { isPreview: true } : {}),
       transport: contentFetchJson,
       ...(fetchBody !== undefined ? { fetchBody } : {}),
       ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),
@@ -1134,6 +1286,7 @@ export async function loadSecondarySubtitle({
         lang,
         subtitleId,
         forceRefresh,
+        ...(state.clip.isPreview ? { isPreview: true } : {}),
         transport: contentFetchJson,
         ...(fetchBody !== undefined ? { fetchBody } : {}),
         ...(runId !== undefined ? { checkActive: () => ensureRunActive(runId, state.clip.fetchRunId) } : {}),

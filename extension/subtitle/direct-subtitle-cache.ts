@@ -87,7 +87,8 @@ export async function persistDirectAsrSubtitleToCache({
   cid,
   identity,
   body,
-  site
+  site,
+  isPreview
 }: {
   videoRef?: VideoRef;
   bvid: string;
@@ -95,7 +96,11 @@ export async function persistDirectAsrSubtitleToCache({
   identity: TrackIdentity;
   body: unknown[];
   site?: SiteId;
+  isPreview?: boolean;
 }): Promise<void> {
+  if (isPreview) {
+    return;
+  }
   const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
   const trackKey = subtitleSourceKey(identity);
   const store = resolveDirectSubtitleStore();
@@ -160,6 +165,7 @@ export async function loadDirectPreferredNativeSubtitle<
   bvid,
   cid,
   videoDuration,
+  isPreview = false,
   transport
 }: {
   videoRef?: VideoRef;
@@ -168,6 +174,7 @@ export async function loadDirectPreferredNativeSubtitle<
   bvid: string;
   cid: string;
   videoDuration: number;
+  isPreview?: boolean;
   transport: JsonTransport;
 }): Promise<{ tracks: TTrack[]; track: TTrack; body: TBody[] } | null> {
   const normalizedTracks = normalizeSubtitleTracks(tracks);
@@ -214,14 +221,16 @@ export async function loadDirectPreferredNativeSubtitle<
       if (!validateSubtitleByDuration(body, videoDuration).ok) {
         throw new Error("字幕时长与当前视频不匹配。");
       }
-      await store
-        .putRawTrack({
-          bvid: resolved.bvid,
-          cid: resolved.cid,
-          trackKey,
-          items: sanitizeMonolingualItems(body)
-        })
-        .catch(() => {});
+      if (!isPreview) {
+        await store
+          .putRawTrack({
+            bvid: resolved.bvid,
+            cid: resolved.cid,
+            trackKey,
+            items: sanitizeMonolingualItems(body)
+          })
+          .catch(() => {});
+      }
       return { tracks: normalizedTracks, track, body };
     } catch (error) {
       lastError = error;

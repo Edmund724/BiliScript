@@ -21,6 +21,7 @@ export function install(identity: SubtitleTrackIdentity, body: SubtitleBodyItem[
   clipState.setSelectedSubtitleUrl(identity.url);
   clipState.setSelectedSubtitleLang(identity.lang);
   clipState.setSubtitleBody(body);
+  clipState.setAsrPreviewSession(null);
   clipState.setSubtitleFetchState("ready");
   clipState.setNoSubtitleReason(null);
   clipState.setNoSubtitleDetail("");
@@ -31,6 +32,7 @@ export function clearToEmpty(reason?: NoSubtitleReason): void {
   clipState.setSelectedSubtitleUrl("");
   clipState.setSelectedSubtitleLang("");
   clipState.setSubtitleBody([]);
+  clipState.setAsrPreviewSession(null);
   clipState.setSubtitleFetchState("empty");
   if (reason !== undefined) {
     clipState.setNoSubtitleReason(reason);
@@ -67,6 +69,7 @@ export function clearAllForVideoSwitch(options?: ClearAllOptions): void {
   clipState.setSelectedSubtitleUrl("");
   clipState.setSelectedSubtitleLang("");
   clipState.setSubtitleBody([]);
+  clipState.setAsrPreviewSession(null);
   clearSecondary();
   if (!options?.keepFetchState) {
     clipState.setSubtitleFetchState("idle");

@@ -1,4 +1,4 @@
-import { extractBvid } from "../bilibili/video-id-shared.js";
+import { extractAid, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 import { BILI_HOST_SELECTORS } from "../bilibili/host-selectors.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { clipState, state } from "../core/state.js";
@@ -14,6 +14,7 @@ import {
   toLegacyVideoStoragePair,
   type VideoRef
 } from "../shared/video-ref.js";
+import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 import type { AgentBridgeTabSnapshot } from "./protocol.js";
 
 const YOUTUBE_TITLE_SELECTORS = [
@@ -51,6 +52,17 @@ function readHostTitle(site: SiteId): string {
   }
 }
 
+function resolveFallbackBiliId(url: string): string {
+  const id = extractVideoId(url);
+  if (id) return id;
+  const parsed = parseBiliUrlTarget(url);
+  if (parsed?.kind === "bangumi" || parsed?.kind === "cheese") {
+    return `${parsed.kind}:${parsed.targetType}${parsed.id}`;
+  }
+  const aid = extractAid(url);
+  return aid ? `av${aid}` : "";
+}
+
 function resolveSnapshotVideoRef(site: SiteId): VideoRef | null {
   switch (site) {
     case "youtube":
@@ -64,7 +76,7 @@ function resolveSnapshotVideoRef(site: SiteId): VideoRef | null {
     case "bilibili":
       return fromLegacyVideoStoragePair({
         site: "bilibili",
-        bvid: clipState.bvid || extractBvid(location.href),
+        bvid: clipState.bvid || extractVideoId(location.href),
         cid: clipState.cid
       });
     default: {
@@ -103,7 +115,7 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
         cid = clipState.cid || resolveVideoStorageKey("youtube", "").cid;
         break;
       case "bilibili":
-        bvid = clipState.bvid || extractBvid(location.href);
+        bvid = clipState.bvid || resolveFallbackBiliId(location.href);
         cid = clipState.cid;
         break;
       default: {
@@ -112,13 +124,41 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
       }
     }
   }
+  const contentKind = site === "bilibili" && clipState.contentKind !== "ugc" ? clipState.contentKind : undefined;
+  const epId = site === "bilibili" && clipState.epId ? clipState.epId : undefined;
+  const seasonId = site === "bilibili" && clipState.seasonId ? clipState.seasonId : undefined;
   return {
     site,
     bvid,
     cid,
+    ...(contentKind ? { contentKind } : {}),
+    ...(epId ? { epId } : {}),
+    ...(seasonId ? { seasonId } : {}),
     title: clipState.title || readHostTitle(site) || document.title,
     currentTime: finiteTime(video?.currentTime),
     duration: finiteTime(video?.duration, finiteTime(clipState.videoDuration)),
     subtitlesReady: clipState.subtitleFetchState === "ready" && clipState.subtitleBody.length > 0
   };
+}
+
+export async function handleAgentBridgeSubtitles() {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.getAgentBridgeSubtitles() };
+}
+
+export async function handleAgentBridgeTranscribe(force?: boolean) {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.transcribeAgentBridgeSubtitles(force ? { force: true } : {}) };
+}
+
+export async function handleAgentBridgeComments() {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.getAgentBridgeComments() };
+}
+
+export async function handleAgentBridgeFrame(
+  message: Extract<ContentScriptMessage, { type: "agent-bridge-frame" }>
+) {
+  const mod = await import("./frame.js");
+  return { ok: true as const, result: await mod.captureAgentBridgeFrames(message) };
 }

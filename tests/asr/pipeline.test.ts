@@ -773,9 +773,12 @@ describe("pipeline onAttemptOutcome（整轮重试判定用失败面）", () => 
 });
 
 describe("工单 01：ASR 60 秒分片计划与待处理分片上限 100", () => {
-  it("OpenAI 兼容语音转写分片计划片长为 60 秒", async () => {
+  it("OpenAI 兼容语音转写分片计划首片 15 秒、后续 60 秒", async () => {
     const { buildChunkPlan } = await import("../../extension/asr/chunker.js");
-    expect(buildChunkPlan("openai-transcriptions")).toEqual({ chunkSeconds: 60 });
+    expect(buildChunkPlan("openai-transcriptions")).toEqual({
+      firstChunkSeconds: 15,
+      chunkSeconds: 60
+    });
   });
 
   it("待处理分片上限 ASR_MAX_PENDING_CHUNKS 为 100", async () => {

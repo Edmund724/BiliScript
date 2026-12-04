@@ -491,5 +491,78 @@ describe("multi-instance daemon routing, MCP, DSH & CLI for open", () => {
     });
     expect(parseCliArgs(["open"])?.error).toContain("目标视频");
     expect(parseCliArgs(["open", "BV1xx411c7mD", "--background", "--active", "true"])?.error).toContain("--background");
+    expect(parseCliArgs(["open", "https://www.bilibili.com/medialist/play/watchlater", "--time", "30"])).toEqual({
+      command: "open",
+      options: { video: "https://www.bilibili.com/medialist/play/watchlater", time: 30 }
+    });
+    expect(parseCliArgs(["open", "ep12345"])?.error).toContain("bangumi:ep12345");
+    expect(parseCliArgs(["open", "ss6789"])?.error).toContain("cheese:ss6789");
+  });
+
+  it("supports bangumi, cheese, av fallback, bare medialist queue, and rejects bare ep/ss without upstream requests", async () => {
+    const transport = vi.fn(async () => {
+      throw new Error("network unavailable");
+    });
+
+    await expect(resolveOpenVideoTarget("ep12345", transport)).rejects.toThrow("bangumi:ep12345");
+    await expect(resolveOpenVideoTarget("ss9988", transport)).rejects.toThrow("cheese:ss9988");
+    expect(transport).not.toHaveBeenCalled();
+
+    const mock = createMockHost([
+      { id: 51, windowId: 2, url: "https://www.bilibili.com/bangumi/play/ep5001", active: false } as chrome.tabs.Tab
+    ]);
+
+    const bangumiReused = await openOrFocusVideoTab(
+      { video: "bangumi:ep5001", time: "01:15", active: true },
+      { host: mock.host, transport }
+    );
+    expect(bangumiReused).toMatchObject({
+      site: "bilibili",
+      videoId: "bangumi:ep5001",
+      url: "https://www.bilibili.com/bangumi/play/ep5001?t=75",
+      tabId: 51,
+      reusedExistingTab: true,
+      seekAppliedInPage: true
+    });
+
+    const cheeseCreated = await openOrFocusVideoTab(
+      { video: "cheese:ss6001", time: 45, active: false },
+      { host: mock.host, transport }
+    );
+    expect(cheeseCreated).toMatchObject({
+      site: "bilibili",
+      videoId: "cheese:ss6001",
+      url: "https://www.bilibili.com/cheese/play/ss6001?t=45",
+      reusedExistingTab: false
+    });
+
+    const medialistCreated = await openOrFocusVideoTab(
+      { video: "https://www.bilibili.com/medialist/play/watchlater", time: 20, active: false },
+      { host: mock.host, transport }
+    );
+    expect(medialistCreated).toMatchObject({
+      site: "bilibili",
+      videoId: "medialist:watchlater",
+      url: "https://www.bilibili.com/medialist/play/watchlater?t=20",
+      reusedExistingTab: false
+    });
+
+    const medialistReused = await openOrFocusVideoTab(
+      { video: "https://www.bilibili.com/medialist/play/watchlater", active: true },
+      { host: mock.host, transport }
+    );
+    expect(medialistReused.reusedExistingTab).toBe(true);
+    expect(medialistReused.tabId).toBe(medialistCreated.tabId);
+
+    const avFallback = await openOrFocusVideoTab(
+      { video: "av170001", time: 12, active: false },
+      { host: mock.host, transport }
+    );
+    expect(avFallback).toMatchObject({
+      site: "bilibili",
+      videoId: "av170001",
+      url: "https://www.bilibili.com/video/av170001/?t=12",
+      reusedExistingTab: false
+    });
   });
 });

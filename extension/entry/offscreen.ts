@@ -10,14 +10,22 @@ import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import { attachMossLivePort } from "../live/offscreen-moss-port.js";
 import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
+import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import type { BiliContentKind } from "../shared/site.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
 
+type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isBiliContentKind(value: unknown): value is BiliContentKind {
+  return value === "ugc" || value === "bangumi" || value === "cheese";
 }
 
 function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridgeOffscreenFrameMessage {
@@ -25,6 +33,15 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
     return false;
   }
   if (typeof value.bvid !== "string" || typeof value.cid !== "string") {
+    return false;
+  }
+  if (value.contentKind !== undefined && !isBiliContentKind(value.contentKind)) {
+    return false;
+  }
+  if (value.aid !== undefined && typeof value.aid !== "string") {
+    return false;
+  }
+  if (value.epId !== undefined && typeof value.epId !== "string") {
     return false;
   }
   if (value.targetTime !== undefined && typeof value.targetTime !== "number") {
@@ -45,13 +62,19 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   return true;
 }
 
-function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrMessage {
+function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrRequest {
   return (
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
     typeof value.bvid === "string" &&
+    (value.realBvid === undefined || typeof value.realBvid === "string") &&
     typeof value.cid === "string" &&
-    (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual")
+    (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual") &&
+    (value.contentKind === undefined || isBiliContentKind(value.contentKind)) &&
+    (value.aid === undefined || typeof value.aid === "string") &&
+    (value.epId === undefined || typeof value.epId === "string") &&
+    (value.expectedDurationSec === undefined || typeof value.expectedDurationSec === "number") &&
+    (value.isPreviewHint === undefined || typeof value.isPreviewHint === "boolean")
   );
 }
 
@@ -90,6 +113,9 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             result: await captureAgentBridgeFrames({
               bvid: message.bvid,
               cid: message.cid,
+              ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
+              ...(message.aid !== undefined ? { aid: message.aid } : {}),
+              ...(message.epId !== undefined ? { epId: message.epId } : {}),
               ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
               ...(message.times !== undefined ? { times: message.times } : {}),
               ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
@@ -116,14 +142,26 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           const items = await runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
+              ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
               cid: message.cid,
-              ...(message.trigger ? { trigger: message.trigger } : {})
+              ...(message.trigger ? { trigger: message.trigger } : {}),
+              ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
+              ...(message.aid !== undefined ? { aid: message.aid } : {}),
+              ...(message.epId !== undefined ? { epId: message.epId } : {}),
+              ...(message.expectedDurationSec !== undefined
+                ? { expectedDurationSec: message.expectedDurationSec }
+                : {}),
+              ...(message.isPreviewHint !== undefined ? { isPreviewHint: message.isPreviewHint } : {})
             },
             handlers.decode
           );
           sendResponse({ ok: true, items });
         } catch (error) {
-          const reason = isRecord(error) && typeof error.reason === "string" ? error.reason : undefined;
+          const reason = isPlayurlRestrictedError(error)
+            ? error.noSubtitleReason
+            : isRecord(error) && typeof error.reason === "string"
+              ? error.reason
+              : undefined;
           sendResponse({
             ok: false,
             error: getErrorMessage(error),

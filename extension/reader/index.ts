@@ -2,7 +2,7 @@ export { enterReaderMode, focusReadingView } from "./lifecycle.js";
 export { beginClosingReadingView, closeReadingView, restoreReadingViewFocus } from "./lifecycle.js";
 export { renderReadingView } from "./lifecycle.js";
 export { updateReaderPreferences } from "./lifecycle.js";
-export { renderReaderPanels } from "./view-render.js";
+export { renderReaderPanels, getRenderableSubtitleItems, getActiveAsrPreviewSession } from "./view-render.js";
 export { handleReaderPresenterNotification, onReaderSubtitleReady } from "./lifecycle.js";
 export { createReaderDebugSnapshot } from "./debug-snapshot.js";
 
