@@ -850,7 +850,12 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     expect(overviewText()).toContain("开场");
     expect(overviewText()).toContain("AI 生成");
 
-    state.clip.description = "视频简介\n00:00 评论区开场\n01:40 评论区正题";
+    state.clip.description = "视频简介\n00:00 评论区开场\n01:40 评论区正题\n02:30 评论区总结";
+    state.clip.chapters = [
+      { title: "评论区开场", from: 0, to: 100, source: "description" },
+      { title: "评论区正题", from: 100, to: 150, source: "description" },
+      { title: "评论区总结", from: 150, to: 180, source: "description" }
+    ];
     reader.renderReadingOverview();
     expect(overviewText()).toContain("AI 概览未生成");
     expect(overviewText()).toContain("评论区开场");
@@ -1190,7 +1195,11 @@ describe("手动生成开关与 AI 模块选择", () => {
 
   it("关闭自动生成且视频自带本地章节时，先展示本地章节与「生成 AI 概览」按钮", async () => {
     seedClip();
-    state.clip.description = "视频简介\n00:00 本地开场\n01:20 本地核心";
+    state.clip.chapters = [
+      { title: "本地开场", from: 0, to: 80, source: "description" },
+      { title: "本地核心", from: 80, to: 140, source: "description" },
+      { title: "本地总结", from: 140, to: 180, source: "description" }
+    ];
     state.settings.autoGenerateOverview = false;
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
 
@@ -1217,6 +1226,157 @@ describe("手动生成开关与 AI 模块选择", () => {
     expect(overviewText()).toContain("只要这一段简介。");
     expect(overviewText()).not.toContain("没有可用的章节");
     expect(overviewText()).not.toContain("没有可用的金句");
+  });
+});
+
+describe("零 Token 原生与简介章节骨架 (#94)", () => {
+  it("关闭自动生成时，原生分段展示「视频分段」骨架，支持点击跳播与播放进度高亮", async () => {
+    seedClip();
+    bindOverviewDelegation();
+    const video = document.querySelector("video") as HTMLVideoElement;
+    video.currentTime = 0;
+    video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
+    state.reader.readingVideoEl = video;
+    state.settings.autoGenerateOverview = false;
+    state.clip.chapters = [
+      { title: "开场导览", from: 0, to: 45, source: "native" },
+      { title: "核心架构", from: 45, to: 110, source: "native" },
+      { title: "收尾总结", from: 110, to: 180, source: "native" }
+    ];
+
+    reader.ensureReaderOverviewTab();
+    await vi.waitFor(() => expect(loadCachedOverviewMock).toHaveBeenCalledTimes(1));
+    expect(runOverviewMock).not.toHaveBeenCalled();
+
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.dataset.chapterSource).toBe("native");
+    expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("视频分段");
+
+    const cards = Array.from(overviewBody().querySelectorAll<HTMLButtonElement>(".biliscript-reading-ov-chapter"));
+    expect(cards).toHaveLength(3);
+    expect(cards[0]?.classList.contains("is-active")).toBe(true);
+
+    cards[1]!.click();
+    expect(video.currentTime).toBe(45);
+    const { syncReadingOverviewActiveChapter } = await import("../../extension/reader/sync.js");
+    syncReadingOverviewActiveChapter(60);
+    expect(cards[0]?.classList.contains("is-active")).toBe(false);
+    expect(cards[1]?.classList.contains("is-active")).toBe(true);
+  });
+
+  it("简介时间轴展示「简介时间轴」骨架，触发 AI 概览完成后骨架退场不重复", async () => {
+    seedClip();
+    bindOverviewDelegation();
+    state.settings.autoGenerateOverview = false;
+    state.clip.chapters = [
+      { title: "简介前言", from: 0, to: 40, source: "description" },
+      { title: "简介实战", from: 40, to: 100, source: "description" },
+      { title: "简介复盘", from: 100, to: 180, source: "description" }
+    ];
+    runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
+
+    reader.ensureReaderOverviewTab();
+    await vi.waitFor(() => expect(loadCachedOverviewMock).toHaveBeenCalledTimes(1));
+
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.dataset.chapterSource).toBe("description");
+    expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("简介时间轴");
+
+    const generateBtn = overviewBody().querySelector<HTMLButtonElement>("button[data-overview-action='generate']");
+    expect(generateBtn?.textContent).toContain("生成 AI 概览");
+    generateBtn!.click();
+
+    await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(overviewText()).toContain(SAMPLE_ANALYSIS.summary));
+    expect(overviewBody().querySelector("[data-chapter-skeleton='1']")).toBeNull();
+    expect(overviewText()).not.toContain("简介前言");
+    expect(overviewText()).toContain("开场");
+  });
+
+  it("AI 概览首配缺密钥或请求报错时，顶部保留恢复条且下方继续保留零 Token 章节骨架兜底", async () => {
+    seedClip();
+    state.clip.chapters = [
+      { title: "原生一", from: 0, to: 60, source: "native" },
+      { title: "原生二", from: 60, to: 120, source: "native" },
+      { title: "原生三", from: 120, to: 180, source: "native" }
+    ];
+    runOverviewMock.mockRejectedValue(new Error("该平台 API Key 未配置"));
+
+    await reader.triggerReaderOverviewGeneration({ manual: true });
+
+    expect(overviewBody().querySelector(".biliscript-reading-ov-strip.is-error")).not.toBeNull();
+    expect(overviewBody().querySelector("button[data-overview-action='setup']")).not.toBeNull();
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("视频分段");
+    expect(overviewText()).toContain("原生一");
+    expect(overviewText()).toContain("原生三");
+  });
+
+  it("关闭全部 AI 概览开关后，有章节视频纯本地展示目录且无 AI 按钮干扰，无章节视频保持原占位", async () => {
+    seedClip();
+    state.settings.overviewAiSummary = false;
+    state.settings.overviewAiChapters = false;
+    state.settings.overviewAiQuotes = false;
+    state.clip.subtitleBody = [];
+    state.clip.chapters = [
+      { title: "纯本地一", from: 0, to: 50, source: "description" },
+      { title: "纯本地二", from: 50, to: 100, source: "description" },
+      { title: "纯本地三", from: 100, to: 150, source: "description" }
+    ];
+
+    reader.ensureReaderOverviewTab();
+    expect(runOverviewMock).not.toHaveBeenCalled();
+    expect(overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']")?.dataset.chapterSource).toBe("description");
+    expect(overviewText()).toContain("简介时间轴");
+    expect(overviewText()).toContain("纯本地一");
+    expect(overviewBody().querySelector("button[data-overview-action='generate']")).toBeNull();
+    expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).toBeNull();
+
+    state.clip.chapters = [];
+    state.clip.subtitleBody = [{ from: 0, to: 10, content: "字幕" }];
+    reader.renderReadingOverview();
+    expect(overviewBody().querySelector("[data-chapter-skeleton='1']")).toBeNull();
+    expect(overviewText()).toContain("已关闭全部 AI 概览内容");
+    expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).not.toBeNull();
+  });
+
+  it("开启 AI 概览但视频无字幕时，空态提示下方继续保留零 Token 章节骨架兜底", () => {
+    seedClip();
+    state.clip.subtitleBody = [];
+    state.clip.subtitleFetchState = "empty";
+    state.clip.chapters = [
+      { title: "无字幕章一", from: 0, to: 60, source: "native" },
+      { title: "无字幕章二", from: 60, to: 120, source: "native" },
+      { title: "无字幕章三", from: 120, to: 180, source: "native" }
+    ];
+
+    reader.ensureReaderOverviewTab();
+    expect(overviewText()).toContain("该视频没有可用字幕");
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("视频分段");
+    expect(overviewText()).toContain("无字幕章一");
+    expect(overviewText()).toContain("无字幕章三");
+  });
+
+  it("切换多 P 非首 P 后即使保留共享简介文本，零 Token 章节骨架也不二次解析串章", () => {
+    seedClip();
+    state.settings.autoGenerateOverview = false;
+    state.clip.description = "00:00 P1 章节一\n01:00 P1 章节二\n02:00 P1 章节三";
+    state.clip.chapters = [
+      { title: "P1 章节一", from: 0, to: 60, source: "description" },
+      { title: "P1 章节二", from: 60, to: 120, source: "description" },
+      { title: "P1 章节三", from: 120, to: 180, source: "description" }
+    ];
+
+    reader.renderReadingOverview();
+    expect(overviewText()).toContain("P1 章节一");
+
+    state.clip.cid = "22222";
+    state.clip.chapters = [];
+    reader.renderReadingOverview();
+    expect(overviewBody().querySelector("[data-chapter-skeleton='1']")).toBeNull();
+    expect(overviewText()).not.toContain("P1 章节一");
+    expect(overviewText()).toContain("概览还未生成");
   });
 });
 

@@ -583,3 +583,41 @@ declare module "*/scripts/vendor-mermaid-slim.mjs" {
     violations: string[];
   };
 }
+
+declare module "*/scripts/check-ts-best-practices.mjs" {
+  export type RatchetMetric = "doubleAs" | "literalAs" | "otherAs" | "nonNull";
+  export type RatchetFileEntry = Partial<Record<RatchetMetric, number>>;
+  export type RatchetCountsByFile = Record<string, RatchetFileEntry>;
+
+  export interface TsBestPracticeViolation {
+    file: string;
+    line: number;
+    rule: string;
+    message: string;
+  }
+
+  export const RATCHET_FILE_REL: string;
+  export const RATCHET_METRICS: RatchetMetric[];
+  export const CONSOLE_ALLOWED_FILES: Set<string>;
+
+  export function loadRatchetBaseline(
+    rootDir?: string,
+    ratchetPath?: string
+  ): RatchetCountsByFile;
+
+  export function diffRatchetCounts(
+    actualByFile: RatchetCountsByFile,
+    baselineByFile: RatchetCountsByFile
+  ): TsBestPracticeViolation[];
+
+  export function checkTsBestPractices(options?: {
+    rootDir?: string;
+    tsconfigPath?: string;
+    ratchet?: RatchetCountsByFile;
+    enforceRatchet?: boolean;
+  }): {
+    filesChecked: number;
+    violations: TsBestPracticeViolation[];
+    ratchetCounts: RatchetCountsByFile;
+  };
+}

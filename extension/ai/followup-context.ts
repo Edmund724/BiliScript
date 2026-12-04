@@ -73,7 +73,7 @@ interface LoadSegmentSummariesInput {
   loadSummaries?: (input: { context?: AiContext; segmentIndexes?: Array<number | string> }) => Promise<(string | null)[]>;
 }
 
-function keepSummary(summary: unknown): summary is string {
+function isNonEmptySummary(summary: unknown): summary is string {
   return typeof summary === "string" && summary.trim().length > 0;
 }
 
@@ -87,7 +87,7 @@ export async function loadSegmentSummaries({
     .map((segment) => segment?.index)
     .filter((index) => index !== undefined && index !== null);
   const summaries = await loadSummaries({ context, segmentIndexes: indexes });
-  return (Array.isArray(summaries) ? summaries : []).filter(keepSummary);
+  return (Array.isArray(summaries) ? summaries : []).filter(isNonEmptySummary);
 }
 
 export function lastAssistantContent(history: unknown = []): string {
@@ -141,7 +141,7 @@ export async function resolveFollowupContext({
   const segmentSummaries =
     inMemorySegments.length > 0 || !usingDefaultSummaryLoader
       ? await loadSummaries({ context, plan: { ...plan, segments: inMemorySegments } })
-      : (await loadStoredSummaries({ context })).filter(keepSummary);
+      : (await loadStoredSummaries({ context })).filter(isNonEmptySummary);
   if (!hasFinalNote({ note, segmentSummaries })) {
     return null;
   }

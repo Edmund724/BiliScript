@@ -29,6 +29,7 @@
     "icons:sync": "node scripts/sync-ui-icons.mjs",
     "icons:check": "node scripts/sync-ui-icons.mjs --check",
     "lint:comments": "node scripts/check-no-comments.mjs",
+    "lint:ts": "node scripts/check-ts-best-practices.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.extension.json --noEmit",
     "typecheck:extension": "tsc -p tsconfig.extension.json --noEmit",
     "test": "vitest run",

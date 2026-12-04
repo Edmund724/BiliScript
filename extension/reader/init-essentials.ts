@@ -57,7 +57,7 @@ export function bindSettingsWatcher() {
   }
   uiState.setSettingsWatcherBound(true);
 
-  watchStorageKeys(async (changes) => {
+  watchStorageKeys(async () => {
     try {
       const next = await getSettings();
       state.setSettings(next);

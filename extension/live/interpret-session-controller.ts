@@ -137,6 +137,7 @@ export interface InterpretOverlayPort {
   setSessionGeneration?: (generation: number) => void;
   onStateChange?: (snapshot: InterpretSessionSnapshot) => void;
   onAvailabilityChange?: (availability: InterpretAvailability) => void;
+  onTrackSync?: () => void;
 }
 
 export type InterpretSettingsPatch = Partial<
@@ -170,6 +171,8 @@ export interface InterpretSessionControllerPorts {
 export interface InterpretSessionController {
   applyMode(intent: InterpretModeIntent): Promise<boolean>;
   getSnapshot(): InterpretSessionSnapshot;
+  getActivePrimaryItems?(): readonly SubtitleBodyItem[];
+  getActiveSecondaryItems?(): readonly SubtitleBodyItem[];
   refreshAvailability(): Promise<InterpretAvailability>;
   flush(): Promise<void>;
   dispose(): void;
@@ -260,6 +263,7 @@ export function createInterpretSessionController(
   let primaryCacheKey = "";
   let primaryAsrIdentity: TrackIdentity | null = null;
   let activeSessionKind: "asr" | "native-pair" | "native-single" | "cc-translate" = "asr";
+  let activeSessionTargetLang: LiveInterpretTargetLang | "" = "";
   let requestedMode: "auto" | "native-single" | "native-pair" | "translate" = "auto";
   let preferredNativePrimaryId = "";
   let preferredNativeSecondaryId = "";
@@ -431,6 +435,33 @@ export function createInterpretSessionController(
       return;
     }
     await flushSubtitleCache(snapBvid && snapCid ? { bvid: snapBvid, cid: snapCid } : undefined);
+  }
+
+  function getActivePrimaryItems(): readonly SubtitleBodyItem[] {
+    if (activeTrackSession) {
+      const items = activeTrackSession.getPrimaryItems();
+      if (items.length > 0) {
+        return items;
+      }
+    }
+    return Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
+  }
+
+  function getActiveSecondaryItems(): readonly SubtitleBodyItem[] {
+    if (stateVal === "idle" || activeSessionKind === "native-single") {
+      return [];
+    }
+    if (activeSessionKind === "native-pair") {
+      return Array.isArray(state.clip.secondarySubtitle?.body)
+        ? state.clip.secondarySubtitle.body
+        : [];
+    }
+    if (activeTrackSession) {
+      return activeTrackSession.getSecondaryItems();
+    }
+    return Array.isArray(state.clip.secondarySubtitle?.body)
+      ? state.clip.secondarySubtitle.body
+      : [];
   }
 
   function updateState(next: InterpretSessionState): void {
@@ -763,6 +794,7 @@ export function createInterpretSessionController(
         ...(hasCustomLoadCache ? { loadCustomCache: loadCache } : {}),
         ...(hasCustomSaveCache ? { saveCustomCache: saveCache } : {}),
         onStreamingUpdate: ({ cue }) => {
+          overlay?.onTrackSync?.();
           const video = boundVideo || getVideoElement();
           if (video && doesRangeHitActivePlayback(cue.from, cue.to, video.currentTime)) {
             syncCurrentSubtitles(video.currentTime, currentGeneration);
@@ -770,11 +802,13 @@ export function createInterpretSessionController(
         },
         onAfterStreamingAccept: () => {
           if (!isSessionStale(currentGeneration) && stateVal === "connected") {
+            overlay?.onTrackSync?.();
             notifyReaderPresenter({ kind: "rerender" });
           }
         },
         onBeforePersistChunk: () => persistPrimaryIfAsr(currentGeneration),
         onAfterPersistChunk: ({ chunkIndex, updatedRange }) => {
+          overlay?.onTrackSync?.();
           notifyReaderPresenter({ kind: "rerender" });
           const video = boundVideo || getVideoElement();
           if (!video) {
@@ -994,6 +1028,7 @@ export function createInterpretSessionController(
     if (syncInitialOverlay && video) {
       syncCurrentSubtitles(video.currentTime, currentGeneration);
     }
+    overlay?.onTrackSync?.();
   }
 
   function markPrimaryChunksReadyInAsr(items: readonly SubtitleBodyItem[]): void {
@@ -1011,6 +1046,7 @@ export function createInterpretSessionController(
     primaryCacheKey = "";
     primaryAsrIdentity = null;
     activeSessionKind = "asr";
+    activeSessionTargetLang = "";
     lastTranslatingNoticeAt = -Infinity;
     needsTranslatedCacheInvalidation = false;
     activeL1Index = null;
@@ -1099,6 +1135,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1157,6 +1194,7 @@ export function createInterpretSessionController(
         bindVideoLifecycle();
         const video = boundVideo || getVideoElement();
         if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+        overlay?.onTrackSync?.();
         return true;
       }
 
@@ -1205,6 +1243,7 @@ export function createInterpretSessionController(
         const targetLang = foreignSource
           ? "zh"
           : resolveTargetLang(sourceTrackLan, resolveCurrentTargetLang());
+        activeSessionTargetLang = targetLang;
         primaryCacheKey = "";
 
         if (state.clip.site === "youtube" && refineMode === "off") {
@@ -1242,6 +1281,7 @@ export function createInterpretSessionController(
               bindVideoLifecycle();
               const video = boundVideo || getVideoElement();
               if (video) syncCurrentSubtitles(video.currentTime, currentGeneration);
+              overlay?.onTrackSync?.();
               return true;
             }
             showNotice(formatYoutubeOfficialFallbackNotice(official.kind), 3500);
@@ -1297,6 +1337,7 @@ export function createInterpretSessionController(
 
       activeSessionKind = "asr";
       const targetLang = resolveCurrentTargetLang();
+      activeSessionTargetLang = targetLang;
 
       const asrTarget = await prepareSiteAsrTarget({
         site,
@@ -1402,6 +1443,7 @@ export function createInterpretSessionController(
           if (!snapshot) {
             session.setPrimaryChunk(chunkIdx, items);
             isAsrDoneChunk.add(chunkIdx);
+            overlay?.onTrackSync?.();
 
             scheduler?.upsertChunk(
               {
@@ -1439,6 +1481,7 @@ export function createInterpretSessionController(
               { resetStatus: true }
             );
           }
+          overlay?.onTrackSync?.();
 
           const runningPromises: Promise<void>[] = [];
           for (const idx of changedIndices) {
@@ -1556,7 +1599,11 @@ export function createInterpretSessionController(
       intent.targetLang
     );
     const prevLang = String(state.settings?.liveInterpretTargetLang || "zh");
-    const langChanged = resolvedLang !== prevLang;
+    const langChanged =
+      resolvedLang !== prevLang ||
+      (stateVal !== "idle" &&
+        activeSessionTargetLang !== "" &&
+        resolvedLang !== activeSessionTargetLang);
     const modeKindChanged =
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
@@ -1612,6 +1659,8 @@ export function createInterpretSessionController(
       sessionProcessingVersion = snapshot.processingVersion;
       if (snapshot.reason !== "processing-switch") {
         setAiRefineMode("off");
+        preferredNativePrimaryId = "";
+        preferredNativeSecondaryId = "";
       }
       if (stateVal === "connecting" || stateVal === "connected") {
         abortAndResetSynchronously(snapshot.reason === "processing-switch" ? "processing" : "both");
@@ -1644,6 +1693,8 @@ export function createInterpretSessionController(
   return {
     applyMode,
     getSnapshot,
+    getActivePrimaryItems,
+    getActiveSecondaryItems,
     refreshAvailability,
     flush,
     dispose,

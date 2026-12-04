@@ -287,6 +287,10 @@ export function formatPlayerCommandSummary(command: VideoPlayerControlCommand): 
       return `AB 复读 ${formatPlayerRangeLabel(command.from, command.to)}`;
     case "clear_ab_loop":
       return "退出 AB 复读";
+    default: {
+      const _exhaustive: never = command;
+      return _exhaustive;
+    }
   }
 }
 

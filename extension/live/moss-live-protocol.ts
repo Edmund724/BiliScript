@@ -47,11 +47,12 @@ export {
   type LiveContextBudgetTier
 };
 
-export const enum MossBinaryTag {
-  AudioPcm = 0x00,
-  CameraJpeg = 0x01,
-  ScreenJpeg = 0x02
-}
+export const MossBinaryTag = {
+  AudioPcm: 0x00,
+  CameraJpeg: 0x01,
+  ScreenJpeg: 0x02
+} as const;
+export type MossBinaryTag = (typeof MossBinaryTag)[keyof typeof MossBinaryTag];
 
 export {
   DEFAULT_GEMINI_LIVE_WS_URL,
