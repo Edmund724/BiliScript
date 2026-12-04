@@ -154,13 +154,13 @@ MCP Server 注册 9 个工具：7 个只读工具（`biliscript_status`、`bilis
 
 ## 使用方式与连接特性
 
-安装接通后，直接让 DSH、编程 Agent 或桌面客户端分析当前打开的 B 站或 YouTube 视频，或向其提供 BV 号 / 视频链接即可（YouTube 需在浏览器标签页中打开目标视频）：
+安装接通后，直接让 DSH、编程 Agent 或桌面客户端分析当前打开的 B 站或 YouTube 视频，或向其提供 BV 号 / 裸 `av<aid>` / 番剧（`bangumi:ep|ss<id>` 或 `/bangumi/play/*`）/ 课堂（`cheese:ep|ss<id>` 或 `/cheese/play/*`）/ 含单集 `bvid`/`oid` 的 `/medialist/play/*` / 视频链接即可（裸 `ep`/`ss` 因番剧与课堂编号空间独立须带 `bangumi:`/`cheese:` 前缀或完整链接消歧；不含单集参数的纯 `/medialist/play/watchlater` 仅允许 `open` 打开，单视频检索请改用 `collections`；YouTube 需在浏览器标签页中打开目标视频）：
 
 - **单趟全量采集与智能分段字幕**：单趟即可拉取视频元信息、分 P、章节、字幕与最多 20 条热门评论（仅需补拉热评时可单独调用 `comments` / `biliscript_comments`）。CLI 路径下字幕 JSON 超过 12 KiB 自动落盘供本地文件工具精读；DSH 插件与 MCP 路径下全程纯内存返回——未传区间且 ≤ 24 KiB 直出全文，超长视频自动切换导览模式（返回章节或 300 秒时间桶目录及开头 180 秒预览），再按目标区间调用 `biliscript_subtitles(from, to)` 分段读取（单区间上限 48 KiB，超限时在完整字幕行边界截断并返回 `nextFrom` 续读游标）。
 - **双站多时间点精确截帧**：B 站（含未打开标签页后台直拉）与**已打开标签页的 YouTube** 均支持指定历史时间点截帧，省略时间参数时截取当前播放帧。CLI（`--times` / `--time`，单次上限 12 帧落盘 JPEG）与 DSH / MCP（`biliscript_frame` 的 `times` / `time`，默认单次上限 6 帧原生图片返回）统一默认每点精确采样 **1 帧**（`spanSeconds = 0`），仅在需要核对切屏前后画面时显式附加可选 `--span` / `spanSeconds`（1–8 秒）邻域展开。
 - **无字幕自动与按需转写**：B 站目标视频无原生字幕且扩展开启自动转写时，`fetch` / `subtitles` 自动复用扩展配置的语音识别（ASR）平台转写；如需绕过自动开关按需转写（支持 B 站后台直拉与已打开标签页的 YouTube），可直接调用 `biliscript_transcribe`（CLI 为 `transcribe`，默认优先复用本地有效 ASR 缓存，传入 `force: true` / `--force` 强制重转写）。
 - **B 站个人片单只读检索与受控视频打开闭环**：支持通过 `biliscript_collections`（CLI：`collections [--source watchlater|folders|folder|all] [--folder <id|title|url>] [--keyword <text>] [--order mtime|pubtime|view] [--page <n>] [--page-size <1..50>] [--include-invalid]`）委托已登录 B 站的扩展实例只读查询稍后再看、自建/订阅收藏夹与合集（零本机凭据落盘），筛出目标后先后台精读，再按需通过 `biliscript_open`（CLI：`open <video> [--page <n>] [--time <sec|mm:ss>] [--background]`）跨实例复用已开同视频标签页（同分 P 无刷新跳播）或新建标准播放页。
-- **按需连接、5 分钟空闲自退与多实例路由**：外部 Bridge Daemon 空闲 5 分钟后自动退出；DSH 插件在激活期间优先进程内常驻监听（端口已被外部 Daemon 占用时自动降级为短连复用），MCP 进程空闲期间同样按需短连复用（多客户端窗口并发零端口冲突）。DSH 插件、CLI、MCP 与扩展均支持 35 秒冷启动宽限等待与断线指数退避重连，支持多个浏览器实例同时在线并按登录态、标签页、BV 号或 YouTube 视频 ID 自动路由。
+- **按需连接、5 分钟空闲自退与多实例路由**：外部 Bridge Daemon 空闲 5 分钟后自动退出；DSH 插件在激活期间优先进程内常驻监听（端口已被外部 Daemon 占用时自动降级为短连复用），MCP 进程空闲期间同样按需短连复用（多客户端窗口并发零端口冲突）。DSH 插件、CLI、MCP 与扩展均支持 35 秒冷启动宽限等待与断线指数退避重连，支持多个浏览器实例同时在线并按标签页匹配、B 站账号登录态优选（无匹配标签页时自动优先派发给已登录 B 站的扩展实例）、BV/av/番剧/课堂或 YouTube 视频 ID 自动路由。
 
 ## 常见问题与排障
 

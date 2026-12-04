@@ -3437,22 +3437,132 @@ function createHostCommandRouter({
 }
 
 var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-function createOfflineError() {
-  const error = new Error(EXTENSION_OFFLINE_ERROR);
-  error.extensionOnline = false;
-  return error;
+var BVID_RE2 = /^BV[0-9A-Za-z]+$/;
+var BARE_AV_RE = /^av([1-9]\d*)$/i;
+var BARE_EP_OR_SS_RE = /^(ep|ss)([1-9]\d*)$/i;
+var PREFIXED_EP_OR_SS_RE = /^(bangumi|pgc|cheese|pugv):(ep|ss)([1-9]\d*)$/i;
+var EPISODE_STORAGE_KEY_RE = /^(pgc|cheese)~([1-9]\d*)$/;
+var PLAY_PATH_RE = /^\/(bangumi|cheese)\/play\/(ep|ss)([1-9]\d*)\/?$/i;
+var MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
+var ANY_PLAYLIST_PATH_RE = /^\/(?:list\/(?:watchlater|ml\d+|\d+)\/?|medialist\/play\/.+|festival\/[^/]+\/?)$/;
+var MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
+var AV_PATH_RE = /^\/(?:video|medialist\/play\/[^/]+)\/av([1-9]\d*)(?:\/|$)/i;
+var POS_INT_RE = /^[1-9]\d*$/;
+function buildAmbiguousEpisodeIdMessage(raw) {
+  const trimmed = String(raw || "").trim();
+  const normalized = trimmed.toLowerCase();
+  const exampleType = normalized.startsWith("ss") ? "ss" : "ep";
+  const exampleId = normalized.replace(/^(?:ep|ss)/, "") || "12345";
+  return `\u65E0\u6CD5\u533A\u5206 ${trimmed} \u5C5E\u4E8E\u756A\u5267\u8FD8\u662F\u8BFE\u5802\uFF08\u4E24\u5957\u7F16\u53F7\u7A7A\u95F4\u72EC\u7ACB\uFF09\u3002\u8BF7\u4F20\u5165\u5B8C\u6574\u94FE\u63A5\uFF0C\u6216\u4F7F\u7528\u663E\u5F0F\u524D\u7F00 bangumi:${exampleType}${exampleId} / cheese:${exampleType}${exampleId}\u3002`;
 }
-function extractTargetBvid(value) {
+function buildMedialistWithoutItemMessage(raw) {
+  return `\u94FE\u63A5 ${String(raw || "").trim()} \u662F\u4E0D\u542B\u5177\u4F53\u5355\u96C6\u53C2\u6570\uFF08bvid/oid\uFF09\u7684\u64AD\u5355\u5165\u53E3\uFF0C\u65E0\u6CD5\u76F4\u63A5\u6267\u884C\u5355\u89C6\u9891\u64CD\u4F5C\u3002\u8BF7\u6539\u7528 collections \u547D\u4EE4\u68C0\u7D22\u64AD\u5355\uFF0C\u6216\u6307\u5B9A\u5177\u4F53\u5355\u96C6\u94FE\u63A5\u3002`;
+}
+function isBiliHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "bilibili.com" || host === "www.bilibili.com" || host === "m.bilibili.com";
+}
+function parseBiliBridgeTarget(value) {
+  const input = String(value || "").trim();
+  if (!input) {
+    return { ok: false, code: "invalid", message: "\u89C6\u9891\u76EE\u6807\u4E0D\u80FD\u4E3A\u7A7A\u3002" };
+  }
+  if (BVID_RE2.test(input)) {
+    return { ok: true, kind: "ugc", bvid: input, matchKey: input };
+  }
+  const bareAv = input.match(BARE_AV_RE);
+  if (bareAv?.[1]) {
+    return { ok: true, kind: "ugc-av", aid: bareAv[1], matchKey: `av${bareAv[1]}` };
+  }
+  const storageKey = input.match(EPISODE_STORAGE_KEY_RE);
+  if (storageKey?.[1] && storageKey[2]) {
+    const kind = storageKey[1] === "pgc" ? "bangumi" : "cheese";
+    return {
+      ok: true,
+      kind,
+      targetType: "ep",
+      id: storageKey[2],
+      matchKey: `${storageKey[1]}~${storageKey[2]}`
+    };
+  }
+  const prefixed = input.match(PREFIXED_EP_OR_SS_RE);
+  if (prefixed?.[1] && prefixed[2] && prefixed[3]) {
+    const ns = prefixed[1].toLowerCase();
+    const kind = ns === "bangumi" || ns === "pgc" ? "bangumi" : "cheese";
+    const targetType = prefixed[2].toLowerCase() === "ep" ? "ep" : "ss";
+    const id = prefixed[3];
+    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
+    return { ok: true, kind, targetType, id, matchKey };
+  }
+  if (BARE_EP_OR_SS_RE.test(input)) {
+    return {
+      ok: false,
+      code: "ambiguous-episode-id",
+      message: buildAmbiguousEpisodeIdMessage(input)
+    };
+  }
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return { ok: false, code: "invalid", message: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u3002" };
+  }
+  if (!isBiliHostname(parsed.hostname)) {
+    return { ok: false, code: "not-bilibili", message: "\u975E B \u7AD9\u76EE\u6807\u3002" };
+  }
+  const playMatch = parsed.pathname.match(PLAY_PATH_RE);
+  if (playMatch?.[1] && playMatch[2] && playMatch[3]) {
+    const kind = playMatch[1].toLowerCase() === "bangumi" ? "bangumi" : "cheese";
+    const targetType = playMatch[2].toLowerCase() === "ep" ? "ep" : "ss";
+    const id = playMatch[3];
+    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
+    return { ok: true, kind, targetType, id, matchKey };
+  }
+  const videoBvid = parsed.pathname.match(/^\/video\/(BV[0-9A-Za-z]+)(?:\/|$)/)?.[1];
+  if (videoBvid && BVID_RE2.test(videoBvid)) {
+    return { ok: true, kind: "ugc", bvid: videoBvid, matchKey: videoBvid };
+  }
+  const medialistBvid = parsed.pathname.match(MEDIALIST_BVID_PATH_RE)?.[1];
+  if (medialistBvid && BVID_RE2.test(medialistBvid)) {
+    return { ok: true, kind: "ugc", bvid: medialistBvid, matchKey: medialistBvid };
+  }
+  const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
+  if (BVID_RE2.test(queryBvid)) {
+    return { ok: true, kind: "ugc", bvid: queryBvid, matchKey: queryBvid };
+  }
+  const pathAv = parsed.pathname.match(AV_PATH_RE)?.[1];
+  if (pathAv) {
+    return { ok: true, kind: "ugc-av", aid: pathAv, matchKey: `av${pathAv}` };
+  }
+  if (ANY_PLAYLIST_PATH_RE.test(parsed.pathname)) {
+    const oid = String(parsed.searchParams.get("oid") || "").trim();
+    if (POS_INT_RE.test(oid)) {
+      return { ok: true, kind: "ugc-av", aid: oid, matchKey: `av${oid}` };
+    }
+  }
+  const queryAid = String(parsed.searchParams.get("aid") || "").trim();
+  if (POS_INT_RE.test(queryAid)) {
+    return { ok: true, kind: "ugc-av", aid: queryAid, matchKey: `av${queryAid}` };
+  }
+  if (MEDIALIST_PATH_RE.test(parsed.pathname)) {
+    return {
+      ok: false,
+      code: "medialist-requires-item",
+      message: buildMedialistWithoutItemMessage(input)
+    };
+  }
+  return { ok: false, code: "invalid", message: "\u4E0D\u652F\u6301\u7684 B \u7AD9\u94FE\u63A5\u3002" };
+}
+function extractBridgeTargetId(value) {
   const input = String(value || "").trim();
   if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input)) return input;
-  const pathMatch = input.match(/\/video\/(BV[0-9A-Za-z]+)/);
-  if (pathMatch?.[1]) return pathMatch[1];
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok) {
+    return parsedBili.matchKey;
+  }
   if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
   try {
     const parsed = new URL(input);
-    const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
-    if (/^BV[0-9A-Za-z]+$/.test(queryBvid)) return queryBvid;
     const host = parsed.hostname.toLowerCase();
     if (host === "youtu.be") {
       const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
@@ -3471,10 +3581,13 @@ function extractTargetBvid(value) {
   }
   return "";
 }
-function detectTargetSite(value) {
+function detectBridgeTargetSite(value) {
   const input = String(value || "").trim();
   if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok || parsedBili.code === "ambiguous-episode-id" || parsedBili.code === "medialist-requires-item") {
+    return "bilibili";
+  }
   if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
   try {
     const parsed = new URL(input);
@@ -3484,6 +3597,29 @@ function detectTargetSite(value) {
   } catch {
   }
   return "";
+}
+function validateBridgeVideoArg(value, { allowBareMedialist = false } = {}) {
+  const parsed = parseBiliBridgeTarget(value);
+  if (parsed.ok) return;
+  if (parsed.code === "ambiguous-episode-id") {
+    return parsed.message;
+  }
+  if (parsed.code === "medialist-requires-item" && !allowBareMedialist) {
+    return parsed.message;
+  }
+  return void 0;
+}
+
+function createOfflineError() {
+  const error = new Error(EXTENSION_OFFLINE_ERROR);
+  error.extensionOnline = false;
+  return error;
+}
+function extractTargetBvid(value) {
+  return extractBridgeTargetId(value);
+}
+function detectTargetSite(value) {
+  return detectBridgeTargetSite(value);
 }
 function isNoActiveVideoTabError(error) {
   const message = String(error?.message || "");
@@ -3504,13 +3640,27 @@ function isPublicFavlistUrl(rawFolder) {
     return false;
   }
 }
+function tabMatchesTargetId(tab, targetId) {
+  if (!tab || !targetId) return false;
+  if (tab.bvid === targetId) return true;
+  const epKey = targetId.match(/^(pgc|cheese)~([1-9]\d*)$/);
+  if (epKey?.[1] && epKey[2]) {
+    const expectedKind = epKey[1] === "pgc" ? "bangumi" : "cheese";
+    return tab.contentKind === expectedKind && String(tab.epId || "") === epKey[2];
+  }
+  const ssKey = targetId.match(/^(bangumi|cheese):ss([1-9]\d*)$/);
+  if (ssKey?.[1] && ssKey[2]) {
+    return tab.contentKind === ssKey[1] && String(tab.seasonId || "") === ssKey[2];
+  }
+  return false;
+}
 function partitionByVideoMatch(onlineSessions, bySession, targetId) {
   const matchingActive = [];
   const matchingOther = [];
   const nonMatching = [];
   for (const session of onlineSessions) {
     const sessionTabs = bySession.get(session) || [];
-    const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+    const matchingTabs = targetId ? sessionTabs.filter((tab) => tabMatchesTargetId(tab, targetId)) : [];
     if (matchingTabs.some((tab) => tab?.active === true)) {
       matchingActive.push(session);
     } else if (matchingTabs.length > 0) {
@@ -3727,9 +3877,9 @@ function createExtensionRouter({ sendRequest }) {
       );
       const orderedRemaining = [];
       if (remaining.length > 0) {
-        const targetSite = detectTargetSite(targetVideo);
+        const targetSite2 = detectTargetSite(targetVideo);
         const loggedInSet =  new Set();
-        if (targetSite === "bilibili") {
+        if (targetSite2 === "bilibili") {
           const probed = await probeExtensionAccounts(remaining);
           for (const entry of probed) {
             if (entry.biliAccount.isLogin) loggedInSet.add(entry.session);
@@ -3740,7 +3890,7 @@ function createExtensionRouter({ sendRequest }) {
           const hasActive = sessionTabs.some((tab) => tab?.active === true);
           const hasAny = sessionTabs.length > 0;
           const isLoggedIn = loggedInSet.has(session);
-          if (targetSite === "bilibili") {
+          if (targetSite2 === "bilibili") {
             if (isLoggedIn && hasActive) return 0;
             if (isLoggedIn) return 1;
             if (hasActive) return 2;
@@ -3770,15 +3920,28 @@ function createExtensionRouter({ sendRequest }) {
     }
     const { bySession } = await aggregateTabsWithSessions();
     const currentSessions = Array.from(sessions);
-    const targetBvid = extractTargetBvid(options?.bvid);
-    if (targetBvid) {
+    const rawTarget = options?.bvid;
+    const targetBvid = extractTargetBvid(rawTarget);
+    const targetSite = detectTargetSite(rawTarget);
+    if (targetBvid || targetSite === "bilibili") {
       const { matchingActive, matchingOther, nonMatching } = partitionByVideoMatch(
         currentSessions,
         bySession,
         targetBvid
       );
+      let orderedNonMatching = nonMatching;
+      if (matchingActive.length === 0 && matchingOther.length === 0 && targetSite === "bilibili" && nonMatching.length > 1) {
+        const probed = await probeExtensionAccounts(nonMatching);
+        const loggedInSet = new Set(
+          probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session)
+        );
+        orderedNonMatching = [
+          ...nonMatching.filter((session) => loggedInSet.has(session)),
+          ...nonMatching.filter((session) => !loggedInSet.has(session))
+        ];
+      }
       return dispatchWithFailover(
-        [...matchingActive, ...matchingOther, ...nonMatching],
+        [...matchingActive, ...matchingOther, ...orderedNonMatching],
         command,
         options
       );
@@ -5649,7 +5812,12 @@ function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
     if (typeof args.video !== "string" || !args.video.trim()) {
       throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
     }
-    options.bvid = args.video.trim();
+    const trimmedVideo = args.video.trim();
+    const validationError = validateBridgeVideoArg(trimmedVideo, { allowBareMedialist: false });
+    if (validationError) {
+      throw new McpParamError(validationError);
+    }
+    options.bvid = trimmedVideo;
   }
   if (args.tabId !== void 0) {
     if (typeof args.tabId !== "number" || !Number.isInteger(args.tabId) || args.tabId <= 0) {
@@ -5752,7 +5920,7 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
     case "video":
       return {
         type: "string",
-        description: "B \u7AD9 BV \u53F7\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF1B\u7701\u7565\u5219\u53D6\u5F53\u524D\u6D3B\u52A8\u89C6\u9891\u6807\u7B7E\u9875\uFF09\u3002"
+        description: "B \u7AD9 BV \u53F7\u3001av \u53F7\u3001\u756A\u5267/\u8BFE\u5802\uFF08\u5B8C\u6574\u94FE\u63A5\u6216 bangumi:ep|ss<id>\u3001cheese:ep|ss<id>\uFF09\u3001\u542B\u5355\u96C6 bvid/oid \u7684 medialist \u94FE\u63A5\u3001YouTube 11 \u4F4D ID \u6216\u89C6\u9891\u94FE\u63A5\uFF08\u88F8 ep/ss \u9700\u5E26\u524D\u7F00\u6D88\u6B67\uFF1B\u4E0D\u53EF\u4E0E tabId \u540C\u65F6\u4F20\u5165\uFF1B\u7701\u7565\u5219\u53D6\u5F53\u524D\u6D3B\u52A8\u89C6\u9891\u6807\u7B7E\u9875\uFF09\u3002"
       };
     case "tabId":
       return {
@@ -6113,12 +6281,17 @@ var BRIDGE_TOOL_CATALOG = [
     required: ["video"],
     annotations: OPEN_VIDEO_MCP_ANNOTATIONS,
     errorFallback: "\u6253\u5F00\u89C6\u9891\u5931\u8D25",
-    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53D7\u63A7\u6253\u5F00\u6216\u5B9A\u4F4D B \u7AD9 / YouTube \u89C6\u9891\u64AD\u653E\u9875\uFF08\u4EC5\u5141\u8BB8\u53CC\u7AD9\u89C6\u9891\u767D\u540D\u5355\uFF0C\u62D2\u7EDD\u975E\u89C6\u9891\u9875\u4E0E\u7B2C\u4E09\u65B9\u5916\u94FE\uFF09\u3002\u82E5\u76EE\u6807\u89C6\u9891\u5DF2\u5728\u67D0\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6253\u5F00\uFF0C\u81EA\u52A8\u8DEF\u7531\u81F3\u8BE5\u5B9E\u4F8B\u590D\u7528\u6807\u7B7E\u9875\u5E76\u5728\u540C\u5206 P \u65F6\u9875\u5185\u65E0\u5237\u65B0\u8DF3\u64AD\u81F3\u6307\u5B9A\u65F6\u95F4\u70B9\uFF1B\u4E0D\u4F1A\u539F\u5730\u8986\u76D6\u5176\u4ED6\u89C6\u9891\u6807\u7B7E\u9875\u3002",
+    description: "\u901A\u8FC7\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u53D7\u63A7\u6253\u5F00\u6216\u5B9A\u4F4D B \u7AD9\uFF08\u666E\u901A\u89C6\u9891/BV/av\u3001\u756A\u5267/\u8BFE\u5802\u3001medialist \u64AD\u5355\u5165\u53E3\uFF09\u6216 YouTube \u89C6\u9891\u64AD\u653E\u9875\uFF08\u4EC5\u5141\u8BB8\u53CC\u7AD9\u767D\u540D\u5355\uFF0C\u88F8 ep/ss \u9700\u4F7F\u7528\u5B8C\u6574\u94FE\u63A5\u6216 bangumi:/cheese: \u524D\u7F00\uFF0C\u62D2\u7EDD\u975E\u89C6\u9891\u9875\u4E0E\u7B2C\u4E09\u65B9\u5916\u94FE\uFF09\u3002\u82E5\u76EE\u6807\u89C6\u9891\u5DF2\u5728\u67D0\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u6253\u5F00\uFF0C\u81EA\u52A8\u8DEF\u7531\u81F3\u8BE5\u5B9E\u4F8B\u590D\u7528\u6807\u7B7E\u9875\u5E76\u5728\u540C\u5206 P \u65F6\u9875\u5185\u65E0\u5237\u65B0\u8DF3\u64AD\u81F3\u6307\u5B9A\u65F6\u95F4\u70B9\uFF1B\u4E0D\u4F1A\u539F\u5730\u8986\u76D6\u5176\u4ED6\u89C6\u9891\u6807\u7B7E\u9875\u3002",
     parseArgs: (args) => {
       if (typeof args.video !== "string" || !args.video.trim()) {
         throw new McpParamError("video \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32\uFF08\u8BF7\u6307\u5B9A\u76EE\u6807\u89C6\u9891\uFF09");
       }
-      const options = { video: args.video.trim() };
+      const trimmedVideo = args.video.trim();
+      const validationError = validateBridgeVideoArg(trimmedVideo, { allowBareMedialist: true });
+      if (validationError) {
+        throw new McpParamError(validationError);
+      }
+      const options = { video: trimmedVideo };
       if (args.page !== void 0) {
         if (typeof args.page !== "number" || !Number.isInteger(args.page) || args.page < 1) {
           throw new McpParamError("page \u5FC5\u987B\u662F\u5927\u4E8E\u7B49\u4E8E 1 \u7684\u6574\u6570");

@@ -144,4 +144,64 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
       subtitleSource: "offscreen_asr"
     });
   });
+
+  it("番剧与课堂页面兼容 pgc~/cheese~ 存储键、ss 入口及 canonical URL 快照", async () => {
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url: "https://www.bilibili.com/bangumi/play/ep5001"
+    });
+    const { clipState } = await import("../../extension/core/state.js");
+    const { getAgentBridgeSubtitles } = await import("../../extension/agent-bridge/content-subtitles.js");
+
+    clipState.setSite("bilibili");
+    clipState.setContentKind("bangumi");
+    clipState.setEpId("5001");
+    clipState.setSeasonId("9001");
+    clipState.setBvid("pgc~5001");
+    clipState.setCid("80001");
+    clipState.setTitle("星际动画 第1话");
+    clipState.setSelectedSubtitleId("t-pgc");
+    clipState.setSelectedSubtitleLang("中文");
+    clipState.setSubtitleBody([{ from: 0, to: 5, content: "番剧台词" }]);
+    clipState.setSubtitleFetchState("ready");
+
+    const bangumiSub = await getAgentBridgeSubtitles();
+    expect(bangumiSub).toMatchObject({
+      site: "bilibili",
+      bvid: "pgc~5001",
+      cid: "80001",
+      video: {
+        bvid: "pgc~5001",
+        contentKind: "bangumi",
+        epId: "5001",
+        seasonId: "9001",
+        url: "https://www.bilibili.com/bangumi/play/ep5001"
+      }
+    });
+
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url: "https://www.bilibili.com/cheese/play/ss6001"
+    });
+    clipState.setContentKind("cheese");
+    clipState.setEpId("3001");
+    clipState.setSeasonId("6001");
+    clipState.setBvid("cheese~3001");
+    clipState.setCid("91001");
+    clipState.setTitle("编译原理 第1讲");
+    clipState.setSubtitleBody([{ from: 0, to: 8, content: "课程讲解" }]);
+    clipState.setSubtitleFetchState("ready");
+
+    const cheeseSub = await getAgentBridgeSubtitles();
+    expect(cheeseSub).toMatchObject({
+      site: "bilibili",
+      bvid: "cheese~3001",
+      cid: "91001",
+      video: {
+        bvid: "cheese~3001",
+        contentKind: "cheese",
+        epId: "3001",
+        seasonId: "6001",
+        url: "https://www.bilibili.com/cheese/play/ep3001"
+      }
+    });
+  });
 });

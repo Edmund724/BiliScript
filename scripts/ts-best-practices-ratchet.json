@@ -12,8 +12,7 @@
     "otherAs": 1
   },
   "extension/agent-bridge/open-video.ts": {
-    "otherAs": 2,
-    "nonNull": 2
+    "otherAs": 2
   },
   "extension/ai/analysis-prompts.ts": {
     "otherAs": 1

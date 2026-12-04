@@ -49,6 +49,7 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "./video-frame-detail.js";
+import type { BiliContentKind } from "./site.js";
 import type { VideoPlayerControlResult } from "./video-player-control.js";
 
 export type ReaderEnterChatPayload = {
@@ -118,6 +119,9 @@ export type AgentBridgeFrameMessage = {
   type: "agent-bridge-frame";
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;

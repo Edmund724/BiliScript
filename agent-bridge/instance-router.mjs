@@ -1,6 +1,5 @@
 import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
-
-const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+import { detectBridgeTargetSite, extractBridgeTargetId } from "./target-input.mjs";
 
 function createOfflineError() {
   const error = new Error(EXTENSION_OFFLINE_ERROR);
@@ -9,48 +8,11 @@ function createOfflineError() {
 }
 
 export function extractTargetBvid(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input)) return input;
-  const pathMatch = input.match(/\/video\/(BV[0-9A-Za-z]+)/);
-  if (pathMatch?.[1]) return pathMatch[1];
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
-  try {
-    const parsed = new URL(input);
-    const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
-    if (/^BV[0-9A-Za-z]+$/.test(queryBvid)) return queryBvid;
-    const host = parsed.hostname.toLowerCase();
-    if (host === "youtu.be") {
-      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
-      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
-    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
-      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
-        const ytId = String(parsed.searchParams.get("v") || "").trim();
-        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
-      }
-      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
-      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
-        return shortsMatch[1];
-      }
-    }
-  } catch {
-  }
-  return "";
+  return extractBridgeTargetId(value);
 }
 
 export function detectTargetSite(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  if (/^BV[0-9A-Za-z]+$/.test(input) || /^av[1-9]\d*$/i.test(input)) return "bilibili";
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
-  try {
-    const parsed = new URL(input);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
-    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
-  } catch {
-  }
-  return "";
+  return detectBridgeTargetSite(value);
 }
 
 function isNoActiveVideoTabError(error) {
@@ -77,13 +39,28 @@ function isPublicFavlistUrl(rawFolder) {
   }
 }
 
+function tabMatchesTargetId(tab, targetId) {
+  if (!tab || !targetId) return false;
+  if (tab.bvid === targetId) return true;
+  const epKey = targetId.match(/^(pgc|cheese)~([1-9]\d*)$/);
+  if (epKey?.[1] && epKey[2]) {
+    const expectedKind = epKey[1] === "pgc" ? "bangumi" : "cheese";
+    return tab.contentKind === expectedKind && String(tab.epId || "") === epKey[2];
+  }
+  const ssKey = targetId.match(/^(bangumi|cheese):ss([1-9]\d*)$/);
+  if (ssKey?.[1] && ssKey[2]) {
+    return tab.contentKind === ssKey[1] && String(tab.seasonId || "") === ssKey[2];
+  }
+  return false;
+}
+
 function partitionByVideoMatch(onlineSessions, bySession, targetId) {
   const matchingActive = [];
   const matchingOther = [];
   const nonMatching = [];
   for (const session of onlineSessions) {
     const sessionTabs = bySession.get(session) || [];
-    const matchingTabs = targetId ? sessionTabs.filter((tab) => tab?.bvid === targetId) : [];
+    const matchingTabs = targetId ? sessionTabs.filter((tab) => tabMatchesTargetId(tab, targetId)) : [];
     if (matchingTabs.some((tab) => tab?.active === true)) {
       matchingActive.push(session);
     } else if (matchingTabs.length > 0) {
@@ -381,16 +358,34 @@ export function createExtensionRouter({ sendRequest }) {
 
     const { bySession } = await aggregateTabsWithSessions();
     const currentSessions = Array.from(sessions);
-    const targetBvid = extractTargetBvid(options?.bvid);
+    const rawTarget = options?.bvid;
+    const targetBvid = extractTargetBvid(rawTarget);
+    const targetSite = detectTargetSite(rawTarget);
 
-    if (targetBvid) {
+    if (targetBvid || targetSite === "bilibili") {
       const { matchingActive, matchingOther, nonMatching } = partitionByVideoMatch(
         currentSessions,
         bySession,
         targetBvid
       );
+      let orderedNonMatching = nonMatching;
+      if (
+        matchingActive.length === 0 &&
+        matchingOther.length === 0 &&
+        targetSite === "bilibili" &&
+        nonMatching.length > 1
+      ) {
+        const probed = await probeExtensionAccounts(nonMatching);
+        const loggedInSet = new Set(
+          probed.filter((entry) => entry.biliAccount.isLogin).map((entry) => entry.session)
+        );
+        orderedNonMatching = [
+          ...nonMatching.filter((session) => loggedInSet.has(session)),
+          ...nonMatching.filter((session) => !loggedInSet.has(session))
+        ];
+      }
       return dispatchWithFailover(
-        [...matchingActive, ...matchingOther, ...nonMatching],
+        [...matchingActive, ...matchingOther, ...orderedNonMatching],
         command,
         options
       );

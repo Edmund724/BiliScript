@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PlayurlRestrictedError } from "../../extension/asr/audio-source.js";
 import { createAgentBridgeVideoService } from "../../extension/agent-bridge/video-service.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../extension/subtitle/cache.js";
 
@@ -520,7 +521,17 @@ describe("Agent Bridge 视频服务", () => {
 
     const first = await service.transcribeVideo({ bvid });
     expect(transcribe).toHaveBeenCalledTimes(1);
-    expect(transcribe).toHaveBeenLastCalledWith(bvid, "100", { trigger: "manual" });
+    expect(transcribe).toHaveBeenLastCalledWith(
+      bvid,
+      "100",
+      expect.objectContaining({
+        trigger: "manual",
+        realBvid: bvid,
+        contentKind: "ugc",
+        aid: "123",
+        expectedDurationSec: 60
+      })
+    );
     expect(first.subtitle.items[0]?.content).toBe("首次按需转写");
     expect(first.provenance.subtitleSource).toBe("offscreen_asr");
 
@@ -576,5 +587,223 @@ describe("Agent Bridge 视频服务", () => {
     expect("apiKey" in diag).toBe(false);
 
     await expect(missingKeyService.transcribeVideo({ bvid })).rejects.toThrow("缺少 API Key");
+  });
+
+  it("支持番剧、课堂、av 号与带单集参数的 medialist 无头拉取字幕、热评与规范化回显", async () => {
+    const requestedUrls: string[] = [];
+    const transport = vi.fn(async (url: string) => {
+      requestedUrls.push(url);
+      if (url.includes("pgc/view/web/season")) {
+        return {
+          code: 0,
+          result: {
+            season_id: 9001,
+            title: "星际动画",
+            evaluate: "番剧简介",
+            up_info: { uname: "官方番剧" },
+            episodes: [
+              {
+                id: 5001,
+                aid: 70001,
+                bvid: "BV1pgc0000001",
+                cid: 80001,
+                title: "1",
+                long_title: "启航",
+                duration: 45000
+              }
+            ]
+          }
+        };
+      }
+      if (url.includes("pugv/view/web/season")) {
+        return {
+          code: 0,
+          data: {
+            season_id: 6001,
+            title: "编译原理实战",
+            subtitle: "课程简介",
+            up_info: { uname: "讲师A" },
+            user_status: { payed: 1 },
+            episodes: [
+              {
+                id: 3001,
+                aid: 90001,
+                cid: 91001,
+                title: "第1讲 词法分析",
+                duration: 30,
+                status: 1
+              }
+            ]
+          }
+        };
+      }
+      if (url.includes("x/web-interface/view?aid=170001")) {
+        return {
+          code: 0,
+          data: {
+            aid: 170001,
+            bvid: "BV1av00000001",
+            cid: 170100,
+            title: "av 号视频",
+            desc: "简介",
+            duration: 30,
+            owner: { name: "老UP" },
+            pages: [{ cid: 170100, page: 1, part: "P1", duration: 30 }]
+          }
+        };
+      }
+      if (url.includes("x/tag/archive/tags")) {
+        return { code: 0, data: [] };
+      }
+      if (url.includes("x/player/wbi/v2")) {
+        return playerPayload(true);
+      }
+      if (url.includes("i0.hdslb.com")) {
+        return { body: [{ from: 0, to: 28, content: "正片字幕" }] };
+      }
+      if (url.includes("x/v2/reply/main")) {
+        return {
+          code: 0,
+          data: {
+            replies: [
+              { rpid: 1, member: { uname: "观众" }, like: 10, content: { message: "热评正文" } }
+            ]
+          }
+        };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const service = createAgentBridgeVideoService({ transport });
+
+    const bangumi = await service.getVideoBundle({ bvid: "bangumi:ep5001" });
+    expect(bangumi.video).toMatchObject({
+      bvid: "pgc~5001",
+      aid: "70001",
+      cid: "80001",
+      contentKind: "bangumi",
+      epId: "5001",
+      seasonId: "9001",
+      url: "https://www.bilibili.com/bangumi/play/ep5001"
+    });
+    expect(requestedUrls.some((u) => u.includes("x/player/wbi/v2") && u.includes("bvid=BV1pgc0000001") && !u.includes("pgc~"))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes("x/v2/reply/main?type=1&oid=70001"))).toBe(true);
+
+    requestedUrls.length = 0;
+    const cheese = await service.getVideoBundle({ bvid: "https://www.bilibili.com/cheese/play/ep3001" });
+    expect(cheese.video).toMatchObject({
+      bvid: "cheese~3001",
+      aid: "90001",
+      cid: "91001",
+      contentKind: "cheese",
+      epId: "3001",
+      seasonId: "6001",
+      url: "https://www.bilibili.com/cheese/play/ep3001"
+    });
+    expect(requestedUrls.some((u) => u.includes("x/player/wbi/v2") && !u.includes("bvid=") && u.includes("cid=91001"))).toBe(true);
+    expect(requestedUrls.some((u) => u.includes("x/v2/reply/main?type=33&oid=3001"))).toBe(true);
+
+    requestedUrls.length = 0;
+    const avRes = await service.getSubtitles({ bvid: "av170001" });
+    expect(avRes.video).toMatchObject({
+      bvid: "BV1av00000001",
+      aid: "170001",
+      cid: "170100",
+      url: "https://www.bilibili.com/video/BV1av00000001/"
+    });
+
+    const medialistRes = await service.getSubtitles({
+      bvid: "https://www.bilibili.com/medialist/play/watchlater?oid=170001"
+    });
+    expect(medialistRes.video.bvid).toBe("BV1av00000001");
+  });
+
+  it("裸 ep/ss 与纯 medialist 入口立即报错且不发上游请求", async () => {
+    const transport = vi.fn(async () => {
+      throw new Error("should not call transport");
+    });
+    const service = createAgentBridgeVideoService({ transport });
+
+    await expect(service.getSubtitles({ bvid: "ep12345" })).rejects.toThrow("bangumi:ep12345");
+    await expect(service.getVideoBundle({ bvid: "ss9988" })).rejects.toThrow("cheese:ss9988");
+    await expect(
+      service.getSubtitles({ bvid: "https://www.bilibili.com/medialist/play/watchlater" })
+    ).rejects.toThrow("collections");
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("试看/会员/地区受限中止 ASR 转写且不写入字幕缓存槽", async () => {
+    const restrictedCases = [
+      {
+        epId: "6101",
+        cid: "81001",
+        error: new PlayurlRestrictedError("preview-only", "仅试看"),
+        expectedMsg: "仅可试看"
+      },
+      {
+        epId: "6102",
+        cid: "81002",
+        error: Object.assign(new Error("vip"), { reason: "bili-vip-required" }),
+        expectedMsg: "大会员或付费购买"
+      },
+      {
+        epId: "6103",
+        cid: "81003",
+        error: Object.assign(new Error("region"), { reason: "bili-region-limited" }),
+        expectedMsg: "版权地区限制"
+      }
+    ];
+
+    for (const item of restrictedCases) {
+      const storageBvid = `pgc~${item.epId}`;
+      const transcribe = vi.fn(async () => {
+        throw item.error;
+      });
+      const service = createAgentBridgeVideoService({
+        transport: vi.fn(async (url: string) => {
+          if (url.includes("pgc/view/web/season")) {
+            return {
+              code: 0,
+              result: {
+                season_id: 9100,
+                title: "会员番剧",
+                episodes: [
+                  {
+                    id: Number(item.epId),
+                    aid: 71001,
+                    bvid: "BV1vip0000001",
+                    cid: Number(item.cid),
+                    title: "1",
+                    duration: 1500000,
+                    is_preview: 1
+                  }
+                ]
+              }
+            };
+          }
+          if (url.includes("x/player/wbi/v2")) return playerPayload(false);
+          throw new Error(`unexpected ${url}`);
+        }),
+        getAsrRuntime: async () => ({ enabled: true, provider, language: "zh" }),
+        transcribe
+      });
+
+      await expect(service.transcribeVideo({ bvid: `bangumi:ep${item.epId}` })).rejects.toThrow(item.expectedMsg);
+      expect(transcribe).toHaveBeenCalledWith(
+        storageBvid,
+        item.cid,
+        expect.objectContaining({
+          contentKind: "bangumi",
+          epId: item.epId,
+          isPreviewHint: true
+        })
+      );
+      const cacheKey = getSubtitleCacheKey({
+        bvid: storageBvid,
+        cid: item.cid,
+        identity: { kind: "asr", providerId: provider.id, model: provider.model, lang: "zh" }
+      });
+      await expect(loadSubtitleFromCache(cacheKey)).resolves.toBeNull();
+    }
   });
 });

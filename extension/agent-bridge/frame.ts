@@ -7,7 +7,7 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { state } from "../core/state.js";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
-import { detectActiveSite, type SiteId } from "../shared/site.js";
+import { detectActiveSite, type BiliContentKind, type SiteId } from "../shared/site.js";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
@@ -32,6 +32,9 @@ export { MAX_BRIDGE_FRAMES_PER_REQUEST } from "./protocol.js";
 export interface AgentBridgeFrameInput {
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
@@ -176,7 +179,10 @@ async function captureQueued(
       historicalSession = createHistoricalVideoFrameSession({
         site: resolvedSite,
         bvid: pair.bvid,
-        cid: pair.cid
+        cid: pair.cid,
+        ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
+        ...(input.aid !== undefined ? { aid: input.aid } : {}),
+        ...(input.epId !== undefined ? { epId: input.epId } : {})
       });
       historicalSessionKey = key;
     }

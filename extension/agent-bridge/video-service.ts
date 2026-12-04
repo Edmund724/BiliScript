@@ -1,7 +1,9 @@
 import { bgFetchJson, type JsonTransport } from "../bilibili/gateway-core.js";
+import { parseBiliTargetInput } from "../bilibili/target-input.js";
+import { buildCanonicalVideoUrl, type BiliResolvedTarget } from "../bilibili/video-id-shared.js";
 import {
+  fetchBiliTargetMeta,
   fetchSubtitleBundle,
-  fetchVideoMeta,
   resolveBiliSubtitleAccessBlocker,
   resolveVideoPageFromMeta,
   type BiliSubtitleAccessBlocker,
@@ -10,19 +12,29 @@ import {
   type VideoMeta,
   type VideoPage
 } from "../bilibili/video-api.js";
-import { fetchHotCommentsResultJson } from "../bilibili/hot-comments.js";
+import {
+  CHEESE_REPLY_TYPE,
+  DEFAULT_REPLY_TYPE,
+  fetchHotCommentsResultJson
+} from "../bilibili/hot-comments.js";
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
 import { resolveAiCredentialKey } from "../core/ai-credential-reference.js";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
+import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
+import { parseBvid } from "../shared/brand.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   createEvidenceProvenance,
   resolveEvidenceSubtitleSource,
   type EvidenceSubtitleSource
 } from "../shared/provenance.js";
+import {
+  encodeBiliEpisodeStorageKey,
+  type BiliContentKind
+} from "../shared/site.js";
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
@@ -55,6 +67,7 @@ import type {
 
 export interface AgentBridgeSubtitleQuery {
   bvid: string;
+  biliTarget?: BiliResolvedTarget;
   pageIndex?: number;
   cid?: string;
   from?: number;
@@ -64,9 +77,24 @@ export interface AgentBridgeSubtitleQuery {
 
 interface ResolvedVideo {
   ref: BiliVideoRef;
+  realBvid: string;
+  contentKind: BiliContentKind;
+  epId: string;
+  seasonId: string;
+  isPreview: boolean;
   meta: VideoMeta;
   page: VideoPage;
   video: AgentBridgeVideo;
+}
+
+export interface AgentBridgeTranscribeOptions {
+  trigger?: "auto" | "manual";
+  realBvid?: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
 }
 
 interface AsrRuntime {
@@ -81,9 +109,14 @@ interface AsrRuntime {
 const ASR_SETTINGS_UI = "请在浏览器扩展「设置 → 语音识别」";
 const ASR_KEY_SCOPE_SUFFIX = "，而非 DSH 或 AI 模型平台）。";
 
-const ACCESS_BLOCKER_CLI_ERRORS: Record<BiliSubtitleAccessBlocker, string> = {
+type BridgeAccessBlocker = BiliSubtitleAccessBlocker | PlayurlRestrictedNoSubtitleReason;
+
+const ACCESS_BLOCKER_CLI_ERRORS: Record<BridgeAccessBlocker, string> = {
   "upower-exclusive": "该视频为充电专属视频，当前账号无法获取完整音轨，不能进行 ASR 转写",
-  "bili-login-required": "未登录 B 站，无法获取视频自带字幕。请在浏览器登录 B 站后重试。"
+  "bili-login-required": "未登录 B 站，无法获取视频自带字幕。请在浏览器登录 B 站后重试。",
+  "bili-vip-required": "该剧集或课程需开通大会员或付费购买后才能获取完整音轨，无法进行 ASR 转写。",
+  "bili-preview-only": "该剧集或课程当前仅可试看（非完整音轨），已中止 ASR 转写以避免污染字幕缓存。",
+  "bili-region-limited": "该剧集受版权地区限制，当前账号无法获取音轨，无法进行 ASR 转写。"
 };
 
 const ASR_DISABLED_CLI_ERROR =
@@ -106,7 +139,7 @@ export interface AgentBridgeVideoServiceDeps {
   transcribe?: (
     bvid: string,
     cid: string,
-    options?: { trigger?: "auto" | "manual" }
+    options?: AgentBridgeTranscribeOptions
   ) => Promise<AgentBridgeSubtitleItem[]>;
 }
 
@@ -141,14 +174,20 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
 async function defaultTranscribe(
   bvid: string,
   cid: string,
-  options?: { trigger?: "auto" | "manual" }
+  options?: AgentBridgeTranscribeOptions
 ): Promise<AgentBridgeSubtitleItem[]> {
   return withBiliMediaSessionRule("audio-xhr", async () => {
     const response = parseOffscreenAsrResponse(
       await chrome.runtime.sendMessage({
         type: "agent-bridge-offscreen-asr",
         bvid,
+        ...(options?.realBvid !== undefined ? { realBvid: options.realBvid } : {}),
         cid,
+        ...(options?.contentKind !== undefined ? { contentKind: options.contentKind } : {}),
+        ...(options?.aid !== undefined ? { aid: options.aid } : {}),
+        ...(options?.epId !== undefined ? { epId: options.epId } : {}),
+        ...(options?.expectedDurationSec !== undefined ? { expectedDurationSec: options.expectedDurationSec } : {}),
+        ...(options?.isPreviewHint !== undefined ? { isPreviewHint: options.isPreviewHint } : {}),
         ...(options?.trigger ? { trigger: options.trigger } : {})
       })
     );
@@ -207,11 +246,103 @@ function normalizeItems(items: unknown): AgentBridgeSubtitleItem[] {
     .sort((a, b) => a.from - b.from);
 }
 
-function resolveVideo(bvid: string, meta: VideoMeta, pageIndex = 1, cid = ""): ResolvedVideo {
-  const resolved = resolveVideoPageFromMeta(meta, { cid, pageIndex });
+function resolveRestrictedReason(error: unknown): PlayurlRestrictedNoSubtitleReason | null {
+  if (!isRecord(error)) return null;
+  const noSub = typeof error.noSubtitleReason === "string" ? error.noSubtitleReason : "";
+  if (
+    noSub === "bili-vip-required" ||
+    noSub === "bili-preview-only" ||
+    noSub === "bili-region-limited"
+  ) {
+    return noSub;
+  }
+  const reason = typeof error.reason === "string" ? error.reason : "";
+  if (
+    reason === "bili-vip-required" ||
+    reason === "bili-preview-only" ||
+    reason === "bili-region-limited"
+  ) {
+    return reason;
+  }
+  if (reason === "vip-or-paid-required") return "bili-vip-required";
+  if (reason === "preview-only") return "bili-preview-only";
+  if (reason === "region-limited") return "bili-region-limited";
+  return null;
+}
+
+function parseQueryTarget(query: AgentBridgeSubtitleQuery): {
+  target: BiliResolvedTarget;
+  pageIndex?: number;
+} {
+  if (query.biliTarget) {
+    const targetPage =
+      (query.biliTarget.kind === "ugc" || query.biliTarget.kind === "ugc-av") && query.biliTarget.pageIndex
+        ? query.biliTarget.pageIndex
+        : undefined;
+    const effectivePage = query.pageIndex ?? targetPage;
+    return {
+      target: query.biliTarget,
+      ...(effectivePage !== undefined ? { pageIndex: effectivePage } : {})
+    };
+  }
+  const parsed = parseBiliTargetInput(query.bvid);
+  if (!parsed.ok) {
+    throw new Error(parsed.message);
+  }
+  const targetPage =
+    (parsed.target.kind === "ugc" || parsed.target.kind === "ugc-av") && parsed.target.pageIndex
+      ? parsed.target.pageIndex
+      : undefined;
+  const effectivePage = query.pageIndex ?? targetPage;
+  return {
+    target: parsed.target,
+    ...(effectivePage !== undefined ? { pageIndex: effectivePage } : {})
+  };
+}
+
+function resolveCommentsParams(resolved: {
+  contentKind: BiliContentKind;
+  aid: string;
+  epId: string;
+}): { oid: string; replyType: number } {
+  if (resolved.contentKind === "cheese") {
+    return { oid: resolved.epId, replyType: CHEESE_REPLY_TYPE };
+  }
+  return { oid: resolved.aid, replyType: DEFAULT_REPLY_TYPE };
+}
+
+function resolveVideo(
+  target: BiliResolvedTarget,
+  meta: VideoMeta,
+  pageIndex?: number,
+  cid = ""
+): ResolvedVideo {
+  const contentKind: BiliContentKind =
+    meta.contentKind === "bangumi" || meta.contentKind === "cheese"
+      ? meta.contentKind
+      : target.kind === "bangumi" || target.kind === "cheese"
+        ? target.kind
+        : "ugc";
+  const resolved = resolveVideoPageFromMeta(meta, {
+    ...(cid ? { cid } : {}),
+    ...(pageIndex !== undefined ? { pageIndex } : {}),
+    ...(pageIndex === undefined && !cid && meta.epId ? { epId: meta.epId } : {})
+  });
   if (!resolved.cid) throw new Error("视频信息缺少 cid，无法获取字幕或评论");
-  const ref = createBiliVideoRef({ bvid, cid: resolved.cid });
-  if (!ref) throw new Error("视频信息缺少有效的 BV 号或 cid，无法获取字幕或评论");
+  const epId = String(resolved.page?.epId || meta.epId || "").trim();
+  const seasonId = String(meta.seasonId || "").trim();
+  const aid = String(resolved.page?.aid || meta.aid || "").trim();
+  const realBvid =
+    parseBvid(resolved.page?.bvid) ??
+    parseBvid(meta.bvid) ??
+    (target.kind === "ugc" ? parseBvid(target.bvid) ?? "" : "");
+  const storageBvid =
+    contentKind === "bangumi" || contentKind === "cheese"
+      ? encodeBiliEpisodeStorageKey(contentKind, epId) || String(meta.storageBvid || "").trim()
+      : realBvid || String(meta.storageBvid || "").trim();
+  const isPreview = Boolean(resolved.page?.isPreview ?? meta.isPreview);
+  const ref = createBiliVideoRef({ bvid: storageBvid, cid: resolved.cid });
+  if (!ref) throw new Error("视频信息缺少有效的视频标识或 cid，无法获取字幕或评论");
   const resolvedPage: VideoPage = resolved.page
     ? { ...resolved.page, cid: ref.cid }
     : {
@@ -222,14 +353,29 @@ function resolveVideo(bvid: string, meta: VideoMeta, pageIndex = 1, cid = ""): R
       };
   const tags = normalizeVideoTags(meta.tags);
   const tagsStatus = normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", tags);
+  const canonicalUrl = buildCanonicalVideoUrl(
+    ref.bvid,
+    contentKind === "ugc" ? resolved.pageIndex : 1,
+    "bilibili"
+  );
   return {
     ref,
+    realBvid,
+    contentKind,
+    epId,
+    seasonId,
+    isPreview,
     meta,
     page: resolvedPage,
     video: {
       bvid: ref.bvid,
-      aid: meta.aid,
+      aid,
       cid: ref.cid,
+      ...(canonicalUrl ? { url: canonicalUrl } : {}),
+      ...(contentKind !== "ugc" ? { contentKind } : {}),
+      ...(epId ? { epId } : {}),
+      ...(seasonId ? { seasonId } : {}),
+      ...(isPreview ? { isPreview: true } : {}),
       title: meta.title,
       author: meta.author,
       description: meta.description,
@@ -267,9 +413,14 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   const transcribe = deps.transcribe || defaultTranscribe;
   const activeAsr = new Map<string, Promise<AgentBridgeSubtitleItem[]>>();
 
-  async function resolve(bvid: string, pageIndex?: number, cid?: string): Promise<ResolvedVideo> {
-    const meta = await fetchVideoMeta(transport, bvid);
-    return resolveVideo(bvid, meta, pageIndex, cid);
+  async function resolve(query: AgentBridgeSubtitleQuery, overridePageIndex?: number, overrideCid?: string): Promise<ResolvedVideo> {
+    const parsed = parseQueryTarget(query);
+    const effectiveCid = overrideCid ?? query.cid;
+    const effectivePageIndex = overridePageIndex ?? parsed.pageIndex;
+    const meta = await fetchBiliTargetMeta(transport, parsed.target, {
+      ...(effectiveCid ? { activeCid: effectiveCid } : {})
+    });
+    return resolveVideo(parsed.target, meta, effectivePageIndex, effectiveCid);
   }
 
   async function loadNativeSubtitle(resolved: ResolvedVideo): Promise<{
@@ -279,13 +430,19 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   } | null> {
     const { bvid, cid, site } = resolved.ref;
     const { aid, duration } = resolved.video;
-    const bundle = await fetchSubtitleBundle(transport, { bvid, cid, aid });
+    const bundle = await fetchSubtitleBundle(transport, {
+      ...(resolved.realBvid ? { bvid: resolved.realBvid } : {}),
+      cid,
+      ...(aid ? { aid } : {}),
+      ...(resolved.epId ? { epId: resolved.epId } : {})
+    });
     const loaded = await loadPreferredNativeSubtitle({
       site,
       tracks: bundle.tracks,
       bvid,
       cid,
       videoDuration: duration,
+      isPreview: resolved.isPreview,
       transport
     });
     if (!loaded) {
@@ -364,7 +521,17 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     let task = activeAsr.get(cacheKey);
     if (!task) {
       task = (async () => {
-        const items = normalizeItems(await transcribe(bvid, cid, { trigger: manual ? "manual" : "auto" }));
+        const items = normalizeItems(
+          await transcribe(bvid, cid, {
+            trigger: manual ? "manual" : "auto",
+            ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
+            contentKind: resolved.contentKind,
+            ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
+            ...(resolved.epId ? { epId: resolved.epId } : {}),
+            ...(resolved.video.duration > 0 ? { expectedDurationSec: resolved.video.duration } : {}),
+            ...(resolved.isPreview ? { isPreviewHint: true } : {})
+          })
+        );
         if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
         await persistAsrSubtitleToCache({ site, bvid, cid, identity, body: items });
         return items;
@@ -376,6 +543,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     try {
       return { items: await task, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
     } catch (error) {
+      const restrictedReason = resolveRestrictedReason(error);
+      if (restrictedReason) {
+        throw new Error(ACCESS_BLOCKER_CLI_ERRORS[restrictedReason]);
+      }
       const reason =
         typeof error === "object" && error !== null && "reason" in error ? error.reason : undefined;
       if (!manual && reason === "asr-disabled") {
@@ -533,7 +704,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     },
 
     async resolveVideoInfo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeVideo> {
-      return (await resolve(query.bvid, query.pageIndex, query.cid)).video;
+      return (await resolve(query)).video;
     },
 
     async completeContentSubtitles(
@@ -541,7 +712,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       content: AgentBridgeContentSubtitlesResult
     ): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
-      const resolved = await resolve(query.bvid, content.pageIndex, content.cid);
+      const resolved = await resolve(query, content.pageIndex, content.cid);
       return buildBiliSubtitleResult(
         resolved,
         content.chapters,
@@ -553,7 +724,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
     async getSubtitles(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
-      const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
+      const resolved = await resolve(query);
       const { chapters, subtitle, subtitleSource, timestampsReliable } = await loadSubtitleForResolved(resolved);
       return buildBiliSubtitleResult(
         resolved,
@@ -567,7 +738,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
     async transcribeVideo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
-      const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
+      const resolved = await resolve(query);
       const asr = await loadAsrSubtitle(resolved, {
         manual: true,
         force: query.force === true
@@ -589,9 +760,15 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     },
 
     async getComments(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeCommentsResult> {
-      const resolved = await resolve(query.bvid, query.pageIndex, query.cid);
-      const outcome = await fetchHotCommentsResultJson(transport, resolved.video.aid, 20, {
-        includeHighLikedReplies: true
+      const resolved = await resolve(query);
+      const { oid, replyType } = resolveCommentsParams({
+        contentKind: resolved.contentKind,
+        aid: resolved.video.aid,
+        epId: resolved.epId
+      });
+      const outcome = await fetchHotCommentsResultJson(transport, oid, 20, {
+        includeHighLikedReplies: true,
+        replyType
       });
       const provenance = createEvidenceProvenance({
         site: "bilibili",
@@ -616,7 +793,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       loadContentSubtitles?: () => Promise<AgentBridgeContentSubtitlesResult | null>
     ): Promise<AgentBridgeFetchResult> {
       validateSubtitleRange(query.from, query.to);
-      const metaTask = fetchVideoMeta(transport, query.bvid);
+      const parsed = parseQueryTarget(query);
+      const metaTask = fetchBiliTargetMeta(transport, parsed.target, {
+        ...(query.cid ? { activeCid: query.cid } : {})
+      });
       const contentTask = loadContentSubtitles ? loadContentSubtitles() : Promise.resolve(null);
       type CommentsOutcome = {
         comments: AgentBridgeComment[];
@@ -624,8 +804,27 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         commentsError: string | undefined;
       };
       const commentsTask: Promise<CommentsOutcome> = metaTask.then(
-        (meta) =>
-          fetchHotCommentsResultJson(transport, meta.aid, 20, { includeHighLikedReplies: true }).then(
+        (meta) => {
+          const previewResolved = resolveVideoPageFromMeta(meta, {
+            ...(query.cid ? { cid: query.cid } : {}),
+            ...(parsed.pageIndex !== undefined ? { pageIndex: parsed.pageIndex } : {}),
+            ...(parsed.pageIndex === undefined && !query.cid && meta.epId ? { epId: meta.epId } : {})
+          });
+          const contentKind: BiliContentKind =
+            meta.contentKind === "bangumi" || meta.contentKind === "cheese"
+              ? meta.contentKind
+              : parsed.target.kind === "bangumi" || parsed.target.kind === "cheese"
+                ? parsed.target.kind
+                : "ugc";
+          const { oid, replyType } = resolveCommentsParams({
+            contentKind,
+            aid: String(previewResolved.page?.aid || meta.aid || "").trim(),
+            epId: String(previewResolved.page?.epId || meta.epId || "").trim()
+          });
+          return fetchHotCommentsResultJson(transport, oid, 20, {
+            includeHighLikedReplies: true,
+            replyType
+          }).then(
             (outcome): CommentsOutcome => ({
               comments: outcome.comments,
               commentsStatus: outcome.status,
@@ -636,7 +835,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
               commentsStatus: "fetch_failed",
               commentsError: getErrorMessage(error)
             })
-          ),
+          );
+        },
         (): CommentsOutcome => ({
           comments: [],
           commentsStatus: "fetch_failed",
@@ -646,8 +846,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
 
       const [meta, content] = await Promise.all([metaTask, contentTask]);
       const resolved = content
-        ? resolveVideo(query.bvid, meta, content.pageIndex, content.cid)
-        : resolveVideo(query.bvid, meta, query.pageIndex, query.cid);
+        ? resolveVideo(parsed.target, meta, content.pageIndex, content.cid)
+        : resolveVideo(parsed.target, meta, parsed.pageIndex, query.cid);
 
       type SubtitleOutcome = Awaited<ReturnType<typeof loadSubtitleForResolved>>;
       const subtitleTask: Promise<SubtitleOutcome> = content

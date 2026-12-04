@@ -5,7 +5,7 @@ import type {
 } from "../bilibili/collections-api.js";
 import { DEFAULT_SETTINGS } from "../core/defaults.js";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "../shared/provenance.js";
-import type { SiteId } from "../shared/site.js";
+import type { BiliContentKind, SiteId } from "../shared/site.js";
 import type { HotCommentsStatus, VideoTagsStatus } from "../shared/video-dto.js";
 import type {
   VideoFrameDetail,
@@ -100,6 +100,9 @@ export interface AgentBridgeTabSnapshot {
   duration: number;
   subtitlesReady: boolean;
   active?: boolean;
+  contentKind?: BiliContentKind;
+  epId?: string;
+  seasonId?: string;
 }
 
 export interface AgentBridgeTabsResult {
@@ -170,6 +173,9 @@ export interface AgentBridgeOffscreenFrameMessage {
   type: "agent-bridge-offscreen-frame";
   bvid: string;
   cid: string;
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
   targetTime?: number;
   times?: number[];
   spanSeconds?: number;
@@ -183,8 +189,14 @@ export type AgentBridgeOffscreenFrameResponse =
 export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
   bvid: string;
+  realBvid?: string;
   cid: string;
   trigger?: "auto" | "manual";
+  contentKind?: BiliContentKind;
+  aid?: string;
+  epId?: string;
+  expectedDurationSec?: number;
+  isPreviewHint?: boolean;
 }
 
 export type AgentBridgeOffscreenAsrResponse =
@@ -211,6 +223,11 @@ export interface AgentBridgeVideo {
   bvid: string;
   aid: string;
   cid: string;
+  url?: string;
+  contentKind?: BiliContentKind;
+  epId?: string;
+  seasonId?: string;
+  isPreview?: boolean;
   title: string;
   author: string;
   description: string;
@@ -227,6 +244,11 @@ export interface AgentBridgePage {
   page: number;
   part: string;
   duration: number;
+  epId?: string;
+  aid?: string;
+  bvid?: string;
+  isPreview?: boolean;
+  sectionTitle?: string;
 }
 
 export interface AgentBridgeChapter {

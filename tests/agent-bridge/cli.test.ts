@@ -1154,4 +1154,40 @@ describe("桌面 Agent CLI 端到端", () => {
       error: "--port 必须是 1 到 65535 之间的正整数"
     });
   });
+
+  it("CLI 参数校验对裸 ep/ss 强制消歧，并阻止单视频命令传入纯 medialist 播单同时放行 open", () => {
+    for (const command of ["fetch", "subtitles", "transcribe", "comments", "frame"] as const) {
+      expect(parseCliArgs([command, "--video", "ep12345"])?.error).toContain("bangumi:ep12345");
+      expect(parseCliArgs([command, "--bvid", "ss6789"])?.error).toContain("cheese:ss6789");
+      expect(
+        parseCliArgs([command, "--video", "https://www.bilibili.com/medialist/play/watchlater"])?.error
+      ).toContain("collections");
+    }
+
+    expect(parseCliArgs(["fetch", "--video", "bangumi:ep5001"])).toEqual({
+      command: "fetch",
+      options: { bvid: "bangumi:ep5001" }
+    });
+    expect(parseCliArgs(["subtitles", "--video", "cheese:ss6001"])).toEqual({
+      command: "subtitles",
+      options: { bvid: "cheese:ss6001" }
+    });
+    expect(parseCliArgs(["comments", "--video", "av170001"])).toEqual({
+      command: "comments",
+      options: { bvid: "av170001" }
+    });
+    expect(
+      parseCliArgs(["fetch", "--video", "https://www.bilibili.com/medialist/play/watchlater?oid=170001"])
+    ).toEqual({
+      command: "fetch",
+      options: { bvid: "https://www.bilibili.com/medialist/play/watchlater?oid=170001" }
+    });
+    expect(
+      parseCliArgs(["open", "https://www.bilibili.com/medialist/play/watchlater"])
+    ).toEqual({
+      command: "open",
+      options: { video: "https://www.bilibili.com/medialist/play/watchlater" }
+    });
+    expect(parseCliArgs(["open", "ep12345"])?.error).toContain("bangumi:ep12345");
+  });
 });

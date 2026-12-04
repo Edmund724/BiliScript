@@ -18,16 +18,14 @@ import type {
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
 
-type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage & {
-  contentKind?: BiliContentKind;
-  aid?: string;
-  epId?: string;
-  expectedDurationSec?: number;
-  isPreviewHint?: boolean;
-};
+type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isBiliContentKind(value: unknown): value is BiliContentKind {
+  return value === "ugc" || value === "bangumi" || value === "cheese";
 }
 
 function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridgeOffscreenFrameMessage {
@@ -35,6 +33,15 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
     return false;
   }
   if (typeof value.bvid !== "string" || typeof value.cid !== "string") {
+    return false;
+  }
+  if (value.contentKind !== undefined && !isBiliContentKind(value.contentKind)) {
+    return false;
+  }
+  if (value.aid !== undefined && typeof value.aid !== "string") {
+    return false;
+  }
+  if (value.epId !== undefined && typeof value.epId !== "string") {
     return false;
   }
   if (value.targetTime !== undefined && typeof value.targetTime !== "number") {
@@ -55,15 +62,12 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   return true;
 }
 
-function isBiliContentKind(value: unknown): value is BiliContentKind {
-  return value === "ugc" || value === "bangumi" || value === "cheese";
-}
-
 function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeOffscreenAsrRequest {
   return (
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
     typeof value.bvid === "string" &&
+    (value.realBvid === undefined || typeof value.realBvid === "string") &&
     typeof value.cid === "string" &&
     (value.trigger === undefined || value.trigger === "auto" || value.trigger === "manual") &&
     (value.contentKind === undefined || isBiliContentKind(value.contentKind)) &&
@@ -109,6 +113,9 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             result: await captureAgentBridgeFrames({
               bvid: message.bvid,
               cid: message.cid,
+              ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
+              ...(message.aid !== undefined ? { aid: message.aid } : {}),
+              ...(message.epId !== undefined ? { epId: message.epId } : {}),
               ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
               ...(message.times !== undefined ? { times: message.times } : {}),
               ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
@@ -135,6 +142,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           const items = await runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
+              ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
               cid: message.cid,
               ...(message.trigger ? { trigger: message.trigger } : {}),
               ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),

@@ -32,7 +32,7 @@ node "<skill-dir>/scripts/biliscript.mjs" collections [--source <watchlater|fold
   - 多浏览器在线时自动探测并优选已登录 B 站的扩展实例，在返回结果中回显账号 `mid` 与昵称；不在本机保存任何 B 站 Cookie。
   - `--folder` 支持数字编号、收藏夹标题一步直达（唯一命中直出明细，多命中返回候选目录）或完整个人空间收藏夹/稍后再看链接；`--source all` 一跳并发检索稍后再看与全部自建收藏夹。
   - 筛出候选视频后，先用第 2 步 `fetch` / `subtitles` / `transcribe` 后台无头核验内容与关键时间点，不要盲目打开大量标签页。
-- **已知视频 ID 或链接**：直接跳至第 2 步并传入 `--bvid <ID/URL>`（或等价别名 `--video <ID/URL>`）。B 站支持 BV 号、带 `?p=` 分 P 参数的链接（含未打开标签页后台直拉）；YouTube 支持 `youtube.com/watch?v=...`、`youtu.be/...` 或 11 位视频 ID，且要求目标视频已在浏览器标签页中打开。
+- **已知视频 ID 或链接**：直接跳至第 2 步并传入 `--bvid <ID/URL>`（或等价别名 `--video <ID/URL>`）。B 站支持 BV 号、裸 `av<aid>` 及 `/video/av<aid>`（自动消解为权威 BV 号）、带 `?p=` 分 P 参数的链接、番剧（`/bangumi/play/ep|ss<id>` 或 `bangumi:ep|ss<id>`）、课堂（`/cheese/play/ep|ss<id>` 或 `cheese:ep|ss<id>`）以及携带单集 `bvid`/`oid` 的 `/medialist/play/*` 链接（均支持未打开标签页后台直拉，多浏览器在线时无匹配标签页自动优选已登录 B 站的扩展实例）；**消歧规则**：裸 `ep<id>`/`ss<id>` 因番剧与课堂编号独立会被直接拒绝，须改用完整链接或显式前缀 `bangumi:`/`cheese:`；不含单集 `bvid`/`oid` 的纯 `/medialist/play/watchlater` 仅允许用于 `open`，单视频命令请先改用 `collections` 检索片单。YouTube 支持 `youtube.com/watch?v=...`、`youtu.be/...` 或 11 位视频 ID，且要求目标视频已在浏览器标签页中打开。
 - **分析当前活动视频标签页**（B 站或 YouTube）：直接跳至第 2 步并省略目标参数。
 - **需要从多个已打开标签页中选择**：先列出当前视频标签页（Daemon 快照超时 6 秒）：
 
@@ -90,10 +90,10 @@ node "<skill-dir>/scripts/biliscript.mjs" frame [--tab <id>|--bvid <ID/URL>|--vi
 仅当用户明确要求观看某支视频、或跳转到指定分 P / 关键秒数时调用：
 
 ```bash
-node "<skill-dir>/scripts/biliscript.mjs" open <BV/av/YouTube-ID/URL> [--page <n>] [--time <sec|mm:ss|hh:mm:ss>] [--background]
+node "<skill-dir>/scripts/biliscript.mjs" open <BV/av/bangumi:ep|ss/cheese:ep|ss/YouTube-ID/URL> [--page <n>] [--time <sec|mm:ss|hh:mm:ss>] [--background]
 ```
 
-- 严格白名单解析 B 站（BV/av/视频链接）与 YouTube（11 位 ID/观看链接），统一构造标准单视频播放页，拒绝非视频页与第三方外链。
+- 严格白名单解析 B 站（BV/av/视频链接、番剧 `/bangumi/play/*` 或 `bangumi:ep|ss<id>`、课堂 `/cheese/play/*` 或 `cheese:ep|ss<id>`、含纯列表入口的 `/medialist/play/*`）与 YouTube（11 位 ID/观看链接），统一构造标准播放页，拒绝裸 `ep`/`ss`（须补齐 `bangumi:`/`cheese:` 前缀）、非视频页与第三方外链。
 - 跨在线浏览器实例优先复用已打开的同视频标签页（同分 P 且传入 `--time` 时优先页内无刷新跳播，跨分 P 或未就绪时更新地址）；默认前台激活并置顶浏览器窗口，传入 `--background`（或 `--active false`）静默后台开页不抢焦点。
 
 ## 结果与错误处理

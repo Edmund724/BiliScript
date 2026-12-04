@@ -723,4 +723,80 @@ describe("runToolLoop 跨视频工具链闭环", () => {
     expect(seenSignal).toBe(controller.signal);
     expect(result.content).toContain("Aborted check line");
   });
+
+  it("跨视频 B 站直拉支持课堂 cheese:ep 与裸 av 消解，且课堂走免 bvid 字幕查询", async () => {
+    const requestedUrls: string[] = [];
+    const biliTransport = vi.fn(async (url: string) => {
+      requestedUrls.push(url);
+      if (url.includes("pugv/view/web/season")) {
+        return {
+          code: 0,
+          data: {
+            season_id: 6001,
+            title: "数据库内核课",
+            up_info: { uname: "讲师B" },
+            user_status: { payed: 1 },
+            episodes: [
+              { id: 3009, aid: 90900, cid: 91900, title: "第1讲 B+树", duration: 600, status: 1 }
+            ]
+          }
+        };
+      }
+      if (url.includes("x/web-interface/view?aid=170009")) {
+        return {
+          code: 0,
+          data: {
+            aid: 170009,
+            bvid: "BV1av00000009",
+            cid: 170900,
+            title: "经典老视频",
+            duration: 300,
+            owner: { name: "UP主" },
+            pages: [{ cid: 170900, page: 1, part: "P1", duration: 300 }]
+          }
+        };
+      }
+      if (url.includes("x/tag/archive/tags")) return { code: 0, data: [] };
+      if (url.includes("x/player/wbi/v2")) {
+        return {
+          code: 0,
+          data: {
+            subtitle: {
+              subtitles: [
+                { id_str: "sub-c", lan: "zh-CN", lan_doc: "中文", subtitle_url: "https://sub.example/c.json" }
+              ]
+            },
+            view_points: []
+          }
+        };
+      }
+      if (url === "https://sub.example/c.json") {
+        return { body: [{ from: 0, to: 12, content: "B+树索引分裂原理" }] };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const fetcher = createCrossVideoFetcher({
+      store: makeMemoryStore({}),
+      biliTransport,
+      tabBridge: makeEmptyTabBridge()
+    });
+
+    const cheese = await fetcher.fetchVideoContext("cheese:ep3009");
+    expect(cheese.record).toMatchObject({
+      site: "bilibili",
+      bvid: "cheese~3009",
+      cid: "91900",
+      url: "https://www.bilibili.com/cheese/play/ep3009"
+    });
+    expect(requestedUrls.some((u) => u.includes("x/player/wbi/v2") && !u.includes("bvid=") && u.includes("cid=91900"))).toBe(true);
+
+    const av = await fetcher.fetchVideoContext("av170009");
+    expect(av.record).toMatchObject({
+      site: "bilibili",
+      bvid: "BV1av00000009",
+      cid: "170900",
+      url: "https://www.bilibili.com/video/BV1av00000009/"
+    });
+  });
 });

@@ -13,7 +13,7 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
   - `biliscript_transcribe`：按需调用扩展内配置的语音识别（ASR）模型对视频音轨转写（无需提前开启自动转写开关，支持 B 站后台直拉与已打开标签页的 YouTube，默认复用有效 ASR 缓存，传 `force: true` 可强制重转写），返回字幕与 `provenance.subtitleSource: "offscreen_asr"`。
   - `biliscript_comments`：拉取 UP 主置顶、高信号重排热评与高赞楼中楼，附带三态 `commentsStatus`、`<untrusted_community_context>` 不可信边界隔离与 `provenance`。
   - `biliscript_frame`：截取当前播放画面或指定时间戳关键帧（支持 `times` / `time`、`spanSeconds` 1–8 秒邻域展开与 `detail: "low" | "high"` 清晰度档位），直接返回 DSH 原生图片附件与画面溯源 `provenance`（含源/输出分辨率及低清 `< 720p` 告警）。
-  - `biliscript_open`：按双站严格白名单打开或复用 B 站 / YouTube 标准单视频播放页（支持可选 `page`、`time` 与 `active` 默认前台置顶窗口 / `false` 后台静默开页；跨实例命中同视频同分 P 标签页时优先页内无刷新跳播）。
+  - `biliscript_open`：按双站严格白名单打开或复用 B 站（普通视频 BV/av、番剧 `bangumi:ep|ss<id>`、课堂 `cheese:ep|ss<id>`、`/medialist/play/*` 播单入口）或 YouTube 播放页（拒绝裸 `ep`/`ss` 须带前缀消歧；支持可选 `page`、`time` 与 `active` 默认前台置顶窗口 / `false` 后台静默开页；跨实例命中同视频同分 P 标签页时优先页内无刷新跳播）。
 - **`/biliscript` 斜杠技能**：以 `runtime` 优先级注册（支持用户主动输入或模型自动触发），自动覆盖旧版 `~/.agents/skills/biliscript` CLI 技能，避免重复条目。
 - **自适应本机回环桥接**：启用时在进程内监听 `127.0.0.1:18492`（兼容外部 CLI / MCP 客户端）；若端口已被外部 BiliScript Daemon 占用，则自动切换为客户端模式复用连接。
 
@@ -49,5 +49,5 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 
 - 扩展与桥接之间的全部通信仅在本机回环地址 `127.0.0.1` 上进行；送入模型分析的视频内容遵循当前 DSH 模型路由与隐私设置。
 - 本机持久化桥接凭据明文不会返回到任何模型工具输出中；首次配对采用 ECDH P-256 + 4 位一次性配对码防离线爆破握手。
-- B 站支持后台读取及语音转写（需在扩展中启用）；YouTube 视频需在浏览器标签页中打开后读取。
+- B 站支持普通视频（BV/av）、番剧（`bangumi:ep|ss<id>` 或完整链接）、课堂（`cheese:ep|ss<id>` 或完整链接）及携带单集 `bvid`/`oid` 的 `/medialist/play/*` 后台读取与语音转写（无匹配标签页时自动优选已登录 B 站的扩展实例）；裸 `ep`/`ss` 须带前缀或完整链接消歧，纯 `/medialist/play/watchlater` 仅用于 `biliscript_open`（检索片单请用 `biliscript_collections`）；YouTube 视频需在浏览器标签页中打开后读取。
 - 禁用插件后会自动移除全部 `biliscript_*` 工具与 `/biliscript` 技能，并释放本机监听端口。

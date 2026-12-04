@@ -75,6 +75,7 @@ export function createLoopbackChunkHost(
 
 export interface RunAgentBridgeOffscreenAsrInput {
   bvid: string;
+  realBvid?: string;
   cid: string;
   trigger?: "auto" | "manual";
   contentKind?: BiliContentKind;
@@ -88,8 +89,12 @@ export async function runAgentBridgeOffscreenAsr(
   input: RunAgentBridgeOffscreenAsrInput,
   decode: (task: unknown, port: AsrDecodePort) => Promise<void>
 ): Promise<AgentBridgeSubtitleItem[]> {
+  const effectiveBvid =
+    input.contentKind === "bangumi" || input.contentKind === "cheese"
+      ? input.bvid
+      : input.realBvid || input.bvid;
   const items = await runAsrPipeline({
-    bvid: input.bvid,
+    bvid: effectiveBvid,
     cid: input.cid,
     ...(input.trigger ? { trigger: input.trigger } : {}),
     ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
