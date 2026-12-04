@@ -20,6 +20,21 @@ const retainedTypes = [
   "flowchart-v2",
   "sequence"
 ];
+const retainedThemes = [
+  "base",
+  "dark",
+  "default"
+];
+const trimmedThemes = [
+  "forest",
+  "neutral",
+  "neo",
+  "neo-dark",
+  "redux",
+  "redux-dark",
+  "redux-color",
+  "redux-dark-color"
+];
 
 const RECALIBRATION_HINT =
   "（若刚升级或更新过 mermaid，这是预期失败：按本文件头注的「版本锁与重校流程」重新校准）";
@@ -506,6 +521,7 @@ async function buildMermaidSlim() {
   };
   const layoutChunkName = findChunkByContent("registerDefaultLayoutLoaders");
   const mathChunkName = findChunkByContent('await import("katex")');
+  const themeChunkName = findChunkByContent("// src/themes/index.js");
 
   const sourceMarkers = [...source.matchAll(/^\/\/ src\/[^\n]+$/gm)];
   const detectorMarkers = [...source.matchAll(/^\/\/ src\/diagrams\/[^\n]*[dD]etector[^/]*\.ts$/gm)];
@@ -595,6 +611,7 @@ async function buildMermaidSlim() {
 
   const layoutChunkPatched = path.join(chunksOutputDir, layoutChunkName);
   const mathChunkPatched = path.join(chunksOutputDir, mathChunkName);
+  const themeChunkPatched = path.join(chunksOutputDir, themeChunkName);
 
   const replaceOnce = (text, pattern, replacement, label) => {
     const matches = [...text.matchAll(new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g"))];
@@ -648,6 +665,74 @@ async function buildMermaidSlim() {
     throw new Error(`Mermaid katex trim incomplete in math chunk${RECALIBRATION_HINT}`);
   }
   fs.writeFileSync(mathChunkPatched, mathChunkText);
+
+  const originalThemeChunkText = fs.readFileSync(themeChunkPatched, "utf8");
+  const themeChunkMarkers = [...originalThemeChunkText.matchAll(/^\/\/ src\/[^\r\n]+$/gm)];
+  for (const theme of retainedThemes) {
+    const markerText = `// src/themes/theme-${theme}.js`;
+    if (!themeChunkMarkers.some((marker) => marker[0] === markerText)) {
+      throw new Error(`Missing retained Mermaid theme section: ${markerText}${RECALIBRATION_HINT}`);
+    }
+  }
+  const themeSegmentsToRemove = trimmedThemes.map((theme) => {
+    const markerText = `// src/themes/theme-${theme}.js`;
+    const hits = themeChunkMarkers.filter((marker) => marker[0] === markerText);
+    if (hits.length !== 1) {
+      throw new Error(
+        `Mermaid theme section "${markerText}" matched ${hits.length} times${RECALIBRATION_HINT}`
+      );
+    }
+    const start = hits[0].index;
+    const nextMarker = themeChunkMarkers.find((candidate) => candidate.index > start);
+    if (!nextMarker) {
+      throw new Error(`Mermaid theme section "${markerText}" has no following marker${RECALIBRATION_HINT}`);
+    }
+    return { theme, markerText, start, end: nextMarker.index };
+  });
+  let themeChunkText = originalThemeChunkText;
+  for (const segment of themeSegmentsToRemove.toSorted((a, b) => b.start - a.start)) {
+    themeChunkText = themeChunkText.slice(0, segment.start) + themeChunkText.slice(segment.end);
+  }
+  const themesIndexPattern = /(\/\/ src\/themes\/index\.js\r?\nvar themes_default = \{)([\s\S]*?)(\r?\n\};)/;
+  const themesIndexMatch = themesIndexPattern.exec(themeChunkText);
+  if (!themesIndexMatch) {
+    throw new Error(`Mermaid themes_default map not found${RECALIBRATION_HINT}`);
+  }
+  const themeEntryPattern = /^[ \t]*(?:"([^"]+)"|([a-zA-Z_$][\w$]*)):\s*\{[\s\S]*?^[ \t]*\}/gm;
+  const themeEntries = [...themesIndexMatch[2].matchAll(themeEntryPattern)].map((match) => ({
+    name: match[1] ?? match[2],
+    raw: match[0]
+  }));
+  const expectedThemeNames = new Set([...retainedThemes, ...trimmedThemes]);
+  const actualThemeNames = new Set(themeEntries.map((entry) => entry.name));
+  if (
+    themeEntries.length !== expectedThemeNames.size ||
+    actualThemeNames.size !== expectedThemeNames.size ||
+    [...expectedThemeNames].some((name) => !actualThemeNames.has(name))
+  ) {
+    throw new Error(
+      `Mermaid themes_default keys changed: found [${[...actualThemeNames].join(", ")}]${RECALIBRATION_HINT}`
+    );
+  }
+  const retainedThemeSet = new Set(retainedThemes);
+  const keptThemeEntries = themeEntries
+    .filter((entry) => retainedThemeSet.has(entry.name))
+    .map((entry) => entry.raw);
+  themeChunkText = replaceOnce(
+    themeChunkText,
+    themesIndexPattern,
+    `$1\n${keptThemeEntries.join(",\n")}$3`,
+    "themes_default map"
+  );
+  if (themeChunkText.length >= originalThemeChunkText.length) {
+    throw new Error(`Mermaid theme trimming made no change${RECALIBRATION_HINT}`);
+  }
+  for (const theme of trimmedThemes) {
+    if (themeChunkText.includes(`// src/themes/theme-${theme}.js`)) {
+      throw new Error(`Mermaid trimmed theme section remains: ${theme}${RECALIBRATION_HINT}`);
+    }
+  }
+  fs.writeFileSync(themeChunkPatched, themeChunkText);
 
   fs.writeFileSync(outputPath, generated);
 
