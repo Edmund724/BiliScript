@@ -13,16 +13,12 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { formatClock } from "../shared/clock-text.js";
-import { resolveChapterSource } from "../shared/chapter-outline.js";
 import { normalizeChapterSource, type ChapterSource } from "../shared/video-dto.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
 import {
-  buildLocalOutlineChapters,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections
 } from "../shared/overview-sections.js";
-import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
-import { fromLegacyVideoStoragePair } from "../shared/video-ref.js";
 import { dispatchNoteExport } from "../notes/export-actions.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "../ui/note-export-visual.js";
@@ -281,27 +277,6 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   }
 }
 
-function resolveOverviewClipSite(): SiteId {
-  const ref = fromLegacyVideoStoragePair({
-    site: state.clip.site,
-    bvid: state.clip.bvid,
-    cid: state.clip.cid
-  });
-  if (ref) {
-    switch (ref.site) {
-      case "bilibili":
-        return "bilibili";
-      case "youtube":
-        return "youtube";
-      default: {
-        const _exhaustive: never = ref;
-        return _exhaustive;
-      }
-    }
-  }
-  return normalizeSiteId(state.clip.site);
-}
-
 interface ZeroTokenChapterSkeleton {
   chapters: AnalysisChapter[];
   source: ChapterSource;
@@ -309,6 +284,11 @@ interface ZeroTokenChapterSkeleton {
 }
 
 function resolveZeroTokenChapterSkeleton(): ZeroTokenChapterSkeleton | null {
+  const sharedChapters = normalizeChapters(state.clip.chapters);
+  if (sharedChapters.length === 0) {
+    return null;
+  }
+
   const body = getClipBody();
   const durationNum = Math.floor(Number(state.clip.videoDuration) || 0);
   const lastBodyTo =
@@ -317,49 +297,29 @@ function resolveZeroTokenChapterSkeleton(): ZeroTokenChapterSkeleton | null {
       : 0;
   const endSeconds = Math.max(durationNum, lastBodyTo, 0);
 
-  const sharedChapters = normalizeChapters(state.clip.chapters);
-  if (sharedChapters.length > 0) {
-    const source = normalizeChapterSource(sharedChapters[0]?.source);
-    const chapters: AnalysisChapter[] = sharedChapters.map((item, idx) => {
-      const from = Math.max(0, Math.floor(Number(item.from) || 0));
-      const next = sharedChapters[idx + 1];
-      const nextFrom = next ? Math.max(0, Math.floor(Number(next.from) || 0)) : null;
-      const explicitTo = Math.floor(Number(item.to) || 0);
-      const to =
-        explicitTo > from
-          ? explicitTo
-          : nextFrom !== null && nextFrom > from
-            ? nextFrom
-            : Math.max(from, endSeconds);
-      return {
-        from,
-        to,
-        title: item.title,
-        summary: ""
-      };
-    });
+  const source = normalizeChapterSource(sharedChapters[0]?.source);
+  const chapters: AnalysisChapter[] = sharedChapters.map((item, idx) => {
+    const from = Math.max(0, Math.floor(Number(item.from) || 0));
+    const next = sharedChapters[idx + 1];
+    const nextFrom = next ? Math.max(0, Math.floor(Number(next.from) || 0)) : null;
+    const explicitTo = Math.floor(Number(item.to) || 0);
+    const to =
+      explicitTo > from
+        ? explicitTo
+        : nextFrom !== null && nextFrom > from
+          ? nextFrom
+          : Math.max(from, endSeconds);
     return {
-      chapters,
-      source,
-      heading: source === "description" ? "简介时间轴" : "视频分段"
+      from,
+      to,
+      title: item.title,
+      summary: ""
     };
-  }
-
-  const site = resolveOverviewClipSite();
-  const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
-  const chapterSource = resolveChapterSource(
-    state.clip.description,
-    supportsHotComments ? state.clip.hotComments : [],
-    []
-  );
-  const fallbackChapters = buildLocalOutlineChapters(chapterSource, state.clip.videoDuration, body);
-  if (fallbackChapters.length === 0) {
-    return null;
-  }
+  });
   return {
-    chapters: fallbackChapters,
-    source: "description",
-    heading: "简介时间轴"
+    chapters,
+    source,
+    heading: source === "description" ? "简介时间轴" : "视频分段"
   };
 }
 

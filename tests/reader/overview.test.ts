@@ -850,7 +850,12 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     expect(overviewText()).toContain("开场");
     expect(overviewText()).toContain("AI 生成");
 
-    state.clip.description = "视频简介\n00:00 评论区开场\n01:40 评论区正题";
+    state.clip.description = "视频简介\n00:00 评论区开场\n01:40 评论区正题\n02:30 评论区总结";
+    state.clip.chapters = [
+      { title: "评论区开场", from: 0, to: 100, source: "description" },
+      { title: "评论区正题", from: 100, to: 150, source: "description" },
+      { title: "评论区总结", from: 150, to: 180, source: "description" }
+    ];
     reader.renderReadingOverview();
     expect(overviewText()).toContain("AI 概览未生成");
     expect(overviewText()).toContain("评论区开场");
@@ -1190,7 +1195,11 @@ describe("手动生成开关与 AI 模块选择", () => {
 
   it("关闭自动生成且视频自带本地章节时，先展示本地章节与「生成 AI 概览」按钮", async () => {
     seedClip();
-    state.clip.description = "视频简介\n00:00 本地开场\n01:20 本地核心";
+    state.clip.chapters = [
+      { title: "本地开场", from: 0, to: 80, source: "description" },
+      { title: "本地核心", from: 80, to: 140, source: "description" },
+      { title: "本地总结", from: 140, to: 180, source: "description" }
+    ];
     state.settings.autoGenerateOverview = false;
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
 
@@ -1331,9 +1340,28 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewBody().querySelector("button[data-overview-action='open-overview-settings']")).not.toBeNull();
   });
 
-  it("切换视频或分 P 后零 Token 章节骨架按新分 P 刷新或清空，不残留旧章", () => {
+  it("开启 AI 概览但视频无字幕时，空态提示下方继续保留零 Token 章节骨架兜底", () => {
+    seedClip();
+    state.clip.subtitleBody = [];
+    state.clip.subtitleFetchState = "empty";
+    state.clip.chapters = [
+      { title: "无字幕章一", from: 0, to: 60, source: "native" },
+      { title: "无字幕章二", from: 60, to: 120, source: "native" },
+      { title: "无字幕章三", from: 120, to: 180, source: "native" }
+    ];
+
+    reader.ensureReaderOverviewTab();
+    expect(overviewText()).toContain("该视频没有可用字幕");
+    const skeleton = overviewBody().querySelector<HTMLElement>("[data-chapter-skeleton='1']");
+    expect(skeleton?.querySelector(".biliscript-reading-ov-h")?.textContent).toBe("视频分段");
+    expect(overviewText()).toContain("无字幕章一");
+    expect(overviewText()).toContain("无字幕章三");
+  });
+
+  it("切换多 P 非首 P 后即使保留共享简介文本，零 Token 章节骨架也不二次解析串章", () => {
     seedClip();
     state.settings.autoGenerateOverview = false;
+    state.clip.description = "00:00 P1 章节一\n01:00 P1 章节二\n02:00 P1 章节三";
     state.clip.chapters = [
       { title: "P1 章节一", from: 0, to: 60, source: "description" },
       { title: "P1 章节二", from: 60, to: 120, source: "description" },

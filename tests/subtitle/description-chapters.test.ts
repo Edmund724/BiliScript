@@ -177,4 +177,18 @@ describe("parseDescriptionChapters 与 resolveClipChapters", () => {
     expect(variables.chapters).toContain("踩坑总结");
     expect(rendered).toContain("实战演示");
   });
+
+  it("超长简介章节标题钳制在 120 字符以内", () => {
+    const longTitle = "超长章节标题".repeat(30);
+    const description = [
+      `00:00 ${longTitle}`,
+      "03:00 第二章",
+      "06:00 第三章"
+    ].join("\n");
+
+    const chapters = parseDescriptionChapters(description, { duration: 600 });
+    expect(chapters).toHaveLength(3);
+    expect(chapters[0]?.title.length).toBeLessThanOrEqual(120);
+    expect(chapters[0]?.title.length).toBeGreaterThan(0);
+  });
 });

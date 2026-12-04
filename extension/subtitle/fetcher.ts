@@ -399,16 +399,7 @@ async function refreshYoutubeClip({
 
   const nativeTracks = normalizeSubtitleTracks(ytBundle.tracks);
   clipState.setSubtitles(nativeTracks);
-  clipState.setChapters(
-    resolveClipChapters({
-      nativeChapters: ytBundle.chapters,
-      description: state.clip.description,
-      duration: state.clip.videoDuration,
-      pageCount: state.clip.pageCount,
-      pageIndex: state.clip.pageIndex,
-      site: state.clip.site
-    })
-  );
+  applyClipChapters(ytBundle.chapters);
 
   if (isReaderViewOpen()) {
     notifyReaderPresenter({ kind: "rerender" });
@@ -553,16 +544,7 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
           : [];
 
     clipState.setSubtitles(mergedTracks);
-    clipState.setChapters(
-      resolveClipChapters({
-        nativeChapters: subtitleBundle.chapters,
-        description: state.clip.description,
-        duration: state.clip.videoDuration,
-        pageCount: state.clip.pageCount,
-        pageIndex: state.clip.pageIndex,
-        site: state.clip.site
-      })
-    );
+    applyClipChapters(subtitleBundle.chapters);
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
     }
@@ -823,16 +805,7 @@ async function retryWithFreshBundle({
   const existingAsr = (state.clip.subtitles || []).find((track) => isAsrSubtitleTrack(track));
   const freshNative = normalizeSubtitleTracks(bundle.tracks);
   clipState.setSubtitles(existingAsr ? [...freshNative, existingAsr] : freshNative);
-  clipState.setChapters(
-    resolveClipChapters({
-      nativeChapters: bundle.chapters,
-      description: state.clip.description,
-      duration: state.clip.videoDuration,
-      pageCount: state.clip.pageCount,
-      pageIndex: state.clip.pageIndex,
-      site: state.clip.site
-    })
-  );
+  applyClipChapters(bundle.chapters);
   const retryPreferred = pickPreferredSubtitle(freshNative, {
     previousId: preferred.id,
     previousUrl: preferred.subtitleUrl,
@@ -843,6 +816,19 @@ async function retryWithFreshBundle({
   }
   const retryCandidates = buildSubtitleCandidates(freshNative, retryPreferred);
   return tryLoadSubtitleCandidates(retryCandidates, runId, forceRefresh);
+}
+
+function applyClipChapters(nativeChapters: unknown[] | null | undefined): void {
+  clipState.setChapters(
+    resolveClipChapters({
+      nativeChapters: nativeChapters ?? null,
+      description: state.clip.description,
+      duration: state.clip.videoDuration,
+      pageCount: state.clip.pageCount,
+      pageIndex: state.clip.pageIndex,
+      site: state.clip.site
+    })
+  );
 }
 
 const CACHE_SAVE_FAILED_MESSAGE =
