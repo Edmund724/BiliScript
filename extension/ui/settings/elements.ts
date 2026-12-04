@@ -172,6 +172,7 @@ export function collectElements(host: HTMLElement) {
     configBackupImportBtn: byIdIn<HTMLButtonElement>(dom.configBackupImportBtn),
     configBackupFileInput: byIdIn<HTMLInputElement>(dom.configBackupFileInput),
     configBackupStatus: byIdIn<HTMLElement>(dom.configBackupStatus),
+    configBackupGrantOriginsBtn: byIdIn<HTMLButtonElement>(dom.configBackupGrantOriginsBtn),
     aiProvidersList: byIdIn<HTMLElement>(dom.aiProvidersList),
     aiProvidersEmpty: byIdIn<HTMLElement>(dom.aiProvidersEmpty),
     addAiProviderBtn: byIdIn<HTMLButtonElement>(dom.addAiProviderBtn),

@@ -516,3 +516,181 @@ describe("配置备份与迁移：校验导入、合并保密钥 vs 完全覆盖
     }
   });
 });
+
+describe("配置备份与迁移：导入后未授权域名扫描与同步手势一键批量授权", () => {
+  it("所有启用平台域名均已授权时，导入成功后不渲染额外授权按钮", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      confirmImport: async () => "overwrite",
+      checkHostPermission: async () => ({ granted: true, status: "granted" }),
+      requestProviderOrigins: async () => ({ ok: true })
+    });
+
+    const payload = {
+      app: "biliscript",
+      schemaVersion: 1,
+      includesSecrets: false,
+      settings: {},
+      providers: {
+        ai: [
+          {
+            id: "ai-ds",
+            presetId: "deepseek",
+            name: "DeepSeek",
+            baseUrl: "https://api.deepseek.com",
+            models: ["deepseek-chat"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: ""
+          }
+        ]
+      }
+    };
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(payload)));
+      await vi.waitFor(() => expect(elements.configBackupStatus.textContent).toContain("完全覆盖"));
+      expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it("检出多个未授权自定义域名时去重展示按钮，点击后零先行 await 发起批量授权并支持拒权复核与重试", async () => {
+    const host = document.getElementById("biliscript-reading-settings-host")!;
+    const elements = collectElements(host);
+    const { sync, local } = seedRichStorage();
+
+    const grantedSet = new Set<string>(["https://api.deepseek.com/*"]);
+    const requestedCalls: Array<{ origins: string[]; synchronous: boolean }> = [];
+    let inSyncClickStack = false;
+    let nextGrantShouldSucceed = false;
+
+    const controller = bindConfigBackupSettings(elements, {
+      storage: { sync: sync.area, local: local.area },
+      confirmImport: async () => "overwrite",
+      checkHostPermission: async (target) => {
+        const origin = String(target);
+        return grantedSet.has(origin)
+          ? { granted: true, status: "granted" }
+          : { granted: false, status: "denied" };
+      },
+      requestProviderOrigins: async (origins) => {
+        requestedCalls.push({ origins: [...origins], synchronous: inSyncClickStack });
+        if (nextGrantShouldSucceed) {
+          for (const origin of origins) grantedSet.add(origin);
+          return { ok: true };
+        }
+        // 模拟部分允许或拒权：假设第 1 个已获权，第 2 个仍被拒
+        grantedSet.add(origins[0]!);
+        return { ok: false, error: "用户取消授权" };
+      }
+    });
+
+    const payload = {
+      app: "biliscript",
+      schemaVersion: 1,
+      includesSecrets: false,
+      settings: {},
+      providers: {
+        ai: [
+          {
+            id: "ai-ds",
+            presetId: "deepseek",
+            name: "DeepSeek",
+            baseUrl: "https://api.deepseek.com",
+            models: ["deepseek-chat"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: ""
+          },
+          {
+            id: "ai-proxy-1",
+            presetId: "custom",
+            name: "反代 A",
+            baseUrl: "https://proxy-a.example.com:8443/v1",
+            models: ["gpt-4o"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: ""
+          },
+          {
+            id: "ai-proxy-dup",
+            presetId: "custom",
+            name: "反代 A 另一路径（同域去重）",
+            baseUrl: "https://proxy-a.example.com/v2",
+            models: ["gpt-4o-mini"],
+            requiresKey: true,
+            enabled: true,
+            apiKey: ""
+          },
+          {
+            id: "ai-disabled",
+            presetId: "custom",
+            name: "禁用平台不扫描",
+            baseUrl: "https://disabled.example.com/v1",
+            models: ["m"],
+            requiresKey: true,
+            enabled: false,
+            apiKey: ""
+          }
+        ],
+        asr: [
+          {
+            id: "asr-local",
+            presetId: "custom",
+            name: "自建 Whisper",
+            type: "openai-transcriptions",
+            baseUrl: "http://127.0.0.1:9000/v1",
+            model: "whisper-1",
+            supportsTimestamps: true,
+            enabled: true,
+            apiKey: ""
+          }
+        ]
+      }
+    };
+
+    try {
+      triggerFileSelect(elements.configBackupFileInput, createMockFile(JSON.stringify(payload)));
+      await vi.waitFor(() => expect(elements.configBackupGrantOriginsBtn.hidden).toBe(false));
+      expect(elements.configBackupGrantOriginsBtn.textContent).toBe("一键授权新域名（2 个）");
+
+      // 第一次点击：同步调用栈直接发起批量请求（零先行 await），模拟拒权后复核剩余 1 个
+      inSyncClickStack = true;
+      elements.configBackupGrantOriginsBtn.click();
+      inSyncClickStack = false;
+
+      expect(requestedCalls).toHaveLength(1);
+      expect(requestedCalls[0]!.synchronous).toBe(true);
+      expect(requestedCalls[0]!.origins).toEqual([
+        "https://proxy-a.example.com/*",
+        "http://127.0.0.1/*"
+      ]);
+
+      await vi.waitFor(() =>
+        expect(elements.configBackupGrantOriginsBtn.textContent).toBe("一键授权新域名（1 个）")
+      );
+      expect(elements.configBackupGrantOriginsBtn.disabled).toBe(false);
+
+      // 第二次点击：允许剩余 1 个，按钮隐藏并提示全部就绪
+      nextGrantShouldSucceed = true;
+      inSyncClickStack = true;
+      elements.configBackupGrantOriginsBtn.click();
+      inSyncClickStack = false;
+
+      expect(requestedCalls).toHaveLength(2);
+      expect(requestedCalls[1]!.synchronous).toBe(true);
+      expect(requestedCalls[1]!.origins).toEqual(["http://127.0.0.1/*"]);
+
+      await vi.waitFor(() => expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true));
+      expect(elements.configBackupStatus.textContent).toContain("已授权全部新域名权限");
+    } finally {
+      controller.dispose();
+    }
+  });
+});

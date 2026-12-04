@@ -225,7 +225,10 @@ ${buildShortcutsSubpageHtml()}
             <button id="${ids.configBackupImportBtn}" type="button" class="biliscript-agent-bridge-secondary biliscript-config-backup-btn">导入配置（.json）</button>
             <input id="${ids.configBackupFileInput}" type="file" accept=".json,application/json" hidden />
           </div>
-          <p id="${ids.configBackupStatus}" class="biliscript-config-backup-status" role="status" aria-live="polite" hidden></p>
+          <div class="biliscript-config-backup-status-row">
+            <p id="${ids.configBackupStatus}" class="biliscript-config-backup-status" role="status" aria-live="polite" hidden></p>
+            <button id="${ids.configBackupGrantOriginsBtn}" type="button" class="biliscript-agent-bridge-primary biliscript-config-backup-grant-btn" hidden></button>
+          </div>
         </div>
       </section>
     </div>

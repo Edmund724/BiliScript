@@ -5,12 +5,19 @@ import {
   hasLocalProviderSecrets,
   importConfigBackup,
   parseAndValidateConfigBackup,
+  scanMissingHostPermissions,
   serializeConfigBackup,
   type ConfigBackupImportMode,
   type ConfigBackupStorageAdapter,
   type ImportConfigBackupResult,
   type ValidatedConfigBackup
 } from "../../core/config-backup.js";
+import {
+  checkHostPermissionViaBackground,
+  requestProviderOriginsViaBackground,
+  type HostPermissionResult,
+  type ProviderOriginsProxyResult
+} from "../../core/host-permissions.js";
 import { activeById } from "../../shared/active-host.js";
 import { isElementNode } from "../../shared/cross-doc.js";
 import { ids as sharedIds } from "../../shared/dom-ids.js";
@@ -35,6 +42,8 @@ export interface ConfigBackupSettingsDeps {
   mountHost?: HTMLElement;
   confirmImport?: (ctx: ConfigBackupImportDialogContext) => Promise<ConfigBackupImportMode | null>;
   onImported?: (result: ImportConfigBackupResult) => Promise<void> | void;
+  checkHostPermission?: (target: unknown) => Promise<HostPermissionResult>;
+  requestProviderOrigins?: (baseUrls: string[]) => Promise<ProviderOriginsProxyResult>;
 }
 
 let nextImportDialogId = 0;
@@ -179,6 +188,8 @@ export function bindConfigBackupSettings(
 ): ConfigBackupSettingsController {
   let disposed = false;
   let busy = false;
+  let grantingOrigins = false;
+  let pendingMissingOrigins: string[] = [];
   let activeDialogClose: (() => void) | null = null;
 
   const includeSecretsCheckbox = elements.configBackupIncludeSecrets;
@@ -187,9 +198,35 @@ export function bindConfigBackupSettings(
   const importBtn = elements.configBackupImportBtn;
   const fileInput = elements.configBackupFileInput;
   const statusEl = elements.configBackupStatus;
+  const grantOriginsBtn = elements.configBackupGrantOriginsBtn;
+
+  const checkHostPermission = deps.checkHostPermission ?? checkHostPermissionViaBackground;
+  const requestProviderOrigins = deps.requestProviderOrigins ?? requestProviderOriginsViaBackground;
 
   includeSecretsCheckbox.checked = false;
   secretsWarning.hidden = true;
+  grantOriginsBtn.hidden = true;
+
+  function renderGrantOriginsButton(): void {
+    if (disposed) return;
+    if (pendingMissingOrigins.length === 0) {
+      grantOriginsBtn.hidden = true;
+      grantOriginsBtn.disabled = false;
+      grantOriginsBtn.textContent = "";
+      return;
+    }
+    grantOriginsBtn.hidden = false;
+    grantOriginsBtn.disabled = grantingOrigins;
+    grantOriginsBtn.textContent = grantingOrigins
+      ? "等待授权…"
+      : `一键授权新域名（${pendingMissingOrigins.length} 个）`;
+  }
+
+  function clearPendingMissingOrigins(): void {
+    pendingMissingOrigins = [];
+    grantingOrigins = false;
+    renderGrantOriginsButton();
+  }
 
   function setBusyState(nextBusy: boolean): void {
     busy = nextBusy;
@@ -212,6 +249,7 @@ export function bindConfigBackupSettings(
 
   const onExportClick = async (): Promise<void> => {
     if (disposed || busy) return;
+    clearPendingMissingOrigins();
     setBusyState(true);
     try {
       const includesSecrets = includeSecretsCheckbox.checked;
@@ -250,10 +288,12 @@ export function bindConfigBackupSettings(
     if (!file) return;
 
     if (file.size > CONFIG_BACKUP_MAX_BYTES) {
+      clearPendingMissingOrigins();
       showStatus("配置文件超过 1 MB 上限，已取消导入", true);
       return;
     }
 
+    clearPendingMissingOrigins();
     setBusyState(true);
     try {
       const rawText = await file.text();
@@ -306,11 +346,64 @@ export function bindConfigBackupSettings(
       showStatus(
         `已${modeText}导入配置（共 ${result.providerCount} 个平台、${result.slashSkillCount} 个自定义 / 技能）`
       );
+
+      const missingOrigins = await scanMissingHostPermissions(
+        result.enabledOriginPatterns,
+        checkHostPermission
+      );
+      if (disposed) return;
+      pendingMissingOrigins = missingOrigins;
+      renderGrantOriginsButton();
     } catch (error) {
       showStatus(`导入配置失败：${getErrorMessage(error)}`, true);
     } finally {
       setBusyState(false);
     }
+  };
+
+  const onGrantOriginsClick = (): void => {
+    if (disposed || grantingOrigins || pendingMissingOrigins.length === 0) return;
+    const originsToRequest = [...pendingMissingOrigins];
+    grantingOrigins = true;
+    renderGrantOriginsButton();
+
+    // 同步手势契约（ADR-0005）：点击回调内零先行 await，直接同步触发批量宿主权限申请
+    const requestPromise = requestProviderOrigins(originsToRequest);
+
+    void requestPromise
+      .then(async (resp) => {
+        if (disposed) return;
+        grantingOrigins = false;
+        if (resp?.ok) {
+          pendingMissingOrigins = [];
+          renderGrantOriginsButton();
+          showStatus(`已授权全部新域名权限（共 ${originsToRequest.length} 个），可立即使用。`);
+          return;
+        }
+        const remaining = await scanMissingHostPermissions(originsToRequest, checkHostPermission);
+        if (disposed) return;
+        pendingMissingOrigins = remaining;
+        renderGrantOriginsButton();
+        if (remaining.length === 0) {
+          showStatus("新域名权限已全部就绪。");
+        } else {
+          showStatus(
+            `仍有 ${remaining.length} 个域名未授权，可再次点击授权，或稍后在调用时就地授权。`,
+            true
+          );
+        }
+      })
+      .catch(async (error) => {
+        if (disposed) return;
+        grantingOrigins = false;
+        const remaining = await scanMissingHostPermissions(originsToRequest, checkHostPermission).catch(
+          () => originsToRequest
+        );
+        if (disposed) return;
+        pendingMissingOrigins = remaining;
+        renderGrantOriginsButton();
+        showStatus(`域名权限申请失败：${getErrorMessage(error)}`, true);
+      });
   };
 
   const exportListener = (): void => {
@@ -324,6 +417,7 @@ export function bindConfigBackupSettings(
   exportBtn.addEventListener("click", exportListener);
   importBtn.addEventListener("click", onImportBtnClick);
   fileInput.addEventListener("change", fileChangeListener);
+  grantOriginsBtn.addEventListener("click", onGrantOriginsClick);
 
   return {
     dispose() {
@@ -334,6 +428,7 @@ export function bindConfigBackupSettings(
       exportBtn.removeEventListener("click", exportListener);
       importBtn.removeEventListener("click", onImportBtnClick);
       fileInput.removeEventListener("change", fileChangeListener);
+      grantOriginsBtn.removeEventListener("click", onGrantOriginsClick);
     }
   };
 }

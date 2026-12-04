@@ -1723,13 +1723,32 @@
     flex-wrap: wrap;
   }
 
+  .biliscript-config-backup-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 0 14px;
+  }
+
+  .biliscript-config-backup-status-row:has(.biliscript-config-backup-status:not([hidden])),
+  .biliscript-config-backup-status-row:has(.biliscript-config-backup-grant-btn:not([hidden])) {
+    padding: 8px 14px 10px;
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
   .biliscript-config-backup-status {
     margin: 0;
-    padding: 8px 14px 10px;
+    flex: 1 1 180px;
     font-size: var(--biliscript-font-size-xs);
     line-height: 1.45;
     color: var(--biliscript-reader-muted);
-    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-config-backup-grant-btn {
+    flex-shrink: 0;
+    font-size: var(--biliscript-font-size-xs);
   }
 
   .biliscript-config-backup-status[data-error="true"] {

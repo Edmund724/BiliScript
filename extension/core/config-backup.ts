@@ -38,6 +38,11 @@ import {
   type AiProvider
 } from "./ai-provider-store.js";
 import { DEFAULT_SETTINGS, type KnownSettingKey, type KnownSettings, type Settings } from "./defaults.js";
+import {
+  checkHostPermissionViaBackground,
+  collectPermissionMatchPatterns,
+  type HostPermissionResult
+} from "./host-permissions.js";
 import { normalizeBaseUrl } from "./presets.js";
 import type { ProviderKeys } from "./provider-store.js";
 import { invalidate, SNAPSHOT_STORAGE_KEYS } from "./settings-snapshot.js";
@@ -324,6 +329,24 @@ export interface ImportConfigBackupResult {
   settings: Settings;
   providerCount: number;
   slashSkillCount: number;
+  enabledOriginPatterns: string[];
+}
+
+export async function scanMissingHostPermissions(
+  originPatterns: readonly string[],
+  checkPermission: (target: unknown) => Promise<HostPermissionResult> = checkHostPermissionViaBackground
+): Promise<string[]> {
+  const uniquePatterns = collectPermissionMatchPatterns(originPatterns);
+  if (uniquePatterns.length === 0) {
+    return [];
+  }
+  const results = await Promise.all(
+    uniquePatterns.map(async (origin) => ({
+      origin,
+      result: await checkPermission(origin)
+    }))
+  );
+  return results.filter(({ result }) => result.status === "denied").map(({ origin }) => origin);
 }
 
 const utf8Encoder = new TextEncoder();
@@ -810,10 +833,19 @@ export async function importConfigBackup(
 
   invalidate(SNAPSHOT_STORAGE_KEYS.map((entry) => entry.key));
 
+  const enabledUrls: string[] = [
+    ...finalAi.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
+    ...finalAsr.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
+    ...finalLive.filter((p) => p.enabled !== false).map((p) => p.baseUrl),
+    ...finalSearch.filter((p) => p.enabled !== false).map((p) => p.baseUrl)
+  ];
+  const enabledOriginPatterns = collectPermissionMatchPatterns(enabledUrls);
+
   return {
     mode,
     settings: finalSettings,
     providerCount: finalAi.length + finalAsr.length + finalLive.length + finalSearch.length,
-    slashSkillCount: finalSlashSkills.length
+    slashSkillCount: finalSlashSkills.length,
+    enabledOriginPatterns
   };
 }

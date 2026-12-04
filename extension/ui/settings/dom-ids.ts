@@ -158,6 +158,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   configBackupImportBtn: "configBackupImportBtn",
   configBackupFileInput: "configBackupFileInput",
   configBackupStatus: "configBackupStatus",
+  configBackupGrantOriginsBtn: "configBackupGrantOriginsBtn",
   status: "biliscriptSettingsStatus",
   resetBtn: "biliscriptSettingsResetBtn"
 } as const;
