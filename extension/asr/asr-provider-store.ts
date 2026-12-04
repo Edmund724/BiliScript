@@ -1,11 +1,14 @@
-import { normalizeAsrProvider, resolveActiveAsrProviderId, type AsrProvider } from "./asr-provider-normalize.js";
+import {
+  ASR_PROVIDER_KEYS_STORAGE,
+  ASR_PROVIDERS_STORAGE,
+  normalizeAsrProvider,
+  resolveActiveAsrProviderId,
+  type AsrProvider
+} from "./asr-provider-normalize.js";
 import { createProviderStore } from "../core/provider-store.js";
 
-export { resolveActiveAsrProviderId };
+export { ASR_PROVIDER_KEYS_STORAGE, ASR_PROVIDERS_STORAGE, resolveActiveAsrProviderId };
 export type { AsrProvider } from "./asr-provider-normalize.js";
-
-export const ASR_PROVIDER_KEYS_STORAGE = "asrProviderKeys";
-export const ASR_PROVIDERS_STORAGE = "asrProviders";
 
 export const asrProviderStore = createProviderStore<AsrProvider>({
   listStorageKey: ASR_PROVIDERS_STORAGE,
