@@ -18,6 +18,8 @@ import { readerPorts } from "./reader-bus.js";
 import { updateReadingTranscribeBanner } from "./transcribe-banner.js";
 import { isReaderExplainCardOpen } from "./explain-card.js";
 import { closestSubtitleItem, findSubtitleItem, SUBTITLE_ITEM_CLASS } from "./subtitle-item-dom.js";
+import { isSubtitleClickOutsideAbLoop } from "./subtitle-loop.js";
+import { getActiveVideoPlayerController } from "./video-player-controller.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 
 let syncScope: DisposableContext | null = null;
@@ -297,6 +299,15 @@ export function onReadingSubtitleClick(event: MouseEvent) {
   }
   if (hadSelection || getActiveReaderWindow().getSelection()?.toString().trim()) {
     return;
+  }
+  const targetSeconds = Number(target.dataset.seconds ?? 0);
+  const activeController = getActiveVideoPlayerController();
+  if (
+    activeController &&
+    Number.isFinite(targetSeconds) &&
+    isSubtitleClickOutsideAbLoop(activeController.getRangeState(), targetSeconds)
+  ) {
+    activeController.clearAbLoop("seek-outside");
   }
   jumpReadingTarget(target.dataset.seconds ?? 0);
 }

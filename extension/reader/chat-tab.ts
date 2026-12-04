@@ -93,13 +93,12 @@ import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
 import { encodeBase64Bytes } from "../live/moss-live-protocol.js";
 import { captureHistoricalVideoFrame, type HistoricalFrameRequestSpec } from "../chat/historical-video-frame.js";
 import type { VideoFrameCaptureRequest } from "../ai/types.js";
-import { seekReadingTarget, syncReadingViewPlayback } from "./sync.js";
+import { seekReadingTarget } from "./sync.js";
 import { nativeVideoState, syncNativeVideoToggleBar } from "./native-video-state.js";
 import {
-  createVideoPlayerController,
-  registerActiveVideoPlayerController
-} from "./video-player-controller.js";
-import { createPlayerLoopBar } from "./player-loop-bar.js";
+  disposeReaderPlayerSession,
+  ensureReaderPlayerSession
+} from "./player-session.js";
 
 export {
   ensureFullscreenOverlay,
@@ -562,27 +561,7 @@ const imageSupportGate = createImageSupportGate({
   notify: (message) => messagesNotice.show(message, 4000)
 });
 
-const playerController = createVideoPlayerController({
-  getVideo: () => {
-    const openerDoc = getOpenerDocument();
-    return state.clip.site === "youtube"
-      ? getSiteRuntimeVideoElement(openerDoc)
-      : getSiteRuntimeVideoElement(openerDoc) || state.reader.readingVideoEl;
-  },
-  getSite: () => state.clip.site,
-  getVideoKey: () => computeCurrentClipSignature(),
-  onAfterSeek: (seconds) => {
-    syncReadingViewPlayback(true, seconds);
-  }
-});
-
-const playerLoopBar = createPlayerLoopBar({
-  host: els.root,
-  before: els.messages,
-  onExit: () => {
-    playerController.stopRangeSession("user-exit");
-  }
-});
+const { controller: playerController } = ensureReaderPlayerSession();
 
 const setupFlow = createChatSetupFlow({
   isSessionClosed: () => sessionClosed,
@@ -918,11 +897,7 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
-  scope.track(registerActiveVideoPlayerController(playerController));
-  scope.track(playerController.subscribeRangeState((nextState) => {
-    playerLoopBar.sync(nextState);
-  }));
-  playerLoopBar.sync(playerController.getRangeState());
+  ensureReaderPlayerSession();
   scope.track(nativeVideoState.subscribe(() => {
     syncChatNativeVideoUi();
     if (isChatNativeVideoActive()) {
@@ -1080,8 +1055,7 @@ function activateSessionTriggers(): void {
 
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
-    playerController.dispose("panel-close");
-    playerLoopBar.hide();
+    disposeReaderPlayerSession("panel-close");
     void noteDraftDrawer.flushPendingSave();
     lists.resetLiveHistoryDetail();
     detachConversationIdentity();
@@ -1095,7 +1069,7 @@ function activateSessionTriggers(): void {
     noteBar.closeMenu();
     slashSkillsUi.closeMenu();
     atMentionsUi.closeMenu();
-    playerLoopBar.sync(playerController.getRangeState());
+    ensureReaderPlayerSession();
     safeRemoveListener(boundWin, "keydown", onWindowEscapeKey);
     safeRemoveListener(boundWin, "pagehide", onWindowUnload);
     boundWin = ctx.win;
@@ -1251,8 +1225,7 @@ export function closeChatSession(): void {
   initInFlight = null;
   quickActionGeneration += 1;
   pendingQuickActionRetry = null;
-  playerController.dispose("panel-close");
-  playerLoopBar.hide();
+  disposeReaderPlayerSession("panel-close");
   setupFlow.invalidate();
   slashSkillsUi.clearAttachedSkill();
   atMentionsUi.clearAttachedMentions();

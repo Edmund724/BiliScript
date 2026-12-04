@@ -58,3 +58,9 @@ export {
   toggleCommandPalette,
   isCommandPaletteOpen
 } from "./command-palette.js";
+
+export {
+  ensureReaderPlayerSession,
+  disposeReaderPlayerSession,
+  startSubtitleRangeLoop
+} from "./player-session.js";

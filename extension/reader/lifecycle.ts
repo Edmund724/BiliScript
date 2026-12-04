@@ -74,6 +74,10 @@ import { unbindReadingExplainEvents } from "./explain-pop-ui.js";
 import { closeQuoteShareModal } from "./quote-share-modal.js";
 import { closeCommandPalette } from "./command-palette.js";
 import {
+  disposeReaderPlayerSession,
+  ensureReaderPlayerSession
+} from "./player-session.js";
+import {
   createOverviewCoordinator,
   type ReaderOverviewCoordinator,
   type ReaderOverviewPhase,
@@ -558,6 +562,7 @@ export async function enterReaderMode(
   await waitForScriptAnchor();
   openScriptHost();
   openReaderViewShell(readingView, mode);
+  ensureReaderPlayerSession();
   if (readingView && readingView.getAttribute("data-biliscript-script-float") === "1") {
     const floatOrigin = computeRelativeOrigin(
       readingView.getBoundingClientRect(),
@@ -652,10 +657,12 @@ export function beginClosingReadingView(
   if (isReaderChatTabLoaded()) {
     void closeChatSessionQuietly();
   }
+  disposeReaderPlayerSession("panel-close");
   return wasOpen;
 }
 
 export function closeReadingView() {
+  disposeReaderPlayerSession("panel-close");
   const openerDoc = getOpenerDocument();
   let readingView = findReadingView();
   const hadFocusInside = readingView ? blurActiveFocusInside(readingView) : false;

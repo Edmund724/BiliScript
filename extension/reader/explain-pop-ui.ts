@@ -35,7 +35,12 @@ import {
   syncSubtitleHighlightsCache
 } from "./subtitle-highlights-ui.js";
 
-export type SelectionToolbarAction = "highlight" | "explain" | "quote-card" | "copy-timestamp";
+export type SelectionToolbarAction =
+  | "highlight"
+  | "explain"
+  | "quote-card"
+  | "copy-timestamp"
+  | "ab-loop";
 
 interface SelectionSnapshot {
   source: NoteHighlightSource;
@@ -43,6 +48,7 @@ interface SelectionSnapshot {
   line: string;
   from: number | null;
   itemIndex: string;
+  endItemIndex: string;
   inReadySubtext: boolean;
 }
 
@@ -59,6 +65,7 @@ export function buildExplainPopHtml(): string {
               <button type="button" class="biliscript-selection-pill-btn biliscript-reading-explain-btn" data-selection-action="explain">AI 解释</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="quote-card">生成金句卡</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="copy-timestamp">复制带时间戳</button>
+              <button type="button" class="biliscript-selection-pill-btn" data-selection-action="ab-loop">区间复读</button>
             </div>
   `;
 }
@@ -155,7 +162,8 @@ const SELECTION_TOOLBAR_LABELS: Record<SelectionToolbarAction, string> = {
   highlight: "高亮存笔记",
   explain: "AI 解释",
   "quote-card": "生成金句卡",
-  "copy-timestamp": "复制带时间戳"
+  "copy-timestamp": "复制带时间戳",
+  "ab-loop": "区间复读"
 };
 
 function isSelectionToolbarAction(value: string | undefined): value is SelectionToolbarAction {
@@ -177,7 +185,7 @@ export function bindReadingExplainEvents(): void {
   let measureFrameHandle: ActiveAnimationFrameHandle | null = null;
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const POP_WIDTH_FALLBACK = 286;
+  const POP_WIDTH_FALLBACK = 356;
   const POP_HEIGHT_FALLBACK = 34;
   let popWidth = POP_WIDTH_FALLBACK;
   let popHeight = POP_HEIGHT_FALLBACK;
@@ -274,6 +282,10 @@ export function bindReadingExplainEvents(): void {
     lastSelectionRect = rect;
     pendingSelection = target.snapshot;
     lastPlacedTarget = target;
+    const abLoopBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]');
+    if (abLoopBtn) {
+      abLoopBtn.hidden = target.snapshot.source !== "subtitle";
+    }
     readingExplainPop.dataset.itemIndex = target.snapshot.itemIndex;
     readingExplainPop.dataset.source = target.snapshot.source;
     readingExplainPop.dataset.placement = placed.placedAbove ? "above" : "below";
@@ -327,10 +339,14 @@ export function bindReadingExplainEvents(): void {
       snapshot: target.snapshot
     };
     if (!showFrameHandle) {
-      showFrameHandle = scheduleActiveAnimationFrame(
-        runExplainPopFrame,
-        resolveNodeWindow(readingExplainPop)
-      );
+      let ranSynchronously = false;
+      const handle = scheduleActiveAnimationFrame(() => {
+        ranSynchronously = true;
+        runExplainPopFrame();
+      }, resolveNodeWindow(readingExplainPop));
+      if (!ranSynchronously) {
+        showFrameHandle = handle;
+      }
     }
   };
 
@@ -349,7 +365,12 @@ export function bindReadingExplainEvents(): void {
   ): PendingPlacementTarget | null => {
     const startItem = closestSubtitleItem(startEl);
     const endItem = closestSubtitleItem(endEl);
-    if (!startItem || !endItem || startItem !== endItem || !subtitleList.contains(startItem)) {
+    if (
+      !startItem ||
+      !endItem ||
+      !subtitleList.contains(startItem) ||
+      !subtitleList.contains(endItem)
+    ) {
       return null;
     }
 
@@ -380,24 +401,30 @@ export function bindReadingExplainEvents(): void {
     const inReadySubtext = Boolean(
       (startSub && startSub.dataset.state === "ready") || (endSub && endSub.dataset.state === "ready")
     );
-    const mainLine = getMainLineText(startItem).trim();
-    const subLine = inReadySubtext ? getSubtextNode(startItem)?.textContent?.trim() || "" : "";
+    const rawStartIdx = Number(startItem.dataset.index);
+    const rawEndIdx = Number(endItem.dataset.index);
+    const hasOrderedIndices = Number.isInteger(rawStartIdx) && Number.isInteger(rawEndIdx);
+    const firstItem = hasOrderedIndices && rawStartIdx > rawEndIdx ? endItem : startItem;
+    const lastItem = hasOrderedIndices && rawStartIdx > rawEndIdx ? startItem : endItem;
+    const mainLine = getMainLineText(firstItem).trim();
+    const subLine = inReadySubtext ? getSubtextNode(firstItem)?.textContent?.trim() || "" : "";
     const line =
-      startItem === endItem
+      firstItem === lastItem
         ? mainLine && subLine
           ? `${mainLine}（${subLine}）`
           : mainLine
         : text;
-    const fromSeconds = Number(startItem.dataset.seconds);
+    const fromSeconds = Number(firstItem.dataset.seconds);
     return {
-      anchorEl: startItem,
+      anchorEl: firstItem,
       range,
       snapshot: {
         source: "subtitle",
         selection: text,
         line: line || text,
         from: Number.isFinite(fromSeconds) && fromSeconds >= 0 ? fromSeconds : 0,
-        itemIndex: startItem.dataset.index || "",
+        itemIndex: firstItem.dataset.index || "",
+        endItemIndex: lastItem.dataset.index || firstItem.dataset.index || "",
         inReadySubtext
       }
     };
@@ -446,6 +473,7 @@ export function bindReadingExplainEvents(): void {
         line: blockText,
         from,
         itemIndex: "",
+        endItemIndex: "",
         inReadySubtext: false
       }
     };
@@ -633,6 +661,25 @@ export function bindReadingExplainEvents(): void {
           flashButtonAndClose(btn, "复制失败");
         }
       })();
+      return;
+    }
+
+    if (action === "ab-loop") {
+      const startIndex = snapshot.itemIndex !== "" ? Number(snapshot.itemIndex) : -1;
+      const endIndex = snapshot.endItemIndex !== "" ? Number(snapshot.endItemIndex) : startIndex;
+      resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
+      hideExplainPop();
+      if (
+        snapshot.source === "subtitle" &&
+        Number.isInteger(startIndex) &&
+        startIndex >= 0 &&
+        Number.isInteger(endIndex) &&
+        endIndex >= 0
+      ) {
+        withReader("start subtitle ab-loop", (reader) =>
+          reader.startSubtitleRangeLoop(startIndex, endIndex)
+        );
+      }
       return;
     }
 
