@@ -503,7 +503,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         return "skip";
       }
 
-      return await runOrJoinAsrTranscribe({
+      if (force && Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0) {
+        clipState.setSubtitleBody([]);
+      }
+
+      const outcome = await runOrJoinAsrTranscribe({
         runId,
         bvid,
         cid,
@@ -515,8 +519,12 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         sourceLabel: defaultLabel,
         isStale,
         statusMessage: "正在使用语音转写生成字幕…",
-        recordNoSubtitleReason: false
+        recordNoSubtitleReason: force
       });
+      if (force && outcome === "empty" && !isStale()) {
+        await commitNoSubtitle({ noSubtitleReason: clipState.noSubtitleReason });
+      }
+      return outcome;
     } catch (error) {
       if (isStaleRunError(error)) {
         throw error;
@@ -533,7 +541,14 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         throw makeStaleRunError();
       }
       if (isAsrSkipError(error)) {
-        broadcastSubtitleStatus("asr-done");
+        if (force) {
+          const skipReason = noSubtitleReasonFromAsrSkipError(error);
+          setNoSubtitleReasonWithDetail(skipReason, "");
+          broadcastSubtitleStatus("asr-done");
+          await commitNoSubtitle({ noSubtitleReason: skipReason });
+        } else {
+          broadcastSubtitleStatus("asr-done");
+        }
         return "skip";
       }
       const failureKind = readErrorFailureKind(error);
@@ -545,7 +560,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         kind: failureKind,
         message: getErrorMessage(error)
       });
-      broadcastSubtitleStatus("asr-failed");
+      if (force) {
+        setNoSubtitleReasonWithDetail(reason, "");
+        broadcastSubtitleStatus("asr-failed");
+        await commitNoSubtitle({ noSubtitleReason: reason });
+      } else {
+        broadcastSubtitleStatus("asr-failed");
+      }
       return "error";
     }
   }

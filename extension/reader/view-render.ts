@@ -8,7 +8,8 @@ import {
 } from "../subtitle/core.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
-import { isReaderTranscribing } from "./transcribe-banner.js";
+import { isReaderTranscribing } from "../core/reader-transcribing.js";
+import { buildTranscribeStage1SkeletonHtml } from "./transcribe-skeleton.js";
 import { shouldShowHoursInNote } from "../notes/section-lines.js";
 import {
   SUBTITLE_FIRST_BATCH,
@@ -221,7 +222,7 @@ function restoreSubtitleScrollAnchor(
   listEl.scrollTop = targetTop;
 }
 
-function projectReadingSubtitleList(): void {
+export function projectReadingSubtitleList(): void {
   cancelReadingSubtitleAppend();
   const body = Array.isArray(state.clip.subtitleBody) ? state.clip.subtitleBody : [];
   const subtitleItems = getReadingSubtitleItems();
@@ -232,6 +233,13 @@ function projectReadingSubtitleList(): void {
   subtitleScrollFollow.guardLayoutReset();
   clearSubtitleItemIndex(subtitleList);
   if (subtitleItems.length === 0) {
+    if (isReaderTranscribing()) {
+      subtitleList.innerHTML = buildTranscribeStage1SkeletonHtml({
+        videoDuration: Number(state.clip.videoDuration) || 0,
+        withHours
+      });
+      return;
+    }
     const isEmpty = state.clip.subtitleFetchState === "empty";
     const isError = state.clip.subtitleFetchState === "error";
     const detailHtml =
