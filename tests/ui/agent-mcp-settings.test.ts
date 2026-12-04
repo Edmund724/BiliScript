@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentBridgeHostClient } from "../../extension/agent-bridge/host-client.js";
-import { MCP_SECRET_MASK, type McpConfigSnapshot } from "../../extension/agent-bridge/host-protocol.js";
+import {
+  MCP_SECRET_MASK,
+  type McpConfigSnapshot,
+  type McpServerToggleResult
+} from "../../extension/agent-bridge/host-protocol.js";
 import { CHAT_MCP_PREFS_STORAGE_KEY } from "../../extension/chat/mcp-prefs.js";
 import { createChatMcpMenu } from "../../extension/reader/chat-mcp-menu.js";
 import type { StorageArea } from "../../extension/shared/storage-area.js";
@@ -348,6 +352,341 @@ describe("外部 MCP 设置管理面板与对话输入栏弹层", () => {
       selectedServers: ["obsidian"],
       configRevision: 0
     });
+
+    menu.dispose();
+  });
+
+  it("设置面板单行乐观启停无反向闪跳、行级防重入且不锁死其他服务操作", async () => {
+    const els = mountSettingsDom();
+    const { storage } = createMemoryStorage();
+    const obsidianServer = {
+      name: "obsidian",
+      transport: "stdio" as const,
+      enabled: true,
+      command: "npx",
+      args: ["-y", "obsidian-mcp"],
+      maskedEnvKeys: [],
+      maskedHeaderKeys: []
+    };
+    const githubServer = {
+      name: "github",
+      transport: "http" as const,
+      enabled: false,
+      url: "http://127.0.0.1:4200/mcp",
+      maskedEnvKeys: [],
+      maskedHeaderKeys: []
+    };
+    const initial = makeSnapshot({
+      servers: [obsidianServer, githubServer],
+      statuses: [
+        { name: "obsidian", transport: "stdio", enabled: true, status: "connected", toolCount: 4 },
+        { name: "github", transport: "http", enabled: false, status: "disabled", toolCount: 0 }
+      ]
+    });
+
+    const deferredByName = new Map<
+      string,
+      {
+        resolve: (value: McpServerToggleResult) => void;
+        reject: (reason?: unknown) => void;
+      }
+    >();
+    const toggleMcpServer = vi.fn(
+      (name: string) =>
+        new Promise<McpServerToggleResult>((resolve, reject) => {
+          deferredByName.set(name, { resolve, reject });
+        })
+    );
+
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => initial),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer,
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const statuses: Array<{ text: string; isError: boolean | undefined }> = [];
+    const controller = bindAgentMcpSettings(els, {
+      hostClient,
+      localStorage: storage,
+      onStatus: (text, isError) => statuses.push({ text, isError })
+    });
+
+    controller.setBridgeConnected(true);
+    await flushMicrotasks();
+
+    const obsidianToggle = els.agentMcpList.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="obsidian"] [data-mcp-action="toggle"]'
+    )!;
+    const githubToggle = els.agentMcpList.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="github"] [data-mcp-action="toggle"]'
+    )!;
+
+    const checkedDescriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")!;
+    const obsidianCheckedWrites: boolean[] = [];
+    Object.defineProperty(obsidianToggle, "checked", {
+      configurable: true,
+      get() {
+        return checkedDescriptor.get!.call(this);
+      },
+      set(value: boolean) {
+        obsidianCheckedWrites.push(Boolean(value));
+        checkedDescriptor.set!.call(this, value);
+      }
+    });
+
+    obsidianToggle.checked = false;
+    obsidianToggle.dispatchEvent(new Event("change"));
+
+    expect(obsidianToggle.checked).toBe(false);
+    expect(obsidianToggle.disabled).toBe(true);
+    expect(obsidianCheckedWrites.every((val) => val === false)).toBe(true);
+    expect(toggleMcpServer).toHaveBeenCalledTimes(1);
+    expect(toggleMcpServer).toHaveBeenCalledWith("obsidian", false);
+
+    obsidianToggle.dispatchEvent(new Event("change"));
+    expect(toggleMcpServer).toHaveBeenCalledTimes(1);
+
+    expect(githubToggle.disabled).toBe(false);
+    expect(els.agentMcpRefreshBtn.disabled).toBe(false);
+    githubToggle.checked = true;
+    githubToggle.dispatchEvent(new Event("change"));
+
+    expect(githubToggle.checked).toBe(true);
+    expect(githubToggle.disabled).toBe(true);
+    expect(toggleMcpServer).toHaveBeenCalledTimes(2);
+    expect(toggleMcpServer).toHaveBeenLastCalledWith("github", true);
+
+    const afterObsidian = makeSnapshot({
+      servers: [{ ...obsidianServer, enabled: false }, githubServer],
+      statuses: [
+        { name: "obsidian", transport: "stdio", enabled: false, status: "disabled", toolCount: 0 },
+        { name: "github", transport: "http", enabled: false, status: "disabled", toolCount: 0 }
+      ]
+    });
+    deferredByName.get("obsidian")!.resolve({ ...afterObsidian, server: afterObsidian.servers[0]! });
+    await flushMicrotasks();
+
+    expect(obsidianToggle.checked).toBe(false);
+    expect(obsidianToggle.disabled).toBe(false);
+    expect(obsidianCheckedWrites.every((val) => val === false)).toBe(true);
+    expect(githubToggle.checked).toBe(true);
+    expect(githubToggle.disabled).toBe(true);
+
+    const afterGithub = makeSnapshot({
+      servers: [{ ...obsidianServer, enabled: false }, { ...githubServer, enabled: true }],
+      statuses: [
+        { name: "obsidian", transport: "stdio", enabled: false, status: "disabled", toolCount: 0 },
+        { name: "github", transport: "http", enabled: true, status: "connected", toolCount: 3 }
+      ]
+    });
+    deferredByName.get("github")!.resolve({ ...afterGithub, server: afterGithub.servers[1]! });
+    await flushMicrotasks();
+
+    expect(githubToggle.checked).toBe(true);
+    expect(githubToggle.disabled).toBe(false);
+    expect(statuses).toContainEqual({ text: "已停用 MCP 服务 obsidian", isError: undefined });
+    expect(statuses).toContainEqual({ text: "已启用 MCP 服务 github", isError: undefined });
+
+    controller.dispose();
+  });
+
+  it.each([
+    ["业务报错", "MCP 服务启动失败：命令不存在"],
+    ["连接断开", "本地 Agent 连接已断开"],
+    ["请求超时", "请求超时"]
+  ])("设置面板单行启停遇到%s时精准回退该行开关并展示错误横幅", async (_label, errorMessage) => {
+    const els = mountSettingsDom();
+    const { storage } = createMemoryStorage();
+    const initial = makeSnapshot({
+      servers: [
+        {
+          name: "obsidian",
+          transport: "stdio",
+          enabled: true,
+          command: "npx",
+          args: [],
+          maskedEnvKeys: [],
+          maskedHeaderKeys: []
+        },
+        {
+          name: "github",
+          transport: "http",
+          enabled: false,
+          url: "http://127.0.0.1:4200/mcp",
+          maskedEnvKeys: [],
+          maskedHeaderKeys: []
+        }
+      ],
+      statuses: [
+        { name: "obsidian", transport: "stdio", enabled: true, status: "connected", toolCount: 4 },
+        { name: "github", transport: "http", enabled: false, status: "disabled", toolCount: 0 }
+      ]
+    });
+
+    let rejectToggle: ((reason?: unknown) => void) | null = null;
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () => initial),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(
+        () =>
+          new Promise<McpServerToggleResult>((_resolve, reject) => {
+            rejectToggle = reject;
+          })
+      ),
+      checkMcpHealth: vi.fn(),
+      listMcpTools: vi.fn(),
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const statuses: Array<{ text: string; isError: boolean | undefined }> = [];
+    const controller = bindAgentMcpSettings(els, {
+      hostClient,
+      localStorage: storage,
+      onStatus: (text, isError) => statuses.push({ text, isError })
+    });
+
+    controller.setBridgeConnected(true);
+    await flushMicrotasks();
+
+    const obsidianToggle = els.agentMcpList.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="obsidian"] [data-mcp-action="toggle"]'
+    )!;
+    const githubToggle = els.agentMcpList.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="github"] [data-mcp-action="toggle"]'
+    )!;
+
+    obsidianToggle.checked = false;
+    obsidianToggle.dispatchEvent(new Event("change"));
+    expect(obsidianToggle.checked).toBe(false);
+    expect(obsidianToggle.disabled).toBe(true);
+    expect(githubToggle.disabled).toBe(false);
+
+    rejectToggle!(new Error(errorMessage));
+    await flushMicrotasks();
+
+    expect(obsidianToggle.checked).toBe(true);
+    expect(obsidianToggle.disabled).toBe(false);
+    expect(githubToggle.checked).toBe(false);
+    expect(statuses).toContainEqual({ text: errorMessage, isError: true });
+
+    controller.dispose();
+  });
+
+  it("对话输入栏外部 MCP 工具菜单在本地存储写入失败时回退内存与勾选态并给出非阻塞提示", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const { storage, setSpy } = createMemoryStorage();
+    const onNotice = vi.fn();
+
+    const listMcpTools = vi.fn(async () => ({
+      tools: [],
+      servers: [
+        { name: "obsidian", transport: "stdio" as const, status: "connected" as const, toolCount: 5 },
+        { name: "github", transport: "http" as const, status: "connected" as const, toolCount: 3 }
+      ]
+    }));
+
+    const hostClient: AgentBridgeHostClient = {
+      getCapabilities: vi.fn(),
+      getMcpConfig: vi.fn(async () =>
+        makeSnapshot({
+          servers: [
+            {
+              name: "obsidian",
+              transport: "stdio",
+              enabled: true,
+              command: "npx",
+              args: [],
+              maskedEnvKeys: [],
+              maskedHeaderKeys: []
+            },
+            {
+              name: "github",
+              transport: "http",
+              enabled: true,
+              url: "http://127.0.0.1:4200/mcp",
+              maskedEnvKeys: [],
+              maskedHeaderKeys: []
+            }
+          ],
+          statuses: [
+            { name: "obsidian", transport: "stdio", enabled: true, status: "connected" as const, toolCount: 5 },
+            { name: "github", transport: "http", enabled: true, status: "connected" as const, toolCount: 3 }
+          ]
+        })
+      ),
+      importMcpConfig: vi.fn(),
+      upsertMcpServer: vi.fn(),
+      deleteMcpServer: vi.fn(),
+      toggleMcpServer: vi.fn(),
+      checkMcpHealth: vi.fn(),
+      listMcpTools,
+      callMcpTool: vi.fn(),
+      fetchExternalWebPage: vi.fn(),
+      fetchPublicVideoSubtitles: vi.fn()
+    };
+
+    const menu = createChatMcpMenu({
+      container,
+      storage,
+      hostClient,
+      checkBridgeStatus: async () => true,
+      onOpenSettings: vi.fn(),
+      onNotice
+    });
+
+    await menu.reloadPrefs();
+    await menu.refresh({ discoverTools: false });
+    listMcpTools.mockClear();
+
+    setSpy.mockRejectedValueOnce(new Error("QuotaExceededError"));
+    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="toggle-master"]')!.click();
+    await flushMicrotasks();
+
+    expect(menu.getPrefs().enabled).toBe(false);
+    expect(menu.getSelection()).toBeNull();
+    const masterBtn = container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="toggle-master"]')!;
+    expect(masterBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(masterBtn.classList.contains("is-active")).toBe(false);
+    expect(container.querySelector(".chat-mcp-summary-badge")?.textContent).toBe("已关");
+    expect(onNotice).toHaveBeenCalledTimes(1);
+    expect(onNotice).toHaveBeenLastCalledWith(expect.stringContaining("QuotaExceededError"), 4000);
+    expect(listMcpTools).not.toHaveBeenCalled();
+
+    container.querySelector<HTMLButtonElement>('[data-mcp-menu-action="toggle-master"]')!.click();
+    await flushMicrotasks();
+    expect(menu.getSelection()?.serverNames).toEqual(["github", "obsidian"]);
+
+    setSpy.mockRejectedValueOnce(new Error("Storage write failed"));
+    const githubCheckbox = container.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="github"] .chat-mcp-server-checkbox'
+    )!;
+    githubCheckbox.checked = false;
+    githubCheckbox.dispatchEvent(new Event("change"));
+    await flushMicrotasks();
+
+    expect(menu.getPrefs().enabled).toBe(true);
+    expect(menu.getPrefs().selectedServers).toBeNull();
+    expect(menu.getSelection()?.serverNames).toEqual(["github", "obsidian"]);
+    const restoredCheckbox = container.querySelector<HTMLInputElement>(
+      '[data-mcp-server-name="github"] .chat-mcp-server-checkbox'
+    )!;
+    expect(restoredCheckbox.checked).toBe(true);
+    expect(onNotice).toHaveBeenCalledTimes(2);
+    expect(onNotice).toHaveBeenLastCalledWith(expect.stringContaining("Storage write failed"), 4000);
 
     menu.dispose();
   });

@@ -167,6 +167,19 @@ function formatServerStatusLabel(
   };
 }
 
+function resolveServerRowStatus(
+  server: RedactedMcpServerConfig,
+  pendingEnabled: boolean | undefined,
+  runtime?: { status: string; toolCount: number; error?: string }
+): { dotState: string; text: string } {
+  if (pendingEnabled !== undefined) {
+    return pendingEnabled
+      ? { dotState: "idle", text: "启用中…" }
+      : { dotState: "disabled", text: "停用中…" };
+  }
+  return formatServerStatusLabel(server, runtime);
+}
+
 function formatServerTargetSummary(server: RedactedMcpServerConfig): string {
   if (server.transport === "stdio") {
     const argsText = server.args.length > 0 ? ` ${server.args.join(" ")}` : "";
@@ -184,9 +197,11 @@ export function bindAgentMcpSettings(
   let bridgeConnected = false;
   let busy = false;
   let refreshGeneration = 0;
+  let sessionGeneration = 0;
   let snapshot: McpConfigSnapshot | null = null;
   let editor: EditorState | null = null;
   const expandedServers = new Set<string>();
+  const pendingToggles = new Map<string, boolean>();
   const toolsByServer = new Map<string, AggregatedMcpTool[]>();
   const healthByServer = new Map<string, McpServerHealthEntry>();
 
@@ -261,6 +276,7 @@ export function bindAgentMcpSettings(
     doc: Document,
     toolsWrap: HTMLElement,
     server: RedactedMcpServerConfig,
+    effectiveEnabled: boolean,
     isExpanded: boolean
   ): void {
     toolsWrap.innerHTML = "";
@@ -271,7 +287,7 @@ export function bindAgentMcpSettings(
     if (!discovered || discovered.length === 0) {
       const empty = doc.createElement("div");
       empty.className = "biliscript-agent-mcp-tools-empty";
-      empty.textContent = server.enabled ? "尚未发现工具" : "服务已停用";
+      empty.textContent = effectiveEnabled ? "尚未发现工具" : "服务已停用";
       toolsWrap.appendChild(empty);
       return;
     }
@@ -312,7 +328,10 @@ export function bindAgentMcpSettings(
     runtime?: { status: string; toolCount: number; error?: string }
   ): void {
     rowServerMap.set(item, server);
-    const statusInfo = formatServerStatusLabel(server, runtime);
+    const pendingEnabled = pendingToggles.get(server.name);
+    const effectiveEnabled = pendingEnabled ?? server.enabled;
+    const rowBusy = busy || pendingEnabled !== undefined;
+    const statusInfo = resolveServerRowStatus(server, pendingEnabled, runtime);
     const dot = item.querySelector<HTMLElement>(".biliscript-agent-mcp-dot");
     if (dot) dot.dataset.state = statusInfo.dotState;
     const badge = item.querySelector<HTMLElement>(".provider-row-badge");
@@ -327,26 +346,26 @@ export function bindAgentMcpSettings(
 
     const toggleInput = item.querySelector<HTMLInputElement>('[data-mcp-action="toggle"]');
     if (toggleInput) {
-      toggleInput.checked = server.enabled;
-      toggleInput.disabled = busy;
+      toggleInput.checked = effectiveEnabled;
+      toggleInput.disabled = rowBusy;
       syncToggleSwitch(toggleInput);
     }
     const inspectBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="inspect"]');
-    if (inspectBtn) inspectBtn.disabled = busy || !server.enabled;
+    if (inspectBtn) inspectBtn.disabled = rowBusy || !effectiveEnabled;
 
     const isExpanded = expandedServers.has(server.name);
     const expandBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="expand"]');
     if (expandBtn) {
       expandBtn.classList.toggle("is-expanded", isExpanded);
-      expandBtn.disabled = busy || !server.enabled;
+      expandBtn.disabled = rowBusy || !effectiveEnabled;
       expandBtn.setAttribute("aria-label", `${isExpanded ? "收起" : "展开"} ${server.name} 工具清单`);
       expandBtn.setAttribute("aria-expanded", String(isExpanded));
       expandBtn.setAttribute("title", isExpanded ? "收起工具清单" : "展开工具清单");
     }
     const editBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="edit"]');
-    if (editBtn) editBtn.disabled = busy;
+    if (editBtn) editBtn.disabled = rowBusy;
     const deleteBtn = item.querySelector<HTMLButtonElement>('[data-mcp-action="delete"]');
-    if (deleteBtn) deleteBtn.disabled = busy;
+    if (deleteBtn) deleteBtn.disabled = rowBusy;
 
     const collapse = item.querySelector<HTMLElement>(".biliscript-agent-mcp-tools-collapse");
     if (collapse) {
@@ -355,7 +374,7 @@ export function bindAgentMcpSettings(
     }
     const toolsWrap = item.querySelector<HTMLElement>(".biliscript-agent-mcp-tools");
     if (toolsWrap) {
-      fillToolsContainer(doc, toolsWrap, server, isExpanded);
+      fillToolsContainer(doc, toolsWrap, server, effectiveEnabled, isExpanded);
     }
   }
 
@@ -378,7 +397,10 @@ export function bindAgentMcpSettings(
     const line = doc.createElement("div");
     line.className = "provider-row-line";
 
-    const statusInfo = formatServerStatusLabel(server, runtime);
+    const pendingEnabled = pendingToggles.get(server.name);
+    const effectiveEnabled = pendingEnabled ?? server.enabled;
+    const rowBusy = busy || pendingEnabled !== undefined;
+    const statusInfo = resolveServerRowStatus(server, pendingEnabled, runtime);
     const dot = doc.createElement("span");
     dot.className = "provider-row-dot biliscript-agent-mcp-dot";
     dot.dataset.state = statusInfo.dotState;
@@ -413,8 +435,8 @@ export function bindAgentMcpSettings(
     const toggleInput = doc.createElement("input");
     toggleInput.type = "checkbox";
     toggleInput.className = "biliscript-toggle-input";
-    toggleInput.checked = server.enabled;
-    toggleInput.disabled = busy;
+    toggleInput.checked = effectiveEnabled;
+    toggleInput.disabled = rowBusy;
     toggleInput.dataset.mcpAction = "toggle";
     toggleInput.setAttribute("aria-label", `启用 ${server.name}`);
     const toggleTrack = doc.createElement("span");
@@ -433,7 +455,7 @@ export function bindAgentMcpSettings(
     inspectBtn.type = "button";
     inspectBtn.className = "biliscript-slash-skill-action-btn";
     inspectBtn.dataset.mcpAction = "inspect";
-    inspectBtn.disabled = busy || !server.enabled;
+    inspectBtn.disabled = rowBusy || !effectiveEnabled;
     inspectBtn.setAttribute("aria-label", `检测并查看 ${server.name} 工具`);
     inspectBtn.setAttribute("title", "检测状态与工具");
     inspectBtn.innerHTML = renderUiIcon("reset", { size: 15 });
@@ -446,7 +468,7 @@ export function bindAgentMcpSettings(
     expandBtn.type = "button";
     expandBtn.className = `biliscript-slash-skill-action-btn biliscript-agent-mcp-expand${isExpanded ? " is-expanded" : ""}`;
     expandBtn.dataset.mcpAction = "expand";
-    expandBtn.disabled = busy || !server.enabled;
+    expandBtn.disabled = rowBusy || !effectiveEnabled;
     expandBtn.setAttribute("aria-label", `${isExpanded ? "收起" : "展开"} ${server.name} 工具清单`);
     expandBtn.setAttribute("aria-expanded", String(isExpanded));
     expandBtn.setAttribute("title", isExpanded ? "收起工具清单" : "展开工具清单");
@@ -459,7 +481,7 @@ export function bindAgentMcpSettings(
     editBtn.type = "button";
     editBtn.className = "biliscript-slash-skill-action-btn";
     editBtn.dataset.mcpAction = "edit";
-    editBtn.disabled = busy;
+    editBtn.disabled = rowBusy;
     editBtn.setAttribute("aria-label", `编辑 ${server.name}`);
     editBtn.setAttribute("title", "编辑");
     editBtn.innerHTML = renderUiIcon("pencil", { size: 15 });
@@ -471,7 +493,7 @@ export function bindAgentMcpSettings(
     deleteBtn.type = "button";
     deleteBtn.className = "biliscript-slash-skill-action-btn is-danger";
     deleteBtn.dataset.mcpAction = "delete";
-    deleteBtn.disabled = busy;
+    deleteBtn.disabled = rowBusy;
     deleteBtn.setAttribute("aria-label", `删除 ${server.name}`);
     deleteBtn.setAttribute("title", "删除");
     deleteBtn.innerHTML = renderUiIcon("trash", { size: 15 });
@@ -490,7 +512,7 @@ export function bindAgentMcpSettings(
     inner.className = "biliscript-agent-mcp-tools-inner";
     const toolsWrap = doc.createElement("div");
     toolsWrap.className = "biliscript-agent-mcp-tools";
-    fillToolsContainer(doc, toolsWrap, server, isExpanded);
+    fillToolsContainer(doc, toolsWrap, server, effectiveEnabled, isExpanded);
     inner.appendChild(toolsWrap);
     collapse.appendChild(inner);
     item.appendChild(collapse);
@@ -902,33 +924,43 @@ export function bindAgentMcpSettings(
   }
 
   async function handleToggleServer(name: string, enabled: boolean): Promise<void> {
-    if (busy || !bridgeConnected) {
+    if (busy || !bridgeConnected || pendingToggles.has(name)) {
+      render();
       return;
     }
-    setBusy(true);
+    const gen = sessionGeneration;
+    pendingToggles.set(name, enabled);
+    render();
     try {
       const nextSnapshot = await hostClient.toggleMcpServer(name, enabled);
-      if (disposed) return;
+      if (disposed || gen !== sessionGeneration) return;
+      snapshot = nextSnapshot;
+      pendingToggles.delete(name);
       healthByServer.delete(name);
       if (!enabled) {
         toolsByServer.delete(name);
         expandedServers.delete(name);
       }
+      render();
       await notifyConfigMutated(nextSnapshot);
+      if (disposed || gen !== sessionGeneration) return;
       options.onStatus(enabled ? `已启用 MCP 服务 ${name}` : `已停用 MCP 服务 ${name}`);
     } catch (error) {
-      if (!disposed) {
+      if (!disposed && gen === sessionGeneration) {
+        pendingToggles.delete(name);
+        render();
         options.onStatus(readErrorMessage(error, "切换 MCP 服务状态失败"), true);
       }
     } finally {
-      if (!disposed) {
-        setBusy(false);
+      if (!disposed && gen === sessionGeneration && pendingToggles.has(name)) {
+        pendingToggles.delete(name);
+        render();
       }
     }
   }
 
   async function handleInspectServer(name: string): Promise<void> {
-    if (busy || !bridgeConnected) {
+    if (busy || !bridgeConnected || pendingToggles.has(name)) {
       return;
     }
     setBusy(true);
@@ -964,6 +996,9 @@ export function bindAgentMcpSettings(
   }
 
   async function handleToggleExpand(name: string): Promise<void> {
+    if (busy || !bridgeConnected || pendingToggles.has(name)) {
+      return;
+    }
     if (expandedServers.has(name)) {
       expandedServers.delete(name);
       render();
@@ -978,7 +1013,7 @@ export function bindAgentMcpSettings(
   }
 
   async function handleDeleteServer(name: string): Promise<void> {
-    if (busy || !bridgeConnected) {
+    if (busy || !bridgeConnected || pendingToggles.has(name)) {
       return;
     }
     setBusy(true);
@@ -1136,6 +1171,8 @@ export function bindAgentMcpSettings(
       const changed = bridgeConnected !== connected;
       bridgeConnected = connected;
       if (!connected) {
+        sessionGeneration += 1;
+        pendingToggles.clear();
         editor = null;
         render();
         return;
@@ -1152,6 +1189,8 @@ export function bindAgentMcpSettings(
       if (disposed) return;
       disposed = true;
       refreshGeneration += 1;
+      sessionGeneration += 1;
+      pendingToggles.clear();
       elements.agentMcpRefreshBtn.removeEventListener("click", onRefreshClick);
       elements.agentMcpImportJsonBtn.removeEventListener("click", onImportJsonClick);
       elements.agentMcpAddBtn.removeEventListener("click", onAddClick);

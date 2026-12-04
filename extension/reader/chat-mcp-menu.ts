@@ -20,6 +20,7 @@ import {
   type ChatMcpSelection
 } from "../chat/mcp-prefs.js";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
+import { readErrorMessage } from "../shared/error-helpers.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
@@ -99,6 +100,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   let bridgeChecked = false;
   let loading = false;
   let refreshGeneration = 0;
+  let persistGeneration = 0;
   let snapshot: McpConfigSnapshot | null = null;
   const discoveredServers = new Map<string, McpToolsListServerSummary>();
 
@@ -150,12 +152,30 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     return `${selectedNames.length} 服务`;
   }
 
-  async function persistPrefs(next: ChatMcpLocalPrefs): Promise<void> {
-    prefs = normalizeChatMcpLocalPrefs(next);
+  async function persistPrefs(next: ChatMcpLocalPrefs): Promise<boolean> {
+    const prevPrefs: ChatMcpLocalPrefs = {
+      ...prefs,
+      selectedServers: prefs.selectedServers ? [...prefs.selectedServers] : null
+    };
+    const nextPrefs = normalizeChatMcpLocalPrefs(next);
+    const gen = ++persistGeneration;
+    prefs = nextPrefs;
     render();
     try {
-      await saveChatMcpLocalPrefs(prefs, deps.storage);
-    } catch {
+      await saveChatMcpLocalPrefs(nextPrefs, deps.storage);
+      return !disposed && gen === persistGeneration;
+    } catch (error) {
+      if (disposed || gen !== persistGeneration) {
+        return false;
+      }
+      prefs = prevPrefs;
+      render();
+      const detail = readErrorMessage(error, "");
+      deps.onNotice?.(
+        detail ? `保存外部 MCP 偏好失败：${detail}` : "保存外部 MCP 偏好失败，已恢复原设置",
+        4000
+      );
+      return false;
     }
   }
 
@@ -174,10 +194,11 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       ...prefs,
       enabled: nextEnabled,
       selectedServers: nextSelected
+    }).then((saved) => {
+      if (saved && nextEnabled) {
+        void refresh({ discoverTools: true });
+      }
     });
-    if (nextEnabled) {
-      void refresh({ discoverTools: true });
-    }
   }
 
   function toggleServer(serverName: string, checked: boolean): void {
@@ -431,6 +452,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     if (disposed) {
       return;
     }
+    persistGeneration += 1;
     prefs = loaded;
     render();
   }
@@ -439,6 +461,7 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     if (disposed || !(CHAT_MCP_PREFS_STORAGE_KEY in changes)) {
       return;
     }
+    persistGeneration += 1;
     const prevRevision = prefs.configRevision;
     prefs = normalizeChatMcpLocalPrefs(changes[CHAT_MCP_PREFS_STORAGE_KEY]?.newValue);
     render();
