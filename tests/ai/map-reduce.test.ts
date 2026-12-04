@@ -449,7 +449,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
   }
 
   it("段小结溢出 → notice 告知 → 按 0.5 倍预算重切段整轮重跑 → 成功回吐一次", async () => {
-    const { fetchMock } = buildOverflowSequencedMock({ overflowSegments: 3 });
+    const { fetchMock } = buildOverflowSequencedMock({ overflowSegments: 1 });
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
     const context = makeContext();
@@ -469,13 +469,13 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     expect(postMessages.filter((m) => m.type === "done")).toHaveLength(1);
     expect(postMessages.filter((m) => m.type === "token")).toHaveLength(1);
 
-    expect(fetchMock).toHaveBeenCalledTimes(13);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
     const userContents = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).messages.at(-1).content);
     expect(userContents.some((c) => c.includes("这是第 1/5 个连续片段"))).toBe(true);
     expect(userContents.some((c) => c.includes("这是第 1/9 个连续片段"))).toBe(true);
   });
 
-  it("重跑仍溢出 → 带明确文案抛出（不静默），无 done/token", async () => {
+  it("重跑仍溢出 → 带明确文案抛出（不静默），无 done/token，且首段溢出即快速熔断", async () => {
     const { fetchMock } = buildOverflowSequencedMock({ overflowSegments: Infinity });
     vi.stubGlobal("fetch", fetchMock);
     const port = makePort();
@@ -493,7 +493,7 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     expect(postMessages.some((m) => m.type === "notice" && String(m.data).includes("已自动调低单段素材量并重试"))).toBe(true);
     expect(postMessages.some((m) => m.type === "done")).toBe(false);
     expect(postMessages.some((m) => m.type === "token")).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("非溢出错误（HTTP 500）→ 原样上抛，不触发预算重跑", async () => {
@@ -641,5 +641,245 @@ describe("溢出重跑预算档隔离：_b50 不串常态档内容", () => {
     expect(run2.draft).toBe("# 视频笔记：《测试视频》\n收紧档正文。");
     expect(run2.segmentSummaries).toContain("收紧档小结1。");
     expect(run2.segmentSummaries).not.toContain("小结一：事实A。");
+  });
+});
+
+describe("Map-Reduce 分段局部容错、缺失时间窗归并与缓存续跑（#106）", () => {
+  function makeFixedSegmentPlan(segmentCount: number) {
+    const segments = Array.from({ length: segmentCount }, (_, i) => {
+      const from = i * 300;
+      const to = (i + 1) * 300;
+      return {
+        index: i + 1,
+        from,
+        to,
+        chars: 40000,
+        items: [{ from, to, content: `第 ${i + 1} 段台词内容` }]
+      };
+    });
+    return {
+      mode: "map-reduce" as const,
+      totalChars: segmentCount * 40000,
+      estimatedTokens: segmentCount * 20000,
+      segments,
+      estimatedCalls: segmentCount + 1,
+      needsReduce: false,
+      reduceGroupInputChars: 100000
+    };
+  }
+
+  it("6 段第 3 段局部 HTTP 400 失败 → 其余 5 段落盘缓存、缺失占位注入、notice 汇总、二次重试仅补跑第 3 段", async () => {
+    const sc = await import("../../extension/ai/segment-cache.js");
+    const context = makeContext();
+    const plan = makeFixedSegmentPlan(6);
+    let failThirdSegment = true;
+
+    const chatCompletionMock = vi.fn(async ({ messages }) => {
+      const user = String(messages[messages.length - 1]?.content || "");
+      if (user.includes("连续片段")) {
+        const match = user.match(/这是第 (\d+)\/6 个连续片段/);
+        const segIdx = match ? Number(match[1]) : 0;
+        if (segIdx === 3 && failThirdSegment) {
+          throw Object.assign(new Error("HTTP 400: content safety policy violation"), { status: 400 });
+        }
+        return `第${segIdx}段小结正文`;
+      }
+      return "# 视频笔记：《测试视频》\n基于 5 段成功材料与缺失标注生成的笔记。";
+    });
+
+    const port1 = makePort();
+    const run1 = await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context,
+      plan,
+      port: port1,
+      chatCompletion: chatCompletionMock
+    });
+
+    expect(run1.aborted).toBe(false);
+    expect(run1.draft).toContain("基于 5 段成功材料与缺失标注生成的笔记");
+    expect(run1.failedSegments).toEqual([
+      {
+        segmentIndex: 3,
+        from: 600,
+        to: 900,
+        reason: "HTTP 400: content safety policy violation"
+      }
+    ]);
+    expect(run1.segmentSummaries[2]).toBe("[10:00-15:00 分段摘要未生成]");
+
+    const noteCall = chatCompletionMock.mock.calls.find(([args]) =>
+      String(args.messages[args.messages.length - 1]?.content || "").includes("写一份翔实、自然的 Markdown 视频笔记")
+    );
+    const noteUserPrompt = String(noteCall?.[0].messages[noteCall[0].messages.length - 1]?.content || "");
+    expect(noteUserPrompt).toContain("### 片段 3\n[10:00-15:00 分段摘要未生成]");
+    expect(noteUserPrompt).toContain("严禁猜测或编造这些缺失时间窗的内容");
+
+    const messages1 = port1.postMessage.mock.calls.map((c) => c[0]);
+    const skipNoticeIdx = messages1.findIndex(
+      (m) => m.type === "notice" && String(m.data).includes("10:00-15:00")
+    );
+    const tokenIdx = messages1.findIndex((m) => m.type === "token");
+    expect(skipNoticeIdx).toBeGreaterThanOrEqual(0);
+    expect(skipNoticeIdx).toBeLessThan(tokenIdx);
+
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 1, 1))).toBe("第1段小结正文");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 2, 1))).toBe("第2段小结正文");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 3, 1))).toBeNull();
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 4, 1))).toBe("第4段小结正文");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 5, 1))).toBe("第5段小结正文");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 6, 1))).toBe("第6段小结正文");
+
+    failThirdSegment = false;
+    chatCompletionMock.mockClear();
+    const port2 = makePort();
+    const run2 = await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context,
+      plan,
+      port: port2,
+      chatCompletion: chatCompletionMock
+    });
+
+    expect(run2.aborted).toBe(false);
+    expect(run2.failedSegments).toBeUndefined();
+    expect(chatCompletionMock).toHaveBeenCalledTimes(2);
+    const run2UserPrompts = chatCompletionMock.mock.calls.map(([args]) =>
+      String(args.messages[args.messages.length - 1]?.content || "")
+    );
+    expect(run2UserPrompts[0]).toContain("这是第 3/6 个连续片段");
+    expect(run2UserPrompts[1]).toContain("### 片段 3\n第3段小结正文");
+    expect(run2UserPrompts[1]).not.toContain("分段摘要未生成");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 3, 1))).toBe("第3段小结正文");
+  });
+
+  it("单段空响应严禁写入缓存，按局部容错记录缺失占位并放行归并", async () => {
+    const sc = await import("../../extension/ai/segment-cache.js");
+    const context = makeContext();
+    const plan = makeFixedSegmentPlan(3);
+
+    const chatCompletionMock = vi.fn(async ({ messages }) => {
+      const user = String(messages[messages.length - 1]?.content || "");
+      if (user.includes("这是第 2/3 个连续片段")) {
+        return "   \n  ";
+      }
+      if (user.includes("连续片段")) {
+        return "有效小结";
+      }
+      return "# 视频笔记：《测试视频》\n成稿。";
+    });
+
+    const port = makePort();
+    const result = await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context,
+      plan,
+      port,
+      chatCompletion: chatCompletionMock
+    });
+
+    expect(result.aborted).toBe(false);
+    expect(result.failedSegments).toHaveLength(1);
+    expect(result.failedSegments?.[0]?.segmentIndex).toBe(2);
+    expect(result.segmentSummaries[1]).toBe("[5:00-10:00 分段摘要未生成]");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 2, 1))).toBeNull();
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 1, 1))).toBe("有效小结");
+    expect(await sc.loadSegmentSummary(sc.buildSegmentSummaryCacheKey(context, 3, 1))).toBe("有效小结");
+  });
+
+  it("准入门槛 1/3：6 段坏 2 段放行归并并在 notice 汇总两个区间；2 段坏 1 段与 3 段坏 2 段拒绝归并原样抛错", async () => {
+    const context = makeContext();
+
+    const plan6 = makeFixedSegmentPlan(6);
+    const port6 = makePort();
+    const res6 = await mod.orchestrateMapReduce({
+      provider: makeProvider(),
+      context,
+      plan: plan6,
+      port: port6,
+      chatCompletion: vi.fn(async ({ messages }) => {
+        const user = String(messages[messages.length - 1]?.content || "");
+        if (user.includes("这是第 2/6 个连续片段") || user.includes("这是第 5/6 个连续片段")) {
+          throw new Error("HTTP 502: bad gateway");
+        }
+        if (user.includes("连续片段")) return "小结正文";
+        return "# 视频笔记：《测试视频》\n容错归并。";
+      })
+    });
+    expect(res6.aborted).toBe(false);
+    expect(res6.failedSegments?.map((f) => f.segmentIndex)).toEqual([2, 5]);
+    const notices6 = port6.postMessage.mock.calls.map((c) => c[0]).filter((m) => m.type === "notice");
+    expect(notices6.some((m) => String(m.data).includes("5:00-10:00") && String(m.data).includes("20:00-25:00"))).toBe(true);
+
+    const plan2 = makeFixedSegmentPlan(2);
+    const port2 = makePort();
+    await expect(
+      mod.orchestrateMapReduce({
+        provider: makeProvider(),
+        context: { ...context, bvid: "BV1two" },
+        plan: plan2,
+        port: port2,
+        chatCompletion: vi.fn(async ({ messages }) => {
+          const user = String(messages[messages.length - 1]?.content || "");
+          if (user.includes("这是第 2/2 个连续片段")) {
+            throw new Error("HTTP 400: blocked");
+          }
+          return "小结正文";
+        })
+      })
+    ).rejects.toThrow("HTTP 400: blocked");
+    expect(port2.postMessage.mock.calls.some(([m]) => m.type === "token" || m.type === "done")).toBe(false);
+
+    const plan3 = makeFixedSegmentPlan(3);
+    const port3 = makePort();
+    await expect(
+      mod.orchestrateMapReduce({
+        provider: makeProvider(),
+        context: { ...context, bvid: "BV1three" },
+        plan: plan3,
+        port: port3,
+        chatCompletion: vi.fn(async ({ messages }) => {
+          const user = String(messages[messages.length - 1]?.content || "");
+          if (user.includes("这是第 1/3 个连续片段")) {
+            throw new Error("HTTP 500: first fail");
+          }
+          if (user.includes("这是第 3/3 个连续片段")) {
+            throw new Error("HTTP 500: third fail");
+          }
+          return "小结正文";
+        })
+      })
+    ).rejects.toThrow("HTTP 500: first fail");
+    expect(port3.postMessage.mock.calls.some(([m]) => m.type === "token" || m.type === "done")).toBe(false);
+  });
+
+  it.each([
+    ["401 鉴权失败", Object.assign(new Error("HTTP 401: invalid api key"), { status: 401 })],
+    ["403 鉴权失败", Object.assign(new Error("HTTP 403: forbidden"), { status: 403 })],
+    ["宿主权限未授权", Object.assign(new Error("该平台域名未授权，请在保存时允许权限"), { hostPermissionStatus: "denied" })]
+  ])("全局致命错误（%s）即便仅 1/6 段触发也立即熔断上抛，绝不产出残缺归并", async (_label, fatalError) => {
+    const context = { ...makeContext(), bvid: `BV1fatal_${_label}` };
+    const plan = makeFixedSegmentPlan(6);
+    const port = makePort();
+    const chatCompletionMock = vi.fn(async ({ messages }) => {
+      const user = String(messages[messages.length - 1]?.content || "");
+      if (user.includes("这是第 1/6 个连续片段")) {
+        throw fatalError;
+      }
+      return "小结正文";
+    });
+
+    await expect(
+      mod.orchestrateMapReduce({
+        provider: makeProvider(),
+        context,
+        plan,
+        port,
+        chatCompletion: chatCompletionMock
+      })
+    ).rejects.toBe(fatalError);
+
+    expect(port.postMessage.mock.calls.some(([m]) => m.type === "token" || m.type === "done")).toBe(false);
+    expect(chatCompletionMock.mock.calls.length).toBeLessThanOrEqual(3);
   });
 });
