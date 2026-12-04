@@ -5,6 +5,7 @@ import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { getSiteCapabilities, type SiteId } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext } from "../shared/typed-event-bus.js";
 import { getYoutubeTranslationLanguages } from "../subtitle/youtube-tlang.js";
 import { DEFAULT_SETTINGS, type KnownSettings } from "../core/defaults.js";
@@ -1552,7 +1553,8 @@ export function createInterpretSessionController(
           preferredNativeSecondaryId = intent.secondaryTrackId;
         }
       }
-      if (state.clip.site !== "youtube") {
+      const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+      if (state.clip.site !== "youtube" && !onShorts) {
         const patch = { liveInterpretDisplayMode: "bilingual" as const };
         state.patchSettings(patch);
         void Promise.resolve(saveSettings(patch)).catch(() => null);
@@ -1576,12 +1578,15 @@ export function createInterpretSessionController(
           : normalizeLiveInterpretTargetLang(
               resolveTargetLang(sourceLan, state.settings?.liveInterpretTargetLang || "zh")
             );
+      const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
       const patch = {
         liveInterpretTargetLang: resolvedLang,
         liveInterpretDisplayMode: "bilingual" as const
       } satisfies InterpretSettingsPatch;
-      state.patchSettings(patch);
-      void Promise.resolve(saveSettings(patch)).catch(() => null);
+      if (!onShorts) {
+        state.patchSettings(patch);
+        void Promise.resolve(saveSettings(patch)).catch(() => null);
+      }
       if (stateVal !== "idle") {
         await stopInternal();
       }
@@ -1608,12 +1613,15 @@ export function createInterpretSessionController(
       stateVal !== "idle" &&
       (activeSessionKind === "native-single" ||
         (activeSessionKind === "native-pair" && state.clip.site !== "youtube"));
+    const onShorts = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
     const patch = {
       liveInterpretTargetLang: resolvedLang,
       liveInterpretDisplayMode: intent.displayMode
     } satisfies InterpretSettingsPatch;
-    state.patchSettings(patch);
-    void Promise.resolve(saveSettings(patch)).catch(() => null);
+    if (!onShorts) {
+      state.patchSettings(patch);
+      void Promise.resolve(saveSettings(patch)).catch(() => null);
+    }
 
     if (stateVal === "idle") {
       return startInternal();

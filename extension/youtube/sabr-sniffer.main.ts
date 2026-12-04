@@ -24,9 +24,59 @@ const MAX_CACHED_VIDEOS = 6;
 const EXPIRE_MARGIN_SEC = 30;
 const DECODER = new TextDecoder();
 
+function extractRouteVideoId(): { videoId: string; isShorts: boolean } {
+  try {
+    const parsed = new URL(location.href);
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+    if (normalizedPath === "/watch") {
+      const v = parsed.searchParams.get("v") || "";
+      return { videoId: /^[A-Za-z0-9_-]{11}$/.test(v) ? v : "", isShorts: false };
+    }
+    const shortsMatch = normalizedPath.match(/^\/shorts\/([A-Za-z0-9_-]{11})$/);
+    if (shortsMatch?.[1]) {
+      return { videoId: shortsMatch[1], isShorts: true };
+    }
+    const liveMatch = normalizedPath.match(/^\/live\/([A-Za-z0-9_-]{11})$/);
+    if (liveMatch?.[1]) {
+      return { videoId: liveMatch[1], isShorts: false };
+    }
+  } catch {
+  }
+  return { videoId: "", isShorts: false };
+}
+
+type ActivePlayerElement = HTMLElement & { getVideoData?: () => { video_id?: unknown } | null };
+
+function getActiveYoutubePlayer(): ActivePlayerElement | null {
+  try {
+    const { videoId, isShorts } = extractRouteVideoId();
+    if (isShorts) {
+      const active = document.querySelector<ActivePlayerElement>(
+        "ytd-reel-video-renderer[is-active] #shorts-player"
+      );
+      if (active) return active;
+      const players = Array.from(document.querySelectorAll<ActivePlayerElement>("#shorts-player"));
+      if (videoId) {
+        const matched = players.find((p) => {
+          try {
+            return String(p.getVideoData?.()?.video_id || "").trim() === videoId;
+          } catch {
+            return false;
+          }
+        });
+        if (matched) return matched;
+      }
+      if (players[0]) return players[0];
+    }
+    return document.querySelector<ActivePlayerElement>("#movie_player");
+  } catch {
+    return null;
+  }
+}
+
 function isAdPlaying(): boolean {
   try {
-    const p = document.getElementById("movie_player");
+    const p = getActiveYoutubePlayer();
     return Boolean(p && (p.classList.contains("ad-showing") || p.classList.contains("ad-interrupting")));
   } catch {
     return false;
@@ -34,19 +84,14 @@ function isAdPlaying(): boolean {
 }
 
 function currentVideoId(): string {
+  const { videoId: urlId } = extractRouteVideoId();
   try {
-    const p = document.getElementById("movie_player") as
-      | (HTMLElement & { getVideoData?: () => { video_id?: unknown } | null })
-      | null;
+    const p = getActiveYoutubePlayer();
     const id = String(p?.getVideoData?.()?.video_id || "").trim();
-    if (id) return id;
+    if (id && (!urlId || id === urlId)) return id;
   } catch {
   }
-  try {
-    return new URL(location.href).searchParams.get("v") || "";
-  } catch {
-    return "";
-  }
+  return urlId;
 }
 
 function parseFreshGooglevideoExpire(rawUrl: string): number {

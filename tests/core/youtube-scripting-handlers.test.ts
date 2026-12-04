@@ -68,10 +68,10 @@ describe("youtube-scripting-handlers MAIN 世界脚本桥接", () => {
 
     it.each([
       "https://www.bilibili.com/video/BV1abc000000/",
-      "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+      "https://www.youtube.com/embed/dQw4w9WgXcQ",
       "https://m.youtube.com/watch?v=dQw4w9WgXcQ",
       "https://www.youtube.com/"
-    ])("非 YouTube watch 页拒绝三条处理器：%s", (url) => {
+    ])("非 YouTube 支持视频页拒绝三条处理器：%s", (url) => {
       const executeScript = createFakeExecuteScript();
       const handlers = createYoutubeScriptingHandlers({ scripting: { executeScript } });
       const sender: MessageSender = { tab: { id: 9, url } };

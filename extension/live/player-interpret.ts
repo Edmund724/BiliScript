@@ -13,6 +13,7 @@ import {
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "../shared/logging.js";
 import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
@@ -183,10 +184,14 @@ export interface InterpretSubtitleOverlayDeps {
   savePositionRatio?: (ratio: number) => void;
   clearPositionRatio?: () => void;
   noticeHost?: PlayerNoticeHost;
+  isShortsSurface?: () => boolean;
+  isSuppressed?: () => boolean;
 }
 
 export const DEFAULT_INTERPRET_SUBTITLE_BOTTOM_PX = 40;
 export const DEFAULT_CONTROL_BAR_CLEARANCE_PX = 68;
+export const SHORTS_OVERLAY_BOTTOM_CLEARANCE_PX = 160;
+export const SHORTS_OVERLAY_CLASS = "biliscript-interpret-subtitle-overlay--shorts";
 export const INTERPRET_DRAG_THRESHOLD_PX = 4;
 
 export interface InterpretOverlayVerticalPositionInput {
@@ -197,6 +202,7 @@ export interface InterpretOverlayVerticalPositionInput {
   controlBarHeight?: number;
   isHovered?: boolean;
   frozenBottomPx?: number | null;
+  minBottomPx?: number;
 }
 
 export function computeInterpretSubtitleBottomPx(
@@ -226,7 +232,14 @@ export function computeInterpretSubtitleBottomPx(
     input.controlBarHeight > 0
       ? Math.ceil(input.controlBarHeight) + 16
       : DEFAULT_CONTROL_BAR_CLEARANCE_PX;
-  const targetBottom = input.controlsVisible ? Math.max(baseBottom, clearance) : baseBottom;
+  const floorBottom =
+    typeof input.minBottomPx === "number" && Number.isFinite(input.minBottomPx) && input.minBottomPx > 0
+      ? Math.round(input.minBottomPx)
+      : 0;
+  const targetBottom = Math.max(
+    floorBottom,
+    input.controlsVisible ? Math.max(baseBottom, clearance) : baseBottom
+  );
 
   if (hostHeight <= 0) {
     return Math.max(12, Math.round(targetBottom));
@@ -267,6 +280,7 @@ function isYoutubePlayerContainer(element: Element | null): boolean {
   if (!element) return false;
   return (
     element.id === "movie_player" ||
+    element.id === "shorts-player" ||
     element.classList.contains("html5-video-player") ||
     Boolean(element.querySelector(YOUTUBE_CONTROL_BAR_SELECTOR))
   );
@@ -411,12 +425,16 @@ export function createInterpretSubtitleOverlay(
       if (!base) {
         return findYoutubePlayerHost(document);
       }
-      if (base.id === "movie_player" || base.classList.contains("html5-video-player")) {
+      if (
+        base.id === "movie_player" ||
+        base.id === "shorts-player" ||
+        base.classList.contains("html5-video-player")
+      ) {
         return base;
       }
       return (
-        base.querySelector<HTMLElement>("#movie_player") ||
-        base.closest<HTMLElement>("#movie_player") ||
+        base.querySelector<HTMLElement>("#movie_player, #shorts-player") ||
+        base.closest<HTMLElement>("#movie_player, #shorts-player") ||
         findYoutubePlayerHost(document) ||
         base
       );
@@ -505,6 +523,15 @@ export function createInterpretSubtitleOverlay(
 
   function syncPosition(): void {
     if (!rootEl) return;
+    const onShorts = Boolean(deps.isShortsSurface?.());
+    rootEl.classList.toggle(SHORTS_OVERLAY_CLASS, onShorts);
+    if (onShorts) {
+      rootEl.setAttribute("data-youtube-surface", "shorts");
+      containerEl?.setAttribute("data-youtube-surface", "shorts");
+    } else {
+      rootEl.removeAttribute("data-youtube-surface");
+      containerEl?.removeAttribute("data-youtube-surface");
+    }
     const positionPreset = normalizeInterpretPositionPreset(
       deps.getPositionPreset?.() ?? INTERPRET_SUBTITLE_POSITION_DEFAULT
     );
@@ -525,14 +552,19 @@ export function createInterpretSubtitleOverlay(
     }
     const playerContainer = resolvePlayerContainer();
     const controlState = detectPlayerControlBarState(playerContainer);
+    const hostHeight = measureHostHeight();
+    const shortsMinBottom = onShorts
+      ? Math.max(SHORTS_OVERLAY_BOTTOM_CLEARANCE_PX, Math.round(hostHeight * 0.28))
+      : 0;
     const nextBottomPx = computeInterpretSubtitleBottomPx({
-      playerClientHeight: measureHostHeight(),
+      playerClientHeight: hostHeight,
       windowHeight: measureWindowHeight(),
-      positionRatio: savedPositionRatio,
+      positionRatio: onShorts && !hasUserDragged ? null : savedPositionRatio,
       controlsVisible: controlState.visible,
       controlBarHeight: controlState.height,
       isHovered: hovered,
-      frozenBottomPx
+      frozenBottomPx,
+      ...(shortsMinBottom > 0 ? { minBottomPx: shortsMinBottom } : {})
     });
     currentBottomPx = nextBottomPx;
     const nextBottomCss = `${nextBottomPx}px`;
@@ -892,6 +924,10 @@ export function createInterpretSubtitleOverlay(
     expectedGeneration?: number
   ): void {
     if (expectedGeneration !== undefined && expectedGeneration !== activeSessionGeneration) {
+      return;
+    }
+    if (deps.isSuppressed?.()) {
+      unmount();
       return;
     }
     lastOriginal = original;
@@ -1892,6 +1928,27 @@ let pipPendingResumeChoice: InterpretSubtitleMenuChoice | null = null;
 let pipAwaitingSourceTrackReady = false;
 let pipResumingInFlight = false;
 let overlayCommandToken = 0;
+let shortsOverlaySessionEnabled = false;
+let unsubscribeShortsSurfaceWatch: (() => void) | null = null;
+
+export function getShortsOverlaySessionEnabled(): boolean {
+  return shortsOverlaySessionEnabled;
+}
+
+export function setShortsOverlaySessionEnabled(enabled: boolean): void {
+  shortsOverlaySessionEnabled = Boolean(enabled);
+  if (isShortsOverlaySuppressed()) {
+    interpretSubtitleOverlay.unmount();
+  } else {
+    interpretSubtitleOverlay.syncAppearance();
+  }
+}
+
+export function isShortsOverlaySuppressed(
+  url: string = typeof location !== "undefined" ? location.href : ""
+): boolean {
+  return isYoutubeShortsPage(url) && !shortsOverlaySessionEnabled;
+}
 
 const SYNC_SETTINGS_SAVE_DEBOUNCE_MS = 300;
 
@@ -1950,7 +2007,9 @@ const interpretSubtitleOverlay = createInterpretSubtitleOverlay({
       state.settings?.liveInterpretPositionPreset ?? INTERPRET_SUBTITLE_POSITION_DEFAULT
     ),
   getProportionalScale: () => state.settings?.liveInterpretProportionalScale !== false,
-  getFadeTransition: () => state.settings?.liveInterpretFadeTransition === true
+  getFadeTransition: () => state.settings?.liveInterpretFadeTransition === true,
+  isShortsSurface: () => isYoutubeShortsPage(typeof location !== "undefined" ? location.href : ""),
+  isSuppressed: () => isShortsOverlaySuppressed()
 });
 
 export function showPlayerInterpretNotice(message: string, autoHideMs?: number): void {
@@ -2216,6 +2275,19 @@ function bindInterpretLifecycleListeners(): void {
         if (event.kind === "subtitle-ready") {
           void maybeResumePlayerInterpretForPip();
         }
+      }
+    });
+  }
+  if (!unsubscribeShortsSurfaceWatch) {
+    unsubscribeShortsSurfaceWatch = contentEventBus.on("host:url-change", () => {
+      const currentHref = typeof location !== "undefined" ? location.href : "";
+      if (!isYoutubeShortsPage(currentHref)) {
+        if (shortsOverlaySessionEnabled) {
+          shortsOverlaySessionEnabled = false;
+        }
+        interpretSubtitleOverlay.syncAppearance();
+      } else if (!shortsOverlaySessionEnabled) {
+        interpretSubtitleOverlay.unmount();
       }
     });
   }
@@ -2643,7 +2715,11 @@ export async function applyInterpretMenuChoice(
 
   const controller = ensureInterpretController();
   overlayCommandToken += 1;
+  const onShortsSurface = isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
   if (choice.kind === "off") {
+    if (onShortsSurface) {
+      shortsOverlaySessionEnabled = false;
+    }
     userOverlayEnabled = false;
     lastActiveSessionKind = "idle";
     pipExternalSyncMode = "none";
@@ -2656,6 +2732,9 @@ export async function applyInterpretMenuChoice(
     return;
   }
 
+  if (onShortsSurface) {
+    shortsOverlaySessionEnabled = true;
+  }
   userOverlayEnabled = true;
   pipExternalSyncMode = "none";
   pipPendingResumeChoice = null;
@@ -2840,6 +2919,9 @@ export function disposePlayerInterpret(): void {
   unsubscribeClipSwitchSettled = null;
   unsubscribeUrlChange?.();
   unsubscribeUrlChange = null;
+  unsubscribeShortsSurfaceWatch?.();
+  unsubscribeShortsSurfaceWatch = null;
+  shortsOverlaySessionEnabled = false;
   unregisterPipBoundaryHooks?.();
   unregisterPipBoundaryHooks = null;
   userOverlayEnabled = false;

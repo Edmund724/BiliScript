@@ -187,7 +187,7 @@
   },
   "extension/core/youtube-scripting-handlers.ts": {
     "doubleAs": 1,
-    "otherAs": 11
+    "otherAs": 8
   },
   "extension/core/youtube-temp-tab.ts": {
     "literalAs": 1
@@ -435,9 +435,9 @@
     "otherAs": 2
   },
   "extension/youtube/sabr-sniffer.main.ts": {
-    "otherAs": 5
+    "otherAs": 4
   },
   "extension/youtube/sabr-worker.main.ts": {
-    "otherAs": 4
+    "otherAs": 3
   }
 }

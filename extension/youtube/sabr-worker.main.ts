@@ -31,8 +31,48 @@ function asObj(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function extractRouteVideoId(): { videoId: string; isShorts: boolean } {
+  try {
+    const parsed = new URL(location.href);
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+    if (normalizedPath === "/watch") {
+      const v = parsed.searchParams.get("v") || "";
+      return { videoId: /^[A-Za-z0-9_-]{11}$/.test(v) ? v : "", isShorts: false };
+    }
+    const shortsMatch = normalizedPath.match(/^\/shorts\/([A-Za-z0-9_-]{11})$/);
+    if (shortsMatch?.[1]) {
+      return { videoId: shortsMatch[1], isShorts: true };
+    }
+    const liveMatch = normalizedPath.match(/^\/live\/([A-Za-z0-9_-]{11})$/);
+    if (liveMatch?.[1]) {
+      return { videoId: liveMatch[1], isShorts: false };
+    }
+  } catch {
+  }
+  return { videoId: "", isShorts: false };
+}
+
 function getMoviePlayer(): PlayerLike | null {
-  return document.getElementById("movie_player") as PlayerLike | null;
+  const { videoId, isShorts } = extractRouteVideoId();
+  if (isShorts) {
+    const active = document.querySelector<HTMLElement & PlayerLike>(
+      "ytd-reel-video-renderer[is-active] #shorts-player"
+    );
+    if (active) return active;
+    const players = Array.from(document.querySelectorAll<HTMLElement & PlayerLike>("#shorts-player"));
+    if (videoId) {
+      const matched = players.find((p) => {
+        try {
+          return String(p.getVideoData?.()?.video_id || "").trim() === videoId;
+        } catch {
+          return false;
+        }
+      });
+      if (matched) return matched;
+    }
+    if (players[0]) return players[0];
+  }
+  return document.querySelector<HTMLElement & PlayerLike>("#movie_player");
 }
 
 function getSnifferSlot(): SabrSnifferSlot | undefined {
@@ -124,32 +164,34 @@ function createMainWorldSabrHost(): SabrSessionHost {
     },
 
     readPlayerResponse(): SabrPlayerResponse | null {
+      const { videoId: urlId } = extractRouteVideoId();
       const player = getMoviePlayer();
       try {
         const live = parseSabrPlayerResponse(player?.getPlayerResponse?.());
-        if (live) return live;
+        if (live && (!urlId || !live.videoId || live.videoId === urlId)) return live;
       } catch {
       }
       const initialResponse =
         "ytInitialPlayerResponse" in window ? window.ytInitialPlayerResponse : undefined;
-      return parseSabrPlayerResponse(initialResponse);
+      const parsedInitial = parseSabrPlayerResponse(initialResponse);
+      if (parsedInitial && (!urlId || !parsedInitial.videoId || parsedInitial.videoId === urlId)) {
+        return parsedInitial;
+      }
+      return null;
     },
 
     readVideoId(playerResponse: SabrPlayerResponse | null): string {
+      const { videoId: urlId } = extractRouteVideoId();
       const player = getMoviePlayer();
       try {
         const fromData = String(player?.getVideoData?.()?.video_id || "").trim();
-        if (fromData) return fromData;
+        if (fromData && (!urlId || fromData === urlId)) return fromData;
       } catch {
       }
-      if (playerResponse?.videoId) {
+      if (playerResponse?.videoId && (!urlId || playerResponse.videoId === urlId)) {
         return playerResponse.videoId;
       }
-      try {
-        return new URL(location.href).searchParams.get("v") || "";
-      } catch {
-        return "";
-      }
+      return urlId;
     },
 
     readActiveAudioTrackId(): string {

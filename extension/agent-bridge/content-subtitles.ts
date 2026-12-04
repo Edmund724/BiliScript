@@ -7,6 +7,10 @@ import {
   type SiteId
 } from "../shared/site.js";
 import {
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isYoutubeBroadcastRestricted
+} from "../youtube/broadcast-phase.js";
+import {
   findSelectedSubtitleTrack,
   resolveEvidenceSubtitleSource
 } from "../shared/provenance.js";
@@ -253,6 +257,12 @@ function readReadySubtitles(): AgentBridgeContentSubtitlesResult | null {
 }
 
 function noSubtitleError(): Error {
+  if (
+    resolveActiveSite() === "youtube" &&
+    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
+  ) {
+    return new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+  }
   const notice = getAsrFailureNotice(state.clip.noSubtitleReason);
   return new Error([
     "当前视频无可用字幕。",
@@ -282,6 +292,13 @@ async function waitForSubtitles(timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS): Prom
 export async function getAgentBridgeSubtitles(
   options: { timeoutMs?: number } = {}
 ): Promise<AgentBridgeContentSubtitlesResult> {
+  if (
+    resolveActiveSite() === "youtube" &&
+    isCurrentClip() &&
+    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
+  ) {
+    throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+  }
   const ready = readReadySubtitles();
   if (ready) return ready;
 
@@ -300,11 +317,24 @@ export async function getAgentBridgeSubtitles(
 export async function transcribeAgentBridgeSubtitles(
   options: { force?: boolean } = {}
 ): Promise<AgentBridgeContentSubtitlesResult> {
+  if (
+    resolveActiveSite() === "youtube" &&
+    isCurrentClip() &&
+    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
+  ) {
+    throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+  }
   if (!isCurrentClip()) {
     const started = await kickSubtitleFetch((chain) => chain.refreshClip(), {
       awaitVideoMetadata: true
     });
     if (!started) throw new Error("字幕抓取模块加载失败，请刷新视频标签页后重试");
+  }
+  if (
+    resolveActiveSite() === "youtube" &&
+    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
+  ) {
+    throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
   }
   const chain = await ensureSummarizeChain();
   await chain.loadAsrSubtitle({
@@ -348,10 +378,16 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
 
       let video: AgentBridgeVideo;
       let snapshot = null;
+      if (isCurrentClip() && isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)) {
+        throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+      }
       if (isCurrentClip() && state.clip.title) {
         video = buildClipVideoSnapshot();
       } else {
         const bundle = await fetchYoutubeVideoBundle(videoId);
+        if (isYoutubeBroadcastRestricted(bundle.meta.broadcastPhase)) {
+          throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+        }
         snapshot = bundle.meta;
         const resolvedRef = createYoutubeVideoRef(bundle.meta.videoId) ?? ytRef;
         const pair = toLegacyVideoStoragePair(resolvedRef);

@@ -135,11 +135,11 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     });
   });
 
-  it("非 B 站页 / 非视频路径 / 无 bvid 活动页 / YouTube Shorts / 缺 tab.url / 缺 tab.id：零派发", async () => {
+  it("非 B 站页 / 非视频路径 / 无 bvid 活动页 / YouTube embed / 缺 tab.url / 缺 tab.id：零派发", async () => {
     onClickedListener({ id: 7, url: "https://example.com/video/BV1abc000000/" });
     onClickedListener({ id: 7, url: "https://www.bilibili.com/" });
     onClickedListener({ id: 7, url: "https://www.bilibili.com/festival/27kaoyanshangan" });
-    onClickedListener({ id: 7, url: "https://www.youtube.com/shorts/dQw4w9WgXcQ" });
+    onClickedListener({ id: 7, url: "https://www.youtube.com/embed/dQw4w9WgXcQ" });
     onClickedListener({ id: 7, url: "https://m.youtube.com/watch?v=dQw4w9WgXcQ" });
     onClickedListener({ id: 7 });
     onClickedListener({ url: VIDEO_URL });

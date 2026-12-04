@@ -6,6 +6,11 @@ import {
   normalizeSiteId,
   type SiteId
 } from "../shared/site.js";
+import {
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isYoutubeBroadcastRestricted,
+  type YoutubeBroadcastPhase
+} from "../youtube/broadcast-phase.js";
 import { isOfficialNativeSearchEndpoint } from "./native-web-search.js";
 
 export const YOUTUBE_NATIVE_VIDEO_MAX_DURATION_SECONDS = 3600;
@@ -59,6 +64,8 @@ export interface YoutubeNativeVideoMeta {
   url?: string;
   durationSeconds?: number;
   isLiveNow?: boolean;
+  isUpcoming?: boolean;
+  broadcastPhase?: YoutubeBroadcastPhase;
   isPrivate?: boolean;
   isUnlisted?: boolean;
   playabilityStatus?: string;
@@ -111,12 +118,15 @@ export function evaluateYoutubeNativeVideoEligibility(input: {
   }
 
   const meta = input.meta;
-  if (meta?.isLiveNow) {
+  if (meta?.isLiveNow || meta?.isUpcoming || isYoutubeBroadcastRestricted(meta?.broadcastPhase)) {
     return {
       visible: true,
       eligible: false,
       reasonCode: "live",
-      reasonText: "直播中不支持原生看片"
+      reasonText:
+        meta?.isUpcoming || meta?.broadcastPhase === "upcoming"
+          ? YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
+          : "直播中不支持原生看片"
     };
   }
   if (meta?.isPrivate) {

@@ -10,8 +10,16 @@ import {
   detectActiveSite,
   extractYoutubeVideoId,
   getSiteCapabilities,
+  isYoutubeAutoOpenEligible,
   type SiteId
 } from "../shared/site.js";
+import {
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isYoutubeBroadcastRestricted,
+  isYoutubeLivePage,
+  resolveYoutubeBroadcastPhase
+} from "../youtube/broadcast-phase.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
 import {
   createBiliVideoRef,
   createYoutubeVideoRef,
@@ -22,6 +30,8 @@ import {
 } from "../shared/video-ref.js";
 import { getSettings } from "../core/runtime.js";
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { ensureReaderShell } from "../reader/lazy-shell.js";
+import { isPlayerAiLoaded, loadPlayerAi } from "../ai/lazy-player-ai.js";
 import {
   ensureRunActive,
   isStaleRunError,
@@ -166,6 +176,52 @@ function resolveNoAsrSubtitleReason(site: SiteId): "youtube-no-subtitles" | null
   }
 }
 
+export async function probeYoutubeBroadcastRestricted(
+  url: string = typeof location !== "undefined" ? location.href : ""
+): Promise<boolean> {
+  const targetId = extractYoutubeVideoId(url);
+  if (!targetId) {
+    return false;
+  }
+  try {
+    const resp = await sendRuntimeMessage({ type: "youtube-page-snapshot" });
+    if (resp?.ok && resp.snapshot) {
+      const snapId = String(resp.snapshot.videoId || "").trim();
+      if (!snapId || snapId === targetId) {
+        const phase = resolveYoutubeBroadcastPhase(resp.snapshot);
+        clipState.setYoutubeBroadcastPhase(phase);
+        clipState.setYoutubeIsLiveNow(phase === "live-now");
+        return isYoutubeBroadcastRestricted(phase);
+      }
+    }
+  } catch {
+  }
+  return isYoutubeLivePage(url);
+}
+
+export async function handleYoutubeLiveRoute(
+  mode: "startup" | "nav" = "nav"
+): Promise<boolean> {
+  const url = typeof location !== "undefined" ? location.href : "";
+  const expectedSig = state.clip.currentClipSignature;
+  const restricted = await probeYoutubeBroadcastRestricted(url);
+  if (mode === "startup" || state.clip.currentClipSignature !== expectedSig) {
+    return restricted;
+  }
+  if (restricted) {
+    if (isPlayerAiLoaded()) {
+      void loadPlayerAi().then((m) => m.schedulePlayerAiQuickActionSync(0)).catch(() => {});
+    }
+    return true;
+  }
+  if (!isReaderViewOpen() && state.settings?.autoOpenReader && isYoutubeAutoOpenEligible(url)) {
+    await (await ensureReaderShell()).enterReaderShellOnUrlNavigation({ readerUrl: url });
+    return false;
+  }
+  void refreshClip();
+  return false;
+}
+
 export function resetClipState({ keepFetchState = false }: { keepFetchState?: boolean } = {}): void {
   if (!keepFetchState && (state.clip.bvid || state.clip.cid)) {
     const clipRef = readClipVideoRef(state.clip);
@@ -202,6 +258,7 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setTagsStatus(activeSite === "youtube" ? "unsupported" : "empty");
   if (!keepFetchState) {
     clipState.setYoutubeIsLiveNow(false);
+    clipState.setYoutubeBroadcastPhase("vod");
     clipState.setYoutubeIsPrivate(false);
     clipState.setYoutubeIsUnlisted(false);
     clipState.setYoutubePlayabilityStatus("");
@@ -351,14 +408,15 @@ async function refreshYoutubeClip({
   ensureRunActive(runId, state.clip.fetchRunId);
 
   clipState.setYoutubeIsLiveNow(Boolean(ytBundle.meta.isLiveNow));
+  clipState.setYoutubeBroadcastPhase(ytBundle.meta.broadcastPhase);
   clipState.setYoutubeIsPrivate(Boolean(ytBundle.meta.isPrivate));
   clipState.setYoutubeIsUnlisted(Boolean(ytBundle.meta.isUnlisted));
   clipState.setYoutubePlayabilityStatus(String(ytBundle.meta.playabilityStatus || ""));
   clipState.setYoutubePlayabilityReason(String(ytBundle.meta.playabilityReason || ""));
 
-  if (ytBundle.meta.isLiveNow) {
+  if (isYoutubeBroadcastRestricted(ytBundle.meta.broadcastPhase)) {
     throw new youtubeGateway.YoutubeSubtitleError(
-      "暂不支持 YouTube 直播中视频的字幕抓取，请等待直播结束后查看回放。",
+      YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
       youtubeGateway.YOUTUBE_LIVE_UNSUPPORTED_ERROR_CODE
     );
   }
@@ -738,7 +796,7 @@ async function handleClipFetchError(error: unknown, runId: number): Promise<void
     notifyReaderPresenter({ kind: "rerender" });
   }
   if (errorCode === "YOUTUBE_LIVE_UNSUPPORTED") {
-    const liveMsg = (error instanceof Error && error.message) || "暂不支持 YouTube 直播中视频的字幕抓取。";
+    const liveMsg = (error instanceof Error && error.message) || YOUTUBE_BROADCAST_RESTRICTED_MESSAGE;
     setStatus(liveMsg);
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "notice", text: liveMsg });

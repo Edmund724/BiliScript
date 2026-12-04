@@ -1,7 +1,7 @@
 // BILISCRIPT_DUAL_INSTANCE_STATEFUL
 import { DEFAULT_SETTINGS, type DetachedWindowMode, type Settings } from "./defaults.js";
 import { logWarnAlways } from "../shared/logging.js";
-import { detectActiveSite, type SiteId } from "../shared/site.js";
+import { detectActiveSite, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
 import type {
   ChapterItem,
   HotComment,
@@ -15,7 +15,7 @@ import type {
   VideoTagsStatus
 } from "../shared/video-dto.js";
 
-export type { SiteId } from "../shared/site.js";
+export type { SiteId, YoutubeBroadcastPhase } from "../shared/site.js";
 
 export type {
   ChapterItem,
@@ -171,6 +171,7 @@ type ClipBusinessState = {
   tags: string[];
   tagsStatus: VideoTagsStatus;
   youtubeIsLiveNow: boolean;
+  youtubeBroadcastPhase: YoutubeBroadcastPhase;
   youtubeIsPrivate: boolean;
   youtubeIsUnlisted: boolean;
   youtubePlayabilityStatus: string;
@@ -214,6 +215,7 @@ type ClipSetters = {
   setTags(value: string[]): void;
   setTagsStatus(value: VideoTagsStatus): void;
   setYoutubeIsLiveNow(value: boolean): void;
+  setYoutubeBroadcastPhase(value: YoutubeBroadcastPhase): void;
   setYoutubeIsPrivate(value: boolean): void;
   setYoutubeIsUnlisted(value: boolean): void;
   setYoutubePlayabilityStatus(value: string): void;
@@ -243,6 +245,8 @@ type ClipSetters = {
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
 
+const DEFAULT_YOUTUBE_BROADCAST_PHASE: YoutubeBroadcastPhase = "vod";
+
 const localClipTarget = {
   site: detectActiveSite(),
   currentUrl: typeof location !== "undefined" ? location.href : "",
@@ -264,6 +268,7 @@ const localClipTarget = {
   tags: [] as string[],
   tagsStatus: (detectActiveSite() === "youtube" ? "unsupported" : "empty") as VideoTagsStatus,
   youtubeIsLiveNow: false,
+  youtubeBroadcastPhase: DEFAULT_YOUTUBE_BROADCAST_PHASE,
   youtubeIsPrivate: false,
   youtubeIsUnlisted: false,
   youtubePlayabilityStatus: "",

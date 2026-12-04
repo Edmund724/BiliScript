@@ -84,8 +84,10 @@ describe("isOfficialGeminiNativeEndpoint", () => {
 });
 
 describe("buildCanonicalYoutubeWatchUrl", () => {
-  it("normalizes watch URLs and raw 11-char videoIds", () => {
+  it("normalizes watch, shorts, live URLs and raw 11-char videoIds", () => {
     expect(buildCanonicalYoutubeWatchUrl(`${CANONICAL_URL}&t=42s&list=PL123`)).toBe(CANONICAL_URL);
+    expect(buildCanonicalYoutubeWatchUrl(`https://www.youtube.com/shorts/${VALID_VIDEO_ID}`)).toBe(CANONICAL_URL);
+    expect(buildCanonicalYoutubeWatchUrl(`https://www.youtube.com/live/${VALID_VIDEO_ID}?feature=share`)).toBe(CANONICAL_URL);
     expect(buildCanonicalYoutubeWatchUrl(VALID_VIDEO_ID)).toBe(CANONICAL_URL);
   });
 
@@ -95,7 +97,8 @@ describe("buildCanonicalYoutubeWatchUrl", () => {
     expect(buildCanonicalYoutubeWatchUrl("BV1xx411c7mD")).toBe("");
     expect(buildCanonicalYoutubeWatchUrl("")).toBe("");
     expect(buildCanonicalYoutubeWatchUrl("http://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("");
-    expect(buildCanonicalYoutubeWatchUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ")).toBe("");
+    expect(buildCanonicalYoutubeWatchUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("");
+    expect(buildCanonicalYoutubeWatchUrl("https://www.youtube.com/embed/dQw4w9WgXcQ")).toBe("");
   });
 });
 

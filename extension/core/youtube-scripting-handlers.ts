@@ -85,25 +85,46 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
   };
 
   let urlVideoId = "";
+  let isShortsPath = false;
   try {
-    const v = new URL(location.href).searchParams.get("v") || "";
-    if (/^[A-Za-z0-9_-]{11}$/.test(v)) {
-      urlVideoId = v;
+    const u = new URL(location.href);
+    const m = u.pathname.match(/^\/(shorts|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+    if (m?.[2]) {
+      urlVideoId = m[2];
+      isShortsPath = m[1] === "shorts";
+    } else if (/^\/watch\/?$/.test(u.pathname)) {
+      const v = u.searchParams.get("v") || "";
+      if (/^[A-Za-z0-9_-]{11}$/.test(v)) urlVideoId = v;
     }
-  } catch {
-  }
+  } catch {}
 
+  type PlayerElementLike = HTMLElement & {
+    getPlayerResponse?: () => unknown;
+    getVideoData?: () => JsonObj | null;
+    getDuration?: () => number;
+  };
+  type ReelHostLike = HTMLElement & { playerData?: unknown; data?: unknown };
+  const qs = <T extends Element>(s: string) => document.querySelector<T>(s);
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  const SP = "#shorts-player";
+  const MP = "#movie_player";
   const win = window as unknown as JsonObj;
-  const moviePlayer = document.getElementById("movie_player") as
-    | {
-        getPlayerResponse?: () => unknown;
-        getVideoData?: () => JsonObj | null;
-        getDuration?: () => number;
-      }
-    | null;
-  const watchFlexy = document.querySelector("ytd-watch-flexy") as
-    | { playerData?: unknown; data?: unknown }
-    | null;
+  const activeReel = isShortsPath ? qs<ReelHostLike>("ytd-reel-video-renderer[is-active]") : null;
+  let moviePlayer =
+    (isShortsPath ? activeReel?.querySelector<PlayerElementLike>(SP) : qs<PlayerElementLike>(MP)) ?? null;
+  if (isShortsPath && !moviePlayer) {
+    for (const c of document.querySelectorAll<PlayerElementLike>(SP)) {
+      moviePlayer ||= c;
+      try {
+        if (urlVideoId && asObj(c.getVideoData?.())?.video_id === urlVideoId) {
+          moviePlayer = c;
+          break;
+        }
+      } catch {}
+    }
+    moviePlayer ||= qs<PlayerElementLike>(MP);
+  }
+  const watchFlexy = qs<ReelHostLike>("ytd-watch-flexy");
 
   const matchesUrlVideoId = (candidateId: unknown): boolean =>
     !urlVideoId || typeof candidateId !== "string" || !candidateId || candidateId === urlVideoId;
@@ -133,6 +154,7 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
 
   const playerCandidates = [
     asObj(livePlayerResponse),
+    asObj(activeReel?.playerData),
     asObj(watchFlexy?.playerData),
     asObj(win.ytInitialPlayerResponse)
   ].filter(
@@ -149,10 +171,15 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
     playerResponse = playerCandidates[0] ?? null;
   }
 
-  const getInitialDataVideoId = (cand: JsonObj): unknown =>
-    asObj(asObj(cand.currentVideoEndpoint)?.watchEndpoint)?.videoId;
+  const getInitialDataVideoId = (cand: JsonObj): unknown => {
+    const ep = asObj(cand.currentVideoEndpoint);
+    return (
+      asObj(ep?.watchEndpoint)?.videoId ??
+      asObj(ep?.reelWatchEndpoint)?.videoId
+    );
+  };
 
-  const dataCandidates = [asObj(watchFlexy?.data), asObj(win.ytInitialData)].filter(
+  const dataCandidates = [asObj(activeReel?.data), asObj(watchFlexy?.data), asObj(win.ytInitialData)].filter(
     (item): item is JsonObj => item !== null && matchesUrlVideoId(getInitialDataVideoId(item))
   );
   let initialData: JsonObj | null = null;
@@ -168,25 +195,10 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
   const microformat = asObj(asObj(playerResponse?.microformat)?.playerMicroformatRenderer);
   const liveBroadcastDetails = asObj(microformat?.liveBroadcastDetails);
 
-  const videoId = String(
-    (typeof videoDetails?.videoId === "string" && videoDetails.videoId) ||
-      (typeof movieVideoData?.video_id === "string" && movieVideoData.video_id) ||
-      urlVideoId ||
-      ""
-  );
-  const title = String(
-    (typeof videoDetails?.title === "string" && videoDetails.title) ||
-      (typeof movieVideoData?.title === "string" && movieVideoData.title) ||
-      ""
-  );
-  const author = String(
-    (typeof videoDetails?.author === "string" && videoDetails.author) ||
-      (typeof movieVideoData?.author === "string" && movieVideoData.author) ||
-      ""
-  );
-  const description = typeof videoDetails?.shortDescription === "string"
-    ? videoDetails.shortDescription
-    : "";
+  const videoId = str(videoDetails?.videoId) || str(movieVideoData?.video_id) || urlVideoId;
+  const title = str(videoDetails?.title) || str(movieVideoData?.title);
+  const author = str(videoDetails?.author) || str(movieVideoData?.author);
+  const description = str(videoDetails?.shortDescription);
 
   let playerDuration = 0;
   if (!moviePlayerMismatched) {
@@ -202,24 +214,18 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
   const duration =
     Number.isFinite(detailDuration) && detailDuration > 0 ? detailDuration : safePlayerDuration;
 
-  const publishDate = String(
-    (typeof microformat?.publishDate === "string" && microformat.publishDate) ||
-      (typeof microformat?.uploadDate === "string" && microformat.uploadDate) ||
-      ""
-  );
+  const publishDate = str(microformat?.publishDate) || str(microformat?.uploadDate);
   const isLiveContent = Boolean(videoDetails?.isLiveContent);
   const isLiveNow = Boolean(videoDetails?.isLive || liveBroadcastDetails?.isLiveNow);
+  const startTs = str(liveBroadcastDetails?.startTimestamp).trim();
+  const endTs = str(liveBroadcastDetails?.endTimestamp).trim();
+  const sd = asObj(playerResponse?.streamingData);
+  const hasVodStream = [sd?.formats, sd?.adaptiveFormats].some((a) => Array.isArray(a) && a.length > 0);
   const playabilityObj = asObj(playerResponse?.playabilityStatus);
   const isPrivate = Boolean(videoDetails?.isPrivate);
   const isUnlisted = Boolean(microformat?.isUnlisted);
-  const playabilityStatus =
-    typeof playabilityObj?.status === "string" && playabilityObj.status.trim()
-      ? playabilityObj.status.trim()
-      : undefined;
-  const playabilityReason =
-    typeof playabilityObj?.reason === "string" && playabilityObj.reason.trim()
-      ? playabilityObj.reason.trim()
-      : undefined;
+  const playabilityStatus = str(playabilityObj?.status).trim() || undefined;
+  const playabilityReason = str(playabilityObj?.reason).trim() || undefined;
 
   const captionsRenderer = asObj(
     asObj(playerResponse?.captions)?.playerCaptionsTracklistRenderer
@@ -520,7 +526,7 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
     return null;
   }
 
-  return {
+  const out: YoutubePageSnapshot = {
     videoId,
     title,
     author,
@@ -531,19 +537,24 @@ function collectYoutubeMainWorldSnapshot(): YoutubePageSnapshot | null {
     isLiveNow,
     isPrivate,
     isUnlisted,
-    ...(playabilityStatus !== undefined ? { playabilityStatus } : {}),
-    ...(playabilityReason !== undefined ? { playabilityReason } : {}),
     captionTracks,
-    ...(translationLanguages.length > 0 ? { translationLanguages } : {}),
     chapters,
     innertubeContext,
     innertubeApiKey,
     transcriptParams,
-    ...(modernTranscriptParams ? { modernTranscriptParams } : {}),
     commentsContinuation,
     commentsDisabled: !commentsContinuation && hasCommentsDisabledMessage,
     observedTimedtextUrls
   };
+  if (videoDetails?.isUpcoming) out.isUpcoming = true;
+  if (startTs) out.liveBroadcastStartTimestamp = startTs;
+  if (endTs) out.liveBroadcastEndTimestamp = endTs;
+  if (hasVodStream) out.hasVodStream = true;
+  if (playabilityStatus !== undefined) out.playabilityStatus = playabilityStatus;
+  if (playabilityReason !== undefined) out.playabilityReason = playabilityReason;
+  if (translationLanguages.length > 0) out.translationLanguages = translationLanguages;
+  if (modernTranscriptParams) out.modernTranscriptParams = modernTranscriptParams;
+  return out;
 }
 
 async function captureYoutubeTimedtextPotInMainWorld(
@@ -591,12 +602,22 @@ async function captureYoutubeTimedtextPotInMainWorld(
   };
 
   let urlVideoId = "";
+  let isShortsPath = false;
   try {
-    const v = new URL(location.href).searchParams.get("v") || "";
-    if (/^[A-Za-z0-9_-]{11}$/.test(v)) urlVideoId = v;
-  } catch {
-  }
-  const mp = document.getElementById("movie_player") as MoviePlayerLike | null;
+    const u = new URL(location.href);
+    const m = u.pathname.match(/^\/(shorts|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+    if (m?.[2]) {
+      urlVideoId = m[2];
+      isShortsPath = m[1] === "shorts";
+    } else {
+      const v = u.searchParams.get("v") || "";
+      if (/^[A-Za-z0-9_-]{11}$/.test(v)) urlVideoId = v;
+    }
+  } catch {}
+  const qs = (s: string) => document.querySelector<HTMLElement & MoviePlayerLike>(s);
+  const mp =
+    (isShortsPath && (qs("ytd-reel-video-renderer[is-active] #shorts-player") || qs("#shorts-player"))) ||
+    qs("#movie_player");
   let playerVideoId = "";
   try {
     playerVideoId = String(mp?.getVideoData?.()?.video_id || "").trim();

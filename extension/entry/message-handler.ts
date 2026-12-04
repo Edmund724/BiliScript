@@ -19,7 +19,11 @@ import { requestLiveCompanionStop, requestSubtitleRefresh } from "../reader/read
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
 import { logWarn } from "../shared/logging.js";
-import { detectSiteFromUrl, getSiteCapabilities } from "../shared/site.js";
+import {
+  detectSiteFromUrl,
+  getSiteCapabilities,
+  parseYoutubeRouteSurface
+} from "../shared/site.js";
 
 import {
   isReaderMode,
@@ -304,7 +308,12 @@ export function bindUrlChangeHandler() {
     isReaderViewOpen,
     isReaderMode: (url: string) => supportsReaderModeUrlSync(url) && isReaderMode(url),
     isSupportedVideoPage,
-    shouldAutoOpen: (url: string) => Boolean(state.settings?.autoOpenReader && isAutoOpenEligible(url)),
+    shouldAutoOpen: (url: string) =>
+      Boolean(
+        state.settings?.autoOpenReader &&
+          isAutoOpenEligible(url) &&
+          parseYoutubeRouteSurface(url)?.surface !== "live"
+      ),
     isPlayerAiLoaded: () => getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton && isPlayerAiLoaded(),
     ensureUiReady,
     resetClipState: async () => {
@@ -328,7 +337,13 @@ export function bindUrlChangeHandler() {
       const shell = await ensureReaderShell();
       await shell.exitReaderShell();
     },
-    startSubtitlePrefetch,
+    startSubtitlePrefetch: () => {
+      if (parseYoutubeRouteSurface(location.href)?.surface === "live") {
+        void ensureSummarizeChain().then((c) => c.handleYoutubeLiveRoute?.("nav"));
+        return;
+      }
+      startSubtitlePrefetch();
+    },
     logWarn
   });
 

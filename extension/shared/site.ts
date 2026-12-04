@@ -1,6 +1,14 @@
 import { isVideoKey, isYoutubeVideoId, parseYoutubeVideoId, type VideoKey, type YoutubeVideoId } from "./brand.js";
+import type { YoutubeBroadcastPhase } from "../youtube/broadcast-phase.js";
 
 export type SiteId = "bilibili" | "youtube";
+
+export type YoutubeRouteSurface =
+  | { surface: "watch"; videoId: string }
+  | { surface: "shorts"; videoId: string }
+  | { surface: "live"; videoId: string };
+
+export type { YoutubeBroadcastPhase };
 
 export const YOUTUBE_UNIT_CID = "yt" as const;
 export const YOUTUBE_STORAGE_KEY_PREFIX = "yt~" as const;
@@ -76,24 +84,27 @@ export function detectActiveSite(): SiteId {
   return detectSiteFromUrl(defaultHref());
 }
 
-export function extractYoutubeVideoId(url?: unknown): string {
-  const target = arguments.length === 0 ? defaultHref() : url;
-  if (typeof target !== "string" || !target) {
-    return "";
-  }
+export function parseYoutubeRouteSurface(url?: unknown): YoutubeRouteSurface | null {
+  const t = arguments.length === 0 ? defaultHref() : url;
+  if (typeof t !== "string" || !t) return null;
   try {
-    const parsed = new URL(target);
-    if (parsed.protocol !== "https:" || parsed.hostname !== "www.youtube.com") {
-      return "";
+    const u = new URL(t);
+    if (u.protocol !== "https:" || u.hostname !== "www.youtube.com") return null;
+    const p = u.pathname.replace(/\/+$/, "");
+    if (p === "/watch") {
+      const v = u.searchParams.get("v") || "";
+      return isYoutubeVideoId(v) ? { surface: "watch", videoId: v } : null;
     }
-    if (parsed.pathname.replace(/\/+$/, "") !== "/watch") {
-      return "";
-    }
-    const videoId = parsed.searchParams.get("v") || "";
-    return isYoutubeVideoId(videoId) ? videoId : "";
+    const m = p.match(/^\/(shorts|live)\/([^/?#]+)$/);
+    if (!m?.[2] || !isYoutubeVideoId(m[2])) return null;
+    return { surface: m[1] === "shorts" ? "shorts" : "live", videoId: m[2] };
   } catch {
-    return "";
+    return null;
   }
+}
+
+export function extractYoutubeVideoId(url?: unknown): string {
+  return parseYoutubeRouteSurface(arguments.length === 0 ? defaultHref() : url)?.videoId ?? "";
 }
 
 export function extractYoutubeVideoIdFromTarget(raw: string): YoutubeVideoId | null {
@@ -124,26 +135,29 @@ export function isYoutubeWatchPage(url?: unknown): boolean {
   return Boolean(extractYoutubeVideoId(target));
 }
 
-export function isYoutubeAutoOpenEligible(url?: unknown): boolean {
-  const target = arguments.length === 0 ? defaultHref() : url;
-  if (!isYoutubeWatchPage(target)) {
-    return false;
-  }
-  try {
-    const parsed = new URL(String(target || ""));
-    return !parsed.searchParams.has("list");
-  } catch {
-    return false;
-  }
+export function isYoutubeAutoOpenEligible(
+  url?: unknown,
+  phase?: YoutubeBroadcastPhase
+): boolean {
+  const t = arguments.length === 0 ? defaultHref() : url;
+  const route = parseYoutubeRouteSurface(t);
+  return Boolean(
+    route &&
+      route.surface !== "shorts" &&
+      phase !== "live-now" &&
+      phase !== "upcoming" &&
+      !new URL(String(t)).searchParams.has("list")
+  );
 }
 
 export function cleanYoutubeWatchUrl(url?: string): string {
   const target = arguments.length === 0 ? defaultHref() : url;
-  if (typeof target !== "string") {
-    return String(target ?? "");
-  }
-  const videoId = extractYoutubeVideoId(target);
-  return videoId ? `https://www.youtube.com/watch?v=${videoId}` : target;
+  if (typeof target !== "string") return String(target ?? "");
+  const route = parseYoutubeRouteSurface(target);
+  if (!route) return target;
+  return route.surface === "watch"
+    ? `https://www.youtube.com/watch?v=${route.videoId}`
+    : `https://www.youtube.com/${route.surface}/${route.videoId}`;
 }
 
 export function isToastEligibleHostPage(url: unknown): boolean {

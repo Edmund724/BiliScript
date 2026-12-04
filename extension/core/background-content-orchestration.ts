@@ -7,7 +7,8 @@ import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "./current-default-prompts.js";
 import { normalizePlayerAiQuickPrompt } from "./validators.js";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
-  RECEIVING_END_MISSING_SENTINEL
+  RECEIVING_END_MISSING_SENTINEL,
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
 } from "../shared/content-error-sentinels.js";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 
@@ -134,7 +135,7 @@ export interface BackgroundContentOrchestratorDeps {
   injectAssets: (tabId: number) => Promise<void>;
   reloadTab: (tabId: number) => Promise<void>;
   waitForTabComplete: (tabId: number, options: { polls: number }) => Promise<boolean>;
-  sendMessageToTab: (tabId: number, message: ContentScriptMessage) => Promise<{ ok?: boolean }>;
+  sendMessageToTab: (tabId: number, message: ContentScriptMessage) => Promise<{ ok?: boolean; error?: string }>;
   canInject: (tabId: number) => boolean;
   expectedVersion: string;
   entryFeedback?: ReaderEntryFeedbackAdapter;
@@ -284,7 +285,7 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
 
       try {
         const response = await sendMessageToTab(tabId, payload);
-        if (response?.ok) {
+        if (response?.ok || response?.error === YOUTUBE_BROADCAST_RESTRICTED_MESSAGE) {
           return true;
         }
       } catch (error) {

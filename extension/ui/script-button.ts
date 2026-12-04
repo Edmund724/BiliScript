@@ -21,7 +21,13 @@ import { contentEventBus } from "../shared/content-event-bus.js";
 import { isReaderDetached, onActiveHostChange } from "../shared/active-host.js";
 import { SELF_HEAL_INTERVAL_MS } from "../shared/self-heal.js";
 import { logInfoAlways } from "../shared/logging.js";
-import { cleanYoutubeWatchUrl, detectActiveSite, getSiteCapabilities, isYoutubeWatchPage } from "../shared/site.js";
+import {
+  cleanYoutubeWatchUrl,
+  detectActiveSite,
+  getSiteCapabilities,
+  isYoutubeWatchPage
+} from "../shared/site.js";
+import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import {
   disposeEnhancedSubtitleControl,
   initEnhancedSubtitleControl
@@ -46,6 +52,11 @@ const YOUTUBE_BUTTON_BASE_STYLE =
   "display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;" +
   "height:36px;padding:0 16px;border-radius:18px;cursor:pointer;flex-shrink:0;" +
   "font-size:14px;font-weight:500;line-height:36px;white-space:nowrap;";
+
+const YOUTUBE_SHORTS_BUTTON_BASE_STYLE =
+  "display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;" +
+  "width:48px;height:48px;padding:0;border-radius:50%;cursor:pointer;flex-shrink:0;" +
+  "font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;margin:8px auto 0;";
 
 type YoutubeHostAdapterModule = typeof import("../youtube/host-adapter.js");
 let youtubeHostAdapter: YoutubeHostAdapterModule | null = null;
@@ -328,11 +339,41 @@ let toolbarObserverExpectsHost = false;
 let toolbarObserverSite: "bilibili" | "youtube" | null = null;
 
 function onToolbarMutation(): void {
+  if (typeof document === "undefined") {
+    return;
+  }
   syncScriptButton();
 }
 
 function bindYoutubeObserver(host: HTMLElement | null): void {
   if (typeof MutationObserver === "undefined") {
+    return;
+  }
+  const onShorts = isYoutubeShortsPage(location.href);
+  if (onShorts) {
+    if (!host) {
+      toolbarObserver?.disconnect();
+      toolbarObserverTargets = [];
+      toolbarObserverSite = "youtube";
+      toolbarObserverExpectsHost = false;
+      return;
+    }
+    if (!toolbarObserver) {
+      toolbarObserver = new MutationObserver(onToolbarMutation);
+    }
+    if (
+      toolbarObserverSite === "youtube" &&
+      toolbarObserverExpectsHost === true &&
+      isToolbarObserverActive() &&
+      toolbarObserverTargets.includes(host)
+    ) {
+      return;
+    }
+    toolbarObserver.disconnect();
+    toolbarObserverTargets = [host];
+    toolbarObserverSite = "youtube";
+    toolbarObserverExpectsHost = true;
+    toolbarObserver.observe(host, { childList: true });
     return;
   }
   if (!toolbarObserver) {
@@ -373,7 +414,10 @@ function bindYoutubeObserver(host: HTMLElement | null): void {
 
 function injectYoutubeScriptButton(): void {
   anchorSeat = null;
-  if (!isYoutubeWatchPage(location.href)) {
+  if (
+    !isYoutubeWatchPage(location.href) ||
+    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
+  ) {
     removeScriptButton();
     return;
   }
@@ -399,7 +443,7 @@ function injectYoutubeScriptButton(): void {
   styleYoutubeScriptButton(button);
   host.appendChild(button);
   bindPanelPreloadOnButton(button);
-  logMountTiming("YouTube #actions");
+  logMountTiming(isYoutubeShortsPage(location.href) ? "YouTube Shorts #actions" : "YouTube #actions");
 }
 
 function bindToolbarObserver(): void {
@@ -493,9 +537,11 @@ function findToolbarLeftWithoutRight(): HTMLElement | null {
 
 function styleYoutubeScriptButton(button: HTMLElement): void {
   const hostTheme = detectBilibiliHostTheme(document) ?? detectSystemTheme();
+  const surface = isYoutubeShortsPage(location.href) ? "shorts" : "watch";
   if (
     button.dataset.biliscriptSite === "youtube" &&
-    button.dataset.biliscriptHostTheme === hostTheme
+    button.dataset.biliscriptHostTheme === hostTheme &&
+    button.dataset.biliscriptSurface === surface
   ) {
     return;
   }
@@ -507,8 +553,11 @@ function styleYoutubeScriptButton(button: HTMLElement): void {
     : "1px solid rgba(0, 0, 0, 0.08)";
   button.dataset.biliscriptSite = "youtube";
   button.dataset.biliscriptHostTheme = hostTheme;
+  button.dataset.biliscriptSurface = surface;
   button.style.cssText =
-    `${YOUTUBE_BUTTON_BASE_STYLE}background:${background};color:${color};border:${border};margin-left:8px;`;
+    surface === "shorts"
+      ? `${YOUTUBE_SHORTS_BUTTON_BASE_STYLE}background:${background};color:${color};border:${border};`
+      : `${YOUTUBE_BUTTON_BASE_STYLE}background:${background};color:${color};border:${border};margin-left:8px;`;
 }
 
 function styleScriptButton(

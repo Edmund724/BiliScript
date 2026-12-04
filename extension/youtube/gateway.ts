@@ -1,6 +1,7 @@
 import { clipState } from "../core/state.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
+import { isYoutubeShortsPage } from "./broadcast-phase.js";
 import type {
   Chapter,
   HotComment,
@@ -9,7 +10,10 @@ import type {
   SubtitleBodyItem,
   SubtitleTrack
 } from "../shared/video-dto.js";
-import { fetchYoutubeHotCommentsFromNext } from "./hot-comments.js";
+import {
+  fetchYoutubeCommentsContinuationFromNext,
+  fetchYoutubeHotCommentsFromNext
+} from "./hot-comments.js";
 import {
   captureYoutubeTimedtextPot,
   readYoutubePageSnapshot,
@@ -278,17 +282,49 @@ export async function fetchYoutubeHotCommentsResult(
 
   if (
     resolvedSnapshot.commentsDisabled ||
-    !resolvedSnapshot.commentsContinuation ||
     !resolvedSnapshot.innertubeContext
   ) {
     return { comments: [], status: "empty" };
+  }
+
+  let continuation = resolvedSnapshot.commentsContinuation;
+  if (!continuation && isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "")) {
+    const targetVideoId = cleanVideoId || resolvedSnapshot.videoId;
+    if (!targetVideoId) {
+      return { comments: [], status: "empty" };
+    }
+    try {
+      const resolved = await fetchYoutubeCommentsContinuationFromNext({
+        innertubeContext: resolvedSnapshot.innertubeContext,
+        innertubeApiKey: resolvedSnapshot.innertubeApiKey,
+        videoId: targetVideoId
+      });
+      if (resolved.disabled || !resolved.continuation) {
+        return { comments: [], status: "empty" };
+      }
+      continuation = resolved.continuation;
+      const cached = snapshotCacheByVideoId.get(targetVideoId);
+      if (cached) {
+        snapshotCacheByVideoId.set(targetVideoId, {
+          ...cached,
+          commentsContinuation: continuation,
+          commentsDisabled: false
+        });
+      }
+    } catch (error) {
+      return {
+        comments: [],
+        status: "fetch_failed",
+        error: getErrorMessage(error)
+      };
+    }
   }
 
   try {
     const comments = await fetchYoutubeHotCommentsFromNext({
       innertubeContext: resolvedSnapshot.innertubeContext,
       innertubeApiKey: resolvedSnapshot.innertubeApiKey,
-      commentsContinuation: resolvedSnapshot.commentsContinuation,
+      commentsContinuation: continuation,
       limit: safeCount
     });
     return {

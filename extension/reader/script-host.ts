@@ -4,7 +4,8 @@ import { findReaderPlayerHost } from "../bilibili/video-probe.js";
 import { state } from "../core/state.js";
 import { CUSTOM_PANEL_WIDTH_MAX, CUSTOM_PANEL_WIDTH_MIN } from "../core/validators.js";
 import { activeById, getOpenerDocument, isReaderDetached } from "../shared/active-host.js";
-import { detectActiveSite } from "../shared/site.js";
+import { detectActiveSite, parseYoutubeRouteSurface } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { createDisposableContext, type DisposableContext } from "../shared/typed-event-bus.js";
 import {
   findYoutubePlayerHost,
@@ -54,6 +55,7 @@ function canPinInViewport(viewportWidth = window.innerWidth): boolean {
 const SCRIPT_VAR_PREFIX = "--biliscript-script-";
 const SCRIPT_VARS = ["left", "top", "width", "height"] as const;
 const FLOAT_ATTR = "data-biliscript-script-float";
+const YOUTUBE_SURFACE_ATTR = "data-biliscript-youtube-surface";
 const FLOAT_WIDTH_VAR = "--biliscript-script-float-width";
 const SCROLLING_ATTR = "data-biliscript-script-scrolling";
 const SCROLL_IDLE_TIMEOUT_MS = 150;
@@ -180,10 +182,11 @@ export function closeScriptHost(): void {
   }
   readingView.style.removeProperty(FLOAT_WIDTH_VAR);
   readingView.removeAttribute(FLOAT_ATTR);
+  readingView.removeAttribute(YOUTUBE_SURFACE_ATTR);
 }
 
 function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
-  if (typeof MutationObserver === "undefined") {
+  if (typeof MutationObserver === "undefined" || isYoutubeShortsPage(location.href)) {
     return;
   }
   const flexy = getYoutubeWatchFlexy(document);
@@ -370,9 +373,18 @@ function applyScriptRect(finding?: AnchorFinding): void {
 
   const youtubeSite = isYoutubeSite();
   if (youtubeSite) {
+    const surface = parseYoutubeRouteSurface(location.href)?.surface;
+    if (surface) {
+      readingView.setAttribute(YOUTUBE_SURFACE_ATTR, surface);
+    } else {
+      readingView.removeAttribute(YOUTUBE_SURFACE_ATTR);
+    }
     syncYoutubePlayerObservation(findYoutubePlayerHost(document));
-  } else if (observedYoutubePlayer) {
-    syncYoutubePlayerObservation(null);
+  } else {
+    readingView.removeAttribute(YOUTUBE_SURFACE_ATTR);
+    if (observedYoutubePlayer) {
+      syncYoutubePlayerObservation(null);
+    }
   }
 
   const found = finding ?? findScriptAnchor();
@@ -475,6 +487,22 @@ function clampAnchorRect(rect: DOMRect): { left: number; top: number; width: num
   const right = getViewportRightBound();
   const custom = getCustomPanelWidth();
   const top = resolvePinnedTop(rect.top);
+  if (isYoutubeSite() && isYoutubeShortsPage(location.href)) {
+    const rightGutter = 16;
+    const effectiveRight = Math.max(CUSTOM_PANEL_WIDTH_MIN, right - rightGutter);
+    const availableWidth = Math.max(CUSTOM_PANEL_WIDTH_MIN, effectiveRight - rect.left);
+    const width =
+      custom != null
+        ? Math.min(custom, availableWidth, getMaxPinnedPanelWidth(effectiveRight))
+        : Math.min(rect.width, availableWidth);
+    const left = Math.max(rect.left, effectiveRight - width);
+    return {
+      left,
+      top,
+      width: Math.max(CUSTOM_PANEL_WIDTH_MIN, Math.round(width)),
+      height: Math.max(PINNED_MIN_HEIGHT, window.innerHeight - top - rightGutter)
+    };
+  }
   if (custom != null) {
     const width = Math.min(custom, getMaxPinnedPanelWidth(right));
     return { left: right - width, top, width, height: window.innerHeight - top };

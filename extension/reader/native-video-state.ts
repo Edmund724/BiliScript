@@ -10,7 +10,8 @@ import {
   decodeVideoStorageBvid,
   detectSiteFromUrl,
   isEncodedYoutubeStorageBvid,
-  type SiteId
+  type SiteId,
+  type YoutubeBroadcastPhase
 } from "../shared/site.js";
 
 export type NativeVideoScope = "overview" | "chat";
@@ -36,6 +37,7 @@ export interface NativeVideoClipLike {
   currentClipSignature?: string;
   videoDuration?: number;
   youtubeIsLiveNow?: boolean;
+  youtubeBroadcastPhase?: YoutubeBroadcastPhase;
   youtubeIsPrivate?: boolean;
   youtubeIsUnlisted?: boolean;
   youtubePlayabilityStatus?: string;
@@ -135,6 +137,7 @@ function buildYoutubeMetaFromClip(
     ...(url ? { url } : {}),
     ...(Number.isFinite(durationSeconds) && durationSeconds > 0 ? { durationSeconds } : {}),
     ...(clip.youtubeIsLiveNow ? { isLiveNow: true } : {}),
+    ...(clip.youtubeBroadcastPhase ? { broadcastPhase: clip.youtubeBroadcastPhase } : {}),
     ...(clip.youtubeIsPrivate ? { isPrivate: true } : {}),
     ...(clip.youtubeIsUnlisted ? { isUnlisted: true } : {}),
     ...(clip.youtubePlayabilityStatus ? { playabilityStatus: clip.youtubePlayabilityStatus } : {}),

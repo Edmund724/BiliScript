@@ -7,7 +7,12 @@ import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } 
 import { computeCurrentClipSignature, extractVideoId } from "../bilibili/video-id-shared.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { readLiveCredentialReady, watchLiveCredentialReady } from "../shared/live-credential-ready.js";
-import { getSiteCapabilities } from "../shared/site.js";
+import {
+  extractYoutubeVideoId,
+  getSiteCapabilities
+} from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
+import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { confirmDialog, dismissConfirmDialog } from "../ui/confirm-dialog.js";
 import { buildVideoNotePrompt } from "../notes/note-prompts.js";
@@ -805,6 +810,10 @@ const chatDomain = createChatTabDomain({
   consumeAttachedSlashSkill: (expectedSkillId) => slashSkillsUi.consumeAttachedSkill(expectedSkillId),
   getMcpSelection: () => chatMcpMenu.getSelection(),
   onTurnCommitted: (info) => {
+    const committedShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    if (committedShortsVideoId) {
+      shortsSwipeCoordinator.clearDraft(committedShortsVideoId);
+    }
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
       onNotice: (message, autoHideMs, options) => messagesNotice.show(message, autoHideMs, options)
@@ -953,12 +962,19 @@ function activateSessionTriggers(): void {
   syncChatNativeVideoUi();
 
   let clipSignature = computeCurrentClipSignature();
+  let activeShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
   scope.track(contentEventBus.on("host:url-change", () => {
     const nextSignature = computeCurrentClipSignature();
     if (nextSignature === clipSignature) {
       return;
     }
+    const prevShortsVideoId = activeShortsVideoId;
+    const nextShortsVideoId = isYoutubeShortsPage(location.href) ? extractYoutubeVideoId(location.href) : "";
+    if (prevShortsVideoId && els.input) {
+      shortsSwipeCoordinator.saveDraft(prevShortsVideoId, els.input.value);
+    }
     clipSignature = nextSignature;
+    activeShortsVideoId = nextShortsVideoId;
     quickActionGeneration += 1;
     pendingQuickActionRetry = null;
     playerController.handleVideoContextChanged(nextSignature);
@@ -967,7 +983,12 @@ function activateSessionTriggers(): void {
     atMentionsUi.invalidateCache();
     dismissConfirmDialog();
     lists.settlePendingDeletion();
-    chatDomain.handleHostClipChanged();
+    chatDomain.handleHostClipChanged(nextShortsVideoId ? { preserveInput: true } : undefined);
+    if (nextShortsVideoId && els.input) {
+      els.input.value = shortsSwipeCoordinator.loadDraft(nextShortsVideoId);
+      composer.autosizeInput();
+      composer.updateSendBtnState();
+    }
     void noteDraftDrawer.handleVideoContextChanged();
   }));
 

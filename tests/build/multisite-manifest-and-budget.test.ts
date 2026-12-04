@@ -124,6 +124,8 @@ describe("多站点 Manifest 与多语言文案", () => {
 
     expect(manifest.content_scripts).toHaveLength(2);
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/watch*");
+    expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/shorts/*");
+    expect(manifest.content_scripts[0]?.matches).toContain("https://www.youtube.com/live/*");
     expect(manifest.content_scripts[0]?.js).toEqual(["entry/content-resident.iife.js"]);
     expect(
       manifest.content_scripts.some((entry) => entry.matches.includes("https://live.bilibili.com/*"))
@@ -168,6 +170,8 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(derived.host_permissions).toContain("https://www.youtube.com/*");
     expect(derived.host_permissions).not.toContain("https://live.bilibili.com/*");
     expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/watch*");
+    expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/shorts/*");
+    expect(derived.content_scripts[0]?.matches).toContain("https://www.youtube.com/live/*");
     expect(derived.web_accessible_resources).toBeUndefined();
     expect(manifest.optional_permissions).toContain("downloads");
     expect(derived.optional_permissions).toContain("downloads");

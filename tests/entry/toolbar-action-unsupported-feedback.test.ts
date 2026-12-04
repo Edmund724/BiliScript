@@ -155,9 +155,9 @@ describe("SW 半边：非支持页 action 点击的可见反馈", () => {
     expect(executeScript).not.toHaveBeenCalled();
   });
 
-  it("YouTube 桌面非 watch 页（首页 / Shorts）：触发 ! 徽标 + 标题 + 页内提示注入", async () => {
+  it("YouTube 桌面非视频页（首页 / 搜索页）：触发 ! 徽标 + 标题 + 页内提示注入", async () => {
     onClickedListener({ id: 21, url: "https://www.youtube.com/" });
-    onClickedListener({ id: 22, url: "https://www.youtube.com/shorts/dQw4w9WgXcQ" });
+    onClickedListener({ id: 22, url: "https://www.youtube.com/results?search_query=test" });
 
     await vi.waitFor(() => expect(executeScript).toHaveBeenCalledTimes(2));
     await flushMicrotasks();

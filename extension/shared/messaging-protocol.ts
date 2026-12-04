@@ -68,7 +68,9 @@ export type ReaderEnterMessage = {
   overview?: ReaderEnterOverviewPayload;
 };
 
-export type ReaderEnterResponse = { ok: true } | { ok: false; error?: string };
+export type ReaderEnterResponse =
+  | { ok: true }
+  | { ok: false; error?: string; restricted?: boolean };
 
 export type ReaderCloseMessage = {
   type: "reader-close";
@@ -81,7 +83,9 @@ export type ReaderToggleMessage = {
   readerUrl?: string;
 };
 
-export type ReaderToggleResponse = { ok: true; open: boolean } | { ok: false; error?: string };
+export type ReaderToggleResponse =
+  | { ok: true; open: boolean }
+  | { ok: false; error?: string; restricted?: boolean };
 
 export type ReaderRestoreMessage = {
   type: "reader-restore";
@@ -810,6 +814,10 @@ export type YoutubePageSnapshot = {
   publishDate: string;
   isLiveContent: boolean;
   isLiveNow: boolean;
+  isUpcoming?: boolean;
+  liveBroadcastStartTimestamp?: string;
+  liveBroadcastEndTimestamp?: string;
+  hasVodStream?: boolean;
   isPrivate?: boolean;
   isUnlisted?: boolean;
   playabilityStatus?: string;

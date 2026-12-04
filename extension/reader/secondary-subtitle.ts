@@ -14,6 +14,9 @@ import type { SubtitleTrack } from "../bilibili/gateway.js";
 import type { LiveInterpretTargetLang } from "../live/interpret-subtitle-preferences.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
+import { extractYoutubeVideoId } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
+import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import {
   buildBilingualVideoKey,
   formatYoutubeOfficialFallbackNotice,
@@ -392,7 +395,7 @@ function startYoutubeOfficialSecondaryLoad(
             text: formatYoutubeOfficialFallbackNotice(official.kind)
           });
           fallbackStarted = true;
-          void ensureTranslation("translate");
+          void ensureTranslation("translate", { manual: false });
         }
       }
     } finally {
@@ -448,8 +451,12 @@ function resolveTranslationLang(
   return resolveTargetLang(sourceLan, state.settings.liveInterpretTargetLang);
 }
 
+let cancelPendingShortsTranslationDwell: (() => void) | null = null;
+
 function cancelTranslationInternal(options: { notify?: boolean } = {}): void {
   startRequested = false;
+  cancelPendingShortsTranslationDwell?.();
+  cancelPendingShortsTranslationDwell = null;
   activeAbort?.abort();
   activeAbort = null;
   progress = { total: 0, done: 0, failed: 0 };
@@ -458,26 +465,20 @@ function cancelTranslationInternal(options: { notify?: boolean } = {}): void {
   }
 }
 
-async function ensureTranslation(
-  mode: TranslationEnsureMode = "cache-only"
+async function runTranslationWithAbort(
+  effectiveMode: TranslationEnsureMode,
+  lang: LiveInterpretTargetLang,
+  externalSignal?: AbortSignal
 ): Promise<TranslationEnsureResult> {
-  syncTranslationContext();
-  if (!isTranslationSecondaryScenario(state.clip.subtitles)) {
-    return { kind: "skipped" };
-  }
-  if (mode === "translate") {
-    startRequested = true;
-  }
-  if (activeAbort) {
+  if (externalSignal?.aborted || activeAbort) {
     return { kind: "skipped" };
   }
   if ((state.clip.subtitleBody || []).length === 0) {
     return { kind: "skipped" };
   }
-  const effectiveMode: TranslationEnsureMode = startRequested ? "translate" : mode;
-  startRequested = false;
-  const lang = resolveTranslationLang();
   const abort = new AbortController();
+  const onExternalAbort = () => abort.abort();
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
   activeAbort = abort;
   const unregisterBoundary = registerSubtitleSessionBoundaryHooks({
     onAbortAndClear: () => cancelTranslationInternal()
@@ -518,12 +519,84 @@ async function ensureTranslation(
     notifyReaderPresenter({ kind: "notice", text: `译文生成失败：${getErrorMessage(error)}` });
     return { kind: "skipped" };
   } finally {
+    externalSignal?.removeEventListener("abort", onExternalAbort);
     unregisterBoundary();
     if (activeAbort === abort) {
       activeAbort = null;
     }
     notifyReaderPresenter({ kind: "rerender" });
   }
+}
+
+async function ensureTranslation(
+  mode: TranslationEnsureMode = "cache-only",
+  options: { manual?: boolean } = {}
+): Promise<TranslationEnsureResult> {
+  syncTranslationContext();
+  if (!isTranslationSecondaryScenario(state.clip.subtitles)) {
+    return { kind: "skipped" };
+  }
+  if (mode === "translate") {
+    startRequested = true;
+  }
+  if (activeAbort) {
+    return { kind: "skipped" };
+  }
+  if ((state.clip.subtitleBody || []).length === 0) {
+    return { kind: "skipped" };
+  }
+  const effectiveMode: TranslationEnsureMode = startRequested ? "translate" : mode;
+  startRequested = false;
+  const lang = resolveTranslationLang();
+  const currentUrl = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : ""));
+  const isManual = options.manual !== false;
+
+  if (effectiveMode === "translate" && !isManual && isYoutubeShortsPage(currentUrl)) {
+    const cachedResult = await runTranslationWithAbort("cache-only", lang);
+    if (cachedResult.kind === "done" || cachedResult.kind === "skipped") {
+      return cachedResult;
+    }
+    const expectedRunId = clipState.fetchRunId;
+    const expectedContext = currentContextKey();
+    const { resolveSubtitleTranslateProvider, isFreeSubtitleTranslateProvider } = await import(
+      "../ai/subtitle-translate-config.js"
+    );
+    const resolvedProvider = await resolveSubtitleTranslateProvider().catch(() => null);
+    if (clipState.fetchRunId !== expectedRunId || currentContextKey() !== expectedContext) {
+      return { kind: "skipped" };
+    }
+    if (isFreeSubtitleTranslateProvider(resolvedProvider)) {
+      return runTranslationWithAbort("translate", lang);
+    }
+    cancelPendingShortsTranslationDwell?.();
+    const shortsVideoId = extractYoutubeVideoId(currentUrl);
+    return new Promise<TranslationEnsureResult>((resolve) => {
+      const scheduled = shortsSwipeCoordinator.schedulePaidWork({
+        videoId: shortsVideoId,
+        manual: false,
+        onStart: (shortsSignal) => {
+          cancelPendingShortsTranslationDwell = null;
+          if (
+            shortsSignal.aborted ||
+            clipState.fetchRunId !== expectedRunId ||
+            currentContextKey() !== expectedContext
+          ) {
+            resolve({ kind: "skipped" });
+            return;
+          }
+          void runTranslationWithAbort("translate", lang, shortsSignal).then(resolve);
+        }
+      });
+      cancelPendingShortsTranslationDwell = () => {
+        scheduled.cancel();
+        resolve({ kind: "skipped" });
+      };
+    });
+  }
+
+  cancelPendingShortsTranslationDwell?.();
+  cancelPendingShortsTranslationDwell = null;
+  return runTranslationWithAbort(effectiveMode, lang);
 }
 
 async function activateAiTranslationRefineInternal(options?: {
@@ -687,6 +760,10 @@ export function ensureSecondarySubtitleForCurrentClip(): SecondaryEnsureOutcome 
     return ytOfficial;
   }
   if (isTranslationSecondaryScenario(currentTracks())) {
+    const currentUrl = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : ""));
+    if (isYoutubeShortsPage(currentUrl)) {
+      return { kind: "translation", settled: ensureTranslation("translate", { manual: false }) };
+    }
     return { kind: "translation", settled: ensureTranslation("cache-only") };
   }
   return ensureNativeSecondaryLoaded();

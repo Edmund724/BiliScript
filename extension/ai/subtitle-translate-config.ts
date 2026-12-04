@@ -306,6 +306,21 @@ export function isIndexTranslateProvider(
   }
 }
 
+export function isFreeSubtitleTranslateProvider(
+  resolution?: Pick<SubtitleTranslateProviderResolution, "provider" | "presetId"> | null
+): boolean {
+  if (!resolution) {
+    return false;
+  }
+  return (
+    isChromeTranslatorProvider(resolution.provider) ||
+    isIndexTranslateProvider(resolution.provider) ||
+    resolution.presetId === CHROME_TRANSLATOR_PROVIDER_ID ||
+    resolution.presetId === INDEX_TRANSLATE_PROVIDER_ID ||
+    resolution.provider?.requiresKey === false
+  );
+}
+
 export function createIndexTranslateResolution(model?: string): SubtitleTranslateProviderResolution {
   const effectiveModel = normalizeIndexTranslateModel(model);
   return {

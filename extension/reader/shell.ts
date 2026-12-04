@@ -58,7 +58,18 @@ import {
 } from "./detached-window.js";
 import { closeScriptHost, openScriptHost } from "./script-host.js";
 import type { PlayerAiActionMode } from "../core/defaults.js";
-import { detectActiveSite } from "../shared/site.js";
+import { detectActiveSite, extractYoutubeVideoId } from "../shared/site.js";
+import {
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isYoutubeBroadcastRestricted,
+  resolveYoutubeBroadcastPhase
+} from "../youtube/broadcast-phase.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
+import { clipState } from "../core/state.js";
+import {
+  UNSUPPORTED_PAGE_TOAST_DURATION_MS,
+  renderUnsupportedPageToast
+} from "../shared/page-toast.js";
 import { prefersActiveReducedMotion } from "../shared/cross-doc.js";
 
 export { isReaderShellIntact };
@@ -76,6 +87,41 @@ export interface EnterReaderShellOptions {
 
 function isYoutubeSiteActive(): boolean {
   return state.clip.site === "youtube" || detectActiveSite() === "youtube";
+}
+
+export async function checkYoutubeBroadcastRestricted(): Promise<string | null> {
+  if (!isYoutubeSiteActive()) {
+    return null;
+  }
+  const targetId = extractYoutubeVideoId(location.href);
+  try {
+    const resp = await sendRuntimeMessage({ type: "youtube-page-snapshot" });
+    if (resp?.ok && resp.snapshot) {
+      const snapId = String(resp.snapshot.videoId || "").trim();
+      if (!targetId || !snapId || snapId === targetId) {
+        const phase = resolveYoutubeBroadcastPhase(resp.snapshot);
+        clipState.setYoutubeBroadcastPhase(phase);
+        clipState.setYoutubeIsLiveNow(phase === "live-now");
+        if (isYoutubeBroadcastRestricted(phase)) {
+          renderUnsupportedPageToast(
+            YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+            UNSUPPORTED_PAGE_TOAST_DURATION_MS
+          );
+          return YOUTUBE_BROADCAST_RESTRICTED_MESSAGE;
+        }
+        return null;
+      }
+    }
+  } catch {
+  }
+  if (isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)) {
+    renderUnsupportedPageToast(
+      YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+      UNSUPPORTED_PAGE_TOAST_DURATION_MS
+    );
+    return YOUTUBE_BROADCAST_RESTRICTED_MESSAGE;
+  }
+  return null;
 }
 
 function shouldSyncReaderModeUrl(url: string = location.href): boolean {
@@ -503,6 +549,12 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
     void removePlayerAiQuickButtonQuietly();
   }
   return runReaderShellEnterTransaction(async () => {
+    if (intent !== "restore") {
+      const restricted = await checkYoutubeBroadcastRestricted();
+      if (restricted) {
+        throw new Error(restricted);
+      }
+    }
     if (isReaderViewOpen() && isReaderDetached()) {
       if (intent === "restore") {
         if (isReaderShellIntact()) {

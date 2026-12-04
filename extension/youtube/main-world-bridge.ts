@@ -5,6 +5,10 @@ import type {
 } from "../shared/messaging-protocol.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
+import {
+  resolveYoutubeBroadcastPhase,
+  type YoutubeBroadcastPhase
+} from "./broadcast-phase.js";
 import { sleep } from "../shared/utils.js";
 import type { Chapter, VideoTagsStatus } from "../shared/video-dto.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
@@ -25,6 +29,8 @@ export interface YoutubeVideoMetaSnapshot {
   isLiveContent: boolean;
   isLiveNow: boolean;
   isLiveReplay: boolean;
+  isUpcoming: boolean;
+  broadcastPhase: YoutubeBroadcastPhase;
   isPrivate: boolean;
   isUnlisted: boolean;
   playabilityStatus: string;
@@ -183,6 +189,22 @@ export function normalizeYoutubePageSnapshot(
   const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
   const isLiveContent = Boolean(raw.isLiveContent);
   const isLiveNow = Boolean(raw.isLiveNow);
+  const playabilityStatus =
+    typeof raw.playabilityStatus === "string" ? raw.playabilityStatus.trim() : "";
+  const broadcastPhase = resolveYoutubeBroadcastPhase({
+    isLiveContent,
+    isLiveNow,
+    ...(raw.isUpcoming !== undefined ? { isUpcoming: Boolean(raw.isUpcoming) } : {}),
+    playabilityStatus,
+    ...(typeof raw.liveBroadcastStartTimestamp === "string"
+      ? { liveBroadcastStartTimestamp: raw.liveBroadcastStartTimestamp }
+      : {}),
+    ...(typeof raw.liveBroadcastEndTimestamp === "string"
+      ? { liveBroadcastEndTimestamp: raw.liveBroadcastEndTimestamp }
+      : {}),
+    duration,
+    ...(raw.hasVodStream !== undefined ? { hasVodStream: Boolean(raw.hasVodStream) } : {})
+  });
   const captionTracks = (Array.isArray(raw.captionTracks) ? raw.captionTracks : [])
     .map(normalizeCaptionTrack)
     .filter((item): item is YoutubeCaptionTrackSnapshot => item !== null);
@@ -219,10 +241,12 @@ export function normalizeYoutubePageSnapshot(
     publishDate: normalizePublishDate(raw.publishDate),
     isLiveContent,
     isLiveNow,
-    isLiveReplay: isLiveContent && !isLiveNow,
+    isLiveReplay: broadcastPhase === "live-replay",
+    isUpcoming: broadcastPhase === "upcoming",
+    broadcastPhase,
     isPrivate: Boolean(raw.isPrivate),
     isUnlisted: Boolean(raw.isUnlisted),
-    playabilityStatus: typeof raw.playabilityStatus === "string" ? raw.playabilityStatus.trim() : "",
+    playabilityStatus,
     playabilityReason: typeof raw.playabilityReason === "string" ? raw.playabilityReason.trim() : "",
     chapters,
     captionTracks,
@@ -261,7 +285,11 @@ function isYoutubeSnapshotHydrated(raw: YoutubePageSnapshot): boolean {
   const hasTranscriptParams =
     (typeof raw.transcriptParams === "string" && raw.transcriptParams.trim().length > 0) ||
     (typeof raw.modernTranscriptParams === "string" && raw.modernTranscriptParams.trim().length > 0);
-  return hasTracks || hasDuration || hasTranscriptParams;
+  const isKnownRestrictedBroadcast =
+    Boolean(raw.isLiveNow) ||
+    Boolean(raw.isUpcoming) ||
+    String(raw.playabilityStatus || "").trim().toUpperCase() === "LIVE_STREAM_OFFLINE";
+  return hasTracks || hasDuration || hasTranscriptParams || isKnownRestrictedBroadcast;
 }
 
 export async function readYoutubePageSnapshot(

@@ -19,6 +19,7 @@ export interface SummarizeChain {
   }): Promise<void>;
   loadSecondarySubtitle(args: LoadSubtitleArgs): Promise<void>;
   isYoutubeCoarseTranscriptLoaded?(videoId: string, url: string): Promise<boolean>;
+  handleYoutubeLiveRoute?(mode?: "startup" | "nav"): Promise<boolean>;
   resetClipState(options?: { keepFetchState?: boolean }): void;
   ensureAsrTranslation(args: AsrTranslationArgs): Promise<AsrTranslationResult>;
   copySubtitleTranscript(): Promise<boolean>;
@@ -38,6 +39,7 @@ async function loadSummarizeChain(): Promise<SummarizeChain> {
     loadAsrSubtitle: fetcher.loadAsrSubtitle,
     loadSecondarySubtitle: fetcher.loadSecondarySubtitle,
     isYoutubeCoarseTranscriptLoaded: fetcher.isYoutubeCoarseTranscriptLoaded,
+    handleYoutubeLiveRoute: fetcher.handleYoutubeLiveRoute,
     resetClipState: fetcher.resetClipState,
     ensureAsrTranslation: asrTranslation.ensureAsrSecondarySubtitle,
     copySubtitleTranscript: chainUi.copySubtitleTranscript,

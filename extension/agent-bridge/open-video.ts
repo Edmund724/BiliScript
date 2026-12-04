@@ -47,7 +47,8 @@ export const VIDEO_TAB_URL_PATTERNS = [
   "https://www.bilibili.com/list/*",
   "https://www.bilibili.com/festival/*",
   "https://www.youtube.com/watch*",
-  "https://www.youtube.com/shorts/*"
+  "https://www.youtube.com/shorts/*",
+  "https://www.youtube.com/live/*"
 ];
 const ERR_DISALLOWED = "仅支持 B 站与 YouTube 视频页";
 const ERR_TIME = "time 格式无效";
@@ -129,6 +130,13 @@ async function resolveAid(aid: string, transport: JsonTransport): Promise<Bvid> 
   return bvid;
 }
 
+function parseYoutubeUrlTimeParam(raw: string): number | undefined {
+  const s = raw.trim().toLowerCase();
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s?)?$/);
+  if (!s || !m || (!m[1] && !m[2] && !m[3])) return undefined;
+  return Math.floor(Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0));
+}
+
 export async function resolveOpenVideoTarget(
   rawVideo: unknown,
   transport: JsonTransport = bgFetchJson
@@ -174,8 +182,16 @@ export async function openOrFocusVideoTab(
   rawInput: OpenVideoInput | ParsedOpenVideoInput,
   deps: { host: OpenVideoHostAdapter; transport?: JsonTransport }
 ): Promise<OpenVideoResult> {
-  const { video, page: inputPage, timeSec, active } = parseOpenVideoInput(rawInput);
+  const { video, page: inputPage, timeSec: explicitTimeSec, active } = parseOpenVideoInput(rawInput);
   const target = await resolveOpenVideoTarget(video, deps.transport ?? bgFetchJson);
+  let urlTimeSec: number | undefined;
+  if (target.site === "youtube" && explicitTimeSec === undefined && /^https?:/i.test(video)) {
+    try {
+      const u = new URL(video);
+      urlTimeSec = parseYoutubeUrlTimeParam(u.searchParams.get("t") || u.searchParams.get("start") || "");
+    } catch {}
+  }
+  const timeSec = explicitTimeSec ?? urlTimeSec;
   const page = target.site === "bilibili" ? (inputPage ?? target.urlPage) : undefined;
   const url = buildCanonicalVideoUrl(target.videoId, page ?? 1, target.site, timeSec);
   const done = (tabId: number, windowId: number | undefined, reusedExistingTab: boolean, seekAppliedInPage: boolean): OpenVideoResult => ({

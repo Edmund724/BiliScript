@@ -1219,7 +1219,7 @@ describe("YouTube fetcher / body / core / ui / reader 端到端闭环", () => {
     expect(state.clip.subtitleFetchState).toBe("error");
     expect(state.clip.cid).toBe("");
     expect(state.clip.subtitles).toEqual([]);
-    expect(state.ui.statusText).toContain("暂不支持 YouTube 直播中视频");
+    expect(state.ui.statusText).toContain("当前直播尚未结束或尚未开播，暂不支持文摘");
 
     const json3Fixture = readYoutubeFixture<unknown>("timedtext-json3.json");
     setYoutubeMainWorldReaderForTests(async () =>

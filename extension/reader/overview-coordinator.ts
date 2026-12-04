@@ -15,6 +15,11 @@ import {
   resolveVideoStorageKey,
   type SiteId
 } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
+import {
+  shortsSwipeCoordinator,
+  type ShortsSwipeCoordinator
+} from "../youtube/shorts-swipe-coordinator.js";
 import {
   fromLegacyVideoStoragePair,
   toLegacyVideoStoragePair,
@@ -175,6 +180,7 @@ export interface CreateOverviewCoordinatorDeps {
   getActiveDocument?: () => Document | null;
   onActiveDocumentChange?: (listener: () => void) => () => void;
   onSettingsClosed?: (listener: () => void) => () => void;
+  shortsCoordinator?: ShortsSwipeCoordinator;
   now(): number;
   setInterval: typeof setInterval;
   clearInterval: typeof clearInterval;
@@ -252,6 +258,7 @@ export function createOverviewCoordinator(
   };
 
   let inflightAbort: ReaderOverviewInflightAbort | null = null;
+  let cancelPendingShortsDwell: (() => void) | null = null;
   let waitTicker: ReturnType<typeof setInterval> | null = null;
   let cancelRequested = false;
   let pendingManualOverview = false;
@@ -259,6 +266,20 @@ export function createOverviewCoordinator(
   const changeListeners = new Set<() => void>();
   let lastNotifiedSignature = "";
   let disposed = false;
+  const shortsCoordinator = deps.shortsCoordinator ?? shortsSwipeCoordinator;
+
+  function clearPendingShortsDwell(): void {
+    cancelPendingShortsDwell?.();
+    cancelPendingShortsDwell = null;
+  }
+
+  function currentClipUrl(): string {
+    return String(deps.getClip().currentUrl || (typeof location !== "undefined" ? location.href : "")).trim();
+  }
+
+  function isCurrentClipOnShorts(): boolean {
+    return resolveClipSite(deps.getClip()) === "youtube" && isYoutubeShortsPage(currentClipUrl());
+  }
 
   interface OverviewPermissionToken {
     key: string;
@@ -639,6 +660,7 @@ export function createOverviewCoordinator(
 
   function cancelReaderOverview(): void {
     pendingManualOverview = false;
+    clearPendingShortsDwell();
     if (overview.phase !== "generating") {
       return;
     }
@@ -652,15 +674,15 @@ export function createOverviewCoordinator(
   async function hydrateCachedOverviewIfAvailable(
     clipKey: string,
     sections: OverviewAiSections
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const analysisMod = await deps.loadAnalysis();
       if (typeof analysisMod.loadCachedOverviewAnalysis !== "function") {
-        return;
+        return false;
       }
       const cached = await analysisMod.loadCachedOverviewAnalysis(buildOverviewContext(), sections);
       if (!cached || currentOverviewKey() !== clipKey || overview.phase === "generating") {
-        return;
+        return false;
       }
       const phase =
         (Array.isArray(cached.failedRanges) && cached.failedRanges.length > 0) || cached.summaryFailed
@@ -674,8 +696,75 @@ export function createOverviewCoordinator(
       };
       renderIfOpen();
       notifyOverviewChanged();
+      return true;
     } catch {
+      return false;
     }
+  }
+
+  function launchOverviewRun(
+    clipKey: string,
+    forceRefresh: boolean,
+    sections: OverviewAiSections,
+    externalAbortSignal?: AbortSignal
+  ): Promise<void> {
+    let slot = inflightAbort;
+    if (!slot || slot.key !== clipKey || slot.controller.signal.aborted) {
+      slot = { key: clipKey, controller: new AbortController(), startedAt: deps.now(), lastActivityAt: 0 };
+      inflightAbort = slot;
+    }
+    const targetSlot = slot;
+    let removeExternalAbortListener: (() => void) | null = null;
+    if (externalAbortSignal) {
+      if (externalAbortSignal.aborted) {
+        targetSlot.controller.abort();
+        return Promise.resolve();
+      }
+      const onExternalAbort = () => {
+        if (inflightAbort === targetSlot && !targetSlot.controller.signal.aborted) {
+          targetSlot.controller.abort();
+        }
+      };
+      externalAbortSignal.addEventListener("abort", onExternalAbort, { once: true });
+      removeExternalAbortListener = () => externalAbortSignal.removeEventListener("abort", onExternalAbort);
+    }
+
+    cancelRequested = false;
+    taskEpoch += 1;
+    permissionRecovery.invalidate();
+    overview = {
+      phase: "generating",
+      analysis: overview.analysis,
+      aiChapters: sections.chapters && currentChapterSource().kind === "auto",
+      progressText: "",
+      generatedFor: clipKey,
+      inflight: null
+    };
+    startWaitTicker();
+    renderIfOpen();
+    notifyOverviewChanged();
+
+    const run = startOverviewRun(clipKey, forceRefresh, targetSlot, sections);
+    if (overview.phase === "generating") {
+      overview.inflight = run;
+    }
+    const cleanup = () => {
+      removeExternalAbortListener?.();
+      removeExternalAbortListener = null;
+      if (overview.phase === "generating" && overview.inflight === run) {
+        overview.inflight = null;
+      }
+      stopWaitTicker();
+    };
+    void (async () => {
+      try {
+        await run;
+      } catch {
+      } finally {
+        cleanup();
+      }
+    })();
+    return run;
   }
 
   function triggerReaderOverviewGeneration(
@@ -707,7 +796,7 @@ export function createOverviewCoordinator(
       notifyOverviewChanged();
       const { bvid, cid, site } = resolveOverviewStoragePair(deps.getClip());
       if (site === "youtube" && bvid && cid && hasAnyOverviewAiSection(config.sections)) {
-        return hydrateCachedOverviewIfAvailable(clipKey, config.sections);
+        return hydrateCachedOverviewIfAvailable(clipKey, config.sections).then(() => undefined);
       }
       return Promise.resolve();
     }
@@ -741,48 +830,46 @@ export function createOverviewCoordinator(
 
     if (!effectiveManual && !forceRefresh && !config.autoGenerate) {
       renderIfOpen();
-      return hydrateCachedOverviewIfAvailable(clipKey, config.sections);
+      return hydrateCachedOverviewIfAvailable(clipKey, config.sections).then(() => undefined);
     }
 
-    let slot = inflightAbort;
-    if (!slot || slot.key !== clipKey || slot.controller.signal.aborted) {
-      slot = { key: clipKey, controller: new AbortController(), startedAt: deps.now(), lastActivityAt: 0 };
-      inflightAbort = slot;
-    }
-    cancelRequested = false;
-    taskEpoch += 1;
-    permissionRecovery.invalidate();
-    overview = {
-      phase: "generating",
-      analysis: overview.analysis,
-      aiChapters: config.sections.chapters && currentChapterSource().kind === "auto",
-      progressText: "",
-      generatedFor: clipKey,
-      inflight: null
-    };
-    startWaitTicker();
-    renderIfOpen();
-    notifyOverviewChanged();
+    clearPendingShortsDwell();
 
-    const run = startOverviewRun(clipKey, forceRefresh, slot, config.sections);
-    if (overview.phase === "generating") {
-      overview.inflight = run;
+    if (!effectiveManual && !forceRefresh && isCurrentClipOnShorts()) {
+      const startEpoch = taskEpoch;
+      const shortsVideoId = extractYoutubeVideoId(currentClipUrl());
+      return (async () => {
+        const hitCache = await hydrateCachedOverviewIfAvailable(clipKey, config.sections);
+        if (
+          hitCache ||
+          disposed ||
+          taskEpoch !== startEpoch ||
+          currentOverviewKey() !== clipKey ||
+          !deps.isReadingViewOpen()
+        ) {
+          return;
+        }
+        const scheduled = shortsCoordinator.schedulePaidWork({
+          videoId: shortsVideoId,
+          manual: false,
+          onStart: (shortsSignal) => {
+            if (
+              shortsSignal.aborted ||
+              disposed ||
+              taskEpoch !== startEpoch ||
+              currentOverviewKey() !== clipKey ||
+              !deps.isReadingViewOpen()
+            ) {
+              return;
+            }
+            void launchOverviewRun(clipKey, forceRefresh, config.sections, shortsSignal);
+          }
+        });
+        cancelPendingShortsDwell = scheduled.cancel;
+      })();
     }
-    const cleanup = () => {
-      if (overview.phase === "generating" && overview.inflight === run) {
-        overview.inflight = null;
-      }
-      stopWaitTicker();
-    };
-    void (async () => {
-      try {
-        await run;
-      } catch {
-      } finally {
-        cleanup();
-      }
-    })();
-    return run;
+
+    return launchOverviewRun(clipKey, forceRefresh, config.sections);
   }
 
   async function startOverviewRun(
@@ -937,6 +1024,7 @@ export function createOverviewCoordinator(
   }
 
   function resetReaderOverviewState(): void {
+    clearPendingShortsDwell();
     taskEpoch += 1;
     stopWaitTicker();
     permissionRecovery.invalidate();
@@ -953,6 +1041,11 @@ export function createOverviewCoordinator(
 
   function disposeOverviewCoordinator(): void {
     disposed = true;
+    clearPendingShortsDwell();
+    if (inflightAbort && !inflightAbort.controller.signal.aborted) {
+      inflightAbort.controller.abort();
+    }
+    inflightAbort = null;
     stopWaitTicker();
     permissionRecovery.dispose();
     changeListeners.clear();

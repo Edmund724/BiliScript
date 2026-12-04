@@ -95,6 +95,9 @@ import { createViewRender, renderReaderPanels } from "./view-render.js";
 import { clearSubtitleItemIndex } from "./subtitle-item-dom.js";
 import { clearTurnCapturedFrameCache } from "../notes/turn-frame-cache.js";
 import { warmUpInitialQuickPrompts } from "./quick-prompts.js";
+import { extractYoutubeVideoId } from "../shared/site.js";
+import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
+import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { disposeAllWidgets, setWidgetSeekHandler } from "../ui/lazy-widget.js";
 
 registerReaderPorts({
@@ -203,6 +206,11 @@ nativeVideoState.subscribe(() => {
 });
 
 contentEventBus.on("clip:switch-start", (event) => {
+  if (isYoutubeShortsPage(event.url)) {
+    shortsSwipeCoordinator.onVideoSwitch(extractYoutubeVideoId(event.url));
+  } else {
+    shortsSwipeCoordinator.abortInflightPaidRequests();
+  }
   nativeVideoState.resetForClipSwitch(event.signature);
   void nativeVideoState.refresh(() => state.clip);
 });

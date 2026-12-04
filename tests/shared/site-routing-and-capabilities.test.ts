@@ -109,8 +109,12 @@ describe("YouTube URL 路由与净化边界", () => {
     [YT_WATCH_URL, YT_ID],
     [YT_NOISY_URL, YT_ID],
     [YT_PLAYLIST_URL, YT_ID],
-    [`https://www.youtube.com/watch?v=${YT_UNDERSCORE_ID}`, YT_UNDERSCORE_ID]
-  ])("合法桌面 watch 页提取 11 位 videoId：%s", (url, expectedId) => {
+    [`https://www.youtube.com/watch?v=${YT_UNDERSCORE_ID}`, YT_UNDERSCORE_ID],
+    [`https://www.youtube.com/shorts/${YT_ID}`, YT_ID],
+    [`https://www.youtube.com/shorts/${YT_ID}?feature=share`, YT_ID],
+    [`https://www.youtube.com/live/${YT_ID}`, YT_ID],
+    [`https://www.youtube.com/live/${YT_ID}?si=abc`, YT_ID]
+  ])("合法桌面 watch/shorts/live 页提取 11 位 videoId：%s", (url, expectedId) => {
     expect(extractYoutubeVideoId(url)).toBe(expectedId);
     expect(isYoutubeWatchPage(url)).toBe(true);
     expect(isSupportedPage(url)).toBe(true);
@@ -124,16 +128,18 @@ describe("YouTube URL 路由与净化边界", () => {
     "https://www.youtube.com/results?search_query=ai",
     "https://www.youtube.com/@OpenAI",
     "https://www.youtube.com/channel/UC12345",
-    `https://www.youtube.com/shorts/${YT_ID}`,
     `https://www.youtube.com/embed/${YT_ID}`,
     `https://m.youtube.com/watch?v=${YT_ID}`,
+    `https://music.youtube.com/watch?v=${YT_ID}`,
     `https://youtu.be/${YT_ID}`,
     `http://www.youtube.com/watch?v=${YT_ID}`,
     "https://www.youtube.com/watch?v=short",
     "https://www.youtube.com/watch?v=tooLong12345",
     "https://www.youtube.com/watch?v=invalid!char",
-    "https://www.youtube.com/watch"
-  ])("非桌面 watch 页或非法 v 参数一律排除：%s", (url) => {
+    "https://www.youtube.com/watch",
+    "https://www.youtube.com/shorts/short",
+    "https://www.youtube.com/live/short"
+  ])("非桌面支持路径或非法 ID 一律排除：%s", (url) => {
     expect(extractYoutubeVideoId(url)).toBe("");
     expect(isYoutubeWatchPage(url)).toBe(false);
     expect(isSupportedPage(url)).toBe(false);
@@ -148,6 +154,10 @@ describe("YouTube URL 路由与净化边界", () => {
     expect(isAutoOpenEligible(YT_PLAYLIST_URL)).toBe(false);
     expect(isYoutubeAutoOpenEligible(`${YT_WATCH_URL}&list=`)).toBe(false);
     expect(isYoutubeAutoOpenEligible(`https://www.youtube.com/shorts/${YT_ID}`)).toBe(false);
+    expect(isYoutubeAutoOpenEligible(`https://www.youtube.com/live/${YT_ID}`)).toBe(true);
+    expect(isYoutubeAutoOpenEligible(`https://www.youtube.com/live/${YT_ID}`, "live-replay")).toBe(true);
+    expect(isYoutubeAutoOpenEligible(`https://www.youtube.com/live/${YT_ID}`, "live-now")).toBe(false);
+    expect(isYoutubeAutoOpenEligible(`https://www.youtube.com/live/${YT_ID}`, "upcoming")).toBe(false);
   });
 
   it("cleanYoutubeWatchUrl、cleanVideoUrl、buildReaderModeUrl 与 buildCanonicalVideoUrl 兼容双站", () => {

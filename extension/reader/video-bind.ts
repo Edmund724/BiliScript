@@ -19,7 +19,10 @@ function resolveBoundVideoTarget(candidate?: HTMLVideoElement | null): HTMLVideo
     return getYoutubeVideoElement(document);
   }
   const mainVideo = getYoutubeVideoElement(document);
-  if (mainVideo && mainVideo !== candidate && !candidate.closest("#movie_player")) {
+  if (mainVideo && mainVideo !== candidate && !candidate.closest("#movie_player, #shorts-player")) {
+    return mainVideo;
+  }
+  if (mainVideo && mainVideo !== candidate && candidate.closest("ytd-reel-video-renderer")) {
     return mainVideo;
   }
   return candidate;

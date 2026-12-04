@@ -1,8 +1,28 @@
-import { isYoutubeWatchPage } from "../shared/site.js";
+import {
+  extractYoutubeVideoId,
+  isYoutubeWatchPage
+} from "../shared/site.js";
+import { isYoutubeLivePage, isYoutubeShortsPage } from "./broadcast-phase.js";
 import { formatLocalDate } from "../shared/utils.js";
 import type { SitePageMetadata } from "../shared/video-dto.js";
 
 export const YOUTUBE_WATCH_FLEXY_SELECTOR = "ytd-watch-flexy";
+
+export const YOUTUBE_SHORTS_ACTIVE_REEL_SELECTOR = "ytd-reel-video-renderer[is-active]";
+
+export const YOUTUBE_SHORTS_ACTION_HOST_SELECTORS = [
+  "ytd-reel-video-renderer[is-active] #actions",
+  "ytd-reel-video-renderer[is-active] ytd-reel-player-overlay-renderer #actions",
+  "ytd-reel-player-overlay-renderer #actions",
+  "ytd-shorts #actions"
+] as const;
+
+export const YOUTUBE_SHORTS_PLAYER_SELECTORS = [
+  "ytd-reel-video-renderer[is-active] #shorts-player",
+  "ytd-reel-video-renderer[is-active] .html5-video-player",
+  "ytd-shorts #shorts-player",
+  "#shorts-player"
+] as const;
 
 export const YOUTUBE_ACTION_HOST_SELECTORS = [
   "ytd-watch-flexy #above-the-fold #actions #top-level-buttons-computed",
@@ -62,7 +82,25 @@ const YOUTUBE_IGNORED_ANCESTOR_SELECTOR = [
   "[data-biliscript-historical-frame]"
 ].join(", ");
 
+const YOUTUBE_SHORTS_IGNORED_ANCESTOR_SELECTOR = [
+  "ytd-miniplayer",
+  ".ytp-miniplayer-ui",
+  "ytd-video-preview",
+  "#video-preview-container",
+  "ytd-thumbnail",
+  "ytd-rich-item-renderer",
+  "ytd-compact-video-renderer",
+  "ytd-grid-video-renderer",
+  "ytd-playlist-panel-video-renderer",
+  "[data-biliscript-historical-frame]"
+].join(", ");
+
 const MIN_YOUTUBE_SECONDARY_WIDTH = 280;
+const SHORTS_PANEL_MAX_DEFAULT_WIDTH = 420;
+const SHORTS_PANEL_CONTENT_GAP = 16;
+const SHORTS_PANEL_RIGHT_GUTTER = 16;
+const SHORTS_PANEL_TOP_MIN = 56;
+const SHORTS_PANEL_TOP_MAX = 80;
 
 export type YoutubeAnchorSkipReason =
   | "ok"
@@ -143,9 +181,61 @@ function queryFirstUsableElement(
   return null;
 }
 
+function getDocHref(doc: Document = document): string {
+  return String(doc?.location?.href || globalThis.location?.href || "");
+}
+
 export function isYoutubeWatchDocument(doc: Document = document): boolean {
-  const href = String(doc?.location?.href || globalThis.location?.href || "");
-  return isYoutubeWatchPage(href);
+  return isYoutubeWatchPage(getDocHref(doc));
+}
+
+export function isYoutubeShortsDocument(doc: Document = document): boolean {
+  return isYoutubeShortsPage(getDocHref(doc));
+}
+
+export function isYoutubeLiveDocument(doc: Document = document): boolean {
+  return isYoutubeLivePage(getDocHref(doc));
+}
+
+export function findActiveYoutubeShortsReel(doc: Document = document): HTMLElement | null {
+  if (!doc) {
+    return null;
+  }
+  const activeReels = Array.from(doc.querySelectorAll<HTMLElement>(YOUTUBE_SHORTS_ACTIVE_REEL_SELECTOR));
+  for (const reel of activeReels) {
+    if (!reel.isConnected || reel.closest("[hidden]")) {
+      continue;
+    }
+    return reel;
+  }
+
+  const targetVideoId = extractYoutubeVideoId(getDocHref(doc));
+  const reels = Array.from(doc.querySelectorAll<HTMLElement>("ytd-reel-video-renderer"));
+  if (targetVideoId) {
+    for (const reel of reels) {
+      if (!reel.isConnected || reel.closest("[hidden]")) {
+        continue;
+      }
+      const player = reel.querySelector<HTMLElement & { getVideoData?: () => { video_id?: unknown } | null }>(
+        "#shorts-player"
+      );
+      try {
+        if (String(player?.getVideoData?.()?.video_id || "").trim() === targetVideoId) {
+          return reel;
+        }
+      } catch {
+      }
+    }
+  }
+  for (const reel of reels) {
+    if (!reel.isConnected || reel.closest("[hidden]") || !isElementDisplayed(reel)) {
+      continue;
+    }
+    if (reel.querySelector("#shorts-player")) {
+      return reel;
+    }
+  }
+  return null;
 }
 
 export function getYoutubeWatchFlexy(doc: Document = document): HTMLElement | null {
@@ -156,11 +246,27 @@ export function findYoutubeActionHost(doc: Document = document): HTMLElement | n
   if (!doc) {
     return null;
   }
+  if (isYoutubeShortsDocument(doc)) {
+    const activeReel = findActiveYoutubeShortsReel(doc);
+    if (activeReel) {
+      const reelAction = activeReel.querySelector<HTMLElement>("#actions");
+      if (reelAction && reelAction.isConnected && !reelAction.closest("[hidden]")) {
+        return reelAction;
+      }
+    }
+    for (const selector of YOUTUBE_SHORTS_ACTION_HOST_SELECTORS) {
+      const candidate = doc.querySelector<HTMLElement>(selector);
+      if (candidate && candidate.isConnected && !candidate.closest("[hidden]")) {
+        return candidate;
+      }
+    }
+    return null;
+  }
   return queryFirstUsableElement(doc, YOUTUBE_ACTION_HOST_SELECTORS, false);
 }
 
 export function findYoutubeSecondaryColumn(doc: Document = document): HTMLElement | null {
-  if (!doc) {
+  if (!doc || isYoutubeShortsDocument(doc)) {
     return null;
   }
   return queryFirstUsableElement(doc, YOUTUBE_SECONDARY_SELECTORS, false);
@@ -168,6 +274,24 @@ export function findYoutubeSecondaryColumn(doc: Document = document): HTMLElemen
 
 export function findYoutubePlayerHost(doc: Document = document): HTMLElement | null {
   if (!doc) {
+    return null;
+  }
+  if (isYoutubeShortsDocument(doc)) {
+    const activeReel = findActiveYoutubeShortsReel(doc);
+    if (activeReel) {
+      const player =
+        activeReel.querySelector<HTMLElement>("#shorts-player") ||
+        activeReel.querySelector<HTMLElement>(".html5-video-player");
+      if (player && player.isConnected && !player.closest("[hidden]")) {
+        return player;
+      }
+    }
+    for (const selector of YOUTUBE_SHORTS_PLAYER_SELECTORS) {
+      const candidate = doc.querySelector<HTMLElement>(selector);
+      if (candidate && candidate.isConnected && !candidate.closest("[hidden]")) {
+        return candidate;
+      }
+    }
     return null;
   }
   return queryFirstUsableElement(doc, YOUTUBE_PLAYER_SELECTORS, false);
@@ -202,6 +326,20 @@ export function isYoutubeSecondaryBelowPlayer(
   return secondaryRect.top >= playerRect.bottom;
 }
 
+function makeSyntheticDomRect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
+  };
+}
+
 export function findYoutubeScriptAnchor(
   doc: Document = document,
   viewportWidth?: number
@@ -211,6 +349,48 @@ export function findYoutubeScriptAnchor(
   }
   if (isYoutubeTheaterOrFullBleed(doc)) {
     return { anchor: null, rect: null, reason: "theater-or-full-bleed" };
+  }
+
+  const resolvedViewportWidth =
+    typeof viewportWidth === "number" && Number.isFinite(viewportWidth)
+      ? viewportWidth
+      : Number(doc.defaultView?.innerWidth || globalThis.innerWidth || 0);
+
+  if (isYoutubeShortsDocument(doc)) {
+    const player = findYoutubePlayerHost(doc);
+    const actions = findYoutubeActionHost(doc);
+    const anchor = findActiveYoutubeShortsReel(doc) ?? player ?? actions;
+    if (!anchor) {
+      return { anchor: null, rect: null, reason: "missing" };
+    }
+    const playerRect = player?.getBoundingClientRect() ?? null;
+    const actionsRect = actions?.getBoundingClientRect() ?? null;
+    const contentRight = Math.max(
+      playerRect && playerRect.width > 0 ? playerRect.right : 0,
+      actionsRect && actionsRect.width > 0 ? actionsRect.right : 0
+    );
+    if (contentRight <= 0) {
+      return { anchor: null, rect: null, reason: "hidden" };
+    }
+    const availableRight =
+      resolvedViewportWidth - contentRight - SHORTS_PANEL_CONTENT_GAP - SHORTS_PANEL_RIGHT_GUTTER;
+    if (availableRight < MIN_YOUTUBE_SECONDARY_WIDTH) {
+      return { anchor: null, rect: null, reason: "narrow" };
+    }
+    const width = Math.min(availableRight, SHORTS_PANEL_MAX_DEFAULT_WIDTH);
+    const left = Math.max(
+      contentRight + SHORTS_PANEL_CONTENT_GAP,
+      resolvedViewportWidth - SHORTS_PANEL_RIGHT_GUTTER - width
+    );
+    const viewportHeight = Number(doc.defaultView?.innerHeight || globalThis.innerHeight || 900);
+    const rawTop = playerRect && playerRect.top > 0 ? playerRect.top : SHORTS_PANEL_TOP_MIN;
+    const top = Math.max(SHORTS_PANEL_TOP_MIN, Math.min(SHORTS_PANEL_TOP_MAX, Math.round(rawTop)));
+    const height = Math.max(240, viewportHeight - top - SHORTS_PANEL_RIGHT_GUTTER);
+    return {
+      anchor,
+      rect: makeSyntheticDomRect(left, top, width, height),
+      reason: "ok"
+    };
   }
 
   const secondary = findYoutubeSecondaryColumn(doc);
@@ -236,10 +416,6 @@ export function findYoutubeScriptAnchor(
     return { anchor: null, rect: null, reason: "narrow" };
   }
 
-  const resolvedViewportWidth =
-    typeof viewportWidth === "number" && Number.isFinite(viewportWidth)
-      ? viewportWidth
-      : Number(doc.defaultView?.innerWidth || globalThis.innerWidth || 0);
   if (rect.left < 0 || rect.right > resolvedViewportWidth) {
     return { anchor: null, rect: null, reason: "out-of-viewport" };
   }
@@ -247,7 +423,10 @@ export function findYoutubeScriptAnchor(
   return { anchor: secondary, rect, reason: "ok" };
 }
 
-export function isIgnoredYoutubeVideoCandidate(video: Element | null | undefined): boolean {
+export function isIgnoredYoutubeVideoCandidate(
+  video: Element | null | undefined,
+  doc: Document = video?.ownerDocument ?? document
+): boolean {
   if (!video || String(video.tagName || "").toUpperCase() !== "VIDEO") {
     return true;
   }
@@ -256,6 +435,17 @@ export function isIgnoredYoutubeVideoCandidate(video: Element | null | undefined
   }
   if (video.closest("[hidden]")) {
     return true;
+  }
+  if (isYoutubeShortsDocument(doc)) {
+    if (video.closest(YOUTUBE_SHORTS_IGNORED_ANCESTOR_SELECTOR)) {
+      return true;
+    }
+    const activeReel = findActiveYoutubeShortsReel(doc);
+    const parentReel = video.closest("ytd-reel-video-renderer");
+    if (activeReel) {
+      return parentReel !== activeReel;
+    }
+    return !video.closest("#shorts-player");
   }
   if (video.closest(YOUTUBE_IGNORED_ANCESTOR_SELECTOR)) {
     return true;
@@ -291,10 +481,39 @@ export function getYoutubeVideoElement(doc: Document = document): HTMLVideoEleme
   if (!doc) {
     return null;
   }
+  if (isYoutubeShortsDocument(doc)) {
+    const player = findYoutubePlayerHost(doc);
+    if (player) {
+      const preferred = [
+        ...Array.from(player.querySelectorAll<HTMLVideoElement>("video.html5-main-video")),
+        ...Array.from(player.querySelectorAll<HTMLVideoElement>("video"))
+      ];
+      for (const candidate of preferred) {
+        if (isIgnoredYoutubeVideoCandidate(candidate, doc)) {
+          continue;
+        }
+        if (!isElementDisplayed(candidate)) {
+          continue;
+        }
+        return candidate;
+      }
+    }
+    const activeReel = findActiveYoutubeShortsReel(doc);
+    if (activeReel) {
+      const reelVideos = Array.from(activeReel.querySelectorAll<HTMLVideoElement>("video"));
+      for (const candidate of reelVideos) {
+        if (isIgnoredYoutubeVideoCandidate(candidate, doc) || !isElementDisplayed(candidate)) {
+          continue;
+        }
+        return candidate;
+      }
+    }
+    return null;
+  }
   for (const selector of YOUTUBE_MAIN_VIDEO_SELECTORS) {
     const matches = Array.from(doc.querySelectorAll<HTMLVideoElement>(selector));
     for (const candidate of matches) {
-      if (isIgnoredYoutubeVideoCandidate(candidate)) {
+      if (isIgnoredYoutubeVideoCandidate(candidate, doc)) {
         continue;
       }
       if (!isElementDisplayed(candidate)) {
@@ -308,7 +527,7 @@ export function getYoutubeVideoElement(doc: Document = document): HTMLVideoEleme
   let best: HTMLVideoElement | null = null;
   let bestScore = -1;
   for (const candidate of allVideos) {
-    if (isIgnoredYoutubeVideoCandidate(candidate) || !isElementDisplayed(candidate)) {
+    if (isIgnoredYoutubeVideoCandidate(candidate, doc) || !isElementDisplayed(candidate)) {
       continue;
     }
     const score = scoreYoutubeVideoCandidate(candidate);
@@ -323,12 +542,16 @@ export function getYoutubeVideoElement(doc: Document = document): HTMLVideoEleme
 const YOUTUBE_TITLE_SELECTORS = [
   "ytd-watch-metadata h1 yt-formatted-string",
   "#title h1 yt-formatted-string",
-  "h1.ytd-watch-metadata yt-formatted-string"
+  "h1.ytd-watch-metadata yt-formatted-string",
+  "ytd-reel-video-renderer[is-active] h2.title yt-formatted-string",
+  "ytd-reel-video-renderer[is-active] h2.title",
+  "ytd-reel-video-renderer[is-active] .ytShortsVideoTitleViewModelShortsVideoTitle"
 ] as const;
 
 const YOUTUBE_AUTHOR_SELECTORS = [
   "ytd-watch-metadata #channel-name a",
   "#owner #channel-name a",
+  "ytd-reel-video-renderer[is-active] #channel-name a",
   "ytd-channel-name a"
 ] as const;
 

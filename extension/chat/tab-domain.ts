@@ -195,7 +195,7 @@ export interface ChatTabDomain {
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
   renderInitialState: () => void;
   scheduleLiveContextSync: (opts?: ScheduleLiveContextSyncOptions) => void;
-  handleHostClipChanged: () => void;
+  handleHostClipChanged: (opts?: { preserveInput?: boolean }) => void;
   startNewConversation: () => Promise<boolean>;
   openConversation: (id: string) => Promise<boolean>;
   deleteConversation: (id: string) => Promise<ConversationDeletion | null>;
@@ -511,11 +511,11 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     return store.applyById(id);
   }
 
-  function handleHostClipChanged(): void {
+  function handleHostClipChanged(opts?: { preserveInput?: boolean }): void {
     runtime.invalidatePermissionRecovery();
     sendGate.cancel();
     store.detachForRestart();
-    scheduleLiveContextSync();
+    scheduleLiveContextSync({ forceRefresh: true, preserveInput: Boolean(opts?.preserveInput) });
   }
 
   function bindStatusBus(): () => void {

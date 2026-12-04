@@ -24,6 +24,8 @@ import { createDisposableContext, type DisposableContext } from "../shared/typed
 
 let syncScope: DisposableContext | null = null;
 let hadSelectionOnPointerDown = false;
+let lastObservedPlaybackClipSig = "";
+let lastObservedPlaybackTime = -1;
 
 export function startReadingViewSync() {
   syncScope?.dispose();
@@ -37,6 +39,8 @@ export function startReadingViewSync() {
 export function stopReadingViewSync() {
   syncScope?.dispose();
   syncScope = null;
+  lastObservedPlaybackClipSig = "";
+  lastObservedPlaybackTime = -1;
   unbindReadingViewVideoSync();
 }
 
@@ -51,11 +55,27 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
   }
 
   const currentTime = overrideTime !== undefined ? overrideTime : (Number(bound.currentTime || 0) || 0);
+  const clipSig = String(state.clip.currentClipSignature || "");
+  const isLoopReplayReset =
+    overrideTime === undefined &&
+    Boolean(clipSig) &&
+    clipSig === lastObservedPlaybackClipSig &&
+    lastObservedPlaybackTime > 2 &&
+    currentTime >= 0 &&
+    currentTime <= 1.5 &&
+    currentTime < lastObservedPlaybackTime - 1;
+  lastObservedPlaybackClipSig = clipSig;
+  lastObservedPlaybackTime = currentTime;
+
+  if (isLoopReplayReset) {
+    state.reader.setNextScrollBehavior("smooth");
+  }
   if (isReadingSubtitleBodyVisible()) {
     const subtitleIndex = findActiveSubtitleIndex(currentTime);
     const chapterIndex = findActiveChapterIndex(currentTime);
     const shouldScroll =
       forceScroll ||
+      isLoopReplayReset ||
       subtitleIndex !== state.reader.readingActiveSubtitleIndex ||
       chapterIndex !== state.reader.readingActiveChapterIndex;
 

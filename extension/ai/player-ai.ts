@@ -33,7 +33,12 @@ import {
   findPlayerHostFromVideo,
   findPlayerHostWithVideoArea
 } from "../bilibili/host-adapter.js";
-import { detectActiveSite, getSiteCapabilities, type SiteCapabilities } from "../shared/site.js";
+import {
+  detectActiveSite,
+  getSiteCapabilities,
+  type SiteCapabilities
+} from "../shared/site.js";
+import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import {
   YOUTUBE_PLAYER_SELECTORS,
   findYoutubePlayerHost,
@@ -364,6 +369,9 @@ export function startPlayerAiQuickActionObserver(): void {
   if (playerAiObserverScope || playerAiState.playerAiQuickActionObserver || !document.body) {
     return;
   }
+  if (isYoutubeSite() && isYoutubeShortsPage(location.href)) {
+    return;
+  }
 
   const sync = (records: MutationRecord[] = []) => {
     if (!records.some((record) => record.type === "childList") && tryRefreshPlayerAiQuickActionVisuals()) {
@@ -620,7 +628,10 @@ function syncPlayerAiQuickActionButton(): void {
   const youtubeSite = isYoutubeSite();
   const siteAllowed =
     getActiveSiteCapabilities().supportsPlayerQuickAiButton &&
-    (!youtubeSite || isYoutubeWatchDocument());
+    (!youtubeSite ||
+      (isYoutubeWatchDocument() &&
+        !isYoutubeShortsPage(location.href) &&
+        !isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)));
   const enabled =
     siteAllowed &&
     Boolean(state.settings?.enablePlayerAiQuickAction) &&

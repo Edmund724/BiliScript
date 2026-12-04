@@ -7,7 +7,7 @@ import { writeActiveClipboardText } from "../shared/cross-doc.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createSecondaryLineResolver } from "../subtitle/alignment.js";
 import { sanitizeFileName } from "../shared/string-utils.js";
-import type { SiteId } from "../shared/site.js";
+import { cleanYoutubeWatchUrl, detectSiteFromUrl, type SiteId } from "../shared/site.js";
 import { formatLocalDate } from "../shared/utils.js";
 import { readErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
@@ -55,6 +55,9 @@ export interface RenderedCurrentNote {
 }
 
 function cleanVideoPageUrl(rawUrl: string): string {
+  if (detectSiteFromUrl(rawUrl) === "youtube") {
+    return cleanYoutubeWatchUrl(rawUrl);
+  }
   try {
     const parsed = new URL(rawUrl);
     parsed.searchParams.delete("biliscript_reader");

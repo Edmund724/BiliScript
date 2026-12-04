@@ -214,6 +214,135 @@ export function parseYoutubeCommentsFromNextPayload(
   return result;
 }
 
+function extractCommentsContinuationFromItemSections(
+  rawSections: unknown,
+  requireSectionId = true
+): {
+  continuation: string;
+  disabled: boolean;
+} {
+  let continuation = "";
+  let disabled = false;
+  if (!Array.isArray(rawSections)) {
+    return { continuation, disabled };
+  }
+  for (const rawSection of rawSections) {
+    const section = asObj(asObj(rawSection)?.itemSectionRenderer);
+    if (!section) continue;
+    const sectionId = typeof section.sectionIdentifier === "string" ? section.sectionIdentifier : "";
+    const targetId = typeof section.targetId === "string" ? section.targetId : "";
+    if (requireSectionId && sectionId !== "comment-item-section" && targetId !== "comments-section") {
+      continue;
+    }
+    const sectionContents = section.contents;
+    if (!Array.isArray(sectionContents)) continue;
+    for (const rawItem of sectionContents) {
+      const item = asObj(rawItem);
+      const token = asObj(
+        asObj(asObj(item?.continuationItemRenderer)?.continuationEndpoint)?.continuationCommand
+      )?.token;
+      if (typeof token === "string" && token.trim() && !continuation) {
+        continuation = token.trim();
+      }
+      if (asObj(item?.messageRenderer)) {
+        disabled = true;
+      }
+    }
+  }
+  return { continuation, disabled };
+}
+
+export function extractYoutubeCommentsContinuationFromNextPayload(payload: unknown): {
+  continuation: string;
+  disabled: boolean;
+} {
+  const root = asObj(payload);
+  if (!root) {
+    return { continuation: "", disabled: false };
+  }
+  let disabled = false;
+  const twoCol = extractCommentsContinuationFromItemSections(
+    asObj(
+      asObj(asObj(asObj(root.contents)?.twoColumnWatchNextResults)?.results)?.results
+    )?.contents
+  );
+  if (twoCol.continuation) {
+    return twoCol;
+  }
+  disabled = disabled || twoCol.disabled;
+
+  const panels = root.engagementPanels;
+  if (Array.isArray(panels)) {
+    for (const rawPanel of panels) {
+      const section = asObj(asObj(rawPanel)?.engagementPanelSectionListRenderer);
+      if (!section) continue;
+      const panelId = typeof section.panelIdentifier === "string" ? section.panelIdentifier : "";
+      if (panelId !== "engagement-panel-comments-section") continue;
+      const content = asObj(section.content);
+      const panelRes = extractCommentsContinuationFromItemSections(
+        asObj(content?.sectionListRenderer)?.contents,
+        false
+      );
+      if (panelRes.continuation) {
+        return panelRes;
+      }
+      disabled = disabled || panelRes.disabled;
+      const directToken = asObj(
+        asObj(asObj(content?.continuationItemRenderer)?.continuationEndpoint)?.continuationCommand
+      )?.token;
+      if (typeof directToken === "string" && directToken.trim()) {
+        return { continuation: directToken.trim(), disabled: false };
+      }
+    }
+  }
+
+  return { continuation: "", disabled };
+}
+
+export async function fetchYoutubeCommentsContinuationFromNext({
+  innertubeContext,
+  innertubeApiKey = "",
+  videoId,
+  fetchFn = getYoutubeSameOriginFetch()
+}: {
+  innertubeContext: Record<string, unknown> | null | undefined;
+  innertubeApiKey?: string;
+  videoId: string;
+  fetchFn?: YoutubeSameOriginFetch;
+}): Promise<{ continuation: string; disabled: boolean }> {
+  const cleanVideoId = String(videoId || "").trim();
+  if (!cleanVideoId) {
+    return { continuation: "", disabled: false };
+  }
+  const safeContext = assertWebInnertubeContext(innertubeContext);
+  const cleanKey = String(innertubeApiKey || "").trim();
+  const requestUrl = cleanKey
+    ? `https://www.youtube.com/youtubei/v1/next?key=${encodeURIComponent(cleanKey)}`
+    : "https://www.youtube.com/youtubei/v1/next";
+
+  const response = await fetchFn(requestUrl, {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+    headers: buildWebInnertubeHeaders(safeContext),
+    body: JSON.stringify({
+      context: safeContext,
+      videoId: cleanVideoId
+    })
+  }).catch((error: unknown) => {
+    throw new Error(`热评请求失败：${getErrorMessage(error)}`);
+  });
+
+  const parsed = await readResponseJsonSafely(response);
+  if (!parsed.ok) {
+    throw new Error(`热评请求失败：HTTP ${parsed.status}`);
+  }
+  if (parsed.empty) {
+    return { continuation: "", disabled: false };
+  }
+  return extractYoutubeCommentsContinuationFromNextPayload(parsed.data);
+}
+
 export async function fetchYoutubeHotCommentsFromNext({
   innertubeContext,
   innertubeApiKey = "",

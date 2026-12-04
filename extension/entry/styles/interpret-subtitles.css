@@ -40,6 +40,10 @@
   transition: bottom 0.2s ease, opacity 300ms ease-out;
 }
 
+.biliscript-interpret-subtitle-overlay.biliscript-interpret-subtitle-overlay--shorts {
+  max-width: 88%;
+}
+
 .biliscript-interpret-subtitle-overlay[data-position-preset="bottom-left"] {
   left: 24px;
   right: auto;

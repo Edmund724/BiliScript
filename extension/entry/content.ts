@@ -1,6 +1,10 @@
 import { state, clipState, getReaderShellState, transitionReaderShell } from "../core/state.js";
 import { BILISCRIPT_VERSION, DEFAULT_SETTINGS } from "../core/defaults.js";
-import { detectActiveSite, getSiteCapabilities } from "../shared/site.js";
+import {
+  detectActiveSite,
+  getSiteCapabilities,
+  parseYoutubeRouteSurface
+} from "../shared/site.js";
 
 import {
   isReaderMode,
@@ -40,6 +44,7 @@ import { ensureReaderDomain } from "../reader/lazy-reader.js";
 import { registerContentCapabilities } from "../reader/reader-bus.js";
 
 import { bindRuntimeEvents, bindUrlChangeHandler, startSubtitlePrefetch } from "./message-handler.js";
+import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { ensureReaderStyles, removeReaderStyles } from "../shared/style-injector.js";
 import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -127,7 +132,8 @@ function init(): void {
   });
   bindNormalPageStateGuard();
   bindUrlChangeHandler();
-  if (isSupportedVideoPage()) {
+  const isYoutubeLiveRoute = activeSite === "youtube" && parseYoutubeRouteSurface(location.href)?.surface === "live";
+  if (isSupportedVideoPage() && !isYoutubeLiveRoute) {
     startSubtitlePrefetch();
   }
   if (siteCaps.supportsPlayerQuickAiButton) {
@@ -175,7 +181,11 @@ function init(): void {
           enablePlayerAiQuickAction: enabled,
           enablePlayerLiveQuickAction: liveEnabled
         });
-        if (enabled && getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton) {
+        if (
+          enabled &&
+          getSiteCapabilities(state.clip.site).supportsPlayerQuickAiButton &&
+          !isYoutubeLiveRoute
+        ) {
           playerAiFeature.start();
         }
       } catch {
@@ -199,7 +209,16 @@ function init(): void {
           playerAiFeature.stop();
         }
       }
-      const isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
+      let isAutoOpen = Boolean(settings.autoOpenReader && isAutoOpenEligible(location.href));
+      if (activeSite === "youtube" && (isYoutubeLiveRoute || isAutoOpen)) {
+        if (await (await ensureSummarizeChain()).handleYoutubeLiveRoute?.("startup")) {
+          isAutoOpen = false;
+          playerAiFeature.stop();
+        } else if (isYoutubeLiveRoute) {
+          if (currentCaps.supportsPlayerQuickAiButton && settings.enablePlayerAiQuickAction) playerAiFeature.start();
+          if (!shouldEnterReaderMode && !isAutoOpen) startSubtitlePrefetch();
+        }
+      }
       if (shouldEnterReaderMode || isAutoOpen) {
         if (getReaderShellState() === "closed") {
           transitionReaderShell("entering");
