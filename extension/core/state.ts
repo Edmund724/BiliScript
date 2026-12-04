@@ -251,6 +251,8 @@ type ClipSetters = {
 export type ClipState = Readonly<ClipBusinessState> & ClipSetters;
 type ClipStateWritable = ClipBusinessState & ClipSetters;
 
+const DEFAULT_CONTENT_KIND: BiliContentKind = "ugc";
+
 const localClipTarget = {
   site: detectActiveSite(),
   currentUrl: typeof location !== "undefined" ? location.href : "",
@@ -260,7 +262,7 @@ const localClipTarget = {
   bvid: "",
   aid: "",
   cid: "",
-  contentKind: "ugc" as BiliContentKind,
+  contentKind: DEFAULT_CONTENT_KIND,
   epId: "",
   seasonId: "",
   isPreview: false,

@@ -171,6 +171,8 @@ export function isEncodedYoutubeStorageBvid(value: unknown): boolean {
   return typeof value === "string" && value.startsWith(YOUTUBE_STORAGE_KEY_PREFIX);
 }
 
+const BILI_EP_KEY_RE = /^(pgc|cheese)~([1-9]\d*)$/;
+
 export function isBiliEpisodeStorageKey(value: unknown): value is BiliEpisodeKey {
   return isBiliEpisodeKey(value);
 }
@@ -180,34 +182,19 @@ export function encodeBiliEpisodeStorageKey(
   epId: string | number
 ): BiliEpisodeKey | "" {
   const digits = String(epId ?? "").trim();
-  if (!/^[1-9]\d*$/.test(digits)) {
-    return "";
-  }
-  const prefix = kind === "bangumi" ? BILI_PGC_STORAGE_KEY_PREFIX : BILI_CHEESE_STORAGE_KEY_PREFIX;
-  return parseBiliEpisodeKey(`${prefix}${digits}`) ?? "";
+  return parseBiliEpisodeKey(`${kind === "bangumi" ? BILI_PGC_STORAGE_KEY_PREFIX : BILI_CHEESE_STORAGE_KEY_PREFIX}${digits}`) ?? "";
 }
 
 export function decodeBiliEpisodeStorageKey(
   storedBvid: unknown
 ): { kind: "bangumi" | "cheese"; epId: string } | null {
-  const raw = typeof storedBvid === "string" ? storedBvid.trim() : "";
-  if (raw.startsWith(BILI_PGC_STORAGE_KEY_PREFIX)) {
-    const epId = raw.slice(BILI_PGC_STORAGE_KEY_PREFIX.length);
-    return /^[1-9]\d*$/.test(epId) ? { kind: "bangumi", epId } : null;
-  }
-  if (raw.startsWith(BILI_CHEESE_STORAGE_KEY_PREFIX)) {
-    const epId = raw.slice(BILI_CHEESE_STORAGE_KEY_PREFIX.length);
-    return /^[1-9]\d*$/.test(epId) ? { kind: "cheese", epId } : null;
-  }
-  return null;
+  const m = typeof storedBvid === "string" ? storedBvid.trim().match(BILI_EP_KEY_RE) : null;
+  return m?.[1] && m[2] ? { kind: m[1] === "pgc" ? "bangumi" : "cheese", epId: m[2] } : null;
 }
 
 export function formatBiliStorageDisplayId(storedBvid: string): string {
-  const decoded = decodeBiliEpisodeStorageKey(storedBvid);
-  if (!decoded) {
-    return String(storedBvid || "").trim();
-  }
-  return `${decoded.kind}:ep${decoded.epId}`;
+  const d = decodeBiliEpisodeStorageKey(storedBvid);
+  return d ? `${d.kind}:ep${d.epId}` : String(storedBvid || "").trim();
 }
 
 export function encodeVideoStorageBvid(site: SiteId | unknown, rawVideoId: string): VideoKey | "" {

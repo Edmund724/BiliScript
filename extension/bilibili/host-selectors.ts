@@ -7,12 +7,28 @@ const CTRL_WRAP = ".bpx-player-control-wrap";
 const VIDEO_AREA = ".bpx-player-video-area";
 const PLAYER_WRAP = ".player-wrap";
 const PLAYER_WRAP_ID = "#playerWrap";
+const SQUIRTLE_PLAYER_WRAP = ".squirtle-player-wrap";
+const OGV_TOOLBAR_HOSTS = freeze([
+  "#ogv_weslie_tool_report",
+  "[class*=\"toolbar_toolbar\"]",
+  ".mediainfo_mediaToolbar",
+  "[class*=\"mediainfo_mediaToolbar\"]",
+  ".cheese-toolbar",
+  "[class*=\"cheese-toolbar\"]"
+] as const);
 
 export const BILI_HOST_SELECTORS = freeze({
   playerPrimary: freeze([BPX, BILI_PLAYER] as const),
-  playerContainers: freeze([BPX, BILI_PLAYER, PLAYER_WRAP, PLAYER_WRAP_ID] as const),
-  playerContainersWithVideoArea: freeze([BPX, VIDEO_AREA, BILI_PLAYER, PLAYER_WRAP_ID, PLAYER_WRAP] as const),
-  playerVideoHosts: freeze([BPX, VIDEO_AREA, BILI_PLAYER] as const),
+  playerContainers: freeze([BPX, BILI_PLAYER, PLAYER_WRAP, PLAYER_WRAP_ID, SQUIRTLE_PLAYER_WRAP] as const),
+  playerContainersWithVideoArea: freeze([
+    BPX,
+    VIDEO_AREA,
+    BILI_PLAYER,
+    PLAYER_WRAP_ID,
+    PLAYER_WRAP,
+    SQUIRTLE_PLAYER_WRAP
+  ] as const),
+  playerVideoHosts: freeze([BPX, VIDEO_AREA, BILI_PLAYER, SQUIRTLE_PLAYER_WRAP] as const),
   liveRoomPlayers: freeze(["#live-player", ".live-player-mounter", "#live-player-ctnr"] as const),
   liveRoomVideos: freeze(["#live-player video", ".live-player-mounter video", "video"] as const),
   playerControlContainers: freeze([".bpx-player-control-bottom-right", CTRL_WRAP] as const),
@@ -21,10 +37,12 @@ export const BILI_HOST_SELECTORS = freeze({
     `${BILI_PLAYER} ${CTRL_WRAP}`,
     `${PLAYER_WRAP_ID} ${CTRL_WRAP}`,
     `${BPX} ${CTRL_WRAP}`,
+    `${SQUIRTLE_PLAYER_WRAP} ${CTRL_WRAP}`,
     BILI_PLAYER,
     PLAYER_WRAP_ID,
     BPX,
-    PLAYER_WRAP
+    PLAYER_WRAP,
+    SQUIRTLE_PLAYER_WRAP
   ] as const),
   playerWebFullscreen: freeze([
     `${BPX}[data-screen="web"]`,
@@ -37,7 +55,13 @@ export const BILI_HOST_SELECTORS = freeze({
     "iframe[src*='player.bilibili.com']",
     "iframe[src*='bilibili.com/player']"
   ] as const),
-  toolbarHosts: freeze(["#arc_toolbar_report", ".video-toolbar-container", ".video-toolbar-content"] as const),
+  ogvToolbarHosts: OGV_TOOLBAR_HOSTS,
+  toolbarHosts: freeze([
+    "#arc_toolbar_report",
+    ".video-toolbar-container",
+    ".video-toolbar-content",
+    ...OGV_TOOLBAR_HOSTS
+  ] as const),
   topHeaderBars: freeze([".bili-header__bar", ".bili-header", "#biliMainHeader"] as const),
   rightColumnAnchors: freeze([
     ".right-container-inner",
@@ -47,9 +71,30 @@ export const BILI_HOST_SELECTORS = freeze({
     "#viewbox_report",
     ".up-info-container",
     ".grid-right",
-    ".video-sections"
+    ".video-sections",
+    ".plp-r",
+    "[class*=\"plp-r\"]",
+    ".cheese-right-container",
+    ".ep-list-wrapper"
   ] as const),
-  videoTitles: freeze(["h1.video-title", ".video-toobar_title", ".video-toolbar_title"] as const),
+  videoTitles: freeze([
+    "h1.video-title",
+    ".video-toobar_title",
+    ".video-toolbar_title",
+    "[class*=\"mediainfo_mediaTitle\"]",
+    ".media-info-title-t",
+    ".cheese-title",
+    "[class*=\"cheese-title\"]",
+    "h1"
+  ] as const),
+  videoAuthors: freeze([
+    ".up-name",
+    ".teacher-name",
+    "[class*=\"teacherName\"]",
+    ".author-name",
+    "[class*=\"mediainfo_up\"]",
+    "[class*=\"upInfo\"] [class*=\"name\"]"
+  ] as const),
   debugSnapshotNodes: freeze([
     "#app",
     PLAYER_WRAP_ID,
