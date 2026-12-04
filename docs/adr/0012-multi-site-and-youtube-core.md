@@ -1,4 +1,4 @@
-# ADR-0021：多站点抽象边界、YouTube 能力门控与跨站存储键兼容策略
+# ADR-0012：多站点抽象边界、YouTube 能力门控与跨站存储键兼容策略
 
 > 状态：有效
 
@@ -8,16 +8,16 @@ BiliScript 支持多站点视频文摘（`bilibili | youtube`），在 Chromium�
 
 ### 1. 显式常驻域名、页面范围与能力门控
 
-- **显式域名与 SPA 注入兜底**：在 `extension/manifest.json` 声明 `https://www.youtube.com/*` 权限并匹配 `/watch*` 内容脚本，配合后台导航监听兜底从首页或频道页 SPA 切入播放页；`web_accessible_resources` 不包含 YouTube（[ADR-0004](0004-content-two-round-build-and-reader-gate.md)），Firefox 清单同步派生（[ADR-0017](0017-firefox-desktop-compatibility.md)）。
-- **页面范围与能力门控（`extension/shared/site.ts`）**：仅覆盖桌面端 `/watch` 非直播视频（排除 Shorts、直播、嵌入页与移动站）。文摘核心闭环（含双语字幕与叠层、热评、独立窗口、本地 Agent 桥接、无字幕 ASR 与多时间点历史截帧，后两项见 [ADR-0022](0022-youtube-sabr-asr-pipeline.md)）跨站对齐；能力门控在 YouTube 显式隐藏**实时伴看**（暂缓排期）与**3x/4x 扩展倍速**（YouTube 原生 3x 属会员权益）。双语副字幕按 **已有目标语言原生轨 → 平台自动翻译 → 失败自动兜底扩展 AI 翻译** 分级复用，同时保留一键切换 AI 精翻入口。
+- **显式域名与 SPA 注入兜底**：在 `extension/manifest.json` 声明 `https://www.youtube.com/*` 权限并匹配 `/watch*` 内容脚本，配合后台导航监听兜底从首页或频道页 SPA 切入播放页；`web_accessible_resources` 不包含 YouTube（[ADR-0004](0004-content-two-round-build-and-reader-gate.md)），Firefox 清单同步派生（[ADR-0009](0009-firefox-desktop-compatibility.md)）。
+- **页面范围与能力门控（`extension/shared/site.ts`）**：仅覆盖桌面端 `/watch` 非直播视频（排除 Shorts、直播、嵌入页与移动站）。文摘核心闭环（含双语字幕与叠层、热评、独立窗口、本地 Agent 桥接、无字幕 ASR 与多时间点历史截帧，后两项见 [ADR-0013](0013-youtube-sabr-asr-pipeline.md)）跨站对齐；能力门控在 YouTube 显式隐藏**实时伴看**（暂缓排期）与**3x/4x 扩展倍速**（YouTube 原生 3x 属会员权益）。双语副字幕按 **已有目标语言原生轨 → 平台自动翻译 → 失败自动兜底扩展 AI 翻译** 分级复用，同时保留一键切换 AI 精翻入口。
 - **包体预算**：常驻内容包仅保留轻量站点判据与路由分派，站点适配器与网关按 [ADR-0004](0004-content-two-round-build-and-reader-gate.md) 归入按需加载包，守住常驻内容包与后台体积上限。
 
 ### 2. 多站视频身份、编码安全存储键与平台自动字幕隔离
 
 - **原位增补站点身份**：在状态袋（`extension/core/state.ts`）与 AI 上下文引用中原位增补只读 `site` 字段（存量缺省视为 `bilibili`），遵守 [ADR-0002](0002-state-bag-write-discipline.md) 不拆散状态袋。
 - **外部 ID 与存储键分离**：严格区分原始外部视频 ID（展示、URL、剪贴板与导出模板）与持久化存储键。B 站存量键零迁移、字节不变；因 YouTube 视频 ID 可能包含 `_`，持久化必须采用不含 `_` 与 `:` 分隔符的确定性转义命名空间键配固定单分片标识，并向 IDB 传递结构化键值，防止撞坏既有分隔解析器。对外渲染与导出严禁泄漏内部转义键。
-- **平台自动字幕与扩展 ASR 隔离**：站点自带机器字幕（B 站平台 AI 字幕与 YouTube 官方自动字幕）与本扩展自配 ASR 伪轨彻底解耦，避免污染扩展 ASR 缓存命名空间与孤儿清理；两者均走既有无标点断句与精翻协议（[ADR-0010](0010-bilingual-secondary-subtitle-and-translation.md)）。
-- **跨站共享与站点化**：AI 平台、设置与历史会话跨站共享；B 站分 P 水合仅限 B 站触发；跨页打开 YouTube 历史优先读扩展源 IDB（[ADR-0018](0018-layered-storage-and-extension-idb.md)）续聊，淘汰后保留只读浏览。内置提示词、默认导出模板与主题同步按站点泛化。
+- **平台自动字幕与扩展 ASR 隔离**：站点自带机器字幕（B 站平台 AI 字幕与 YouTube 官方自动字幕）与本扩展自配 ASR 伪轨彻底解耦，避免污染扩展 ASR 缓存命名空间与孤儿清理；两者均走既有无标点断句与精翻协议。
+- **跨站共享与站点化**：AI 平台、设置与历史会话跨站共享；B 站分 P 水合仅限 B 站触发；跨页打开 YouTube 历史优先读扩展源 IDB（[ADR-0010](0010-layered-storage-and-extension-idb.md)）续聊，淘汰后保留只读浏览。内置提示词、默认导出模板与主题同步按站点泛化。
 
 ### 3. YouTube 同源主世界三级字幕采集路线
 

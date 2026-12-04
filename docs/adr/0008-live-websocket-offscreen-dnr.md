@@ -1,4 +1,4 @@
-# ADR-0015：实时伴看 Offscreen WebSocket 承载与 DNR 握手头注入
+# ADR-0008：实时伴看 Offscreen WebSocket 承载与 DNR 握手头注入
 
 > 状态：有效
 
@@ -18,4 +18,4 @@
 
 ## 审查红线
 
-- 不得将实时伴看 WebSocket 客户端迁回 Service Worker 或 Content Script（前端浮窗宿主边界见 [ADR-0016](0016-live-companion-overlay-hosts.md)，Firefox 门控边界见 [ADR-0017](0017-firefox-desktop-compatibility.md)）。
+- 不得将实时伴看 WebSocket 客户端迁回 Service Worker 或 Content Script（Firefox 门控边界见 [ADR-0009](0009-firefox-desktop-compatibility.md)）。

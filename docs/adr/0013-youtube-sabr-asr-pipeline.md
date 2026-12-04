@@ -1,8 +1,8 @@
-# ADR-0022：YouTube 主世界 SABR/UMP 采集、离屏推流解码与 ASR 门控边界
+# ADR-0013：YouTube 主世界 SABR/UMP 采集、离屏推流解码与 ASR 门控边界
 
 > 状态：有效
 
-在 [ADR-0021](0021-multi-site-and-youtube-core.md) 底座之上，为 Chromium（120+）与桌面端 Firefox（153+）的 YouTube 桌面端 `/watch` 页提供无字幕 ASR 语音转写与多时间点历史截帧能力。采用**极薄静态主世界模板嗅探 + 按需加载 SABR/UMP 拉流引擎（零新增域名权限）+ Offscreen 推流解码复用 16 kHz WAV 管线 + 真无字幕自动回退与字幕不可用手动触发分离**架构。
+在 [ADR-0012](0012-multi-site-and-youtube-core.md) 底座之上，为 Chromium（120+）与桌面端 Firefox（153+）的 YouTube 桌面端 `/watch` 页提供无字幕 ASR 语音转写与多时间点历史截帧能力。采用**极薄静态主世界模板嗅探 + 按需加载 SABR/UMP 拉流引擎（零新增域名权限）+ Offscreen 推流解码复用 16 kHz WAV 管线 + 真无字幕自动回退与字幕不可用手动触发分离**架构。
 
 ## 已定决策
 
@@ -18,8 +18,8 @@
 
 ### 3. 离屏推流解码、触发门控与多音轨缓存兼容
 
-- **复用 16 kHz WAV 管线**：主世界通过可转移缓冲区将音频分片移交内容脚本，再经背压端口推入离屏文档，复用 `extension/asr/` 的 MP4 音频解包、重采样与并发转写引擎，天然兼容 Chromium Offscreen 与 Firefox Event Page 隐藏 `iframe`（[ADR-0017](0017-firefox-desktop-compatibility.md)），并跳过 B 站 Referer DNR 规则。
-- **成本门控与手动触发分离**：遵守 [ADR-0011](0011-subtitle-prefetch-and-asr-isolation.md)，仅确认视频真无任何原生字幕且开启自动回退时自动触发 ASR；字幕抓取失败或存在 YouTube 官方自动字幕时绝不静默自动触发付费 ASR，仅在无字幕或字幕不可用空态提供手动触发入口。
+- **复用 16 kHz WAV 管线**：主世界通过可转移缓冲区将音频分片移交内容脚本，再经背压端口推入离屏文档，复用 `extension/asr/` 的 MP4 音频解包、重采样与并发转写引擎，天然兼容 Chromium Offscreen 与 Firefox Event Page 隐藏 `iframe`（[ADR-0009](0009-firefox-desktop-compatibility.md)），并跳过 B 站 Referer DNR 规则。
+- **成本门控与手动触发分离**：仅确认视频真无任何原生字幕且开启自动回退时自动触发 ASR；字幕抓取失败或存在 YouTube 官方自动字幕时绝不静默自动触发付费 ASR，仅在无字幕或字幕不可用空态提供手动触发入口。
 - **多音轨缓存键零迁移兼容**：`extension/subtitle/source-key.ts` 的 ASR 缓存标识支持可选音轨维度，默认单音轨保持既有键字节不变，多配音轨追加转义后缀。已打开 YouTube 标签页的本地 Agent 桥接复用同一页内转写与自动回退门控。
 
 ## 考虑过的方案

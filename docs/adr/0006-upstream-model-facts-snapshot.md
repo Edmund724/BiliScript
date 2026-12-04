@@ -1,4 +1,4 @@
-# ADR-0007：上游模型事实以 `models.dev` 构建期快照为源
+# ADR-0006：上游模型事实以 `models.dev` 构建期快照为源
 
 > 状态：有效
 
@@ -7,7 +7,7 @@
 | 域 | 生成产物 | 消费方式与隔离边界 |
 | --- | --- | --- |
 | UI 目录 | `extension/ai/catalog/models-dev-catalog.generated.ts` | 只读展示元数据；经懒加载门面按需加载（见 [ADR-0004](0004-content-two-round-build-and-reader-gate.md)），不进入常驻包与后台静态图 |
-| 请求塑形事实 | `extension/ai/catalog/models-dev-thinking.generated.ts` | 供 `extension/ai/thinking-profiles.ts` 解析，线格式落点归 [ADR-0008](0008-thinking-tiers-and-wire-maps.md) |
+| 请求塑形事实 | `extension/ai/catalog/models-dev-thinking.generated.ts` | 供 `extension/ai/thinking-profiles.ts` 解析，协议线格式由 `extension/ai/thinking-wire-map.ts` 统一分派 |
 
 上述两份生成产物与目录查询模块均纳入 `scripts/build.js` 后台静态图禁区（对齐 [ADR-0001](0001-background-no-runtime-lazy.md)）。
 

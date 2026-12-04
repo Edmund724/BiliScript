@@ -1,6 +1,6 @@
 # 文摘面板、独立窗口与高亮域词表（Reader & Notes）
 
-返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0003](../adr/0003-light-dom-script-panel.md)、[ADR-0017](../adr/0017-firefox-desktop-compatibility.md)、[ADR-0018](../adr/0018-layered-storage-and-extension-idb.md)、[ADR-0019](../adr/0019-rich-text-mathml-and-mermaid-slim.md)、[ADR-0020](../adr/0020-detached-reader-window.md)。
+返回根索引：[GLOSSARY.md](../../GLOSSARY.md) · 相关架构裁决：[ADR-0003](../adr/0003-light-dom-script-panel.md)、[ADR-0009](../adr/0009-firefox-desktop-compatibility.md)、[ADR-0010](../adr/0010-layered-storage-and-extension-idb.md)、[ADR-0011](../adr/0011-detached-reader-window.md)。
 
 ## 文摘面板与阅读壳生命周期
 
@@ -35,7 +35,7 @@
 
 - **字幕区全量 DOM 不隔离**：`extension/entry/styles/reader.css` 中的 `.biliscript-subtitle-list` 保持全量连续 DOM，不启用容器级离屏隐藏，确保跨屏鼠标拖拽划词批注、复制与页内查找连贯。
 - **对话区离屏隔离**：`extension/entry/styles/reader-chat.css` 对已完成非流式消息（`.chat-msg:not(.chat-msg-streaming)`）、已渲染 Mermaid 容器（`.biliscript-md-mermaid[data-biliscript-mermaid="done"]`）、折叠思考块（`.chat-thinking.chat-thinking-collapsed` / `.chat-thought-chain.chat-thought-chain-collapsed`）及非流式 Markdown 块级节点启用 `content-visibility: auto` 与 `contain-intrinsic-size: auto none auto <典型高度>`（使用 `auto` 记忆首次布局高度，避免回滚跳变并与 `extension/reader/chat-scroll-follow.ts` 贴底距离阈值兼容）；对活跃流式消息（`.chat-msg.chat-msg-streaming`）及含展开态浮层/控件的消息显式置为 `content-visibility: visible`，防止高度抖动或菜单裁剪。
-- **Firefox 滚动条红线**：所有 `scrollbar-width` / `scrollbar-color` 声明必须包裹于 `@supports (-moz-appearance: none)` 内（[ADR-0017](../adr/0017-firefox-desktop-compatibility.md)）。
+- **Firefox 滚动条红线**：所有 `scrollbar-width` / `scrollbar-color` 声明必须包裹于 `@supports (-moz-appearance: none)` 内（[ADR-0009](../adr/0009-firefox-desktop-compatibility.md)）。
 
 ## 面板控件、待解释意图与高亮资产
 
