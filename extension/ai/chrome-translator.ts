@@ -133,9 +133,9 @@ export function makeChromeTranslatorError(
   message: string,
   cause?: unknown
 ): ChromeTranslatorError {
-  const err = Object.assign(new Error(message), {
+  const err: ChromeTranslatorError = Object.assign(new Error(message), {
     chromeTranslatorErrorCode: code
-  }) as ChromeTranslatorError;
+  });
   if (cause !== undefined) {
     Object.assign(err, { cause });
   }
@@ -146,7 +146,7 @@ export function getChromeTranslatorErrorCode(error: unknown): ChromeTranslatorEr
   if (!error || typeof error !== "object" || !("chromeTranslatorErrorCode" in error)) {
     return null;
   }
-  const code = (error as { chromeTranslatorErrorCode?: unknown }).chromeTranslatorErrorCode;
+  const code = Reflect.get(error, "chromeTranslatorErrorCode");
   if (
     code === "unsupported" ||
     code === "unavailable" ||

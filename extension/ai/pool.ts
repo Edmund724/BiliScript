@@ -10,23 +10,25 @@ const AUTH_HTTP_STATUS_RE = /\bHTTP\s*(?:401|403)\b/i;
 export function isAuthHttpError(error: unknown): boolean {
   if (error && typeof error === "object") {
     if ("status" in error) {
-      const status = Number((error as { status?: unknown }).status);
+      const status = Number(Reflect.get(error, "status"));
       if (status === 401 || status === 403) {
         return true;
       }
     }
     if ("statusCode" in error) {
-      const statusCode = Number((error as { statusCode?: unknown }).statusCode);
+      const statusCode = Number(Reflect.get(error, "statusCode"));
       if (statusCode === 401 || statusCode === 403) {
         return true;
       }
     }
   }
+  const rawMessage =
+    error && typeof error === "object" && "message" in error ? Reflect.get(error, "message") : undefined;
   const message =
     error instanceof Error
       ? error.message
-      : error && typeof error === "object" && "message" in error && typeof (error as { message?: unknown }).message === "string"
-        ? (error as { message: string }).message
+      : typeof rawMessage === "string"
+        ? rawMessage
         : typeof error === "string"
           ? error
           : "";
@@ -139,7 +141,6 @@ export async function runMapBounded<T, R>(
 ): Promise<R[] | Array<MapItemOutcome<R>>> {
   const {
     items,
-    worker,
     concurrency = DEFAULT_MAP_CONCURRENCY,
     signal,
     onItemDone
@@ -149,8 +150,8 @@ export async function runMapBounded<T, R>(
 
   const list = Array.isArray(items) ? items : [];
   const limit = Math.max(1, Math.floor(Number(concurrency)) || 1);
-  const results = new Array<R | undefined>(list.length);
-  const outcomes = new Array<MapItemOutcome<R> | undefined>(list.length);
+  const results = new Array<R>(list.length);
+  const outcomes = new Array<MapItemOutcome<R>>(list.length);
   const queue = list.map((item, index) => ({ item, index }));
   let inFlight = 0;
   let finished = false;
@@ -183,9 +184,9 @@ export async function runMapBounded<T, R>(
         }
         reject(error);
       } else if (allowPartialFailure) {
-        resolve(outcomes as Array<MapItemOutcome<R>>);
+        resolve(outcomes);
       } else {
-        resolve(results as R[]);
+        resolve(results);
       }
     };
 
@@ -214,13 +215,10 @@ export async function runMapBounded<T, R>(
           return;
         }
         try {
-          const result = allowPartialFailure
-            ? await (worker as (item: T, index: number, poolSignal: AbortSignal) => Promise<R>)(
-                item,
-                index,
-                internalController.signal
-              )
-            : await (worker as (item: T, index: number) => Promise<R>)(item, index);
+          const result =
+            options.allowPartialFailure === true
+              ? await options.worker(item, index, internalController.signal)
+              : await options.worker(item, index);
           if (finished) {
             inFlight -= 1;
             return;

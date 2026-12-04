@@ -68,9 +68,6 @@
   "extension/ai/player-control-tool.ts": {
     "literalAs": 1
   },
-  "extension/ai/pool.ts": {
-    "otherAs": 1
-  },
   "extension/ai/segment-cache-proxy.ts": {
     "otherAs": 1
   },
@@ -349,9 +346,9 @@
     "otherAs": 1
   },
   "extension/subtitle/idb-store.ts": {
-    "doubleAs": 10,
+    "doubleAs": 9,
     "literalAs": 11,
-    "otherAs": 22
+    "otherAs": 18
   },
   "extension/subtitle/kick-subtitle-fetch.ts": {
     "otherAs": 1

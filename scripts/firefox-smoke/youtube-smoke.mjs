@@ -1330,9 +1330,13 @@ export async function runYoutubeSmoke({
           return Boolean(el && !el.hidden && el.getAttribute("aria-hidden") !== "true");
         };
         return {
-          liveGated: isGated("openLiveSettingsBtn") && Boolean(document.getElementById("biliscriptSettingsSubpageLive")?.hidden),
-          asrVisible: isVisible("openAsrSettingsBtn"),
-          agentVisible: isVisible("openAgentSettingsBtn"),
+          liveGated:
+            isGated("voiceSearchLiveTabLive") &&
+            Boolean(document.getElementById("voiceSearchLivePanelLive")?.hidden),
+          asrVisible:
+            isVisible("openVoiceSearchLiveBtn") && isVisible("voiceSearchLiveTabAsr"),
+          agentVisible:
+            isVisible("openSystemHubBtn") && isVisible("openAgentSettingsBtn"),
           subtitleVisible: isVisible("openSubtitleSettingsBtn"),
           aiPromptVisible: isVisible("openAiPromptBtn"),
           appearanceVisible: isVisible("openAppearanceBtn")
@@ -1350,7 +1354,7 @@ export async function runYoutubeSmoke({
         `
         const subpage = document.getElementById("biliscriptSettingsSubpageAiPrompt");
         if (!subpage || subpage.hidden) return null;
-        const aiBtnSection = subpage.querySelector('.biliscript-set-group[data-settings-section="ai-button"]');
+        const aiBtnSection = document.getElementById("enablePlayerAiQuickAction")?.closest(".biliscript-toggle-row");
         const speechRow = document.getElementById("speechVoiceVolume")?.closest(".biliscript-slider-row");
         const heading = document.getElementById("chatPreferencesHeading")?.textContent?.trim() || "";
         const hasWebSpeech = typeof window.speechSynthesis?.speak === "function" && typeof window.speechSynthesis?.getVoices === "function";
