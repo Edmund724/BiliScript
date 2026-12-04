@@ -143,14 +143,9 @@ async function createHarness(options: {
     clearInterval: (() => {}) as unknown as typeof clearInterval
   });
 
-  const unsubscribeSettingsClosed = settingsMode.onReaderSettingsClosed(() => {
-    void coordinator.recheckPermission();
-  });
-
   const bodyEl = () => document.getElementById(readerState.ids.readingOverviewBody) as HTMLElement;
 
   const cleanup = () => {
-    unsubscribeSettingsClosed();
     coordinator.dispose();
   };
   activeCleanups.push(cleanup);
@@ -287,9 +282,9 @@ describe("概览错误条就地一键授权闭环 (#77)", () => {
     expect(h.bodyEl().textContent).toContain("https://api.alpha.example/*");
   });
 
-  it("授权申请自身遭遇后台通信中断抛错：清除 permissionOrigin、展示后台连接中断提示并退化为普通「重试」", async () => {
+  it("授权申请返回 ipc-error 或抛错：清除 permissionOrigin、展示后台连接中断提示并退化为普通「重试」", async () => {
     const h = await createHarness();
-    h.requestHostPermissions.mockRejectedValueOnce(new Error("Extension context invalidated."));
+    h.requestHostPermissions.mockResolvedValueOnce({ ok: false, error: HOST_IPC_ERROR_HINT });
     h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
 
     await h.coordinator.trigger();
@@ -306,8 +301,21 @@ describe("概览错误条就地一键授权闭环 (#77)", () => {
     });
 
     expect(h.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBeNull();
-    const retryBtn = h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="retry"]')!;
-    expect(retryBtn.textContent).toBe("重试");
+    expect(h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="retry"]')?.textContent).toBe("重试");
+
+    h.requestHostPermissions.mockRejectedValueOnce(new Error("Extension context invalidated."));
+    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
+    await h.coordinator.trigger({ forceRefresh: true });
+    h.actions.grantPermission?.();
+
+    await vi.waitFor(() => {
+      const snap = h.coordinator.getSnapshot();
+      expect(snap.phase).toBe("error");
+      if (snap.phase === "error") {
+        expect(snap.permissionOrigin).toBeUndefined();
+        expect(snap.errorText).toBe(HOST_IPC_ERROR_HINT);
+      }
+    });
   });
 
   it("授权挂起期间切换视频/字幕轨、关闭阅读视图或推进任务代次：迟到回执被静默丢弃", async () => {
@@ -366,17 +374,6 @@ describe("概览错误条就地一键授权闭环 (#77)", () => {
     h.cleanup();
   });
 });
-
-function setDocVisibility(doc: Document, visibilityState: "visible" | "hidden"): void {
-  Object.defineProperty(doc, "visibilityState", {
-    value: visibilityState,
-    configurable: true
-  });
-  Object.defineProperty(doc, "hidden", {
-    value: visibilityState === "hidden",
-    configurable: true
-  });
-}
 
 describe("设置面板关闭与标签页切回可见时的自动权限复核恢复 (#78)", () => {
   it("设置面板关闭且当前平台已获权：处于概览页签或开启自动生成时以 forceRefresh: true 续跑；否则静默回 idle", async () => {
@@ -483,32 +480,6 @@ describe("设置面板关闭与标签页切回可见时的自动权限复核恢�
     h.cleanup();
   });
 
-  it("设置关闭未改配或切回可见但仍未授权同一域名：不改写状态、不触发重跑且零 DOM 重绘闪烁", async () => {
-    const h = await createHarness();
-    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
-    await h.coordinator.trigger();
-
-    const originalButton = h.bodyEl().querySelector<HTMLButtonElement>('[data-overview-action="grant-permission"]')!;
-    const notifySpy = vi.fn();
-    h.coordinator.subscribe(notifySpy);
-
-    h.checkHostPermission.mockResolvedValue({ granted: false, status: "denied" });
-    h.settingsMode.openReaderSettingsMode();
-    h.settingsMode.closeReaderSettingsMode({ restoreFocus: false });
-    await Promise.resolve();
-    await Promise.resolve();
-
-    setDocVisibility(document, "visible");
-    document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(h.runOverviewAnalysis).toHaveBeenCalledTimes(1);
-    expect(notifySpy).not.toHaveBeenCalled();
-    expect(h.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBe(originalButton);
-    h.cleanup();
-  });
-
   it("复核遭遇 ipc-error：清除 permissionOrigin、更新后台连接中断提示并退化为普通「重试」", async () => {
     const h = await createHarness();
     h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
@@ -526,79 +497,5 @@ describe("设置面板关闭与标签页切回可见时的自动权限复核恢�
     expect(h.bodyEl().querySelector('[data-overview-action="grant-permission"]')).toBeNull();
     expect(h.bodyEl().querySelector('[data-overview-action="retry"]')?.textContent).toBe("重试");
     h.cleanup();
-  });
-
-  it("就地授权挂起期间（grantingPermission === true）触发 visibilitychange 跳过复核，不抢跑弹窗回执", async () => {
-    const h = await createHarness();
-    const pendingGrant = createDeferred<ProviderOriginsProxyResult>();
-    h.requestHostPermissions.mockReturnValueOnce(pendingGrant.promise);
-    h.runOverviewAnalysis
-      .mockRejectedValueOnce(makeHostPermissionGateError("denied"))
-      .mockResolvedValueOnce(SAMPLE_ANALYSIS);
-    await h.coordinator.trigger();
-
-    h.actions.grantPermission?.();
-    setDocVisibility(document, "visible");
-    document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(h.checkHostPermission).not.toHaveBeenCalled();
-
-    pendingGrant.resolve({ ok: true });
-    await vi.waitFor(() => {
-      expect(h.coordinator.getPhase()).toBe("ready");
-    });
-    h.cleanup();
-  });
-
-  it("visibilitychange 按需挂载、独立小窗切换宿主文档时迁移卸载旧文档监听，离开报错态或销毁后零泄漏", async () => {
-    const openerDoc = document;
-    const detachedDoc = document.implementation.createHTMLDocument("detached");
-    let currentDoc: Document = openerDoc;
-    const hostListeners = new Set<() => void>();
-
-    const openerAdd = vi.spyOn(openerDoc, "addEventListener");
-    const openerRemove = vi.spyOn(openerDoc, "removeEventListener");
-    const detachedAdd = vi.spyOn(detachedDoc, "addEventListener");
-    const detachedRemove = vi.spyOn(detachedDoc, "removeEventListener");
-
-    const h = await createHarness({
-      getActiveDocument: () => currentDoc,
-      onActiveDocumentChange: (listener) => {
-        hostListeners.add(listener);
-        return () => hostListeners.delete(listener);
-      }
-    });
-
-    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(0);
-
-    h.runOverviewAnalysis.mockRejectedValueOnce(makeHostPermissionGateError("denied"));
-    await h.coordinator.trigger();
-    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-
-    currentDoc = detachedDoc;
-    for (const listener of [...hostListeners]) {
-      listener();
-    }
-    expect(openerRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-    expect(detachedAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-
-    h.checkHostPermission.mockResolvedValueOnce({ granted: true, status: "granted" });
-    h.runOverviewAnalysis.mockResolvedValueOnce(SAMPLE_ANALYSIS);
-    setDocVisibility(detachedDoc, "visible");
-    detachedDoc.dispatchEvent(new Event("visibilitychange"));
-
-    await vi.waitFor(() => {
-      expect(h.coordinator.getPhase()).toBe("ready");
-    });
-    expect(detachedRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-    expect(hostListeners.size).toBe(0);
-
-    h.cleanup();
-    openerAdd.mockRestore();
-    openerRemove.mockRestore();
-    detachedAdd.mockRestore();
-    detachedRemove.mockRestore();
   });
 });

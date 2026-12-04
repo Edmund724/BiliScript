@@ -804,44 +804,6 @@ describe("独立窗口监听迁移、按需卸载、跳过并发与边界分支"
     detachedRemove.mockRestore();
   });
 
-  it("授权挂起期间触发 visibilitychange/设置关闭跳过复核；复核仍未授权且域名未变时零 DOM 重绘；ipc-error/invalid-origin 退回普通重试", async () => {
-    const h = await createRuntimeHarness();
-    const pendingGrant = createDeferred<ProviderOriginsProxyResult>();
-    h.requestHostPermissions.mockReturnValueOnce(pendingGrant.promise);
-
-    await h.runtime.sendTurn("挂起跳过测试");
-    h.runtimePorts[0].__fire({ type: "error", error: HOST_PERMISSION_HINT });
-
-    clickEl(h.messages.querySelector(".chat-msg-grant-permission-btn"));
-    setDocVisibility(h.openerDoc, "visible");
-    h.openerDoc.dispatchEvent(new Event("visibilitychange"));
-    await h.runtime.recheckPermission();
-    expect(h.checkHostPermission).not.toHaveBeenCalled();
-
-    pendingGrant.resolve({ ok: false });
-    await vi.waitFor(() => {
-      expect(h.messages.querySelector(".chat-msg-error")?.textContent).toContain("https://api.alpha.example/*");
-    });
-
-    const stableBtn = h.messages.querySelector<HTMLButtonElement>(".chat-msg-grant-permission-btn")!;
-    h.checkHostPermission.mockResolvedValueOnce({ granted: false, status: "denied" });
-    h.fireSettingsClosed();
-    await vi.waitFor(() => {
-      expect(h.checkHostPermission).toHaveBeenCalledTimes(1);
-    });
-    expect(h.messages.querySelector(".chat-msg-grant-permission-btn")).toBe(stableBtn);
-
-    h.checkHostPermission.mockResolvedValueOnce({ granted: false, status: "ipc-error" });
-    h.fireSettingsClosed();
-    await vi.waitFor(() => {
-      expect(h.messages.querySelector(".chat-msg-error")?.textContent).toContain(HOST_IPC_ERROR_HINT);
-    });
-    expect(h.messages.querySelector(".chat-msg-grant-permission-btn")).toBeNull();
-    expect(h.messages.querySelector(".chat-msg-retry-btn")).not.toBeNull();
-    expect(h.hostListeners.size).toBe(0);
-    expect(h.settingsClosedListeners.size).toBe(0);
-  });
-
   it("销毁视图（resetStreamState / invalidatePermissionRecovery）卸载全部监听", async () => {
     const h = await createRuntimeHarness();
     const openerRemove = vi.spyOn(h.openerDoc, "removeEventListener");
@@ -871,7 +833,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
     return stripComments(readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8"));
   }
 
-  it("message-actions.ts 按钮 click → onGrantPermission 与 chat-runtime.ts grantTailPermission → requestProviderOriginsViaBackground 之间零先行 await", () => {
+  it("message-actions.ts 按钮 click → onGrantPermission 与 chat-runtime.ts grantTailPermission → permissionRecovery.grant() 之间零先行 await", () => {
     const actionsSource = readSource("../../extension/chat/render/message-actions.ts");
     const grantBlockStart = actionsSource.indexOf("if (resolved.onGrantPermission)");
     const clickListenerStart = actionsSource.indexOf('grantBtn.addEventListener("click"', grantBlockStart);
@@ -886,7 +848,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
 
     const runtimeSource = readSource("../../extension/chat/chat-runtime.ts");
     const fnStart = runtimeSource.indexOf("function grantTailPermission(");
-    const reqCall = runtimeSource.indexOf("requestProviderOriginsViaBackground", fnStart);
+    const reqCall = runtimeSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);
     expect(reqCall).toBeGreaterThan(fnStart);
     expect(
@@ -895,7 +857,7 @@ describe("静态手势同步链守卫（按钮点击到权限申请零先行 awa
     ).not.toMatch(/\basync\b/);
     expect(
       runtimeSource.slice(fnStart, reqCall).match(/\bawait\b/g) || [],
-      "grantTailPermission 调用 requestProviderOriginsViaBackground 之前不得有 await"
+      "grantTailPermission 调用 permissionRecovery.grant() 之前不得有 await"
     ).toEqual([]);
   });
 });

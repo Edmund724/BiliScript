@@ -43,7 +43,6 @@ import {
   projectReaderSettingsMode,
   openReaderSettingsMode,
   closeReaderSettingsMode,
-  onReaderSettingsClosed,
   focusWithoutScroll
 } from "./settings-mode.js";
 import { resolveOverviewConfigFromSettings } from "../shared/overview-sections.js";
@@ -196,10 +195,6 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   clearInterval: (...args) => clearInterval(...args)
 });
 export { overviewCoordinator };
-
-onReaderSettingsClosed(() => {
-  void overviewCoordinator.recheckPermission();
-});
 
 nativeVideoState.subscribe(() => {
   if (state.reader.readingViewOpen) {

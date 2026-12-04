@@ -89,7 +89,7 @@ describe("调用方手势同步链（调用前零先行 await）", () => {
 
     const coordSource = readSource("../../extension/reader/overview-coordinator.js");
     const fnStart = coordSource.indexOf("function grantOverviewPermission(");
-    const reqCall = coordSource.indexOf("requestProviderOriginsViaBackground", fnStart);
+    const reqCall = coordSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);
     expect(reqCall).toBeGreaterThan(fnStart);
     expect(

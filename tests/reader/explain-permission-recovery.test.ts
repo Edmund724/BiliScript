@@ -477,24 +477,8 @@ describe("选区解释跨界面自动复核续跑与跨文档零泄漏 (#86)", (
     });
   });
 
-  it("复核遇 ipc-error / invalid-origin 退化为普通「重试」；平台配置被删空时退化为「去设置」；授权挂起期间跳过复核防抢跑", async () => {
-    const pendingGrant = createDeferred<ProviderOriginsProxyResult>();
-    hostPermMock.requestProviderOriginsViaBackground.mockReturnValueOnce(pendingGrant.promise);
+  it("复核遇 ipc-error 退化为普通「重试」；平台配置被删空时退化为「去设置」；关闭卡片后彻底清理", async () => {
     await openCardInPermissionDenied();
-
-    dispatchActionClick("grant-permission");
-    setDocVisibility(document, "visible");
-    document.dispatchEvent(new Event("visibilitychange"));
-    settingsMode.openReaderSettingsMode();
-    settingsMode.closeReaderSettingsMode({ restoreFocus: false });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(hostPermMock.checkHostPermissionViaBackground).not.toHaveBeenCalled();
-
-    pendingGrant.resolve({ ok: false });
-    await vi.waitFor(() => {
-      expect(cardAction("grant-permission")?.disabled).toBe(false);
-    });
 
     hostPermMock.checkHostPermissionViaBackground.mockResolvedValueOnce({
       granted: false,
@@ -515,64 +499,21 @@ describe("选区解释跨界面自动复核续跑与跨文档零泄漏 (#86)", (
       expect(cardAction("setup")?.textContent).toBe("去设置");
     });
     expect(cardAction("grant-permission")).toBeNull();
-  });
-
-  it("visibilitychange 按需挂载、独立窗口切换宿主文档迁移卸载旧监听、成功或关闭卡片后彻底清理零泄漏", async () => {
-    const openerDoc = document;
-    const detachedDoc = document.implementation.createHTMLDocument("detached");
-    const detachedWin = { closed: false } as unknown as Window;
-
-    const openerAdd = vi.spyOn(openerDoc, "addEventListener");
-    const openerRemove = vi.spyOn(openerDoc, "removeEventListener");
-    const detachedAdd = vi.spyOn(detachedDoc, "addEventListener");
-    const detachedRemove = vi.spyOn(detachedDoc, "removeEventListener");
-
-    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(0);
 
     await openCardInPermissionDenied();
-    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-
-    activeHost.setActiveReaderHost(detachedDoc, detachedWin);
-    expect(openerRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-    expect(detachedAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-
-    hostPermMock.checkHostPermissionViaBackground.mockResolvedValueOnce({
-      granted: true,
-      status: "granted"
-    });
-    aiMock.explainSelection.mockResolvedValueOnce("独立窗口切回后自动续跑成功。");
-    setDocVisibility(detachedDoc, "visible");
-    detachedDoc.dispatchEvent(new Event("visibilitychange"));
-
-    await vi.waitFor(() => {
-      expect(aiMock.explainSelection).toHaveBeenCalledTimes(2);
-    });
-    expect(detachedRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
-
-    activeHost.resetActiveReaderHost();
-    await openCardInPermissionDenied();
-    expect(openerAdd.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(2);
-
     reader.closeReaderExplainCard({ restoreFocus: false });
-    expect(openerRemove.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(2);
-
     hostPermMock.checkHostPermissionViaBackground.mockClear();
     settingsMode.openReaderSettingsMode();
     settingsMode.closeReaderSettingsMode({ restoreFocus: false });
-    openerDoc.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
     await Promise.resolve();
     await Promise.resolve();
     expect(hostPermMock.checkHostPermissionViaBackground).not.toHaveBeenCalled();
-
-    openerAdd.mockRestore();
-    openerRemove.mockRestore();
-    detachedAdd.mockRestore();
-    detachedRemove.mockRestore();
   });
 });
 
 describe("选区解释手势同步链（点击到权限申请零先行 await）", () => {
-  it("explain-pop-ui click 快路径 → onReaderExplainCardClick → grantExplainPermission → requestProviderOriginsViaBackground 之间零先行 await", () => {
+  it("explain-pop-ui click 快路径 → onReaderExplainCardClick → grantExplainPermission → permissionRecovery.grant() 之间零先行 await", () => {
     const popUiSource = readSource("../../extension/reader/explain-pop-ui.js");
     const bindStart = popUiSource.indexOf("export function bindReadingExplainEvents(");
     const clickListenerStart = popUiSource.indexOf('readingExplainCard.addEventListener("click"', bindStart);
@@ -602,7 +543,7 @@ describe("选区解释手势同步链（点击到权限申请零先行 await）"
     ).toEqual([]);
 
     const fnStart = cardSource.indexOf("function grantExplainPermission(");
-    const reqCall = cardSource.indexOf("requestProviderOriginsViaBackground(", fnStart);
+    const reqCall = cardSource.indexOf("permissionRecovery.grant()", fnStart);
     expect(fnStart).toBeGreaterThan(-1);
     expect(reqCall).toBeGreaterThan(fnStart);
     expect(

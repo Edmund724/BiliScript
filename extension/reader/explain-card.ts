@@ -1,22 +1,16 @@
 import { state } from "../core/state.js";
-import { activeById, getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
+import { activeById } from "../shared/active-host.js";
 import {
   isElementNode,
   isHtmlElement,
   prefersActiveReducedMotion,
-  resolveNodeDocument,
-  safeRemoveListener
+  resolveNodeDocument
 } from "../shared/cross-doc.js";
 import {
-  checkHostPermissionViaBackground,
   getHostPermissionGateStatus,
-  HOST_IPC_ERROR_HINT,
-  HOST_PERMISSION_HINT,
-  hostPermissionErrorMessage,
-  permissionDeniedErrorMessage,
-  requestProviderOriginsViaBackground,
   toPermissionMatchPattern
 } from "../core/host-permissions.js";
+import { createHostPermissionRecovery } from "./host-permission-recovery.js";
 import { classifyOverviewSetupError } from "../core/overview-setup-error.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import { getErrorMessage, isAbortedMarkerError } from "../shared/error-helpers.js";
@@ -95,65 +89,64 @@ let cardFocusScope: FocusScope | null = null;
 let pendingInitialFocus = false;
 let pendingCardEnterAnimation = false;
 let cardTriggerRect: DOMRect | null = null;
-let visibilityDoc: Document | null = null;
-let activeHostUnsubscribe: (() => void) | null = null;
-let settingsClosedUnsubscribe: (() => void) | null = null;
 
-function handlePermissionVisibilityChange(): void {
-  if (!visibilityDoc) {
-    return;
-  }
-  if (visibilityDoc.visibilityState !== "visible" || visibilityDoc.hidden === true) {
-    return;
-  }
-  void recheckExplainPermission();
+interface ExplainPermissionToken {
+  runId: number;
+  bvid: string;
+  cid: string;
+  selection: string;
+  line: string;
 }
 
-function detachPermissionRecoveryListeners(): void {
-  if (settingsClosedUnsubscribe) {
-    settingsClosedUnsubscribe();
-    settingsClosedUnsubscribe = null;
-  }
-  if (visibilityDoc) {
-    safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-    visibilityDoc = null;
-  }
-  if (activeHostUnsubscribe) {
-    activeHostUnsubscribe();
-    activeHostUnsubscribe = null;
-  }
-}
-
-function syncPermissionRecoveryListeners(): void {
-  const shouldListen = card.open && card.phase === "error" && Boolean(card.permissionOrigin);
-  if (!shouldListen) {
-    detachPermissionRecoveryListeners();
-    return;
-  }
-  if (!settingsClosedUnsubscribe) {
-    settingsClosedUnsubscribe = onReaderSettingsClosed(() => {
-      void recheckExplainPermission();
-    });
-  }
-  const nextDoc = typeof document !== "undefined" ? getActiveReaderDocument() : null;
-  if (!nextDoc) {
-    if (visibilityDoc) {
-      safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-      visibilityDoc = null;
-    }
-  } else if (visibilityDoc !== nextDoc) {
-    if (visibilityDoc) {
-      safeRemoveListener(visibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-    }
-    visibilityDoc = nextDoc;
-    visibilityDoc.addEventListener("visibilitychange", handlePermissionVisibilityChange);
-  }
-  if (!activeHostUnsubscribe) {
-    activeHostUnsubscribe = onActiveHostChange(() => {
-      syncPermissionRecoveryListeners();
-    });
-  }
-}
+const permissionRecovery = createHostPermissionRecovery<ExplainPermissionToken>({
+  isCurrent: (token) =>
+    card.open &&
+    card.phase === "error" &&
+    card.runId === token.runId &&
+    String(state.clip.bvid || "") === token.bvid &&
+    String(state.clip.cid || "") === token.cid &&
+    card.selection === token.selection &&
+    card.line === token.line,
+  resolveCurrentOrigin: async () => {
+    const provider = await resolveActiveProvider();
+    return toPermissionMatchPattern(provider?.baseUrl);
+  },
+  onGrantStart: () => {
+    card.grantingPermission = true;
+    renderCard();
+  },
+  onGranted: () => {
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.runId += 1;
+    startExplainRequest();
+  },
+  onGrantDenied: (_token, { origin, errorText }) => {
+    card.grantingPermission = false;
+    card.permissionOrigin = origin;
+    card.error = errorText;
+    renderCard();
+  },
+  onOriginChanged: (_token, { origin, errorText }) => {
+    card.permissionOrigin = origin;
+    card.grantingPermission = false;
+    card.error = errorText;
+    renderCard();
+  },
+  onTerminalError: (_token, { errorText }) => {
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.error = errorText;
+    renderCard();
+  },
+  onOriginUnresolved: (_token, error) => {
+    card.permissionOrigin = "";
+    card.grantingPermission = false;
+    card.error = getErrorMessage(error);
+    renderCard();
+  },
+  onSettingsClosed: onReaderSettingsClosed
+});
 
 function isCardFocusActive(): boolean {
   return !state.reader.readingSettingsExpanded && !hasReaderSettingsOverlayOpen();
@@ -362,7 +355,7 @@ function startExplainRequest(): void {
   card.notice = "";
   card.permissionOrigin = "";
   card.grantingPermission = false;
-  syncPermissionRecoveryListeners();
+  permissionRecovery.invalidate();
   renderCard();
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -422,7 +415,7 @@ function startExplainRequest(): void {
       card.searching = false;
       card.permissionOrigin = "";
       card.grantingPermission = false;
-      syncPermissionRecoveryListeners();
+      permissionRecovery.invalidate();
       renderCard();
     } catch (error) {
       if (runId !== card.runId || isAbortedMarkerError(error)) {
@@ -440,146 +433,24 @@ function startExplainRequest(): void {
       card.searching = false;
       card.permissionOrigin = permissionDenied && resolvedPermissionOrigin ? resolvedPermissionOrigin : "";
       card.grantingPermission = false;
-      syncPermissionRecoveryListeners();
+      if (permissionDenied && resolvedPermissionOrigin) {
+        permissionRecovery.arm(resolvedPermissionOrigin, {
+          runId,
+          bvid: String(state.clip.bvid || ""),
+          cid: String(state.clip.cid || ""),
+          selection: card.selection,
+          line: card.line
+        });
+      } else {
+        permissionRecovery.invalidate();
+      }
       renderCard();
     }
   })();
 }
 
 function grantExplainPermission(): void {
-  if (!card.open || card.phase !== "error" || !card.permissionOrigin || card.grantingPermission) {
-    return;
-  }
-  const origin = card.permissionOrigin;
-  const targetRunId = card.runId;
-  const targetBvid = String(state.clip.bvid || "");
-  const targetCid = String(state.clip.cid || "");
-  const targetSelection = card.selection;
-  const targetLine = card.line;
-  const requestPromise = requestProviderOriginsViaBackground([origin]);
-  card.grantingPermission = true;
-  renderCard();
-
-  const isStillTarget = (): boolean =>
-    card.open &&
-    card.phase === "error" &&
-    card.runId === targetRunId &&
-    String(state.clip.bvid || "") === targetBvid &&
-    String(state.clip.cid || "") === targetCid &&
-    card.selection === targetSelection &&
-    card.line === targetLine;
-
-  void requestPromise.then(
-    (result) => {
-      if (!isStillTarget()) {
-        return;
-      }
-      if (result?.ok) {
-        card.permissionOrigin = "";
-        card.grantingPermission = false;
-        card.runId += 1;
-        startExplainRequest();
-        return;
-      }
-      if (getHostPermissionGateStatus(result?.error) === "ipc-error") {
-        card.permissionOrigin = "";
-        card.grantingPermission = false;
-        card.error = HOST_IPC_ERROR_HINT;
-        syncPermissionRecoveryListeners();
-        renderCard();
-        return;
-      }
-      card.grantingPermission = false;
-      card.permissionOrigin = origin;
-      card.error = result?.error || permissionDeniedErrorMessage([origin]);
-      syncPermissionRecoveryListeners();
-      renderCard();
-    },
-    () => {
-      if (!isStillTarget()) {
-        return;
-      }
-      card.permissionOrigin = "";
-      card.grantingPermission = false;
-      card.error = HOST_IPC_ERROR_HINT;
-      syncPermissionRecoveryListeners();
-      renderCard();
-    }
-  );
-}
-
-async function recheckExplainPermission(): Promise<void> {
-  if (!card.open || card.phase !== "error" || !card.permissionOrigin || card.grantingPermission) {
-    return;
-  }
-  const targetRunId = card.runId;
-  const targetBvid = String(state.clip.bvid || "");
-  const targetCid = String(state.clip.cid || "");
-  const targetSelection = card.selection;
-  const targetLine = card.line;
-  const prevOrigin = card.permissionOrigin;
-
-  const isStillCurrent = (): boolean =>
-    card.open &&
-    card.phase === "error" &&
-    card.runId === targetRunId &&
-    String(state.clip.bvid || "") === targetBvid &&
-    String(state.clip.cid || "") === targetCid &&
-    card.selection === targetSelection &&
-    card.line === targetLine &&
-    card.permissionOrigin === prevOrigin &&
-    !card.grantingPermission;
-
-  let resolvedOrigin: string | null = null;
-  try {
-    const provider = await resolveActiveProvider();
-    resolvedOrigin = toPermissionMatchPattern(provider?.baseUrl);
-  } catch (error) {
-    if (!isStillCurrent()) {
-      return;
-    }
-    card.permissionOrigin = "";
-    card.grantingPermission = false;
-    card.error = getErrorMessage(error);
-    syncPermissionRecoveryListeners();
-    renderCard();
-    return;
-  }
-
-  if (!isStillCurrent()) {
-    return;
-  }
-
-  const permission = await checkHostPermissionViaBackground(resolvedOrigin ?? "");
-
-  if (!isStillCurrent()) {
-    return;
-  }
-
-  if (permission.granted) {
-    card.permissionOrigin = "";
-    card.grantingPermission = false;
-    card.runId += 1;
-    startExplainRequest();
-    return;
-  }
-
-  if (permission.status === "ipc-error" || permission.status === "invalid-origin") {
-    card.permissionOrigin = "";
-    card.grantingPermission = false;
-    card.error = hostPermissionErrorMessage(permission.status);
-    syncPermissionRecoveryListeners();
-    renderCard();
-    return;
-  }
-
-  if (resolvedOrigin && resolvedOrigin !== prevOrigin) {
-    card.permissionOrigin = resolvedOrigin;
-    card.grantingPermission = false;
-    card.error = HOST_PERMISSION_HINT;
-    syncPermissionRecoveryListeners();
-    renderCard();
-  }
+  permissionRecovery.grant();
 }
 
 function beginExplainSetup(): void {
@@ -666,7 +537,7 @@ export function openReaderExplainCard(payload: ReaderExplainCardPayload): void {
 }
 
 export function closeReaderExplainCard(options?: { restoreFocus?: boolean }): void {
-  detachPermissionRecoveryListeners();
+  permissionRecovery.invalidate();
   if (!card.open) {
     return;
   }

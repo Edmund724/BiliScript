@@ -1,19 +1,13 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
-import { isTagElement, safeRemoveListener } from "../shared/cross-doc.js";
-import { getActiveReaderDocument, onActiveHostChange } from "../shared/active-host.js";
+import { isTagElement } from "../shared/cross-doc.js";
 import {
-  checkHostPermissionViaBackground,
   getHostPermissionGateStatus,
-  HOST_IPC_ERROR_HINT,
-  HOST_PERMISSION_HINT,
-  hostPermissionErrorMessage,
-  permissionDeniedErrorMessage,
-  requestProviderOriginsViaBackground,
   toPermissionMatchPattern,
   type HostPermissionResult,
   type ProviderOriginsProxyResult
 } from "../core/host-permissions.js";
+import { createHostPermissionRecovery } from "../reader/host-permission-recovery.js";
 import type { AiContext, CaptureCurrentVideoFrame, ImagePart } from "../ai/types.js";
 import { textAttachmentsEqual, type TextAttachmentPart } from "../shared/text-attachments.js";
 import type { ManageVideoNotesExecutionResult } from "../ai/manage-video-notes-tool.js";
@@ -298,21 +292,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   interface PendingPermissionTurn {
     turn: ChatAssistantTurn;
     node: HTMLDivElement;
-    permissionOrigin: string;
-    grantingPermission: boolean;
-    turnEpoch: number;
     conversationId: string;
     contextKey: string;
     errorText: string;
     retry: () => void;
   }
 
-  let pendingPermissionTurn: PendingPermissionTurn | null = null;
   let permissionReadyTurnNode: HTMLElement | null = null;
-  let permissionRecoveryEpoch = 0;
-  let permissionVisibilityDoc: Document | null = null;
-  let permissionHostUnsubscribe: (() => void) | null = null;
-  let permissionSettingsClosedUnsubscribe: (() => void) | null = null;
 
   function resolveProviderOrigin(providerId: string): string | null {
     const id = String(providerId || "").trim();
@@ -326,242 +312,92 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return toPermissionMatchPattern(provider?.baseUrl);
   }
 
-  function defaultGetActiveDocument(): Document | null {
-    return typeof document !== "undefined" ? getActiveReaderDocument() : null;
-  }
-
-  function defaultOnActiveDocumentChange(listener: () => void): () => void {
-    return onActiveHostChange(() => {
-      listener();
-    });
-  }
-
-  function isPendingPermissionTurnCurrent(
-    pending: PendingPermissionTurn,
-    snapshotEpoch: number
-  ): boolean {
-    return (
+  const permissionRecovery = createHostPermissionRecovery<PendingPermissionTurn>({
+    isCurrent: (pending) =>
       !deps.isSessionClosed?.() &&
-      pendingPermissionTurn === pending &&
-      permissionRecoveryEpoch === snapshotEpoch &&
       chatSessionState.currentConversationId === pending.conversationId &&
       String(chatSessionState.currentContextKey || "") === pending.contextKey &&
-      pending.node.isConnected
-    );
-  }
-
-  function handlePermissionVisibilityChange(): void {
-    if (deps.isSessionClosed?.() || !permissionVisibilityDoc) {
-      return;
-    }
-    if (permissionVisibilityDoc.visibilityState !== "visible" || permissionVisibilityDoc.hidden === true) {
-      return;
-    }
-    void recheckPermission();
-  }
-
-  function detachPermissionRecoveryListeners(): void {
-    if (permissionVisibilityDoc) {
-      safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-      permissionVisibilityDoc = null;
-    }
-    if (permissionHostUnsubscribe) {
-      permissionHostUnsubscribe();
-      permissionHostUnsubscribe = null;
-    }
-    if (permissionSettingsClosedUnsubscribe) {
-      permissionSettingsClosedUnsubscribe();
-      permissionSettingsClosedUnsubscribe = null;
-    }
-  }
-
-  function syncPermissionRecoveryListeners(): void {
-    const shouldListen =
-      !deps.isSessionClosed?.() &&
-      Boolean(pendingPermissionTurn?.permissionOrigin) &&
-      !pendingPermissionTurn?.grantingPermission;
-    if (!shouldListen) {
-      detachPermissionRecoveryListeners();
-      return;
-    }
-    const nextDoc = deps.getActiveDocument ? deps.getActiveDocument() : defaultGetActiveDocument();
-    if (!nextDoc) {
-      if (permissionVisibilityDoc) {
-        safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-        permissionVisibilityDoc = null;
-      }
-    } else if (permissionVisibilityDoc !== nextDoc) {
-      if (permissionVisibilityDoc) {
-        safeRemoveListener(permissionVisibilityDoc, "visibilitychange", handlePermissionVisibilityChange);
-      }
-      permissionVisibilityDoc = nextDoc;
-      permissionVisibilityDoc.addEventListener("visibilitychange", handlePermissionVisibilityChange);
-    }
-    if (!permissionHostUnsubscribe) {
-      const subscribeHost = deps.onActiveDocumentChange ?? defaultOnActiveDocumentChange;
-      permissionHostUnsubscribe = subscribeHost(() => {
-        syncPermissionRecoveryListeners();
-      });
-    }
-    if (!permissionSettingsClosedUnsubscribe && deps.onSettingsClosed) {
-      permissionSettingsClosedUnsubscribe = deps.onSettingsClosed(() => {
-        void recheckPermission();
-      });
-    }
-  }
-
-  function invalidatePermissionRecovery(): void {
-    permissionRecoveryEpoch += 1;
-    pendingPermissionTurn = null;
-    permissionReadyTurnNode = null;
-    detachPermissionRecoveryListeners();
-  }
-
-  function hasPendingPermissionRecovery(): boolean {
-    return Boolean(pendingPermissionTurn?.permissionOrigin) || Boolean(permissionReadyTurnNode?.isConnected);
-  }
-
-  function grantTailPermission(): void {
-    const pending = pendingPermissionTurn;
-    if (
-      deps.isSessionClosed?.() ||
-      !pending ||
-      !pending.permissionOrigin ||
-      pending.grantingPermission ||
-      isTurnActive()
-    ) {
-      return;
-    }
-    const origin = pending.permissionOrigin;
-    const snapshotEpoch = pending.turnEpoch;
-    const requestPromise = (deps.requestHostPermissions ?? requestProviderOriginsViaBackground)([origin]);
-    pending.grantingPermission = true;
-    syncPermissionRecoveryListeners();
-    pending.turn.updateFailure?.(pending.errorText, {
-      onGrantPermission: grantTailPermission,
-      grantingPermission: true
-    });
-
-    void requestPromise.then(
-      (result) => {
-        if (!isPendingPermissionTurnCurrent(pending, snapshotEpoch)) {
-          return;
-        }
-        if (result?.ok) {
-          invalidatePermissionRecovery();
-          pending.retry();
-          return;
-        }
-        if (getHostPermissionGateStatus(result?.error) === "ipc-error") {
-          invalidatePermissionRecovery();
-          pending.turn.updateFailure?.(`错误：${HOST_IPC_ERROR_HINT}`, {
-            onRetry: pending.retry
-          });
-          return;
-        }
-        pending.grantingPermission = false;
-        pending.permissionOrigin = origin;
-        pending.errorText = `错误：${result?.error || permissionDeniedErrorMessage([origin])}`;
-        pending.turn.updateFailure?.(pending.errorText, {
-          onGrantPermission: grantTailPermission,
-          grantingPermission: false
-        });
-        syncPermissionRecoveryListeners();
-      },
-      () => {
-        if (!isPendingPermissionTurnCurrent(pending, snapshotEpoch)) {
-          return;
-        }
-        invalidatePermissionRecovery();
-        pending.turn.updateFailure?.(`错误：${HOST_IPC_ERROR_HINT}`, {
-          onRetry: pending.retry
-        });
-      }
-    );
-  }
-
-  async function recheckPermission(): Promise<void> {
-    if (deps.isSessionClosed?.()) {
-      return;
-    }
-    const pending = pendingPermissionTurn;
-    if (!pending || !pending.permissionOrigin || pending.grantingPermission) {
-      return;
-    }
-    const snapshotEpoch = pending.turnEpoch;
-
-    const isStillValid = (): boolean =>
-      isPendingPermissionTurnCurrent(pending, snapshotEpoch) && !pending.grantingPermission;
-
-    let resolvedOrigin: string | null = null;
-    let providerResolved = false;
-    try {
+      pending.node.isConnected,
+    canGrant: () => !isTurnActive(),
+    resolveCurrentOrigin: async () => {
       if (deps.resolveCurrentProviderOrigin) {
         const rawOrigin = await deps.resolveCurrentProviderOrigin();
-        if (rawOrigin !== undefined) {
-          resolvedOrigin = rawOrigin ? toPermissionMatchPattern(rawOrigin) : null;
-          providerResolved = true;
-        }
-      } else {
-        const currentProviderId = String(deps.getProviderId() || "").trim();
-        const provider = chatSessionState.providers.find(
-          (item) => String(item.id || "").trim() === currentProviderId
-        );
-        if (provider) {
-          resolvedOrigin = toPermissionMatchPattern(provider.baseUrl);
-          providerResolved = true;
-        }
+        return rawOrigin === undefined ? undefined : rawOrigin ? toPermissionMatchPattern(rawOrigin) : null;
       }
-    } catch {
-      providerResolved = false;
-    }
-
-    if (!isStillValid()) {
-      return;
-    }
-
-    if (!providerResolved) {
-      invalidatePermissionRecovery();
+      const currentProviderId = String(deps.getProviderId() || "").trim();
+      const provider = chatSessionState.providers.find(
+        (item) => String(item.id || "").trim() === currentProviderId
+      );
+      if (!provider) {
+        return undefined;
+      }
+      return toPermissionMatchPattern(provider.baseUrl);
+    },
+    onGrantStart: (pending) => {
       pending.turn.updateFailure?.(pending.errorText, {
-        onRetry: pending.retry
+        onGrantPermission: grantTailPermission,
+        grantingPermission: true
       });
-      return;
-    }
-
-    const checkPermission = deps.checkHostPermission ?? checkHostPermissionViaBackground;
-    const permission = await checkPermission(resolvedOrigin ?? "");
-
-    if (!isStillValid()) {
-      return;
-    }
-
-    if (permission.granted) {
-      invalidatePermissionRecovery();
+    },
+    onGranted: (pending, { trigger }) => {
+      if (trigger === "grant") {
+        permissionReadyTurnNode = null;
+        pending.retry();
+        return;
+      }
       permissionReadyTurnNode = pending.node;
       pending.turn.updateFailure?.(CHAT_PERMISSION_READY_TEXT, {
         onRetry: pending.retry
       });
-      return;
-    }
-
-    if (permission.status === "ipc-error" || permission.status === "invalid-origin") {
-      invalidatePermissionRecovery();
-      pending.turn.updateFailure?.(`错误：${hostPermissionErrorMessage(permission.status)}`, {
-        onRetry: pending.retry
-      });
-      return;
-    }
-
-    if (resolvedOrigin && resolvedOrigin !== pending.permissionOrigin) {
-      pending.permissionOrigin = resolvedOrigin;
-      pending.grantingPermission = false;
-      pending.errorText = `错误：${HOST_PERMISSION_HINT}`;
+    },
+    onGrantDenied: (pending, { errorText }) => {
+      pending.errorText = `错误：${errorText}`;
       pending.turn.updateFailure?.(pending.errorText, {
         onGrantPermission: grantTailPermission,
         grantingPermission: false
       });
-      syncPermissionRecoveryListeners();
-    }
+    },
+    onOriginChanged: (pending, { errorText }) => {
+      pending.errorText = `错误：${errorText}`;
+      pending.turn.updateFailure?.(pending.errorText, {
+        onGrantPermission: grantTailPermission,
+        grantingPermission: false
+      });
+    },
+    onTerminalError: (pending, { errorText }) => {
+      permissionReadyTurnNode = null;
+      pending.turn.updateFailure?.(`错误：${errorText}`, {
+        onRetry: pending.retry
+      });
+    },
+    onOriginUnresolved: (pending) => {
+      permissionReadyTurnNode = null;
+      pending.turn.updateFailure?.(pending.errorText, {
+        onRetry: pending.retry
+      });
+    },
+    ...(deps.requestHostPermissions ? { requestHostPermissions: deps.requestHostPermissions } : {}),
+    ...(deps.checkHostPermission ? { checkHostPermission: deps.checkHostPermission } : {}),
+    ...(deps.getActiveDocument ? { getActiveDocument: deps.getActiveDocument } : {}),
+    ...(deps.onActiveDocumentChange ? { onActiveDocumentChange: deps.onActiveDocumentChange } : {}),
+    ...(deps.onSettingsClosed ? { onSettingsClosed: deps.onSettingsClosed } : {})
+  });
+
+  function invalidatePermissionRecovery(): void {
+    permissionReadyTurnNode = null;
+    permissionRecovery.invalidate();
+  }
+
+  function hasPendingPermissionRecovery(): boolean {
+    return permissionRecovery.getState().armed || Boolean(permissionReadyTurnNode?.isConnected);
+  }
+
+  function grantTailPermission(): void {
+    permissionRecovery.grant();
+  }
+
+  function recheckPermission(): Promise<void> {
+    return permissionRecovery.recheck();
   }
 
   function isTurnActive(): boolean {
@@ -2222,19 +2058,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
     });
     if (isPermissionDenied && resolvedPermissionOrigin && streamTurn.node) {
-      permissionRecoveryEpoch += 1;
-      pendingPermissionTurn = {
+      permissionReadyTurnNode = null;
+      permissionRecovery.arm(resolvedPermissionOrigin, {
         turn: streamTurn,
         node: streamTurn.node,
-        permissionOrigin: resolvedPermissionOrigin,
-        grantingPermission: false,
-        turnEpoch: permissionRecoveryEpoch,
         conversationId: failedConversationId,
         contextKey: failedContextKey,
         errorText: renderedErrorText,
         retry: retryTail
-      };
-      syncPermissionRecoveryListeners();
+      });
     } else {
       invalidatePermissionRecovery();
     }
