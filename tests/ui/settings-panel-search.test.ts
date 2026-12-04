@@ -472,7 +472,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
     expect(host.querySelector("#toggleSearchChainBtn")).toBeNull();
     expect(host.querySelector("#searchChainContainer")).toBeNull();
     expect(host.querySelector("#searchChainActiveSummary")).toBeNull();
-    expect(searchList(host).closest("[hidden]")).toBe(host.querySelector("#biliscriptSettingsSubpageSearch"));
+    expect(searchList(host).closest("[hidden]")).toBe(host.querySelector("#voiceSearchLivePanelSearch"));
   });
 
   it("智能模式：不显示多余解释文本，恢复默认、付费准入、拖拽把手全部在位", async () => {

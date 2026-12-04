@@ -50,24 +50,10 @@ export function buildSettingsRootViewHtml(): string {
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
-          <button id="${ids.openAsrSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">语音转写</span>
+          <button id="${ids.openVoiceSearchLiveBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span id="${ids.voiceSearchLiveLabel}" class="biliscript-set-label">语音、搜索与伴看</span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.asrSettingsSummary}" class="biliscript-entry-summary-text">未配置</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
-          <button id="${ids.openSearchSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">联网搜索</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.searchSettingsSummary}" class="biliscript-entry-summary-text">智能回退</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
-          <button id="${ids.openLiveSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">实时伴看</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.liveSettingsSummary}" class="biliscript-entry-summary-text">未配置</span>
+              <span id="${ids.voiceSearchLiveSummary}" class="biliscript-entry-summary-text">未开启</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
@@ -78,7 +64,7 @@ export function buildSettingsRootViewHtml(): string {
         <div class="biliscript-set-h">内容与阅读体验</div>
         <div class="biliscript-set-card">
           <button id="${ids.openAiPromptBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">AI 概览与对话</span>
+            <span class="biliscript-set-label">概览、对话与快捷指令</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.aiPromptSummary}" class="biliscript-entry-summary-text">自动概览</span>
               ${CHEVRON_RIGHT_SVG}
@@ -99,16 +85,9 @@ export function buildSettingsRootViewHtml(): string {
             </span>
           </button>
           <button id="${ids.openAppearanceBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">阅读器与播放器</span>
+            <span class="biliscript-set-label">外观、朗读与播放器</span>
             <span class="biliscript-entry-summary">
               <span id="${ids.appearanceSettingsSummary}" class="biliscript-entry-summary-text">跟随当前站点</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
-          <button id="${ids.openShortcutsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">快捷键</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.shortcutsSettingsSummary}" class="biliscript-entry-summary-text"></span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>
@@ -116,19 +95,12 @@ export function buildSettingsRootViewHtml(): string {
       </section>
 
       <section class="biliscript-set-group" data-settings-root-card="system">
-        <div class="biliscript-set-h">系统与连接</div>
+        <div class="biliscript-set-h">系统与外部协同</div>
         <div class="biliscript-set-card">
-          <button id="${ids.openAgentSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">本地 Agent 连接</span>
+          <button id="${ids.openSystemHubBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span id="${ids.systemHubLabel}" class="biliscript-set-label">快捷键、数据与外部连接</span>
             <span class="biliscript-entry-summary">
-              <span id="${ids.agentSettingsSummary}" class="biliscript-entry-summary-text">未启用</span>
-              ${CHEVRON_RIGHT_SVG}
-            </span>
-          </button>
-          <button id="${ids.openAdvancedSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
-            <span class="biliscript-set-label">高级设置</span>
-            <span class="biliscript-entry-summary">
-              <span id="${ids.advancedSettingsSummary}" class="biliscript-entry-summary-text">缓存 150 MB</span>
+              <span id="${ids.systemHubSummary}" class="biliscript-entry-summary-text">缓存 150 MB</span>
               ${CHEVRON_RIGHT_SVG}
             </span>
           </button>

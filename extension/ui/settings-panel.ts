@@ -1,4 +1,7 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
+import { ASR_PROVIDERS_STORAGE } from "../asr/asr-provider-store.js";
+import { LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
+import { SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getSettings } from "../core/runtime.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
@@ -80,7 +83,11 @@ import {
   type SlashSkillsSettingsController
 } from "./settings/slash-skills-settings.js";
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
-import { createSettingsNavigator } from "./settings/navigation.js";
+import {
+  createSettingsNavigator,
+  resolveSystemHubTitle,
+  resolveVoiceSearchLiveTitle
+} from "./settings/navigation.js";
 import {
   WATCHED_SCALAR_SYNC_KEYS,
   applyChatDisplayPatch,
@@ -143,7 +150,8 @@ function syncSummaries(ctx: MountedSettingsHost): void {
     providerSnapshot: ctx.lastProviderSnapshot,
     agentBridgeState: ctx.lastAgentBridgeState ?? ctx.agentBridge?.getSummaryState() ?? null,
     shortcutsBindings: ctx.shortcuts?.getBindings() ?? null,
-    customSlashSkillsCount: ctx.slashSkills?.getSkills().length ?? 0
+    customSlashSkillsCount: ctx.slashSkills?.getSkills().length ?? 0,
+    capabilities: ctx.capabilities
   });
   ctx.collapsibles?.syncStatuses();
 }
@@ -152,19 +160,27 @@ const navigator = createSettingsNavigator({
   getMounted: () => mounted,
   ensureRendered: () => renderReaderSettingsPanel(),
   onAgentAddressClosed: (options) => mounted?.agentBridge?.onAddressViewClosed(options),
-  onViewEntered: (view) => {
+  onViewEntered: (view, context) => {
     if (view !== "shortcuts") {
       mounted?.shortcuts?.cancelRecording({ restoreFocus: false });
     }
-    if (view === "advanced") {
+    if (view === "system") {
       void mounted?.dataRetention?.refreshUsage();
+      if (mounted?.capabilities.agentAvailable) {
+        void mounted?.agentBridge?.refresh();
+      }
     }
-    if (view === "live") {
+    if (view === "voice-search-live" && context?.segment === "live") {
       void mounted?.liveRoomPermission?.refresh();
     }
     if (view === "agent") {
       void mounted?.agentBridge?.refresh();
       void mounted?.agentMcp?.refresh();
+    }
+  },
+  onVoiceSearchLiveSegmentEntered: (segment) => {
+    if (segment === "live") {
+      void mounted?.liveRoomPermission?.refresh();
     }
   },
   openLinkedCredentialEditor: (target) => mounted?.providerHost?.openLinkedCredentialEditor(target)
@@ -174,7 +190,7 @@ const setupFlows = createSetupFlows({
   ensureRendered: () => renderReaderSettingsPanel(),
   getHost: () => mounted?.host ?? null,
   getProviderHost: () => mounted?.providerHost ?? null,
-  openView: (view) => navigator.focusSettingsView(view)
+  openView: (view, options) => navigator.focusSettingsView(view, options)
 });
 
 function setElementGated(el: HTMLElement | null | undefined, gated: boolean): void {
@@ -194,21 +210,27 @@ function applySiteSettingsGating(
 ): void {
   const { siteCaps, liveAvailable, asrAvailable, agentAvailable } = capabilities;
 
-  setElementGated(elements.openLiveSettingsBtn, !liveAvailable);
+  const voiceSearchLiveTitle = resolveVoiceSearchLiveTitle(capabilities);
+  elements.voiceSearchLiveLabel.textContent = voiceSearchLiveTitle;
+  elements.voiceSearchLiveTabs.setAttribute("aria-label", voiceSearchLiveTitle);
+
+  setElementGated(elements.voiceSearchLiveTabLive, !liveAvailable);
   if (!liveAvailable) {
-    elements.subpageLive.hidden = true;
+    elements.voiceSearchLivePanelLive.hidden = true;
   }
 
-  setElementGated(elements.openAsrSettingsBtn, !asrAvailable);
+  setElementGated(elements.voiceSearchLiveTabAsr, !asrAvailable);
   if (!asrAvailable) {
-    elements.subpageAsr.hidden = true;
+    elements.voiceSearchLivePanelAsr.hidden = true;
   }
 
+  elements.systemHubLabel.textContent = resolveSystemHubTitle(capabilities);
   setElementGated(elements.openAgentSettingsBtn, !agentAvailable);
   if (!agentAvailable) {
     elements.subpageAgent.hidden = true;
     elements.agentBridgeAddressView.hidden = true;
   }
+  navigator.syncCapabilities(capabilities);
 
   const aiQuickActionRow = elements.enablePlayerAiQuickAction.closest<HTMLElement>(".biliscript-toggle-row");
   const aiQuickActionGated = !siteCaps.supportsPlayerQuickAiButton;
@@ -346,6 +368,13 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         void ctx.agentBridge?.refresh();
       }
       if (
+        Boolean(changes[ASR_PROVIDERS_STORAGE]) ||
+        Boolean(changes[SEARCH_PROVIDERS_STORAGE]) ||
+        Boolean(changes[LIVE_PROVIDERS_STORAGE])
+      ) {
+        void ctx.providerHost?.load();
+      }
+      if (
         AI_MODEL_EXTERNAL_SYNC_KEYS.some((key) => Boolean(changes[key])) ||
         Boolean(changes[AI_PROVIDER_MODELS_LOCAL_KEY])
       ) {
@@ -368,6 +397,9 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
         "videoCacheMaxMb",
         "agentBridgeUrl",
         "shortcuts",
+        ASR_PROVIDERS_STORAGE,
+        SEARCH_PROVIDERS_STORAGE,
+        LIVE_PROVIDERS_STORAGE,
         ...AI_MODEL_EXTERNAL_SYNC_KEYS
       ],
       local: [AI_PROVIDER_MODELS_LOCAL_KEY, CUSTOM_SLASH_SKILLS_STORAGE_KEY]
@@ -663,6 +695,13 @@ export function openAgentSettings(): Promise<void> {
     return Promise.resolve();
   }
   return navigator.openSettingsTarget("agent");
+}
+
+export function openAgentAddressSettings(): Promise<void> {
+  if (!resolveSettingsCapabilities().agentAvailable) {
+    return Promise.resolve();
+  }
+  return navigator.openSettingsTarget("agent-address");
 }
 
 export { resumeAsrSubtitleFetchAfterSetup, type AiSetupSession, type AiSetupTarget };

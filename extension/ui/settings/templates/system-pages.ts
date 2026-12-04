@@ -202,9 +202,28 @@ ${buildShortcutsSubpageHtml()}
       </section>
     </div>
 
-    <div id="${ids.subpageAdvanced}" class="biliscript-settings-view" hidden>
-      <section class="biliscript-set-group" data-settings-section="advanced">
-        <div class="biliscript-set-h">数据与诊断</div>
+    <div id="${ids.subpageSystemHub}" class="biliscript-settings-view" hidden>
+      <section class="biliscript-set-group" data-settings-section="system-entries">
+        <div class="biliscript-set-card">
+          <button id="${ids.openShortcutsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span class="biliscript-set-label">快捷键</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.shortcutsSettingsSummary}" class="biliscript-entry-summary-text"></span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </button>
+          <button id="${ids.openAgentSettingsBtn}" type="button" class="biliscript-set-row biliscript-entry-row">
+            <span class="biliscript-set-label">外部 Agent 与 MCP 连接</span>
+            <span class="biliscript-entry-summary">
+              <span id="${ids.agentSettingsSummary}" class="biliscript-entry-summary-text">未启用</span>
+              ${CHEVRON_RIGHT_SVG}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section class="biliscript-set-group" data-settings-section="data-storage">
+        <div class="biliscript-set-h">存储缓存与配置备份</div>
         <div class="biliscript-set-card">
           <div class="biliscript-set-row">
             <label class="biliscript-set-label" for="${ids.chatHistoryMaxCount}">保留聊天记录</label>
@@ -232,7 +251,12 @@ ${buildShortcutsSubpageHtml()}
             <span class="biliscript-set-label">当前缓存占用</span>
             <span id="${ids.videoCacheUsage}" class="biliscript-entry-summary-text">计算中…</span>
           </div>
+        </div>
+      </section>
 
+      <section class="biliscript-set-group" data-settings-section="debug">
+        <div class="biliscript-set-h">调试日志</div>
+        <div class="biliscript-set-card">
           <div class="biliscript-set-check biliscript-toggle-row">
             <span class="biliscript-toggle-text">启用调试日志</span>
             <label class="biliscript-toggle-switch">

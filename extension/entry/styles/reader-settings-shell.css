@@ -212,6 +212,79 @@
     gap: var(--biliscript-space-2xl);
   }
 
+  .biliscript-settings-segmented {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--pill-bg, var(--biliscript-reader-surface-2));
+    border: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-settings-segment-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 30px;
+    padding: 0 var(--biliscript-space-sm);
+    border: none;
+    border-radius: var(--biliscript-radius-pill);
+    background: transparent;
+    color: var(--pill-text, var(--biliscript-reader-muted));
+    font: inherit;
+    font-size: var(--pill-font-size, var(--biliscript-font-size-base));
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    transition: background 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out, transform 120ms ease-out;
+  }
+
+  .biliscript-settings-segment-btn[hidden] {
+    display: none;
+  }
+
+  .biliscript-settings-segment-btn:hover:not(.is-active) {
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-settings-segment-btn.is-active {
+    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
+    color: var(--pill-active-text, var(--biliscript-reader-accent));
+    box-shadow: var(--pill-indicator-shadow);
+    font-weight: 600;
+  }
+
+  .biliscript-settings-segment-btn:active {
+    transform: scale(var(--biliscript-reader-press-scale, 0.98));
+  }
+
+  .biliscript-settings-segment-btn:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
+  }
+
+  .biliscript-settings-segment-panel {
+    display: grid;
+    gap: var(--biliscript-space-2xl);
+  }
+
+  .biliscript-settings-segment-panel[hidden] {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .biliscript-settings-segment-btn {
+      transition: none;
+    }
+
+    .biliscript-settings-segment-btn:active {
+      transform: none;
+    }
+  }
+
   .biliscript-settings-view[hidden][data-settings-view-leaving] {
     display: grid;
     position: absolute;

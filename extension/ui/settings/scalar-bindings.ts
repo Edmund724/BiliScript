@@ -471,7 +471,8 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   {
     kind: "toggle",
     key: "enableDebugLogs",
-    getElement: (el) => el.enableDebugLogs
+    getElement: (el) => el.enableDebugLogs,
+    watchSync: true
   },
   {
     kind: "toggle",

@@ -291,8 +291,9 @@ function resolveSettingsTargetAction(
       return (mod) => mod.openShortcutsSettings();
     case "agent":
       return (mod) => mod.openAgentSettings();
-    case "asr":
     case "agent-address":
+      return (mod) => mod.openAgentAddressSettings();
+    case "asr":
     case undefined:
       return null;
     default: {

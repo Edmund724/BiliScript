@@ -575,13 +575,12 @@ describe("设置抽屉外部同步分发、占位摘要与 dispose 清理", () =
     await waitForFast(() => {
       expect(host.querySelector("#aiProvidersSummary")?.textContent).toBe("ModelScope·DeepSeek-V4.1-Terminus");
     });
-    expect(host.querySelector("#asrSettingsSummary")?.textContent).toBe("自动 · SiliconFlow 硅基流动（免费）");
-    expect(host.querySelector("#searchSettingsSummary")?.textContent).toBe("智能回退");
+    expect(host.querySelector("#voiceSearchLiveSummary")?.textContent).toBe("自动转写 · 联网开");
     expect(host.querySelector("#aiPromptSummary")?.textContent).toBe("自动概览");
     expect(host.querySelector("#subtitleSettingsSummary")?.textContent).toBe("Index-Translate-35B-A3B");
     expect(host.querySelector("#appearanceSettingsSummary")?.textContent).toBe("浅色 · 110%");
     expect(host.querySelector("#shortcutsSettingsSummary")?.textContent).toBe("");
-    expect(host.querySelector("#advancedSettingsSummary")?.textContent).toBe("缓存 150 MB");
+    expect(host.querySelector("#systemHubSummary")?.textContent).toBe("缓存 150 MB");
   });
 
   it("单次 sync 存储事件跨标量、Agent Bridge 与 AI 模型三路分发并刷新总览摘要", async () => {

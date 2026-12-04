@@ -337,31 +337,46 @@ describe("Live 实时伴看门控隐藏与直播间短路", () => {
     expect(chBtn.disabled).toBe(false);
   });
 
-  it("Firefox 下设置面板隐藏实时伴看入口与子页、不拉取 MOSS-LIVE 平台，Chromium 正常可进", async () => {
+  it("Firefox 下设置面板隐藏实时伴看胶囊并降级标题、不拉取 MOSS-LIVE 平台，Chromium 正常可进", async () => {
     const panel = await import("../../extension/ui/settings-panel.js");
     const ffSent: unknown[] = [];
     const ffHost = await mountSettingsPanelInScheme("moz-extension", ffSent);
-    const ffLiveEntry = ffHost.querySelector<HTMLButtonElement>("#openLiveSettingsBtn")!;
-    const ffLivePage = ffHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+    const ffEntryBtn = ffHost.querySelector<HTMLButtonElement>("#openVoiceSearchLiveBtn")!;
+    const ffEntryLabel = ffHost.querySelector<HTMLElement>("#voiceSearchLiveLabel")!;
+    const ffLiveTab = ffHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
+    const ffLivePanel = ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
+    const ffSubpage = ffHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
 
-    expect(ffLiveEntry.hidden).toBe(true);
-    expect(ffLiveEntry.getAttribute("aria-hidden")).toBe("true");
-    expect(ffLivePage.hidden).toBe(true);
+    expect(ffEntryLabel.textContent?.trim()).toBe("语音与联网搜索");
+    expect(ffLiveTab.hidden).toBe(true);
+    expect(ffLiveTab.getAttribute("aria-hidden")).toBe("true");
+    expect(ffLivePanel.hidden).toBe(true);
     expect(ffSent).toEqual([]);
 
     await panel.openLiveSettings("live");
-    expect(ffLivePage.hidden).toBe(true);
+    expect(ffSubpage.hidden).toBe(true);
     expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsRootView")?.hidden).toBe(false);
+
+    ffEntryBtn.click();
+    expect(ffSubpage.hidden).toBe(false);
+    expect(ffHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音与联网搜索");
+    expect(ffHost.querySelector<HTMLElement>("#voiceSearchLivePanelAsr")?.hidden).toBe(false);
+    expect(ffLivePanel.hidden).toBe(true);
 
     const chSent: unknown[] = [];
     const chHost = await mountSettingsPanelInScheme("chrome-extension", chSent);
-    const chLiveEntry = chHost.querySelector<HTMLButtonElement>("#openLiveSettingsBtn")!;
-    const chLivePage = chHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageLive")!;
+    const chEntryLabel = chHost.querySelector<HTMLElement>("#voiceSearchLiveLabel")!;
+    const chLiveTab = chHost.querySelector<HTMLButtonElement>("#voiceSearchLiveTabLive")!;
+    const chLivePanel = chHost.querySelector<HTMLElement>("#voiceSearchLivePanelLive")!;
+    const chSubpage = chHost.querySelector<HTMLElement>("#biliscriptSettingsSubpageVoiceSearchLive")!;
 
-    expect(chLiveEntry.hidden).toBe(false);
+    expect(chEntryLabel.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(chLiveTab.hidden).toBe(false);
     expect(chSent).toHaveLength(1);
     await panel.openLiveSettings("live");
-    expect(chLivePage.hidden).toBe(false);
+    expect(chSubpage.hidden).toBe(false);
+    expect(chLivePanel.hidden).toBe(false);
+    expect(chHost.querySelector<HTMLElement>("#biliscriptSettingsTitle")?.textContent?.trim()).toBe("语音、搜索与伴看");
   });
 
   it("Firefox 下 content.ts 直播间懒加载分支安全短路，Chromium 正常装载直播伴看", async () => {

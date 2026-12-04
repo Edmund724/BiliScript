@@ -438,7 +438,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
   it("YouTube 页面隐藏 4 项 B 站专属设置、保留播放器快捷 AI 按钮与 Index-Translate", async () => {
     const { clipState, transitionReaderShell } = await import("../../extension/core/state.js");
     const { requestUiCommand } = await import("../../extension/reader/reader-bus.js");
-    const { isSettingsViewAllowed } = await import("../../extension/ui/settings/navigation.js");
+    const { isSettingsViewAllowed, isVoiceSearchLiveSegmentAllowed } = await import("../../extension/ui/settings/navigation.js");
     const settingsPanel = await import("../../extension/ui/settings-panel.js");
     const uiRenderer = await import("../../extension/ui/ui-renderer.js");
 
@@ -449,10 +449,11 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     await settingsPanel.renderReaderSettingsPanel();
 
     const host = document.getElementById("biliscript-reading-settings-host")!;
-    expect(document.getElementById("openLiveSettingsBtn")!.hidden).toBe(true);
-    expect(document.getElementById("openAsrSettingsBtn")!.hidden).toBe(false);
+    expect(document.getElementById("voiceSearchLiveLabel")!.textContent?.trim()).toBe("语音与联网搜索");
+    expect(document.getElementById("voiceSearchLiveTabLive")!.hidden).toBe(true);
+    expect(document.getElementById("voiceSearchLiveTabAsr")!.hidden).toBe(false);
     expect(document.getElementById("openAgentSettingsBtn")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>('[data-settings-section="ai-button"]')!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>('[data-settings-item="player-ai-quick-action"]')!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(true);
 
     expect(host.querySelector<HTMLElement>("#autoOpenReader")!.closest<HTMLElement>(".biliscript-toggle-row")!.hidden).toBe(false);
@@ -463,8 +464,9 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     ).not.toBeNull();
     expect(document.getElementById("aiPromptSummary")!.textContent).toBe("自动概览");
 
-    expect(isSettingsViewAllowed("live")).toBe(false);
-    expect(isSettingsViewAllowed("asr")).toBe(true);
+    expect(isVoiceSearchLiveSegmentAllowed("live")).toBe(false);
+    expect(isVoiceSearchLiveSegmentAllowed("asr")).toBe(true);
+    expect(isSettingsViewAllowed("voice-search-live")).toBe(true);
     expect(isSettingsViewAllowed("agent")).toBe(true);
     expect(isSettingsViewAllowed("agent-address")).toBe(true);
     expect(isSettingsViewAllowed("subtitle")).toBe(true);
@@ -478,13 +480,17 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     await flushMicrotasks();
 
     expect(settingsPanelEl.hidden).toBe(true);
-    expect(document.getElementById("biliscriptSettingsSubpageLive")!.hidden).toBe(true);
+    expect(document.getElementById("biliscriptSettingsSubpageVoiceSearchLive")!.hidden).toBe(true);
 
-    document.getElementById("openAsrSettingsBtn")!.click();
+    document.getElementById("openVoiceSearchLiveBtn")!.click();
     await vi.waitFor(() => {
-      expect(document.getElementById("biliscriptSettingsSubpageAsr")!.hidden).toBe(false);
+      expect(document.getElementById("biliscriptSettingsSubpageVoiceSearchLive")!.hidden).toBe(false);
+      expect(document.getElementById("voiceSearchLivePanelAsr")!.hidden).toBe(false);
+      expect(document.getElementById("biliscriptSettingsTitle")!.textContent?.trim()).toBe("语音与联网搜索");
     });
 
+    document.getElementById("biliscript-reading-settings-back-btn")!.click();
+    document.getElementById("openSystemHubBtn")!.click();
     document.getElementById("openAgentSettingsBtn")!.click();
     await vi.waitFor(() => {
       expect(document.getElementById("biliscriptSettingsSubpageAgent")!.hidden).toBe(false);
@@ -533,9 +539,11 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
     await settingsPanel.renderReaderSettingsPanel();
 
     const host = document.getElementById("biliscript-reading-settings-host")!;
-    expect(document.getElementById("openAsrSettingsBtn")!.hidden).toBe(false);
+    expect(document.getElementById("voiceSearchLiveLabel")!.textContent?.trim()).toBe("语音、搜索与伴看");
+    expect(document.getElementById("voiceSearchLiveTabAsr")!.hidden).toBe(false);
+    expect(document.getElementById("voiceSearchLiveTabLive")!.hidden).toBe(false);
     expect(document.getElementById("openAgentSettingsBtn")!.hidden).toBe(false);
-    expect(host.querySelector<HTMLElement>('[data-settings-section="ai-button"]')!.hidden).toBe(false);
+    expect(host.querySelector<HTMLElement>('[data-settings-item="player-ai-quick-action"]')!.hidden).toBe(false);
     expect(host.querySelector<HTMLElement>('[data-settings-item="extra-playback-rates"]')!.hidden).toBe(false);
   });
 });
