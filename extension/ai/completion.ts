@@ -69,6 +69,8 @@ export const EMPTY_STREAM_ERROR_MESSAGE = "模型未返回任何内容";
 
 export const THINKING_PARAM_UNSUPPORTED_NOTICE = "当前模型不支持思考控制参数，已自动略过";
 
+export const THINKING_DOWNGRADE_EMPTY_BODY_NOTICE = "思考过程占满输出上限，已临时关闭思考重试";
+
 const unsupportedThinkingModels = new Set<string>();
 
 function normalizeThinkingScopeBaseUrl(value: unknown): string {

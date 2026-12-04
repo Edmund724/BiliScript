@@ -291,13 +291,13 @@ export async function ensureAsrSecondarySubtitle(
         return;
       }
       failed += 1;
+      const hasCommitted = session.hasCommittedSecondaryCues();
       const activeProvider = fallbackController?.getActiveProvider() ?? primaryProviderRes;
       const isTerminalFailure =
-        translateHelpers.isFatalSubtitleTranslateConfigError(
-          error,
-          session.hasCommittedSecondaryCues()
-        ) ||
-        (activeProvider !== null && translateHelpers.isIndexTranslateProvider(activeProvider.provider));
+        translateHelpers.isFatalSubtitleTranslateConfigError(error, hasCommitted) ||
+        (!hasCommitted &&
+          activeProvider !== null &&
+          translateHelpers.isIndexTranslateProvider(activeProvider.provider));
       if (isTerminalFailure) {
         if (firstFatalError === null) {
           firstFatalError = error;

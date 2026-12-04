@@ -4,6 +4,7 @@ import {
   canDowngradeThinkingForEmptyBody,
   chatCompletion,
   EMPTY_STREAM_ERROR_MESSAGE,
+  THINKING_DOWNGRADE_EMPTY_BODY_NOTICE,
   validateProviderBasics,
   type ChatCompletionResult
 } from "./completion.js";
@@ -30,7 +31,7 @@ import { DEFAULT_MAX_TOKENS, isOverflowError, resolveEmptyBodyRecoveryStep } fro
 import { isAbortedMarkerError, readErrorMessage } from "../shared/error-helpers.js";
 
 export const TRUNCATED_NOTICE = "回答被截断（达到模型输出上限）";
-export const THINKING_DOWNGRADE_EMPTY_BODY_NOTICE = "思考过程占满输出上限，已临时关闭思考重试";
+export { THINKING_DOWNGRADE_EMPTY_BODY_NOTICE };
 
 interface StreamChatInput {
   provider: AiProvider;

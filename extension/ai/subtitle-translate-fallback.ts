@@ -1,4 +1,5 @@
 import { getHostPermissionGateStatus } from "../core/host-permissions.js";
+import { readErrorMessage as readSharedErrorMessage } from "../shared/error-helpers.js";
 import {
   getChromeTranslatorErrorCode,
   probeChromeTranslatorPairAvailability,
@@ -45,13 +46,7 @@ const CHROME_CREATE_FAILED_MSG_RE =
   /Chrome\s*内置翻译实例创建失败|Translator\.create|failed to create translator/i;
 
 function readErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message?: unknown }).message ?? "");
-  }
-  return String(error ?? "");
+  return readSharedErrorMessage(error, String(error ?? ""));
 }
 
 export function shouldFallbackSubtitleTranslateError(

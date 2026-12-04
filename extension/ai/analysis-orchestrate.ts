@@ -14,7 +14,8 @@ import { providerFetchViaOffscreen } from "../core/provider-http-offscreen.js";
 import { runCostGuard } from "./cost-guard.js";
 import {
   canDowngradeThinkingForEmptyBody,
-  chatCompletion as _chatCompletion
+  chatCompletion as _chatCompletion,
+  THINKING_DOWNGRADE_EMPTY_BODY_NOTICE
 } from "./completion.js";
 import { parseLooseJson } from "./json-repair.js";
 import { resolveEmptyBodyRecoveryStep } from "./output-budget.js";
@@ -321,7 +322,7 @@ async function requestStreamedAnalysisText({
       alreadyDowngradedThinking = true;
       text = "";
       reasoningChars = 0;
-      onNotice?.("思考过程占满输出上限，已临时关闭思考重试");
+      onNotice?.(THINKING_DOWNGRADE_EMPTY_BODY_NOTICE);
       lastResult = await chatCompletionImpl({
         ...requestBase,
         maxTokens: activeMaxTokens,
