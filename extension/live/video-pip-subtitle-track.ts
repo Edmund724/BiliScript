@@ -91,7 +91,7 @@ export function isVideoPipSubtitleSupported(options: VideoPipSupportOptions = {}
   if (!doc || !("pictureInPictureEnabled" in doc)) {
     return false;
   }
-  if ((doc as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled === false) {
+  if (doc.pictureInPictureEnabled === false) {
     return false;
   }
   const ctor = resolveDefaultVttCueCtor(options.vttCueCtor);
@@ -313,11 +313,14 @@ function isVideoElementLike(value: unknown): value is HTMLVideoElement {
   if (typeof HTMLVideoElement !== "undefined" && value instanceof HTMLVideoElement) {
     return true;
   }
-  const candidate = value as Partial<HTMLVideoElement>;
   return (
-    String(candidate.tagName || "").toUpperCase() === "VIDEO" &&
-    typeof candidate.addEventListener === "function" &&
-    typeof candidate.removeEventListener === "function"
+    "tagName" in value &&
+    typeof value.tagName === "string" &&
+    value.tagName.toUpperCase() === "VIDEO" &&
+    "addEventListener" in value &&
+    typeof value.addEventListener === "function" &&
+    "removeEventListener" in value &&
+    typeof value.removeEventListener === "function"
   );
 }
 
