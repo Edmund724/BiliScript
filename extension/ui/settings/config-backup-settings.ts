@@ -1,5 +1,6 @@
 import {
   CONFIG_BACKUP_MAX_BYTES,
+  ConfigBackupImportError,
   exportConfigBackup,
   formatConfigBackupFilename,
   hasLocalProviderSecrets,
@@ -42,6 +43,7 @@ export interface ConfigBackupSettingsDeps {
   mountHost?: HTMLElement;
   confirmImport?: (ctx: ConfigBackupImportDialogContext) => Promise<ConfigBackupImportMode | null>;
   onImported?: (result: ImportConfigBackupResult) => Promise<void> | void;
+  onImportRollback?: (error: ConfigBackupImportError) => Promise<void> | void;
   checkHostPermission?: (target: unknown) => Promise<HostPermissionResult>;
   requestProviderOrigins?: (baseUrls: string[]) => Promise<ProviderOriginsProxyResult>;
 }
@@ -357,7 +359,16 @@ export function bindConfigBackupSettings(
       pendingMissingOrigins = missingOrigins;
       renderGrantOriginsButton();
     } catch (error) {
-      showStatus(`导入配置失败：${getErrorMessage(error)}`, true);
+      clearPendingMissingOrigins();
+      if (error instanceof ConfigBackupImportError) {
+        try {
+          await deps.onImportRollback?.(error);
+        } catch {
+        }
+      }
+      if (!disposed) {
+        showStatus(`导入配置失败：${getErrorMessage(error)}`, true);
+      }
     } finally {
       setBusyState(false);
     }

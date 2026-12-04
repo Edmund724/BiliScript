@@ -28,6 +28,7 @@ import {
   SEARCH_PROVIDER_ORDER_STORAGE,
   SEARCH_PROVIDERS_STORAGE
 } from "../search/search-provider-store.js";
+import { getErrorMessage } from "../shared/error-helpers.js";
 import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import {
@@ -309,6 +310,131 @@ export interface ImportConfigBackupResult {
   providerCount: number;
   slashSkillCount: number;
   enabledOriginPatterns: string[];
+}
+
+export type ConfigBackupStorageAreaName = "sync" | "local";
+
+interface AreaSnapshot {
+  existingValues: Record<string, unknown>;
+  absentKeys: string[];
+}
+
+interface StorageWriteStep {
+  areaName: ConfigBackupStorageAreaName;
+  area: StorageArea;
+  affectedKeys: string[];
+  snapshot: AreaSnapshot;
+  apply: () => Promise<void>;
+}
+
+function cloneSnapshotValue<T>(value: T): T {
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function captureAreaSnapshot(
+  raw: Record<string, unknown> | undefined,
+  keys: readonly string[]
+): AreaSnapshot {
+  const existingValues: Record<string, unknown> = {};
+  const absentKeys: string[] = [];
+  for (const key of keys) {
+    if (raw && Object.prototype.hasOwnProperty.call(raw, key) && raw[key] !== undefined) {
+      existingValues[key] = cloneSnapshotValue(raw[key]);
+    } else {
+      absentKeys.push(key);
+    }
+  }
+  return { existingValues, absentKeys };
+}
+
+function pickAreaSnapshot(full: AreaSnapshot, keys: readonly string[]): AreaSnapshot {
+  const existingValues: Record<string, unknown> = {};
+  const absentKeys: string[] = [];
+  const absentSet = new Set(full.absentKeys);
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(full.existingValues, key)) {
+      existingValues[key] = cloneSnapshotValue(full.existingValues[key]);
+    } else if (absentSet.has(key)) {
+      absentKeys.push(key);
+    }
+  }
+  return { existingValues, absentKeys };
+}
+
+function matchesAreaSnapshot(
+  current: Record<string, unknown> | undefined,
+  snapshot: AreaSnapshot
+): boolean {
+  for (const key of snapshot.absentKeys) {
+    if (current && Object.prototype.hasOwnProperty.call(current, key) && current[key] !== undefined) {
+      return false;
+    }
+  }
+  for (const [key, expected] of Object.entries(snapshot.existingValues)) {
+    if (!current || !Object.prototype.hasOwnProperty.call(current, key)) {
+      return false;
+    }
+    if (JSON.stringify(current[key]) !== JSON.stringify(expected)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function restoreAreaSnapshot(area: StorageArea, snapshot: AreaSnapshot): Promise<void> {
+  if (Object.keys(snapshot.existingValues).length > 0) {
+    await area.set(cloneSnapshotValue(snapshot.existingValues));
+  }
+  if (snapshot.absentKeys.length > 0 && typeof area.remove === "function") {
+    await area.remove(snapshot.absentKeys);
+  }
+}
+
+function formatConfigBackupWriteError(
+  error: unknown,
+  failedArea: ConfigBackupStorageAreaName,
+  rollbackSucceeded: boolean
+): string {
+  const rawMessage = getErrorMessage(error, "").trim();
+  let reason: string;
+  if (/QUOTA_BYTES_PER_ITEM/i.test(rawMessage)) {
+    reason = "同步存储单项超过 8 KB 配额上限";
+  } else if (/MAX_WRITE_OPERATIONS/i.test(rawMessage)) {
+    reason = "同步存储写入过于频繁（触发浏览器限流）";
+  } else if (/QUOTA_BYTES|QuotaExceeded/i.test(rawMessage)) {
+    reason = failedArea === "sync" ? "同步存储空间不足（超出配额上限）" : "本地存储空间不足（超出配额上限）";
+  } else {
+    const areaLabel = failedArea === "sync" ? "同步存储" : "本地存储";
+    reason = rawMessage ? `${areaLabel}写入失败（${rawMessage}）` : `${areaLabel}写入失败`;
+  }
+  const suffix = rollbackSucceeded ? "已自动回滚至导入前状态" : "自动回滚未完全成功，请检查配置状态";
+  return `${reason}，${suffix}`;
+}
+
+export class ConfigBackupImportError extends Error {
+  readonly failedArea: ConfigBackupStorageAreaName;
+  readonly rolledBack: boolean;
+  readonly rollbackSucceeded: boolean;
+  readonly causeError: unknown;
+  readonly rollbackErrors: unknown[];
+
+  constructor(
+    causeError: unknown,
+    failedArea: ConfigBackupStorageAreaName,
+    rollbackErrors: unknown[] = []
+  ) {
+    const rollbackSucceeded = rollbackErrors.length === 0;
+    super(formatConfigBackupWriteError(causeError, failedArea, rollbackSucceeded));
+    this.name = "ConfigBackupImportError";
+    this.failedArea = failedArea;
+    this.rolledBack = true;
+    this.rollbackSucceeded = rollbackSucceeded;
+    this.causeError = causeError;
+    this.rollbackErrors = rollbackErrors;
+  }
 }
 
 export async function scanMissingHostPermissions(
@@ -618,6 +744,8 @@ export async function importConfigBackup(
     storage.sync.get(BACKUP_SYNC_KEYS),
     storage.local.get(BACKUP_LOCAL_KEYS)
   ]);
+  const initialSyncSnapshot = captureAreaSnapshot(currentSync, BACKUP_SYNC_KEYS);
+  const initialLocalSnapshot = captureAreaSnapshot(currentLocal, BACKUP_LOCAL_KEYS);
 
   const syncWrite: Record<string, unknown> = {};
   const localWrite: Record<string, unknown> = {};
@@ -771,17 +899,81 @@ export async function importConfigBackup(
     };
   }
 
-  const writes: Promise<unknown>[] = [];
-  if (Object.keys(syncWrite).length > 0) {
-    writes.push(storage.sync.set(syncWrite));
-  }
-  if (Object.keys(localWrite).length > 0) {
-    writes.push(storage.local.set(localWrite));
+  const steps: StorageWriteStep[] = [];
+  const localWriteKeys = Object.keys(localWrite);
+  if (localWriteKeys.length > 0) {
+    steps.push({
+      areaName: "local",
+      area: storage.local,
+      affectedKeys: localWriteKeys,
+      snapshot: pickAreaSnapshot(initialLocalSnapshot, localWriteKeys),
+      apply: () => storage.local.set(localWrite)
+    });
   }
   if (localRemove.length > 0 && typeof storage.local.remove === "function") {
-    writes.push(storage.local.remove(localRemove));
+    const removeKeys = [...localRemove];
+    steps.push({
+      areaName: "local",
+      area: storage.local,
+      affectedKeys: removeKeys,
+      snapshot: pickAreaSnapshot(initialLocalSnapshot, removeKeys),
+      apply: () => storage.local.remove!(removeKeys)
+    });
   }
-  await Promise.all(writes);
+  const syncWriteKeys = Object.keys(syncWrite);
+  if (syncWriteKeys.length > 0) {
+    steps.push({
+      areaName: "sync",
+      area: storage.sync,
+      affectedKeys: syncWriteKeys,
+      snapshot: pickAreaSnapshot(initialSyncSnapshot, syncWriteKeys),
+      apply: () => storage.sync.set(syncWrite)
+    });
+  }
+
+  const committedSteps: StorageWriteStep[] = [];
+  let failedStep: StorageWriteStep | null = null;
+  let writeError: unknown = null;
+
+  for (const step of steps) {
+    try {
+      await step.apply();
+      committedSteps.push(step);
+    } catch (error) {
+      failedStep = step;
+      writeError = error;
+      break;
+    }
+  }
+
+  if (failedStep) {
+    const rollbackErrors: unknown[] = [];
+    let failedStepMutated = false;
+    try {
+      const currentAfterFail = await failedStep.area.get(failedStep.affectedKeys);
+      failedStepMutated = !matchesAreaSnapshot(currentAfterFail, failedStep.snapshot);
+    } catch {
+      failedStepMutated = true;
+    }
+    if (failedStepMutated) {
+      try {
+        await restoreAreaSnapshot(failedStep.area, failedStep.snapshot);
+      } catch (rbError) {
+        rollbackErrors.push(rbError);
+      }
+    }
+
+    for (let i = committedSteps.length - 1; i >= 0; i -= 1) {
+      const step = committedSteps[i]!;
+      try {
+        await restoreAreaSnapshot(step.area, step.snapshot);
+      } catch (rbError) {
+        rollbackErrors.push(rbError);
+      }
+    }
+
+    throw new ConfigBackupImportError(writeError, failedStep.areaName, rollbackErrors);
+  }
 
   const enabledUrls: string[] = [
     ...finalAi.filter((p) => p.enabled !== false).map((p) => p.baseUrl),

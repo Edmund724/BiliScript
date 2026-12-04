@@ -1,4 +1,5 @@
 import { AI_PROVIDERS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY } from "../core/ai-provider-store.js";
+import type { Settings } from "../core/defaults.js";
 import type { OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { getSettings } from "../core/runtime.js";
 import { state } from "../core/state.js";
@@ -11,9 +12,13 @@ import {
   isChatDisplaySliderAvailable,
   watchChatDisplaySettings
 } from "../reader/chat-display-settings.js";
+import {
+  applyReadingViewPresentation,
+  hydrateReaderStateFromSettings
+} from "../reader/presentation.js";
 import { hasReaderSettingsOverlayOpen, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { peekAsrSetupResumeToken } from "../reader/setup-resume.js";
-import { ids } from "../reader/state.js";
+import { ids, isReaderViewOpen } from "../reader/state.js";
 import {
   activeById,
   getActiveReaderDocument,
@@ -274,7 +279,6 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   hydrateScalarSettings(ctx.elements, settings);
   ctx.dataRetention?.sync(settings);
   ctx.shortcuts?.sync(settings);
-  void ctx.slashSkills?.load();
   if (ctx.capabilities.agentAvailable) {
     ctx.agentBridge?.sync(settings);
   }
@@ -283,11 +287,29 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
   }
   syncSummaries(ctx);
 
-  await ctx.providerHost?.load(settings);
+  await Promise.all([
+    ctx.providerHost?.load(settings),
+    ctx.slashSkills?.load()
+  ]);
   if (mounted !== ctx) return;
   await syncLiveVoiceFallbackHint(ctx.elements, ctx.capabilities.liveAvailable);
   if (mounted !== ctx) return;
   syncSummaries(ctx);
+}
+
+async function syncSettingsAndReaderFromStorage(
+  ctx: MountedSettingsHost,
+  settingsOverride?: Settings
+): Promise<void> {
+  const settings = settingsOverride ?? (await getSettings());
+  if (mounted !== ctx) return;
+  state.setSettings(settings);
+  await loadPanelSettings(ctx);
+  if (mounted !== ctx) return;
+  if (isReaderViewOpen()) {
+    hydrateReaderStateFromSettings(settings);
+    applyReadingViewPresentation();
+  }
 }
 
 function bindExternalSync(ctx: MountedSettingsHost): void {
@@ -398,9 +420,10 @@ function mountSettingsHost(host: HTMLElement): MountedSettingsHost {
   });
   ctx.configBackup = bindConfigBackupSettings(elements, {
     onImported: async (result) => {
-      if (mounted !== ctx) return;
-      state.patchSettings(result.settings);
-      await loadPanelSettings(ctx);
+      await syncSettingsAndReaderFromStorage(ctx, result.settings);
+    },
+    onImportRollback: async () => {
+      await syncSettingsAndReaderFromStorage(ctx);
     }
   });
   ctx.shortcuts = bindShortcutsSettings(host, elements, {
