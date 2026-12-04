@@ -14,6 +14,7 @@ import {
   toLegacyVideoStoragePair,
   type VideoRef
 } from "../shared/video-ref.js";
+import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 import type { AgentBridgeTabSnapshot } from "./protocol.js";
 
 const YOUTUBE_TITLE_SELECTORS = [
@@ -138,4 +139,26 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
     duration: finiteTime(video?.duration, finiteTime(clipState.videoDuration)),
     subtitlesReady: clipState.subtitleFetchState === "ready" && clipState.subtitleBody.length > 0
   };
+}
+
+export async function handleAgentBridgeSubtitles() {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.getAgentBridgeSubtitles() };
+}
+
+export async function handleAgentBridgeTranscribe(force?: boolean) {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.transcribeAgentBridgeSubtitles(force ? { force: true } : {}) };
+}
+
+export async function handleAgentBridgeComments() {
+  const mod = await import("./content-subtitles.js");
+  return { ok: true as const, result: await mod.getAgentBridgeComments() };
+}
+
+export async function handleAgentBridgeFrame(
+  message: Extract<ContentScriptMessage, { type: "agent-bridge-frame" }>
+) {
+  const mod = await import("./frame.js");
+  return { ok: true as const, result: await mod.captureAgentBridgeFrames(message) };
 }

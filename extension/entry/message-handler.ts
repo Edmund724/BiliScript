@@ -111,24 +111,15 @@ function handleReaderShellEnter(
   );
 }
 
-const loadBridgeSubtitles = () => import("../agent-bridge/content-subtitles.js");
-
-function runAgentBridgeMessage<K extends ContentScriptMessageType>(
+function handleAgentBridgeMessage<K extends ContentScriptMessageType>(
   sendResponse: ContentScriptReply<K>,
-  task: () => Promise<ResponseOf<Msg<K>>>
+  run: (mod: typeof import("../agent-bridge/content.js")) => Promise<ResponseOf<Msg<K>>>
 ): boolean {
   if (!getSiteCapabilities(state.clip.site).supportsAgentBridge) {
     sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" } as ResponseOf<Msg<K>>);
     return false;
   }
-  return runAsyncMessage(sendResponse, task);
-}
-
-function runBridgeResult<K extends "agent-bridge-subtitles" | "agent-bridge-transcribe" | "agent-bridge-comments" | "agent-bridge-frame">(
-  sendResponse: ContentScriptReply<K>,
-  fn: () => Promise<unknown>
-): boolean {
-  return runAgentBridgeMessage(sendResponse, async () => ({ ok: true, result: await fn() }) as ResponseOf<Msg<K>>);
+  return runAsyncMessage(sendResponse, async () => run(await import("../agent-bridge/content.js")));
 }
 
 const contentMessageHandlerTable = {
@@ -162,21 +153,19 @@ const contentMessageHandlerTable = {
     }
     return false;
   },
-  "agent-bridge-snapshot": (_message, sendResponse) =>
-    runAgentBridgeMessage(sendResponse, async () => ({
+  "agent-bridge-snapshot": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, async (mod) => ({
       ok: true,
-      snapshot: (await import("../agent-bridge/content.js")).collectAgentBridgeTabSnapshot()
+      snapshot: mod.collectAgentBridgeTabSnapshot()
     })),
-  "agent-bridge-subtitles": (_message, sendResponse) =>
-    runBridgeResult(sendResponse, async () => (await loadBridgeSubtitles()).getAgentBridgeSubtitles()),
-  "agent-bridge-transcribe": (message, sendResponse) =>
-    runBridgeResult(sendResponse, async () =>
-      (await loadBridgeSubtitles()).transcribeAgentBridgeSubtitles(message.force ? { force: true } : {})
-    ),
-  "agent-bridge-comments": (_message, sendResponse) =>
-    runBridgeResult(sendResponse, async () => (await loadBridgeSubtitles()).getAgentBridgeComments()),
-  "agent-bridge-frame": (message, sendResponse) =>
-    runBridgeResult(sendResponse, async () => (await import("../agent-bridge/frame.js")).captureAgentBridgeFrames(message))
+  "agent-bridge-subtitles": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles()),
+  "agent-bridge-transcribe": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force)),
+  "agent-bridge-comments": (_m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments()),
+  "agent-bridge-frame": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeFrame(m))
 } satisfies { [K in ContentScriptMessageType]: ContentScriptHandler<K> };
 
 export function dispatchContentScriptMessage(rawMessage: unknown, sendResponse: SendResponse): boolean {

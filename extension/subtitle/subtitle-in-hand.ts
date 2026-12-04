@@ -1,72 +1,27 @@
 import { state } from "../core/state.js";
-import { parseBiliStorageId, parseBvid, parseYoutubeVideoId } from "../shared/brand.js";
+import { parseBvid, parseYoutubeVideoId } from "../shared/brand.js";
 import { decodeBiliEpisodeStorageKey, detectSiteFromUrl } from "../shared/site.js";
 import { extractPageIndex, extractVideoId, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
 
 function doesClipMatchPage(href: string): boolean {
-  const pageSite = detectSiteFromUrl(href);
-  if (state.clip.site !== pageSite) {
-    return false;
+  const c = state.clip;
+  const site = detectSiteFromUrl(href);
+  if (c.site !== site) return false;
+  if (site === "youtube") {
+    const id = parseYoutubeVideoId(extractVideoId(href));
+    return id !== null && parseYoutubeVideoId(c.bvid) === id;
   }
-  switch (pageSite) {
-    case "youtube": {
-      const pageVideoId = parseYoutubeVideoId(extractVideoId(href));
-      const clipVideoId = parseYoutubeVideoId(state.clip.bvid);
-      return pageVideoId !== null && clipVideoId === pageVideoId;
-    }
-    case "bilibili": {
-      const target = parseBiliUrlTarget(href);
-      if (!target) {
-        return false;
-      }
-      switch (target.kind) {
-        case "ugc": {
-          const pageBvid = parseBvid(target.bvid);
-          const clipBvid = parseBvid(state.clip.bvid);
-          return (
-            pageBvid !== null &&
-            clipBvid === pageBvid &&
-            state.clip.pageIndex === extractPageIndex(href)
-          );
-        }
-        case "ugc-av": {
-          const clipBvid = parseBvid(state.clip.bvid);
-          return (
-            clipBvid !== null &&
-            state.clip.contentKind === "ugc" &&
-            state.clip.aid === target.aid &&
-            state.clip.pageIndex === extractPageIndex(href)
-          );
-        }
-        case "bangumi":
-        case "cheese": {
-          const clipStorageId = parseBiliStorageId(state.clip.bvid);
-          const decoded = decodeBiliEpisodeStorageKey(clipStorageId);
-          if (!decoded || decoded.kind !== target.kind || state.clip.contentKind !== target.kind) {
-            return false;
-          }
-          if (target.targetType === "ep") {
-            return decoded.epId === target.id;
-          }
-          return Boolean(state.clip.seasonId) && state.clip.seasonId === target.id;
-        }
-        default: {
-          const _exhaustive: never = target;
-          return _exhaustive;
-        }
-      }
-    }
-    default: {
-      const _exhaustive: never = pageSite;
-      return _exhaustive;
-    }
-  }
+  const t = parseBiliUrlTarget(href);
+  if (!t) return false;
+  if (t.kind === "ugc") return parseBvid(t.bvid) !== null && parseBvid(c.bvid) === t.bvid && c.pageIndex === extractPageIndex(href);
+  if (t.kind === "ugc-av") return parseBvid(c.bvid) !== null && c.contentKind === "ugc" && c.aid === t.aid && c.pageIndex === extractPageIndex(href);
+  const dec = decodeBiliEpisodeStorageKey(c.bvid);
+  if (!dec || dec.kind !== t.kind || c.contentKind !== t.kind) return false;
+  return t.targetType === "ep" ? dec.epId === t.id : Boolean(c.seasonId) && c.seasonId === t.id;
 }
 
 export function isSubtitleInHandOrInFlight(): boolean {
-  if (!doesClipMatchPage(location.href)) {
-    return false;
-  }
+  if (!doesClipMatchPage(location.href)) return false;
   return (
     state.clip.subtitleBody.length > 0 ||
     state.clip.subtitleFetchState === "loading" ||

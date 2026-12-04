@@ -1,10 +1,6 @@
 import { parseBvid } from "../shared/brand.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
-import {
-  isMedialistPage,
-  parseBiliUrlTarget,
-  type BiliResolvedTarget
-} from "./video-id-shared.js";
+import { isMedialistPage, parseBiliUrlTarget, type BiliResolvedTarget } from "./video-id-shared.js";
 
 export type BiliTargetInputParseResult =
   | { ok: true; target: BiliResolvedTarget }
@@ -12,13 +8,14 @@ export type BiliTargetInputParseResult =
 
 const BARE_AV_RE = /^av([1-9]\d*)$/i;
 const BARE_EP_OR_SS_RE = /^(ep|ss)([1-9]\d*)$/i;
-const PREFIXED_EP_OR_SS_RE = /^(bangumi|pgc|cheese|pugv):(ep|ss)([1-9]\d*)$/i;
+const PREFIXED_RE = /^(bangumi|pgc|cheese|pugv):(ep|ss)([1-9]\d*)$/i;
 
 export function buildAmbiguousEpisodeIdMessage(raw: string): string {
-  const normalized = String(raw || "").trim().toLowerCase();
-  const exampleType = normalized.startsWith("ss") ? "ss" : "ep";
-  const exampleId = normalized.replace(/^(?:ep|ss)/, "") || "12345";
-  return `无法区分 ${raw.trim()} 属于番剧还是课堂（两套编号空间独立）。请传入完整链接，或使用显式前缀 bangumi:${exampleType}${exampleId} / cheese:${exampleType}${exampleId}。`;
+  const t = String(raw || "").trim();
+  const n = t.toLowerCase();
+  const p = n.startsWith("ss") ? "ss" : "ep";
+  const id = n.replace(/^(?:ep|ss)/, "") || "12345";
+  return `无法区分 ${t} 属于番剧还是课堂（两套编号空间独立）。请传入完整链接，或使用显式前缀 bangumi:${p}${id} / cheese:${p}${id}。`;
 }
 
 export function buildMedialistWithoutItemMessage(raw: string): string {
@@ -26,68 +23,34 @@ export function buildMedialistWithoutItemMessage(raw: string): string {
 }
 
 export function parseBiliTargetInput(raw: string): BiliTargetInputParseResult {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) {
-    return { ok: false, code: "invalid", message: "视频目标不能为空。" };
-  }
-
-  const bareBvid = parseBvid(trimmed);
-  if (bareBvid) {
-    return { ok: true, target: { kind: "ugc", bvid: bareBvid } };
-  }
-
-  const bareAv = trimmed.match(BARE_AV_RE);
-  if (bareAv?.[1]) {
-    return { ok: true, target: { kind: "ugc-av", aid: bareAv[1] } };
-  }
-
-  const episodeStorage = decodeBiliEpisodeStorageKey(trimmed);
-  if (episodeStorage) {
+  const s = String(raw || "").trim();
+  if (!s) return { ok: false, code: "invalid", message: "视频目标不能为空。" };
+  const bv = parseBvid(s);
+  if (bv) return { ok: true, target: { kind: "ugc", bvid: bv } };
+  const av = s.match(BARE_AV_RE)?.[1];
+  if (av) return { ok: true, target: { kind: "ugc-av", aid: av } };
+  const epKey = decodeBiliEpisodeStorageKey(s);
+  if (epKey) return { ok: true, target: { kind: epKey.kind, targetType: "ep", id: epKey.epId } };
+  const pre = s.match(PREFIXED_RE);
+  if (pre?.[1] && pre[2] && pre[3]) {
+    const ns = pre[1].toLowerCase();
     return {
       ok: true,
       target: {
-        kind: episodeStorage.kind,
-        targetType: "ep",
-        id: episodeStorage.epId
+        kind: ns === "bangumi" || ns === "pgc" ? "bangumi" : "cheese",
+        targetType: pre[2].toLowerCase() === "ep" ? "ep" : "ss",
+        id: pre[3]
       }
     };
   }
-
-  const prefixed = trimmed.match(PREFIXED_EP_OR_SS_RE);
-  if (prefixed?.[1] && prefixed[2] && prefixed[3]) {
-    const ns = prefixed[1].toLowerCase();
-    const kind = ns === "bangumi" || ns === "pgc" ? "bangumi" : "cheese";
-    return {
-      ok: true,
-      target: {
-        kind,
-        targetType: prefixed[2].toLowerCase() === "ep" ? "ep" : "ss",
-        id: prefixed[3]
-      }
-    };
+  if (BARE_EP_OR_SS_RE.test(s)) {
+    return { ok: false, code: "ambiguous-episode-id", message: buildAmbiguousEpisodeIdMessage(s) };
   }
-
-  if (BARE_EP_OR_SS_RE.test(trimmed)) {
-    return {
-      ok: false,
-      code: "ambiguous-episode-id",
-      message: buildAmbiguousEpisodeIdMessage(trimmed)
-    };
+  const fromUrl = parseBiliUrlTarget(s);
+  if (fromUrl) return { ok: true, target: fromUrl };
+  if (isMedialistPage(s)) {
+    return { ok: false, code: "medialist-requires-item", message: buildMedialistWithoutItemMessage(s) };
   }
-
-  const fromUrl = parseBiliUrlTarget(trimmed);
-  if (fromUrl) {
-    return { ok: true, target: fromUrl };
-  }
-
-  if (isMedialistPage(trimmed)) {
-    return {
-      ok: false,
-      code: "medialist-requires-item",
-      message: buildMedialistWithoutItemMessage(trimmed)
-    };
-  }
-
   return {
     ok: false,
     code: "invalid",
@@ -99,18 +62,14 @@ export function buildUrlFromBiliTarget(target: BiliResolvedTarget, timeSec?: num
   const t = typeof timeSec === "number" && Number.isFinite(timeSec) && timeSec >= 0 ? Math.floor(timeSec) : -1;
   switch (target.kind) {
     case "bangumi":
-      return `https://www.bilibili.com/bangumi/play/${target.targetType}${target.id}${t >= 0 ? `?t=${t}` : ""}`;
     case "cheese":
-      return `https://www.bilibili.com/cheese/play/${target.targetType}${target.id}${t >= 0 ? `?t=${t}` : ""}`;
-    case "ugc": {
-      const p = target.pageIndex && target.pageIndex > 1 ? target.pageIndex : 1;
-      const q = `${p > 1 ? `p=${p}` : ""}${p > 1 && t >= 0 ? "&" : ""}${t >= 0 ? `t=${t}` : ""}`;
-      return q ? `https://www.bilibili.com/video/${target.bvid}/?${q}` : `https://www.bilibili.com/video/${target.bvid}/`;
-    }
+      return `https://www.bilibili.com/${target.kind}/play/${target.targetType}${target.id}${t >= 0 ? `?t=${t}` : ""}`;
+    case "ugc":
     case "ugc-av": {
       const p = target.pageIndex && target.pageIndex > 1 ? target.pageIndex : 1;
       const q = `${p > 1 ? `p=${p}` : ""}${p > 1 && t >= 0 ? "&" : ""}${t >= 0 ? `t=${t}` : ""}`;
-      return q ? `https://www.bilibili.com/video/av${target.aid}/?${q}` : `https://www.bilibili.com/video/av${target.aid}/`;
+      const seg = target.kind === "ugc" ? target.bvid : `av${target.aid}`;
+      return `https://www.bilibili.com/video/${seg}/${q ? `?${q}` : ""}`;
     }
     default: {
       const _exhaustive: never = target;

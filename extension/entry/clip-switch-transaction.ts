@@ -30,32 +30,22 @@ export function isIdempotentClipSignatureRewrite(
   if (!prev || !next || prev === next) return false;
   const p = prev.split("|");
   const n = next.split("|");
-  const bvid = (clip.bvid || "").trim();
+  const bv = (clip.bvid || "").trim();
   const aid = (clip.aid || "").trim();
   if (p.length === 2 && n.length === 2 && /^av[1-9]\d*$/i.test(p[0] || "") && /^BV[0-9A-Za-z]+$/.test(n[0] || "")) {
-    return p[1] === n[1] && bvid === n[0] && (!aid || aid === (p[0] || "").slice(2));
+    return p[1] === n[1] && bv === n[0] && (!aid || aid === (p[0] || "").slice(2));
   }
-  if (p[1] !== "ss" || (p[0] !== "bangumi" && p[0] !== "cheese")) return false;
-  const seasonId = (clip.seasonId || "").trim();
-  if (seasonId && seasonId !== p[2]) return false;
-  if (n[0] !== p[0]) return false;
+  if (p[1] !== "ss" || n[0] !== p[0] || (p[0] !== "bangumi" && p[0] !== "cheese")) return false;
+  if (clip.seasonId && clip.seasonId.trim() !== p[2]) return false;
+  const ep = (clip.epId || "").trim();
   if (n[1] === "ep" && n[2]) {
-    const epId = n[2];
-    return (
-      p[3] === epId ||
-      (clip.contentKind === n[0] &&
-        ((clip.epId || "").trim() === epId || bvid === `${n[0] === "bangumi" ? "pgc~" : "cheese~"}${epId}`))
-    );
+    return p[3] === n[2] || (clip.contentKind === n[0] && (ep === n[2] || bv === `${n[0] === "bangumi" ? "pgc~" : "cheese~"}${n[2]}`));
   }
   if (n[1] !== "ss" || n[2] !== p[2]) return false;
-  const pEp = p[3] || "";
-  const pCid = p[4] || "";
-  const nEp = n[3] || "";
-  const nCid = n[4] || "";
-  if (!pEp && !pCid && clip.contentKind === n[0]) {
-    return (Boolean(nEp) && (clip.epId || "").trim() === nEp) || (!nEp && Boolean(nCid) && (clip.cid || "").trim() === nCid);
+  if (!p[3] && !p[4] && clip.contentKind === n[0]) {
+    return Boolean(n[3] ? ep === n[3] : n[4] && (clip.cid || "").trim() === n[4]);
   }
-  return Boolean(pEp) && pEp === nEp && !pCid;
+  return Boolean(p[3]) && p[3] === (n[3] || "") && !p[4];
 }
 
 export interface ClipSwitchTransactionDeps {

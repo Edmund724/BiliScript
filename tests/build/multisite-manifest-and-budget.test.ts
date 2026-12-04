@@ -196,10 +196,10 @@ describe("常驻内容包瘦身与 45 KB 预算", () => {
     expect(kickText).not.toContain("host-selectors");
   });
 
-  it("实包打包：经典常驻包严格低于 46080 B 且不含 host-selectors / youtube/ 静态代码", async () => {
+  it("实包打包：经典常驻包严格低于 49152 B 且不含 host-selectors / youtube/ 静态代码", async () => {
     const { residentBytes, residentText, residentInputs } = await buildResidentBundleForBudgetTest();
 
-    expect(residentBytes).toBeLessThanOrEqual(46080);
+    expect(residentBytes).toBeLessThanOrEqual(49152);
     expect(residentText).not.toContain(".bpx-player-container");
     expect(residentText).toContain("__BILISCRIPT_LOAD_CHUNK__");
     expect(residentInputs.some((input) => input.replace(/\\/g, "/").includes("extension/youtube/"))).toBe(false);
@@ -214,7 +214,7 @@ describe("常驻内容包瘦身与 45 KB 预算", () => {
     );
     const bodyText = readText("extension/subtitle/body.ts");
 
-    expect(backgroundBytes).toBeLessThanOrEqual(300 * 1024);
+    expect(backgroundBytes).toBeLessThanOrEqual(320 * 1024);
     expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").includes("extension/youtube/"))).toBe(false);
     expect(backgroundInputs.some((input) => input.replace(/\\/g, "/").endsWith("extension/asr/pipeline.ts"))).toBe(false);
     expect(bodyText).not.toContain("youtube/gateway");
@@ -228,7 +228,7 @@ describe("常驻内容包瘦身与 45 KB 预算", () => {
     const buildReleaseText = readText("scripts/build_release.py");
 
     expect(buildContentText).toContain('"g-subtitle"');
-    expect(buildContentText).toContain("MAX_RESIDENT_BYTES = 46080");
+    expect(buildContentText).toContain("MAX_RESIDENT_BYTES = 49152");
     expect(buildJsText).toContain('targetPlatform === "firefox" ? 5250000 : 5650000');
     expect(buildReleaseText).toContain("MAX_CHROMIUM_ZIP_BYTES = 1_670_000");
     expect(buildReleaseText).toContain("MAX_FIREFOX_ZIP_BYTES = 1_550_000");

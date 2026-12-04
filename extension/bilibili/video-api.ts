@@ -361,13 +361,15 @@ function buildUgcVideoMeta(
   };
 }
 
-export async function fetchVideoMeta(
+async function fetchUgcVideoMeta(
   transport: JsonTransport,
-  bvid: string,
+  queryParam: string,
+  logKey: Record<string, unknown>,
+  fallbackBvid: string,
   options: FetchVideoMetaOptions = {}
 ): Promise<VideoMeta> {
-  const url = `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`;
-  logInfo("[BILISCRIPT] fetch video meta", { url, bvid });
+  const url = `https://api.bilibili.com/x/web-interface/view?${queryParam}`;
+  logInfo("[BILISCRIPT] fetch video meta", { url, ...logKey });
   const tagsAbort = new AbortController();
   let viewPromise: Promise<unknown>;
   try {
@@ -376,11 +378,15 @@ export async function fetchVideoMeta(
     tagsAbort.abort();
     throw error;
   }
-  const tagsPromise = fetchVideoTags(transport, bvid, {
-    ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
-    signal: tagsAbort.signal
-  });
-
+  const tagsPromise = fetchVideoTagsByUrl(
+    transport,
+    `https://api.bilibili.com/x/tag/archive/tags?${queryParam}`,
+    logKey,
+    {
+      ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
+      signal: tagsAbort.signal
+    }
+  );
   let payload: Record<string, unknown> | null;
   try {
     payload = asRecord(await viewPromise);
@@ -391,51 +397,27 @@ export async function fetchVideoMeta(
     tagsAbort.abort();
     throw error;
   }
-
-  const tagsResult = await tagsPromise;
-  const data = asRecord(payload.data) ?? {};
-  return buildUgcVideoMeta(data, bvid, tagsResult);
+  return buildUgcVideoMeta(asRecord(payload.data) ?? {}, fallbackBvid, await tagsPromise);
 }
 
-export async function fetchVideoMetaByAid(
+export function fetchVideoMeta(
+  transport: JsonTransport,
+  bvid: string,
+  options: FetchVideoMetaOptions = {}
+): Promise<VideoMeta> {
+  return fetchUgcVideoMeta(transport, `bvid=${encodeURIComponent(bvid)}`, { bvid }, bvid, options);
+}
+
+export function fetchVideoMetaByAid(
   transport: JsonTransport,
   aid: string | number,
   options: FetchVideoMetaOptions = {}
 ): Promise<VideoMeta> {
   const cleanAid = normalizePositiveId(String(aid ?? "").replace(/^av/i, ""));
   if (!cleanAid) {
-    throw new Error("无法获取视频信息");
+    return Promise.reject(new Error("无法获取视频信息"));
   }
-  const url = `https://api.bilibili.com/x/web-interface/view?aid=${encodeURIComponent(cleanAid)}`;
-  logInfo("[BILISCRIPT] fetch video meta by aid", { url, aid: cleanAid });
-  const tagsAbort = new AbortController();
-  let viewPromise: Promise<unknown>;
-  try {
-    viewPromise = Promise.resolve(transport(url));
-  } catch (error) {
-    tagsAbort.abort();
-    throw error;
-  }
-  const tagsUrl = `https://api.bilibili.com/x/tag/archive/tags?aid=${encodeURIComponent(cleanAid)}`;
-  const tagsPromise = fetchVideoTagsByUrl(transport, tagsUrl, { aid: cleanAid }, {
-    ...(options.tagsTimeoutMs !== undefined ? { timeoutMs: options.tagsTimeoutMs } : {}),
-    signal: tagsAbort.signal
-  });
-
-  let payload: Record<string, unknown> | null;
-  try {
-    payload = asRecord(await viewPromise);
-    if (payload?.code !== 0) {
-      throw new Error(toReadableText(payload?.message, "无法获取视频信息"));
-    }
-  } catch (error) {
-    tagsAbort.abort();
-    throw error;
-  }
-
-  const tagsResult = await tagsPromise;
-  const data = asRecord(payload.data) ?? {};
-  return buildUgcVideoMeta(data, "", tagsResult);
+  return fetchUgcVideoMeta(transport, `aid=${encodeURIComponent(cleanAid)}`, { aid: cleanAid }, "", options);
 }
 
 function normalizePgcDurationSec(raw: unknown): number {
@@ -535,248 +517,126 @@ function pickSeasonEpisode<T extends { epId: string; cid: string }>(
   return mainEpisodes[0] ?? episodes[0] ?? null;
 }
 
-async function fetchBangumiSeasonMeta(
+interface NormalizedSeasonEp {
+  epId: string;
+  aid: string;
+  bvid: string;
+  cid: string;
+  part: string;
+  shareCopy: string;
+  duration: number;
+  pubTime: unknown;
+  isPreview: boolean;
+  sectionTitle: string;
+}
+
+async function fetchSeasonMeta(
   transport: JsonTransport,
-  target: Extract<BiliResolvedTarget, { kind: "bangumi" }>,
+  target: Extract<BiliResolvedTarget, { kind: "bangumi" | "cheese" }>,
   options: FetchVideoMetaOptions = {}
 ): Promise<VideoMeta> {
-  const query =
-    target.targetType === "ep"
-      ? `ep_id=${encodeURIComponent(target.id)}`
-      : `season_id=${encodeURIComponent(target.id)}`;
-  const url = `https://api.bilibili.com/pgc/view/web/season?${query}`;
-  logInfo("[BILISCRIPT] fetch bangumi season meta", { url, target });
+  const isBangumi = target.kind === "bangumi";
+  const label = isBangumi ? "番剧" : "课程";
+  const query = `${target.targetType === "ep" ? "ep_id" : "season_id"}=${encodeURIComponent(target.id)}`;
+  const url = `https://api.bilibili.com/${isBangumi ? "pgc" : "pugv"}/view/web/season?${query}`;
+  logInfo("[BILISCRIPT] fetch season meta", { url, target });
   const payload = asRecord(await transport(url));
   if (payload?.code !== 0) {
-    throw new Error(toReadableText(payload?.message, "无法获取番剧信息"));
+    throw new Error(toReadableText(payload?.message, `无法获取${label}信息`));
   }
-  const result = asRecord(payload.result);
-  if (!result) {
-    throw new Error("无法获取番剧信息");
+  const root = asRecord(isBangumi ? payload.result : payload.data);
+  if (!root) {
+    throw new Error(`无法获取${label}信息`);
   }
 
-  const seasonId =
-    normalizePositiveId(result.season_id) || (target.targetType === "ss" ? target.id : "");
-  const seasonTitle = String(result.season_title || result.title || "").trim();
-  const userStatus = asRecord(result.user_status);
-  const progress = asRecord(userStatus?.progress);
+  const seasonId = normalizePositiveId(root.season_id) || (target.targetType === "ss" ? target.id : "");
+  const seasonTitle = String((isBangumi ? root.season_title || root.title : root.title) || "").trim();
+  const userStatus = asRecord(root.user_status);
+  const progress = asRecord(userStatus?.user_progress) ?? asRecord(userStatus?.progress);
   const lastEpId = normalizePositiveId(progress?.last_ep_id);
-  const userVip = userStatus && userStatus.vip !== undefined ? Number(userStatus.vip) : undefined;
-  const upInfo = asRecord(result.up_info);
-  const publish = asRecord(result.publish);
+  const userVip = userStatus?.vip !== undefined ? Number(userStatus.vip) : undefined;
+  const userPayed = userStatus?.payed !== undefined ? Number(userStatus.payed) : undefined;
+  const upInfo = asRecord(root.up_info);
+  const publish = asRecord(root.publish);
+  const brief = asRecord(root.brief);
 
-  interface NormalizedBangumiEp {
-    epId: string;
-    aid: string;
-    bvid: string;
-    cid: string;
-    part: string;
-    shareCopy: string;
-    duration: number;
-    pubTime: unknown;
-    isPreview: boolean;
-    sectionTitle: string;
-  }
+  const seen = new Set<string>();
+  const mainEps: NormalizedSeasonEp[] = [];
+  const allEps: NormalizedSeasonEp[] = [];
 
-  const seenEpIds = new Set<string>();
-  const mainEpisodes: NormalizedBangumiEp[] = [];
-  const allEpisodes: NormalizedBangumiEp[] = [];
-
-  const collectEpisode = (raw: unknown, sectionTitle: string, isMain: boolean) => {
+  const collect = (raw: unknown, sectionTitle: string, isMain: boolean) => {
     const ep = asRecord(raw);
-    if (!ep) {
-      return;
-    }
-    const epId = normalizePositiveId(ep.id ?? ep.ep_id);
-    if (!epId || seenEpIds.has(epId)) {
-      return;
-    }
-    seenEpIds.add(epId);
+    const epId = ep ? normalizePositiveId(ep.id ?? ep.ep_id) : "";
+    if (!ep || !epId || seen.has(epId)) return;
+    seen.add(epId);
+    const epStatus = ep.status !== undefined ? Number(ep.status) : undefined;
     const isPreview =
       ep.is_preview === 1 ||
       ep.is_preview === true ||
-      (userVip === 0 && Number(ep.status) === 13);
-    const normalized: NormalizedBangumiEp = {
+      (isBangumi
+        ? userVip === 0 && epStatus === 13
+        : userPayed !== 1 && (epStatus === 2 || (userPayed === 0 && epStatus !== undefined && epStatus !== 1)));
+    const item: NormalizedSeasonEp = {
       epId,
       aid: normalizePositiveId(ep.aid),
-      bvid: parseBvid(ep.bvid) ?? "",
+      bvid: isBangumi ? parseBvid(ep.bvid) ?? "" : "",
       cid: normalizePositiveId(ep.cid),
-      part: formatPgcEpisodePart(ep),
-      shareCopy: String(ep.share_copy || "").trim(),
-      duration: normalizePgcDurationSec(ep.duration),
-      pubTime: ep.pub_time,
+      part: isBangumi ? formatPgcEpisodePart(ep) : String(ep.title || "").trim(),
+      shareCopy: isBangumi ? String(ep.share_copy || "").trim() : "",
+      duration: isBangumi ? normalizePgcDurationSec(ep.duration) : Number(ep.duration || 0) || 0,
+      pubTime: isBangumi ? ep.pub_time : ep.release_date,
       isPreview,
       sectionTitle
     };
-    if (isMain) {
-      mainEpisodes.push(normalized);
-    }
-    allEpisodes.push(normalized);
+    if (isMain) mainEps.push(item);
+    allEps.push(item);
   };
 
-  for (const item of Array.isArray(result.episodes) ? result.episodes : []) {
-    collectEpisode(item, "", true);
-  }
-  for (const rawSection of Array.isArray(result.section) ? result.section : []) {
-    const section = asRecord(rawSection);
-    if (!section) {
-      continue;
-    }
-    const sectionTitle = String(section.title || "").trim();
-    for (const item of Array.isArray(section.episodes) ? section.episodes : []) {
-      collectEpisode(item, sectionTitle, false);
+  for (const raw of Array.isArray(root.episodes) ? root.episodes : []) collect(raw, "", true);
+  if (isBangumi) {
+    for (const rawSection of Array.isArray(root.section) ? root.section : []) {
+      const sec = asRecord(rawSection);
+      const secTitle = String(sec?.title || "").trim();
+      for (const raw of Array.isArray(sec?.episodes) ? sec.episodes : []) collect(raw, secTitle, false);
     }
   }
 
-  const matched = pickSeasonEpisode(allEpisodes, mainEpisodes, target.targetType, target.id, {
+  const matched = pickSeasonEpisode(allEps, isBangumi ? mainEps : allEps, target.targetType, target.id, {
     ...(options.activeEpId ? { activeEpId: options.activeEpId } : {}),
     ...(options.activeCid ? { activeCid: options.activeCid } : {}),
     ...(lastEpId ? { lastEpId } : {})
   });
   if (!matched) {
-    throw new Error("未找到对应的番剧分集信息");
+    throw new Error(isBangumi ? "未找到对应的番剧分集信息" : "未找到对应的课程课时信息");
   }
 
-  const storageBvid = encodeBiliEpisodeStorageKey("bangumi", matched.epId);
-  const pages: VideoPage[] = allEpisodes.map((ep, index) => ({
-    cid: ep.cid,
-    page: index + 1,
-    part: ep.part,
-    duration: ep.duration,
-    epId: ep.epId,
-    ...(ep.aid ? { aid: ep.aid } : {}),
-    ...(ep.bvid ? { bvid: ep.bvid } : {}),
-    ...(ep.isPreview ? { isPreview: true } : {}),
-    ...(ep.sectionTitle ? { sectionTitle: ep.sectionTitle } : {})
-  }));
-
+  const storageBvid = encodeBiliEpisodeStorageKey(target.kind, matched.epId);
   return {
     aid: matched.aid,
     bvid: matched.bvid,
     ...(storageBvid ? { storageBvid } : {}),
-    contentKind: "bangumi",
+    contentKind: target.kind,
     epId: matched.epId,
     ...(seasonId ? { seasonId } : {}),
     ...(seasonTitle ? { seasonTitle } : {}),
     ...(matched.isPreview ? { isPreview: true } : {}),
     title: combineSeasonEpisodeTitle(seasonTitle, matched.part, matched.shareCopy),
     author: String(upInfo?.uname || "").trim(),
-    description: String(result.evaluate || "").trim(),
-    uploadDate: parsePublishDateText(publish?.pub_time, matched.pubTime),
+    description: String((isBangumi ? root.evaluate : root.subtitle || brief?.content) || "").trim(),
+    uploadDate: parsePublishDateText(isBangumi ? publish?.pub_time : "", matched.pubTime),
     defaultCid: matched.cid,
     defaultDuration: matched.duration,
-    pages,
-    tags: [],
-    tagsStatus: "unsupported"
-  };
-}
-
-async function fetchCheeseSeasonMeta(
-  transport: JsonTransport,
-  target: Extract<BiliResolvedTarget, { kind: "cheese" }>,
-  options: FetchVideoMetaOptions = {}
-): Promise<VideoMeta> {
-  const query =
-    target.targetType === "ep"
-      ? `ep_id=${encodeURIComponent(target.id)}`
-      : `season_id=${encodeURIComponent(target.id)}`;
-  const url = `https://api.bilibili.com/pugv/view/web/season?${query}`;
-  logInfo("[BILISCRIPT] fetch cheese season meta", { url, target });
-  const payload = asRecord(await transport(url));
-  if (payload?.code !== 0) {
-    throw new Error(toReadableText(payload?.message, "无法获取课程信息"));
-  }
-  const data = asRecord(payload.data);
-  if (!data) {
-    throw new Error("无法获取课程信息");
-  }
-
-  const seasonId =
-    normalizePositiveId(data.season_id) || (target.targetType === "ss" ? target.id : "");
-  const seasonTitle = String(data.title || "").trim();
-  const userStatus = asRecord(data.user_status);
-  const userPayed = userStatus && userStatus.payed !== undefined ? Number(userStatus.payed) : undefined;
-  const userProgress = asRecord(userStatus?.user_progress) ?? asRecord(userStatus?.progress);
-  const lastEpId = normalizePositiveId(userProgress?.last_ep_id);
-  const upInfo = asRecord(data.up_info);
-  const brief = asRecord(data.brief);
-
-  interface NormalizedCheeseEp {
-    epId: string;
-    aid: string;
-    cid: string;
-    part: string;
-    duration: number;
-    releaseDate: unknown;
-    isPreview: boolean;
-  }
-
-  const seenEpIds = new Set<string>();
-  const allEpisodes: NormalizedCheeseEp[] = [];
-
-  for (const raw of Array.isArray(data.episodes) ? data.episodes : []) {
-    const ep = asRecord(raw);
-    if (!ep) {
-      continue;
-    }
-    const epId = normalizePositiveId(ep.id ?? ep.ep_id);
-    if (!epId || seenEpIds.has(epId)) {
-      continue;
-    }
-    seenEpIds.add(epId);
-    const epStatus = ep.status !== undefined ? Number(ep.status) : undefined;
-    const isPreview =
-      ep.is_preview === 1 ||
-      ep.is_preview === true ||
-      (userPayed !== 1 &&
-        (epStatus === 2 || (userPayed === 0 && epStatus !== undefined && epStatus !== 1)));
-    allEpisodes.push({
-      epId,
-      aid: normalizePositiveId(ep.aid),
-      cid: normalizePositiveId(ep.cid),
-      part: String(ep.title || "").trim(),
-      duration: Number(ep.duration || 0) || 0,
-      releaseDate: ep.release_date,
-      isPreview
-    });
-  }
-
-  const matched = pickSeasonEpisode(allEpisodes, allEpisodes, target.targetType, target.id, {
-    ...(options.activeEpId ? { activeEpId: options.activeEpId } : {}),
-    ...(options.activeCid ? { activeCid: options.activeCid } : {}),
-    ...(lastEpId ? { lastEpId } : {})
-  });
-  if (!matched) {
-    throw new Error("未找到对应的课程课时信息");
-  }
-
-  const storageBvid = encodeBiliEpisodeStorageKey("cheese", matched.epId);
-  const pages: VideoPage[] = allEpisodes.map((ep, index) => ({
-    cid: ep.cid,
-    page: index + 1,
-    part: ep.part,
-    duration: ep.duration,
-    epId: ep.epId,
-    ...(ep.aid ? { aid: ep.aid } : {}),
-    ...(ep.isPreview ? { isPreview: true } : {})
-  }));
-
-  return {
-    aid: matched.aid,
-    bvid: "",
-    ...(storageBvid ? { storageBvid } : {}),
-    contentKind: "cheese",
-    epId: matched.epId,
-    ...(seasonId ? { seasonId } : {}),
-    ...(seasonTitle ? { seasonTitle } : {}),
-    ...(matched.isPreview ? { isPreview: true } : {}),
-    title: combineSeasonEpisodeTitle(seasonTitle, matched.part),
-    author: String(upInfo?.uname || "").trim(),
-    description: String(data.subtitle || brief?.content || "").trim(),
-    uploadDate: parsePublishDateText("", matched.releaseDate),
-    defaultCid: matched.cid,
-    defaultDuration: matched.duration,
-    pages,
+    pages: allEps.map((ep, index) => ({
+      cid: ep.cid,
+      page: index + 1,
+      part: ep.part,
+      duration: ep.duration,
+      epId: ep.epId,
+      ...(ep.aid ? { aid: ep.aid } : {}),
+      ...(ep.bvid ? { bvid: ep.bvid } : {}),
+      ...(ep.isPreview ? { isPreview: true } : {}),
+      ...(ep.sectionTitle ? { sectionTitle: ep.sectionTitle } : {})
+    })),
     tags: [],
     tagsStatus: "unsupported"
   };
@@ -793,9 +653,8 @@ export async function fetchBiliTargetMeta(
     case "ugc-av":
       return fetchVideoMetaByAid(transport, target.aid, options);
     case "bangumi":
-      return fetchBangumiSeasonMeta(transport, target, options);
     case "cheese":
-      return fetchCheeseSeasonMeta(transport, target, options);
+      return fetchSeasonMeta(transport, target, options);
     default: {
       const _exhaustive: never = target;
       return _exhaustive;
