@@ -157,8 +157,7 @@ try {
         coverageSummary: "已通过 78 条 Gemini 协议适配器单元测试（tests/ai/adapter-gemini.test.ts）以及 23 条工具循环单测（tests/ai/tool-loop.test.ts），包含 SSE 流逐块解析、思考双轨（thinkingLevel/thinkingBudget）、8 项避坑验收（camelCase / parametersJsonSchema / 1:1 配对 / 角色转换 / 严格交替 / id清洗 / thoughtSignature / toolCalls 提取）",
         unitTestFiles: [
           "tests/ai/adapter-gemini.test.ts",
-          "tests/ai/tool-loop.test.ts",
-          "tests/ai/preset-registration-view.test.ts"
+          "tests/ai/tool-loop.test.ts"
         ]
       };
       check("no-key-fallback-policy-noted", true, evidence.acceptancePolicy);

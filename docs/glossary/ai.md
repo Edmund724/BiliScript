@@ -59,7 +59,7 @@
   1. 名词层：`extension/ai/compat-vocab.ts`（`COMPAT_QUIRKS` / `PLATFORM_QUIRKS`）与平台身份解析 `extension/ai/platform-identity.ts`、`extension/ai/platform-identity-vocab.ts`、`extension/ai/platform-quirk-id.ts`。
   2. 档位事实层：构建期零依赖快照 `extension/ai/catalog/models-dev-thinking.generated.ts` + 规则解析 `extension/ai/thinking-profiles.ts`（产出封闭中转词汇 `ThinkingVocabulary`）。
   3. 线格式写法与装配边：`extension/ai/thinking-wire-map.ts`（`THINKING_WIRE_MAPS` 与 Messages 三张全覆盖出口表，硬禁止自造 `budget_tokens`）与唯一装配入口 `extension/ai/plan-thinking.ts`（被 `extension/ai/completion.ts` 消费）。
-- **只读模型目录与预设覆盖视图**：构建期快照 `extension/ai/catalog/models-dev-catalog.generated.ts` 经 `extension/ai/model-catalog.ts` 与 `extension/ui/lazy-model-catalog.ts` 懒加载，仅用于设置 UI 展示（`extension/ui/provider-editor-model-rows.ts`），永不进请求链或 SW 静态图；`extension/ai/preset-registration-view.ts` 提供新平台 6 面登记覆盖只读视图。
+- **只读模型目录**：构建期快照 `extension/ai/catalog/models-dev-catalog.generated.ts` 经 `extension/ai/model-catalog.ts` 与 `extension/ui/lazy-model-catalog.ts` 懒加载，仅用于设置 UI 展示（`extension/ui/provider-editor-model-rows.ts`），永不进请求链或 SW 静态图。
 
 - _Avoid_: 在 adapter 内回抄线格式映射、在 Messages 通道发 `budget_tokens`、让 `protocol` 参与目录查表、将目录产物拖入 SW 静态图
 
