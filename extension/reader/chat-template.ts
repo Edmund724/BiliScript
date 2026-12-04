@@ -105,7 +105,7 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
             </div>
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
-                <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="工具" aria-label="展开工具菜单" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
+                <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="添加文件、技能、笔记与联网" aria-label="添加文件、技能、笔记与联网" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
                   ${renderUiIcon("plus")}
                 </button>
                 <div id="${ids.readingChatToolsMenu}" class="chat-tools-menu" hidden>
@@ -113,6 +113,12 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                     ${renderUiIcon("paperclip")}
                     <span class="chat-tools-item-label">添加文件</span>
                   </button>
+                  <button id="${ids.readingChatSlashSkillBtn}" type="button" class="chat-tools-skill-btn" title="调用视频技能" aria-label="调用技能">
+                    ${renderUiIcon("sparkle")}
+                    <span class="chat-tools-item-label">调用技能</span>
+                  </button>
+                  <div id="${ids.readingChatNoteBar}" class="chat-tools-note-section" hidden></div>
+                  <div class="chat-tools-divider" role="separator"></div>
                   <button id="${ids.readingChatWebSearchPill}" type="button" class="chat-web-search-pill" title="联网搜索" aria-label="联网搜索" aria-pressed="false">
                     <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
                       <path class="chat-web-search-meridian chat-web-search-meridian-a" d="M12 22C14.209 22 16 17.523 16 12C16 6.477 14.209 2 12 2"></path>
@@ -123,11 +129,10 @@ export function buildChatTabBodyHtml(site: SiteId = state.clip.site): string {
                     </svg>
                     <span class="chat-tools-item-label">联网搜索</span>
                   </button>
-                  <div id="${ids.readingChatMcpSection}" class="chat-mcp-section"></div>
+                  <div id="${ids.readingChatMcpSection}" class="chat-mcp-section" hidden></div>
                 </div>
               </div>
               <input id="${ids.readingChatFileInput}" type="file" class="chat-file-input" multiple hidden>
-              <div id="${ids.readingChatNoteBar}" class="chat-note-bar" hidden></div>
               <div class="chat-model-anchor">
                 <button id="${ids.readingChatModelChip}" type="button" class="chat-model-chip" aria-label="选择模型与思考档位" aria-haspopup="true" aria-controls="${ids.readingChatModelPanel}" aria-expanded="false">
                   <span class="chat-model-chip-model">未配置平台</span>

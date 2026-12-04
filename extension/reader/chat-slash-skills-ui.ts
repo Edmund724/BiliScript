@@ -37,6 +37,7 @@ export interface ChatSlashSkillsUi {
   extractSupplement: (rawText?: string) => string;
   syncFromInput: () => void;
   attachSkill: (skill: SlashSkillDefinition | SlashSkillMeta, opts?: { focusInput?: boolean }) => void;
+  invokeSkillPicker: () => void;
   consumeAttachedSkill: (expectedSkillId: string) => boolean;
   clearAttachedSkill: (opts?: { focusInput?: boolean }) => void;
   closeMenu: () => void;
@@ -267,6 +268,35 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
       input.focus({ preventScroll: true });
       input.setSelectionRange(prefix.length, prefix.length);
     }
+  }
+
+  function invokeSkillPicker(): void {
+    if (!isVideoContextAvailable()) {
+      return;
+    }
+    dismissedValue = null;
+    const raw = input.value;
+    if (!raw.trim()) {
+      input.value = "/";
+    } else {
+      const matched = matchLeadingSlashSkill(raw, getAllSkills());
+      if (matched) {
+        input.value = matched.supplement ? `/ ${matched.supplement}` : "/";
+      } else {
+        const leadingToken = raw.match(/^\/([^\s/]*)(?:[ \t]+)?([\s\S]*)$/);
+        if (leadingToken) {
+          const rest = (leadingToken[2] ?? "").replace(/^[ \t]+/, "");
+          input.value = rest ? `/ ${rest}` : "/";
+        } else {
+          const rest = raw.replace(/^[ \t]+/, "");
+          input.value = rest ? `/ ${rest}` : "/";
+        }
+      }
+    }
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(1, 1);
+    syncMenuFromInput();
+    deps.onInputMutated?.();
   }
 
   function consumeAttachedSkill(expectedSkillId: string): boolean {
@@ -534,6 +564,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     extractSupplement,
     syncFromInput,
     attachSkill,
+    invokeSkillPicker,
     consumeAttachedSkill,
     clearAttachedSkill,
     closeMenu,

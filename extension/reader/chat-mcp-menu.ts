@@ -1,4 +1,8 @@
 import {
+  AGENT_BRIDGE_TOKEN_STORAGE_KEY,
+  getStoredAgentBridgeToken
+} from "../agent-bridge/auth.js";
+import {
   createRuntimeAgentBridgeHostClient,
   type AgentBridgeHostClient
 } from "../agent-bridge/host-client.js";
@@ -24,12 +28,19 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import type { StorageArea } from "../shared/storage-area.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 
+export interface ChatMcpBridgeStatus {
+  connected: boolean;
+  paired?: boolean;
+  needsPairing?: boolean;
+}
+
 export interface ChatMcpMenuDeps {
   container: HTMLElement | null;
   storage?: StorageArea | null;
   hostClient?: AgentBridgeHostClient;
-  checkBridgeStatus?: () => Promise<boolean>;
+  checkBridgeStatus?: () => Promise<boolean | ChatMcpBridgeStatus>;
   onOpenSettings: () => void;
+  onRequestCloseMenu?: () => void;
   onNotice?: (message: string, autoHideMs?: number) => void;
 }
 
@@ -51,14 +62,21 @@ interface HostServerSummary {
 }
 
 const BRIDGE_ICON_SVG = renderUiIcon("bridge", { size: 15 });
+const VALID_BRIDGE_TOKEN_RE = /^[a-f0-9]{64}$/;
 
-async function defaultCheckBridgeStatus(): Promise<boolean> {
+async function defaultCheckBridgeStatus(storage?: StorageArea | null): Promise<ChatMcpBridgeStatus> {
   try {
     const resp = await sendRuntimeMessage({ type: "agent-bridge-status" });
-    return resp?.ok === true && resp.connected === true;
+    if (resp?.ok === true && resp.connected === true) {
+      return { connected: true, paired: true, needsPairing: false };
+    }
+    if (resp?.ok === true && resp.needsPairing === true) {
+      return { connected: false, paired: false, needsPairing: true };
+    }
   } catch {
-    return false;
   }
+  const token = await getStoredAgentBridgeToken(storage ?? undefined);
+  return { connected: false, paired: Boolean(token), needsPairing: false };
 }
 
 function buildServerSummaries(
@@ -92,15 +110,47 @@ function buildServerSummaries(
 
 export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController {
   const hostClient = deps.hostClient ?? createRuntimeAgentBridgeHostClient();
-  const checkBridgeStatus = deps.checkBridgeStatus ?? defaultCheckBridgeStatus;
   let disposed = false;
   let prefs: ChatMcpLocalPrefs = { ...DEFAULT_CHAT_MCP_LOCAL_PREFS };
   let bridgeConnected = false;
+  let bridgePaired = false;
   let bridgeChecked = false;
   let loading = false;
   let refreshGeneration = 0;
   let snapshot: McpConfigSnapshot | null = null;
   const discoveredServers = new Map<string, McpToolsListServerSummary>();
+
+  async function resolveBridgeStatus(): Promise<{ connected: boolean; paired: boolean; needsPairing: boolean }> {
+    if (!deps.checkBridgeStatus) {
+      const status = await defaultCheckBridgeStatus(deps.storage);
+      return {
+        connected: status.connected === true,
+        paired: status.connected === true ? true : status.paired === true && status.needsPairing !== true,
+        needsPairing: status.needsPairing === true
+      };
+    }
+    const raw = await deps.checkBridgeStatus();
+    if (typeof raw === "boolean") {
+      if (raw) {
+        return { connected: true, paired: true, needsPairing: false };
+      }
+      const token = await getStoredAgentBridgeToken(deps.storage ?? undefined);
+      return { connected: false, paired: Boolean(token), needsPairing: false };
+    }
+    const connected = raw?.connected === true;
+    const needsPairing = raw?.needsPairing === true;
+    if (connected) {
+      return { connected: true, paired: true, needsPairing: false };
+    }
+    if (needsPairing) {
+      return { connected: false, paired: false, needsPairing: true };
+    }
+    const paired =
+      typeof raw?.paired === "boolean"
+        ? raw.paired
+        : Boolean(await getStoredAgentBridgeToken(deps.storage ?? undefined));
+    return { connected: false, paired, needsPairing: false };
+  }
 
   function getEnabledHostServerNames(): string[] | undefined {
     if (!snapshot) {
@@ -197,6 +247,19 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     });
   }
 
+  function shouldRenderSection(): boolean {
+    if (bridgeConnected) {
+      if (snapshot) {
+        return snapshot.servers.length > 0;
+      }
+      return prefs.everConfiguredExternalMcp;
+    }
+    if (bridgeChecked) {
+      return bridgePaired && prefs.everConfiguredExternalMcp;
+    }
+    return false;
+  }
+
   function render(): void {
     const container = deps.container;
     if (!container || disposed) {
@@ -204,6 +267,12 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     }
     const doc = resolveNodeDocument(container);
     container.innerHTML = "";
+
+    if (!shouldRenderSection()) {
+      container.hidden = true;
+      return;
+    }
+    container.hidden = false;
 
     const selectedNames = getSelectedEnabledServers();
     const totalTools = getSelectedToolCount(selectedNames);
@@ -236,12 +305,12 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
 
     if (bridgeChecked && !bridgeConnected) {
       const offline = doc.createElement("div");
-      offline.className = "chat-mcp-hint";
+      offline.className = "chat-mcp-hint chat-mcp-hint-compact";
       offline.setAttribute("role", "status");
 
       const copy = doc.createElement("span");
       copy.className = "chat-mcp-hint-text";
-      copy.textContent = "本地 Agent 离线，请先连接后使用外部 MCP";
+      copy.textContent = "外部 MCP（未连接）";
 
       const actions = doc.createElement("div");
       actions.className = "chat-mcp-hint-actions";
@@ -379,16 +448,26 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
     const gen = ++refreshGeneration;
     loading = true;
     render();
+    let shouldCloseMenu = false;
     try {
-      const connected = await checkBridgeStatus();
+      const status = await resolveBridgeStatus();
       if (disposed || gen !== refreshGeneration) {
         return;
       }
       bridgeChecked = true;
-      bridgeConnected = connected;
-      if (!connected) {
+      bridgeConnected = status.connected;
+      bridgePaired = status.paired;
+      if (!status.connected) {
         snapshot = null;
         discoveredServers.clear();
+        if (!status.paired && (prefs.everConfiguredExternalMcp || prefs.enabled)) {
+          shouldCloseMenu = prefs.everConfiguredExternalMcp;
+          await persistPrefs({
+            ...prefs,
+            enabled: false,
+            everConfiguredExternalMcp: false
+          });
+        }
         return;
       }
       const nextSnapshot = await hostClient.getMcpConfig();
@@ -396,6 +475,22 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
         return;
       }
       snapshot = nextSnapshot;
+      const hasExternalServers = nextSnapshot.servers.length > 0;
+      if (hasExternalServers && !prefs.everConfiguredExternalMcp) {
+        await persistPrefs({
+          ...prefs,
+          everConfiguredExternalMcp: true
+        });
+      } else if (!hasExternalServers && (prefs.everConfiguredExternalMcp || prefs.enabled)) {
+        shouldCloseMenu = prefs.everConfiguredExternalMcp;
+        discoveredServers.clear();
+        await persistPrefs({
+          ...prefs,
+          enabled: false,
+          everConfiguredExternalMcp: false
+        });
+        return;
+      }
       const enabledServers = nextSnapshot.servers.filter((item) => item.enabled).map((item) => item.name);
       if (discoverTools && enabledServers.length > 0) {
         try {
@@ -422,13 +517,28 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
       if (!disposed && gen === refreshGeneration) {
         loading = false;
         render();
+        if (shouldCloseMenu) {
+          deps.onRequestCloseMenu?.();
+        }
       }
     }
   }
 
   async function reloadPrefs(): Promise<void> {
-    const loaded = await loadChatMcpLocalPrefs(deps.storage);
+    const [loaded, token] = await Promise.all([
+      loadChatMcpLocalPrefs(deps.storage),
+      getStoredAgentBridgeToken(deps.storage ?? undefined)
+    ]);
     if (disposed) {
+      return;
+    }
+    bridgePaired = Boolean(token);
+    if (!bridgePaired && (loaded.everConfiguredExternalMcp || loaded.enabled)) {
+      await persistPrefs({
+        ...loaded,
+        enabled: false,
+        everConfiguredExternalMcp: false
+      });
       return;
     }
     prefs = loaded;
@@ -436,14 +546,50 @@ export function createChatMcpMenu(deps: ChatMcpMenuDeps): ChatMcpMenuController 
   }
 
   function applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void {
-    if (disposed || !(CHAT_MCP_PREFS_STORAGE_KEY in changes)) {
+    if (disposed) {
       return;
     }
-    const prevRevision = prefs.configRevision;
-    prefs = normalizeChatMcpLocalPrefs(changes[CHAT_MCP_PREFS_STORAGE_KEY]?.newValue);
-    render();
-    if (prefs.configRevision !== prevRevision && bridgeConnected) {
-      void refresh({ discoverTools: prefs.enabled });
+    if (AGENT_BRIDGE_TOKEN_STORAGE_KEY in changes) {
+      const nextToken = changes[AGENT_BRIDGE_TOKEN_STORAGE_KEY]?.newValue;
+      const hasValidToken = typeof nextToken === "string" && VALID_BRIDGE_TOKEN_RE.test(nextToken);
+      if (!hasValidToken) {
+        const hadExternal = prefs.everConfiguredExternalMcp || Boolean(snapshot && snapshot.servers.length > 0);
+        bridgePaired = false;
+        bridgeConnected = false;
+        bridgeChecked = true;
+        snapshot = null;
+        discoveredServers.clear();
+        if (prefs.everConfiguredExternalMcp || prefs.enabled) {
+          void persistPrefs({
+            ...prefs,
+            enabled: false,
+            everConfiguredExternalMcp: false
+          });
+        } else {
+          render();
+        }
+        if (hadExternal) {
+          deps.onRequestCloseMenu?.();
+        }
+      } else {
+        bridgePaired = true;
+      }
+    }
+    if (CHAT_MCP_PREFS_STORAGE_KEY in changes) {
+      const prevRevision = prefs.configRevision;
+      const prevEverConfigured = prefs.everConfiguredExternalMcp;
+      prefs = normalizeChatMcpLocalPrefs(changes[CHAT_MCP_PREFS_STORAGE_KEY]?.newValue);
+      if (prevEverConfigured && !prefs.everConfiguredExternalMcp) {
+        snapshot = null;
+        discoveredServers.clear();
+        render();
+        deps.onRequestCloseMenu?.();
+        return;
+      }
+      render();
+      if (prefs.configRevision !== prevRevision && bridgeConnected) {
+        void refresh({ discoverTools: prefs.enabled });
+      }
     }
   }
 
