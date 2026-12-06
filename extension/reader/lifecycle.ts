@@ -155,6 +155,8 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
   nativeVideo: nativeVideoState,
   ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
+  ensureHotComments: () =>
+    import("../subtitle/fetcher.js").then((mod) => mod.refreshHotComments({ refreshComments: true })),
   isReadingViewOpen: () => state.reader.readingViewOpen,
   isOverviewTabActive: () => getReaderActiveScriptTab() === "overview",
   resolveProvider: () => resolveActiveProvider(),

@@ -1180,13 +1180,21 @@ export function attachOffscreenChatPort(
           ...(!isNativeVideoActive && msg.videoFrameToolEnabled === true && chatCaps.supportsCurrentFrameCapture
             ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => turn.requestVideoFrame(ackedPort, request) }
             : {}),
-          ...(chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
-            ? { fetchHotComments: () => fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20) }
-            : chatCaps.supportsHotComments && chatSite === "youtube" && Array.isArray(chatContext?.hotComments)
+          ...(chatContext?.summaryIncludeComments === true && chatCaps.supportsHotComments && chatSite === "bilibili" && String(chatContext?.aid || "").trim()
+            ? {
+                fetchHotComments: () =>
+                  fetchHotCommentsResultJson(bgFetchJson, String(chatContext?.aid), 20, {
+                    includeHighLikedReplies: true,
+                    ...(chatContext?.authorMid ? { authorMid: chatContext.authorMid } : {})
+                  })
+              }
+            : chatContext?.summaryIncludeComments === true && chatCaps.supportsHotComments && chatSite === "youtube" && Array.isArray(chatContext?.hotComments)
               ? {
                   fetchHotComments: async () => ({
                     comments: chatContext.hotComments ?? [],
-                    status: normalizeHotCommentsStatus(chatContext.hotCommentsStatus, chatContext.hotComments ?? [])
+                    status: normalizeHotCommentsStatus(chatContext.hotCommentsStatus, chatContext.hotComments ?? []),
+                    ...(chatContext.hotCommentsError ? { error: chatContext.hotCommentsError } : {}),
+                    ...(chatContext.hotCommentsDisabled === true ? { disabled: true } : {})
                   })
                 }
               : {}),

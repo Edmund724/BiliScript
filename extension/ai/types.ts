@@ -171,6 +171,7 @@ export interface AiContext {
   title?: string;
   url?: string;
   author?: string;
+  authorMid?: string;
   uploadDate?: string;
   tags?: string[];
   tagsStatus?: VideoTagsStatus;
@@ -197,6 +198,9 @@ export interface AiContext {
   subtitleOptions?: SubtitleOption[];
   hotComments?: HotComment[];
   hotCommentsStatus?: HotCommentsStatus;
+  hotCommentsError?: string;
+  hotCommentsDisabled?: boolean;
+  summaryIncludeComments?: boolean;
   isVideoContext?: boolean;
   signature?: string;
   compressedSummaryMarkdown?: string;

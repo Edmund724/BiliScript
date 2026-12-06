@@ -21,6 +21,7 @@ export type ReaderContextPayload = {
   url: string | undefined;
   title: string;
   author: string;
+  authorMid: string;
   uploadDate: string;
   tags: string[];
   tagsStatus: VideoTagsStatus;
@@ -42,6 +43,9 @@ export type ReaderContextPayload = {
   chapters: ChapterItem[];
   hotComments: HotComment[];
   hotCommentsStatus: HotCommentsStatus;
+  hotCommentsError: string;
+  hotCommentsDisabled: boolean;
+  summaryIncludeComments: boolean;
 };
 
 export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload)[] = Object.freeze([
@@ -49,6 +53,7 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "url",
   "title",
   "author",
+  "authorMid",
   "uploadDate",
   "tags",
   "tagsStatus",
@@ -69,7 +74,10 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "subtitleOptions",
   "chapters",
   "hotComments",
-  "hotCommentsStatus"
+  "hotCommentsStatus",
+  "hotCommentsError",
+  "hotCommentsDisabled",
+  "summaryIncludeComments"
 ]);
 
 export function createReaderContextPayload({
@@ -92,6 +100,7 @@ export function createReaderContextPayload({
     url,
     title: c.title || "",
     author: c.author || "",
+    authorMid: c.authorMid || "",
     uploadDate: c.uploadDate || "",
     tags,
     tagsStatus,
@@ -112,7 +121,10 @@ export function createReaderContextPayload({
     subtitleOptions: c.subtitles || [],
     chapters: Array.isArray(c.chapters) ? c.chapters : [],
     hotComments: [],
-    hotCommentsStatus: "empty"
+    hotCommentsStatus: "empty",
+    hotCommentsError: "",
+    hotCommentsDisabled: false,
+    summaryIncludeComments: settings?.summaryIncludeComments === true
   };
   return payload;
 }
@@ -124,6 +136,7 @@ export interface FetchedContextFacts {
   aid: string;
   title: string;
   author: string;
+  authorMid?: string;
   uploadDate: string;
   tags?: string[];
   tagsStatus?: VideoTagsStatus;
@@ -148,6 +161,7 @@ export function createFetchedContextPayload({
   aid,
   title,
   author,
+  authorMid,
   uploadDate,
   tags,
   tagsStatus,
@@ -174,6 +188,7 @@ export function createFetchedContextPayload({
     site: resolvedSite,
     title,
     author,
+    ...(authorMid ? { authorMid } : {}),
     uploadDate,
     tags: resolvedTags,
     tagsStatus: resolvedTagsStatus,
@@ -217,6 +232,7 @@ const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freez
   ["subtitleOptions", (s: ReaderContextSignatureInput) => (Array.isArray(s.subtitleOptions) ? s.subtitleOptions : []).length],
   ["chapters", (s: ReaderContextSignatureInput) => (Array.isArray(s.chapters) ? s.chapters : []).length],
   ["includeTimestampInBody", (s: ReaderContextSignatureInput) => (s.includeTimestampInBody !== false ? "1" : "0")],
+  ["summaryIncludeComments", (s: ReaderContextSignatureInput) => (s.summaryIncludeComments === true ? "1" : "0")],
   ["subtitleLang", (s: ReaderContextSignatureInput) => String(s.subtitleLang || "").trim()]
 ]);
 
@@ -229,9 +245,12 @@ export const SIGNATURE_INDIRECT_FIELDS: readonly string[] = Object.freeze(["aid"
 export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "hotComments",
   "hotCommentsStatus",
+  "hotCommentsError",
+  "hotCommentsDisabled",
   "url",
   "title",
   "author",
+  "authorMid",
   "uploadDate",
   "tags",
   "tagsStatus",

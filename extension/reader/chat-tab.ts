@@ -1404,6 +1404,7 @@ export async function runVideoNotePrompt(): Promise<boolean> {
     customPrompt: state.settings?.noteCustomPrompt,
     site,
     supportsHotComments: getSiteCapabilities(site).supportsHotComments,
+    includeComments: state.settings?.summaryIncludeComments === true,
     includeKeyframes: Boolean(state.settings?.noteIncludeKeyframes)
   });
   return runQuickActionPrompt(prompt, { turnKind: "video-note" });

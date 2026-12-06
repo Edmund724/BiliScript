@@ -147,9 +147,19 @@ describe("AiContext 装配链单源：两路径对拍", () => {
     expect(Object.keys(readerPayload())).not.toContain("isVideoContext");
 
     const HOT_COMMENTS = [{ uname: "热评君", like: 0, message: "前方高能" }];
+    const fetchContextClosed = createInProcessContextFetch({
+      clip: () => CLIP_FACTS,
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments: false }),
+      url: () => VIDEO_URL,
+      fetchHotComments: async () => HOT_COMMENTS
+    });
+    const closedOutcome = await fetchContextClosed({ forceRefresh: true, ifSignature: "" });
+    expect(closedOutcome.kind).toBe("payload");
+    expect((closedOutcome as { payload: ChatSessionContextSnapshot }).payload.hotComments).toEqual([]);
+
     const fetchContext = createInProcessContextFetch({
       clip: () => CLIP_FACTS,
-      settings: () => ({ includeTimestampInBody: true }),
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments: true }),
       url: () => VIDEO_URL,
       fetchHotComments: async () => HOT_COMMENTS
     });
@@ -160,14 +170,22 @@ describe("AiContext 装配链单源：两路径对拍", () => {
     expect(snapshot.hotComments).toEqual(HOT_COMMENTS);
     expect(snapshot.hotCommentsStatus).toBe("present");
     expect(snapshot.isVideoContext).toBe(true);
-    expect(snapshot.signature).toBe(computeContextStateSignature(readerPayload()));
+    expect(snapshot.signature).toBe(
+      computeContextStateSignature({ ...readerPayload(), summaryIncludeComments: true })
+    );
     const {
       hotComments: _hot,
       hotCommentsStatus: _hotStatus,
+      summaryIncludeComments: _inc,
       signature: _signature,
       ...snapshotRest
     } = snapshot;
-    const { hotComments: _networkHot, hotCommentsStatus: _networkHotStatus, ...networkRest } = network;
+    const {
+      hotComments: _networkHot,
+      hotCommentsStatus: _networkHotStatus,
+      summaryIncludeComments: _networkInc,
+      ...networkRest
+    } = network;
     expect(snapshotRest).toEqual(networkRest);
   });
 

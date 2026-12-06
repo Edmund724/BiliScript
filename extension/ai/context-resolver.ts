@@ -524,6 +524,7 @@ export async function resolveAiConversationContext(contextRef: unknown): Promise
         aid,
         title,
         author,
+        ...(videoMeta.authorMid ? { authorMid: videoMeta.authorMid } : {}),
         uploadDate,
         ...(videoMeta.tags !== undefined ? { tags: videoMeta.tags } : {}),
         ...(videoMeta.tagsStatus !== undefined ? { tagsStatus: videoMeta.tagsStatus } : {}),

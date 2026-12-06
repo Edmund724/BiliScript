@@ -6,7 +6,7 @@ import {
   type HotCommentsWithLedgerOutcome
 } from "../bilibili/gateway.js";
 import { readBiliPageMetadata } from "../bilibili/host-adapter.js";
-import { clipState } from "../core/state.js";
+import { state, clipState } from "../core/state.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
@@ -38,6 +38,8 @@ export interface SiteHotCommentsLedgerOptions {
   limit?: number;
   refresh?: boolean;
   notifyPresenter?: boolean;
+  includeHighLikedReplies?: boolean;
+  includeComments?: boolean;
 }
 
 export interface SiteHotCommentsLedgerPort {
@@ -96,6 +98,7 @@ export async function fetchSiteHotCommentsWithLedger(
   let comments: HotComment[] = [];
   let status: HotCommentsStatus = "empty";
   let error: string | undefined;
+  let disabled = false;
 
   try {
     switch (site) {
@@ -112,13 +115,21 @@ export async function fetchSiteHotCommentsWithLedger(
           typeof outcome.error === "string" && outcome.error.trim()
             ? outcome.error.trim()
             : undefined;
+        disabled = outcome.disabled === true;
         status = normalizeHotCommentsStatus(outcome.status, comments, error);
         break;
       }
       case "bilibili": {
         const outcome = deps.fetchBiliHotComments
           ? await deps.fetchBiliHotComments(limit)
-          : await fetchHotCommentsWithLedger(limit === 20 ? undefined : { limit });
+          : await fetchHotCommentsWithLedger(
+              limit === 20 && !options.includeHighLikedReplies
+                ? undefined
+                : {
+                    limit,
+                    ...(options.includeHighLikedReplies ? { includeHighLikedReplies: true } : {})
+                  }
+            );
         comments = Array.isArray(outcome.comments) ? outcome.comments : [];
         error =
           typeof outcome.note === "string" && outcome.note.trim()
@@ -141,20 +152,16 @@ export async function fetchSiteHotCommentsWithLedger(
   ledger.setHotComments(comments);
   ledger.setHotCommentsStatus(status);
   if (notifyPresenter) {
+    const inc = options.includeComments ?? state.settings?.summaryIncludeComments === true;
+    const reason = error || "未知错误";
     if (status === "fetch_failed") {
-      logWarn("[BILISCRIPT] failed to fetch hot comments", error || "unknown error");
-      ledger.setHotCommentsNotice(
-        `热评没拿到（${error || "未知错误"}）：本次概览没有评论目录。`
-      );
+      logWarn("[BILISCRIPT] failed to fetch hot comments", reason);
+      ledger.setHotCommentsNotice(inc ? `评论区获取失败（${reason}）` : `热评没拿到（${reason}）：本次概览没有评论目录。`);
     } else {
-      ledger.setHotCommentsNotice("");
+      ledger.setHotCommentsNotice(disabled && inc ? "评论区已关闭。" : "");
     }
     triggerRerender();
   }
 
-  return {
-    comments,
-    status,
-    ...(error ? { error } : {})
-  };
+  return { comments, status, ...(error ? { error } : {}), ...(disabled ? { disabled: true } : {}) };
 }

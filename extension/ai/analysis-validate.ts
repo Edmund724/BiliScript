@@ -22,6 +22,7 @@ export interface OverviewAnalysis {
   summary: string;
   chapters: AnalysisChapter[];
   quotes: AnalysisQuote[];
+  communitySupplement?: string[];
   failedRanges?: AnalysisFailureRange[];
   summaryFailed?: boolean;
   source?: OverviewAnalysisSource;
@@ -29,6 +30,8 @@ export interface OverviewAnalysis {
 
 export const MAX_ANALYSIS_CHAPTERS = 100;
 const MAX_ANALYSIS_QUOTES = 50;
+const MAX_COMMUNITY_SUPPLEMENT_ITEMS = 6;
+const MAX_COMMUNITY_SUPPLEMENT_CHARS = 240;
 const MAX_OVERVIEW_SUMMARY_CHARS = 2000;
 const MAX_CHAPTER_SUMMARY_CHARS = 600;
 
@@ -84,10 +87,16 @@ export function validateAnalysis(analysis: unknown, maxSeconds: unknown, minSeco
     .filter((item): item is AnalysisQuote => item !== null)
     .sort((a, b) => a.from - b.from);
 
+  const communitySupplement = (Array.isArray(source.communitySupplement) ? source.communitySupplement : [])
+    .slice(0, MAX_COMMUNITY_SUPPLEMENT_ITEMS)
+    .map((item) => safeString(item, MAX_COMMUNITY_SUPPLEMENT_CHARS))
+    .filter(Boolean);
+
   return {
     summary: safeString(source.summary, MAX_OVERVIEW_SUMMARY_CHARS),
     chapters,
-    quotes
+    quotes,
+    ...(communitySupplement.length > 0 ? { communitySupplement } : {})
   };
 }
 

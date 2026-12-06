@@ -94,6 +94,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   overviewAiSummary: "overviewAiSummary",
   overviewAiChapters: "overviewAiChapters",
   overviewAiQuotes: "overviewAiQuotes",
+  summaryIncludeComments: "summaryIncludeComments",
   enablePlayerAiQuickAction: "enablePlayerAiQuickAction",
   playerAiActionMode: "playerAiActionMode",
   playerAiQuickPrompt: "playerAiQuickPrompt",

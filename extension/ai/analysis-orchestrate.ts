@@ -22,6 +22,7 @@ import { budgetScaleSuffix } from "./segment-cache.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
+import { formatCommunityCommentsForPrompt } from "../shared/community-prompt.js";
 import {
   buildLocalOutlineChapters,
   hasAnyOverviewAiSection,
@@ -38,8 +39,8 @@ import {
   estimateOutputTokens,
   getNativeVideoOverviewSystemPrompt,
   getOverviewSystemPrompt,
+  getStateRelayFinalSummarySystemPrompt,
   getStateRelaySystemPrompt,
-  STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT,
   type BuiltAnalysisPrompt
 } from "./analysis-prompts.js";
 import {
@@ -376,16 +377,19 @@ function appendOverviewSectionsDirective(prompt: string, sections: OverviewAiSec
 function selectOverviewSystemPrompt({
   chapterPlan,
   site,
-  sections
+  sections,
+  includeComments = false
 }: {
   chapterPlan: ChapterPlan;
   site: SiteId;
   sections: OverviewAiSections;
+  includeComments?: boolean;
 }): string {
   const base = getOverviewSystemPrompt({
     site,
     hasGivenChapters: chapterPlan.hasGivenChapters,
-    titlesOnly: chapterPlan.titlesOnly
+    titlesOnly: chapterPlan.titlesOnly,
+    includeComments
   });
   return appendOverviewSectionsDirective(base, sections);
 }
@@ -650,6 +654,13 @@ async function executeOverviewRun({
   onProgress
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
+  const includeComments =
+    ctx.summaryIncludeComments === true && getSiteCapabilities(site).supportsHotComments;
+  const communityContext =
+    includeComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
+      ? formatCommunityCommentsForPrompt(ctx.hotComments, { site })
+      : "";
+  const hasCommunityContext = Boolean(communityContext);
   const normalizedItems = normalizeSubtitleItems(body);
   const effectiveDuration =
     Number(ctx.videoDuration) > 0
@@ -696,12 +707,14 @@ async function executeOverviewRun({
 
     const built = buildNativeVideoAnalysisPrompt({
       ...chapterPlan.promptVars,
-      videoDuration: resolvedDuration
+      videoDuration: resolvedDuration,
+      ...(hasCommunityContext ? { communityContext } : {})
     });
     const systemPrompt = appendOverviewSectionsDirective(
       getNativeVideoOverviewSystemPrompt({
         hasGivenChapters: chapterPlan.hasGivenChapters,
-        titlesOnly: chapterPlan.titlesOnly
+        titlesOnly: chapterPlan.titlesOnly,
+        includeComments: hasCommunityContext
       }),
       sections
     );
@@ -787,12 +800,18 @@ async function executeOverviewRun({
       videoDuration: ctx.videoDuration,
       startSeconds,
       segmentIndex: 1,
-      totalSegments: 1
+      totalSegments: 1,
+      ...(hasCommunityContext ? { communityContext } : {})
     });
     const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
       provider,
-      systemPrompt: selectOverviewSystemPrompt({ chapterPlan, site, sections }),
+      systemPrompt: selectOverviewSystemPrompt({
+        chapterPlan,
+        site,
+        sections,
+        includeComments: hasCommunityContext
+      }),
       built,
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(signal !== undefined ? { signal } : {}),
@@ -970,11 +989,12 @@ async function executeOverviewRun({
         title: ctx.title,
         videoDuration: endSeconds,
         chapters: merged.l1Chapters,
-        finalStateCard: merged.finalStateCard
+        finalStateCard: merged.finalStateCard,
+        ...(hasCommunityContext ? { communityContext } : {})
       });
       const summaryText = await requestStreamedAnalysisText({
         provider,
-        systemPrompt: STATE_RELAY_FINAL_SUMMARY_SYSTEM_PROMPT,
+        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommunityContext),
         built: summaryBuilt,
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),
@@ -983,6 +1003,10 @@ async function executeOverviewRun({
         ...(onProgress !== undefined ? { onNotice: onProgress } : {})
       });
       const parsedSummary = parseRelayFinalSummary(summaryText);
+      const parsedExtra = hasCommunityContext ? validateAnalysis(parseLooseJson(summaryText), endSeconds, 0) : null;
+      if (parsedExtra?.communitySupplement?.length) {
+        analysis.communitySupplement = parsedExtra.communitySupplement;
+      }
       analysis.summary = parsedSummary || merged.finalStateCard?.rollingSummary || "";
       analysis.summaryFailed = !analysis.summary;
     } catch (error) {

@@ -1357,6 +1357,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
         aid: "987654",
         bvid: "BV1history000",
         cid: "1000",
+        summaryIncludeComments: true,
         subtitleBody: [{ from: 0, to: 5, content: "第一句话" }]
       },
       prompt: "评论区在讨论什么"

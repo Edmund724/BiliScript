@@ -80,11 +80,17 @@ function makeClip(overrides: Partial<ClipState> = {}): Partial<ClipState> {
   };
 }
 
-function makeContextHarness(clipRef: ClipRef, { hotComments = HOT_COMMENTS }: { hotComments?: HotComment[] } = {}) {
+function makeContextHarness(
+  clipRef: ClipRef,
+  {
+    hotComments = HOT_COMMENTS,
+    summaryIncludeComments = true
+  }: { hotComments?: HotComment[]; summaryIncludeComments?: boolean } = {}
+) {
   const fetchHotComments = vi.fn(async () => hotComments);
   const fetchContext = createInProcessContextFetch({
     clip: () => clipRef.current,
-    settings: () => ({ includeTimestampInBody: true }),
+    settings: () => ({ includeTimestampInBody: true, summaryIncludeComments }),
     url: () => VIDEO_URL,
     fetchHotComments
   });
@@ -330,10 +336,10 @@ describe("视频身份校验（clip 与当前页地址不符）", () => {
 });
 
 describe("缺省热评实现（双站内容网关单源接缝）", () => {
-  function makeBareFetch(clipRef: ClipRef) {
+  function makeBareFetch(clipRef: ClipRef, summaryIncludeComments = true) {
     return createInProcessContextFetch({
       clip: () => clipRef.current,
-      settings: () => ({ includeTimestampInBody: true }),
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments }),
       url: () => VIDEO_URL
     });
   }
@@ -345,16 +351,50 @@ describe("缺省热评实现（双站内容网关单源接缝）", () => {
       status: "present"
     });
     const clipRef = { current: makeClip() };
-    const fetchContext = makeBareFetch(clipRef);
+    const fetchContext = makeBareFetch(clipRef, true);
 
     const outcome = await fetchContext({ forceRefresh: true, ifSignature: "" });
 
     expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).toHaveBeenCalledWith({
       site: "bilibili",
-      videoId: "BV1test000000"
+      videoId: "BV1test000000",
+      includeHighLikedReplies: true,
+      includeComments: true
     });
     expect(outcome.kind).toBe("payload");
     expect((outcome as { payload: AiContext }).payload.hotComments).toEqual(comments);
+  });
+
+  it("开关关闭时阻断热评正文注入，切换开启后下一轮刷新立即补拉评论", async () => {
+    const comments = [{ uname: "UP主", like: 10, message: "勘误补充", isAuthor: true }];
+    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
+      comments,
+      status: "present"
+    });
+    const clipRef = { current: makeClip() };
+    let includeComments = false;
+    const fetchContext = createInProcessContextFetch({
+      clip: () => clipRef.current,
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments: includeComments }),
+      url: () => VIDEO_URL
+    });
+
+    const first = await fetchContext({ forceRefresh: false, ifSignature: "" });
+    expect(first.kind).toBe("payload");
+    const firstPayload = (first as { payload: AiContext }).payload;
+    expect(firstPayload.hotComments).toEqual([]);
+    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).not.toHaveBeenCalled();
+
+    includeComments = true;
+    const second = await fetchContext({
+      forceRefresh: false,
+      ifSignature: String(firstPayload.signature || "")
+    });
+    expect(second.kind).toBe("payload");
+    const secondPayload = (second as { payload: AiContext }).payload;
+    expect(secondPayload.hotComments).toEqual(comments);
+    expect(secondPayload.summaryIncludeComments).toBe(true);
+    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).toHaveBeenCalledTimes(1);
   });
 
   it("降级（fetch_failed）：快照热评空数组且不阻断全量路径", async () => {
@@ -418,7 +458,7 @@ describe("pinned 补水身份短路（工单 04）", () => {
       }));
     const resolve = createInProcessPinnedContextResolver({
       clip: () => clipRef.current,
-      settings: () => ({ includeTimestampInBody: true }),
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments: true }),
       url: () => url,
       fetchHotComments,
       resolveNetwork: network
@@ -462,7 +502,7 @@ describe("pinned 补水身份短路（工单 04）", () => {
 
     const liveFetch = createInProcessContextFetch({
       clip: () => clipRef.current,
-      settings: () => ({ includeTimestampInBody: true }),
+      settings: () => ({ includeTimestampInBody: true, summaryIncludeComments: true }),
       url: () => VIDEO_URL,
       fetchHotComments: async () => HOT_COMMENTS
     });

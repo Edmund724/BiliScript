@@ -1,5 +1,6 @@
+import { rankHotComments } from "../shared/community-context.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import type { HotComment } from "../shared/video-dto.js";
+import type { HotComment, HotCommentSubReply } from "../shared/video-dto.js";
 import {
   getYoutubeSameOriginFetch,
   type YoutubeSameOriginFetch
@@ -95,6 +96,7 @@ function extractCommentEntityMap(payload: JsonObj): Map<string, HotComment> {
     const author = asObj(entity.author);
     const uname =
       (typeof author?.displayName === "string" ? author.displayName.trim() : "") || "匿名";
+    const isAuthor = author?.isCreator === true || props?.authorIsChannelOwner === true;
     const toolbar = asObj(entity.toolbar);
     const like = parseYoutubeLikeCount(
       toolbar?.likeCountNotliked ||
@@ -102,7 +104,12 @@ function extractCommentEntityMap(payload: JsonObj): Map<string, HotComment> {
         toolbar?.likeCountA11y ||
         0
     );
-    map.set(key, { uname, like, message });
+    map.set(key, {
+      uname,
+      like,
+      message,
+      ...(isAuthor ? { isAuthor: true } : {})
+    });
   }
   return map;
 }
@@ -130,6 +137,49 @@ function collectContinuationItems(payload: JsonObj): unknown[] {
   return items;
 }
 
+function extractRepliesFromThread(
+  thread: JsonObj,
+  entityMap: Map<string, HotComment>
+): HotCommentSubReply[] {
+  const contents = asObj(asObj(thread.replies)?.commentRepliesRenderer)?.contents;
+  if (!Array.isArray(contents)) {
+    return [];
+  }
+  const replies: HotCommentSubReply[] = [];
+  for (const rawItem of contents) {
+    const item = asObj(rawItem);
+    const vm = asObj(item?.commentViewModel);
+    const vmKey = typeof vm?.commentKey === "string" ? vm.commentKey.trim() : "";
+    if (vmKey) {
+      const entity = entityMap.get(vmKey);
+      if (entity && entity.message) {
+        replies.push({
+          uname: entity.uname,
+          message: entity.message,
+          ...(entity.isAuthor === true ? { isAuthor: true } : {})
+        });
+        continue;
+      }
+    }
+    const renderer = asObj(item?.commentRenderer);
+    if (!renderer) {
+      continue;
+    }
+    const message = readYoutubeText(renderer.contentText).trim();
+    if (!message) {
+      continue;
+    }
+    const uname = readYoutubeText(renderer.authorText).trim() || "匿名";
+    const isAuthor = renderer.authorIsChannelOwner === true;
+    replies.push({
+      uname,
+      message,
+      ...(isAuthor ? { isAuthor: true } : {})
+    });
+  }
+  return replies;
+}
+
 function extractCommentFromThread(
   rawItem: unknown,
   entityMap: Map<string, HotComment>
@@ -139,12 +189,23 @@ function extractCommentFromThread(
     return null;
   }
 
+  const subReplies = extractRepliesFromThread(thread, entityMap);
+  const subMessages = subReplies.map((item) => item.message);
   const vm = asObj(asObj(thread.commentViewModel)?.commentViewModel);
   const commentKey = typeof vm?.commentKey === "string" ? vm.commentKey.trim() : "";
+  const vmPinned = Boolean(
+    (typeof vm?.pinnedText === "string" && vm.pinnedText.trim()) ||
+      readYoutubeText(vm?.pinnedText).trim()
+  );
   if (commentKey) {
     const entity = entityMap.get(commentKey);
     if (entity) {
-      return entity;
+      return {
+        ...entity,
+        ...(vmPinned ? { pinned: true } : {}),
+        ...(subMessages.length > 0 ? { subMessages } : {}),
+        ...(subReplies.length > 0 ? { subReplies } : {})
+      };
     }
   }
 
@@ -162,7 +223,17 @@ function extractCommentFromThread(
     renderer.likeCount ??
       (readYoutubeText(renderer.voteCount) || asObj(voteAccessibility)?.label || 0)
   );
-  return { uname, like, message };
+  const isAuthor = renderer.authorIsChannelOwner === true;
+  const pinned = Boolean(renderer.pinnedCommentBadge);
+  return {
+    uname,
+    like,
+    message,
+    ...(isAuthor ? { isAuthor: true } : {}),
+    ...(pinned ? { pinned: true } : {}),
+    ...(subMessages.length > 0 ? { subMessages } : {}),
+    ...(subReplies.length > 0 ? { subReplies } : {})
+  };
 }
 
 export function parseYoutubeCommentsFromNextPayload(
@@ -211,7 +282,9 @@ export function parseYoutubeCommentsFromNextPayload(
     }
   }
 
-  return result;
+  const pinned = result.filter((item) => item.pinned === true);
+  const others = result.filter((item) => item.pinned !== true);
+  return pinned.length > 0 ? rankHotComments(pinned, others) : result;
 }
 
 function extractCommentsContinuationFromItemSections(

@@ -266,6 +266,7 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setDescription("");
   clipState.setTitle("");
   clipState.setAuthor("");
+  clipState.setAuthorMid("");
   clipState.setUploadDate("");
   clipState.setTags([]);
   clipState.setTagsStatus(activeSite === "youtube" ? "unsupported" : "empty");
@@ -449,6 +450,7 @@ async function refreshYoutubeClip({
   clipState.setPageTitle("");
   clipState.setTitle(ytBundle.meta.title || readVideoTitle());
   clipState.setAuthor(ytBundle.meta.author || readVideoAuthor());
+  clipState.setAuthorMid("");
   clipState.setUploadDate(ytBundle.meta.publishDate || readUploadDate());
   clipState.setDescription(ytBundle.meta.description || readVideoDescription());
   clipState.setTags([]);
@@ -849,6 +851,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
   clipState.setAid(meta.aid || (target.kind === "ugc-av" ? target.aid : ""));
   clipState.setTitle(meta.title || readVideoTitle());
   clipState.setAuthor(meta.author || readVideoAuthor());
+  clipState.setAuthorMid(meta.authorMid || "");
   clipState.setUploadDate(meta.uploadDate || readUploadDate());
   clipState.setDescription(meta.description || readVideoDescription());
   const normalizedTags = normalizeVideoTags(meta.tags);
@@ -1326,3 +1329,6 @@ async function loadAsrFallbackOrNull() {
     return null;
   }
 }
+
+export { refreshHotComments } from "./core.js";
+export { fetchSiteHotCommentsWithLedger } from "./site-content-gateway.js";

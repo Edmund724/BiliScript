@@ -10,7 +10,12 @@ import {
   getDefaultAiSystemPrompt
 } from "../core/default-prompts.js";
 import { formatClock } from "../shared/clock-text.js";
-import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.js";
+import {
+  escapeCommunityContextText,
+  wrapUntrustedCommunityContext
+} from "../shared/community-context.js";
+import { formatCommunityCommentsForPrompt } from "../shared/community-prompt.js";
+import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   formatStaticEvidenceProvenanceLine,
   resolveStaticEvidenceProvenance
@@ -471,6 +476,31 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
       sections.push("本视频为长视频，按需召回的原始字幕片段将随每轮提问附在用户消息中。");
     } else {
       sections.push("（暂无字幕）");
+    }
+  }
+
+  if (ctx.summaryIncludeComments === true && getSiteCapabilities(site).supportsHotComments) {
+    const ownerLabel = site === "youtube" ? "频道作者" : "UP 主";
+    if (Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0) {
+      const communityBlock = formatCommunityCommentsForPrompt(ctx.hotComments, { site });
+      if (communityBlock) {
+        sections.push(
+          `以下是本视频的评论区参考：\n` +
+            `- 标注为「${ownerLabel}」或「${ownerLabel}回复」的内容视为作者官方补充或勘误，回答时可融入正文并显式注明「${ownerLabel}补充/勘误」。\n` +
+            `- 其他观众热评仅作社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。\n\n` +
+            communityBlock
+        );
+      }
+    } else if (ctx.hotCommentsDisabled === true) {
+      sections.push(wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。"));
+    } else if (ctx.hotCommentsStatus === "fetch_failed") {
+      const reason = String(ctx.hotCommentsError || "").trim() || "未知错误";
+      sections.push(
+        wrapUntrustedCommunityContext(
+          "fetch_failed",
+          escapeCommunityContextText(`获取评论区失败：${reason}`)
+        )
+      );
     }
   }
 

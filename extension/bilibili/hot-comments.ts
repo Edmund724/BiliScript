@@ -3,7 +3,8 @@ import {
   buildHotCommentsApiError,
   highLikedReplyRootIds,
   mergeHotCommentsFromPayload,
-  subReplyMessages,
+  resolveReplyAuthorMid,
+  subReplyEntries,
   subReplyRootIds,
   type HotComment,
   type HotCommentsResult,
@@ -19,6 +20,7 @@ export const CHEESE_REPLY_TYPE = 33;
 export interface FetchHotCommentsOptions {
   includeHighLikedReplies?: boolean;
   replyType?: number;
+  authorMid?: string | number;
 }
 
 function normalizeReplyType(replyType?: number): number {
@@ -31,12 +33,14 @@ async function fetchSubReplyInputs(
   oid: number,
   payload: unknown,
   includeHighLiked: boolean,
-  replyType: number
+  replyType: number,
+  authorMid?: string | number
 ): Promise<SubReplyInput[]> {
-  const rootIds = includeHighLiked
+  const roots = (includeHighLiked
     ? highLikedReplyRootIds(payload, MAX_SUB_REPLY_ROOTS)
-    : subReplyRootIds(payload);
-  const roots = rootIds.slice(0, MAX_SUB_REPLY_ROOTS);
+    : subReplyRootIds(payload)
+  ).slice(0, MAX_SUB_REPLY_ROOTS);
+  const resolvedAuthorMid = resolveReplyAuthorMid(payload, authorMid);
   return Promise.all(
     roots.map(async (root) => {
       const url =
@@ -44,7 +48,12 @@ async function fetchSubReplyInputs(
         `?oid=${oid}&type=${replyType}&root=${encodeURIComponent(String(root))}` +
         `&ps=${SUB_REPLY_PAGE_SIZE}&pn=1`;
       const subPayload = await transport(url).catch(() => null);
-      return { root, messages: subReplyMessages(subPayload) };
+      const entries = subReplyEntries(subPayload, resolvedAuthorMid);
+      return {
+        root,
+        messages: entries.map((e) => e.message),
+        ...(entries.length > 0 ? { entries } : {})
+      };
     })
   );
 }
@@ -53,7 +62,7 @@ export async function fetchHotCommentsJson(
   transport: JsonTransport,
   oid: number | string,
   count = 18,
-  { includeHighLikedReplies = false, replyType }: FetchHotCommentsOptions = {}
+  { includeHighLikedReplies = false, replyType, authorMid }: FetchHotCommentsOptions = {}
 ): Promise<HotComment[]> {
   const safeOid = Number(oid || 0) || 0;
   const safeCount = Math.max(0, Math.floor(Number(count) || 0));
@@ -75,9 +84,12 @@ export async function fetchHotCommentsJson(
     safeOid,
     payload,
     includeHighLikedReplies,
-    effectiveReplyType
+    effectiveReplyType,
+    authorMid
   );
-  return mergeHotCommentsFromPayload(payload, safeCount, subReplies);
+  return mergeHotCommentsFromPayload(payload, safeCount, subReplies, {
+    ...(authorMid !== undefined ? { authorMid } : {})
+  });
 }
 
 export async function fetchHotCommentsResultJson(

@@ -120,6 +120,7 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "url",
   "title",
   "author",
+  "authorMid",
   "uploadDate",
   "tags",
   "tagsStatus",
@@ -140,13 +141,17 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "subtitleOptions",
   "chapters",
   "hotComments",
-  "hotCommentsStatus"
+  "hotCommentsStatus",
+  "hotCommentsError",
+  "hotCommentsDisabled",
+  "summaryIncludeComments"
 ];
 
 const FULL_CLIP: Partial<ClipState> = {
   site: "bilibili",
   title: "映射测试视频",
   author: "某位UP主",
+  authorMid: "123456",
   uploadDate: "2026-01-02",
   tags: ["TypeScript", "工程化"],
   tagsStatus: "present",
@@ -180,6 +185,7 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   url: FULL_URL,
   title: "映射测试视频",
   author: "某位UP主",
+  authorMid: "123456",
   uploadDate: "2026-01-02",
   tags: ["TypeScript", "工程化"],
   tagsStatus: "present",
@@ -200,7 +206,10 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   subtitleOptions: FULL_CLIP.subtitles!,
   chapters: FULL_CLIP.chapters!,
   hotComments: [],
-  hotCommentsStatus: "empty"
+  hotCommentsStatus: "empty",
+  hotCommentsError: "",
+  hotCommentsDisabled: false,
+  summaryIncludeComments: false
 };
 
 function buildPayload() {
@@ -252,9 +261,12 @@ describe("context-payload 形状快照与签名三分类对账", () => {
     const mutations: Record<string, unknown> = {
       hotComments: [{ uname: "评论者", like: 1, message: "热评内容" }],
       hotCommentsStatus: "present",
+      hotCommentsError: "风控失败",
+      hotCommentsDisabled: true,
       url: "https://www.bilibili.com/video/BV1map/?p=3&t=9",
       title: "被站点改写的标题 - 哔哩哔哩",
       author: "另一位UP主",
+      authorMid: "999999",
       uploadDate: "2020-06-01",
       tags: ["另一标签"],
       tagsStatus: "fetch_failed",
@@ -297,6 +309,7 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       subtitleOptions: [...full.subtitleOptions, { id: "s7" }],
       chapters: [...full.chapters, { title: "高潮", from: 60, to: 120 }],
       includeTimestampInBody: false,
+      summaryIncludeComments: true,
       subtitleLang: "en-US"
     };
     expect(Object.keys(mutations).sort()).toEqual([...SIGNATURE_PARTICIPATING_FIELDS].sort());
@@ -344,6 +357,7 @@ describe("createReaderContextPayload 组装映射", () => {
       url: undefined,
       title: "",
       author: "",
+      authorMid: "",
       uploadDate: "",
       tags: [],
       tagsStatus: "empty",
@@ -364,7 +378,10 @@ describe("createReaderContextPayload 组装映射", () => {
       subtitleOptions: [],
       chapters: [],
       hotComments: [],
-      hotCommentsStatus: "empty"
+      hotCommentsStatus: "empty",
+      hotCommentsError: "",
+      hotCommentsDisabled: false,
+      summaryIncludeComments: false
     };
     for (const field of EXPECTED_PAYLOAD_FIELDS) {
       expect(payload[field], `字段 ${field} 的缺省值`).toEqual(expected[field]);

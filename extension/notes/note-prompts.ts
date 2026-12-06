@@ -32,6 +32,7 @@ export interface BuildVideoNotePromptInput {
   customPrompt?: unknown;
   site: unknown;
   supportsHotComments: boolean;
+  includeComments?: boolean;
   includeKeyframes: boolean;
 }
 
@@ -106,9 +107,11 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
     "- 关键时间锚点统一使用普通文本 `[MM:SS]`（超过 1 小时用 `[HH:MM:SS]`），不要用反引号包裹，便于自动转为可跳转深链。"
   ];
 
-  if (input.supportsHotComments === true) {
+  const includeComments = input.supportsHotComments === true && (input.includeComments ?? true);
+  if (includeComments) {
     rules.push(
-      `- 若上下文包含高价值评论纠错或事实补充，可择优吸收并显式注明为评论补充，避免与${creatorLabel}原片观点混淆。`
+      `- 若上下文包含${creatorLabel}评论（含置顶或楼中楼中的作者回复），视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「${creatorLabel}补充/勘误」）。`,
+      `- 若其他观众热评包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明为评论补充，避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
     );
   }
 

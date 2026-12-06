@@ -1,6 +1,7 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
+import { formatHotCommentsIssueNotice } from "../shared/community-prompt.js";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -1539,16 +1540,38 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         setStreamingUiState(false);
       });
 
-      const context = {
-        ...(effectiveContextOverride?.context || chatSessionState.contextData),
-        aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
-      };
-      const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
+      const baseContext = effectiveContextOverride?.context || chatSessionState.contextData;
       const contextKey = effectiveContextOverride?.contextKey || String(chatSessionState.currentContextKey || "").trim();
       activeUserContextKey = contextKey;
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
       const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
       const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
+      const liveSnapshot = !contextMismatched && sameLiveVideo ? chatSessionState.liveContextData : null;
+      const context = {
+        ...baseContext,
+        ...(liveSnapshot && liveSnapshot.summaryIncludeComments !== baseContext?.summaryIncludeComments
+          ? {
+              summaryIncludeComments: liveSnapshot.summaryIncludeComments,
+              hotComments: liveSnapshot.hotComments,
+              hotCommentsStatus: liveSnapshot.hotCommentsStatus,
+              hotCommentsError: liveSnapshot.hotCommentsError,
+              hotCommentsDisabled: liveSnapshot.hotCommentsDisabled
+            }
+          : {}),
+        aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
+      };
+      if (context.summaryIncludeComments === true) {
+        const commentsIssueNotice = formatHotCommentsIssueNotice({
+          ...(context.hotCommentsStatus !== undefined ? { status: context.hotCommentsStatus } : {}),
+          ...(context.hotCommentsError ? { error: context.hotCommentsError } : {}),
+          ...(context.hotCommentsDisabled === true ? { disabled: true } : {}),
+          includeComments: true
+        });
+        if (commentsIssueNotice) {
+          deps.ui.messagesNotice.show(commentsIssueNotice, 6000);
+        }
+      }
+      const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
       const rawNativeVideo =
         !contextMismatched && sameLiveVideo ? deps.getNativeVideoPayload?.() ?? null : null;
       const nativeVideo: NativeVideoContextPayload | undefined =

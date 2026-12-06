@@ -247,11 +247,14 @@ export function ensureDerivedContent(): void {
 }
 
 export async function refreshHotComments({ refreshComments = false } = {}): Promise<void> {
+  const includeComments = state.settings?.summaryIncludeComments === true;
   await fetchSiteHotCommentsWithLedger({
     site: state.clip.site,
     videoId: state.clip.bvid,
     refresh: refreshComments,
-    notifyPresenter: true
+    notifyPresenter: true,
+    includeComments,
+    ...(includeComments ? { includeHighLikedReplies: true } : {})
   });
 }
 

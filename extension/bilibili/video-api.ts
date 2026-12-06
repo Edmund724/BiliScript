@@ -83,6 +83,7 @@ export interface VideoMeta {
   isPreview?: boolean;
   title: string;
   author: string;
+  authorMid?: string;
   description: string;
   uploadDate: string;
   defaultCid: string;
@@ -328,6 +329,7 @@ function buildUgcVideoMeta(
   tagsResult: VideoTagsResult
 ): VideoMeta {
   const owner = asRecord(data.owner);
+  const authorMid = normalizePositiveId(owner?.mid);
   const pubdate = Number(data.pubdate || 0);
   const pages = Array.isArray(data.pages) ? data.pages : [];
   const upowerBlocked = isUpowerBlockedPayload(data);
@@ -342,6 +344,7 @@ function buildUgcVideoMeta(
     contentKind: "ugc",
     title: String(data.title || ""),
     author: String(owner?.name || ""),
+    ...(authorMid ? { authorMid } : {}),
     description: String(data.desc || ""),
     uploadDate: pubdate > 0 ? formatLocalDate(pubdate * 1000) : "",
     defaultCid: data.cid ? String(data.cid) : "",
@@ -557,6 +560,7 @@ async function fetchSeasonMeta(
   const userVip = userStatus?.vip !== undefined ? Number(userStatus.vip) : undefined;
   const userPayed = userStatus?.payed !== undefined ? Number(userStatus.payed) : undefined;
   const upInfo = asRecord(root.up_info);
+  const authorMid = normalizePositiveId(upInfo?.mid);
   const publish = asRecord(root.publish);
   const brief = asRecord(root.brief);
 
@@ -622,6 +626,7 @@ async function fetchSeasonMeta(
     ...(matched.isPreview ? { isPreview: true } : {}),
     title: combineSeasonEpisodeTitle(seasonTitle, matched.part, matched.shareCopy),
     author: String(upInfo?.uname || "").trim(),
+    ...(authorMid ? { authorMid } : {}),
     description: String((isBangumi ? root.evaluate : root.subtitle || brief?.content) || "").trim(),
     uploadDate: parsePublishDateText(isBangumi ? publish?.pub_time : "", matched.pubTime),
     defaultCid: matched.cid,

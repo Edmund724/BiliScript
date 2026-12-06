@@ -202,6 +202,7 @@ type ClipBusinessState = {
   description: string;
   title: string;
   author: string;
+  authorMid: string;
   uploadDate: string;
   tags: string[];
   tagsStatus: VideoTagsStatus;
@@ -251,6 +252,7 @@ type ClipSetters = {
   setDescription(value: string): void;
   setTitle(value: string): void;
   setAuthor(value: string): void;
+  setAuthorMid(value: string): void;
   setUploadDate(value: string): void;
   setTags(value: string[]): void;
   setTagsStatus(value: VideoTagsStatus): void;
@@ -311,6 +313,7 @@ const localClipTarget = {
   description: "",
   title: "",
   author: "",
+  authorMid: "",
   uploadDate: "",
   tags: [] as string[],
   tagsStatus: (detectActiveSite() === "youtube" ? "unsupported" : "empty") as VideoTagsStatus,

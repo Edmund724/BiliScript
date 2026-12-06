@@ -1,5 +1,6 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
 import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
+import { overviewCommunityCacheSuffix } from "../shared/overview-sections.js";
 import { logError } from "../shared/logging.js";
 import {
   extractYoutubeVideoId,
@@ -173,6 +174,7 @@ export interface ClipOverviewIdentityInput {
   description?: unknown;
   videoDescription?: unknown;
   hotComments?: unknown;
+  summaryIncludeComments?: unknown;
   chapters?: unknown;
   selectedSubtitleId?: unknown;
   selectedSubtitleUrl?: unknown;
@@ -235,6 +237,9 @@ export function buildClipOverviewIdentity(
     chapters: chapterSource.signatureChapters,
     chapterOutline: chapterSource.chapters
   });
+  const communitySuffix = overviewCommunityCacheSuffix({
+    includeComments: input?.summaryIncludeComments === true
+  });
   const finalKey = buildAnalysisFinalCacheKey(
     {
       bvid,
@@ -244,7 +249,7 @@ export function buildClipOverviewIdentity(
       selectedSubtitleUrl: subtitleUrl,
       subtitleLang
     },
-    signature
+    `${signature}${communitySuffix}`
   );
   const l1Key = buildL1IndexCacheKey({
     bvid,

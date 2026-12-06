@@ -314,6 +314,8 @@ export interface ToolLoopHotComment {
   message?: string;
   pinned?: boolean;
   highSignal?: boolean;
+  isAuthor?: boolean;
+  subReplies?: Array<{ uname?: string; message?: string; isAuthor?: boolean }>;
 }
 export interface ToolLoopHotCommentsOutcome {
   comments: ToolLoopHotComment[];
@@ -509,8 +511,18 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
     uname: String(comment.uname || "匿名"),
     like: Number(comment.like || 0),
     message: String(comment.message || "").slice(0, HOT_COMMENT_MESSAGE_MAX_CHARS),
+    ...(comment.isAuthor === true ? { isAuthor: true } : {}),
     ...(comment.pinned === true ? { pinned: true } : {}),
-    ...(comment.highSignal === true ? { highSignal: true } : {})
+    ...(comment.highSignal === true ? { highSignal: true } : {}),
+    ...(Array.isArray(comment.subReplies) && comment.subReplies.length > 0
+      ? {
+          subReplies: comment.subReplies.slice(0, 3).map((sub) => ({
+            uname: String(sub.uname || "匿名"),
+            message: String(sub.message || "").slice(0, 180),
+            ...(sub.isAuthor === true ? { isAuthor: true } : {})
+          }))
+        }
+      : {})
   }));
   const buildWrapped = () =>
     `${wrapUntrustedCommunityContext(

@@ -11,7 +11,6 @@ import {
   normalizeHotCommentsStatus,
   type HotCommentsResult
 } from "../shared/video-dto.js";
-import { fetchSiteHotCommentsWithLedger } from "../subtitle/site-content-gateway.js";
 import {
   createReaderContextPayload,
   computeContextStateSignature
@@ -57,7 +56,8 @@ function normalizeFetchedHotComments(
   return {
     comments,
     status,
-    ...(typeof raw?.error === "string" && raw.error.trim() ? { error: raw.error.trim() } : {})
+    ...(typeof raw?.error === "string" && raw.error.trim() ? { error: raw.error.trim() } : {}),
+    ...(raw?.disabled === true ? { disabled: true } : {})
   };
 }
 
@@ -111,14 +111,19 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
     if (!forceRefresh && ifSignature && ifSignature === signature) {
       return { kind: "payload", tabUrl, payload: { unchanged: true } };
     }
-    const hotCommentsOutcome: HotCommentsResult = customFetchHotComments
-      ? getSiteCapabilities(payload.site).supportsHotComments
-        ? normalizeFetchedHotComments(await customFetchHotComments())
-        : { comments: [], status: "empty" }
-      : await fetchSiteHotCommentsWithLedger({
-          site: payload.site,
-          videoId: payload.bvid
-        });
+    const includeComments = payload.summaryIncludeComments === true;
+    const hotCommentsOutcome: HotCommentsResult = !includeComments
+      ? { comments: [], status: "empty" }
+      : customFetchHotComments
+        ? getSiteCapabilities(payload.site).supportsHotComments
+          ? normalizeFetchedHotComments(await customFetchHotComments())
+          : { comments: [], status: "empty" }
+        : await (await import("../subtitle/fetcher.js")).fetchSiteHotCommentsWithLedger({
+            site: payload.site,
+            videoId: payload.bvid,
+            includeHighLikedReplies: true,
+            includeComments: true
+          });
     return {
       kind: "payload",
       tabUrl,
@@ -127,6 +132,8 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
         url: tabUrl,
         hotComments: hotCommentsOutcome.comments,
         hotCommentsStatus: hotCommentsOutcome.status,
+        hotCommentsError: hotCommentsOutcome.error || "",
+        hotCommentsDisabled: hotCommentsOutcome.disabled === true,
         isVideoContext: true,
         signature
       }

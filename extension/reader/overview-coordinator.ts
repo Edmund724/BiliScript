@@ -4,6 +4,7 @@ import {
   DEFAULT_OVERVIEW_GENERATION_CONFIG,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections,
+  overviewCommunityCacheSuffix,
   overviewSectionsCacheSuffix,
   type OverviewAiSections,
   type OverviewGenerationConfig
@@ -28,7 +29,7 @@ import {
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
-import type { AiContext, AiProvider, ChapterItem, HotComment } from "../ai/types.js";
+import type { AiContext, AiProvider, ChapterItem, HotComment, HotCommentsStatus } from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -139,8 +140,11 @@ interface OverviewClipSource {
   aid: string;
   title: string;
   author: string;
+  authorMid?: string;
   description: string;
   hotComments: HotComment[];
+  hotCommentsStatus?: HotCommentsStatus;
+  hotCommentsNotice?: string;
   videoDuration: number;
   selectedSubtitleLang: string;
   selectedSubtitleId: string;
@@ -164,6 +168,7 @@ export interface CreateOverviewCoordinatorDeps {
   getOverviewConfig?(): OverviewGenerationConfig;
   nativeVideo?: NativeVideoCoordinatorPort;
   ensureSubtitleFetch?: () => Promise<void> | void;
+  ensureHotComments?: () => Promise<void>;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   loadAnalysis(): Promise<typeof import("../ai/analysis.js")>;
@@ -448,12 +453,14 @@ export function createOverviewCoordinator(
     if (!raw) {
       return {
         autoGenerate: DEFAULT_OVERVIEW_GENERATION_CONFIG.autoGenerate,
-        sections: { ...DEFAULT_OVERVIEW_GENERATION_CONFIG.sections }
+        sections: { ...DEFAULT_OVERVIEW_GENERATION_CONFIG.sections },
+        includeComments: false
       };
     }
     return {
       autoGenerate: raw.autoGenerate !== false,
-      sections: normalizeOverviewAiSections(raw.sections)
+      sections: normalizeOverviewAiSections(raw.sections),
+      includeComments: raw.includeComments === true
     };
   }
 
@@ -499,13 +506,16 @@ export function createOverviewCoordinator(
       chapters: chapterSource.signatureChapters,
       chapterOutline: chapterSource.chapters
     });
-    return `${bvid}|${cid}|${signature}${overviewSectionsCacheSuffix(config.sections)}`;
+    const communitySuffix = overviewCommunityCacheSuffix({ includeComments: config.includeComments === true });
+    return `${bvid}|${cid}|${signature}${communitySuffix}${overviewSectionsCacheSuffix(config.sections)}`;
   }
 
   function buildOverviewContext(): AiContext {
     const clip = deps.getClip();
+    const config = currentOverviewConfig();
     const { bvid, cid, site } = resolveOverviewStoragePair(clip);
     const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
+    const includeComments = supportsHotComments && config.includeComments === true;
     const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
     const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
     return {
@@ -516,8 +526,12 @@ export function createOverviewCoordinator(
       aid: clip.aid,
       title: clip.title,
       author: clip.author,
+      ...(clip.authorMid ? { authorMid: clip.authorMid } : {}),
       videoDescription: clip.description,
       hotComments: supportsHotComments && Array.isArray(clip.hotComments) ? clip.hotComments : [],
+      ...(supportsHotComments && clip.hotCommentsStatus ? { hotCommentsStatus: clip.hotCommentsStatus } : {}),
+      ...(supportsHotComments && clip.hotCommentsNotice ? { hotCommentsError: clip.hotCommentsNotice } : {}),
+      summaryIncludeComments: includeComments,
       videoDuration: clip.videoDuration,
       subtitleLang: clip.selectedSubtitleLang,
       selectedSubtitleId: clip.selectedSubtitleId,
@@ -878,6 +892,22 @@ export function createOverviewCoordinator(
     slot: ReaderOverviewInflightAbort,
     sections: OverviewAiSections
   ): Promise<void> {
+    const preClip = deps.getClip();
+    const preSite = resolveClipSite(preClip);
+    if (
+      currentOverviewConfig().includeComments === true &&
+      getSiteCapabilities(preSite).supportsHotComments &&
+      typeof deps.ensureHotComments === "function" &&
+      (!Array.isArray(preClip.hotComments) || preClip.hotComments.length === 0)
+    ) {
+      try {
+        await deps.ensureHotComments();
+      } catch {
+      }
+      if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
+        return;
+      }
+    }
     const context = buildOverviewContext();
     const wasNativeVideoRun = Boolean(context.nativeVideo?.enabled);
     let resolvedPermissionOrigin: string | null = null;

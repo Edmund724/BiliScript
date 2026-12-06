@@ -102,6 +102,7 @@ export interface KnownSettings {
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
   overviewAiQuotes: boolean;
+  summaryIncludeComments: boolean;
   shortcuts: Partial<ShortcutBindings>;
 }
 
@@ -191,5 +192,6 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewAiSummary: true,
   overviewAiChapters: true,
   overviewAiQuotes: true,
+  summaryIncludeComments: false,
   shortcuts: {}
 };

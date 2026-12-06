@@ -6,9 +6,19 @@ import {
   normalizeCommentDedupeText,
   rankHotComments
 } from "../shared/community-context.js";
-import type { HotComment, HotCommentsResult, HotCommentsStatus } from "../shared/video-dto.js";
+import type {
+  HotComment,
+  HotCommentSubReply,
+  HotCommentsResult,
+  HotCommentsStatus
+} from "../shared/video-dto.js";
 
-export type { HotComment, HotCommentsResult, HotCommentsStatus } from "../shared/video-dto.js";
+export type {
+  HotComment,
+  HotCommentSubReply,
+  HotCommentsResult,
+  HotCommentsStatus
+} from "../shared/video-dto.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -16,6 +26,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
+}
+
+function makeSubReply(uname: unknown, message: string, isAuthor: boolean): HotCommentSubReply {
+  return {
+    uname: String(uname || "匿名").trim() || "匿名",
+    message,
+    ...(isAuthor ? { isAuthor: true } : {})
+  };
+}
+
+function normalizeSubReplies(raw: unknown): HotCommentSubReply[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HotCommentSubReply[] = [];
+  for (const item of raw) {
+    const r = asRecord(item);
+    const m = String(r?.message ?? "").trim();
+    if (r && m) out.push(makeSubReply(r.uname, m, r.isAuthor === true));
+  }
+  return out;
 }
 
 export function normalizeHotComments(comments: unknown, limit = 20): HotComment[] {
@@ -35,6 +64,7 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
             .map((sub) => String(sub ?? "").trim())
             .filter(Boolean)
         : [];
+      const subReplies = normalizeSubReplies(item?.subReplies);
       const normalized: HotComment = {
         uname: String(item?.uname || "匿名").trim() || "匿名",
         like: Number(item?.like || 0) || 0,
@@ -43,11 +73,17 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
       if (subMessages.length) {
         normalized.subMessages = subMessages;
       }
+      if (subReplies.length) {
+        normalized.subReplies = subReplies;
+      }
       if (item?.pinned === true) {
         normalized.pinned = true;
       }
       if (item?.highSignal === true) {
         normalized.highSignal = true;
+      }
+      if (item?.isAuthor === true) {
+        normalized.isAuthor = true;
       }
       return normalized;
     })
@@ -74,8 +110,20 @@ function replyRpidKey(item: Record<string, unknown>): string | null {
 }
 
 function replyContentMessage(item: Record<string, unknown>): string {
-  const content = asRecord(item.content);
-  return String(content?.message || "").trim();
+  return String(asRecord(item.content)?.message || "").trim();
+}
+
+function replySenderMid(item: Record<string, unknown>): string {
+  return normalizePositiveNumericId(item.mid) || normalizePositiveNumericId(asRecord(item.member)?.mid);
+}
+
+export function resolveReplyAuthorMid(payload: unknown, authorMid?: string | number): string {
+  return normalizePositiveNumericId(authorMid) || normalizePositiveNumericId(asRecord(asRecord(asRecord(payload)?.data)?.upper)?.mid);
+}
+
+function toSubReplyEntry(item: Record<string, unknown>, authorMid: string): HotCommentSubReply | null {
+  const m = replyContentMessage(item);
+  return m ? makeSubReply(asRecord(item.member)?.uname, m, Boolean(authorMid && replySenderMid(item) === authorMid)) : null;
 }
 
 function extractPartitionedReplyItems(payload: unknown): {
@@ -156,53 +204,70 @@ export function highLikedReplyRootIds(payload: unknown, limit = 5): (number | st
 }
 
 export function subReplyMessages(payload: unknown): string[] {
-  const data = asRecord(asRecord(payload)?.data);
-  return toReplyList(data?.replies)
-    .map(replyContentMessage)
-    .filter(Boolean);
+  return subReplyEntries(payload).map((e) => e.message);
+}
+
+export function subReplyEntries(payload: unknown, authorMid?: string | number): HotCommentSubReply[] {
+  const mid = normalizePositiveNumericId(authorMid);
+  return toReplyList(asRecord(asRecord(payload)?.data)?.replies)
+    .map((item) => toSubReplyEntry(item, mid))
+    .filter((entry): entry is HotCommentSubReply => entry !== null);
 }
 
 export interface SubReplyInput {
   root: number | string;
   messages: string[];
+  entries?: HotCommentSubReply[];
+}
+
+export interface MergeHotCommentsOptions {
+  authorMid?: string | number;
 }
 
 export function mergeHotCommentsFromPayload(
   payload: unknown,
   limit = 20,
-  subReplies: SubReplyInput[] = []
+  subReplies: SubReplyInput[] = [],
+  options: MergeHotCommentsOptions = {}
 ): HotComment[] {
   const safeLimit = Math.max(0, Math.floor(Number(limit) || 0));
-  if (!safeLimit) {
-    return [];
-  }
+  if (!safeLimit) return [];
 
+  const resolvedAuthorMid = resolveReplyAuthorMid(payload, options.authorMid);
   const subByKey = new Map<string, string[]>();
+  const subEntriesByKey = new Map<string, HotCommentSubReply[]>();
   for (const sub of subReplies) {
-    const messages = (Array.isArray(sub?.messages) ? sub.messages : [])
-      .map((message) => String(message ?? "").trim())
-      .filter(Boolean);
-    if (messages.length) {
-      subByKey.set(String(sub.root), messages);
-    }
+    const rootKey = String(sub.root);
+    const messages = (Array.isArray(sub?.messages) ? sub.messages : []).map((m) => String(m ?? "").trim()).filter(Boolean);
+    if (messages.length) subByKey.set(rootKey, messages);
+    if (Array.isArray(sub?.entries) && sub.entries.length) subEntriesByKey.set(rootKey, sub.entries);
   }
 
   const toRawComment = (item: Record<string, unknown>) => {
     const key = replyRpidKey(item);
     const subMessages = key !== null ? subByKey.get(key) : undefined;
-    const member = asRecord(item.member);
+    const fetched = key !== null ? subEntriesByKey.get(key) : undefined;
+    const inline = toReplyList(item.replies)
+      .map((child) => toSubReplyEntry(child, resolvedAuthorMid))
+      .filter((e): e is HotCommentSubReply => e !== null);
+    const mergedEntries = fetched?.length
+      ? [...fetched, ...inline.filter((e) => !fetched.some((f) => f.message === e.message))]
+      : inline;
     return {
-      uname: member?.uname || "匿名",
+      uname: asRecord(item.member)?.uname || "匿名",
       like: item.like || 0,
       message: replyContentMessage(item),
-      ...(subMessages ? { subMessages } : {})
+      ...(subMessages ? { subMessages } : {}),
+      ...(mergedEntries.length ? { subReplies: mergedEntries } : {}),
+      ...(resolvedAuthorMid && replySenderMid(item) === resolvedAuthorMid ? { isAuthor: true } : {})
     };
   };
 
   const { pinned, replies } = extractPartitionedReplyItems(payload);
-  const pinnedComments = normalizeHotComments(pinned.map(toRawComment), pinned.length);
-  const hotReplies = normalizeHotComments(replies.map(toRawComment), safeLimit);
-  return rankHotComments(pinnedComments, hotReplies);
+  return rankHotComments(
+    normalizeHotComments(pinned.map(toRawComment), pinned.length),
+    normalizeHotComments(replies.map(toRawComment), safeLimit)
+  );
 }
 
 export interface SubtitleInfoRequest {
@@ -210,7 +275,7 @@ export interface SubtitleInfoRequest {
   url: string;
 }
 
-function normalizePositiveNumericId(value: string | number | undefined): string {
+function normalizePositiveNumericId(value: unknown): string {
   const digits = String(value ?? "").trim();
   return /^[1-9]\d*$/.test(digits) ? digits : "";
 }

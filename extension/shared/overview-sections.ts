@@ -10,6 +10,7 @@ export interface OverviewAiSections {
 export interface OverviewGenerationConfig {
   autoGenerate: boolean;
   sections: OverviewAiSections;
+  includeComments?: boolean;
 }
 
 export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object.freeze({
@@ -20,7 +21,8 @@ export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object
 
 export const DEFAULT_OVERVIEW_GENERATION_CONFIG: Readonly<OverviewGenerationConfig> = Object.freeze({
   autoGenerate: true,
-  sections: DEFAULT_OVERVIEW_AI_SECTIONS
+  sections: DEFAULT_OVERVIEW_AI_SECTIONS,
+  includeComments: false
 });
 
 export function normalizeOverviewAiSections(
@@ -42,7 +44,8 @@ export function resolveOverviewConfigFromSettings(
       summary: settings?.overviewAiSummary !== false,
       chapters: settings?.overviewAiChapters !== false,
       quotes: settings?.overviewAiQuotes !== false
-    }
+    },
+    includeComments: settings?.summaryIncludeComments === true
   };
 }
 
@@ -59,6 +62,10 @@ export function overviewSectionsCacheSuffix(sections: OverviewAiSections): strin
     return "";
   }
   return `_s${sections.summary ? 1 : 0}c${sections.chapters ? 1 : 0}q${sections.quotes ? 1 : 0}`;
+}
+
+export function overviewCommunityCacheSuffix(options?: { includeComments?: boolean } | null): string {
+  return options?.includeComments === true ? "_cm1" : "";
 }
 
 export function buildLocalOutlineChapters(

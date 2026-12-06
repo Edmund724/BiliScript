@@ -88,23 +88,34 @@ export function resolveCurrentHotCommentTarget(): { oid: number; replyType: numb
   return { oid: getCurrentAid(), replyType: DEFAULT_REPLY_TYPE };
 }
 
-export async function fetchHotComments(count = 20): Promise<HotComment[]> {
-  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
-  if (!safeCount) {
-    return [];
-  }
-
-  const target = resolveCurrentHotCommentTarget();
-  if (!target.oid) {
-    return [];
-  }
-
-  return fetchHotCommentsJson(contentFetchJson, target.oid, safeCount, {
-    replyType: target.replyType
-  });
+function buildHotCommentOpts(
+  replyType: number,
+  options: { includeHighLikedReplies?: boolean; authorMid?: string | number } = {}
+) {
+  const authorMid = options.authorMid ?? (state.clip.authorMid || undefined);
+  return {
+    replyType,
+    ...(options.includeHighLikedReplies ? { includeHighLikedReplies: true } : {}),
+    ...(authorMid !== undefined ? { authorMid } : {})
+  };
 }
 
-export async function fetchHotCommentsResult(count = 20): Promise<HotCommentsResult> {
+export async function fetchHotComments(
+  count = 20,
+  options: { includeHighLikedReplies?: boolean; authorMid?: string | number } = {}
+): Promise<HotComment[]> {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  const target = resolveCurrentHotCommentTarget();
+  if (!safeCount || !target.oid) {
+    return [];
+  }
+  return fetchHotCommentsJson(contentFetchJson, target.oid, safeCount, buildHotCommentOpts(target.replyType, options));
+}
+
+export async function fetchHotCommentsResult(
+  count = 20,
+  options: { includeHighLikedReplies?: boolean; authorMid?: string | number } = {}
+): Promise<HotCommentsResult> {
   const safeCount = Math.max(0, Math.floor(Number(count) || 0));
   if (!safeCount) {
     return { comments: [], status: "empty" };
@@ -117,9 +128,7 @@ export async function fetchHotCommentsResult(count = 20): Promise<HotCommentsRes
       error: target.replyType === CHEESE_REPLY_TYPE ? "无法获取课程 epId" : "无法获取视频 aid"
     };
   }
-  return fetchHotCommentsResultJson(contentFetchJson, target.oid, safeCount, {
-    replyType: target.replyType
-  });
+  return fetchHotCommentsResultJson(contentFetchJson, target.oid, safeCount, buildHotCommentOpts(target.replyType, options));
 }
 
 export interface HotCommentsWithLedgerDeps {
@@ -130,6 +139,7 @@ export interface HotCommentsWithLedgerDeps {
   getCurrentAid?: () => number;
   fetchHotComments?: (count: number) => Promise<HotComment[]>;
   limit?: number;
+  includeHighLikedReplies?: boolean;
 }
 
 export interface HotCommentsWithLedgerOutcome {
@@ -145,7 +155,12 @@ export async function fetchHotCommentsWithLedger(
   const target = deps.getCurrentAid
     ? { oid: deps.getCurrentAid(), replyType: DEFAULT_REPLY_TYPE }
     : resolveCurrentHotCommentTarget();
-  const fetchComments = deps.fetchHotComments || fetchHotComments;
+  const fetchComments =
+    deps.fetchHotComments ||
+    ((count: number) =>
+      fetchHotComments(count, {
+        ...(deps.includeHighLikedReplies ? { includeHighLikedReplies: true } : {})
+      }));
   const limit = deps.limit ?? 20;
   try {
     if (!target.oid) {

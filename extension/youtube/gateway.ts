@@ -280,10 +280,11 @@ export async function fetchYoutubeHotCommentsResult(
       : { comments: [], status: "empty" };
   }
 
-  if (
-    resolvedSnapshot.commentsDisabled ||
-    !resolvedSnapshot.innertubeContext
-  ) {
+  if (resolvedSnapshot.commentsDisabled) {
+    return { comments: [], status: "empty", disabled: true };
+  }
+
+  if (!resolvedSnapshot.innertubeContext) {
     return { comments: [], status: "empty" };
   }
 
@@ -299,7 +300,10 @@ export async function fetchYoutubeHotCommentsResult(
         innertubeApiKey: resolvedSnapshot.innertubeApiKey,
         videoId: targetVideoId
       });
-      if (resolved.disabled || !resolved.continuation) {
+      if (resolved.disabled) {
+        return { comments: [], status: "empty", disabled: true };
+      }
+      if (!resolved.continuation) {
         return { comments: [], status: "empty" };
       }
       continuation = resolved.continuation;

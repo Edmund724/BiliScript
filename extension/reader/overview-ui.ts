@@ -574,6 +574,21 @@ function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
   `
     : "";
 
+  const communityItems = (Array.isArray(analysis.communitySupplement) ? analysis.communitySupplement : [])
+    .map((item) => String(item || "").trim())
+    .filter(Boolean);
+  const communitySection =
+    communityItems.length > 0
+      ? `
+    <section class="biliscript-reading-ov-section" data-overview-section="community-supplement">
+      <div class="biliscript-reading-ov-h">社区补充</div>
+      <ul class="biliscript-reading-ov-community-list">${communityItems
+        .map((item) => `<li class="biliscript-reading-ov-community-item">${escapeHtml(item)}</li>`)
+        .join("")}</ul>
+    </section>
+  `
+      : "";
+
   const footerHtml = snapshot.phase === "ready" && hasAnyOverviewAiSection(sections)
     ? `
     <div class="biliscript-reading-ov-footer">
@@ -616,6 +631,7 @@ function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): string {
     ${summarySection}
     ${chaptersSection}
     ${quotesSection}
+    ${communitySection}
     ${footerHtml}
   `;
 }

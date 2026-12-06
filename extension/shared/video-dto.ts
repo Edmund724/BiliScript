@@ -80,13 +80,21 @@ export interface Chapter extends ChapterItem {
   source: ChapterSource | (string & {});
 }
 
+export interface HotCommentSubReply {
+  uname: string;
+  message: string;
+  isAuthor?: boolean;
+}
+
 export interface HotComment {
   uname: string;
   like: number;
   message: string;
   subMessages?: string[];
+  subReplies?: HotCommentSubReply[];
   pinned?: boolean;
   highSignal?: boolean;
+  isAuthor?: boolean;
 }
 
 export type HotCommentsStatus = "present" | "empty" | "fetch_failed";
@@ -95,6 +103,7 @@ export interface HotCommentsResult {
   comments: HotComment[];
   status: HotCommentsStatus;
   error?: string;
+  disabled?: boolean;
 }
 
 export function normalizeHotCommentsStatus(

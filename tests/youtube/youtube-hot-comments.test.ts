@@ -343,7 +343,7 @@ describe("YouTube 热门评论解析与抓取", () => {
       makeSnapshot({ commentsContinuation: "", commentsDisabled: true })
     );
     const empty = await fetchYoutubeHotCommentsResult(20, { videoId: "dQw4w9WgXcQ" });
-    expect(empty).toEqual({ comments: [], status: "empty" });
+    expect(empty).toEqual({ comments: [], status: "empty", disabled: true });
 
     clearYoutubeGatewayCacheForTests();
     setYoutubeMainWorldReaderForTests(async () => makeSnapshot());
@@ -352,5 +352,69 @@ describe("YouTube 热门评论解析与抓取", () => {
     expect(failed.status).toBe("fetch_failed");
     expect(failed.comments).toEqual([]);
     expect(failed.error).toContain("HTTP 429");
+  });
+
+  it("识别 YouTube 频道作者评论、置顶标识与楼中楼作者回复", () => {
+    const payload = {
+      onResponseReceivedEndpoints: [
+        {
+          reloadContinuationItemsCommand: {
+            continuationItems: [
+              {
+                commentThreadRenderer: {
+                  comment: {
+                    commentRenderer: {
+                      authorText: { simpleText: "ChannelOwner" },
+                      authorIsChannelOwner: true,
+                      pinnedCommentBadge: { pinnedCommentBadgeRenderer: { label: { simpleText: "Pinned" } } },
+                      contentText: { simpleText: "勘误：第 3 分钟参数应为 2.0" },
+                      likeCount: 520
+                    }
+                  }
+                }
+              },
+              {
+                commentThreadRenderer: {
+                  comment: {
+                    commentRenderer: {
+                      authorText: { simpleText: "ViewerA" },
+                      authorIsChannelOwner: false,
+                      contentText: { simpleText: "请问源码在哪" },
+                      likeCount: 100
+                    }
+                  },
+                  replies: {
+                    commentRepliesRenderer: {
+                      contents: [
+                        {
+                          commentRenderer: {
+                            authorText: { simpleText: "ChannelOwner" },
+                            authorIsChannelOwner: true,
+                            contentText: { simpleText: "已更新到简介链接" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    };
+
+    const parsed = parseYoutubeCommentsFromNextPayload(payload, 10);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({
+      uname: "ChannelOwner",
+      isAuthor: true,
+      pinned: true,
+      message: "勘误：第 3 分钟参数应为 2.0"
+    });
+    expect(parsed[1]?.isAuthor).toBeUndefined();
+    expect(parsed[1]?.subReplies).toEqual([
+      { uname: "ChannelOwner", message: "已更新到简介链接", isAuthor: true }
+    ]);
   });
 });

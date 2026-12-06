@@ -145,6 +145,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "reduceTransparency",
   "detachedWindowMode",
   "timestampSeekAutoPlay",
+  "summaryIncludeComments",
   "shortcuts"
 ]);
 
