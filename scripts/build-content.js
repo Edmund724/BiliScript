@@ -16,6 +16,7 @@ const {
   collectNamedImportsForTargets,
   findCoreForbiddenSources,
   computeCrossGroupDuplicateBytes,
+  formatCrossGroupDuplicateReport,
 } = require("./b2-shared-closure.js");
 
 const targetPlatform = resolveTargetPlatform(process.argv);
@@ -1016,15 +1017,13 @@ function assertCrossGroupDuplicateGuard(groupResults) {
     `Cross-group duplicate business bytes: ${totalDuplicateBytes} B across ${duplicates.length} module(s) (limit ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B)`
   );
   if (totalDuplicateBytes > MAX_CROSS_GROUP_DUPLICATE_BYTES) {
-    const top = duplicates
-      .slice(0, 10)
-      .map(
-        (d) =>
-          `${d.moduleId}: +${d.duplicateBytes} B (${d.groups.map((g) => `${g.group}=${g.bytes}`).join(", ")})`
-      );
     console.error(
-      `Self-check failed: 跨 g-* 分组业务模块重复总字节超限！当前 ${totalDuplicateBytes} B > 上限 ${MAX_CROSS_GROUP_DUPLICATE_BYTES} B\n  ` +
-        top.join("\n  ")
+      formatCrossGroupDuplicateReport({
+        totalDuplicateBytes,
+        duplicates,
+        maxBytes: MAX_CROSS_GROUP_DUPLICATE_BYTES,
+        groupMetafiles,
+      })
     );
     if (process.env.BILISCRIPT_ALLOW_SIZE_OVERFLOW !== "1") {
       process.exitCode = 1;

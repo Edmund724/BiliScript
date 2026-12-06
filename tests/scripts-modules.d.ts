@@ -623,22 +623,41 @@ declare module "*/scripts/check-ts-best-practices.mjs" {
 }
 
 declare module "*/scripts/b2-shared-closure.js" {
+  export interface GroupMetafileLike {
+    inputs?: Record<
+      string,
+      { imports?: Array<{ path?: string; kind?: string; external?: boolean }> }
+    >;
+    outputs?: Record<
+      string,
+      { entryPoint?: string; inputs?: Record<string, { bytesInOutput?: number }> }
+    >;
+  }
+  export interface CrossGroupDuplicateItem {
+    moduleId: string;
+    duplicateBytes: number;
+    groups: Array<{ group: string; bytes: number }>;
+  }
   export const CORE_FORBIDDEN_PATTERNS: readonly RegExp[];
   export function isCoreForbiddenModule(relPath: string): boolean;
   export function findCoreForbiddenSources(sources: readonly string[]): string[];
   export function computeCrossGroupDuplicateBytes(
-    groupMetafiles: Record<
-      string,
-      { outputs?: Record<string, { inputs?: Record<string, { bytesInOutput?: number }> }> }
-    >
+    groupMetafiles: Record<string, GroupMetafileLike>
   ): {
     totalDuplicateBytes: number;
-    duplicates: Array<{
-      moduleId: string;
-      duplicateBytes: number;
-      groups: Array<{ group: string; bytes: number }>;
-    }>;
+    duplicates: CrossGroupDuplicateItem[];
   };
+  export function findShortestStaticImportChain(
+    metafile: GroupMetafileLike | undefined,
+    moduleId: string
+  ): string[] | null;
+  export function formatCrossGroupDuplicateReport(params: {
+    totalDuplicateBytes: number;
+    duplicates: readonly CrossGroupDuplicateItem[];
+    maxBytes: number;
+    groupMetafiles?: Record<string, GroupMetafileLike>;
+    topN?: number;
+  }): string;
 }
 
 declare module "*/scripts/bundle-size-diff.mjs" {

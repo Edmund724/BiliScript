@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   computeCrossGroupDuplicateBytes,
   findCoreForbiddenSources,
+  findShortestStaticImportChain,
+  formatCrossGroupDuplicateReport,
 } from "../../scripts/b2-shared-closure.js";
 
 const ROOT = process.cwd();
@@ -141,5 +143,82 @@ describe("g-core 分组加载顺序与两道构建守卫", () => {
     expect(totalDuplicateBytes).toBe(1700);
     expect(duplicates).toHaveLength(1);
     expect(duplicates[0]?.moduleId).toBe("live/player-live-toggle.ts");
+  });
+
+  it("跨组重复字节超限诊断输出超出字节数及各分组最短静态引入链（跳过动态 import 与已 tree-shake 路径）", () => {
+    const groupMetafiles = {
+      "g-core": {
+        inputs: {
+          "extension/g-core-entry.ts": {
+            imports: [
+              { path: "extension/core/dead-branch.ts", kind: "import-statement" },
+              { path: "extension/core/live-branch.ts", kind: "import-statement" },
+              { path: "extension/bilibili/bili-api-shared.ts", kind: "dynamic-import" },
+            ],
+          },
+          "extension/core/dead-branch.ts": {
+            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          },
+          "extension/core/live-branch.ts": {
+            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          },
+          "extension/bilibili/bili-api-shared.ts": { imports: [] },
+        },
+        outputs: {
+          "extension/entry/chunks/g-core.iife.js": {
+            entryPoint: "extension/g-core-entry.ts",
+            inputs: {
+              "extension/g-core-entry.ts": { bytesInOutput: 100 },
+              "extension/core/dead-branch.ts": { bytesInOutput: 0 },
+              "extension/core/live-branch.ts": { bytesInOutput: 400 },
+              "extension/bilibili/bili-api-shared.ts": { bytesInOutput: 3895 },
+            },
+          },
+        },
+      },
+      "g-subtitle": {
+        inputs: {
+          "extension/g-subtitle-entry.ts": {
+            imports: [{ path: "extension/subtitle/fetcher.ts", kind: "require-call" }],
+          },
+          "extension/subtitle/fetcher.ts": {
+            imports: [{ path: "extension/bilibili/bili-api-shared.ts", kind: "import-statement" }],
+          },
+          "extension/bilibili/bili-api-shared.ts": { imports: [] },
+        },
+        outputs: {
+          "extension/entry/chunks/g-subtitle.iife.js": {
+            entryPoint: "extension/g-subtitle-entry.ts",
+            inputs: {
+              "extension/g-subtitle-entry.ts": { bytesInOutput: 100 },
+              "extension/subtitle/fetcher.ts": { bytesInOutput: 900 },
+              "extension/bilibili/bili-api-shared.ts": { bytesInOutput: 4883 },
+            },
+          },
+        },
+      },
+    };
+
+    expect(
+      findShortestStaticImportChain(groupMetafiles["g-core"], "bilibili/bili-api-shared.ts")
+    ).toEqual(["g-core-entry.ts", "core/live-branch.ts", "bilibili/bili-api-shared.ts"]);
+    expect(findShortestStaticImportChain({ outputs: {} }, "bilibili/bili-api-shared.ts")).toBeNull();
+
+    const { totalDuplicateBytes, duplicates } = computeCrossGroupDuplicateBytes(groupMetafiles);
+    const report = formatCrossGroupDuplicateReport({
+      totalDuplicateBytes,
+      duplicates,
+      maxBytes: 3000,
+      groupMetafiles,
+    });
+
+    expect(report).toContain("当前 3895 B > 上限 3000 B（超出 +895 B）");
+    expect(report).toContain("bilibili/bili-api-shared.ts: +3895 B (g-core=3895, g-subtitle=4883)");
+    expect(report).toContain(
+      "g-core: g-core-entry.ts -> core/live-branch.ts -> bilibili/bili-api-shared.ts"
+    );
+    expect(report).toContain(
+      "g-subtitle: g-subtitle-entry.ts -> subtitle/fetcher.ts -> bilibili/bili-api-shared.ts"
+    );
   });
 });
