@@ -213,7 +213,7 @@
   }
 
   .biliscript-settings-segmented {
-    --biliscript-tab-gap: 8px;
+    --biliscript-tab-gap: 4px;
     --biliscript-tab-pad-x: 4px;
     --biliscript-tab-pad-y: 4px;
     position: relative;
@@ -227,65 +227,22 @@
     justify-content: center;
     gap: var(--biliscript-tab-gap);
     padding: var(--biliscript-tab-pad-y) var(--biliscript-tab-pad-x);
-    background: transparent;
-    border: none;
+    background: var(--pill-track-bg, var(--biliscript-reader-pill-bg));
+    border: 1px solid var(--pill-track-border, transparent);
     box-shadow: none;
-    border-radius: var(--biliscript-radius-panel);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-  }
-
-  .biliscript-settings-segmented::before {
-    content: "";
-    position: absolute;
-    top: var(--biliscript-tab-pad-y);
-    bottom: var(--biliscript-tab-pad-y);
-    left: var(--biliscript-tab-pad-x);
-    width: calc((100% - 2 * var(--biliscript-tab-pad-x) - 2 * var(--biliscript-tab-gap)) / 3);
-    border-radius: var(--biliscript-radius-2xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
-    background: var(--pill-indicator-bg, var(--biliscript-reader-card));
-    box-shadow: var(--pill-indicator-shadow);
-    pointer-events: none;
-    z-index: 0;
-    transform: translateX(0);
-    transition: transform 240ms var(--biliscript-reader-ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
-  }
-
-  .biliscript-settings-segmented[data-segment-count="2"]::before {
-    width: calc((100% - 2 * var(--biliscript-tab-pad-x) - var(--biliscript-tab-gap)) / 2);
-  }
-
-  .biliscript-settings-segmented[data-segment-count="1"]::before {
-    width: calc(100% - 2 * var(--biliscript-tab-pad-x));
-  }
-
-  .biliscript-settings-segmented[data-segment-count="0"]::before {
-    display: none;
-  }
-
-  .biliscript-settings-segmented[data-active-index="0"]::before {
-    transform: translateX(0);
-  }
-
-  .biliscript-settings-segmented[data-active-index="1"]::before {
-    transform: translateX(calc(100% + var(--biliscript-tab-gap)));
-  }
-
-  .biliscript-settings-segmented[data-active-index="2"]::before {
-    transform: translateX(calc(200% + 2 * var(--biliscript-tab-gap)));
+    border-radius: var(--biliscript-radius-pill);
   }
 
   .biliscript-settings-segment-btn {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     flex: 1 1 0;
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
     padding: 8px 12px;
     border: none;
-    border-radius: var(--biliscript-radius-2xl);
-    corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
+    border-radius: var(--biliscript-radius-pill);
     background: transparent;
     color: var(--pill-text, var(--biliscript-reader-muted));
     font-family: var(--biliscript-reader-font-sans);
@@ -297,7 +254,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
-    transition: color 200ms ease-out, transform 100ms ease-out;
+    transition: color 180ms ease-out;
   }
 
   .biliscript-settings-segment-btn[hidden] {
@@ -306,19 +263,15 @@
 
   @media (hover: hover) and (pointer: fine) {
     .biliscript-settings-segment-btn:hover {
-      color: var(--biliscript-reader-accent);
+      color: var(--pill-active-text, var(--biliscript-reader-text));
     }
   }
 
   .biliscript-settings-segment-btn[aria-selected="true"],
   .biliscript-settings-segment-btn.is-active {
     background: transparent;
-    color: var(--pill-active-text, var(--biliscript-reader-accent));
+    color: var(--pill-active-text, var(--biliscript-reader-text));
     box-shadow: none;
-  }
-
-  .biliscript-settings-segment-btn:active {
-    transform: scale(var(--biliscript-reader-press-scale, 0.97));
   }
 
   .biliscript-settings-segment-btn:focus-visible {
@@ -334,9 +287,9 @@
 
   @container (max-width: 460px) {
     .biliscript-settings-segmented {
-      --biliscript-tab-gap: 4px;
-      --biliscript-tab-pad-x: 2px;
-      --biliscript-tab-pad-y: 2px;
+      --biliscript-tab-gap: 2px;
+      --biliscript-tab-pad-x: 3px;
+      --biliscript-tab-pad-y: 3px;
     }
 
     .biliscript-settings-segment-btn {
@@ -362,7 +315,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .biliscript-settings-segmented::before {
+    .biliscript-settings-segmented > .biliscript-seg-indicator {
       transition: none;
     }
 

@@ -51,8 +51,11 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(block).toContain("--pill-text: var(--biliscript-reader-muted)");
       expect(block).toContain("--pill-radius: var(--biliscript-radius-md)");
       expect(block).toContain("--pill-radius-full: var(--biliscript-radius-pill)");
+      expect(block).toContain("--pill-track-bg:");
+      expect(block).toContain("--pill-track-border:");
       expect(block).toContain("--pill-indicator-bg: var(--biliscript-reader-card)");
-      expect(block).toContain("--pill-active-text: var(--biliscript-reader-accent)");
+      expect(block).toContain("--pill-indicator-glass-bg:");
+      expect(block).toContain("--pill-active-text: var(--biliscript-reader-text)");
       expect(block).toContain("--pill-indicator-shadow:");
       expect(block).toContain("--pill-gap: var(--biliscript-space-sm)");
       expect(block).toContain("--pill-pad-x: var(--biliscript-space-xs)");

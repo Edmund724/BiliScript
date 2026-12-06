@@ -205,6 +205,134 @@ function computeCrossGroupDuplicateBytes(groupMetafiles) {
   return { totalDuplicateBytes, duplicates };
 }
 
+function normalizeMetaPath(rawPath) {
+  return String(rawPath || "").replace(/\\/g, "/");
+}
+
+function formatMetaDisplayPath(normPath) {
+  return normPath.startsWith("extension/") ? normPath.slice("extension/".length) : normPath;
+}
+
+function bfsStaticImportChain(inputsMap, startNodes, targetNode, allowedNodes) {
+  const queue = [];
+  const parent = new Map();
+  for (const start of startNodes) {
+    if (!inputsMap.has(start) || parent.has(start)) continue;
+    if (allowedNodes && !allowedNodes.has(start)) continue;
+    parent.set(start, null);
+    queue.push(start);
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++];
+    if (current === targetNode) {
+      const chain = [];
+      let cursor = current;
+      while (cursor !== null) {
+        chain.push(formatMetaDisplayPath(cursor));
+        cursor = parent.get(cursor) ?? null;
+      }
+      chain.reverse();
+      return chain;
+    }
+    const neighbors = inputsMap.get(current) || [];
+    for (const next of neighbors) {
+      if (parent.has(next)) continue;
+      if (allowedNodes && !allowedNodes.has(next)) continue;
+      parent.set(next, current);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+function findShortestStaticImportChain(metafile, moduleId) {
+  if (!metafile || !metafile.inputs) return null;
+  const normId = normalizeMetaPath(moduleId);
+  const targetNorm = normId.startsWith("extension/") ? normId : `extension/${normId}`;
+  const inputsMap = new Map();
+  const incomingCount = new Map();
+  for (const [rawKey, inputInfo] of Object.entries(metafile.inputs)) {
+    const key = normalizeMetaPath(rawKey);
+    if (!incomingCount.has(key)) incomingCount.set(key, 0);
+    const rawImports = Array.isArray(inputInfo?.imports) ? inputInfo.imports : [];
+    const targets = [];
+    for (const imp of rawImports) {
+      if (!imp || imp.external || imp.kind === "dynamic-import") continue;
+      const impPath = normalizeMetaPath(imp.path);
+      if (!impPath) continue;
+      targets.push(impPath);
+    }
+    targets.sort();
+    inputsMap.set(key, targets);
+    for (const t of targets) {
+      incomingCount.set(t, (incomingCount.get(t) || 0) + 1);
+    }
+  }
+  if (!inputsMap.has(targetNorm)) return null;
+
+  const entryPoints = [];
+  const liveNodes = new Set();
+  if (metafile.outputs) {
+    for (const [outFile, outMeta] of Object.entries(metafile.outputs)) {
+      if (!outFile.endsWith(".js") || !outMeta) continue;
+      if (outMeta.entryPoint) {
+        const ep = normalizeMetaPath(outMeta.entryPoint);
+        entryPoints.push(ep);
+        liveNodes.add(ep);
+      }
+      if (outMeta.inputs) {
+        for (const [inp, info] of Object.entries(outMeta.inputs)) {
+          if (Number(info?.bytesInOutput || 0) > 0) {
+            liveNodes.add(normalizeMetaPath(inp));
+          }
+        }
+      }
+    }
+  }
+  if (entryPoints.length === 0) {
+    for (const key of inputsMap.keys()) {
+      if (key.endsWith("-entry.ts")) entryPoints.push(key);
+    }
+  }
+  if (entryPoints.length === 0) {
+    for (const [key, count] of incomingCount.entries()) {
+      if (count === 0) entryPoints.push(key);
+    }
+  }
+  entryPoints.sort();
+
+  if (liveNodes.size > 0 && liveNodes.has(targetNorm)) {
+    const liveChain = bfsStaticImportChain(inputsMap, entryPoints, targetNorm, liveNodes);
+    if (liveChain) return liveChain;
+  }
+  return bfsStaticImportChain(inputsMap, entryPoints, targetNorm, null);
+}
+
+function formatCrossGroupDuplicateReport({
+  totalDuplicateBytes,
+  duplicates,
+  maxBytes,
+  groupMetafiles = {},
+  topN = 10,
+}) {
+  const overflowBytes = totalDuplicateBytes - maxBytes;
+  const lines = [
+    `Self-check failed: 跨 g-* 分组业务模块重复总字节超限！当前 ${totalDuplicateBytes} B > 上限 ${maxBytes} B（超出 +${overflowBytes} B）`,
+  ];
+  for (const item of duplicates.slice(0, topN)) {
+    const groupSummary = item.groups.map((g) => `${g.group}=${g.bytes}`).join(", ");
+    lines.push(`  ${item.moduleId}: +${item.duplicateBytes} B (${groupSummary})`);
+    for (const g of item.groups) {
+      const chain = findShortestStaticImportChain(groupMetafiles[g.group], item.moduleId);
+      if (chain && chain.length > 0) {
+        lines.push(`    ${g.group}: ${chain.join(" -> ")}`);
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 async function computeCoreAndSharedModules({
   buttonsEntries,
   subtitleEntries,
@@ -281,6 +409,8 @@ module.exports = {
   isCoreForbiddenModule,
   findCoreForbiddenSources,
   computeCrossGroupDuplicateBytes,
+  findShortestStaticImportChain,
+  formatCrossGroupDuplicateReport,
   collectStaticInputs,
   computeSharedModules,
   computeCoreAndSharedModules,
