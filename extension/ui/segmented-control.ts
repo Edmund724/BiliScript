@@ -29,10 +29,14 @@ export interface SegmentedControlHandle {
 interface SlotMetrics {
   trackWidth: number;
   trackHeight: number;
+  scaleX: number;
+  borderLeft: number;
+  borderTop: number;
   padY: number;
   slotLefts: number[];
   slotWidths: number[];
   slotCenters: number[];
+  slotCenterYs: number[];
   slotHeight: number;
   tabs: HTMLButtonElement[];
 }
@@ -51,8 +55,8 @@ const POSITION_EPSILON = 0.45;
 const VELOCITY_EPSILON = 6.0;
 const PRESS_EPSILON = 0.015;
 const VELOCITY_WINDOW_MS = 85;
-const LIGHT_FALLBACK_BACKDROP = "rgb(236, 243, 250)";
-const DARK_FALLBACK_BACKDROP = "rgb(23, 29, 39)";
+const LIGHT_FALLBACK_BACKDROP = "rgb(248, 251, 255)";
+const DARK_FALLBACK_BACKDROP = "rgb(22, 29, 41)";
 
 const attachedControls = new WeakMap<HTMLElement, SegmentedControlHandle>();
 
@@ -156,8 +160,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let currentX = 0;
   let currentW = 0;
   let velocityX = 0;
+  let renderVelNorm = 0;
   let targetX = 0;
   let targetW = 0;
+  let dragTargetX = 0;
   let activeDamping = CLICK_DAMPING_RATIO;
 
   let press = 0;
@@ -259,9 +265,17 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const trackRect = tablist.getBoundingClientRect();
     if (trackRect.width <= 0 || trackRect.height <= 0) return null;
 
+    const rawScaleX = tablist.offsetWidth > 0 ? trackRect.width / tablist.offsetWidth : 1;
+    const rawScaleY = tablist.offsetHeight > 0 ? trackRect.height / tablist.offsetHeight : 1;
+    const scaleX = rawScaleX > 0.05 ? rawScaleX : 1;
+    const scaleY = rawScaleY > 0.05 ? rawScaleY : 1;
+    const trackWidth = trackRect.width / scaleX;
+    const trackHeight = trackRect.height / scaleY;
+
     const slotLefts: number[] = [];
     const slotWidths: number[] = [];
     const slotCenters: number[] = [];
+    const slotCenterYs: number[] = [];
     let slotHeight = 0;
     let padY = 4;
 
@@ -270,23 +284,31 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       if (!tab) return null;
       const rect = tab.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
-      const left = rect.left - trackRect.left;
+      const left = (rect.left - trackRect.left) / scaleX;
+      const width = rect.width / scaleX;
+      const top = (rect.top - trackRect.top) / scaleY;
+      const height = rect.height / scaleY;
       slotLefts.push(left);
-      slotWidths.push(rect.width);
-      slotCenters.push(left + rect.width * 0.5);
+      slotWidths.push(width);
+      slotCenters.push(left + width * 0.5);
+      slotCenterYs.push(top + height * 0.5);
       if (i === 0) {
-        slotHeight = rect.height;
-        padY = Math.max(0, rect.top - trackRect.top);
+        slotHeight = height;
+        padY = Math.max(0, top);
       }
     }
 
     return {
-      trackWidth: trackRect.width,
-      trackHeight: trackRect.height,
+      trackWidth,
+      trackHeight,
+      scaleX,
+      borderLeft: tablist.clientLeft || 0,
+      borderTop: tablist.clientTop || 0,
       padY,
       slotLefts,
       slotWidths,
       slotCenters,
+      slotCenterYs,
       slotHeight,
       tabs
     };
@@ -320,9 +342,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         trackWidth: m.trackWidth,
         trackHeight: m.trackHeight,
         trackRadius: m.trackHeight * 0.5,
+        borderLeft: m.borderLeft,
+        borderTop: m.borderTop,
+        fontSizePx: 14,
         dark,
         font: "600 14px sans-serif",
-        textColor: dark ? "rgb(234, 236, 239)" : "rgb(20, 23, 28)",
+        textColor: dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)",
         trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.045)",
         trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
         backdropColor: resolveBackdropColor(tablist, win, dark),
@@ -330,13 +355,18 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       };
     }
     const tabStyle = win.getComputedStyle(activeTab);
+    const readingRoot = tablist.closest<HTMLElement>("#biliscript-reading-view");
+    const rootColor = readingRoot ? win.getComputedStyle(readingRoot).color : "";
 
     const fontWeight = tabStyle.fontWeight || "600";
     const fontSize = tabStyle.fontSize || "14px";
+    const parsedFontSize = parseFloat(fontSize);
+    const fontSizePx = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 14;
     const fontFamily = tabStyle.fontFamily || "sans-serif";
     const textColor =
+      rootColor ||
       tabStyle.color ||
-      (dark ? "rgb(234, 236, 239)" : "rgb(20, 23, 28)");
+      (dark ? "rgb(234, 236, 239)" : "rgb(11, 12, 16)");
     const trackFill =
       trackStyle.backgroundColor && trackStyle.backgroundColor !== "rgba(0, 0, 0, 0)"
         ? trackStyle.backgroundColor
@@ -356,7 +386,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const tabsSpec: SegmentedGlassTabSpec[] = m.tabs.map((tab, i) => ({
       centerX: m.slotCenters[i] ?? 0,
-      centerY: m.trackHeight * 0.5,
+      centerY: m.slotCenterYs[i] ?? m.trackHeight * 0.5,
       width: m.slotWidths[i] ?? 0,
       height: m.slotHeight,
       label: (tab.textContent ?? "").trim()
@@ -366,6 +396,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       trackWidth: m.trackWidth,
       trackHeight: m.trackHeight,
       trackRadius,
+      borderLeft: m.borderLeft,
+      borderTop: m.borderTop,
+      fontSizePx,
       dark,
       font: `${fontWeight} ${fontSize} ${fontFamily}`,
       textColor,
@@ -376,12 +409,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     };
   }
 
-  function applyVisualFrame(m: SlotMetrics, isInteractiveFrame: boolean): void {
-    const vNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1);
+  function applyVisualFrame(m: SlotMetrics): void {
+    const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
     const reduced = prefersReducedMotion();
-    const stretchX = reduced ? 1 : 1 + 0.16 * absV + 0.024 * press;
-    const stretchY = reduced ? 1 : 1 - 0.055 * absV - 0.03 * press;
+    const stretchX = reduced ? 1 : 1 + 0.20 * absV + 0.025 * press;
+    const stretchY = reduced ? 1 : 1 - 0.05 * absV - 0.03 * press;
 
     const left = currentX - currentW * 0.5;
     if (indicator) {
@@ -389,7 +422,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
     }
 
-    if (isInteractiveFrame && canUseWebGL()) {
+    if (canUseWebGL()) {
       const renderer = ensureGlRenderer();
       if (renderer) {
         let ready = !glSceneDirty;
@@ -401,16 +434,14 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
           }
         }
         if (ready) {
-          const distRatio = clamp(Math.abs(targetX - currentX) / Math.max(currentW * 0.45, 24), 0, 1);
-          const motionSignal = clamp(Math.max(absV * 1.15, dragging ? 1.0 : 0, press * 0.85, distRatio), 0, 1);
-          const refractStrength = 0.25 + 0.82 * motionSignal;
+          const baseHalfW = currentW * 0.5 + Math.min(2.0, Math.max(0, m.padY * 0.5));
+          const baseHalfH = Math.max(4, m.trackHeight * 0.5 - 1.0);
           const ok = renderer.render({
             centerX: currentX,
-            centerY: m.trackHeight * 0.5,
-            halfWidth: currentW * 0.5 * stretchX,
-            halfHeight: m.slotHeight * 0.5 * stretchY,
+            centerY: m.slotCenterYs[0] ?? m.trackHeight * 0.5,
+            halfWidth: Math.max(4, baseHalfW * stretchX),
+            halfHeight: Math.max(4, baseHalfH * stretchY),
             velocityNorm: vNorm,
-            refractStrength,
             pressAmount: press
           });
           if (ok) {
@@ -471,18 +502,35 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
       const widthLerp = 1 - Math.exp(-18 * dt);
       currentW += (targetW - currentW) * widthLerp;
-    } else if (!dragMovedSinceLastFrame) {
-      velocityX *= Math.exp(-26 * dt);
-      if (Math.abs(velocityX) < VELOCITY_EPSILON) {
-        velocityX = 0;
+    } else {
+      const prevX = currentX;
+      const follow = 1 - Math.exp(-22 * dt);
+      currentX += (dragTargetX - currentX) * follow;
+      if (Math.abs(dragTargetX - currentX) < 0.15) {
+        currentX = dragTargetX;
+      }
+      velocityX = clamp((currentX - prevX) / Math.max(dt, 0.004), -2400, 2400);
+      if (!dragMovedSinceLastFrame && Math.abs(dragTargetX - currentX) < 0.2) {
+        velocityX *= Math.exp(-24 * dt);
+        if (Math.abs(velocityX) < VELOCITY_EPSILON) {
+          velocityX = 0;
+        }
       }
       const widthLerp = 1 - Math.exp(-18 * dt);
       currentW += (targetW - currentW) * widthLerp;
     }
     dragMovedSinceLastFrame = false;
 
+    const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1);
+    const velLerp = 1 - Math.exp(-16 * dt);
+    renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
+    if (Math.abs(renderVelNorm) < 0.004 && Math.abs(targetVelNorm) < 0.004) {
+      renderVelNorm = 0;
+    }
+
     const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
-    const velDone = Math.abs(velocityX) < VELOCITY_EPSILON;
+    const dragFollowDone = dragging && Math.abs(dragTargetX - currentX) < POSITION_EPSILON;
+    const velDone = Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.005;
     const widthDone = Math.abs(targetW - currentW) < 0.25;
     const pressSettled = Math.abs(press - pressTarget) < PRESS_EPSILON;
     const pressDone = !pointerDown && pressSettled && press < PRESS_EPSILON;
@@ -491,14 +539,15 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
+      renderVelNorm = 0;
       press = 0;
-      applyVisualFrame(m, false);
+      applyVisualFrame(m);
       return;
     }
 
-    applyVisualFrame(m, true);
+    applyVisualFrame(m);
 
-    if (dragging && velDone && widthDone && pressSettled) {
+    if ((dragging ? dragFollowDone : posDone) && velDone && widthDone && pressSettled) {
       return;
     }
 
@@ -540,11 +589,13 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       stopLoop();
       currentX = nextX;
       currentW = nextW;
+      dragTargetX = nextX;
       velocityX = 0;
+      renderVelNorm = 0;
       press = 0;
       pressTarget = 0;
       initializedPosition = true;
-      applyVisualFrame(m, false);
+      applyVisualFrame(m);
       return;
     }
 
@@ -610,7 +661,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     const trackRect = tablist.getBoundingClientRect();
-    const localX = event.clientX - trackRect.left;
+    const localX = (event.clientX - trackRect.left) / m.scaleX;
 
     pointerDown = true;
     activePointerId = event.pointerId;
@@ -620,8 +671,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const onPill = Math.abs(localX - currentX) <= currentW * 0.55;
     grabOffsetX = onPill ? localX - currentX : 0;
+    dragTargetX = currentX;
 
-    if (!prefersReducedMotion()) {
+    if (onPill && !prefersReducedMotion()) {
       pressTarget = 1;
       startLoop();
     }
@@ -637,6 +689,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!dragging) {
       if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
       dragging = true;
+      pressTarget = 1;
       tablist.setAttribute("data-seg-dragging", "1");
       try {
         tablist.setPointerCapture(event.pointerId);
@@ -645,7 +698,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     const trackRect = tablist.getBoundingClientRect();
-    const rawCenterX = event.clientX - trackRect.left - grabOffsetX;
+    const rawCenterX = (event.clientX - trackRect.left) / m.scaleX - grabOffsetX;
     const minCenter = m.slotCenters[0];
     const maxCenter = m.slotCenters[m.slotCenters.length - 1];
     const firstWidth = m.slotWidths[0];
@@ -667,11 +720,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     const now = win.performance?.now() ?? Date.now();
-    const prevX = currentX;
-    const prevSample = velocitySamples[velocitySamples.length - 1];
-    const dtSec = prevSample ? Math.max((now - prevSample.t) * 0.001, 0.004) : 0.016;
-    velocityX = clamp((nextX - prevX) / dtSec, -2400, 2400);
-    currentX = nextX;
+    dragTargetX = nextX;
     dragMovedSinceLastFrame = true;
     pushVelocitySample(nextX, now);
 
@@ -679,12 +728,16 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const nearestWidth = m.slotWidths[nearest];
     if (nearestWidth !== undefined) {
       targetW = nearestWidth;
-      currentW += (targetW - currentW) * 0.25;
     }
     setPreviewIndex(nearest);
 
     if (prefersReducedMotion()) {
-      applyVisualFrame(m, false);
+      currentX = nextX;
+      if (nearestWidth !== undefined) {
+        currentW = nearestWidth;
+      }
+      renderVelNorm = 0;
+      applyVisualFrame(m);
     } else {
       startLoop();
     }
@@ -709,7 +762,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     const m = metrics ?? measure();
     if (!wasDragging || !m || m.tabs.length === 0) {
-      if (!prefersReducedMotion() && m) {
+      if (!prefersReducedMotion() && m && press > PRESS_EPSILON) {
         startLoop();
       }
       return;
@@ -728,7 +781,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     const projectedX = cancelled
       ? activeCenter
-      : clamp(currentX + projectMomentum(releaseVx), minCenter, maxCenter);
+      : clamp(dragTargetX + projectMomentum(releaseVx), minCenter, maxCenter);
     const nextIndex = findNearestIndex(m, projectedX);
 
     if (!cancelled && nextIndex !== currentActive) {
@@ -748,8 +801,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       currentX = targetX;
       currentW = targetW;
       velocityX = 0;
+      renderVelNorm = 0;
       press = 0;
-      applyVisualFrame(m, false);
+      applyVisualFrame(m);
     } else {
       startLoop();
     }
@@ -814,7 +868,17 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   if (typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(() => {
       if (destroyed || dragging) return;
-      snapToActive(false);
+      if (doc.fonts?.ready) {
+    void doc.fonts.ready.then(() => {
+      if (destroyed) return;
+      glSceneDirty = true;
+      if (!dragging && metrics) {
+        applyVisualFrame(metrics);
+      }
+    });
+  }
+
+  snapToActive(false);
     });
     observer.observe(tablist);
     resizeObserver = observer;
@@ -833,7 +897,17 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
         releaseGlRenderer();
       }
       if (!dragging) {
-        snapToActive(false);
+        if (doc.fonts?.ready) {
+    void doc.fonts.ready.then(() => {
+      if (destroyed) return;
+      glSceneDirty = true;
+      if (!dragging && metrics) {
+        applyVisualFrame(metrics);
+      }
+    });
+  }
+
+  snapToActive(false);
       }
     });
     observer.observe(themeRoot, {
@@ -848,6 +922,16 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       ]
     });
     themeObserver = observer;
+  }
+
+  if (doc.fonts?.ready) {
+    void doc.fonts.ready.then(() => {
+      if (destroyed) return;
+      glSceneDirty = true;
+      if (!dragging && metrics) {
+        applyVisualFrame(metrics);
+      }
+    });
   }
 
   snapToActive(false);

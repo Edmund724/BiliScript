@@ -1,8 +1,8 @@
 export const SEGMENTED_GLASS_BLEED = {
-  top: 6,
-  right: 10,
-  bottom: 14,
-  left: 10
+  top: 14,
+  right: 24,
+  bottom: 28,
+  left: 24
 } as const;
 
 export interface SegmentedGlassTabSpec {
@@ -17,6 +17,9 @@ export interface SegmentedGlassScene {
   trackWidth: number;
   trackHeight: number;
   trackRadius: number;
+  borderLeft: number;
+  borderTop: number;
+  fontSizePx: number;
   dark: boolean;
   font: string;
   textColor: string;
@@ -32,7 +35,6 @@ export interface SegmentedGlassFrame {
   halfWidth: number;
   halfHeight: number;
   velocityNorm: number;
-  refractStrength: number;
   pressAmount: number;
 }
 
@@ -69,7 +71,8 @@ const GLASS_LENS_FS = `#version 300 es
   uniform vec2 u_halfSize;
   uniform float u_vel;
   uniform float u_scale;
-  uniform float u_refract;
+  uniform float u_dpr;
+  uniform float u_glyphHalfH;
   uniform float u_press;
   uniform float u_dark;
 
@@ -85,20 +88,18 @@ const GLASS_LENS_FS = `#version 300 es
     return len > 1e-4 ? (q / len) : vec2(0.0, 1.0);
   }
 
+  // Soft diffused sky-blue radial aura behind active lens position
   vec3 sampleWithAura(vec2 uv) {
     vec3 base = texture(u_tex, uv).rgb;
     vec2 px = uv * u_res;
-    vec2 rel = (px - u_center) / max(vec2(u_halfSize.x * 1.85, u_halfSize.y * 2.4), vec2(1.0));
+    vec2 rel = (px - u_center) / max(vec2(u_halfSize.x * 1.9, u_halfSize.y * 2.5), vec2(1.0));
     float aura = exp(-dot(rel, rel) * 1.15);
-    vec3 skyTint = mix(
-      vec3(0.376, 0.647, 0.980),
-      vec3(0.220, 0.741, 0.973),
-      0.55
-    );
+    vec3 skyTint = mix(vec3(0.376, 0.647, 0.980), vec3(0.220, 0.741, 0.973), 0.55);
     float lum = dot(base, vec3(0.299, 0.587, 0.114));
-    float lightMask = mix(smoothstep(0.18, 0.88, lum), smoothstep(0.75, 0.12, lum), u_dark);
-    float auraStrength = mix(0.18, 0.14, u_dark);
-    return mix(base, mix(base, skyTint, auraStrength), aura * lightMask);
+    // Apply softly to background surfaces while keeping foreground text legible
+    float surfaceMask = mix(smoothstep(0.18, 0.88, lum), smoothstep(0.72, 0.14, lum), u_dark);
+    float auraMix = mix(0.24, 0.20, u_dark);
+    return mix(base, mix(base, skyTint, auraMix), aura * surfaceMask);
   }
 
   void main() {
@@ -109,77 +110,99 @@ const GLASS_LENS_FS = `#version 300 es
     float halfLen = max(0.0, u_halfSize.x - r);
     float d = sdRoundedBox(p, u_halfSize, r);
 
-    float speedAmt = clamp(abs(u_vel), 0.0, 1.0);
-    float lift = max(0.0, 1.0 - u_press * 0.45);
-    vec2 shadowShift = vec2(1.4, -(6.0 + speedAmt * 3.2) * lift) * u_scale;
-    float dShadow = sdRoundedBox(p - shadowShift, u_halfSize * vec2(0.975, 0.95), r * 0.95);
-    float softShadow = 1.0 - smoothstep(-4.0 * u_scale, (19.0 + speedAmt * 7.0) * u_scale, dShadow);
-    float contactShadow = 1.0 - smoothstep(-1.5 * u_scale, 7.0 * u_scale, dShadow + 2.0 * u_scale);
+    // Outer localized sky-blue radial aura with soft fade before canvas bounds
+    vec2 edgeDist = min(px, u_res - px);
+    float canvasFade = smoothstep(0.0, max(6.0, 10.0 * u_dpr), min(edgeDist.x, edgeDist.y));
+    vec2 relOuter = p / max(vec2(u_halfSize.x * 1.38, u_halfSize.y * 1.48), vec2(1.0));
+    float outerAura = exp(-dot(relOuter, relOuter) * 1.65) * canvasFade;
+    vec3 skyTint = mix(vec3(0.376, 0.647, 0.980), vec3(0.220, 0.741, 0.973), 0.55);
+    float auraAlpha = outerAura * mix(0.14, 0.12, u_dark);
 
-    vec3 shadowColor = mix(vec3(0.06, 0.14, 0.28), vec3(0.0, 0.0, 0.0), u_dark);
-    float shadowAlpha = softShadow * mix(0.14, 0.34, u_dark) + contactShadow * mix(0.08, 0.22, u_dark);
+    // Soft diffused floating drop shadow matching reference geometry
+    float speedAmt = clamp(abs(u_vel), 0.0, 1.0);
+    float lift = max(0.0, 1.0 - u_press * 0.42);
+    vec2 shadowShift = vec2(2.0, -(10.0 + speedAmt * 4.5) * lift) * u_scale;
+    float dShadow = sdRoundedBox(p - shadowShift, u_halfSize * vec2(0.97, 0.94), r * 0.94);
+    float softShadow = 1.0 - smoothstep(-6.0 * u_scale, (28.0 + speedAmt * 10.0) * u_scale, dShadow);
+    float contactShadow = 1.0 - smoothstep(-2.0 * u_scale, 9.0 * u_scale, dShadow + 3.0 * u_scale);
+
+    float lightShadowAmt = clamp(softShadow * 0.34 + contactShadow * 0.14, 0.0, 1.0);
+    vec3 shadowColor = mix(vec3(0.0, 0.375, 0.79), vec3(0.0, 0.02, 0.06), u_dark);
+    float shadowAlpha = mix(
+      lightShadowAmt * 0.24,
+      clamp(softShadow * 0.38 + contactShadow * 0.22, 0.0, 0.85),
+      u_dark
+    ) * canvasFade;
+
+    // Premultiplied source-over: drop shadow over outer sky-blue aura
+    vec4 outerPremul = vec4(skyTint * auraAlpha, auraAlpha);
+    outerPremul = vec4(shadowColor * shadowAlpha, shadowAlpha) + outerPremul * (1.0 - shadowAlpha);
 
     float aa = max(1.0, 1.15 * u_scale);
     float inside = 1.0 - smoothstep(-aa, aa, d);
     if (inside <= 0.001) {
-      if (shadowAlpha <= 0.001) {
+      if (outerPremul.a <= 0.001) {
         outColor = vec4(0.0);
         return;
       }
-      outColor = vec4(shadowColor, clamp(shadowAlpha, 0.0, 1.0));
+      outColor = clamp(outerPremul, 0.0, 1.0);
       return;
     }
 
     vec2 grad = gradCapsule(p, halfLen);
-    float bezelW = max(1.0, r * 0.44);
+    float bezelW = max(1.0, r * 0.78);
     float edgeT = clamp(1.0 + d / bezelW, 0.0, 1.0);
 
-    float refractAmt = clamp(u_refract, 0.0, 1.25);
-    float rimProfile = pow(edgeT, 2.35);
-    vec2 rimScale = vec2(14.0, 5.5) * u_scale * refractAmt;
-    vec2 rimRefract = -grad * rimProfile * rimScale / u_res;
-    vec2 coreMag = -p * (0.042 * refractAmt) / u_res;
-    vec2 baseDisp = rimRefract + coreMag;
+    // True optical convex rim refraction + subtle interior magnification
+    // Clamp vertical rim pull strictly outside the centered glyph band so tall CJK text never folds into top/bottom reflections
+    float rimProfile = pow(edgeT, 2.05);
+    float horizDisp = 26.0 * u_scale;
+    float vertClear = max(0.0, r - u_glyphHalfH - 3.5 * u_dpr);
+    float vertMaxDisp = max(0.0, vertClear / 1.12 - r * 0.075);
+    float vertDisp = min(horizDisp, vertMaxDisp);
+    vec2 rimRefract = -grad * rimProfile * vec2(horizDisp, vertDisp) / u_res;
+    vec2 coreMag = -p * 0.075 / u_res;
 
-    // Three-channel RGB chromatic dispersion: 1.12 / 1.00 / 0.88
-    vec2 uvR = clamp(v_uv + baseDisp * 1.12, 0.001, 0.999);
-    vec2 uvG = clamp(v_uv + baseDisp * 1.00, 0.001, 0.999);
-    vec2 uvB = clamp(v_uv + baseDisp * 0.88, 0.001, 0.999);
+    // Exact RGB chromatic dispersion (1.12 / 1.00 / 0.88) on the curved rim while keeping centered text sharp
+    vec2 uvR = clamp(v_uv + coreMag + rimRefract * 1.12, 0.001, 0.999);
+    vec2 uvG = clamp(v_uv + coreMag + rimRefract * 1.00, 0.001, 0.999);
+    vec2 uvB = clamp(v_uv + coreMag + rimRefract * 0.88, 0.001, 0.999);
 
     vec3 refracted;
     refracted.r = sampleWithAura(uvR).r;
     refracted.g = sampleWithAura(uvG).g;
     refracted.b = sampleWithAura(uvB).b;
 
-    vec3 lightBody = refracted * vec3(0.97, 0.992, 1.015) + vec3(0.055, 0.072, 0.095);
-    vec3 darkBody = refracted * vec3(1.08, 1.11, 1.15) + vec3(0.065, 0.08, 0.105);
-    vec3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.32, 0.36, u_dark));
+    // Cool crystalline glass body tint & subtle top specular sheen
+    vec3 lightBody = refracted * vec3(0.95, 0.99, 1.03) + vec3(0.015, 0.045, 0.075);
+    vec3 darkBody = refracted * vec3(1.04, 1.09, 1.16) + vec3(0.025, 0.045, 0.075);
+    vec3 glass = mix(refracted, mix(lightBody, darkBody, u_dark), mix(0.28, 0.30, u_dark));
 
     vec2 normP = p / max(u_halfSize, vec2(1.0));
     float topSheen = smoothstep(0.85, -0.55, normP.x * 0.35 - normP.y * 0.95) * (1.0 - edgeT * 0.45);
-    glass = mix(glass, vec3(1.0), topSheen * mix(0.22, 0.12, u_dark));
+    glass = mix(glass, vec3(1.0), topSheen * mix(0.19, 0.11, u_dark));
 
-    float rimBand = pow(edgeT, 2.6);
+    // Dual-direction Fresnel rim highlights
+    float rimBand = pow(edgeT, 3.2);
     vec2 dirA = normalize(vec2(-0.60, 0.80));
     vec2 dirB = normalize(vec2( 0.60, -0.80));
     float fresnelA = pow(max(0.0, dot(grad, dirA)), 1.45) * rimBand;
     float fresnelB = pow(max(0.0, dot(grad, dirB)), 1.75) * rimBand;
 
-    glass = mix(glass, vec3(0.99, 0.995, 1.0), clamp(fresnelA * mix(0.92, 0.48, u_dark), 0.0, 1.0));
-    glass += mix(vec3(0.220, 0.741, 0.973), vec3(0.36, 0.70, 1.0), u_dark) * fresnelB * mix(0.46, 0.34, u_dark);
+    glass = mix(glass, vec3(0.99, 0.995, 1.0), clamp(fresnelA * mix(0.94, 0.56, u_dark), 0.0, 1.0));
+    glass += mix(vec3(0.220, 0.741, 0.973), vec3(0.28, 0.72, 1.0), u_dark) * fresnelB * mix(0.58, 0.44, u_dark);
 
-    float strokeBand = smoothstep(0.86, 0.99, edgeT);
+    // Crisp optical contour bevel
+    float strokeBand = smoothstep(0.90, 0.99, edgeT);
     float lightBias = clamp(dot(grad, dirA) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 contourLight = mix(vec3(0.68, 0.80, 0.94), vec3(1.0), lightBias);
-    vec3 contourDark = mix(vec3(0.32, 0.46, 0.64), vec3(0.84, 0.91, 0.98), lightBias);
-    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.60, 0.44, u_dark));
+    vec3 contourLight = mix(vec3(0.58, 0.74, 0.92), vec3(1.0), lightBias);
+    vec3 contourDark = mix(vec3(0.26, 0.44, 0.64), vec3(0.86, 0.93, 1.0), lightBias);
+    glass = mix(glass, mix(contourLight, contourDark, u_dark), strokeBand * mix(0.58, 0.48, u_dark));
     glass = clamp(glass, 0.0, 1.0);
 
-    float outA = inside + shadowAlpha * (1.0 - inside);
-    vec3 outRGB = outA > 1e-4
-      ? (glass * inside + shadowColor * shadowAlpha * (1.0 - inside)) / outA
-      : vec3(0.0);
-    outColor = vec4(clamp(outRGB, 0.0, 1.0), clamp(outA, 0.0, 1.0));
+    // Premultiplied source-over: glass capsule over outer shadow + aura
+    vec4 finalPremul = vec4(glass * inside, inside) + outerPremul * (1.0 - inside);
+    outColor = clamp(finalPremul, 0.0, 1.0);
   }
 `;
 
@@ -247,6 +270,9 @@ function buildSceneKey(scene: SegmentedGlassScene, dpr: number): string {
     scene.trackWidth.toFixed(1),
     scene.trackHeight.toFixed(1),
     scene.trackRadius.toFixed(1),
+    scene.borderLeft.toFixed(1),
+    scene.borderTop.toFixed(1),
+    scene.fontSizePx.toFixed(1),
     dpr.toFixed(2),
     scene.dark ? "1" : "0",
     scene.font,
@@ -273,7 +299,8 @@ export function createSegmentedGlassRenderer(
   let uHalfSize: WebGLUniformLocation | null = null;
   let uVel: WebGLUniformLocation | null = null;
   let uScale: WebGLUniformLocation | null = null;
-  let uRefract: WebGLUniformLocation | null = null;
+  let uDpr: WebGLUniformLocation | null = null;
+  let uGlyphHalfH: WebGLUniformLocation | null = null;
   let uPress: WebGLUniformLocation | null = null;
   let uDark: WebGLUniformLocation | null = null;
 
@@ -287,6 +314,7 @@ export function createSegmentedGlassRenderer(
   let currentDpr = 1;
   let currentDark = false;
   let currentTrackHeightPx = 86;
+  let currentGlyphHalfHPx = 8;
 
   try {
     const context = canvas.getContext("webgl2", {
@@ -294,8 +322,8 @@ export function createSegmentedGlassRenderer(
       antialias: true,
       depth: false,
       stencil: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: true,
       failIfMajorPerformanceCaveat: true
     });
     if (context) {
@@ -311,7 +339,8 @@ export function createSegmentedGlassRenderer(
         uHalfSize = gl.getUniformLocation(program, "u_halfSize");
         uVel = gl.getUniformLocation(program, "u_vel");
         uScale = gl.getUniformLocation(program, "u_scale");
-        uRefract = gl.getUniformLocation(program, "u_refract");
+        uDpr = gl.getUniformLocation(program, "u_dpr");
+        uGlyphHalfH = gl.getUniformLocation(program, "u_glyphHalfH");
         uPress = gl.getUniformLocation(program, "u_press");
         uDark = gl.getUniformLocation(program, "u_dark");
         gl.disable(gl.DEPTH_TEST);
@@ -365,6 +394,11 @@ export function createSegmentedGlassRenderer(
     const targetPxW = Math.max(2, Math.round(totalCssW * dpr));
     const targetPxH = Math.max(2, Math.round(totalCssH * dpr));
 
+    canvas.style.left = `${-(SEGMENTED_GLASS_BLEED.left + scene.borderLeft)}px`;
+    canvas.style.top = `${-(SEGMENTED_GLASS_BLEED.top + scene.borderTop)}px`;
+    canvas.style.width = `${totalCssW}px`;
+    canvas.style.height = `${totalCssH}px`;
+
     if (canvas.width !== targetPxW || canvas.height !== targetPxH) {
       canvas.width = targetPxW;
       canvas.height = targetPxH;
@@ -375,6 +409,7 @@ export function createSegmentedGlassRenderer(
     currentDpr = dpr;
     currentDark = scene.dark;
     currentTrackHeightPx = Math.max(12, scene.trackHeight * dpr);
+    currentGlyphHalfHPx = Math.max(4, scene.fontSizePx * 0.58 * dpr);
 
     const doc = canvas.ownerDocument;
     const offscreen = doc.createElement("canvas");
@@ -386,16 +421,18 @@ export function createSegmentedGlassRenderer(
     ctx.save();
     ctx.scale(dpr, dpr);
 
+    ctx.fillStyle = scene.dark ? "#161d29" : "#f8fbff";
+    ctx.fillRect(0, 0, totalCssW, totalCssH);
     ctx.fillStyle = scene.backdropColor;
     ctx.fillRect(0, 0, totalCssW, totalCssH);
 
     drawRoundedRectPath(
       ctx,
-      SEGMENTED_GLASS_BLEED.left,
-      SEGMENTED_GLASS_BLEED.top,
-      scene.trackWidth,
-      scene.trackHeight,
-      scene.trackRadius
+      SEGMENTED_GLASS_BLEED.left + 0.5,
+      SEGMENTED_GLASS_BLEED.top + 0.5,
+      Math.max(2, scene.trackWidth - 1),
+      Math.max(2, scene.trackHeight - 1),
+      Math.max(1, scene.trackRadius - 0.5)
     );
     ctx.fillStyle = scene.trackFill;
     ctx.fill();
@@ -409,12 +446,13 @@ export function createSegmentedGlassRenderer(
     ctx.fillStyle = scene.textColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const textYOffset = 0.5 * (scene.trackHeight / 86.0);
     for (const tab of scene.tabs) {
       if (!tab.label) continue;
       ctx.fillText(
         tab.label,
         SEGMENTED_GLASS_BLEED.left + tab.centerX,
-        SEGMENTED_GLASS_BLEED.top + tab.centerY
+        SEGMENTED_GLASS_BLEED.top + tab.centerY + textYOffset
       );
     }
     ctx.restore();
@@ -448,7 +486,8 @@ export function createSegmentedGlassRenderer(
     gl.uniform2f(uHalfSize, halfW, halfH);
     gl.uniform1f(uVel, frame.velocityNorm);
     gl.uniform1f(uScale, scale);
-    gl.uniform1f(uRefract, frame.refractStrength);
+    gl.uniform1f(uDpr, currentDpr);
+    gl.uniform1f(uGlyphHalfH, currentGlyphHalfHPx);
     gl.uniform1f(uPress, frame.pressAmount);
     gl.uniform1f(uDark, currentDark ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
