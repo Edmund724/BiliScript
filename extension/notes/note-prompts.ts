@@ -1,6 +1,6 @@
 import type { NotePromptPreset } from "../core/defaults.js";
 import { normalizeNotePromptPreset } from "../core/validators.js";
-import { normalizeSiteId } from "../shared/site.js";
+import { getSiteCapabilities, normalizeSiteId } from "../shared/site.js";
 
 export interface NotePromptPresetOption {
   readonly value: NotePromptPreset;
@@ -33,6 +33,8 @@ export interface BuildVideoNotePromptInput {
   site: unknown;
   supportsHotComments: boolean;
   includeComments?: boolean;
+  supportsDanmaku?: boolean;
+  includeDanmaku?: boolean;
   includeKeyframes: boolean;
 }
 
@@ -108,10 +110,23 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
   ];
 
   const includeComments = input.supportsHotComments === true && (input.includeComments ?? true);
-  if (includeComments) {
+  const includeDanmaku =
+    (input.supportsDanmaku ?? getSiteCapabilities(site).supportsDanmaku) === true &&
+    input.includeDanmaku === true;
+  if (includeComments && includeDanmaku) {
+    rules.push(
+      `- 若上下文包含${creatorLabel}评论（含置顶或楼中楼中的作者回复）或 UP 主弹幕，视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「${creatorLabel}补充/勘误」或「UP 主弹幕补充」）。`,
+      `- 若其他观众热评或高权精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明来源（评论/弹幕补充），避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
+    );
+  } else if (includeComments) {
     rules.push(
       `- 若上下文包含${creatorLabel}评论（含置顶或楼中楼中的作者回复），视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「${creatorLabel}补充/勘误」）。`,
       `- 若其他观众热评包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明为评论补充，避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
+    );
+  } else if (includeDanmaku) {
+    rules.push(
+      `- 若上下文包含 UP 主弹幕，视为作者官方补充或勘误，直接融入对应章节正文并显式标注（如「UP 主弹幕补充/勘误」）。`,
+      `- 若高权精选弹幕包含高价值知识点补充或事实纠错，请在笔记末尾独立增设「社区补充」小节呈现并显式注明为弹幕补充，避免与${creatorLabel}原片观点混淆；若无实质性知识点或纠错，则自动略过，不要硬凑。`
     );
   }
 

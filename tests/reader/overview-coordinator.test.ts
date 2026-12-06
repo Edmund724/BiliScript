@@ -802,4 +802,88 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(runOverviewAnalysis).not.toHaveBeenCalled();
     expect(coordinator.getPhase()).toBe("idle");
   });
+
+  it("B 站开启弹幕开关时拉取弹幕并透传上下文；切换开关隔离缓存键；非 B 站或开关关闭不拉取弹幕", async () => {
+    const clip: ReturnType<typeof seedClip> & {
+      site: "bilibili" | "youtube";
+      danmakuDigest: {
+        upItems: Array<{ timeSec: number; content: string; weight: number; isUp: boolean; count: number }>;
+        featuredItems: Array<{ timeSec: number; content: string; weight: number; isUp: boolean; count: number }>;
+        sampledSegments: number;
+        totalSegments: number;
+        totalRawCount: number;
+      } | null;
+      danmakuStatus: "present" | "empty" | "fetch_failed";
+      danmakuNotice: string;
+    } = {
+      ...seedClip(),
+      site: "bilibili",
+      danmakuDigest: null,
+      danmakuStatus: "empty",
+      danmakuNotice: ""
+    };
+    let includeDanmaku = false;
+    const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
+    const ensureDanmaku = vi.fn(async () => {
+      clip.danmakuDigest = {
+        upItems: [{ timeSec: 12, content: "UP 补充说明", weight: 10, isUp: true, count: 1 }],
+        featuredItems: [{ timeSec: 25, content: "高权弹幕纠错", weight: 9, isUp: false, count: 3 }],
+        sampledSegments: 1,
+        totalSegments: 1,
+        totalRawCount: 20
+      };
+      clip.danmakuStatus = "present";
+      clip.danmakuNotice = "";
+    });
+    const coordinator = createOverviewCoordinator({
+      getClip: () => clip,
+      getOverviewConfig: () => ({
+        autoGenerate: true,
+        sections: { summary: true, chapters: true, quotes: true },
+        includeComments: false,
+        includeDanmaku
+      }),
+      ensureDanmaku,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: async () => null
+        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 0,
+      setInterval: (() => 1) as unknown as typeof setInterval,
+      clearInterval: (() => {}) as unknown as typeof clearInterval
+    });
+
+    await coordinator.trigger();
+    expect(ensureDanmaku).not.toHaveBeenCalled();
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
+    const firstKey = coordinator.getSnapshot().generatedFor;
+    expect(firstKey).not.toContain("_dm1");
+
+    includeDanmaku = true;
+    expect(coordinator.getPhase()).toBe("idle");
+    await coordinator.trigger();
+    expect(ensureDanmaku).toHaveBeenCalledTimes(1);
+    expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
+    const secondKey = coordinator.getSnapshot().generatedFor;
+    expect(secondKey).toContain("_dm1");
+    expect(secondKey).not.toBe(firstKey);
+    const secondCall = runOverviewAnalysis.mock.calls[1]?.[0];
+    expect(secondCall?.context?.summaryIncludeDanmaku).toBe(true);
+    expect(secondCall?.context?.danmakuStatus).toBe("present");
+
+    clip.site = "youtube";
+    clip.bvid = "yt_abc12345678";
+    clip.cid = "yt_abc12345678";
+    clip.danmakuDigest = null;
+    clip.danmakuStatus = "empty";
+    await coordinator.trigger();
+    expect(ensureDanmaku).toHaveBeenCalledTimes(1);
+    const thirdKey = coordinator.getSnapshot().generatedFor;
+    expect(thirdKey).not.toContain("_dm1");
+  });
 });

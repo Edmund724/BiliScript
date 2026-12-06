@@ -29,7 +29,15 @@ import {
 import type { OverviewAnalysis } from "../ai/analysis.js";
 import { formatNativeVideoRuntimeError } from "../ai/native-video-error.js";
 import type { NativeVideoContextPayload } from "../ai/youtube-native-video.js";
-import type { AiContext, AiProvider, ChapterItem, HotComment, HotCommentsStatus } from "../ai/types.js";
+import type {
+  AiContext,
+  AiProvider,
+  ChapterItem,
+  DanmakuDigest,
+  DanmakuStatus,
+  HotComment,
+  HotCommentsStatus
+} from "../ai/types.js";
 import type { ConfirmDialogOptions } from "../ui/confirm-dialog.js";
 import type { NoSubtitleReason, SubtitleBodyItem, SubtitleFetchState } from "../core/state.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
@@ -145,6 +153,9 @@ interface OverviewClipSource {
   hotComments: HotComment[];
   hotCommentsStatus?: HotCommentsStatus;
   hotCommentsNotice?: string;
+  danmakuDigest?: DanmakuDigest | null;
+  danmakuStatus?: DanmakuStatus;
+  danmakuNotice?: string;
   videoDuration: number;
   selectedSubtitleLang: string;
   selectedSubtitleId: string;
@@ -169,6 +180,7 @@ export interface CreateOverviewCoordinatorDeps {
   nativeVideo?: NativeVideoCoordinatorPort;
   ensureSubtitleFetch?: () => Promise<void> | void;
   ensureHotComments?: () => Promise<void>;
+  ensureDanmaku?: () => Promise<void>;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   loadAnalysis(): Promise<typeof import("../ai/analysis.js")>;
@@ -454,13 +466,15 @@ export function createOverviewCoordinator(
       return {
         autoGenerate: DEFAULT_OVERVIEW_GENERATION_CONFIG.autoGenerate,
         sections: { ...DEFAULT_OVERVIEW_GENERATION_CONFIG.sections },
-        includeComments: false
+        includeComments: false,
+        includeDanmaku: false
       };
     }
     return {
       autoGenerate: raw.autoGenerate !== false,
       sections: normalizeOverviewAiSections(raw.sections),
-      includeComments: raw.includeComments === true
+      includeComments: raw.includeComments === true,
+      includeDanmaku: raw.includeDanmaku === true
     };
   }
 
@@ -495,9 +509,10 @@ export function createOverviewCoordinator(
 
   function currentOverviewKey(): string {
     const clip = deps.getClip();
-    const { bvid, cid } = resolveOverviewStoragePair(clip);
+    const { bvid, cid, site } = resolveOverviewStoragePair(clip);
     const chapterSource = currentChapterSource();
     const config = currentOverviewConfig();
+    const caps = getSiteCapabilities(site);
     const signature = buildSubtitleSignature({
       lang: clip.selectedSubtitleLang,
       subtitleId: clip.selectedSubtitleId,
@@ -506,7 +521,10 @@ export function createOverviewCoordinator(
       chapters: chapterSource.signatureChapters,
       chapterOutline: chapterSource.chapters
     });
-    const communitySuffix = overviewCommunityCacheSuffix({ includeComments: config.includeComments === true });
+    const communitySuffix = overviewCommunityCacheSuffix({
+      includeComments: config.includeComments === true && caps.supportsHotComments,
+      includeDanmaku: config.includeDanmaku === true && caps.supportsDanmaku
+    });
     return `${bvid}|${cid}|${signature}${communitySuffix}${overviewSectionsCacheSuffix(config.sections)}`;
   }
 
@@ -514,8 +532,11 @@ export function createOverviewCoordinator(
     const clip = deps.getClip();
     const config = currentOverviewConfig();
     const { bvid, cid, site } = resolveOverviewStoragePair(clip);
-    const supportsHotComments = getSiteCapabilities(site).supportsHotComments;
+    const caps = getSiteCapabilities(site);
+    const supportsHotComments = caps.supportsHotComments;
+    const supportsDanmaku = caps.supportsDanmaku;
     const includeComments = supportsHotComments && config.includeComments === true;
+    const includeDanmaku = supportsDanmaku && config.includeDanmaku === true;
     const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
     const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
     return {
@@ -532,6 +553,10 @@ export function createOverviewCoordinator(
       ...(supportsHotComments && clip.hotCommentsStatus ? { hotCommentsStatus: clip.hotCommentsStatus } : {}),
       ...(supportsHotComments && clip.hotCommentsNotice ? { hotCommentsError: clip.hotCommentsNotice } : {}),
       summaryIncludeComments: includeComments,
+      ...(supportsDanmaku && clip.danmakuDigest !== undefined ? { danmakuDigest: clip.danmakuDigest } : {}),
+      ...(supportsDanmaku && clip.danmakuStatus ? { danmakuStatus: clip.danmakuStatus } : {}),
+      ...(supportsDanmaku && clip.danmakuNotice ? { danmakuError: clip.danmakuNotice } : {}),
+      summaryIncludeDanmaku: includeDanmaku,
       videoDuration: clip.videoDuration,
       subtitleLang: clip.selectedSubtitleLang,
       selectedSubtitleId: clip.selectedSubtitleId,
@@ -894,16 +919,25 @@ export function createOverviewCoordinator(
   ): Promise<void> {
     const preClip = deps.getClip();
     const preSite = resolveClipSite(preClip);
-    if (
-      currentOverviewConfig().includeComments === true &&
-      getSiteCapabilities(preSite).supportsHotComments &&
-      typeof deps.ensureHotComments === "function" &&
-      (!Array.isArray(preClip.hotComments) || preClip.hotComments.length === 0)
-    ) {
-      try {
-        await deps.ensureHotComments();
-      } catch {
-      }
+    const preConfig = currentOverviewConfig();
+    const preCaps = getSiteCapabilities(preSite);
+    const ensureHotComments = deps.ensureHotComments;
+    const ensureDanmaku = deps.ensureDanmaku;
+    const needHotComments =
+      preConfig.includeComments === true &&
+      preCaps.supportsHotComments &&
+      typeof ensureHotComments === "function" &&
+      (!Array.isArray(preClip.hotComments) || preClip.hotComments.length === 0);
+    const needDanmaku =
+      preConfig.includeDanmaku === true &&
+      preCaps.supportsDanmaku &&
+      typeof ensureDanmaku === "function" &&
+      (forceRefresh || preClip.danmakuDigest == null || preClip.danmakuStatus !== "present");
+    if (needHotComments || needDanmaku) {
+      await Promise.all([
+        needHotComments ? ensureHotComments().catch(() => undefined) : Promise.resolve(),
+        needDanmaku ? ensureDanmaku().catch(() => undefined) : Promise.resolve()
+      ]);
       if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
         return;
       }

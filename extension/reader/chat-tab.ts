@@ -437,9 +437,13 @@ const chatMcpMenu = createChatMcpMenu({
 
 function expandSlashSkillForCurrentContext(skill: SlashSkillMeta, userInput: string) {
   const site = chatSessionState.contextData?.site ?? state.clip.site;
+  const caps = getSiteCapabilities(site);
   return expandSlashSkillTurn(skill, userInput, {
     site,
-    supportsHotComments: getSiteCapabilities(site).supportsHotComments,
+    supportsHotComments: caps.supportsHotComments,
+    includeComments: state.settings?.summaryIncludeComments === true,
+    supportsDanmaku: caps.supportsDanmaku,
+    includeDanmaku: state.settings?.summaryIncludeDanmaku === true,
     notePromptPreset: state.settings?.notePromptPreset,
     noteCustomPrompt: state.settings?.noteCustomPrompt,
     noteIncludeKeyframes: Boolean(state.settings?.noteIncludeKeyframes),
@@ -1399,12 +1403,15 @@ export async function runQuickActionPrompt(
 
 export async function runVideoNotePrompt(): Promise<boolean> {
   const site = state.clip.site;
+  const caps = getSiteCapabilities(site);
   const prompt = buildVideoNotePrompt({
     preset: state.settings?.notePromptPreset,
     customPrompt: state.settings?.noteCustomPrompt,
     site,
-    supportsHotComments: getSiteCapabilities(site).supportsHotComments,
+    supportsHotComments: caps.supportsHotComments,
     includeComments: state.settings?.summaryIncludeComments === true,
+    supportsDanmaku: caps.supportsDanmaku,
+    includeDanmaku: state.settings?.summaryIncludeDanmaku === true,
     includeKeyframes: Boolean(state.settings?.noteIncludeKeyframes)
   });
   return runQuickActionPrompt(prompt, { turnKind: "video-note" });

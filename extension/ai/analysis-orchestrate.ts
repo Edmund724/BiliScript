@@ -22,7 +22,10 @@ import { budgetScaleSuffix } from "./segment-cache.js";
 import { segmentCacheKeyStringFields } from "./segment-cache-key-fields.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { validateAnalysis, type AnalysisChapter, type OverviewAnalysis } from "./analysis-validate.js";
-import { formatCommunityCommentsForPrompt } from "../shared/community-prompt.js";
+import {
+  formatCommunityCommentsForPrompt,
+  formatCommunityDanmakuForPrompt
+} from "../shared/community-prompt.js";
 import {
   buildLocalOutlineChapters,
   hasAnyOverviewAiSection,
@@ -378,18 +381,21 @@ function selectOverviewSystemPrompt({
   chapterPlan,
   site,
   sections,
-  includeComments = false
+  includeComments = false,
+  includeDanmaku = false
 }: {
   chapterPlan: ChapterPlan;
   site: SiteId;
   sections: OverviewAiSections;
   includeComments?: boolean;
+  includeDanmaku?: boolean;
 }): string {
   const base = getOverviewSystemPrompt({
     site,
     hasGivenChapters: chapterPlan.hasGivenChapters,
     titlesOnly: chapterPlan.titlesOnly,
-    includeComments
+    includeComments,
+    includeDanmaku
   });
   return appendOverviewSectionsDirective(base, sections);
 }
@@ -450,9 +456,15 @@ function hasRequestedOverviewContent(analysis: OverviewAnalysis, sections: Overv
 function normalizeOverviewContext(context: AiContext | undefined | null): { ctx: AiContext; site: SiteId } {
   const rawCtx = context || {};
   const site = resolveOverviewSite(rawCtx);
-  const ctx: AiContext = getSiteCapabilities(site).supportsHotComments
-    ? { ...rawCtx, site }
-    : { ...rawCtx, site, hotComments: [] };
+  const caps = getSiteCapabilities(site);
+  const ctx: AiContext = {
+    ...rawCtx,
+    site,
+    ...(caps.supportsHotComments ? {} : { hotComments: [] }),
+    ...(caps.supportsDanmaku
+      ? {}
+      : { danmakuDigest: null, danmakuStatus: "empty", summaryIncludeDanmaku: false })
+  };
   return { ctx, site };
 }
 
@@ -654,13 +666,17 @@ async function executeOverviewRun({
   onProgress
 }: ExecuteOverviewRunArgs): Promise<OverviewAnalysis> {
   const { body, chapterSource, signature } = identity;
-  const includeComments =
-    ctx.summaryIncludeComments === true && getSiteCapabilities(site).supportsHotComments;
+  const caps = getSiteCapabilities(site);
+  const includeComments = ctx.summaryIncludeComments === true && caps.supportsHotComments;
+  const includeDanmaku = ctx.summaryIncludeDanmaku === true && caps.supportsDanmaku;
   const communityContext =
     includeComments && Array.isArray(ctx.hotComments) && ctx.hotComments.length > 0
       ? formatCommunityCommentsForPrompt(ctx.hotComments, { site })
       : "";
-  const hasCommunityContext = Boolean(communityContext);
+  const danmakuContext = includeDanmaku ? formatCommunityDanmakuForPrompt(ctx.danmakuDigest) : "";
+  const hasCommentsContext = Boolean(communityContext);
+  const hasDanmakuContext = Boolean(danmakuContext);
+  const hasCommunityContext = hasCommentsContext || hasDanmakuContext;
   const normalizedItems = normalizeSubtitleItems(body);
   const effectiveDuration =
     Number(ctx.videoDuration) > 0
@@ -801,7 +817,8 @@ async function executeOverviewRun({
       startSeconds,
       segmentIndex: 1,
       totalSegments: 1,
-      ...(hasCommunityContext ? { communityContext } : {})
+      ...(hasCommentsContext ? { communityContext } : {}),
+      ...(hasDanmakuContext ? { danmakuContext } : {})
     });
     const tokenProgress = buildTokenProgressReporter(onProgress);
     const text = await requestStreamedAnalysisText({
@@ -810,7 +827,8 @@ async function executeOverviewRun({
         chapterPlan,
         site,
         sections,
-        includeComments: hasCommunityContext
+        includeComments: hasCommentsContext,
+        includeDanmaku: hasDanmakuContext
       }),
       built,
       ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
@@ -990,11 +1008,12 @@ async function executeOverviewRun({
         videoDuration: endSeconds,
         chapters: merged.l1Chapters,
         finalStateCard: merged.finalStateCard,
-        ...(hasCommunityContext ? { communityContext } : {})
+        ...(hasCommentsContext ? { communityContext } : {}),
+        ...(hasDanmakuContext ? { danmakuContext } : {})
       });
       const summaryText = await requestStreamedAnalysisText({
         provider,
-        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommunityContext),
+        systemPrompt: getStateRelayFinalSummarySystemPrompt(site, hasCommentsContext, hasDanmakuContext),
         built: summaryBuilt,
         ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
         ...(signal !== undefined ? { signal } : {}),

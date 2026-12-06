@@ -72,6 +72,9 @@ export interface MatchedLeadingSlashSkill {
 export interface SlashSkillExpandContext {
   site?: SiteId | unknown;
   supportsHotComments?: boolean;
+  includeComments?: boolean;
+  supportsDanmaku?: boolean;
+  includeDanmaku?: boolean;
   notePromptPreset?: unknown;
   noteCustomPrompt?: unknown;
   noteIncludeKeyframes?: boolean;
@@ -449,6 +452,9 @@ export function buildBuiltinSlashSkillTemplate(
         customPrompt: ctx.noteCustomPrompt,
         site,
         supportsHotComments,
+        ...(ctx.includeComments !== undefined ? { includeComments: ctx.includeComments } : {}),
+        ...(ctx.supportsDanmaku !== undefined ? { supportsDanmaku: ctx.supportsDanmaku } : {}),
+        ...(ctx.includeDanmaku !== undefined ? { includeDanmaku: ctx.includeDanmaku } : {}),
         includeKeyframes: Boolean(ctx.noteIncludeKeyframes)
       });
     case "fact-check":

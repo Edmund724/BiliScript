@@ -11,6 +11,7 @@ export interface OverviewGenerationConfig {
   autoGenerate: boolean;
   sections: OverviewAiSections;
   includeComments?: boolean;
+  includeDanmaku?: boolean;
 }
 
 export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object.freeze({
@@ -22,7 +23,8 @@ export const DEFAULT_OVERVIEW_AI_SECTIONS: Readonly<OverviewAiSections> = Object
 export const DEFAULT_OVERVIEW_GENERATION_CONFIG: Readonly<OverviewGenerationConfig> = Object.freeze({
   autoGenerate: true,
   sections: DEFAULT_OVERVIEW_AI_SECTIONS,
-  includeComments: false
+  includeComments: false,
+  includeDanmaku: false
 });
 
 export function normalizeOverviewAiSections(
@@ -45,7 +47,8 @@ export function resolveOverviewConfigFromSettings(
       chapters: settings?.overviewAiChapters !== false,
       quotes: settings?.overviewAiQuotes !== false
     },
-    includeComments: settings?.summaryIncludeComments === true
+    includeComments: settings?.summaryIncludeComments === true,
+    includeDanmaku: settings?.summaryIncludeDanmaku === true
   };
 }
 
@@ -64,8 +67,12 @@ export function overviewSectionsCacheSuffix(sections: OverviewAiSections): strin
   return `_s${sections.summary ? 1 : 0}c${sections.chapters ? 1 : 0}q${sections.quotes ? 1 : 0}`;
 }
 
-export function overviewCommunityCacheSuffix(options?: { includeComments?: boolean } | null): string {
-  return options?.includeComments === true ? "_cm1" : "";
+export function overviewCommunityCacheSuffix(
+  options?: { includeComments?: boolean; includeDanmaku?: boolean } | null
+): string {
+  const commentsPart = options?.includeComments === true ? "_cm1" : "";
+  const danmakuPart = options?.includeDanmaku === true ? "_dm1" : "";
+  return `${commentsPart}${danmakuPart}`;
 }
 
 export function buildLocalOutlineChapters(

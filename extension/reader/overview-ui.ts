@@ -13,6 +13,7 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { getAsrFailureNotice, requiresAsrSetup } from "../core/asr-failure-notice.js";
 import { classifyOverviewSetupError, type OverviewSetupErrorClass } from "../core/overview-setup-error.js";
 import { formatClock } from "../shared/clock-text.js";
+import { getSiteCapabilities } from "../shared/site.js";
 import { normalizeChapterSource, type ChapterSource } from "../shared/video-dto.js";
 import { normalizeChapters } from "../subtitle/chapters.js";
 import {
@@ -240,10 +241,20 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
   const hasAnyAi = hasAnyOverviewAiSection(sections);
   const nativeNoticeStrip = hasAnyAi ? buildNativeVideoActiveNoticeHtml(snapshot) : "";
   const hotNotice = String(state.clip.hotCommentsNotice || "").trim();
-  const hotNoticeStrip =
-    hasAnyAi && hotNotice
-      ? `<div class="biliscript-reading-ov-strip"><span class="biliscript-reading-ov-strip-text">${escapeHtml(hotNotice)}</span></div>`
+  const danmakuNotice =
+    getSiteCapabilities(state.clip.site).supportsDanmaku &&
+    state.settings?.summaryIncludeDanmaku === true
+      ? String(state.clip.danmakuNotice || "").trim()
       : "";
+  const communityNoticeStrips = hasAnyAi
+    ? [hotNotice, danmakuNotice]
+        .filter(Boolean)
+        .map(
+          (notice) =>
+            `<div class="biliscript-reading-ov-strip"><span class="biliscript-reading-ov-strip-text">${escapeHtml(notice)}</span></div>`
+        )
+        .join("")
+    : "";
   const skeleton = resolveZeroTokenChapterSkeleton();
   const skeletonHtml = skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
   switch (snapshot.phase) {
@@ -261,15 +272,15 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
           : skeletonHtml || buildGeneratingPlaceholderHtml())
       );
     case "partial":
-      return nativeNoticeStrip + hotNoticeStrip + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
+      return nativeNoticeStrip + communityNoticeStrips + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
     case "error":
       return nativeNoticeStrip + buildErrorStrip(snapshot) + (snapshot.analysis ? "" : skeletonHtml);
     case "cancelled":
       return nativeNoticeStrip + buildCancelledStrip() + (snapshot.analysis ? "" : skeletonHtml);
     case "ready":
-      return nativeNoticeStrip + hotNoticeStrip + buildResultSectionsHtml(snapshot);
+      return nativeNoticeStrip + communityNoticeStrips + buildResultSectionsHtml(snapshot);
     case "idle":
-      return nativeNoticeStrip + hotNoticeStrip + buildIdleStateHtml(snapshot, skeleton);
+      return nativeNoticeStrip + communityNoticeStrips + buildIdleStateHtml(snapshot, skeleton);
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;

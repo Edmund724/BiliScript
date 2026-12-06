@@ -1378,5 +1378,46 @@ describe("零 Token 原生与简介章节骨架 (#94)", () => {
     expect(overviewText()).not.toContain("P1 章节一");
     expect(overviewText()).toContain("概览还未生成");
   });
+
+  it("弹幕拉取失败或遇风控时在概览提示条清晰展示，与评论区提示并存且关闭开关或非 B 站时隐藏", async () => {
+    seedClip();
+    state.clip.site = "bilibili";
+    state.settings.summaryIncludeComments = true;
+    state.settings.summaryIncludeDanmaku = true;
+    runOverviewMock.mockResolvedValueOnce({
+      ...SAMPLE_ANALYSIS,
+      communitySupplement: ["弹幕补充：实测需要关闭缓存再试。"]
+    });
+
+    await reader.triggerReaderOverviewGeneration({ manual: true });
+
+    state.clip.hotCommentsNotice = "评论区获取失败（触发风控）";
+    state.clip.danmakuNotice = "弹幕获取失败（接口风控 -352）";
+    reader.renderReadingOverview();
+
+    const strips = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
+      (el) => el.textContent || ""
+    );
+    expect(strips).toContain("评论区获取失败（触发风控）");
+    expect(strips).toContain("弹幕获取失败（接口风控 -352）");
+    expect(overviewText()).toContain("社区补充");
+    expect(overviewText()).toContain("弹幕补充：实测需要关闭缓存再试。");
+
+    state.settings.summaryIncludeDanmaku = false;
+    reader.renderReadingOverview();
+    const afterDisable = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
+      (el) => el.textContent || ""
+    );
+    expect(afterDisable).toContain("评论区获取失败（触发风控）");
+    expect(afterDisable).not.toContain("弹幕获取失败（接口风控 -352）");
+
+    state.settings.summaryIncludeDanmaku = true;
+    state.clip.site = "youtube";
+    reader.renderReadingOverview();
+    const onYoutube = Array.from(overviewBody().querySelectorAll(".biliscript-reading-ov-strip-text")).map(
+      (el) => el.textContent || ""
+    );
+    expect(onYoutube).not.toContain("弹幕获取失败（接口风控 -352）");
+  });
 });
 

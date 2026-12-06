@@ -4,6 +4,7 @@ import { overviewCommunityCacheSuffix } from "../shared/overview-sections.js";
 import { logError } from "../shared/logging.js";
 import {
   extractYoutubeVideoId,
+  getSiteCapabilities,
   normalizeSiteId,
   resolveVideoStorageKey,
   type SiteId,
@@ -175,6 +176,7 @@ export interface ClipOverviewIdentityInput {
   videoDescription?: unknown;
   hotComments?: unknown;
   summaryIncludeComments?: unknown;
+  summaryIncludeDanmaku?: unknown;
   chapters?: unknown;
   selectedSubtitleId?: unknown;
   selectedSubtitleUrl?: unknown;
@@ -237,8 +239,10 @@ export function buildClipOverviewIdentity(
     chapters: chapterSource.signatureChapters,
     chapterOutline: chapterSource.chapters
   });
+  const caps = getSiteCapabilities(site);
   const communitySuffix = overviewCommunityCacheSuffix({
-    includeComments: input?.summaryIncludeComments === true
+    includeComments: input?.summaryIncludeComments === true && caps.supportsHotComments,
+    includeDanmaku: input?.summaryIncludeDanmaku === true && caps.supportsDanmaku
   });
   const finalKey = buildAnalysisFinalCacheKey(
     {
