@@ -1,9 +1,11 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
+const CWS_SCOPE = "https://www.googleapis.com/auth/chromewebstore";
 const CWS_API_BASE = "https://chromewebstore.googleapis.com";
 const CWS_DEV_CONSOLE_URL = "https://chrome.google.com/webstore/devconsole";
 const POLL_INTERVAL_MS = 3000;
@@ -32,6 +34,62 @@ function readVersion() {
   return version;
 }
 
+function loadServiceAccountKey(rawValue) {
+  const trimmed = rawValue.trim();
+  let jsonText;
+  if (trimmed.startsWith("{")) {
+    jsonText = trimmed;
+  } else {
+    const keyPath = path.resolve(trimmed);
+    if (!fs.existsSync(keyPath)) {
+      throw new Error(`Service account key file not found: ${keyPath}`);
+    }
+    jsonText = fs.readFileSync(keyPath, "utf8");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error("CWS_SERVICE_ACCOUNT_KEY does not contain valid JSON");
+  }
+
+  const clientEmail = String(parsed?.client_email ?? "").trim();
+  const privateKey = String(parsed?.private_key ?? "").trim();
+  const tokenUri = String(parsed?.token_uri ?? DEFAULT_TOKEN_URI).trim() || DEFAULT_TOKEN_URI;
+
+  if (!clientEmail || !privateKey) {
+    throw new Error("Service account JSON is missing client_email or private_key");
+  }
+
+  return { clientEmail, privateKey, tokenUri };
+}
+
+function base64UrlEncode(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function createSignedJwt({ clientEmail, privateKey, tokenUri }) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      iss: clientEmail,
+      scope: CWS_SCOPE,
+      aud: tokenUri,
+      iat: now,
+      exp: now + 3600,
+    })
+  );
+  const signingInput = `${header}.${payload}`;
+  const signer = crypto.createSign("RSA-SHA256");
+  signer.update(signingInput);
+  signer.end();
+  const signature = base64UrlEncode(signer.sign(privateKey));
+  return `${signingInput}.${signature}`;
+}
+
 async function readResponsePayload(res) {
   const text = await res.text();
   if (!text) return null;
@@ -46,21 +104,20 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchAccessToken(clientId, clientSecret, refreshToken) {
+async function fetchAccessToken(serviceAccount) {
+  const assertion = createSignedJwt(serviceAccount);
   const body = new URLSearchParams({
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: refreshToken,
-    grant_type: "refresh_token",
+    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion,
   });
-  const res = await fetch(OAUTH_TOKEN_URL, {
+  const res = await fetch(serviceAccount.tokenUri, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
   const payload = await readResponsePayload(res);
   if (!res.ok || !payload?.access_token) {
-    throw new Error(`OAuth token refresh failed (${res.status}): ${JSON.stringify(payload)}`);
+    throw new Error(`Service account token exchange failed (${res.status}): ${JSON.stringify(payload)}`);
   }
   return String(payload.access_token);
 }
@@ -93,16 +150,12 @@ async function main() {
 
   const publisherId = (process.env.CWS_PUBLISHER_ID ?? "").trim();
   const itemId = (process.env.CWS_ITEM_ID ?? "").trim();
-  const clientId = (process.env.CWS_CLIENT_ID ?? "").trim();
-  const clientSecret = (process.env.CWS_CLIENT_SECRET ?? "").trim();
-  const refreshToken = (process.env.CWS_REFRESH_TOKEN ?? "").trim();
+  const serviceAccountKey = (process.env.CWS_SERVICE_ACCOUNT_KEY ?? "").trim();
 
   const missing = [
     ["CWS_PUBLISHER_ID", publisherId],
     ["CWS_ITEM_ID", itemId],
-    ["CWS_CLIENT_ID", clientId],
-    ["CWS_CLIENT_SECRET", clientSecret],
-    ["CWS_REFRESH_TOKEN", refreshToken],
+    ["CWS_SERVICE_ACCOUNT_KEY", serviceAccountKey],
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);
@@ -121,19 +174,20 @@ async function main() {
     throw new Error(`Chromium release zip not found: ${zipPath}`);
   }
 
+  const serviceAccount = loadServiceAccountKey(serviceAccountKey);
   const zipBuffer = fs.readFileSync(zipPath);
 
   if (opts.dryRun) {
     console.log(
-      `[publish:chrome] dry-run ok: version=${version}, zip=${zipPath} (${zipBuffer.length} bytes), publisherId=${publisherId}, itemId=${itemId}`
+      `[publish:chrome] dry-run ok: version=${version}, zip=${zipPath} (${zipBuffer.length} bytes), publisherId=${publisherId}, itemId=${itemId}, serviceAccount=${serviceAccount.clientEmail}`
     );
     return;
   }
 
   const itemPath = `publishers/${encodeURIComponent(publisherId)}/items/${encodeURIComponent(itemId)}`;
 
-  console.log("[publish:chrome] Refreshing OAuth access token...");
-  const accessToken = await fetchAccessToken(clientId, clientSecret, refreshToken);
+  console.log(`[publish:chrome] Requesting access token for ${serviceAccount.clientEmail}...`);
+  const accessToken = await fetchAccessToken(serviceAccount);
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
   console.log(`[publish:chrome] Uploading ${path.basename(zipPath)} (${zipBuffer.length} bytes)...`);
