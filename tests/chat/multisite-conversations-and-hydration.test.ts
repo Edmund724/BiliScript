@@ -717,6 +717,7 @@ describe("context-assembly 跨站装配与 chat-tab 运行时门控", () => {
         title: "YT",
         subtitleBody: [{ from: 0, to: 5, content: "hello" }]
       }),
+      settings: () => ({ summaryIncludeComments: true }),
       fetchHotComments
     });
 

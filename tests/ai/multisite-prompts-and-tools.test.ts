@@ -1197,6 +1197,7 @@ describe("YouTube 当前帧独占截帧门控与热评禁用（tool-loop / clien
         videoDuration: 3600,
         chapters: []
       }),
+      settings: () => ({ summaryIncludeComments: true }),
       fetchHotComments
     });
     const outcome = await fetchContext({ forceRefresh: true, ifSignature: "" });

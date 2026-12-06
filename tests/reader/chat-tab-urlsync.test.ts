@@ -84,6 +84,7 @@ function dispatchClipChange(page: number): void {
 }
 
 function seedReadyContext(): void {
+  state.settings.summaryIncludeComments = true;
   state.clip.title = "测试视频";
   state.clip.bvid = "BV1test000000";
   state.clip.cid = "101";

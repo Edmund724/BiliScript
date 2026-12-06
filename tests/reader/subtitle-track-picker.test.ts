@@ -360,12 +360,12 @@ describe("08 选轨控件：装载（只经 chain.loadSubtitle，不直调渲染
 
     await vi.waitFor(() => {
       expect(state.clip.subtitleBody).toEqual(EN_BODY);
+      expect(trigger().disabled).toBe(false);
     });
     expect(state.clip.selectedSubtitleId).toBe("2121827445538866944");
     expect(state.clip.selectedSubtitleLang).toBe("English");
     expect(state.clip.selectedSubtitleUrl).toBe("https://sub/ai-en.json");
     expect(triggerText()).toBe("English");
-    expect(trigger().disabled).toBe(false);
     expect(trigger().getAttribute("aria-busy")).toBe("false");
   });
 

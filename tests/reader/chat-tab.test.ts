@@ -696,6 +696,7 @@ describe("发送前主动起跑字幕抓取（抓取未起跑的 idle 窗口不�
     const refreshSpy = vi.fn(() => Promise.resolve());
     readerBus.subscribeSubtitleRefresh(refreshSpy);
 
+    state.settings.summaryIncludeComments = true;
     state.clip.title = "测试视频";
     state.clip.bvid = "BV1test000000";
     state.clip.cid = "101";

@@ -82,6 +82,7 @@ describe("fetchHotCommentsJson：楼中楼续篇补抓", () => {
       like: 520,
       message: "00:00 开场\n05:12 正题\n10:00 深入",
       subMessages: ["25:00 核心原则\n30:00 尾声"],
+      subReplies: [{ uname: "硅谷101", message: "25:00 核心原则\n30:00 尾声" }],
       pinned: true
     });
   });

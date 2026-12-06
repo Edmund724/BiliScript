@@ -301,7 +301,10 @@ export function seekReadingTarget(
   updateReaderFollowState(nextTime);
   video.currentTime = nextTime;
   if (resumePlayback && video.paused) {
-    video.play().catch(() => {});
+    const playResult = video.play?.();
+    if (playResult && typeof playResult.catch === "function") {
+      playResult.catch(() => {});
+    }
   }
   if (isReaderDetached()) {
     getActiveReaderWindow().focus?.();
