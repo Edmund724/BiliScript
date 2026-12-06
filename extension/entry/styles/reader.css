@@ -2364,6 +2364,25 @@
     color: var(--biliscript-reader-faint);
   }
 
+  .biliscript-reading-ov-community-list {
+    margin: 0;
+    padding: 0 0 0 16px;
+    display: grid;
+    gap: 8px;
+    list-style: disc;
+  }
+
+  .biliscript-reading-ov-community-item {
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-base);
+    line-height: 1.7;
+    color: var(--biliscript-reader-text);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
   .biliscript-reading-ov-chapter {
     width: 100%;
     display: grid;

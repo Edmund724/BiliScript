@@ -6,7 +6,12 @@ import {
   CONFIG_BACKUP_SCHEMA_VERSION,
   parseAndValidateConfigBackup
 } from "../../extension/core/config-backup.js";
-import { mergeHotCommentsFromPayload, subReplyEntries } from "../../extension/bilibili/bili-api-shared.js";
+import {
+  buildHotCommentsApiError,
+  mergeHotCommentsFromPayload,
+  subReplyEntries
+} from "../../extension/bilibili/bili-api-shared.js";
+import { fetchHotCommentsResultJson } from "../../extension/bilibili/hot-comments.js";
 import { fetchVideoMeta } from "../../extension/bilibili/video-api.js";
 import { buildMessages } from "../../extension/ai/context.js";
 import { buildClipOverviewIdentity } from "../../extension/ai/l1-chapter-index.js";
@@ -14,6 +19,7 @@ import { runOverviewAnalysis } from "../../extension/ai/analysis-orchestrate.js"
 import { buildVideoNotePrompt } from "../../extension/notes/note-prompts.js";
 import {
   formatCommunityCommentsForPrompt,
+  formatDanmakuIssueNotice,
   formatHotCommentsIssueNotice
 } from "../../extension/shared/community-prompt.js";
 import { UNTRUSTED_COMMUNITY_CONTEXT_TAG } from "../../extension/shared/community-context.js";
@@ -397,6 +403,69 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
         includeComments: true
       })
     ).toContain("-404");
+  });
+
+  it("B 站评论区关闭 code 12002 返回 disabled 契约且不重复包装错误前缀", async () => {
+    const apiError = buildHotCommentsApiError({ code: 12002, message: "评论区已关闭" });
+    expect(apiError).not.toBeNull();
+    expect(apiError?.message).toBe("评论区已关闭（12002）");
+    expect(apiError?.code).toBe(12002);
+    expect(apiError?.retryable).toBe(false);
+
+    const result = await fetchHotCommentsResultJson(
+      async () => ({ code: 12002, message: "评论区已关闭" }),
+      123456,
+      20
+    );
+    expect(result).toEqual({
+      comments: [],
+      status: "empty",
+      disabled: true
+    });
+
+    const ledger = {
+      hotComments: [] as HotComment[],
+      hotCommentsStatus: "empty" as HotCommentsStatus,
+      hotCommentsNotice: "",
+      setHotComments(v: HotComment[]) {
+        this.hotComments = v;
+      },
+      setHotCommentsStatus(v: HotCommentsStatus) {
+        this.hotCommentsStatus = v;
+      },
+      setHotCommentsNotice(v: string) {
+        this.hotCommentsNotice = v;
+      }
+    };
+    const outcome = await fetchSiteHotCommentsWithLedger(
+      { site: "bilibili", videoId: "BV1disabled12002", notifyPresenter: true, includeComments: true },
+      {
+        clipState: ledger,
+        fetchBiliHotComments: async () => ({
+          comments: [],
+          status: "empty",
+          disabled: true
+        }),
+        notifyPresenter: vi.fn()
+      }
+    );
+    expect(outcome).toEqual({ comments: [], status: "empty", disabled: true });
+    expect(ledger.hotCommentsNotice).toBe("评论区已关闭，未纳入评论区。");
+
+    expect(
+      formatHotCommentsIssueNotice({
+        status: "fetch_failed",
+        error: "评论区获取失败（HTTP 429）",
+        includeComments: true
+      })
+    ).toBe("评论区获取失败（HTTP 429）");
+    expect(
+      formatDanmakuIssueNotice({
+        status: "fetch_failed",
+        error: "弹幕获取失败（HTTP 412）",
+        includeDanmaku: true
+      })
+    ).toBe("弹幕获取失败（HTTP 412）");
   });
 
   it("概览缓存键随 summaryIncludeComments 开关切换隔离", () => {

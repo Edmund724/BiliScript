@@ -1,4 +1,5 @@
 import { clipState } from "../core/state.js";
+import { formatDanmakuIssueNotice } from "../shared/community-notice.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { DanmakuDigest, DanmakuResult, DanmakuStatus } from "../shared/video-dto.js";
@@ -232,9 +233,11 @@ export async function fetchSiteDanmakuWithLedger(
   ledger.setDanmakuDigest(outcome.digest);
   ledger.setDanmakuStatus(outcome.status);
   ledger.setDanmakuNotice(
-    outcome.status === "fetch_failed"
-      ? `弹幕获取失败（${outcome.error || "未知错误"}）`
-      : ""
+    formatDanmakuIssueNotice({
+      status: outcome.status,
+      ...(outcome.error ? { error: outcome.error } : {}),
+      includeDanmaku: true
+    })
   );
   return outcome;
 }

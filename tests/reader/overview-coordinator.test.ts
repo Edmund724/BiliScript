@@ -886,4 +886,65 @@ describe("自动生成开关与本地缓存复用", () => {
     const thirdKey = coordinator.getSnapshot().generatedFor;
     expect(thirdKey).not.toContain("_dm1");
   });
+
+  it("includeComments 在 forceRefresh 或热评状态非 present 时重抓，并向 AI 传递去前缀后的原始错误", async () => {
+    const clip = {
+      ...seedClip(),
+      site: "bilibili" as const,
+      hotComments: [{ uname: "观众A", like: 10, message: "已有热评" }] as {
+        uname: string;
+        like: number;
+        message: string;
+        isAuthor?: boolean;
+      }[],
+      hotCommentsStatus: "present" as "present" | "empty" | "fetch_failed",
+      hotCommentsNotice: "",
+      danmakuDigest: null,
+      danmakuStatus: "fetch_failed" as "present" | "empty" | "fetch_failed",
+      danmakuNotice: "弹幕获取失败（HTTP 412）"
+    };
+    const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
+    const ensureHotComments = vi.fn(async () => {
+      clip.hotComments = [{ uname: "UP主", like: 99, message: "刷新后热评", isAuthor: true }];
+      clip.hotCommentsStatus = "present";
+      clip.hotCommentsNotice = "";
+    });
+    const coordinator = createOverviewCoordinator({
+      getClip: () => clip,
+      getOverviewConfig: () => ({
+        autoGenerate: true,
+        sections: { summary: true, chapters: true, quotes: true },
+        includeComments: true,
+        includeDanmaku: true
+      }),
+      ensureHotComments,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: async () => null
+        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 0,
+      setInterval: (() => 1) as unknown as typeof setInterval,
+      clearInterval: (() => {}) as unknown as typeof clearInterval
+    });
+
+    await coordinator.trigger();
+    expect(ensureHotComments).not.toHaveBeenCalled();
+    expect(runOverviewAnalysis.mock.calls[0]?.[0]?.context?.danmakuError).toBe("HTTP 412");
+
+    await coordinator.trigger({ manual: true, forceRefresh: true });
+    expect(ensureHotComments).toHaveBeenCalledTimes(1);
+
+    clip.hotCommentsStatus = "fetch_failed";
+    clip.hotCommentsNotice = "评论区获取失败（HTTP 429）";
+    coordinator.reset();
+    ensureHotComments.mockImplementationOnce(async () => {});
+    await coordinator.trigger({ manual: true });
+    expect(ensureHotComments).toHaveBeenCalledTimes(2);
+    expect(runOverviewAnalysis.mock.calls[2]?.[0]?.context?.hotCommentsError).toBe("HTTP 429");
+  });
 });

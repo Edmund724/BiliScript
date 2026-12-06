@@ -3,11 +3,15 @@ import type { SiteId } from "./site.js";
 import type {
   DanmakuDigest,
   DanmakuDigestItem,
-  DanmakuStatus,
-  HotComment,
-  HotCommentsStatus
+  HotComment
 } from "./video-dto.js";
 import { escapeCommunityContextText, wrapUntrustedCommunityContext } from "./community-context.js";
+export {
+  extractDanmakuErrorReason,
+  extractHotCommentsErrorReason,
+  formatDanmakuIssueNotice,
+  formatHotCommentsIssueNotice
+} from "./community-notice.js";
 
 export interface FormatCommunityCommentsOptions {
   site?: SiteId;
@@ -101,20 +105,6 @@ export function formatCommunityCommentsForPrompt(
   return wrapUntrustedCommunityContext("present", body);
 }
 
-export function formatHotCommentsIssueNotice(input: {
-  status?: HotCommentsStatus;
-  error?: string;
-  disabled?: boolean;
-  includeComments?: boolean;
-}): string {
-  if (input.disabled) return input.includeComments ? "评论区已关闭，未纳入评论区。" : "";
-  if (input.status !== "fetch_failed") return "";
-  const reason = String(input.error || "").trim() || "未知错误";
-  return input.includeComments
-    ? `评论区获取失败（${reason}）`
-    : `热评没拿到（${reason}）：本次概览没有评论目录。`;
-}
-
 export interface FormatCommunityDanmakuOptions {
   maxChars?: number;
   maxItemChars?: number;
@@ -187,16 +177,4 @@ export function formatCommunityDanmakuForPrompt(
   }
   const body = escapeCommunityContextText(lines.join("\n"));
   return wrapUntrustedCommunityContext("present", body);
-}
-
-export function formatDanmakuIssueNotice(input: {
-  status?: DanmakuStatus;
-  error?: string;
-  includeDanmaku?: boolean;
-}): string {
-  if (!input.includeDanmaku || input.status !== "fetch_failed") {
-    return "";
-  }
-  const reason = String(input.error || "").trim() || "未知错误";
-  return `弹幕获取失败（${reason}）`;
 }

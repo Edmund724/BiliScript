@@ -4,7 +4,7 @@ import { state, clipState } from "../core/state.js";
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { contentFetchJson } from "./content-transport.js";
 import type { JsonTransport } from "./gateway-core.js";
-import type { HotComment, HotCommentsResult, HotCommentsStatus } from "./bili-api-shared.js";
+import { isHotCommentsDisabledError, type HotComment, type HotCommentsResult, type HotCommentsStatus } from "./bili-api-shared.js";
 import {
   CHEESE_REPLY_TYPE,
   DEFAULT_REPLY_TYPE,
@@ -146,6 +146,7 @@ export interface HotCommentsWithLedgerOutcome {
   comments: HotComment[];
   status: HotCommentsStatus;
   note?: string;
+  disabled?: boolean;
 }
 
 export async function fetchHotCommentsWithLedger(
@@ -176,6 +177,11 @@ export async function fetchHotCommentsWithLedger(
     ledger.setHotCommentsStatus?.(status);
     return { comments, status };
   } catch (error) {
+    if (isHotCommentsDisabledError(error)) {
+      ledger.setHotComments([]);
+      ledger.setHotCommentsStatus?.("empty");
+      return { comments: [], status: "empty", disabled: true };
+    }
     ledger.setHotComments([]);
     ledger.setHotCommentsStatus?.("fetch_failed");
     return { comments: [], status: "fetch_failed", note: getErrorMessage(error) };

@@ -351,7 +351,14 @@ export function buildBiliApiError(payload: unknown, fallbackMessage: string): Bi
 }
 
 function isRetryableError(code: number | string | undefined): boolean {
+  if (code === 12002) {
+    return false;
+  }
   return code === -509 || code === -3 || (typeof code === "number" && code < 0);
+}
+
+export function isHotCommentsDisabledError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === 12002;
 }
 
 export function buildHotCommentsApiError(payload: unknown): BiliApiError | null {
@@ -364,7 +371,9 @@ export function buildHotCommentsApiError(payload: unknown): BiliApiError | null 
       ? "B 站风控校验失败（-352），拿不到热评目录"
       : code === -404
         ? "评论不存在或已关闭（-404）"
-        : `热评接口返回错误码 ${code}`;
+        : code === 12002
+          ? "评论区已关闭（12002）"
+          : `热评接口返回错误码 ${code}`;
   return Object.assign(new Error(message), {
     code,
     retryable: isRetryableError(code)

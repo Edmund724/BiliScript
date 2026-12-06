@@ -7,6 +7,7 @@ import {
 } from "../bilibili/gateway.js";
 import { state, clipState } from "../core/state.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
+import { formatHotCommentsIssueNotice } from "../shared/community-notice.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { logWarn } from "../shared/logging.js";
 import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
@@ -116,6 +117,7 @@ export async function fetchSiteHotCommentsWithLedger(
           typeof outcome.note === "string" && outcome.note.trim()
             ? outcome.note.trim()
             : undefined;
+        disabled = outcome.disabled === true;
         status = normalizeHotCommentsStatus(outcome.status, comments, error);
         break;
       }
@@ -134,13 +136,17 @@ export async function fetchSiteHotCommentsWithLedger(
   ledger.setHotCommentsStatus(status);
   if (notifyPresenter) {
     const inc = options.includeComments ?? state.settings?.summaryIncludeComments === true;
-    const reason = error || "未知错误";
     if (status === "fetch_failed") {
-      logWarn("[BILISCRIPT] failed to fetch hot comments", reason);
-      ledger.setHotCommentsNotice(inc ? `评论区获取失败（${reason}）` : `热评没拿到（${reason}）：本次概览没有评论目录。`);
-    } else {
-      ledger.setHotCommentsNotice(disabled && inc ? "评论区已关闭。" : "");
+      logWarn("[BILISCRIPT] failed to fetch hot comments", error || "未知错误");
     }
+    ledger.setHotCommentsNotice(
+      formatHotCommentsIssueNotice({
+        status,
+        ...(error ? { error } : {}),
+        ...(disabled ? { disabled: true } : {}),
+        includeComments: inc
+      })
+    );
     triggerRerender();
   }
 

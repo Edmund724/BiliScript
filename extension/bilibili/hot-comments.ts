@@ -2,6 +2,7 @@ import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   buildHotCommentsApiError,
   highLikedReplyRootIds,
+  isHotCommentsDisabledError,
   mergeHotCommentsFromPayload,
   resolveReplyAuthorMid,
   subReplyEntries,
@@ -118,6 +119,13 @@ export async function fetchHotCommentsResultJson(
       status: comments.length > 0 ? "present" : "empty"
     };
   } catch (error) {
+    if (isHotCommentsDisabledError(error)) {
+      return {
+        comments: [],
+        status: "empty",
+        disabled: true
+      };
+    }
     return {
       comments: [],
       status: "fetch_failed",

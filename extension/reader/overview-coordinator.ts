@@ -1,6 +1,10 @@
 import { buildSubtitleSignature } from "../subtitle/signature.js";
 import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
 import {
+  extractDanmakuErrorReason,
+  extractHotCommentsErrorReason
+} from "../shared/community-notice.js";
+import {
   DEFAULT_OVERVIEW_GENERATION_CONFIG,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections,
@@ -539,6 +543,14 @@ export function createOverviewCoordinator(
     const includeDanmaku = supportsDanmaku && config.includeDanmaku === true;
     const nativeVideoPayload = deps.nativeVideo?.getActivePayload() ?? null;
     const resolvedUrl = nativeVideoPayload?.videoUrl || clip.currentUrl || "";
+    const hotCommentsError =
+      supportsHotComments && clip.hotCommentsStatus === "fetch_failed"
+        ? extractHotCommentsErrorReason(clip.hotCommentsNotice)
+        : "";
+    const danmakuError =
+      supportsDanmaku && clip.danmakuStatus === "fetch_failed"
+        ? extractDanmakuErrorReason(clip.danmakuNotice)
+        : "";
     return {
       site,
       ...(resolvedUrl ? { url: resolvedUrl } : {}),
@@ -551,11 +563,11 @@ export function createOverviewCoordinator(
       videoDescription: clip.description,
       hotComments: supportsHotComments && Array.isArray(clip.hotComments) ? clip.hotComments : [],
       ...(supportsHotComments && clip.hotCommentsStatus ? { hotCommentsStatus: clip.hotCommentsStatus } : {}),
-      ...(supportsHotComments && clip.hotCommentsNotice ? { hotCommentsError: clip.hotCommentsNotice } : {}),
+      ...(hotCommentsError ? { hotCommentsError } : {}),
       summaryIncludeComments: includeComments,
       ...(supportsDanmaku && clip.danmakuDigest !== undefined ? { danmakuDigest: clip.danmakuDigest } : {}),
       ...(supportsDanmaku && clip.danmakuStatus ? { danmakuStatus: clip.danmakuStatus } : {}),
-      ...(supportsDanmaku && clip.danmakuNotice ? { danmakuError: clip.danmakuNotice } : {}),
+      ...(danmakuError ? { danmakuError } : {}),
       summaryIncludeDanmaku: includeDanmaku,
       videoDuration: clip.videoDuration,
       subtitleLang: clip.selectedSubtitleLang,
@@ -927,7 +939,10 @@ export function createOverviewCoordinator(
       preConfig.includeComments === true &&
       preCaps.supportsHotComments &&
       typeof ensureHotComments === "function" &&
-      (!Array.isArray(preClip.hotComments) || preClip.hotComments.length === 0);
+      (forceRefresh ||
+        !Array.isArray(preClip.hotComments) ||
+        preClip.hotComments.length === 0 ||
+        preClip.hotCommentsStatus !== "present");
     const needDanmaku =
       preConfig.includeDanmaku === true &&
       preCaps.supportsDanmaku &&

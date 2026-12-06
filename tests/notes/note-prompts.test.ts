@@ -27,6 +27,7 @@ describe("notes/note-prompts 站点感知视频笔记提示词预设", () => {
       preset: "general",
       site: "bilibili",
       supportsHotComments: true,
+      includeComments: true,
       includeKeyframes: false
     });
     expect(general).toContain("一句话主旨");
@@ -78,6 +79,7 @@ describe("notes/note-prompts 站点感知视频笔记提示词预设", () => {
       preset: "general",
       site: "youtube",
       supportsHotComments: true,
+      includeComments: true,
       includeKeyframes: false
     });
     expect(withHotComments).toContain("YouTube 视频");
@@ -88,6 +90,14 @@ describe("notes/note-prompts 站点感知视频笔记提示词预设", () => {
     expect(withHotComments).not.toContain("UP主");
     expect(withHotComments).not.toContain("B 站");
     expect(withHotComments).not.toContain("B站");
+
+    const omittedIncludeComments = buildVideoNotePrompt({
+      preset: "general",
+      site: "youtube",
+      supportsHotComments: true,
+      includeKeyframes: false
+    });
+    expect(omittedIncludeComments).not.toContain("评论补充");
 
     const withoutHotComments = buildVideoNotePrompt({
       preset: "general",

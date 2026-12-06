@@ -109,7 +109,7 @@ export function buildVideoNotePrompt(input: BuildVideoNotePromptInput): string {
     "- 关键时间锚点统一使用普通文本 `[MM:SS]`（超过 1 小时用 `[HH:MM:SS]`），不要用反引号包裹，便于自动转为可跳转深链。"
   ];
 
-  const includeComments = input.supportsHotComments === true && (input.includeComments ?? true);
+  const includeComments = input.supportsHotComments === true && input.includeComments === true;
   const includeDanmaku =
     (input.supportsDanmaku ?? getSiteCapabilities(site).supportsDanmaku) === true &&
     input.includeDanmaku === true;
