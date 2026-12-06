@@ -13,6 +13,7 @@ import {
   type NavDirection
 } from "../nav-motion.js";
 import { resolveSettingsCapabilities, type SettingsCapabilities, type SettingsElements } from "./elements.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "../segmented-control.js";
 
 export type SettingsSubpageId =
   | "ai-providers"
@@ -344,6 +345,7 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     if (options.focusTab) {
       getSegmentTab(elements, resolved).focus({ preventScroll: true });
     }
+    voiceSearchLiveControl?.sync({ animate: options.animate === true });
     if (options.notify !== false && activeSettingsView === "voice-search-live") {
       deps.onVoiceSearchLiveSegmentEntered?.(resolved);
     }
@@ -532,6 +534,8 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
     navigateView(current.host, current.elements, view, options);
   }
 
+  let voiceSearchLiveControl: SegmentedControlHandle | null = null;
+
   function bindVoiceSearchLiveTabs(elements: SettingsElements): void {
     for (const seg of VOICE_SEARCH_LIVE_SEGMENTS) {
       const tab = getSegmentTab(elements, seg);
@@ -541,37 +545,36 @@ export function createSettingsNavigator(deps: SettingsNavigatorDeps): SettingsNa
       });
     }
 
-    elements.voiceSearchLiveTabs.addEventListener("keydown", (event: KeyboardEvent) => {
-      const key = event.key;
-      if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") {
-        return;
+    voiceSearchLiveControl?.destroy();
+    voiceSearchLiveControl = attachSegmentedControl({
+      tablist: elements.voiceSearchLiveTabs,
+      getTabs: () => {
+        const caps = resolveSettingsCapabilities();
+        return VOICE_SEARCH_LIVE_SEGMENTS
+          .filter((seg) => isVoiceSearchLiveSegmentAllowed(seg, caps))
+          .map((seg) => getSegmentTab(elements, seg));
+      },
+      getActiveIndex: () => {
+        const caps = resolveSettingsCapabilities();
+        const visibleSegments = VOICE_SEARCH_LIVE_SEGMENTS.filter((seg) =>
+          isVoiceSearchLiveSegmentAllowed(seg, caps)
+        );
+        return Math.max(0, visibleSegments.indexOf(activeVoiceSearchLiveSegment));
+      },
+      onSelect: (index, { moveFocus }) => {
+        const caps = resolveSettingsCapabilities();
+        const visibleSegments = VOICE_SEARCH_LIVE_SEGMENTS.filter((seg) =>
+          isVoiceSearchLiveSegmentAllowed(seg, caps)
+        );
+        const nextSegment = visibleSegments[index];
+        if (!nextSegment) return;
+        applyVoiceSearchLiveSegment(elements, nextSegment, {
+          focusTab: moveFocus,
+          notify: true,
+          animate: true,
+          caps
+        });
       }
-      const caps = resolveSettingsCapabilities();
-      const visibleSegments = VOICE_SEARCH_LIVE_SEGMENTS.filter((seg) =>
-        isVoiceSearchLiveSegmentAllowed(seg, caps)
-      );
-      if (visibleSegments.length <= 1) return;
-
-      event.preventDefault();
-      const currentIndex = Math.max(0, visibleSegments.indexOf(activeVoiceSearchLiveSegment));
-      let nextIndex = currentIndex;
-      if (key === "ArrowRight") {
-        nextIndex = (currentIndex + 1) % visibleSegments.length;
-      } else if (key === "ArrowLeft") {
-        nextIndex = (currentIndex - 1 + visibleSegments.length) % visibleSegments.length;
-      } else if (key === "Home") {
-        nextIndex = 0;
-      } else if (key === "End") {
-        nextIndex = visibleSegments.length - 1;
-      }
-      const nextSegment = visibleSegments[nextIndex];
-      if (!nextSegment) return;
-      applyVoiceSearchLiveSegment(elements, nextSegment, {
-        focusTab: true,
-        notify: true,
-        animate: true,
-        caps
-      });
     });
   }
 

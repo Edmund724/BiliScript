@@ -1,0 +1,890 @@
+import { isElementNode, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import {
+  createSegmentedGlassRenderer,
+  type SegmentedGlassRenderer,
+  type SegmentedGlassScene,
+  type SegmentedGlassTabSpec
+} from "./segmented-glass-gl.js";
+
+export type SegmentedSelectSource = "click" | "drag" | "keyboard";
+
+export interface SegmentedSelectEvent {
+  moveFocus: boolean;
+  source: SegmentedSelectSource;
+}
+
+export interface SegmentedControlOptions {
+  tablist: HTMLElement;
+  getTabs: () => HTMLButtonElement[];
+  getActiveIndex: () => number;
+  onSelect: (index: number, event: SegmentedSelectEvent) => void;
+  enableKeyboard?: boolean;
+}
+
+export interface SegmentedControlHandle {
+  sync(options?: { animate?: boolean }): void;
+  destroy(): void;
+}
+
+interface SlotMetrics {
+  trackWidth: number;
+  trackHeight: number;
+  padY: number;
+  slotLefts: number[];
+  slotWidths: number[];
+  slotCenters: number[];
+  slotHeight: number;
+  tabs: HTMLButtonElement[];
+}
+
+interface VelocitySample {
+  x: number;
+  t: number;
+}
+
+const DRAG_THRESHOLD_PX = 6;
+const CLICK_DAMPING_RATIO = 0.94;
+const DRAG_DAMPING_RATIO = 0.82;
+const SPRING_RESPONSE_SEC = 0.27;
+const PROJECTION_DECEL = 0.992;
+const POSITION_EPSILON = 0.45;
+const VELOCITY_EPSILON = 6.0;
+const PRESS_EPSILON = 0.015;
+const VELOCITY_WINDOW_MS = 85;
+const LIGHT_FALLBACK_BACKDROP = "rgb(236, 243, 250)";
+const DARK_FALLBACK_BACKDROP = "rgb(23, 29, 39)";
+
+const attachedControls = new WeakMap<HTMLElement, SegmentedControlHandle>();
+
+function clamp(value: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, value));
+}
+
+function rubberband(overshoot: number, dimension: number, constant = 0.55): number {
+  const dim = Math.max(12, dimension);
+  return (overshoot * dim * constant) / (dim + constant * Math.abs(overshoot));
+}
+
+function projectMomentum(velocityPxPerSec: number, decelerationRate = PROJECTION_DECEL): number {
+  return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
+}
+
+function matchMediaSafe(win: Window, query: string): boolean {
+  try {
+    return Boolean(win.matchMedia?.(query)?.matches);
+  } catch {
+    return false;
+  }
+}
+
+function isOpaqueCssColor(color: string | null | undefined): boolean {
+  if (!color) return false;
+  const trimmed = color.trim().toLowerCase();
+  if (!trimmed || trimmed === "transparent") return false;
+  if (trimmed === "rgba(0, 0, 0, 0)") return false;
+  const rgbaMatch = trimmed.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\s*\)$/);
+  if (rgbaMatch && Number(rgbaMatch[1]) < 0.75) return false;
+  return true;
+}
+
+function resolvePaletteAndTheme(tablist: HTMLElement): { palette: string; dark: boolean } {
+  const scopeRoot =
+    tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
+    tablist.ownerDocument.getElementById("biliscript-reading-view") ??
+    tablist.ownerDocument.documentElement;
+  const palette =
+    scopeRoot?.getAttribute("data-palette") ??
+    scopeRoot?.getAttribute("data-biliscript-reader-palette") ??
+    "flyme";
+  const theme =
+    scopeRoot?.getAttribute("data-theme") ??
+    scopeRoot?.getAttribute("data-biliscript-reader-theme") ??
+    "light";
+  return { palette, dark: theme === "dark" };
+}
+
+function resolveBackdropColor(tablist: HTMLElement, win: Window, dark: boolean): string {
+  let cursor: HTMLElement | null = tablist.parentElement;
+  let hops = 0;
+  while (cursor && hops < 6) {
+    try {
+      const bg = win.getComputedStyle(cursor).backgroundColor;
+      if (isOpaqueCssColor(bg)) {
+        return bg;
+      }
+    } catch {
+      break;
+    }
+    if (cursor.id === "biliscript-reading-view") break;
+    cursor = cursor.parentElement;
+    hops += 1;
+  }
+  return dark ? DARK_FALLBACK_BACKDROP : LIGHT_FALLBACK_BACKDROP;
+}
+
+export function attachSegmentedControl(options: SegmentedControlOptions): SegmentedControlHandle {
+  const { tablist, getTabs, getActiveIndex, onSelect, enableKeyboard = true } = options;
+
+  attachedControls.get(tablist)?.destroy();
+
+  const doc = resolveNodeDocument(tablist);
+  const win = resolveNodeWindow(tablist);
+
+  tablist.setAttribute("data-segmented-control", "1");
+
+  let indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator");
+  if (!indicator) {
+    indicator = doc.createElement("span");
+    indicator.className = "biliscript-seg-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    tablist.prepend(indicator);
+  }
+
+  let canvas: HTMLCanvasElement | null = null;
+  let glRenderer: SegmentedGlassRenderer | null = null;
+  let glDisabled = false;
+  let glActive = false;
+  let glSceneDirty = true;
+
+  let destroyed = false;
+  let rafId: number | null = null;
+  let lastFrameTime = 0;
+  let initializedPosition = false;
+  let dragMovedSinceLastFrame = false;
+
+  let metrics: SlotMetrics | null = null;
+  let currentX = 0;
+  let currentW = 0;
+  let velocityX = 0;
+  let targetX = 0;
+  let targetW = 0;
+  let activeDamping = CLICK_DAMPING_RATIO;
+
+  let press = 0;
+  let pressTarget = 0;
+
+  let pointerDown = false;
+  let activePointerId: number | null = null;
+  let dragging = false;
+  let startClientX = 0;
+  let grabOffsetX = 0;
+  let suppressClickUntil = 0;
+  let velocitySamples: VelocitySample[] = [];
+  let previewIndex: number | null = null;
+
+  function prefersReducedMotion(): boolean {
+    return matchMediaSafe(win, "(prefers-reduced-motion: reduce)");
+  }
+
+  function prefersReducedTransparency(): boolean {
+    if (matchMediaSafe(win, "(prefers-reduced-transparency: reduce)")) return true;
+    const scope =
+      tablist.closest<HTMLElement>("[data-biliscript-reduce-transparency]") ??
+      doc.getElementById("biliscript-reading-view");
+    return scope?.getAttribute("data-biliscript-reduce-transparency") === "1";
+  }
+
+  function isForcedColors(): boolean {
+    return matchMediaSafe(win, "(forced-colors: active)");
+  }
+
+  function canUseWebGL(): boolean {
+    if (destroyed || glDisabled) return false;
+    if (prefersReducedMotion() || prefersReducedTransparency() || isForcedColors()) return false;
+    const { palette } = resolvePaletteAndTheme(tablist);
+    if (palette === "editorial") return false;
+    return Boolean(metrics && metrics.trackWidth > 0 && metrics.trackHeight > 0);
+  }
+
+  function ensureGlRenderer(): SegmentedGlassRenderer | null {
+    if (!canUseWebGL()) return null;
+    if (glRenderer?.supported) return glRenderer;
+    if (glRenderer) {
+      glRenderer.destroy();
+      glRenderer = null;
+    }
+    if (!canvas) {
+      canvas = doc.createElement("canvas");
+      canvas.className = "biliscript-seg-glass";
+      canvas.setAttribute("aria-hidden", "true");
+      tablist.appendChild(canvas);
+    }
+    const created = createSegmentedGlassRenderer(canvas, win, {
+      onContextLost: () => {
+        glDisabled = true;
+        setGlActive(false);
+      }
+    });
+    if (!created.supported) {
+      created.destroy();
+      canvas.remove();
+      canvas = null;
+      glDisabled = true;
+      return null;
+    }
+    glRenderer = created;
+    return glRenderer;
+  }
+
+  function releaseGlRenderer(): void {
+    setGlActive(false);
+    if (glRenderer) {
+      glRenderer.destroy();
+      glRenderer = null;
+    }
+    if (canvas) {
+      canvas.remove();
+      canvas = null;
+    }
+  }
+
+  function setGlActive(next: boolean): void {
+    if (glActive === next) return;
+    glActive = next;
+    if (next) {
+      tablist.setAttribute("data-seg-gl-active", "1");
+    } else {
+      tablist.removeAttribute("data-seg-gl-active");
+      glRenderer?.clear();
+    }
+  }
+
+  function getVisibleTabs(): HTMLButtonElement[] {
+    return getTabs().filter((tab) => !tab.hidden);
+  }
+
+  function measure(): SlotMetrics | null {
+    const tabs = getVisibleTabs();
+    if (tabs.length === 0) return null;
+    const trackRect = tablist.getBoundingClientRect();
+    if (trackRect.width <= 0 || trackRect.height <= 0) return null;
+
+    const slotLefts: number[] = [];
+    const slotWidths: number[] = [];
+    const slotCenters: number[] = [];
+    let slotHeight = 0;
+    let padY = 4;
+
+    for (let i = 0; i < tabs.length; i += 1) {
+      const tab = tabs[i];
+      if (!tab) return null;
+      const rect = tab.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const left = rect.left - trackRect.left;
+      slotLefts.push(left);
+      slotWidths.push(rect.width);
+      slotCenters.push(left + rect.width * 0.5);
+      if (i === 0) {
+        slotHeight = rect.height;
+        padY = Math.max(0, rect.top - trackRect.top);
+      }
+    }
+
+    return {
+      trackWidth: trackRect.width,
+      trackHeight: trackRect.height,
+      padY,
+      slotLefts,
+      slotWidths,
+      slotCenters,
+      slotHeight,
+      tabs
+    };
+  }
+
+  function resolveClampedActiveIndex(count: number): number {
+    if (count <= 0) return 0;
+    return clamp(getActiveIndex(), 0, count - 1);
+  }
+
+  function setPreviewIndex(next: number | null): void {
+    if (previewIndex === next) return;
+    previewIndex = next;
+    if (next === null) {
+      tablist.removeAttribute("data-seg-preview-index");
+    } else {
+      tablist.setAttribute("data-seg-preview-index", String(next));
+    }
+    const tabs = getVisibleTabs();
+    tabs.forEach((tab, idx) => {
+      tab.classList.toggle("is-seg-preview", next !== null && idx === next);
+    });
+  }
+
+  function buildGlScene(m: SlotMetrics): SegmentedGlassScene {
+    const { dark } = resolvePaletteAndTheme(tablist);
+    const trackStyle = win.getComputedStyle(tablist);
+    const activeTab = m.tabs[resolveClampedActiveIndex(m.tabs.length)] ?? m.tabs[0];
+    if (!activeTab) {
+      return {
+        trackWidth: m.trackWidth,
+        trackHeight: m.trackHeight,
+        trackRadius: m.trackHeight * 0.5,
+        dark,
+        font: "600 14px sans-serif",
+        textColor: dark ? "rgb(234, 236, 239)" : "rgb(20, 23, 28)",
+        trackFill: dark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.045)",
+        trackStroke: dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
+        backdropColor: resolveBackdropColor(tablist, win, dark),
+        tabs: []
+      };
+    }
+    const tabStyle = win.getComputedStyle(activeTab);
+
+    const fontWeight = tabStyle.fontWeight || "600";
+    const fontSize = tabStyle.fontSize || "14px";
+    const fontFamily = tabStyle.fontFamily || "sans-serif";
+    const textColor =
+      tabStyle.color ||
+      (dark ? "rgb(234, 236, 239)" : "rgb(20, 23, 28)");
+    const trackFill =
+      trackStyle.backgroundColor && trackStyle.backgroundColor !== "rgba(0, 0, 0, 0)"
+        ? trackStyle.backgroundColor
+        : dark
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(15, 23, 42, 0.045)";
+    const trackStroke =
+      trackStyle.borderTopColor && trackStyle.borderTopWidth !== "0px"
+        ? trackStyle.borderTopColor
+        : dark
+          ? "rgba(255, 255, 255, 0.09)"
+          : "rgba(15, 23, 42, 0.07)";
+    const parsedRadius = parseFloat(trackStyle.borderTopLeftRadius);
+    const trackRadius = Number.isFinite(parsedRadius) && parsedRadius > 0
+      ? Math.min(parsedRadius, m.trackHeight * 0.5)
+      : m.trackHeight * 0.5;
+
+    const tabsSpec: SegmentedGlassTabSpec[] = m.tabs.map((tab, i) => ({
+      centerX: m.slotCenters[i] ?? 0,
+      centerY: m.trackHeight * 0.5,
+      width: m.slotWidths[i] ?? 0,
+      height: m.slotHeight,
+      label: (tab.textContent ?? "").trim()
+    }));
+
+    return {
+      trackWidth: m.trackWidth,
+      trackHeight: m.trackHeight,
+      trackRadius,
+      dark,
+      font: `${fontWeight} ${fontSize} ${fontFamily}`,
+      textColor,
+      trackFill,
+      trackStroke,
+      backdropColor: resolveBackdropColor(tablist, win, dark),
+      tabs: tabsSpec
+    };
+  }
+
+  function applyVisualFrame(m: SlotMetrics, isInteractiveFrame: boolean): void {
+    const vNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1);
+    const absV = Math.abs(vNorm);
+    const reduced = prefersReducedMotion();
+    const stretchX = reduced ? 1 : 1 + 0.16 * absV + 0.024 * press;
+    const stretchY = reduced ? 1 : 1 - 0.055 * absV - 0.03 * press;
+
+    const left = currentX - currentW * 0.5;
+    if (indicator) {
+      indicator.style.width = `${currentW}px`;
+      indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
+    }
+
+    if (isInteractiveFrame && canUseWebGL()) {
+      const renderer = ensureGlRenderer();
+      if (renderer) {
+        let ready = !glSceneDirty;
+        if (glSceneDirty) {
+          const scene = buildGlScene(m);
+          ready = renderer.syncBackdrop(scene);
+          if (ready) {
+            glSceneDirty = false;
+          }
+        }
+        if (ready) {
+          const distRatio = clamp(Math.abs(targetX - currentX) / Math.max(currentW * 0.45, 24), 0, 1);
+          const motionSignal = clamp(Math.max(absV * 1.15, dragging ? 1.0 : 0, press * 0.85, distRatio), 0, 1);
+          const refractStrength = 0.25 + 0.82 * motionSignal;
+          const ok = renderer.render({
+            centerX: currentX,
+            centerY: m.trackHeight * 0.5,
+            halfWidth: currentW * 0.5 * stretchX,
+            halfHeight: m.slotHeight * 0.5 * stretchY,
+            velocityNorm: vNorm,
+            refractStrength,
+            pressAmount: press
+          });
+          if (ok) {
+            setGlActive(true);
+            return;
+          }
+        }
+      }
+    }
+    setGlActive(false);
+  }
+
+  function stopLoop(): void {
+    if (rafId !== null) {
+      try {
+        win.cancelAnimationFrame(rafId);
+      } catch {
+      }
+      rafId = null;
+    }
+    lastFrameTime = 0;
+  }
+
+  function startLoop(): void {
+    if (destroyed || rafId !== null) return;
+    lastFrameTime = win.performance?.now() ?? Date.now();
+    rafId = win.requestAnimationFrame(step);
+  }
+
+  function step(now: number): void {
+    rafId = null;
+    if (destroyed) return;
+
+    const dt = clamp((now - lastFrameTime) * 0.001, 0.001, 0.05);
+    lastFrameTime = now;
+
+    const m = metrics ?? measure();
+    if (!m) {
+      setGlActive(false);
+      return;
+    }
+    metrics = m;
+
+    const pressRate = 1 - Math.exp(-20 * dt);
+    press += (pressTarget - press) * pressRate;
+    if (Math.abs(press - pressTarget) < 0.002) {
+      press = pressTarget;
+    }
+
+    if (!dragging) {
+      const omega = (Math.PI * 2) / SPRING_RESPONSE_SEC;
+      const stiffness = omega * omega;
+      const damping = 2 * activeDamping * omega;
+      const disp = currentX - targetX;
+      const accel = -stiffness * disp - damping * velocityX;
+      velocityX += accel * dt;
+      currentX += velocityX * dt;
+
+      const widthLerp = 1 - Math.exp(-18 * dt);
+      currentW += (targetW - currentW) * widthLerp;
+    } else if (!dragMovedSinceLastFrame) {
+      velocityX *= Math.exp(-26 * dt);
+      if (Math.abs(velocityX) < VELOCITY_EPSILON) {
+        velocityX = 0;
+      }
+      const widthLerp = 1 - Math.exp(-18 * dt);
+      currentW += (targetW - currentW) * widthLerp;
+    }
+    dragMovedSinceLastFrame = false;
+
+    const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
+    const velDone = Math.abs(velocityX) < VELOCITY_EPSILON;
+    const widthDone = Math.abs(targetW - currentW) < 0.25;
+    const pressSettled = Math.abs(press - pressTarget) < PRESS_EPSILON;
+    const pressDone = !pointerDown && pressSettled && press < PRESS_EPSILON;
+
+    if (posDone && velDone && widthDone && pressDone) {
+      currentX = targetX;
+      currentW = targetW;
+      velocityX = 0;
+      press = 0;
+      applyVisualFrame(m, false);
+      return;
+    }
+
+    applyVisualFrame(m, true);
+
+    if (dragging && velDone && widthDone && pressSettled) {
+      return;
+    }
+
+    rafId = win.requestAnimationFrame(step);
+  }
+
+  function snapToActive(animate: boolean): void {
+    glSceneDirty = true;
+    const visibleTabs = getVisibleTabs();
+    const count = visibleTabs.length;
+    const activeIndex = resolveClampedActiveIndex(count);
+    tablist.setAttribute("data-segment-count", String(count));
+    tablist.setAttribute("data-active-index", String(activeIndex));
+
+    const m = measure();
+    metrics = m;
+    if (!m) {
+      if (indicator) {
+        indicator.style.width = "";
+        indicator.style.transform = "";
+      }
+      setGlActive(false);
+      return;
+    }
+
+    const nextX = m.slotCenters[activeIndex];
+    const nextW = m.slotWidths[activeIndex];
+    if (nextX === undefined || nextW === undefined) return;
+    targetX = nextX;
+    targetW = nextW;
+
+    const shouldAnimate =
+      animate &&
+      initializedPosition &&
+      !prefersReducedMotion() &&
+      (Math.abs(nextX - currentX) > POSITION_EPSILON || Math.abs(nextW - currentW) > 0.5 || Math.abs(velocityX) > VELOCITY_EPSILON);
+
+    if (!shouldAnimate) {
+      stopLoop();
+      currentX = nextX;
+      currentW = nextW;
+      velocityX = 0;
+      press = 0;
+      pressTarget = 0;
+      initializedPosition = true;
+      applyVisualFrame(m, false);
+      return;
+    }
+
+    initializedPosition = true;
+    activeDamping = CLICK_DAMPING_RATIO;
+    startLoop();
+  }
+
+  function findNearestIndex(m: SlotMetrics, x: number): number {
+    let bestIndex = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < m.slotCenters.length; i += 1) {
+      const center = m.slotCenters[i];
+      if (center === undefined) continue;
+      const dist = Math.abs(x - center);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  function pushVelocitySample(x: number, t: number): void {
+    velocitySamples.push({ x, t });
+    const cutoff = t - VELOCITY_WINDOW_MS;
+    while (velocitySamples.length > 2) {
+      const head = velocitySamples[0];
+      if (!head || head.t >= cutoff) break;
+      velocitySamples.shift();
+    }
+  }
+
+  function computeReleaseVelocity(): number {
+    const first = velocitySamples[0];
+    const last = velocitySamples[velocitySamples.length - 1];
+    if (!first || !last || velocitySamples.length < 2) return 0;
+    const dtSec = (last.t - first.t) * 0.001;
+    if (dtSec <= 0.004) return 0;
+    return clamp((last.x - first.x) / dtSec, -2600, 2600);
+  }
+
+  function handlePointerDown(event: PointerEvent): void {
+    if (destroyed || event.button !== 0) return;
+    if (!isElementNode(event.target)) return;
+    const hitTab = event.target.closest<HTMLButtonElement>('[role="tab"]');
+    if (!hitTab || !tablist.contains(hitTab)) return;
+
+    const m = measure();
+    metrics = m;
+    if (!m || m.tabs.length <= 1) return;
+
+    if (!initializedPosition) {
+      const activeIdx = resolveClampedActiveIndex(m.tabs.length);
+      const initCenter = m.slotCenters[activeIdx];
+      const initWidth = m.slotWidths[activeIdx];
+      if (initCenter === undefined || initWidth === undefined) return;
+      currentX = initCenter;
+      currentW = initWidth;
+      targetX = currentX;
+      targetW = currentW;
+      initializedPosition = true;
+    }
+
+    const trackRect = tablist.getBoundingClientRect();
+    const localX = event.clientX - trackRect.left;
+
+    pointerDown = true;
+    activePointerId = event.pointerId;
+    dragging = false;
+    startClientX = event.clientX;
+    velocitySamples = [];
+
+    const onPill = Math.abs(localX - currentX) <= currentW * 0.55;
+    grabOffsetX = onPill ? localX - currentX : 0;
+
+    if (!prefersReducedMotion()) {
+      pressTarget = 1;
+      startLoop();
+    }
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    if (!pointerDown || event.pointerId !== activePointerId) return;
+    const m = metrics ?? measure();
+    if (!m || m.tabs.length <= 1) return;
+    metrics = m;
+
+    const deltaX = event.clientX - startClientX;
+    if (!dragging) {
+      if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
+      dragging = true;
+      tablist.setAttribute("data-seg-dragging", "1");
+      try {
+        tablist.setPointerCapture(event.pointerId);
+      } catch {
+      }
+    }
+
+    const trackRect = tablist.getBoundingClientRect();
+    const rawCenterX = event.clientX - trackRect.left - grabOffsetX;
+    const minCenter = m.slotCenters[0];
+    const maxCenter = m.slotCenters[m.slotCenters.length - 1];
+    const firstWidth = m.slotWidths[0];
+    const lastWidth = m.slotWidths[m.slotWidths.length - 1];
+    if (
+      minCenter === undefined ||
+      maxCenter === undefined ||
+      firstWidth === undefined ||
+      lastWidth === undefined
+    ) {
+      return;
+    }
+
+    let nextX = rawCenterX;
+    if (rawCenterX < minCenter) {
+      nextX = minCenter - rubberband(minCenter - rawCenterX, firstWidth * 0.65);
+    } else if (rawCenterX > maxCenter) {
+      nextX = maxCenter + rubberband(rawCenterX - maxCenter, lastWidth * 0.65);
+    }
+
+    const now = win.performance?.now() ?? Date.now();
+    const prevX = currentX;
+    const prevSample = velocitySamples[velocitySamples.length - 1];
+    const dtSec = prevSample ? Math.max((now - prevSample.t) * 0.001, 0.004) : 0.016;
+    velocityX = clamp((nextX - prevX) / dtSec, -2400, 2400);
+    currentX = nextX;
+    dragMovedSinceLastFrame = true;
+    pushVelocitySample(nextX, now);
+
+    const nearest = findNearestIndex(m, clamp(nextX, minCenter, maxCenter));
+    const nearestWidth = m.slotWidths[nearest];
+    if (nearestWidth !== undefined) {
+      targetW = nearestWidth;
+      currentW += (targetW - currentW) * 0.25;
+    }
+    setPreviewIndex(nearest);
+
+    if (prefersReducedMotion()) {
+      applyVisualFrame(m, false);
+    } else {
+      startLoop();
+    }
+  }
+
+  function finishPointer(event: PointerEvent, cancelled: boolean): void {
+    if (!pointerDown || event.pointerId !== activePointerId) return;
+    const wasDragging = dragging;
+    pointerDown = false;
+    dragging = false;
+    activePointerId = null;
+    pressTarget = 0;
+    tablist.removeAttribute("data-seg-dragging");
+    setPreviewIndex(null);
+
+    try {
+      if (tablist.hasPointerCapture?.(event.pointerId)) {
+        tablist.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+    }
+
+    const m = metrics ?? measure();
+    if (!wasDragging || !m || m.tabs.length === 0) {
+      if (!prefersReducedMotion() && m) {
+        startLoop();
+      }
+      return;
+    }
+
+    const now = win.performance?.now() ?? Date.now();
+    suppressClickUntil = now + 260;
+
+    const releaseVx = cancelled ? 0 : computeReleaseVelocity();
+    const minCenter = m.slotCenters[0];
+    const maxCenter = m.slotCenters[m.slotCenters.length - 1];
+    const currentActive = resolveClampedActiveIndex(m.tabs.length);
+    const activeCenter = m.slotCenters[currentActive];
+    if (minCenter === undefined || maxCenter === undefined || activeCenter === undefined) {
+      return;
+    }
+    const projectedX = cancelled
+      ? activeCenter
+      : clamp(currentX + projectMomentum(releaseVx), minCenter, maxCenter);
+    const nextIndex = findNearestIndex(m, projectedX);
+
+    if (!cancelled && nextIndex !== currentActive) {
+      onSelect(nextIndex, { moveFocus: false, source: "drag" });
+    }
+
+    const nextCenter = m.slotCenters[nextIndex];
+    const nextWidth = m.slotWidths[nextIndex];
+    if (nextCenter === undefined || nextWidth === undefined) return;
+
+    activeDamping = DRAG_DAMPING_RATIO;
+    velocityX = releaseVx;
+    targetX = nextCenter;
+    targetW = nextWidth;
+
+    if (prefersReducedMotion()) {
+      currentX = targetX;
+      currentW = targetW;
+      velocityX = 0;
+      press = 0;
+      applyVisualFrame(m, false);
+    } else {
+      startLoop();
+    }
+  }
+
+  function handlePointerUp(event: PointerEvent): void {
+    finishPointer(event, false);
+  }
+
+  function handlePointerCancel(event: PointerEvent): void {
+    finishPointer(event, true);
+  }
+
+  function handleClickCapture(event: MouseEvent): void {
+    const now = win.performance?.now() ?? Date.now();
+    if (now < suppressClickUntil) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressClickUntil = 0;
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent): void {
+    if (!enableKeyboard || destroyed) return;
+    const key = event.key;
+    if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") {
+      return;
+    }
+    const tabs = getVisibleTabs();
+    if (tabs.length <= 1) return;
+
+    const activeIdx = resolveClampedActiveIndex(tabs.length);
+    let nextIndex = activeIdx;
+    if (key === "ArrowRight") {
+      nextIndex = (activeIdx + 1) % tabs.length;
+    } else if (key === "ArrowLeft") {
+      nextIndex = (activeIdx - 1 + tabs.length) % tabs.length;
+    } else if (key === "Home") {
+      nextIndex = 0;
+    } else if (key === "End") {
+      nextIndex = tabs.length - 1;
+    }
+
+    event.preventDefault();
+    if (nextIndex !== activeIdx) {
+      onSelect(nextIndex, { moveFocus: true, source: "keyboard" });
+    } else {
+      tabs[nextIndex]?.focus({ preventScroll: true });
+    }
+  }
+
+  tablist.addEventListener("pointerdown", handlePointerDown);
+  tablist.addEventListener("pointermove", handlePointerMove);
+  tablist.addEventListener("pointerup", handlePointerUp);
+  tablist.addEventListener("pointercancel", handlePointerCancel);
+  tablist.addEventListener("click", handleClickCapture, true);
+  if (enableKeyboard) {
+    tablist.addEventListener("keydown", handleKeyDown);
+  }
+
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => {
+      if (destroyed || dragging) return;
+      snapToActive(false);
+    });
+    observer.observe(tablist);
+    resizeObserver = observer;
+  }
+
+  let themeObserver: MutationObserver | null = null;
+  const themeRoot =
+    tablist.closest<HTMLElement>("[data-palette], [data-theme]") ??
+    doc.getElementById("biliscript-reading-view") ??
+    doc.documentElement;
+  if (themeRoot && typeof MutationObserver === "function") {
+    const observer = new MutationObserver(() => {
+      if (destroyed) return;
+      glSceneDirty = true;
+      if (!canUseWebGL()) {
+        releaseGlRenderer();
+      }
+      if (!dragging) {
+        snapToActive(false);
+      }
+    });
+    observer.observe(themeRoot, {
+      attributes: true,
+      attributeFilter: [
+        "data-theme",
+        "data-palette",
+        "data-biliscript-reader-theme",
+        "data-biliscript-reader-palette",
+        "data-biliscript-reduce-transparency",
+        "style"
+      ]
+    });
+    themeObserver = observer;
+  }
+
+  snapToActive(false);
+
+  const handle: SegmentedControlHandle = {
+    sync({ animate = true } = {}) {
+      if (destroyed) return;
+      if (dragging) return;
+      snapToActive(animate);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      stopLoop();
+      releaseGlRenderer();
+      resizeObserver?.disconnect();
+      resizeObserver = null;
+      themeObserver?.disconnect();
+      themeObserver = null;
+      tablist.removeEventListener("pointerdown", handlePointerDown);
+      tablist.removeEventListener("pointermove", handlePointerMove);
+      tablist.removeEventListener("pointerup", handlePointerUp);
+      tablist.removeEventListener("pointercancel", handlePointerCancel);
+      tablist.removeEventListener("click", handleClickCapture, true);
+      if (enableKeyboard) {
+        tablist.removeEventListener("keydown", handleKeyDown);
+      }
+      tablist.removeAttribute("data-seg-dragging");
+      tablist.removeAttribute("data-seg-preview-index");
+      tablist.removeAttribute("data-seg-gl-active");
+      setPreviewIndex(null);
+      if (attachedControls.get(tablist) === handle) {
+        attachedControls.delete(tablist);
+      }
+    }
+  };
+
+  attachedControls.set(tablist, handle);
+  return handle;
+}

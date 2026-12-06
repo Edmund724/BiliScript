@@ -5,6 +5,7 @@ import { escapeHtml } from "../shared/string-utils.js";
 import { DEFAULT_COPY_FEEDBACK_MS } from "./copy-feedback.js";
 import { READING_HEADER_ICONS } from "./reading-header-icons.js";
 import { mountPanelModalShell, type PanelModalShell } from "./focus-scope.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
 
 export type HostPlatform = "windows" | "macos" | "linux";
 export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";
@@ -149,6 +150,7 @@ export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig
 
 interface DialogState {
   shell: PanelModalShell | null;
+  tabsControl: SegmentedControlHandle | null;
   generation: number;
   copyTimer: ReturnType<typeof setTimeout> | null;
   copySeq: number;
@@ -156,6 +158,7 @@ interface DialogState {
 
 const state: DialogState = {
   shell: null,
+  tabsControl: null,
   generation: 0,
   copyTimer: null,
   copySeq: 0
@@ -172,6 +175,8 @@ function closeDialog(generation = state.generation): void {
   if (generation !== state.generation || !state.shell) return;
   clearCopyTimer();
   state.copySeq += 1;
+  state.tabsControl?.destroy();
+  state.tabsControl = null;
   const shell = state.shell;
   state.shell = null;
   try {
@@ -335,26 +340,23 @@ export function openAgentBridgeInstallDialog(address: string): void {
     } else if (nextTab === "dsh") {
       fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"));
     }
+    state.tabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
   };
 
   const tablist = shell.host.querySelector<HTMLElement>(".agent-bridge-install-tabs");
-  tablist?.addEventListener("keydown", (event) => {
-    if (state.generation !== generation) return;
-    const currentIndex = TAB_ORDER.indexOf(activeTab);
-    let nextTab: AgentBridgeInstallTab | undefined;
-    if (event.key === "ArrowRight") {
-      nextTab = TAB_ORDER[(currentIndex + 1) % TAB_ORDER.length];
-    } else if (event.key === "ArrowLeft") {
-      nextTab = TAB_ORDER[(currentIndex - 1 + TAB_ORDER.length) % TAB_ORDER.length];
-    } else if (event.key === "Home") {
-      nextTab = TAB_ORDER[0];
-    } else if (event.key === "End") {
-      nextTab = TAB_ORDER[TAB_ORDER.length - 1];
-    }
-    if (!nextTab) return;
-    event.preventDefault();
-    activateTab(nextTab, true);
-  });
+  if (tablist) {
+    state.tabsControl = attachSegmentedControl({
+      tablist,
+      getTabs: () => Array.from(tablist.querySelectorAll<HTMLButtonElement>("[data-agent-install-tab]")),
+      getActiveIndex: () => Math.max(0, TAB_ORDER.indexOf(activeTab)),
+      onSelect: (index, { moveFocus }) => {
+        if (state.generation !== generation) return;
+        const nextTab = TAB_ORDER[index];
+        if (!nextTab) return;
+        activateTab(nextTab, moveFocus);
+      }
+    });
+  }
 
   shell.host.addEventListener("click", (event) => {
     if (!isElementNode(event.target)) return;

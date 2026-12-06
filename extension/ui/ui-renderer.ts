@@ -44,6 +44,7 @@ import { buildChatTabBodyHtml } from "../reader/chat-template.js";
 import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle-tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
 import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview-ui.js";
+import { attachSegmentedControl, type SegmentedControlHandle } from "./segmented-control.js";
 
 export const DETACH_BTN_ID = "biliscript-reading-detach-btn";
 export const DETACHED_NOTICE_ID = "biliscript-reading-detached-notice";
@@ -115,10 +116,10 @@ export function buildUiHtml(): string {
             </section>
 
             <div class="biliscript-reading-tabs-row">
-              <div class="biliscript-reading-tabs" role="tablist" aria-label="Script 标签" data-active-tab="subtitle">
-                <button id="${ids.readingTabSubtitle}" type="button" class="biliscript-reading-tab is-active" role="tab" aria-selected="true">字幕</button>
-                <button id="${ids.readingTabOverview}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false">概览</button>
-                <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false">AI 对话</button>
+              <div class="biliscript-reading-tabs" role="tablist" aria-label="Script 标签" data-active-tab="subtitle" data-segment-count="3" data-active-index="0">
+                <button id="${ids.readingTabSubtitle}" type="button" class="biliscript-reading-tab is-active" role="tab" aria-selected="true" tabindex="0">字幕</button>
+                <button id="${ids.readingTabOverview}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false" tabindex="-1">概览</button>
+                <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false" tabindex="-1">AI 对话</button>
               </div>
               <div class="biliscript-reading-tabs-tools">
                 <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
@@ -211,6 +212,40 @@ export function refreshDetachButton(
   }
 }
 
+let readingTabsControl: SegmentedControlHandle | null = null;
+
+function mountReadingTabsControl(): void {
+  readingTabsControl?.destroy();
+  readingTabsControl = null;
+  const readingView = activeById(ids.readingView);
+  const tablist = readingView?.querySelector<HTMLElement>(".biliscript-reading-tabs") ?? null;
+  if (!tablist) return;
+  readingTabsControl = attachSegmentedControl({
+    tablist,
+    getTabs: () =>
+      SCRIPT_TAB_DEFS
+        .map((def) => activeById(def.buttonId, "button"))
+        .filter((btn): btn is HTMLButtonElement => Boolean(btn)),
+    getActiveIndex: () => {
+      for (const [i, def] of SCRIPT_TAB_DEFS.entries()) {
+        const button = activeById(def.buttonId);
+        if (button?.classList.contains("is-active") || button?.getAttribute("aria-selected") === "true") {
+          return i;
+        }
+      }
+      return 0;
+    },
+    onSelect: (index, { moveFocus }) => {
+      const def = SCRIPT_TAB_DEFS[index];
+      if (!def) return;
+      reportTabIntent(def.name);
+      if (moveFocus) {
+        activeById(def.buttonId, "button")?.focus({ preventScroll: true });
+      }
+    }
+  });
+}
+
 export function setReaderScriptTab(tab: ReaderScriptTab): void {
   if (tab === "chat") {
     ensureReaderChatStyles();
@@ -240,10 +275,13 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
     const container = button.parentElement;
     if (container && container.classList.contains("biliscript-reading-tabs")) {
       container.setAttribute("data-active-tab", tab);
+      container.setAttribute("data-segment-count", String(SCRIPT_TAB_DEFS.length));
+      container.setAttribute("data-active-index", String(Math.max(0, nextIndex)));
     }
     const active = def.name === tab;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
+    button.tabIndex = active ? 0 : -1;
     body.classList.toggle("is-active", active);
     if (active) {
       if (dir) {
@@ -257,6 +295,7 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
       body.setAttribute("hidden", "");
     }
   }
+  readingTabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
 }
 
 let settingsAssetsPrewarmed = false;
@@ -556,6 +595,7 @@ export function bindUiEvents(): void {
       reportTabIntent(def.name);
     });
   }
+  mountReadingTabsControl();
 
   activeById(ids.readingChatNoteDraftBtn)?.addEventListener("click", (event) => {
     if (getReaderActiveScriptTab() === "chat") return;
@@ -620,6 +660,7 @@ export function bindUiEvents(): void {
   activeHostUnsubscribe = onActiveHostChange(({ doc, detached }) => {
     rebindActiveHostDocumentListeners(doc);
     refreshDetachButton(detached);
+    mountReadingTabsControl();
   });
   rebindActiveHostDocumentListeners(getActiveReaderDocument());
   refreshDetachButton(isReaderDetached());
@@ -660,6 +701,8 @@ export function ensureUiReady({ forceRecreate = false }: { forceRecreate?: boole
   const existingRoot = openerDoc.getElementById(ids.root);
   const hasOpenerReadingView = Boolean(openerDoc.getElementById(ids.readingView));
   if (existingRoot && (forceRecreate || !hasOpenerReadingView)) {
+    readingTabsControl?.destroy();
+    readingTabsControl = null;
     clearActiveHostDocListeners();
     activeHostUnsubscribe?.();
     activeHostUnsubscribe = null;
