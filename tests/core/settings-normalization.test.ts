@@ -767,3 +767,66 @@ describe("视频笔记与统一导出 7 个设置字段归一化与重置（#22�
     expect(resetPatch.noteIncludeKeyframes).toBe(false);
   });
 });
+
+describe("timestampSeekAutoPlay：默认值、归一化与配置备份恢复", () => {
+  it("默认开启，非法值回落 true，恢复默认补丁包含 true", async () => {
+    const { normalizeSettings, normalizeSettingsPatch, buildDefaultPreferencePatch } = await loadStoreModule();
+    expect(DEFAULT_SETTINGS.timestampSeekAutoPlay).toBe(true);
+    expect(normalizeSettings({}).timestampSeekAutoPlay).toBe(true);
+    expect(normalizeSettings({ timestampSeekAutoPlay: false }).timestampSeekAutoPlay).toBe(false);
+    expect(normalizeSettings({ timestampSeekAutoPlay: "invalid" }).timestampSeekAutoPlay).toBe(true);
+    expect(normalizeSettingsPatch({ timestampSeekAutoPlay: false })).toEqual({ timestampSeekAutoPlay: false });
+    expect(normalizeSettingsPatch({ timestampSeekAutoPlay: "invalid" })).toEqual({ timestampSeekAutoPlay: true });
+    expect(buildDefaultPreferencePatch().timestampSeekAutoPlay).toBe(true);
+  });
+
+  it("配置导出与导入完整往返 timestampSeekAutoPlay", async () => {
+    const {
+      exportConfigBackup,
+      importConfigBackup,
+      parseAndValidateConfigBackup,
+      serializeConfigBackup
+    } = await import("../../extension/core/config-backup.js");
+    const syncData: Record<string, unknown> = { timestampSeekAutoPlay: false };
+    const localData: Record<string, unknown> = {};
+    const makeArea = (store: Record<string, unknown>) => ({
+      get: async (keys?: string | string[] | Record<string, unknown> | null) => {
+        if (keys === null || keys === undefined) return { ...store };
+        if (typeof keys === "string") return keys in store ? { [keys]: store[keys] } : {};
+        if (Array.isArray(keys)) {
+          const out: Record<string, unknown> = {};
+          for (const key of keys) {
+            if (key in store) out[key] = store[key];
+          }
+          return out;
+        }
+        const out: Record<string, unknown> = {};
+        for (const [key, fallback] of Object.entries(keys)) {
+          out[key] = key in store ? store[key] : fallback;
+        }
+        return out;
+      },
+      set: async (items: Record<string, unknown>) => {
+        Object.assign(store, items);
+      },
+      remove: async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) {
+          delete store[key];
+        }
+      }
+    });
+    const sourceStorage = { sync: makeArea(syncData), local: makeArea(localData) };
+    const exported = await exportConfigBackup({ storage: sourceStorage });
+    expect(exported.settings.timestampSeekAutoPlay).toBe(false);
+
+    const parsed = parseAndValidateConfigBackup(serializeConfigBackup(exported));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const targetSync: Record<string, unknown> = { timestampSeekAutoPlay: true };
+    const targetLocal: Record<string, unknown> = {};
+    const targetStorage = { sync: makeArea(targetSync), local: makeArea(targetLocal) };
+    await importConfigBackup(parsed, { mode: "merge", storage: targetStorage });
+    expect(targetSync.timestampSeekAutoPlay).toBe(false);
+  });
+});

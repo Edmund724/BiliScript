@@ -154,3 +154,97 @@ describe("seekReadingTarget 播放策略（resumePlayback 参数化）", () => {
     expect(notice.textContent).toBe("当前页面没有找到可联动的视频播放器。");
   });
 });
+
+describe("timestampSeekAutoPlay 统一开关与全入口行为", () => {
+  it("暂停态且开关开启（默认）：seekReadingTarget、jumpReadingTarget、字幕点击均自动播放", () => {
+    video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
+    state.patchSettings({ timestampSeekAutoPlay: true });
+
+    shell.seekReadingTarget(15);
+    expect(video.currentTime).toBe(15);
+    expect(video.play).toHaveBeenCalledTimes(1);
+
+    shell.jumpReadingTarget(35);
+    expect(video.currentTime).toBe(35);
+    expect(video.play).toHaveBeenCalledTimes(2);
+
+    const subtitleItem = document.querySelector<HTMLElement>(".biliscript-reading-item[data-seconds='10']")!;
+    shell.onReadingSubtitleClick(new MouseEvent("click", { bubbles: true }));
+    subtitleItem.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    shell.onReadingSubtitleClick({ target: subtitleItem } as unknown as MouseEvent);
+    expect(video.currentTime).toBe(10);
+    expect(video.play).toHaveBeenCalledTimes(3);
+  });
+
+  it("暂停态且开关关闭：seekReadingTarget、jumpReadingTarget、字幕点击仅跳转不自动播放", () => {
+    video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
+    state.patchSettings({ timestampSeekAutoPlay: false });
+
+    shell.seekReadingTarget(15);
+    expect(video.currentTime).toBe(15);
+    expect(video.play).not.toHaveBeenCalled();
+
+    shell.jumpReadingTarget(35);
+    expect(video.currentTime).toBe(35);
+    expect(video.play).not.toHaveBeenCalled();
+
+    const subtitleItem = document.querySelector<HTMLElement>(".biliscript-reading-item[data-seconds='10']")!;
+    shell.onReadingSubtitleClick({ target: subtitleItem } as unknown as MouseEvent);
+    expect(video.currentTime).toBe(10);
+    expect(video.play).not.toHaveBeenCalled();
+  });
+
+  it("播放态下无论开关开/关：跳转后均保持播放，不暂停也不重复调用 play", () => {
+    const playSpy = vi.fn(() => Promise.resolve());
+    const pauseSpy = vi.fn();
+    video.play = playSpy as unknown as HTMLVideoElement["play"];
+    video.pause = pauseSpy as unknown as HTMLVideoElement["pause"];
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+
+    state.patchSettings({ timestampSeekAutoPlay: false });
+    shell.seekReadingTarget(20);
+    shell.jumpReadingTarget(40);
+
+    state.patchSettings({ timestampSeekAutoPlay: true });
+    shell.seekReadingTarget(12);
+    shell.jumpReadingTarget(30);
+
+    expect(video.currentTime).toBe(30);
+    expect(video.paused).toBe(false);
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(playSpy).not.toHaveBeenCalled();
+  });
+
+  it("开关关闭时，单句/区间循环复读与 AI 主动播放控制不受影响", async () => {
+    const { startSubtitleRangeLoop, disposeReaderPlayerSession } = await import("../../extension/reader/player-session.js");
+    const { createVideoPlayerController } = await import("../../extension/reader/video-player-controller.js");
+    let paused = true;
+    const playSpy = vi.fn(() => {
+      paused = false;
+      return Promise.resolve();
+    });
+    video.play = playSpy as unknown as HTMLVideoElement["play"];
+    Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+    Object.defineProperty(video, "readyState", { configurable: true, value: 4 });
+    Object.defineProperty(video, "duration", { configurable: true, value: 120 });
+
+    state.patchSettings({ timestampSeekAutoPlay: false });
+
+    const loopResult = await startSubtitleRangeLoop(1, 1);
+    expect(loopResult?.ok).toBe(true);
+    expect(video.currentTime).toBe(10);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    disposeReaderPlayerSession();
+
+    paused = true;
+    const controller = createVideoPlayerController({
+      getVideo: () => video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1test:1"
+    });
+    const aiPlayResult = await controller.executeCommand({ action: "play" });
+    expect(aiPlayResult.ok).toBe(true);
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+});

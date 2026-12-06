@@ -491,6 +491,12 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "timestampSeekAutoPlay",
+    getElement: (el) => el.timestampSeekAutoPlay,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "enableCostGuard",
     getElement: (el) => el.enableCostGuard,
     watchSync: true

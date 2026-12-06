@@ -103,6 +103,14 @@ export function buildSystemPagesHtml(): string {
             </label>
           </div>
 
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">点击时间轴跳转后自动播放</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.timestampSeekAutoPlay}" type="checkbox" class="biliscript-toggle-input" aria-label="点击时间轴跳转后自动播放" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
           <div class="biliscript-set-check biliscript-toggle-row" data-settings-item="extra-playback-rates">
             <span class="biliscript-toggle-text">增强播放器倍速面板</span>
             <label class="biliscript-toggle-switch">

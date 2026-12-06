@@ -277,10 +277,14 @@ function scrollReadingSubtitleItemIntoView(node: HTMLElement) {
   subtitleScrollFollow.attachProgrammaticScrollPromise(token, scrollResult);
 }
 
+export function shouldAutoPlayOnTimestampSeek(): boolean {
+  return state.settings?.timestampSeekAutoPlay !== false;
+}
+
 export function seekReadingTarget(
   seconds: number | string,
   {
-    resumePlayback = false,
+    resumePlayback = shouldAutoPlayOnTimestampSeek(),
     scrollBehavior = "auto"
   }: { resumePlayback?: boolean; scrollBehavior?: "auto" | "smooth" } = {}
 ) {
@@ -307,7 +311,7 @@ export function seekReadingTarget(
 }
 
 export function jumpReadingTarget(seconds: number | string) {
-  seekReadingTarget(seconds, { resumePlayback: true, scrollBehavior: "smooth" });
+  return seekReadingTarget(seconds, { scrollBehavior: "smooth" });
 }
 
 export function markSubtitlePointerDownSelection(hasSelection?: boolean) {

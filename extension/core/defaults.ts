@@ -83,6 +83,7 @@ export interface KnownSettings {
   customPanelWidth: number;
   detachedWindowMode: DetachedWindowMode;
   autoOpenReader: boolean;
+  timestampSeekAutoPlay: boolean;
   chatHistoryMaxCount: ChatHistoryMaxCount;
   videoCacheMaxMb: VideoCacheMaxMb;
   enableExtraPlaybackRates: boolean;
@@ -171,6 +172,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customPanelWidth: 540,
   detachedWindowMode: "pip",
   autoOpenReader: false,
+  timestampSeekAutoPlay: true,
   chatHistoryMaxCount: 0,
   videoCacheMaxMb: 150,
   enableExtraPlaybackRates: false,

@@ -177,6 +177,7 @@ const SETTINGS_SCHEMA_SPECS = {
   customPanelWidth: [normalizeCustomPanelWidth],
   detachedWindowMode: [normalizeDetachedWindowMode, true],
   autoOpenReader: [normalizeAutoOpenReader, true],
+  timestampSeekAutoPlay: [booleanField(true), true],
   chatHistoryMaxCount: [normalizeChatHistoryMaxCount, true],
   videoCacheMaxMb: [normalizeVideoCacheMaxMb, true],
   enableExtraPlaybackRates: [boolFalse, true],

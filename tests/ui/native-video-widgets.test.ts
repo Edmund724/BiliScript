@@ -6,6 +6,7 @@ import { createChatStreamRenderer } from "../../extension/chat/chat-stream-rende
 import { createConversationReplay } from "../../extension/chat/replay.js";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../extension/chat/slash-skills.js";
 import { DEFAULT_AI_SYSTEM_PROMPT } from "../../extension/core/default-prompts.js";
+import { state } from "../../extension/core/state.js";
 import {
   createVideoPlayerController,
   registerActiveVideoPlayerController
@@ -710,5 +711,56 @@ describe("历史无状态回放、/clips 与 /quiz 技能联动、朗读过滤�
     await controller.startAbLoop({ from: 10, to: 30 });
     expect(getActiveNativeWidgetDisposerCountForTests()).toBe(0);
     vi.useRealTimers();
+  });
+
+  it("原生卡片（clips / quiz / cards）时间戳点击遵守 timestampSeekAutoPlay 设置", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const harness = createFakeVideo(300);
+    const controller = createVideoPlayerController({
+      getVideo: () => harness.video,
+      getSite: () => "bilibili",
+      getVideoKey: () => "BV1seek:1"
+    });
+    unregisterPlayer = registerActiveVideoPlayerController(controller);
+
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      JSON.stringify({
+        clips: [{ title: "看点一", from: 42, to: 60 }]
+      }),
+      "```",
+      "",
+      "```biliscript-cards",
+      JSON.stringify({
+        cards: [{ front: "问题", back: "答案", timestamp: 88 }]
+      }),
+      "```"
+    ].join("\n"));
+    document.body.appendChild(root);
+    hydrateMarkdownContent(root);
+
+    const clipJumpBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-clip-play")!;
+    const cardTsBtn = root.querySelector<HTMLButtonElement>(".biliscript-nw-card-ts")!;
+
+    state.patchSettings({ timestampSeekAutoPlay: false });
+    clipJumpBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(42));
+    expect(harness.playSpy).not.toHaveBeenCalled();
+
+    cardTsBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(88));
+    expect(harness.playSpy).not.toHaveBeenCalled();
+
+    state.patchSettings({ timestampSeekAutoPlay: true });
+    clipJumpBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(42));
+    await vi.waitFor(() => expect(harness.playSpy).toHaveBeenCalledTimes(1));
+
+    state.patchSettings({ timestampSeekAutoPlay: false });
+    cardTsBtn.click();
+    await vi.waitFor(() => expect(harness.video.currentTime).toBe(88));
+    expect(harness.video.paused).toBe(false);
+    expect(harness.pauseSpy).not.toHaveBeenCalled();
   });
 });

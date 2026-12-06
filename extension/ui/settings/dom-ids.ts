@@ -126,6 +126,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   speechVoiceVolumeResetBtn: "speechVoiceVolumeResetBtn",
   detachedWindowMode: "detachedWindowMode",
   autoOpenReader: "autoOpenReader",
+  timestampSeekAutoPlay: "timestampSeekAutoPlay",
   enableExtraPlaybackRates: "enableExtraPlaybackRates",
   enableEnhancedPlayerSubtitles: "enableEnhancedPlayerSubtitles",
   downloadFormat: "downloadFormat",

@@ -138,6 +138,7 @@ export function collectElements(host: HTMLElement) {
     liveRoomPermissionBtn: byIdIn<HTMLButtonElement>(dom.liveRoomPermissionBtn),
     detachedWindowMode: byIdIn<HTMLSelectElement>(dom.detachedWindowMode),
     autoOpenReader: byIdIn<HTMLInputElement>(dom.autoOpenReader),
+    timestampSeekAutoPlay: byIdIn<HTMLInputElement>(dom.timestampSeekAutoPlay),
     enableExtraPlaybackRates: byIdIn<HTMLInputElement>(dom.enableExtraPlaybackRates),
     enableEnhancedPlayerSubtitles: byIdIn<HTMLInputElement>(dom.enableEnhancedPlayerSubtitles),
     includeDateInFilename: byIdIn<HTMLInputElement>(dom.includeDateInFilename),

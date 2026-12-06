@@ -1,5 +1,5 @@
 import { state } from "../core/state.js";
-import { seekReadingTarget } from "../reader/sync.js";
+import { seekReadingTarget, shouldAutoPlayOnTimestampSeek } from "../reader/sync.js";
 import {
   getActiveVideoPlayerController,
   type VideoPlayerController,
@@ -123,7 +123,7 @@ async function seekAndPlayVideo(seconds: number): Promise<string | null> {
     if (!res.ok) {
       return res.error;
     }
-    if (res.state.paused) {
+    if (shouldAutoPlayOnTimestampSeek() && res.state.paused) {
       await controller.executeCommand({ action: "play" });
     }
     if (isReaderDetached()) {
@@ -131,7 +131,7 @@ async function seekAndPlayVideo(seconds: number): Promise<string | null> {
     }
     return null;
   }
-  const sought = seekReadingTarget(seconds, { resumePlayback: true, scrollBehavior: "smooth" });
+  const sought = seekReadingTarget(seconds, { scrollBehavior: "smooth" });
   return sought === null ? "当前页面没有找到可联动的视频播放器。" : null;
 }
 
