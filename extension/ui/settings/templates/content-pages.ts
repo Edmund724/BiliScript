@@ -52,6 +52,13 @@ export function buildContentPagesHtml(): string {
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
+          <div class="biliscript-set-check biliscript-toggle-row">
+            <span class="biliscript-toggle-text">总结纳入弹幕（精选 + UP 主，仅 B 站生效）</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.summaryIncludeDanmaku}" type="checkbox" class="biliscript-toggle-input" aria-label="总结纳入弹幕（精选 + UP 主，仅 B 站生效）" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
         </div>
         <p id="${ids.overviewShortcutHint}" class="biliscript-set-hint">快捷键 Alt+G 可随时展开并生成当前视频概览，可在「快捷键、数据与外部连接 → 快捷键」中修改。</p>
       </section>

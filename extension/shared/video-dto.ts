@@ -106,6 +106,30 @@ export interface HotCommentsResult {
   disabled?: boolean;
 }
 
+export interface DanmakuDigestItem {
+  timeSec: number;
+  content: string;
+  count: number;
+  weight?: number;
+  isUp?: boolean;
+}
+
+export interface DanmakuDigest {
+  upItems: DanmakuDigestItem[];
+  featuredItems: DanmakuDigestItem[];
+  sampledSegments: number;
+  totalSegments: number;
+  totalRawCount: number;
+}
+
+export type DanmakuStatus = "present" | "empty" | "fetch_failed";
+
+export interface DanmakuResult {
+  digest: DanmakuDigest | null;
+  status: DanmakuStatus;
+  error?: string;
+}
+
 export function normalizeHotCommentsStatus(
   status: unknown,
   comments: readonly unknown[] = [],

@@ -144,7 +144,11 @@ const EXPECTED_PAYLOAD_FIELDS: (keyof ReaderContextPayload)[] = [
   "hotCommentsStatus",
   "hotCommentsError",
   "hotCommentsDisabled",
-  "summaryIncludeComments"
+  "summaryIncludeComments",
+  "danmakuDigest",
+  "danmakuStatus",
+  "danmakuError",
+  "summaryIncludeDanmaku"
 ];
 
 const FULL_CLIP: Partial<ClipState> = {
@@ -209,7 +213,11 @@ const EXPECTED_FULL_PAYLOAD: ReaderContextPayload = {
   hotCommentsStatus: "empty",
   hotCommentsError: "",
   hotCommentsDisabled: false,
-  summaryIncludeComments: false
+  summaryIncludeComments: false,
+  danmakuDigest: null,
+  danmakuStatus: "empty",
+  danmakuError: "",
+  summaryIncludeDanmaku: false
 };
 
 function buildPayload() {
@@ -263,6 +271,15 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       hotCommentsStatus: "present",
       hotCommentsError: "风控失败",
       hotCommentsDisabled: true,
+      danmakuDigest: {
+        upItems: [{ timeSec: 10, content: "UP补充", count: 1, weight: 10, isUp: true }],
+        featuredItems: [],
+        sampledSegments: 1,
+        totalSegments: 1,
+        totalRawCount: 1
+      },
+      danmakuStatus: "present",
+      danmakuError: "风控失败",
       url: "https://www.bilibili.com/video/BV1map/?p=3&t=9",
       title: "被站点改写的标题 - 哔哩哔哩",
       author: "另一位UP主",
@@ -310,6 +327,7 @@ describe("context-payload 形状快照与签名三分类对账", () => {
       chapters: [...full.chapters, { title: "高潮", from: 60, to: 120 }],
       includeTimestampInBody: false,
       summaryIncludeComments: true,
+      summaryIncludeDanmaku: true,
       subtitleLang: "en-US"
     };
     expect(Object.keys(mutations).sort()).toEqual([...SIGNATURE_PARTICIPATING_FIELDS].sort());
@@ -381,7 +399,11 @@ describe("createReaderContextPayload 组装映射", () => {
       hotCommentsStatus: "empty",
       hotCommentsError: "",
       hotCommentsDisabled: false,
-      summaryIncludeComments: false
+      summaryIncludeComments: false,
+      danmakuDigest: null,
+      danmakuStatus: "empty",
+      danmakuError: "",
+      summaryIncludeDanmaku: false
     };
     for (const field of EXPECTED_PAYLOAD_FIELDS) {
       expect(payload[field], `字段 ${field} 的缺省值`).toEqual(expected[field]);

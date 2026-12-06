@@ -147,6 +147,7 @@ export function collectElements(host: HTMLElement) {
     overviewAiChapters: byIdIn<HTMLInputElement>(dom.overviewAiChapters),
     overviewAiQuotes: byIdIn<HTMLInputElement>(dom.overviewAiQuotes),
     summaryIncludeComments: byIdIn<HTMLInputElement>(dom.summaryIncludeComments),
+    summaryIncludeDanmaku: byIdIn<HTMLInputElement>(dom.summaryIncludeDanmaku),
     enablePlayerAiQuickAction: byIdIn<HTMLInputElement>(dom.enablePlayerAiQuickAction),
     playerAiActionMode: byIdIn<HTMLSelectElement>(dom.playerAiActionMode),
     playerAiQuickPrompt: byIdIn<HTMLTextAreaElement>(dom.playerAiQuickPrompt),

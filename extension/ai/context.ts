@@ -14,7 +14,10 @@ import {
   escapeCommunityContextText,
   wrapUntrustedCommunityContext
 } from "../shared/community-context.js";
-import { formatCommunityCommentsForPrompt } from "../shared/community-prompt.js";
+import {
+  formatCommunityCommentsForPrompt,
+  formatCommunityDanmakuForPrompt
+} from "../shared/community-prompt.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
 import {
   formatStaticEvidenceProvenanceLine,
@@ -499,6 +502,26 @@ export function buildMessages({ context, userPrompt, history, summaryAnchor, sys
         wrapUntrustedCommunityContext(
           "fetch_failed",
           escapeCommunityContextText(`获取评论区失败：${reason}`)
+        )
+      );
+    }
+  }
+
+  if (ctx.summaryIncludeDanmaku === true && getSiteCapabilities(site).supportsDanmaku) {
+    const danmakuBlock = formatCommunityDanmakuForPrompt(ctx.danmakuDigest);
+    if (danmakuBlock) {
+      sections.push(
+        `以下是本视频的弹幕参考：\n` +
+          `- 「UP 主弹幕」视为 UP 主本人的补充、说明或互动，回答时可融入正文并显式注明「UP 主弹幕」。\n` +
+          `- 「高权精选弹幕」仅作观众反馈与社区补充参考，须与原片主线观点清晰隔离；若无实质性知识点或纠错，则无需提及。\n\n` +
+          danmakuBlock
+      );
+    } else if (ctx.danmakuStatus === "fetch_failed") {
+      const reason = String(ctx.danmakuError || "").trim() || "未知错误";
+      sections.push(
+        wrapUntrustedCommunityContext(
+          "fetch_failed",
+          escapeCommunityContextText(`获取弹幕失败：${reason}`)
         )
       );
     }

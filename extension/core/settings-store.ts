@@ -197,6 +197,7 @@ const SETTINGS_SCHEMA_SPECS = {
   overviewAiChapters: [booleanField(true), true],
   overviewAiQuotes: [booleanField(true), true],
   summaryIncludeComments: [boolFalse, true],
+  summaryIncludeDanmaku: [boolFalse, true],
   shortcuts: [normalizeShortcuts, true]
 } as const satisfies { readonly [K in KnownSettingKey]: SettingSchemaTuple<K> };
 

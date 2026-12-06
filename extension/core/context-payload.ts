@@ -2,6 +2,8 @@ import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "../shared/site.
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
+  type DanmakuDigest,
+  type DanmakuStatus,
   type HotCommentsStatus,
   type VideoTagsStatus
 } from "../shared/video-dto.js";
@@ -46,6 +48,10 @@ export type ReaderContextPayload = {
   hotCommentsError: string;
   hotCommentsDisabled: boolean;
   summaryIncludeComments: boolean;
+  danmakuDigest: DanmakuDigest | null;
+  danmakuStatus: DanmakuStatus;
+  danmakuError: string;
+  summaryIncludeDanmaku: boolean;
 };
 
 export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload)[] = Object.freeze([
@@ -77,7 +83,11 @@ export const READER_CONTEXT_PAYLOAD_FIELDS: readonly (keyof ReaderContextPayload
   "hotCommentsStatus",
   "hotCommentsError",
   "hotCommentsDisabled",
-  "summaryIncludeComments"
+  "summaryIncludeComments",
+  "danmakuDigest",
+  "danmakuStatus",
+  "danmakuError",
+  "summaryIncludeDanmaku"
 ]);
 
 export function createReaderContextPayload({
@@ -124,7 +134,11 @@ export function createReaderContextPayload({
     hotCommentsStatus: "empty",
     hotCommentsError: "",
     hotCommentsDisabled: false,
-    summaryIncludeComments: settings?.summaryIncludeComments === true
+    summaryIncludeComments: settings?.summaryIncludeComments === true,
+    danmakuDigest: null,
+    danmakuStatus: "empty",
+    danmakuError: "",
+    summaryIncludeDanmaku: settings?.summaryIncludeDanmaku === true
   };
   return payload;
 }
@@ -233,6 +247,7 @@ const SIGNATURE_FIELD_PROJECTIONS: readonly SignatureProjection[] = Object.freez
   ["chapters", (s: ReaderContextSignatureInput) => (Array.isArray(s.chapters) ? s.chapters : []).length],
   ["includeTimestampInBody", (s: ReaderContextSignatureInput) => (s.includeTimestampInBody !== false ? "1" : "0")],
   ["summaryIncludeComments", (s: ReaderContextSignatureInput) => (s.summaryIncludeComments === true ? "1" : "0")],
+  ["summaryIncludeDanmaku", (s: ReaderContextSignatureInput) => (s.summaryIncludeDanmaku === true ? "1" : "0")],
   ["subtitleLang", (s: ReaderContextSignatureInput) => String(s.subtitleLang || "").trim()]
 ]);
 
@@ -247,6 +262,9 @@ export const SIGNATURE_EXCLUDED_FIELDS: readonly string[] = Object.freeze([
   "hotCommentsStatus",
   "hotCommentsError",
   "hotCommentsDisabled",
+  "danmakuDigest",
+  "danmakuStatus",
+  "danmakuError",
   "url",
   "title",
   "author",

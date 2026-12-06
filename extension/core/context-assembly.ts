@@ -9,6 +9,9 @@ import {
 } from "../shared/video-ref.js";
 import {
   normalizeHotCommentsStatus,
+  type DanmakuDigest,
+  type DanmakuResult,
+  type DanmakuStatus,
   type HotCommentsResult
 } from "../shared/video-dto.js";
 import {
@@ -33,13 +36,38 @@ export interface ContextFetchOptions {
 export type ContextFetch = (opts: ContextFetchOptions) => Promise<ContextFetchOutcome>;
 
 export type ContextFetchHotCommentsResult = HotComment[] | HotCommentsResult;
+export type ContextFetchDanmakuResult = DanmakuDigest | null | DanmakuResult;
 
 export interface InProcessContextFetchDeps {
   clip?: () => Partial<ClipState>;
   settings?: () => Partial<Settings>;
   url?: () => string;
   fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
+  fetchDanmaku?: () => Promise<ContextFetchDanmakuResult>;
   verifyPageIdentity?: boolean;
+}
+
+function normalizeFetchedDanmaku(raw: ContextFetchDanmakuResult): DanmakuResult {
+  if (!raw) {
+    return { digest: null, status: "empty" };
+  }
+  if ("upItems" in raw && "featuredItems" in raw) {
+    const hasItems = raw.upItems.length > 0 || raw.featuredItems.length > 0;
+    return {
+      digest: hasItems ? raw : null,
+      status: hasItems ? "present" : "empty"
+    };
+  }
+  const digest = raw.digest ?? null;
+  const hasItems = Boolean(digest && (digest.upItems.length > 0 || digest.featuredItems.length > 0));
+  const error = typeof raw.error === "string" && raw.error.trim() ? raw.error.trim() : undefined;
+  const status: DanmakuStatus =
+    raw.status === "fetch_failed" || error ? "fetch_failed" : hasItems ? "present" : "empty";
+  return {
+    digest: status === "present" ? digest : null,
+    status,
+    ...(error ? { error } : {})
+  };
 }
 
 function normalizeFetchedHotComments(
@@ -97,6 +125,7 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
   const getSettings = deps.settings || (() => DEFAULT_SETTINGS);
   const getUrl = deps.url || (() => (typeof location !== "undefined" ? location.href : ""));
   const customFetchHotComments = deps.fetchHotComments;
+  const customFetchDanmaku = deps.fetchDanmaku;
   const verifyPageIdentity = deps.verifyPageIdentity !== false;
 
   return async function fetchContext({ forceRefresh, ifSignature }: ContextFetchOptions): Promise<ContextFetchOutcome> {
@@ -112,18 +141,34 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
       return { kind: "payload", tabUrl, payload: { unchanged: true } };
     }
     const includeComments = payload.summaryIncludeComments === true;
-    const hotCommentsOutcome: HotCommentsResult = !includeComments
-      ? { comments: [], status: "empty" }
-      : customFetchHotComments
-        ? getSiteCapabilities(payload.site).supportsHotComments
-          ? normalizeFetchedHotComments(await customFetchHotComments())
-          : { comments: [], status: "empty" }
-        : await (await import("../subtitle/fetcher.js")).fetchSiteHotCommentsWithLedger({
-            site: payload.site,
-            videoId: payload.bvid,
-            includeHighLikedReplies: true,
-            includeComments: true
-          });
+    const includeDanmaku =
+      payload.summaryIncludeDanmaku === true && getSiteCapabilities(payload.site).supportsDanmaku;
+    const [hotCommentsOutcome, danmakuOutcome] = await Promise.all([
+      (async (): Promise<HotCommentsResult> =>
+        !includeComments
+          ? { comments: [], status: "empty" }
+          : customFetchHotComments
+            ? getSiteCapabilities(payload.site).supportsHotComments
+              ? normalizeFetchedHotComments(await customFetchHotComments())
+              : { comments: [], status: "empty" }
+            : await (await import("../subtitle/fetcher.js")).fetchSiteHotCommentsWithLedger({
+                site: payload.site,
+                videoId: payload.bvid,
+                includeHighLikedReplies: true,
+                includeComments: true
+              }))(),
+      (async (): Promise<DanmakuResult> =>
+        !includeDanmaku
+          ? { digest: null, status: "empty" }
+          : customFetchDanmaku
+            ? normalizeFetchedDanmaku(await customFetchDanmaku())
+            : await (await import("../subtitle/fetcher.js")).fetchSiteDanmakuWithLedger({
+                site: payload.site,
+                cid: payload.cid,
+                durationSeconds: payload.videoDuration,
+                authorMid: payload.authorMid
+              }))()
+    ]);
     return {
       kind: "payload",
       tabUrl,
@@ -134,6 +179,9 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
         hotCommentsStatus: hotCommentsOutcome.status,
         hotCommentsError: hotCommentsOutcome.error || "",
         hotCommentsDisabled: hotCommentsOutcome.disabled === true,
+        danmakuDigest: danmakuOutcome.digest,
+        danmakuStatus: danmakuOutcome.status,
+        danmakuError: danmakuOutcome.error || "",
         isVideoContext: true,
         signature
       }
@@ -191,6 +239,7 @@ export interface InProcessPinnedContextResolverDeps {
   settings?: () => Partial<Settings>;
   url?: () => string;
   fetchHotComments?: () => Promise<ContextFetchHotCommentsResult>;
+  fetchDanmaku?: () => Promise<ContextFetchDanmakuResult>;
   resolveNetwork: (contextRef: unknown) => Promise<AiContext>;
 }
 
@@ -202,6 +251,7 @@ export function createInProcessPinnedContextResolver(
     ...(deps.settings !== undefined ? { settings: deps.settings } : {}),
     ...(deps.url !== undefined ? { url: deps.url } : {}),
     ...(deps.fetchHotComments !== undefined ? { fetchHotComments: deps.fetchHotComments } : {}),
+    ...(deps.fetchDanmaku !== undefined ? { fetchDanmaku: deps.fetchDanmaku } : {}),
     verifyPageIdentity: false
   });
   const getClip = deps.clip || (() => ({}));

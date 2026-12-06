@@ -449,6 +449,17 @@ export const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "summaryIncludeDanmaku",
+    getElement: (el) => el.summaryIncludeDanmaku,
+    watchSync: true,
+    onApply: () => {
+      if (state.reader.readingViewOpen) {
+        withReader("overview settings change", (reader) => reader.renderReadingOverview());
+      }
+    }
+  },
+  {
+    kind: "toggle",
     key: "enablePlayerAiQuickAction",
     getElement: (el) => el.enablePlayerAiQuickAction
   },

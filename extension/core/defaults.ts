@@ -103,6 +103,7 @@ export interface KnownSettings {
   overviewAiChapters: boolean;
   overviewAiQuotes: boolean;
   summaryIncludeComments: boolean;
+  summaryIncludeDanmaku: boolean;
   shortcuts: Partial<ShortcutBindings>;
 }
 
@@ -193,5 +194,6 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewAiChapters: true,
   overviewAiQuotes: true,
   summaryIncludeComments: false,
+  summaryIncludeDanmaku: false,
   shortcuts: {}
 };

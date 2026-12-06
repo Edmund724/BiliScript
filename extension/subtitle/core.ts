@@ -10,7 +10,7 @@ import { getActiveAsrPreviewSession, getRenderableSubtitleItems } from "../core/
 import type { Settings } from "../core/defaults.js";
 import { getAsrFailureNotice } from "../core/asr-failure-notice.js";
 import { detectActiveSite, type SiteId } from "../shared/site.js";
-import { fetchSiteHotCommentsWithLedger, readSitePageMetadata } from "./site-content-gateway.js";
+import { readSitePageMetadata } from "./site-page-metadata.js";
 import { normalizeChapters } from "./chapters.js";
 import { createSecondaryLineResolver } from "./alignment.js";
 import {
@@ -248,14 +248,18 @@ export function ensureDerivedContent(): void {
 
 export async function refreshHotComments({ refreshComments = false } = {}): Promise<void> {
   const includeComments = state.settings?.summaryIncludeComments === true;
-  await fetchSiteHotCommentsWithLedger({
-    site: state.clip.site,
-    videoId: state.clip.bvid,
-    refresh: refreshComments,
-    notifyPresenter: true,
-    includeComments,
-    ...(includeComments ? { includeHighLikedReplies: true } : {})
-  });
+  const { fetchSiteHotCommentsWithLedger } = await import("./fetcher.js");
+  await fetchSiteHotCommentsWithLedger(
+    {
+      site: state.clip.site,
+      videoId: state.clip.bvid,
+      refresh: refreshComments,
+      notifyPresenter: true,
+      includeComments,
+      ...(includeComments ? { includeHighLikedReplies: true } : {})
+    },
+    { clipState }
+  );
 }
 
 export async function refreshDerivedContent({ refreshComments = false } = {}): Promise<void> {

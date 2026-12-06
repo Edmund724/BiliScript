@@ -36,6 +36,7 @@ export interface SiteCapabilities {
   readonly supportsCurrentFrameCapture: boolean;
   readonly supportsHistoricalFrameCapture: boolean;
   readonly supportsHotComments: boolean;
+  readonly supportsDanmaku: boolean;
   readonly supportsAgentBridge: boolean;
   readonly supportsMultiPage: boolean;
 }
@@ -51,6 +52,7 @@ const BILIBILI_CAPABILITIES: SiteCapabilities = Object.freeze({
   supportsCurrentFrameCapture: true,
   supportsHistoricalFrameCapture: true,
   supportsHotComments: true,
+  supportsDanmaku: true,
   supportsAgentBridge: true,
   supportsMultiPage: true
 });
@@ -60,6 +62,7 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
   youtube: Object.freeze({
     ...BILIBILI_CAPABILITIES,
     supportsLiveCompanion: false,
+    supportsDanmaku: false,
     supportsExtraPlaybackRates: false,
     supportsEnhancedPlayerSubtitles: false,
     supportsMultiPage: false

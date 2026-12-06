@@ -4,6 +4,8 @@ import { logWarnAlways } from "../shared/logging.js";
 import { detectActiveSite, type BiliContentKind, type SiteId, type YoutubeBroadcastPhase } from "../shared/site.js";
 import type {
   ChapterItem,
+  DanmakuDigest,
+  DanmakuStatus,
   HotComment,
   HotCommentsStatus,
   NoSubtitleReason,
@@ -19,6 +21,8 @@ export type { BiliContentKind, SiteId, YoutubeBroadcastPhase } from "../shared/s
 
 export type {
   ChapterItem,
+  DanmakuDigest,
+  DanmakuStatus,
   HotComment,
   HotCommentsStatus,
   NoSubtitleReason,
@@ -226,6 +230,9 @@ type ClipBusinessState = {
   hotComments: HotComment[];
   hotCommentsStatus: HotCommentsStatus;
   hotCommentsNotice: string;
+  danmakuDigest: DanmakuDigest | null;
+  danmakuStatus: DanmakuStatus;
+  danmakuNotice: string;
   markdown: string;
   srt: string;
   txt: string;
@@ -279,6 +286,9 @@ type ClipSetters = {
   setHotComments(value: HotComment[]): void;
   setHotCommentsStatus(value: HotCommentsStatus): void;
   setHotCommentsNotice(value: string): void;
+  setDanmakuDigest(value: DanmakuDigest | null): void;
+  setDanmakuStatus(value: DanmakuStatus): void;
+  setDanmakuNotice(value: string): void;
   setMarkdown(value: string): void;
   setSrt(value: string): void;
   setTxt(value: string): void;
@@ -291,6 +301,8 @@ type ClipStateWritable = ClipBusinessState & ClipSetters;
 const DEFAULT_CONTENT_KIND: BiliContentKind = "ugc";
 const DEFAULT_YOUTUBE_BROADCAST_PHASE: YoutubeBroadcastPhase = "vod";
 const INITIAL_ASR_PREVIEW_SESSION: ReaderAsrPreviewSession | null = null;
+const INITIAL_DANMAKU_DIGEST: DanmakuDigest | null = null;
+const DEFAULT_DANMAKU_STATUS: DanmakuStatus = "empty";
 
 const localClipTarget = {
   site: detectActiveSite(),
@@ -337,6 +349,9 @@ const localClipTarget = {
   hotComments: [] as HotComment[],
   hotCommentsStatus: "empty" as HotCommentsStatus,
   hotCommentsNotice: "",
+  danmakuDigest: INITIAL_DANMAKU_DIGEST,
+  danmakuStatus: DEFAULT_DANMAKU_STATUS,
+  danmakuNotice: "",
   markdown: "",
   srt: "",
   txt: "",

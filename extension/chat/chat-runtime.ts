@@ -1,7 +1,10 @@
 import type { NoteExportTarget } from "../core/defaults.js";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
 import { isTagElement } from "../shared/cross-doc.js";
-import { formatHotCommentsIssueNotice } from "../shared/community-prompt.js";
+import {
+  formatDanmakuIssueNotice,
+  formatHotCommentsIssueNotice
+} from "../shared/community-prompt.js";
 import {
   getHostPermissionGateStatus,
   toPermissionMatchPattern,
@@ -1558,8 +1561,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               hotCommentsDisabled: liveSnapshot.hotCommentsDisabled
             }
           : {}),
+        ...(liveSnapshot && liveSnapshot.summaryIncludeDanmaku !== baseContext?.summaryIncludeDanmaku
+          ? {
+              summaryIncludeDanmaku: liveSnapshot.summaryIncludeDanmaku,
+              danmakuDigest: liveSnapshot.danmakuDigest,
+              danmakuStatus: liveSnapshot.danmakuStatus,
+              danmakuError: liveSnapshot.danmakuError
+            }
+          : {}),
         aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt
       };
+      const communityNotices: string[] = [];
       if (context.summaryIncludeComments === true) {
         const commentsIssueNotice = formatHotCommentsIssueNotice({
           ...(context.hotCommentsStatus !== undefined ? { status: context.hotCommentsStatus } : {}),
@@ -1568,8 +1580,21 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           includeComments: true
         });
         if (commentsIssueNotice) {
-          deps.ui.messagesNotice.show(commentsIssueNotice, 6000);
+          communityNotices.push(commentsIssueNotice);
         }
+      }
+      if (context.summaryIncludeDanmaku === true && context.site !== "youtube") {
+        const danmakuIssueNotice = formatDanmakuIssueNotice({
+          ...(context.danmakuStatus !== undefined ? { status: context.danmakuStatus } : {}),
+          ...(context.danmakuError ? { error: context.danmakuError } : {}),
+          includeDanmaku: true
+        });
+        if (danmakuIssueNotice) {
+          communityNotices.push(danmakuIssueNotice);
+        }
+      }
+      if (communityNotices.length > 0) {
+        deps.ui.messagesNotice.show(communityNotices.join("；"), 6000);
       }
       const subtitleCount = Array.isArray(context.subtitleBody) ? context.subtitleBody.length : 0;
       const rawNativeVideo =

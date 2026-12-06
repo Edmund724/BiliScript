@@ -163,6 +163,9 @@ export async function commitNoSubtitle({ noSubtitleReason, runId }: CommitNoSubt
   slot.clearToEmpty(noSubtitleReason);
   clipState.setHotComments([]);
   clipState.setHotCommentsStatus("empty");
+  clipState.setDanmakuDigest(null);
+  clipState.setDanmakuStatus("empty");
+  clipState.setDanmakuNotice("");
   invalidateDerived();
   const message = buildNoSubtitleStatusMessage();
   notifyReaderPresenter({ kind: "subtitle-ready" });

@@ -284,6 +284,9 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setHotComments([]);
   clipState.setHotCommentsStatus("empty");
   clipState.setHotCommentsNotice("");
+  clipState.setDanmakuDigest(null);
+  clipState.setDanmakuStatus("empty");
+  clipState.setDanmakuNotice("");
   invalidateDerived();
   clearTurnCapturedFrameCache();
   clipState.setCurrentClipSignature(computeCurrentClipSignature());
@@ -1332,3 +1335,4 @@ async function loadAsrFallbackOrNull() {
 
 export { refreshHotComments } from "./core.js";
 export { fetchSiteHotCommentsWithLedger } from "./site-content-gateway.js";
+export { fetchSiteDanmakuWithLedger } from "../bilibili/danmaku.js";

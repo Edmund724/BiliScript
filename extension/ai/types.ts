@@ -11,6 +11,10 @@ import type {
 import type { NativeVideoContextPayload, NativeVideoProcessingMode } from "./youtube-native-video.js";
 import type {
   ChapterItem,
+  DanmakuDigest,
+  DanmakuDigestItem,
+  DanmakuResult,
+  DanmakuStatus,
   EvidenceCommentsStatus,
   EvidenceProvenance,
   EvidenceSubtitleSource,
@@ -28,6 +32,10 @@ import type {
 
 export type {
   ChapterItem,
+  DanmakuDigest,
+  DanmakuDigestItem,
+  DanmakuResult,
+  DanmakuStatus,
   EvidenceCommentsStatus,
   EvidenceProvenance,
   EvidenceSubtitleSource,
@@ -201,6 +209,10 @@ export interface AiContext {
   hotCommentsError?: string;
   hotCommentsDisabled?: boolean;
   summaryIncludeComments?: boolean;
+  danmakuDigest?: DanmakuDigest | null;
+  danmakuStatus?: DanmakuStatus;
+  danmakuError?: string;
+  summaryIncludeDanmaku?: boolean;
   isVideoContext?: boolean;
   signature?: string;
   compressedSummaryMarkdown?: string;

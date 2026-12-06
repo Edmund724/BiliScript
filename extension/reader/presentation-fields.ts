@@ -146,6 +146,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "detachedWindowMode",
   "timestampSeekAutoPlay",
   "summaryIncludeComments",
+  "summaryIncludeDanmaku",
   "shortcuts"
 ]);
 
