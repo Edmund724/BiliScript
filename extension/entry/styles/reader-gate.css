@@ -683,7 +683,6 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
     transform-origin: center center;
     will-change: transform;
     transform: translate3d(var(--biliscript-tab-pad-x), 0, 0);
-    transition: opacity 75ms ease-out;
   }
 
   :scope#biliscript-reading-view [data-segment-count="2"] > .biliscript-seg-indicator {
@@ -716,22 +715,22 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
   :scope#biliscript-reading-view .biliscript-settings-segmented > .biliscript-seg-glass,
   :scope#biliscript-reading-view .agent-bridge-install-tabs > .biliscript-seg-glass {
     position: absolute;
-    top: -6px;
-    right: -10px;
-    bottom: -14px;
-    left: -10px;
-    width: calc(100% + 20px);
-    height: calc(100% + 20px);
+    top: -14px;
+    left: -24px;
+    width: calc(100% + 48px);
+    height: calc(100% + 42px);
     display: block;
     pointer-events: none;
     z-index: 3;
     opacity: 0;
-    transition: opacity 75ms ease-out;
   }
 
   :scope#biliscript-reading-view [data-seg-gl-active="1"] > .biliscript-seg-glass {
     opacity: 1;
-    transition: none;
+  }
+
+  :scope#biliscript-reading-view [data-seg-gl-active="1"] > [role="tab"]:focus-visible {
+    outline-offset: 4px;
   }
 
   :scope#biliscript-reading-view .biliscript-reading-tab,
