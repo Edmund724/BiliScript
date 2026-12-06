@@ -3,6 +3,7 @@
   <h1>BiliScript · B 站视频文摘</h1>
   <p>在 B 站与 YouTube 视频页提供字幕精读、AI 概览、多模态对话与实时音画伴看的开源浏览器扩展</p>
   <p>
+    <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-4285F4?logo=googlechrome" alt="Chrome 应用商店立即安装" /></a>
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge%20%E5%BA%94%E7%94%A8%E5%B8%82%E5%9C%BA-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-0078D4?logo=microsoftedge" alt="Edge 应用市场立即安装" /></a>
     <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox%20AMO-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-FF7139?logo=firefox" alt="Firefox AMO 立即安装" /></a>
     <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%20zip-24292F?logo=github" alt="GitHub Releases 下载 zip" /></a>
@@ -33,7 +34,7 @@
 
 ### 1. 安装扩展
 
-- **商店安装（推荐）**：[Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn) / [Firefox Add-ons（桌面端）](https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/)，支持自动更新。
+- **商店安装（推荐）**：[Chrome 应用商店](https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh) / [Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn) / [Firefox Add-ons（桌面端）](https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/)，支持自动更新。
 - **离线包安装**：从 [Releases](https://github.com/Edmund724/BiliScript/releases) 下载对应压缩包并解压到**长期保留**的目录——Chrome / Edge 下载 `Chromium.zip`，打开 `chrome://extensions/`（或 `edge://extensions/`）开启「开发者模式」后点击「加载已解压的扩展程序」选择该目录；桌面端 Firefox 下载 `Firefox.zip`，打开 `about:debugging#/runtime/this-firefox` 点击「临时载入附加组件」选择目录中的 `manifest.json` 试用。
 
 <details>
