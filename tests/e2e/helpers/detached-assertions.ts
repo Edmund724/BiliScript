@@ -6,6 +6,7 @@ import type { DetachedE2EHarness } from "./detached-e2e-harness.js";
 import type { FakeDetachedWindow } from "./detached-window-fake.js";
 
 export const HEADER_BUTTON_IDS = [
+  "biliscript-reading-chat-note-draft-btn",
   EXPECTED_DETACH_BTN_ID,
   "biliscript-reading-theme-select",
   "biliscript-reading-settings-btn",
@@ -16,7 +17,7 @@ export function assertHeaderButtonOrder(doc: Document): HTMLButtonElement[] {
   const actions = doc.querySelector(".biliscript-reading-actions");
   expect(actions).not.toBeNull();
   const buttons = Array.from(actions?.querySelectorAll<HTMLButtonElement>(":scope > button") ?? []);
-  expect(buttons).toHaveLength(4);
+  expect(buttons).toHaveLength(5);
   expect(buttons.map((btn) => btn.id)).toEqual([...HEADER_BUTTON_IDS]);
   return buttons;
 }

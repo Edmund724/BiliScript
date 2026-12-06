@@ -79,19 +79,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ui-renderer 固定 4 按钮顶栏与 Active Host 监听重绑", () => {
-  it("顶栏固定 4 个无边框图标按钮且顺序为 [弹出/归位] [主题] [设置] [退出]", () => {
+describe("ui-renderer 顶栏按钮与 Active Host 监听重绑", () => {
+  it("顶栏图标按钮顺序为 [笔记草稿(默认隐藏)] [弹出/归位] [主题] [设置] [退出]", () => {
     const buttons = Array.from(
       document.querySelectorAll<HTMLButtonElement>(".biliscript-reading-actions > button")
     );
     expect(buttons.map((b) => b.id)).toEqual([
+      ids.readingChatNoteDraftBtn,
       DETACH_BTN_ID,
       ids.readingThemeSelect,
       ids.readingSettingsBtn,
       ids.readingCloseBtn
     ]);
     expect(buttons.every((b) => b.classList.contains("biliscript-reading-icon-btn"))).toBe(true);
-    expect(buttons.every((b) => !b.hidden)).toBe(true);
+    expect(buttons[0].hidden).toBe(true);
+    expect(buttons.slice(1).every((b) => !b.hidden)).toBe(true);
     expect(document.getElementById(DETACHED_NOTICE_ID)?.hidden).toBe(true);
   });
 

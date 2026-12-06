@@ -86,6 +86,10 @@ export function buildUiHtml(): string {
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
               </div>
               <div class="biliscript-reading-actions">
+                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
+                  ${renderUiIcon("notebookPen")}
+                  <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
+                </button>
                 <button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false">
                   ${READING_HEADER_ICONS.detach}
                 </button>
@@ -122,10 +126,6 @@ export function buildUiHtml(): string {
                 <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false" tabindex="-1">AI 对话</button>
               </div>
               <div class="biliscript-reading-tabs-tools">
-                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
-                  ${renderUiIcon("notebookPen")}
-                  <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
-                </button>
                 ${buildOverviewExportButtonHtml()}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-label="${CHAT_MORE_LABEL_EMPTY_DRAFT}" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
@@ -597,17 +597,20 @@ export function bindUiEvents(): void {
   }
   mountReadingTabsControl();
 
-  activeById(ids.readingChatNoteDraftBtn)?.addEventListener("click", (event) => {
-    if (getReaderActiveScriptTab() === "chat") return;
-    event.stopImmediatePropagation();
-    void openNoteDraftOverlay();
-  });
-
   const consumeOverlayClick = (event: Event): boolean => {
     if (!state.reader.readingSettingsExpanded || !hasReaderSettingsOverlayOpen()) return false;
     event.stopPropagation();
     return true;
   };
+  activeById(ids.readingChatNoteDraftBtn)?.addEventListener("click", (event) => {
+    if (consumeOverlayClick(event)) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (getReaderActiveScriptTab() === "chat") return;
+    event.stopImmediatePropagation();
+    void openNoteDraftOverlay();
+  });
   readingDetachBtn?.addEventListener("click", (event) => {
     if (consumeOverlayClick(event)) return;
     const run = isReaderDetached() ? redockReaderShell() : detachReaderShell();
