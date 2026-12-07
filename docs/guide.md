@@ -2,6 +2,8 @@
 
 在 B 站或 YouTube 视频页打开右侧文摘面板，点击右上角齿轮按钮即可打开「设置」抽屉（所有改动即改即存；对话、概览与解释、字幕翻译可各自独立指定模型）。
 
+> **全部功能均可纯免费使用**：字幕精读、双语翻译与联网搜索均内置免 Key 方案；AI 总结与对话、无字幕语音转写均可使用免费 API 平台，且配置页面的预设列表已将免费平台排在最前面。
+
 ## 字幕翻译（内置免 Key 开箱即用）
 
 字幕翻译已支持内置免 Key 的 **Bilibili Index-Translate**，无需配置任何 API Key 即可直接在 B 站或 YouTube 视频页触发双语字幕翻译；其引擎与模型选择与「总结 / 对话 / 选区讲解」使用的通用 AI 平台完全解耦，不会互相覆盖：
@@ -17,7 +19,9 @@
 3. 粘贴 API Key，点击模型名右侧箭头拉取可用模型（内置目录会自动标注上下文窗口及「思考」「图片」能力徽标），点击「测试」验证通过后自动保存。
 
 - **思考强度调节**：点击对话发送框底部的模型胶囊，可通过滑轨切换思考档位（`Default` / `Off` / `Minimal` 至 `Max`），扩展会自动转换为目标平台对应的请求参数。
-- **免费方案（ModelScope）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)）。每日签到赠送的免费积分即可满足日常总结与对话。
+- **免费方案（预设列表已置顶）**：
+  - **ModelScope（魔搭）**：前往 [ModelScope 官网](https://modelscope.cn/) 注册登录，在用户页或 API 管理页创建 `ms-` 开头的 SDK Token（详见 [ModelScope API 文档](https://modelscope.cn/docs/intro/model-service)），每日签到赠送的免费积分即可满足日常总结与对话。
+  - **SenseNova 商汤（免费）** / **AMD Radeon Cloud（免费）** / **Intern 书生·端砚（免费）**：均提供免费 API 额度，其中书生·端砚可在 [TokenPlan 控制台](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0) 创建 API Key 并调用 `Sage-A1.5`、`Sage-S2.1-Flash`、`intern-s2` 等模型。
 
 ### 兼容性状态词表
 
@@ -30,10 +34,14 @@
 | `limited` | **仅部分能力可用**：存在明确能力或配额边界（如不支持视觉、无原生联网、无句级时间戳或免费额度受限） | 适合特定场景，需注意对应能力限制 |
 | `experimental` | **实验性支持**：强依赖本地部署环境、自定义端点或上游实现差异 | 仅建议进阶用户按需自测 |
 
-### 平台兼容性清单（14 家内置预设 + 自定义）
+### 平台兼容性清单（15 家内置预设 + 自定义，免费平台置顶）
 
 | 平台 | 状态 | 支持协议（默认加粗） | 能力边界与说明 |
 | :--- | :--- | :--- | :--- |
+| **ModelScope（免费）** | `limited` | **OpenAI** / Anthropic | 每日签到免费积分；内置目录模型以纯文本为主（不支持视觉），无原生联网且受每日积分上限约束 |
+| **SenseNova 商汤（免费）** | `limited` | **OpenAI** / Anthropic | 免费通道；无原生联网，模型范围与限流受平台策略约束 |
+| **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道仅支持 `output_config.effort`，无原生联网且可用模型与限流随平台波动 |
+| **Intern 书生·端砚（免费）** | `limited` | **OpenAI** / Anthropic | 上海人工智能实验室 [TokenPlan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0) 免费科研模型通道（支持 `Sage-A1.5`、`Sage-S2.1-Flash`、`intern-s2` 等）；无原生联网，可用模型与限流受平台策略约束 |
 | **DeepSeek** | `verified` | **Anthropic** / OpenAI | 支持思考强度调节与官方端点原生联网搜索；纯文本模型不支持图片输入（以目录「图片」徽标为准） |
 | **Google Gemini** | `verified` | **Gemini 原生** / OpenAI | 支持思考档位、视觉输入、原生 Google 搜索、YouTube 公开视频原生看视频（仅官方端点，不支持 Vertex AI）与 Gemini Live 凭据复用 |
 | **阿里通义千问（Qwen）** | `compatible` | **OpenAI** / Anthropic | 已适配内置目录与思考开关；视觉与上下文能力随所选具体模型而异 |
@@ -44,9 +52,6 @@
 | **Opencode Go** | `compatible` | **OpenAI** / Anthropic | 已适配会话头与目录，能力随上游路由模型而异 |
 | **OpenRouter** | `compatible` | **OpenAI** / Anthropic | 多厂商聚合网关；思考参数、视觉与工具调用稳定性取决于上游路由模型 |
 | **阶跃星辰（Stepfun）** | `compatible` | **OpenAI** / Anthropic | 已适配 Anthropic `output_config.effort` 思考参数，未做全量质量基准 |
-| **ModelScope** | `limited` | **OpenAI** / Anthropic | 每日签到免费积分；内置目录模型以纯文本为主（不支持视觉），无原生联网且受每日积分上限约束 |
-| **AMD Radeon Cloud（免费）** | `limited` | **OpenAI** / Anthropic | 免费算力通道；Anthropic 通道仅支持 `output_config.effort`，无原生联网且可用模型与限流随平台波动 |
-| **SenseNova 商汤（免费）** | `limited` | **OpenAI** / Anthropic | 免费通道；无原生联网，模型范围与限流受平台策略约束 |
 | **Ollama（本地）** | `experimental` | **OpenAI** / Anthropic | 本地免 Key 部署；无内置上游目录元数据，工具调用、视觉与思考参数高度依赖本地模型与 Ollama 版本 |
 | **自定义端点** | `experimental` | OpenAI / Anthropic / Gemini 原生 | 直连兼容端点；无内置目录元数据（仅已知官方域名可识别原生能力），流式工具调用与视觉行为以服务端为准 |
 
