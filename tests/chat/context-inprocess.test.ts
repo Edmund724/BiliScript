@@ -9,12 +9,12 @@ import type { ClipState } from "../../extension/core/state.js";
 
 const { siteGatewayMock } = vi.hoisted(() => ({
   siteGatewayMock: {
-    fetchSiteHotCommentsWithLedger: vi.fn()
+    ensureSiteCommunitySignals: vi.fn()
   }
 }));
 
 vi.mock("../../extension/subtitle/site-content-gateway.js", () => ({
-  fetchSiteHotCommentsWithLedger: siteGatewayMock.fetchSiteHotCommentsWithLedger
+  ensureSiteCommunitySignals: siteGatewayMock.ensureSiteCommunitySignals
 }));
 
 let createInProcessContextFetch: typeof import("../../extension/core/context-assembly.js").createInProcessContextFetch;
@@ -183,7 +183,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
-  siteGatewayMock.fetchSiteHotCommentsWithLedger.mockReset();
+  siteGatewayMock.ensureSiteCommunitySignals.mockReset();
   await importModules();
   resetChatSessionStateForTests();
 });
@@ -344,22 +344,25 @@ describe("缺省热评实现（双站内容网关单源接缝）", () => {
     });
   }
 
-  it("成功：fetchSiteHotCommentsWithLedger 的 comments 与 status 合并进快照", async () => {
+  it("成功：ensureSiteCommunitySignals 的 comments 与 status 合并进快照", async () => {
     const comments = [{ uname: "u", message: "m" }];
-    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
-      comments,
-      status: "present"
+    siteGatewayMock.ensureSiteCommunitySignals.mockResolvedValue({
+      hotComments: { comments, status: "present" },
+      danmaku: { digest: null, status: "empty" }
     });
     const clipRef = { current: makeClip() };
     const fetchContext = makeBareFetch(clipRef, true);
 
     const outcome = await fetchContext({ forceRefresh: true, ifSignature: "" });
 
-    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).toHaveBeenCalledWith({
+    expect(siteGatewayMock.ensureSiteCommunitySignals).toHaveBeenCalledWith({
       site: "bilibili",
       videoId: "BV1test000000",
-      includeHighLikedReplies: true,
-      includeComments: true
+      cid: "101",
+      durationSeconds: 60,
+      includeComments: true,
+      includeDanmaku: false,
+      includeHighLikedReplies: true
     });
     expect(outcome.kind).toBe("payload");
     expect((outcome as { payload: AiContext }).payload.hotComments).toEqual(comments);
@@ -367,9 +370,9 @@ describe("缺省热评实现（双站内容网关单源接缝）", () => {
 
   it("开关关闭时阻断热评正文注入，切换开启后下一轮刷新立即补拉评论", async () => {
     const comments = [{ uname: "UP主", like: 10, message: "勘误补充", isAuthor: true }];
-    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
-      comments,
-      status: "present"
+    siteGatewayMock.ensureSiteCommunitySignals.mockResolvedValue({
+      hotComments: { comments, status: "present" },
+      danmaku: { digest: null, status: "empty" }
     });
     const clipRef = { current: makeClip() };
     let includeComments = false;
@@ -383,7 +386,7 @@ describe("缺省热评实现（双站内容网关单源接缝）", () => {
     expect(first.kind).toBe("payload");
     const firstPayload = (first as { payload: AiContext }).payload;
     expect(firstPayload.hotComments).toEqual([]);
-    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).not.toHaveBeenCalled();
+    expect(siteGatewayMock.ensureSiteCommunitySignals).not.toHaveBeenCalled();
 
     includeComments = true;
     const second = await fetchContext({
@@ -394,14 +397,17 @@ describe("缺省热评实现（双站内容网关单源接缝）", () => {
     const secondPayload = (second as { payload: AiContext }).payload;
     expect(secondPayload.hotComments).toEqual(comments);
     expect(secondPayload.summaryIncludeComments).toBe(true);
-    expect(siteGatewayMock.fetchSiteHotCommentsWithLedger).toHaveBeenCalledTimes(1);
+    expect(siteGatewayMock.ensureSiteCommunitySignals).toHaveBeenCalledTimes(1);
   });
 
   it("降级（fetch_failed）：快照热评空数组且不阻断全量路径", async () => {
-    siteGatewayMock.fetchSiteHotCommentsWithLedger.mockResolvedValue({
-      comments: [],
-      status: "fetch_failed",
-      error: "无法获取视频 aid"
+    siteGatewayMock.ensureSiteCommunitySignals.mockResolvedValue({
+      hotComments: {
+        comments: [],
+        status: "fetch_failed",
+        error: "无法获取视频 aid"
+      },
+      danmaku: { digest: null, status: "empty" }
     });
     const clipRef = { current: makeClip() };
     const fetchContext = makeBareFetch(clipRef);

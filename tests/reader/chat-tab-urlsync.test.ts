@@ -19,14 +19,15 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
 vi.mock("../../extension/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
-  fetchHotCommentsWithLedger: async () => {
+  fetchHotCommentsResult: async () => {
     if (!gatewayMock.getCurrentAid()) {
-      return { comments: [], note: "无法获取视频 aid" };
+      return { comments: [], status: "fetch_failed", error: "无法获取视频 aid" };
     }
     try {
-      return { comments: await gatewayMock.fetchHotComments(20) };
+      const comments = await gatewayMock.fetchHotComments(20);
+      return { comments, status: comments.length > 0 ? "present" : "empty" };
     } catch (error) {
-      return { comments: [], note: String((error as Error)?.message || error) };
+      return { comments: [], status: "fetch_failed", error: String((error as Error)?.message || error) };
     }
   }
 }));

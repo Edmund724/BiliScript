@@ -667,6 +667,129 @@ export async function fetchBiliTargetMeta(
   }
 }
 
+export interface ResolvedBiliTargetUnit {
+  meta: VideoMeta;
+  page: VideoPage | null;
+  contentKind: BiliContentKind;
+  storageBvid: string;
+  realBvid: string;
+  cid: string;
+  aid: string;
+  epId: string;
+  seasonId: string;
+  isPreview: boolean;
+  pageIndex: number;
+  pageCount: number;
+  pageTitle: string;
+  duration: number;
+  subtitleBundleParams: FetchSubtitleBundleParams;
+}
+
+export interface FetchBiliTargetUnitOptions extends FetchVideoMetaOptions, VideoPageQuery {}
+
+export function resolveBiliTargetUnit(
+  target: BiliResolvedTarget,
+  meta: VideoMeta,
+  query: VideoPageQuery = {}
+): ResolvedBiliTargetUnit {
+  const contentKind: BiliContentKind =
+    meta.contentKind === "bangumi" || meta.contentKind === "cheese"
+      ? meta.contentKind
+      : target.kind === "bangumi" || target.kind === "cheese"
+        ? target.kind
+        : "ugc";
+  const hasExplicitPage = query.pageIndex !== undefined && Number(query.pageIndex) > 0;
+  const effectiveQuery: VideoPageQuery = {
+    ...(query.cid ? { cid: query.cid } : {}),
+    ...(hasExplicitPage ? { pageIndex: query.pageIndex } : {}),
+    ...(query.epId
+      ? { epId: query.epId }
+      : !hasExplicitPage && !query.cid && meta.epId
+        ? { epId: meta.epId }
+        : {})
+  };
+  const resolved = resolveVideoPageFromMeta(meta, effectiveQuery);
+  const epId = String(
+    resolved.page?.epId ||
+      meta.epId ||
+      ((target.kind === "bangumi" || target.kind === "cheese") && target.targetType === "ep"
+        ? target.id
+        : "")
+  ).trim();
+  const seasonId = String(
+    meta.seasonId ||
+      ((target.kind === "bangumi" || target.kind === "cheese") && target.targetType === "ss"
+        ? target.id
+        : "")
+  ).trim();
+  const aid = String(
+    resolved.page?.aid || meta.aid || (target.kind === "ugc-av" ? target.aid : "")
+  ).trim();
+  const realBvid =
+    parseBvid(resolved.page?.bvid) ??
+    parseBvid(meta.bvid) ??
+    (target.kind === "ugc" ? parseBvid(target.bvid) ?? "" : "");
+  const storageBvid =
+    contentKind === "bangumi" || contentKind === "cheese"
+      ? encodeBiliEpisodeStorageKey(contentKind, epId) || String(meta.storageBvid || "").trim()
+      : parseBvid(meta.storageBvid) ?? realBvid;
+  const isPreview = Boolean(resolved.page?.isPreview ?? meta.isPreview);
+  const subtitleBundleParams: FetchSubtitleBundleParams = {
+    ...(realBvid ? { bvid: realBvid } : {}),
+    ...(resolved.cid ? { cid: resolved.cid } : {}),
+    ...(aid ? { aid } : {}),
+    ...(epId ? { epId } : {})
+  };
+
+  return {
+    meta,
+    page: resolved.page,
+    contentKind,
+    storageBvid,
+    realBvid,
+    cid: resolved.cid,
+    aid,
+    epId,
+    seasonId,
+    isPreview,
+    pageIndex: resolved.pageIndex,
+    pageCount: resolved.pageCount,
+    pageTitle: resolved.pageTitle,
+    duration: resolved.duration,
+    subtitleBundleParams
+  };
+}
+
+export async function fetchBiliTargetUnit(
+  transport: JsonTransport,
+  target: BiliResolvedTarget,
+  options: FetchBiliTargetUnitOptions = {}
+): Promise<ResolvedBiliTargetUnit> {
+  const activeCid = options.activeCid ?? options.cid;
+  const activeEpId = options.activeEpId ?? options.epId;
+  const meta = await fetchBiliTargetMeta(transport, target, {
+    ...(options.tagsTimeoutMs !== undefined ? { tagsTimeoutMs: options.tagsTimeoutMs } : {}),
+    ...(activeEpId ? { activeEpId } : {}),
+    ...(activeCid ? { activeCid } : {})
+  });
+  const unit = resolveBiliTargetUnit(target, meta, {
+    ...(options.cid ? { cid: options.cid } : {}),
+    ...(options.pageIndex !== undefined ? { pageIndex: options.pageIndex } : {}),
+    ...(options.epId ? { epId: options.epId } : {})
+  });
+  if (!unit.cid) {
+    throw new Error("视频信息缺少 cid，无法定位分P");
+  }
+  if (!unit.storageBvid) {
+    throw new Error(
+      target.kind === "ugc-av"
+        ? "无法从 av 号解析出有效的 BV 视频标识"
+        : "无法解析当前视频的唯一标识"
+    );
+  }
+  return unit;
+}
+
 export type {
   Chapter,
   SubtitleTrack,
@@ -694,6 +817,22 @@ export function resolveBiliSubtitleAccessBlocker(
     return "bili-login-required";
   }
   return null;
+}
+
+export function formatBiliSubtitleAccessBlockerMessage(
+  blocker: BiliSubtitleAccessBlocker,
+  subject = "该视频"
+): string {
+  switch (blocker) {
+    case "bili-login-required":
+      return `未登录 B 站，无法获取${subject}字幕，请先在浏览器登录 B 站后重试`;
+    case "upower-exclusive":
+      return `${subject}为充电专属视频，无法获取完整字幕`;
+    default: {
+      const _exhaustive: never = blocker;
+      return _exhaustive;
+    }
+  }
 }
 
 function buildSubtitleBundleResult(result: {

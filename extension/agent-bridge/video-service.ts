@@ -5,9 +5,10 @@ import {
   fetchBiliTargetMeta,
   fetchSubtitleBundle,
   resolveBiliSubtitleAccessBlocker,
-  resolveVideoPageFromMeta,
+  resolveBiliTargetUnit,
   type BiliSubtitleAccessBlocker,
   type Chapter,
+  type FetchSubtitleBundleParams,
   type SubtitleTrack,
   type VideoMeta,
   type VideoPage
@@ -24,17 +25,13 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import { isDeepSeekAsrProvider } from "../asr/asr-provider-normalize.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { resolveActiveAsrProviderId, type AsrProvider } from "../asr/asr-provider-store.js";
-import { parseBvid } from "../shared/brand.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   createEvidenceProvenance,
   resolveEvidenceSubtitleSource,
   type EvidenceSubtitleSource
 } from "../shared/provenance.js";
-import {
-  encodeBiliEpisodeStorageKey,
-  type BiliContentKind
-} from "../shared/site.js";
+import type { BiliContentKind } from "../shared/site.js";
 import {
   normalizeVideoTags,
   normalizeVideoTagsStatus,
@@ -82,6 +79,7 @@ interface ResolvedVideo {
   epId: string;
   seasonId: string;
   isPreview: boolean;
+  subtitleBundleParams: FetchSubtitleBundleParams;
   meta: VideoMeta;
   page: VideoPage;
   video: AgentBridgeVideo;
@@ -317,72 +315,54 @@ function resolveVideo(
   pageIndex?: number,
   cid = ""
 ): ResolvedVideo {
-  const contentKind: BiliContentKind =
-    meta.contentKind === "bangumi" || meta.contentKind === "cheese"
-      ? meta.contentKind
-      : target.kind === "bangumi" || target.kind === "cheese"
-        ? target.kind
-        : "ugc";
-  const resolved = resolveVideoPageFromMeta(meta, {
+  const unit = resolveBiliTargetUnit(target, meta, {
     ...(cid ? { cid } : {}),
-    ...(pageIndex !== undefined ? { pageIndex } : {}),
-    ...(pageIndex === undefined && !cid && meta.epId ? { epId: meta.epId } : {})
+    ...(pageIndex !== undefined ? { pageIndex } : {})
   });
-  if (!resolved.cid) throw new Error("视频信息缺少 cid，无法获取字幕或评论");
-  const epId = String(resolved.page?.epId || meta.epId || "").trim();
-  const seasonId = String(meta.seasonId || "").trim();
-  const aid = String(resolved.page?.aid || meta.aid || "").trim();
-  const realBvid =
-    parseBvid(resolved.page?.bvid) ??
-    parseBvid(meta.bvid) ??
-    (target.kind === "ugc" ? parseBvid(target.bvid) ?? "" : "");
-  const storageBvid =
-    contentKind === "bangumi" || contentKind === "cheese"
-      ? encodeBiliEpisodeStorageKey(contentKind, epId) || String(meta.storageBvid || "").trim()
-      : realBvid || String(meta.storageBvid || "").trim();
-  const isPreview = Boolean(resolved.page?.isPreview ?? meta.isPreview);
-  const ref = createBiliVideoRef({ bvid: storageBvid, cid: resolved.cid });
+  if (!unit.cid) throw new Error("视频信息缺少 cid，无法获取字幕或评论");
+  const ref = createBiliVideoRef({ bvid: unit.storageBvid, cid: unit.cid });
   if (!ref) throw new Error("视频信息缺少有效的视频标识或 cid，无法获取字幕或评论");
-  const resolvedPage: VideoPage = resolved.page
-    ? { ...resolved.page, cid: ref.cid }
+  const resolvedPage: VideoPage = unit.page
+    ? { ...unit.page, cid: ref.cid }
     : {
         cid: ref.cid,
-        page: resolved.pageIndex,
-        part: resolved.pageTitle,
-        duration: resolved.duration
+        page: unit.pageIndex,
+        part: unit.pageTitle,
+        duration: unit.duration
       };
   const tags = normalizeVideoTags(meta.tags);
   const tagsStatus = normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", tags);
   const canonicalUrl = buildCanonicalVideoUrl(
     ref.bvid,
-    contentKind === "ugc" ? resolved.pageIndex : 1,
+    unit.contentKind === "ugc" ? unit.pageIndex : 1,
     "bilibili"
   );
   return {
     ref,
-    realBvid,
-    contentKind,
-    epId,
-    seasonId,
-    isPreview,
+    realBvid: unit.realBvid,
+    contentKind: unit.contentKind,
+    epId: unit.epId,
+    seasonId: unit.seasonId,
+    isPreview: unit.isPreview,
+    subtitleBundleParams: unit.subtitleBundleParams,
     meta,
     page: resolvedPage,
     video: {
       bvid: ref.bvid,
-      aid,
+      aid: unit.aid,
       cid: ref.cid,
       ...(canonicalUrl ? { url: canonicalUrl } : {}),
-      ...(contentKind !== "ugc" ? { contentKind } : {}),
-      ...(epId ? { epId } : {}),
-      ...(seasonId ? { seasonId } : {}),
-      ...(isPreview ? { isPreview: true } : {}),
+      ...(unit.contentKind !== "ugc" ? { contentKind: unit.contentKind } : {}),
+      ...(unit.epId ? { epId: unit.epId } : {}),
+      ...(unit.seasonId ? { seasonId: unit.seasonId } : {}),
+      ...(unit.isPreview ? { isPreview: true } : {}),
       title: meta.title,
       author: meta.author,
       description: meta.description,
       uploadDate: meta.uploadDate,
-      duration: resolved.duration,
-      page: resolved.pageIndex,
-      pageCount: resolved.pageCount,
+      duration: unit.duration,
+      page: unit.pageIndex,
+      pageCount: unit.pageCount,
       tags,
       tagsStatus
     }
@@ -429,13 +409,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     items: AgentBridgeSubtitleItem[];
   } | null> {
     const { bvid, cid, site } = resolved.ref;
-    const { aid, duration } = resolved.video;
-    const bundle = await fetchSubtitleBundle(transport, {
-      ...(resolved.realBvid ? { bvid: resolved.realBvid } : {}),
-      cid,
-      ...(aid ? { aid } : {}),
-      ...(resolved.epId ? { epId: resolved.epId } : {})
-    });
+    const { duration } = resolved.video;
+    const bundle = await fetchSubtitleBundle(transport, resolved.subtitleBundleParams);
     const loaded = await loadPreferredNativeSubtitle({
       site,
       tracks: bundle.tracks,
@@ -812,22 +787,11 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       };
       const commentsTask: Promise<CommentsOutcome> = metaTask.then(
         (meta) => {
-          const previewResolved = resolveVideoPageFromMeta(meta, {
+          const previewUnit = resolveBiliTargetUnit(parsed.target, meta, {
             ...(query.cid ? { cid: query.cid } : {}),
-            ...(parsed.pageIndex !== undefined ? { pageIndex: parsed.pageIndex } : {}),
-            ...(parsed.pageIndex === undefined && !query.cid && meta.epId ? { epId: meta.epId } : {})
+            ...(parsed.pageIndex !== undefined ? { pageIndex: parsed.pageIndex } : {})
           });
-          const contentKind: BiliContentKind =
-            meta.contentKind === "bangumi" || meta.contentKind === "cheese"
-              ? meta.contentKind
-              : parsed.target.kind === "bangumi" || parsed.target.kind === "cheese"
-                ? parsed.target.kind
-                : "ugc";
-          const { oid, replyType } = resolveCommentsParams({
-            contentKind,
-            aid: String(previewResolved.page?.aid || meta.aid || "").trim(),
-            epId: String(previewResolved.page?.epId || meta.epId || "").trim()
-          });
+          const { oid, replyType } = resolveCommentsParams(previewUnit);
           return fetchHotCommentsResultJson(transport, oid, 20, {
             includeHighLikedReplies: true,
             replyType

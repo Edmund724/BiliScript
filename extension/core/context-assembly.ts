@@ -141,34 +141,62 @@ export function createInProcessContextFetch(deps: InProcessContextFetchDeps = {}
       return { kind: "payload", tabUrl, payload: { unchanged: true } };
     }
     const includeComments = payload.summaryIncludeComments === true;
-    const includeDanmaku =
-      payload.summaryIncludeDanmaku === true && getSiteCapabilities(payload.site).supportsDanmaku;
-    const [hotCommentsOutcome, danmakuOutcome] = await Promise.all([
-      (async (): Promise<HotCommentsResult> =>
-        !includeComments
-          ? { comments: [], status: "empty" }
-          : customFetchHotComments
-            ? getSiteCapabilities(payload.site).supportsHotComments
-              ? normalizeFetchedHotComments(await customFetchHotComments())
-              : { comments: [], status: "empty" }
-            : await (await import("../subtitle/fetcher.js")).fetchSiteHotCommentsWithLedger({
-                site: payload.site,
-                videoId: payload.bvid,
-                includeHighLikedReplies: true,
-                includeComments: true
-              }))(),
-      (async (): Promise<DanmakuResult> =>
-        !includeDanmaku
-          ? { digest: null, status: "empty" }
-          : customFetchDanmaku
-            ? normalizeFetchedDanmaku(await customFetchDanmaku())
-            : await (await import("../subtitle/fetcher.js")).fetchSiteDanmakuWithLedger({
-                site: payload.site,
-                cid: payload.cid,
-                durationSeconds: payload.videoDuration,
-                authorMid: payload.authorMid
-              }))()
-    ]);
+    const includeDanmaku = payload.summaryIncludeDanmaku === true;
+    let hotCommentsOutcome: HotCommentsResult = { comments: [], status: "empty" };
+    let danmakuOutcome: DanmakuResult = { digest: null, status: "empty" };
+    if (includeComments || includeDanmaku) {
+      if (!customFetchHotComments && !customFetchDanmaku) {
+        const { ensureSiteCommunitySignals } = await import("../subtitle/fetcher.js");
+        const signals = await ensureSiteCommunitySignals({
+          site: payload.site,
+          videoId: payload.bvid,
+          cid: payload.cid,
+          durationSeconds: payload.videoDuration,
+          ...(payload.authorMid ? { authorMid: payload.authorMid } : {}),
+          includeComments,
+          includeDanmaku,
+          includeHighLikedReplies: true
+        });
+        hotCommentsOutcome = signals.hotComments;
+        danmakuOutcome = signals.danmaku;
+      } else {
+        const caps = getSiteCapabilities(payload.site);
+        const needGatewayComments =
+          includeComments && !customFetchHotComments && caps.supportsHotComments;
+        const needGatewayDanmaku =
+          includeDanmaku && !customFetchDanmaku && caps.supportsDanmaku;
+        const gateway =
+          needGatewayComments || needGatewayDanmaku
+            ? await import("../subtitle/fetcher.js")
+            : null;
+        [hotCommentsOutcome, danmakuOutcome] = await Promise.all([
+          !includeComments || !caps.supportsHotComments
+            ? Promise.resolve<HotCommentsResult>({ comments: [], status: "empty" })
+            : customFetchHotComments
+              ? Promise.resolve(customFetchHotComments()).then(normalizeFetchedHotComments)
+              : gateway
+                ? gateway.fetchSiteHotCommentsWithLedger({
+                    site: payload.site,
+                    videoId: payload.bvid,
+                    includeHighLikedReplies: true,
+                    includeComments: true
+                  })
+                : Promise.resolve<HotCommentsResult>({ comments: [], status: "empty" }),
+          !includeDanmaku || !caps.supportsDanmaku
+            ? Promise.resolve<DanmakuResult>({ digest: null, status: "empty" })
+            : customFetchDanmaku
+              ? Promise.resolve(customFetchDanmaku()).then(normalizeFetchedDanmaku)
+              : gateway
+                ? gateway.fetchSiteDanmakuWithLedger({
+                    site: payload.site,
+                    cid: payload.cid,
+                    durationSeconds: payload.videoDuration,
+                    authorMid: payload.authorMid
+                  })
+                : Promise.resolve<DanmakuResult>({ digest: null, status: "empty" })
+        ]);
+      }
+    }
     return {
       kind: "payload",
       tabUrl,

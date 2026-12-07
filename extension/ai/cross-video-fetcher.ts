@@ -1,9 +1,9 @@
 import {
-  fetchBiliTargetMeta,
+  fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
   fetchSubtitleBundle,
-  resolveBiliSubtitleAccessBlocker,
-  resolveVideoPageFromMeta
+  formatBiliSubtitleAccessBlockerMessage,
+  resolveBiliSubtitleAccessBlocker
 } from "../bilibili/video-api.js";
 import { parseBiliTargetInput } from "../bilibili/target-input.js";
 import type { BiliResolvedTarget } from "../bilibili/video-id-shared.js";
@@ -14,18 +14,15 @@ import type {
   AgentBridgeSubtitlesResult,
   AgentBridgeTabSnapshot
 } from "../agent-bridge/protocol.js";
-import { parseBvid } from "../shared/brand.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "../shared/content-error-sentinels.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import {
   decodeVideoStorageBvid,
-  encodeBiliEpisodeStorageKey,
   encodeVideoStorageBvid,
   formatBiliStorageDisplayId,
   isEncodedYoutubeStorageBvid,
-  YOUTUBE_UNIT_CID,
-  type BiliContentKind
+  YOUTUBE_UNIT_CID
 } from "../shared/site.js";
 import type { ChapterItem, SubtitleBodyItem } from "../shared/video-dto.js";
 import type { SubtitleIdbStore, SubtitlePageRecord } from "../subtitle/idb-store.js";
@@ -518,39 +515,12 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       }
       target = parsedInput.target;
     }
-    const meta = await fetchBiliTargetMeta(deps.biliTransport, target, {
-      ...(cid ? { activeCid: cid } : {})
-    });
-    const contentKind: BiliContentKind =
-      meta.contentKind === "bangumi" || meta.contentKind === "cheese"
-        ? meta.contentKind
-        : target.kind === "bangumi" || target.kind === "cheese"
-          ? target.kind
-          : "ugc";
-    const resolved = resolveVideoPageFromMeta(meta, {
+    const unit = await fetchBiliTargetUnit(deps.biliTransport, target, {
       ...(cid ? { cid } : {}),
-      ...(pageIndex ? { pageIndex } : {}),
-      ...(!pageIndex && !cid && meta.epId ? { epId: meta.epId } : {})
+      ...(pageIndex ? { pageIndex } : {})
     });
-    if (!resolved.cid) {
-      throw new Error(`未能解析 B 站视频 ${bvid} 的分 P 信息`);
-    }
-    const epId = String(resolved.page?.epId || meta.epId || "").trim();
-    const aid = String(resolved.page?.aid || meta.aid || "").trim();
-    const realBvid =
-      parseBvid(resolved.page?.bvid) ??
-      parseBvid(meta.bvid) ??
-      (target.kind === "ugc" ? parseBvid(target.bvid) ?? "" : "");
-    const storageBvid =
-      contentKind === "bangumi" || contentKind === "cheese"
-        ? encodeBiliEpisodeStorageKey(contentKind, epId) || String(meta.storageBvid || "").trim() || bvid
-        : realBvid || String(meta.storageBvid || "").trim() || bvid;
-    const bundle = await fetchSubtitleBundle(deps.biliTransport, {
-      ...(realBvid ? { bvid: realBvid } : {}),
-      cid: resolved.cid,
-      ...(aid ? { aid } : {}),
-      ...(epId ? { epId } : {})
-    });
+    const { meta, contentKind, storageBvid, aid } = unit;
+    const bundle = await fetchSubtitleBundle(deps.biliTransport, unit.subtitleBundleParams);
     const preferred = pickPreferredSubtitle(normalizeSubtitleTracks(bundle.tracks));
     let items: SubtitleBodyItem[] = [];
     let subtitleLanguage = "";
@@ -560,23 +530,20 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       subtitleLanguage = preferred.lanDoc || preferred.lan || "";
     } else if (!bundle.tracks.length) {
       const blocker = resolveBiliSubtitleAccessBlocker(meta, bundle);
-      if (blocker === "bili-login-required") {
-        throw new Error("未登录 B 站，无法拉取该视频字幕，请先在浏览器登录 B 站后重试");
-      }
-      if (blocker === "upower-exclusive") {
-        throw new Error("该视频为充电专属视频，无法获取完整字幕");
+      if (blocker) {
+        throw new Error(formatBiliSubtitleAccessBlockerMessage(blocker, "该视频"));
       }
     }
 
     const record = remember({
-      key: normalizeCrossVideoCacheKey("bilibili", storageBvid, resolved.cid),
+      key: normalizeCrossVideoCacheKey("bilibili", storageBvid, unit.cid),
       site: "bilibili",
       bvid: storageBvid,
-      cid: resolved.cid,
+      cid: unit.cid,
       ...(aid ? { aid } : {}),
-      pageIndex: resolved.pageIndex,
-      pageCount: resolved.pageCount,
-      ...(resolved.pageTitle ? { pageTitle: resolved.pageTitle } : {}),
+      pageIndex: unit.pageIndex,
+      pageCount: unit.pageCount,
+      ...(unit.pageTitle ? { pageTitle: unit.pageTitle } : {}),
       title: meta.title || formatBiliStorageDisplayId(storageBvid) || "未命名视频",
       ...(meta.author ? { author: meta.author } : {}),
       ...(meta.description ? { description: meta.description } : {}),
@@ -584,9 +551,9 @@ export function createCrossVideoFetcher(deps: CrossVideoFetcherDeps) {
       url: buildVideoDeepLink({
         site: "bilibili",
         bvid: storageBvid,
-        ...(contentKind === "ugc" && resolved.pageIndex > 1 ? { pageIndex: resolved.pageIndex } : {})
+        ...(contentKind === "ugc" && unit.pageIndex > 1 ? { pageIndex: unit.pageIndex } : {})
       }),
-      ...(resolved.duration > 0 ? { duration: resolved.duration } : {}),
+      ...(unit.duration > 0 ? { duration: unit.duration } : {}),
       source: "bilibili-api",
       chapters: (bundle.chapters || []).map((ch) => ({ title: ch.title, from: ch.from, to: ch.to })),
       pages: meta.pages.map((p) => ({

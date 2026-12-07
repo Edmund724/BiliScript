@@ -947,4 +947,56 @@ describe("自动生成开关与本地缓存复用", () => {
     expect(ensureHotComments).toHaveBeenCalledTimes(2);
     expect(runOverviewAnalysis.mock.calls[2]?.[0]?.context?.hotCommentsError).toBe("HTTP 429");
   });
+
+  it("优先走统一 ensureCommunitySignals 回调并在开关全关时零调用", async () => {
+    const clip = {
+      ...seedClip(),
+      site: "bilibili" as const,
+      authorMid: "42"
+    };
+    let includeComments = false;
+    let includeDanmaku = false;
+    const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
+    const ensureCommunitySignals = vi.fn(async () => {});
+    const coordinator = createOverviewCoordinator({
+      getClip: () => clip,
+      getOverviewConfig: () => ({
+        autoGenerate: true,
+        sections: { summary: true, chapters: true, quotes: true },
+        includeComments,
+        includeDanmaku
+      }),
+      ensureCommunitySignals,
+      isReadingViewOpen: () => true,
+      resolveProvider: async () => PROVIDER,
+      loadAnalysis: async () =>
+        ({
+          runOverviewAnalysis,
+          loadCachedOverviewAnalysis: async () => null
+        }) as unknown as typeof import("../../extension/ai/analysis.js"),
+      confirm: async () => true,
+      registerUiActions: () => {},
+      now: () => 0,
+      setInterval: (() => 1) as unknown as typeof setInterval,
+      clearInterval: (() => {}) as unknown as typeof clearInterval
+    });
+
+    await coordinator.trigger();
+    expect(ensureCommunitySignals).not.toHaveBeenCalled();
+
+    includeComments = true;
+    includeDanmaku = true;
+    await coordinator.trigger({ manual: true, forceRefresh: true });
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledWith({
+      site: "bilibili",
+      videoId: clip.bvid,
+      cid: clip.cid,
+      durationSeconds: clip.videoDuration,
+      authorMid: "42",
+      includeComments: true,
+      includeDanmaku: true,
+      refresh: true
+    });
+  });
 });

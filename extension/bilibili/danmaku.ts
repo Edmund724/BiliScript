@@ -1,8 +1,5 @@
-import { clipState } from "../core/state.js";
-import { formatDanmakuIssueNotice } from "../shared/community-notice.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
-import { getSiteCapabilities, normalizeSiteId, type SiteId } from "../shared/site.js";
-import type { DanmakuDigest, DanmakuResult, DanmakuStatus } from "../shared/video-dto.js";
+import type { DanmakuResult } from "../shared/video-dto.js";
 import {
   DEFAULT_DANMAKU_FEATURED_QUOTA,
   DEFAULT_DANMAKU_MAX_SEGMENTS,
@@ -175,69 +172,4 @@ export async function fetchBiliDanmakuResult(
     digest: hasItems ? digest : null,
     status: hasItems ? "present" : "empty"
   };
-}
-
-export interface SiteDanmakuLedgerOptions {
-  site: SiteId;
-  cid?: string;
-  durationSeconds?: number;
-  authorMid?: string;
-  refresh?: boolean;
-}
-
-export interface SiteDanmakuLedgerPort {
-  readonly danmakuDigest: DanmakuDigest | null;
-  readonly danmakuStatus: DanmakuStatus;
-  readonly danmakuNotice: string;
-  setDanmakuDigest(digest: DanmakuDigest | null): void;
-  setDanmakuStatus(status: DanmakuStatus): void;
-  setDanmakuNotice(notice: string): void;
-}
-
-export interface SiteDanmakuLedgerDeps {
-  clipState?: SiteDanmakuLedgerPort;
-  fetchDanmaku?: (options: FetchBiliDanmakuOptions) => Promise<DanmakuResult>;
-}
-
-export async function fetchSiteDanmakuWithLedger(
-  options: SiteDanmakuLedgerOptions,
-  deps: SiteDanmakuLedgerDeps = {}
-): Promise<DanmakuResult> {
-  const site = normalizeSiteId(options.site);
-  const ledger: SiteDanmakuLedgerPort = deps.clipState ?? clipState;
-
-  if (!getSiteCapabilities(site).supportsDanmaku) {
-    if (ledger.danmakuDigest !== null || ledger.danmakuNotice || ledger.danmakuStatus !== "empty") {
-      ledger.setDanmakuDigest(null);
-      ledger.setDanmakuStatus("empty");
-      ledger.setDanmakuNotice("");
-    }
-    return { digest: null, status: "empty" };
-  }
-
-  const refresh = options.refresh !== false;
-  if (!refresh && ledger.danmakuDigest !== null && ledger.danmakuStatus === "present") {
-    return {
-      digest: ledger.danmakuDigest,
-      status: "present"
-    };
-  }
-
-  const runFetch = deps.fetchDanmaku ?? fetchBiliDanmakuResult;
-  const outcome = await runFetch({
-    cid: options.cid ?? "",
-    ...(options.durationSeconds !== undefined ? { durationSeconds: options.durationSeconds } : {}),
-    ...(options.authorMid !== undefined ? { authorMid: options.authorMid } : {})
-  });
-
-  ledger.setDanmakuDigest(outcome.digest);
-  ledger.setDanmakuStatus(outcome.status);
-  ledger.setDanmakuNotice(
-    formatDanmakuIssueNotice({
-      status: outcome.status,
-      ...(outcome.error ? { error: outcome.error } : {}),
-      includeDanmaku: true
-    })
-  );
-  return outcome;
 }

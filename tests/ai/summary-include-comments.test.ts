@@ -372,7 +372,7 @@ describe("Issue #121 评论区总结开关、作者识别与确定性注入", ()
         fetchBiliHotComments: async () => ({
           comments: [],
           status: "fetch_failed",
-          note: "B 站风控校验失败（-352），拿不到热评目录"
+          error: "B 站风控校验失败（-352），拿不到热评目录"
         }),
         notifyPresenter: vi.fn()
       }

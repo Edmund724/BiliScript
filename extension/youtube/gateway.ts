@@ -1,4 +1,3 @@
-import { clipState } from "../core/state.js";
 import { getErrorMessage } from "../shared/error-helpers.js";
 import { extractYoutubeVideoId } from "../shared/site.js";
 import { isYoutubeShortsPage } from "./broadcast-phase.js";
@@ -6,7 +5,6 @@ import type {
   Chapter,
   HotComment,
   HotCommentsResult,
-  HotCommentsStatus,
   SubtitleBodyItem,
   SubtitleTrack
 } from "../shared/video-dto.js";
@@ -353,17 +351,4 @@ export async function fetchYoutubeHotComments(
     throw new Error(outcome.error);
   }
   return outcome.comments;
-}
-
-export async function fetchYoutubeHotCommentsWithLedger(
-  videoId = ""
-): Promise<{ comments: HotComment[]; status: HotCommentsStatus; note?: string }> {
-  const outcome = await fetchYoutubeHotCommentsResult(20, { videoId });
-  clipState.setHotComments(outcome.comments);
-  clipState.setHotCommentsStatus(outcome.status);
-  return {
-    comments: outcome.comments,
-    status: outcome.status,
-    ...(outcome.error ? { note: outcome.error } : {})
-  };
 }

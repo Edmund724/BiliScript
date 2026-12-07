@@ -150,7 +150,7 @@ describe("fetcher 多形态 B 站路由支持（av / bangumi / cheese / medialis
     expect(state.clip.pageIndex).toBe(2);
     expect(state.clip.currentClipSignature).toBe("bangumi|ss|28228738|30002|60002");
     expect(gateway.fetchSubtitleBundle).toHaveBeenCalledWith(gateway.contentFetchJson, {
-      bvid: "",
+      bvid: "BV1pgc000002",
       cid: "60002",
       aid: "50002",
       epId: "30002"

@@ -2,18 +2,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../extension/bilibili/video-api.js")>();
+  const meta = {
+    title: "测试视频",
+    author: "UP主",
+    uploadDate: "2026-01-01",
+    aid: "42",
+    description: "",
+    defaultCid: "101",
+    defaultDuration: 600,
+    pages: [{ cid: "101", page: 1, part: "P1", duration: 600 }],
+    tags: [],
+    tagsStatus: "empty" as const
+  };
   return {
     ...actual,
-    fetchVideoMeta: vi.fn(async () => ({
-      title: "测试视频",
-      author: "UP主",
-      uploadDate: "2026-01-01",
-      aid: "42",
-      description: "",
-      defaultCid: "101",
-      defaultDuration: 600,
-      pages: [{ cid: "101", page: 1, part: "P1", duration: 600 }]
-    })),
+    fetchBiliTargetUnit: vi.fn(async (_transport, target, opts) =>
+      actual.resolveBiliTargetUnit(target, meta, opts)
+    ),
     fetchSubtitleBundle: vi.fn(async () => ({
       tracks: [
         { id: "sub-1", subtitleUrl: "https://s.example.com/1.json", lan: "zh-CN", lanDoc: "中文", source: "player-wbi-v2" }

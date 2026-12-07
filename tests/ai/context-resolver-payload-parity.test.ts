@@ -32,7 +32,13 @@ vi.mock("../../extension/bilibili/video-api.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../extension/bilibili/video-api.js")>();
   return {
     ...actual,
-    fetchVideoMeta: vi.fn(async () => VIDEO_FACTS.meta),
+    fetchBiliTargetUnit: vi.fn(async (_transport, target, opts) =>
+      actual.resolveBiliTargetUnit(
+        target,
+        { description: "", ...VIDEO_FACTS.meta },
+        opts
+      )
+    ),
     fetchSubtitleBundle: vi.fn(async () => ({
       tracks: VIDEO_FACTS.tracks,
       chapters: VIDEO_FACTS.chapters

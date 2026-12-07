@@ -1,27 +1,22 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
-import { resolveChapterSource, type ChapterSource } from "../shared/chapter-outline.js";
-import { overviewCommunityCacheSuffix } from "../shared/overview-sections.js";
-import { logError } from "../shared/logging.js";
+import type { ChapterSource } from "../shared/chapter-outline.js";
 import {
-  extractYoutubeVideoId,
-  getSiteCapabilities,
-  normalizeSiteId,
-  resolveVideoStorageKey,
-  type SiteId,
-  type VideoStorageKey
-} from "../shared/site.js";
-import { fromLegacyVideoStoragePair, toVideoStorageIdentity } from "../shared/video-ref.js";
+  resolveOverviewClipIdentity,
+  resolvePureVideoStorageIdentity,
+  type OverviewAiSections,
+  type OverviewClipIdentityInput
+} from "../shared/overview-sections.js";
+import { logError } from "../shared/logging.js";
+import type { SiteId } from "../shared/site.js";
 import {
   createAiArtifactFamily,
   loadAiArtifactsBatch,
   type AiArtifactTargetMeta
 } from "../subtitle/ai-artifact-cache.js";
-import { resolveVideoStorageIdentity } from "../subtitle/idb-leaf.js";
 import {
   registerSubtitleStoreResetHookForTests,
   registerVideoCacheClearHook
 } from "../subtitle/store-client.js";
-import { buildSubtitleSignature } from "../subtitle/signature.js";
 import { buildSubtitleSourceKey } from "../subtitle/source-key.js";
 import {
   DEFAULT_L1_MEMORY_MAX_ENTRIES,
@@ -123,37 +118,8 @@ export interface L1IndexKeyInput {
   subtitleSignature: string;
 }
 
-function resolveL1StorageIdentity(bvid: unknown, cid: unknown, site?: SiteId | unknown): VideoStorageKey {
-  const explicitSite =
-    site !== undefined && site !== null && String(site).trim() !== ""
-      ? normalizeSiteId(site)
-      : undefined;
-  const ref = fromLegacyVideoStoragePair({
-    bvid: bvid !== undefined && bvid !== null ? String(bvid) : undefined,
-    cid:
-      typeof cid === "string" || typeof cid === "number"
-        ? cid
-        : cid !== undefined && cid !== null
-          ? String(cid)
-          : undefined,
-    ...(explicitSite !== undefined ? { site: explicitSite } : {})
-  });
-  if (ref) {
-    switch (ref.site) {
-      case "bilibili":
-      case "youtube":
-        return toVideoStorageIdentity(ref);
-      default: {
-        const _exhaustive: never = ref;
-        return _exhaustive;
-      }
-    }
-  }
-  return resolveVideoStorageIdentity(bvid, cid, site);
-}
-
 export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
-  const resolved = resolveL1StorageIdentity(input.bvid, input.cid, input.site);
+  const resolved = resolvePureVideoStorageIdentity(input.bvid, input.cid, input.site);
   return l1IndexFamily.key(
     {
       bvid: resolved.bvid,
@@ -167,24 +133,7 @@ export function buildL1IndexCacheKey(input: L1IndexKeyInput): string {
   );
 }
 
-export interface ClipOverviewIdentityInput {
-  bvid?: unknown;
-  cid?: unknown;
-  site?: SiteId | unknown;
-  url?: unknown;
-  description?: unknown;
-  videoDescription?: unknown;
-  hotComments?: unknown;
-  summaryIncludeComments?: unknown;
-  summaryIncludeDanmaku?: unknown;
-  chapters?: unknown;
-  selectedSubtitleId?: unknown;
-  selectedSubtitleUrl?: unknown;
-  selectedSubtitleLang?: unknown;
-  subtitleLang?: unknown;
-  subtitleBody?: unknown;
-  nativeVideo?: { enabled?: boolean; videoUrl?: string } | null;
-}
+export type ClipOverviewIdentityInput = OverviewClipIdentityInput;
 
 export interface ClipOverviewIdentity {
   site: SiteId;
@@ -196,88 +145,54 @@ export interface ClipOverviewIdentity {
   body: unknown[];
   chapterSource: ChapterSource;
   signature: string;
+  sectionSuffix: string;
   finalKey: string;
+  effectiveFinalKey: string;
   l1Key: string;
   hasCacheIdentity: boolean;
 }
 
 export function buildClipOverviewIdentity(
-  input: ClipOverviewIdentityInput | null | undefined
+  input: ClipOverviewIdentityInput | null | undefined,
+  sections?: Partial<OverviewAiSections> | null
 ): ClipOverviewIdentity {
-  const initialResolved = resolveL1StorageIdentity(input?.bvid, input?.cid, input?.site);
-  let bvid = initialResolved.bvid;
-  let cid = initialResolved.cid;
-  let site = initialResolved.site;
-  if ((!bvid || !cid) && site === "youtube") {
-    const ytId =
-      extractYoutubeVideoId(input?.nativeVideo?.videoUrl) ||
-      extractYoutubeVideoId(input?.url);
-    if (ytId) {
-      const fallback = resolveVideoStorageKey("youtube", ytId);
-      bvid = fallback.bvid;
-      cid = fallback.cid;
-      site = fallback.site;
-    }
-  }
-  const subtitleId = input?.selectedSubtitleId;
-  const subtitleUrl = input?.selectedSubtitleUrl;
-  const subtitleLang =
-    input?.selectedSubtitleLang !== undefined &&
-    input.selectedSubtitleLang !== null &&
-    input.selectedSubtitleLang !== ""
-      ? input.selectedSubtitleLang
-      : (input?.subtitleLang ?? input?.selectedSubtitleLang);
-  const description = input?.description !== undefined ? input.description : input?.videoDescription;
-  const body = Array.isArray(input?.subtitleBody) ? input.subtitleBody : [];
-
-  const chapterSource = resolveChapterSource(description, input?.hotComments, input?.chapters);
-  const signature = buildSubtitleSignature({
-    lang: subtitleLang,
-    subtitleId,
-    subtitleUrl,
-    body,
-    chapters: chapterSource.signatureChapters,
-    chapterOutline: chapterSource.chapters
-  });
-  const caps = getSiteCapabilities(site);
-  const communitySuffix = overviewCommunityCacheSuffix({
-    includeComments: input?.summaryIncludeComments === true && caps.supportsHotComments,
-    includeDanmaku: input?.summaryIncludeDanmaku === true && caps.supportsDanmaku
-  });
+  const pure = resolveOverviewClipIdentity(input, sections);
   const finalKey = buildAnalysisFinalCacheKey(
     {
-      bvid,
-      cid,
-      site,
-      selectedSubtitleId: subtitleId,
-      selectedSubtitleUrl: subtitleUrl,
-      subtitleLang
+      bvid: pure.bvid,
+      cid: pure.cid,
+      site: pure.site,
+      selectedSubtitleId: pure.subtitleId,
+      selectedSubtitleUrl: pure.subtitleUrl,
+      subtitleLang: pure.subtitleLang
     },
-    `${signature}${communitySuffix}`
+    pure.finalSignature
   );
   const l1Key = buildL1IndexCacheKey({
-    bvid,
-    cid,
-    site,
-    subtitleId,
-    subtitleUrl,
-    subtitleLang,
-    subtitleSignature: signature
+    bvid: pure.bvid,
+    cid: pure.cid,
+    site: pure.site,
+    subtitleId: pure.subtitleId,
+    subtitleUrl: pure.subtitleUrl,
+    subtitleLang: pure.subtitleLang,
+    subtitleSignature: pure.subtitleSignature
   });
 
   return {
-    site,
-    bvid,
-    cid,
-    subtitleId,
-    subtitleUrl,
-    subtitleLang,
-    body,
-    chapterSource,
-    signature,
+    site: pure.site,
+    bvid: pure.bvid,
+    cid: pure.cid,
+    subtitleId: pure.subtitleId,
+    subtitleUrl: pure.subtitleUrl,
+    subtitleLang: pure.subtitleLang,
+    body: pure.body,
+    chapterSource: pure.chapterSource,
+    signature: pure.subtitleSignature,
+    sectionSuffix: pure.sectionSuffix,
     finalKey,
+    effectiveFinalKey: `${finalKey}${pure.sectionSuffix}`,
     l1Key,
-    hasCacheIdentity: Boolean(bvid && cid && (body.length > 0 || Boolean(input?.nativeVideo?.enabled)))
+    hasCacheIdentity: pure.hasCacheIdentity
   };
 }
 
@@ -344,7 +259,7 @@ export function createL1IndexCacheStore(options: CreateL1IndexCacheStoreOptions 
   function clearMemoryByVideo(bvid: string, cid?: string, site?: SiteId): void {
     const rawBvid = String(bvid || "").trim();
     const hasCid = cid !== undefined && cid !== null && String(cid).trim() !== "";
-    const resolved = resolveL1StorageIdentity(rawBvid, hasCid ? cid : "", site);
+    const resolved = resolvePureVideoStorageIdentity(rawBvid, hasCid ? cid : "", site);
     const cleanBvid = resolved.bvid;
     const cleanCid = hasCid ? resolved.cid : "";
     if (!cleanBvid) {

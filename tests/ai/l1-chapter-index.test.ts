@@ -17,6 +17,10 @@ import {
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope
 } from "../../extension/ai/l1-chapter-index.js";
+import {
+  resolveOverviewClipIdentity,
+  type OverviewAiSections
+} from "../../extension/shared/overview-sections.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 
 describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
@@ -420,6 +424,69 @@ describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {
       });
       expect(await readCachedClipL1Index(null)).toBeNull();
       expect(host.local.get).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("resolveOverviewClipIdentity：纯身份与缓存键单源对拍", () => {
+    it("clipState 与 AiContext 形状产出字节一致的 coordinatorKey / finalSignature / effectiveFinalKey", () => {
+      const body = [{ from: 0, to: 15, content: "正文内容" }];
+      const sections: OverviewAiSections = { summary: true, chapters: false, quotes: true };
+      const clipShape = {
+        site: "bilibili" as const,
+        bvid: "BV1parity001",
+        cid: "202",
+        description: "00:00 开场\n01:00 正文",
+        selectedSubtitleId: "s-1",
+        selectedSubtitleUrl: "https://example.com/s1.json",
+        selectedSubtitleLang: "zh-CN",
+        subtitleBody: body,
+        includeComments: true,
+        includeDanmaku: true
+      };
+      const aiContextShape = {
+        site: "bilibili" as const,
+        bvid: "BV1parity001",
+        cid: "202",
+        videoDescription: "00:00 开场\n01:00 正文",
+        selectedSubtitleId: "s-1",
+        selectedSubtitleUrl: "https://example.com/s1.json",
+        subtitleLang: "zh-CN",
+        subtitleBody: body,
+        summaryIncludeComments: true,
+        summaryIncludeDanmaku: true
+      };
+
+      const fromClip = resolveOverviewClipIdentity(clipShape, sections);
+      const fromContext = resolveOverviewClipIdentity(aiContextShape, sections);
+      expect(fromClip).toEqual(fromContext);
+      expect(fromClip.communitySuffix).toBe("_cm1_dm1");
+      expect(fromClip.sectionSuffix).toBe("_s1c0q1");
+      expect(fromClip.coordinatorKey).toBe(
+        `${fromClip.bvid}|${fromClip.cid}|${fromClip.subtitleSignature}_cm1_dm1_s1c0q1`
+      );
+
+      const idbIdentity = buildClipOverviewIdentity(aiContextShape, sections);
+      expect(idbIdentity.effectiveFinalKey).toBe(`${idbIdentity.finalKey}_s1c0q1`);
+      expect(idbIdentity.signature).toBe(fromClip.subtitleSignature);
+    });
+
+    it("YouTube 原生视频 URL 回退编码键且门控屏蔽弹幕后缀", () => {
+      const pure = resolveOverviewClipIdentity({
+        site: "youtube",
+        bvid: "",
+        cid: "",
+        nativeVideo: { enabled: true, videoUrl: "https://www.youtube.com/watch?v=ab_CD-12345" },
+        includeComments: true,
+        includeDanmaku: true,
+        subtitleBody: []
+      });
+      expect(pure.site).toBe("youtube");
+      expect(pure.bvid).toMatch(/^yt~/);
+      expect(pure.bvid).not.toContain("_");
+      expect(pure.externalBvid).toBe("ab_CD-12345");
+      expect(pure.cid).toBe("yt");
+      expect(pure.communitySuffix).toBe("_cm1");
+      expect(pure.hasCacheIdentity).toBe(true);
     });
   });
 });

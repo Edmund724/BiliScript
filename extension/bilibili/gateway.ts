@@ -1,10 +1,9 @@
-import { getErrorMessage } from "../shared/error-helpers.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
-import { state, clipState } from "../core/state.js";
+import { state } from "../core/state.js";
 import { getRuntimeVideoElement } from "./video-probe.js";
 import { contentFetchJson } from "./content-transport.js";
 import type { JsonTransport } from "./gateway-core.js";
-import { isHotCommentsDisabledError, type HotComment, type HotCommentsResult, type HotCommentsStatus } from "./bili-api-shared.js";
+import type { HotComment, HotCommentsResult } from "./bili-api-shared.js";
 import {
   CHEESE_REPLY_TYPE,
   DEFAULT_REPLY_TYPE,
@@ -22,11 +21,14 @@ export type { FetchHotCommentsOptions } from "./hot-comments.js";
 export type { HotComment, HotCommentsResult, HotCommentsStatus } from "./bili-api-shared.js";
 export {
   fetchBiliTargetMeta,
+  fetchBiliTargetUnit,
   fetchVideoMeta,
   fetchVideoMetaByAid,
   fetchVideoTags,
   fetchSubtitleBundle,
   fetchSubtitleBodyJson,
+  formatBiliSubtitleAccessBlockerMessage,
+  resolveBiliTargetUnit,
   resolveVideoPageFromMeta,
   VIDEO_TAGS_TIMEOUT_MS
 } from "./video-api.js";
@@ -35,6 +37,8 @@ export type {
   VideoPageQuery,
   VideoMetaLike,
   ResolvedVideoPage,
+  ResolvedBiliTargetUnit,
+  FetchBiliTargetUnitOptions,
   VideoMeta,
   VideoTagsResult,
   FetchVideoMetaOptions,
@@ -129,61 +133,4 @@ export async function fetchHotCommentsResult(
     };
   }
   return fetchHotCommentsResultJson(contentFetchJson, target.oid, safeCount, buildHotCommentOpts(target.replyType, options));
-}
-
-export interface HotCommentsWithLedgerDeps {
-  clipState?: {
-    setHotComments(comments: HotComment[]): void;
-    setHotCommentsStatus?(status: HotCommentsStatus): void;
-  };
-  getCurrentAid?: () => number;
-  fetchHotComments?: (count: number) => Promise<HotComment[]>;
-  limit?: number;
-  includeHighLikedReplies?: boolean;
-}
-
-export interface HotCommentsWithLedgerOutcome {
-  comments: HotComment[];
-  status: HotCommentsStatus;
-  note?: string;
-  disabled?: boolean;
-}
-
-export async function fetchHotCommentsWithLedger(
-  deps: HotCommentsWithLedgerDeps = {}
-): Promise<HotCommentsWithLedgerOutcome> {
-  const ledger = deps.clipState || clipState;
-  const target = deps.getCurrentAid
-    ? { oid: deps.getCurrentAid(), replyType: DEFAULT_REPLY_TYPE }
-    : resolveCurrentHotCommentTarget();
-  const fetchComments =
-    deps.fetchHotComments ||
-    ((count: number) =>
-      fetchHotComments(count, {
-        ...(deps.includeHighLikedReplies ? { includeHighLikedReplies: true } : {})
-      }));
-  const limit = deps.limit ?? 20;
-  try {
-    if (!target.oid) {
-      const missingNote =
-        target.replyType === CHEESE_REPLY_TYPE ? "无法获取课程 epId" : "无法获取视频 aid";
-      ledger.setHotComments([]);
-      ledger.setHotCommentsStatus?.("fetch_failed");
-      return { comments: [], status: "fetch_failed", note: missingNote };
-    }
-    const comments = await fetchComments(limit);
-    const status: HotCommentsStatus = comments.length > 0 ? "present" : "empty";
-    ledger.setHotComments(comments);
-    ledger.setHotCommentsStatus?.(status);
-    return { comments, status };
-  } catch (error) {
-    if (isHotCommentsDisabledError(error)) {
-      ledger.setHotComments([]);
-      ledger.setHotCommentsStatus?.("empty");
-      return { comments: [], status: "empty", disabled: true };
-    }
-    ledger.setHotComments([]);
-    ledger.setHotCommentsStatus?.("fetch_failed");
-    return { comments: [], status: "fetch_failed", note: getErrorMessage(error) };
-  }
 }

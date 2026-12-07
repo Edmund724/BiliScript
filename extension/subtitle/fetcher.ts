@@ -14,7 +14,6 @@ import {
 } from "../bilibili/video-id-shared.js";
 import {
   detectActiveSite,
-  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   getSiteCapabilities,
   isYoutubeAutoOpenEligible,
@@ -77,9 +76,10 @@ import {
   fetchVideoMeta as gatewayFetchVideoMeta,
   fetchSubtitleBundle as gatewayFetchSubtitleBundle,
   readRuntimeVideoDuration,
+  resolveBiliTargetUnit,
   contentFetchJson
 } from "../bilibili/gateway.js";
-import type { SubtitleTrack, VideoMeta } from "../bilibili/gateway.js";
+import type { ResolvedBiliTargetUnit, SubtitleTrack, VideoMeta } from "../bilibili/gateway.js";
 import { normalizeVideoTags, normalizeVideoTagsStatus } from "../shared/video-dto.js";
 import {
   resolveBiliSubtitleAccessBlocker,
@@ -577,28 +577,21 @@ export async function refreshClip(options?: { forceRefresh?: boolean }): Promise
       }
     }
 
-    const metaResult = await resolveClipMeta(runId, prevRef);
+    const unit = await resolveClipMeta(runId, prevRef);
 
     if (isReaderViewOpen()) {
       notifyReaderPresenter({ kind: "rerender" });
     }
 
     setStatus("正在获取可用字幕...");
-    const subtitleRequestBvid = parseBvid(state.clip.bvid) ?? "";
     const subtitleBundle = await retryAsync(
-      () =>
-        gatewayFetchSubtitleBundle(contentFetchJson, {
-          bvid: subtitleRequestBvid,
-          cid: state.clip.cid,
-          aid: state.clip.aid,
-          ...(state.clip.epId ? { epId: state.clip.epId } : {})
-        }),
+      () => gatewayFetchSubtitleBundle(contentFetchJson, unit.subtitleBundleParams),
       3,
       500
     );
     ensureRunActive(runId, state.clip.fetchRunId);
 
-    const accessBlocker = resolveBiliSubtitleAccessBlocker(metaResult, subtitleBundle);
+    const accessBlocker = resolveBiliSubtitleAccessBlocker(unit.meta, subtitleBundle);
     const currentRef = readClipVideoRef(state.clip);
     const sameClip =
       prevRef && currentRef
@@ -779,7 +772,7 @@ function readActiveEpisodeHintFromHost(): { activeEpId?: string; activeCid?: str
   };
 }
 
-async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise<VideoMeta> {
+async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise<ResolvedBiliTargetUnit> {
   const prevBvid = state.clip.bvid;
   const prevCid = state.clip.cid;
   const target = parseBiliUrlTarget(location.href);
@@ -807,12 +800,6 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
       clipState.setSeasonId("");
       clipState.setIsPreview(false);
       meta = await retryAsync(() => gatewayFetchBiliTargetMeta(contentFetchJson, target), 2, 250);
-      ensureRunActive(runId, state.clip.fetchRunId);
-      const authoritativeBvid = parseBvid(meta.storageBvid) ?? parseBvid(meta.bvid);
-      if (!authoritativeBvid) {
-        throw new Error("无法从 av 号解析出有效的 BV 视频标识。");
-      }
-      clipState.setBvid(authoritativeBvid);
       break;
     }
     case "bangumi":
@@ -823,19 +810,6 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
         2,
         250
       );
-      ensureRunActive(runId, state.clip.fetchRunId);
-      const resolvedEpId = String(meta.epId || (target.targetType === "ep" ? target.id : "")).trim();
-      const storageBvid = String(
-        meta.storageBvid || encodeBiliEpisodeStorageKey(target.kind, resolvedEpId) || ""
-      ).trim();
-      if (!storageBvid) {
-        throw new Error("无法解析当前剧集或课时的唯一标识。");
-      }
-      clipState.setBvid(storageBvid);
-      clipState.setContentKind(target.kind);
-      clipState.setEpId(resolvedEpId);
-      clipState.setSeasonId(String(meta.seasonId || (target.targetType === "ss" ? target.id : "")).trim());
-      clipState.setIsPreview(Boolean(meta.isPreview));
       break;
     }
     default: {
@@ -845,13 +819,31 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
   }
   ensureRunActive(runId, state.clip.fetchRunId);
 
+  const pageContext = resolvePageContext(location.href, meta);
+  const unit = resolveBiliTargetUnit(target, meta, {
+    ...(pageContext.cid ? { cid: pageContext.cid } : {}),
+    pageIndex: pageContext.pageIndex
+  });
+  if (!unit.storageBvid) {
+    throw new Error(
+      target.kind === "ugc-av"
+        ? "无法从 av 号解析出有效的 BV 视频标识。"
+        : "无法解析当前剧集或课时的唯一标识。"
+    );
+  }
+  clipState.setBvid(unit.storageBvid);
+  clipState.setContentKind(unit.contentKind);
+  clipState.setEpId(unit.epId);
+  clipState.setSeasonId(unit.seasonId);
+  clipState.setIsPreview(unit.isPreview);
+
   logInfo("[BILISCRIPT] raw meta data", {
     meta,
     defaultCid: meta.defaultCid,
     pagesCount: (meta.pages || []).length
   });
 
-  clipState.setAid(meta.aid || (target.kind === "ugc-av" ? target.aid : ""));
+  clipState.setAid(unit.aid);
   clipState.setTitle(meta.title || readVideoTitle());
   clipState.setAuthor(meta.author || readVideoAuthor());
   clipState.setAuthorMid(meta.authorMid || "");
@@ -860,25 +852,24 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
   const normalizedTags = normalizeVideoTags(meta.tags);
   clipState.setTags(normalizedTags);
   clipState.setTagsStatus(normalizeVideoTagsStatus(meta.tagsStatus, "bilibili", normalizedTags));
-  clipState.setPageCount(Array.isArray(meta.pages) ? meta.pages.length : 0);
+  clipState.setPageCount(unit.pageCount);
 
-  const pageContext = resolvePageContext(location.href, meta);
   const resolvedPageIndex = pageContext.pageIndex;
-  const nextCid = String(pageContext.cid || "");
+  const nextCid = String(pageContext.cid || unit.cid || "");
   clipState.setCurrentClipSignature(
     target.kind === "bangumi" || target.kind === "cheese"
       ? computeCurrentClipSignature(location.href, {
-          kind: state.clip.contentKind,
-          epId: state.clip.epId,
+          kind: unit.contentKind,
+          epId: unit.epId,
           cid: nextCid
         })
       : computeCurrentClipSignature()
   );
-  const nextRef = createBiliVideoRef({ bvid: state.clip.bvid, cid: nextCid });
+  const nextRef = createBiliVideoRef({ bvid: unit.storageBvid, cid: nextCid });
   const switchedClip =
     prevRef && nextRef
       ? !isSameVideoRef(prevRef, nextRef)
-      : Boolean(prevBvid && prevCid && (prevBvid !== state.clip.bvid || prevCid !== nextCid));
+      : Boolean(prevBvid && prevCid && (prevBvid !== unit.storageBvid || prevCid !== nextCid));
   if (switchedClip) {
     await triggerSubtitleSessionBoundary("clip-switch");
     ensureRunActive(runId, state.clip.fetchRunId);
@@ -908,7 +899,7 @@ async function resolveClipMeta(runId: number, prevRef: VideoRef | null): Promise
     pageIndex: resolvedPageIndex,
     videoDuration: state.clip.videoDuration
   });
-  return meta;
+  return unit;
 }
 
 async function selectSubtitleTrack(
@@ -1334,5 +1325,8 @@ async function loadAsrFallbackOrNull() {
 }
 
 export { refreshHotComments } from "./core.js";
-export { fetchSiteHotCommentsWithLedger } from "./site-content-gateway.js";
-export { fetchSiteDanmakuWithLedger } from "../bilibili/danmaku.js";
+export {
+  ensureSiteCommunitySignals,
+  fetchSiteDanmakuWithLedger,
+  fetchSiteHotCommentsWithLedger
+} from "./site-content-gateway.js";

@@ -9,9 +9,7 @@ import {
 } from "../../extension/bilibili/danmaku-filter.js";
 import {
   buildDanmakuSegmentUrl,
-  fetchBiliDanmakuResult,
-  fetchSiteDanmakuWithLedger,
-  type SiteDanmakuLedgerPort
+  fetchBiliDanmakuResult
 } from "../../extension/bilibili/danmaku.js";
 import { buildMessages } from "../../extension/ai/context.js";
 import { createInProcessContextFetch } from "../../extension/core/context-assembly.js";
@@ -31,7 +29,7 @@ import {
   formatCommunityDanmakuForPrompt,
   formatDanmakuIssueNotice
 } from "../../extension/shared/community-prompt.js";
-import type { DanmakuDigest, DanmakuStatus } from "../../extension/shared/video-dto.js";
+import type { DanmakuDigest } from "../../extension/shared/video-dto.js";
 
 function encodeVarint(value: number): number[] {
   const out: number[] = [];
@@ -88,32 +86,6 @@ function encodeDmSegMobileReply(elems: Parameters<typeof encodeDanmakuElem>[0][]
     bytes.push(...encodeLengthDelimited(1, encodeDanmakuElem(elem)));
   }
   return new Uint8Array(bytes);
-}
-
-function createFakeLedger(): SiteDanmakuLedgerPort {
-  let danmakuDigest: DanmakuDigest | null = null;
-  let danmakuStatus: DanmakuStatus = "empty";
-  let danmakuNotice = "";
-  return {
-    get danmakuDigest() {
-      return danmakuDigest;
-    },
-    get danmakuStatus() {
-      return danmakuStatus;
-    },
-    get danmakuNotice() {
-      return danmakuNotice;
-    },
-    setDanmakuDigest(value) {
-      danmakuDigest = value;
-    },
-    setDanmakuStatus(value) {
-      danmakuStatus = value;
-    },
-    setDanmakuNotice(value) {
-      danmakuNotice = value;
-    }
-  };
 }
 
 describe("B 站弹幕设置默认值、Schema 归一化与配置备份恢复", () => {
@@ -313,16 +285,8 @@ describe("B 站弹幕受控并发拉取、风控错误与站点/开关门控", (
     expect(failed.error).toContain("412");
   });
 
-  it("开关关闭或 YouTube 站点绝不发起任何弹幕请求", async () => {
+  it("开关关闭或 YouTube 站点在上下文装配中绝不发起任何弹幕请求", async () => {
     const fetchDanmakuSpy = vi.fn(async () => ({ digest: null, status: "empty" as const }));
-    const ledger = createFakeLedger();
-
-    const ytLedgerResult = await fetchSiteDanmakuWithLedger(
-      { site: "youtube", cid: "yt", durationSeconds: 300 },
-      { clipState: ledger, fetchDanmaku: fetchDanmakuSpy }
-    );
-    expect(ytLedgerResult).toEqual({ digest: null, status: "empty" });
-    expect(fetchDanmakuSpy).not.toHaveBeenCalled();
 
     const fetchContextOff = createInProcessContextFetch({
       clip: () => ({ site: "bilibili", bvid: "BV1dm0001", cid: "101", videoDuration: 300 }),

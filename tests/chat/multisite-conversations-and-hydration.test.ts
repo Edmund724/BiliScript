@@ -18,6 +18,9 @@ const {
     fetchVideoMeta: vi.fn(async () => {
       throw new Error("unexpected fetchVideoMeta call");
     }),
+    fetchBiliTargetUnit: vi.fn(async () => {
+      throw new Error("unexpected fetchBiliTargetUnit call");
+    }),
     fetchSubtitleBundle: vi.fn(async () => {
       throw new Error("unexpected fetchSubtitleBundle call");
     }),

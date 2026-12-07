@@ -31,7 +31,6 @@ import {
   hasAnyOverviewAiSection,
   isFullOverviewAiSections,
   normalizeOverviewAiSections,
-  overviewSectionsCacheSuffix,
   type OverviewAiSections
 } from "../shared/overview-sections.js";
 import {
@@ -477,7 +476,7 @@ export async function loadCachedOverviewAnalysis(
     return null;
   }
   const { ctx } = normalizeOverviewContext(context);
-  const identity = buildClipOverviewIdentity(ctx);
+  const identity = buildClipOverviewIdentity(ctx, sections);
   if (!identity.bvid || !identity.cid) {
     return null;
   }
@@ -497,8 +496,7 @@ export async function loadCachedOverviewAnalysis(
   });
   const expectsChapterSummaries = sections.chapters && chapterPlan.hasGivenChapters && !chapterPlan.titlesOnly;
   const localChapters = buildLocalOutlineChapters(identity.chapterSource, effectiveDuration || ctx.videoDuration, normalizedItems);
-  const sectionSuffix = overviewSectionsCacheSuffix(sections);
-  const effectiveFinalKey = `${identity.finalKey}${sectionSuffix}`;
+  const effectiveFinalKey = identity.effectiveFinalKey;
 
   const tryValidateCached = async (cached: OverviewAnalysis | null, fromFullCache: boolean): Promise<OverviewAnalysis | null> => {
     if (!cached) {
@@ -598,9 +596,9 @@ export function runOverviewAnalysis(
 ): Promise<OverviewAnalysis> {
   const { ctx, site } = normalizeOverviewContext(context);
   const sections = normalizeOverviewAiSections(rawSections);
-  const identity = buildClipOverviewIdentity(ctx);
-  const sectionSuffix = overviewSectionsCacheSuffix(sections);
-  const effectiveFinalKey = `${identity.finalKey}${sectionSuffix}`;
+  const identity = buildClipOverviewIdentity(ctx, sections);
+  const sectionSuffix = identity.sectionSuffix;
+  const effectiveFinalKey = identity.effectiveFinalKey;
 
   const inflight = forceRefresh ? undefined : inflightOverviews.get(effectiveFinalKey);
   if (inflight) {

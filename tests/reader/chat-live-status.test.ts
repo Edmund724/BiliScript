@@ -121,7 +121,7 @@ vi.mock("../../extension/reader/lazy-shell.js", () => ({
 vi.mock("../../extension/bilibili/gateway.js", () => ({
   getCurrentAid: vi.fn(() => 7100),
   fetchHotComments: vi.fn(async () => []),
-  fetchHotCommentsWithLedger: vi.fn(async () => ({ comments: [] }))
+  fetchHotCommentsResult: vi.fn(async () => ({ comments: [], status: "empty" }))
 }));
 
 vi.mock("../../extension/bilibili/gateway-core.js", () => ({

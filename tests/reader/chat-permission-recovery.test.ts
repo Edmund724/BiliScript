@@ -38,7 +38,7 @@ const { gatewayMock, gatewayCoreMock } = vi.hoisted(() => ({
 vi.mock("../../extension/bilibili/gateway.js", () => ({
   getCurrentAid: gatewayMock.getCurrentAid,
   fetchHotComments: gatewayMock.fetchHotComments,
-  fetchHotCommentsWithLedger: async () => ({ comments: [], note: "无法获取视频 aid" })
+  fetchHotCommentsResult: async () => ({ comments: [], status: "fetch_failed", error: "无法获取视频 aid" })
 }));
 vi.mock("../../extension/bilibili/gateway-core.js", () => ({
   bgFetchJson: gatewayCoreMock.bgFetchJson,

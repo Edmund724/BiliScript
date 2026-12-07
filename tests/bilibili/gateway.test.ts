@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchBiliTargetMeta,
-  fetchHotCommentsWithLedger,
+  fetchBiliTargetUnit,
   fetchSubtitleBodyJson,
   fetchSubtitleBundle,
   fetchVideoMeta,
   fetchVideoMetaByAid,
+  formatBiliSubtitleAccessBlockerMessage,
   isBiliUrl,
+  resolveBiliTargetUnit,
   resolveCurrentHotCommentTarget,
   resolveVideoPageFromMeta
 } from "../../extension/bilibili/gateway.js";
@@ -14,7 +16,6 @@ import { buildSubtitleInfoRequests } from "../../extension/bilibili/bili-api-sha
 import { resolveBiliSubtitleAccessBlocker } from "../../extension/bilibili/video-api.js";
 import { clipState } from "../../extension/core/state.js";
 import { formatLocalDate } from "../../extension/shared/utils.js";
-import type { HotComment } from "../../extension/bilibili/bili-api-shared.js";
 
 function fakeTransport(routes: [match: string, handler: unknown][]) {
   const calls: string[] = [];
@@ -452,81 +453,157 @@ describe("isBiliUrl 边界", () => {
   });
 });
 
-describe("fetchHotCommentsWithLedger：热评编排单源", () => {
-  function makeDeps({
-    aid = 100,
-    comments = [],
-    fetchError = null
-  }: { aid?: number; comments?: HotComment[]; fetchError?: Error | null } = {}) {
-    const ledger = { setHotComments: vi.fn() };
-    const deps = {
-      clipState: ledger,
-      getCurrentAid: vi.fn(() => aid),
-      fetchHotComments: vi.fn(async () => {
-        if (fetchError) throw fetchError;
-        return comments;
-      })
-    };
-    return { ledger, deps };
-  }
+describe("resolveBiliTargetUnit / fetchBiliTargetUnit / formatBiliSubtitleAccessBlockerMessage：单源目标单元解析", () => {
+  it("ugc-av 消解为权威 BV（绝不产出 av~），并生成规范 subtitleBundleParams", async () => {
+    const transport = fakeTransport([
+      [
+        "/x/web-interface/view?aid=170001",
+        {
+          code: 0,
+          data: {
+            aid: 170001,
+            bvid: "BV17x411w7KC",
+            title: "av 权威解析测试",
+            owner: { name: "UP", mid: 99 },
+            desc: "",
+            pubdate: 1700000000,
+            cid: 279786,
+            duration: 180,
+            pages: [{ cid: 279786, page: 1, part: "P1", duration: 180 }]
+          }
+        }
+      ],
+      ["/x/tag/archive/tags?aid=170001", { code: 0, data: [] }]
+    ]);
 
-  it("有 aid：fetchHotComments(20) 拉取 + 落账 comments + 返回 {comments, status}（无 note）", async () => {
-    const comments = [{ uname: "u", like: 0, message: "m" }];
-    const { ledger, deps } = makeDeps({ comments });
-
-    const outcome = await fetchHotCommentsWithLedger(deps);
-
-    expect(deps.fetchHotComments).toHaveBeenCalledWith(20);
-    expect(ledger.setHotComments).toHaveBeenCalledWith(comments);
-    expect(outcome).toEqual({ comments, status: "present" });
+    const unit = await fetchBiliTargetUnit(transport, { kind: "ugc-av", aid: "170001" });
+    expect(unit.contentKind).toBe("ugc");
+    expect(unit.storageBvid).toBe("BV17x411w7KC");
+    expect(unit.realBvid).toBe("BV17x411w7KC");
+    expect(unit.cid).toBe("279786");
+    expect(unit.aid).toBe("170001");
+    expect(unit.isPreview).toBe(false);
+    expect(unit.subtitleBundleParams).toEqual({
+      bvid: "BV17x411w7KC",
+      cid: "279786",
+      aid: "170001"
+    });
   });
 
-  it("有 aid 且无评论：落账清空 + 返回 status=empty（无 note）", async () => {
-    const { ledger, deps } = makeDeps({ comments: [] });
+  it("bangumi/cheese 推导 pgc~/cheese~ 存储键、isPreview 与无 BV 时的 subtitleBundleParams", () => {
+    const bangumiUnit = resolveBiliTargetUnit(
+      { kind: "bangumi", targetType: "ss", id: "28228738" },
+      {
+        aid: "50002",
+        bvid: "BV1pgc000002",
+        storageBvid: "pgc~30002",
+        contentKind: "bangumi",
+        epId: "30002",
+        seasonId: "28228738",
+        title: "番剧 · 第2话",
+        author: "官方",
+        description: "",
+        uploadDate: "",
+        defaultCid: "60002",
+        defaultDuration: 1440,
+        pages: [
+          { cid: "60001", page: 1, part: "第1话", duration: 1440, epId: "30001", aid: "50001" },
+          {
+            cid: "60002",
+            page: 2,
+            part: "第2话",
+            duration: 1440,
+            epId: "30002",
+            aid: "50002",
+            bvid: "BV1pgc000002",
+            isPreview: true
+          }
+        ],
+        tags: [],
+        tagsStatus: "unsupported"
+      }
+    );
+    expect(bangumiUnit.storageBvid).toBe("pgc~30002");
+    expect(bangumiUnit.realBvid).toBe("BV1pgc000002");
+    expect(bangumiUnit.epId).toBe("30002");
+    expect(bangumiUnit.seasonId).toBe("28228738");
+    expect(bangumiUnit.isPreview).toBe(true);
+    expect(bangumiUnit.subtitleBundleParams).toEqual({
+      bvid: "BV1pgc000002",
+      cid: "60002",
+      aid: "50002",
+      epId: "30002"
+    });
 
-    const outcome = await fetchHotCommentsWithLedger(deps);
-
-    expect(ledger.setHotComments).toHaveBeenCalledWith([]);
-    expect(outcome).toEqual({ comments: [], status: "empty" });
+    const cheeseUnit = resolveBiliTargetUnit(
+      { kind: "cheese", targetType: "ep", id: "88002" },
+      {
+        aid: "77002",
+        bvid: "",
+        storageBvid: "cheese~88002",
+        contentKind: "cheese",
+        epId: "88002",
+        seasonId: "9527",
+        isPreview: true,
+        title: "课程 · 第2讲",
+        author: "讲师",
+        description: "",
+        uploadDate: "",
+        defaultCid: "99002",
+        defaultDuration: 600,
+        pages: [{ cid: "99002", page: 2, part: "第2讲", duration: 600, epId: "88002", aid: "77002", isPreview: true }],
+        tags: [],
+        tagsStatus: "unsupported"
+      }
+    );
+    expect(cheeseUnit.storageBvid).toBe("cheese~88002");
+    expect(cheeseUnit.realBvid).toBe("");
+    expect(cheeseUnit.isPreview).toBe(true);
+    expect(cheeseUnit.subtitleBundleParams).toEqual({
+      cid: "99002",
+      aid: "77002",
+      epId: "88002"
+    });
   });
 
-  it("无 aid：不拉取，落账清空 + 空列表 + status=fetch_failed + note「无法获取视频 aid」", async () => {
-    const { ledger, deps } = makeDeps({ aid: 0 });
+  it("fetchBiliTargetUnit 缺失 cid 或 ugc-av 无法解析权威 BV 时显式报错", async () => {
+    const noCidTransport = fakeTransport([
+      [
+        "/x/web-interface/view?bvid=BV1nocid0000",
+        {
+          code: 0,
+          data: { aid: 1, bvid: "BV1nocid0000", title: "无 cid", owner: { name: "UP" }, pages: [] }
+        }
+      ],
+      ["/x/tag/archive/tags?bvid=BV1nocid0000", { code: 0, data: [] }]
+    ]);
+    await expect(
+      fetchBiliTargetUnit(noCidTransport, { kind: "ugc", bvid: "BV1nocid0000" })
+    ).rejects.toThrow(/cid/);
 
-    const outcome = await fetchHotCommentsWithLedger(deps);
-
-    expect(deps.fetchHotComments).not.toHaveBeenCalled();
-    expect(ledger.setHotComments).toHaveBeenCalledWith([]);
-    expect(outcome).toEqual({ comments: [], status: "fetch_failed", note: "无法获取视频 aid" });
+    const noBvTransport = fakeTransport([
+      [
+        "/x/web-interface/view?aid=123",
+        {
+          code: 0,
+          data: { aid: 123, bvid: "", cid: 999, title: "无 BV", owner: { name: "UP" }, pages: [{ cid: 999, page: 1, part: "P1", duration: 60 }] }
+        }
+      ],
+      ["/x/tag/archive/tags?aid=123", { code: 0, data: [] }]
+    ]);
+    await expect(
+      fetchBiliTargetUnit(noBvTransport, { kind: "ugc-av", aid: "123" })
+    ).rejects.toThrow(/BV/);
   });
 
-  it("拉取失败：落账清空 + 空列表 + status=fetch_failed + note 带错误 message（不抛错）", async () => {
-    const { ledger, deps } = makeDeps({ fetchError: new Error("网络错误") });
-
-    const outcome = await fetchHotCommentsWithLedger(deps);
-
-    expect(ledger.setHotComments).toHaveBeenCalledWith([]);
-    expect(outcome.comments).toEqual([]);
-    expect(outcome.status).toBe("fetch_failed");
-    expect(outcome.note).toContain("网络错误");
-  });
-
-  it("缺省 deps：落账接线到 core/state 的 clipState", async () => {
-    const spy = vi.spyOn(clipState, "setHotComments").mockImplementation(() => {});
-    const statusSpy = vi.spyOn(clipState, "setHotCommentsStatus").mockImplementation(() => {});
-    try {
-      const comments = [{ uname: "u", like: 0, message: "m" }];
-      const outcome = await fetchHotCommentsWithLedger({
-        getCurrentAid: () => 100,
-        fetchHotComments: async () => comments
-      });
-      expect(spy).toHaveBeenCalledWith(comments);
-      expect(statusSpy).toHaveBeenCalledWith("present");
-      expect(outcome).toEqual({ comments, status: "present" });
-    } finally {
-      spy.mockRestore();
-      statusSpy.mockRestore();
-    }
+  it("formatBiliSubtitleAccessBlockerMessage 统一两类阻断错误文案", () => {
+    expect(formatBiliSubtitleAccessBlockerMessage("bili-login-required", "原视频")).toBe(
+      "未登录 B 站，无法获取原视频字幕，请先在浏览器登录 B 站后重试"
+    );
+    expect(formatBiliSubtitleAccessBlockerMessage("upower-exclusive", "原视频")).toBe(
+      "原视频为充电专属视频，无法获取完整字幕"
+    );
+    expect(formatBiliSubtitleAccessBlockerMessage("bili-login-required")).toContain("该视频");
   });
 });
 
