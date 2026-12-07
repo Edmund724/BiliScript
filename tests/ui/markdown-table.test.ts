@@ -87,6 +87,25 @@ describe("Markdown 长文本表格卡片布局", () => {
     expect(cells[1].querySelector(".biliscript-md-table-cell-label-wide")).not.toBeNull();
   });
 
+  it("长表头搭配短正文时同样切换为上下堆叠标签，避免窄栏折行挤压", () => {
+    const root = document.createElement("div");
+    const md = [
+      "| Category | 一线（纽约、旧金山、迈阿密） | 二线/中部（Dallas、Atlanta） |",
+      "| --- | --- | --- |",
+      `| 竞争 | ${"AI 公司是最有钱最有资源的一批。".repeat(3)} | 当地公司大多没接触过几家 AI 公司 |`,
+      "| 人口 | 因远程办公在下降 | 人口流入、经济越来越发达 |"
+    ].join("\n");
+    root.innerHTML = renderMarkdown(md);
+
+    enhanceMarkdownTables(root);
+
+    expect(root.querySelector(".biliscript-md-table")?.classList.contains("biliscript-md-table-cards")).toBe(true);
+    const secondRowCells = root.querySelectorAll("tbody tr")[1]?.querySelectorAll("td");
+    expect(secondRowCells?.[0]?.querySelector(".biliscript-md-table-cell-label-wide")).toBeNull();
+    expect(secondRowCells?.[1]?.querySelector(".biliscript-md-table-cell-label-wide")).not.toBeNull();
+    expect(secondRowCells?.[2]?.querySelector(".biliscript-md-table-cell-label-wide")).not.toBeNull();
+  });
+
   it("短文本表格和五列表格保留标准布局", () => {
     const root = document.createElement("div");
     const wide = ["| A | B | C | D | E |", "| --- | --- | --- | --- | --- |", `| ${"长文本".repeat(20)} | 2 | 3 | 4 | 5 |`].join("\n");

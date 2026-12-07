@@ -384,32 +384,34 @@
     }
 
     .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td {
+      --table-card-label-width: calc(var(--biliscript-font-size-sm, 12px) * 6);
+      --table-card-label-gap: calc(var(--biliscript-font-size-sm, 12px) * 1);
+      display: flow-root;
       min-width: 0;
       max-width: none;
-      position: relative;
-      padding: 8px 0 8px 6em;
+      padding: 8px 0 8px calc(var(--table-card-label-width) + var(--table-card-label-gap));
     }
 
-    .markdown-body .biliscript-md-table-cards table tbody td:has(> .biliscript-md-table-cell-label-wide) {
+    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td:has(> .biliscript-md-table-cell-label-wide) {
       padding-left: 0;
     }
 
-    .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label {
+    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label {
       display: block;
-      position: absolute;
-      top: 6px;
-      left: 0;
-      width: 5.5em;
+      float: left;
+      width: var(--table-card-label-width);
+      margin: 0.15em 0 0 calc(-1 * (var(--table-card-label-width) + var(--table-card-label-gap)));
+      overflow-wrap: anywhere;
       color: var(--biliscript-reader-muted);
       font-family: var(--biliscript-reader-font-sans);
       font-size: var(--biliscript-font-size-sm);
       font-weight: 500;
     }
 
-    .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label-wide {
-      position: static;
+    .biliscript-reading-chat .markdown-body .biliscript-md-table-cards table tbody td .biliscript-md-table-cell-label-wide {
+      float: none;
       width: auto;
-      margin-bottom: 4px;
+      margin: 0 0 4px;
     }
   }
 

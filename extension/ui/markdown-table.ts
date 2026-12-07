@@ -16,6 +16,7 @@ const TABLE_DIALOG_CLASS = "biliscript-md-table-dialog";
 const CARD_LONG_TEXT_CHARS = 40;
 const TABLE_CELL_LABEL_WIDE_CLASS = "biliscript-md-table-cell-label-wide";
 const CELL_WIDE_TEXT_CHARS = 16;
+const CELL_WIDE_LABEL_UNITS = 5.5;
 const EXPAND_ICON = renderUiIcon("expand");
 const CLOSE_ICON = renderUiIcon("close");
 let activeDialog: HTMLDialogElement | null = null;
@@ -62,6 +63,14 @@ function shouldUseCards(table: HTMLTableElement): boolean {
   );
 }
 
+function estimateTextUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 0x7f ? 1 : 0.55;
+  }
+  return units;
+}
+
 function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
   shell.classList.toggle(TABLE_CARDS_CLASS, shouldUseCards(table));
   const headers = Array.from(table.tHead?.rows[0]?.cells || []).map((cell) => cell.textContent?.trim() || "");
@@ -74,8 +83,12 @@ function syncTable(table: HTMLTableElement, shell: HTMLElement): void {
           label.className = TABLE_CELL_LABEL_CLASS;
           cell.insertBefore(label, cell.firstChild);
         }
-        label.textContent = headers[index] || `第 ${index + 1} 列`;
-        label.classList.toggle(TABLE_CELL_LABEL_WIDE_CLASS, cellContentText(cell).length >= CELL_WIDE_TEXT_CHARS);
+        const labelText = headers[index] || `第 ${index + 1} 列`;
+        label.textContent = labelText;
+        const isWide =
+          cellContentText(cell).length >= CELL_WIDE_TEXT_CHARS ||
+          estimateTextUnits(labelText) > CELL_WIDE_LABEL_UNITS;
+        label.classList.toggle(TABLE_CELL_LABEL_WIDE_CLASS, isWide);
       });
     }
   }
