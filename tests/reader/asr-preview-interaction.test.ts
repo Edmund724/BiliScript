@@ -167,16 +167,19 @@ describe("转写预览期播放高亮同步与无偏置点击跳转", () => {
     const listEl = document.getElementById(ids.readingSubtitleList) as HTMLElement;
     listEl.addEventListener("click", shell.onReadingSubtitleClick);
 
-    controller.onChunkResult({
-      index: 2,
-      startSec: 75,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(75, [
-          { from: 75, to: 90, text: "第二片第一句。" },
-          { from: 90, to: 110, text: "第二片第二句。" },
-          { from: 110, to: 135, text: "第二片第三句。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 2,
+        startSec: 75,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(75, [
+            { from: 75, to: 90, text: "第二片第一句。" },
+            { from: 90, to: 110, text: "第二片第二句。" },
+            { from: 110, to: 135, text: "第二片第三句。" }
+          ])
+        }
       }
     });
 
@@ -222,18 +225,21 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     const { scrollToSpy } = attachVirtualListLayout(listEl);
     const controller = createPreviewController();
 
-    controller.onChunkResult({
-      index: 2,
-      startSec: 75,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(75, [
-          { from: 75, to: 85, text: "片二句一。" },
-          { from: 85, to: 95, text: "片二句二。" },
-          { from: 95, to: 105, text: "片二句三。" },
-          { from: 105, to: 115, text: "片二句四。" },
-          { from: 115, to: 125, text: "片二句五。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 2,
+        startSec: 75,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(75, [
+            { from: 75, to: 85, text: "片二句一。" },
+            { from: 85, to: 95, text: "片二句二。" },
+            { from: 95, to: 105, text: "片二句三。" },
+            { from: 105, to: 115, text: "片二句四。" },
+            { from: 115, to: 125, text: "片二句五。" }
+          ])
+        }
       }
     });
 
@@ -246,17 +252,20 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     const scrollTopBefore = listEl.scrollTop;
     scrollToSpy.mockClear();
 
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: {
-        segments: makeChunkSegments(0, [
-          { from: 0, to: 3, text: "片零句一。" },
-          { from: 3, to: 7, text: "片零句二。" },
-          { from: 7, to: 11, text: "片零句三。" },
-          { from: 11, to: 15, text: "片零句四。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: {
+          segments: makeChunkSegments(0, [
+            { from: 0, to: 3, text: "片零句一。" },
+            { from: 3, to: 7, text: "片零句二。" },
+            { from: 7, to: 11, text: "片零句三。" },
+            { from: 11, to: 15, text: "片零句四。" }
+          ])
+        }
       }
     });
 
@@ -275,28 +284,34 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     const { scrollToSpy } = attachVirtualListLayout(listEl);
     const controller = createPreviewController();
 
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: {
-        segments: makeChunkSegments(0, [
-          { from: 0, to: 5, text: "片零句一。" },
-          { from: 5, to: 10, text: "片零句二。" },
-          { from: 10, to: 15, text: "片零句三。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: {
+          segments: makeChunkSegments(0, [
+            { from: 0, to: 5, text: "片零句一。" },
+            { from: 5, to: 10, text: "片零句二。" },
+            { from: 10, to: 15, text: "片零句三。" }
+          ])
+        }
       }
     });
-    controller.onChunkResult({
-      index: 2,
-      startSec: 75,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(75, [
-          { from: 75, to: 90, text: "片二句一。" },
-          { from: 90, to: 110, text: "片二句二。" },
-          { from: 110, to: 135, text: "片二句三。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 2,
+        startSec: 75,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(75, [
+            { from: 75, to: 90, text: "片二句一。" },
+            { from: 90, to: 110, text: "片二句二。" },
+            { from: 110, to: 135, text: "片二句三。" }
+          ])
+        }
       }
     });
 
@@ -310,17 +325,20 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     expect(listEl.scrollTop).toBe(60);
     expect(scrollToSpy).not.toHaveBeenCalled();
 
-    controller.onChunkResult({
-      index: 1,
-      startSec: 15,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(15, [
-          { from: 15, to: 30, text: "片一句一。" },
-          { from: 30, to: 45, text: "片一句二（命中40s）。" },
-          { from: 45, to: 60, text: "片一句三。" },
-          { from: 60, to: 75, text: "片一句四。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 1,
+        startSec: 15,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(15, [
+            { from: 15, to: 30, text: "片一句一。" },
+            { from: 30, to: 45, text: "片一句二（命中40s）。" },
+            { from: 45, to: 60, text: "片一句三。" },
+            { from: 60, to: 75, text: "片一句四。" }
+          ])
+        }
       }
     });
 
@@ -337,17 +355,20 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     attachVirtualListLayout(listEl);
     const controller = createPreviewController();
 
-    controller.onChunkResult({
-      index: 3,
-      startSec: 135,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(135, [
-          { from: 135, to: 150, text: "片三句一。" },
-          { from: 150, to: 165, text: "片三句二。" },
-          { from: 165, to: 180, text: "片三句三。" },
-          { from: 180, to: 195, text: "片三句四。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 3,
+        startSec: 135,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(135, [
+            { from: 135, to: 150, text: "片三句一。" },
+            { from: 150, to: 165, text: "片三句二。" },
+            { from: 165, to: 180, text: "片三句三。" },
+            { from: 180, to: 195, text: "片三句四。" }
+          ])
+        }
       }
     });
 
@@ -360,17 +381,20 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
       skeletonAnchorBefore.getBoundingClientRect().top - listEl.getBoundingClientRect().top;
     expect(skeletonOffsetBefore).toBe(12);
 
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: {
-        segments: makeChunkSegments(0, [
-          { from: 0, to: 4, text: "片零句一。" },
-          { from: 4, to: 8, text: "片零句二。" },
-          { from: 8, to: 12, text: "片零句三。" },
-          { from: 12, to: 15, text: "片零句四。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: {
+          segments: makeChunkSegments(0, [
+            { from: 0, to: 4, text: "片零句一。" },
+            { from: 4, to: 8, text: "片零句二。" },
+            { from: 8, to: 12, text: "片零句三。" },
+            { from: 12, to: 15, text: "片零句四。" }
+          ])
+        }
       }
     });
 
@@ -399,16 +423,19 @@ describe("转写预览期双模式乱序回填滚动锚点保护", () => {
     expect(itemOffsetBefore).toBe(24);
     const scrollTopBeforeChunk1 = listEl.scrollTop;
 
-    controller.onChunkResult({
-      index: 1,
-      startSec: 15,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(15, [
-          { from: 15, to: 35, text: "片一句一。" },
-          { from: 35, to: 55, text: "片一句二。" },
-          { from: 55, to: 75, text: "片一句三。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 1,
+        startSec: 15,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(15, [
+            { from: 15, to: 35, text: "片一句一。" },
+            { from: 35, to: 55, text: "片一句二。" },
+            { from: 55, to: 75, text: "片一句三。" }
+          ])
+        }
       }
     });
 
@@ -447,17 +474,20 @@ describe("独立分离窗口宿主下预览高亮、无偏置跳转与滚动锚�
     detachedList.addEventListener("click", shell.onReadingSubtitleClick);
 
     const controller = createPreviewController();
-    controller.onChunkResult({
-      index: 2,
-      startSec: 75,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(75, [
-          { from: 75, to: 90, text: "分离窗口片二句一。" },
-          { from: 90, to: 110, text: "分离窗口片二句二。" },
-          { from: 110, to: 135, text: "分离窗口片二句三。" },
-          { from: 135, to: 150, text: "分离窗口片二句四。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 2,
+        startSec: 75,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(75, [
+            { from: 75, to: 90, text: "分离窗口片二句一。" },
+            { from: 90, to: 110, text: "分离窗口片二句二。" },
+            { from: 110, to: 135, text: "分离窗口片二句三。" },
+            { from: 135, to: 150, text: "分离窗口片二句四。" }
+          ])
+        }
       }
     });
 
@@ -469,16 +499,19 @@ describe("独立分离窗口宿主下预览高亮、无偏置跳转与滚动锚�
       activeBefore!.getBoundingClientRect().top - detachedList.getBoundingClientRect().top;
     const scrollTopBefore = detachedList.scrollTop;
 
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: {
-        segments: makeChunkSegments(0, [
-          { from: 0, to: 5, text: "分离窗口片零句一。" },
-          { from: 5, to: 10, text: "分离窗口片零句二。" },
-          { from: 10, to: 15, text: "分离窗口片零句三。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: {
+          segments: makeChunkSegments(0, [
+            { from: 0, to: 5, text: "分离窗口片零句一。" },
+            { from: 5, to: 10, text: "分离窗口片零句二。" },
+            { from: 10, to: 15, text: "分离窗口片零句三。" }
+          ])
+        }
       }
     });
     const activeAfter = detachedList.querySelector<HTMLElement>(".biliscript-reading-item.is-active");
@@ -509,15 +542,18 @@ describe("独立分离窗口宿主下预览高亮、无偏置跳转与滚动锚�
     detachedList.scrollTop = gapY - 16;
     expect(gapBefore.getBoundingClientRect().top - detachedList.getBoundingClientRect().top).toBe(16);
 
-    controller.onChunkResult({
-      index: 1,
-      startSec: 15,
-      durationSec: 60,
-      result: {
-        segments: makeChunkSegments(15, [
-          { from: 15, to: 35, text: "分离窗口片一句一。" },
-          { from: 35, to: 55, text: "分离窗口片一句二。" }
-        ])
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 1,
+        startSec: 15,
+        durationSec: 60,
+        result: {
+          segments: makeChunkSegments(15, [
+            { from: 15, to: 35, text: "分离窗口片一句一。" },
+            { from: 35, to: 55, text: "分离窗口片一句二。" }
+          ])
+        }
       }
     });
     const replacedItem = Array.from(

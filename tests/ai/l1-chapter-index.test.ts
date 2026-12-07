@@ -17,10 +17,8 @@ import {
   serializeL1DirectoryPrompt,
   unwrapL1IndexEnvelope
 } from "../../extension/ai/l1-chapter-index.js";
-import {
-  resolveOverviewClipIdentity,
-  type OverviewAiSections
-} from "../../extension/shared/overview-sections.js";
+import type { OverviewAiSections } from "../../extension/shared/overview-sections.js";
+import { resolveOverviewClipIdentity } from "../../extension/ai/overview-identity.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
 
 describe("L1 章节目录构建、紧凑序列化与本地缓存", () => {

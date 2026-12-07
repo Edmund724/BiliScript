@@ -159,18 +159,16 @@ const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
   nativeVideo: nativeVideoState,
   ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
-  ensureHotComments: () =>
-    import("../subtitle/fetcher.js").then((mod) => mod.refreshHotComments({ refreshComments: true })),
-  ensureDanmaku: () =>
-    import("../subtitle/fetcher.js").then(async (mod) => {
-      await mod.fetchSiteDanmakuWithLedger({
-        site: state.clip.site,
-        cid: state.clip.cid,
-        durationSeconds: state.clip.videoDuration,
-        authorMid: state.clip.authorMid,
-        refresh: true
-      });
-    }),
+  ensureCommunitySignals: (opts) =>
+    import("../subtitle/fetcher.js").then((mod) =>
+      mod
+        .ensureSiteCommunitySignals({
+          ...opts,
+          includeHighLikedReplies: true,
+          notifyPresenter: true
+        })
+        .then(() => undefined)
+    ),
   isReadingViewOpen: () => state.reader.readingViewOpen,
   isOverviewTabActive: () => getReaderActiveScriptTab() === "overview",
   resolveProvider: () => resolveActiveProvider(),

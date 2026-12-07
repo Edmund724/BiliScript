@@ -23,7 +23,7 @@
 
 一段字幕成为当前视频生效字幕的唯一事务：稳定排序（`from` 升序）→ 写状态 → `fetchState = "ready"` → 清理无字幕原因 → 触发热评与 `subtitle-ready` 通知（派生 Markdown/SRT/TXT 惰性构建，切视频时由 `invalidateDerived()` 清空缓存）。事务带可选 `runId` 代次自检：URL 变化编排在 `reset` 之前同步递增 `fetchRunId`，旧抓取落盘前比对失败即抛 `STALE_RUN` 让位。
 
-双语副轨使用并列接受事务 `acceptSecondarySubtitle` 与独立通知 `secondary-subtitle-ready`，不污染主轨选择态、无字幕状态或热评。跨站热评账本写入与页面 DOM 元数据提取统一收口于双站内容网关 `extension/subtitle/site-content-gateway.ts`（`fetchSiteHotCommentsWithLedger`、`readSitePageMetadata`），由 `extension/bilibili/host-adapter.ts` 与 `extension/youtube/host-adapter.ts` 提供站点级 DOM 读取。
+双语副轨使用并列接受事务 `acceptSecondarySubtitle` 与独立通知 `secondary-subtitle-ready`，不污染主轨选择态、无字幕状态或热评。跨站社区信号账本写入（热评与弹幕）与页面 DOM 元数据提取统一收口于双站内容网关 `extension/subtitle/site-content-gateway.ts`（`fetchSiteHotCommentsWithLedger`、`fetchSiteDanmakuWithLedger`、`ensureSiteCommunitySignals`、`readSitePageMetadata`），由 `extension/bilibili/host-adapter.ts` 与 `extension/youtube/host-adapter.ts` 提供站点级 DOM 读取。
 
 - 代码锚点：`extension/subtitle/commit.ts`、`extension/subtitle/core.ts`、`extension/subtitle/fetcher.ts`、`extension/subtitle/site-content-gateway.ts`、`extension/bilibili/host-adapter.ts`、`extension/youtube/host-adapter.ts`
 - _Avoid_: 手抄字幕落账序列、把主副两条接受事务合并、在 `reset` 内部迟到递增 `fetchRunId`
@@ -48,7 +48,7 @@
 
 长音频按固定时长切出的上传单元（默认 60 秒/片，16 kHz WAV；YouTube SABR 音轨经离屏分段推流解码），与 AI 总结的「分段小结」互不相干。多站点 ASR 目标装配（含运行态解析、YouTube 音轨探测、轨道身份与缓存键构建）收口于 `extension/asr/site-session.ts`（`prepareSiteAsrTarget`）；fMP4→ADTS 流式解复用由 `extension/asr/adts.ts` 的 `createFmp4AdtsStream` 承载，供 `extension/entry/offscreen-asr.ts` 与 `extension/asr/pipeline.ts` 消费。片级失败摘要包含 `kind / status / detail`（wire 形态为 `failedKind / failedStatus / failedDetail`），`kind` 是唯一存在判据；ASR 端口消息解析与会话收集由无环境依赖核心统一承载，面向用户的病因与补救文案由单源模块组装。
 
-- 代码锚点：`extension/asr/site-session.ts`、`extension/asr/adts.ts`、`extension/entry/offscreen-asr.ts`、`extension/asr/chunker.ts`、`extension/asr/stream-chunker.ts`、`extension/asr/protocol.ts`、`extension/asr/port-session.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
+- 代码锚点：`extension/asr/site-session.ts`、`extension/asr/adts.ts`、`extension/entry/offscreen-asr.ts`、`extension/asr/chunker.ts`、`extension/asr/protocol.ts`、`extension/asr/port-session.ts`、`extension/asr/failure-kind.ts`、`extension/asr/pipeline.ts`、`extension/asr/fallback.ts`、`extension/core/asr-failure-notice.ts`、`extension/youtube/sabr-session.ts`
 - _Avoid_: 与「分段小结」混称、把片级失败与管线整体失败混为一谈
 
 ## 扩展源 IndexedDB v4 与缓存宿主

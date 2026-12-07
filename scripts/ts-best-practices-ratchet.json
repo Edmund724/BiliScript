@@ -240,12 +240,6 @@
   "extension/reader/chat-note-bar.ts": {
     "otherAs": 1
   },
-  "extension/reader/chat-note-draft-drawer.ts": {
-    "otherAs": 2
-  },
-  "extension/reader/chat-popovers.ts": {
-    "otherAs": 2
-  },
   "extension/reader/chat-scroll-follow.ts": {
     "otherAs": 1,
     "nonNull": 1
@@ -283,9 +277,6 @@
   },
   "extension/reader/video-player-controller.ts": {
     "nonNull": 3
-  },
-  "extension/reader/view-render.ts": {
-    "otherAs": 1
   },
   "extension/search/search-chain.ts": {
     "otherAs": 1
@@ -401,9 +392,6 @@
   },
   "extension/ui/settings/elements.ts": {
     "otherAs": 1
-  },
-  "extension/ui/settings/scalar-bindings.ts": {
-    "literalAs": 1
   },
   "extension/ui/svg-render.ts": {
     "otherAs": 6

@@ -824,7 +824,7 @@ describe("自动生成开关与本地缓存复用", () => {
     };
     let includeDanmaku = false;
     const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
-    const ensureDanmaku = vi.fn(async () => {
+    const ensureCommunitySignals = vi.fn(async () => {
       clip.danmakuDigest = {
         upItems: [{ timeSec: 12, content: "UP 补充说明", weight: 10, isUp: true, count: 1 }],
         featuredItems: [{ timeSec: 25, content: "高权弹幕纠错", weight: 9, isUp: false, count: 3 }],
@@ -843,7 +843,7 @@ describe("自动生成开关与本地缓存复用", () => {
         includeComments: false,
         includeDanmaku
       }),
-      ensureDanmaku,
+      ensureCommunitySignals,
       isReadingViewOpen: () => true,
       resolveProvider: async () => PROVIDER,
       loadAnalysis: async () =>
@@ -859,7 +859,7 @@ describe("自动生成开关与本地缓存复用", () => {
     });
 
     await coordinator.trigger();
-    expect(ensureDanmaku).not.toHaveBeenCalled();
+    expect(ensureCommunitySignals).not.toHaveBeenCalled();
     expect(runOverviewAnalysis).toHaveBeenCalledTimes(1);
     const firstKey = coordinator.getSnapshot().generatedFor;
     expect(firstKey).not.toContain("_dm1");
@@ -867,7 +867,16 @@ describe("自动生成开关与本地缓存复用", () => {
     includeDanmaku = true;
     expect(coordinator.getPhase()).toBe("idle");
     await coordinator.trigger();
-    expect(ensureDanmaku).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledWith({
+      site: "bilibili",
+      videoId: clip.bvid,
+      cid: clip.cid,
+      durationSeconds: clip.videoDuration,
+      includeComments: false,
+      includeDanmaku: true,
+      refresh: false
+    });
     expect(runOverviewAnalysis).toHaveBeenCalledTimes(2);
     const secondKey = coordinator.getSnapshot().generatedFor;
     expect(secondKey).toContain("_dm1");
@@ -882,7 +891,7 @@ describe("自动生成开关与本地缓存复用", () => {
     clip.danmakuDigest = null;
     clip.danmakuStatus = "empty";
     await coordinator.trigger();
-    expect(ensureDanmaku).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
     const thirdKey = coordinator.getSnapshot().generatedFor;
     expect(thirdKey).not.toContain("_dm1");
   });
@@ -904,7 +913,8 @@ describe("自动生成开关与本地缓存复用", () => {
       danmakuNotice: "弹幕获取失败（HTTP 412）"
     };
     const runOverviewAnalysis = vi.fn(async (_args: RunArgs) => SAMPLE_ANALYSIS);
-    const ensureHotComments = vi.fn(async () => {
+    const ensureCommunitySignals = vi.fn(async (opts: { includeComments: boolean }) => {
+      if (!opts.includeComments) return;
       clip.hotComments = [{ uname: "UP主", like: 99, message: "刷新后热评", isAuthor: true }];
       clip.hotCommentsStatus = "present";
       clip.hotCommentsNotice = "";
@@ -917,7 +927,7 @@ describe("自动生成开关与本地缓存复用", () => {
         includeComments: true,
         includeDanmaku: true
       }),
-      ensureHotComments,
+      ensureCommunitySignals,
       isReadingViewOpen: () => true,
       resolveProvider: async () => PROVIDER,
       loadAnalysis: async () =>
@@ -933,18 +943,42 @@ describe("自动生成开关与本地缓存复用", () => {
     });
 
     await coordinator.trigger();
-    expect(ensureHotComments).not.toHaveBeenCalled();
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        includeComments: false,
+        includeDanmaku: true,
+        refresh: false
+      })
+    );
     expect(runOverviewAnalysis.mock.calls[0]?.[0]?.context?.danmakuError).toBe("HTTP 412");
 
     await coordinator.trigger({ manual: true, forceRefresh: true });
-    expect(ensureHotComments).toHaveBeenCalledTimes(1);
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(2);
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        includeComments: true,
+        includeDanmaku: true,
+        refresh: true
+      })
+    );
 
     clip.hotCommentsStatus = "fetch_failed";
     clip.hotCommentsNotice = "评论区获取失败（HTTP 429）";
     coordinator.reset();
-    ensureHotComments.mockImplementationOnce(async () => {});
+    ensureCommunitySignals.mockImplementationOnce(async () => {});
     await coordinator.trigger({ manual: true });
-    expect(ensureHotComments).toHaveBeenCalledTimes(2);
+    expect(ensureCommunitySignals).toHaveBeenCalledTimes(3);
+    expect(ensureCommunitySignals).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        includeComments: true,
+        includeDanmaku: true,
+        refresh: false
+      })
+    );
     expect(runOverviewAnalysis.mock.calls[2]?.[0]?.context?.hotCommentsError).toBe("HTTP 429");
   });
 

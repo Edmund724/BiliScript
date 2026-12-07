@@ -476,9 +476,9 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     };
 
     const snap0 = merger.push(chunk0);
-    controller.onChunkResult(chunk0, snap0.chunkItems.get(0) ?? [], snap0);
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk0, snapshot: snap0 });
     const snap2 = merger.push(chunk2);
-    controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk2, snapshot: snap2 });
 
     expect(state.clip.subtitleBody).toHaveLength(0);
     expect(shell.isReaderTranscribing()).toBe(true);
@@ -528,7 +528,7 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       }
     };
     const snap1 = merger.push(chunk1);
-    controller.onChunkResult(chunk1, snap1.chunkItems.get(1) ?? [], snap1);
+    controller.handleStreamEvent({ type: "chunk-result", record: chunk1, snapshot: snap1 });
 
     expect(subtitleList().querySelector('[data-skeleton-chunk-index="1"]')).toBeNull();
     const previewFinalTexts = shell.getRenderableSubtitleItems(state).map((item) => item.content);
@@ -561,34 +561,43 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     });
 
     clipState.setVideoDuration(70);
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 12,
-      result: { text: "片零。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 12,
+        result: { text: "片零。" }
+      }
     });
     expect(progressFill().classList.contains("is-determinate")).toBe(true);
     expect(progressFill().style.width).toBe("17%");
     expect(progressText()).toBe("已完成 1 / 约 2 片");
 
-    controller.onChunkResult({
-      index: 2,
-      startSec: 55,
-      durationSec: 15,
-      result: { text: "片二。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 2,
+        startSec: 55,
+        durationSec: 15,
+        result: { text: "片二。" }
+      }
     });
     expect(progressText()).toBe("已完成 2 / 约 3 片");
 
-    controller.onChunkResult({
-      index: 1,
-      startSec: 12,
-      durationSec: 43,
-      result: { text: "片一。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 1,
+        startSec: 12,
+        durationSec: 43,
+        result: { text: "片一。" }
+      }
     });
     expect(progressFill().style.width).toBe("95%");
     expect(progressText()).toBe("已完成 3 / 约 3 片");
 
-    controller.onSlicingDone({ totalChunks: 4 });
+    controller.handleStreamEvent({ type: "slicing-done", totalChunks: 4 });
     expect(progressText()).toBe("已完成 3 / 4 片");
 
     clipState.setVideoDuration(0);
@@ -602,11 +611,14 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       isActive: () => true,
       onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
     });
-    controller2.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: { text: "未知时长首片。" }
+    controller2.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: { text: "未知时长首片。" }
+      }
     });
     expect(progressFill().classList.contains("is-determinate")).toBe(false);
     expect(progressFill().style.width).toBe("");
@@ -632,13 +644,16 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
     });
 
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: { text: "唯一分片已全部转写完成。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: { text: "唯一分片已全部转写完成。" }
+      }
     });
-    controller.onSlicingDone({ totalChunks: 1 });
+    controller.handleStreamEvent({ type: "slicing-done", totalChunks: 1 });
 
     expect(subtitleList().querySelectorAll('[data-skeleton-stage="2"]')).toHaveLength(0);
     const firstItemBefore = subtitleList().querySelector<HTMLElement>(".biliscript-reading-item");
@@ -667,11 +682,14 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
       isActive: () => true,
       onUpdate: () => readerBusMod.notifyReaderPresenter({ kind: "asr-preview-updated" })
     });
-    controller.onChunkResult({
-      index: 0,
-      startSec: 0,
-      durationSec: 15,
-      result: { text: "预览字幕第一句。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 0,
+        startSec: 0,
+        durationSec: 15,
+        result: { text: "预览字幕第一句。" }
+      }
     });
 
     const tabBody = tabBodySubtitle();
@@ -737,11 +755,14 @@ describe("Stage 2 乱序分片流式预览、连续岛屿断句、确定性进�
     });
 
     clipState.setCid("2002");
-    controller.onChunkResult({
-      index: 1,
-      startSec: 15,
-      durationSec: 60,
-      result: { text: "旧分 P 迟到分片，绝不应写入。" }
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: {
+        index: 1,
+        startSec: 15,
+        durationSec: 60,
+        result: { text: "旧分 P 迟到分片，绝不应写入。" }
+      }
     });
     expect(shell.getActiveAsrPreviewSession(state)).toBeNull();
     expect(shell.getRenderableSubtitleItems(state)).toEqual([]);

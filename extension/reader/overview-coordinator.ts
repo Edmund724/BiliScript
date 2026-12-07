@@ -7,11 +7,13 @@ import {
   DEFAULT_OVERVIEW_GENERATION_CONFIG,
   hasAnyOverviewAiSection,
   normalizeOverviewAiSections,
-  resolveOverviewClipIdentity,
   type OverviewAiSections,
-  type OverviewClipIdentity,
   type OverviewGenerationConfig
 } from "../shared/overview-sections.js";
+import {
+  resolveOverviewClipIdentity,
+  type OverviewClipIdentity
+} from "../ai/overview-identity.js";
 import {
   extractYoutubeVideoId,
   getSiteCapabilities,
@@ -187,8 +189,6 @@ export interface CreateOverviewCoordinatorDeps {
   nativeVideo?: NativeVideoCoordinatorPort;
   ensureSubtitleFetch?: () => Promise<void> | void;
   ensureCommunitySignals?: (options: EnsureOverviewCommunitySignalsOptions) => Promise<void>;
-  ensureHotComments?: () => Promise<void>;
-  ensureDanmaku?: () => Promise<void>;
   isReadingViewOpen(): boolean;
   resolveProvider(): Promise<AiProvider>;
   loadAnalysis(): Promise<typeof import("../ai/analysis.js")>;
@@ -886,31 +886,10 @@ export function createOverviewCoordinator(
     const preSite = currentClipIdentity(preClip).site;
     const preConfig = currentOverviewConfig();
     if (typeof deps.ensureCommunitySignals === "function") {
-      if (preConfig.includeComments || preConfig.includeDanmaku) {
-        await deps
-          .ensureCommunitySignals({
-            site: preSite,
-            videoId: preClip.bvid,
-            cid: preClip.cid,
-            durationSeconds: preClip.videoDuration,
-            ...(preClip.authorMid ? { authorMid: preClip.authorMid } : {}),
-            includeComments: preConfig.includeComments === true,
-            includeDanmaku: preConfig.includeDanmaku === true,
-            refresh: forceRefresh
-          })
-          .catch(() => undefined);
-        if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
-          return;
-        }
-      }
-    } else {
       const preCaps = getSiteCapabilities(preSite);
-      const ensureHotComments = deps.ensureHotComments;
-      const ensureDanmaku = deps.ensureDanmaku;
       const needHotComments =
         preConfig.includeComments === true &&
         preCaps.supportsHotComments &&
-        typeof ensureHotComments === "function" &&
         (forceRefresh ||
           !Array.isArray(preClip.hotComments) ||
           preClip.hotComments.length === 0 ||
@@ -918,13 +897,20 @@ export function createOverviewCoordinator(
       const needDanmaku =
         preConfig.includeDanmaku === true &&
         preCaps.supportsDanmaku &&
-        typeof ensureDanmaku === "function" &&
         (forceRefresh || preClip.danmakuDigest == null || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {
-        await Promise.all([
-          needHotComments ? ensureHotComments().catch(() => undefined) : Promise.resolve(),
-          needDanmaku ? ensureDanmaku().catch(() => undefined) : Promise.resolve()
-        ]);
+        await deps
+          .ensureCommunitySignals({
+            site: preSite,
+            videoId: preClip.bvid,
+            cid: preClip.cid,
+            durationSeconds: preClip.videoDuration,
+            ...(preClip.authorMid ? { authorMid: preClip.authorMid } : {}),
+            includeComments: needHotComments,
+            includeDanmaku: needDanmaku,
+            refresh: forceRefresh
+          })
+          .catch(() => undefined);
         if (inflightAbort !== slot || overview.generatedFor !== clipKey) {
           return;
         }

@@ -10,15 +10,10 @@ import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
 import { segmentSubtitles } from "../subtitle/segmentation.js";
 import { ASR_SUBTITLE_TRACK_ID, sortSubtitleBodyByFrom } from "../subtitle/selection.js";
 import { resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
-import type {
-  AsrChunkQueuedMeta,
-  AsrChunkRecord,
-  AsrChunkStreamEvent
-} from "./port-session.js";
+import type { AsrChunkStreamEvent } from "./port-session.js";
 import {
   createProgressiveChunkMerger,
-  type AsrProgressiveIsland,
-  type AsrProgressiveMergeSnapshot
+  type AsrProgressiveIsland
 } from "./pipeline.js";
 
 function computeCoveredDurationSec(records: readonly ReaderAsrPreviewChunkMeta[]): number {
@@ -69,14 +64,6 @@ export interface AsrPreviewSessionControllerOptions {
 export interface AsrPreviewSessionController {
   handleStreamEvent(event: AsrChunkStreamEvent): void;
   clearIfCurrent(): void;
-  onChunkPlan(plan: AudioChunkPlan): void;
-  onChunkQueued(chunk: AsrChunkQueuedMeta): void;
-  onSlicingDone(info: { totalChunks: number }): void;
-  onChunkResult(
-    record: AsrChunkRecord,
-    items?: SubtitleBodyItem[],
-    snapshot?: AsrProgressiveMergeSnapshot
-  ): void;
 }
 
 interface IslandSegmentCacheEntry {
@@ -270,15 +257,6 @@ export function createAsrPreviewSessionController(
         clipState.setAsrPreviewSession(null);
         onUpdate();
       }
-    },
-    onChunkPlan: (nextPlan) => handleStreamEvent({ type: "chunk-plan", plan: nextPlan }),
-    onChunkQueued: (chunk) => handleStreamEvent({ type: "chunk-queued", chunk }),
-    onSlicingDone: (info) => handleStreamEvent({ type: "slicing-done", totalChunks: info.totalChunks }),
-    onChunkResult: (record, _items, snapshot) =>
-      handleStreamEvent({
-        type: "chunk-result",
-        record,
-        ...(snapshot !== undefined ? { snapshot } : {})
-      })
+    }
   };
 }

@@ -1,11 +1,13 @@
 import { type CacheSaveResult } from "../core/cache-lru.js";
 import type { ChapterSource } from "../shared/chapter-outline.js";
 import {
-  resolveOverviewClipIdentity,
   resolvePureVideoStorageIdentity,
-  type OverviewAiSections,
-  type OverviewClipIdentityInput
+  type OverviewAiSections
 } from "../shared/overview-sections.js";
+import {
+  resolveOverviewClipIdentity,
+  type OverviewClipIdentityInput
+} from "./overview-identity.js";
 import { logError } from "../shared/logging.js";
 import type { SiteId } from "../shared/site.js";
 import {
