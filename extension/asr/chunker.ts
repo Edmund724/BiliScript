@@ -1,4 +1,7 @@
 import { encodeWavBytes } from "./wav-encode.js";
+import { ASR_PENDING_CHUNKS_LIMIT_MESSAGE } from "./protocol.js";
+import { getErrorMessage } from "../shared/error-helpers.js";
+import { logWarn } from "../shared/logging.js";
 
 export interface AudioChunkPlan {
   firstChunkSeconds: number;
@@ -249,67 +252,250 @@ export function validateDecodedAudio(audioBuffer: DecodedAudioBuffer): number {
   return totalDurationSec;
 }
 
+interface PcmSoftCutStep {
+  chunk: WavChunk;
+  advanceSamples: number;
+}
+
+class PcmSoftCutCursor {
+  private readonly sampleRate: number;
+  private readonly firstTargetSamples: number;
+  private readonly regularTargetSamples: number;
+  private readonly splitEnabled: boolean;
+  private cursorSamples = 0;
+  private pendingOverlapSamples = 0;
+  private emittedCount = 0;
+
+  constructor(plan: AudioChunkPlanInput, sampleRate: number) {
+    const resolved = resolveChunkPlan(plan);
+    this.sampleRate = sampleRate;
+    this.splitEnabled = resolved.chunkSeconds > 0;
+    this.regularTargetSamples = this.splitEnabled ? Math.round(resolved.chunkSeconds * sampleRate) : 0;
+    this.firstTargetSamples = this.splitEnabled ? Math.round(resolved.firstChunkSeconds * sampleRate) : 0;
+  }
+
+  get emitted(): number {
+    return this.emittedCount;
+  }
+
+  nextTargetSamples(): number {
+    if (!this.splitEnabled) {
+      return 0;
+    }
+    return this.emittedCount === 0 ? this.firstTargetSamples : this.regularTargetSamples;
+  }
+
+  canCut(availableSamples: number): boolean {
+    if (!this.splitEnabled) {
+      return false;
+    }
+    return availableSamples > this.nextTargetSamples();
+  }
+
+  cutNext(windowBuf: Float32Array): PcmSoftCutStep {
+    const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, this.sampleRate);
+    const part = cutSamples === windowBuf.length ? windowBuf : windowBuf.subarray(0, cutSamples);
+    const chunk = this.buildChunk(part, cutSamples, this.pendingOverlapSamples);
+    const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
+    this.cursorSamples += advanceSamples;
+    this.pendingOverlapSamples = nextOverlapSamples;
+    return { chunk, advanceSamples };
+  }
+
+  hasTail(availableSamples: number): boolean {
+    if (!(availableSamples > 0)) {
+      return false;
+    }
+    if (!this.splitEnabled) {
+      return true;
+    }
+    return this.emittedCount === 0 || availableSamples > this.pendingOverlapSamples;
+  }
+
+  takeTail(tailBuf: Float32Array): WavChunk {
+    const overlapSamples = this.splitEnabled ? this.pendingOverlapSamples : 0;
+    const chunk = this.buildChunk(tailBuf, tailBuf.length, overlapSamples);
+    this.cursorSamples += tailBuf.length;
+    this.pendingOverlapSamples = 0;
+    return chunk;
+  }
+
+  private buildChunk(pcm: Float32Array, durationSamples: number, overlapSamples: number): WavChunk {
+    const index = this.emittedCount;
+    this.emittedCount += 1;
+    return {
+      index,
+      startSec: this.cursorSamples / this.sampleRate,
+      durationSec: durationSamples / this.sampleRate,
+      overlapLeadSec: overlapSamples / this.sampleRate,
+      wavBlob: encodeWav(pcm, this.sampleRate)
+    };
+  }
+}
+
 export function buildWavChunks(audioBuffer: DecodedAudioBuffer, plan: AudioChunkPlanInput): WavChunk[] {
-  const totalDurationSec = validateDecodedAudio(audioBuffer);
+  validateDecodedAudio(audioBuffer);
   const channelData = audioBuffer.getChannelData(0);
   const sampleRate = audioBuffer.sampleRate;
-  const { firstChunkSeconds, chunkSeconds } = resolveChunkPlan(plan);
-
-  if (!(chunkSeconds > 0)) {
-    return decideChunks(totalDurationSec, plan).map((chunk): WavChunk => {
-      const startSample = Math.round(chunk.startSec * sampleRate);
-      const sampleCount = Math.round(chunk.durationSec * sampleRate);
-      return {
-        index: chunk.index,
-        startSec: chunk.startSec,
-        durationSec: chunk.durationSec,
-        overlapLeadSec: 0,
-        wavBlob: encodeWav(
-          channelData.subarray(startSample, startSample + sampleCount),
-          sampleRate
-        )
-      };
-    });
-  }
-
-  const firstTargetSamples = Math.round(firstChunkSeconds * sampleRate);
-  const regularTargetSamples = Math.round(chunkSeconds * sampleRate);
+  const cursor = new PcmSoftCutCursor(plan, sampleRate);
   const chunks: WavChunk[] = [];
-  let cursorSamples = 0;
-  let pendingOverlapSamples = 0;
-  let index = 0;
+  let offset = 0;
 
-  while (true) {
-    const targetSamples = index === 0 ? firstTargetSamples : regularTargetSamples;
-    if (channelData.length - cursorSamples <= targetSamples) {
-      break;
-    }
-    const windowBuf = channelData.subarray(cursorSamples, cursorSamples + targetSamples);
-    const { cutSamples, nextOverlapSamples } = decideAudioChunkCut(windowBuf, sampleRate);
-    const part = cutSamples === targetSamples ? windowBuf : windowBuf.subarray(0, cutSamples);
-    chunks.push({
-      index,
-      startSec: cursorSamples / sampleRate,
-      durationSec: cutSamples / sampleRate,
-      overlapLeadSec: pendingOverlapSamples / sampleRate,
-      wavBlob: encodeWav(part, sampleRate)
-    });
-    const advanceSamples = Math.max(1, cutSamples - nextOverlapSamples);
-    cursorSamples += advanceSamples;
-    pendingOverlapSamples = nextOverlapSamples;
-    index += 1;
+  while (cursor.canCut(channelData.length - offset)) {
+    const targetSamples = cursor.nextTargetSamples();
+    const step = cursor.cutNext(channelData.subarray(offset, offset + targetSamples));
+    chunks.push(step.chunk);
+    offset += step.advanceSamples;
   }
 
-  const remainingSamples = channelData.length - cursorSamples;
-  if (remainingSamples > 0 && (index === 0 || remainingSamples > pendingOverlapSamples)) {
-    chunks.push({
-      index,
-      startSec: cursorSamples / sampleRate,
-      durationSec: remainingSamples / sampleRate,
-      overlapLeadSec: pendingOverlapSamples / sampleRate,
-      wavBlob: encodeWav(channelData.subarray(cursorSamples), sampleRate)
-    });
+  if (cursor.hasTail(channelData.length - offset)) {
+    chunks.push(cursor.takeTail(channelData.subarray(offset)));
   }
 
   return chunks;
+}
+
+export interface StreamWavChunksOptions {
+  chunkSeconds: number;
+  firstChunkSeconds?: number;
+  sampleRate?: number;
+  decodeSegment: (segment: unknown) => Promise<Float32Array>;
+  onChunk: (chunk: WavChunk) => boolean | void | Promise<boolean | void>;
+  decodeRetries?: number;
+  skipFailedSegments?: boolean;
+  isAbortError?: (error: unknown) => boolean;
+}
+
+export interface StreamWavChunksResult {
+  totalChunks: number;
+  totalDurationSec: number;
+  peak: number;
+  skippedSegments: number;
+}
+
+export async function streamWavChunks(
+  segments: Iterable<unknown> | AsyncIterable<unknown>,
+  {
+    chunkSeconds,
+    firstChunkSeconds,
+    sampleRate = 16000,
+    decodeSegment,
+    onChunk,
+    decodeRetries = 0,
+    skipFailedSegments = false,
+    isAbortError
+  }: StreamWavChunksOptions
+): Promise<StreamWavChunksResult> {
+  const cursor = new PcmSoftCutCursor(
+    firstChunkSeconds !== undefined ? { chunkSeconds, firstChunkSeconds } : { chunkSeconds },
+    sampleRate
+  );
+
+  const parts: Array<Float32Array | null> = [];
+  let partsLen = 0;
+  let totalLen = 0;
+  let peak = 0;
+  let skippedSegments = 0;
+
+  const peekSamples = (need: number): Float32Array => {
+    const out = new Float32Array(need);
+    let off = 0;
+    let remaining = need;
+    for (let i = 0; i < parts.length && remaining > 0; i += 1) {
+      const head = parts[i];
+      if (!head) continue;
+      const take = Math.min(remaining, head.length);
+      out.set(head.subarray(0, take), off);
+      off += take;
+      remaining -= take;
+    }
+    return out;
+  };
+
+  const dropSamples = (dropCount: number): void => {
+    let remaining = dropCount;
+    let i = 0;
+    for (; i < parts.length && remaining > 0; i += 1) {
+      const head = parts[i];
+      if (!head) continue;
+      const take = Math.min(remaining, head.length);
+      remaining -= take;
+      if (take === head.length) {
+        parts[i] = null;
+      } else {
+        parts[i] = head.subarray(take);
+        i += 1;
+        break;
+      }
+    }
+    let drop = 0;
+    while (drop < i && parts[drop] === null) drop += 1;
+    if (drop > 0) parts.splice(0, drop);
+  };
+
+  const decodeWithDowngrade = async (
+    segment: unknown,
+    segmentIndex: number
+  ): Promise<{ mono: Float32Array | null }> => {
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt <= decodeRetries; attempt += 1) {
+      try {
+        return { mono: await decodeSegment(segment) };
+      } catch (error) {
+        if (typeof isAbortError === "function" && isAbortError(error)) {
+          throw error;
+        }
+        lastError = error;
+      }
+    }
+    if (!skipFailedSegments) {
+      throw lastError;
+    }
+    skippedSegments += 1;
+    logWarn("[BILISCRIPT] asr segment decode failed, skipping", {
+      segmentIndex,
+      attempts: decodeRetries + 1,
+      error: getErrorMessage(lastError)
+    });
+    return { mono: null };
+  };
+
+  let segmentIndex = 0;
+  for await (const segment of segments) {
+    const { mono: segMono } = await decodeWithDowngrade(segment, segmentIndex);
+    segmentIndex += 1;
+    if (!(segMono && segMono.length > 0)) {
+      continue;
+    }
+    for (let i = 0; i < segMono.length; i += 1) {
+      const abs = Math.abs(segMono[i] ?? 0);
+      if (abs > peak) peak = abs;
+    }
+    parts.push(segMono);
+    partsLen += segMono.length;
+    totalLen += segMono.length;
+
+    while (cursor.canCut(partsLen)) {
+      const windowBuf = peekSamples(cursor.nextTargetSamples());
+      const step = cursor.cutNext(windowBuf);
+      dropSamples(step.advanceSamples);
+      partsLen -= step.advanceSamples;
+      if ((await onChunk(step.chunk)) === false) {
+        throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+      }
+    }
+  }
+
+  if (cursor.hasTail(partsLen)) {
+    const tailPart = peekSamples(partsLen);
+    dropSamples(partsLen);
+    partsLen = 0;
+    if ((await onChunk(cursor.takeTail(tailPart))) === false) {
+      throw new Error(ASR_PENDING_CHUNKS_LIMIT_MESSAGE);
+    }
+  }
+
+  const totalDurationSec = totalLen / sampleRate;
+  assertDecodedAudioNotSilent({ durationSec: totalDurationSec, peak });
+  return { totalChunks: cursor.emitted, totalDurationSec, peak, skippedSegments };
 }

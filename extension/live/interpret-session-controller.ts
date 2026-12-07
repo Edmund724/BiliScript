@@ -1523,7 +1523,11 @@ export function createInterpretSessionController(
         cid,
         site,
         ...(asrSignal !== undefined ? { signal: asrSignal } : {}),
-        onChunkResult: async (record, items, snapshot) => {
+        onStreamEvent: async (event) => {
+          if (event.type !== "chunk-result") {
+            return;
+          }
+          const { record, items = [], snapshot } = event;
           if (isSessionStale(currentGeneration) || acquisitionAbortController?.signal.aborted) {
             return;
           }

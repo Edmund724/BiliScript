@@ -118,18 +118,20 @@ describe.each(ADAPTER_FACTORIES)("共享 ASR 会话契约：%s", (_label, create
     expect(onProgress).toHaveBeenCalledWith("语音识别中 2 片…");
   });
 
-  it("chunk-result 按 index 排序并保留 overlapLeadSec，同时回调 onChunkResult", async () => {
+  it("chunk-plan / chunk-queued / slicing-done / chunk-result 统一经 onStreamEvent 中继，终态按 index 排序并保留 overlapLeadSec", async () => {
     const harness = await createHarness();
-    const streamedIndices: number[] = [];
+    const events: unknown[] = [];
 
     const promise = harness.host({
       sourceMode: "url",
       audioUrl: "https://x/a.m4s",
       backupUrls: [],
-      onChunkResult: (record) => streamedIndices.push(record.index)
+      onStreamEvent: (event) => events.push(event)
     });
     await harness.waitStarted();
 
+    harness.emit({ type: "chunk-plan", firstChunkSeconds: 15, chunkSeconds: 60 });
+    harness.emit({ type: "chunk-queued", index: 0, startSec: 0, durationSec: 60 });
     harness.emit({
       type: "chunk-result",
       index: 1,
@@ -145,10 +147,34 @@ describe.each(ADAPTER_FACTORIES)("共享 ASR 会话契约：%s", (_label, create
       durationSec: 60,
       result: { text: "片一", _asrDiag: { request: 2 } }
     });
+    harness.emit({ type: "slicing-done", totalChunks: 2 });
     harness.emit({ type: "done", totalChunks: 2, skippedSegments: 1, failedChunks: 0 });
 
     const out = await promise;
-    expect(streamedIndices).toEqual([1, 0]);
+    expect(events).toEqual([
+      { type: "chunk-plan", plan: { firstChunkSeconds: 15, chunkSeconds: 60 } },
+      { type: "chunk-queued", chunk: { index: 0, startSec: 0, durationSec: 60 } },
+      {
+        type: "chunk-result",
+        record: {
+          index: 1,
+          startSec: 58.5,
+          durationSec: 60,
+          overlapLeadSec: 1.5,
+          result: { text: "片二", segments: [{ start: 0, end: 1, text: "第三句" }] }
+        }
+      },
+      {
+        type: "chunk-result",
+        record: {
+          index: 0,
+          startSec: 0,
+          durationSec: 60,
+          result: { text: "片一", _asrDiag: { request: 2 } }
+        }
+      },
+      { type: "slicing-done", totalChunks: 2 }
+    ]);
     expect(out.totalChunks).toBe(2);
     expect(out.skippedSegments).toBe(1);
     expect(out.failedChunks).toBe(0);

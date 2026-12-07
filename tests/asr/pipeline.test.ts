@@ -996,7 +996,7 @@ describe("工单 01：synthesizeChunk 与多分片合并排序", () => {
 
 describe("重叠区去重与跨分片未闭合尾句缝合", () => {
   it("全程满幅正弦波触发 1.5s 微重叠时，pipeline 正确去重并平滑取中间时间点衔接", async () => {
-    const { streamWavChunks } = await import("../../extension/asr/stream-chunker.js");
+    const { streamWavChunks } = await import("../../extension/asr/chunker.js");
     const { mergeChunkResults } = await import("../../extension/asr/pipeline.js");
 
     const rate = 16000;
@@ -1275,62 +1275,80 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
     expect(tooLong).toHaveLength(2);
   });
 
-  it("runAsrPipeline 乱序分片回传：onChunkResult 携带增量重算 snapshot 且最终产出时间单调不重叠", async () => {
+  it("runAsrPipeline 乱序分片回传：onStreamEvent 携带增量重算 snapshot，终态直接复用渐进快照且与 mergeChunkResults 等价", async () => {
     const snapshots: Array<{ index: number; updated: number[]; mergedLen: number }> = [];
+    const seenEventTypes: string[] = [];
+    let lastMergedItems: unknown = null;
+    const rec1 = {
+      index: 1,
+      startSec: 58.5,
+      durationSec: 21.5,
+      overlapLeadSec: 1.5,
+      result: {
+        text: "后半段内容继续说下去。",
+        segments: [
+          { start: 0.2, end: 1.5, text: "先讲前半句" },
+          { start: 1.5, end: 4.0, text: "再讲后半句。" }
+        ]
+      }
+    };
+    const rec0 = {
+      index: 0,
+      startSec: 0,
+      durationSec: 60,
+      overlapLeadSec: 0,
+      result: {
+        text: "开头。先讲前半句",
+        segments: [
+          { start: 1.0, end: 3.0, text: "开头。" },
+          { start: 58.7, end: 59.9, text: "先讲前半句" }
+        ]
+      }
+    };
     const body = await pipeline.runAsrPipeline({
       bvid: "BV1test",
       cid: "101",
-      chunkHost: async ({ onChunkResult }) => {
-        const rec1 = {
-          index: 1,
-          startSec: 58.5,
-          durationSec: 21.5,
-          overlapLeadSec: 1.5,
-          result: {
-            text: "后半段内容继续说下去。",
-            segments: [
-              { start: 0.2, end: 1.5, text: "先讲前半句" },
-              { start: 1.5, end: 4.0, text: "再讲后半句。" }
-            ]
-          }
-        };
-        const rec0 = {
-          index: 0,
-          startSec: 0,
-          durationSec: 60,
-          overlapLeadSec: 0,
-          result: {
-            text: "开头。先讲前半句",
-            segments: [
-              { start: 1.0, end: 3.0, text: "开头。" },
-              { start: 58.7, end: 59.9, text: "先讲前半句" }
-            ]
-          }
-        };
-        onChunkResult?.(rec1);
-        onChunkResult?.(rec0);
+      chunkHost: async ({ onStreamEvent }) => {
+        onStreamEvent?.({ type: "chunk-plan", plan: { firstChunkSeconds: 15, chunkSeconds: 60 } });
+        onStreamEvent?.({ type: "chunk-queued", chunk: { index: 0, startSec: 0, durationSec: 60 } });
+        onStreamEvent?.({ type: "chunk-result", record: rec1 });
+        onStreamEvent?.({ type: "chunk-result", record: rec0 });
+        onStreamEvent?.({ type: "slicing-done", totalChunks: 2 });
         return { results: [rec1, rec0], totalChunks: 2, skippedSegments: 0, failedChunks: 0 };
       },
-      onChunkResult: (record, _items, snapshot) => {
-        snapshots.push({
-          index: record.index,
-          updated: snapshot?.updatedChunkIndices ?? [],
-          mergedLen: snapshot?.mergedItems.length ?? 0
-        });
+      onStreamEvent: (event) => {
+        seenEventTypes.push(event.type);
+        if (event.type === "chunk-result") {
+          lastMergedItems = event.snapshot?.mergedItems ?? null;
+          snapshots.push({
+            index: event.record.index,
+            updated: event.snapshot?.updatedChunkIndices ?? [],
+            mergedLen: event.snapshot?.mergedItems.length ?? 0
+          });
+        }
       }
     });
 
+    expect(seenEventTypes).toEqual([
+      "chunk-plan",
+      "chunk-queued",
+      "chunk-result",
+      "chunk-result",
+      "slicing-done"
+    ]);
     expect(snapshots).toEqual([
       { index: 1, updated: [1], mergedLen: 2 },
       { index: 0, updated: [0, 1], mergedLen: 2 }
     ]);
+    expect(body).toBe(lastMergedItems);
+    expect(body).toEqual(pipeline.mergeChunkResults([rec1, rec0]));
     expect(body).toEqual([
       { from: 1.0, to: 3.0, content: "开头。" },
       { from: 58.7, to: 62.5, content: "先讲前半句再讲后半句。" }
     ]);
   });
 
-  it("runAsrPipeline 中 onChunkResult 抛错时通过 logWarn 记录且后续分片继续交付", async () => {
+  it("runAsrPipeline 中 onStreamEvent 抛错时通过 logWarn 记录且后续分片继续交付", async () => {
     const logging = await import("../../extension/shared/logging.js");
     logging.registerDebugGate(() => true);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1340,7 +1358,7 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
       const body = await pipeline.runAsrPipeline({
         bvid: "BV1test",
         cid: "101",
-        chunkHost: async ({ onChunkResult }) => {
+        chunkHost: async ({ onStreamEvent }) => {
           const rec0 = {
             index: 0,
             startSec: 0,
@@ -1361,13 +1379,14 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
               segments: [{ start: 0.5, end: 2.0, text: "第二段。" }]
             }
           };
-          onChunkResult?.(rec0);
-          onChunkResult?.(rec1);
+          onStreamEvent?.({ type: "chunk-result", record: rec0 });
+          onStreamEvent?.({ type: "chunk-result", record: rec1 });
           return { results: [rec0, rec1], totalChunks: 2, skippedSegments: 0, failedChunks: 0 };
         },
-        onChunkResult: (record) => {
-          deliveredIndices.push(record.index);
-          if (record.index === 0) {
+        onStreamEvent: (event) => {
+          if (event.type !== "chunk-result") return;
+          deliveredIndices.push(event.record.index);
+          if (event.record.index === 0) {
             throw new Error("ui render failed");
           }
         }
@@ -1380,8 +1399,9 @@ describe("重叠区去重与跨分片未闭合尾句缝合", () => {
       ]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(warnSpy).toHaveBeenCalledWith(
-        "[BILISCRIPT] asr onChunkResult callback failed",
+        "[BILISCRIPT] asr onStreamEvent callback failed",
         expect.objectContaining({
+          eventType: "chunk-result",
           chunkIndex: 0,
           error: expect.any(Error)
         })

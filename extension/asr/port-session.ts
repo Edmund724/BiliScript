@@ -15,6 +15,7 @@ import {
 import type { AsrChunkResult, AsrFailureFields } from "./protocol.js";
 import type { AudioChunkPlan } from "./chunker.js";
 import type { AsrFailureKind } from "./failure-kind.js";
+import type { AsrProgressiveMergeSnapshot, RichSubtitleItem } from "./pipeline.js";
 
 export interface AsrChunkQueuedMeta {
   index: number;
@@ -50,12 +51,20 @@ export interface AsrPortSessionSink {
   isSettled(): boolean;
 }
 
+export type AsrChunkStreamEvent =
+  | { type: typeof ASR_MSG_CHUNK_PLAN; plan: AudioChunkPlan }
+  | { type: typeof ASR_MSG_CHUNK_QUEUED; chunk: AsrChunkQueuedMeta }
+  | { type: typeof ASR_MSG_SLICING_DONE; totalChunks: number }
+  | {
+      type: typeof ASR_MSG_CHUNK_RESULT;
+      record: AsrChunkRecord;
+      items?: RichSubtitleItem[];
+      snapshot?: AsrProgressiveMergeSnapshot;
+    };
+
 export interface AsrPortSessionOptions {
   onProgress?: (message: string) => void;
-  onChunkPlan?: (plan: AudioChunkPlan) => void;
-  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
-  onSlicingDone?: (info: { totalChunks: number }) => void;
-  onChunkResult?: (record: AsrChunkRecord) => void;
+  onStreamEvent?: (event: AsrChunkStreamEvent) => void;
   onStreamReady?: () => void;
   onStreamAck?: (seq: number) => void;
   signal?: AbortSignal | null;
@@ -69,16 +78,7 @@ export function runAsrPortSession(
   options: AsrPortSessionOptions,
   start: (sink: AsrPortSessionSink) => AsrPortSessionTeardown | void
 ): Promise<AsrPortSessionResult> {
-  const {
-    onProgress,
-    onChunkPlan,
-    onChunkQueued,
-    onSlicingDone,
-    onChunkResult,
-    onStreamReady,
-    onStreamAck,
-    signal
-  } = options;
+  const { onProgress, onStreamEvent, onStreamReady, onStreamAck, signal } = options;
   if (signal?.aborted) {
     return Promise.reject(new Error(ASR_ABORTED_MESSAGE));
   }
@@ -121,6 +121,13 @@ export function runAsrPortSession(
 
     signal?.addEventListener("abort", onAbort, { once: true });
 
+    const emitStreamEvent = (event: AsrChunkStreamEvent): void => {
+      try {
+        onStreamEvent?.(event);
+      } catch {
+      }
+    };
+
     const sink: AsrPortSessionSink = {
       isSettled: () => settled,
       fail: (error: Error) => {
@@ -144,30 +151,30 @@ export function runAsrPortSession(
             }
             break;
           case ASR_MSG_CHUNK_PLAN:
-            try {
-              onChunkPlan?.({
+            emitStreamEvent({
+              type: ASR_MSG_CHUNK_PLAN,
+              plan: {
                 firstChunkSeconds: msg.firstChunkSeconds,
                 chunkSeconds: msg.chunkSeconds
-              });
-            } catch {
-            }
+              }
+            });
             break;
           case ASR_MSG_CHUNK_QUEUED:
-            try {
-              onChunkQueued?.({
+            emitStreamEvent({
+              type: ASR_MSG_CHUNK_QUEUED,
+              chunk: {
                 index: msg.index,
                 startSec: msg.startSec,
                 durationSec: msg.durationSec,
                 ...(msg.overlapLeadSec !== undefined ? { overlapLeadSec: msg.overlapLeadSec } : {})
-              });
-            } catch {
-            }
+              }
+            });
             break;
           case ASR_MSG_SLICING_DONE:
-            try {
-              onSlicingDone?.({ totalChunks: msg.totalChunks });
-            } catch {
-            }
+            emitStreamEvent({
+              type: ASR_MSG_SLICING_DONE,
+              totalChunks: msg.totalChunks
+            });
             break;
           case ASR_MSG_CHUNK_RESULT: {
             const record: AsrChunkRecord = {
@@ -178,10 +185,10 @@ export function runAsrPortSession(
               result: msg.result
             };
             results.push(record);
-            try {
-              onChunkResult?.(record);
-            } catch {
-            }
+            emitStreamEvent({
+              type: ASR_MSG_CHUNK_RESULT,
+              record
+            });
             break;
           }
           case ASR_MSG_DONE:

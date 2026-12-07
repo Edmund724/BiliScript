@@ -931,22 +931,23 @@ describe("loadAsrTrack force: true 强制重新转写原子清空与终态回滚
 });
 
 describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)", () => {
-  it("转写进行期间 onChunkResult 仅更新隔离预览会话，保持 subtitleBody 为空且 IndexedDB 零提前写入", async () => {
+  it("转写进行期间 onStreamEvent 仅更新隔离预览会话，保持 subtitleBody 为空且 IndexedDB 零提前写入", async () => {
     let previewLenDuringRun = 0;
     let formalBodyLenDuringRun = -1;
     let cachedDuringRun: unknown = "unset";
 
-    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, onSlicingDone }) => {
-      onChunkResult?.(
-        {
+    deps.runAsrPipeline.mockImplementation(async ({ onStreamEvent }) => {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 0,
           startSec: 0,
           durationSec: 15,
           result: { text: "流式首片预览。" }
         },
-        [{ from: 0, to: 15, content: "流式首片预览。" }]
-      );
-      onSlicingDone?.({ totalChunks: 2 });
+        items: [{ from: 0, to: 15, content: "流式首片预览。" }]
+      });
+      onStreamEvent?.({ type: "slicing-done", totalChunks: 2 });
       previewLenDuringRun = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
       formalBodyLenDuringRun = state.clip.subtitleBody.length;
       cachedDuringRun = await loadSubtitleFromCache(asrCacheKey());
@@ -964,26 +965,28 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
   });
 
   it("中途切 P（cid 变化）后旧会话迟到分片被彻底丢弃，异常失败时原子清空预览会话", async () => {
-    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
-      onChunkResult?.(
-        {
+    deps.runAsrPipeline.mockImplementation(async ({ onStreamEvent }) => {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 0,
           startSec: 0,
           durationSec: 15,
           result: { text: "旧分 P 分片。" }
         },
-        [{ from: 0, to: 15, content: "旧分 P 分片。" }]
-      );
+        items: [{ from: 0, to: 15, content: "旧分 P 分片。" }]
+      });
       clipState.setCid("999999");
-      onChunkResult?.(
-        {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 1,
           startSec: 15,
           durationSec: 60,
           result: { text: "切 P 后迟到分片。" }
         },
-        [{ from: 15, to: 75, content: "切 P 后迟到分片。" }]
-      );
+        items: [{ from: 15, to: 75, content: "切 P 后迟到分片。" }]
+      });
       return [];
     });
 
@@ -991,16 +994,17 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     expect(state.clip.asrPreviewSession?.completedChunkIndices ?? []).not.toContain(1);
 
     clipState.setCid(CID);
-    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult }) => {
-      onChunkResult?.(
-        {
+    deps.runAsrPipeline.mockImplementation(async ({ onStreamEvent }) => {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 0,
           startSec: 0,
           durationSec: 15,
           result: { text: "报错前到达的分片。" }
         },
-        [{ from: 0, to: 15, content: "报错前到达的分片。" }]
-      );
+        items: [{ from: 0, to: 15, content: "报错前到达的分片。" }]
+      });
       throw Object.assign(new Error("asr boom"), { kind: "asr-server" });
     });
 
@@ -1014,31 +1018,33 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     let previewAfterProcessingSwitch = 0;
     let previewAfterClipSwitch: unknown = "unset";
 
-    deps.runAsrPipeline.mockImplementation(async ({ onChunkResult, signal }) => {
+    deps.runAsrPipeline.mockImplementation(async ({ onStreamEvent, signal }) => {
       receivedSignal = signal;
-      onChunkResult?.(
-        {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 0,
           startSec: 0,
           durationSec: 15,
           result: { text: "片零在途文本。" }
         },
-        [{ from: 0, to: 15, content: "片零在途文本。" }]
-      );
+        items: [{ from: 0, to: 15, content: "片零在途文本。" }]
+      });
       triggerSubtitleSessionBoundary("processing-switch");
       previewAfterProcessingSwitch = state.clip.asrPreviewSession?.segmentedPreviewItems.length ?? 0;
 
       triggerSubtitleSessionBoundary("clip-switch");
       clipState.setCid("888888");
-      onChunkResult?.(
-        {
+      onStreamEvent?.({
+        type: "chunk-result",
+        record: {
           index: 1,
           startSec: 15,
           durationSec: 60,
           result: { text: "换片后迟到分片。" }
         },
-        [{ from: 15, to: 75, content: "换片后迟到分片。" }]
-      );
+        items: [{ from: 15, to: 75, content: "换片后迟到分片。" }]
+      });
       previewAfterClipSwitch = state.clip.asrPreviewSession;
       return TRANSCRIBED_BODY;
     });

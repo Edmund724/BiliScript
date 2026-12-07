@@ -904,9 +904,19 @@ describe("转写预览期已到达字幕划词解释 (#116)", () => {
     };
 
     const snap0 = merger.push(chunk0);
-    controller.onChunkResult(chunk0, snap0.chunkItems.get(0) ?? [], snap0);
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: chunk0,
+      items: snap0.chunkItems.get(0) ?? [],
+      snapshot: snap0
+    });
     const snap2 = merger.push(chunk2);
-    controller.onChunkResult(chunk2, snap2.chunkItems.get(2) ?? [], snap2);
+    controller.handleStreamEvent({
+      type: "chunk-result",
+      record: chunk2,
+      items: snap2.chunkItems.get(2) ?? [],
+      snapshot: snap2
+    });
 
     return { statusBus, ac };
   }

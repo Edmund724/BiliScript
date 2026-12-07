@@ -6,13 +6,11 @@ import { buildAsrPreviewClipKey } from "../core/reader-transcribing.js";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "../core/asr-failure-notice.js";
 import { isPlayurlRestrictedError } from "./audio-source.js";
 import { notifyReaderPresenter } from "../reader/reader-bus.js";
-import { buildChunkPlan, type AudioChunkPlan } from "./chunker.js";
+import { buildChunkPlan } from "./chunker.js";
 import { createAsrPreviewSessionController } from "./preview-session.js";
-import type { AsrProgressiveMergeSnapshot } from "./pipeline.js";
-import type { AsrChunkQueuedMeta, AsrChunkRecord } from "./port-session.js";
+import type { RunAsrPipelineArgs } from "./pipeline.js";
 import { readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode } from "./protocol.js";
-import type { AudioStreamSource } from "./offscreen-bridge.page.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
 import type { BiliContentKind, SiteId } from "../shared/site.js";
 import {
@@ -101,31 +99,6 @@ export interface CommitNoSubtitleArgs {
   noSubtitleReason: NoSubtitleReason;
 }
 
-export interface AsrPipelineArgs {
-  bvid: string;
-  cid: string;
-  contentKind?: BiliContentKind;
-  aid?: string;
-  epId?: string;
-  expectedDurationSec?: number;
-  isPreviewHint?: boolean;
-  site?: SiteId;
-  trigger?: AsrTriggerMode;
-  streamSource?: AudioStreamSource;
-  onProgress?: (message: string) => void;
-  onChunkPlan?: (plan: AudioChunkPlan) => void;
-  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
-  onSlicingDone?: (info: { totalChunks: number }) => void;
-  onChunkResult?: (
-    record: AsrChunkRecord,
-    items: SubtitleItem[],
-    snapshot?: AsrProgressiveMergeSnapshot
-  ) => void;
-  signal?: AbortSignal | null;
-  onEmptyDiagnostic?: (diagText: string) => void;
-  onAttemptOutcome?: (outcome: AsrAttemptOutcome) => void;
-}
-
 export interface AsrSharedTranscribeResult {
   body: SubtitleItem[];
   outcome: AsrAttemptOutcome;
@@ -137,7 +110,7 @@ export interface CreateAsrFallbackDeps {
   setStatus: (message: string) => void;
   acceptSubtitle: (args: AcceptSubtitleArgs) => Promise<unknown>;
   commitNoSubtitle: (args: CommitNoSubtitleArgs) => Promise<unknown>;
-  runAsrPipeline: (args: AsrPipelineArgs) => Promise<SubtitleItem[]>;
+  runAsrPipeline: (args: RunAsrPipelineArgs) => Promise<SubtitleItem[]>;
   broadcastSubtitleStatus: (status: string) => void;
   probeYoutubeAudioTrack?: YoutubeAudioTrackProber;
   sleepFor?: (ms: number) => Promise<void>;
@@ -286,10 +259,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           site,
           trigger,
           onProgress,
-          onChunkPlan: previewController.onChunkPlan,
-          onChunkQueued: previewController.onChunkQueued,
-          onSlicingDone: previewController.onSlicingDone,
-          onChunkResult: previewController.onChunkResult,
+          onStreamEvent: previewController.handleStreamEvent,
           onEmptyDiagnostic: (diagText) => {
             emptyDiag = diagText;
           },
@@ -375,6 +345,124 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     return finishAsrFallback({ runId, body, sourceLabel });
   }
 
+  async function tryAcceptCachedAsr({
+    runId,
+    cacheKey,
+    body,
+    sourceLabel
+  }: {
+    runId: number;
+    cacheKey: string;
+    body: SubtitleItem[] | null | undefined;
+    sourceLabel: string;
+  }): Promise<boolean> {
+    if (!Array.isArray(body) || body.length === 0) {
+      return false;
+    }
+    const cachedCheck = validateSubtitleByDuration(body, state.clip.videoDuration);
+    if (cachedCheck.ok) {
+      seedAsrPseudoTrack(sourceLabel);
+      await acceptSubtitle({
+        body,
+        selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
+        selectedSubtitleUrl: "",
+        selectedSubtitleLang: sourceLabel
+      });
+      setStatus("语音识别完成（缓存命中）。");
+      return true;
+    }
+    logWarn("[BILISCRIPT] cached asr subtitle duration mismatch, clearing cache", {
+      cacheKey,
+      reason: cachedCheck.reason
+    });
+    await clearSubtitleCacheByKey(cacheKey);
+    ensureRunActive(runId, state.clip.fetchRunId);
+    return false;
+  }
+
+  async function handleAsrRunError({
+    error,
+    bvid,
+    cid,
+    isStale,
+    mode,
+    force = false
+  }: {
+    error: unknown;
+    bvid: string;
+    cid: string;
+    isStale: () => boolean;
+    mode: "fallback" | "track-load";
+    force?: boolean;
+  }): Promise<AsrFallbackOutcome> {
+    if (isStaleRunError(error)) {
+      throw error;
+    }
+    const isFallback = mode === "fallback";
+    const label = isFallback ? "asr fallback" : "asr track load";
+    if (isStale()) {
+      const phase = isAsrSkipError(error) ? "asr-done" : "asr-failed";
+      logWarn(
+        `[BILISCRIPT] ${isFallback ? "asr transcribe" : "asr track load"} failed after video switch; terminal broadcast only`,
+        {
+          bvid,
+          cid,
+          phase,
+          message: getErrorMessage(error)
+        }
+      );
+      broadcastSubtitleStatus(phase);
+      throw makeStaleRunError();
+    }
+    if (isAsrSkipError(error)) {
+      const skipReason = noSubtitleReasonFromAsrSkipError(error);
+      if (isFallback) {
+        broadcastSubtitleStatus("asr-done");
+        setNoSubtitleReasonWithDetail(skipReason, "");
+      } else if (force) {
+        setNoSubtitleReasonWithDetail(skipReason, "");
+        broadcastSubtitleStatus("asr-done");
+        await commitNoSubtitle({ noSubtitleReason: skipReason });
+      } else {
+        broadcastSubtitleStatus("asr-done");
+      }
+      return "skip";
+    }
+    if (isPlayurlRestrictedError(error)) {
+      const reason = error.noSubtitleReason;
+      logWarn(`[BILISCRIPT] ${label} blocked by playurl access restriction`, {
+        bvid,
+        cid,
+        reason,
+        restriction: error.reason,
+        message: getErrorMessage(error)
+      });
+      setNoSubtitleReasonWithDetail(reason, "");
+      broadcastSubtitleStatus("asr-failed");
+      if (isFallback) {
+        await commitNoSubtitle({ noSubtitleReason: reason });
+      }
+      return "error";
+    }
+    const failureKind = readErrorFailureKind(error);
+    const reason = reasonFromFailureKind(failureKind);
+    logWarn(`[BILISCRIPT] ${label} failed`, {
+      bvid,
+      cid,
+      reason,
+      kind: failureKind,
+      message: getErrorMessage(error)
+    });
+    if (isFallback || force) {
+      setNoSubtitleReasonWithDetail(reason, "");
+      broadcastSubtitleStatus("asr-failed");
+      await commitNoSubtitle({ noSubtitleReason: reason });
+    } else {
+      broadcastSubtitleStatus("asr-failed");
+    }
+    return "error";
+  }
+
   async function maybeRunAsrFallback({ runId }: { runId: number }): Promise<AsrFallbackOutcome> {
     let bvid = "";
     let cid = "";
@@ -414,25 +502,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
 
       const cachedBody = await loadSubtitleFromCache(cacheKey);
       ensureRunActive(runId, state.clip.fetchRunId);
-      if (cachedBody && Array.isArray(cachedBody) && cachedBody.length > 0) {
-        const cachedCheck = validateSubtitleByDuration(cachedBody, state.clip.videoDuration);
-        if (cachedCheck.ok) {
-          seedAsrPseudoTrack(sourceLabel);
-          await acceptSubtitle({
-            body: cachedBody,
-            selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
-            selectedSubtitleUrl: "",
-            selectedSubtitleLang: sourceLabel
-          });
-          setStatus("语音识别完成（缓存命中）。");
-          return "done";
-        }
-        logWarn("[BILISCRIPT] cached asr subtitle duration mismatch, clearing cache", {
-          cacheKey,
-          reason: cachedCheck.reason
-        });
-        await clearSubtitleCacheByKey(cacheKey);
-        ensureRunActive(runId, state.clip.fetchRunId);
+      if (await tryAcceptCachedAsr({ runId, cacheKey, body: cachedBody, sourceLabel })) {
+        return "done";
       }
 
       return await runOrJoinAsrTranscribe({
@@ -456,52 +527,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         recordNoSubtitleReason: true
       });
     } catch (error) {
-      if (isStaleRunError(error)) {
-        throw error;
-      }
-      if (isStale()) {
-        const phase = isAsrSkipError(error) ? "asr-done" : "asr-failed";
-        logWarn("[BILISCRIPT] asr transcribe failed after video switch; terminal broadcast only", {
-          bvid,
-          cid,
-          phase,
-          message: getErrorMessage(error)
-        });
-        broadcastSubtitleStatus(phase);
-        throw makeStaleRunError();
-      }
-      if (isAsrSkipError(error)) {
-        broadcastSubtitleStatus("asr-done");
-        setNoSubtitleReasonWithDetail(noSubtitleReasonFromAsrSkipError(error), "");
-        return "skip";
-      }
-      if (isPlayurlRestrictedError(error)) {
-        const reason = error.noSubtitleReason;
-        logWarn("[BILISCRIPT] asr fallback blocked by playurl access restriction", {
-          bvid,
-          cid,
-          reason,
-          restriction: error.reason,
-          message: getErrorMessage(error)
-        });
-        setNoSubtitleReasonWithDetail(reason, "");
-        broadcastSubtitleStatus("asr-failed");
-        await commitNoSubtitle({ noSubtitleReason: reason });
-        return "error";
-      }
-      const failureKind = readErrorFailureKind(error);
-      const reason = reasonFromFailureKind(failureKind);
-      logWarn("[BILISCRIPT] asr fallback failed", {
-        bvid,
-        cid,
-        reason,
-        kind: failureKind,
-        message: getErrorMessage(error)
-      });
-      setNoSubtitleReasonWithDetail(reason, "");
-      broadcastSubtitleStatus("asr-failed");
-      await commitNoSubtitle({ noSubtitleReason: reason });
-      return "error";
+      return handleAsrRunError({ error, bvid, cid, isStale, mode: "fallback" });
     }
   }
 
@@ -557,28 +583,20 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             ...(audioTrackId ? { audioTrackId } : {})
           });
       ensureRunActive(runId, state.clip.fetchRunId);
-      if (cachedRecord && cachedRecord.body.length > 0) {
-        const cachedCheck = validateSubtitleByDuration(cachedRecord.body, state.clip.videoDuration);
-        if (cachedCheck.ok) {
-          const label =
-            String(requestedLabel || "").trim() ||
-            buildAsrSubtitleLabel(cachedRecord.lang || language);
-          seedAsrPseudoTrack(label);
-          await acceptSubtitle({
+      if (cachedRecord) {
+        const label =
+          String(requestedLabel || "").trim() ||
+          buildAsrSubtitleLabel(cachedRecord.lang || language);
+        if (
+          await tryAcceptCachedAsr({
+            runId,
+            cacheKey: cachedRecord.cacheKey,
             body: cachedRecord.body,
-            selectedSubtitleId: ASR_SUBTITLE_TRACK_ID,
-            selectedSubtitleUrl: "",
-            selectedSubtitleLang: label
-          });
-          setStatus("语音识别完成（缓存命中）。");
+            sourceLabel: label
+          })
+        ) {
           return "done";
         }
-        logWarn("[BILISCRIPT] cached asr subtitle duration mismatch, clearing cache", {
-          cacheKey: cachedRecord.cacheKey,
-          reason: cachedCheck.reason
-        });
-        await clearSubtitleCacheByKey(cachedRecord.cacheKey);
-        ensureRunActive(runId, state.clip.fetchRunId);
       }
 
       if (!force && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
@@ -631,61 +649,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
       return outcome;
     } catch (error) {
-      if (isStaleRunError(error)) {
-        throw error;
-      }
-      if (isStale()) {
-        const phase = isAsrSkipError(error) ? "asr-done" : "asr-failed";
-        logWarn("[BILISCRIPT] asr track load failed after video switch; terminal broadcast only", {
-          bvid,
-          cid,
-          phase,
-          message: getErrorMessage(error)
-        });
-        broadcastSubtitleStatus(phase);
-        throw makeStaleRunError();
-      }
-      if (isAsrSkipError(error)) {
-        if (force) {
-          const skipReason = noSubtitleReasonFromAsrSkipError(error);
-          setNoSubtitleReasonWithDetail(skipReason, "");
-          broadcastSubtitleStatus("asr-done");
-          await commitNoSubtitle({ noSubtitleReason: skipReason });
-        } else {
-          broadcastSubtitleStatus("asr-done");
-        }
-        return "skip";
-      }
-      if (isPlayurlRestrictedError(error)) {
-        const reason = error.noSubtitleReason;
-        logWarn("[BILISCRIPT] asr track load blocked by playurl access restriction", {
-          bvid,
-          cid,
-          reason,
-          restriction: error.reason,
-          message: getErrorMessage(error)
-        });
-        setNoSubtitleReasonWithDetail(reason, "");
-        broadcastSubtitleStatus("asr-failed");
-        return "error";
-      }
-      const failureKind = readErrorFailureKind(error);
-      const reason = reasonFromFailureKind(failureKind);
-      logWarn("[BILISCRIPT] asr track load failed", {
-        bvid,
-        cid,
-        reason,
-        kind: failureKind,
-        message: getErrorMessage(error)
-      });
-      if (force) {
-        setNoSubtitleReasonWithDetail(reason, "");
-        broadcastSubtitleStatus("asr-failed");
-        await commitNoSubtitle({ noSubtitleReason: reason });
-      } else {
-        broadcastSubtitleStatus("asr-failed");
-      }
-      return "error";
+      return handleAsrRunError({ error, bvid, cid, isStale, mode: "track-load", force });
     }
   }
 

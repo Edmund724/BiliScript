@@ -29,9 +29,8 @@ import type {
   AsrErrorMessage,
   AsrFailureSummary
 } from "../asr/protocol.js";
-import { buildChunkPlan, encodeWav } from "../asr/chunker.js";
+import { buildChunkPlan, encodeWav, streamWavChunks } from "../asr/chunker.js";
 import { classifyAsrFailure } from "../asr/failure-kind.js";
-import { streamWavChunks } from "../asr/stream-chunker.js";
 import { createTranscriptionEngine } from "../asr/engine.js";
 import { transcribe as transcribeOpenAi } from "../asr/adapters/openai-transcriptions.js";
 import { transcribe as transcribeDeepSeek } from "../asr/adapters/deepseek-asr.js";

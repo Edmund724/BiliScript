@@ -15,7 +15,7 @@ export function createLoopbackChunkHost(
     return runAsrPortSession(
       {
         ...(args.onProgress !== undefined ? { onProgress: args.onProgress } : {}),
-        ...(args.onChunkResult !== undefined ? { onChunkResult: args.onChunkResult } : {}),
+        ...(args.onStreamEvent !== undefined ? { onStreamEvent: args.onStreamEvent } : {}),
         ...(args.signal !== undefined ? { signal: args.signal } : {})
       },
       (sink) => {

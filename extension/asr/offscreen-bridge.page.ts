@@ -17,18 +17,16 @@ import {
 } from "./protocol.js";
 import { ASR_ABORTED_MESSAGE, runAsrPortSession } from "./port-session.js";
 import type {
-  AsrChunkQueuedMeta,
-  AsrChunkRecord,
+  AsrChunkStreamEvent,
   AsrPortSessionResult,
   AsrPortSessionSink
 } from "./port-session.js";
-import type { AudioChunkPlan } from "./chunker.js";
 import type { AsrFailureKind } from "./failure-kind.js";
 import type { OffloadTaskResponse } from "../shared/messaging-protocol.js";
 import type { AsrTriggerMode, AsrProbeResultMessage } from "./protocol.js";
 
 export type { AsrChunkResult } from "./protocol.js";
-export type { AsrChunkQueuedMeta, AsrChunkRecord } from "./port-session.js";
+export type { AsrChunkQueuedMeta, AsrChunkRecord, AsrChunkStreamEvent } from "./port-session.js";
 
 export type AsrProbeResult = { ok: true } | { ok: false; error: string };
 
@@ -43,10 +41,7 @@ export type AudioStreamSource = (ctx: {
 interface OffscreenChunkHostBaseArgs {
   trigger?: AsrTriggerMode;
   onProgress?: (message: string) => void;
-  onChunkPlan?: (plan: AudioChunkPlan) => void;
-  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
-  onSlicingDone?: (info: { totalChunks: number }) => void;
-  onChunkResult?: (record: AsrChunkRecord) => void;
+  onStreamEvent?: (event: AsrChunkStreamEvent) => void;
   signal?: AbortSignal | null;
 }
 
@@ -196,7 +191,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
   return async function offscreenChunkHost(
     args: OffscreenChunkHostArgs
   ): Promise<OffscreenChunkHostResult> {
-    const { trigger, onProgress, onChunkPlan, onChunkQueued, onSlicingDone, onChunkResult, signal } = args;
+    const { trigger, onProgress, onStreamEvent, signal } = args;
     if (signal?.aborted) {
       throw new Error(ASR_ABORTED_MESSAGE);
     }
@@ -219,10 +214,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
       return await runAsrPortSession(
         {
           ...(onProgress !== undefined ? { onProgress } : {}),
-          ...(onChunkPlan !== undefined ? { onChunkPlan } : {}),
-          ...(onChunkQueued !== undefined ? { onChunkQueued } : {}),
-          ...(onSlicingDone !== undefined ? { onSlicingDone } : {}),
-          ...(onChunkResult !== undefined ? { onChunkResult } : {}),
+          ...(onStreamEvent !== undefined ? { onStreamEvent } : {}),
           ...(signal !== undefined ? { signal } : {}),
           ...(streamPusher
             ? {

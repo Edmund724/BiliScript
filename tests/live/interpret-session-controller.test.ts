@@ -612,7 +612,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     });
 
     it("openai-transcriptions 首片 15s + 后续 60s 非均匀分片：跨越 0-15s/15-75s/75-135s 与 Seek 严格对齐真实时间窗", async () => {
-      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
       const translatedRanges: Array<{ from?: number; to?: number }> = [];
       const { controller, startTranslate, video, setSubtitle, showNotice } = setupTest({
         currentTime: 0,
@@ -627,7 +627,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           }
         ]),
         runAsr: vi.fn(async (args) => {
-          chunkCb = args.onChunkResult;
+          streamCb = args.onStreamEvent;
         }),
         translateTrack: async ({ items, chunkFromSec, chunkToSec }) => {
           translatedRanges.push({
@@ -643,12 +643,13 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
 
       await startTranslate("zh", "bilingual");
-      expect(chunkCb).toBeDefined();
+      expect(streamCb).toBeDefined();
 
-      await chunkCb!(
-        { index: 0, startSec: 0, durationSec: 14.2, result: { text: "Chunk 0" } },
-        [{ from: 2, to: 12, content: "Chunk 0" }]
-      );
+      await streamCb!({
+        type: "chunk-result",
+        record: { index: 0, startSec: 0, durationSec: 14.2, result: { text: "Chunk 0" } },
+        items: [{ from: 2, to: 12, content: "Chunk 0" }]
+      });
       expect(translatedRanges[0]).toEqual({ from: 0, to: 14.2 });
 
       showNotice.mockClear();
@@ -663,10 +664,11 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       video.dispatchEvent(new Event("seeking"));
       expect(showNotice).toHaveBeenCalledWith("正在转写并翻译字幕...", 2000);
 
-      await chunkCb!(
-        { index: 2, startSec: 73.6, durationSec: 60, result: { text: "Chunk 2" } },
-        [{ from: 74, to: 80, content: "Chunk 2" }]
-      );
+      await streamCb!({
+        type: "chunk-result",
+        record: { index: 2, startSec: 73.6, durationSec: 60, result: { text: "Chunk 2" } },
+        items: [{ from: 74, to: 80, content: "Chunk 2" }]
+      });
       video.currentTime = 74;
       video.dispatchEvent(new Event("seeking"));
       await vi.waitFor(() => {
@@ -688,7 +690,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
     });
 
     it("deepseek-asr 25s 均匀分片：Seek 到 30s 命中未完成 chunk 1 而非误命中 chunk 0", async () => {
-      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
       const { controller, startTranslate, video, showNotice } = setupTest({
         currentTime: 0,
         loadAsrProviders: vi.fn(async () => [
@@ -702,15 +704,16 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
           }
         ]),
         runAsr: vi.fn(async (args) => {
-          chunkCb = args.onChunkResult;
+          streamCb = args.onStreamEvent;
         })
       });
 
       await startTranslate("zh", "bilingual");
-      await chunkCb!(
-        { index: 0, startSec: 0, durationSec: 25, result: { text: "DS 0" } },
-        [{ from: 1, to: 20, content: "DS 0" }]
-      );
+      await streamCb!({
+        type: "chunk-result",
+        record: { index: 0, startSec: 0, durationSec: 25, result: { text: "DS 0" } },
+        items: [{ from: 1, to: 20, content: "DS 0" }]
+      });
 
       showNotice.mockClear();
       video.currentTime = 30;
@@ -722,7 +725,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
 
   describe("增量主/副轨合并与热评防重", () => {
     it("分片逐片到达时增量合入主/副轨并落盘缓存；新 ASR 主轨持久化时仅失效旧译文一次", async () => {
-      let chunkCb: RunAsrPipelineArgs["onChunkResult"] | undefined;
+      let streamCb: RunAsrPipelineArgs["onStreamEvent"] | undefined;
       const callOrder: string[] = [];
       const saveCache = vi.fn(async () => {
         callOrder.push("saveCache");
@@ -736,18 +739,19 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
         saveCache,
         clearTranslatedCache,
         runAsr: vi.fn(async (args) => {
-          chunkCb = args.onChunkResult;
+          streamCb = args.onStreamEvent;
         })
       });
 
       await startTranslate("zh", "bilingual");
       expect(runAsr).toHaveBeenCalled();
-      expect(chunkCb).toBeDefined();
+      expect(streamCb).toBeDefined();
 
-      await chunkCb!(
-        { index: 0, startSec: 0, durationSec: 60, result: { text: "Chunk 0 ASR" } },
-        [{ from: 0, to: 10, content: "Chunk 0 ASR" }]
-      );
+      await streamCb!({
+        type: "chunk-result",
+        record: { index: 0, startSec: 0, durationSec: 60, result: { text: "Chunk 0 ASR" } },
+        items: [{ from: 0, to: 10, content: "Chunk 0 ASR" }]
+      });
 
       expect(state.clip.subtitleBody).toEqual([{ from: 0, to: 10, content: "Chunk 0 ASR" }]);
       expect(state.clip.secondarySubtitle.body).toEqual([
@@ -763,10 +767,11 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
       });
       expect(callOrder).toEqual(["saveCache", "clearTranslatedCache", "saveCache"]);
 
-      await chunkCb!(
-        { index: 1, startSec: 60, durationSec: 60, result: { text: "Chunk 1 ASR" } },
-        [{ from: 60, to: 70, content: "Chunk 1 ASR" }]
-      );
+      await streamCb!({
+        type: "chunk-result",
+        record: { index: 1, startSec: 60, durationSec: 60, result: { text: "Chunk 1 ASR" } },
+        items: [{ from: 60, to: 70, content: "Chunk 1 ASR" }]
+      });
       expect(clearTranslatedCache).toHaveBeenCalledTimes(1);
     });
 
@@ -1434,7 +1439,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
               ...args,
               resolveStreamSource,
               sourceTransport,
-              chunkHost: async ({ sourceMode, streamSource, onChunkResult }) => {
+              chunkHost: async ({ sourceMode, streamSource, onStreamEvent }) => {
                 expect(args.site).toBe("youtube");
                 expect(sourceMode).toBe("stream");
                 expect(streamSource).toBe(fakeStreamSource);
@@ -1447,7 +1452,7 @@ describe("InterpretSessionController (深化命令接口与 4 端口)", () => {
                     segments: [{ start: 0, end: 8, text: "Hello YouTube live ASR" }]
                   }
                 };
-                onChunkResult?.(rec0);
+                onStreamEvent?.({ type: "chunk-result", record: rec0 });
                 return { results: [rec0], totalChunks: 1, skippedSegments: 0, failedChunks: 0 };
               }
             }),

@@ -181,7 +181,6 @@ function firstByteDifference(a: Uint8Array, b: Uint8Array): number {
 
 let adts: typeof import("../../extension/asr/adts.js");
 let chunker: typeof import("../../extension/asr/chunker.js");
-let streamChunker: typeof import("../../extension/asr/stream-chunker.js");
 let pipeline: typeof import("../../extension/asr/pipeline.js");
 let contentTransport: typeof import("../../extension/bilibili/content-transport.js");
 
@@ -194,7 +193,6 @@ beforeEach(async () => {
   resetModuleState();
   adts = await import("../../extension/asr/adts.js");
   chunker = await import("../../extension/asr/chunker.js");
-  streamChunker = await import("../../extension/asr/stream-chunker.js");
   pipeline = await import("../../extension/asr/pipeline.js");
   contentTransport = await import("../../extension/bilibili/content-transport.js");
 });
@@ -300,7 +298,7 @@ async function buildChainLayout(chunkSeconds = WALKTHROUGH_CHUNK_SECONDS): Promi
   });
 
   const chunks: ChainLayout["chunks"] = [];
-  await streamChunker.streamWavChunks(segments, {
+  await chunker.streamWavChunks(segments, {
     chunkSeconds,
     sampleRate,
     decodeSegment: async () => {

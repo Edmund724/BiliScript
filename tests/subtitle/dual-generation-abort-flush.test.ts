@@ -63,7 +63,7 @@ type TranslateTrackArgs = Parameters<NonNullable<InterpretMediaPort["translateTr
 interface SessionCaptureBag {
   asrSignal?: AbortSignal | null | undefined;
   translateSignal?: AbortSignal | null | undefined;
-  onChunkResult?: RunAsrArgs["onChunkResult"];
+  onStreamEvent?: RunAsrArgs["onStreamEvent"];
   onCueReady?: TranslateTrackArgs["onCueReady"];
   offscreenHostPromise?: Promise<unknown>;
 }
@@ -137,9 +137,9 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
           isFallback: false
         }),
         loadAsrProviders: async () => [{ id: "asr-1", enabled: true, hasSavedKey: true, model: "whisper-1" }],
-        runAsr: async ({ signal, onChunkResult }) => {
+        runAsr: async ({ signal, onStreamEvent }) => {
           capture.asrSignal = signal;
-          capture.onChunkResult = onChunkResult;
+          capture.onStreamEvent = onStreamEvent;
           capture.offscreenHostPromise = offscreenHost({
             sourceMode: "url",
             audioUrl: "https://cdn.example.com/audio.m4s",
@@ -174,10 +174,11 @@ describe("SPA 切集与中途切轨的双代数级联清理与立即 flush", () 
     await vi.advanceTimersByTimeAsync(10);
     expect(capture.asrSignal).toBeTruthy();
 
-    void capture.onChunkResult?.(
-      { index: 0, startSec: 0, durationSec: 60, result: null },
-      [{ from: 0, to: 5, content: "First ASR sentence" }]
-    );
+    void capture.onStreamEvent?.({
+      type: "chunk-result",
+      record: { index: 0, startSec: 0, durationSec: 60, result: null },
+      items: [{ from: 0, to: 5, content: "First ASR sentence" }]
+    });
     await vi.advanceTimersByTimeAsync(200);
 
     expect(capture.onCueReady).toBeDefined();

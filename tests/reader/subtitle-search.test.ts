@@ -634,7 +634,12 @@ describe("转写预览期感知骨架的面板关键词搜索 (#116)", () => {
       pushChunk(index: number, startSec: number, durationSec: number, segments: { start: number; end: number; text: string }[]) {
         const chunk = { index, startSec, durationSec, overlapLeadSec: 0, result: { segments } };
         const snap = merger.push(chunk);
-        controller.onChunkResult(chunk, snap.chunkItems.get(index) ?? [], snap);
+        controller.handleStreamEvent({
+          type: "chunk-result",
+          record: chunk,
+          items: snap.chunkItems.get(index) ?? [],
+          snapshot: snap
+        });
       }
     };
   }

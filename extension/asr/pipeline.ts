@@ -4,11 +4,10 @@ import { createOffscreenChunkHost } from "./offscreen-bridge.page.js";
 import type {
   AudioStreamSource,
   OffscreenChunkHost,
-  AsrChunkQueuedMeta,
   AsrChunkRecord,
-  AsrChunkResult
+  AsrChunkResult,
+  AsrChunkStreamEvent
 } from "./offscreen-bridge.page.js";
-import type { AudioChunkPlan } from "./chunker.js";
 import { createLazyLoader } from "../shared/lazy-import.js";
 import { readAsrFailureSummary, projectAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, TranscriptWord } from "./protocol.js";
@@ -1107,7 +1106,7 @@ export function mergeChunkResults(chunkResults: AsrChunkRecord[]): RichSubtitleI
   return assembleOrderedChunks(chunkResults).mergedItems;
 }
 
-export type { AsrAttemptOutcome };
+export type { AsrAttemptOutcome, AsrChunkStreamEvent };
 
 const youtubeAudioSourceLoader = createLazyLoader(() => import("../youtube/audio-source.js"));
 
@@ -1146,9 +1145,7 @@ export interface RunAsrPipelineArgs {
   expectedDurationSec?: number;
   isPreviewHint?: boolean;
   onProgress?: (message: string) => void;
-  onChunkPlan?: (plan: AudioChunkPlan) => void;
-  onChunkQueued?: (chunk: AsrChunkQueuedMeta) => void;
-  onSlicingDone?: (info: { totalChunks: number }) => void;
+  onStreamEvent?: (event: AsrChunkStreamEvent) => void;
   site?: SiteId;
   trigger?: AsrTriggerMode;
   streamSource?: AudioStreamSource;
@@ -1157,12 +1154,28 @@ export interface RunAsrPipelineArgs {
   sourceTransport?: JsonTransport;
   onEmptyDiagnostic?: (diagText: string) => void;
   onAttemptOutcome?: (outcome: AsrAttemptOutcome) => void;
-  onChunkResult?: (
-    record: AsrChunkRecord,
-    items: RichSubtitleItem[],
-    snapshot?: AsrProgressiveMergeSnapshot
-  ) => void;
   signal?: AbortSignal | null;
+}
+
+function canReuseProgressiveSnapshot(
+  streamedByIndex: Map<number, AsrChunkRecord>,
+  results: AsrChunkRecord[]
+): boolean {
+  if (streamedByIndex.size === 0 || results.length === 0) {
+    return false;
+  }
+  const seen = new Set<number>();
+  for (const record of results) {
+    if (!record) {
+      return false;
+    }
+    const idx = Number(record.index) || 0;
+    if (streamedByIndex.get(idx) !== record) {
+      return false;
+    }
+    seen.add(idx);
+  }
+  return seen.size === streamedByIndex.size;
 }
 
 export async function runAsrPipeline({
@@ -1178,35 +1191,53 @@ export async function runAsrPipeline({
   streamSource,
   resolveStreamSource,
   onProgress,
-  onChunkPlan,
-  onChunkQueued,
-  onSlicingDone,
+  onStreamEvent,
   chunkHost,
   sourceTransport,
   onEmptyDiagnostic,
   onAttemptOutcome,
-  onChunkResult,
   signal
 }: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
   const host = chunkHost || createOffscreenChunkHost();
   const startedAt = Date.now();
   const isYoutube = site === "youtube";
 
-  const progressiveMerger = createProgressiveChunkMerger();
-  const handleChunkResult = (record: AsrChunkRecord) => {
-    if (onChunkResult) {
-      const snapshot = progressiveMerger.push(record);
-      const items = snapshot.chunkItems.get(Number(record.index) || 0) ?? [];
-      try {
-        onChunkResult(record, items, snapshot);
-      } catch (error) {
-        logWarn("[BILISCRIPT] asr onChunkResult callback failed", {
-          chunkIndex: record.index,
-          error
-        });
-      }
-    }
-  };
+  const progressiveMerger = onStreamEvent ? createProgressiveChunkMerger() : null;
+  const streamedByIndex = new Map<number, AsrChunkRecord>();
+  const handleStreamEvent =
+    onStreamEvent && progressiveMerger
+      ? (event: AsrChunkStreamEvent): void => {
+          if (event.type === "chunk-result") {
+            const chunkIndex = Number(event.record.index) || 0;
+            streamedByIndex.set(chunkIndex, event.record);
+            const snapshot = progressiveMerger.push(event.record);
+            const items = snapshot.chunkItems.get(chunkIndex) ?? [];
+            try {
+              onStreamEvent({
+                type: "chunk-result",
+                record: event.record,
+                items,
+                snapshot
+              });
+            } catch (error) {
+              logWarn("[BILISCRIPT] asr onStreamEvent callback failed", {
+                eventType: event.type,
+                chunkIndex: event.record.index,
+                error
+              });
+            }
+            return;
+          }
+          try {
+            onStreamEvent(event);
+          } catch (error) {
+            logWarn("[BILISCRIPT] asr onStreamEvent callback failed", {
+              eventType: event.type,
+              error
+            });
+          }
+        }
+      : undefined;
 
   let hostResult;
   let effectiveStreamSource = streamSource;
@@ -1228,11 +1259,8 @@ export async function runAsrPipeline({
       streamSource: effectiveStreamSource,
       ...(trigger !== undefined ? { trigger } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
-      ...(onChunkPlan !== undefined ? { onChunkPlan } : {}),
-      ...(onChunkQueued !== undefined ? { onChunkQueued } : {}),
-      ...(onSlicingDone !== undefined ? { onSlicingDone } : {}),
-      ...(signal !== undefined ? { signal } : {}),
-      onChunkResult: handleChunkResult
+      ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
+      ...(signal !== undefined ? { signal } : {})
     });
   } else {
     onProgress?.("无字幕轨，正在获取音频流…");
@@ -1256,16 +1284,16 @@ export async function runAsrPipeline({
       backupUrls: source.backupUrls || [],
       ...(trigger !== undefined ? { trigger } : {}),
       ...(onProgress !== undefined ? { onProgress } : {}),
-      ...(onChunkPlan !== undefined ? { onChunkPlan } : {}),
-      ...(onChunkQueued !== undefined ? { onChunkQueued } : {}),
-      ...(onSlicingDone !== undefined ? { onSlicingDone } : {}),
-      ...(signal !== undefined ? { signal } : {}),
-      onChunkResult: handleChunkResult
+      ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
+      ...(signal !== undefined ? { signal } : {})
     });
   }
   const { results, totalChunks, skippedSegments, failedChunks } = hostResult;
 
-  const merged = mergeChunkResults(results);
+  const merged =
+    progressiveMerger && canReuseProgressiveSnapshot(streamedByIndex, results)
+      ? progressiveMerger.getSnapshot().mergedItems
+      : mergeChunkResults(results);
   if (merged.length === 0 && typeof onEmptyDiagnostic === "function") {
     const diagnostics = results
       .map((r) => r?.result?._asrDiag)

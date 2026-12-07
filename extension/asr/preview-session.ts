@@ -10,7 +10,11 @@ import { normalizeSubtitleSegmentationStrategy } from "../core/validators.js";
 import { segmentSubtitles } from "../subtitle/segmentation.js";
 import { ASR_SUBTITLE_TRACK_ID, sortSubtitleBodyByFrom } from "../subtitle/selection.js";
 import { resolveChunkPlan, type AudioChunkPlan, type AudioChunkPlanInput } from "./chunker.js";
-import type { AsrChunkQueuedMeta, AsrChunkRecord } from "./port-session.js";
+import type {
+  AsrChunkQueuedMeta,
+  AsrChunkRecord,
+  AsrChunkStreamEvent
+} from "./port-session.js";
 import {
   createProgressiveChunkMerger,
   type AsrProgressiveIsland,
@@ -63,6 +67,8 @@ export interface AsrPreviewSessionControllerOptions {
 }
 
 export interface AsrPreviewSessionController {
+  handleStreamEvent(event: AsrChunkStreamEvent): void;
+  clearIfCurrent(): void;
   onChunkPlan(plan: AudioChunkPlan): void;
   onChunkQueued(chunk: AsrChunkQueuedMeta): void;
   onSlicingDone(info: { totalChunks: number }): void;
@@ -71,7 +77,6 @@ export interface AsrPreviewSessionController {
     items?: SubtitleBodyItem[],
     snapshot?: AsrProgressiveMergeSnapshot
   ): void;
-  clearIfCurrent(): void;
 }
 
 interface IslandSegmentCacheEntry {
@@ -95,7 +100,7 @@ export function createAsrPreviewSessionController(
   let latestCoveredDurationSec = 0;
 
   let islandSegmentCache = new Map<string, IslandSegmentCacheEntry>();
-  const fallbackMerger = createProgressiveChunkMerger();
+  let fallbackMerger: ReturnType<typeof createProgressiveChunkMerger> | null = null;
 
   function isSessionGuardPassing(): boolean {
     if (signal.aborted || !isActive()) {
@@ -153,111 +158,127 @@ export function createAsrPreviewSessionController(
 
   clipState.setAsrPreviewSession(buildSessionSnapshot());
 
+  function handleStreamEvent(event: AsrChunkStreamEvent): void {
+    if (!isSessionGuardPassing()) return;
+    switch (event.type) {
+      case "chunk-plan": {
+        const resolved = resolveChunkPlan(event.plan);
+        if (!(resolved.chunkSeconds > 0)) return;
+        plan = resolved;
+        commitAndNotify();
+        return;
+      }
+      case "chunk-queued": {
+        const chunk = event.chunk;
+        const idx = Math.max(0, Math.floor(Number(chunk.index) || 0));
+        knownChunks[idx] = {
+          index: idx,
+          startSec: Math.max(0, Number(chunk.startSec) || 0),
+          durationSec: Math.max(0, Number(chunk.durationSec) || 0),
+          ...(chunk.overlapLeadSec !== undefined
+            ? { overlapLeadSec: Math.max(0, Number(chunk.overlapLeadSec) || 0) }
+            : {})
+        };
+        if (idx > maxKnownChunkIndex) {
+          maxKnownChunkIndex = idx;
+        }
+        commitAndNotify();
+        return;
+      }
+      case "slicing-done": {
+        slicingCompleted = true;
+        const count = Math.max(0, Math.floor(Number(event.totalChunks) || 0));
+        if (count > 0) {
+          totalChunks = count;
+          if (count - 1 > maxKnownChunkIndex) {
+            maxKnownChunkIndex = count - 1;
+          }
+        }
+        commitAndNotify();
+        return;
+      }
+      case "chunk-result": {
+        const { record, snapshot: providedSnapshot } = event;
+        const idx = Math.max(0, Math.floor(Number(record.index) || 0));
+        const meta: ReaderAsrPreviewChunkMeta = {
+          index: idx,
+          startSec: Math.max(0, Number(record.startSec) || 0),
+          durationSec: Math.max(0, Number(record.durationSec) || 0),
+          ...(record.overlapLeadSec !== undefined
+            ? { overlapLeadSec: Math.max(0, Number(record.overlapLeadSec) || 0) }
+            : {})
+        };
+        knownChunks[idx] = meta;
+        completedMeta.set(idx, meta);
+        if (idx > maxKnownChunkIndex) {
+          maxKnownChunkIndex = idx;
+        }
+
+        const snapshot =
+          providedSnapshot ??
+          (fallbackMerger ?? (fallbackMerger = createProgressiveChunkMerger())).push(record);
+        const nextCache = new Map<string, IslandSegmentCacheEntry>();
+        const nextIslands: ReaderAsrPreviewIsland[] = [];
+        const nextSegmentedItems: SubtitleBodyItem[] = [];
+
+        for (const island of snapshot.islands) {
+          const key = `${island.startChunkIndex}:${island.endChunkIndex}`;
+          const cached = islandSegmentCache.get(key);
+          const segmented =
+            cached && cached.rawItemsRef === island.items
+              ? cached.segmented
+              : segmentIslandItems(island);
+          nextCache.set(key, { rawItemsRef: island.items, segmented });
+
+          const itemStartOffset = nextSegmentedItems.length;
+          for (const item of segmented) {
+            nextSegmentedItems.push(item);
+          }
+          const itemEndOffset = nextSegmentedItems.length;
+
+          nextIslands.push({
+            startChunkIndex: island.startChunkIndex,
+            endChunkIndex: island.endChunkIndex,
+            startSec: island.startSec,
+            endSec: island.endSec,
+            items: segmented,
+            itemStartOffset,
+            itemEndOffset
+          });
+        }
+
+        islandSegmentCache = nextCache;
+        latestIslands = nextIslands;
+        latestSegmentedItems = nextSegmentedItems;
+        latestCompletedIndices = snapshot.completedChunkIndices.slice();
+        latestCoveredDurationSec = computeCoveredDurationSec(Array.from(completedMeta.values()));
+        commitAndNotify();
+        return;
+      }
+      default: {
+        const _exhaustive: never = event;
+        void _exhaustive;
+      }
+    }
+  }
+
   return {
-    onChunkPlan(nextPlan: AudioChunkPlan): void {
-      if (!isSessionGuardPassing()) return;
-      const resolved = resolveChunkPlan(nextPlan);
-      if (!(resolved.chunkSeconds > 0)) return;
-      plan = resolved;
-      commitAndNotify();
-    },
-
-    onChunkQueued(chunk: AsrChunkQueuedMeta): void {
-      if (!isSessionGuardPassing()) return;
-      const idx = Math.max(0, Math.floor(Number(chunk.index) || 0));
-      knownChunks[idx] = {
-        index: idx,
-        startSec: Math.max(0, Number(chunk.startSec) || 0),
-        durationSec: Math.max(0, Number(chunk.durationSec) || 0),
-        ...(chunk.overlapLeadSec !== undefined
-          ? { overlapLeadSec: Math.max(0, Number(chunk.overlapLeadSec) || 0) }
-          : {})
-      };
-      if (idx > maxKnownChunkIndex) {
-        maxKnownChunkIndex = idx;
-      }
-      commitAndNotify();
-    },
-
-    onSlicingDone(info: { totalChunks: number }): void {
-      if (!isSessionGuardPassing()) return;
-      slicingCompleted = true;
-      const count = Math.max(0, Math.floor(Number(info.totalChunks) || 0));
-      if (count > 0) {
-        totalChunks = count;
-        if (count - 1 > maxKnownChunkIndex) {
-          maxKnownChunkIndex = count - 1;
-        }
-      }
-      commitAndNotify();
-    },
-
-    onChunkResult(
-      record: AsrChunkRecord,
-      _items?: SubtitleBodyItem[],
-      providedSnapshot?: AsrProgressiveMergeSnapshot
-    ): void {
-      if (!isSessionGuardPassing()) return;
-      const idx = Math.max(0, Math.floor(Number(record.index) || 0));
-      const meta: ReaderAsrPreviewChunkMeta = {
-        index: idx,
-        startSec: Math.max(0, Number(record.startSec) || 0),
-        durationSec: Math.max(0, Number(record.durationSec) || 0),
-        ...(record.overlapLeadSec !== undefined
-          ? { overlapLeadSec: Math.max(0, Number(record.overlapLeadSec) || 0) }
-          : {})
-      };
-      knownChunks[idx] = meta;
-      completedMeta.set(idx, meta);
-      if (idx > maxKnownChunkIndex) {
-        maxKnownChunkIndex = idx;
-      }
-
-      const snapshot = providedSnapshot ?? fallbackMerger.push(record);
-      const nextCache = new Map<string, IslandSegmentCacheEntry>();
-      const nextIslands: ReaderAsrPreviewIsland[] = [];
-      const nextSegmentedItems: SubtitleBodyItem[] = [];
-
-      for (const island of snapshot.islands) {
-        const key = `${island.startChunkIndex}:${island.endChunkIndex}`;
-        const cached = islandSegmentCache.get(key);
-        const segmented =
-          cached && cached.rawItemsRef === island.items
-            ? cached.segmented
-            : segmentIslandItems(island);
-        nextCache.set(key, { rawItemsRef: island.items, segmented });
-
-        const itemStartOffset = nextSegmentedItems.length;
-        for (const item of segmented) {
-          nextSegmentedItems.push(item);
-        }
-        const itemEndOffset = nextSegmentedItems.length;
-
-        nextIslands.push({
-          startChunkIndex: island.startChunkIndex,
-          endChunkIndex: island.endChunkIndex,
-          startSec: island.startSec,
-          endSec: island.endSec,
-          items: segmented,
-          itemStartOffset,
-          itemEndOffset
-        });
-      }
-
-      islandSegmentCache = nextCache;
-      latestIslands = nextIslands;
-      latestSegmentedItems = nextSegmentedItems;
-      latestCompletedIndices = snapshot.completedChunkIndices.slice();
-      latestCoveredDurationSec = computeCoveredDurationSec(Array.from(completedMeta.values()));
-      commitAndNotify();
-    },
-
+    handleStreamEvent,
     clearIfCurrent(): void {
       const current = state.clip.asrPreviewSession;
       if (current && current.runId === runId && current.clipKey === clipKey) {
         clipState.setAsrPreviewSession(null);
         onUpdate();
       }
-    }
+    },
+    onChunkPlan: (nextPlan) => handleStreamEvent({ type: "chunk-plan", plan: nextPlan }),
+    onChunkQueued: (chunk) => handleStreamEvent({ type: "chunk-queued", chunk }),
+    onSlicingDone: (info) => handleStreamEvent({ type: "slicing-done", totalChunks: info.totalChunks }),
+    onChunkResult: (record, _items, snapshot) =>
+      handleStreamEvent({
+        type: "chunk-result",
+        record,
+        ...(snapshot !== undefined ? { snapshot } : {})
+      })
   };
 }
