@@ -319,7 +319,7 @@ export function createSegmentedGlassRenderer(
   try {
     const context = canvas.getContext("webgl2", {
       alpha: true,
-      antialias: true,
+      antialias: false,
       depth: false,
       stencil: false,
       premultipliedAlpha: true,

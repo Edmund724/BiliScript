@@ -282,6 +282,15 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
     button.tabIndex = active ? 0 : -1;
+  }
+  readingTabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
+  for (const def of SCRIPT_TAB_DEFS) {
+    const button = activeById(def.buttonId);
+    const body = activeById(def.bodyId);
+    if (!button || !body) {
+      continue;
+    }
+    const active = def.name === tab;
     body.classList.toggle("is-active", active);
     if (active) {
       if (dir) {
@@ -295,7 +304,6 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
       body.setAttribute("hidden", "");
     }
   }
-  readingTabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
 }
 
 let settingsAssetsPrewarmed = false;

@@ -394,12 +394,16 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       expect(raf.pendingCount()).toBe(0);
 
       activeIndex = 1;
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
+      const initialTransform = indicator.style.transform;
       handle.sync({ animate: true });
       const frames = raf.drain(120, 16);
       expect(frames).toBeGreaterThan(2);
+      expect(frames).toBeLessThanOrEqual(20);
       expect(raf.pendingCount()).toBe(0);
       expect(tablist.getAttribute("data-seg-gl-active")).toBe("1");
       expect(drawArrays.mock.calls.length).toBeGreaterThan(2);
+      expect(indicator.style.transform).toBe(initialTransform);
     } finally {
       handle.destroy();
       getContextSpy.mockRestore();
@@ -446,7 +450,8 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       expect(trace.every((x) => x >= 4)).toBe(true);
       expect(trace.slice(1).every((x, i) => x <= trace[i]!)).toBe(true);
 
-      raf.drain(120, 16);
+      const frames = raf.drain(120, 16);
+      expect(frames).toBeLessThanOrEqual(20);
       expect(raf.pendingCount()).toBe(0);
       expect(readLeft(indicator)).toBeCloseTo(4, 1);
     } finally {

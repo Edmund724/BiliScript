@@ -47,6 +47,7 @@ interface VelocitySample {
 }
 
 const DRAG_THRESHOLD_PX = 6;
+const CLICK_DURATION_SEC = 0.24;
 const CLICK_DAMPING_RATIO = 1.0;
 const DRAG_DAMPING_RATIO = 0.82;
 const SPRING_RESPONSE_SEC = 0.27;
@@ -63,6 +64,18 @@ const attachedControls = new WeakMap<HTMLElement, SegmentedControlHandle>();
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, value));
+}
+
+function evaluateClickEase(progress: number): number {
+  if (progress <= 0) return 0;
+  if (progress >= 1) return 1;
+  let u = progress;
+  for (let i = 0; i < 6; i += 1) {
+    const x = ((1.96 * u - 1.92) * u + 0.96) * u - progress;
+    const dx = (5.88 * u - 3.84) * u + 0.96;
+    u = clamp(u - x / dx, 0, 1);
+  }
+  return ((0.16 * u - 1.32) * u + 2.16) * u;
 }
 
 function stepSpring(
@@ -232,6 +245,10 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   let dragTargetX = 0;
   let activeDamping = CLICK_DAMPING_RATIO;
   let motionMode: "click" | "drag" = "click";
+  let clickTweenActive = false;
+  let clickStartX = 0;
+  let clickStartW = 0;
+  let clickElapsedSec = 0;
 
   let press = 0;
   let pressTarget = 0;
@@ -286,6 +303,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       onContextLost: () => {
         glDisabled = true;
         setGlActive(false);
+        if (!destroyed && metrics) {
+          applyVisualFrame(metrics);
+        }
       }
     });
     if (!created.supported) {
@@ -480,16 +500,9 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const vNorm = clamp(renderVelNorm, -1, 1);
     const absV = Math.abs(vNorm);
     const reduced = prefersReducedMotion();
-    const stretchGainX = motionMode === "drag" ? 0.20 : 0.08;
-    const stretchGainY = motionMode === "drag" ? 0.05 : 0.025;
-    const stretchX = reduced ? 1 : 1 + stretchGainX * absV + 0.025 * press;
-    const stretchY = reduced ? 1 : 1 - stretchGainY * absV - 0.03 * press;
-
-    const left = currentX - currentW * 0.5;
-    if (indicator) {
-      indicator.style.width = `${currentW}px`;
-      indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
-    }
+    const isDragMotion = motionMode === "drag";
+    const stretchX = reduced ? 1 : 1 + (isDragMotion ? 0.20 * absV : 0) + 0.025 * press;
+    const stretchY = reduced ? 1 : 1 - (isDragMotion ? 0.05 * absV : 0) - 0.03 * press;
 
     if (canUseWebGL()) {
       const renderer = ensureGlRenderer();
@@ -510,7 +523,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
             centerY: m.slotCenterYs[0] ?? m.trackHeight * 0.5,
             halfWidth: Math.max(4, baseHalfW * stretchX),
             halfHeight: Math.max(4, baseHalfH * stretchY),
-            velocityNorm: vNorm,
+            velocityNorm: isDragMotion ? vNorm : 0,
             pressAmount: press
           });
           if (ok) {
@@ -519,6 +532,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
           }
         }
       }
+    }
+
+    const left = currentX - currentW * 0.5;
+    if (indicator) {
+      indicator.style.width = `${currentW}px`;
+      indicator.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${stretchX.toFixed(4)}) scaleY(${stretchY.toFixed(4)})`;
     }
     setGlActive(false);
   }
@@ -567,14 +586,33 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     if (!dragging) {
-      const omega = (Math.PI * 2) / SPRING_RESPONSE_SEC;
-      const next = stepSpring(currentX - targetX, velocityX, omega, activeDamping, dt);
-      currentX = targetX + next.disp;
-      velocityX = next.vel;
+      if (clickTweenActive) {
+        clickElapsedSec += dt;
+        const progress = clamp(clickElapsedSec / CLICK_DURATION_SEC, 0, 1);
+        const eased = evaluateClickEase(progress);
+        const prevX = currentX;
+        currentX = clickStartX + (targetX - clickStartX) * eased;
+        currentW = clickStartW + (targetW - clickStartW) * eased;
+        if (progress >= 1) {
+          clickTweenActive = false;
+          currentX = targetX;
+          currentW = targetW;
+          velocityX = 0;
+          renderVelNorm = 0;
+        } else {
+          velocityX = (currentX - prevX) / Math.max(dt, 0.004);
+        }
+      } else {
+        const omega = (Math.PI * 2) / SPRING_RESPONSE_SEC;
+        const next = stepSpring(currentX - targetX, velocityX, omega, activeDamping, dt);
+        currentX = targetX + next.disp;
+        velocityX = next.vel;
 
-      const widthLerp = 1 - Math.exp(-18 * dt);
-      currentW += (targetW - currentW) * widthLerp;
+        const widthLerp = 1 - Math.exp(-18 * dt);
+        currentW += (targetW - currentW) * widthLerp;
+      }
     } else {
+      clickTweenActive = false;
       const prevX = currentX;
       const follow = 1 - Math.exp(-22 * dt);
       currentX += (dragTargetX - currentX) * follow;
@@ -593,17 +631,19 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
     dragMovedSinceLastFrame = false;
 
-    const targetVelNorm = clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1);
+    const targetVelNorm = motionMode === "drag"
+      ? clamp(velocityX / Math.max(m.trackWidth * 2.1, 320), -1, 1)
+      : 0;
     const velLerp = 1 - Math.exp(-24 * dt);
     renderVelNorm += (targetVelNorm - renderVelNorm) * velLerp;
     if (Math.abs(renderVelNorm) < 0.004 && Math.abs(targetVelNorm) < 0.004) {
       renderVelNorm = 0;
     }
 
-    const posDone = !dragging && Math.abs(targetX - currentX) < POSITION_EPSILON;
+    const posDone = !dragging && !clickTweenActive && Math.abs(targetX - currentX) < POSITION_EPSILON;
     const dragFollowDone = dragging && Math.abs(dragTargetX - currentX) < POSITION_EPSILON;
-    const velDone = Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.005;
-    const widthDone = Math.abs(targetW - currentW) < 0.25;
+    const velDone = !clickTweenActive && Math.abs(velocityX) < VELOCITY_EPSILON && Math.abs(renderVelNorm) < 0.005;
+    const widthDone = !clickTweenActive && Math.abs(targetW - currentW) < 0.25;
     const pressSettled = Math.abs(press - pressTarget) < PRESS_EPSILON;
     const pressDone = !pointerDown && pressSettled && press < PRESS_EPSILON;
 
@@ -663,6 +703,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
     if (!shouldAnimate) {
       stopLoop();
+      clickTweenActive = false;
       currentX = nextX;
       currentW = nextW;
       dragTargetX = nextX;
@@ -679,6 +720,12 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     initializedPosition = true;
     motionMode = "click";
     activeDamping = CLICK_DAMPING_RATIO;
+    clickTweenActive = true;
+    clickStartX = currentX;
+    clickStartW = currentW;
+    clickElapsedSec = 0;
+    velocityX = 0;
+    renderVelNorm = 0;
     startLoop();
   }
 
@@ -767,6 +814,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!dragging) {
       if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
       dragging = true;
+      clickTweenActive = false;
       motionMode = "drag";
       pressTarget = 1;
       tablist.setAttribute("data-seg-dragging", "1");
@@ -871,6 +919,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const nextWidth = m.slotWidths[nextIndex];
     if (nextCenter === undefined || nextWidth === undefined) return;
 
+    clickTweenActive = false;
     motionMode = "drag";
     activeDamping = DRAG_DAMPING_RATIO;
     velocityX = releaseVx;

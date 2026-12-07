@@ -709,6 +709,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view[data-biliscript-s
 
   :scope#biliscript-reading-view [data-seg-gl-active="1"] > .biliscript-seg-indicator {
     opacity: 0;
+    visibility: hidden;
   }
 
   :scope#biliscript-reading-view .biliscript-reading-tabs > .biliscript-seg-glass,
