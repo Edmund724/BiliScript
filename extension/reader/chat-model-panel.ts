@@ -325,7 +325,10 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     const model = String(chipModel?.textContent || "").trim() || "未配置平台";
     const level = String(chipLevel?.textContent || "").trim();
     const chipWin = chip ? resolveNodeWindow(chip) : getActiveReaderWindow();
-    const computedStyle = chip ? chipWin.getComputedStyle(chip) : null;
+    const computedStyle =
+      chip && typeof chipWin?.getComputedStyle === "function"
+        ? chipWin.getComputedStyle(chip)
+        : null;
     const measuredTextWidth =
       measureTextWidth(model, computedStyle) +
       (level ? measureTextWidth(level, computedStyle) : 0);
