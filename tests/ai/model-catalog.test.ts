@@ -16,8 +16,10 @@ const UPSTREAM_GENERATED_MODULE = "extension/ai/catalog/models-dev-catalog.gener
 const THINKING_GENERATED_MODULE = "extension/ai/catalog/models-dev-thinking.generated.ts";
 
 const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
-  ["deepseek", "deepseek"],
   ["modelscope", "modelscope"],
+  ["sensenova", "sensenova"],
+  ["amd", "amd"],
+  ["deepseek", "deepseek"],
   ["opencodego", "opencode-go"],
   ["gemini", "google"],
   ["moonshot", "kimi-code-plan-cn"],
@@ -26,9 +28,7 @@ const EXPECTED_CATALOG_PROVIDERS: ReadonlyArray<readonly [string, string]> = [
   ["stepfun", "stepfun-step-plan"],
   ["mimo", "xiaomi"],
   ["minimax", "minimax-cn"],
-  ["openrouter", "openrouter"],
-  ["sensenova", "sensenova"],
-  ["amd", "amd"]
+  ["openrouter", "openrouter"]
 ];
 
 function extensionFilesReferencing(pattern: RegExp): string[] {

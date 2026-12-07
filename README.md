@@ -2,6 +2,7 @@
   <img src="docs/images/biliscript-logo.svg" width="72" height="72" alt="BiliScript Logo" />
   <h1>BiliScript · B 站视频文摘</h1>
   <p>在 B 站与 YouTube 视频页提供字幕精读、AI 概览、多模态对话与实时音画伴看的开源浏览器扩展</p>
+  <p><strong>全部功能均可纯免费使用</strong>：字幕精读、双语翻译与联网搜索内置免 Key 开箱即用；AI 总结对话与无字幕语音转写均可接入免费 API 平台，无需任何付费订阅。</p>
   <p>
     <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-4285F4?logo=googlechrome" alt="Chrome 应用商店立即安装" /></a>
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge%20%E5%BA%94%E7%94%A8%E5%B8%82%E5%9C%BA-%E7%AB%8B%E5%8D%B3%E5%AE%89%E8%A3%85-0078D4?logo=microsoftedge" alt="Edge 应用市场立即安装" /></a>
@@ -53,10 +54,10 @@
 - **字幕翻译（免 Key 开箱即用）**：字幕翻译已支持内置免 Key 的 `Index-Translate`（默认 `Index-Translate-35B-A3B`，可在设置中切换 `9B` / `2B`、Chrome 浏览器内置本地翻译、硅基流动翻译或自定义 AI 平台），无需配置任何 API Key 即可直接在视频页使用。
 - **联网搜索（默认开启，原生优先 + 免 Key 兜底）**：对话默认开启联网搜索（可在输入栏左下角「+」工具菜单切换）；使用 OpenAI、Anthropic、Gemini 或 DeepSeek 官方接口时优先走官方原生联网搜索，其余平台自动回退至免 Key 第三方搜索。
 
-如需使用 AI 总结、多轮对话或无字幕语音转写，可通过首次安装引导页（内置 DeepSeek / ModelScope / 硅基流动 API Key 图文申请教程），或打开任意 B 站 / YouTube 视频页右侧文摘面板，点击右上角齿轮进入「设置」：
+如需使用 AI 总结、多轮对话或无字幕语音转写，可通过首次安装引导页（内置 ModelScope / 硅基流动 / DeepSeek API Key 图文申请教程），或打开任意 B 站 / YouTube 视频页右侧文摘面板，点击右上角齿轮进入「设置」：
 
-1. **总结与对话**：添加 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）或任意 OpenAI / Anthropic / Gemini 协议平台。
-2. **无字幕转写**：填入 [硅基流动](https://siliconflow.cn/) API Key（推荐免费模型 `XingChenAGI/XingChenASR-V3.2`），或直接复用官方 DeepSeek AI Key 一键启用 DeepSeek 语音转写。
+1. **总结与对话（纯免费可选）**：内置预设已将免费平台置顶，可直接选用 [ModelScope](https://modelscope.cn/)（每日签到免费积分，创建 `ms-` Token）、[SenseNova 商汤](https://platform.sensenova.cn/console/keys)、[AMD Radeon Cloud](https://developer.amd.com.cn/radeon/tokenfactory) 或 [Intern 书生·端砚](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0)（科研模型 TokenPlan 免费额度），亦支持任意 OpenAI / Anthropic / Gemini 协议平台。
+2. **无字幕转写（免费可选）**：填入 [硅基流动](https://siliconflow.cn/) API Key（推荐免费模型 `XingChenAGI/XingChenASR-V3.2`），或复用官方 DeepSeek AI Key / 接入本地 Whisper。
 3. **宿主机接入本地 Agent（可选）**：详见 [本地 Agent 桥接指南](docs/agent-bridge.md)
    - **DeepSeek Harness（DSH 原生插件，免装 CLI）**：在 DSH「插件 → 添加插件」中填入 GitHub 安装地址 `github:Edmund724/BiliScript#path:/packages/dsh-plugin`（或下载仓库内 `packages/dsh-plugin` 目录本地安装），按提示输入 4 位配对码即可。
    - **其他编程 Agent（Skill + CLI）或 MCP 桌面客户端**：执行一键安装（需 Node.js 22.20+）：

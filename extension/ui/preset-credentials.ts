@@ -1,5 +1,6 @@
 import {
   DEEPSEEK_API_KEY_URL,
+  INTERN_API_KEY_URL,
   MODELSCOPE_API_KEY_URL,
   SILICONFLOW_API_KEY_URL,
   SILICONFLOW_ASR_PRESET_ID
@@ -72,6 +73,11 @@ export const AI_PRESET_CREDENTIAL_META: Readonly<Record<string, PresetCredential
     href: "https://platform.sensenova.cn/console/keys",
     label: "获取 SenseNova Key ↗",
     placeholder: "填写 SenseNova API Key"
+  },
+  intern: {
+    href: INTERN_API_KEY_URL,
+    label: "获取书生·端砚 Key ↗",
+    placeholder: "填写书生·端砚 API Key"
   },
   gemini: {
     href: "https://aistudio.google.com/apikey",
