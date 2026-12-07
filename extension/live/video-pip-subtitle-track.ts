@@ -1,16 +1,80 @@
-import type { SubtitleBodyItem } from "../core/state.js";
+import {
+  registerSubtitleSessionBoundaryHooks,
+  type SubtitleBodyItem,
+  type SubtitleSessionBoundarySnapshot
+} from "../core/state.js";
+import { contentEventBus } from "../shared/content-event-bus.js";
+import { logWarn } from "../shared/logging.js";
 import { buildSecondaryAlignment } from "../subtitle/alignment.js";
 import {
+  normalizeInterpretDisplayMode,
+  normalizeLiveInterpretTargetLang,
   type BilingualDisplayOrder,
   type InterpretSubtitleDisplayMode,
   type LiveInterpretTargetLang
 } from "./interpret-subtitle-preferences.js";
 import { resolveInterpretSubtitleLines } from "./interpret-subtitle-lines.js";
-import type { InterpretSessionKind } from "./interpret-session-controller.js";
+import type {
+  InterpretSessionKind,
+  InterpretSessionSnapshot
+} from "./interpret-session-controller.js";
+import type { InterpretSubtitleMenuChoice } from "./player-interpret.js";
+import type { ReaderPresenterEvent } from "../reader/reader-bus.js";
 
 const MANAGED_TRACK_LABEL = "BiliScript";
 
-export interface VideoPipSubtitleCueSource {
+export interface VideoPipSupportOptions {
+  doc?: Document | null;
+  vttCueCtor?: (typeof VTTCue) | null;
+  targetPlatform?: string;
+}
+
+export interface VideoPipSubtitleSettingsSnapshot {
+  bilingualSubtitles?: boolean;
+  liveInterpretTargetLang?: string;
+  liveInterpretDisplayMode?: string;
+  bilingualDisplayOrder?: BilingualDisplayOrder;
+}
+
+export interface VideoPipClipSubtitleSnapshot {
+  subtitleFetchState: string;
+  selectedSubtitleId: string;
+  subtitleBody: readonly SubtitleBodyItem[];
+  secondarySubtitleBody: readonly SubtitleBodyItem[];
+}
+
+export interface VideoPipExternalFollowState {
+  active: boolean;
+  sessionKind: InterpretSessionKind;
+}
+
+export interface VideoPipSubtitleCoordinatorPorts {
+  getVideoElement: () => HTMLVideoElement | null;
+  getInterpretSnapshot: () => InterpretSessionSnapshot | null;
+  getActiveTrackItems?: () => {
+    primaryItems?: readonly SubtitleBodyItem[] | null;
+    secondaryItems?: readonly SubtitleBodyItem[] | null;
+  };
+  getClipSubtitleState: () => VideoPipClipSubtitleSnapshot;
+  getSettings: () => VideoPipSubtitleSettingsSnapshot | null | undefined;
+  canResumeInterpret: () => boolean;
+  applyResumeChoice: (choice: InterpretSubtitleMenuChoice) => Promise<void> | void;
+  doc?: Document | null;
+  vttCueCtor?: (typeof VTTCue) | null;
+  targetPlatform?: string;
+}
+
+export interface VideoPipSubtitleCoordinator {
+  sync(): void;
+  onInterpretStateChange(snapshot: InterpretSessionSnapshot): void;
+  onUserModeApplied(choice: InterpretSubtitleMenuChoice): void;
+  onOverlayStopped(): void;
+  onPresenterEvent(event: ReaderPresenterEvent): void;
+  getExternalFollowState(): VideoPipExternalFollowState;
+  dispose(): void;
+}
+
+interface VideoPipSubtitleCueSource {
   overlayActive: boolean;
   sessionKind: InterpretSessionKind;
   primaryItems: readonly SubtitleBodyItem[];
@@ -20,13 +84,7 @@ export interface VideoPipSubtitleCueSource {
   displayOrder: BilingualDisplayOrder;
 }
 
-export interface VideoPipSupportOptions {
-  doc?: Document | null;
-  vttCueCtor?: (typeof VTTCue) | null;
-  targetPlatform?: string;
-}
-
-export interface VideoPipSubtitleTrackDeps {
+interface VideoPipSubtitleTrackDeps {
   getVideoElement: () => HTMLVideoElement | null;
   getCueSource: () => VideoPipSubtitleCueSource;
   doc?: Document | null;
@@ -35,12 +93,10 @@ export interface VideoPipSubtitleTrackDeps {
   onPictureInPictureChange?: (active: boolean, video: HTMLVideoElement | null) => void;
 }
 
-export interface VideoPipSubtitleTrackController {
-  attachVideo(video: HTMLVideoElement | null): void;
+interface VideoPipSubtitleTrackController {
   sync(sourceOverride?: VideoPipSubtitleCueSource): void;
   clearCues(): void;
   isInPictureInPicture(): boolean;
-  getBoundVideo(): HTMLVideoElement | null;
   dispose(): void;
 }
 
@@ -98,7 +154,7 @@ export function isVideoPipSubtitleSupported(options: VideoPipSupportOptions = {}
   return typeof ctor === "function";
 }
 
-export function formatVideoPipCueText(params: {
+function formatVideoPipCueText(params: {
   original: string;
   translation: string;
   sessionKind: InterpretSessionKind;
@@ -291,16 +347,12 @@ function restoreHostTracks(video: HTMLVideoElement): void {
   }
 }
 
-function createNoopController(): VideoPipSubtitleTrackController {
+function createNoopTrackController(): VideoPipSubtitleTrackController {
   return {
-    attachVideo() {},
     sync() {},
     clearCues() {},
     isInPictureInPicture() {
       return false;
-    },
-    getBoundVideo() {
-      return null;
     },
     dispose() {}
   };
@@ -324,7 +376,7 @@ function isVideoElementLike(value: unknown): value is HTMLVideoElement {
   );
 }
 
-export function createVideoPipSubtitleTrackController(
+function createVideoPipSubtitleTrackController(
   deps: VideoPipSubtitleTrackDeps
 ): VideoPipSubtitleTrackController {
   const rawDoc = resolveDefaultDocument(deps.doc);
@@ -338,7 +390,7 @@ export function createVideoPipSubtitleTrackController(
     !rawDoc ||
     !rawCueCtor
   ) {
-    return createNoopController();
+    return createNoopTrackController();
   }
   const doc: Document = rawDoc;
   const vttCueCtor: typeof VTTCue = rawCueCtor;
@@ -689,9 +741,6 @@ export function createVideoPipSubtitleTrackController(
   }
 
   return {
-    attachVideo(video: HTMLVideoElement | null): void {
-      attachVideoInternal(video, true);
-    },
     sync(sourceOverride?: VideoPipSubtitleCueSource): void {
       applySync(sourceOverride);
     },
@@ -708,9 +757,6 @@ export function createVideoPipSubtitleTrackController(
     isInPictureInPicture(): boolean {
       return inPictureInPicture;
     },
-    getBoundVideo(): HTMLVideoElement | null {
-      return boundVideo;
-    },
     dispose(): void {
       if (disposed) {
         return;
@@ -718,6 +764,414 @@ export function createVideoPipSubtitleTrackController(
       disposed = true;
       docListenerAbort.abort();
       detachVideoInternal();
+    }
+  };
+}
+
+function createNoopCoordinator(): VideoPipSubtitleCoordinator {
+  return {
+    sync() {},
+    onInterpretStateChange() {},
+    onUserModeApplied() {},
+    onOverlayStopped() {},
+    onPresenterEvent() {},
+    getExternalFollowState(): VideoPipExternalFollowState {
+      return { active: false, sessionKind: "idle" };
+    },
+    dispose() {}
+  };
+}
+
+export function createVideoPipSubtitleCoordinator(
+  ports: VideoPipSubtitleCoordinatorPorts
+): VideoPipSubtitleCoordinator {
+  const supportOptions: VideoPipSupportOptions = {
+    ...(ports.doc !== undefined ? { doc: ports.doc } : {}),
+    ...(ports.vttCueCtor !== undefined ? { vttCueCtor: ports.vttCueCtor } : {}),
+    ...(ports.targetPlatform !== undefined ? { targetPlatform: ports.targetPlatform } : {})
+  };
+  if (!isVideoPipSubtitleSupported(supportOptions)) {
+    return createNoopCoordinator();
+  }
+
+  let disposed = false;
+  let userOverlayEnabled = false;
+  let lastActiveSessionKind: InterpretSessionKind = "idle";
+  let lastUserChoice: InterpretSubtitleMenuChoice | null = null;
+  let externalSyncMode: "none" | "reader-secondary" = "none";
+  let externalSessionKind: InterpretSessionKind = "cc-translate";
+  let pendingResumeChoice: InterpretSubtitleMenuChoice | null = null;
+  let awaitingSourceTrackReady = false;
+  let resumingInFlight = false;
+  let commandEpoch = 0;
+  let trackController: VideoPipSubtitleTrackController | null = null;
+
+  function isExternalFollowActive(controllerActive: boolean): boolean {
+    return (
+      !controllerActive &&
+      userOverlayEnabled &&
+      externalSyncMode === "reader-secondary" &&
+      Boolean(trackController?.isInPictureInPicture())
+    );
+  }
+
+  function buildCueSource(): VideoPipSubtitleCueSource {
+    const snapshot = ports.getInterpretSnapshot();
+    const controllerActive =
+      snapshot?.state === "connecting" || snapshot?.state === "connected";
+    const externalFollowActive = isExternalFollowActive(controllerActive);
+    const overlayActive = controllerActive || externalFollowActive;
+    const settings = ports.getSettings();
+    const clip = ports.getClipSubtitleState();
+    const externalBilingualOff =
+      externalFollowActive && settings?.bilingualSubtitles === false;
+    const sessionKind: InterpretSessionKind = controllerActive
+      ? (snapshot?.sessionKind ?? "idle")
+      : externalFollowActive
+        ? externalBilingualOff
+          ? "native-single"
+          : externalSessionKind
+        : "idle";
+    const activeTrackItems = controllerActive ? ports.getActiveTrackItems?.() : undefined;
+    const primaryItems = awaitingSourceTrackReady
+      ? []
+      : controllerActive
+        ? (activeTrackItems?.primaryItems ?? clip.subtitleBody)
+        : clip.subtitleBody;
+    const secondaryItems = awaitingSourceTrackReady
+      ? []
+      : controllerActive
+        ? (activeTrackItems?.secondaryItems ?? clip.secondarySubtitleBody)
+        : sessionKind === "native-single" || externalBilingualOff
+          ? []
+          : clip.secondarySubtitleBody;
+    const resolvedTargetLang = normalizeLiveInterpretTargetLang(
+      controllerActive
+        ? (snapshot?.targetLang ?? settings?.liveInterpretTargetLang)
+        : settings?.liveInterpretTargetLang
+    );
+    const resolvedDisplayMode = normalizeInterpretDisplayMode(
+      controllerActive
+        ? (snapshot?.displayMode ?? settings?.liveInterpretDisplayMode)
+        : settings?.liveInterpretDisplayMode
+    );
+    return {
+      overlayActive,
+      sessionKind,
+      primaryItems,
+      secondaryItems,
+      targetLang: resolvedTargetLang,
+      displayMode: resolvedDisplayMode,
+      displayOrder: settings?.bilingualDisplayOrder ?? "original-first"
+    };
+  }
+
+  function inferCurrentResumeChoice(): InterpretSubtitleMenuChoice {
+    if (lastUserChoice && lastUserChoice.kind !== "off") {
+      return lastUserChoice;
+    }
+    const snapshot = ports.getInterpretSnapshot();
+    const settings = ports.getSettings();
+    if (snapshot?.sessionKind === "native-single") {
+      return {
+        kind: "native-single",
+        trackId: snapshot.activeNativePrimaryId || snapshot.nativeTracks[0]?.id || ""
+      };
+    }
+    if (snapshot?.sessionKind === "native-pair") {
+      return { kind: "native-bilingual" };
+    }
+    const displayMode = normalizeInterpretDisplayMode(
+      snapshot?.displayMode ?? settings?.liveInterpretDisplayMode
+    );
+    const targetLang = normalizeLiveInterpretTargetLang(
+      snapshot?.targetLang ?? settings?.liveInterpretTargetLang
+    );
+    return displayMode === "translation"
+      ? { kind: "translation", targetLang }
+      : { kind: "bilingual", targetLang };
+  }
+
+  function sync(): void {
+    if (disposed) {
+      return;
+    }
+    trackController?.sync();
+  }
+
+  function scheduleClipSwitchClearAndResume(): void {
+    if (disposed || !trackController?.isInPictureInPicture()) {
+      return;
+    }
+    const currentState = ports.getInterpretSnapshot()?.state ?? "idle";
+    const wasActive =
+      userOverlayEnabled || currentState === "connecting" || currentState === "connected";
+    if (wasActive && !pendingResumeChoice) {
+      pendingResumeChoice = inferCurrentResumeChoice();
+    }
+    externalSyncMode = "none";
+    trackController.clearCues();
+  }
+
+  async function maybeResume(): Promise<void> {
+    if (disposed || resumingInFlight || !pendingResumeChoice || !userOverlayEnabled) {
+      return;
+    }
+    if (!trackController?.isInPictureInPicture()) {
+      pendingResumeChoice = null;
+      return;
+    }
+    if (!ports.canResumeInterpret()) {
+      return;
+    }
+    const snapshot = ports.getInterpretSnapshot();
+    const currentState = snapshot?.state ?? "idle";
+    if (currentState === "connecting" || currentState === "connected") {
+      pendingResumeChoice = null;
+      sync();
+      return;
+    }
+    const clip = ports.getClipSubtitleState();
+    if (clip.subtitleFetchState !== "ready" && clip.subtitleFetchState !== "empty") {
+      return;
+    }
+    const choice = pendingResumeChoice;
+    pendingResumeChoice = null;
+    resumingInFlight = true;
+    const resumeEpoch = commandEpoch;
+    try {
+      const settings = ports.getSettings();
+      const selectedPrimaryId = clip.selectedSubtitleId.trim();
+      const targetLang = normalizeLiveInterpretTargetLang(
+        settings?.liveInterpretTargetLang ??
+          (choice.kind === "bilingual" || choice.kind === "translation" ? choice.targetLang : "zh")
+      );
+      if (disposed || resumeEpoch !== commandEpoch || !userOverlayEnabled) {
+        return;
+      }
+      if (choice.kind === "native-single") {
+        const nextTrack =
+          snapshot?.nativeTracks.find((track) => track.id === selectedPrimaryId) ??
+          snapshot?.nativeTracks[0];
+        if (nextTrack) {
+          await ports.applyResumeChoice({ kind: "native-single", trackId: nextTrack.id });
+        }
+      } else if (choice.kind === "native-bilingual") {
+        if (snapshot?.nativePairAvailable) {
+          await ports.applyResumeChoice({
+            kind: "native-bilingual",
+            ...(selectedPrimaryId ? { primaryTrackId: selectedPrimaryId } : {})
+          });
+        } else {
+          await ports.applyResumeChoice({
+            kind: "bilingual",
+            targetLang,
+            ...(selectedPrimaryId ? { sourceTrackId: selectedPrimaryId } : {})
+          });
+        }
+      } else if (choice.kind === "translation") {
+        await ports.applyResumeChoice({ kind: "translation", targetLang });
+      } else {
+        await ports.applyResumeChoice({
+          kind: "bilingual",
+          targetLang,
+          ...(selectedPrimaryId ? { sourceTrackId: selectedPrimaryId } : {})
+        });
+      }
+    } catch (error) {
+      logWarn("[BILISCRIPT] failed to resume interpret session in Video PiP", error);
+    } finally {
+      resumingInFlight = false;
+      sync();
+    }
+  }
+
+  function onOverlayStopped(): void {
+    if (disposed) {
+      return;
+    }
+    commandEpoch += 1;
+    userOverlayEnabled = false;
+    lastActiveSessionKind = "idle";
+    externalSyncMode = "none";
+    pendingResumeChoice = null;
+    awaitingSourceTrackReady = false;
+    sync();
+  }
+
+  trackController = createVideoPipSubtitleTrackController({
+    getVideoElement: ports.getVideoElement,
+    getCueSource: buildCueSource,
+    ...(ports.doc !== undefined ? { doc: ports.doc } : {}),
+    ...(ports.vttCueCtor !== undefined ? { vttCueCtor: ports.vttCueCtor } : {}),
+    ...(ports.targetPlatform !== undefined ? { targetPlatform: ports.targetPlatform } : {}),
+    onPictureInPictureChange: (active) => {
+      if (!active) {
+        pendingResumeChoice = null;
+        awaitingSourceTrackReady = false;
+        externalSyncMode = "none";
+        const currentState = ports.getInterpretSnapshot()?.state ?? "idle";
+        if (currentState === "idle") {
+          userOverlayEnabled = false;
+          lastActiveSessionKind = "idle";
+        }
+      }
+    }
+  });
+
+  const unsubscribeClipSwitchStart = contentEventBus.on("clip:switch-start", () => {
+    scheduleClipSwitchClearAndResume();
+  });
+
+  const unsubscribeUrlChange = contentEventBus.on("host:url-change", () => {
+    const currentState = ports.getInterpretSnapshot()?.state ?? "idle";
+    if (
+      trackController?.isInPictureInPicture() &&
+      (userOverlayEnabled || currentState === "connecting" || currentState === "connected")
+    ) {
+      scheduleClipSwitchClearAndResume();
+    }
+  });
+
+  const unsubscribeClipSwitchSettled = contentEventBus.on("clip:switch-settled", () => {
+    sync();
+    void maybeResume();
+  });
+
+  const unregisterBoundaryHooks = registerSubtitleSessionBoundaryHooks({
+    onAbortAndClear: (boundarySnapshot: SubtitleSessionBoundarySnapshot) => {
+      if (disposed || !trackController?.isInPictureInPicture()) {
+        return;
+      }
+      if (boundarySnapshot.reason === "clip-switch") {
+        scheduleClipSwitchClearAndResume();
+        return;
+      }
+      if (!userOverlayEnabled) {
+        return;
+      }
+      if (
+        boundarySnapshot.reason === "processing-switch" ||
+        boundarySnapshot.reason === "source-track-switch"
+      ) {
+        const prevSessionKind =
+          lastActiveSessionKind !== "idle"
+            ? lastActiveSessionKind
+            : ports.getInterpretSnapshot()?.sessionKind;
+        if (prevSessionKind && prevSessionKind !== "idle") {
+          externalSessionKind = prevSessionKind;
+        } else if (externalSyncMode === "none") {
+          externalSessionKind =
+            lastUserChoice?.kind === "native-single" ? "native-single" : "cc-translate";
+        }
+        externalSyncMode = "reader-secondary";
+        if (boundarySnapshot.reason === "source-track-switch") {
+          awaitingSourceTrackReady = true;
+          trackController.clearCues();
+          if (!ports.getSettings()?.bilingualSubtitles) {
+            pendingResumeChoice = inferCurrentResumeChoice();
+          }
+          return;
+        }
+        sync();
+      }
+    }
+  });
+
+  return {
+    sync,
+    onInterpretStateChange(snapshot: InterpretSessionSnapshot): void {
+      if (disposed) {
+        return;
+      }
+      const active = snapshot.state === "connecting" || snapshot.state === "connected";
+      if (active) {
+        userOverlayEnabled = true;
+        if (snapshot.sessionKind !== "idle") {
+          lastActiveSessionKind = snapshot.sessionKind;
+        }
+        externalSyncMode = "none";
+      } else if (!trackController?.isInPictureInPicture()) {
+        userOverlayEnabled = false;
+        lastActiveSessionKind = "idle";
+        externalSyncMode = "none";
+      }
+      sync();
+    },
+    onUserModeApplied(choice: InterpretSubtitleMenuChoice): void {
+      if (disposed) {
+        return;
+      }
+      if (choice.kind === "off") {
+        onOverlayStopped();
+        return;
+      }
+      commandEpoch += 1;
+      userOverlayEnabled = true;
+      externalSyncMode = "none";
+      pendingResumeChoice = null;
+      awaitingSourceTrackReady = false;
+      lastUserChoice = choice;
+    },
+    onOverlayStopped,
+    onPresenterEvent(event: ReaderPresenterEvent): void {
+      if (disposed) {
+        return;
+      }
+      if (
+        event.kind !== "reset" &&
+        event.kind !== "rerender" &&
+        event.kind !== "subtitle-ready" &&
+        event.kind !== "secondary-subtitle-ready"
+      ) {
+        return;
+      }
+      if (event.kind === "subtitle-ready") {
+        awaitingSourceTrackReady = false;
+      } else if (event.kind === "reset") {
+        awaitingSourceTrackReady = false;
+        if (trackController?.isInPictureInPicture()) {
+          trackController.clearCues();
+        }
+      }
+      sync();
+      if (event.kind === "subtitle-ready") {
+        void maybeResume();
+      }
+    },
+    getExternalFollowState(): VideoPipExternalFollowState {
+      if (disposed) {
+        return { active: false, sessionKind: "idle" };
+      }
+      const snapshot = ports.getInterpretSnapshot();
+      const controllerActive =
+        snapshot?.state === "connecting" || snapshot?.state === "connected";
+      const active = isExternalFollowActive(controllerActive);
+      return {
+        active,
+        sessionKind: active ? externalSessionKind : "idle"
+      };
+    },
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      commandEpoch += 1;
+      unsubscribeClipSwitchStart();
+      unsubscribeUrlChange();
+      unsubscribeClipSwitchSettled();
+      unregisterBoundaryHooks();
+      userOverlayEnabled = false;
+      lastActiveSessionKind = "idle";
+      lastUserChoice = null;
+      externalSyncMode = "none";
+      externalSessionKind = "cc-translate";
+      pendingResumeChoice = null;
+      awaitingSourceTrackReady = false;
+      resumingInFlight = false;
+      trackController?.dispose();
+      trackController = null;
     }
   };
 }

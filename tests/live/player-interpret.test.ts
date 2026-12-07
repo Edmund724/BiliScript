@@ -563,4 +563,148 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
     await vi.waitFor(() => expect(menu.classList.contains("is-settings-view")).toBe(false));
     expect(menu.querySelector('[data-action="off"]')).not.toBeNull();
   });
+
+  it("原生视频 PiP 协调器薄接线：开启原生双语进画中画挂载轨道，关闭会话后停用并还原宿主轨", async () => {
+    const originalVttCue = (globalThis as Record<string, unknown>).VTTCue;
+    class SmokeVTTCue {
+      startTime: number;
+      endTime: number;
+      text: string;
+      constructor(startTime: number, endTime: number, text: string) {
+        this.startTime = startTime;
+        this.endTime = endTime;
+        this.text = text;
+      }
+    }
+    (globalThis as Record<string, unknown>).VTTCue = SmokeVTTCue;
+
+    const createTrack = (label: string, initialMode: TextTrackMode) => {
+      const cues: SmokeVTTCue[] = [];
+      const track = {
+        kind: "subtitles" as TextTrackKind,
+        label,
+        language: "",
+        mode: initialMode,
+        get cues() {
+          return track.mode === "disabled" ? null : cues;
+        },
+        addCue(cue: SmokeVTTCue) {
+          cues.push(cue);
+        },
+        removeCue(cue: SmokeVTTCue) {
+          const idx = cues.indexOf(cue);
+          if (idx !== -1) cues.splice(idx, 1);
+        },
+        snapshot: () => cues.slice()
+      };
+      return track;
+    };
+
+    const hostTrack = createTrack("Native CC", "showing");
+    const tracks = [hostTrack];
+    const video = document.createElement("video");
+    Object.defineProperty(video, "textTracks", { value: tracks, configurable: true });
+    Object.defineProperty(video, "addTextTrack", {
+      value: (_kind: TextTrackKind, label = "") => {
+        const created = createTrack(label, "hidden");
+        tracks.push(created);
+        return created;
+      },
+      configurable: true
+    });
+    Object.defineProperty(video, "getBoundingClientRect", {
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 })
+    });
+    const videoWrap = document.createElement("div");
+    videoWrap.className = "bpx-player-video-wrap";
+    videoWrap.appendChild(video);
+    playerHost.appendChild(videoWrap);
+
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
+    Object.defineProperty(document, "pictureInPictureElement", { value: null, configurable: true });
+
+    const { DEFAULT_SETTINGS } = await import("../../extension/core/defaults.js");
+    const { state, clipState } = await import("../../extension/core/state.js");
+    const { acceptSubtitle, acceptSecondarySubtitle } = await import(
+      "../../extension/subtitle/commit.js"
+    );
+    const { applyInterpretMenuChoice, disposePlayerInterpret } = await import(
+      "../../extension/live/player-interpret.js"
+    );
+
+    try {
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        liveInterpretDisplayMode: "bilingual",
+        bilingualDisplayOrder: "original-first",
+        secondarySubtitleLang: "zh-CN"
+      });
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1pipSmoke");
+      clipState.setCid("101");
+      clipState.setSubtitles([
+        {
+          id: "en",
+          lan: "en-US",
+          lanDoc: "English",
+          subtitleUrl: "https://sub.test/en.json",
+          source: "player"
+        },
+        {
+          id: "zh",
+          lan: "zh-CN",
+          lanDoc: "中文",
+          subtitleUrl: "https://sub.test/zh.json",
+          source: "player"
+        }
+      ]);
+      await acceptSubtitle({
+        body: [{ from: 0, to: 4, content: "Welcome to BiliScript" }],
+        selectedSubtitleId: "en",
+        selectedSubtitleUrl: "https://sub.test/en.json",
+        selectedSubtitleLang: "English",
+        skipHotComments: true
+      });
+      await acceptSecondarySubtitle({
+        body: [{ from: 0, to: 4, content: "欢迎使用 BiliScript" }],
+        subtitleId: "zh",
+        subtitleUrl: "https://sub.test/zh.json"
+      });
+
+      await applyInterpretMenuChoice({
+        kind: "native-bilingual",
+        primaryTrackId: "en",
+        secondaryTrackId: "zh"
+      });
+
+      Object.defineProperty(document, "pictureInPictureElement", {
+        value: video,
+        configurable: true
+      });
+      video.dispatchEvent(new Event("enterpictureinpicture"));
+
+      expect(tracks).toHaveLength(2);
+      expect(hostTrack.mode).toBe("hidden");
+      expect(tracks[1]!.mode).toBe("showing");
+      expect(tracks[1]!.snapshot().map((c) => c.text)).toEqual([
+        "Welcome to BiliScript\n欢迎使用 BiliScript"
+      ]);
+
+      await applyInterpretMenuChoice({ kind: "off" });
+      expect(tracks[1]!.mode).toBe("disabled");
+      expect(tracks[1]!.snapshot()).toHaveLength(0);
+      expect(hostTrack.mode).toBe("showing");
+    } finally {
+      disposePlayerInterpret();
+      Object.defineProperty(document, "pictureInPictureElement", {
+        value: null,
+        configurable: true
+      });
+      if (originalVttCue === undefined) {
+        delete (globalThis as Record<string, unknown>).VTTCue;
+      } else {
+        (globalThis as Record<string, unknown>).VTTCue = originalVttCue;
+      }
+    }
+  });
 });

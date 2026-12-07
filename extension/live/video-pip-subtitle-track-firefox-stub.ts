@@ -1,14 +1,18 @@
 import type {
-  VideoPipSubtitleCueSource,
-  VideoPipSubtitleTrackController,
-  VideoPipSubtitleTrackDeps,
+  VideoPipClipSubtitleSnapshot,
+  VideoPipExternalFollowState,
+  VideoPipSubtitleCoordinator,
+  VideoPipSubtitleCoordinatorPorts,
+  VideoPipSubtitleSettingsSnapshot,
   VideoPipSupportOptions
 } from "./video-pip-subtitle-track.js";
 
 export type {
-  VideoPipSubtitleCueSource,
-  VideoPipSubtitleTrackController,
-  VideoPipSubtitleTrackDeps,
+  VideoPipClipSubtitleSnapshot,
+  VideoPipExternalFollowState,
+  VideoPipSubtitleCoordinator,
+  VideoPipSubtitleCoordinatorPorts,
+  VideoPipSubtitleSettingsSnapshot,
   VideoPipSupportOptions
 };
 
@@ -16,22 +20,17 @@ export function isVideoPipSubtitleSupported(_options?: VideoPipSupportOptions): 
   return false;
 }
 
-export function formatVideoPipCueText(): string {
-  return "";
-}
-
-export function createVideoPipSubtitleTrackController(
-  _deps: VideoPipSubtitleTrackDeps
-): VideoPipSubtitleTrackController {
+export function createVideoPipSubtitleCoordinator(
+  _ports: VideoPipSubtitleCoordinatorPorts
+): VideoPipSubtitleCoordinator {
   return {
-    attachVideo() {},
     sync() {},
-    clearCues() {},
-    isInPictureInPicture() {
-      return false;
-    },
-    getBoundVideo() {
-      return null;
+    onInterpretStateChange() {},
+    onUserModeApplied() {},
+    onOverlayStopped() {},
+    onPresenterEvent() {},
+    getExternalFollowState(): VideoPipExternalFollowState {
+      return { active: false, sessionKind: "idle" };
     },
     dispose() {}
   };
