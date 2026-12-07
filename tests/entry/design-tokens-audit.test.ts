@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BILISCRIPT_FONT_MONO,
@@ -392,6 +394,93 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
         expect(editorialLight, `Editorial Light 缺少 ${token}`).toContain(`${token}:`);
         expect(editorialDark, `Editorial Dark 缺少 ${token}`).toContain(`${token}:`);
       }
+    });
+
+    it("reader-gate.css 保留 prefers-reduced-transparency 与 [data-chat-input-glow=\"0\"] 降级；硬编码 backdrop-filter: blur() 样式表须带本地降级", () => {
+      const checkReducedTransparencyAndGlow = (
+        gateCss: string,
+        styleEntries: Array<{ fileName: string; css: string }>
+      ): string[] => {
+        const violations: string[] = [];
+        const strippedGate = stripCssComments(gateCss);
+
+        const mediaIdx = strippedGate.indexOf("@media (prefers-reduced-transparency: reduce)");
+        if (mediaIdx === -1) {
+          violations.push("reader-gate.css: 缺少 @media (prefers-reduced-transparency: reduce) 降级块");
+        } else {
+          const open = strippedGate.indexOf("{", mediaIdx);
+          let depth = 0;
+          let mediaBody = "";
+          for (let i = open; i < strippedGate.length; i += 1) {
+            if (strippedGate[i] === "{") depth += 1;
+            else if (strippedGate[i] === "}") {
+              depth -= 1;
+              if (depth === 0) {
+                mediaBody = strippedGate.slice(open + 1, i);
+                break;
+              }
+            }
+          }
+          for (const token of [
+            "--biliscript-reader-glass-filter",
+            "--biliscript-reader-mist-filter",
+            "--biliscript-reader-mist-blobs"
+          ]) {
+            if (!new RegExp(`${token}\\s*:\\s*none\\s*;`).test(mediaBody)) {
+              violations.push(`reader-gate.css: prefers-reduced-transparency 未将 ${token} 重置为 none`);
+            }
+          }
+        }
+
+        if (!/\[data-chat-input-glow="0"\]/.test(strippedGate)) {
+          violations.push('reader-gate.css: 缺少 [data-chat-input-glow="0"] 降级规则');
+        }
+
+        const backdropDeclRe = /(?:^|[\s;{])(?:-webkit-)?backdrop-filter\s*:\s*([^;]+);/g;
+        const localPrtRe = /@media[^{]*prefers-reduced-transparency\s*:\s*reduce/;
+        for (const { fileName, css } of styleEntries) {
+          const stripped = stripCssComments(css);
+          const hasHardcodedBlur = [...stripped.matchAll(backdropDeclRe)].some((match) => {
+            const value = match[1].trim();
+            return !value.startsWith("var(") && /\bblur\s*\(/i.test(value);
+          });
+          if (hasHardcodedBlur && !localPrtRe.test(stripped)) {
+            violations.push(`${fileName}: 声明硬编码 backdrop-filter: blur(...) 但缺少本地 @media (prefers-reduced-transparency: reduce)`);
+          }
+        }
+        return violations;
+      };
+
+      const stylesDir = join(process.cwd(), "extension", "entry", "styles");
+      const allStyles = readdirSync(stylesDir)
+        .filter((name) => name.endsWith(".css"))
+        .sort()
+        .map((fileName) => ({
+          fileName,
+          css: readStyleFile(`extension/entry/styles/${fileName}`)
+        }));
+      const gateCss = readStyleFile("extension/entry/styles/reader-gate.css");
+
+      const errorMessage =
+        'Stylesheet declares hardcoded backdrop-filter: blur(...) without @media (prefers-reduced-transparency: reduce), or reader-gate.css dropped filter-token reset / [data-chat-input-glow="0"].';
+      expect(
+        checkReducedTransparencyAndGlow(gateCss, allStyles),
+        errorMessage
+      ).toEqual([]);
+
+      expect(
+        checkReducedTransparencyAndGlow(
+          ":root { color: red; }",
+          [
+            { fileName: "uses-token.css", css: ".a { backdrop-filter: var(--biliscript-reader-glass-filter, blur(12px)); }" },
+            { fileName: "hardcoded-missing-prt.css", css: ".b { backdrop-filter: blur(12px); }" }
+          ]
+        )
+      ).toEqual([
+        "reader-gate.css: 缺少 @media (prefers-reduced-transparency: reduce) 降级块",
+        'reader-gate.css: 缺少 [data-chat-input-glow="0"] 降级规则',
+        "hardcoded-missing-prt.css: 声明硬编码 backdrop-filter: blur(...) 但缺少本地 @media (prefers-reduced-transparency: reduce)"
+      ]);
     });
   });
 
