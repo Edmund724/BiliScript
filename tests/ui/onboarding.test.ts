@@ -215,33 +215,39 @@ beforeEach(() => {
 });
 
 describe("onboarding.html 与引导页配置读写同步", () => {
-  it("默认双卡均为 DeepSeek，标注 ModelScope 与硅基流动免费说明，覆盖 YouTube 文案与全部 13 家获取链接", async () => {
+  it("默认双卡均为免费平台且免费平台置顶，覆盖 YouTube 文案与全部 14 家获取链接", async () => {
     installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
 
     const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
     const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
-    expect(aiPreset.value).toBe("deepseek");
-    expect((document.getElementById("aiProtocolSelect") as HTMLSelectElement).value).toBe("anthropic");
+    expect(Array.from(aiPreset.options).slice(0, 4).map((o) => o.value)).toEqual([
+      "modelscope",
+      "sensenova",
+      "amd",
+      "intern"
+    ]);
+    expect(aiPreset.value).toBe("modelscope");
+    expect((document.getElementById("aiProtocolSelect") as HTMLSelectElement).value).toBe("openai");
     expect((document.getElementById("aiBaseUrlInput") as HTMLInputElement).value).toBe(
-      "https://api.deepseek.com/anthropic"
+      "https://api-inference.modelscope.cn/v1"
     );
     expect((document.getElementById("aiAdvancedDetails") as HTMLDetailsElement).open).toBe(false);
-    expect(asrPreset.value).toBe("deepseek-asr");
-    expect((document.getElementById("asrAdvancedDetails") as HTMLDetailsElement).hidden).toBe(true);
+    expect(asrPreset.value).toBe("siliconflow-sensevoice");
+    expect((document.getElementById("asrAdvancedDetails") as HTMLDetailsElement).hidden).toBe(false);
     expect(document.getElementById("aiFetchModelsBtn")).toBeNull();
     expect(document.getElementById("aiTestBtn")).toBeNull();
     expect(document.getElementById("asrTestBtn")).toBeNull();
 
     const modelscopeOptionText = Array.from(aiPreset.options).find((o) => o.value === "modelscope")?.textContent;
     expect(modelscopeOptionText).toContain("免费");
-    expect(modelscopeOptionText).toContain("Key");
+    expect(modelscopeOptionText).toContain("推荐");
 
     const siliconflowOptionText = Array.from(asrPreset.options).find(
       (o) => o.value === "siliconflow-sensevoice"
     )?.textContent;
     expect(siliconflowOptionText).toContain("部分 ASR 模型免费");
-    expect(siliconflowOptionText).toContain("Key");
+    expect(siliconflowOptionText).toContain("推荐");
 
     expect(document.getElementById("onboardingHeroTitle")?.textContent).toContain("YouTube");
     expect(document.getElementById("onboardingTryTitle")?.textContent).toContain("YouTube");
@@ -314,7 +320,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const aiForm = document.getElementById("onboardingAiForm") as HTMLFormElement;
     const aiSaveDirectBtn = document.getElementById("aiSaveDirectBtn") as HTMLButtonElement;
 
-    aiKey.value = "sk-deepseek-invalid";
+    aiKey.value = "ms-modelscope-invalid";
     aiForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 
     await waitForFast(() => {
@@ -328,9 +334,9 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(store.getAiProviders()).toHaveLength(1);
       expect(document.getElementById("aiReadyBadge")?.getAttribute("data-ready")).toBe("true");
     });
-    expect(document.getElementById("aiReadyBadge")?.textContent).toBe("已就绪 · DeepSeek");
-    expect(store.getAiProviders()[0].presetId).toBe("deepseek");
-    expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("sk-deepseek-invalid");
+    expect(document.getElementById("aiReadyBadge")?.textContent).toBe("已就绪 · ModelScope（免费）");
+    expect(store.getAiProviders()[0].presetId).toBe("modelscope");
+    expect(store.getAiKeys()[String(store.getAiProviders()[0].id)]).toBe("ms-modelscope-invalid");
 
     const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
     asrPreset.value = "siliconflow-sensevoice";
@@ -463,6 +469,9 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const aiKey = document.getElementById("aiApiKeyInput") as HTMLInputElement;
     const aiKeyWarning = document.getElementById("aiApiKeyWarning") as HTMLElement;
 
+    aiPreset.value = "deepseek";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
+
     aiKey.value = "ms-user-token-999";
     aiKey.dispatchEvent(new Event("input", { bubbles: true }));
     expect(aiKeyWarning.hidden).toBe(false);
@@ -490,6 +499,10 @@ describe("onboarding.html 与引导页配置读写同步", () => {
   it("DeepSeek 快捷按钮在上方已填 Key 时联动保存 AI 配置并启用转写；未填 Key 时聚焦输入框报错", async () => {
     const store = installOnboardingRuntimeMock();
     const ctrl = await mountOnboardingPage(document);
+
+    const aiPreset = document.getElementById("aiPresetSelect") as HTMLSelectElement;
+    aiPreset.value = "deepseek";
+    aiPreset.dispatchEvent(new Event("change", { bubbles: true }));
 
     const shortcut = document.getElementById("aiDeepSeekAsrShortcut") as HTMLElement;
     const btn = document.getElementById("aiDeepSeekAsrBtn") as HTMLButtonElement;
@@ -706,7 +719,7 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     const closeBtn = document.getElementById("keyGuideCloseBtn") as HTMLButtonElement;
 
     expect(aiGuideBtn.hidden).toBe(false);
-    expect(asrGuideBtn.hidden).toBe(true);
+    expect(asrGuideBtn.hidden).toBe(false);
 
     aiPreset.value = "openrouter";
     aiPreset.dispatchEvent(new Event("change", { bubbles: true }));

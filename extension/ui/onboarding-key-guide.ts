@@ -58,33 +58,6 @@ export interface KeyGuideProviderSpec {
 
 export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
   {
-    id: "deepseek",
-    tabLabel: "DeepSeek",
-    summary: "填写 sk- 开头的官方 Key，同时支持总结对话与按秒语音转写。",
-    portalLabel: "前往 DeepSeek 开放平台 ↗",
-    portalUrl: DEEPSEEK_API_KEY_URL,
-    steps: [
-      {
-        title: "在左侧点击「API keys」，再点右下角「创建 API key」并立即复制",
-        imageSrc: "./assets/onboarding/deepseek-keys.webp",
-        imageAlt: "DeepSeek 开放平台页面，依次高亮左侧 API keys 与右下创建 API key 按钮",
-        width: 746,
-        height: 279,
-        boxes: [
-          { x: 10, y: 118, w: 236, h: 42, rx: 14 },
-          { x: 609, y: 231, w: 111, h: 37, rx: 18 }
-        ],
-        arrows: [{ from: [248, 156], ctrl: [365, 222], to: [626, 228] }],
-        cursors: [{ x: 696, y: 251 }],
-        badges: [
-          { x: 242, y: 120, text: "1" },
-          { x: 718, y: 233, text: "2" }
-        ],
-        note: "API key 仅在创建弹窗中可见一次，请立即复制保存。"
-      }
-    ]
-  },
-  {
     id: "modelscope",
     tabLabel: "ModelScope（魔搭）",
     summary: "填写 ms- 开头的访问令牌，每日签到可领取免费推理积分；首次使用需先绑定阿里云账号。",
@@ -145,6 +118,33 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 378, y: 69, text: "2" }
         ],
         note: "新建密钥仅在创建成功时展示一次明文，请及时复制保存。"
+      }
+    ]
+  },
+  {
+    id: "deepseek",
+    tabLabel: "DeepSeek",
+    summary: "填写 sk- 开头的官方 Key，同时支持总结对话与按秒语音转写。",
+    portalLabel: "前往 DeepSeek 开放平台 ↗",
+    portalUrl: DEEPSEEK_API_KEY_URL,
+    steps: [
+      {
+        title: "在左侧点击「API keys」，再点右下角「创建 API key」并立即复制",
+        imageSrc: "./assets/onboarding/deepseek-keys.webp",
+        imageAlt: "DeepSeek 开放平台页面，依次高亮左侧 API keys 与右下创建 API key 按钮",
+        width: 746,
+        height: 279,
+        boxes: [
+          { x: 10, y: 118, w: 236, h: 42, rx: 14 },
+          { x: 609, y: 231, w: 111, h: 37, rx: 18 }
+        ],
+        arrows: [{ from: [248, 156], ctrl: [365, 222], to: [626, 228] }],
+        cursors: [{ x: 696, y: 251 }],
+        badges: [
+          { x: 242, y: 120, text: "1" },
+          { x: 718, y: 233, text: "2" }
+        ],
+        note: "API key 仅在创建弹窗中可见一次，请立即复制保存。"
       }
     ]
   }
@@ -356,7 +356,7 @@ export function createKeyGuideController(
   const bodyHost = dialog.querySelector<HTMLElement>("#keyGuideBody");
   const closeBtn = dialog.querySelector<HTMLButtonElement>("#keyGuideCloseBtn");
 
-  let activeId: KeyGuideProviderId = "deepseek";
+  let activeId: KeyGuideProviderId = "modelscope";
   let lastOpener: HTMLElement | null = null;
   const tabButtons = new Map<KeyGuideProviderId, HTMLButtonElement>();
 

@@ -68,8 +68,8 @@ const ONBOARDING_MODEL_COMBOBOX_CLASSES: ModelComboboxClasses = {
   countClass: "model-picker-count"
 };
 
-const DEFAULT_AI_PRESET_ID = "deepseek";
-const DEFAULT_ASR_PRESET_ID = DEEPSEEK_ASR_PRESET_ID;
+const DEFAULT_AI_PRESET_ID = "modelscope";
+const DEFAULT_ASR_PRESET_ID = SILICONFLOW_ASR_PRESET_ID;
 
 const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   modelscope: [
@@ -88,6 +88,7 @@ const SUGGESTED_AI_MODELS: Readonly<Record<string, readonly string[]>> = {
   stepfun: ["step-2-mini"],
   amd: ["DeepSeek-V4.1-Flash", "Qwen3.8-Flash-Next"],
   sensenova: ["deepseek-v4.1-flash"],
+  intern: ["Sage-A1.5", "Sage-S2.1-Flash", "intern-s2"],
   ollama: ["qwen3:8b"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro"]
 };
@@ -104,7 +105,7 @@ const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
 
 const AI_ENDPOINT_SUFFIX_RE = /(\/(?:chat\/completions|completions|messages|responses|models))+\/?$/i;
 const ASR_ENDPOINT_SUFFIX_RE = /(\/(?:audio\/transcriptions|transcriptions|audio\/translations))+\/?$/i;
-const CONSOLE_URL_PATH_RE = /\/(?:api[_-]?keys?|apikeys?|console|my\/settings|account\/ak|tokenfactory)(?:\/|$)/i;
+const CONSOLE_URL_PATH_RE = /\/(?:api[_-]?keys?|apikeys?|console|my\/settings|account\/ak|tokenfactory|token-plan)(?:\/|$)/i;
 
 interface KeyMismatchWarning {
   message: string;
@@ -325,14 +326,13 @@ function isValidHttpUrl(value: string): boolean {
 }
 
 function formatAiPresetOptionLabel(preset: AiProviderPreset): string {
-  if (preset.id === DEFAULT_AI_PRESET_ID) return `${preset.name}（推荐）`;
-  if (preset.id === "modelscope") return `${preset.name}（免费额度，需填 Key）`;
+  if (preset.id === DEFAULT_AI_PRESET_ID) return "ModelScope（免费，推荐）";
   return preset.name;
 }
 
 function formatAsrPresetOptionLabel(preset: AsrProviderPreset): string {
-  if (preset.id === DEEPSEEK_ASR_PRESET_ID) return `${preset.name}（默认，复用左侧 Key）`;
-  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（部分 ASR 模型免费，需填 Key）`;
+  if (preset.id === SILICONFLOW_ASR_PRESET_ID) return `${preset.name}（推荐，部分 ASR 模型免费）`;
+  if (preset.id === DEEPSEEK_ASR_PRESET_ID) return `${preset.name}（按秒计费，复用左侧 Key）`;
   return preset.name;
 }
 
