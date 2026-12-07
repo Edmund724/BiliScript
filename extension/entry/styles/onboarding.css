@@ -90,7 +90,8 @@ body.onboarding-page {
 
 .onboarding-logo {
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--biliscript-radius-sm);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 
 .onboarding-brand-title {
@@ -182,7 +183,7 @@ body.onboarding-page {
 .onboarding-hero-title {
   margin: 0;
   font-family: var(--biliscript-reader-font-sans);
-  font-size: clamp(22px, 2.6vw, 30px);
+  font-size: clamp(calc(var(--biliscript-font-size-xl) * 1.1), 2.6vw, calc(var(--biliscript-font-size-xl) * 1.5));
   line-height: 1.25;
   letter-spacing: -0.02em;
 }
@@ -639,7 +640,8 @@ body.onboarding-page {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: var(--biliscript-radius-md, 8px);
+  border-radius: var(--biliscript-radius-md);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface-2);
   color: var(--biliscript-reader-muted);
@@ -724,7 +726,8 @@ body.onboarding-page {
 .advanced-summary:focus-visible {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
-  border-radius: var(--biliscript-radius-sm, 6px);
+  border-radius: var(--biliscript-radius-sm);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
 }
 
 .advanced-summary-meta {
@@ -778,7 +781,8 @@ body.onboarding-page {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: var(--biliscript-radius-md, 8px);
+  border-radius: var(--biliscript-radius-md);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   background: transparent;
   color: var(--biliscript-reader-faint);
   cursor: pointer;
@@ -892,8 +896,8 @@ body.onboarding-page {
   border-color: transparent;
   box-shadow: var(--biliscript-reader-shadow, 0 10px 24px rgba(var(--biliscript-primitive-color-slate-900-rgb), 0.12)),
     var(--biliscript-reader-fine-border);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
 }
 
 .model-picker-dropdown[hidden],
@@ -1270,8 +1274,8 @@ body.onboarding-page {
   left: 1.6px;
   width: var(--toggle-thumb-size, 20.8px);
   height: var(--toggle-thumb-size, 20.8px);
-  border-radius: 50%;
-  background: var(--toggle-thumb-bg, #ffffff);
+  border-radius: var(--toggle-thumb-radius, var(--biliscript-radius-circle));
+  background: var(--toggle-thumb-bg, var(--biliscript-primitive-color-white));
   box-shadow: var(--toggle-thumb-shadow);
   pointer-events: none;
 }
@@ -1367,8 +1371,8 @@ body.onboarding-page {
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .confirm-dialog {
   border-color: transparent;
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
 }
 
 .confirm-dialog:focus {
@@ -1457,11 +1461,14 @@ body.onboarding-page {
 
 :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .key-guide-dialog {
   border-color: transparent;
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(24px) saturate(180%));
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .model-picker-dropdown,
+  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .custom-select-dropdown,
+  :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .confirm-dialog,
   :root[data-biliscript-onboarding="1"]:not([data-palette="editorial"]) .key-guide-dialog {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1641,6 +1648,7 @@ body.onboarding-page {
   display: inline-block;
   max-width: 100%;
   border-radius: var(--biliscript-radius-md);
+  corner-shape: var(--biliscript-corner-shape, superellipse(1.25));
   overflow: hidden;
   box-shadow: 0 2px 10px rgba(var(--biliscript-primitive-color-gray-950-rgb), 0.08);
 }

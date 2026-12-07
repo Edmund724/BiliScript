@@ -141,7 +141,7 @@ body.grant-page {
 
 .grant-origins::-webkit-scrollbar-thumb {
   background: var(--biliscript-reader-faint);
-  border-radius: 999px;
+  border-radius: var(--biliscript-radius-pill);
 }
 
 @supports (-moz-appearance: none) {
@@ -158,7 +158,7 @@ body.grant-page {
   background: var(--biliscript-reader-surface-2);
   color: var(--biliscript-reader-text);
   font-family: var(--biliscript-reader-font-mono);
-  font-size: 12.5px;
+  font-size: var(--biliscript-font-size-sm);
   word-break: break-all;
 }
 

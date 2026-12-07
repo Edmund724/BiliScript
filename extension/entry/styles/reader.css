@@ -1038,8 +1038,8 @@
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-pill);
     background: var(--biliscript-reader-popover-bg, var(--biliscript-reader-card));
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
+    backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
     box-shadow: 0 10px 28px rgba(var(--biliscript-primitive-color-black-rgb), 0.18), var(--biliscript-reader-fine-border, inset 0 0 0 0.5px rgba(var(--biliscript-primitive-color-black-rgb), 0.12));
     transform-origin: bottom center;
   }
@@ -3023,8 +3023,8 @@ dialog.biliscript-cmd-palette:modal {
 
 dialog.biliscript-cmd-palette::backdrop {
   background: var(--biliscript-reader-mask-bg);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
+  backdrop-filter: var(--biliscript-reader-glass-filter, blur(4px));
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 1;
@@ -3045,6 +3045,13 @@ dialog.biliscript-cmd-palette[data-biliscript-closing="1"]::backdrop {
 @media (prefers-reduced-motion: reduce) {
   dialog.biliscript-cmd-palette::backdrop {
     transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  dialog.biliscript-cmd-palette::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
