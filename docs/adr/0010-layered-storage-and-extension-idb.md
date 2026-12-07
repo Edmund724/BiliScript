@@ -11,7 +11,7 @@
 - **配置与密钥物理分域**：轻量服务商元数据与通用偏好存入 `chrome.storage.sync`；明文 `apiKey`（读出仅暴露脱敏存在态）、独立窗口本机尺寸记忆（`extension/core/detached-bounds-store.ts`）与本地标签位置严格隔离在 `chrome.storage.local`，防止明文密钥跨设备云同步扩散。
 - **AI 模型目录双层拆分（`extension/core/ai-provider-store.ts`）**：受 `chrome.storage.sync` 单键 `8,192 B` 平台配额限制，`sync` 仅存按字节上限裁剪后的常用模型摘要（每平台至少保留 1 个主模型确保跨设备回退可用）；完整用户模型清单存 `chrome.storage.local`，读取时优先合并本地全量目录，新设备回落 `sync` 摘要。
 - **长文本设置配额护栏**：系统提示词、自定义模板与术语表等长文本配置在校验与落盘层统一执行 UTF-8 字节截断，杜绝单键写爆 `sync` 配额。
-- **跨族官方凭据单向引用（`extension/core/ai-credential-reference.ts`）**：联网搜索 DeepSeek 与实时伴看 Gemini Live 不设独立 Key 存储，发请求时单向实时读取 AI 族中首个启用且通过严格官方 HTTPS 域名校验（强制 `https:`、默认端口与主机名全等）的记录密钥，消除双写腐化并防止官方 Key 误发往第三方反代。
+- **跨族官方凭据单向引用（`extension/core/ai-credential-reference.ts`）**：语音识别 DeepSeek（`deepseek-asr`）与实时伴看 Gemini Live（`gemini-live`）不设独立 Key 存储，发请求时单向实时读取 AI 族中首个启用且通过严格官方 HTTPS 域名校验（强制 `https:`、默认端口与主机名全等）的记录密钥，消除双写腐化并防止官方 Key 误发往第三方反代。
 
 ### 2. 后台只读设置快照与强制双通道失效
 

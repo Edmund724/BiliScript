@@ -12,7 +12,7 @@ description: 通过本机 BiliScript 浏览器扩展检索 B 站稍后再看与�
 
 - 用户已在 Chrome 或 Edge 安装 BiliScript，并在「设置 → 本地 Agent」开启连接或点击「去连接」。
 - 本机可运行 Node.js。无原生字幕的视频需要自动转写时，用户需在扩展设置中开启「无字幕时自动生成字幕」并配置语音识别平台。
-- **冷启动自动等待重连**：本地 Bridge Daemon 默认监听 `127.0.0.1:18492`（可用 `--port <n>` 或 `BILISCRIPT_BRIDGE_PORT` 覆盖），空闲 5 分钟（300 秒）后自动退出。任意 CLI 命令均会按需拉起 Daemon；`tabs`、`collections`、`open`、`fetch`、`subtitles`、`transcribe`、`comments`、`frame` 与 `status --wait` 在冷启动时会自动进入最长 **35 秒**的宽限等待队列，扩展断开后会先按 **1s → 2s → 4s → 8s** 指数退避重连并每 **30 秒**周期唤醒，接通后立即执行已排队请求。`status`（无 `--wait`）立即返回当前状态；显式等待重连可使用 `status --wait`。
+- **冷启动自动等待重连**：本地 Bridge Daemon 默认监听 `127.0.0.1:18492`（可用 `--port <n>` 或 `BILISCRIPT_BRIDGE_PORT` 覆盖），任意 CLI 命令均会按需自动拉起；`tabs`、`collections`、`open`、`fetch`、`subtitles`、`transcribe`、`comments`、`frame` 与 `status --wait` 在冷启动时自动等待最长 **35 秒**，`status`（无 `--wait`）立即返回当前状态。
 - **无需重复配置 MCP**：已加载本 Skill 的编程 Agent 直接使用内置 CLI 即可，无需在同一客户端重复配置 BiliScript MCP Server（MCP 仅面向不支持 Skill 的纯对话桌面客户端）。
 
 ## 工作流
@@ -34,7 +34,7 @@ node "<skill-dir>/scripts/biliscript.mjs" collections [--source <watchlater|fold
   - 筛出候选视频后，先用第 2 步 `fetch` / `subtitles` / `transcribe` 后台无头核验内容与关键时间点，不要盲目打开大量标签页。
 - **已知视频 ID 或链接**：直接跳至第 2 步并传入 `--bvid <ID/URL>`（或等价别名 `--video <ID/URL>`）。B 站支持 BV 号、裸 `av<aid>` 及 `/video/av<aid>`（自动消解为权威 BV 号）、带 `?p=` 分 P 参数的链接、番剧（`/bangumi/play/ep|ss<id>` 或 `bangumi:ep|ss<id>`）、课堂（`/cheese/play/ep|ss<id>` 或 `cheese:ep|ss<id>`）以及携带单集 `bvid`/`oid` 的 `/medialist/play/*` 链接（均支持未打开标签页后台直拉，多浏览器在线时无匹配标签页自动优选已登录 B 站的扩展实例）；**消歧规则**：裸 `ep<id>`/`ss<id>` 因番剧与课堂编号独立会被直接拒绝，须改用完整链接或显式前缀 `bangumi:`/`cheese:`；不含单集 `bvid`/`oid` 的纯 `/medialist/play/watchlater` 仅允许用于 `open`，单视频命令请先改用 `collections` 检索片单。YouTube 支持 `youtube.com/watch?v=...`、`youtu.be/...` 或 11 位视频 ID，且要求目标视频已在浏览器标签页中打开。
 - **分析当前活动视频标签页**（B 站或 YouTube）：直接跳至第 2 步并省略目标参数。
-- **需要从多个已打开标签页中选择**：先列出当前视频标签页（Daemon 快照超时 6 秒）：
+- **需要从多个已打开标签页中选择**：先列出当前视频标签页：
 
 ```bash
 node "<skill-dir>/scripts/biliscript.mjs" tabs
@@ -52,7 +52,7 @@ node "<skill-dir>/scripts/biliscript.mjs" tabs
 node "<skill-dir>/scripts/biliscript.mjs" fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--out <dir>]
 ```
 
-- **大字幕自动落盘精读**：当 `subtitle.items` 的 UTF-8 JSON 体积超过 **12 KiB（12288 字节）** 或显式指定 `--out <dir>` 时，CLI 会将字幕写入 `${bvid}(-p${page})-${batchId}.txt`（默认位于系统临时目录），每行格式为 `<时间> <文本>`（不补零，如 `2:30 内容`；末尾时间达 1 小时及以上时带小时位，如 `1:02:30 内容`），JSON 中的 `subtitle` 返回 `{ source, trackId, language, path, count, from, to }`。遇到 `subtitle.path` 时，使用文件读取或文本检索工具结合 `chapters` 时间段与 `count` 分段精读，或追加 `--from <sec> --to <sec>` 提取局部区间。
+- **大字幕自动落盘精读**：当 `subtitle.items` 的 UTF-8 JSON 体积超过 **12 KiB** 或显式指定 `--out <dir>` 时，CLI 会将字幕写入 `${bvid}(-p${page})-${batchId}.txt`（默认位于系统临时目录），每行格式为 `<时间> <文本>`（不补零，如 `2:30 内容` / `1:02:30 内容`），JSON 中的 `subtitle` 返回 `{ source, trackId, language, path, count, from, to }`。遇到 `subtitle.path` 时，使用文件读取或文本检索工具结合 `chapters` 时间段与 `count` 分段精读，或追加 `--from <sec> --to <sec>` 提取局部区间。
 - **无字幕按需语音转写、证据溯源与容错**：B 站视频无原生字幕且扩展已启用自动转写时，`fetch` / `subtitles` 会自动转写并返回 `source: "asr"`（`provenance.subtitleSource: "offscreen_asr"`）。当目标视频无原生字幕且扩展关闭了自动转写开关，或需要对已打开的 YouTube / B 站视频按需调用扩展配置的 ASR 模型转写时，可执行：
 
 ```bash
@@ -80,7 +80,7 @@ node "<skill-dir>/scripts/biliscript.mjs" frame [--tab <id>|--bvid <ID/URL>|--vi
 - **默认精确单帧、清晰度档位与按需邻域展开**：`--times <t1,t2,...>` 与单次或重复传入的 `--time <t>` 均支持非负秒数及 `mm:ss` / `hh:mm:ss` 时钟格式，未传 `--span` 时默认每点精确截 **1 帧**（`spanSeconds = 0`），按 `0.25s` 去重后单次上限 **12 帧**。默认 `--detail low`（长边上限 960px 省 token）；需辨认画面小字、代码、公式或表格时传 `--detail high`（长边上限 1920px、高质量 JPEG 且不放大低清原图）。仅在口播与切屏时机不确定时再附加 `--span <1..8>`，对每个锚点展开前、中、后三帧（`t-s`、`t`、`t+s`）。
 - **双站历史截帧覆盖**：B 站（含未打开标签页后台直拉，未打开视频须指定 `--times` 或 `--time`）与**已打开标签页的 YouTube 视频**均支持指定时间点历史截帧。
 - **落盘输出与画面溯源契约**：CLI 将 JPEG 写入 `--out` 指定目录（默认写入系统临时目录），输出每张图片的绝对路径 `frames[].path`、锚点 `anchorTime`、目标 `targetTime`、实际 `currentTime` 以及 `provenance`（`detail`、`sourceResolution`、`outputResolution`）。若源视频高度低于 720p 且请求了 `--detail high`，`provenance.qualityWarning` 会返回 `"source_below_720p"`，此时勿强行臆测模糊小字。
-- **会话复用与超时**：优先通过单条 `--times` 命令批量采样（也支持并发提交 `frame` 命令）；扩展在队列内复用媒体会话串行采样，并在队列空闲、切换视频或出错时立即释放资源。扩展单次截帧自适应超时为 **45s–90s**（随时间窗口聚类数递增），Bridge Daemon 兜底等待超时为 **95s**；若单次超时，确认目标秒数或刷新页面后单次重试即可。
+- **批量采样与超时**：优先通过单条 `--times` 命令批量采样（也支持并发提交 `frame` 命令）；若单次超时，确认目标秒数或刷新页面后单次重试即可。
 - 调用 Agent 自身的图片读取工具逐张打开 `frames[].path` 核验真实画面，结合 `currentTime` 描述画面细节并与字幕、评论交叉印证。
 
 **完成判据**：所有目标 `frames[].path` 均已通过图片读取工具实际查看，视觉观察与 `currentTime`、字幕及章节证据交叉核验完毕后输出最终回答。

@@ -146,13 +146,32 @@ describe("长回复屏外段落跳过渲染（M13）", () => {
     expect(streamingVisible, "缺少流式消息显式 content-visibility: visible 豁免").toBeTruthy();
     expect(streamingVisible).toContain(".chat-msg:has(");
 
-    const readerCss = read(READER_CSS).replace(/\/\*[\s\S]*?\*\//g, "");
-    const subtitleListRules = (readerCss.match(/[^{}]+\{[^}]*\}/g) || []).filter((rule) =>
-      rule.split("{")[0].includes(".biliscript-subtitle-list")
-    );
-    for (const rule of subtitleListRules) {
-      expect(rule, "字幕列表容器不得启用 content-visibility 离屏隔离").not.toContain("content-visibility");
-    }
+    const findSubtitleContainerContentVisibilityViolations = (cssText: string) => {
+      const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+      const containerRules = (stripped.match(/[^{}]+\{[^}]*\}/g) || []).filter((rule) =>
+        /\.biliscript-reading-subtitle(?![-\w])/.test(rule.split("{")[0])
+      );
+      return {
+        matchedCount: containerRules.length,
+        violations: containerRules.filter((rule) => rule.includes("content-visibility"))
+      };
+    };
+
+    const subtitleCheck = findSubtitleContainerContentVisibilityViolations(read(READER_CSS));
+    expect(
+      subtitleCheck.matchedCount,
+      "未在 reader.css 找到 .biliscript-reading-subtitle 容器规则（防止空转通过）"
+    ).toBeGreaterThan(0);
+    expect(
+      subtitleCheck.violations,
+      "字幕列表容器 .biliscript-reading-subtitle 不得启用 content-visibility 离屏隔离（跨屏划词与页内查找边界）"
+    ).toEqual([]);
+
+    expect(
+      findSubtitleContainerContentVisibilityViolations(
+        ".biliscript-reading-subtitle { content-visibility: auto; }"
+      ).violations
+    ).toHaveLength(1);
   });
 
   it("reader.css 解释卡同步逐块 c-v:auto；概览条目统一为 auto 记忆 + none 宽占位", () => {

@@ -26,7 +26,7 @@ Review `git log "$lastTag..HEAD"` (and `--stat` / `git show <hash>` for key comm
 ## 2. Bump Version and Sync Documentation
 
 1. Determine the target version (default `+0.0.1` patch increment unless specified otherwise).
-2. Update all three version sources in sync (guarded by `scripts/build-content.js` and `scripts/build_release.py`):
+2. Update all three version sources in sync:
    - `package.json` (`"version"`)
    - `extension/manifest.json` (`"version"`)
    - `extension/core/version.ts` (`BILISCRIPT_VERSION`)
@@ -42,7 +42,7 @@ Run typecheck, unit tests, release packaging, and Firefox AMO static lint:
 pnpm run typecheck && pnpm test && pnpm run build:release && pnpm dlx web-ext lint -s dist-firefox
 ```
 
-- If `scripts/build_release.py` fails on a ZIP size guard (`MAX_CHROMIUM_ZIP_BYTES` / `MAX_FIREFOX_ZIP_BYTES`) due to legitimate new features, raise the budget with ~3%–4% headroom and re-run `pnpm run build:release`.
+- If `build:release` fails on a ZIP size budget due to legitimate new features, raise the budget in `scripts/build_release.py` with ~3%–4% headroom and re-run.
 
 **Done when**: `typecheck`, `vitest`, `build:release`, and `web-ext lint` all exit `0`, producing `release/BiliScript-v<version>-Chromium.zip`, `release/BiliScript-v<version>-Firefox.zip`, and `release/BiliScript-v<version>-Source.zip`.
 
@@ -114,9 +114,7 @@ pnpm run publish:edge -- --notes-file "<github-notes-file>"
 pnpm run publish:chrome
 ```
 
-- **Firefox AMO** (`scripts/publish-amo.mjs`): reads `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from the environment, runs `web-ext sign --channel=listed` against `dist-firefox/` (excluding `**/*.map`) with `--upload-source-code release/BiliScript-v<version>-Source.zip`, release/approval metadata (using `<amo-notes-file>` for `version.release_notes["zh-CN"]`), and `--approval-timeout 0`. If either env var is missing, skips and prints manual AMO upload instructions.
-- **Edge Add-ons** (`scripts/publish-edge.mjs`): reads `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, and `EDGE_API_KEY` (Edge Publish API v1.1) from the environment, uploads `release/BiliScript-v<version>-Chromium.zip`, polls package validation, and submits the draft for certification. If any env var is missing, skips and prints manual Partner Center upload instructions.
-- **Chrome Web Store** (`scripts/publish-chrome.mjs`): reads `CWS_PUBLISHER_ID`, `CWS_ITEM_ID`, and `CWS_SERVICE_ACCOUNT_KEY` (path to the Google Cloud Service Account JSON key file, or raw JSON string) from the environment, signs a JWT to obtain an access token for Chrome Web Store API v2, uploads `release/BiliScript-v<version>-Chromium.zip` (polling `:fetchStatus` if async), and calls `:publish` to submit for review. If any env var is missing, skips and prints manual Chrome Web Store Developer Dashboard upload instructions.
+- Each `publish:*` script (`scripts/publish-{amo,edge,chrome}.mjs`) reads its store credentials from the environment, uploads/submits the matching build artifact, and skips with manual upload instructions if any required env var is missing.
 
 Remove both `<github-notes-file>` and `<amo-notes-file>` after all commands finish, and report each store's outcome (submitted vs skipped with manual upload reminder) in the final reply.
 

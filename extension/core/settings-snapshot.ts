@@ -191,9 +191,6 @@ export function invalidate(storageKeys: readonly string[]): void {
       searchHealthCache = null;
     } else if (domain) {
       familyCacheSlots[domain].invalidate();
-      if (domain === "ai") {
-        familyCacheSlots.search.invalidate();
-      }
     }
   }
 }

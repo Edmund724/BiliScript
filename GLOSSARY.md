@@ -25,4 +25,4 @@ BiliScript（覆盖 B 站与 YouTube）根级高频术语索引。详细域级�
 - **概览** / **金句**：全片简介、章节列表与带时间戳的佳句。_Avoid_: 总览、摘抄。
 - **实时伴看** / **伴看浮窗**：视频页与 B 站直播间播放器内的低延迟音画双工浮窗，独立于文摘面板生命周期（[ADR-0008](docs/adr/0008-live-websocket-offscreen-dnr.md)）。_Avoid_: 语音对话、伴看面板。
 - **明暗模式** / **外观色板**：正交双轴——明暗 `light | dark`，色板 `flyme` / `editorial`。_Avoid_: 把 `flyme` 当明暗档位。
-- **凭据引用**：搜索 DeepSeek 与伴看 Gemini Live 单向实时借用 AI 族官方端点启用记录的 Key（`extension/core/ai-credential-reference.ts`）。
+- **凭据引用**：ASR DeepSeek（`deepseek-asr`）与伴看 Gemini Live（`gemini-live`）单向实时借用 AI 族官方端点启用记录的 Key（`extension/core/ai-credential-reference.ts`）。

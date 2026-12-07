@@ -106,6 +106,7 @@ describe("多站点 Manifest 与多语言文案", () => {
     permissions: string[];
     optional_permissions?: string[];
     host_permissions: string[];
+    optional_host_permissions?: string[];
     content_scripts: Array<{ matches: string[]; js: string[]; all_frames?: boolean }>;
     sandbox?: { pages: string[] };
     content_security_policy?: { sandbox?: string; extension_pages?: string };
@@ -183,6 +184,49 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(derived.optional_permissions).toContain("downloads");
     expect(manifest.permissions).not.toContain("downloads");
     expect(derived.permissions).not.toContain("downloads");
+  });
+
+  it("Chromium 与 Firefox 清单 host_permissions 均不得声明 googlevideo.com（ADR-0013）", () => {
+    const findForbiddenGooglevideoHosts = (hosts: readonly string[] | undefined): string[] =>
+      (hosts || []).filter((entry) => /googlevideo\.com/i.test(entry));
+
+    const derived = deriveFirefoxManifest(manifest, {
+      presets: PRESETS,
+      asrPresets: ASR_PROVIDER_PRESETS,
+    });
+    const errorMessage =
+      "manifest host_permissions 不得声明 googlevideo.com（违反 ADR-0013，SABR 须在主世界同源复用 WEB BotGuard 凭证）";
+
+    expect(findForbiddenGooglevideoHosts(manifest.host_permissions), errorMessage).toEqual([]);
+    expect(findForbiddenGooglevideoHosts(manifest.optional_host_permissions), errorMessage).toEqual([]);
+    expect(findForbiddenGooglevideoHosts(derived.host_permissions), errorMessage).toEqual([]);
+    expect(findForbiddenGooglevideoHosts(derived.optional_host_permissions), errorMessage).toEqual([]);
+
+    expect(
+      findForbiddenGooglevideoHosts(["https://www.youtube.com/*", "https://*.googlevideo.com/*"])
+    ).toEqual(["https://*.googlevideo.com/*"]);
+  });
+
+  it("package.json 与 pnpm-workspace.yaml 禁止使用 ignoreGhsas 静默传递依赖公告", () => {
+    const findIgnoredGhsaHits = (entries: Array<{ file: string; text: string }>): string[] =>
+      entries.filter((entry) => /\bignoreGhsas\b/.test(entry.text)).map((entry) => entry.file);
+
+    const errorMessage =
+      "ignoreGhsas is disallowed; document unreachable advisories in pnpm-workspace.yaml or docs/agents/transitive-deps.md instead.";
+
+    expect(
+      findIgnoredGhsaHits([
+        { file: "package.json", text: readText("package.json") },
+        { file: "pnpm-workspace.yaml", text: readText("pnpm-workspace.yaml") },
+      ]),
+      errorMessage
+    ).toEqual([]);
+
+    expect(
+      findIgnoredGhsaHits([
+        { file: "pnpm-workspace.yaml", text: 'auditConfig:\n  ignoreGhsas:\n    - "GHSA-xxxx"\n' },
+      ])
+    ).toEqual(["pnpm-workspace.yaml"]);
   });
 });
 

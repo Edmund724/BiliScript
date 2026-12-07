@@ -41,7 +41,7 @@ export interface AiCredentialKeyResolution {
 
 export interface AiCredentialReferenceSpec {
   readonly target: AiCredentialReferenceTarget;
-  readonly consumerKind: "search" | "live" | "asr";
+  readonly consumerKind: "live" | "asr";
   readonly consumerPresetId: string;
   readonly aiPresetId: string;
   readonly officialHost: string;

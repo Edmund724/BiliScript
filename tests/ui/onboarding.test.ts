@@ -747,4 +747,36 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     closeBtn.click();
     ctrl.dispose();
   });
+
+  it("onboarding.html 首屏加载 theme-init.js 且 mountOnboardingPage 同步 data-theme 与 data-palette", async () => {
+    const errorMessage =
+      "onboarding.html must load theme-init.js and sync readerTheme/readerPalette to documentElement (matching permission-grant.html).";
+    expect(ONBOARDING_HTML, errorMessage).toMatch(/<script\s+src="\.\/entry\/theme-init\.js"\s*><\/script>/);
+
+    installOnboardingRuntimeMock({
+      settings: {
+        readerTheme: "dark",
+        readerThemeUserSet: true,
+        readerPalette: "editorial"
+      }
+    });
+    const darkCtrl = await mountOnboardingPage(document);
+    expect(document.documentElement.getAttribute("data-biliscript-onboarding"), errorMessage).toBe("1");
+    expect(document.documentElement.getAttribute("data-theme"), errorMessage).toBe("dark");
+    expect(document.documentElement.getAttribute("data-palette"), errorMessage).toBe("editorial");
+    darkCtrl.dispose();
+
+    loadOnboardingDom();
+    installOnboardingRuntimeMock({
+      settings: {
+        readerTheme: "light",
+        readerThemeUserSet: true,
+        readerPalette: "flyme"
+      }
+    });
+    const lightCtrl = await mountOnboardingPage(document);
+    expect(document.documentElement.getAttribute("data-theme"), errorMessage).toBe("light");
+    expect(document.documentElement.getAttribute("data-palette"), errorMessage).toBe("flyme");
+    lightCtrl.dispose();
+  });
 });

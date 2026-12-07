@@ -1191,3 +1191,58 @@ describe("桌面 Agent CLI 端到端", () => {
     expect(parseCliArgs(["open", "ep12345"])?.error).toContain("bangumi:ep12345");
   });
 });
+
+describe("skills/biliscript/SKILL.md 与 agent-bridge/constants.mjs 契约同步守卫", () => {
+  interface BridgeSkillConstants {
+    ALLOWED_BRIDGE_COMMANDS: readonly string[];
+    DEFAULT_PORT: number;
+    MAX_CLI_FRAMES: number;
+    SUBTITLE_INLINE_MAX_BYTES: number;
+    DEFAULT_EXTENSION_GRACE_MS: number;
+  }
+
+  function findSkillContractDrifts(skillText: string, constants: BridgeSkillConstants): string[] {
+    const drifts: string[] = [];
+    for (const cmd of constants.ALLOWED_BRIDGE_COMMANDS) {
+      if (!new RegExp(`\\b${cmd}\\b`).test(skillText)) {
+        drifts.push(`missing command: ${cmd}`);
+      }
+    }
+    if (!skillText.includes(String(constants.DEFAULT_PORT))) {
+      drifts.push(`missing DEFAULT_PORT: ${constants.DEFAULT_PORT}`);
+    }
+    if (!new RegExp(`\\b${constants.MAX_CLI_FRAMES}\\s*帧`).test(skillText)) {
+      drifts.push(`missing MAX_CLI_FRAMES: ${constants.MAX_CLI_FRAMES}`);
+    }
+    const inlineKiB = constants.SUBTITLE_INLINE_MAX_BYTES / 1024;
+    if (!new RegExp(`\\b${inlineKiB}\\s*KiB`).test(skillText)) {
+      drifts.push(`missing SUBTITLE_INLINE_MAX_BYTES/1024: ${inlineKiB} KiB`);
+    }
+    const graceSeconds = constants.DEFAULT_EXTENSION_GRACE_MS / 1000;
+    if (!new RegExp(`\\b${graceSeconds}\\s*秒`).test(skillText)) {
+      drifts.push(`missing DEFAULT_EXTENSION_GRACE_MS/1000: ${graceSeconds} 秒`);
+    }
+    return drifts;
+  }
+
+  it("SKILL.md 覆盖全部 ALLOWED_BRIDGE_COMMANDS 并与端口/帧上限/字幕阈值/冷启动宽限一致", async () => {
+    const constantsUrl = `file:///${resolve("agent-bridge/constants.mjs").replace(/\\/g, "/")}`;
+    const constants = (await import(constantsUrl)) as BridgeSkillConstants;
+    const skillText = readFileSync(resolve("skills/biliscript/SKILL.md"), "utf8");
+    const errorMessage =
+      "skills/biliscript/SKILL.md drifted from agent-bridge/constants.mjs; update the shipped skill or constants together.";
+
+    expect(findSkillContractDrifts(skillText, constants), errorMessage).toEqual([]);
+
+    expect(
+      findSkillContractDrifts(skillText, {
+        ...constants,
+        ALLOWED_BRIDGE_COMMANDS: [...constants.ALLOWED_BRIDGE_COMMANDS, "undocumented_cmd"],
+        MAX_CLI_FRAMES: constants.MAX_CLI_FRAMES + 4
+      })
+    ).toEqual([
+      "missing command: undocumented_cmd",
+      `missing MAX_CLI_FRAMES: ${constants.MAX_CLI_FRAMES + 4}`
+    ]);
+  });
+});

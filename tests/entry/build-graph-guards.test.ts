@@ -1,9 +1,35 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findForbiddenInputs } from "../../scripts/build-guards.js";
+
+const ROOT = process.cwd();
+const toFileUrl = (relPath: string): string =>
+  `file:///${resolve(ROOT, relPath).replace(/\\/g, "/")}`;
+
+function resolveExportedFn<T extends (...args: never[]) => unknown>(
+  mod: Record<string, unknown>,
+  name: string
+): T {
+  const direct = mod[name];
+  if (typeof direct === "function") return direct as T;
+  const fallback =
+    mod.default && typeof mod.default === "object"
+      ? (mod.default as Record<string, unknown>)[name]
+      : undefined;
+  if (typeof fallback === "function") return fallback as T;
+  throw new Error(`Missing exported helper "${name}"`);
+}
 
 const FORBIDDEN = ["notes/render.ts", "subtitle/selection.ts", "core/cache-lru.ts"];
 
 type Meta = {
+  inputs?: Record<
+    string,
+    {
+      imports?: Array<{ path: string; kind: string; external?: boolean }>;
+    }
+  >;
   outputs: Record<
     string,
     {
@@ -91,5 +117,138 @@ describe("构建图禁区判据（findForbiddenInputs）", () => {
         outputExtensions: [".mjs"]
       })
     ).toEqual([{ output: "entry/chunks/player-ai.mjs", hits: ["subtitle/cache.ts"] }]);
+  });
+});
+
+describe("SW 禁止动态 import() 守卫（ADR-0001 / build.js）", () => {
+  type FindBackgroundDynamicImports = (
+    meta: Meta,
+    backgroundText?: string
+  ) => Array<{ output: string; source: string; specifier: string }>;
+
+  it("entry/background.js 含 dynamic-import 元数据或输出残留 import() 时报违例，其他入口豁免", async () => {
+    const mod: Record<string, unknown> = await import(toFileUrl("scripts/build.js"));
+    const findBackgroundDynamicImports = resolveExportedFn<FindBackgroundDynamicImports>(
+      mod,
+      "findBackgroundDynamicImports"
+    );
+
+    expect(
+      findBackgroundDynamicImports(
+        {
+          inputs: {
+            "extension/entry/background.ts": {
+              imports: [{ path: "extension/core/provider-store.ts", kind: "import-statement" }]
+            },
+            "extension/entry/offscreen.ts": {
+              imports: [{ path: "extension/ai/analysis.ts", kind: "dynamic-import" }]
+            }
+          },
+          outputs: {
+            "dist/entry/background.js": {
+              inputs: { "extension/entry/background.ts": {} },
+              imports: []
+            },
+            "dist/entry/offscreen.js": {
+              inputs: { "extension/entry/offscreen.ts": {} },
+              imports: [{ path: "./offscreen-chunks/chunk.js", kind: "dynamic-import" }]
+            }
+          }
+        },
+        "const ok = true; export { ok };"
+      )
+    ).toEqual([]);
+
+    expect(
+      findBackgroundDynamicImports({
+        outputs: {
+          "dist/entry/background.js": {
+            inputs: { "extension/entry/background.ts": {} },
+            imports: [{ path: "./lazy-chunk.js", kind: "dynamic-import" }]
+          }
+        }
+      })
+    ).toEqual([
+      {
+        output: "dist/entry/background.js",
+        source: "dist/entry/background.js",
+        specifier: "./lazy-chunk.js"
+      }
+    ]);
+
+    expect(
+      findBackgroundDynamicImports({
+        inputs: {
+          "extension/core/lazy-helper.ts": {
+            imports: [{ path: "../ai/model-catalog.ts", kind: "dynamic-import" }]
+          }
+        },
+        outputs: {
+          "dist-firefox/entry/background.js": {
+            inputs: {
+              "extension/entry/background.ts": {},
+              "extension/core/lazy-helper.ts": {}
+            },
+            imports: []
+          }
+        }
+      })
+    ).toEqual([
+      {
+        output: "dist-firefox/entry/background.js",
+        source: "extension/core/lazy-helper.ts",
+        specifier: "../ai/model-catalog.ts"
+      }
+    ]);
+
+    expect(
+      findBackgroundDynamicImports(
+        metaWith({ "dist/entry/background.js": { inputs: {} } }),
+        'async function boot(){ return import("./lazy.js"); }'
+      )
+    ).toEqual([
+      {
+        output: "entry/background.js",
+        source: "output-text",
+        specifier: "import("
+      }
+    ]);
+
+    const buildJs = readFileSync(resolve(ROOT, "scripts/build.js"), "utf8");
+    expect(buildJs).toContain("assertBackgroundNoDynamicImport(jsResult.metafile)");
+    expect(buildJs).toContain("ADR-0001");
+  });
+});
+
+describe("Content Script 禁止 new ReadableStream 守卫（ADR-0009 / build-content.js）", () => {
+  type FindContentReadableStreamViolations = (
+    entries: Array<{ file: string; text: string }>
+  ) => string[];
+
+  it("常驻包或任一内容分组产物包含 new ReadableStream( 时报违例，纯 JS 队列放行", async () => {
+    const mod: Record<string, unknown> = await import(toFileUrl("scripts/build-content.js"));
+    const findContentReadableStreamViolations = resolveExportedFn<FindContentReadableStreamViolations>(
+      mod,
+      "findContentReadableStreamViolations"
+    );
+
+    expect(
+      findContentReadableStreamViolations([
+        { file: "content-resident.iife.js", text: "const queue = []; function push(x) { queue.push(x); }" },
+        { file: "g-core.iife.js", text: "const label = 'ReadableStream';" }
+      ])
+    ).toEqual([]);
+
+    expect(
+      findContentReadableStreamViolations([
+        { file: "content-resident.iife.js", text: "const ok = 1;" },
+        { file: "g-core.iife.js", text: "const s = new ReadableStream({ start(c) { c.close(); } });" },
+        { file: "g-app.iife.js", text: "function mk(){ return new  ReadableStream(); }" }
+      ])
+    ).toEqual(["g-core.iife.js", "g-app.iife.js"]);
+
+    const buildContentJs = readFileSync(resolve(ROOT, "scripts/build-content.js"), "utf8");
+    expect(buildContentJs).toContain("!assertNoContentReadableStream(groupResults)");
+    expect(buildContentJs).toContain("ADR-0009");
   });
 });

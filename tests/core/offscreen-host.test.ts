@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../extension/asr/protocol.js";
@@ -530,5 +532,68 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
         resourceTypes: ["xmlhttprequest"]
       }
     });
+  });
+
+  it("静态守卫：extension/**/*.ts 中 chrome.offscreen 仅允许出现在 offscreen-host.ts（offscreen-constants.ts 仅限类型引用）", () => {
+    const findUnauthorizedOffscreenUsage = (
+      files: Array<{ relPath: string; text: string }>
+    ): string[] => {
+      const violations: string[] = [];
+      for (const { relPath, text } of files) {
+        if (relPath === "extension/core/offscreen-host.ts") continue;
+        const lines = text.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          if (!/\bchrome\.offscreen\b/.test(line)) return;
+          if (relPath === "extension/shared/offscreen-constants.ts") {
+            const withoutTypeRefs = line.replace(/\bchrome\.offscreen\.[A-Z][A-Za-z0-9_]*\b/g, "");
+            if (!/\bchrome\.offscreen\b/.test(withoutTypeRefs)) return;
+          }
+          violations.push(`${relPath}:${idx + 1}: ${line.trim()}`);
+        });
+      }
+      return violations;
+    };
+
+    const root = process.cwd();
+    const extensionRoot = join(root, "extension");
+    const tsFiles: Array<{ relPath: string; text: string }> = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.name.endsWith(".ts")) {
+          tsFiles.push({
+            relPath: relative(root, full).replace(/\\/g, "/"),
+            text: readFileSync(full, "utf8")
+          });
+        }
+      }
+    };
+    walk(extensionRoot);
+
+    const errorMessage =
+      "Direct chrome.offscreen access is restricted to extension/core/offscreen-host.ts; route through ensureOffscreenDocument/closeOffscreenDocument instead.";
+    expect(findUnauthorizedOffscreenUsage(tsFiles), errorMessage).toEqual([]);
+
+    expect(
+      findUnauthorizedOffscreenUsage([
+        {
+          relPath: "extension/shared/offscreen-constants.ts",
+          text: 'export const R = ["BLOBS"] as const satisfies readonly chrome.offscreen.Reason[];'
+        },
+        {
+          relPath: "extension/entry/background.ts",
+          text: "const exists = await chrome.offscreen.hasDocument();"
+        },
+        {
+          relPath: "extension/shared/offscreen-constants.ts",
+          text: "await chrome.offscreen.createDocument({ url: 'x', reasons: [], justification: 'x' });"
+        }
+      ])
+    ).toEqual([
+      "extension/entry/background.ts:1: const exists = await chrome.offscreen.hasDocument();",
+      "extension/shared/offscreen-constants.ts:1: await chrome.offscreen.createDocument({ url: 'x', reasons: [], justification: 'x' });"
+    ]);
   });
 });

@@ -141,6 +141,62 @@ describe("Semantic Tokens: reader-gate.css 语义层契约", () => {
       expect(block).toContain("--biliscript-reader-mist-line: var(--biliscript-primitive-color-charcoal-750)");
       expect(block).toContain("--biliscript-reader-on-fill: var(--biliscript-primitive-color-charcoal-950)");
     });
+
+    it("Editorial 浅/深色令牌块保持纯平基线（mist-blobs/mist-filter/card-highlight 均为 none，且无 gradient/blur）", () => {
+      const findEditorialFlatnessViolations = (
+        blocks: Array<{ name: string; css: string }>
+      ): string[] => {
+        const requiredNoneTokens = [
+          "--biliscript-reader-mist-blobs",
+          "--biliscript-reader-mist-filter",
+          "--biliscript-reader-card-highlight"
+        ];
+        const violations: string[] = [];
+        for (const { name, css } of blocks) {
+          for (const token of requiredNoneTokens) {
+            const re = new RegExp(`${token}\\s*:\\s*none\\s*;`);
+            if (!re.test(css)) {
+              violations.push(`${name}: 缺少 ${token}: none;`);
+            }
+          }
+          if (/gradient\s*\(/i.test(css)) {
+            violations.push(`${name}: 不得声明 gradient`);
+          }
+          if (/\bblur\s*\(/i.test(css)) {
+            violations.push(`${name}: 不得声明 blur()`);
+          }
+        }
+        return violations;
+      };
+
+      const errorMessage =
+        "Editorial palette token blocks must stay flat (no gradient, blur(), mist blobs/filter, or card highlight).";
+      expect(
+        findEditorialFlatnessViolations([
+          { name: "Editorial Light", css: EDITORIAL_LIGHT() },
+          { name: "Editorial Dark", css: EDITORIAL_DARK() }
+        ]),
+        errorMessage
+      ).toEqual([]);
+
+      expect(
+        findEditorialFlatnessViolations([
+          {
+            name: "Synthetic Violating Editorial",
+            css:
+              "--biliscript-reader-mist-blobs: radial-gradient(circle, #000, transparent);\n" +
+              "--biliscript-reader-mist-filter: blur(12px);\n" +
+              "--biliscript-reader-card-highlight: inset 0 1px 0 #fff;"
+          }
+        ])
+      ).toEqual([
+        "Synthetic Violating Editorial: 缺少 --biliscript-reader-mist-blobs: none;",
+        "Synthetic Violating Editorial: 缺少 --biliscript-reader-mist-filter: none;",
+        "Synthetic Violating Editorial: 缺少 --biliscript-reader-card-highlight: none;",
+        "Synthetic Violating Editorial: 不得声明 gradient",
+        "Synthetic Violating Editorial: 不得声明 blur()"
+      ]);
+    });
   });
 
   describe("3. OKLCH 4 层表面原语、color-scheme 与 WCAG AA 对比度数学校验", () => {

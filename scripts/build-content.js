@@ -878,6 +878,37 @@ function assertResidentRtExportsComplete() {
   return true;
 }
 
+function findContentReadableStreamViolations(entries) {
+  const violations = [];
+  for (const entry of entries || []) {
+    if (!entry || typeof entry.text !== "string") continue;
+    if (/\bnew\s+ReadableStream\s*\(/.test(entry.text)) {
+      violations.push(entry.file);
+    }
+  }
+  return violations;
+}
+
+function assertNoContentReadableStream(groupResults) {
+  const entries = [
+    { file: residentOutfile, text: fs.readFileSync(residentOutfile, "utf8") },
+    ...Object.values(groupResults).map((gInfo) => ({
+      file: gInfo.outfile,
+      text: fs.readFileSync(gInfo.outfile, "utf8"),
+    })),
+  ];
+  const violations = findContentReadableStreamViolations(entries);
+  if (violations.length > 0) {
+    console.error(
+      "Self-check failed: Content Script 产物包含 new ReadableStream(...)（Firefox XrayWrapper 跨 compartment 权限错误，见 ADR-0009），请改用同 realm 纯 JS 队列：\n" +
+        violations.map((file) => `  - ${file}`).join("\n")
+    );
+    process.exitCode = 1;
+    return false;
+  }
+  return true;
+}
+
 function selfCheck(groupResults) {
   if (!assertResidentRtExportsComplete()) {
     return false;
@@ -948,6 +979,7 @@ function selfCheck(groupResults) {
     }
   }
   if (
+    !assertNoContentReadableStream(groupResults) ||
     !assertLodashRootStubApplied() ||
     !assertFirefoxLivePruned() ||
     !assertCoreGuard(groupResults) ||
@@ -1490,7 +1522,13 @@ async function main() {
   await Promise.all(ctxs.map((ctx) => ctx.watch()));
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  findContentReadableStreamViolations,
+};

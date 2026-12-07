@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -106,5 +106,103 @@ describe("GLOSSARY 按域分卷与仓库路径守卫", () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe("browser-harness 场景卫生与开发文档 pnpm-only 守卫", () => {
+  const findBrowserHarnessViolations = (
+    files: Array<{ file: string; text: string }>
+  ): string[] => {
+    const patterns: Array<{ label: string; re: RegExp }> = [
+      { label: ".scratch/", re: /\.scratch\// },
+      { label: "new WebSocket(", re: /\bnew\s+WebSocket\s*\(/ },
+      { label: "msedge.exe", re: /\bmsedge\.exe\b/i },
+      { label: "child_process", re: /\bchild_process\b/ }
+    ];
+    const violations: string[] = [];
+    for (const { file, text } of files) {
+      for (const { label, re } of patterns) {
+        if (re.test(text)) {
+          violations.push(`${file}: ${label}`);
+        }
+      }
+    }
+    return violations;
+  };
+
+  const findActiveNpmDocCommands = (
+    entries: Array<{ file: string; text: string }>
+  ): string[] => {
+    const activeCommandRe = /\b(?:npm\s+(?:install|run|ci|exec)|npx)\b/;
+    const negativeContextRe = /禁用|禁止|不可|不要|不得|EBADDEVENGINES|devEngines|拒绝执行/;
+    const violations: string[] = [];
+    for (const { file, text } of entries) {
+      const lines = text.split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (!activeCommandRe.test(line)) return;
+        if (negativeContextRe.test(line)) return;
+        violations.push(`${file}:${idx + 1}: ${line.trim()}`);
+      });
+    }
+    return violations;
+  };
+
+  it("scripts/browser-harness/scenarios/*.mjs 禁止 .scratch/ 路径与绕过 harness.mjs 的管道", () => {
+    const scenariosDir = join(ROOT, "scripts", "browser-harness", "scenarios");
+    const scenarioNames = readdirSync(scenariosDir)
+      .filter((name) => name.endsWith(".mjs"))
+      .sort();
+    expect(scenarioNames.length).toBeGreaterThan(0);
+
+    const scenarioFiles = scenarioNames.map((name) => ({
+      file: `scripts/browser-harness/scenarios/${name}`,
+      text: readUtf8(`scripts/browser-harness/scenarios/${name}`)
+    }));
+    const errorMessage =
+      "browser-harness 场景禁止引用 .scratch/ 路径或自建 CDP/浏览器启动管道，统一复用 scripts/browser-harness/harness.mjs";
+
+    expect(findBrowserHarnessViolations(scenarioFiles), errorMessage).toEqual([]);
+
+    expect(
+      findBrowserHarnessViolations([
+        { file: "bad-scratch.mjs", text: 'const out = ".scratch/capture.png";' },
+        { file: "bad-ws.mjs", text: 'const ws = new WebSocket("ws://127.0.0.1:9222");' },
+        { file: "bad-edge.mjs", text: 'const bin = "msedge.exe";' },
+        { file: "bad-spawn.mjs", text: 'import { spawn } from "node:child_process";' }
+      ])
+    ).toEqual([
+      "bad-scratch.mjs: .scratch/",
+      "bad-ws.mjs: new WebSocket(",
+      "bad-edge.mjs: msedge.exe",
+      "bad-spawn.mjs: child_process"
+    ]);
+  });
+
+  it("开发文档命令统一使用 pnpm / pnpm dlx，禁止残留活跃 npm/npx 示例", () => {
+    const devDocs = [
+      "AGENTS.md",
+      "docs/development.md",
+      "eval/README.md",
+      "scripts/browser-harness/README.md"
+    ] as const;
+
+    expect(
+      findActiveNpmDocCommands([
+        { file: "ok.md", text: "禁用 `npm`、`npx`（使用 `npm install` 会触发 EBADDEVENGINES）" },
+        { file: "bad.md", text: "npm install\nnpm run eval:run\nnpx vitest" }
+      ])
+    ).toEqual([
+      "bad.md:1: npm install",
+      "bad.md:2: npm run eval:run",
+      "bad.md:3: npx vitest"
+    ]);
+
+    const hits = findActiveNpmDocCommands(
+      devDocs.map((file) => ({ file, text: readUtf8(file) }))
+    );
+    expect(
+      hits,
+      "仓库 devEngines 锁定 pnpm 12.x（package.json），开发文档命令请改用 pnpm / pnpm dlx"
+    ).toEqual([]);
   });
 });

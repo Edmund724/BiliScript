@@ -20,7 +20,6 @@ const distDirName = targetPlatform === "firefox" ? "dist-firefox" : "dist";
 const watchMode = process.argv.includes("--watch");
 
 const root = path.join(__dirname, "..");
-process.chdir(root);
 
 const extensionRoot = path.join(root, "extension");
 const distDir = path.join(root, distDirName);
@@ -512,6 +511,57 @@ function assertFirefoxBackgroundNoOffscreenApi() {
   }
 }
 
+function findBackgroundDynamicImports(meta, backgroundText = "") {
+  const violations = [];
+  const outputs = (meta && meta.outputs) || {};
+  const metaInputs = (meta && meta.inputs) || {};
+  for (const [outfile, out] of Object.entries(outputs)) {
+    const normalizedOut = outfile.replace(/\\/g, "/");
+    if (!/(^|\/)entry\/background\.js$/.test(normalizedOut)) continue;
+    for (const imp of (out && out.imports) || []) {
+      if (imp && imp.kind === "dynamic-import") {
+        violations.push({
+          output: normalizedOut,
+          source: normalizedOut,
+          specifier: imp.path || "",
+        });
+      }
+    }
+    for (const inputKey of Object.keys((out && out.inputs) || {})) {
+      const inputMeta = metaInputs[inputKey];
+      for (const imp of (inputMeta && inputMeta.imports) || []) {
+        if (imp && imp.kind === "dynamic-import") {
+          violations.push({
+            output: normalizedOut,
+            source: inputKey.replace(/\\/g, "/"),
+            specifier: imp.path || "",
+          });
+        }
+      }
+    }
+  }
+  if (typeof backgroundText === "string" && /\bimport\s*\(/.test(backgroundText)) {
+    violations.push({
+      output: "entry/background.js",
+      source: "output-text",
+      specifier: "import(",
+    });
+  }
+  return violations;
+}
+
+function assertBackgroundNoDynamicImport(meta) {
+  const backgroundText = fs.readFileSync(path.join(distDir, "entry", "background.js"), "utf8");
+  const violations = findBackgroundDynamicImports(meta, backgroundText);
+  if (violations.length > 0) {
+    console.error(
+      `build.js: ${distDirName}/entry/background.js 包含动态 import()（Chromium MV3 SW 禁止，见 ADR-0001 / crbug/40760920），请改为静态 import 或下沉至 offscreen/page：\n` +
+        violations.map((v) => `  - ${v.output} (${v.source}: ${v.specifier})`).join("\n")
+    );
+    process.exit(1);
+  }
+}
+
 function assertHtmlReferences() {
   const htmlFiles = copyFiles.filter((f) => f.endsWith(".html"));
   const missing = [];
@@ -658,6 +708,7 @@ function printDistSummary() {
 }
 
 async function main() {
+  process.chdir(root);
   cleanDist();
   runContentBuild();
   copyStaticAssets();
@@ -711,6 +762,7 @@ async function main() {
   assertBackgroundBundleSize();
   assertBackgroundStaticGraphSlim();
   assertFirefoxBackgroundNoOffscreenApi();
+  assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
 
   const offscreenDist = fs.readFileSync(path.join(distDir, "entry", "offscreen.js"), "utf8");
@@ -785,7 +837,13 @@ async function startWatch(esbuildContexts) {
   console.log("[watch] watching for changes... (load dist/ unpacked; reload the extension after rebuilds)");
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  findBackgroundDynamicImports,
+};

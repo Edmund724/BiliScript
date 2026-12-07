@@ -2,14 +2,14 @@
 
 > 状态：有效
 
-BiliScript 支持多站点视频文摘（`bilibili | youtube`），在 Chromium（120+）与桌面端 Firefox（153+）同步交付 YouTube 桌面端 `/watch` 页能力；采用**显式常驻域名声明 + 按需经典 IIFE 站点适配器 + 编码安全存储键（零迁移兼容 B 站存量）+ YouTube 同源主世界三级字幕采集**架构。
+BiliScript 支持多站点视频文摘（`bilibili | youtube`），在 Chromium（120+）与桌面端 Firefox（153+）同步交付 YouTube 桌面端 `/watch`、`/shorts/*` 与 `/live/*`（回放放行，直播中与预告受限）能力；采用**显式常驻域名声明 + 按需经典 IIFE 站点适配器 + 编码安全存储键（零迁移兼容 B 站存量）+ YouTube 同源主世界三级字幕采集**架构。
 
 ## 已定决策
 
 ### 1. 显式常驻域名、页面范围与能力门控
 
-- **显式域名与 SPA 注入兜底**：在 `extension/manifest.json` 声明 `https://www.youtube.com/*` 权限并匹配 `/watch*` 内容脚本，配合后台导航监听兜底从首页或频道页 SPA 切入播放页；`web_accessible_resources` 不包含 YouTube（[ADR-0004](0004-content-two-round-build-and-reader-gate.md)），Firefox 清单同步派生（[ADR-0009](0009-firefox-desktop-compatibility.md)）。
-- **页面范围与能力门控（`extension/shared/site.ts`）**：仅覆盖桌面端 `/watch` 非直播视频（排除 Shorts、直播、嵌入页与移动站）。文摘核心闭环（含双语字幕与叠层、热评、独立窗口、本地 Agent 桥接、无字幕 ASR 与多时间点历史截帧，后两项见 [ADR-0013](0013-youtube-sabr-asr-pipeline.md)）跨站对齐；能力门控在 YouTube 显式隐藏**实时伴看**（暂缓排期）与**3x/4x 扩展倍速**（YouTube 原生 3x 属会员权益）。双语副字幕按 **已有目标语言原生轨 → 平台自动翻译 → 失败自动兜底扩展 AI 翻译** 分级复用，同时保留一键切换 AI 精翻入口。
+- **显式域名与 SPA 注入兜底**：在 `extension/manifest.json` 声明 `https://www.youtube.com/*` 权限并匹配 `/watch*`、`/shorts/*`、`/live/*` 内容脚本，配合后台导航监听兜底从首页或频道页 SPA 切入播放页；Chromium 的 `web_accessible_resources` 仅向 YouTube 暴露 `entry/widget-sandbox.html`（不暴露脚本分块），Firefox 清单同步派生并清空 WAR（[ADR-0004](0004-content-two-round-build-and-reader-gate.md)、[ADR-0009](0009-firefox-desktop-compatibility.md)）。
+- **页面范围与能力门控（`extension/shared/site.ts`）**：覆盖桌面端 `/watch`、`/shorts/*` 与 `/live/*`（按直播阶段区分：`live-replay` 放行，`live-now` 与 `upcoming` 受限；`shorts` 不触发自动展开；排除嵌入页与移动站）。文摘核心闭环（含双语字幕与叠层、热评、独立窗口、本地 Agent 桥接、无字幕 ASR 与多时间点历史截帧，后两项见 [ADR-0013](0013-youtube-sabr-asr-pipeline.md)）跨站对齐；能力门控在 YouTube 显式隐藏**实时伴看**（暂缓排期）与**3x/4x 扩展倍速**（YouTube 原生 3x 属会员权益）。双语副字幕按 **已有目标语言原生轨 → 平台自动翻译 → 失败自动兜底扩展 AI 翻译** 分级复用，同时保留一键切换 AI 精翻入口。
 - **包体预算**：常驻内容包仅保留轻量站点判据与路由分派，站点适配器与网关按 [ADR-0004](0004-content-two-round-build-and-reader-gate.md) 归入按需加载包，守住常驻内容包与后台体积上限。
 
 ### 2. 多站视频身份、编码安全存储键与平台自动字幕隔离
@@ -42,4 +42,4 @@ BiliScript 支持多站点视频文摘（`bilibili | youtube`），在 Chromium�
   - 不得将 YouTube 官方自动字幕归入本扩展 ASR 伪轨或混写扩展 ASR 缓存命名空间。
   - 不得伪装 `ANDROID` / `IOS` 客户端绕过 YouTube PO Token 校验。
   - 专项验收前不得在 YouTube 页面暴露未验收的实时伴看或 3x/4x 扩展倍速入口。
-- **重开条件**：YouTube 收紧 `WEB` 面板接口导致三级字幕链失效，或启动 YouTube 实时伴看/Shorts 支持时，重新评估采集路线与站点范围。
+- **重开条件**：YouTube 收紧 `WEB` 面板接口导致三级字幕链失效，或启动 YouTube 实时伴看（`live-now`）支持时，重新评估采集路线与站点范围。

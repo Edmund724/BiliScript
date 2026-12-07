@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState, setupEnvironment } from "../setup.js";
 import { SMART_SEARCH_ACTIVE_ID } from "../../extension/core/search-mode.js";
@@ -537,5 +539,61 @@ describe("裸落盘写点：区由快照键面表决定（落区 + 写后读）"
     const after = await callHandler(listener, { type: "get-settings" });
     expect(after?.settings?.activeSearchProviderId).toBe(SMART_SEARCH_ACTIVE_ID);
     expect(after?.settings?.searchPresetsAutoActivated).toBe(true);
+  });
+
+  it("静态守卫：background.ts 与 core/*-handlers.ts 不得裸调 chrome.storage.(sync|local).(set|remove) 绕过快照失效（ADR-0010）", () => {
+    const findDirectStorageMutations = (
+      files: Array<{ relPath: string; text: string }>
+    ): string[] => {
+      const violations: string[] = [];
+      for (const { relPath, text } of files) {
+        const lines = text.split(/\r?\n/);
+        lines.forEach((line, idx) => {
+          if (!/\bchrome\.storage\.(?:sync|local)\.(?:set|remove)\s*\(/.test(line)) return;
+          if (
+            relPath === "extension/entry/background.ts" &&
+            line.includes("SILICONFLOW_TRANSLATE_KEY_STORAGE")
+          ) {
+            return;
+          }
+          violations.push(`${relPath}:${idx + 1}: ${line.trim()}`);
+        });
+      }
+      return violations;
+    };
+
+    const root = process.cwd();
+    const coreDir = join(root, "extension", "core");
+    const handlerFiles = readdirSync(coreDir)
+      .filter((name) => name.endsWith("-handlers.ts"))
+      .sort()
+      .map((name) => `extension/core/${name}`);
+    const scannedPaths = ["extension/entry/background.ts", ...handlerFiles];
+    expect(handlerFiles.length).toBeGreaterThan(0);
+
+    const scannedFiles = scannedPaths.map((relPath) => ({
+      relPath,
+      text: readFileSync(join(root, relPath), "utf8")
+    }));
+
+    const errorMessage =
+      "后台入口/处理器不得直接调用 chrome.storage.(sync|local).(set|remove) 绕过 settings-snapshot 失效（见 ADR-0010），请改用 writeSnapshotKeys 或 invalidatingWrite";
+    expect(findDirectStorageMutations(scannedFiles), errorMessage).toEqual([]);
+
+    expect(
+      findDirectStorageMutations([
+        {
+          relPath: "extension/entry/background.ts",
+          text: 'await chrome.storage.local.set({ [SILICONFLOW_TRANSLATE_KEY_STORAGE]: "k" });\nawait chrome.storage.sync.set({ defaultModel: "x" });'
+        },
+        {
+          relPath: "extension/core/provider-handlers.ts",
+          text: 'await chrome.storage.local.remove("aiProviderKeys");'
+        }
+      ])
+    ).toEqual([
+      'extension/entry/background.ts:2: await chrome.storage.sync.set({ defaultModel: "x" });',
+      'extension/core/provider-handlers.ts:1: await chrome.storage.local.remove("aiProviderKeys");'
+    ]);
   });
 });

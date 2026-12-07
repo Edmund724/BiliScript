@@ -15,25 +15,6 @@ If any of these files do not exist, **proceed silently**. Do not flag their abse
 
 Check **all** items in `docs/adr/README.md`「审查红线」before writing any architecture or refactor proposal. That section is the single source of truth for ruled-out directions and their reopen conditions; do not duplicate it elsewhere.
 
-## File structure
-
-Single-context repo:
-
-```
-/
-├── GLOSSARY.md
-├── docs/
-│   ├── glossary/
-│   │   ├── subtitle.md
-│   │   ├── ai.md
-│   │   ├── live.md
-│   │   └── reader.md
-│   └── adr/
-│       ├── README.md
-│       └── 0001-*.md …
-└── extension/
-```
-
 ## Use the glossary's vocabulary
 
 When naming a domain concept (in an issue title, refactor proposal, hypothesis, or test name), use the term defined in `GLOSSARY.md`. Do not drift to synonyms the glossary explicitly avoids.

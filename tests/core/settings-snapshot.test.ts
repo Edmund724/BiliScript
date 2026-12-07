@@ -201,7 +201,7 @@ describe("写后读失效：invalidate(存储键) 后重读拿新值", () => {
     expect(storageGetCalls()).toBeGreaterThan(0);
   });
 
-  it("域隔离 + 凭据引用例外：失效 ai 连带清 search（DeepSeek 链 Key 读 AI 族），不清 asr", async () => {
+  it("域隔离：失效 ai 不连带清 asr 或 search", async () => {
     vi.stubGlobal("chrome", makeStub({
       syncFixture: { aiProviders: [AI_PROVIDER], asrProviders: [ASR_PROVIDER], searchProviders: [] },
       localFixture: { aiProviderKeys: {}, asrProviderKeys: {}, searchProviderKeys: {} }
@@ -217,10 +217,8 @@ describe("写后读失效：invalidate(存储键) 后重读拿新值", () => {
     vi.mocked(chrome.storage.local.get).mockClear();
 
     await snapshot.getProviderStore("asr");
-    expect(storageGetCalls()).toBe(0);
-
     await snapshot.getProviderStore("search");
-    expect(storageGetCalls()).toBeGreaterThan(0);
+    expect(storageGetCalls()).toBe(0);
   });
 });
 
@@ -699,7 +697,7 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("逐键失效：invalidate 只清该键所属的域（表驱动，加键漏映射即红）；ai 域按凭据引用例外连带清 search", async () => {
+  it("逐键失效：invalidate 只清该键所属的域（表驱动，加键漏映射即红）", async () => {
     const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
     for (const entry of SNAPSHOT_STORAGE_KEYS) {
       resetModuleState();
@@ -709,7 +707,7 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
 
       snapshot.invalidate([entry.key]);
 
-      const expected = entry.domain === "ai" ? ["ai", "search"] : [entry.domain];
+      const expected = [entry.domain];
       expect(
         await invalidatedDomains(snapshot),
         `${entry.key} 应且只应清 ${expected.join(" + ")}`
@@ -717,7 +715,7 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
     }
   });
 
-  it("逐键 onChanged：声明区命中即清该域，另一区的同一键不触发（表驱动，区写错即红）；ai 域连带清 search", async () => {
+  it("逐键 onChanged：声明区命中即清该域，另一区的同一键不触发（表驱动，区写错即红）", async () => {
     const { SNAPSHOT_STORAGE_KEYS } = await import("../../extension/core/settings-snapshot.js");
     for (const entry of SNAPSHOT_STORAGE_KEYS) {
       resetModuleState();
@@ -725,7 +723,7 @@ describe("键 → 域单源：SNAPSHOT_STORAGE_KEYS（invalidate 判据与 onCha
       const snapshot = await import("../../extension/core/settings-snapshot.js");
       await warmAllDomains(snapshot);
       const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.calls[0][0];
-      const expected = entry.domain === "ai" ? ["ai", "search"] : [entry.domain];
+      const expected = [entry.domain];
 
       listener({ [entry.key]: { newValue: null } }, entry.area === "sync" ? "local" : "sync");
       expect(
