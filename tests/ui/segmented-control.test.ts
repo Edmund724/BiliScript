@@ -459,4 +459,73 @@ describe("统一液态玻璃分段控件（segmented-control）", () => {
       raf.restore();
     }
   });
+
+  it("切换动画启动后发生轨道宽度变化（如滚动条出现）不打断滑动动画且落定到新槽位", () => {
+    const raf = createFakeRaf();
+    const origResizeObserver = globalThis.ResizeObserver;
+    const observerHook: { cb: ResizeObserverCallback | null } = { cb: null };
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerHook.cb = cb;
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+    const { tablist, buttons } = mountFixture();
+    let activeIndex = 0;
+
+    const handle = attachSegmentedControl({
+      tablist,
+      getTabs: () => buttons,
+      getActiveIndex: () => activeIndex,
+      onSelect: (idx) => {
+        activeIndex = idx;
+      }
+    });
+
+    const readLeft = (el: HTMLElement): number => {
+      const match = el.style.transform.match(/translate3d\((-?[0-9.]+)px/);
+      return Number(match?.[1]);
+    };
+
+    try {
+      const indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator")!;
+      expect(readLeft(indicator)).toBeCloseTo(4, 1);
+
+      activeIndex = 2;
+      handle.sync({ animate: true });
+      expect(raf.pendingCount()).toBeGreaterThan(0);
+
+      const shrunkW = 300;
+      const padX = 4;
+      const gap = 4;
+      const slotW = (shrunkW - padX * 2 - gap * 2) / 3;
+      mockRect(tablist, { left: 100, top: 20, width: shrunkW, height: 42 });
+      buttons.forEach((btn, i) => {
+        mockRect(btn, { left: 100 + padX + i * (slotW + gap), top: 24, width: slotW, height: 34 });
+      });
+      const expectedTargetLeft = padX + 2 * (slotW + gap);
+
+      observerHook.cb?.([], {} as ResizeObserver);
+      expect(raf.pendingCount()).toBeGreaterThan(0);
+
+      raf.step(16);
+      const firstFrameLeft = readLeft(indicator);
+      expect(firstFrameLeft).toBeGreaterThan(10);
+      expect(firstFrameLeft).toBeLessThan(expectedTargetLeft - 50);
+
+      const frames = raf.drain(120, 16);
+      expect(frames).toBeGreaterThan(2);
+      expect(frames).toBeLessThanOrEqual(20);
+      expect(raf.pendingCount()).toBe(0);
+      expect(readLeft(indicator)).toBeCloseTo(expectedTargetLeft, 1);
+    } finally {
+      handle.destroy();
+      raf.restore();
+      globalThis.ResizeObserver = origResizeObserver;
+    }
+  });
 });

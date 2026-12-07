@@ -993,21 +993,53 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     tablist.addEventListener("keydown", handleKeyDown);
   }
 
+  function handleTrackResize(): void {
+    if (destroyed || dragging) return;
+    const isAnimating = clickTweenActive || rafId !== null;
+    if (!isAnimating) {
+      snapToActive(false);
+      return;
+    }
+
+    const prevMetrics = metrics;
+    const m = measure();
+    if (!m) {
+      snapToActive(false);
+      return;
+    }
+
+    const count = m.tabs.length;
+    const activeIndex = resolveClampedActiveIndex(count);
+    const nextX = m.slotCenters[activeIndex];
+    const nextW = m.slotWidths[activeIndex];
+    if (nextX === undefined || nextW === undefined) {
+      snapToActive(false);
+      return;
+    }
+
+    metrics = m;
+    tablist.setAttribute("data-segment-count", String(count));
+    tablist.setAttribute("data-active-index", String(activeIndex));
+    if (!hasSameMetricsLayout(prevMetrics, m)) {
+      glSceneDirty = true;
+    }
+
+    if (prevMetrics && prevMetrics.trackWidth > 0 && m.trackWidth > 0) {
+      const ratio = m.trackWidth / prevMetrics.trackWidth;
+      currentX *= ratio;
+      currentW *= ratio;
+      clickStartX *= ratio;
+      clickStartW *= ratio;
+      velocityX *= ratio;
+    }
+    targetX = nextX;
+    targetW = nextW;
+  }
+
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(() => {
-      if (destroyed || dragging) return;
-      if (doc.fonts?.ready) {
-    void doc.fonts.ready.then(() => {
-      if (destroyed) return;
-      glSceneDirty = true;
-      if (!dragging && metrics) {
-        applyVisualFrame(metrics);
-      }
-    });
-  }
-
-  snapToActive(false);
+      handleTrackResize();
     });
     observer.observe(tablist);
     resizeObserver = observer;
