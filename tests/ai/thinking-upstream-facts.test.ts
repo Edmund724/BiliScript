@@ -384,17 +384,27 @@ describe("残留清单裁决（25 行按上游，2026-10-04 用户裁定；决�
       "alibaba-cn/kimi-k3",
       "alibaba-cn/kimi-k3.1-pro",
       "alibaba-cn/kimi-k3.1-pro-prime",
+      "alibaba-cn/kimi/kimi-k3",
+      "alibaba-cn/kimi/kimi-k3.1-pro",
       "alibaba-cn/kimi/kimi-k3.1-pro-highspeed",
       "alibaba-cn/minimax/minimax-m3",
       "alibaba-cn/minimax/minimax-m3.1-flash",
+      "alibaba-cn/minimax/minimax-m4",
       "alibaba-cn/qwen3.8-max",
+      "alibaba-cn/qwen4-35b-a3b",
       "alibaba-cn/qwen4-max",
+      "alibaba-cn/stepfun/step-5",
+      "alibaba-cn/zhipu/glm-5.3",
       "alibaba-cn/zhipu/glm-5.3-flash",
+      "alibaba-cn/zhipu/glm-5.3-flashx",
+      "alibaba-cn/zhipu/glm-5.4",
       "kimi-code-plan-cn/k3.1-pro",
       "kimi-code-plan-cn/k3.1-pro-highspeed",
       "minimax-cn/minimax-m3.1-flash",
+      "minimax-cn/minimax-m4",
       "stepfun-step-plan/step-5",
-      "zhipuai/glm-5.3-flashx-legal"
+      "zhipuai/glm-5.3-flashx-legal",
+      "zhipuai/glm-5.4"
     ].sort();
     expect([...divergent].sort()).toEqual(expected);
   });
@@ -691,7 +701,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
     return [...models].sort();
   };
 
-  it("目录内 304 行零缺口：四家每一行都落 source: \"upstream\"（没有 unknown / fail-closed）", () => {
+  it("目录内 313 行零缺口：四家每一行都落 source: \"upstream\"（没有 unknown / fail-closed）", () => {
     const counts: Record<string, number> = {};
     let unknown: string[] = [];
     let total = 0;
@@ -705,8 +715,8 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       }
     }
     expect(unknown).toEqual([]);
-    expect(counts).toEqual({ openrouter: 250, amd: 8, sensenova: 6, opencodego: 40 });
-    expect(total).toBe(304);
+    expect(counts).toEqual({ openrouter: 256, amd: 8, sensenova: 6, opencodego: 43 });
+    expect(total).toBe(313);
   });
 
   it("上游词表更窄的行：档位被静默改写（amd/Qwen3.8-27B 的 high → medium）", () => {
@@ -761,7 +771,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
     }
   });
 
-  it("off 级联：票面「上游词表含 off」的口径 185 行（153/5/5/22），逐平台钉数", () => {
+  it("off 级联：票面「上游词表含 off」的口径 187 行（155/5/5/22），逐平台钉数", () => {
     const hasOff = (presetId: string): number =>
       modelsOf(presetId).filter((model) => {
         const fact = lookupThinkingFact(UPSTREAM_PROVIDER_BY_PRESET[presetId], model);
@@ -772,11 +782,11 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       amd: hasOff("amd"),
       sensenova: hasOff("sensenova"),
       opencodego: hasOff("opencodego")
-    }).toEqual({ openrouter: 153, amd: 5, sensenova: 5, opencodego: 22 });
-    expect(hasOff("openrouter") + hasOff("amd") + hasOff("sensenova") + hasOff("opencodego")).toBe(185);
+    }).toEqual({ openrouter: 155, amd: 5, sensenova: 5, opencodego: 22 });
+    expect(hasOff("openrouter") + hasOff("amd") + hasOff("sensenova") + hasOff("opencodego")).toBe(187);
   });
 
-  it("off 级联：按「thinkingClass=always + offUnavailable」口径是 235 行（与口径 A 的 185 差异见 18-report）", () => {
+  it("off 级联：按「thinkingClass=always + offUnavailable」口径是 242 行（与口径 A 的 187 差异见 18-report）", () => {
     const cascade = (presetId: string): string[] =>
       modelsOf(presetId).filter((model) => {
         const adjustment = resolveThinkingAdjustment({ presetId, baseUrl: baseUrlOf(presetId), model, level: "off", stream: true });
@@ -788,8 +798,8 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       sensenova: cascade("sensenova").length,
       opencodego: cascade("opencodego").length
     };
-    expect(counts).toEqual({ openrouter: 189, amd: 8, sensenova: 5, opencodego: 33 });
-    expect(Object.values(counts).reduce((sum, count) => sum + count, 0)).toBe(235);
+    expect(counts).toEqual({ openrouter: 193, amd: 8, sensenova: 5, opencodego: 36 });
+    expect(Object.values(counts).reduce((sum, count) => sum + count, 0)).toBe(242);
     const glm = resolveThinkingAdjustment({ presetId: "sensenova", model: "glm-5.2", level: "off", stream: true });
     expect(glm.effectiveLevel).toBe("high");
     expect(glm.resolution.offFallback).toBe("low");
@@ -845,7 +855,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
     expect(levelsOf("minimax", "MiniMax-M2")).toEqual([]);
   });
 
-  it("18 号票新增分歧 25 行 → 2026-10-06 剥 org 前缀后 104 行（逐条钉；含 AMD 的 5 行 400 风险面）", () => {
+  it("18 号票新增分歧 25 行 → 2026-10-06 剥 org 前缀后 108 行（逐条钉；含 AMD 的 5 行 400 风险面）", () => {
     const divergent = divergentKeys(LEVELS, { presets: HOSTED_PRESETS_18, handOnly: true });
     expect(divergent.sort()).toEqual([
       "amd/deepseek-v4-flash",
@@ -860,6 +870,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       "opencode-go/glm-5.2",
       "opencode-go/glm-5.3",
       "opencode-go/glm-5.3-flash",
+      "opencode-go/glm-5.4",
       "opencode-go/gpt-5.6-luna",
       "opencode-go/gpt-6-luna",
       "opencode-go/mimo-v2.6-flash",
@@ -879,6 +890,7 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       "openrouter/deepseek/deepseek-v4-pro-0813",
       "openrouter/deepseek/deepseek-v4.1-flash",
       "openrouter/deepseek/deepseek-v4.1-flash-1017",
+      "openrouter/deepseek/deepseek-v4.1-flash-1017:tee",
       "openrouter/minimax/minimax-m3.1-flash",
       "openrouter/moonshotai/kimi-k2.5",
       "openrouter/moonshotai/kimi-k2.6",
@@ -945,9 +957,11 @@ describe("18 号票：删 4 家平台 override（2026-10-05 用户裁定）", ()
       "openrouter/z-ai/glm-5.2",
       "openrouter/z-ai/glm-5.3",
       "openrouter/z-ai/glm-5.3-flash",
+      "openrouter/z-ai/glm-5.3-flash:tee",
       "openrouter/z-ai/glm-5.3-flashx",
       "openrouter/z-ai/glm-5.3-flashx-legal",
       "openrouter/z-ai/glm-5.3-prime",
+      "openrouter/z-ai/glm-5.4",
       "openrouter/z-ai/glm-5v-turbo",
       "openrouter/~deepseek/deepseek-v4-flash-latest",
       "sensenova/deepseek-v4-flash",

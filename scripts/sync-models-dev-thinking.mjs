@@ -110,11 +110,11 @@ const VOCABULARY_OVERRIDES = [
 const OFF_CAPABILITY_DECLARATIONS = [];
 
 const EXPECTED_COUNTS = {
-  models: 577,
-  reasoning: 453,
-  withOptions: 404,
-  gaps: 49,
-  effortSets: 33
+  models: 584,
+  reasoning: 472,
+  withOptions: 421,
+  gaps: 51,
+  effortSets: 34
 };
 
 function fail(message) {
