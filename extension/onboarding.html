@@ -183,7 +183,7 @@
         <div class="section-head">
           <div>
             <span class="onboarding-step-badge">2 · 当场配置 AI 平台与转写</span>
-            <h2 id="onboardingSetupTitle" class="section-title">直连本机存储，保存后文摘面板立即生效</h2>
+            <h2 id="onboardingSetupTitle" class="section-title">全部功能均支持免费 API，保存后文摘面板立即生效</h2>
           </div>
           <span class="privacy-badge">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -203,7 +203,7 @@
               </div>
               <span id="aiReadyBadge" class="status-pill" data-ready="false">未配置</span>
             </div>
-            <p class="card-subtitle">自带字幕的视频配完此项即可总结、对话与选区讲解。</p>
+            <p class="card-subtitle">优先列出免费平台（ModelScope / 商汤 / AMD / 书生·端砚等），配完即可总结、对话与选区讲解。</p>
 
             <div class="field-group">
               <label for="aiPresetSelect">平台预设</label>
@@ -222,10 +222,10 @@
                   <a
                     id="aiCredentialLink"
                     class="helper-link"
-                    href="https://platform.deepseek.com/api_keys"
+                    href="https://modelscope.cn/my/settings/token"
                     target="_blank"
                     rel="noopener noreferrer"
-                  >获取 DeepSeek Key ↗</a>
+                  >获取 ModelScope Key ↗</a>
                 </div>
               </div>
               <div class="input-with-toggle">
@@ -237,7 +237,7 @@
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
-                  placeholder="sk-..."
+                  placeholder="ms-..."
                   data-error="aiApiKeyError"
                 />
                 <button
@@ -269,7 +269,7 @@
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    placeholder="例如 deepseek-flash"
+                    placeholder="例如 Qwen/Qwen3-235B-A22B-Instruct-2507"
                     data-error="aiModelError"
                     required
                   />
@@ -318,7 +318,7 @@
                     autocorrect="off"
                     autocapitalize="none"
                     spellcheck="false"
-                    placeholder="https://api.deepseek.com/anthropic"
+                    placeholder="https://api-inference.modelscope.cn/v1"
                     data-error="aiBaseUrlError"
                     required
                   />
@@ -348,7 +348,7 @@
                 </div>
                 <span id="asrReadyBadge" class="status-pill" data-ready="false">可选</span>
               </div>
-              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认复用左侧 DeepSeek Key，也可改选硅基流动部分免费 ASR 模型。</p>
+              <p class="card-subtitle">仅视频缺少自带字幕时触发；默认选用硅基流动免费转写模型，也可复用 DeepSeek Key 或接入本地 Whisper。</p>
 
               <div class="field-group">
                 <label for="asrPresetSelect">转写平台</label>
